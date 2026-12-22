@@ -170,7 +170,7 @@ afterwards.
    - Set the `links` entry of `[d1_databases]` in `config/resources.toml` to the new id, run
      `python3.12 tools/cloud-config/generate.py` (it rewrites `links/wrangler.toml`) and commit without pushing. The
      committed `database_name` stays `links`, because wrangler binds the database by its id.
-   - From a clean checkout of that commit, deploy the links app once by hand as `.github/actions/release-links`
+   - From a clean checkout of that commit, deploy the links app once by hand as `tools/cloud-release/release.py`
      does, but without `--secrets-file`, so the Worker keeps its secrets:
      ```sh
      pnpm install --frozen-lockfile --ignore-scripts

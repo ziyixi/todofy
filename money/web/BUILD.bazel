@@ -1,6 +1,5 @@
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//money/web:vite/package_json.bzl", vite = "bin")
-load("//tools/bazel:js.bzl", "workspace_runtime_links")
 load("//tools/bazel:web.bzl", "web_package")
 load("//tools/bazel/browser:defs.bzl", "ui_check")
 
@@ -9,55 +8,7 @@ package(default_visibility = ["//money:__subpackages__"])
 npm_link_all_packages(name = "node_modules")
 
 web_package(
-    app = "money",
-    kits = ["owner-client"],
-    npm = [
-        "@tanstack/react-query",
-        "@vitejs/plugin-react",
-        "@ziyixi/ui-charts",
-        "@ziyixi/ui-kit",
-        "d3-dsv",
-        "d3-scale",
-        "react",
-        "react-dom",
-    ],
-    postbuild = "//money/web/scripts:js-budget.mjs",
-    protos = [
-        "//proto/common/backup/v1:ts",
-        "//proto/money/feed/v1:ts",
-        "//proto/money/ui/v1:ts",
-        "//proto/ts:http-client",
-        "//proto/ts:protobuf",
-        "//proto/ts:protobuf-wkt",
-        "//proto/ts:rpc-status",
-        "//proto/ts:wire-json",
-    ],
-    types_npm = [
-        "@testing-library/dom",
-        "@testing-library/jest-dom",
-        "@testing-library/react",
-        "@types/d3-dsv",
-        "@types/d3-scale",
-        "@types/node",
-        "@types/react",
-        "@types/react-dom",
-    ],
     vite = vite.vite_binary,
-    deps = [
-        "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
-        "//:node_modules/vitest",
-    ],
-)
-
-# The charts' own packages (D3), for the tests that draw one.
-workspace_runtime_links(
-    name = "ui_charts_links",
-    src = "//packages/ui-charts:pkg",
-    exclude = [
-        "@ziyixi/ui-kit",
-        "d3-scale",
-    ],
 )
 
 # The built page in Chromium with the invented ledger (ui_check.json): axe, sideways scroll, errors (rule UI).

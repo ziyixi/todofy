@@ -25,6 +25,7 @@
  * only.
  */
 import { contentHashOf } from './content-hash.ts';
+import { within } from '@ziyixi/worker-kit/dependency';
 import {
   CONTINUE_MS,
   copyOnlyDue,
@@ -46,7 +47,7 @@ import {
   type CopyDeps,
   type SourceObject,
 } from './copy.ts';
-import { answered, limited } from './limits.ts';
+import { CALL_MS, limitedBucket, limitedCopies } from './limits.ts';
 
 /** The state's key in the object's key-value storage, beside COPY_KEY. */
 export const PULL_KEY = 'second_copy_pull';
@@ -118,7 +119,7 @@ function pullOf(deps: CopyDeps): { root: string; get: PullGet; bucket: R2Bucket 
     deps.source.bucket === undefined
   )
     return null;
-  return { root, get: (key) => answered(copies.get(key)), bucket: deps.source.bucket };
+  return { root, get: (key) => limitedCopies(copies).get(key), bucket: limitedBucket(deps.source.bucket) };
 }
 
 function newState(now: number): PullState {
@@ -230,7 +231,7 @@ async function fetchObject(get: PullGet, key: string, bytes: number | null): Pro
     await answer.body.cancel();
     return bytes === null ? 'manifest_invalid' : 'part_mismatch';
   }
-  const data = new Uint8Array(await answered(new Response(answer.body).arrayBuffer()));
+  const data = new Uint8Array(await within('Storage', CALL_MS, new Response(answer.body).arrayBuffer()));
   if (data.byteLength !== size || (await contentHashOf(data)) !== metadata.content_hash)
     return bytes === null ? 'manifest_invalid' : 'part_mismatch';
   return data;
@@ -343,7 +344,7 @@ export async function runPull(deps: CopyDeps, now: number): Promise<{ stepped: b
   if (state.phase === 'failed') state.phase = 'pulling';
   try {
     if (state.phase === 'listing') {
-      const outcome = await listStep(state, limited(deps.copies), pull.root);
+      const outcome = await listStep(state, limitedCopies(deps.copies), pull.root);
       if (outcome === 'more') goOn(state, now);
       else if (outcome !== 'listed') end(state, outcome, now);
       else if (state.prefix === null) end(state, 'none', now);

@@ -26,6 +26,10 @@ this.backup = backupHost(ctx.storage, {
 - `app.toml` names `[plugins.backup]`, `[plugins.second_copy]` and `[plugins.status]`, the bucket, the copy's binding, the
   two operations and the platform capabilities.
 
+A call of the bucket is given up after 30 seconds and a call of Storage after two minutes, and the step is tried again,
+so neither holds the Alarm and what else the object does. An app that reads the bucket itself wraps it in
+`limitedBucket`.
+
 The job, the check and the copy take turns: the check and the copy wait while a job runs. All state is in the object, so
 no D1 backup holds it, and the keys are the ones the apps stored before, so an app that moves here goes on where its own
 code stopped. Home, Links, Mailsort, Model Router, Personal MCP, Tasks and Watch use it. An app's other operations share

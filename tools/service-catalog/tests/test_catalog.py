@@ -8,7 +8,6 @@ import dataclasses
 import functools
 import json
 import re
-import shutil
 import sys
 import tempfile
 import tomllib
@@ -16,6 +15,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
+
+import yaml
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
 import catalog
@@ -1253,7 +1254,7 @@ class CiJobsTests(unittest.TestCase):
 
     def test_a_release_job_passes_only_its_units_secrets_and_explains_its_permissions(self):
         """zizmor's secrets-inherit and undocumented-permissions: a job names each secret its unit's release reads (the
-        recipe's own, its action's inputs) and says what each permission is for."""
+        recipe's own, those of the unit's deploy wrappers) and says what each permission is for."""
         loaded = public()
         tasks = ci_jobs.deploy_job(loaded, "tasks", ["storage"], name="tasks deploy")
         self.assertNotIn("inherit", tasks)
@@ -1272,123 +1273,35 @@ class CiJobsTests(unittest.TestCase):
         self.assertNotIn("TODOFY_PRIVATE_SSH_KEY", tasks)
 
     def test_the_release_recipe_declares_each_secret_it_reads_and_the_jobs_pass_them(self):
-        """Every secret worker-release.yml reads is declared, and one read outside the units' own steps is one
-        release_secrets adds (RECIPE_SECRETS for every unit, HOME_SECRETS for Home): a new step that reads another
-        secret must add it there, or the units' jobs would not pass it."""
+        """Every secret worker-release.yml reads is declared, and the job of every unit a step runs for passes the ones
+        that step reads: a caller's secret that is not passed is empty there. The one step that writes the secrets
+        files reads every unit's (each wrapper refuses a missing one of its own)."""
         loaded = public()
-        text = (catalog.REPO / ".github/workflows/worker-release.yml").read_text()
+        path = catalog.REPO / ".github/workflows/worker-release.yml"
+        text = path.read_text()
         region = text.split("# BEGIN service-catalog release-secrets\n", 1)[1].split("# END", 1)[0]
-        steps = text.split("# BEGIN service-catalog release-steps\n", 1)[1].split("# END", 1)[0]
         read = set(re.findall(r"secrets\.([A-Z][A-Z0-9_]*)", text))
         self.assertEqual(set(re.findall(r"^      ([A-Z][A-Z0-9_]*):$", region, re.MULTILINE)), read)
-        outside = set(re.findall(r"secrets\.([A-Z][A-Z0-9_]*)", text.replace(steps, "").replace(region, "")))
-        self.assertEqual(outside, {*ci_jobs.RECIPE_SECRETS, *ci_jobs.HOME_SECRETS})
-        self.assertLessEqual(set(ci_jobs.RECIPE_SECRETS), set(ci_jobs.release_secrets(loaded, "tasks")))
+        released = ci_jobs.released_units(loaded)
+        passed = {unit: set(ci_jobs.release_secrets(loaded, unit)) for unit in released}
+        for job in yaml.safe_load(text)["jobs"].values():
+            for step in job["steps"]:
+                names = set(re.findall(r"secrets\.([A-Z][A-Z0-9_]*)", json.dumps(step)))
+                if "release.py secrets" in step.get("run", ""):
+                    everyones = {name for unit in released for name in ci_jobs.worker_secrets(loaded, unit)}
+                    self.assertEqual(names, everyones)
+                    continue
+                named = re.findall(r"inputs\.app == '([a-z0-9-]+)'", step.get("if", ""))
+                for unit in named or released:
+                    with self.subTest(step=step.get("name", step.get("uses")), unit=unit):
+                        self.assertLessEqual(names, passed[unit])
 
-    def test_the_release_recipe_passes_each_input_the_secret_of_its_name(self):
-        self.assertEqual(ci_jobs.release_input("required"), "${{ steps.preflight.outputs.required }}")
-        self.assertEqual(ci_jobs.release_input("cf-api-token"), "${{ secrets.CF_DEPLOY_TOKEN }}")
-        self.assertEqual(ci_jobs.release_input("demo-worker-secrets"), "${{ secrets.DEMO_WORKER_SECRETS }}")
-        self.assertEqual(ci_jobs.release_input("private-catalog-file"), "${{ runner.temp }}/private-catalog.json")
-
-    def test_a_release_action_must_take_required_and_lowercase_inputs(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            action = root / ".github/actions/release-demo/action.yml"
-            with self.assertRaisesRegex(catalog.CatalogError, "no action"):
-                ci_jobs.release_action(root, "demo")
-            action.parent.mkdir(parents=True)
-            for inputs in ("  token:\n    default: ''\n", "  required:\n  Bad_Name:\n"):
-                action.write_text("name: release-demo\ninputs:\n" + inputs + "runs:\n  using: composite\n")
-                with self.subTest(inputs=inputs), self.assertRaisesRegex(catalog.CatalogError, "inputs"):
-                    ci_jobs.release_action(root, "demo")
-            action.write_text(
-                "name: release-demo\ninputs:\n  cf-api-token:\n    default: ''\n  required:\n"
-                "outputs:\n  url:\n    value: x\nruns:\n  using: composite\n"
-            )
-            self.assertEqual(ci_jobs.release_action(root, "demo"), (["cf-api-token", "required"], True))
-
-    def test_a_unit_without_its_own_action_gets_the_standard_one(self):
-        """A new app's release needs no action written by hand: catalog.py writes the standard one from the app's files,
-        and regenerates an action whose first line says it wrote it; an action without that line stays as it is."""
-        # The apps' configurations, and what the action takes from each app's own directories.
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        root = Path(temporary.name)
-        loaded = dataclasses.replace(public(), root=root)
-        for manifest in catalog.REPO.glob("*/app.toml"):
-            (root / manifest.parent.name).mkdir()
-            shutil.copyfile(manifest, root / manifest.parent.name / "app.toml")
-        for config in loaded.worker_configs().values():
-            (root / config).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(catalog.REPO / config, root / config)
-        for path in (
-            *(f"{app}/worker/package.json" for app in ("links", "model-router", "newsletter-console", "watch")),
-            "website-relay/worker/package.json",
-            "website-relay/deploy/deploy-vars.mjs",
-            "links/deploy/deploy-vars.mjs",
-            "newsletter-console/deploy/deploy-vars.mjs",
-            "watch/deploy/deploy-vars.mjs",
-            "watch/web/package.json",
+    def test_a_unit_whose_wrapper_reads_an_unknown_secret_stops_the_generator(self):
+        with (
+            mock.patch.object(ci_jobs.release_unit, "github_secrets", side_effect=ci_jobs.release_unit.UnitError("no")),
+            self.assertRaisesRegex(catalog.CatalogError, "^no$"),
         ):
-            (root / path).parent.mkdir(parents=True, exist_ok=True)
-            (root / path).write_text(json.dumps({"name": "-".join(path.split("/")[:2])}))
-        text = ci_jobs.standard_action(loaded, "watch")
-        self.assertTrue(text.startswith(ci_jobs.GENERATED_ACTION + "\nname: release-watch\n"))
-        self.assertEqual(
-            ci_jobs.release_action(root, "watch", text),
-            (
-                [
-                    "cf-api-token",
-                    "dashboard-access-owner",
-                    "dashboard-access-owner-aliases",
-                    "required",
-                    "watch-worker-secrets",
-                ],
-                True,
-            ),
-        )
-        for line in (
-            "        filters: 'watch-worker... watch-web...'",
-            "        WATCH_ACCESS_OWNER: ${{ inputs.dashboard-access-owner }}",
-            "        WATCH_WORKER_SECRETS: ${{ inputs.watch-worker-secrets }}",
-            "        d1: 'false'",
-            "        assets: 'true'",
-            "        access-paths: /",
-        ):
-            self.assertIn("\n" + line + "\n", text)
-        # A Worker that borrows Home's identity takes Home's map; one whose Access application is not created yet
-        # has no Access answer to check.
-        console = ci_jobs.standard_action(dataclasses.replace(loaded, access=[]), "newsletter-console")
-        self.assertIn("\n        DASHBOARD_WORKER_SECRETS: ${{ inputs.dashboard-worker-secrets }}\n", console)
-        self.assertIn("\n        access-paths: ''\n", console)
-        # Nor one whose application is declared but "Infra apply" has not created it: no ACCESS_AUDIENCE recorded yet.
-        pending = {**loaded.configs, "watch": {**loaded.configs["watch"], "vars": {}}}
-        watch = ci_jobs.standard_action(dataclasses.replace(loaded, configs=pending), "watch")
-        self.assertIn("\n        access-paths: ''\n", watch)
-        # A Worker without an owner login takes no identity, and one without a public host has no address to probe.
-        relay = ci_jobs.standard_action(loaded, "website-relay")
-        self.assertEqual(
-            ci_jobs.release_action(root, "website-relay", relay),
-            (["cf-api-token", "required", "website-relay-worker-secrets"], False),
-        )
-        self.assertNotIn("ACCESS_OWNER", relay)
-        self.assertIn("\n        host: ''\n        access-issuer: ''\n", relay)
-        for unit, reason in (
-            ("todofy", "one Worker"),
-            # Its wrapper is not among the files copied above.
-            ("model-router", "deploy/deploy-vars.mjs"),
-            ("links", "whole-host"),
-        ):
-            with self.subTest(unit=unit), self.assertRaisesRegex(catalog.CatalogError, reason + ".*needs its own"):
-                ci_jobs.standard_action(loaded, unit)
-        self.assertEqual(ci_jobs.standard_units(loaded), ci_jobs.released_units(loaded))
-        kept, written = root / ci_jobs.action_path("watch"), root / ci_jobs.action_path("tasks")
-        for path, first in ((kept, "name: release-watch"), (written, ci_jobs.GENERATED_ACTION)):
-            path.parent.mkdir(parents=True)
-            path.write_text(first + "\n")
-        self.assertNotIn("watch", ci_jobs.standard_units(loaded))
-        self.assertIn("tasks", ci_jobs.standard_units(loaded))
+            ci_jobs.worker_secrets(public(), "tasks")
 
     def test_the_registration_lists_name_each_app(self):
         """The workspace, audit roots and tests' data list every app's directory, and the Flux releases the VPS

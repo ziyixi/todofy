@@ -170,8 +170,8 @@ afterwards.
    - Set the `tasks` entry of `[d1_databases]` in `config/resources.toml` to the new id, run
      `python3 tools/cloud-config/generate.py` (it rewrites `tasks/wrangler.toml`) and commit without pushing.
      The committed `database_name` stays `tasks`, because wrangler binds the database by its id.
-   - From a clean checkout of that commit, deploy Tasks once by hand as `.github/actions/release-tasks` does,
-     but without `--secrets-file`, so the Worker keeps its secrets:
+   - From a clean checkout of that commit, deploy Tasks once by hand as `tools/cloud-release/release.py`
+     does, but without `--secrets-file`, so the Worker keeps its secrets:
      ```sh
      pnpm install --frozen-lockfile --ignore-scripts
      source_sha=$(git rev-parse HEAD)

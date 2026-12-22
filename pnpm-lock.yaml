@@ -1092,6 +1092,9 @@ importers:
       '@ziyixi/worker-jobs':
         specifier: workspace:*
         version: link:../../packages/worker-jobs
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -1370,6 +1373,10 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16))
 
   packages/backup-copy:
+    dependencies:
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -2151,6 +2158,9 @@ importers:
 
   storage/worker:
     dependencies:
+      '@ziyixi/backup-copy':
+        specifier: workspace:*
+        version: link:../../packages/backup-copy
       '@ziyixi/backup-kit':
         specifier: workspace:*
         version: link:../../packages/backup-kit
@@ -2172,6 +2182,9 @@ importers:
       '@ziyixi/worker-jobs':
         specifier: workspace:*
         version: link:../../packages/worker-jobs
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'

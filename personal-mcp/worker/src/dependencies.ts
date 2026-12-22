@@ -1,14 +1,13 @@
 /**
- * How long the store waits for what it calls (docs/service-kit.md): app.toml's `[[dependencies]]`, and the backup bucket.
- * One that never answers would hold a tool's call, or the object's alarm and with it every delivery, check and backup,
+ * How long the store waits for what it calls (docs/service-kit.md): the limits of app.toml's `[[dependencies]]`. One
+ * that never answers would hold a tool's call, or the object's alarm and with it every delivery, check and backup,
  * until the platform ends it. A write may still have been done: its tool says so, and the same request_id asks again.
  */
 import { limited } from '@ziyixi/worker-kit/dependency';
 import type { Env } from './env.ts';
 
-/** Milliseconds one call of a binding may take. BACKUP_COPIES has its limit from @ziyixi/backup-copy. */
+/** Milliseconds one call of a binding may take. The backup's two have theirs from the plugin. */
 export const WAIT_MS: Readonly<Record<string, number>> = {
-  BACKUPS: 30_000,
   GRAPH: 30_000,
   GRAPH_REVIEW: 30_000,
   HOME: 30_000,

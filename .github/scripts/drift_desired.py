@@ -52,6 +52,7 @@ VERSION = 1
 # Shared public inventory, validated by the catalog and independent Wrangler tests.
 sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
 from catalog import Catalog, load_catalog  # noqa: E402
+from release_unit import wrapper_inputs  # noqa: E402
 
 WORKERS = load_catalog(REPO).worker_configs()
 
@@ -190,10 +191,7 @@ def _placeholder(name: str) -> str:
 
 def markers(path: str) -> dict[str, list[str]]:
     """The wrapper's `deploy-vars-inputs <mode>: NAMES` lines, by mode."""
-    found: dict[str, list[str]] = {}
-    text = (REPO / path).read_text()
-    for mode, names in re.findall(r"^// deploy-vars-inputs (\w+): (.+)$", text, re.MULTILINE):
-        found.setdefault(mode, []).extend(names.split())
+    found = wrapper_inputs((REPO / path).read_text())
     if not found:
         raise GeneratorError(f"{path} has no deploy-vars-inputs header")
     return found

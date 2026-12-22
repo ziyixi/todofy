@@ -313,15 +313,26 @@ class WorkflowContract(unittest.TestCase):
             return set(re.findall(r"^      - name: (.+)$", repo_file(relative).read_text(), re.MULTILINE))
 
         release = steps(".github/workflows/worker-release.yml")
-        self.assertIn(metrics.HOME_RELEASE_STEP, release)
-        for name in self.job_names():
-            if metrics.WORKER_RELEASE_JOB.match(name):
-                app = name.split(" / ", 1)[1].removesuffix(" production release")
-                self.assertIn(f"Release {app}", release)
+        self.assertIn(metrics.RELEASE_STEP, release)
         private = steps(".github/workflows/private-check.yml")
         self.assertLessEqual({metrics.VERIFIED_SKIP_STEP, metrics.PRIVATE_TEST_STEP}, private)
         self.assertLessEqual(metrics.VERIFIED_SKIP_STEPS, private)
         self.assertIn("Install fixed Target Determinator", steps(".github/workflows/ci.yml"))
+
+    def test_a_release_job_read_from_github_still_says_whether_it_deployed(self):
+        for step in (metrics.RELEASE_STEP, "Release links"):
+            with self.subTest(step=step):
+                job = metrics.sanitize_job(
+                    {
+                        "name": "Links deploy / links production release",
+                        "steps": [
+                            {"name": "Set up Node", "conclusion": "success"},
+                            {"name": step, "conclusion": "success"},
+                        ],
+                    }
+                )
+                self.assertEqual(job["steps"], [{"name": step, "conclusion": "success"}])
+                self.assertTrue(metrics.uploaded(job))
 
     def test_the_lane_report_reads_jobs_and_lines_that_exist(self):
         ci = self.job_names()

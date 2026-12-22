@@ -87,9 +87,6 @@ export function uiProblem({ gzip, files }) {
   return null;
 }
 
-/** Raw and gzip bytes of every .js file directly in a UI's assets directory (an app's js-budget.mjs re-exports it). */
-export const jsSize = assetsJsSize;
-
 /** null when a UI's JavaScript fits the shared guard, else the problem. */
 export function jsBudgetProblem(size) {
   const problem = uiProblem(size);

@@ -16,6 +16,9 @@ entry = "storage"
 role = "共享文件存储"
 position = 35
 
+[workers.release]
+access_paths = ["/", "/api/v1/settings", "/api/dropbox/callback", "/api/storage/v1/other"]
+
 [[entries]]
 id = "storage"
 name = "存储"

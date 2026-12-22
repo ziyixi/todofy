@@ -4,9 +4,6 @@ load("//tools/service-kit:web.bzl", "web_sources")
 package(default_visibility = ["//recall:__subpackages__"])
 
 web_sources(
-    kits = [
-        "owner-client",
-    ],
     protos = [
         "//proto/common/errors/v1:ts",
         "//proto/recall/ingest/v1:ts",

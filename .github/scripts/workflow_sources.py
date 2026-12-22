@@ -1,9 +1,8 @@
 """Read local composite steps for the repository's existing workflow safety tests.
 
-This is a test reader, not a workflow generator. Only explicit local action calls, scalar inputs, steps a composite
-selects by literal inputs and exact app selectors are expanded. Native job gates, permissions and concurrency remain in
-the real workflow and are tested separately, with `evaluate` and `job_condition` below: an evaluator of the GitHub
-expressions those gates use, with GitHub's semantics.
+This is a test reader, not a workflow generator. Only explicit local action calls, scalar inputs and exact app selectors
+are expanded. Native job gates, permissions and concurrency remain in the real workflow and are tested separately, with
+`evaluate` and `job_condition` below: an evaluator of the GitHub expressions those gates use, with GitHub's semantics.
 """
 
 import functools
@@ -36,29 +35,6 @@ def steps(body: str) -> list[str]:
     return ["      - " + part for part in re.split(r"^      - ", body, flags=re.MULTILINE)[1:]]
 
 
-def select_by_literal_inputs(children: list[str], values: dict[str, str], action: str) -> list[str]:
-    """Keep or drop the steps a composite selects by literal inputs (`if: inputs.<name> == 'value'`, joined
-    with &&), as Actions does for this call. A condition on any other value stays for the caller's guard."""
-    term = r"inputs\.([a-z0-9-]+) ([!=]=) '([^']*)'"
-    selected = []
-    for child in children:
-        condition = re.search(r"^        if: (.+)\n", child, re.MULTILINE)
-        if condition is None or not re.fullmatch(term + r"(?: && " + term + r")*", condition.group(1)):
-            selected.append(child)
-            continue
-        comparisons = re.findall(term, condition.group(1))
-        for name, _, _ in comparisons:
-            if name not in values:
-                raise ValueError(f"Unresolved action input: {action} / {name}")
-        if any("${{" in values[name] for name, _, _ in comparisons):
-            selected.append(child)
-        elif all(
-            (values[name].strip("'\"") == expected) == (operator == "==") for name, operator, expected in comparisons
-        ):
-            selected.append(child.replace(condition.group(0), "", 1))
-    return selected
-
-
 def _input_substitution(values: dict[str, str], action: str) -> Callable[[re.Match[str]], str]:
     """re.sub's replacement for an action's input expression: the composite call's value, or an error naming it."""
 
@@ -87,13 +63,7 @@ def expand_actions(block: str, root: Path = ROOT) -> str:
         inner = action.split("  steps:\n", 1)[1]
         inner = "\n".join("  " + line if line else line for line in inner.splitlines()) + "\n"
         substitute = _input_substitution(values, call.group(1))
-        inner = re.sub(r"\$\{\{ fromJSON\(inputs\.([a-z0-9-]+)\) \}\}", substitute, inner)
         inner = re.sub(r"\$\{\{ inputs\.([a-z0-9-]+) \}\}", substitute, inner)
-        inner = "".join(select_by_literal_inputs(steps(inner), values, call.group(1)))
-        # The release action's guard is a bare expression; other inputs are full expressions.
-        if "inputs.required" in inner:
-            required = values["required"]
-            inner = inner.replace("inputs.required", required.removeprefix("${{ ").removesuffix(" }}"))
         guard = re.search(r"^        if: (.+)$", step, re.MULTILINE)
         if guard:
             # The shared installer has no per-step guard; its composite call supplies it.
@@ -110,38 +80,34 @@ def expand_actions(block: str, root: Path = ROOT) -> str:
     return header + "    steps:\n" + "".join(expanded)
 
 
+RELEASE_RECIPE = "./.github/workflows/worker-release.yml"
+
+
+def release_apps() -> list[str]:
+    """The applications whose Workers the Deploy workflow releases, each with one call of the shared recipe."""
+    calls = workflow_data(ROOT / ".github/workflows/deploy.yml")["jobs"].values()
+    return [
+        call["with"]["app"]
+        for call in calls
+        if call.get("uses") == RELEASE_RECIPE and call["with"].get("check_only") != "true"
+    ]
+
+
 def release_jobs() -> dict[str, str]:
-    """One concrete view per app, for the existing app-specific safety assertions."""
-    block = jobs((ROOT / ".github/workflows/worker-release.yml").read_text())["release"]
-    header, body = block.split("    steps:\n", 1)
-    calls = steps(body)
+    """The shared recipe as each application's job runs it: without the few steps that another application has."""
+    header, body = jobs((ROOT / ".github/workflows/worker-release.yml").read_text())["release"].split("    steps:\n", 1)
+    own = re.compile(r"^        if: (?:always\(\) && )?inputs\.app == '([a-z-]+)'(?: && .+)?$", re.MULTILINE)
     result = {}
-    for call in calls:
-        app_match = re.search(r"uses: \./\.github/actions/release-([a-z-]+)", call)
-        if not app_match:
-            continue
-        app = app_match.group(1)
+    for app in release_apps():
         selected = []
-        for step in calls:
-            if ".github/actions/release-" in step and step != call:
+        for step in steps(body):
+            only = own.search(step)
+            if only and only.group(1) != app:
                 continue
-            target = re.search(
-                r"^        if: (?:always\(\) && )?inputs.app == '([a-z-]+)'(?: && .+)?$", step, re.MULTILINE
-            )
-            if target and target.group(1) != app:
-                continue
-            if target:
-                step = step.replace(f"inputs.app == '{app}' && ", "", 1)
-                step = step.replace(f"always() && inputs.app == '{app}'", "always()", 1)
-            selected.append(step)
-        concrete = header.replace("${{ inputs.app }}", app)
-        concrete = re.sub(
-            r"^      url: .*",
-            "      url: ${{ steps.config.outputs.url }}",
-            concrete,
-            flags=re.MULTILINE,
-        )
-        result[app + "-deploy"] = expand_actions(concrete + "    steps:\n" + "".join(selected))
+            step = step.replace(f"inputs.app == '{app}' && ", "", 1)
+            selected.append(step.replace(f"always() && inputs.app == '{app}'", "always()", 1))
+        concrete = header.replace("${{ inputs.app }}", app) + "    steps:\n" + "".join(selected)
+        result[app + "-deploy"] = expand_actions(concrete)
     return result
 
 

@@ -1,13 +1,14 @@
 """The root package of an app's Vite web UI (<app>/web): its proto link, bundle, type check, lint and suites.
 
-One call replaces the ~200 lines every web root used to repeat. The npm packages and labels an app passes reach the
-bundle, the type check and the lint together, so an import cannot be missing from one of them.
+The npm packages come from the UI's package.json and the proto libraries from its sources (web_sources), so the bundle,
+the type check, the lint and the tests all have what an import needs.
 """
 
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
+load("@npm//:defs.bzl", "npm_link_targets")
 load("//proto/bazel:ts_package.bzl", "proto_package")
-load("//tools/bazel:js.bzl", "vite_bundle", "workspace_package_link")
+load("//tools/bazel:js.bzl", "vite_bundle", "workspace_package_link", "workspace_runtime_links")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "eslint_test")
 
@@ -21,54 +22,62 @@ _WEB_TSCONFIGS = [
 ]
 _WEB_TSCONFIG_FILES = "//tools/config:web_tsconfig_files"
 
-# The workspace stylesheets every web UI bundles, besides Vite and Vitest.
-_COMMON_NPM = [
-    "@ziyixi/ui-shell",
-    "@ziyixi/ui-tokens",
+# The development packages the bundle runs with; the others are for the type check, the lint and the tests.
+_BUILD_NPM = [
+    "@vitejs/plugin-react",
     "vite",
     "vitest",
 ]
 
+# Workspace packages that import `@ziyixi/proto`: each is copied next to the app, so the proto it imports is the app's.
+_PROTO_KITS = ["owner-client", "planning-ui"]
+
+def web_npm(app):
+    """What `<app>/web/package.json` names, by package: the labels, the ones it ships with, and the `kits` among them.
+
+    A kit and `@ziyixi/proto` are in no list: the app links its own copy of each.
+    """
+    web = app + "/web"
+    linked = {}
+    for dev in [True, False]:
+        targets = npm_link_targets(package = web, dev = dev)
+        linked[dev] = {target.split(":node_modules/")[1]: target for target in targets}
+    own = ["@ziyixi/proto"] + ["@ziyixi/" + kit for kit in _PROTO_KITS]
+    every = linked[True] | linked[False]
+    return struct(
+        all = {name: target for name, target in every.items() if name not in own},
+        kits = [kit for kit in _PROTO_KITS if "@ziyixi/" + kit in every],
+        runtime = {name: target for name, target in linked[False].items() if name not in own},
+    )
+
 def web_package(
-        app,
         vite,
-        protos,
-        npm = [],
-        types_npm = ["@types/node"],
         deps = [],
         bundle_deps = [],
-        kits = [],
-        postbuild = None,
         out_dir = "dist",
-        scripts = True,
-        script_tests = False,
+        links_elsewhere = False,
         resolve_json_module = True,
         compiler_options = {}):
     """Declare the shared targets of `<app>/web`.
 
     Args:
-      app: the app's directory, e.g. "mailsort".
       vite: the package's `vite.vite_binary` (from its own `@npm//<app>/web:vite/package_json.bzl`).
-      protos: the proto libraries of `:bundle_proto` besides its `src:lib`.
-      npm: npm packages the UI imports, besides the common ones; in the bundle, the type check and the lint.
-      types_npm: npm packages only the type check and the lint read (type declarations, testing libraries).
       deps: other inputs of the type check and the lint (fixtures, the Worker's declarations the UI imports).
       bundle_deps: inputs the bundle needs too (generated navigation); also in the type check and the lint.
-      kits: workspace packages under //packages that import `@ziyixi/proto` (`owner-client`): each is copied next to
-        the app as `:<kit>_bundle_link`, so the proto it imports is the app's own; in the bundle, the type check and
-        the lint.
-      postbuild: the `scripts` file the bundle runs on its output (budget and finishing checks).
       out_dir: the bundle's output directory.
-      scripts: whether `<app>/web/scripts` exists (its build checks, lint sources and audit files).
-      script_tests: whether `<app>/web/scripts` has tests (its `unit_tests` and `check`).
+      links_elsewhere: whether its pages link to other sites; without it an absolute address in a script fails the build.
       resolve_json_module: the tsconfig's resolveJsonModule, None when it leaves it unset (the type check must match).
       compiler_options: compiler options of the type check beyond noEmit (e.g. `paths`).
     """
+    app = native.package_name().split("/")[0]
     web = "//" + app + "/web"
     lib = web + "/src:lib"
-    common = [":node_modules/" + name for name in _COMMON_NPM + npm]
-    types = [":node_modules/" + name for name in types_npm]
-    build_checks = [web + "/scripts:build_checks"] if scripts else []
+    npm = web_npm(app)
+    common = [target for name, target in npm.all.items() if name in npm.runtime or name in _BUILD_NPM]
+    types = [target for name, target in npm.all.items() if name not in npm.runtime and name not in _BUILD_NPM]
+    if "react" in npm.runtime:
+        # The shared packages' declarations read React's from the root.
+        types += ["//:node_modules/@types/react", "//:node_modules/@types/react-dom", "//:node_modules/vitest"]
 
     native.exports_files(
         [
@@ -96,11 +105,20 @@ def web_package(
         ),
     )
 
-    for kit in kits:
-        workspace_package_link(name = kit.replace("-", "_") + "_bundle_link", src = "//packages/" + kit + ":pkg")
-    bundle_deps = bundle_deps + [":" + kit.replace("-", "_") + "_bundle_link" for kit in kits]
+    if "@ziyixi/ui-charts" in npm.runtime:
+        # The charts' own packages (D3), for the tests that draw one.
+        workspace_runtime_links(
+            name = "ui_charts_links",
+            src = "//packages/ui-charts:pkg",
+            exclude = npm.runtime.keys(),
+        )
 
-    proto_package(name = "bundle_proto", deps = [lib] + protos)
+    for kit in npm.kits:
+        workspace_package_link(name = kit.replace("-", "_") + "_bundle_link", src = "//packages/" + kit + ":pkg")
+    bundle_deps = bundle_deps + [":" + kit.replace("-", "_") + "_bundle_link" for kit in npm.kits]
+
+    # The proto libraries are the ones the sources name (web_sources).
+    proto_package(name = "bundle_proto", deps = [lib])
     workspace_package_link(
         name = "bundle_proto_link",
         src = ":bundle_proto",
@@ -110,15 +128,17 @@ def web_package(
     vite(name = "vite")
     vite_bundle(
         name = "bundle",
+        # Its size, and that it asks no other origin for anything.
+        dist_check = "//tools/bundle-size:finish-dist.mjs",
+        links_elsewhere = links_elsewhere,
         out_dir = out_dir,
-        postbuild = postbuild,
         tool = ":vite",
         deps = [
             ":application_sources",
             ":bundle_proto_link",
             ":tsconfig.json",
             _WEB_TSCONFIG_FILES,
-        ] + common + bundle_deps + build_checks + [lib],
+        ] + common + bundle_deps + ["//tools/bundle-size:finish_dist", lib],
     )
 
     ts_config(name = "web_config", src = ":tsconfig.json", deps = _WEB_TSCONFIGS)
@@ -146,13 +166,11 @@ def web_package(
         data = [
             ":application_sources",
             ":bundle_proto_link",
-            ":node_modules/jsdom",
-            ":node_modules/typescript",
             ":package.json",
             ":tsconfig.json",
             _WEB_TSCONFIG_FILES,
-        ] + common + types + deps + bundle_deps + build_checks,
-        sources = [web + "/src:lint_sources"] + ([web + "/scripts:lint_sources"] if scripts else []) + native.glob(
+        ] + common + types + deps + bundle_deps,
+        sources = [web + "/src:lint_sources"] + native.glob(
             [
                 "test/**/*.ts",
                 "test/**/*.mts",
@@ -162,26 +180,18 @@ def web_package(
             allow_empty = True,
         ),
     )
-    checks = [":lint", ":typecheck_project_typecheck_test", ":ui_check"]
-
-    script_suites = [web + "/scripts"] if script_tests else []
     native.test_suite(name = "typecheck_tests", tests = [":typecheck_project_typecheck_test"])
     native.test_suite(
         name = "check",
-        tests = checks + [suite + ":check" for suite in script_suites] + [web + "/src:check"],
+        tests = [":lint", ":typecheck_project_typecheck_test", ":ui_check", web + "/src:check"],
     )
-    native.test_suite(
-        name = "unit_tests",
-        tags = ["unit"],
-        tests = [suite + ":unit_tests" for suite in script_suites] + [web + "/src:unit_tests"],
-    )
+    native.test_suite(name = "unit_tests", tags = ["unit"], tests = [web + "/src:unit_tests"])
 
     source_audit_files(
         patterns = [
             "*",
             "public/**",
-            "scripts/**",
             "src/**",
         ],
-        deps = ([web + "/scripts:source_audit_files"] if scripts else []) + [web + "/src:source_audit_files"],
+        deps = [web + "/src:source_audit_files"],
     )

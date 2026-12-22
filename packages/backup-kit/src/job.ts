@@ -21,6 +21,7 @@
  * The job's state lives in the object's KV under `backup`, with the field names the apps always stored, so a job that
  * runs across a release goes on. Logs carry keys, counts and codes only, never row content.
  */
+import { limitedBucket } from '@ziyixi/backup-copy';
 import { drillRecord, provenBackup } from './drill.ts';
 import { type CheckedPart, type Families, MANIFEST, sha256Hex } from './verify.ts';
 
@@ -523,8 +524,9 @@ export function backupJob<J extends JobBase>(source: BackupSource<J>): BackupJob
       if (job?.manual !== runId) return null;
       return source.planned(job) ? 'running' : 'queued';
     },
-    async runBackup(storage, bucket, now, ended) {
-      if (!bucket) return;
+    async runBackup(storage, bound, now, ended) {
+      if (!bound) return;
+      const bucket = limitedBucket(bound);
       const manual = read(storage);
       if (manual?.job?.manual !== undefined) {
         const { job } = manual;

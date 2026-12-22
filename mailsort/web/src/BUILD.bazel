@@ -4,9 +4,6 @@ load("//tools/service-kit:web.bzl", "web_sources")
 package(default_visibility = ["//mailsort:__subpackages__"])
 
 web_sources(
-    kits = [
-        "owner-client",
-    ],
     protos = [
         "//proto/common/errors/v1:ts",
         "//proto/mailsort/ui/v2:ts",

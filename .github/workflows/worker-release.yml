@@ -116,9 +116,7 @@ jobs:
     timeout-minutes: 15
     environment:
       name: production
-      # BEGIN service-catalog release-url
-      url: ${{ steps.mail_hero.outputs.url || steps.todofy.outputs.url || steps.dashboard.outputs.url || steps.links.outputs.url || steps.watch.outputs.url || steps.fleet.outputs.url || steps.mailsort.outputs.url || steps.recall.outputs.url || steps.tasks.outputs.url || steps.personal_mcp.outputs.url || steps.model_router.outputs.url || steps.newsletter_console.outputs.url || steps.storage.outputs.url || steps.ui.outputs.url || steps.money.outputs.url || steps.traces.outputs.url || steps.books.outputs.url }}
-      # END service-catalog release-url
+      url: ${{ steps.plan.outputs.url }}
     concurrency:
       group: ${{ inputs.app }}-production
       cancel-in-progress: false
@@ -244,194 +242,88 @@ jobs:
         run: |
           python3 tools/cloud-release/control.py placeholders --app "$RELEASE_APP" --source-sha "$RELEASE_SOURCE" \
             --source-root .release-source
-      # Each unit's own release action (tools/service-catalog/ci_jobs.py: an input gets the secret of its name).
-      # BEGIN service-catalog release-steps
-      - name: Release mail-hero
-        id: mail_hero
-        if: inputs.app == 'mail-hero' && steps.preflight.outputs.required == 'true'
-        uses: ./.github/actions/release-mail-hero
+      # One release for every application (tools/cloud-release/release.py): what differs is read from the application's own
+      # files in the selected source (release_unit.py). The few steps below that name an application are the ones only it
+      # has.
+      - name: Read what this application's release takes
+        id: plan
+        if: steps.preflight.outputs.required == 'true'
+        env:
+          RELEASE_APP: ${{ inputs.app }}
+        run: python3 tools/cloud-release/release.py plan --app "$RELEASE_APP" --source-root .release-source
+      - name: Install the selected Node workspaces
+        if: steps.preflight.outputs.required == 'true'
+        uses: ./.github/actions/setup-workspace
         with:
-          required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
-          mail-hero-access-owner: ${{ secrets.MAIL_HERO_ACCESS_OWNER }}
-          mail-hero-access-owner-aliases: ${{ secrets.MAIL_HERO_ACCESS_OWNER_ALIASES }}
-          mail-hero-receive-address: ${{ secrets.MAIL_HERO_RECEIVE_ADDRESS }}
-          mail-hero-worker-secrets: ${{ secrets.MAIL_HERO_WORKER_SECRETS }}
-      - name: Release todofy
-        id: todofy
-        if: inputs.app == 'todofy' && steps.preflight.outputs.required == 'true'
-        uses: ./.github/actions/release-todofy
-        with:
-          required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
-          todofy-access-owner: ${{ secrets.TODOFY_ACCESS_OWNER }}
-          todofy-access-owner-aliases: ${{ secrets.TODOFY_ACCESS_OWNER_ALIASES }}
-          todofy-core-worker-secrets: ${{ secrets.TODOFY_CORE_WORKER_SECRETS }}
-          todofy-worker-secrets: ${{ secrets.TODOFY_WORKER_SECRETS }}
-      - name: Release dashboard
-        id: dashboard
+          root: .release-source
+          filters: ${{ steps.plan.outputs.filters }}
+      # A caller passes only its application's secrets, so the others are empty; each wrapper gets the ones it names.
+      - name: Write each Worker's secrets file
+        if: steps.preflight.outputs.required == 'true'
+        env:
+          RELEASE_APP: ${{ inputs.app }}
+          # BEGIN service-catalog release-secret-env
+          CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+          DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+          DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+          DASHBOARD_CF_ANALYTICS_TOKEN: ${{ secrets.DASHBOARD_CF_ANALYTICS_TOKEN }}
+          DASHBOARD_GITHUB_ACTIONS_TOKEN: ${{ secrets.DASHBOARD_GITHUB_ACTIONS_TOKEN }}
+          DASHBOARD_OPS_FIX_GRANT_KEY: ${{ secrets.DASHBOARD_OPS_FIX_GRANT_KEY }}
+          DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
+          FLEET_ACCESS_OWNER: ${{ secrets.FLEET_ACCESS_OWNER }}
+          FLEET_ACCESS_OWNER_ALIASES: ${{ secrets.FLEET_ACCESS_OWNER_ALIASES }}
+          FLEET_REPORT_HMAC_KEY: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
+          FLEET_REPORT_HMAC_KEY_PREVIOUS: ${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}
+          FLEET_WORKER_SECRETS: ${{ secrets.FLEET_WORKER_SECRETS }}
+          LINKS_WORKER_SECRETS: ${{ secrets.LINKS_WORKER_SECRETS }}
+          MAILSORT_WORKER_SECRETS: ${{ secrets.MAILSORT_WORKER_SECRETS }}
+          MAIL_HERO_ACCESS_OWNER: ${{ secrets.MAIL_HERO_ACCESS_OWNER }}
+          MAIL_HERO_ACCESS_OWNER_ALIASES: ${{ secrets.MAIL_HERO_ACCESS_OWNER_ALIASES }}
+          MAIL_HERO_RECEIVE_ADDRESS: ${{ secrets.MAIL_HERO_RECEIVE_ADDRESS }}
+          MAIL_HERO_WORKER_SECRETS: ${{ secrets.MAIL_HERO_WORKER_SECRETS }}
+          MODEL_ROUTER_WORKER_SECRETS: ${{ secrets.MODEL_ROUTER_WORKER_SECRETS }}
+          PERSONAL_MCP_WORKER_SECRETS: ${{ secrets.PERSONAL_MCP_WORKER_SECRETS }}
+          RECALL_WORKER_SECRETS: ${{ secrets.RECALL_WORKER_SECRETS }}
+          TASKS_WORKER_SECRETS: ${{ secrets.TASKS_WORKER_SECRETS }}
+          TODOFY_ACCESS_OWNER: ${{ secrets.TODOFY_ACCESS_OWNER }}
+          TODOFY_ACCESS_OWNER_ALIASES: ${{ secrets.TODOFY_ACCESS_OWNER_ALIASES }}
+          TODOFY_CORE_WORKER_SECRETS: ${{ secrets.TODOFY_CORE_WORKER_SECRETS }}
+          TODOFY_WORKER_SECRETS: ${{ secrets.TODOFY_WORKER_SECRETS }}
+          WATCH_WORKER_SECRETS: ${{ secrets.WATCH_WORKER_SECRETS }}
+          WEBSITE_RELAY_WORKER_SECRETS: ${{ secrets.WEBSITE_RELAY_WORKER_SECRETS }}
+          # END service-catalog release-secret-env
+        run: python3 tools/cloud-release/release.py secrets --app "$RELEASE_APP" --source-root .release-source
+      # Home's own parsePrivateCatalog, bundled into the checked archive: a value the Worker would refuse fails here,
+      # before the deploy (dashboard/deploy/private-catalog.mjs).
+      - name: Validate and attach Home's private registration
         if: inputs.app == 'dashboard' && steps.preflight.outputs.required == 'true'
-        uses: ./.github/actions/release-dashboard
-        with:
-          required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
-          dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
-          dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
-          dashboard-cf-analytics-token: ${{ secrets.DASHBOARD_CF_ANALYTICS_TOKEN }}
-          dashboard-github-actions-token: ${{ secrets.DASHBOARD_GITHUB_ACTIONS_TOKEN }}
-          dashboard-ops-fix-grant-key: ${{ secrets.DASHBOARD_OPS_FIX_GRANT_KEY }}
-          dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
-          private-catalog-file: ${{ runner.temp }}/private-catalog.json
-      - name: Release links
-        id: links
-        if: inputs.app == 'links' && steps.preflight.outputs.required == 'true'
-        uses: ./.github/actions/release-links
-        with:
-          required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
-          dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
-          dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
-          links-worker-secrets: ${{ secrets.LINKS_WORKER_SECRETS }}
-      - name: Release watch
-        id: watch
-        if: inputs.app == 'watch' && steps.preflight.outputs.required == 'true'
-        uses: ./.github/actions/release-watch
-        with:
-          required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
-          dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
-          dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
-          watch-worker-secrets: ${{ secrets.WATCH_WORKER_SECRETS }}
-      - name: Release website-relay
-        id: website_relay
-        if: inputs.app == 'website-relay' && steps.preflight.outputs.required == 'true'
-        uses: ./.github/actions/release-website-relay
-        with:
-          required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
-          website-relay-worker-secrets: ${{ secrets.WEBSITE_RELAY_WORKER_SECRETS }}
-      - name: Release fleet
-        id: fleet
-        if: inputs.app == 'fleet' && steps.preflight.outputs.required == 'true'
-        uses: ./.github/actions/release-fleet
-        with:
-          required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
-          fleet-access-owner: ${{ secrets.FLEET_ACCESS_OWNER }}
-          fleet-access-owner-aliases: ${{ secrets.FLEET_ACCESS_OWNER_ALIASES }}
-          fleet-report-hmac-key: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
-          fleet-report-hmac-key-previous: ${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}
-          fleet-worker-secrets: ${{ secrets.FLEET_WORKER_SECRETS }}
-      - name: Release mailsort
-        id: mailsort
-        if: inputs.app == 'mailsort' && steps.preflight.outputs.required == 'true'
-        uses: ./.github/actions/release-mailsort
-        with:
-          required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
-          dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
-          dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
-          mailsort-worker-secrets: ${{ secrets.MAILSORT_WORKER_SECRETS }}
-      - name: Release recall
-        id: recall
-        if: inputs.app == 'recall' && steps.preflight.outputs.required == 'true'
-        uses: ./.github/actions/release-recall
-        with:
-          required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
-          dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
-          dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
-          recall-worker-secrets: ${{ secrets.RECALL_WORKER_SECRETS }}
-      - name: Release tasks
-        id: tasks
-        if: inputs.app == 'tasks' && steps.preflight.outputs.required == 'true'
-        uses: ./.github/actions/release-tasks
-        with:
-          required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
-          tasks-worker-secrets: ${{ secrets.TASKS_WORKER_SECRETS }}
-      - name: Release personal-mcp
-        id: personal_mcp
-        if: inputs.app == 'personal-mcp' && steps.preflight.outputs.required == 'true'
-        uses: ./.github/actions/release-personal-mcp
-        with:
-          required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
-          dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
-          dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
-          personal-mcp-worker-secrets: ${{ secrets.PERSONAL_MCP_WORKER_SECRETS }}
-      - name: Release model-router
-        id: model_router
-        if: inputs.app == 'model-router' && steps.preflight.outputs.required == 'true'
-        uses: ./.github/actions/release-model-router
-        with:
-          required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
-          model-router-worker-secrets: ${{ secrets.MODEL_ROUTER_WORKER_SECRETS }}
-      - name: Release newsletter-console
-        id: newsletter_console
-        if: inputs.app == 'newsletter-console' && steps.preflight.outputs.required == 'true'
-        uses: ./.github/actions/release-newsletter-console
-        with:
-          required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
-          dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
-          dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
-          dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
-      - name: Release storage
-        id: storage
-        if: inputs.app == 'storage' && steps.preflight.outputs.required == 'true'
-        uses: ./.github/actions/release-storage
-        with:
-          required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
-          dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
-          dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
-          dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
-          fleet-report-hmac-key: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
-          fleet-report-hmac-key-previous: ${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}
-      - name: Release ui
-        id: ui
-        if: inputs.app == 'ui' && steps.preflight.outputs.required == 'true'
-        uses: ./.github/actions/release-ui
-        with:
-          required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
-          dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
-          dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
-          dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
-      - name: Release money
-        id: money
-        if: inputs.app == 'money' && steps.preflight.outputs.required == 'true'
-        uses: ./.github/actions/release-money
-        with:
-          required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
-          dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
-          dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
-          dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
-      - name: Release traces
-        id: traces
+        working-directory: .release-source/dashboard
+        run: node .compiled/tools/private-catalog.mjs "$RUNNER_TEMP/home-secrets.json" "$RUNNER_TEMP/private-catalog.json"
+      - name: Deploy each Worker and read it back
+        if: steps.preflight.outputs.required == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+          RELEASE_APP: ${{ inputs.app }}
+        run: python3 tools/cloud-release/release.py deploy --app "$RELEASE_APP" --source-root .release-source
+      - name: Remove the secrets files
+        if: always() && steps.preflight.outputs.required == 'true'
+        run: rm -f "$RUNNER_TEMP"/*-secrets.json
+      - name: Check the public address
+        if: steps.preflight.outputs.required == 'true'
+        env:
+          RELEASE_APP: ${{ inputs.app }}
+        run: python3 tools/cloud-release/release.py check --app "$RELEASE_APP" --source-root .release-source
+      # The account's Observability destination, which every Worker's [observability.traces] names. A deploy token without
+      # the permission is a warning, not a failed release (tools/cloud-config/trace-export.mjs).
+      - name: Register the trace store as the Workers' export destination
         if: inputs.app == 'traces' && steps.preflight.outputs.required == 'true'
-        uses: ./.github/actions/release-traces
-        with:
-          required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
-          fleet-report-hmac-key: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
-          fleet-report-hmac-key-previous: ${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}
-      - name: Release books
-        id: books
-        if: inputs.app == 'books' && steps.preflight.outputs.required == 'true'
-        uses: ./.github/actions/release-books
-        with:
-          required: ${{ steps.preflight.outputs.required }}
-          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
-          dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
-          dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
-          dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
-          fleet-report-hmac-key: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
-          fleet-report-hmac-key-previous: ${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}
-      # END service-catalog release-steps
+        working-directory: .release-source
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+          FLEET_REPORT_HMAC_KEY: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
+          ACCOUNT_ID: ${{ steps.plan.outputs.account }}
+          PUBLIC_HOST: ${{ steps.plan.outputs.host }}
+        run: node tools/cloud-config/trace-export.mjs register --account "$ACCOUNT_ID" --host "$PUBLIC_HOST"
       - name: Require Model Router owner connections before releasing callers
         if: inputs.app == 'model-router' && steps.source.outputs.superseded != 'true'
         working-directory: .release-source
@@ -457,7 +349,7 @@ jobs:
         working-directory: .
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
-        run: python3 tools/cloud-release/worker_rollback.py rollback --ledger "$RUNNER_TEMP/released-workers.tsv" --root .release-source
+        run: python3 tools/cloud-release/worker_rollback.py --ledger "$RUNNER_TEMP/released-workers.tsv" --root .release-source
       - name: Remove the generated private registration
         if: always() && inputs.app == 'dashboard'
         run: rm -f "$RUNNER_TEMP/private-catalog.json"

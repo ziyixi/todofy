@@ -5,7 +5,7 @@ free name), a Worker or a VPS service (`--target`), then:
 
 - new_app.py itself changes nothing outside the app's directory, before or after it runs the generators, so every
   other changed file is a generator's output, written from that directory alone;
-- its release (a Worker's action and job, a VPS service's image job, manifests and Flux release), Home's part of it and
+- its release (a Worker's job, a VPS service's image job, manifests and Flux release), Home's part of it and
   the registration lists name the app;
 - every check of those outputs passes (cloud-config, service catalog, inventory, rebuild plan, drift desired state,
   platform completeness).
@@ -30,11 +30,9 @@ NAMES = ("demo", "demo-2", "demo-3")
 # Outputs a new app must reach: if a generator stops writing one of them, the app would miss that platform feature.
 EXPECTED = {
     "cloudflare": (
-        ".github/actions/release-{app}/action.yml",
         ".github/workflows/ci.yml",
         ".github/workflows/deploy.yml",
         ".github/workflows/personal-cloud-reconcile.yml",
-        ".github/workflows/worker-release.yml",
         "AGENTS.md",
         "BUILD.bazel",
         "dashboard/worker/src/registry.ts",

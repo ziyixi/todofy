@@ -1,7 +1,8 @@
-/** The overview while the two apps beside mailsort fail: it answers in time, with what the others counted. */
+/** The overview while the two apps beside mailsort fail, with what the others counted, and the daily backup. */
 import { MailsortUiService } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
 import { MailService } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
 import { blackhole, expect, expectCall, onCall, reply, serviceTest } from '@ziyixi/service-test';
+import { backupFaults } from '@ziyixi/service-test/backup';
 import { mailbox } from './gmail.ts';
 
 const COUNTED = {
@@ -24,4 +25,9 @@ serviceTest('shows the overview without Todofy’s counts while Todofy is silent
   expect(Date.now() - asked).toBeLessThan(5000);
   expect(summary.intake).toMatchObject({ receivedCount: 3, deliveredCount: 2 });
   expect(summary.digest).toBeUndefined();
+});
+
+backupFaults({
+  others: mailbox,
+  fill: (service) => service.client(MailsortUiService).initializePriorities({ requestId: crypto.randomUUID() }),
 });

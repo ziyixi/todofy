@@ -32,7 +32,7 @@
  * newer backup exists (its retention deleted it) is left for the newer one. Logs carry prefixes, counts and codes only.
  */
 import { BLOCK_BYTES, contentHash, contentHashOf } from './content-hash.ts';
-import { limited } from './limits.ts';
+import { limitedBucket, limitedCopies } from './limits.ts';
 
 /** The state's key in the object's key-value storage. */
 export const COPY_KEY = 'second_copy';
@@ -621,7 +621,7 @@ export async function runCopyOnly(deps: CopyDeps, now: number, held = false): Pr
   if (job.next_at > now) return job.next_at;
   job.steps += 1;
   try {
-    const outcome = await copyStep(state, job, { ...deps, copies: limited(copies) }, bucket);
+    const outcome = await copyStep(state, job, { ...deps, copies: limitedCopies(copies) }, limitedBucket(bucket));
     job.errors = 0;
     if (outcome === 'more') job.next_at = now + CONTINUE_MS;
     else {

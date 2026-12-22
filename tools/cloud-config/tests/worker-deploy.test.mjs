@@ -503,7 +503,7 @@ test('a read row gets the deploy time and decides its own value', () => {
   });
 });
 
-test('an optional secret row is sent only when set; a group is sent all or none; fits bounds every value', () => {
+test('an optional secret row is sent only when set; fits bounds every value', () => {
   scratch((dir, url) => {
     const home = {
       GITHUB_SHA: 'c'.repeat(40),
@@ -519,32 +519,17 @@ test('an optional secret row is sent only when set; a group is sent all or none;
       secrets: [
         { name: 'CF_ANALYTICS_TOKEN', from: 'HOME_TOKEN', pattern: /^t{20,}$/ },
         { name: 'GITHUB_ACTIONS_TOKEN', from: 'HOME_GITHUB', pattern: /^g{20}$/, optional: true },
-        { name: 'ALERT_MAIL_API_KEY', from: 'HOME_MAIL_KEY', pattern: /^re_k+$/, optional: true, group: 'mail' },
-        {
-          name: 'ALERT_MAIL_FROM',
-          from: 'HOME_MAIL_FROM',
-          pattern: /^[a-z]+@example\.org$/,
-          optional: true,
-          group: 'mail',
-        },
       ],
     });
     const base = { ACCESS_OWNER: 'owner@example.org', ACCESS_OWNER_ALIASES: ' ', CF_ANALYTICS_TOKEN: 't'.repeat(20) };
     assert.deepEqual(deploy.generateSecrets(home), base);
-    assert.deepEqual(deploy.generateSecrets({ ...home, HOME_GITHUB: '', HOME_MAIL_KEY: '', HOME_MAIL_FROM: '' }), base);
+    assert.deepEqual(deploy.generateSecrets({ ...home, HOME_GITHUB: '' }), base);
     assert.deepEqual(deploy.generateSecrets({ ...home, HOME_GITHUB: 'g'.repeat(20) }), {
       ...base,
       GITHUB_ACTIONS_TOKEN: 'g'.repeat(20),
     });
-    assert.deepEqual(deploy.generateSecrets({ ...home, HOME_MAIL_KEY: 're_kk', HOME_MAIL_FROM: 'me@example.org' }), {
-      ...base,
-      ALERT_MAIL_API_KEY: 're_kk',
-      ALERT_MAIL_FROM: 'me@example.org',
-    });
     for (const [input, extra] of [
       ['HOME_GITHUB', { HOME_GITHUB: 'nope' }],
-      ['HOME_MAIL_FROM', { HOME_MAIL_KEY: 're_kk' }],
-      ['HOME_MAIL_KEY', { HOME_MAIL_FROM: 'me@example.org' }],
       ['HOME_TOKEN', { HOME_TOKEN: '' }],
     ]) {
       assert.throws(

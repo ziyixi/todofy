@@ -126,8 +126,8 @@ export const ALARM_IDLE_MS = 6 * HOUR;
 /** A woken alarm (an owner's write, a check request) runs this soon. */
 export const WAKE_MS = SECOND;
 /**
- * How long one call of a bucket is waited for. One that never answers would hold the alarm, and with it every check,
- * until the platform ends it 15 minutes later. A check goes on without its evidence; a backup's step is tried again.
+ * How long one call of the evidence bucket is waited for. One that never answers would hold the alarm, and with it every
+ * check, until the platform ends it 15 minutes later. A check goes on without its evidence.
  */
 export const BUCKET_WAIT_MS = 30 * SECOND;
 

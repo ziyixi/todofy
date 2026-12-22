@@ -13,7 +13,7 @@
  * operation queue does) names no operations: there is no ledger then, and it starts and reads a check with `startCheck`,
  * `checkProgress` and `lastCheck`.
  *
- * Its own module, because it needs @ziyixi/backup-copy, @ziyixi/ops-kit and the protos, and the rest of the kit nothing.
+ * Its own module, because it needs @ziyixi/ops-kit and the protos, and the rest of the kit neither.
  */
 import {
   copyDue,
