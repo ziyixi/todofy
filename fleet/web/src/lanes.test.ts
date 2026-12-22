@@ -21,6 +21,7 @@ const source = (over: Partial<LaneSource> = {}): LaneSource => ({
   openApp: nothing,
   openReleases: nothing,
   openHost: nothing,
+  openServices: nothing,
   ...over,
 });
 
@@ -30,10 +31,10 @@ describe('the lanes under the load', () => {
     expect(runs).toHaveLength(JOB_RUNS.length);
     expect(toRuns(undefined)).toEqual([]);
   });
-  it('gives each app a lane, and the backups of all apps one lane', () => {
+  it('gives each busy app a lane, the quiet ones one lane, and the backups of all apps one lane', () => {
     const lanes = serverLanes(source());
-    expect(lanes.map((lane) => lane.name)).toEqual(['Newsletter 引擎', '未归属应用', '平台运行时', '备份']);
-    const [app, , , backups] = lanes;
+    expect(lanes.map((lane) => lane.name)).toEqual(['Newsletter 引擎', '其余 2 个', '备份']);
+    const [app, , backups] = lanes;
     expect(app?.note).toBe('1/2 失败');
     // A failure is a diamond, whatever the app's colour.
     expect(app?.runs.filter((run) => run.shape === 'diamond')).toHaveLength(1);

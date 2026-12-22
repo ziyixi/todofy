@@ -1,7 +1,7 @@
 /** The server's first screen: the load and who was running on one time axis, where the memory goes, four figures. */
 import { useMemo, useState } from 'react';
-import { ring, timeline, type TimelineSeries } from '@ziyixi/ui-charts';
-import { Board, Chart, Facts, Panel, Steps } from '@ziyixi/ui-charts/react';
+import { ring, seriesColour, timeline, type TimelineSeries } from '@ziyixi/ui-charts';
+import { Board, Chart, Facts, Legend, Panel, Steps } from '@ziyixi/ui-charts/react';
 import { Segmented } from '@ziyixi/ui-kit';
 import type { FleetStatus } from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_wire';
 import type { HostReport } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
@@ -146,6 +146,13 @@ function factsOf({
   ];
 }
 
+/** The lines' colours, named above the chart where it is too narrow to name them at their ends. */
+const LINES = [
+  { name: 'CPU', colour: 1 },
+  { name: '内存', colour: seriesColour(1) },
+  { name: '磁盘', colour: 'neutral' },
+] as const;
+
 /** CPU, memory and the fullest filesystem as shares, so one scale carries all three. */
 function shareLines(grid: Grid, disk: string | undefined): TimelineSeries[] {
   const lines = [
@@ -171,6 +178,7 @@ function LoadChart({ data }: { data: ServerData }) {
       openApp: (key) => open({ kind: 'app', key }),
       openReleases: () => open({ kind: 'releases' }),
       openHost: () => open({ kind: 'host' }),
+      openServices: () => open({ kind: 'services' }),
     });
     const at = grid === null ? [] : moments(grid);
     const series = grid === null ? [] : shareLines(grid, fullest(values)?.role);
@@ -185,10 +193,17 @@ function LoadChart({ data }: { data: ServerData }) {
       to: now,
       zoom: true,
       lanes,
-      ...(series.length === 0 ? {} : { lines: { at, height: 170, max: 100, format, series, pick } }),
+      ...(series.length === 0 ? {} : { lines: { at, height: 176, max: 100, format, series, pick } }),
     });
   }, [view, apps, runs, grid, values, from, now, open]);
-  return <Chart drawing={drawing} />;
+  return (
+    <>
+      <div className="narrow-only">
+        <Legend items={LINES} />
+      </div>
+      <Chart drawing={drawing} />
+    </>
+  );
 }
 
 function MemoryRing({ data }: { data: ServerData }) {
@@ -210,12 +225,19 @@ function MemoryRing({ data }: { data: ServerData }) {
       label: '内存用在哪',
       parts: [...parts, { ...rest, pick: () => open({ kind: 'metric', metric: 'memory' }) }],
       dots: true,
+      columns: 2,
       centre: {
         value: `${String(Math.round((100 * use.used) / use.total))}%`,
         lines: [`已用 ${bytes(use.used)}`, `一共 ${bytes(use.total)}`],
       },
     });
   }, [values, apps, open]);
-  if (drawing !== null) return <Chart drawing={drawing} />;
+  if (drawing !== null) {
+    return (
+      <div className="stacked-ring">
+        <Chart drawing={drawing} />
+      </div>
+    );
+  }
   return <p className="muted">还没有每个应用的内存读数。报告里的总用量是 {percent(report.memory_used_percent)}。</p>;
 }

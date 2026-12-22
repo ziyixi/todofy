@@ -23,6 +23,7 @@ const WORDS: Readonly<Record<string, string>> = {
   observer: '上报',
   pages: '网页',
   restore: '恢复',
+  'restore-drill': '恢复演练',
   runtime: '发布与运行时',
   'services-tunnel': '服务隧道',
   snapshot: '快照',

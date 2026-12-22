@@ -40,7 +40,7 @@ export function Rows({ label, rows }: { label: string; rows: readonly Row[] }) {
     <ul className="pc-detail-rows" aria-label={label}>
       {rows.map((row) => (
         <li key={row.key}>
-          <span>
+          <span className="row-name">
             {row.state === undefined ? null : <StateMark state={row.state} />}
             {row.pick === undefined ? (
               row.name
@@ -84,18 +84,21 @@ export function serviceRow(item: WorkloadObservation, app: ServerApp, pick?: () 
 }
 
 export function jobRow(item: WorkloadObservation, app: ServerApp, now: number, pick: () => void): Row {
-  const last = item.last_schedule_time;
+  const { last_schedule_time: last, last_success_time: success } = item;
   const suspended = item.suspended === true;
   const failure =
     item.state === 'degraded' ? (failureWords(item.last_failure, item.last_exit_code) ?? '上次失败') : null;
+  // A run ends after it was due: a success since then is the latest run's own.
+  const good = !!last && !!success && Date.parse(success) >= Date.parse(last);
   return {
     key: item.workload_key,
     name: partTitle(item.workload_key, app.id),
     state: suspended ? 'idle' : STATES[item.state],
     values: [
       ...(failure === null ? [] : [failure]),
-      suspended ? '手动才跑' : last ? `上次 ${ago(last, now)}` : '还没跑过',
-      item.last_success_time ? `上次成功 ${time(item.last_success_time)}` : '没有成功记录',
+      ...(suspended ? ['手动才跑'] : []),
+      ...(last ? [`${ago(last, now)}${good ? '成功' : '跑过'}`] : suspended ? [] : ['还没跑过']),
+      ...(good ? [] : [success ? `上次成功 ${time(success)}` : '没有成功记录']),
     ],
     pick,
   };

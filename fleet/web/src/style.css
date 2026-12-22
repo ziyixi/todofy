@@ -108,6 +108,32 @@ a:focus-visible,
   text-decoration: underline;
 }
 
+/* A long name wraps beside its mark, not under it. */
+.row-name {
+  display: flex;
+  align-items: baseline;
+}
+
+/* The ring stands above its list: beside it, a third of the page leaves the names no room. */
+.stacked-ring .pc-chart-ring {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.stacked-ring .pc-chart-circle {
+  max-width: 200px;
+}
+
+/* A line chart names its lines at their ends, except where it is too narrow. */
+.narrow-only {
+  display: none;
+}
+
+@media (max-width: 719px) {
+  .narrow-only {
+    display: block;
+  }
+}
+
 /* The history page's line above its panels. */
 .filters {
   display: flex;

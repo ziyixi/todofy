@@ -7,7 +7,7 @@ import { bytes, bytesOf, cores, percent, span, time } from '../format.ts';
 import type { MetricKind } from '../links.ts';
 import { filesystemPercent, labelsOf, lastValue, memoryPercent, orderRoles, roleName, type Grid } from '../metrics.ts';
 import { partTitle } from '../names.ts';
-import { DAY, diskForecast, forecastWords, moments, partsOf, peakOf, sumOf, type ServerApp } from '../server.ts';
+import { diskForecast, forecastWords, moments, partsOf, peakOf, sumOf, type ServerApp } from '../server.ts';
 import { Rows, type Row, type ServerData } from './shared.tsx';
 import { TunnelDetail } from './SystemDetails.tsx';
 
@@ -201,9 +201,7 @@ export function MomentDetail({ data, at }: { data: ServerData; at: number }) {
           })}
         />
       )}
-      <p className="muted">
-        {now - at > DAY ? '数字是这一小时的平均值。' : '数字是这 5 分钟的平均值。'}系统和 k3s 自己用的不在里面。
-      </p>
+      <p className="muted">系统和 k3s 自己用的不在里面。</p>
     </>
   );
 }

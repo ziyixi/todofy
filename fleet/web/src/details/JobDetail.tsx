@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
-import { columns, monthDay } from '@ziyixi/ui-charts';
+import { columns } from '@ziyixi/ui-charts';
 import { Chart } from '@ziyixi/ui-charts/react';
 import { useRuns } from '../data.ts';
 import { span, time } from '../format.ts';
-import { runColumns } from '../drawings.ts';
+import { runColumns, runLabels } from '../drawings.ts';
 import { OUTCOMES } from '../lanes.ts';
 import { failureWords, partTitle } from '../names.ts';
 import { MINUTE, partsOf, type Run } from '../server.ts';
@@ -21,7 +21,7 @@ export function JobDetail({ data, job }: { data: ServerData; job: string }) {
     () =>
       columns({
         label: '每次用了多久',
-        at: runs.map((run) => monthDay(run.from)),
+        at: runLabels(runs.map((run) => run.from)),
         series: runColumns(runs, data.now),
         height: 190,
         format: (value) => span(value * MINUTE),
@@ -43,7 +43,7 @@ export function JobDetail({ data, job }: { data: ServerData; job: string }) {
       : [
           {
             key: 'app',
-            name: `属于${app.name}`,
+            name: `属于 ${app.name}`,
             values: ['看整个应用'],
             pick: () => data.open({ kind: 'app', key: app.id }),
           },

@@ -1,5 +1,5 @@
 /** Chart values more than one window draws. Pure: data in, a drawing or its series out. */
-import { columns, monthDay, type ColumnSeries, type Drawing } from '@ziyixi/ui-charts';
+import { clock, columns, monthDay, type ColumnSeries, type Drawing } from '@ziyixi/ui-charts';
 import { bytes } from './format.ts';
 import { MINUTE, type Run } from './server.ts';
 
@@ -13,6 +13,14 @@ export function runColumns(runs: readonly Run[], now: number): ColumnSeries[] {
     );
   const failures = { name: '失败', values: of(true), colour: 'danger' } as const;
   return [{ name: '用时', values: of(false) }, ...(runs.some((run) => run.state === 'failed') ? [failures] : [])];
+}
+
+/** A day's first run is labelled by the day, its later ones by their hour. */
+export function runLabels(starts: readonly number[]): string[] {
+  return starts.map((start, index) => {
+    const before = starts[index - 1];
+    return before !== undefined && monthDay(before) === monthDay(start) ? clock(start) : monthDay(start);
+  });
 }
 
 /** Bytes per local day from a rate series; a day without any step stays unknown. */

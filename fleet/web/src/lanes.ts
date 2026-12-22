@@ -106,6 +106,7 @@ export interface LaneSource {
   readonly openApp: (id: string) => void;
   readonly openReleases: () => void;
   readonly openHost: () => void;
+  readonly openServices: () => void;
 }
 
 const times = (runs: readonly Run[]): string => {
@@ -218,14 +219,27 @@ function troubleLane(source: LaneSource): TimelineLane | null {
   };
 }
 
+/** One lane per app that did something in the window, one for all the quiet ones, then what the apps share. */
 export function serverLanes(source: LaneSource): TimelineLane[] {
+  const lanes = source.apps.map((app) => appLane(source, app));
+  const quiet = lanes.filter((lane) => lane.runs.length === 0);
+  const rest: TimelineLane = {
+    name: `其余 ${String(quiet.length)} 个`,
+    runs: [],
+    note: '一直安静',
+    pick: source.openServices,
+  };
   const shared = [
     kindLane(source, '备份', 'backup'),
     kindLane(source, '恢复演练', 'drill'),
     releaseLane(source),
     troubleLane(source),
   ];
-  return [...source.apps.map((app) => appLane(source, app)), ...shared.filter((lane) => lane !== null)];
+  return [
+    ...lanes.filter((lane) => lane.runs.length > 0),
+    ...(quiet.length > 1 ? [rest] : quiet),
+    ...shared.filter((lane) => lane !== null),
+  ];
 }
 
 /** The local calendar days up to `now`, oldest first, as their midnights. */

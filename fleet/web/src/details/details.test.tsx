@@ -126,7 +126,7 @@ describe('the host programs', () => {
 describe('the Newsletter engine', () => {
   const engine = fixture.newsletter as unknown as Newsletter;
   it('keeps an unread count unknown, never zero, and an unread process never healthy', () => {
-    render(<NewsletterView newsletter={{ state: 'unavailable', drain_state: 'unknown' } as Newsletter} now={NOW} />);
+    render(<NewsletterView newsletter={{ state: 'unavailable', drain_state: 'unknown' }} now={NOW} />);
     expect(stateOf('后台进程')).toBe('unknown');
     expect(row('没有确认完成的记录')).toHaveTextContent('未知');
     expect(row('最近一次投递')).toHaveTextContent('还没有记录');

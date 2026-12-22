@@ -91,6 +91,7 @@ export const INVENTORY = {
   ].map((item) => ({
     ...item,
     state: 'ready',
+    readiness_probe: false,
     suspended: false,
     last_schedule_time: '2026-10-02T09:00:00Z',
     last_success_time: '2026-10-02T09:04:00Z',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dailyTotals, runColumns } from './drawings.ts';
+import { dailyTotals, runColumns, runLabels } from './drawings.ts';
 import { DAY, HOUR, MINUTE, type Run } from './server.ts';
 
 const START = new Date(2026, 9, 1).getTime();
@@ -20,6 +20,9 @@ describe('chart values', () => {
       { name: '失败', values: [null, 2, null, null], colour: 'danger' },
     ]);
     expect(runColumns([run('succeeded', 1)], START)).toHaveLength(1);
+  });
+  it('labels several runs of one day by their hour', () => {
+    expect(runLabels([START, START + 6 * HOUR, START + DAY])).toEqual(['10/1', '06:00', '10/2']);
   });
   it('adds a rate up per local day and leaves an unrecorded day empty', () => {
     const at = [START, START + 12 * HOUR, START + DAY];

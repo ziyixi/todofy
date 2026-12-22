@@ -62,7 +62,8 @@ const figure = (name: string): HTMLElement => screen.getByRole('region', { name 
 
 describe('the server page', () => {
   it('says nothing ran yet instead of drawing an empty page', async () => {
-    mock({ status: { ...STATUS, freshness: 'never_seen', report: undefined, receive_time: undefined }, nodes: [] });
+    const { report: _report, receive_time: _time, ...silent } = STATUS;
+    mock({ status: { ...silent, freshness: 'never_seen' }, nodes: [] });
     show();
     expect(await screen.findByRole('heading', { name: '服务器还没有上报过' })).toBeVisible();
     expect(screen.queryByRole('list', { name: '服务器各部分' })).toBeNull();
@@ -112,7 +113,8 @@ describe('the server page', () => {
     const user = show();
     await user.click(await screen.findByRole('button', { name: /数据备份/ }));
     const dialog = await screen.findByRole('dialog', { name: '备份和恢复演练' });
-    await user.click(within(dialog).getByRole('button', { name: 'Newsletter 引擎 · 备份' }));
+    const list = within(dialog).getByRole('list', { name: '上次跑得怎么样' });
+    await user.click(within(list).getByRole('button', { name: 'Newsletter 引擎 · 备份' }));
     expect(await screen.findByRole('dialog', { name: 'Newsletter 引擎 · 备份' })).toBeVisible();
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(window.location.hash).toBe('#/job/newsletter-backup');

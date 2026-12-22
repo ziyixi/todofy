@@ -20,7 +20,7 @@ filegroup(
     visibility = ["//tools/service-catalog:__subpackages__"],
 )
 
-# The shaping of data for the charts: no DOM, one unit test each.
+# The shaping of data for the charts, one unit test each.
 _SHAPES = [
     "apps.ts",
     "drawings.ts",
@@ -106,7 +106,9 @@ ts_source_library(
     srcs = _SHAPES,
     deps = [
         "//fleet/web:node_modules/@ziyixi/ui-charts",
+        "//fleet/web:node_modules/@ziyixi/ui-kit",
         "//fleet/web:node_modules/@ziyixi/ui-shell",
+        "//fleet/web:node_modules/react",
         "//proto/fleet/telemetry/v1:ts",
         "//proto/fleet/ui/v1:ts",
     ],
@@ -193,7 +195,10 @@ _TEST_DATA = [
         runner = vitest.vitest_test,
         tags = ["unit"],
         tests = [":" + test],
-        deps = [":shapes"],
+        deps = [
+            ":shapes",
+            "//contracts:fleet-report-v1/fixtures/healthy.json_data",
+        ],
     )
     for test in _SHAPE_TESTS
 ]
