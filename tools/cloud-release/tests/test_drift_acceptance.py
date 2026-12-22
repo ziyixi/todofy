@@ -692,13 +692,24 @@ class DriftAcceptance(unittest.TestCase):
         fixture.binding("FORCE_SEND_PAUSED")["text"] = "false"
         self.assertTrue(record(ROOT, fixture.app, SHA, fixture.cloud, fixture.github)["verified"])
 
-    def test_unowned_domain_is_preserved_and_reported_manual(self):
+    def test_a_hostname_another_worker_holds_and_an_undeclared_route_are_kept_for_a_person(self):
         fixture = self.fixture()
-        fixture.values[fixture.domain_path][0]["service"] = "external-worker"
-        before = deepcopy(fixture.values)
-        self.refused(fixture)
-        self.assertEqual(fixture.values, before)
-        self.assert_readonly(fixture)
+        routes = "/zones/" + fixture.resources["zone_id"] + "/workers/routes"
+        held = {"hostname": fixture.values[fixture.domain_path][0]["hostname"], "service": "external-worker"}
+        for path, value, change in (
+            (fixture.domain_path, held, {"field": "domains", "reason": "DOMAIN_OWNERSHIP_CONFLICT"}),
+            (
+                routes,
+                {"pattern": "undeclared.example.invalid/*", "script": "watch"},
+                {"field": "routes", "reason": "ROUTE_REMOVAL_REQUIRED"},
+            ),
+        ):
+            with self.subTest(change=change):
+                fixture = self.fixture()
+                fixture.values[path] = [value]
+                before = deepcopy(fixture.values)
+                self.assertEqual(self.refused(fixture), [{"script": "watch", **change}])
+                self.assertEqual(fixture.values, before)
 
     def test_normal_relay_release_retires_only_the_exact_old_inputs(self):
         fixture = self.fixture("website-relay")
@@ -749,6 +760,15 @@ class DriftAcceptance(unittest.TestCase):
                 )
 
     def test_a_retired_binding_is_one_the_app_no_longer_declares(self):
+        # Only these exact owner-approved retirements may pass a normal release.
+        self.assertEqual(
+            control.RETIRED_BINDINGS,
+            {
+                "todofy": {"TASKS", "GEMINI_API_BASE", "GEMINI_EMAIL_MODELS", "GEMINI_MODELS"},
+                "mailsort": {"AI", "CODEX_ENDPOINT_URL", "COMPARISON_MODEL"},
+                "model-router": {"ANTHROPIC_MONTHLY_LIMIT_USD", "OPENAI_MONTHLY_LIMIT_USD"},
+            },
+        )
         for app, names in control.RETIRED_BINDINGS.items():
             for path in control.WORKERS[app]:
                 config = control.read_toml(ROOT / path)

@@ -1044,16 +1044,22 @@ class ReleaseTests(unittest.TestCase):
                     binding = {"name": "TARGET", "type": "service", **answer}
                     self.assertEqual(binding_differences(config, desired, {}, [binding], SHA), expected)
 
-    def test_extra_or_missing_domain_is_reported(self):
-        api = FakeApi([[{"service": "fleet", "hostname": "old.example.com"}], []])
-        changes = routes_differences(
-            api,
-            "a" * 32,
-            "b" * 32,
-            "fleet",
-            {"custom_domains": ["fleet.example.com"], "routes": []},
-        )
-        self.assertEqual(changes, [{"field": "domains", "reason": "DOMAIN_REMOVAL_REQUIRED"}])
+    def test_each_hostname_or_route_difference_has_its_reason(self):
+        wanted = {"custom_domains": ["fleet.example.com"], "routes": ["example.com/fleet/*"]}
+        domain = {"service": "fleet", "hostname": "fleet.example.com"}
+        route = {"script": "fleet", "pattern": "example.com/fleet/*"}
+        for domains, routes, expected in (
+            ([domain], [route], []),
+            ([], [route], [("domains", "CUSTOM_DOMAIN_CHANGED")]),
+            ([domain, {**domain, "hostname": "old.example.com"}], [route], [("domains", "DOMAIN_REMOVAL_REQUIRED")]),
+            ([{**domain, "service": "links"}], [route], [("domains", "DOMAIN_OWNERSHIP_CONFLICT")]),
+            ([domain], [], [("routes", "ZONE_ROUTE_CHANGED")]),
+            ([domain], [route, {**route, "pattern": "example.com/*"}], [("routes", "ROUTE_REMOVAL_REQUIRED")]),
+            ([domain], [{**route, "script": "links"}], [("routes", "ROUTE_OWNERSHIP_CONFLICT")]),
+        ):
+            with self.subTest(expected=expected):
+                changes = routes_differences(FakeApi([domains, routes]), "a" * 32, "b" * 32, "fleet", wanted)
+                self.assertEqual(changes, [{"field": field, "reason": reason} for field, reason in expected])
 
 
 if __name__ == "__main__":
