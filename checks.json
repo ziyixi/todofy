@@ -3,15 +3,11 @@
     "conclusion": "success",
     "deploy_jobs": {},
     "event": "push",
-    "finished_at": "2026-12-22T23:16:19Z",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/51193676090",
-    "source": "5c0b450e163e0095959c8a41d6f6be04f955a18a"
-  },
-  "ci_pending": {
+    "finished_at": "2026-12-22T23:32:02Z",
     "run": "https://github.com/ziyixi/todofy/actions/runs/51197076791",
-    "source": "86a90d659f457690c45eec9729c8a742d998149c",
-    "started_at": "2026-12-22T23:24:13Z"
+    "source": "86a90d659f457690c45eec9729c8a742d998149c"
   },
+  "ci_pending": null,
   "format": "deploy-state-v1",
   "infra_apply": {
     "conclusion": "success",
