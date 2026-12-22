@@ -23,7 +23,10 @@ export interface ProcessLaunch {
 
 export interface StartOptions {
   readonly env?: Readonly<Record<string, string>>;
-  /** Shortens every declared limit by this factor: at 0.01 a deadline of 25 s ends after 0.25 s. */
+  /**
+   * Shortens the service's limits by this factor: at 0.01 a program's deadline of 25 s ends after 0.25 s. In a Worker
+   * the first second of every limit stays as it is (../shim/shim.js), so there it ends after 1.24 s.
+   */
   readonly timeScale?: number;
   /** The largest file the program may write: a full disk, as far as it can tell. */
   readonly maxFileBytes?: number;
