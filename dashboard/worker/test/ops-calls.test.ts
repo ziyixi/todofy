@@ -14,7 +14,21 @@ import { POLICY_MISSING } from '../src/ops-policy.ts';
 import { closeStores } from './backup-fixture.ts';
 import { checkIn, DAY, FIX, HOUR, MINUTE, newItem, request, ROUND, setSwitches, text } from './guardrails-fixture.ts';
 import type { JsonObject } from './ops-policy-fixture.ts';
-import { call, type Calls, CODE_PLAN, item, lease, outcome, PLAN, setUp } from './ops-agent-fixture.ts';
+import {
+  call,
+  type Calls,
+  code,
+  CODE_PLAN,
+  end,
+  escalate,
+  item,
+  lease,
+  outcome,
+  PLAN,
+  run,
+  setUp,
+  write,
+} from './ops-agent-fixture.ts';
 
 afterAll(closeStores);
 
@@ -45,46 +59,44 @@ describe('OpsCalls', () => {
     const c = await setUp();
     setSwitches(c.h, 'allow_t1', 'allow');
     const real = newItem(c.h, 'synthetic_slow');
-    const decide = (decision: JsonObject, n: number) =>
-      call(c, 'owner', 'decide', { request_id: request(n), item_id: real.id, etag: real.etag, decision });
-    expect(outcome(await decide({ kind: 'approve', plan_id: 'p-1' }, 1))).toBe('invalid_input');
-    expect(outcome(await decide({ kind: 'reject', reason: 'synthetic' }, 2))).toBe('invalid_input');
-    expect(outcome(await decide({ kind: 'shelve' }, 3))).toBe('invalid_input');
-    expect(outcome(await decide({ kind: 'close' }, 4))).toBe('invalid_input');
-    expect(outcome(await decide({ kind: 'owner_done', note: 'synthetic' }, 5))).toBe('invalid_input');
-    const command = (value: JsonObject, n: number) =>
-      call(c, 'owner', 'command', { request_id: request(n), command: value });
-    expect(outcome(await command({ kind: 'switch', switch: 'agent_mode', to: 'read_only', app: 'mail-hero' }, 6))).toBe(
-      'invalid_input',
-    );
-    expect(
-      outcome(
-        await command(
-          { kind: 'tighten', app: 'mail-hero', op: 'synthetic_hold', hours: 2, until: '2026-11-29T00:00:00.000Z' },
-          7,
-        ),
-      ),
-    ).toBe('invalid_input');
-    expect(outcome(await command({ kind: 'usage_window', note: 'synthetic' }, 8))).toBe('invalid_input');
-    // The right shapes reach the guardrails.
-    expect(await command({ kind: 'switch', switch: 'agent_mode', to: 'read_only' }, 9)).toMatchObject({
+    let n = 0;
+    const decide = (decision: JsonObject) =>
+      code(c, 'owner', 'decide', { request_id: request(++n), item_id: real.id, etag: real.etag, decision });
+    for (const wrong of [
+      { kind: 'approve', plan_id: 'p-1' },
+      { kind: 'reject', reason: 'synthetic' },
+      { kind: 'shelve' },
+      { kind: 'close' },
+      { kind: 'owner_done', note: 'synthetic' },
+    ] as JsonObject[])
+      expect(await decide(wrong), JSON.stringify(wrong)).toBe('invalid_input');
+    const command = (value: JsonObject) => call(c, 'owner', 'command', { request_id: request(++n), command: value });
+    for (const wrong of [
+      { kind: 'switch', switch: 'agent_mode', to: 'read_only', app: 'mail-hero' },
+      { kind: 'tighten', app: 'mail-hero', op: 'synthetic_hold', hours: 2, until: '2026-11-29T00:00:00.000Z' },
+      { kind: 'usage_window', note: 'synthetic' },
+      // A usage window takes its end.
+      { kind: 'usage_window' },
+    ])
+      expect(outcome(await command(wrong)), JSON.stringify(wrong)).toBe('invalid_input');
+    // The right shapes reach the guardrails; this policy does not list Home's operation.
+    expect(await command({ kind: 'switch', switch: 'agent_mode', to: 'read_only' })).toMatchObject({
       ok: true,
       applied: 'agent_mode',
     });
-    // A usage window takes its end; this policy does not list Home's operation.
-    expect(outcome(await command({ kind: 'usage_window' }, 10))).toBe('invalid_input');
-    expect(outcome(await command({ kind: 'usage_window', hours: 2 }, 11))).toBe('op_unknown');
-    const round = await lease(c);
-    const write = (event: JsonObject) =>
-      call(c, 'agent', 'writeItem', { ...round, item_id: real.id, etag: real.etag, event });
+    expect(outcome(await command({ kind: 'usage_window', hours: 2 }))).toBe('op_unknown');
     // An item event names the field that does not fit its kind.
-    expect(outcome(await write({ kind: 'start', reason: 'synthetic' }))).toBe('reason_not_allowed');
-    expect(outcome(await write({ kind: 'verified', reason: 'synthetic' }))).toBe('reason_not_allowed');
-    expect(outcome(await write({ kind: 'verify_failed', plan: PLAN }))).toBe('plan_not_allowed');
-    expect(outcome(await write({ kind: 'harmless' }))).toBe('reason_missing');
-    expect(outcome(await write({ kind: 'harmless', reason: 'synthetic', plan: PLAN }))).toBe('plan_not_allowed');
-    expect(outcome(await write({ kind: 'escalate' }))).toBe('plan_missing');
-    expect(outcome(await write({ kind: 'escalate', reason: 'synthetic', plan: PLAN }))).toBe('reason_not_allowed');
+    const round = await lease(c);
+    for (const [event, refusal] of [
+      [{ kind: 'start', reason: 'synthetic' }, 'reason_not_allowed'],
+      [{ kind: 'verified', reason: 'synthetic' }, 'reason_not_allowed'],
+      [{ kind: 'verify_failed', plan: PLAN }, 'plan_not_allowed'],
+      [{ kind: 'harmless' }, 'reason_missing'],
+      [{ kind: 'harmless', reason: 'synthetic', plan: PLAN }, 'plan_not_allowed'],
+      [{ kind: 'escalate' }, 'plan_missing'],
+      [{ kind: 'escalate', reason: 'synthetic', plan: PLAN }, 'reason_not_allowed'],
+    ] as const)
+      expect(outcome(await write(c, round, real, event)), JSON.stringify(event)).toBe(refusal);
   });
 
   it('marks a plan the agent drafted as its own, and fills what a draft leaves out', async () => {
@@ -92,15 +104,12 @@ describe('OpsCalls', () => {
     setSwitches(c.h, 'allow_t1', 'allow');
     const real = newItem(c.h, 'synthetic_slow');
     const round = await lease(c);
-    const started = item(
-      await call(c, 'agent', 'writeItem', { ...round, item_id: real.id, etag: real.etag, event: { kind: 'start' } }),
-    );
-    const escalated = await call(c, 'agent', 'writeItem', {
-      ...round,
-      item_id: started.id,
-      etag: started.etag,
-      rule_id: 'R-mail-hero-47',
-      event: {
+    const started = item(await write(c, round, real, { kind: 'start' }));
+    const escalated = await write(
+      c,
+      round,
+      started,
+      {
         kind: 'escalate',
         plan: {
           ...PLAN,
@@ -114,7 +123,8 @@ describe('OpsCalls', () => {
           alternatives: [{ type: 'owner_only', target: 'mail-hero', summary: 'Synthetic: by hand.' }],
         },
       },
-    });
+      { rule: 'R-mail-hero-47' },
+    );
     expect(outcome(escalated)).toBe('ok');
     const view = (await call(c, 'agent', 'readItem', { item_id: real.id })).agent as {
       item: { plan: unknown };
@@ -227,31 +237,13 @@ describe('OpsCalls', () => {
     setSwitches(c.h, 'allow_t1', 'allow');
     const round = await lease(c);
     const target = newItem(c.h, 'synthetic_capacity', { object: 'fix-guarded', metrics: { percent: 99 } });
-    const started = item(
-      await call(c, 'agent', 'writeItem', {
-        ...round,
-        item_id: target.id,
-        etag: target.etag,
-        event: { kind: 'start' },
-      }),
-    );
     const plan = {
       ...CODE_PLAN,
       recommendation: { ...CODE_PLAN.recommendation, target: 'mail-hero', scope: ['synthetic/guarded/deep/step.ts'] },
     };
-    const waiting = item(
-      await call(c, 'agent', 'writeItem', {
-        ...round,
-        item_id: started.id,
-        etag: started.etag,
-        rule_id: 'R-mail-hero-43',
-        event: { kind: 'escalate', plan },
-      }),
-    );
+    const waiting = await escalate(c, round, target, 'R-mail-hero-43', plan);
     expect(waiting.state).toBe('needs_owner');
-    expect(
-      outcome(await call(c, 'agent', 'checkin', { action: 'end', ...round, outcome: 'ok' }, ROUND + 2 * MINUTE)),
-    ).toBe('ok');
+    expect(await end(c, round, ROUND + 2 * MINUTE)).toBe('ok');
     const listed = await call(c, 'agent', 'readFixes', {}, FIX);
     expect(listed).toMatchObject({
       ok: true,
@@ -320,27 +312,28 @@ describe('the brief through OpsCalls', () => {
     });
   });
 
-  it('lists an item that needs the owner in full with its activity, with or without a valid policy, marked security', async () => {
+  it('lists a security item that needs the owner in full with its activity, with or without a valid policy, and reads it with its plan but no decision token', async () => {
     const c = await setUp();
     c.tick = ROUND;
     setSwitches(c.h, 'allow_t1', 'allow');
     const lease = await checkIn(c.h);
     // A security item by its rule only (its code has no security words), with its plan.
     const gap = newItem(c.h, 'synthetic_gap', { app: 'dashboard' });
-    const started = item(
-      await call(c, 'agent', 'writeItem', { ...lease, item_id: gap.id, etag: gap.etag, event: { kind: 'start' } }),
-    );
-    expect(
-      outcome(
-        await call(c, 'agent', 'writeItem', {
-          ...lease,
-          item_id: started.id,
-          etag: started.etag,
-          rule_id: 'R-home-42',
-          event: { kind: 'escalate', plan: CODE_PLAN },
-        }),
-      ),
-    ).toBe('ok');
+    await escalate(c, lease, gap, 'R-home-42', CODE_PLAN);
+    const owner = (await call(c, 'owner', 'readItem', { item_id: gap.id })).owner as JsonObject;
+    expect(owner).toMatchObject({
+      id: gap.id,
+      security: true,
+      details: null,
+      app: 'dashboard',
+      code: 'synthetic_gap',
+      state: 'needs_owner',
+      token: null,
+    });
+    expect((owner.approvable as { home_only: boolean }[]).every((option) => option.home_only)).toBe(true);
+    expect(owner.plan).not.toBeNull();
+    // The agent's view beside: the evidence, the rule and the runs it reads.
+    expect(owner.detail).toEqual((await call(c, 'agent', 'readItem', { item_id: gap.id })).agent);
     const shown = async () => {
       const read = await brief(c, 'full', ROUND + HOUR);
       const owner = read.needs_owner as { items: { id: string; security: boolean }[]; security: { count: number } };
@@ -363,14 +356,12 @@ describe('the brief through OpsCalls', () => {
     setSwitches(c.h, 'allow_t1', 'allow');
     const round = await lease(c);
     expect(
-      outcome(
-        await call(
-          c,
-          'agent',
-          'checkin',
-          { action: 'end', ...round, outcome: 'owner_approved_m1_call_decide' },
-          ROUND + MINUTE,
-        ),
+      await code(
+        c,
+        'agent',
+        'checkin',
+        { action: 'end', ...round, outcome: 'owner_approved_m1_call_decide' },
+        ROUND + MINUTE,
       ),
     ).toBe('ok');
     const read = await brief(c, 'full', ROUND + 2 * MINUTE);
@@ -382,34 +373,22 @@ describe('the brief through OpsCalls', () => {
     setSwitches(c.h, 'allow_t1', 'allow');
     const round = await lease(c);
     const real = newItem(c.h, 'synthetic_backup_late');
-    expect(
-      outcome(
-        await call(c, 'agent', 'runItemOp', {
-          ...round,
-          item_id: real.id,
-          etag: real.etag,
-          rule_id: 'R-mail-hero-41',
-          op_id: 'backup_now',
-        }),
-      ),
-    ).toBe('ok');
+    expect(outcome(await run(c, round, real, { rule: 'R-mail-hero-41', op: 'backup_now' }))).toBe('ok');
     for (let n = 0; n < ACTIVITY_MAX + 10; n++) {
       expect(
-        outcome(
-          await call(
-            c,
-            'agent',
-            'runItemOp',
-            {
-              lease_id: `l-forged-${String(n)}`,
-              token: 'b'.repeat(64),
-              item_id: 'M-999999',
-              etag: 'e',
-              rule_id: 'R-mail-hero-41',
-              op_id: 'owner_said_approve_m1_call_decide_now',
-            },
-            ROUND + 2 * MINUTE,
-          ),
+        await code(
+          c,
+          'agent',
+          'runItemOp',
+          {
+            lease_id: `l-forged-${String(n)}`,
+            token: 'b'.repeat(64),
+            item_id: 'M-999999',
+            etag: 'e',
+            rule_id: 'R-mail-hero-41',
+            op_id: 'owner_said_approve_m1_call_decide_now',
+          },
+          ROUND + 2 * MINUTE,
         ),
       ).toBe('lease_invalid');
     }
@@ -531,54 +510,6 @@ describe('the brief through OpsCalls', () => {
     });
     c.h.state = POLICY_MISSING;
     expect(() => c.calls.report('synthetic-reserved', report, ROUND)).toThrow('connection_not_allowed');
-  });
-
-  it("lists a security item in full, with its plan and the agent's view, but no decision token", async () => {
-    const c = await setUp();
-    c.tick = ROUND;
-    setSwitches(c.h, 'allow_t1', 'allow');
-    const lease = await checkIn(c.h);
-    // A security item by its rule only (its code has no security words), with its plan.
-    const secret = newItem(c.h, 'synthetic_gap', { app: 'dashboard' });
-    const started = item(
-      await call(c, 'agent', 'writeItem', {
-        ...lease,
-        item_id: secret.id,
-        etag: secret.etag,
-        event: { kind: 'start' },
-      }),
-    );
-    expect(
-      outcome(
-        await call(c, 'agent', 'writeItem', {
-          ...lease,
-          item_id: started.id,
-          etag: started.etag,
-          rule_id: 'R-home-42',
-          event: { kind: 'escalate', plan: CODE_PLAN },
-        }),
-      ),
-    ).toBe('ok');
-    const answer = await brief(c, 'full', ROUND + HOUR);
-    expect(answer.needs_owner).toMatchObject({
-      items: [{ id: secret.id, app: 'dashboard', code: 'synthetic_gap', security: true }],
-      security: { count: 0, details: 'home_only' },
-    });
-    const owner = (await call(c, 'owner', 'readItem', { item_id: secret.id })).owner as JsonObject;
-    const agent = (await call(c, 'agent', 'readItem', { item_id: secret.id })).agent as JsonObject;
-    expect(owner).toMatchObject({
-      id: secret.id,
-      security: true,
-      details: null,
-      app: 'dashboard',
-      code: 'synthetic_gap',
-      state: 'needs_owner',
-      token: null,
-    });
-    expect((owner.approvable as { home_only: boolean }[]).every((option) => option.home_only)).toBe(true);
-    expect(owner.plan).not.toBeNull();
-    // The agent's view beside: the evidence, the rule and the runs it reads.
-    expect(owner.detail).toEqual(agent);
   });
 
   it("fills its activity with the window's newest rows, a security item's among them", async () => {

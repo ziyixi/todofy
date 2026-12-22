@@ -68,6 +68,9 @@ export async function call(
 
 export const outcome = (answer: Answer): string => (answer.ok === true ? 'ok' : String(answer.code));
 
+/** The outcome of a call: `ok`, or the code it was refused with. */
+export const code = async (...args: Parameters<typeof call>): Promise<string> => outcome(await call(...args));
+
 export function item(answer: Answer): { id: string; etag: string; state: string } {
   if (answer.item === null || answer.item === undefined) throw new Error(`no synthetic item: ${outcome(answer)}`);
   return answer.item;
@@ -76,6 +79,68 @@ export function item(answer: Answer): { id: string; etag: string; state: string 
 interface Round {
   readonly lease_id: string;
   readonly token: string;
+}
+type Target = Pick<Item, 'id' | 'etag'>;
+
+/** The agent writes `event` on `target` in its round, citing `rule` when given. */
+export const write = (
+  c: Calls,
+  round: Round,
+  { id, etag }: Target,
+  event: unknown,
+  { rule, now }: { rule?: string; now?: number } = {},
+): Promise<Answer> =>
+  call(
+    c,
+    'agent',
+    'writeItem',
+    { ...round, item_id: id, etag, ...(rule === undefined ? {} : { rule_id: rule }), event },
+    now,
+  );
+
+/** The agent runs `op` on `target` by `rule` in its round, with a plan for a proposal. */
+export const run = (
+  c: Calls,
+  round: Round,
+  { id, etag }: Target,
+  { rule, op, plan, now }: { rule: string; op: string; plan?: unknown; now?: number },
+): Promise<Answer> =>
+  call(
+    c,
+    'agent',
+    'runItemOp',
+    { ...round, item_id: id, etag, rule_id: rule, op_id: op, ...(plan === undefined ? {} : { plan }) },
+    now,
+  );
+
+/** The agent ends its round. */
+export const end = (c: Calls, round: Round, now: number): Promise<string> =>
+  code(c, 'agent', 'checkin', { action: 'end', ...round, outcome: 'ok' }, now);
+
+/** The agent starts `target` and escalates it with `plan` by `rule`: the item then. */
+export async function escalate(
+  c: Calls,
+  round: Round,
+  target: Target,
+  rule: string,
+  plan: unknown,
+): Promise<{ id: string; etag: string; state: string }> {
+  const started = item(await write(c, round, target, { kind: 'start' }));
+  return item(await write(c, round, started, { kind: 'escalate', plan }, { rule }));
+}
+
+/** The owner reads item `id` and approves its first option with that read's token, as request `n`. */
+export async function approve(c: Calls, id: string, n: number, now: number): Promise<Answer> {
+  const owner = (await call(c, 'owner', 'readItem', { item_id: id }, now)).owner as {
+    etag: string;
+    approvable: { plan_id: string; fingerprint: string }[];
+    token: { token: string } | null;
+  };
+  const option = owner.approvable[0];
+  if (option === undefined || owner.token === null) throw new Error('no synthetic option');
+  const { plan_id, fingerprint } = option;
+  const decision = { kind: 'approve', plan_id, fingerprint, token: owner.token.token };
+  return call(c, 'owner', 'decide', { request_id: request(n), item_id: id, etag: owner.etag, decision }, now + MINUTE);
 }
 
 /** A reset to `scenario` by the agent in its round `by`, or by the owner, with request id `n`. */
