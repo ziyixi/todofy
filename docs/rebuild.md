@@ -169,7 +169,8 @@ KV store 另由变量 `KV_STORE_DEPLOY_ENABLED` 控制（bootstrap 设为 false�
 
 安装器随 foundation 应用平台命名空间的[工作负载准入策略](../platform/k3s/admission/README.md#delivery)和 Flux；已经在运行的主机由
 Private administration 的 `k3s-apply` 依次应用 `platform/flux/controllers` 与 `platform/flux/releases`，主机上没有任何步骤。
-私有应用装好后，再应用一次 `private/k3s/flux`：Flux 从私有仓库直接取它们的设置。
+私有应用的命名空间建好后、第一次发布之前，再应用一次 `private/k3s/flux`：Flux 从私有仓库直接取它们的设置，有的任务等设置
+送到才启动。
 
 安装完成、镜像构建和业务处理分别核对。错误处理见 [VPS bootstrap](../tools/vps-bootstrap/README.md#recovery-boundaries)。
 
