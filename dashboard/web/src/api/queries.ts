@@ -316,6 +316,28 @@ export function useSystemOverview() {
   });
 }
 
+// ---- the assistant's records -------------------------------------------------------------------------------
+
+/** The assistant's schedule registry (GetSchedulesView): read while 总览, 定时任务 or 约定 is shown, every 5 minutes. */
+export function useSchedules() {
+  return useQuery({
+    queryKey: ['v2', 'schedulesView'],
+    queryFn: () => api.schedulesView(),
+    refetchInterval: VIEW_INTERVAL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+/** The owner's agreements (GetAgreementsView), read while 约定 is shown. */
+export function useAgreements() {
+  return useQuery({
+    queryKey: ['v2', 'agreementsView'],
+    queryFn: () => api.agreementsView(),
+    refetchInterval: VIEW_INTERVAL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
 // ---- the usage history -------------------------------------------------------------------------------------
 
 export const usageHistoryKey = (quota: QuotaResource, days: number) => ['v2', 'usageHistory', quota, days] as const;

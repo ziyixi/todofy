@@ -13,6 +13,7 @@ import {
   useSystemOverview,
 } from '../api/queries';
 import { EntryWindow, type Picked } from '../components/EntryWindow';
+import { ScheduleFigure } from '../components/ScheduleFigure';
 import { EntryIcon } from '../components/status';
 import { Button, Notice } from '../components/ui';
 import { appBackup, homeBackup } from '../lib/backup';
@@ -301,7 +302,7 @@ function ReleaseFigure({ at }: { at: Date }) {
   return (
     <Figure
       title="发布"
-      span={3}
+      span={2}
       number={history === undefined ? '—' : String(values.at(-1) ?? 0)}
       unit="次，今天"
       sub={lead === null ? '还没有从合并到上线的记录' : `从合并到上线，中位 ${minutes(lead)}`}
@@ -353,7 +354,7 @@ function BackupFigure({ list, at }: { list: readonly Backup[]; at: Date }) {
   return (
     <Figure
       title="备份"
-      span={3}
+      span={2}
       number={list.length === 0 ? '—' : `${String(fresh(list, at))}`}
       unit={`/ ${String(list.length)} 在一天之内`}
       sub={checked.length === 0 ? '柱高是几小时前备份的' : `读回校验 ${String(good)} / ${String(checked.length)} 完好`}
@@ -367,7 +368,7 @@ function BackupFigure({ list, at }: { list: readonly Backup[]; at: Date }) {
 const fresh = (list: readonly Backup[], at: Date): number =>
   list.filter((backup) => at.getTime() - Date.parse(backup.at) <= DAY_MS + 3_600_000).length;
 
-/** What the page's four small cards and its facts read beside the overview itself. */
+/** What the page's small cards and its facts read beside the overview itself. */
 interface Around {
   readonly home: HomeView | undefined;
   readonly cloudflare: CloudflareView | undefined;
@@ -376,7 +377,7 @@ interface Around {
 
 /**
  * 总览 `#/` (docs/design.md "The overview"): the whole system on one screen. The map of what flows through it, every
- * app's last fourteen days, and what it costs, uses, releases and backs up. It lists nothing to do: trouble is the
+ * app's last fourteen days, and what it costs, uses, releases, backs up and runs by the clock. It lists nothing to do: trouble is the
  * colour and the shape of the part it is in, and what waits for the owner is in Tasks and on 事项. A click on any part
  * opens its window.
  */
@@ -431,6 +432,7 @@ export function OverviewView({ reg, around, now }: { reg: Reg; around: Around; n
         <QuotaFigure cloudflare={cloudflare} now={now} />
         <ReleaseFigure at={at} />
         <BackupFigure list={list} at={at} />
+        <ScheduleFigure span={2} />
       </Board>
       {picked === null ? null : (
         <EntryWindow

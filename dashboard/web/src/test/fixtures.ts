@@ -12,9 +12,7 @@ import shedMailHero from '../../../../contracts/ops-v1/fixtures/GuardState/shed-
 import shedTodofy from '../../../../contracts/ops-v1/fixtures/GuardState/shed-todofy.json';
 import guardNormal from '../../../../contracts/ops-v1/fixtures/GuardState/normal.json';
 import codexGatewayOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/codex-gateway-ok.json';
-import type { ReleaseHistory } from '@ziyixi/proto/dashboard/ui/v1/release_history_wire';
 import type { ReleasesView } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
-import type { SystemOverview } from '@ziyixi/proto/dashboard/ui/v1/system_overview_wire';
 import type { CanaryRun, CanaryView, GuardState, OpsStatus, QuotaRow, Usage } from '../../../worker/src/api-types.ts';
 import type {
   AttentionItem,
@@ -45,6 +43,8 @@ import type {
   UsageHistory,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { REGISTRY, registryView } from '../../../worker/src/registry.ts';
+import type { OverviewAnswers } from './overview-fixtures';
+import type { RecordAnswers } from './records-fixtures';
 
 /** The fixed "now" of every test: 2026-09-29 17:00 UTC (01:00 on 9-30 in Asia/Shanghai). */
 export const NOW = new Date('2026-09-29T17:00:00.000Z');
@@ -711,7 +711,7 @@ export function guardActive(): GuardView {
 
 // ---- scenarios ------------------------------------------------------------------------------------
 
-export interface Scenario {
+export interface Scenario extends OverviewAnswers, RecordAnswers {
   registry: Registry;
   home: HomeView;
   flows: FlowsView;
@@ -732,10 +732,6 @@ export interface Scenario {
   overview?: BackupOverview | null;
   /** 发布's view (GetReleasesView); absent: releasesView(); null: the read fails. */
   releases?: ReleasesView | null;
-  /** 总览's two weeks (GetSystemOverview); absent: systemOverview(); null: the read fails. */
-  systemOverview?: SystemOverview | null;
-  /** The releases of two weeks (GetReleaseHistory); absent: releaseHistory(); null: the read fails. */
-  releaseHistory?: ReleaseHistory | null;
 }
 
 function scenario(
