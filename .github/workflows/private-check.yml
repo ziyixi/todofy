@@ -38,9 +38,32 @@ on:
         type: boolean
         required: false
         default: false
+      # Whether the caller reads `release_required`. A verified run without it plans nothing: it checks the pin, and the
+      # green run that verified the same tree already tested what a plan would select.
+      release:
+        type: boolean
+        required: false
+        default: false
+      # A branch push's earlier commit whose run passed its private tests (releases.py private_ancestor), or empty: the
+      # plan keeps only the leaves whose inputs also changed since that commit.
+      ancestor:
+        type: string
+        required: false
+        default: ''
+      # A main push's merged pull request heads whose runs passed their private tests (releases.py private_merged),
+      # separated by spaces, or empty: the plan drops the leaves whose inputs one of them already had.
+      merged:
+        type: string
+        required: false
+        default: ''
+      # The runner slots a branch run's jobs share while many branches run (branch_slots.py), or empty.
+      slots:
+        type: string
+        required: false
+        default: ''
     outputs:
       release_required:
-        description: Whether the pinned private release inputs changed
+        description: Whether the pinned private release inputs changed (empty for a verified run without `release`)
         value: ${{ jobs.check.outputs.release_required }}
     secrets:
       private_ssh_key:
@@ -54,6 +77,10 @@ jobs:
     name: Plan and check private targets
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    concurrency:
+      group: ${{ fromJSON(inputs.slots || '[]')[0] || format('private-check-{0}-{1}-plan', github.run_id, inputs.order) }}
+      cancel-in-progress: false
+      queue: max
     # packages: the storage v4 rollback drill pulls a pinned private image.
     permissions:
       contents: read
@@ -257,10 +284,13 @@ jobs:
       - name: Check the private applications' platform capabilities
         if: ${{ !inputs.verified }}
         run: python3 tools/service-catalog/completeness.py --private private
+      # From here to the selection: skipped in a verified run whose caller does not read `release_required`.
       - uses: ./.github/actions/setup-bazel
+        if: ${{ !inputs.verified || inputs.release }}
       # Bounded retry of every HTTP error (GitHub's release download has answered 618, which plain --retry
       # never retries); only a verified download is installed, and exhaustion fails the job.
       - name: Install fixed Target Determinator
+        if: ${{ !inputs.verified || inputs.release }}
         run: |
           set -uo pipefail
           mkdir -p "$RUNNER_TEMP/bazel-tools"
@@ -272,21 +302,48 @@ jobs:
           chmod +x "$partial"
           mv -f "$partial" "$binary"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !inputs.verified || inputs.release }}
         with:
           path: ~/.cache/personal-cloud-bazel/repository
           key: bazel-9.4.0-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
           restore-keys: |
             bazel-9.4.0-${{ runner.os }}-repository-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !inputs.verified || inputs.release }}
+        with:
+          path: ~/.cache/personal-cloud-bazel/repository/contents
+          key: bazel-9.4.0-${{ runner.os }}-go-tools-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-9.4.0-${{ runner.os }}-go-tools-
+      # A verified run compares the release inputs alone; the others select the checks too.
       - name: Select the pinned private checks and release inputs
         id: plan
+        if: ${{ !inputs.verified || inputs.release }}
         env:
           BASE_SHA: ${{ inputs.base }}
           VERIFIED: ${{ inputs.verified }}
           ORDER_HEAD: ${{ steps.order.outputs.head }}
+          ANCESTOR: ${{ inputs.ancestor }}
+          MERGED: ${{ inputs.merged }}
         run: |
-          order=()
-          if [ -n "$ORDER_HEAD" ]; then order=(--changed-from "$ORDER_HEAD"); fi
-          python3 private/ci/plan.py --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT" --plan-checks --targets-output "$RUNNER_TEMP/private-targets.txt" "${order[@]}"
+          narrower=()
+          if [ -n "$ORDER_HEAD" ]; then
+            narrower=(--changed-from "$ORDER_HEAD")
+          # An older pinned planner does not know the option and selects as before.
+          elif [ -n "$ANCESTOR" ] && grep -q -- --verified-ancestor private/ci/plan.py; then
+            narrower=(--verified-ancestor "$ANCESTOR")
+          elif [ -n "$MERGED" ] && grep -q -- --merged-head private/ci/plan.py; then
+            # The branch of a merged head is gone; one that cannot be fetched is left out.
+            read -ra heads <<< "$MERGED"
+            for head in "${heads[@]}"; do
+              if git fetch --quiet --no-tags --no-write-fetch-head origin "$head" > /dev/null 2>&1; then
+                narrower+=(--merged-head "$head")
+              fi
+            done
+          fi
+          checks=(--plan-checks --targets-output "$RUNNER_TEMP/private-targets.txt" "${narrower[@]}")
+          if [ "$VERIFIED" = true ]; then checks=(); fi
+          python3 private/ci/plan.py --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT" "${checks[@]}"
           printf 'PRIVATE_PLAN_SUMMARY mode=%s count=%s total=%s release=%s verified=%s\n' \
             "$(awk -F= '$1=="run_mode"{v=$2} END{print v}' "$GITHUB_OUTPUT")" \
             "$(awk -F= '$1=="test_count"{v=$2} END{print v}' "$GITHUB_OUTPUT")" \
@@ -508,6 +565,10 @@ jobs:
     if: ${{ !inputs.verified && needs.plan.outputs.run_mode == 'sharded' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    concurrency:
+      group: ${{ fromJSON(inputs.slots || '[]')[strategy.job-index] || format('private-check-{0}-{1}-shard-{2}', github.run_id, inputs.order, strategy.job-index) }} # zizmor: ignore[obfuscation] each matrix job takes its own slot
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       packages: read # the storage rollback drill pulls a pinned private image
@@ -542,6 +603,12 @@ jobs:
           key: bazel-9.4.0-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
           restore-keys: |
             bazel-9.4.0-${{ runner.os }}-repository-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/personal-cloud-bazel/repository/contents
+          key: bazel-9.4.0-${{ runner.os }}-go-tools-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-9.4.0-${{ runner.os }}-go-tools-
       # Private shards restore public action caches read-only (main's save path, as above), move them to an
       # ephemeral runner directory and never save.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -68,9 +68,8 @@ class GroupsTest(unittest.TestCase):
         self.assertEqual(set(groups), set(plan.GROUPS))
         self.assertEqual(groups["cpu"], ["//a:cpu"])
         self.assertEqual(groups["check"], ["//a:check", "//a:go"])
-        self.assertEqual(groups["workerd-1"], ["//a:worker1", "//a:worker4"])
-        self.assertEqual(groups["workerd-2"], ["//a:worker2"])
-        self.assertEqual(groups["workerd-3"], ["//a:worker3"])
+        for index in range(1, 5):
+            self.assertEqual(groups[f"workerd-{index}"], [f"//a:worker{index}"])
         self.assertEqual(groups["browser-1"], ["//a:browser"])
         self.assertEqual(groups["browser-2"], ["//a:browser2"])
         self.assertNotIn("//a:manual", [label for group in groups.values() for label in group])
@@ -83,16 +82,19 @@ class GroupsTest(unittest.TestCase):
         groups = plan.target_groups(xml, {"//a:worker"})
         self.assertEqual(groups, {"workerd-1": ["//a:worker"]})
         shards = {shard: [] for shard in (*plan.BROWSER_SHARDS, *plan.WORKERD_SHARDS)}
+        # The matrix starts the longest groups first, whatever order the plan lists them in.
         self.assertEqual(
-            plan.ci_matrix({"node": [], **shards}),
+            plan.ci_matrix({"check": [], "node": [], **shards}),
             {
                 "include": [
-                    {"group": "node", "cache": "node"},
-                    {"group": "browser-1", "cache": "browser"},
-                    {"group": "browser-2", "cache": "browser"},
                     {"group": "workerd-1", "cache": "workerd"},
                     {"group": "workerd-2", "cache": "workerd"},
                     {"group": "workerd-3", "cache": "workerd"},
+                    {"group": "workerd-4", "cache": "workerd"},
+                    {"group": "node", "cache": "node"},
+                    {"group": "browser-1", "cache": "browser"},
+                    {"group": "browser-2", "cache": "browser"},
+                    {"group": "check", "cache": "check"},
                 ]
             },
         )
@@ -100,9 +102,10 @@ class GroupsTest(unittest.TestCase):
     def test_equal_or_unrecorded_times_deal_sorted_labels_round_robin(self):
         labels = [f"//a:w{index}" for index in range(7)]
         expected = {
-            "workerd-1": ["//a:w0", "//a:w3", "//a:w6"],
-            "workerd-2": ["//a:w1", "//a:w4"],
-            "workerd-3": ["//a:w2", "//a:w5"],
+            "workerd-1": ["//a:w0", "//a:w4"],
+            "workerd-2": ["//a:w1", "//a:w5"],
+            "workerd-3": ["//a:w2", "//a:w6"],
+            "workerd-4": ["//a:w3"],
         }
         for seconds in ({}, {"//b:other": 40}, {label: 9 for label in labels}):
             with self.subTest(seconds=seconds):
@@ -119,13 +122,13 @@ class GroupsTest(unittest.TestCase):
             "//a:ops": 40,
             "//a:sync": 30,
         }
-        groups = plan.pack(seconds, plan.WORKERD_SHARDS, seconds)
+        groups = plan.pack(seconds, ("one", "two", "three"), seconds)
         self.assertEqual(
             groups,
             {
-                "workerd-1": ["//a:backup"],
-                "workerd-2": ["//a:gate", "//a:jobs", "//a:sync"],
-                "workerd-3": ["//a:ops", "//a:restore", "//a:runner"],
+                "one": ["//a:backup"],
+                "two": ["//a:gate", "//a:jobs", "//a:sync"],
+                "three": ["//a:ops", "//a:restore", "//a:runner"],
             },
         )
         loads = [sum(seconds[label] for label in group) for group in groups.values()]
@@ -165,7 +168,7 @@ class GroupsTest(unittest.TestCase):
         )
         self.assertEqual(
             [item["cache"] for item in plan.ci_matrix(expected)["include"]],
-            ["node", "workerd", "workerd", "workerd"],
+            ["workerd", "workerd", "workerd", "workerd", "node"],
         )
 
     def test_committed_durations_are_well_formed_and_public(self):
@@ -1193,6 +1196,7 @@ class VerifiedPlanTest(unittest.TestCase):
         ("//tasks:new_test", "js_test", []),
         ("//platform:image_test", "py_test", ["container", "no-cache"]),
     ]
+    ALWAYS: ClassVar[list[str]] = ["//platform:image_test", "//tasks:bound_test", "//tasks:clock_test"]
 
     def branch_plan(self, **changes):
         document = {
@@ -1212,9 +1216,16 @@ class VerifiedPlanTest(unittest.TestCase):
             "recipes": [self.RECIPES[self.RECIPE_LABEL]],
             # The branch's own commits carried the trailer; main reads its own range instead.
             "release_all": True,
-            "main_always": ["//platform:image_test", "//tasks:bound_test", "//tasks:clock_test"],
+            "main_always": list(self.ALWAYS),
+            "main_always_groups": {},
         }
         document.update(changes)
+        if "main_always_groups" not in changes:
+            always = {
+                group: [label for label in members if label in document["main_always"]]
+                for group, members in document["groups"].items()
+            }
+            document["main_always_groups"] = {group: members for group, members in always.items() if members}
         return document
 
     @classmethod
@@ -1307,8 +1318,8 @@ class VerifiedPlanTest(unittest.TestCase):
         mocks["recipe_scope"].assert_called_once()
         mocks["release_all"].assert_called_once_with(self.BASE)
         self.assertIn(
-            'matrix={"include":[{"group":"container","cache":"container"},{"group":"cpu","cache":"cpu"},'
-            '{"group":"node","cache":"node"}]}',
+            'matrix={"include":[{"group":"node","cache":"node"},{"group":"cpu","cache":"cpu"},'
+            '{"group":"container","cache":"container"}]}',
             written,
         )
         self.assertIn("has_work=true", written)
@@ -1354,7 +1365,13 @@ class VerifiedPlanTest(unittest.TestCase):
                 "outside this commit's catalog",
             ),
             ("recipe", self.branch_plan(), {"recipes": changed_recipe}, "recipes differ"),
-            ("unchecked main_always", self.branch_plan(main_always=["//tasks:other_test"]), {}, "did not check"),
+            ("main_always without a group", self.branch_plan(main_always=["//tasks:other_test"]), {}, "in one group"),
+            (
+                "main_always in two groups",
+                self.branch_plan(main_always_groups={"cpu": self.ALWAYS, "node": ["//tasks:clock_test"]}),
+                {},
+                "in one group",
+            ),
         ):
             with self.subTest(case=name):
                 with self.assertRaisesRegex(ValueError, message):
@@ -1371,6 +1388,7 @@ class VerifiedPlanTest(unittest.TestCase):
             ("short tree", self.branch_plan(tree="d" * 39)),
             ("unknown group", self.branch_plan(groups={"shell": ["//a:b"]})),
             ("label", self.branch_plan(groups={"node": ["//a:b; rm -rf /"]})),
+            ("main_always group", self.branch_plan(main_always_groups={"shell": ["//a:b"]})),
             ("relative label", self.branch_plan(main_always=["a:b"])),
             ("release keys", self.branch_plan(releases=[{"app": "tasks"}])),
             ("no recipes", {key: value for key, value in branch.items() if key != "recipes"}),
@@ -1752,6 +1770,43 @@ class RepositoryCacheTest(unittest.TestCase):
             self.assertFalse(old.exists())
             self.assertFalse((cache / "contents").exists())
 
+    def test_go_tools_keeps_only_the_copy_that_holds_the_compiled_tools(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory) / "repository"
+            output = Path(directory) / "output"
+            archive = self.archive(cache, "a" * 64, mtime=1_000)
+
+            def copied(digest, *files, record=True):
+                copy = cache / "contents" / digest / "id"
+                for name in files:
+                    (copy / name).parent.mkdir(parents=True, exist_ok=True)
+                    (copy / name).write_bytes(b"x")
+                if record:
+                    copy.with_name("id.recorded_inputs").write_text("inputs")
+                return copy
+
+            def run():
+                output.write_text("")
+                with contextlib.redirect_stdout(io.StringIO()) as printed:
+                    arguments = ["go-tools", "--cache", str(cache), "--github-output", str(output)]
+                    self.assertEqual(repository_cache.main(arguments), 0)
+                return printed.getvalue(), output.read_text()
+
+            self.assertEqual(run(), ("REPOSITORY_CACHE_GO_TOOLS kept=0\n", "found=false\n"))
+            tools = copied("b", "bin/gazelle", "bin/fetch_repo")
+            others = [
+                copied("c", "node/bin/node"),
+                copied("d", "bin/gazelle"),  # a Go module, not the tools
+                copied("e", "bin/gazelle", "bin/fetch_repo", record=False),  # Bazel accepts no copy without its record
+            ]
+            (cache / "contents" / "gc_lock").write_bytes(b"")
+            self.assertEqual(run(), ("REPOSITORY_CACHE_GO_TOOLS kept=1\n", "found=true\n"))
+            self.assertTrue((tools / "bin/gazelle").is_file())
+            self.assertTrue(tools.with_name("id.recorded_inputs").is_file())
+            self.assertEqual([copy for copy in others if copy.exists()], [])
+            self.assertEqual([entry.name for entry in (cache / "contents").iterdir()], ["b"])
+            self.assertEqual(repository_cache.entries(cache), [archive])  # the archives are untouched
+
     def test_prune_removes_nothing_without_a_stamp_or_a_read_archive(self):
         with tempfile.TemporaryDirectory() as directory:
             cache = Path(directory) / "repository"
@@ -1849,6 +1904,20 @@ class IncrementalPlanTest(unittest.TestCase):
         # Nothing affected since the ancestor: no check group, the releases unchanged.
         empty, _, _, _ = self.run_plan("--verified-ancestor", self.ANCESTOR, since=set())
         self.assertEqual((empty["groups"], empty["releases"]), ({}, full["releases"]))
+
+    def test_main_reuses_an_incremental_plan_in_full_scope_with_every_main_always_leaf(self):
+        full, _, _, _ = self.run_plan()
+        # The last push touched one test. The runner-dependent leaves passed at the ancestor, so no group has them.
+        branch, _, _, _ = self.run_plan("--verified-ancestor", self.ANCESTOR, since={"//tasks:unit_test"})
+        self.assertEqual(branch["groups"], {"node": ["//tasks:unit_test"]})
+        self.assertEqual(branch["main_always_groups"], full["main_always_groups"])
+        for verified in (branch, full):
+            result, _, _, _ = VerifiedPlanTest().run_plan(verified, "--verified-scope", "full")
+            self.assertEqual(
+                result["groups"],
+                {"container": ["//platform:image_test"], "cpu": ["//tasks:bound_test"], "node": ["//tasks:clock_test"]},
+            )
+            self.assertEqual(result["releases"], full["releases"])
 
     def test_a_failed_ancestor_comparison_runs_every_affected_leaf(self):
         full, _, _, _ = self.run_plan()
