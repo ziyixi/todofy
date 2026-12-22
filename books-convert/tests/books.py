@@ -94,9 +94,11 @@ def small_book(path: Path) -> None:
     w.doc.save(path)
 
 
-def _table(w: Writer) -> None:
+BOATS = [("Boat", "Lamps"), ("Heron", "2"), ("Otter", "5")]
+
+
+def _table(w: Writer, rows: list[tuple[str, str]] = BOATS) -> None:
     page, top = w.doc[-1], w.y + 4
-    rows = [("Boat", "Lamps"), ("Heron", "2"), ("Otter", "5")]
     for k, row in enumerate(rows):
         for x, cell in zip((LEFT + 6, LEFT + 156), row, strict=True):
             page.insert_text((x, top + 13 + 18 * k), cell, fontsize=BODY, fontname="tibo" if k == 0 else "tiro")
@@ -107,12 +109,71 @@ def _table(w: Writer) -> None:
     w.y = top + 18 * len(rows) + 2.4 * PITCH
 
 
+def _tinted_table(w: Writer) -> None:
+    """Cells of a light tint, the first ones much wider than their words."""
+    page, top = w.doc[-1], w.y
+    for k, name in enumerate(("Name", "Oar", "Sail", "Rope", "Keel", "Mast", "Bell", "Lamp")):
+        for x0, x1, cell in ((LEFT, LEFT + 150, name), (LEFT + 150, RIGHT, str(k) if k else "Count")):
+            page.draw_rect((x0, top + 16 * k, x1, top + 16 * k + 16), color=None, fill=(0.94, 0.94, 0.94))
+            page.insert_text((x0 + 6, top + 16 * k + 11), cell, fontsize=BODY, fontname="tiro")
+    # The third name fills its cell, and a blank is printed between it and the next.
+    font, foot = pymupdf.Font("tiro"), top + 16 * 3 + 11
+    page.insert_text((LEFT + 148 - font.text_length("of hemp", BODY), foot), "of hemp", fontsize=BODY, fontname="tiro")
+    page.insert_text((LEFT + 148, foot), " ", fontsize=BODY, fontname="cour")
+    w.y = top + 16 * 8 + 2 * PITCH
+
+
 def _figure(w: Writer) -> None:
     pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 120, 80), False)
     pix.set_rect(pix.irect, (120, 160, 190))
     w.doc[-1].insert_image(pymupdf.Rect(LEFT + 60, w.y, LEFT + 240, w.y + 110), pixmap=pix)
     w.y += 110 + PITCH
     w.line("Figure 1: The river at night.", size=9, x=LEFT + 70)
+
+
+def ruled_titles(path: Path) -> None:
+    """Chapters under an ornamental rule as wide as the table that follows them, one with a caption and one without."""
+    w = Writer()
+    w.page()
+    w.line("The Keeper's Book", size=26, font="tibo")
+    for title, caption in (("1 Boats", "Table 1: The boats."), ("2 Lamps", "")):
+        w.page().draw_line((LEFT, 62), (RIGHT, 62), width=2)
+        w.heading(title)
+        if caption:
+            w.line(caption, x=LEFT + 90)
+        _table(w)
+        for _ in range(3):
+            w.paragraph(WORDS)
+    w.doc.save(path)
+
+
+def ruled_pages(path: Path) -> None:
+    """Pages with a rule under the running head, as wide as the tables and the framed listing that stand on them."""
+    w = Writer()
+    for k in range(6):
+        w.page("The Keeper's Book").draw_line((LEFT, 47), (RIGHT, 47), width=0.4)
+        w.paragraph([WORDS[k].title(), *WORDS])
+        _table(w)
+    w.page("The Keeper's Book")
+    for y in (w.y - 12, w.y + 46):
+        w.doc[-1].draw_line((LEFT, y), (RIGHT, y), width=0.6)
+    for code, remark in (("boats = 5;", "// all"), ("light(boats);", "// at dusk"), ("wait();", "// for dawn")):
+        w.line(code, font="cour", size=9, gap=0)
+        w.line(remark, font="cour", size=9, x=LEFT + 150, gap=18)
+    w.y += 2 * PITCH
+    _tinted_table(w)
+    w.doc.save(path)
+
+
+def catalogue(path: Path) -> None:
+    """A table at the top of every page, other words in each."""
+    w = Writer()
+    for k in range(6):
+        w.page("The Keeper's Book")
+        w.y = 60
+        _table(w, [(WORDS[k + n], WORDS[k + n + 12]) for n in (0, 6, 18)])
+        w.paragraph(WORDS)
+    w.doc.save(path)
 
 
 def pictures_only(path: Path) -> None:

@@ -20,14 +20,16 @@ Newsletter's start asks its Router whether it has the models it will use (its st
 answers that one route (fake_router.py) over HTTPS on the node address the synthetic settings name. The fake Storage
 answers over HTTPS there too, on port 443 (the backup code accepts an https origin without a port), with a certificate
 from the same CA made for the run. It listens on a port of its own, and the host hands it what is sent to the node
-address's port 443: a hosted runner may hold 443 itself.
+address's port 443: a hosted runner may hold 443 itself. Newsletter's settings are this commit's own, not the
+published ones, which its pod reads from GitHub's public API (newsletter_settings.py).
 
 The drill's copy of the bundle differs in runtime.json, foundation.json and flux-releases.json only: every Flux release
 suspended (it would apply production's), every CronJob suspended (nothing backs up or reports on a schedule), the
 observer's report URL a reserved `.invalid` name instead of the Fleet host (the admission phase starts one observer
 Job), the backup pod's Storage origin the fake on the node address, the addresses Newsletter asks left to its synthetic
-settings, and Newsletter's and the backup pod trusting the run's own CA file (SSL_CERT_FILE, from a ConfigMap the
-foundation adds) instead of the public roots. Every pod keeps the security settings the admission policy requires. Run
+settings, Newsletter's and the backup pod trusting the run's own CA file (SSL_CERT_FILE, from a ConfigMap the
+foundation adds) instead of the public roots, and one more init container that installs Newsletter's settings from a
+second ConfigMap. Every pod keeps the security settings the admission policy requires. Run
 it only on a disposable machine: it installs K3s, a firewall chain, a dummy interface and an AppArmor profile, and stops
 Docker, as the installer does on a new VPS.
 
@@ -66,6 +68,7 @@ import admission_drill
 import fake_router
 import fake_storage
 import flux_drill
+import newsletter_settings
 import registry
 import rows
 import services_drill
@@ -126,9 +129,9 @@ def log(value: dict) -> None:
     print(json.dumps({"event": "clean_host_drill", **value}, separators=(",", ":")), flush=True)
 
 
-def patch_bundle(source: Path, target: Path, storage_origin: str, ca: str) -> dict:
+def patch_bundle(source: Path, target: Path, storage_origin: str, ca: str, settings: Path) -> dict:
     """The drill's copy of the bundle: its files changed as the module says, their checksums updated in the manifest.
-    `ca` is the run's CA certificate (PEM)."""
+    `ca` is the run's CA certificate (PEM), `settings` the directory of Newsletter's settings."""
     shutil.copytree(source, target)
     for path in (target, *target.rglob("*")):
         path.chmod(0o755 if path.is_dir() else 0o644)
@@ -153,16 +156,18 @@ def patch_bundle(source: Path, target: Path, storage_origin: str, ca: str) -> di
     newsletter = newsletter_pod(runtime)
     ask_nobody_real(newsletter)
     trust_drill_ca(newsletter, "BUNDLE_NEWSLETTER_CHANGED")
+    newsletter_settings.install_first(runtime)
     foundation = json.loads((target / "foundation.json").read_text())
     namespace = manifest["profile"]["namespace"]
-    foundation["items"].append(
+    foundation["items"] += [
         {
             "apiVersion": "v1",
             "kind": "ConfigMap",
             "metadata": {"name": CA_CONFIG_MAP, "namespace": namespace},
             "data": {"ca.pem": ca},
-        }
-    )
+        },
+        newsletter_settings.config_map(namespace, newsletter_settings.settings(settings, manifest["source_sha"])),
+    ]
     releases = flux_drill.suspend(json.loads((target / "flux-releases.json").read_text()))
     for name, value in (("runtime.json", runtime), ("foundation.json", foundation), ("flux-releases.json", releases)):
         text = json.dumps(value, indent=2, sort_keys=True) + "\n"
@@ -463,7 +468,8 @@ def drill(work: Path, source_bundle: Path, phases: Phases) -> dict:
     paths = fake_router.certificates(work / "router", address)
     phases.enter("bundle")
     bundle = work / "bundle"
-    manifest = patch_bundle(source_bundle, bundle, "https://" + address, paths["ca"].read_text())
+    ca = paths["ca"].read_text()
+    manifest = patch_bundle(source_bundle, bundle, "https://" + address, ca, newsletter_settings.SOURCE)
     references = {service: item["reference"] for service, item in images.items()}
     require(
         all(manifest["images"].get(service) == references.get(service) for service in services_drill.BUNDLED),

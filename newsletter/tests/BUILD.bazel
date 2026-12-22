@@ -36,6 +36,11 @@ _READERS = {
             "test_story_editor.py",
         ],
     },
+    # What the clean-host drill runs in the image to install its settings.
+    "drill_settings_test": {
+        "data": ["//tools/vps-bootstrap/drill:newsletter_settings.py"],
+        "srcs": ["test_drill_settings.py"],
+    },
     # How an image and a configuration are published.
     "release_test": {
         "data": [
