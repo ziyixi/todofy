@@ -52,10 +52,10 @@ describe('fixed priority rows', () => {
 });
 
 describe('nothing is wider than a phone', () => {
-  it('keeps each page to one column that never grows past it; the diagram scrolls in its own box', () => {
+  it('keeps each page to one column that never grows past it', () => {
     expect(rule('#view > .body').get('grid-template-columns')).toBe('minmax(0, 1fr)');
-    expect(rule('.flow-scroll').get('overflow-x')).toBe('auto');
-    expect(rule('.flow-svg').get('min-width')).toBe('600px');
+    expect(rule('.letter').get('grid-template-columns')).toBe('minmax(0, 1fr)');
+    expect(rule('.letter-subject').get('overflow-wrap')).toBe('anywhere');
   });
 
   it('cuts a long subject in 待审 and keeps the time and the actions in sight', () => {

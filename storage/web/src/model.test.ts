@@ -1,4 +1,5 @@
 /** What the pages draw from an overview: the days, the copies' cells, the totals, the room left and the requests. */
+import { BackupCopy_DrillState as Drill } from '@ziyixi/proto/storage/ui/v1/history_pb';
 import { describe, expect, it } from 'vitest';
 import { bytes, percent, shortDay, utcDays } from './format.ts';
 import {
@@ -155,6 +156,15 @@ describe('how each step stands', () => {
     expect(scanning(usual)).toEqual({ state: 'ok', text: '3 天前对过一遍' });
     expect(trash(usual)).toEqual({ state: 'ok', text: '1 批，10/8 起删除' });
     expect(drills(usual)).toEqual({ state: 'ok', text: '2 / 3 通过' });
+  });
+
+  it('waits for the first day of counting before it calls a copy missing, and for the first backup of a new app', () => {
+    expect(copying(model({ firstCountedDay: '' }))).toMatchObject({ state: 'unknown', text: '1 / 2 已经记到' });
+    const { copies } = overviewOf();
+    const fresh = { ...copies[0], drillState: Drill.FAILED, failureReason: 'no_backup', lastPassTime: undefined };
+    expect(drills(model({ copies: [fresh as never] }))).toEqual({ state: 'unknown', text: '0 / 1 通过' });
+    const lost = { ...fresh, lastPassTime: copies[0]?.drillTime };
+    expect(drills(model({ copies: [lost as never] }))).toMatchObject({ state: 'danger' });
   });
 
   it('names what stops the writes: no connection, an error nothing answered yet, a full quota', () => {

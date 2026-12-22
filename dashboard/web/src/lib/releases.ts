@@ -116,6 +116,7 @@ const UNIT_NAME: Readonly<Record<string, string>> = {
   platform: 'Newsletter 与平台',
   private: '私有应用',
   'newsletter-console': 'Newsletter 控制台',
+  'website-relay': '网站同步',
 };
 
 /** The registry entry of a unit, if it has one. */
