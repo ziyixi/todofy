@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from personal_cloud.observer import collector
+from personal_cloud.observer.transport import ObserverError
 
 CATEGORIES = {
     "interrupted_activities": 2,
@@ -39,8 +40,15 @@ def monitor(version=2):
     return value
 
 
-def observe(value, status=200):
-    with patch.object(collector, "_request", return_value=(status, value)):
+def observe(value, status=200, run=(404, None)):
+    def request(url, **_):
+        if not url.endswith("/daily-run"):
+            return status, value
+        if isinstance(run, Exception):
+            raise run
+        return run
+
+    with patch.object(collector, "_request", side_effect=request):
         return collector.newsletter({"NEWSLETTER_MONITOR_TOKEN": "synthetic"})
 
 
@@ -85,6 +93,40 @@ class NewsletterOutcomeTests(unittest.TestCase):
                 result = observe({**monitor(), "config_sync": config})
                 self.assertEqual(result["state"], "healthy")
                 self.assertEqual(result["config_sync"], config)
+
+    def test_a_run_that_ended_without_an_edition_says_why(self):
+        run = {
+            "issue_date": "2026-01-02",
+            "state": "blocked",
+            "reason": "no_publishable_content",
+            "step_error": "invalid_output",
+            "failed_steps": 9,
+        }
+        result = observe(monitor(), run=(200, {"version": 1, "run": run}))
+        self.assertEqual(result["daily_run"], run)
+        ready = {**run, "state": "ready", "reason": "", "step_error": "", "failed_steps": 0}
+        result = observe(monitor(), run=(200, {"version": 1, "run": ready}))
+        self.assertEqual(
+            result["daily_run"],
+            {"issue_date": "2026-01-02", "state": "ready", "failed_steps": 0},
+        )
+
+    def test_an_unreadable_run_is_left_out_and_changes_no_health(self):
+        run = {"issue_date": "2026-01-02", "state": "blocked", "reason": "Synthetic private text"}
+        for answer in (
+            (404, None),
+            (200, {"version": 1, "run": None}),
+            (200, {"version": 2, "run": {**run, "reason": ""}}),
+            (200, {"version": 1, "run": run}),
+            (200, {"version": 1, "run": {**run, "reason": "", "body": "synthetic"}}),
+            (200, {"version": 1, "run": {"state": "blocked"}}),
+            (200, []),
+            ObserverError("observation_unavailable"),
+        ):
+            with self.subTest(answer=answer):
+                result = observe(monitor(), run=answer)
+                self.assertEqual(result["state"], "healthy")
+                self.assertNotIn("daily_run", result)
 
     def test_missing_configuration_is_not_invented(self):
         for version in (1, 2):

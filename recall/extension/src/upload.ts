@@ -2,10 +2,10 @@
  * Uploads (../../docs/design.md §3.8-§3.9): `POST /api/machine/v1/batches` with the ingest token, one batch of the
  * outbox's oldest items (at most 50 and 1 MiB of JSON, gzipped with CompressionStream: `Content-Type:
  * application/gzip`, no Content-Encoding), `credentials: 'omit'` and a 25 s timeout. The tick alarm flushes when the
- * outbox holds items and the last upload was five minutes ago (one minute on mobile), or when it holds 25. A new
- * mobile capture, startup and the options page's 立即上传 flush at once. Non-manual flushes retain server backoff.
- * When nothing was uploaded for 30 minutes an empty batch goes: the heartbeat, which
- * also carries the device's label, version, outbox size and last error.
+ * outbox holds items and the last upload was five minutes ago (one minute on mobile), or when it holds 25 or more than
+ * one batch takes (a few screenshots fill one). A new mobile capture, startup and the options page's 立即上传 flush at
+ * once. Non-manual flushes retain server backoff. When nothing was uploaded for 30 minutes an empty batch goes: the
+ * heartbeat, which also carries the device's label, version, outbox size and last error.
  *
  * | Answer | The extension |
  * | --- | --- |
@@ -184,13 +184,22 @@ function afterRefusal(upload: UploadState, response: Response, sent: number, at:
   return failed(upload, at);
 }
 
-/** Whether the flush has something to send: items that are due (`ready` of them are not held), or a heartbeat. */
-function due(reason: FlushReason, ready: number, upload: UploadState, at: number, mobile: boolean): boolean {
+/**
+ * Whether the flush has something to send: items that are due (`ready`, the batch's: none is held), or a heartbeat.
+ * When the outbox (`queued`) holds more than the batch, the rest must not wait five minutes for every batch.
+ */
+function due(
+  reason: FlushReason,
+  { ready, queued }: { readonly ready: number; readonly queued: number },
+  upload: UploadState,
+  at: number,
+  mobile: boolean,
+): boolean {
   if (reason === 'capture') return ready > 0;
   if (reason !== 'tick') return true;
   const sinceUpload = at - upload.lastUploadAt;
   return ready > 0
-    ? ready >= FLUSH_ITEMS || sinceUpload >= (mobile ? 60_000 : FLUSH_INTERVAL_MS)
+    ? ready >= FLUSH_ITEMS || queued > ready || sinceUpload >= (mobile ? 60_000 : FLUSH_INTERVAL_MS)
     : sinceUpload >= HEARTBEAT_MS;
 }
 
@@ -205,7 +214,7 @@ export async function flush(ctx: Context, at: number, reason: FlushReason): Prom
     return { kind: 'idle' };
   let items =
     queued === 0 ? [] : await oldestItems(ctx.db, upload.batchLimit, BATCH_MAX_JSON_BYTES - ENVELOPE_BYTES, at);
-  if (!due(reason, items.length, upload, at, ctx.mobile === true)) return { kind: 'idle' };
+  if (!due(reason, { ready: items.length, queued }, upload, at, ctx.mobile === true)) return { kind: 'idle' };
   const [device, error] = await Promise.all([getDevice(ctx.chrome, ctx.uuid), lastError.get(ctx.chrome)]);
   const header: BatchHeader = {
     mobile: ctx.mobile === true,

@@ -23,9 +23,8 @@ import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import {
   fieldRules,
   formatMatches,
-  fromWire,
   fromWireArguments,
-  toWire,
+  conformWire,
   toWireArguments,
   wireEnum,
   WireJsonError,
@@ -75,12 +74,14 @@ class MissingBinding extends Error {}
 /**
  * Runs one RPC call with a timeout and maps every outcome to a value (§5.1). `codes`: the rejections the method has
  * beyond the contract's ErrorCode (ops.catalog.v1's getOpRun: `not_found`), kept as they are; any other is unavailable.
+ * `maxChars`: the most the answer's JSON may hold (default: the contract's bound).
  */
 export async function callOps<T, E extends string = never>(
   invoke: () => PromiseLike<unknown>,
   guard: Conformer<T>,
   timeoutMs: number = OPS_TIMEOUT_MS,
   codes: readonly E[] = [],
+  maxChars: number = OPS_MAX_JSON_CHARS,
 ): Promise<OpsCall<T, E>> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -97,7 +98,7 @@ export async function callOps<T, E extends string = never>(
     } catch {
       return { ok: false, code: 'invalid_output' };
     }
-    const conformed = size > OPS_MAX_JSON_CHARS ? null : guard(value);
+    const conformed = size > maxChars ? null : guard(value);
     return conformed === null ? { ok: false, code: 'invalid_output' } : { ok: true, value: conformed };
   } catch (error) {
     if (error instanceof MissingBinding) return { ok: false, code: 'not_configured' };
@@ -118,7 +119,7 @@ export async function callOps<T, E extends string = never>(
 // buggy release cannot put free text, an address or an extra field into this object's storage or onto the page. The
 // consumer rules of the contract (README "Versioning") hold because an app may ship an additive change before this
 // Worker is redeployed:
-//   - unknown fields are ignored: the reader skips them and the kept value (`toWire` of what was read) has none;
+//   - unknown fields are ignored: the reader skips them and the kept value (`conformWire`) has none;
 //   - new codes of an open list (`reason`, `waiting_code`) and any `error_code` are kept as they are, if they are
 //     codes; the UI shows unknown codes generically;
 //   - a new value of an ops-v1 enum (a state, a severity, a health, a level) is refused as invalid_output: the
@@ -128,7 +129,7 @@ export async function callOps<T, E extends string = never>(
 /** The answer as the contract allows this consumer to keep it (wire JSON, in field order), or null. */
 export function conform<D extends DescMessage>(schema: D, value: unknown): WireOf<D> | null {
   try {
-    return toWire(schema, fromWire(schema, value).message, { lenient: true });
+    return conformWire(schema, value);
   } catch (error) {
     if (error instanceof WireJsonError) return null;
     throw error;

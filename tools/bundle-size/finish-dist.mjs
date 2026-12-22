@@ -12,8 +12,8 @@ import { copyFileSync, existsSync, readFileSync, readdirSync, statSync } from 'n
 import { join, relative } from 'node:path';
 import { assetsJsSize, jsBudgetProblem as sharedGuard } from './bundle-size.mjs';
 
-// Strings that look like URLs but are never requested: the SVG namespace of the inline favicon.
-const INERT = [/^http:\/\/www\.w3\.org\/2000\/svg$/];
+// Strings that look like URLs but are never requested: the XML namespaces the inline favicon and D3's elements name.
+const INERT = [/^http:\/\/www\.w3\.org\/(?:1999\/xhtml|1999\/xlink|2000\/svg|2000\/xmlns\/|XML\/1998\/namespace)$/];
 
 function files(dir) {
   return readdirSync(dir)

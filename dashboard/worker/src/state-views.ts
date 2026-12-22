@@ -52,7 +52,7 @@ import { workerRows, type CfScriptsDoc } from './discovery.ts';
 import { configurationFindings, driftView, storedDrift, type DriftDoc } from './drift.ts';
 import { attentionView, freshStatus, targetOf, type EvalInput } from './evaluate.ts';
 import { ACTIONS_CODES, actionsResolved, storedActions, type PrivateWorkflowCheck } from './github-actions.ts';
-import { storedLedger } from './release-ledger.ts';
+import { privateObservedAt, storedLedger } from './release-ledger.ts';
 import { vaultCopy } from './vault-copy.ts';
 import {
   ATTENTION_ROW_LIMIT,
@@ -63,6 +63,7 @@ import {
 import type { Attention, AttentionItem, Badges } from './api-types.ts';
 import { OPS_APPS } from './ops-client.ts';
 import { PROBE_ERRORS } from './probe.ts';
+import { storesOverLimit } from './store-limits.ts';
 import { HOUR_MS, MINUTE_MS, billingPeriod, iso, isoOrNull, utcDay } from './time.ts';
 import { cloudflareResponse, flowsResponse, homeResponse, opsResponse, shell } from './views.ts';
 
@@ -98,13 +99,15 @@ export abstract class HomeViews extends HomeStore {
   /** Unblinded private workflow observations from the stored release ledger for Actions overdue/disabled checks. */
   private privateWorkflowChecks(): PrivateWorkflowCheck[] {
     if (this.privateWorkflows.length === 0) return [];
-    const observed = storedLedger(this.doc<unknown>('release_ledger')).units?.private?.private_workflows ?? {};
+    const unit = storedLedger(this.doc<unknown>('release_ledger')).units?.private;
+    const observedAt = privateObservedAt(unit);
     return this.privateWorkflows.map((def) => {
-      const row = observed[def.id];
+      const row = unit?.private_workflows?.[def.id];
       return {
         name: def.name,
         overdue_hours: def.overdue_hours,
         finished_at: row?.at ?? null,
+        observed_at: observedAt,
         disabled: row?.disabled === true,
       };
     });
@@ -126,6 +129,7 @@ export abstract class HomeViews extends HomeStore {
         consecutive_failures: usage.consecutive_failures,
         last_http_status: usage.last_http_status,
         plan: this.activePlan(),
+        stores_over_limit: storesOverLimit(usage.resources, this.registry),
       },
       desired: this.summaryDesired(now),
       guardFailures: perApp((app) => this.applied(app).consecutive_failures),
@@ -178,7 +182,7 @@ export abstract class HomeViews extends HomeStore {
   // ---- v2 views -----------------------------------------------------------------------------------
 
   /** Everything the evaluation reads (evaluate.ts), from the tables. */
-  private evalInput(now: number): EvalInput {
+  protected evalInput(now: number): EvalInput {
     const meta = this.doc<MetaDoc>('meta') ?? NO_META;
     return {
       now,
@@ -517,7 +521,7 @@ export abstract class HomeViews extends HomeStore {
 
   private canaryView(now: number): CanaryState {
     const day = utcDay(now);
-    const recent = this.recentRuns();
+    const recent = this.recentDays();
     const active = this.activeRun();
     const today = recent.find((run) => run.day === day) ?? null;
     const hour = canaryHour(this.env);

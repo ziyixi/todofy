@@ -41,7 +41,7 @@ describe('备份', () => {
     const grid = await screen.findByRole('list', { name: '各应用的备份' });
     const cards = within(grid).getAllByRole('region');
     const order = cards.map((card) => card.getAttribute('aria-labelledby'));
-    expect(order.slice(0, 2)).toEqual(['backup-mail-hero-title', 'backup-todofy-title']);
+    expect(order.slice(0, 3)).toEqual(['backup-tasks-title', 'backup-mail-hero-title', 'backup-todofy-title']);
     expect(order.at(-1)).toBe('backup-home-title');
     const mail = within(grid).getByRole('region', { name: '邮件 › 收件' });
     expect(within(mail).getByText('备份过旧')).toBeInTheDocument();

@@ -11,7 +11,7 @@ reads GitHub through `gh api` (one read per branch commit of the window, several
 per merged private pull request, then a summary:
 
     PRIVATE_MERGE_AUDIT private_pr=<n> merged_at=<time> head=<sha> verdict=OK run=<id>
-    PRIVATE_MERGE_AUDIT ... verdict=NO_PIN_RUN|UNFINISHED|ORDER_RED|CHECKS_RED run=<id|none>
+    PRIVATE_MERGE_AUDIT ... verdict=NO_PIN_RUN|NO_CHECKS|UNFINISHED|ORDER_RED|CHECKS_RED run=<id|none>
     PRIVATE_MERGE_AUDIT_SUMMARY since=<time> merged=<n> ok=<n> flagged=<n>
 
 When no pin run passes, the verdict is that of the newest pin run created before the merge. Exit 0 when nothing is
@@ -96,7 +96,7 @@ def at_merge(run_jobs: list[dict[str, Any]], merged_at: str) -> str:
     if unfinished:
         return "UNFINISHED"
     reason, _ = judge(checks)
-    return {"": "OK", "PRIVATE_ORDER_FAILED": "ORDER_RED"}.get(reason, "CHECKS_RED")
+    return {"": "OK", "PRIVATE_ORDER_FAILED": "ORDER_RED", "CHECKS_FAILED": "CHECKS_RED"}.get(reason, reason)
 
 
 def verdict_on(fetch: Fetch, repo: str, runs: list[dict[str, Any]], merged_at: str) -> tuple[str, str]:

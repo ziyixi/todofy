@@ -78,9 +78,9 @@ export const BACKUP_FORMAT = 'home-backup-v1';
  * backup leaves out; an older backup restores as before. 5: the passkeys' passkeys and passkey_challenges
  * (passkeys.ts), which a backup leaves out too; an older backup restores as before. 6: the usage history's usage_days
  * and usage_windows (usage-history.ts); an older backup restores with them empty, and the history starts again from
- * the next day.
+ * the next day. 7: the status history's status_days (status-days.ts); an older backup restores with it empty.
  */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 /** Complete backups kept, the new one included. */
 export const KEEP = BACKUP_KEEP;
 /** Row JSON a step reads before it stores its parts (at least one row per table it reaches). */

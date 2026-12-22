@@ -32,6 +32,7 @@ import { DO_NAMESPACE_WARN_PERCENT } from './limits.ts';
 import { isOpsCode, isOpsSource, METRICS_MAX_KEYS, OPS_APPS } from './ops-client.ts';
 import { secondCopyConditions } from './second-copy.ts';
 import { vaultCopyConditions, type CredentialReport, type ReportedCredential, type VaultCopy } from './vault-copy.ts';
+import type { StoreOverLimit } from './store-limits.ts';
 import { HOUR_MS, MINUTE_MS, iso, isTimestamp } from './time.ts';
 import type { ForecastDoc } from './usage-history.ts';
 
@@ -67,6 +68,8 @@ export interface DigestInput {
     readonly consecutive_failures: number;
     readonly last_http_status: number | null;
     readonly plan?: QuotaPlan;
+    /** The databases and buckets over their declared size (store-limits.ts); absent in tests that predate it. */
+    readonly stores_over_limit?: readonly StoreOverLimit[];
   };
   readonly desired: DesiredGuard;
   readonly guardFailures: Readonly<Record<OpsApp, number>>;
@@ -251,6 +254,7 @@ function usageCandidates(input: DigestInput, out: Candidate[]): void {
   );
   if (usage.fresh) {
     for (const row of usage.rows) rowCandidates(row, activePlan, forecastLines, out);
+    storeCandidates(usage.stores_over_limit, out);
   }
 
   // The usage history (docs/design.md §20): yesterday's high day of a line that no window explains, and a line that
@@ -267,6 +271,30 @@ function usageCandidates(input: DigestInput, out: Candidate[]): void {
     for (const forecast of input.usageHistory?.forecasts ?? []) {
       if (forecast.runs_out) out.push(exhaustionCandidate(forecast));
     }
+  }
+}
+
+/**
+ * The stores over the size their app declares (warnings, one per kind): the storage row's own code, with the furthest
+ * over in `percent`, `used_bytes` and `limit_bytes`, and each store's size under its name.
+ */
+function storeCandidates(over: readonly StoreOverLimit[] | undefined, out: Candidate[]): void {
+  for (const kind of ['d1', 'r2'] as const) {
+    const stores = (over ?? []).filter((store) => store.kind === kind);
+    const [worst] = stores;
+    if (worst === undefined) continue;
+    out.push({
+      source: 'cloudflare',
+      code: `${kind}_storage_high`,
+      severity: 'warning',
+      metrics: {
+        stores_over_limit: stores.length,
+        percent: Math.round((worst.used_bytes / worst.limit_bytes) * 1000) / 10,
+        used_bytes: worst.used_bytes,
+        limit_bytes: worst.limit_bytes,
+        ...Object.fromEntries(stores.map((store) => [`${store.id.replaceAll('-', '_')}_bytes`, store.used_bytes])),
+      },
+    });
   }
 }
 

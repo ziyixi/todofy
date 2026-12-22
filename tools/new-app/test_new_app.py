@@ -109,11 +109,16 @@ def main(files: list[str]) -> int:
 
     new_app.regenerate = regenerate
     before = snapshot(root)
-    if new_app.main([app, "--name", "示例", "--description", "tools/new_app.py 的示例应用", "--no-lock"], root=root):
+    arguments = ["--name", "示例", "--description", "tools/new_app.py 的示例应用", "--domain", "work", "--no-lock"]
+    if new_app.main([app, *arguments], root=root):
         return 1
     after = snapshot(root)
     written, generated = states
-    problems = [
+    sys.path.insert(0, str(root / "tools/service-catalog"))
+    import catalog
+
+    problems = [] if tuple(catalog.DOMAINS) == new_app.DOMAINS else ["new_app.py DOMAINS is not the catalog's"]
+    problems += [
         f"{path}: new_app.py changes it, not a generator (edited by hand?)"
         for path in changed(before, written) + changed(generated, after)
         if not path.startswith(app + "/")

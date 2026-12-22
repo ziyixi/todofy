@@ -1,4 +1,6 @@
 # Account resources outside application bindings. Exact identities; no wildcard adoption.
+# [[d1]]: a database infra/ declares whose id the apply has not told config/resources.toml yet; its entry goes when the
+# id is recorded there and a wrangler.toml binds it.
 version = 1
 [[r2]]
 name = "infra-state"

@@ -157,7 +157,7 @@ function Controls({ item }: { item: AttentionItem & { name: string; etag: string
 
 /**
  * A reminder's explanation and next step (when its code has its own), and its close or restore control. `compact` (the
- * strip outside 首页) folds the explanation under 说明 so the strip stays one line an item.
+ * strip outside 事项) folds the explanation under 说明 so the strip stays one line an item.
  */
 export function AttentionActions({ item, compact = false }: { item: AttentionItem; compact?: boolean }) {
   const guidance = alertGuidance(item.code, item.source);

@@ -4,6 +4,8 @@ import TasksKit
 /// What every row of a list shares (TaskList's RowContext): the visible ids for Shift-click ranges and the peers a
 /// drop is ordered among.
 struct RowContext {
+    /// The page the rows are listed on, whose title already says part of what a row would.
+    var place = Route(page: .search)
     var visibleIds: [String]
     var listedIds: Set<String>
     var showCompleted: Bool
@@ -108,7 +110,8 @@ struct TaskTreeRow: View {
     private func load(page: String) async {
         pending = true
         error = ""
-        defer { pending = false }
+        // A read that a newer one took over leaves everything to that one.
+        defer { if !Task.isCancelled { pending = false } }
         do {
             let value = try await model.api.listTasks(.with {
                 $0.parentId = task.id
@@ -117,6 +120,7 @@ struct TaskTreeRow: View {
                 $0.orderBy = context.orderBy
                 $0.includeCompleted = true
             })
+            guard !Task.isCancelled else { return }
             if page.isEmpty {
                 children = value.tasks
             } else {
@@ -126,6 +130,7 @@ struct TaskTreeRow: View {
             nextPage = value.nextPageToken
             loaded = true
         } catch {
+            guard !Task.isCancelled else { return }
             self.error = describeError(error)
         }
     }
@@ -225,19 +230,25 @@ struct TaskRowView: View {
                 if !task.descriptionPreview.isEmpty, !context.nested {
                     Text(task.descriptionPreview).font(.system(size: 12)).foregroundStyle(Palette.subtle).lineLimit(1)
                 }
-                if !context.compact { TaskMetadataView(task: task, today: model.today, board: context.board || context.dayKnown) }
+                if !context.compact {
+                    TaskMetadataView(task: task, today: model.today, place: context.place, board: context.board || context.dayKnown)
+                }
             }
             .frame(maxWidth: context.board ? .infinity : nil, alignment: .leading)
             Spacer(minLength: context.board ? 0 : 12)
             if !context.nested {
                 HStack(spacing: 6) {
+                    // Its own project's page leaves the project out.
+                    let named = ListRows.namesProject(task.projectId, page: context.place.page.rawValue, id: context.place.id)
                     if !parentTitle.isEmpty {
                         Text(parentTitle).lineLimit(1).help("Parent: \(parentTitle)")
-                        Text("/")
+                        if named { Text("/") }
                     }
-                    let project = model.catalog.projects.first { $0.id == task.projectId }
-                    Text(project?.title ?? "Inbox").lineLimit(1)
-                    Swatch(hex: project?.color.isEmpty == false ? project!.color : "#a1a697", size: 8)
+                    if named {
+                        let project = model.catalog.projects.first { $0.id == task.projectId }
+                        Text(project?.title ?? "Inbox").lineLimit(1)
+                        Swatch(hex: project?.color.isEmpty == false ? project!.color : "#a1a697", size: 8)
+                    }
                 }
                 .font(Theme.metaFont)
                 .foregroundStyle(Palette.subtle)
@@ -282,9 +293,7 @@ struct TaskRowView: View {
             let position = position(at: location)
             guard let id = ids.first, id != task.id else { return false }
             Task {
-                guard let moving = peers.first(where: { $0.id == id }) ?? model.tasks.first(where: { $0.id == id }) else {
-                    return
-                }
+                guard let moving = await model.dragged(id, peers: peers) else { return }
                 await model.dropInList(moving, target: task, position: position, peers: peers)
             }
             return true
@@ -309,22 +318,29 @@ struct TaskMetadataView: View {
     @Environment(AppModel.self) private var model
     let task: TaskItem
     let today: String
+    var place = Route(page: .search)
     /// In a board column the day is the column's: show the due only when it has a clock time.
     var board = false
 
     var body: some View {
-        let due = board && task.dueDatetime.isEmpty ? "" : TaskDates.due(task)
+        let day = TaskDates.due(task)
+        // Today's rows leave out the day too, but keep the calendar icon beside the time.
+        let named = !board && ListRows.namesDate(day, today: today, page: place.page.rawValue)
+        let due = !named && task.dueDatetime.isEmpty ? "" : day
+        let done = place.page == .completed ? ListRows.completed(task.completeTime, timeZone: model.timeZone, today: today) : ""
         let tags = Vocabulary.properties(task, today: today)
         let labels = task.labelIds.compactMap { id in model.catalog.labels.first { $0.id == id } }
         if !due.isEmpty || !task.recurrence.isEmpty || task.childCount > 0 || task.durationMinutes > 0 || !tags.isEmpty
-            || !labels.isEmpty
+            || !labels.isEmpty || !done.isEmpty
         {
             FlowLayout(spacing: 10) {
+                // ui: lists/row.completed
+                if !done.isEmpty { Label(done, systemImage: "checkmark").help("Completed \(done)") }
                 if !due.isEmpty {
                     let zone = task.dueTimezone.isEmpty ? model.timeZone : task.dueTimezone
                     let time = task.dueDatetime.isEmpty ? "" : " " + TaskDates.clock(task.dueDatetime, zone)
                     // A board column already names the day, so its cards show only the time.
-                    Label(board ? String(time.dropFirst()) : TaskDates.label(due, today: today) + time, systemImage: board ? "clock" : "calendar")
+                    Label(named ? TaskDates.label(due, today: today) + time : String(time.dropFirst()), systemImage: board ? "clock" : "calendar")
                         .foregroundStyle(dueColor(due))
                 }
                 if !task.recurrence.isEmpty {

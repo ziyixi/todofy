@@ -10,7 +10,7 @@
  * at most COPY_CALLS_PER_STEP calls. The copy's state is HomeState's KV key `second_copy` (SECOND_COPY_KEY): a backup
  * holds SQL tables only, and a restore never writes it. Without the binding nothing is copied and Home reports nothing.
  *
- * Before its first copy the object checks the namespace once for a copy its bucket lacks (the package's pull-back,
+ * Before its first copy the object checks the namespace for a copy its bucket lacks (the package's pull-back,
  * docs/backup.md "Second copy"): on a new account it puts the newest complete copy back into the empty bucket and
  * points latest.json at it, so the owner's restore that names no backup finds it. Its state is the KV key
  * `second_copy_pull`, which no backup holds either.
@@ -37,7 +37,8 @@ import { manifestParts } from './backup-verify.ts';
  * read before retrying the object a failed step stopped at, and per object two reads (its hash, then the stream it
  * creates from, for one above a 4 MiB hash block), its create and a metadata read when the key is there. Within the
  * Alarm's MAX_OUTBOUND_PER_ALARM (op-queue.ts; test/second-copy.test.ts holds the two). A pull-back step makes fewer:
- * the manifest's read, per object a metadata read, a read and a put, and at its end latest.json's metadata read and put.
+ * the manifest's read, one metadata read of what it had put back, per object a metadata read, a read and a put, and at its
+ * end latest.json's metadata read and put.
  */
 export const COPY_CALLS_PER_STEP = 2 + 4 * OBJECTS_PER_STEP;
 

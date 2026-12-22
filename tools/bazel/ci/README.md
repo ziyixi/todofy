@@ -10,7 +10,7 @@ to that package. Add a missing test to its owning suite or grant the root facade
 
 The plan also records the checked-out commit's code tree (`git rev-parse HEAD^{tree}`), which names its Actions
 artifact `bazel-plan-<tree>`, and `main_always`: the selected leaves tagged `main_always`, `cpu` or `container`, whose
-results depend on the runner as well as the source. Every such leaf in scope must also carry `external` or `no-cache`,
+results depend on the runner as well as the source, with `main_always_groups`, the group of each. Every such leaf in scope must also carry `external` or `no-cache`,
 so Bazel never answers it from a cache; planning fails otherwise. The tree and the list let main reuse a green branch
 run across a squash merge, whose new SHA keeps the branch's tree ([Tree reuse](#tree-reuse)).
 
@@ -53,9 +53,9 @@ or every Worker when `release_all` is true, and publishes `recipe_check` and `re
 (`{"include":[{"app":...}]}`): the recipe's other users that are not releasing, which ci.yml's `worker-recipe-check`
 runs check-only before the other Worker deploys. It also publishes `release_all`. A dispatch and a resume ignore
 recipes and Release-All. Artifact reuse requires all producers and their unexpired artifacts;
-private check reuse skips Private Bazel's checks but not its plan (its cumulative `release_required`, which CI no
-longer reads: the Private lane plans and releases the private application itself and builds Home's archive after its
-release), and by itself never narrows the public check plan. Its GitHub reads make up to three
+private check reuse skips Private Bazel's checks and its plan (the Private lane compares the release inputs, releases the
+private application itself and builds Home's archive after its release), keeps its pin checks, and by itself never
+narrows the public check plan. Its GitHub reads make up to three
 attempts (2 s, then 5 s apart) on server errors, timeouts and lost connections, never on 4xx; job listings are paged
 at 50 until `total_count`. An exhausted read still fails the step, so the cumulative base fails closed. Worker
 archives are named `worker-<app>-<tree>`, so a run of another commit with the same tree can supply them; images
@@ -64,11 +64,11 @@ so only a run of the same commit can.
 
 `run.py` executes one affected group with Bazel. Node, Python and generic checks (including Go) run up to four at once;
 workerd, CPU, browser and container groups run one at a time. The serial workerd leaves are balanced by recorded
-duration over three shards, and the browser leaves over two (`browser-1`, `browser-2`); each family's shards run on
-separate runners and share one cache key: heaviest first, each leaf goes to the least loaded shard, weighed by its
+duration over four shards, and the browser leaves over two (`browser-1`, `browser-2`); each family's shards run on
+separate runners: heaviest first, each leaf goes to the least loaded shard, weighed by its
 median seconds in `test_durations.json` (a leaf without an entry weighs the median of all entries; ties go to the label,
-then the lower shard). `metrics.py durations` records both families. Only the first shard to finish saves the cache,
-and the other shards' new outputs are dropped. CPU test results are not reused. Browser environment preparation is an explicit CI
+then the lower shard). `metrics.py durations` records both families. The matrix starts the groups in `GROUPS` order,
+longest first, so the ones a branch run's `max-parallel` holds back are short. CPU test results are not reused. Browser environment preparation is an explicit CI
 step; owner browser profiles are never used. `run.py --keep-going` adds Bazel's `--keep_going`, so a target that fails
 to build does not stop the group's other targets from being built and tested; the new-account drill's groups use it,
 CI's don't. A failing test never stops a group either way: Bazel runs every test of the group (`--test_keep_going` is on
@@ -100,9 +100,19 @@ contents cache under `contents/`), so planning reads every archive it needs and 
 `repository_cache.py prune` then removes every archive older than the start and the copies extracted meanwhile, and
 logs `REPOSITORY_CACHE_PRUNE kept=… removed=…` with sizes. The entry holds only the current archives (about 2.2 GB in a local
 whole-graph fetch, against 5.2 GB with copies and older versions on 2026-12-15); each job extracts what it uses, which took about as
-long as restoring the copies (60 s for the whole graph against 30 s plus a 3 GB larger download). Each check group saves its action cache on a `main` push that missed its exact entry, keyed by the lockfiles, the
+long as restoring the copies (60 s for the whole graph against 30 s plus a 3 GB larger download).
+
+One copy is worth its size: the Go repository tools, which Gazelle compiles in a repository rule, so no action cache
+holds them and every job that reaches a Go module waited 20 to 40 s for them. On a `main` push without an exact entry,
+`repository_cache.py go-tools` removes the other copies and the run saves this one (22 MB) under its own key, the module
+lockfiles; planning and test jobs (the new-account drill's too) restore it over the repository entry, and Bazel uses it only while the inputs it
+recorded still match. It has its own key because release jobs restore the repository entry and accept only archives
+checked against a recorded hash. The pinned Lean toolchain is marked reproducible, so a job that compares two
+checkouts extracts it once.
+
+Each check group saves its action cache on a `main` push that missed its exact entry, keyed by the lockfiles, the
 UTC ISO week and the group, so a group writes at most one entry a week per lockfile set. Shards of a family
-(`workerd-1` to `-3`, `browser-1` and `-2`) run at once and keep an entry each: a key they shared took only the first
+(`workerd-1` to `-4`, `browser-1` and `-2`) run at once and keep an entry each: a key they shared took only the first
 shard's save (the others logged "Unable to reserve cache") and then hit for the rest of the week. A group without
 its entry restores the newest of its family from the same week, then from the same lockfiles, then any. Entries
 were 170 to 490 MB on 2026-12-15; past the 10 GB quota GitHub evicts the least recently used. Branch, artifact and private jobs only restore. Artifact jobs restore just the repositories: their stamped builds
@@ -132,18 +142,33 @@ checkout and the pinned Bazel/Target Determinator binaries are required. Graph f
 baseline or a commit predating `MODULE.bazel` explicitly selects all current candidates.
 
 `private_test_summary.py` turns the private test steps' Bazel build event file into counts and
-`PRIVATE_TEST_<STATUS> <hash>` lines for the public log and job summary; its `--map` mode maps hashes back to labels
-locally only ([CI/CD](../../../docs/ci-cd.md#private-checks)).
+`PRIVATE_TEST_<STATUS> <hash>` lines for the public log and job summary, and lists each test that used 90% of its
+Bazel timeout (`PRIVATE_TEST_NEAR_TIMEOUT`); its `--map --salt-file` mode maps hashes back to labels locally only ([CI/CD](../../../docs/ci-cd.md#private-checks)).
 
 `private_target_index.py` hands the private test shards positions in the private test list instead of names: `encode`
 indexes the planner's selection against `bazel query 'tests(@private//:check)'` (the list's order and digest keyed
 with the private checkout's tree id), `decode` checks the list's digest and writes one shard's labels, and either
 prints only a fixed code when it fails.
 
+`branch_slots.py checks artifacts` (in Changes), `private private_order` (in Prepare private verification) and `drill`
+(in the clean VPS drill) decide whether a branch run's heavy jobs share runners, so main's jobs do not wait behind them:
+see [Runners for main](../../../docs/ci-cd.md#runners-for-main). It counts, among the newest 100 runs
+and with one read, those queued or in progress and the branch runs whose jobs all wait for a slot, and writes
+`<use>_slots`, a JSON list of concurrency groups by job index, or an empty value.
+
+`settings_lane.py` decides in Changes and in the private preparation whether a branch push changes only settings, which
+run only their own `:settings_check` targets ([Settings](../../../docs/ci-cd.md#settings)); `LANES` lists each directory
+and its target.
+
 `private_order.py` serves the Private order run, which checks a pin with the merge base's public files
 ([CI/CD](../../../docs/ci-cd.md#public-half-first)): `required` decides in CI's private preparation whether a branch
 needs it, and `tree` checks out, in each of the run's jobs, a local commit holding the base's tree with the branch's
 gitlink; either prints one line, or a fixed code when it fails.
+
+`public_names.py` holds rule PUBLIC-NAMES: `branch` judges a branch's name and its pull requests' titles against the
+private words of the private checkout (the plan job of Private Bazel runs it on branch pushes; run it with `--show`
+before your first push), and `main --since <revision>` the titles that landed on `main`
+([CI/CD](../../../docs/ci-cd.md#private-checks)).
 
 `private_failure_logs.py seal` turns the output a failing private check step kept in a runner directory (or a passing
 test step: the failed attempts of a test that passed only on a retry) into one
@@ -215,8 +240,9 @@ step acts on it:
 - `plan.py --verified-plan <file> --verified-scope full` refuses a document without the shape of a push plan, then
   runs no Target Determinator and no baseline worktree. It still queries this commit's release catalog and recipes,
   and fails unless the branch plan's tree, base and catalog equal this commit's and its releases and recipes are among
-  them. The plan is the branch plan's groups restricted to its `main_always` leaves (which must be leaves it checked),
-  with its base, catalog, releases and recipes, and `release_all` read from main's own range (below).
+  them. The plan is the branch plan's `main_always_groups` (each `main_always` leaf in its group, also one an
+  incremental plan left out of `groups`), with its base, catalog, releases and recipes, and `release_all` read from
+  main's own range (below).
 - `--verified-scope partial` plans as usual, then drops the leaves the branch plan checked, except `main_always` ones.
   Releases and recipes come from the full selection, and the selector says so.
 - `--merged-plans <file>` (scope `merged`) refuses anything but one to `MERGED_LIMIT` (4) heads with a push plan
@@ -255,6 +281,19 @@ step acts on it:
   this run stay sound (`partial` drops only the leaves this run checked). A failed comparison prints
   `INCREMENTAL_FALLBACK` and keeps every affected leaf. A push that only merged `origin/main` or fixed one test so
   reruns only what that merge or fix touched, which keeps catching up with a moving `main` short.
+- Incremental private plans. Prepare private verification passes `--private-ancestor`, which outputs
+  `private_ancestor`: the nearest of the same four commits with a push run of this workflow whose private plan and every
+  private shard passed and whose private check ended by itself (`private_tests_passed`). That run may be red, since the
+  pin job fails until the pinned commit is on the private `main`. The log line is `PRIVATE_INCREMENTAL ancestor=<sha>
+  run=<id>` or `none` with the reasons above. The private planner gets it as `--verified-ancestor` when the pinned one
+  knows the option, and keeps the private leaves affected since both the base and that commit, whichever private commit
+  it pinned. A failed comparison prints `PRIVATE_INCREMENTAL_FALLBACK` and keeps them all. The checks before the plan
+  (the pin, the guarded paths, the handoff files) run on every push. The Private order run takes no ancestor.
+- Merged private heads. On a `main` push in tree mode whose private sources no run verified, the same option outputs
+  `private_merged`: the heads of the pull requests that `main`'s newest four commits since the base merged
+  (`merged_pull`) whose runs passed their private tests by the same rule. It logs `PRIVATE_MERGED_HEADS commits=<n>
+  heads=<n> lookup=complete|LOOKUP_FAILED`. The private planner gets each head it can fetch as `--merged-head`, compares
+  the base first, and then drops the private leaves whose inputs one of the heads already had.
 
 `releases.py select --reuse-run <id>` then decides the artifacts per kind. Worker archives come from that run only
 when its `CI gate` and its one Worker archive job, `Build artifact (worker, selected)`, succeeded and every
@@ -300,7 +339,7 @@ archive that did not change lends only its name. `:private_handoff_test` covers 
 [CI health](../../../docs/ci-health.md) run: for each private PR merged in the window (default seven days), was there
 a branch push run created before the merge that pinned the merged head (or an earlier commit of the PR that differs
 from it only in handoff notes) and was green apart from the pin job, judged by the jobs that had finished by the merge time (only jobs that started before `CI gate` count). It prints one
-`PRIVATE_MERGE_AUDIT ... verdict=OK|NO_PIN_RUN|UNFINISHED|ORDER_RED|CHECKS_RED` line per merge and a summary, reads
+`PRIVATE_MERGE_AUDIT ... verdict=OK|NO_PIN_RUN|NO_CHECKS|UNFINISHED|ORDER_RED|CHECKS_RED` line per merge and a summary, reads
 GitHub only, and never checks merges from before the rule reached main; `:private_merge_audit_test` covers it.
 
 ## Metrics

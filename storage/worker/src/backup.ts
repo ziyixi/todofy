@@ -64,9 +64,9 @@ export const BACKUP_FORMAT = 'storage-backup-v1';
 /**
  * StorageState's schema. Bump it with any table or column change (test/runtime/backup.test.ts pins the tables). 2: the
  * manifest cleanup's `cleanup_batches` and `cleanup_entries` and the namespaces' `cleanup` switch; a version 1 backup
- * restores into it.
+ * restores into it. 3: the bytes per day, `namespace_days`; an older backup restores with it empty.
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 /** Complete backups kept, the new one included. */
 export const KEEP = BACKUP_KEEP;
 /** Row JSON a step reads before it stores its parts (at least one row per table it reaches). */
@@ -87,11 +87,21 @@ const ROW_FILTERS: Readonly<Record<string, string>> = {
   metadata: `key NOT IN (${SECRET_METADATA_KEYS.map((key) => `'${key}'`).join(',')})`,
 };
 /**
- * Rows a backup holds that are no data, by table, as SQL a row matches (never NULL): an operation run that was refused
- * (op-runs.ts), which Ops answers on a new object too. They do not make a store non-empty, and a restore deletes them
- * before it loads; a backup still holds them, so a manifest's row counts stay what they were.
+ * Rows a backup holds that are no data, by table, as SQL a row matches (never NULL): what others leave in a new object
+ * before the owner restores it and connects Dropbox. An operation run that was refused (op-runs.ts), which Ops answers on
+ * a new object too; a backup client's failed call, in the counters and the recent failures (usage.ts); and the empty
+ * tier-A row an upload's start makes (quota.ts startTier), with that day's zero total (keepDay). They do not make a store
+ * non-empty, and a restore deletes them before it loads; a backup still holds them, so a manifest's row counts stay what
+ * they were.
  */
-const NO_DATA_ROWS: Readonly<Record<string, string>> = { op_runs: "outcome IS 'refused'" };
+const NO_DATA_ROWS: Readonly<Record<string, string>> = {
+  op_runs: "outcome IS 'refused'",
+  usage_daily: "outcome = 'failed'",
+  recent_failures: 'TRUE',
+  metadata: "key = 'failure_sequence'",
+  namespaces: "tier = 'a' AND bytes = 0 AND scan_written = 0 AND reconcile_time = 0 AND cleanup = 0",
+  namespace_days: 'bytes = 0',
+};
 
 /** A table of the store, with its primary key: a backup reads it in key order. */
 export type StoreTable = KitStoreTable & { key: string[] };

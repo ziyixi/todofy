@@ -66,12 +66,31 @@ The sidebar places Search and Add task first, followed by Tasks (Inbox, Today, U
 state in browser storage. Labels & filters, Completed tasks and archived-project browsing occupy the footer.
 Existing project routes, menus, task counts and drag targets retain their contracts.
 
+New projects, sections, labels and filters go after their siblings, and so does a project or section that moves to
+another parent or project (the Worker gives a place to a save that names none; `migrations/0013_catalog_order.sql`
+numbered the existing ones once, in the order they showed). A project drags by its row in the sidebar among the projects
+under the same parent, and a section by its heading among its project's sections; a line shows where it lands, and one
+`sort_order` write with Undo moves it. On the web Space on the link or heading picks it up for the arrow keys. A finger
+does not drag them: it scrolls the sidebar and opens the menu.
+
+A list seen before shows its last rows at once while it is read again: the first page of the last 20 lists stays in
+memory, never on disk, and a write changes a task in all of them. A return to a list makes the one read it always made.
+Each list keeps its own sort order in browser storage (the Mac's defaults), across lists and reloads.
+
+Search takes words in any order: each must be in the title, the description, the project's name or a label's, and tasks
+that hold every word themselves come before those found by their project or label. A search that finds no open task says how many completed ones match, and a click
+shows them for that search only. The filter editor lists example queries and counts what a query finds (its first page,
+"100+" beyond it) a moment after the typing stops.
+
+A row leaves out what its page already says: its project on that project's page, and "Today" on Today, where a time still
+shows. Completed tasks start their metadata with when they were done (`parity/fixtures/list-rows.json`).
+
 Main lists also expose collapsed child branches; a branch the owner opens stays open, in every view and after a
 reload, until it is collapsed (the newest 100 in browser storage). Expansion reads the existing parent query in bounded
 pages; the same row actions work for children. Today/search children already present in the root result
 are not duplicated. Ordinary lists omit Steps; parent, explicit-ID and `all` reads retain them, and a row's
 `n/m` child count includes them, so an expanded branch lists its Steps after its Subtasks as compact one-line
-rows (completion, date, estimate and a hover delete with an inline confirmation; ordered in the task editor,
+rows (completion, date, estimate and a hover delete; ordered in the task editor,
 not dragged here). Nested rows are compact and leave the description and project to the parent row. A branch
 ends with an inline Add subtask composer (Subtask or Step with an estimate; Enter adds and stays open, Escape
 closes). Deleting a child from its row removes it from the branch at once and re-reads the view, so the parent's
@@ -105,7 +124,26 @@ busy until the view has read the new etags. A copy goes in right after its sourc
 it, so each copy in a batch starts from a fresh read. Dragging a selected row onto the sidebar while several are
 selected carries the whole selection (its preview shows the count): Today dates them, a label adds it, a project
 or Inbox moves them; dragging within the list still moves one row. Done or Escape leaves selection mode; a new view
-starts without it.
+starts without it. A task completed or deleted by itself leaves the selection. A batch leaves out a selected task that
+is gone, and Complete one that is already completed, and does the rest.
+
+Add task fills in what its page shows: a project page's project, a label page's label, today on Today, and on Upcoming
+the first day shown (today, once that day is over). A project's page lists every section with its heading, empty ones
+too, and beside each heading Edit section and Add task to that section. The notice after adding says where the task
+went ("Added to Work › Drafts") with Undo and Open, since the list shown may not be the one it went to
+(`parity/fixtures/task-capture.json`).
+
+Enter in the name saves and keeps the dialog: a new task's form keeps its project, date, labels and other values with an
+empty name and description for the next one and counts what it added; a saved task shows Saved. Enter that an input
+method takes, or with a modifier key, is not a save. Add task, Save changes and `Ctrl/Cmd+Enter` save and close.
+
+No way out loses what was typed. ✕, Escape, a click outside, Back and opening another task save a saved task's changes
+in one write first, and the dialog stays open with the reason when that fails; a name that was cleared stays as it was
+saved. A subtask or step whose name is typed in its line and not entered yet is added first, by Save changes and by
+completing the task too. A press that began inside a dialog, such as a text selection let go past its edge, is not a
+click outside. A new task's form is kept in memory (never on disk) until the next Add task, which opens it as it was closed; Add
+task on a day, a section or a goal goes over its date, place or goal. Only the footer's Cancel (a new task) and Discard
+changes (a saved one, Close while nothing changed) give the form up.
 
 Pasting two or more lines into a new task's name offers "Add N tasks" (one per line, at most 50, list markers and
 checkboxes stripped, no parsing of dates or projects) or "Paste as one". Each task gets the form's other values and
@@ -122,12 +160,37 @@ leaves a notice with Undo for ten seconds; the next notice or Dismiss withdraws 
 ten seconds with Undo (the Undo with it), six without, longer while the pointer (or, on the web, focus) is on it. Undo writes the earlier values over
 the action's result etag, reopens a completed task (with the subtasks, Focus queue rows and dependencies its completion
 closed or removed, which carry its completion time; a dependency only on a task still live), moves a recurring task's
-dates back (the occurrence stays in its history), and restores a deletion with `UndeleteTask`. A delete only stamps
-`deleted_at` on the subtree, its Focus queue rows and dependencies, all with one time; Undelete clears exactly that
+dates back (the occurrence stays in its history; the Worker knows this write by its fields and the completion's time,
+and ticks the Steps and subtasks again that the completion reopened, with its Focus queue rows open), and restores a
+deletion with `UndeleteTask`. A delete only stamps `deleted_at` on the subtree, its Focus queue rows and dependencies, all with one time; Undelete clears exactly that
 stamp, parents first (a dependency only once both its tasks are live, and never to a task completed since), and the
 reference triggers refuse it when the project, section, parent or a label is gone. Neither brings back a dependency
 that would close a cycle (one added meanwhile can make it one); it stays removed. A batch's Undo reverses the writes that ran, newest first, also
-after a failure part way. Plan, Focus and task-details saves keep their own flows without Undo.
+after a failure part way. A details save's Undo writes back only the fields it changed, a place or a schedule as a whole
+(`valuesToRestore`, the Mac's `pathsToRestore`); adding a task offers to delete it again. A completion in Plan, Focus or
+the Mac's menu bar offers Undo too: a recurring step is also open again in the day queue its completion settled, where
+it was. A notice with Undo keeps its time when the page changes; one without goes with the page it was about.
+
+A task or step with nothing under it is deleted at once from its row, its menu or its details, since the notice's Undo
+brings it back. The question stays where more would go than the name says or Undo does not reach: a task with subtasks,
+details with unsaved changes, several selected tasks, a child in its parent's details (whose dialog covers the notice),
+and after a delete that failed, with the reason.
+
+An overdue heading (Today's Overdue, a day before today on Upcoming) ends in Reschedule: it opens the date panel, and
+the date chosen there goes to every open task of the group at once, as the selection's Date does, without selecting
+them; one Undo puts them all back.
+
+A time belongs to one action: only a step, a Standalone or a Quick task keeps one (`isSchedulable`). When a date typed
+for any other task has a time ("tomorrow at 3pm"), the date panel says under the text that the time is not kept, with a
+link that makes the task Standalone and keeps it (`parity/fixtures/typed-time.json`). A form (details, quick edit, the
+phone's Quick add) has taken the date meanwhile; the row's menu and a group's date write at once, so there nothing is
+written until that link or Use the date only is chosen. A group of tasks takes the date only.
+
+Do today in Focus (a row's menu, Focus's own list below) and Plan for today beside an open step put work into today's
+Focus queue in one click, with Undo. A step, a Standalone or a Quick task goes in itself; a task with open steps sends
+the first one not there yet; any other task becomes Standalone first, since the queue holds actions. A step planned for
+one of the next six days moves to today. The queue and the date stay separate: no date changes. While today's queue is
+empty, Focus lists the open tasks due today, each with Do today (`parity/fixtures/today.json`).
 
 Upcoming shows its seven days as a dated list or as a board with one column per day (List/Board above the week;
 the choice stays in this browser, and without one a window at least 1200 px wide starts on the board). A board
@@ -152,6 +215,10 @@ executable items. Untouched imported timed values remain stored.
 
 Date's Repeat controls select frequency, interval, weekdays, month day, annual month/day and whether an interval
 counts from completion. They serialize into the existing recurrence field; the Worker still advances dates.
+Moving the date of a repeating task moves that occurrence and leaves the rule: one that names its days and repeats
+every two or more weeks, months or years keeps its rhythm (`recurrence_anchor`), so an overdue "every 2 weeks on Friday"
+moved to Monday is next due on the Friday it would have been. On a day the rule names, the interval starts there. A rule
+without named days ("every 2 weeks") counts from the new date.
 An imported rule the controls cannot represent stays unchanged until the owner chooses a replacement.
 Completed children remain visible. Moving an existing timed date retains its clock time in the task's
 timezone, including daylight-saving changes. Context-menu date text saves ordinary Tasks as calendar dates
@@ -167,11 +234,18 @@ the open editor.
 Explicit Save closes a root task editor or returns to the previous task on its small navigation history.
 Returning reads that task afresh so child changes and its etag are current. Only one dialog is mounted.
 Description Done stays inline with Saved feedback; unchanged Save writes nothing. A Save whose editor
-was already closed cannot navigate over a newer editor. Creation, completion and deletion keep their behavior.
+was already closed cannot navigate over a newer editor. A save answers once its write is confirmed; the list is read
+again behind it. Completing a task from its details saves the form's changes first.
 
-Quick Add opens with `Q`; `Ctrl/Cmd+Enter` saves, Escape and backdrop close the dialog. Create actions retain
-their request identity after a lost response. Lists support selection, batch completion/move and custom
-order. A normal new task appends to its sibling list inside the D1 transaction; explicit positions remain
+Quick Add opens with `Q`. Create actions retain their request identity after a lost response, the phone's quick add
+included. A form that was changed since is not sent under that identity, which Tasks refuses: what was sent goes again
+first, and the form is then written over its answer (`web/src/useRetriedWrite.ts`, the Mac's
+`TasksKit/RetriedWrite.swift`). Completing or duplicating a task, or adding or moving it in a plan, again is taken for
+such a retry for five minutes (a completion as long as the task's etag is the same); later it is a new action. Lists
+support selection, batch completion/move and custom order. A normal new task appends to its sibling list inside the D1
+transaction, and so does a task that moves to another project, section or parent without a position of its own; back
+in the list it last left (`left_place`), as after Undo, it takes its old place there unless another task has it now.
+`migrations/0014_task_places.sql` numbered once the lists in which tasks shared a place. Explicit positions remain
 available for planning writes. Cross-project moves preserve descendants and update parents before children.
 
 Native planning stages, areas, lead windows and status flags are task columns (migration `0006_planning.sql`),
@@ -338,6 +412,8 @@ The manifest (`web/public/manifest.webmanifest`) keeps `display: standalone` and
   hold: a reload reopens it, closing removes it. Chrome also queues the launch that created a window, whose URL the
   load path has handled, so a first launch equal to the document's URL is skipped. Home's `/` only focuses the
   window. In a plain tab the consumer is never called and links load as pages, as before.
+  A tapped notification goes the same way: the service worker focuses the open window and hands it the link, and the
+  page answers. Only a page that does not answer within two seconds (one from before this, or none) is navigated.
 - `display_override: ["window-controls-overlay", "standalone"]`. When the owner hides Chrome's title bar, a strip
   in its place drags the window (`app-region: drag`) and continues the sidebar's and the page's colours to the
   window's top edge (the page's paper below 760px). Inside the titlebar area, clear of the traffic lights and Chrome's own
@@ -480,14 +556,16 @@ push), the devices, the cursor and the next time, never in D1 and never in a bac
 jobs; with no device nothing reads D1. A due wake reads one D1 batch (three statements) and pushes to at most 20
 endpoints; a wake that pushed leaves the backup's steps to the next wake a second later. A task write through the owner
 API or TasksApi clears the cached next time and wakes the object when a device listens, so an edited time is read
-again. A timed reminder more than 30 minutes late and a summary more than three hours late are skipped. A push service
+again, also when the write comes while a wake is pushing or backing up. A timed reminder more than 30 minutes late and a
+summary more than three hours late are skipped. A push service
 that answers 404 or 410 deletes the device; another failure is kept as the device's last error. Task titles travel
 only inside the encrypted push; logs carry none.
 
 A tab opened before a release keeps its old bundle. Every authenticated answer names the Worker's build
 (`BUILD_TREE`, the code tree, or `BUILD_SHA` from a release before it) in `x-tasks-build`, and the release stamps the
-web with the same code tree. When an answer comes from another build, the tab shows "Tasks was updated." with Reload in place of the page and its errors. Where either
-build is unnamed (development, a manual build), an unknown route (404 "Unknown API route", or 405) does the same
+web with the same code tree. When an answer comes from another build, the tab shows "Tasks was updated." with Reload
+above the page, which goes on working, so nothing being typed is lost. When Tasks no longer knows a route the tab calls
+(404 "Unknown API route", or 405), the prompt takes the place of the page and its errors
 (`web/src/outdated.ts`, `shared/build.ts`).
 
 ## Synthetic interface references

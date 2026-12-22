@@ -20,8 +20,8 @@ protocols and credentials stay in Router and its executor. Defaults are bundled 
 `prompts/personal-rules.txt`. A saved override lives in existing DO metadata, not another database. The UI imports
 only generated wire types, never Worker implementation.
 
-For `gpt-6.1-sol`, Router uses the existing [gateway](../../codex-gateway/README.md), pinned to the official
-`openai-codex==0.163.0` SDK and matching CLI. Mailsort supplies its classification effort and uses a standalone
+For `gpt-6.1-sol`, Router uses the existing [gateway](../../codex-gateway/README.md), whose README names the pinned
+official `openai-codex` SDK and matching CLI. Mailsort supplies its classification effort and uses a standalone
 request with no web context. The executor uses the subscription login, temporary workspace and ephemeral thread.
 It stores no inference job or mail-content log. Model catalog availability and successful inference remain separate checks.
 
@@ -103,8 +103,9 @@ chosen provider. A switch does not start an unread batch, rewrite classified his
 
 The existing Alarm normally maintains Gmail every five minutes. `Settings.classification_interval_minutes` persists
 one of 5, 15, 30 or 60 minutes, with 15 as the default for both providers. A persisted `next_model_at` gates new model
-work. It drains pending work in batches of up to ten, one request per pass; an empty queue then begins the selected
-interval. The next interval uses the latest saved choice, including a save while a model request is in flight.
+work. It drains pending work in batches of up to ten, one request per pass; with nothing due the selected interval
+then begins, and a mail waiting for its own retry may bring the next turn forward but never puts it off, so mail that
+arrives meanwhile is graded at the interval. The next interval uses the latest saved choice, including a save while a model request is in flight.
 
 A future ordinary wait adjusts by the difference between the old and new intervals. Due backlog, pending retries,
 write-cap waits and selected-provider quota holds keep their schedules and `not_before` values. The first Alarm or

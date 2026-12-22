@@ -99,6 +99,7 @@ describe('labels', () => {
       'actions_infra_auto_apply_failed',
       'actions_deploy_state_failed',
       'actions_secrets_sync_failed',
+      'actions_settings_failed',
       'actions_schedule_missed',
       'code_backup_stale',
       'code_drill_stale',
@@ -198,6 +199,9 @@ describe('labels', () => {
       'manifest_missing',
       'manifest_invalid',
       'too_many_objects',
+      'storage_not_connected',
+      'storage_restoring',
+      'list_failed',
     ]) {
       expect(copyFailureLabel(code), code).not.toBe(code);
       // second_copy_failed's metric is the same code.
@@ -219,6 +223,8 @@ describe('labels', () => {
     expect(guide('workers_cpu_ms_projected_high', 'cloudflare').explanation).toContain(
       'Workers / Durable Objects 会被消费上限全部拦截到账期结束',
     );
+    expect(guide('r2_storage_high', 'cloudflare').explanation).toContain('app.toml 登记的上限');
+    expect(isKnownCounter('stores_over_limit')).toBe(true);
     expect(signalLabel('do_namespace_duration_high')).toBe('单个 Durable Object 命名空间时长偏高');
     expect(signalLabel('collector_off_track')).toBe('collector off track');
     expect(signalLabel('collector_off_track_low_rate')).toBe('collector off track (low_rate)');

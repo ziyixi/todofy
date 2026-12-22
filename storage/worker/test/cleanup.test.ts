@@ -11,12 +11,14 @@ import { RpcError, Code } from '@ziyixi/proto/rpc-status';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   Cleanup,
+  committedPlan,
   GRACE_MS,
   MANIFEST_FORMAT,
   MAX_ENTRIES,
   MAX_ENTRY_BYTES,
   MAX_ERRORS,
   MOVES_PER_STEP,
+  outsideCopy,
   parseManifest,
   parseTarget,
   PURGE_RETRY_MS,
@@ -240,6 +242,28 @@ describe('the manifest', () => {
       },
     ])
       expect(check(change)).toBe('manifest_invalid');
+  });
+
+  it("reaches only the folder of its first root when an application's own key creates it", () => {
+    const at = (root: string, ...keys: string[]) =>
+      outsideCopy({
+        ...manifest,
+        roots: [
+          { namespace: 'sample', key: root, revision: 'rev1' },
+          { namespace: 'sample', key: 'elsewhere/head', revision: 'rev1' },
+        ],
+        entries: keys.map((key) => ({ key, revision: 'rev1', size_bytes: 1, content_hash: hash(key) })),
+      });
+    expect(at('copies/a/latest', 'copies/a/old', 'copies/a/objects/old')).toBe(false);
+    for (const key of ['copies/b/old', 'copies/a', 'copies/ab/old', 'originals/one', 'elsewhere/old'])
+      expect(at('copies/a/latest', 'copies/a/old', key)).toBe(true);
+    // A pointer in no folder would reach the whole namespace.
+    expect(at('latest', 'old')).toBe(true);
+    const url = 'https://storage.example.test/api/storage/v1/content?key=';
+    expect(committedPlan(url + encodeURIComponent(`.storage-cleanup/${ID}.json`))).toBe(ID);
+    for (const key of ['copies/a/latest', `.storage-cleanup/${ID}.json.gz`, `x/.storage-cleanup/${ID}.json`])
+      expect(committedPlan(url + encodeURIComponent(key))).toBeNull();
+    expect(committedPlan('https://storage.example.test/api/storage/v1/content')).toBeNull();
   });
 
   it('is bounded in roots, entries and bytes, and refuses an entry that is itself a considered root', () => {
@@ -621,5 +645,28 @@ describe('restore_trash', () => {
     expect(trashRestoreProgress(restored, 'op-2026-11-29-00000009')).toMatchObject({ state: 'succeeded' });
     for (const entry of state.entries)
       expect(state.dropbox.files.get(path('sample', entry.key))?.revision).toBe(entry.revision);
+  });
+
+  it('rests its namespace until the owner switches the cleanup on again, however old the batch is', async () => {
+    const state = world(1);
+    state.cleanup.start('sample', ID, 'retention', NOW);
+    await run(state, NOW);
+    const batch = state.cleanup.batch('sample', ID);
+    if (batch === null) throw new Error('no batch');
+    // Switched off alone, a plan may still start (and switches it on again).
+    state.store.quota.setCleanup('sample', false);
+    expect(state.cleanup.paused('sample')).toBe(false);
+    state.cleanup.startRestore(batch, 'op-2026-11-29-00000008', NOW + 60_000);
+    expect(state.cleanup.paused('sample')).toBe(true);
+    await run(state, NOW + 60_000);
+    expect(state.cleanup.batch('sample', ID)).toMatchObject({ phase: 'restored' });
+    expect(state.cleanup.paused('home')).toBe(false);
+    // Another namespace's batch a year later clears old finished batches, not the one that keeps this one at rest.
+    state.cleanup.start('home', ID, 'retention', NOW + 365 * 86_400_000);
+    expect(state.cleanup.paused('sample')).toBe(true);
+    state.store.quota.setCleanup('sample', true);
+    expect(state.cleanup.paused('sample')).toBe(false);
+    state.cleanup.start('sample', 'manifest-2026-11-30', 'retention', NOW + 366 * 86_400_000);
+    expect(state.cleanup.batch('sample', ID)).toBeNull();
   });
 });

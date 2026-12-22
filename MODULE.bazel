@@ -31,6 +31,13 @@ bazel_dep(name = "bazel_lib", version = "3.9.0")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "yq.bzl", version = "0.4.0")
 
+# rules_ts 3.10.1 stops at TypeScript 7.0.2; the patch says what 7.1.2 needs.
+single_version_override(
+    module_name = "aspect_rules_ts",
+    patch_strip = 1,
+    patches = ["//tools/bazel:rules_ts_typescript_7_1_2.patch"],
+)
+
 node = use_extension("@rules_nodejs//nodejs:extensions.bzl", "node")
 node.toolchain(node_version = "26.15.1")
 use_repo(node, "nodejs_toolchains")
@@ -66,7 +73,7 @@ npm.npm_translate_lock(
 use_repo(npm, "npm")
 
 typescript = use_extension("@aspect_rules_ts//ts:extensions.bzl", "typescript")
-typescript.deps(version = "7.0.2")
+typescript.deps(version = "7.1.2")
 use_repo(typescript, "npm_typescript")
 
 python = use_extension("@rules_python//python/extensions:python.bzl", "python")
@@ -117,6 +124,7 @@ go_deps.from_file(go_mod = "//:go.mod")
 use_repo(
     go_deps,
     "com_github_coreos_go_systemd_v22",
+    "com_github_dlclark_regexp2_v2",
     "com_github_godbus_dbus_v5",
     "com_github_googleapis_api_linter_v2",
     "com_github_rhysd_actionlint",
@@ -125,6 +133,7 @@ use_repo(
     "org_golang_google_genproto_googleapis_api",
     "org_golang_google_protobuf",
     "org_golang_x_sys",
+    "org_golang_x_text",
     "org_modernc_sqlite",
 )
 
@@ -132,7 +141,7 @@ oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
 oci.pull(
     name = "python_base",
     config = "//tools/bazel/images:docker-public.json",
-    digest = "sha256:b295aff0442bf828c71e01c8e6f4eab2076635fd84acc31099132efda6baffb7",
+    digest = "sha256:4d84f2ac464feeb211ba2fdc3e8766446938404b01ab71b16171404119d20b85",
     image = "docker.io/library/python",
     platforms = ["linux/amd64"],
 )
@@ -140,7 +149,7 @@ oci.pull(
 oci.pull(
     name = "python_scm_base",
     config = "//tools/bazel/images:docker-public.json",
-    digest = "sha256:79db614891363dab29381bf6fd091cad93450a35e6dc2305465e327d7796bb0d",
+    digest = "sha256:e49d39abd1c4bea92dcd5ef3fc2d7af4428bddae392507ab0e9fcca47dbe50d4",
     image = "docker.io/library/python",
     platforms = ["linux/amd64"],
 )
@@ -151,8 +160,18 @@ oci.pull(
     image = "gcr.io/distroless/static-debian12",
     platforms = ["linux/amd64"],
 )
+# glibc and nothing else, for a private Go image that also carries a program linked against it.
+oci.pull(
+    name = "distroless_base",
+    config = "//tools/bazel/images:docker-public.json",
+    digest = "sha256:a6d287ece9070d33e24682f426e24c95f3ee30ca5a5ffc0826d6be87aba0441b",
+    image = "gcr.io/distroless/base-nossl-debian13",
+    platforms = ["linux/amd64"],
+)
 use_repo(
     oci,
+    "distroless_base",
+    "distroless_base_linux_amd64",
     "distroless_static",
     "distroless_static_linux_amd64",
     "python_base",

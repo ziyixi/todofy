@@ -25,27 +25,106 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from . import candidates, clocks
+from .extra_features import _effective_available_ns
+from .fundamentals_derived import _fact_clock_inputs
+from .raw_diagnostics import _sec_available_ns
+from .release_features import _avail_series, _sec_public_series
 from .stores import Anchors, EventStore, FundStore, MacroStore, PriceStore, Stores
 
-REUSE_INDEX_SCHEMA_VERSION = 2
+REUSE_INDEX_SCHEMA_VERSION = 3
 DEFAULT_REUSE_TAIL_SESSIONS = 120
 MAX_SESSION_CHECKPOINTS = 16
 
-_DIRECT_FEATURE_FAMILIES: tuple[str, ...] = (
-    "sec_item1_embeddings",
-    "earnings_announcements",
-    "earnings_observations",
-    "event_observations",
-    "source_checks",
-    "news_versions",
-    "sec_8k_events",
-    "sec_filing_diffs",
-)
-_LABEL_EXTRA_FAMILIES: tuple[str, ...] = (
-    "delistings",
-    "reference_series",
-    "universe_membership",
-)
+
+@dataclass(frozen=True)
+class _FamilyUse:
+    """Each nonempty role names its visibility rule. Store digests are always included."""
+
+    feature: str = ""
+    label: str = ""
+    excluded: str = ""
+    columns: str = ""
+
+
+FAMILY_USES = {
+    "daily_returns": _FamilyUse(
+        feature="price_store", label="terminal", columns="asset_id date tr_index terminal_basis cash_amount"
+    ),
+    "reference_series": _FamilyUse(feature="available", label="date"),
+    "universe_membership": _FamilyUse(feature="membership", label="membership"),
+    "delistings": _FamilyUse(label="exit"),
+    "event_observations": _FamilyUse(feature="event"),
+    "source_checks": _FamilyUse(feature="coverage"),
+    "earnings_observations": _FamilyUse(feature="observed"),
+    "earnings_announcements": _FamilyUse(feature="announcement"),
+    "news_versions": _FamilyUse(feature="story", columns="source event_id story_key provider_updated_at event_date"),
+    "sec_item1_embeddings": _FamilyUse(feature="embedding"),
+    "sec_8k_events": _FamilyUse(feature="filing"),
+    "sec_filing_diffs": _FamilyUse(feature="filing"),
+    "fundamentals": _FamilyUse(
+        feature="fund",
+        columns=(
+            "fact_id cik metric taxonomy tag tag_priority unit currency value period_start period_end period_kind form "
+            "accession filed filing_date public_at public_date public_time_precision observed_at "
+            "is_retracted observation_sequence source"
+        ),
+    ),
+    "financial_checks": _FamilyUse(
+        feature="financial",
+        columns=(
+            "cik checked_at check_sequence status error_code parser_version checked_start checked_end "
+            "requested_start requested_end"
+        ),
+    ),
+    "issuer_profiles": _FamilyUse(
+        feature="profile", columns="cik observed_at observation_sequence sic fiscal_year_end filer_category"
+    ),
+    "share_classes": _FamilyUse(feature="share"),
+    "symbol_history": _FamilyUse(feature="interval"),
+    "issuer_history": _FamilyUse(
+        feature="interval", columns="asset_id cik status valid_from valid_to effective_from effective_to"
+    ),
+    "corporate_actions": _FamilyUse(
+        feature="action",
+        columns=(
+            "asset_id action_uid action_id observation_sequence is_retracted role status type action_type kind "
+            "effect_date ex_date date split_ratio ratio_new_per_old ratio old_rate new_rate rate normalizer_version"
+        ),
+    ),
+    "reference_checks": _FamilyUse(feature="coverage"),
+    "short_interest": _FamilyUse(feature="available"),
+    "insider_transactions": _FamilyUse(feature="available"),
+    "text_changes": _FamilyUse(feature="available"),
+    "release_documents": _FamilyUse(feature="document"),
+    "extraction_results": _FamilyUse(
+        feature="result", columns="document_id extractor_version run_index status recorded_at"
+    ),
+    "extraction_facts": _FamilyUse(
+        feature="fact",
+        columns=(
+            "document_id cik accession extractor_version validation_status run_index fact_index fact_type metric basis "
+            "share_basis period_kind period_calendar fiscal_year quarter period_relation target_period_end "
+            "action shape unit currency value_low_base value_high_base evidence_json period_check "
+            "previous_value_low_base previous_value_high_base previous_low_base previous_high_base "
+            "public_at recorded_at"
+        ),
+    ),
+    "factor_returns": _FamilyUse(excluded="The evaluation_only factor panel never enters training."),
+    "events": _FamilyUse(excluded="The feature builders read versioned event_observations."),
+    "event_text": _FamilyUse(excluded="Separate article bodies do not enter the training matrix."),
+    "price_coverage": _FamilyUse(excluded="Price coverage is an ingestion diagnostic."),
+    "security_history": _FamilyUse(excluded="Training resolves instruments from the universe and dated mappings."),
+    "share_class_checks": _FamilyUse(excluded="Valuation reads share facts directly."),
+    "return_reconciliation": _FamilyUse(excluded="The reconciliation report is an audit output."),
+    "index_holdings": _FamilyUse(excluded="Anchors use the frozen membership panel."),
+    "borrow_availability": _FamilyUse(excluded="The optional borrow analysis is outside the training recipe."),
+    "security_identifiers": _FamilyUse(excluded="Identifier lookups do not feed the training builders."),
+}
+_FEATURE_INPUTS = {
+    name: rule.feature for name, rule in FAMILY_USES.items() if rule.feature and rule.feature != "price_store"
+}
+_LABEL_INPUTS = {name: rule.label for name, rule in FAMILY_USES.items() if rule.label}
+
 _ANCHOR_HASH_COLUMNS: tuple[str, ...] = (
     "asset_id",
     "signal_session",
@@ -222,6 +301,7 @@ def compute_whole_bundle_fingerprint(
         "config_fingerprint": config_fingerprint,
         "price_shard_raw_bytes": int(price_shard_raw_bytes),
         "prospective_next_session": next_str,
+        **({"macro_decision_ns": clocks.decision_at(clocks.day(next_str)).value} if next_str else {}),
         "calendar": list(manifest.get("calendar") or ()),
         "universe_sha256": hashlib.sha256(_canonical_json(manifest.get("universe"))).hexdigest(),
         "price_row_masks_sha256": hashlib.sha256(_canonical_json(manifest.get("price_row_masks"))).hexdigest(),
@@ -344,41 +424,128 @@ def try_reuse_whole_bundle(
     return new_meta, new_index
 
 
-def _extract_row_min_dates(frame: pd.DataFrame) -> np.ndarray:
-    """Return earliest ISO ``YYYY-MM-DD`` prefix per row across date/timestamp columns."""
-    n = len(frame)
-    if n == 0:
-        return np.empty(0, dtype=object)
-    date_cols = [
-        col for col in frame.columns if isinstance(col, str) and (col == "date" or col.endswith(("_date", "_at")))
-    ]
-    if not date_cols:
-        return np.full(n, "", dtype=object)
-    best: list[str] = [""] * n
-    for col in date_cols:
-        vals = frame[col].tolist()
-        for i, raw in enumerate(vals):
-            if raw is None or (isinstance(raw, float) and np.isnan(raw)):
-                continue
-            text = raw.isoformat()[:10] if isinstance(raw, (date, pd.Timestamp)) else str(raw).strip()[:10]
-            if len(text) == 10 and text[4] == "-" and text[7] == "-":
-                prev = best[i]
-                if not prev or text < prev:
-                    best[i] = text
-    return np.array(best, dtype=object)
+_DAY_FIELDS = {
+    "interval": ("valid_from", "effective_from"),
+    "membership": ("effective_month", "effective_from"),
+    "action": ("effect_date", "ex_date", "date"),
+    "story": ("event_date",),
+    "exit": ("exit_session", "last_session"),
+    "date": ("date",),
+}
 
 
-def _hash_frame_rows(frame: pd.DataFrame) -> str:
-    """Order-independent canonical SHA-256 of a DataFrame's columns and values."""
+def _day_keys(frame: pd.DataFrame, fields: Sequence[str]) -> np.ndarray:
+    """Start of a historical interval. An absent lower bound covers the entire history."""
+    result = np.full(len(frame), "", dtype="U10")
+    for field in fields:
+        if field in frame:
+            values = frame[field].astype("string").fillna("").str[:10].to_numpy(dtype="U10")
+            np.copyto(result, values, where=result == "")
+    return result
+
+
+def _check_clock(frame: pd.DataFrame, kind: str, policy: str) -> np.ndarray | None:
+    # Public reconstruction backfills checks for the period they cover. The issuer profile and
+    # unsupported-filer diagnostic use the latest record, including backfills made after the decision.
+    start = None
+    if kind == "coverage":
+        days = _day_keys(frame, ("checked_start", "period_start"))
+        start = clocks.nanos(pd.to_datetime(days, utc=True, format="ISO8601", errors="coerce"))
+        start[start == clocks.NAT] = 0
+    if policy == "public_reconstructed":
+        return start
+    stamp = "observed_at" if kind == "profile" else "checked_at"
+    if stamp not in frame:
+        return start
+    capture = clocks.instants(frame[stamp])
+    observed = np.where(capture == clocks.NAT, clocks.NEVER, capture - clocks.GRACE_NS)
+    return observed if start is None else np.maximum(start, observed)
+
+
+def _effective_ns(frame: pd.DataFrame, kind: str, policy: str, zones: Mapping[str, str]) -> np.ndarray | None:
+    """Use the reader's clock, including any SEC adjustment already applied by sec_clock_version."""
+    if kind == "available":
+        return _effective_available_ns(frame, policy)
+    if kind == "filing":
+        return _sec_available_ns(frame, policy)
+    if kind == "embedding":
+        # The embedding reader uses the same filing gate with observation as its capture.
+        if "available_at" not in frame and "filing_date" in frame:
+            frame = frame.assign(available_at=frame["filing_date"])
+        if "observed_at" in frame:
+            frame = frame.assign(recorded_at=frame["observed_at"])
+        return _sec_available_ns(frame, policy)
+    if kind in ("document", "fact"):
+        captured = frame.get("observed_at" if kind == "document" else "recorded_at")
+        return clocks.nanos(_avail_series(_sec_public_series(frame), captured, policy))
+    if kind == "fund":
+        return _fact_clock_inputs(frame, policy, zones)[-1]
+    if kind == "observed":
+        return clocks.instants(frame["observed_at"])
+    if kind in ("profile", "financial", "coverage"):
+        return _check_clock(frame, kind, policy)
+    if kind == "event":
+        public, invalid = clocks.public_clocks(frame, zones)
+        column = "observation_recorded_at" if "observation_recorded_at" in frame else "content_first_seen_at"
+        if column not in frame:
+            return public
+        recorded = clocks.instants(frame[column])
+        available = clocks.available_at(public, invalid, policy, [recorded])
+        # The earnings calendar also reads the original link at record time.
+        if "source" in frame:
+            earnings = (frame["source"] == "finnhub_earnings").fillna(False).to_numpy(dtype=bool)
+            linked = earnings & (recorded != clocks.NAT) & ((available == clocks.NAT) | (recorded < available))
+            available[linked] = recorded[linked]
+        return available
+    if kind in ("share", "announcement"):
+        source = "sec" if kind == "announcement" else frame.get("source", "sec")
+        work = frame.assign(source=source, public_time_precision=frame.get("public_time_precision", "second"))
+        public, invalid = clocks.public_clocks(work, zones)
+        column = "observed_available_at" if kind == "announcement" else "observed_at"
+        captures = [clocks.instants(frame[column])] if column in frame else []
+        available = clocks.available_at(public, invalid, policy, captures)
+        if (
+            kind == "announcement"
+            and policy == "public_reconstructed"
+            and {"kind", "period_end_basis", "report_public_at"}.issubset(frame)
+        ):
+            # Matched reports also supply prior revenue at their own public instant.
+            known = clocks.instants(frame["report_public_at"])
+            matched = ((frame["kind"] == "8k_item_2_02") & (frame["period_end_basis"] == "matched_report")).fillna(
+                False
+            )
+            use_report = (
+                matched.to_numpy(dtype=bool) & (known != clocks.NAT) & ((available == clocks.NAT) | (known < available))
+            )
+            available[use_report] = known[use_report]
+        return available
+    raise ValueError(f"Unknown feature clock {kind}")
+
+
+@dataclass(frozen=True)
+class _PrefixRows:
+    """One sorted digest per row, reused across all checkpoints without retaining table contents."""
+
+    hashes: np.ndarray
+    decisions: np.ndarray | None
+    sessions: np.ndarray | None
+    embedding: tuple[str, int] | None
+
+    def through(self, session: str, decision_ns: int | None) -> np.ndarray:
+        if decision_ns is not None and self.decisions is not None:
+            return self.hashes[(self.decisions != clocks.NAT) & (self.decisions <= decision_ns)]
+        if self.sessions is not None:
+            return self.hashes[self.sessions <= session]
+        return self.hashes
+
+
+def _row_hashes(frame: pd.DataFrame) -> np.ndarray:
+    """Canonical row digests, binding each field to its column name."""
     cols = sorted(str(c) for c in frame.columns)
     digest = hashlib.sha256()
     digest.update(_canonical_json(cols))
-    if frame.empty:
-        digest.update(b"EMPTY")
-        return digest.hexdigest()
-    rows_repr: list[str] = []
-    col_lists = [frame[c].tolist() for c in cols]
-    for row_vals in zip(*col_lists, strict=True):
+    hashes = np.empty(len(frame), dtype="S32")
+    for i, row_vals in enumerate(frame[cols].itertuples(index=False, name=None)):
         parts: list[Any] = []
         for val in row_vals:
             if val is None or (isinstance(val, float) and np.isnan(val)):
@@ -399,12 +566,15 @@ def _hash_frame_rows(frame: pd.DataFrame) -> str:
                 parts.append(None if isinstance(item, float) and np.isnan(item) else item)
             else:
                 parts.append(val)
-        rows_repr.append(json.dumps(parts, separators=(",", ":"), default=str))
-    rows_repr.sort()
-    for line in rows_repr:
-        digest.update(line.encode("utf-8"))
-        digest.update(b"\n")
-    return digest.hexdigest()
+        row = digest.copy()
+        row.update(json.dumps(parts, separators=(",", ":"), default=str).encode())
+        hashes[i] = row.digest()
+    return hashes
+
+
+def _hash_frame_rows(frame: pd.DataFrame) -> str:
+    """Order-independent SHA-256 of the rows selected for a checkpoint."""
+    return hashlib.sha256(np.sort(_row_hashes(frame)).tobytes()).hexdigest()
 
 
 def _embedding_global_signature(frame: pd.DataFrame) -> tuple[str, int]:
@@ -456,7 +626,7 @@ class PrefixHasher:
         self.config_fingerprint = config_fingerprint
         self._sig_days: list[str] = [clocks.day(d).isoformat() for d in anchors.frame["signal_session"]]
         self._sig_ords = np.array([clocks.day(d).toordinal() for d in self._sig_days], dtype=np.int32)
-        self._dec_ns = anchors.frame["decision_at"].astype("int64").to_numpy(copy=False)
+        self._dec_ns = clocks.nanos(anchors.frame["decision_at"])
         self._session_idx = {d.isoformat(): idx for idx, d in enumerate(stores.prices.sessions)}
         self._macro_idx = {d.isoformat(): idx for idx, d in enumerate(stores.macro.sessions)}
         self._has_tr_full = self._compute_has_tr_full(stores.prices)
@@ -468,7 +638,10 @@ class PrefixHasher:
         )
         self._asset_meta = _extract_asset_metadata_map(version)
         self._available_families = set(candidates.families(version))
-        self._family_cache: dict[str, tuple[pd.DataFrame, np.ndarray, tuple[str, int] | None] | None] = {}
+        self._zones = (getattr(version, "manifest", None) or {}).get("source_timezones") or {}
+        self._family_cache: dict[str, _PrefixRows | None] = {}
+        self._document_clock: pd.Series | None = None
+        self._terminals: pd.DataFrame | None = None
         self._anchors_cache: dict[str, tuple[int, str, int]] = {}
         self._price_cache: dict[str, str | None] = {}
         self._macro_cache: dict[str, str | None] = {}
@@ -652,36 +825,86 @@ class PrefixHasher:
             _update_array(digest, p3)
         return digest.hexdigest()
 
-    def _load_family(self, name: str) -> tuple[pd.DataFrame, np.ndarray, tuple[str, int] | None] | None:
+    def _terminal_prefix(self, max_exit: str) -> str:
+        """Ordinary sessions are in PriceStore. Only the settlement rows need a second digest."""
+        if self._terminals is None:
+            frame = getattr(self.stores.prices, "terminal_rows", None)
+            if frame is None:
+                # A caller may supply a price tensor built independently of this frozen version.
+                columns = ["row_kind", *FAMILY_USES["daily_returns"].columns.split()]
+                frame = self.version.family("daily_returns", columns=columns)
+                if not frame.empty:
+                    frame = frame.loc[frame["row_kind"] == "terminal"]
+            self._terminals = frame.filter(items=FAMILY_USES["daily_returns"].columns.split())
+        rows = self._terminals
+        return _hash_frame_rows(rows.loc[_day_keys(rows, ("date",)) <= max_exit])
+
+    def _load_family(self, name: str) -> _PrefixRows | None:
         if name in self._family_cache:
             return self._family_cache[name]
-        if name not in self._available_families:
-            self._family_cache[name] = None
-            return None
-        frame = self.version.family(name)
+        use = FAMILY_USES[name]
+        if use.columns and use.feature != "fact" and hasattr(self.version, "_read_family"):
+            frame = self.version._read_family(name, columns=use.columns.split(), optional_columns=True)
+        else:
+            # The wrapped reader supplies the SEC clock for extraction facts before projection.
+            frame = self.version.family(name)
         if not isinstance(frame, pd.DataFrame) or frame.empty:
             self._family_cache[name] = None
             return None
-        min_dates = _extract_row_min_dates(frame)
-        emb_sig = _embedding_global_signature(frame) if name == "sec_item1_embeddings" else None
-        self._family_cache[name] = (frame, min_dates, emb_sig)
-        return self._family_cache[name]
+        policy = self.stores.events.time_policy
+        days = _DAY_FIELDS.get(use.label or use.feature)
+        sessions = _day_keys(frame, days) if days else None
+        decisions = None
+        if use.feature == "result":
+            # The public reader ignores extraction time but cannot see a result before its document.
+            decisions = np.zeros(len(frame), dtype=np.int64)
+            if policy == "observed_content" and "recorded_at" in frame:
+                decisions = np.maximum(decisions, clocks.instants(frame["recorded_at"]))
+            if "release_documents" in self._available_families and "document_id" in frame:
+                self._load_family("release_documents")
+                if self._document_clock is not None:
+                    linked = frame["document_id"].map(self._document_clock).fillna(clocks.NAT).to_numpy(dtype=np.int64)
+                    decisions = np.maximum(decisions, linked)
+        elif use.feature and use.feature not in _DAY_FIELDS:
+            decisions = _effective_ns(frame, use.feature, policy, self._zones)
+            if use.feature == "document" and "document_id" in frame:
+                self._document_clock = (
+                    pd.Series(decisions, index=frame["document_id"], dtype="Int64").groupby(level=0).min()
+                )
+        embedding = _embedding_global_signature(frame) if use.feature == "embedding" else None
+        if use.columns:
+            frame = frame.filter(items=use.columns.split())
+            if use.feature == "fact":
+                frame = frame.assign(available_ns=decisions)
+        hashes = _row_hashes(frame)
+        order = hashes.argsort()
+        rows = _PrefixRows(
+            hashes[order],
+            decisions[order] if decisions is not None else None,
+            sessions[order] if sessions is not None else None,
+            embedding,
+        )
+        self._family_cache[name] = rows
+        return rows
 
-    def _families_prefix(self, names: Sequence[str], max_session: str) -> str:
+    def _families_prefix(self, inputs: Mapping[str, str], max_session: str, decision_ns: int | None = None) -> str:
         digest = hashlib.sha256()
-        manifest = getattr(self.version, "manifest", None) or {}
-        digest.update(_canonical_json(manifest.get("source_timezones") or {}))
-        for name in names:
-            loaded = self._load_family(name)
-            digest.update(name.encode("utf-8"))
-            if loaded is None:
+        digest.update(_canonical_json(self._zones))
+        for name, kind in inputs.items():
+            digest.update(name.encode())
+            if name not in self._available_families:
                 digest.update(b":NONE;")
                 continue
-            frame, min_dates, emb_sig = loaded
-            if emb_sig is not None:
-                digest.update(_canonical_json(list(emb_sig)))
-            mask = np.array([(not d or d <= max_session) for d in min_dates], dtype=bool)
-            digest.update(_hash_frame_rows(frame.loc[mask]).encode("utf-8"))
+            if kind == "terminal":
+                digest.update(self._terminal_prefix(max_session).encode())
+                continue
+            rows = self._load_family(name)
+            if rows is None:
+                digest.update(b":EMPTY;")
+                continue
+            if rows.embedding is not None:
+                digest.update(_canonical_json(rows.embedding))
+            digest.update(hashlib.sha256(rows.through(max_session, decision_ns).tobytes()).digest())
         return digest.hexdigest()
 
     def causal_fingerprint(self, max_signal_session: str) -> str | None:
@@ -703,7 +926,7 @@ class PrefixHasher:
             "macro": macro_h,
             "fundamentals": self._fund_prefix(dec_ns),
             "events": self._event_prefix(dec_ns),
-            "direct_families": self._families_prefix(_DIRECT_FEATURE_FAMILIES, max_signal_session),
+            "direct_families": self._families_prefix(_FEATURE_INPUTS, max_signal_session, dec_ns),
         }
         res = hashlib.sha256(_canonical_json(payload)).hexdigest()
         self._causal_cache[max_signal_session] = res
@@ -726,7 +949,7 @@ class PrefixHasher:
             "matched_rows": matched_rows,
             "anchors": anc_h,
             "prices": price_h,
-            "label_extra_families": self._families_prefix(_LABEL_EXTRA_FAMILIES, max_exit_session),
+            "label_extra_families": self._families_prefix(_LABEL_INPUTS, max_exit_session),
         }
         res = hashlib.sha256(_canonical_json(payload)).hexdigest()
         self._label_cache[key] = res

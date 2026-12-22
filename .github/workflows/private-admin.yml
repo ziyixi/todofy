@@ -3,7 +3,8 @@ name: Private administration
 # The only workflow whose job maps to the cluster's administration user, which holds cluster-admin through its own
 # binding. Routine releases (private-release.yml) run as the release user and keep only the release scope. This
 # workflow is dispatch-only, so no other workflow can call it, and it runs a fixed set of operations on the
-# administrator directories of the pinned private source, plus the break-glass restart of one declared workload.
+# administrator directories (the pinned private source's release scope and this repository's platform/flux), plus the
+# break-glass restart of one declared workload.
 on:
   workflow_dispatch:
     inputs:
@@ -19,6 +20,15 @@ on:
           - k3s-restart
           - k3s-enable-kv-store
           - host-arm
+      manifests:
+        description: For k3s-plan and k3s-apply only, the directory (the private code refuses any other)
+        type: choice
+        required: true
+        default: private/k3s/release-identity
+        options:
+          - private/k3s/release-identity
+          - platform/flux/controllers
+          - platform/flux/releases
       workload:
         description: For k3s-restart only, the workload to restart (the private code refuses any other)
         type: choice
@@ -91,8 +101,8 @@ jobs:
           PRIVATE_PARENT_SHA: ${{ steps.source.outputs.source }}
           PRIVATE_REVISION: ${{ steps.source.outputs.revision }}
           PRIVATE_RELEASE_OPERATION: ${{ inputs.operation }}
-          # The administration user plans and applies only this directory; the private code refuses any other.
-          PRIVATE_K3S_MANIFESTS: private/k3s/release-identity
+          # The administration user plans and applies only these directories; the private code refuses any other.
+          PRIVATE_K3S_MANIFESTS: ${{ inputs.manifests }}
           PRIVATE_K3S_WORKLOAD: ${{ inputs.workload }}
           PRIVATE_HOST_ARM_IMAGE: ${{ steps.bundle.outputs.image }}
           K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}

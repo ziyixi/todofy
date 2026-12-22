@@ -1,11 +1,11 @@
 """Private transport for the slim generated model contract."""
 
 import asyncio
-import contextlib
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from typing import Any
 
+import anyio
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from ziyixi_proto.http_routes import HttpBinding, decode_request
@@ -45,9 +45,11 @@ async def result_events(operation: Coroutine[Any, Any, object]) -> AsyncIterator
         yield ("event: result\ndata: " + json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n\n")
     finally:
         if not task.done():
+            # The server cancels a response whose client left, and keeps cancelling whatever it then awaits: without the
+            # shield, each repeat would reach the operation and cut off the cleanup that stops its Codex process.
             task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
+            with anyio.CancelScope(shield=True):
+                await asyncio.wait((task,))
 
 
 def install_model_routes(app: FastAPI, executor: ModelExecutor) -> None:

@@ -47,6 +47,7 @@ import {
   EXAMPLE_SUMMARY_CHARS,
 } from './limits.ts';
 import { readMessage, type ReadMessage } from './mime.ts';
+import { clearModelError, recordModelError } from './model-error.ts';
 import { P1_ID, PRIORITY_IDS, priorityGmailIds, priorityStartedAt } from './priority.ts';
 import { Budget, noteGoogleError, noteTokenOk, openSession, writeScope } from './session.ts';
 import {
@@ -819,24 +820,21 @@ async function classifyDue(pass: Pass, month: string): Promise<void> {
     if (typeof result !== 'string') prepared.push(result);
   }
   const hold = prepared.length > 0 ? await classifyBatch(pass, prepared, month) : null;
-  // Keep draining accepted pending work; only an empty queue begins the configured normal interval.
+  // Keep draining accepted pending work. With none due, the configured normal interval begins; a mail waiting for its
+  // own retry may bring the next turn forward but never puts it off, so mail that arrives meanwhile is not held up.
   const pending = store.count(`SELECT count(*) AS n FROM pending`);
   transact(() => {
     const at = deps.now();
-    const nextAt =
-      hold ??
-      (pending > 0
-        ? Math.max(at, store.one<{ at: number }>('SELECT min(not_before) AS at FROM pending')?.at ?? at)
-        : at + readSettings(store).classificationIntervalMinutes * MINUTE);
-    store.setMeta('next_model_at', String(nextAt));
+    const interval = at + readSettings(store).classificationIntervalMinutes * MINUTE;
+    const waiting = store.one<{ at: number | null }>('SELECT min(not_before) AS at FROM pending')?.at ?? interval;
+    store.setMeta('next_model_at', String(hold ?? Math.max(at, Math.min(waiting, interval))));
   });
   if (pending > 0 && store.due(deps.now(), 1).length > 0 && tally.code === 'ok') tally.backlog = true;
 }
 
 /**
  * One model request for the prepared mail (and the comparison run, when one is set), then its answers applied; once
- * Gmail stops, the rest are only recorded. Answers when the model's next turn must wait for (a configuration failure),
- * else null.
+ * Gmail stops, the rest are only recorded. Answers when the model's next turn must wait for (modelFailed), else null.
  */
 async function classifyBatch(pass: Pass, prepared: readonly PreparedMail[], month: string): Promise<number | null> {
   const { deps, ctx } = pass;
@@ -872,7 +870,8 @@ async function classifyBatch(pass: Pass, prepared: readonly PreparedMail[], mont
         store.setMeta('claude_last_request_at', String(at));
       }
       store.setMeta(`${provider}_last_success_at`, String(at));
-      store.deleteMeta(`${provider}_error`, 'model_deferrals');
+      clearModelError(store, provider);
+      store.deleteMeta('model_deferrals');
     });
     const compareWith = provider === 'claude' ? comparisonModel(deps.env.COMPARISON_MODEL) : '';
     if (compareWith !== '' && budget.has(1)) {
@@ -899,7 +898,8 @@ async function classifyBatch(pass: Pass, prepared: readonly PreparedMail[], mont
 
 /**
  * A model request that failed: its usage and code recorded, the mail charged or the model's turn deferred by the
- * failure's kind (Router error contract). Answers when the next turn must wait for, else null.
+ * failure's kind (Router error contract). Answers when the next turn must wait for (a configuration failure, or a
+ * failure that defers the whole pass), else null.
  */
 function modelFailed(
   pass: Pass,
@@ -918,7 +918,7 @@ function modelFailed(
       store.setMeta('claude_last_request_at', String(at));
     }
     store.pushError(errorCode);
-    store.setMeta(`${provider}_error`, errorCode);
+    recordModelError(store, provider, errorCode, failure?.refusal, at);
     if (provider === 'claude' && failure?.spendLimited === true) store.setMeta('claude_limited_month', month);
     // Content and timeouts are charged to each mail; an unexpected local error too, with the ordinary cap.
     if (failure !== null && failure.kind !== 'content' && failure.kind !== 'timeout') return;
@@ -939,23 +939,23 @@ function modelFailed(
     }
   });
   tally.code = errorCode;
-  if (provider === 'claude' && failure?.spendLimited === true)
-    tally.deferred = deferModel(store, nextUtcMonth(at), at, transact);
+  if (provider === 'claude' && failure?.spendLimited === true) {
+    const until = nextUtcMonth(at);
+    tally.deferred = deferModel(store, until, at, transact);
+    return until;
+  }
   // A configuration fix comes from the owner: try hourly, or at once after a settings save (api.ts).
-  else if (failure?.kind === 'configuration') return at + CONFIGURATION_RETRY_MS;
-  else if (failure?.kind === 'infrastructure') {
+  if (failure?.kind === 'configuration') return at + CONFIGURATION_RETRY_MS;
+  if (failure?.kind === 'infrastructure') {
     // An outage or capacity limit is nobody's mail: the whole pass waits, 5 minutes doubling to an hour.
     const deferrals = Number(store.getMeta('model_deferrals') ?? 0) + 1;
     const backoff = Math.min(MODEL_DEFER_BASE_MS * 2 ** (deferrals - 1), MODEL_DEFER_MAX_MS);
     transact(() => {
       store.setMeta('model_deferrals', String(deferrals));
     });
-    tally.deferred = deferModel(
-      store,
-      at + Math.max(failure.retryAfterMs, backoff, failure.quota ? QUOTA_WAIT_MS : 0),
-      at,
-      transact,
-    );
+    const until = at + Math.max(failure.retryAfterMs, backoff, failure.quota ? QUOTA_WAIT_MS : 0);
+    tally.deferred = deferModel(store, until, at, transact);
+    return until;
   }
   return null;
 }

@@ -20,10 +20,11 @@ Storage's `BackupObjects`, for the second copy. "Infra apply" creates the bucket
 
 - **Every table.** `state`, `guard_applied`, `canary_runs`, `website_sync_requests`, `item_since`,
   `attention_occurrences`, `ops_items`, `ops_audit`, the guardrails' `ops_rounds`, `ops_runs`, `ops_requests` and
-  `ops_fix_locks`, and the usage history's `usage_days` and `usage_windows` ([usage history](design.md#20-usage-history)),
-  with each row's rowid (schema version 6; a version-1 backup restores with the inbox empty, a version-2 one with the
-  guardrails' tables empty, one before version 6 with no usage history, which starts again from the next day). A table
-  added later is backed up without a change to the backup;
+  `ops_fix_locks`, the usage history's `usage_days` and `usage_windows` ([usage history](design.md#20-usage-history)) and
+  the status history's `status_days` ([status history](design.md#21-status-history)), with each row's rowid (schema
+  version 7; a version-1 backup restores with the inbox empty, a version-2 one with the guardrails' tables empty, one
+  before version 6 with no usage history, which starts again from the next day, and one before version 7 with no status
+  history). A table added later is backed up without a change to the backup;
   `EXCLUDED_TABLES` in `backup.ts` names the tables a backup leaves out: the guardrails' one-time decision tokens
   (`ops_tokens`), which a restore must not bring back; the private key Home signs the VPS operations method with
   (`platform_ops_key`); and the owner's passkeys, `passkeys` and `passkey_challenges`
@@ -119,11 +120,13 @@ loss of the account's R2 leaves a copy elsewhere ([second copies](../../docs/bac
   answers `second_copy` (its `state` `not_configured`, `waiting`, `copying`, `succeeded` or `failed`, when the newest
   copy completed and which backup it holds) and the newest `verification`.
 
-- **New account.** Before its first copy the object checks the namespace once (the package's
+- **New account.** Before its first copy the object checks the namespace (the package's
   [pull-back](../../packages/backup-copy/README.md#pull-back)): when the bucket lacks the newest complete copy, as a
   new account's empty bucket does, it puts that copy back under the same keys, the manifest last, and points
-  `latest.json` at it when the bucket has none, so a restore that names no backup finds it. Its steps keep the copy's
-  bounds (at most 33 calls). On an account that has its bucket the check is one listing and ends `present`.
+  `latest.json` at it when the bucket has none, so a restore that names no backup finds it. Until Storage has
+  restored itself and is connected to Dropbox it tries again every hour, and `second_copy_failed` names what it waits
+  for. Its steps keep the copy's bounds (at most 34 calls). On an account that has its bucket the check is one listing
+  and ends `present`.
 
 The copy's state is the KV key `second_copy`, and the check's `second_copy_pull`; no backup holds them and no restore
 writes them. `BackupObjects` has no delete; Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and the newest one a drill proved, and retires older ones into the namespace's trash for 14 days.
@@ -187,7 +190,10 @@ and `BACKUP_UNSUPPORTED` (a format, schema version, table or column this release
      empty object; the old one keeps its data and stops its Alarm the next time it fires.
    - **New account** (after a disaster): the rebuild's release creates the Worker and its namespace; "Infra apply"
      creates the bucket. Copy the backup's objects into it (for example with `wrangler r2 object get` and `put`), the
-     parts first and `manifest.json` and `latest.json` last.
+     parts first and `manifest.json` and `latest.json` last; or leave it to the [check above](#second-copy), which puts
+     the newest copy there within an hour of Storage's Dropbox connection. This Home has filled its store by then, and
+     `latest.json` names its own backup once it made one: release a new `HOME_OBJECT` name too, and name the copy's
+     `backups/<job start>/` in step 2.
 
    Keep Home's pages closed until step 2: reading a view of an empty store records reminder occurrences, and the next
    half-hour tick fills it. A `STORE_NOT_EMPTY` answer means that happened first: choose another name and release again.

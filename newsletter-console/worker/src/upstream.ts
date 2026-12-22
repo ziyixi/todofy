@@ -18,6 +18,8 @@ import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 export const UPSTREAM_TIMEOUT_MS = 15_000;
 /** The largest answer passed on (the contract's bound for an answer through the Worker). */
 export const MAX_ANSWER_BYTES = 2 * 1024 * 1024;
+/** The first buffer an answer is read into: larger than most answers, and cheap to allocate and clear. */
+export const FIRST_BUFFER_BYTES = 64 * 1024;
 /** The binding prefix of newsletter.ui.v1, and where Newsletter serves it on the runtime host. */
 const API_PREFIX = '/api/v1/';
 const UPSTREAM_PREFIX = '/api/newsletter/v1/';
@@ -71,15 +73,21 @@ export function upstreamOrigin(value: string | undefined): string | null {
   return exact ? url.origin : null;
 }
 
+/** `buffer` with room for `needed` bytes, at least doubled and never larger than one byte over the cap. */
+function grown(buffer: ArrayBuffer, needed: number): ArrayBuffer {
+  return buffer.transfer(Math.min(Math.max(needed, 2 * buffer.byteLength), MAX_ANSWER_BYTES + 1));
+}
+
 /**
  * The body of a 200 read into one buffer under the cap, or null when it is larger (the rest is cancelled, never read).
  * A byte stream (every fetch body in workerd) is read straight into the buffer, which halves the CPU of reading it
- * chunk by chunk (cpu.test.ts); any other stream is copied into it.
+ * chunk by chunk (cpu.test.ts); any other stream is copied into it. The buffer grows with the answer: allocated at
+ * the cap, clearing it was the largest part of a small read's first run.
  */
 async function readCapped(response: Response): Promise<Uint8Array<ArrayBuffer> | null> {
   const body = response.body as ReadableStream<Uint8Array> | null;
   if (body === null) return new Uint8Array();
-  let buffer = new ArrayBuffer(MAX_ANSWER_BYTES + 1);
+  let buffer = new ArrayBuffer(FIRST_BUFFER_BYTES);
   let size = 0;
   let byob: ReadableStreamBYOBReader | null;
   try {
@@ -90,6 +98,7 @@ async function readCapped(response: Response): Promise<Uint8Array<ArrayBuffer> |
   const reader = byob ?? body.getReader();
   for (;;) {
     if (byob !== null) {
+      if (size === buffer.byteLength) buffer = grown(buffer, size + 1);
       const { done, value } = await byob.read(new Uint8Array(buffer, size, buffer.byteLength - size));
       if (value !== undefined) {
         buffer = value.buffer;
@@ -99,11 +108,12 @@ async function readCapped(response: Response): Promise<Uint8Array<ArrayBuffer> |
     } else {
       const { done, value } = await (reader as ReadableStreamDefaultReader<Uint8Array>).read();
       if (done) break;
-      if (size + value.byteLength > buffer.byteLength) size = buffer.byteLength;
-      else {
+      const needed = size + value.byteLength;
+      if (needed <= MAX_ANSWER_BYTES) {
+        if (needed > buffer.byteLength) buffer = grown(buffer, needed);
         new Uint8Array(buffer, size).set(value);
-        size += value.byteLength;
       }
+      size = needed;
     }
     if (size > MAX_ANSWER_BYTES) {
       await reader.cancel();

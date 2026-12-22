@@ -14,7 +14,7 @@ import type {
   ViewId,
 } from '../../../worker/src/api-types.ts';
 import type { PasskeyPurpose } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
-import { ApiError, api, type ItemState } from './client';
+import { ApiError, api, type ItemsShown } from './client';
 import { applyAttentionResult } from './attention-cache';
 import { proveWithPasskey } from './passkey-proof';
 
@@ -181,14 +181,15 @@ export function useAttentionAction(onSaved: (item: AttentionItem) => void) {
 // ---- the incident inbox's pages and the owner's passkeys -------------------------------------------------
 
 export const INBOX_KEY = ['v2', 'opsInbox'] as const;
-export const itemsKey = (state: ItemState | null) => ['v2', 'opsItems', state ?? 'open'] as const;
+export const itemsKey = ({ state, domain }: ItemsShown) =>
+  ['v2', 'opsItems', state ?? 'open', domain ?? 'all'] as const;
 export const itemKey = (id: string) => ['v2', 'opsItem', id] as const;
 export const PASSKEYS_KEY = ['v2', 'passkeyStatus'] as const;
 
 /**
  * The inbox: one shared read on every tab, for the 事项 badge (a page loaded on 用量 has it too). It polls every 5
- * minutes, like the views, only while 首页 or 事项 (`shown`) is on screen; elsewhere it is read once and kept, and coming
- * back to 首页 or 事项 reads it again when it is stale (as a view's tab does).
+ * minutes, like the views, only while 事项 (`shown`) is on screen; elsewhere it is read once and kept, and coming
+ * back to 事项 reads it again when it is stale (as a view's tab does).
  */
 export function useOpsInbox(shown: boolean) {
   const query = useQuery({
@@ -206,11 +207,11 @@ export function useOpsInbox(shown: boolean) {
   return query;
 }
 
-/** The 事项 tab's list: the open items, or those in `state`, a page of 50 at a time. */
-export function useOpsItems(state: ItemState | null, enabled: boolean) {
+/** The 事项 tab's list: the open items or those in a state, of every group or one, a page of 50 at a time. */
+export function useOpsItems(shown: ItemsShown, enabled: boolean) {
   return useInfiniteQuery({
-    queryKey: itemsKey(state),
-    queryFn: ({ pageParam }) => api.opsItems(state, pageParam),
+    queryKey: itemsKey(shown),
+    queryFn: ({ pageParam }) => api.opsItems(shown, pageParam),
     initialPageParam: '',
     getNextPageParam: (last) => (last.next_page_token === '' ? undefined : last.next_page_token),
     enabled,
@@ -288,6 +289,50 @@ export function useReleasesView(enabled: boolean) {
     queryKey: RELEASES_KEY,
     queryFn: () => api.releasesView(),
     enabled,
+    refetchInterval: VIEW_INTERVAL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+/** The releases of the last two weeks (GetReleaseHistory), for 总览 and 发布. */
+export function useReleaseHistory() {
+  return useQuery({
+    queryKey: ['v2', 'releaseHistory'],
+    queryFn: () => api.releaseHistory(),
+    refetchInterval: VIEW_INTERVAL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+// ---- the overview -------------------------------------------------------------------------------------------
+
+/** 总览's two weeks and the system map's amounts (GetSystemOverview). */
+export function useSystemOverview() {
+  return useQuery({
+    queryKey: ['v2', 'systemOverview'],
+    queryFn: () => api.systemOverview(),
+    refetchInterval: VIEW_INTERVAL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+// ---- the assistant's records -------------------------------------------------------------------------------
+
+/** The assistant's schedule registry (GetSchedulesView): read while 总览, 定时任务 or 约定 is shown, every 5 minutes. */
+export function useSchedules() {
+  return useQuery({
+    queryKey: ['v2', 'schedulesView'],
+    queryFn: () => api.schedulesView(),
+    refetchInterval: VIEW_INTERVAL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+/** The owner's agreements (GetAgreementsView), read while 约定 is shown. */
+export function useAgreements() {
+  return useQuery({
+    queryKey: ['v2', 'agreementsView'],
+    queryFn: () => api.agreementsView(),
     refetchInterval: VIEW_INTERVAL_MS,
     refetchIntervalInBackground: false,
   });

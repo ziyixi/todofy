@@ -14,6 +14,7 @@ import {
   type UpdateInput,
   type FixReportInput,
   type FixAssignment,
+  type ItemSignal,
   type FixHandout,
   type ExplainAssignment,
   type AgentRunView,
@@ -51,7 +52,7 @@ import { DAY_MS, HOUR_MS, MINUTE_MS } from '../time.ts';
 import { recentOutOfWindow } from './conditions.ts';
 import { optionOf, sealPlan } from './fingerprint.ts';
 import { issueFixGrants, verifyMergedCommitScope } from './fix-grant.ts';
-import { ROUND_EXPIRED, ROUND_RUNNING, ROUNDS_PER_SLOT } from './lease.ts';
+import { ROUND_EXPIRED, ROUND_RUNNING, ROUNDS_PER_SLOT, type FixLock } from './lease.ts';
 import {
   attemptsAllowed,
   citesRule,
@@ -121,6 +122,13 @@ function lockMisused(approval: string | undefined, policy: OpsPolicy, item: Item
   return explaining && (input.result !== 'explained' || securityClass(policy, item));
 }
 
+/**
+ * Whether `item` changed state since its handout of `lock`. That, not its etag, is what a report must find unchanged: a
+ * decision moves the state, while a tick whose signal's own count moved during the run only takes a new etag, which the
+ * run cannot read (ops_fix_list skips a locked item).
+ */
+const movedSince = (lock: FixLock | null, item: Item): boolean => lock === null || item.state_at > lock.taken_at;
+
 /** A T1 run's end: the rule's hours (else the operation's bound) within the bound, for an operation that expires. */
 function runUntil(what: RunDisposition, op: Offered, now: number): number | null {
   const hours = what.hours ?? op.def.until_max_hours;
@@ -135,6 +143,11 @@ export const isObject = (value: unknown): value is Record<string, unknown> =>
 
 export function itemRef(item: Item): ItemRef {
   return { id: item.id, etag: item.etag, state: item.state };
+}
+
+/** The item's signal as Home last looked, which a fix run judges by beside the plan's words. */
+function signalOf({ app, code, opened_at, active, last_seen, evidence }: Item): ItemSignal {
+  return { app, code, opened_at, active, last_seen, evidence };
 }
 
 /** Whether `rule`'s disposition runs or proposes `op`. */
@@ -600,6 +613,7 @@ export abstract class GuardRound extends GuardBase {
         this.audit({ ref: { via, lease_id: secret.lock_id }, item: number, op: 'fix_lock', now }, { until }, 'ok');
         fixes.push({
           item: itemRef(item),
+          signal: signalOf(item),
           approved: {
             plan_id: approved.plan_id,
             version: approved.version,
@@ -706,6 +720,7 @@ export abstract class GuardRound extends GuardBase {
       );
       out.push({
         item: itemRef(item),
+        signal: signalOf(item),
         app: item.app,
         code: item.code,
         opened_at: item.opened_at,
@@ -759,9 +774,10 @@ export abstract class GuardRound extends GuardBase {
 
   /**
    * ops_fix_report: with the lock of the item's last handout (lease.ts lastHandout: it holds, or it ended and no newer
-   * one was taken), whatever the window or the agent mode: merged (the item waits for its verification), a CI failure
-   * (at the policy's last one the item returns to the owner, the approval void, with the new plan, or with the plan it
-   * had when none Home takes comes with it: `plan_kept`), or failed with a new plan.
+   * one was taken) and the item still in the state it was handed out in, whatever the window or the agent mode: merged
+   * (the item waits for its verification), a CI failure (at the policy's last one the item returns to the owner, the
+   * approval void, with the new plan, or with the plan it had when none Home takes comes with it: `plan_kept`), or
+   * failed with a new plan.
    */
   async fixReport(
     via: Via,
@@ -778,15 +794,16 @@ export abstract class GuardRound extends GuardBase {
     const outcome = this.storage.transactionSync(() => {
       const call: AuditCall = { ref: { via, lease_id: input.lock_id }, item: number, op: 'fix_report', now };
       const policy = this.validPolicy();
+      const lock = this.leases.lock(number);
       if (!this.leases.lastHandout(number, input.lock_id, hash)) return this.refuse(call, 'lock_invalid');
       if (policy === null) return this.refuse(call, 'agent_off');
       const item = this.inbox.get(number);
       if (item === null) return this.refuse(call, 'item_not_found');
-      if (item.etag !== input.etag || before?.etag !== item.etag) return this.refuse(call, 'item_changed');
-      if (lockMisused(this.leases.lock(number)?.approval, policy, item, input))
-        return this.refuse(call, 'lock_invalid');
+      if (lockMisused(lock?.approval, policy, item, input)) return this.refuse(call, 'lock_invalid');
+      if (movedSince(lock, item) || (sealed !== null && before?.etag !== item.etag))
+        return this.refuse(call, 'item_changed');
       if (input.result === 'merged' || input.result === 'explained') return this.fixEnded(call, input, item);
-      const failures = (this.leases.lock(number)?.ci_failures ?? 0) + (input.result === 'ci_failed' ? 1 : 0);
+      const failures = (lock?.ci_failures ?? 0) + (input.result === 'ci_failed' ? 1 : 0);
       if (input.result === 'ci_failed' && failures < policy.policy.fix_run.ci_failures_max) {
         this.leases.ciFailed(number);
         this.audit({ ...call, op: 'ci_failed' }, { count: failures }, 'ok');

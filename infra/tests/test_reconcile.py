@@ -11,175 +11,29 @@ import reconcile_policy
 
 
 class Classification(unittest.TestCase):
-    def test_k3s_api_route_uses_only_its_declared_hostname_loopback_and_own_audience(self):
-        app, apps, ops, runtime, missing = self.path_rules()
-        hostname = "k3s-api.example.invalid"
-        k3s_app = {"domain": hostname, "aud": "e" * 64, "destinations": [{"type": "public", "uri": hostname}]}
-        apps = {**apps, reconcile_policy.K3S_APP: k3s_app}
-        api = {
-            "hostname": hostname,
-            "path": None,
-            "service": "tcp://127.0.0.1:6443",
-            "origin_request": {"access": {"required": True, "team_name": "synthetic", "aud_tag": [k3s_app["aud"]]}},
-        }
-
-        def check(rules, applications=apps, expected_host=hostname):
-            return reconcile_policy._loopback_ingress({"ingress": rules}, app, "synthetic", applications, expected_host)
-
-        self.assertTrue(check([ops, runtime, api, missing]))
-        self.assertFalse(check([ops, runtime, missing]))
-        self.assertFalse(check([ops, runtime, api, missing], expected_host="other.example.invalid"))
-        no_app = {key: value for key, value in apps.items() if key != reconcile_policy.K3S_APP}
-        self.assertFalse(check([ops, runtime, api, missing], applications=no_app))
-        elsewhere = {
-            **apps,
-            reconcile_policy.K3S_APP: {**k3s_app, "domain": "other.example.invalid", "destinations": []},
-        }
-        self.assertFalse(check([ops, runtime, api, missing], applications=elsewhere))
-        # The transport's audience does not admit the runtime host (nor the runtime's the transport: below).
-        self.assertFalse(check([ops, {**runtime, "origin_request": api["origin_request"]}, api, missing]))
-        for field, value in (
-            ("hostname", "*.example.invalid"),
-            ("hostname", app["domain"]),
-            ("service", "tcp://10.43.0.1:443"),
-            ("service", "https://127.0.0.1:6443"),
-            ("path", "/.*"),
-            ("origin_request", {}),
-            ("origin_request", None),
-            ("origin_request", {"access": None}),
-        ):
-            with self.subTest(field=field, value=value):
-                self.assertFalse(check([ops, runtime, {**api, field: value}, missing]))
-        for changed in (
-            {"required": False},
-            {"team_name": "foreign"},
-            {"aud_tag": ["b" * 64]},
-            {"aud_tag": [app["aud"]]},
-            {"aud_tag": [k3s_app["aud"], "b" * 64]},
-        ):
-            with self.subTest(access=changed):
-                origin = {"access": {**api["origin_request"]["access"], **changed}}
-                self.assertFalse(check([ops, runtime, {**api, "origin_request": origin}, missing]))
-        for rules in (
-            [api, ops, runtime, missing],
-            [ops, api, runtime, missing],
-            [ops, runtime, api, api, missing],
-            [ops, runtime, missing, api],
-        ):
-            with self.subTest(order=[rule["service"] for rule in rules]):
-                self.assertFalse(check(rules))
-
     def test_k3s_api_dns_repair_keeps_the_exact_declared_name_and_tunnel(self):
         plan = self.dns()
         record = plan["resource_changes"][0]
         record["address"] = 'cloudflare_dns_record.platform["k3s-api"]'
         for side in ("before", "after"):
             record["change"][side]["name"] = "k3s-api.example.invalid"
-        self.assertEqual(reconcile_policy.manual_reasons(plan, "synthetic", "k3s-api.example.invalid"), [])
-        self.assertTrue(reconcile_policy.manual_reasons(plan, "synthetic", "other.example.invalid"))
+        self.assertEqual(reconcile_policy.manual_reasons(plan, "k3s-api.example.invalid"), [])
+        self.assertTrue(reconcile_policy.manual_reasons(plan, "other.example.invalid"))
         record["change"]["after"]["content"] = "foreign.example.invalid"
         self.assertEqual(
-            reconcile_policy.manual_reasons(plan, "synthetic", "k3s-api.example.invalid")[0]["reason"],
+            reconcile_policy.manual_reasons(plan, "k3s-api.example.invalid")[0]["reason"],
             "DNS_TARGET_UNSAFE",
         )
 
-    def path_rules(self):
-        """The runtime host's control-plane rules as infra/platform.tf declares them: ops, the daemon catch-all, 404.
-        A plan writes every attribute, an unset path as null."""
-        app = {"domain": "runtime.example.invalid", "aud": "a" * 64}
-        ops_app = {"domain": app["domain"] + "/api/ops/v1/*", "aud": "d" * 64}
-        apps = {"cloudflare_zero_trust_access_application.platform_ops": ops_app}
-
-        def origin(audience):
-            return {"access": {"required": True, "team_name": "synthetic", "aud_tag": [audience]}}
-
-        ops = {
-            "hostname": app["domain"],
-            "path": "^/api/ops/v1/",
-            "service": "http://127.0.0.1:18765",
-            "origin_request": origin(ops_app["aud"]),
-        }
-        runtime = {
-            "hostname": app["domain"],
-            "path": None,
-            "service": "http://127.0.0.1:18765",
-            "origin_request": origin(app["aud"]),
-        }
-        return app, apps, ops, runtime, {"hostname": None, "path": None, "service": "http_status:404"}
-
-    def test_legacy_data_plane_loopback_routes_are_refused(self):
-        """Data-plane workloads route through the dedicated K3s tunnel, never through host loopback ports."""
-        app, apps, _ops, runtime, missing = self.path_rules()
-        for path, port in (
-            ("^/api/codex/v1/", 18766),
-            ("^/api/newsletter/v1/", 18767),
-            ("^/api/kv/v1/", 18768),
-        ):
-            legacy = {
-                "hostname": app["domain"],
-                "path": path,
-                "service": f"http://127.0.0.1:{port}",
-                "origin_request": runtime["origin_request"],
-            }
-            with self.subTest(path=path, port=port):
-                self.assertFalse(
-                    reconcile_policy._loopback_ingress({"ingress": [legacy, runtime, missing]}, app, "synthetic", apps)
+    def test_a_tunnel_route_is_never_repaired_here(self):
+        """Infra auto apply converges the routes from the committed configuration; the routine repair knows only DNS."""
+        for tunnel in ("platform", "platform_services"):
+            plan = self.dns()
+            plan["resource_changes"][0]["address"] = f"cloudflare_zero_trust_tunnel_cloudflared_config.{tunnel}"
+            with self.subTest(tunnel=tunnel):
+                self.assertEqual(
+                    reconcile_policy.manual_reasons(plan)[0]["reason"], "SENSITIVE_OR_UNSUPPORTED_RESOURCE"
                 )
-
-    def test_the_operations_path_is_pinned_to_its_own_application_before_the_catch_all(self):
-        """The daemon's operations path reaches the daemon's loopback port only with the operations application's
-        audience, before the catch-all. Like each path rule, it may be absent."""
-        app, apps, ops, runtime, missing = self.path_rules()
-
-        def check(rules, applications=apps):
-            return reconcile_policy._loopback_ingress({"ingress": rules}, app, "synthetic", applications)
-
-        self.assertTrue(check([ops, runtime, missing]))
-        self.assertTrue(check([runtime, missing]))
-        for order in (
-            [runtime, ops, missing],
-            [ops, ops, runtime, missing],
-            [ops, missing],
-        ):
-            with self.subTest(order=[rule.get("path") for rule in order]):
-                self.assertFalse(check(order))
-        for changed in (
-            {**ops, "origin_request": runtime["origin_request"]},
-            {**ops, "service": "http://127.0.0.1:18766"},
-            {**ops, "path": "/api/.*"},
-            {**ops, "path": "/api/ops/v1/.*"},
-            {**ops, "hostname": "other.example.invalid"},
-            {**ops, "origin_request": {}},
-        ):
-            with self.subTest(changed=changed):
-                self.assertFalse(check([changed, runtime, missing]))
-        self.assertFalse(check([ops, {**runtime, "path": "/.*"}, missing]))
-        self.assertFalse(check([ops, runtime, missing], {}))
-
-    def test_the_tunnel_repair_reads_the_ops_application_from_the_plan(self):
-        app, apps, ops, runtime, missing = self.path_rules()
-        tunnel_id = "a" * 8 + "-" + "b" * 4 + "-" + "c" * 4 + "-" + "d" * 4 + "-" + "e" * 12
-        identity = {"id": tunnel_id, "account_id": "account", "tunnel_id": tunnel_id}
-        resources = [{"address": 'cloudflare_zero_trust_access_application.platform_machine["runtime"]', "values": app}]
-        resources += [{"address": address, "values": values} for address, values in apps.items()]
-        plan = {
-            "planned_values": {"root_module": {"resources": resources}},
-            "resource_changes": [
-                {
-                    "address": reconcile_policy.TUNNEL_CONFIG,
-                    "mode": "managed",
-                    "change": {
-                        "actions": ["update"],
-                        "after_unknown": {"version": True},
-                        "before": {**identity, "config": {"ingress": [runtime, missing]}},
-                        "after": {**identity, "config": {"ingress": [ops, runtime, missing]}},
-                    },
-                }
-            ],
-        }
-        self.assertEqual(reconcile_policy.manual_reasons(plan, "synthetic"), [])
-        resources.pop()
-        self.assertEqual(reconcile_policy.manual_reasons(plan, "synthetic")[0]["reason"], "CONNECTOR_TARGET_UNSAFE")
 
     def dns(self):
         tunnel = "a" * 8 + "-" + "b" * 4 + "-" + "c" * 4 + "-" + "d" * 4 + "-" + "e" * 12
@@ -210,7 +64,10 @@ class Classification(unittest.TestCase):
             "planned_values": {
                 "root_module": {
                     "resources": [
-                        {"address": "cloudflare_zero_trust_tunnel_cloudflared.platform", "values": {"id": tunnel}}
+                        {
+                            "address": "cloudflare_zero_trust_tunnel_cloudflared.platform_services",
+                            "values": {"id": tunnel},
+                        }
                     ]
                 }
             },

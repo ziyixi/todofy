@@ -19,7 +19,8 @@ import {
   type GetUsageRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { PRIVATE_CALLER_APPS, providerFor } from './catalog.ts';
-import { capWindowStart, type PremiseBreach, type PremiseKind, type SpendProvider } from './budget.ts';
+import { capWindowStart, type Budget, type PremiseBreach, type PremiseKind, type SpendProvider } from './budget.ts';
+import { currentBudget } from './settings.ts';
 import type { Env } from './types.ts';
 import { Code, RpcError, invalid } from './errors.ts';
 
@@ -149,21 +150,19 @@ interface RollupEntry {
   cacheWriteTokens: number;
   costMicrousd: number;
   lastFlushMs: number;
+  /** The bucket's last call, without its output: what else the hourly row says when no later call flushes it. */
+  last: RequestRecord;
 }
 
 const privateRollups = new Map<string, RollupEntry>();
 let privateCallCount = 0;
 
-/** Adds one private call's usage to its hourly rollup bucket, creating the bucket on the hour's first call. */
-function addToRollup(
-  stored: RequestRecord,
-  generation: Generation,
-  completedMs: number,
-  now: number,
-): { bucketKey: string; entry: RollupEntry } {
+/** Adds one private call's usage to its hourly rollup bucket, creating the bucket on its first call since a flush. */
+function addToRollup(stored: RequestRecord, generation: Generation, completedMs: number, now: number): void {
   const hourMs = Math.floor(millis(stored.startedAt) / HOUR_MS) * HOUR_MS;
   const bucketKey = `${stored.app}:${hourMs}:${generation.model}:${stored.state}`;
   const usage = generation.usage;
+  const last: RequestRecord = { ...stored, generation: { ...generation, output: '' } };
   let entry = privateRollups.get(bucketKey);
   if (!entry) {
     entry = {
@@ -183,6 +182,7 @@ function addToRollup(
       cacheWriteTokens: 0,
       costMicrousd: 0,
       lastFlushMs: now,
+      last,
     };
     privateRollups.set(bucketKey, entry);
   }
@@ -193,7 +193,7 @@ function addToRollup(
   entry.cachedInputTokens += usage?.cachedInputTokens ?? 0;
   entry.cacheWriteTokens += usage?.cacheWriteTokens ?? 0;
   entry.costMicrousd += usage?.estimatedCostMicrousd ?? 0;
-  return { bucketKey, entry };
+  entry.last = last;
 }
 
 /**
@@ -262,6 +262,11 @@ export class Store {
     this.env = env;
   }
 
+  /** The monthly budget in force (settings.ts). */
+  budget(): Promise<Budget> {
+    return currentBudget(this.env.DB);
+  }
+
   /** One provider's recorded estimate for the UTC month of `now`, in microusd. */
   async monthlyCost(provider: SpendProvider, now = Date.now()): Promise<number> {
     const date = new Date(now);
@@ -272,7 +277,7 @@ export class Store {
   /** One caller's share of that estimate (the same partial index, then its app), from its cap window's start. */
   async monthlyCallerCost(app: string, provider: SpendProvider, now = Date.now()): Promise<number> {
     const date = new Date(now);
-    const start = capWindowStart(app, now);
+    const start = capWindowStart(await this.budget(), app, now);
     const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
     return (
       (await this.env.DB.prepare(`${MONTHLY_COST[provider]} AND app = ?`)
@@ -327,13 +332,13 @@ export class Store {
     }));
   }
   /**
-   * One caller's recorded estimate for the UTC month of `now` over every limited provider, in microusd: its budget.json
+   * One caller's recorded estimate for the UTC month of `now` over every limited provider, in microusd: its budget
    * cap's spend, counted from its cap window's start (budget.ts capWindowStart). Read through requests_app_started, the
    * caller's own rows of the month.
    */
   async monthlyCallerTotal(app: string, now = Date.now()): Promise<number> {
     const date = new Date(now);
-    const start = capWindowStart(app, now);
+    const start = capWindowStart(await this.budget(), app, now);
     const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
     return (
       (await this.env.DB.prepare(
@@ -424,23 +429,42 @@ export class Store {
       return false;
     }
   }
-  async finishPrivate(value: RequestRecord): Promise<boolean> {
+  /**
+   * Records an ended private call: as a row of its own for an isolate's first calls and when `alone` (its caller has
+   * gone, so no later flush may come), else in its hour's rollup. Answers whether D1 holds its usage or will.
+   */
+  async finishPrivate(value: RequestRecord, alone = false): Promise<boolean> {
     const generation = generationOf(value);
     const stored: RequestRecord = { ...value, contentAvailable: false };
     const completedMs = millis(stored.completedAt) || Date.now();
-    privateCallCount += 1;
-    if (privateCallCount <= PRIVATE_DIRECT_LIMIT) return await this.insertPrivateCall(stored, generation, completedMs);
-    const now = Date.now();
-    const { bucketKey, entry } = addToRollup(stored, generation, completedMs, now);
-    if (entry.pendingCalls < PRIVATE_ROLLUP_BATCH && now - entry.lastFlushMs < PRIVATE_ROLLUP_INTERVAL_MS) {
-      return true;
-    }
-    privateRollups.delete(bucketKey);
-    // Never drop a completed private extraction result if D1 usage logging fails; its usage waits for the next flush.
-    if (!(await this.flushRollup(stored, generation, entry))) restoreRollup(bucketKey, entry, now);
+    if (!alone) privateCallCount += 1;
+    if (alone || privateCallCount <= PRIVATE_DIRECT_LIMIT)
+      return await this.insertPrivateCall(stored, generation, completedMs);
+    addToRollup(stored, generation, completedMs, Date.now());
+    await this.flushDueRollups();
     return true;
   }
-  /** Records one of an isolate's first private calls as a row of its own; false when D1 refuses it. */
+  /**
+   * Writes the rollups that hold PRIVATE_ROLLUP_BATCH calls or have waited PRIVATE_ROLLUP_INTERVAL_MS, whichever hour,
+   * model or state they are of. A completed private call never fails for it: what D1 refuses waits for the next flush.
+   */
+  private async flushDueRollups(): Promise<void> {
+    const now = Date.now();
+    for (const [bucketKey, entry] of [...privateRollups]) {
+      const due = entry.pendingCalls >= PRIVATE_ROLLUP_BATCH || now - entry.lastFlushMs >= PRIVATE_ROLLUP_INTERVAL_MS;
+      // Another call may have written it while this one waited for D1.
+      if (!due || privateRollups.get(bucketKey) !== entry) continue;
+      privateRollups.delete(bucketKey);
+      if (!(await this.flushRollup(entry.last, generationOf(entry.last), entry))) restoreRollup(bucketKey, entry, now);
+    }
+  }
+  /** Writes what is buffered now once it is due, so an isolate's last calls need no later one to reach D1. */
+  async flushPrivateLater(): Promise<void> {
+    if (!privateRollups.size) return;
+    await new Promise((resolve) => setTimeout(resolve, PRIVATE_ROLLUP_INTERVAL_MS));
+    await this.flushDueRollups();
+  }
+  /** Records one private call as a row of its own; false when D1 refuses it. */
   private async insertPrivateCall(
     stored: RequestRecord,
     generation: Generation,

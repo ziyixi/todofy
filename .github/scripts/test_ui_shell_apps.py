@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).absolute().parents[2]
 sys.path.insert(0, str(ROOT / "tools/service-catalog"))
 
-from catalog import SWITCHER_GROUPS  # noqa: E402
+from catalog import DOMAINS  # noqa: E402
 
 APPS_TS = ROOT / "packages/ui-shell/src/apps.ts"
 ICONS_TS = ROOT / "packages/ui-shell/src/icon-paths.ts"
@@ -80,13 +80,6 @@ def worker_sources(path, config):
     return [file for file in sorted(source.glob("**/*.ts")) if "test" not in file.relative_to(source).parts]
 
 
-def quoted_list(text, name):
-    """The strings of `<name> = [...]` or `<name>: [...]`, or of a TypeScript `const <name> = [...] as const`."""
-    match = re.search(rf"{name}\s*(?:=|:)\s*\[(.*?)\]", text, re.DOTALL)
-    assert match, name
-    return re.findall(r"['\"]([a-z0-9-]+)['\"]", match.group(1))
-
-
 def proto_allowed(field):
     """A registry field's allowed values (registry.proto)."""
     match = re.search(rf"string {field} = \d+ \[.*?allowed: \[(.*?)\]", REGISTRY_PROTO.read_text(), re.DOTALL)
@@ -143,15 +136,16 @@ class UiShellApps(unittest.TestCase):
                 self.assertTrue(writers, f"{config['name']} never writes Home's rows into its page")
 
     def test_home_makes_only_rows_a_switcher_draws(self):
-        """Home builds the private rows from its registry (icon, accent) and the catalogue's places (group, order);
+        """Home builds the private rows from its registry (icon, accent, domain) and the catalogue's places (order);
         the page drops a list with any row its switcher cannot draw, so the sets and bounds must agree."""
         icons = set(re.findall(r"^  '?([a-z0-9-]+)'?:", ICONS_TS.read_text(), re.MULTILINE))
         self.assertLessEqual(set(proto_allowed("icon")), icons, "an icon Home allows that the switcher cannot draw")
         hues = set(re.findall(r"^  ([a-z]+): \[", TOKENS_TS.read_text(), re.MULTILINE))
         self.assertLessEqual(set(proto_allowed("accent")), hues, "an accent Home allows without a switcher hue")
         groups = re.findall(r"\{ id: '([a-z]+)', name: '[^']+' \}", APPS_TS.read_text())
-        self.assertEqual(groups, list(SWITCHER_GROUPS))
-        self.assertEqual(quoted_list(HOME_ROWS_TS.read_text(), "SHELL_GROUPS"), list(SWITCHER_GROUPS))
+        self.assertEqual(groups, list(DOMAINS))
+        # A row's group is its entry's domain, one Home's IDL allows and its registry check knows.
+        self.assertEqual(proto_allowed("domain"), list(DOMAINS))
         self.assertEqual(number(HOME_ROWS_TS, "SHELL_ROWS_MAX"), number(INJECT_TS, "SHELL_ROWS_MAX"))
         self.assertEqual(number(HOME_ROWS_TS, "SHELL_ORDER_MAX"), number(ROWS_TS, "SHELL_ORDER_MAX"))
 

@@ -1,0 +1,151 @@
+name: deploy-flux
+description: "Publish one VPS service's release for Flux and wait until the cluster runs it; called by the repository workflow."
+inputs:
+  unit:
+    description: "the service (tools/flux-release/prepare_release.py --unit); its manifests are platform/k3s/<unit>"
+    required: true
+  source-sha:
+    description: "the commit to release"
+    required: true
+  image:
+    description: "the service's image, pinned by digest"
+    required: true
+  platform-access-client-id:
+    description: "platform access client id"
+    required: true
+  platform-access-client-secret:
+    description: "platform access client secret"
+    required: true
+  platform-deploy-token:
+    description: "platform deploy token"
+    required: true
+runs:
+  using: composite
+  steps:
+    # The manifests CI checked at the released commit; the tools are this workflow's own revision.
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ inputs.source-sha }}
+        path: released
+        persist-credentials: false
+        sparse-checkout-cone-mode: false
+        sparse-checkout: /platform/k3s/${{ inputs.unit }}/
+    - name: Check the commit and fill in its release
+      id: prepare
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        PYTHONPATH: tools/cloud-release:tools/vps-release
+        UNIT: ${{ inputs.unit }}
+        SOURCE: ${{ inputs.source-sha }}
+        IMAGE: ${{ inputs.image }}
+      working-directory: .
+      shell: bash -e {0}
+      run: |
+        python3 tools/flux-release/prepare_release.py --unit "$UNIT" --source "$SOURCE" --image "$IMAGE" \
+          --directory "released/platform/k3s/$UNIT" --github-output "$GITHUB_OUTPUT"
+    # Moves with the install (platform/flux/README.md).
+    - name: Install the pinned Flux CLI
+      if: steps.prepare.outputs.release == 'true'
+      working-directory: .
+      shell: bash -e {0}
+      run: |
+        set -uo pipefail
+        mkdir -p "$RUNNER_TEMP/flux"
+        partial="$RUNNER_TEMP/flux/flux.tar.gz"
+        curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --retry-max-time 90 --connect-timeout 10 --max-time 60 https://github.com/fluxcd/flux2/releases/download/v2.10.2/flux_2.10.2_linux_amd64.tar.gz -o "$partial"
+        printf 'bb8d4e122bbd22224ecbbd519e0ef65d74e2468410f4293ad56926d1db769544  %s\n' "$partial" | sha256sum --check --status
+        tar -xzf "$partial" -C "$RUNNER_TEMP/flux" flux
+    - name: Log in for publication
+      if: steps.prepare.outputs.release == 'true'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      working-directory: .
+      shell: bash -e {0}
+      run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+    # Flux deletes what the next release no longer holds, so an object may go only when the manifests' removed.toml names
+    # it. The tag Flux reads is the release that is out; a service's first release has none and deletes nothing.
+    - name: Refuse to delete an object nothing marks for deletion
+      if: steps.prepare.outputs.release == 'true'
+      env:
+        UNIT: ${{ inputs.unit }}
+      working-directory: .
+      shell: bash -e {0}
+      run: |
+        set -uo pipefail
+        name="ghcr.io/${GITHUB_REPOSITORY,,}-platform"
+        tags=$("$RUNNER_TEMP/flux/flux" list artifacts "oci://$name" --filter-regex "^release-$UNIT\$")
+        if ! grep -qE ":release-$UNIT([[:space:]]|\$)" <<< "$tags"; then
+          echo "FLUX_FIRST_RELEASE $UNIT"
+          exit 0
+        fi
+        mkdir "$RUNNER_TEMP/flux/running"
+        "$RUNNER_TEMP/flux/flux" pull artifact "oci://$name:release-$UNIT" --output "$RUNNER_TEMP/flux/running"
+        render() {
+          "$RUNNER_TEMP/flux/flux" build kustomization "$UNIT" --path "$1" --dry-run \
+            --kustomization-file platform/flux/releases/releases.yaml
+        }
+        render "$RUNNER_TEMP/flux/running" > "$RUNNER_TEMP/flux/running.yaml"
+        render "released/platform/k3s/$UNIT" > "$RUNNER_TEMP/flux/next.yaml"
+        python3 tools/flux-release/removals.py --unit "$UNIT" --running "$RUNNER_TEMP/flux/running.yaml" \
+          --next "$RUNNER_TEMP/flux/next.yaml" --directory "released/platform/k3s/$UNIT"
+    # Under the commit's own tag first: Flux reads the service's tag, which moves only once the artifact is attested.
+    - name: Push the release's manifests
+      id: push
+      if: steps.prepare.outputs.release == 'true'
+      env:
+        UNIT: ${{ inputs.unit }}
+        SOURCE: ${{ inputs.source-sha }}
+      working-directory: .
+      shell: bash -e {0}
+      run: |
+        set -uo pipefail
+        name="ghcr.io/${GITHUB_REPOSITORY,,}-platform"
+        "$RUNNER_TEMP/flux/flux" push artifact "oci://$name:release-$UNIT-$SOURCE" --path "released/platform/k3s/$UNIT" \
+          --source "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --revision "main@sha1:$SOURCE" --reproducible \
+          --output json > "$RUNNER_TEMP/flux/pushed.json"
+        digest=$(jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$"))' "$RUNNER_TEMP/flux/pushed.json")
+        { echo "name=$name"; echo "digest=$digest"; } >> "$GITHUB_OUTPUT"
+    - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      if: steps.prepare.outputs.release == 'true'
+      with:
+        subject-name: ${{ steps.push.outputs.name }}
+        subject-digest: ${{ steps.push.outputs.digest }}
+        push-to-registry: true
+    - name: Hand the release to Flux
+      if: steps.prepare.outputs.release == 'true'
+      env:
+        NAME: ${{ steps.push.outputs.name }}
+        UNIT: ${{ inputs.unit }}
+        SOURCE: ${{ inputs.source-sha }}
+      working-directory: .
+      shell: bash -e {0}
+      run: '"$RUNNER_TEMP/flux/flux" tag artifact "oci://$NAME:release-$UNIT-$SOURCE" --tag "release-$UNIT"'
+    - name: Log out
+      if: always()
+      working-directory: .
+      shell: bash -e {0}
+      run: docker logout ghcr.io
+    - uses: ./.github/actions/setup-bazel
+      if: steps.prepare.outputs.release == 'true'
+    - name: Wait until the cluster runs the release
+      if: steps.prepare.outputs.release == 'true'
+      env:
+        PLATFORM_ACCESS_CLIENT_ID: ${{ inputs.platform-access-client-id }}
+        PLATFORM_ACCESS_CLIENT_SECRET: ${{ inputs.platform-access-client-secret }}
+        PLATFORM_DEPLOY_TOKEN: ${{ inputs.platform-deploy-token }}
+        UNIT: ${{ inputs.unit }}
+        SOURCE: ${{ inputs.source-sha }}
+        IMAGE: ${{ inputs.image }}
+        ARTIFACT: ${{ steps.push.outputs.digest }}
+      working-directory: .
+      shell: bash -e {0}
+      run: |
+        bazel run //tools/flux-release:observe_cli -- --unit "$UNIT" --source "$SOURCE" --image "$IMAGE" \
+          --artifact "$ARTIFACT" --evidence-file "$RUNNER_TEMP/flux-release-evidence.json"
+    - name: Record the running release
+      if: steps.prepare.outputs.release == 'true'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      working-directory: .
+      shell: bash -e {0}
+      run: python3 tools/cloud-release/vps_record.py --evidence-file "$RUNNER_TEMP/flux-release-evidence.json"

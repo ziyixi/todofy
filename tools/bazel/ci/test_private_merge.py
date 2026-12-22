@@ -116,6 +116,17 @@ class PrivateMerge(unittest.TestCase):
                 self.assertRegex(lines[0], r"^PRIVATE_MERGE_REFUSED reason=CHECKS_FAILED .* jobs=1$")
                 self.assertEqual(lines[1:], ["  Bazel (node)"])
 
+    def test_a_run_in_which_no_private_check_passed_refuses(self):
+        """A run of an invalid workflow file ends with no jobs at all; one that skipped the private check is green."""
+        skipped = [job("Changes"), job("Private Bazel", "skipped"), job(private_merge.PIN_JOB), job("CI gate")]
+        for run_jobs in ([], skipped):
+            for conclusion in ("failure", "startup_failure"):
+                with self.subTest(jobs=len(run_jobs), conclusion=conclusion):
+                    run = {"id": RUN, "head_sha": PIN_HEAD, "status": "completed", "conclusion": conclusion}
+                    status, lines = decide(Answers(run_jobs, runs=[run]))
+                    self.assertEqual((status, len(lines)), (1, 1))
+                    self.assertRegex(lines[0], r"^PRIVATE_MERGE_REFUSED reason=NO_CHECKS .* jobs=0$")
+
     def test_the_gathering_jobs_may_fail_only_with_the_pin_job(self):
         run_jobs = [job(private_merge.PIN_JOB), job("CI gate", "failure"), job("Changes")]
         status, lines = decide(Answers(run_jobs))

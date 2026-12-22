@@ -32,7 +32,9 @@ web = [
   "tasks/web/src/components/TaskMetadata.tsx",
   "tasks/web/src/components/TaskQuickEdit.tsx",
   "tasks/web/src/components/TaskSelectionBar.tsx",
+  "tasks/web/src/components/GroupDatePicker.tsx",
   "tasks/web/src/components/TaskDrag.tsx",
+  "tasks/web/src/components/CatalogDrag.tsx",
   "tasks/web/src/components/UpcomingBoard.tsx",
   "tasks/web/src/components/CompletedHistory.tsx",
   "tasks/web/src/components/Sidebar.tsx",
@@ -70,12 +72,28 @@ id = "group.heading"
 title = "Group headings with their count; Overdue and past days in the overdue red"
 
 [[screen.element]]
+id = "group.reschedule"
+title = "Reschedule at the end of an overdue heading, in the accent: the date panel for all of its tasks"
+
+[[screen.element]]
+id = "group.section-tools"
+title = "Edit and Add task beside each section's heading in a project; an empty section keeps its heading"
+
+[[screen.element]]
+id = "group.reorder"
+title = "A section's heading drags the section to another place in its project; a line shows where it lands"
+
+[[screen.element]]
 id = "row.date"
 title = "A row's date in its tone (overdue, today, tomorrow; quiet after) and a timed task's time on 24 hours"
 
 [[screen.element]]
 id = "row.meta"
 title = "One metadata line: date, repeat, children done, estimate, planning tags, then the labels in their colours"
+
+[[screen.element]]
+id = "row.completed"
+title = "On Completed tasks, a check and when the task was done at the start of the metadata line"
 
 [[screen.element]]
 id = "row.quick-edit"
@@ -94,12 +112,20 @@ id = "upcoming.board"
 title = "Upcoming as a board of day columns, a week at a time"
 
 [[screen.element]]
+id = "empty.completed"
+title = "A search with only completed matches: how many, as a link that shows them"
+
+[[screen.element]]
 id = "completed.history"
 title = "Completed history under the list"
 
 [[screen.element]]
 id = "sidebar.projects"
 title = "Projects in the sidebar as coloured dots, children indented"
+
+[[screen.element]]
+id = "sidebar.reorder"
+title = "A project drags to another place among its siblings; a line shows where it lands"
 
 [[screen]]
 id = "task.details"
@@ -111,6 +137,7 @@ web = [
   "tasks/web/src/components/TaskPlanningFields.tsx",
   "tasks/web/src/components/TaskChildren.tsx",
   "tasks/web/src/components/TaskChildRow.tsx",
+  "tasks/web/src/components/PlanTodayButton.tsx",
   "tasks/web/src/components/TaskDependencyFields.tsx",
   "tasks/web/src/components/TaskDescription.tsx",
   "tasks/web/src/components/DescriptionMarkdown.tsx",
@@ -129,6 +156,7 @@ web = [
 ]
 mac = [
   "tasks/mac/Sources/TasksApp/Views/TaskEditor.swift",
+  "tasks/mac/Sources/TasksApp/Views/TaskTitleField.swift",
   "tasks/mac/Sources/TasksApp/Views/Pickers.swift",
   "tasks/mac/Sources/TasksApp/Views/StartAheadField.swift",
 ]
@@ -166,6 +194,10 @@ id = "children.add"
 title = "Add step and Add subtask on their headings; a Standalone or Quick task offers no Add step (fixture execution takesSteps)"
 
 [[screen.element]]
+id = "children.today"
+title = "Plan for today beside an open step, shown with the row's own actions (feature task.do-today)"
+
+[[screen.element]]
 id = "dependencies"
 title = "Depends on: one line per task, and Add"
 
@@ -199,6 +231,10 @@ mac = ["tasks/mac/Sources/TasksApp/Views/DatePanel.swift"]
 [[screen.element]]
 id = "input"
 title = "A typed date at the top of the panel"
+
+[[screen.element]]
+id = "typed-time"
+title = "Under the typed date, a time that is not kept: why, and the ways on as links (fixtures/typed-time.json text)"
 
 [[screen.element]]
 id = "shortcuts"
@@ -281,6 +317,10 @@ title = "Filters first, then Labels, each heading with its count"
 [[screen.element]]
 id = "editor"
 title = "The project, section, label and filter editor"
+
+[[screen.element]]
+id = "editor.matches"
+title = "Under a filter's query, example queries and how many open tasks the query finds"
 
 [[screen]]
 id = "plan"
@@ -367,6 +407,7 @@ title = "Focus: the timer, the day's queue, time records, and the small timer sh
 web = [
   "packages/planning-ui/src/FocusView.tsx",
   "packages/planning-ui/src/FocusHero.tsx",
+  "packages/planning-ui/src/FocusDue.tsx",
   "packages/planning-ui/src/FocusBlock.tsx",
   "packages/planning-ui/src/FocusEntries.tsx",
   "packages/planning-ui/src/MiniTimer.tsx",
@@ -389,6 +430,10 @@ title = "Timer length and Pause when away"
 [[screen.element]]
 id = "queue"
 title = "Up next: the day's queue, each with Start"
+
+[[screen.element]]
+id = "due"
+title = "While today has no steps: the tasks due today, each with Do today"
 
 [[screen.element]]
 id = "records"
@@ -517,6 +562,10 @@ web = [
   "packages/planning-ui/src/styles.css",
 ]
 mac = ["tasks/mac/Sources/TasksApp/App/RootView.swift", "tasks/mac/Sources/TasksApp/Views/Theme.swift"]
+
+[[screen.element]]
+id = "notice.open"
+title = "Open beside Undo in the notice of a task just added"
 
 [[screen]]
 id = "kit"

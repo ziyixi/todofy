@@ -971,7 +971,8 @@ describe('the stored document', () => {
       configured: true,
       states: { checked_at: NOW, disabled: [], disabled_since: null },
     };
-    const checks = [{ name: 'private_demo_cleanup', overdue_hours: 24, finished_at: NOW - 30 * HOUR, disabled: true }];
+    const demo = { name: 'private_demo_cleanup', overdue_hours: 24, observed_at: NOW - HOUR };
+    const checks = [{ ...demo, finished_at: NOW - 30 * HOUR, disabled: true }];
     const items = actionsConditions(doc, NOW, checks);
     expect(items.find((item) => item.code === ACTIONS_OVERDUE_CODE)).toMatchObject({
       metrics: { workflows_overdue: 1, private_demo_cleanup_hours: 30 },
@@ -981,8 +982,28 @@ describe('the stored document', () => {
     });
     expect(actionsResolved(doc, ACTIONS_OVERDUE_CODE, NOW, checks)).toBe(false);
     expect(actionsResolved(doc, ACTIONS_DISABLED_CODE, NOW, checks)).toBe(false);
-    const healthy = [{ name: 'private_demo_cleanup', overdue_hours: 24, finished_at: NOW - HOUR, disabled: false }];
+    const healthy = [{ ...demo, finished_at: NOW - HOUR, disabled: false }];
     expect(actionsResolved(doc, ACTIONS_OVERDUE_CODE, NOW, healthy)).toBe(true);
     expect(actionsResolved(doc, ACTIONS_DISABLED_CODE, NOW, healthy)).toBe(true);
+  });
+
+  it('judges a private workflow overdue only by a receipt written after its bound, never by the time since an older one', () => {
+    const doc = { ...NO_ACTIONS, configured: true };
+    const overdue = (observed: number | null) =>
+      actionsConditions(doc, NOW, [
+        {
+          name: 'private_demo_cleanup',
+          overdue_hours: 24,
+          finished_at: NOW - 100 * HOUR,
+          observed_at: observed,
+          disabled: false,
+        },
+      ]).map((item) => [item.code, item.since]);
+    // The last private release was an hour after the run, or nothing dates it: the runs since then are not known.
+    expect(overdue(NOW - 99 * HOUR)).toEqual([]);
+    expect(overdue(NOW - 76 * HOUR)).toEqual([]);
+    expect(overdue(null)).toEqual([]);
+    // A release two days after the bound still knew no later run.
+    expect(overdue(NOW - 28 * HOUR)).toEqual([[ACTIONS_OVERDUE_CODE, new Date(NOW - 76 * HOUR).toISOString()]]);
   });
 });

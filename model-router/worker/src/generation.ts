@@ -15,7 +15,7 @@ import {
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { RequestRecordSchema, type RequestRecord } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { DAY, CONTENT_DAYS, timestamp, type Store } from './store.ts';
-import { admit, callerBudget, callOverBound, providerStop, type SpendProvider } from './budget.ts';
+import { admit, callerBudget, callOverBound, providerStop, type Budget, type SpendProvider } from './budget.ts';
 import type { Claim } from './private-holds.ts';
 import {
   validateConfig,
@@ -58,16 +58,11 @@ export function spendProvider(provider: string): SpendProvider | null {
   return provider === 'openai' || provider === 'anthropic' || provider === 'gemini' ? provider : null;
 }
 
-/** A provider's stop in microusd for the UTC month of `now` (budget.json `providers`, or that month's own). */
-export function spendLimitMicrousd(provider: SpendProvider, now: number): number {
-  return providerStop(provider, now);
-}
-
 export interface SpendHooks {
   readMonthCost(provider: SpendProvider, started: number, monthSuffix: string): Promise<number>;
-  /** The caller's own recorded estimate for the month over every limited provider (its budget.json cap's spend). */
+  /** The caller's own recorded estimate for the month over every limited provider (its cap's spend). */
   readCallerMonthCost(started: number, monthSuffix: string): Promise<number>;
-  /** The caller's ordinary calls running now (its budget.json in-flight limit's count). */
+  /** The caller's ordinary calls running now (its in-flight limit's count). */
   readInflight(started: number): Promise<number>;
   /**
    * Runs the admission and registration of a limited call (`claim`) so that two of the caller's calls cannot both pass
@@ -82,6 +77,15 @@ export interface SpendHooks {
   ): Promise<void> | void;
   /** Moves the month's cached estimates by `delta` (a settled batch's usage minus its reservation), if that month's. */
   adjustMonthCost?(provider: SpendProvider, monthSuffix: string, delta: number): void;
+  /** Whether this call may record its cost now: false when a later request has already booked it (private-holds.ts). */
+  books(): boolean;
+  /** Whether the caller has stopped waiting: nobody reads the answer any more (the private route's requests only). */
+  gone(): boolean;
+}
+
+/** The refusal of a call whose caller left before it reached a provider: it costs nothing. */
+export function callerGone(): RpcError {
+  return new RpcError(Code.CANCELLED, 'MODEL_CANCELLED', 'The caller left before the call was sent.');
 }
 
 /**
@@ -163,6 +167,7 @@ export function running(request: RunningRequest): Pick<Begun, 'value' | 'trace'>
 
 /** A limited call's caller and spend facts for checkCaller: `reservation` is a reserved call's most cost. */
 export interface CallerCheck {
+  budget: Budget;
   app: string;
   provider: SpendProvider;
   accountMonthCost: number;
@@ -175,15 +180,15 @@ export interface CallerCheck {
 const INFLIGHT_RETRY_SECONDS = 30;
 
 /**
- * The caller's own stops, after the provider limit (contracts/model-budget-v1, budget.json): a caller with a yield level
+ * The caller's own stops, after the provider limit (contracts/model-budget-v1): a caller with a yield level
  * yields once the account's recorded Anthropic estimate for the month reaches it (the other apps keep the rest); every
  * caller stops at its monthly cap, and an ordinary call also waits while the caller's in-flight limit of calls run. A
  * reserved call (`reservation`, a private batch) must fit under the cap whole and takes no in-flight slot. The stops are
  * RESOURCE_EXHAUSTED until the UTC month ends; the in-flight wait is RESOURCE_EXHAUSTED with a short retry-after.
  */
 export async function checkCaller(hooks: SpendHooks, call: CallerCheck): Promise<void> {
-  const { app, provider, accountMonthCost, started, monthSuffix, reservation } = call;
-  const own = callerBudget(app, started);
+  const { budget: limits, app, provider, accountMonthCost, started, monthSuffix, reservation } = call;
+  const own = callerBudget(limits, app, started);
   if (
     own.yieldAnthropicMicrousd !== null &&
     provider === 'anthropic' &&
@@ -271,8 +276,10 @@ export async function beginGeneration(call: GenerationCall): Promise<Begun> {
   const register = () =>
     admitAndRegister({ app, limited, started, spendMonthSuffix, effective, trace, store, spendHooks });
   let release = (): void => undefined;
-  if (limited) ({ release } = await spendHooks.admitting({ provider: limited, until: started + duration }, register));
-  else await register();
+  if (limited) {
+    const claim = { provider: limited, until: started + duration, most: mostMicrousd(effective, route), trace };
+    ({ release } = await spendHooks.admitting(claim, register));
+  } else await register();
   return { effective, app, route, started, duration, limited, spendMonthSuffix, value, trace, release };
 }
 
@@ -292,14 +299,16 @@ interface Admission {
 async function admitAndRegister(admission: Admission): Promise<void> {
   const { app, limited, started, spendMonthSuffix, effective, trace, store, spendHooks } = admission;
   if (limited && spendMonthSuffix !== null) {
+    const limits = await store.budget();
     const monthCost = await spendHooks.readMonthCost(limited, started, spendMonthSuffix);
-    if (monthCost >= spendLimitMicrousd(limited, started))
+    if (monthCost >= providerStop(limits, limited, started))
       throw new RpcError(
         Code.RESOURCE_EXHAUSTED,
         'MODEL_SPEND_LIMIT',
         `The Router monthly estimated ${PROVIDER_LABELS[limited]} usage limit has been reached.`,
       );
     await checkCaller(spendHooks, {
+      budget: limits,
       app,
       provider: limited,
       accountMonthCost: monthCost,
@@ -374,56 +383,97 @@ const UNCHARGED_CODES: ReadonlySet<number> = new Set([
   Code.RESOURCE_EXHAUSTED,
 ]);
 
-/**
- * What an ended call counts against its month: its estimate; for a call that may have run without one (usage unknown
- * or unpriced), the most it should cost (pricing.ts reservedCostMicrousd) from its text's token estimate and its output
- * cap, which D1 does not hold (`recorded` false); nothing for a call the provider never ran.
- */
-function spentMicrousd(begun: Begun): { cost: number; recorded: boolean } {
-  const { value, effective, route } = begun;
-  const known = value.usage?.estimatedCostMicrousd;
-  if (known !== undefined) return { cost: known, recorded: true };
-  if (value.error && UNCHARGED_CODES.has(value.error.code)) return { cost: 0, recorded: true };
+/** The most a call should cost (pricing.ts reservedCostMicrousd), from its text's token estimate and its output cap. */
+function mostMicrousd(effective: GenerateRequest, route: CatalogRoute): number {
   const text = [effective.input, effective.outputSchemaJson, ...effective.instructions.map((block) => block.text)].join(
     '\n',
   );
   const cap = effective.maxOutputTokens || (route.provider === 'anthropic' && effective.conversation ? 64_000 : 16_384);
-  return { cost: reservedCostMicrousd(effective.model, estimateTokens(text), cap) ?? 0, recorded: false };
+  return reservedCostMicrousd(effective.model, estimateTokens(text), cap) ?? 0;
 }
 
-/** Records the ended request and its cost, and answers the caller. */
+/**
+ * What an ended call counts against its month: its estimate; for a call that may have run without one (usage unknown
+ * or unpriced, `known` false), the most it should cost; nothing for a call the provider never ran.
+ */
+function spentMicrousd({ value, effective, route }: Begun): { cost: number; known: boolean } {
+  const cost = value.usage?.estimatedCostMicrousd;
+  if (cost !== undefined) return { cost, known: true };
+  if (value.error && UNCHARGED_CODES.has(value.error.code)) return { cost: 0, known: true };
+  return { cost: mostMicrousd(effective, route), known: false };
+}
+
+/**
+ * The record of a call whose caller left before its usage was known: the most it should cost, marked as an estimate by
+ * the usage that stays unavailable and by its error's message.
+ */
+export function estimated(value: Generation, most: number): Generation {
+  const { code, reason } = value.error ?? { code: Code.CANCELLED, reason: 'MODEL_CANCELLED' };
+  const message = 'The caller left before the usage was known. The cost is the reserved amount, an estimate.';
+  return create(GenerationSchema, {
+    ...value,
+    usage: { ...(value.usage ?? create(UsageSchema)), estimatedCostMicrousd: most },
+    error: create(ModelErrorSchema, { code, reason, message }),
+  });
+}
+
+/** Records a settled ordinary call that cost more than its caller's per-call bound (budget.ts callOverBound). */
+async function recordOverBound(
+  store: Store,
+  call: { app: string; cost: number; started: number; month: string },
+): Promise<void> {
+  try {
+    const bound = callOverBound(await store.budget(), call.app, call.cost, call.started);
+    if (bound !== null)
+      await store.recordPremiseBreach({
+        month: call.month,
+        app: call.app,
+        kind: 'call',
+        costMicrousd: call.cost,
+        boundMicrousd: bound,
+      });
+  } catch {
+    // Evidence only: an unreadable budget or a failed write never changes the call's answer.
+  }
+}
+
+/** Records the ended request and its cost, once, and answers the caller. */
 export async function completeGeneration(begun: Begun, store: Store, spendHooks: SpendHooks): Promise<Generation> {
   const { value, trace, app, limited, spendMonthSuffix } = begun;
-  if (value.error) {
-    value.output = '';
-    trace.state = value.error.code === Code.CANCELLED ? 'cancelled' : 'failed';
+  if (!spendHooks.books()) return value;
+  const { cost, known } = spentMicrousd(begun);
+  // With the caller gone D1 is the only place left for the cost: its own row, at the reserved amount when unknown.
+  const gone = spendHooks.gone();
+  const ended = gone && !known ? estimated(value, cost) : value;
+  if (ended.error) {
+    ended.output = '';
+    trace.state = ended.error.code === Code.CANCELLED ? 'cancelled' : 'failed';
   } else {
     trace.state = 'succeeded';
   }
-  trace.generation = value;
+  trace.generation = ended;
   trace.completedAt = timestamp(Date.now());
   trace.durationMs = Date.now() - begun.started;
   const recordedInD1 = privateCaller(app)
-    ? await store.finishPrivate(trace)
+    ? await store.finishPrivate(trace, gone)
     : await store.finish(trace, begun.effective);
   if (limited && spendMonthSuffix !== null) {
-    const { cost, recorded } = spentMicrousd(begun);
-    if (cost > 0) await spendHooks.recordMonthCost(limited, spendMonthSuffix, cost, recordedInD1 && recorded);
-    // contracts/model-budget-v1's per-call premise (budget.ts callOverBound), on a known estimate only (a reserved amount
+    if (cost > 0) await spendHooks.recordMonthCost(limited, spendMonthSuffix, cost, recordedInD1 && (known || gone));
+    // contracts/model-budget-v1's per-call premise, on a known estimate only (a reserved amount
     // is a most, not a cost): a breach is evidence, never the call's fault.
-    const bound = recorded && cost > 0 ? callOverBound(app, cost, begun.started) : null;
-    if (bound !== null)
-      await store
-        .recordPremiseBreach({ month: spendMonthSuffix, app, kind: 'call', costMicrousd: cost, boundMicrousd: bound })
-        .catch(() => undefined);
+    if (known && cost > 0) await recordOverBound(store, { app, cost, started: begun.started, month: spendMonthSuffix });
   }
-  return value;
+  return ended;
 }
 
 /** Runs one generation to its end under `controller`, which the generation's deadline aborts. */
 export async function executeGeneration(call: GenerationCall, controller: AbortController): Promise<Generation> {
   const { effective, req, context, app, env, store, spendHooks } = call;
   const begun = await beginGeneration(call);
+  if (spendHooks.gone()) {
+    begun.release();
+    throw callerGone();
+  }
   const { route, started, duration } = begun;
   const providerRequest = { ...effective, outputSchemaJson: providerOutputSchema(effective.outputSchemaJson) };
   const timer = setTimeout(() => {

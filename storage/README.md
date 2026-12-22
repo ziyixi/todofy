@@ -111,6 +111,23 @@ the provider's 206, Content-Range and 416 semantics. An upstream 200 remains 200
 ETag carries the quoted Dropbox revision. Content hashes follow Dropbox's 4 MiB block-hash algorithm;
 they are not plain SHA256. An optional `X-Storage-Content-Hash` upload header asks Dropbox to verify that hash.
 
+### Write queue
+
+Dropbox locks the whole App folder for every commit and refuses commits made at the same time, so writes from
+different apps can refuse each other. Every write waits in one line (`worker/src/write-queue.ts`) and commits alone, in
+the order it came: `BackupObjects` creates, the three derived keys' batches, and Storage's own cleanup moves, deletes
+and plans. Only the commit waits (an upload, `finish_batch_v2`, a move, a delete); reads and a batch's upload
+sessions take no lock and do not.
+
+When Dropbox answers 429, that write gets the answer and the whole line waits its Retry-After, at most five minutes. A
+write that cannot start within 45 seconds is refused with the same retryable 429 (`UNAVAILABLE` to `BackupObjects`)
+before Dropbox sees its commit, so nothing of it is stored and the caller sends it again as after any rate limit. The
+line is in memory only: a release or an eviction ends the requests that wait in it, like any request in progress.
+
+An application key's writes do not wait: each goes to Dropbox at once, with the requests and answers it had before the
+queue, also while the line waits. A rate limit one of them meets makes the line wait. The log events
+`storage_writes_paused` and `storage_write_refused` carry seconds and the number of waiting writes only.
+
 Owner HTTP is `storage.ui.v1` under `/api/v1/`, behind edge-auth. Mutations require the exact Origin,
 `X-CSRF-Token: 1` and JSON. Newly created application keys are returned once; listings and replays return metadata.
 Settings include the Storage reason and time of the newest error Dropbox answered, never provider content.
@@ -125,8 +142,8 @@ the same reason within a minute is written with the counters, so its time stays 
 The console at `/` loads with one `GetOverview` call and never polls. It wears the shared frame: the shared tokens,
 shell and component-kit stylesheets (`@ziyixi/ui-tokens`, `@ziyixi/ui-shell`, `@ziyixi/ui-kit`) are inlined as text
 before its own rules (Wrangler's `Text` rule for `*.css`), its choices (a namespace's tier, the cleanup switch, a new
-key's access) are the kit's segmented control and switch (rule UI-KIT), and the app bar carries the server-written app switcher (`switcherHtml`, links built from
-`PUBLIC_HOST`'s zone) and the tabs 概览 · 密钥 · 活动; the tab title reads `页 · 存储`. 概览 shows the status, today's requests against
+key's access) are the kit's segmented control and switch (rule UI-KIT), and the bar is the 个人控制台 suite's, written by the server (`suiteBarHtml`, links built from
+`PUBLIC_HOST`'s zone), with 概览 · 密钥 · 活动 as the pages of its 存储 tab (备份, the fourth, is Home's). 概览 shows the status, today's requests against
 the account's Workers Paid inclusion of 1,000,000 Durable Objects requests a billing period (each request reaches the
 namespace's Durable Object; a full bar is a day's average share), writes and reads, a 14-day chart, namespace cards and the
 connection; 密钥 groups keys by namespace with their created and last-use times behind a collapsed create form; 活动
@@ -156,7 +173,8 @@ Counts accumulate in memory and are written in one transaction about 30 seconds 
 them, and before every overview: one row per changed day, key, operation and outcome rather than one per request, at
 most 2,880 writes a day. The pending timer keeps the object in memory until the write, so a burst can add up to about
 20 seconds of Durable Object duration; an alarm would wake a hibernated instance without the counts and cost a request.
-A deploy or eviction loses at most those 30 seconds. Daily counts are kept 90 days. Each key's last use and the
+A deploy or eviction loses at most those 30 seconds. Daily counts are kept 90 days. The first such write of a UTC day
+also keeps every namespace's byte total as that day's opening one (`namespace_days`, 365 days). Each key's last use and the
 connection's last success and last successful write are written with the counts; a success counted before a reconnect
 is not carried over to the new connection. `GetOverview` answers the settings, keys, 14 days of counts, recent
 failures, the Dropbox space and the newest object scan in one call.
@@ -182,18 +200,20 @@ have it. So to show the space:
 
 ## Object scan
 
-Dropbox has no folder size, so 扫描对象 starts `StartObjectScan`: a read-only, recursive listing of `/namespaces` in the
-Durable Object's alarm. Each run lists at most 40 pages of about 1,000 entries, or one minute, and sets the next run a
-second later: with a token refresh, 41 of the 50 subrequests an invocation may make. Start it while applications are
-idle: it lists through the same Dropbox app they use and runs in the same Durable Object. A page is about 450 KiB of
-JSON, read in full within 30 seconds and up to 4 MiB because Dropbox's limit is approximate; a 40-page run measured
-about 50 ms of CPU locally, far inside a Durable Object invocation's 30 seconds. Each page's totals are written with
-its continuation, so an interrupted run repeats at most one page. A rate limit, an outage or a page that breaks off,
-stalls or cannot be read waits for its Retry-After, up to five minutes, or 30 seconds, at most three times in a row;
-any other refusal ends the scan with its reason, and a continuation Dropbox reset ends it with `CURSOR_INVALID`.
-Listing refusals are not recorded as provider errors. A scan stops after 1,000 pages, about a million objects. Nothing
-is written, moved or deleted, and nothing repeats a scan on a schedule: the owner starts one, or Home through the Ops
-operation `scan_sizes`, at most once a UTC day. A successful scan sets the namespace totals of the quota.
+Dropbox has no folder size, so the object scan (扫描对象, `StartObjectScan`, starts one at once) is a read-only, recursive
+listing of `/namespaces` in the Durable Object's alarm. Each run lists at most 40 pages of about 1,000 entries, or one
+minute, and sets the next run a second later: with a token refresh, 41 of the 50 subrequests an invocation may make.
+Start it while applications are idle: it lists through the same Dropbox app they use and runs in the same Durable
+Object. A page is about 450 KiB of JSON, read in full within 30 seconds and up to 4 MiB because Dropbox's limit is
+approximate; a 40-page run measured about 50 ms of CPU locally, far inside a Durable Object invocation's 30 seconds.
+Each page's totals are written with its continuation, so an interrupted run repeats at most one page. A rate limit, an
+outage or a page that breaks off, stalls or cannot be read waits for its Retry-After, up to five minutes, or 30
+seconds, at most three times in a row; any other refusal ends the scan with its reason, and a continuation Dropbox
+reset ends it with `CURSOR_INVALID`. Listing refusals are not recorded as provider errors. A scan stops after 1,000
+pages, about a million objects. Nothing is written, moved or deleted. A successful scan sets the namespace totals of
+the quota. While Dropbox is connected the scan repeats by itself six days after the totals were last set, an hour
+after a new connection when none ever did, and 12 hours after one that failed, so `scan_stale` means that the repeated
+scans failed. The owner, or Home through the Ops operation `scan_sizes` at most once a UTC day, can start one sooner.
 
 The overview carries the newest scan. Per namespace it counts the objects, their bytes and those whose current
 revision Dropbox wrote in the seven days before the scan started (`server_modified`), with the eight largest top-level
@@ -265,9 +285,10 @@ restore fills it.
 
 Storage deletes nothing by age and offers no delete route or method. The only way objects leave is a deletion
 manifest in their namespace (`worker/src/cleanup.ts`), and only in a namespace under
-[rolling retention](#rolling-retention), by rule and with no approval per run (owner 2026-12-14): Storage writes it
-from the copy's own layout, or the owning app publishes it where only the app's own mark from its pointers can tell
-what is unreachable. No operation starts a cleanup, so no one approves one, on Home or elsewhere. The manifest is
+[rolling retention](#rolling-retention) or one the owner switched cleanup on for in the console
+([an app's own backups](#an-apps-own-backups)), by rule and with no approval per run (owner 2026-12-14): Storage
+writes it from the copy's own layout, or the owning app publishes it where only the app's own mark from its pointers
+can tell what is unreachable. No operation starts a cleanup, so no one approves one, on Home or elsewhere. The manifest is
 `.storage-cleanup/<manifest id>.json` in the namespace:
 
 | Field | Value |
@@ -287,7 +308,7 @@ A plan starts its batch and switches the namespace's cleanup on; a manifest run 
 none while an object scan runs:
 
 1. It reads the manifest and checks every rule above (`manifest_not_found`, `manifest_invalid`,
-   `manifest_too_large`, `entry_is_root`).
+   `manifest_too_large`, `entry_is_root`; for an app's own plan also `entry_outside_copy`).
 2. It checks that every root still has its stated revision (`root_changed`) and every entry its stated revision, size
    and hash (`entry_changed`). A failure here ends the run with nothing moved.
 3. It moves the entries into `.storage-trash/<manifest id>/<key>` in the same namespace, with Dropbox moves that never
@@ -298,10 +319,13 @@ none while an object scan runs:
 4. The batch stays in the trash for 14 days, its bytes still in the namespace's quota total. Until then Home's
    ops.catalog.v1 operation `restore_trash` (T2, target `<namespace>:<manifest id>`, refused with `owner_home_only`
    unless `via` is `owner_home`, the owner on Home's own page) moves it back; an entry whose key is taken again stays in
-   the trash, held, and is never deleted.
+   the trash, held, and is never deleted. The restore also switches the namespace's cleanup off, and there no plan
+   starts and no other batch is purged until the owner switches it on again in the console: the next daily plan would
+   retire the same objects (BackupObjects `retire` answers `CLEANUP_PAUSED`).
 5. After the grace period, while the namespace's cleanup is still switched on, each trashed entry is deleted at exactly
    its trashed revision, and its bytes leave the namespace's total. Switching cleanup off in the console pauses the
-   purge: the batch waits in the trash (the card says so), and the purge goes on once the next plan switches it on.
+   purge: the batch waits in the trash (the card says so), and the purge goes on once the next plan switches it on
+   (after a restore, once the owner does).
 
 Every batch, entry and outcome is recorded in StorageState (`cleanup_batches`, `cleanup_entries`) and shown on the
 namespace's card: running until the batch is in the trash, then trashed (entries, bytes, moved) or failed with its
@@ -325,7 +349,8 @@ the `proven_root_missing` guard for drilled copies, the trash, the grace period 
   they are 2 days old. Without a proven backup, or while it is gone from the copy, nothing leaves. Storage writes the
   plan as `.storage-cleanup/rolling-<time>.json` (the proven backup's manifest is a root) and starts its batch; a plan
   cut at the manifest's bounds goes on an hour later. BackupObjects `retire` is refused there
-  (`RETENTION_NOT_ALLOWED`).
+  (`RETENTION_NOT_ALLOWED`). Dropbox keeps the folders whose files moved, and a listing counts them, so each plan also
+  deletes up to 20 backup folders that its listing showed without any file and that it might retire.
 - **Storage's plan of the code backup** (`worker/src/code-retention.ts`), on the same job and schedule: a run's
   manifest names bundle parts in earlier run folders and the shared `assets/<sha256>`, so it keeps the newest 7
   complete runs and the run the newest drill marker (`drills/<year>/<job start>.json`) proved, reads the manifest of
@@ -339,8 +364,23 @@ the `proven_root_missing` guard for drilled copies, the trash, the grace period 
   sync lock (receiving any drill-proven backup key via `x-storage-proven-backup` on `list` and rooting it).
 
 The private copy is not listed: the private application's drills restore from Storage's copy too, but its primary
-store keeps every backup anyway, so pruning only the copy would save nothing and nothing leaves it. Neither do
-objects of any other namespace: an app's own namespace keeps everything it writes.
+store keeps every backup anyway, so pruning only the copy would save nothing and nothing leaves it. An app's own
+namespace keeps everything it writes unless the owner switches cleanup on for it.
+
+### An app's own backups
+
+An app that writes its backups into its own namespace, beside data that has to stay, retires the old ones itself. Its
+read-and-write key creates `.storage-cleanup/<manifest id>.json` with an ordinary create-only `PUT`, and Storage starts
+that batch when the owner switched the namespace's cleanup on in the console (off by default, and never switched on by
+Storage). A plan created while the switch is off, while another batch runs or in a namespace under rolling retention
+is one more object and starts nothing; the app plans again later under a new id.
+
+Its first root is the copy's pointer, and every entry must lie in the folder that pointer lies in
+(`entry_outside_copy` otherwise, with nothing moved): originals, records and other copies elsewhere in the namespace
+are out of a plan's reach whatever the app writes in it. The checks, the trash, the grace period and `restore_trash`
+are the same, and switching cleanup off also pauses the purge. The app registers its rule with
+[backup-retention-v1](../contracts/backup-retention-v1/README.md): it keeps the newest 7 complete backups and the one a
+restore check proved.
 
 ## BackupObjects
 

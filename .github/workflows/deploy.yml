@@ -5,7 +5,8 @@ name: Deploy
 # their build provenance checks out), compares that with the release receipts, and records both on the deploy-state
 # branch (desired.json); the commit is made with this run's own token, so it starts no workflow. With
 # `controller = "on"` it then releases each unit that does not run what it should, forward only from the desired commit:
-# a Worker through the shared Worker release recipe from the archive CI built for that commit, a VPS workload by
+# a Worker through the shared Worker release recipe from the archive CI built for that commit, the Codex gateway and the
+# KV store by publishing their attested manifests, which Flux takes (platform/flux/README.md), the platform unit by
 # signing its release of the recorded images onto the deploy-state branch (rollout.json), which the VPS daemon pulls by
 # itself, and asking the daemon for it, the website through its own workflow. Each waits for the units it binds,
 # every Worker for the `ui` canary, Model Router for the Codex gateway, the VPS release for Fleet, Model Router and its
@@ -129,6 +130,9 @@ jobs:
       model_router_deploy: ${{ steps.record.outputs.model_router_deploy }}
       model_router_source: ${{ steps.record.outputs.model_router_source }}
       model_router_run: ${{ steps.record.outputs.model_router_run }}
+      money_deploy: ${{ steps.record.outputs.money_deploy }}
+      money_source: ${{ steps.record.outputs.money_source }}
+      money_run: ${{ steps.record.outputs.money_run }}
       newsletter_console_deploy: ${{ steps.record.outputs.newsletter_console_deploy }}
       newsletter_console_source: ${{ steps.record.outputs.newsletter_console_source }}
       newsletter_console_run: ${{ steps.record.outputs.newsletter_console_run }}
@@ -216,8 +220,8 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.mail_hero_deploy == 'true' }}
     permissions:
@@ -244,9 +248,9 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy != 'true')
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
+      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false')
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.todofy_deploy == 'true' }}
     permissions:
@@ -273,8 +277,8 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.links_deploy == 'true' }}
     permissions:
@@ -300,9 +304,9 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy != 'true')
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
+      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy == 'false')
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.watch_deploy == 'true' }}
     permissions:
@@ -328,7 +332,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.website_relay_deploy == 'true' }}
     permissions:
@@ -352,7 +356,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.fleet_deploy == 'true' }}
     permissions:
@@ -380,9 +384,9 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy != 'true')
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
+      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false')
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.mailsort_deploy == 'true' }}
     permissions:
@@ -408,7 +412,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.recall_deploy == 'true' }}
     permissions:
@@ -434,9 +438,9 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy != 'true')
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
+      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false')
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.tasks_deploy == 'true' }}
     permissions:
@@ -456,16 +460,17 @@ jobs:
 
   personal-mcp-deploy:
     name: personal-mcp deploy
-    needs: [record, todofy-deploy, watch-deploy, recall-deploy, tasks-deploy, storage-deploy, ui-deploy]
+    needs: [record, todofy-deploy, watch-deploy, recall-deploy, tasks-deploy, storage-deploy, ui-deploy, money-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy != 'true')
-      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy != 'true')
-      && (needs.recall-deploy.result == 'success' || needs.record.outputs.recall_deploy != 'true')
-      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy != 'true')
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
+      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false')
+      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy == 'false')
+      && (needs.recall-deploy.result == 'success' || needs.record.outputs.recall_deploy == 'false')
+      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy == 'false')
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
+      && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.personal_mcp_deploy == 'true' }}
     permissions:
@@ -491,8 +496,8 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
-      && (needs.codex-gateway-deploy.result == 'success' || needs.record.outputs.codex_gateway_deploy != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
+      && (needs.codex-gateway-deploy.result == 'success' || needs.record.outputs.codex_gateway_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.model_router_deploy == 'true' }}
     permissions:
@@ -516,8 +521,8 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
-      && (needs.platform-deploy.result == 'success' || needs.record.outputs.platform_deploy != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
+      && (needs.platform-deploy.result == 'success' || needs.record.outputs.platform_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.newsletter_console_deploy == 'true' }}
     permissions:
@@ -543,7 +548,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.storage_deploy == 'true' }}
     permissions:
@@ -589,29 +594,57 @@ jobs:
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
       DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
       DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
+
+  money-deploy:
+    name: money deploy
+    needs: [record, storage-deploy, ui-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.money_deploy == 'true' }}
+    permissions:
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: money
+      source_sha: ${{ needs.record.outputs.money_source }}
+      artifact_run_id: ${{ needs.record.outputs.money_run }}
+      forward_only: true
+      require_ci_success: true
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
   # END service-catalog controlled-deploys
 
   # BEGIN service-catalog home-deploy
   dashboard-deploy:
     name: Dashboard deploy
-    needs: [record, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy, ui-deploy]
+    needs: [record, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy, ui-deploy, money-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.mail-hero-deploy.result == 'success' || needs.record.outputs.mail_hero_deploy != 'true')
-      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy != 'true')
-      && (needs.links-deploy.result == 'success' || needs.record.outputs.links_deploy != 'true')
-      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy != 'true')
-      && (needs.website-relay-deploy.result == 'success' || needs.record.outputs.website_relay_deploy != 'true')
-      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy != 'true')
-      && (needs.mailsort-deploy.result == 'success' || needs.record.outputs.mailsort_deploy != 'true')
-      && (needs.recall-deploy.result == 'success' || needs.record.outputs.recall_deploy != 'true')
-      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy != 'true')
-      && (needs.personal-mcp-deploy.result == 'success' || needs.record.outputs.personal_mcp_deploy != 'true')
-      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy != 'true')
-      && (needs.newsletter-console-deploy.result == 'success' || needs.record.outputs.newsletter_console_deploy != 'true')
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
+      && (needs.mail-hero-deploy.result == 'success' || needs.record.outputs.mail_hero_deploy == 'false')
+      && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false')
+      && (needs.links-deploy.result == 'success' || needs.record.outputs.links_deploy == 'false')
+      && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy == 'false')
+      && (needs.website-relay-deploy.result == 'success' || needs.record.outputs.website_relay_deploy == 'false')
+      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy == 'false')
+      && (needs.mailsort-deploy.result == 'success' || needs.record.outputs.mailsort_deploy == 'false')
+      && (needs.recall-deploy.result == 'success' || needs.record.outputs.recall_deploy == 'false')
+      && (needs.tasks-deploy.result == 'success' || needs.record.outputs.tasks_deploy == 'false')
+      && (needs.personal-mcp-deploy.result == 'success' || needs.record.outputs.personal_mcp_deploy == 'false')
+      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false')
+      && (needs.newsletter-console-deploy.result == 'success' || needs.record.outputs.newsletter_console_deploy == 'false')
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
+      && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.dashboard_deploy == 'true'
       && needs.record.outputs.dashboard_private_pending == 'false' }}
@@ -718,9 +751,7 @@ jobs:
       ${{ !cancelled()
       && needs.record.result == 'success'
       && github.ref == 'refs/heads/main'
-      && (needs.record.outputs.platform_deploy == 'true'
-        || needs.record.outputs.codex_gateway_deploy == 'true'
-        || needs.record.outputs.kv_store_deploy == 'true') }}
+      && needs.record.outputs.platform_deploy == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: production
@@ -730,8 +761,6 @@ jobs:
       actions: read # main's CI run at each source
     outputs:
       platform_entry: ${{ steps.sign.outputs.platform_entry }}
-      codex_gateway_entry: ${{ steps.sign.outputs.codex_gateway_entry }}
-      kv_store_entry: ${{ steps.sign.outputs.kv_store_entry }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -754,12 +783,6 @@ jobs:
           ROLLOUT_PLATFORM_SOURCE: ${{ needs.record.outputs.platform_source }}
           ROLLOUT_NEWSLETTER_IMAGE: ${{ needs.record.outputs.newsletter_image }}
           ROLLOUT_PLATFORM_IMAGE: ${{ needs.record.outputs.platform_image }}
-          ROLLOUT_CODEX_GATEWAY_DEPLOY: ${{ needs.record.outputs.codex_gateway_deploy }}
-          ROLLOUT_CODEX_GATEWAY_SOURCE: ${{ needs.record.outputs.codex_gateway_source }}
-          ROLLOUT_CODEX_GATEWAY_IMAGE: ${{ needs.record.outputs.codex_gateway_image }}
-          ROLLOUT_KV_STORE_DEPLOY: ${{ needs.record.outputs.kv_store_deploy }}
-          ROLLOUT_KV_STORE_SOURCE: ${{ needs.record.outputs.kv_store_source }}
-          ROLLOUT_KV_STORE_IMAGE: ${{ needs.record.outputs.kv_store_image }}
         run: python3 tools/deploy-state/rollout.py authorize --github-output "$GITHUB_OUTPUT"
 
   # Each signed VPS release goes onto the ledger (rollout.json) once the units it waits for have released; the daemon
@@ -771,8 +794,8 @@ jobs:
       ${{ !cancelled()
       && needs.vps-authorize.result == 'success'
       && needs.vps-authorize.outputs.platform_entry != ''
-      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy != 'true')
-      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy != 'true')
+      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy == 'false')
+      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false')
       && needs.observer-access.result == 'success'
       && needs.services-tunnel-secret.result == 'success' }}
     runs-on: ubuntu-24.04
@@ -797,68 +820,6 @@ jobs:
           PYTHONPATH: tools/cloud-release:tools/bazel/ci:tools/vps-release
           ROLLOUT_ENTRY: ${{ needs.vps-authorize.outputs.platform_entry }}
         run: python3 tools/deploy-state/rollout.py publish --unit platform
-
-  codex-gateway-rollout:
-    name: Put the Codex gateway release on the ledger
-    needs: [record, vps-authorize, fleet-deploy]
-    if: >-
-      ${{ !cancelled()
-      && needs.vps-authorize.result == 'success'
-      && needs.vps-authorize.outputs.codex_gateway_entry != ''
-      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy != 'true') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write # commits rollout.json to the deploy-state branch through the Git Data API
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /config/cloud.toml
-            /tools/bazel/ci/
-            /tools/cloud-config/
-            /tools/cloud-release/
-            /tools/deploy-state/
-            /tools/vps-release/
-      - name: Write the signed release
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PYTHONPATH: tools/cloud-release:tools/bazel/ci:tools/vps-release
-          ROLLOUT_ENTRY: ${{ needs.vps-authorize.outputs.codex_gateway_entry }}
-        run: python3 tools/deploy-state/rollout.py publish --unit codex-gateway
-
-  kv-store-rollout:
-    name: Put the KV store release on the ledger
-    needs: [record, vps-authorize, fleet-deploy]
-    if: >-
-      ${{ !cancelled()
-      && needs.vps-authorize.result == 'success'
-      && needs.vps-authorize.outputs.kv_store_entry != ''
-      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy != 'true') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write # commits rollout.json to the deploy-state branch through the Git Data API
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /config/cloud.toml
-            /tools/bazel/ci/
-            /tools/cloud-config/
-            /tools/cloud-release/
-            /tools/deploy-state/
-            /tools/vps-release/
-      - name: Write the signed release
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PYTHONPATH: tools/cloud-release:tools/bazel/ci:tools/vps-release
-          ROLLOUT_ENTRY: ${{ needs.vps-authorize.outputs.kv_store_entry }}
-        run: python3 tools/deploy-state/rollout.py publish --unit kv-store
 
   platform-deploy:
     name: VPS deploy
@@ -889,84 +850,83 @@ jobs:
           platform-deploy-token: ${{ secrets.PLATFORM_DEPLOY_TOKEN }}
           newsletter-image: ${{ needs.record.outputs.newsletter_image }}
           platform-image: ${{ needs.record.outputs.platform_image }}
-          codex-gateway-image: ''
-          kv-store-image: ''
           resume-release: 'false'
-          gateway-only: 'false'
-          kv-store-only: 'false'
           source-sha: ${{ needs.record.outputs.platform_source }}
 
+  # Released by Flux, not by the release daemon (platform/flux/README.md): each of these two jobs publishes its commit's
+  # manifests with their image digest as an artifact this workflow attests, and Flux takes it. Nothing else releases
+  # with it, so it holds no lock but its own.
   codex-gateway-deploy:
     name: Codex gateway deploy
-    needs: [record, codex-gateway-rollout]
+    needs: [record, fleet-deploy]
     if: >-
       ${{ !cancelled()
-      && needs.codex-gateway-rollout.result == 'success'
+      && needs.record.result == 'success'
       && github.ref == 'refs/heads/main'
-      && needs.record.outputs.codex_gateway_deploy == 'true' }}
+      && needs.record.outputs.codex_gateway_deploy == 'true'
+      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy == 'false') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 70
     environment: production
     permissions:
-      contents: read # run the release client from this workflow's main revision
-      deployments: write # records the VPS deployment
+      contents: read # the release tools and the released commit's manifests
+      actions: read # main's CI run at the released commit
+      packages: write # pushes the release artifact beside the platform image
+      id-token: write # signs the artifact's provenance, which Flux checks
+      attestations: write # records that provenance on GitHub
+      deployments: write # reads the newest verified release and records this one
     concurrency:
-      group: vps-production
+      group: codex-gateway-production
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Release the independent inference service
-        uses: ./.github/actions/deploy-vps
+        uses: ./.github/actions/deploy-flux
         with:
+          unit: codex-gateway
+          source-sha: ${{ needs.record.outputs.codex_gateway_source }}
+          image: ${{ needs.record.outputs.codex_gateway_image }}
           platform-access-client-id: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           platform-access-client-secret: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
           platform-deploy-token: ${{ secrets.PLATFORM_DEPLOY_TOKEN }}
-          newsletter-image: ''
-          platform-image: ''
-          codex-gateway-image: ${{ needs.record.outputs.codex_gateway_image }}
-          kv-store-image: ''
-          resume-release: 'false'
-          gateway-only: 'false'
-          kv-store-only: 'false'
-          source-sha: ${{ needs.record.outputs.codex_gateway_source }}
 
   kv-store-deploy:
     name: KV store deploy
-    needs: [record, kv-store-rollout]
+    needs: [record, fleet-deploy]
     if: >-
       ${{ !cancelled()
-      && needs.kv-store-rollout.result == 'success'
+      && needs.record.result == 'success'
       && github.ref == 'refs/heads/main'
-      && needs.record.outputs.kv_store_deploy == 'true' }}
+      && needs.record.outputs.kv_store_deploy == 'true'
+      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy == 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: production
     permissions:
-      contents: read # run the release client from this workflow's main revision
-      deployments: write # records the VPS deployment
+      contents: read # the release tools and the released commit's manifests
+      actions: read # main's CI run at the released commit
+      packages: write # pushes the release artifact beside the platform image
+      id-token: write # signs the artifact's provenance, which Flux checks
+      attestations: write # records that provenance on GitHub
+      deployments: write # reads the newest verified release and records this one
     concurrency:
-      group: vps-production
+      group: kv-store-production
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Release the independent KV store service
-        uses: ./.github/actions/deploy-vps
+        uses: ./.github/actions/deploy-flux
         with:
+          unit: kv-store
+          source-sha: ${{ needs.record.outputs.kv_store_source }}
+          image: ${{ needs.record.outputs.kv_store_image }}
           platform-access-client-id: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           platform-access-client-secret: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
           platform-deploy-token: ${{ secrets.PLATFORM_DEPLOY_TOKEN }}
-          newsletter-image: ''
-          platform-image: ''
-          codex-gateway-image: ''
-          kv-store-image: ${{ needs.record.outputs.kv_store_image }}
-          resume-release: 'false'
-          gateway-only: 'false'
-          kv-store-only: 'false'
-          source-sha: ${{ needs.record.outputs.kv_store_source }}
 
   # The host converge (contracts/host-converge-v1, tools/vps-release/README.md#host-converge): once this run released
   # the platform unit, the release daemon gets the host intent main's CI signed for that commit (vps-host.yml), with
@@ -1060,7 +1020,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.website_deploy == 'true' }}
     runs-on: ubuntu-24.04
@@ -1116,7 +1076,8 @@ jobs:
             --jq '[.workflow_runs[] | select(.status != "completed")] | length')
           echo "PRIVATE_LANE_IN_FLIGHT runs=$busy desired=$PRIVATE_SOURCE"
           if [ "$busy" -eq 0 ]; then
-            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/private-deploy.yml/dispatches" -f ref=main
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/private-deploy.yml/dispatches" \
+              -f ref=main -f "inputs[start_reconcile]=true"
             echo "PRIVATE_LANE_STARTED desired=$PRIVATE_SOURCE"
           fi
 

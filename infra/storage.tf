@@ -13,6 +13,7 @@ locals {
     "links"        = "links"
     "tasks"        = "tasks"
     "model-router" = "model-router"
+    "home"         = "home (SETTINGS)"
   }
   r2_buckets = {
     "mail-hero-store"             = "mail-hero (MAIL_STORE)"
@@ -29,6 +30,7 @@ locals {
     "links-backups"               = "links (BACKUPS)"
     "home-backups"                = "home (HOME_BACKUPS)"
     "storage-backups"             = "storage (STORAGE_BACKUPS)"
+    "money-backups"               = "money (BACKUPS)"
   }
 }
 

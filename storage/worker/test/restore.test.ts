@@ -4,8 +4,11 @@
  * from before the manifest cleanup, the refusals, a failed part resumed without duplicates, a failed verification, and
  * the store's fresh backup afterwards. Synthetic rows only.
  */
+import { Code } from '@ziyixi/proto/rpc-status';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BACKUP_KEY, LATEST, MANIFEST, SECRET_METADATA_KEYS } from '../src/backup.ts';
+import { KV_CLIENT_ID } from '../src/kv-backup.ts';
+import { failure } from '../src/errors.ts';
 import { OpRunStore } from '../src/op-runs.ts';
 import {
   RESTORE_MAX_ERRORS,
@@ -16,6 +19,7 @@ import {
   restoreUnfinished,
   startRestore,
 } from '../src/restore.ts';
+import { Usage } from '../src/usage.ts';
 import {
   MemoryBucket,
   backupJob,
@@ -187,6 +191,60 @@ describe('a restore', () => {
     ])
       expect(await unsupported(change)).toEqual({ ok: false, code: 'backup_unsupported' });
     expect(json(bucket, LATEST)).toEqual({ key: PREFIX });
+  });
+
+  it('starts after backup clients called the new object: their failed calls are no data, nor worth a backup', async () => {
+    const { source, bucket } = await backedUp(200);
+    const target = stateStore();
+    // As state.ts does before Dropbox is connected: the KV store's flush is counted as failed, an upload makes its row.
+    const usage = new Usage();
+    usage.failed(KV_CLIENT_ID, 'list', failure(Code.FAILED_PRECONDITION, 'NOT_CONFIGURED'), SLOT);
+    usage.flush(
+      target.store,
+      (write) => {
+        write();
+      },
+      SLOT,
+    );
+    target.quota.startTier('home-copies', 'a');
+    expect(dump(target.database)).toMatchObject({
+      namespaces: [['home-copies', 'a', 0, 0, 0, 0]],
+      recent_failures: [[0, SLOT, KV_CLIENT_ID, 'list', 'NOT_CONFIGURED', 400, 0]],
+      usage_daily: [['2026-11-28', KV_CLIENT_ID, 'list', 'failed', 1, 0, 0, 0, 0]],
+    });
+    // Its daily job writes no backup of it: latest.json keeps naming the lost object's.
+    await backupJob(target, bucket, SLOT + 86_400_000);
+    expect(json(bucket, LATEST)).toEqual({ key: PREFIX });
+    expect(await startRestore(target.storage, bucket.bucket, '', SLOT + 90_000_000)).toEqual({ ok: true });
+    await run(target, bucket, SLOT + 90_000_000);
+    expect(restoreState(target.storage)).toMatchObject({ backup: PREFIX, phase: 'done' });
+    expect(data(target)).toEqual(data(source));
+  });
+
+  it('counts what an owner or a connected store wrote as data', async () => {
+    const { bucket } = await backedUp(200);
+    const writes: ((target: StateStore) => void)[] = [
+      (target) => {
+        target.store.set('app_key', 'syntheticappkey');
+      },
+      (target) => {
+        target.quota.setTier('sample', 'b');
+      },
+      (target) => {
+        target.quota.setCleanup('sample', true);
+      },
+      (target) => {
+        target.quota.add('sample', 1);
+      },
+    ];
+    for (const write of writes) {
+      const target = stateStore();
+      write(target);
+      expect(await startRestore(target.storage, bucket.bucket, '', SLOT)).toEqual({
+        ok: false,
+        code: 'store_not_empty',
+      });
+    }
   });
 
   it('refuses another backup while one is unfinished, stops at a bad part and resumes without duplicates', async () => {

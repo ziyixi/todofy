@@ -10,6 +10,7 @@ import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { Env } from './env.ts';
 import { statusSnapshot } from './health.ts';
+import { JobRunStore } from './job-runs.ts';
 import { MetricStore, type RangeName } from './metrics.ts';
 import { freshness, parseReport, reportCodes, ReceiptError, type Report } from './report.ts';
 export const OBJECT_NAME = 'fleet-v1';
@@ -18,6 +19,7 @@ type Stored = { sequence: number; hash: string; received_at: number; report: str
 
 export class FleetState extends DurableObject<Env> {
   private readonly metrics: MetricStore;
+  private readonly jobRuns: JobRunStore;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -29,6 +31,7 @@ export class FleetState extends DurableObject<Env> {
       id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, code TEXT NOT NULL
     )`);
     this.metrics = new MetricStore(ctx.storage.sql);
+    this.jobRuns = new JobRunStore(ctx.storage.sql);
   }
 
   private latest(): Stored | null {
@@ -74,6 +77,13 @@ export class FleetState extends DurableObject<Env> {
         });
       } catch {
         console.error(JSON.stringify({ event: 'fleet_metrics', status: 'skipped' }));
+      }
+      try {
+        this.ctx.storage.transactionSync(() => {
+          this.jobRuns.ingest(report.workload_inventory?.jobs ?? [], Date.parse(report.observation_time));
+        });
+      } catch {
+        console.error(JSON.stringify({ event: 'fleet_job_runs', status: 'skipped' }));
       }
       return { accepted: true, sequence: report.sequence };
     });

@@ -318,6 +318,12 @@ export interface PlusActions {
    * day.
    */
   completeTask: (task: PlanningTask, requestId: string, focusDay: string) => Promise<void>;
+  /**
+   * Puts the task into Tasks' today, or its next open step when it has some (`openChildren`: Plan holds open children
+   * of it); a task that is neither a step nor Standalone becomes Standalone. Its date stays, and the host's notice
+   * offers Undo. Without it, an empty day only names Plan.
+   */
+  planToday?: (task: PlanningTask, openChildren: boolean) => Promise<void>;
   /** Deletes in Tasks under Plan's etag; Tasks owns queue, dependency and time-record semantics. */
   deleteTask: (task: PlanningTask, requestId: string) => Promise<void>;
   /**

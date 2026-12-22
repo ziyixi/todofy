@@ -3,7 +3,7 @@
  * Worker or a flow: names, order, groups and links all come from the registry the Worker serves.
  */
 import type {
-  EntryGroup,
+  Domain,
   Flow as FlowDef,
   GuardView,
   OpsView,
@@ -26,6 +26,27 @@ export function entryOf(reg: Reg, id: string | null | undefined): RegistryEntry 
 /** Display name of an entry id or a platform source (dashboard, cloudflare); unknown ids stay raw. */
 export function nameOf(reg: Reg, id: string): string {
   return entryOf(reg, id)?.name ?? (Object.hasOwn(PLATFORM_SOURCES, id) ? (PLATFORM_SOURCES[id] as string) : id);
+}
+
+/** The owner's groups in order; none from a Home older than them. */
+export function domainsOf(reg: Reg): readonly Domain[] {
+  return reg.domains ?? [];
+}
+
+/** The group a source counts to: its entry's, the platform for Home's own and the account's; none for an unknown one. */
+export function domainOf(reg: Reg, source: string | null): Domain | undefined {
+  const own = source !== null && Object.hasOwn(PLATFORM_SOURCES, source) ? 'platform' : entryOf(reg, source)?.domain;
+  return domainsOf(reg).find((domain) => domain.id === own);
+}
+
+/** `items` in the groups' order, each group's in the order given. */
+export function byDomain<T>(reg: Reg, items: readonly T[], sourceOf: (item: T) => string): T[] {
+  const domains = domainsOf(reg);
+  const place = (item: T): number => {
+    const domain = domainOf(reg, sourceOf(item));
+    return domain === undefined ? domains.length : domains.indexOf(domain);
+  };
+  return items.toSorted((a, b) => place(a) - place(b));
 }
 
 export function flowOf(reg: Reg, id: string | null | undefined): FlowDef | undefined {
@@ -82,8 +103,8 @@ export function flowsOfEntry(reg: Reg, entry: string): FlowDef[] {
 }
 
 /**
- * The hash an attention item links to: a flow's stage, a Worker's usage row, or the page of the app it is about (an
- * entry's tile on 首页 and its details on 应用 both lead there); the tab otherwise. An `ops` target without an entry is
+ * The hash an attention item links to: a flow's stage, a Worker's usage row, or the page of the app it is about; the tab
+ * otherwise. An `ops` target without an entry is
  * Home's own item (its backup, its ticks, the guard): Home's page, which lists it under 信号.
  */
 export function targetHash(reg: Reg, target: Target): string {
@@ -163,20 +184,20 @@ export function readsStatus(entry: RegistryEntry, ops: OpsView | undefined): boo
 }
 
 /**
- * The entries with a page on 应用, by launcher group: every entry but the hidden ones, of which only Home itself
- * (`self`) has a page (the others declare that nothing is monitored).
+ * The entries with a page on 应用, by the owner's groups, inside one by launcher group and order: every entry but the
+ * hidden ones, of which only Home itself (`self`) has a page (the others declare that nothing is monitored).
  */
-export function appGroups(reg: Reg): { group: EntryGroup; entries: RegistryEntry[] }[] {
-  return sortedByOrder(reg.entry_groups)
-    .map((group) => ({
-      group,
-      entries: sortedByOrder(
-        reg.entries.filter(
-          (entry) => entry.group === group.id && (group.id !== 'hidden' || entry.status_type === 'self'),
-        ),
+export function appGroups(reg: Reg): { domain: Domain; entries: RegistryEntry[] }[] {
+  const entries = sortedByOrder(reg.entry_groups).flatMap((group) =>
+    sortedByOrder(
+      reg.entries.filter(
+        (entry) => entry.group === group.id && (group.id !== 'hidden' || entry.status_type === 'self'),
       ),
-    }))
-    .filter(({ entries }) => entries.length > 0);
+    ),
+  );
+  return domainsOf(reg)
+    .map((domain) => ({ domain, entries: entries.filter((entry) => entry.domain === domain.id) }))
+    .filter((group) => group.entries.length > 0);
 }
 
 /** The guarded entries in registry order (the keys of guard.apps), then any the registry lacks. */

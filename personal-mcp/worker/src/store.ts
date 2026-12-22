@@ -49,6 +49,11 @@ import { OpRunStore, opsError, parseRunOpInput } from './op-runs.ts';
 import { NewsletterNotesStore, type NewsletterFeedback } from './newsletter-notes.ts';
 import { RunReportStore } from './run-reports.ts';
 import { AgentInboxStore } from './agent-inbox.ts';
+import { ScheduleStore } from './schedules.ts';
+import { type ActiveAgreement, AgreementStore } from './agreements.ts';
+import { AssistantStore, clientOf } from './assistants.ts';
+import { TaskTextStore } from './task-texts.ts';
+import type * as records from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import { ActionNoticeStore, type PrivateActionSource, type PrivateActionSyncResult } from './private-actions.ts';
 import {
   DRILL_OBJECT,
@@ -99,6 +104,10 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   readonly newsletter: NewsletterNotesStore;
   readonly runReports: RunReportStore;
   readonly inbox: AgentInboxStore;
+  readonly schedules: ScheduleStore;
+  readonly agreements: AgreementStore;
+  readonly assistants: AssistantStore;
+  readonly texts: TaskTextStore;
   private readonly workWatches: WorkWatchSource;
   /** ops.catalog.v1's run ledger (op-runs.ts): backup_now over the daily backup's job, and backup_verify. */
   private readonly runs: OpRunStore;
@@ -161,6 +170,10 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     this.newsletter = new NewsletterNotesStore(ctx.storage);
     this.runReports = new RunReportStore(ctx.storage);
     this.inbox = new AgentInboxStore(ctx.storage);
+    this.schedules = new ScheduleStore(ctx.storage);
+    this.agreements = new AgreementStore(ctx.storage);
+    this.assistants = new AssistantStore(ctx.storage);
+    this.texts = new TaskTextStore(ctx.storage);
     this.workWatches = new WorkWatchSource(ctx.storage, this.work, env);
     this.runs = new OpRunStore(
       ctx.storage,
@@ -218,6 +231,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       return withPrivateHeaders(
         Response.json({ error: 'restore_unfinished' }, { status: 503, headers: { 'retry-after': '60' } }),
       );
+    if (auth.serviceToken === undefined)
+      this.assistants.seen(connection.role, await clientOf(request.clone()), Date.now());
     if (connection.role !== 'main') return withPrivateHeaders(await this.serveOps(request, connection.role));
     if (auth.serviceToken !== undefined) return withPrivateHeaders(await this.serveAutomation(request));
     return await this.serveMcp(request);
@@ -277,7 +292,10 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
    * diagnostics, Work alarm or tool-call bookkeeping.
    */
   private async serveOps(request: Request, role: OpsRole): Promise<Response> {
-    const handler = createMcpHandler(() => createOpsServer(role, this.env), { legacy: 'reject', responseMode: 'auto' });
+    const handler = createMcpHandler(() => createOpsServer(role, this.env, this), {
+      legacy: 'reject',
+      responseMode: 'auto',
+    });
     try {
       return await handler.fetch(request);
     } finally {
@@ -371,10 +389,28 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     return { feedback: this.newsletter.activeFeedback() };
   }
 
+  /** What the owner said the newsletter should go by, in force now (NewsletterBridge's context). */
+  newsletterAgreements(): ActiveAgreement[] {
+    if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
+    return this.agreements.active('newsletter', Date.now());
+  }
+
   /** Reverse-bound source sync (PrivateActionBridge): refuses while a restore is unfinished. */
   syncPrivateAction(source: PrivateActionSource, input: unknown): PrivateActionSyncResult {
     if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
     return this.actions.sync(source, input);
+  }
+
+  /** The assistant's schedule registry for Home (AssistantRecords): refuses while a restore is unfinished. */
+  readSchedules(): records.ReadSchedulesResponse {
+    if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
+    return this.schedules.view(Date.now());
+  }
+
+  /** The owner's agreements for Home (AssistantRecords): refuses while a restore is unfinished. */
+  readAgreements(): records.ReadAgreementsResponse {
+    if (restoreUnfinished(this.ctx.storage)) throw new Error('unavailable');
+    return this.agreements.view(Date.now());
   }
 
   private async recordSubscriptionRequest(request: Request): Promise<SubscriptionRequest> {
@@ -635,7 +671,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       verify: lastVerify(this.ctx.storage, this.env.BACKUPS),
       second_copy: secondCopyFacts(this.ctx.storage, this.env.BACKUPS, this.env.BACKUP_COPIES),
       guard: activeShed(this.ctx.storage.kv, now),
-      meaning: 'accepted means ChatGPT received the webhook; it does not prove the Dot finished its work.',
+      meaning: 'accepted means the client received the webhook; it does not prove the assistant finished its work.',
     };
   }
 

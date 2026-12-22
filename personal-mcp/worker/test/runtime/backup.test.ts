@@ -57,6 +57,7 @@ async function start() {
     conditions: ['workerd', 'worker', 'browser'],
     target: 'es2024',
     external: ['cloudflare:workers', 'node:*'],
+    loader: { '.md': 'text' },
     write: false,
     logLevel: 'silent',
   });
@@ -173,8 +174,8 @@ async function backupJob(rt: Runtime, object: string, now: number): Promise<Step
 
 it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change here', async () => {
   const rt = await start();
-  expect(SCHEMA_VERSION).toBe(9);
-  // Not the push path's subscriptions and deliveries (PUSH_TABLES), nor delivery_totals.
+  expect(SCHEMA_VERSION).toBe(12);
+  // Not the push path's subscriptions and deliveries (PUSH_TABLES), nor delivery_totals or assistant_clients.
   expect(await rt.call('fresh', 'tables')).toEqual([
     [
       'agent_inbox',
@@ -194,6 +195,16 @@ it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change he
         'resolved_at',
       ],
     ],
+    ['agreement_reviews', ['rowid', 'reviewed_at', 'compared', 'added', 'changed']],
+    [
+      'agreement_versions',
+      ['rowid', 'key', 'version', 'text', 'quote', 'decided_on', 'recorded_at', 'ended_at', 'source'],
+    ],
+    [
+      'agreements',
+      ['rowid', 'key', 'title', 'subject', 'kind', 'expires_on', 'audiences', 'mutes', 'retired_at', 'updated_at'],
+    ],
+    ['assistant_terms', ['rowid', 'assistant', 'since', 'until']],
     ['event_sources', ['rowid', 'name', 'state', 'checked_at', 'error_code']],
     ['newsletter_editions', ['rowid', 'issue_date', 'title', 'items_json', 'sent_at', 'received_at']],
     ['newsletter_feedback', ['rowid', 'id', 'kind', 'text', 'issue_date', 'heading', 'created_at', 'removed_at']],
@@ -239,7 +250,46 @@ it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change he
       ['rowid', 'source', 'report_id', 'cycle', 'title', 'summary', 'alerts_json', 'published_at', 'updated_at'],
     ],
     ['run_reports', ['rowid', 'run', 'day', 'summary', 'reported_at']],
+    [
+      'scheduled_runs',
+      [
+        'rowid',
+        'task',
+        'due_at',
+        'late_at',
+        'valid_until',
+        'starts',
+        'made_up',
+        'started_at',
+        'finished_at',
+        'outcome',
+        'code',
+        'offered_at',
+      ],
+    ],
+    [
+      'scheduled_tasks',
+      [
+        'rowid',
+        'task',
+        'trigger_id',
+        'channel',
+        'name',
+        'cron',
+        'zone',
+        'enabled',
+        'make_up',
+        'grace_minutes',
+        'valid_minutes',
+        'evidence',
+        'watched_since',
+        'settled_to',
+        'seen_at',
+        'assistant',
+      ],
+    ],
     ['step_batches', ['rowid', 'request_id', 'input_hash', 'identities']],
+    ['task_texts', ['rowid', 'task', 'version', 'text', 'recorded_at', 'assistant']],
     ['test_events', ['rowid', 'id']],
     [
       'work',
@@ -407,14 +457,17 @@ it('backs up every table and KV key in bounded steps, then restores them row for
     started_at: new Date(SLOT).toISOString().replace('.000', ''),
     trigger: 'scheduled',
     excluded: {
-      tables: ['delivery_totals', 'subscriptions', 'deliveries'],
+      tables: ['delivery_totals', 'subscriptions', 'deliveries', 'assistant_clients'],
       kv: ['backup', 'restore', 'verify', 'second_copy', 'second_copy_pull', 'own_restore_drill', 'guard'],
     },
   });
   expect((await rt.bucket.head(`${prefix}${MANIFEST}`))?.customMetadata).toEqual({ trigger: 'scheduled' });
   expect(manifest.tables.map((table) => table.name)).toEqual(
     Object.keys(source).filter(
-      (name) => !['delivery_totals', 'subscriptions', 'deliveries', 'sqlite_sequence', 'kv'].includes(name),
+      (name) =>
+        !['delivery_totals', 'subscriptions', 'deliveries', 'assistant_clients', 'sqlite_sequence', 'kv'].includes(
+          name,
+        ),
     ),
   );
   await expectBackupRows(rt, manifest, source);

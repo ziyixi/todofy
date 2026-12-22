@@ -13,10 +13,11 @@ import tempfile
 import time
 import unittest
 import uuid
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import codex_cli_bin
 import httpx
+import uvicorn
 from auth_fixtures import AUDIENCE, ISSUER, access_headers, local_jwks, verifier
 from model_fixtures import FakeSdk, FakeTurn, StubExecutor
 from ziyixi_proto.modelrouter.inference.v1.inference_pb import Generation
@@ -257,6 +258,74 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         await stream.aclose()
         self.assertTrue(cleaned.is_set())
 
+    async def post_then_leave(self, app, path, body, leave):
+        """POSTs `body` as uvicorn delivers it, reports the client gone once `leave` is set, and returns the stream."""
+        messages = [{"type": "http.request", "body": json.dumps(body).encode(), "more_body": False}]
+        sent = []
+
+        async def receive():
+            if messages:
+                return messages.pop()
+            await leave.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            sent.append(message.get("body", b""))
+            if b"event: result" in sent[-1]:
+                leave.set()
+
+        headers = {**access_headers(), "content-type": "application/json", "accept": "text/event-stream"}
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": path,
+            "raw_path": path.encode(),
+            "query_string": b"",
+            "headers": [(key.encode(), value.encode()) for key, value in headers.items()],
+        }
+        await asyncio.wait_for(app(scope, receive, send), 5)
+        return b"".join(sent).decode()
+
+    async def allow_close_later(self, sdk):
+        await sdk.close_started.wait()
+        await asyncio.sleep(0.01)
+        sdk.allow_close.set()
+
+    async def test_a_client_that_leaves_ends_its_running_call_and_only_that(self):
+        conversations = "/api/codex/v1/model/conversations"
+        for call in ("standalone", "turn", "create"):
+            with self.subTest(call=call):
+                turn = FakeTurn(block=True)
+                sdk = FakeSdk(turn)
+                executor = ModelExecutor(sdk=sdk)
+                app = create_app(model_executor=executor, access_verifier=verifier())
+                name = f"conversations/{uuid.uuid4()}"
+                running, path, body = turn.started, PATH, {"model": MODEL, "input": "x"}
+                if call == "turn":
+                    # A caller that leaves with its result has nothing running to end: the context stays open.
+                    created = {"name": name, "model": MODEL}
+                    answer = await self.post_then_leave(app, conversations, created, asyncio.Event())
+                    self.assertIn("event: result", answer)
+                    self.assertIn(name, executor.contexts)
+                    self.assertFalse(sdk.closed)
+                    body = {"conversation": name, "input": "x"}
+                elif call == "create":
+                    sdk.allow_open.clear()
+                    running, path, body = sdk.open_started, conversations, {"name": name, "model": MODEL}
+                # The SDK takes its time to close, and the call's end waits for it.
+                sdk.allow_close.clear()
+                allowed = asyncio.create_task(self.allow_close_later(sdk))
+                answer = await self.post_then_leave(app, path, body, running)
+                await allowed
+                self.assertNotIn("event: result", answer)
+                self.assertTrue(sdk.closed)
+                self.assertEqual(turn.interrupted, call != "create")
+                self.assertEqual(executor.contexts, {})
+                self.assertFalse(pathlib.Path(sdk.config.cwd).exists())
+
 
 class EnvironmentTests(unittest.TestCase):
     def test_pinned_runtime_accepts_and_disables_operational_features_offline(self):
@@ -316,9 +385,9 @@ class PrivateCliHome(unittest.TestCase):
             homes = []
             app = object()
 
-            def run(actual_app, **options):
+            def serve(actual_app, executor):
                 self.assertIs(actual_app, app)
-                self.assertFalse(options["access_log"])
+                create_app.assert_called_once_with(model_executor=executor)
                 home = pathlib.Path(os.environ["CODEX_HOME"])
                 homes.append(home)
                 self.assertNotEqual(home, shared)
@@ -342,10 +411,9 @@ class PrivateCliHome(unittest.TestCase):
             with (
                 patch.dict(os.environ, {"CODEX_HOME": str(shared)}),
                 patch.object(server, "create_app", return_value=app) as create_app,
-                patch.object(server.uvicorn, "run", side_effect=run),
+                patch.object(server, "serve", side_effect=serve),
             ):
                 server.main()
-                create_app.assert_called_once_with()
                 self.assertEqual(os.environ["CODEX_HOME"], str(shared))
             self.assertEqual(len(homes), 1)
             self.assertFalse(homes[0].exists())
@@ -354,6 +422,31 @@ class PrivateCliHome(unittest.TestCase):
             self.assertEqual(skill.read_text(), "newsletter skill")
             self.assertEqual(set(shared.iterdir()), {auth, cache, shared / "skills"})
 
+    async def test_a_stop_waits_for_open_conversations(self):
+        executor = StubExecutor()
+        name = f"conversations/{uuid.uuid4()}"
+        config = uvicorn.Config(create_app(model_executor=executor), host="127.0.0.1", port=0, access_log=False)
+        for closed in (True, False):
+            with self.subTest(closed=closed), patch.object(server, "DRAIN_SECONDS", 60 if closed else 0.5):
+                gateway = server.Server(config, executor)
+                executor.contexts[name] = object()
+                serving = asyncio.create_task(gateway.serve())
+                async with asyncio.timeout(30):
+                    while not gateway.started:
+                        await asyncio.sleep(0.01)
+                    port = gateway.servers[0].sockets[0].getsockname()[1]
+                    gateway.should_exit = True  # what the stop signal sets
+                    if closed:
+                        await asyncio.sleep(0.3)
+                        async with httpx.AsyncClient() as client:
+                            answer = await client.get(f"http://127.0.0.1:{port}/healthz")
+                        self.assertEqual(answer.status_code, 200)
+                        self.assertFalse(serving.done())
+                        executor.contexts.clear()
+                    else:
+                        executor.shutdown = AsyncMock()  # the open one is closed with the server
+                    await serving
+
     def test_server_failure_cleans_private_home_and_retains_shared_login(self):
         with tempfile.TemporaryDirectory() as directory:
             shared = pathlib.Path(directory)
@@ -361,18 +454,17 @@ class PrivateCliHome(unittest.TestCase):
             auth.write_text("synthetic login")
             homes = []
 
-            def run(*args, **options):
+            def serve(_app, _executor):
                 homes.append(pathlib.Path(os.environ["CODEX_HOME"]))
                 raise RuntimeError("synthetic server failure")
 
             with (
                 patch.dict(os.environ, {"CODEX_HOME": str(shared)}, clear=True),
-                patch.object(server, "create_app", return_value=object()) as create_app,
-                patch.object(server.uvicorn, "run", side_effect=run),
+                patch.object(server, "create_app", return_value=object()),
+                patch.object(server, "serve", side_effect=serve),
                 self.assertRaisesRegex(RuntimeError, "synthetic server failure"),
             ):
                 server.main()
-            create_app.assert_called_once_with()
             self.assertEqual(len(homes), 1)
             self.assertFalse(homes[0].exists())
             self.assertEqual(auth.read_text(), "synthetic login")

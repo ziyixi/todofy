@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MAIL_SUITE } from '@ziyixi/ui-shell';
+import { SUITES } from '@ziyixi/ui-shell';
 import { describe, expect, it } from 'vitest';
 import { routes } from '../routes';
 import { EVENT_ID, eventSummary, OTHER_EVENT_ID } from '../test/fixtures';
@@ -17,53 +17,43 @@ describe('shell', () => {
     const { router } = renderApp('/');
     expect(await screen.findByRole('heading', { name: '需要关注' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/attention');
-    const appbar = screen.getByRole('navigation', { name: '主导航' });
-    expect(await within(appbar).findByLabelText('2 个需关注')).toBeInTheDocument();
     // This app's pages are router paths; the suite's other apps open at their own address in this page's zone.
     expect(
-      within(appbar)
+      within(screen.getByRole('navigation', { name: '邮件' }))
         .getAllByRole('link')
         .map((tab) => [tab.textContent, tab.getAttribute('href'), tab.getAttribute('aria-current')]),
     ).toEqual([
-      ['收件箱', away(INBOX_HOST, '/inbox'), null],
-      ['摘要2', '/attention', 'page'],
-      ['日报', '/digest', null],
-      ['分拣', away('sort', '/overview'), null],
+      ['总览', away('sort', '/overview'), null],
+      ['来信', away(INBOX_HOST, '/inbox'), null],
+      ['日报', '/digest', 'page'],
       ['投递', away(INBOX_HOST, '/dashboard'), null],
-      ['运行', '/health', null],
+      ['设置', away('sort', '/labels'), null],
     ]);
-    const pages = screen.getByRole('navigation', { name: '摘要的页面' });
+    const pages = screen.getByRole('navigation', { name: '日报的页面' });
     expect(
       within(pages)
         .getAllByRole('link')
         .map((tab) => [tab.textContent, tab.getAttribute('aria-current')]),
     ).toEqual([
-      ['关注2', 'page'],
+      ['日报', null],
+      ['关注', 'page'],
       ['事件', null],
     ]);
   });
 
-  it('puts the app switcher in the shared app bar, 运行 over health, budget and settings, and names the browser tab after the page', () => {
+  it('puts the app switcher in the shared app bar, its health, budget and settings under 设置, and names the browser tab', () => {
     mockApi({});
     renderApp('/budget');
-    expect(screen.getByRole('button', { name: '邮件 › 摘要，切换应用' })).toHaveAttribute('aria-expanded', 'false');
-    const run = screen.getByRole('navigation', { name: '运行的页面' });
-    expect(
-      within(run)
-        .getAllByRole('link')
-        .map((tab) => [tab.textContent, tab.getAttribute('href'), tab.getAttribute('aria-current')]),
-    ).toEqual([
-      ['摘要健康', '/health', null],
-      ['模型预算', '/budget', 'page'],
-      ['摘要设置', '/setup', null],
-      ['收件设置', away(INBOX_HOST, '/settings'), null],
-      ['分拣设置', away('sort', '/settings'), null],
-    ]);
-    expect(document.title).toBe('预算 · 邮件 › 摘要');
+    expect(screen.getByRole('button', { name: '邮件，切换应用' })).toHaveAttribute('aria-expanded', 'false');
+    const pages = within(screen.getByRole('navigation', { name: '设置的页面' }));
+    expect(pages.getByRole('link', { name: '模型预算' })).toHaveAttribute('aria-current', 'page');
+    expect(pages.getByRole('link', { name: '摘要健康' })).toHaveAttribute('href', '/health');
+    expect(pages.getByRole('link', { name: '收件设置' })).toHaveAttribute('href', away(INBOX_HOST, '/settings'));
+    expect(document.title).toBe('模型预算 · 设置 · 邮件');
   });
 
   it('serves every page the 邮件 suite opens on this app', () => {
-    const paths = MAIL_SUITE.flatMap((tab) => [tab, ...tab.pages])
+    const paths = SUITES.flatMap((suite) => suite.tabs.flatMap((tab) => [tab, ...tab.pages]))
       .filter((page) => page.app === 'todofy')
       .map((page) => page.path);
     expect(new Set(paths)).toEqual(new Set(['/attention', '/events', '/digest', '/health', '/budget', '/setup']));

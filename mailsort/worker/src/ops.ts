@@ -1,19 +1,9 @@
 /**
- * The named WorkerEntrypoint "Ops" (contracts/ops-v1, ../../docs/design.md §7): status() and setGuard() for the
- * dashboard "home", reached only through its service binding (no public route); its methods are the generated
- * OpsService of proto/ops/v1 and, with capability `op_catalog`, OpCatalogService of proto/ops/catalog/v1: runOp() and
- * getOpRun(), whose runs MailsortState keeps (op-runs.ts). Each forwards to MailsortState, which reads the input strictly
- * and writes every answer with the wire codec (ops-status.ts, op-runs.ts); runOp's and getOpRun's input is read strictly
- * here too, before the object is reached (@ziyixi/ops-kit `answerOutcome`). A method rejects only with
- * `new Error(code)`: code in invalid_input / unavailable, and not_found for a run getOpRun does not know.
+ * Mailsort's declared `Ops` (contracts/ops-v1, @ziyixi/ops-kit/entrypoint), which the dashboard reaches through its
+ * service binding. MailsortState answers each method (ops-status.ts, op-runs.ts, ../../docs/design.md §7).
  */
-import { WorkerEntrypoint } from 'cloudflare:workers';
-import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import { answerOutcome, withSecretFingerprints } from '@ziyixi/ops-kit';
+import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { MAILSORT_OBJECT, type Env } from './env.ts';
-import { parseRunId, parseRunOpInput } from './op-runs.ts';
-import type { MailsortState } from './state.ts';
 
 /**
  * The credentials app.toml marks for the owner's offline copy (the Gmail grant): status() reports their fingerprints,
@@ -31,41 +21,14 @@ export const VAULT_CREDENTIALS = {
 } as const;
 // END service-catalog vault-credentials
 
-export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catalog.OpCatalogService {
-  private sorter(): DurableObjectStub<MailsortState> {
-    return this.env.MAILSORT.get(this.env.MAILSORT.idFromName(MAILSORT_OBJECT));
-  }
+const sorter = (env: Env) => env.MAILSORT.get(env.MAILSORT.idFromName(MAILSORT_OBJECT));
 
-  async status(): Promise<wire.OpsStatus> {
-    try {
-      return await withSecretFingerprints(await this.sorter().opsStatus(), VAULT_CREDENTIALS, this.env);
-    } catch {
-      throw new Error('unavailable');
-    }
-  }
-
-  async setGuard(input: wire.SetGuardInput): Promise<wire.GuardState> {
-    let result: { ok: wire.GuardState } | { error: 'invalid_input' };
-    try {
-      result = await this.sorter().opsSetGuard(input);
-    } catch {
-      throw new Error('unavailable');
-    }
-    if ('error' in result) throw new Error(result.error);
-    return result.ok;
-  }
-
-  runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
-    return answerOutcome(
-      () => parseRunOpInput(input),
-      async () => await this.sorter().opsRunOp(input),
-    );
-  }
-
-  getOpRun(runId: string): Promise<catalog.OpRun> {
-    return answerOutcome(
-      () => parseRunId(runId),
-      async () => await this.sorter().opsGetOpRun(runId),
-    );
-  }
-}
+export const Ops = opsEntrypoint<Env>({
+  status: (env) => sorter(env).opsStatus(),
+  credentials: VAULT_CREDENTIALS,
+  setGuard: (env, input) => sorter(env).opsSetGuard(input),
+  runs: {
+    runOp: (env, input) => sorter(env).opsRunOp(input),
+    getOpRun: (env, runId) => sorter(env).opsGetOpRun(runId),
+  },
+});

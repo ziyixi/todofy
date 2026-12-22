@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentProps,
@@ -20,9 +21,11 @@ import {
   SquareCheck,
 } from 'lucide-react';
 import { MenuButton, type MenuItem } from '@ziyixi/ui-kit';
-import type { Catalog, CatalogItem, CatalogKind } from '../api';
+import type { Catalog, CatalogItem, CatalogKind, TaskDraft } from '../api';
 import { shiftDate, todayDate } from '../dates';
+import { SORT_ORDERS } from '../list-order';
 import type { Route } from '../routes';
+import { completedMatchesLabel } from '../task-rows';
 import type { useTaskView } from '../useTaskView';
 import type { useTaskActions } from '../useTaskActions';
 import { TaskList } from './TaskList';
@@ -31,12 +34,7 @@ import { TaskSelectionBar } from './TaskSelectionBar';
 import { UpcomingBoard } from './UpcomingBoard';
 import { rememberUpcomingLayout, upcomingLayout, type UpcomingLayout } from '../upcoming-layout';
 
-const SORT_ORDERS = [
-  { value: 'sort_order', label: 'Custom order' },
-  { value: 'title', label: 'Name' },
-  { value: 'priority', label: 'Priority' },
-  { value: 'due_date', label: 'Date' },
-];
+const SEARCH_HINT = 'Search the title, description, project and labels.';
 
 interface Props {
   title: string;
@@ -53,12 +51,14 @@ interface Props {
   date: string;
   setDate: Dispatch<SetStateAction<string>>;
   includeCompleted: boolean;
-  setIncludeCompleted: Dispatch<SetStateAction<boolean>>;
+  setIncludeCompleted: (show: boolean) => void;
+  /** Shows the completed tasks this search found, for this search only. */
+  showCompletedMatches: () => void;
   orderBy: string;
-  setOrderBy: Dispatch<SetStateAction<string>>;
+  setOrderBy: (orderBy: string) => void;
   addTask: () => void;
-  /** Add task on one day of Upcoming's board. */
-  addTaskOn: (date: string) => void;
+  /** Add task in one place of the page: a day of Upcoming's board or a project's section. */
+  addTaskIn: (defaults: Partial<TaskDraft>) => void;
   openTask: (id: string) => Promise<void>;
   editCatalog: (kind: CatalogKind, item?: CatalogItem) => void;
 }
@@ -174,7 +174,7 @@ function DisplayMenu({ props, listPage }: { props: Props; listPage: boolean }) {
           {
             label: 'Show completed tasks',
             checked: includeCompleted,
-            onSelect: () => setIncludeCompleted((current) => !current),
+            onSelect: () => setIncludeCompleted(!includeCompleted),
           },
           { separator: true } as const,
         ]
@@ -354,6 +354,10 @@ function groupFor(page: Route['page']) {
 function ViewTasks({ props, board, selection }: { props: Props; board: boolean; selection: Selection }) {
   const { route, catalog, list, actions, includeCompleted, orderBy, date, openTask } = props;
   const { busyIds, selected, complete } = actions;
+  const sections = useMemo(
+    () => (route.page === 'project' ? catalog.sections.filter((section) => section.projectId === route.id) : []),
+    [catalog.sections, route.page, route.id],
+  );
   const shared = {
     tasks: list.tasks,
     catalog,
@@ -368,54 +372,62 @@ function ViewTasks({ props, board, selection }: { props: Props; board: boolean; 
   };
   if (board)
     return (
-      <UpcomingBoard key={date} start={date} onAdd={props.addTaskOn} showCompleted={includeCompleted} {...shared} />
+      <UpcomingBoard
+        key={date}
+        start={date}
+        onAdd={(dueDate) => props.addTaskIn({ dueDate, dueDatetime: '', dueTimezone: '' })}
+        showCompleted={includeCompleted}
+        {...shared}
+      />
     );
   return (
     <TaskList
       key={`${route.page}:${route.id || ''}:${route.page === 'upcoming' ? date : ''}`}
+      place={route}
       showCompleted={includeCompleted || route.page === 'completed'}
       groupBy={groupFor(route.page)}
+      sections={sections}
+      onAddToSection={(section) => props.addTaskIn({ projectId: section.projectId, sectionId: section.id })}
+      onEditSection={(section) => props.editCatalog('section', section)}
+      onReschedule={(ids, dueDate) => actions.rescheduleOverdue(ids, dueDate, catalog.timeZone)}
       {...shared}
     />
   );
 }
 
-/** What an empty view says: search asks for a query or reports no match; other views invite a new task. */
-function EmptyState({ page, search }: { page: Route['page']; search: string }) {
-  const searching = page === 'search';
-  const query = Boolean(search.trim());
-  let heading = page === 'today' ? 'Nothing scheduled for today' : 'No tasks here';
+/** What an empty view says and offers: a search with only completed matches, or none; other views invite a new task. */
+function EmptyState({ props }: { props: Props }) {
+  const { route, search, list, showCompletedMatches } = props;
+  const matches = list.completedMatches;
+  let heading = route.page === 'today' ? 'Nothing scheduled for today' : 'No tasks here';
   let hint = 'Add a task when you have something to capture.';
-  if (searching) {
+  if (route.page === 'search') {
+    const query = Boolean(search.trim());
     heading = query ? 'No matching tasks' : 'Find a task';
-    hint = query ? 'Try a different title or description.' : 'Search by title or description.';
+    if (matches) heading = 'No open task matches';
+    hint = query ? 'Try other words from the task, its project or its labels.' : SEARCH_HINT;
   }
   return (
     <div className="empty-state">
       <Check size={26} />
       <h2>{heading}</h2>
-      <p>{hint}</p>
+      {matches ? (
+        // feature: search.completed-matches
+        // ui: lists/empty.completed
+        <button type="button" className="text-button" onClick={showCompletedMatches}>
+          {completedMatchesLabel(matches)}
+        </button>
+      ) : (
+        <p>{hint}</p>
+      )}
     </div>
   );
 }
 
-/** The project's Edit section buttons. */
-function SectionEdits({
-  catalog,
-  projectId,
-  editCatalog,
-}: {
-  catalog: Catalog;
-  projectId: string;
-  editCatalog: Props['editCatalog'];
-}) {
-  return catalog.sections
-    .filter((section) => section.projectId === projectId)
-    .map((section) => (
-      <button className="section-edit" key={section.id} onClick={() => editCatalog('section', section)}>
-        Edit section: {section.title}
-      </button>
-    ));
+/** Nothing to show: no tasks once read, and no project's sections, each of which has its own Add task. */
+function isEmpty({ route, catalog, catalogLoading, list }: Props) {
+  if (list.loading || list.error || catalogLoading || list.tasks.length) return false;
+  return route.page !== 'project' || !catalog.sections.some((item) => item.projectId === route.id && !item.archived);
 }
 
 // feature: task.add
@@ -433,7 +445,7 @@ export function TaskWorkspace(props: Props) {
   const project = catalog.projects.find((item) => item.id === route.id);
   const selection = useSelection(route, actions);
   const { selecting, view, visibleIds, stopSelecting } = selection;
-  const empty = !board && !list.loading && !list.error && !catalogLoading && !list.tasks.length;
+  const empty = !board && isEmpty(props);
   return (
     <div className={`list-view${board ? ' is-board' : ''}`} ref={view}>
       <ViewHeader
@@ -476,7 +488,7 @@ export function TaskWorkspace(props: Props) {
       )}
       <ListStatus list={list} catalogLoading={catalogLoading} />
       <ViewTasks props={props} board={board} selection={selection} />
-      {empty && <EmptyState page={route.page} search={search} />}
+      {empty && <EmptyState props={props} />}
       {route.page !== 'completed' && !board && (
         <button className="list-add" onClick={addTask}>
           <Plus size={18} />
@@ -491,9 +503,6 @@ export function TaskWorkspace(props: Props) {
         >
           {list.loading ? 'Loading…' : 'Load more tasks'}
         </button>
-      )}
-      {route.page === 'project' && (
-        <SectionEdits catalog={catalog} projectId={route.id} editCatalog={props.editCatalog} />
       )}
       {route.page === 'completed' && (
         <>

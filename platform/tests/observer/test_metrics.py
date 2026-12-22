@@ -349,6 +349,22 @@ class NodeReport(unittest.TestCase):
             self.assertEqual(value["memory"]["available_bytes"], available)
             self.assertEqual(memory, percent)
 
+    def test_the_heartbeat_disk_is_the_fuller_host_filesystem_never_the_observer_volume(self):
+        def usage(used, available):
+            return {"size_bytes": used + available, "used_bytes": used, "available_bytes": available}
+
+        root, k3s, state = metrics.FILESYSTEMS["root"], metrics.FILESYSTEMS["k3s"], metrics.FILESYSTEMS["state"]
+        for readings, percent in (
+            ({root: usage(4, 334), k3s: usage(108, 334), state: usage(0, 334)}, 24.4),
+            ({root: usage(90, 10), k3s: usage(108, 334), state: usage(0, 334)}, 90.0),
+            ({root: usage(4, 334), state: usage(99, 1)}, 1.2),
+            ({root: usage(0, 0), state: usage(0, 334)}, None),
+            ({state: usage(0, 334)}, None),
+        ):
+            with patch.object(metrics, "filesystem", side_effect=readings.get):
+                disk, _ = collector.resource_percentages()
+            self.assertEqual(disk, percent)
+
     def test_without_boot_identity_there_are_no_metrics(self):
         for override in ({"sys/kernel/random/boot_id": "nope"}, {"uptime": "x"}):
             with (

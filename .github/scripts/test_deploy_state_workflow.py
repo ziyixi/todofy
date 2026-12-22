@@ -1,7 +1,8 @@
 """Checks of .github/workflows/deploy-state.yml and config/github-variables.toml (tools/deploy-state/README.md).
 
 The declared variables are every variable a workflow or action reads, no more; the workflow passes each one by name to
-the record step and to no other step; only the record job on main writes, and only its own branch through the API; a
+the record step and to no other step; only the record job on main writes, and only its own branch through the API; the
+settings job only starts the workflows that publish settings; a
 fresh account's bootstrap writes each variable it creates in the scope the file declares. Standard library and the
 locked PyYAML (workflow_sources.workflow_data) only.
 """
@@ -126,7 +127,10 @@ class DeployStateWorkflow(unittest.TestCase):
         self.assertEqual(record["permissions"], {"contents": "write", "deployments": "read", "actions": "read"})
         self.assertEqual(read["permissions"], {"contents": "read", "deployments": "read", "actions": "read"})
         self.assertNotIn("environment", read)
-        self.assertEqual(self.step("record")["run"], "python3 tools/deploy-state/state.py --variables --publish")
+        self.assertEqual(
+            self.step("record")["run"],
+            'python3 tools/deploy-state/state.py --variables --publish --github-output "$GITHUB_OUTPUT"',
+        )
         self.assertEqual(self.step("read")["run"], "python3 tools/deploy-state/state.py")
         self.assertNotIn("DEPLOY_STATE_VAR_", str(read))
         for job in (record, read):
@@ -134,6 +138,40 @@ class DeployStateWorkflow(unittest.TestCase):
             self.assertTrue(checkout["uses"].startswith("actions/checkout@"))
             self.assertEqual(checkout["with"]["persist-credentials"], "false")
             self.assertNotIn("secrets.", str(job))
+
+    def test_a_release_restarts_the_settings_workflows_that_may_wait_for_it(self):
+        settings, step = self.jobs["settings"], self.step("settings")
+        # The record of a run whose variables differ is still written, so a failed record does not hold a setting back.
+        self.assertEqual(settings["needs"], "record")
+        self.assertEqual(settings["if"], "${{ !cancelled() && needs.record.outputs.settings != '' }}")
+        self.assertEqual(settings["permissions"], {"actions": "write"})
+        self.assertEqual(self.jobs["record"]["outputs"], {"settings": "${{ steps.record.outputs.settings }}"})
+        self.assertNotIn("${{", step["run"])
+        source = (REPO / "tools/deploy-state/state.py").read_text()
+        named = re.search(r"^SETTINGS_WORKFLOWS = \{\n(.*?)^\}", source, re.MULTILINE | re.DOTALL)
+        assert named is not None
+        workflows = re.findall(r'^    "([\w-]+\.yml)":', named[1], re.MULTILINE)
+        self.assertEqual(workflows, ["content-config.yml", "settings.yml"])
+        for name in workflows:
+            self.assertIn("workflow_dispatch", workflow_data(REPO / ".github/workflows" / name)["on"])
+        with tempfile.TemporaryDirectory() as folder:
+            calls, gh = Path(folder) / "calls", Path(folder) / "gh"
+            gh.write_text('#!/bin/sh\necho "$@" >> "$CALLS"\n')
+            gh.chmod(0o755)
+            env = {
+                "PATH": folder + ":" + os.environ["PATH"],
+                "CALLS": str(calls),
+                "GITHUB_REPOSITORY": "owner/cloud",
+                "WORKFLOWS": " ".join(workflows),
+            }
+            subprocess.run(["bash", "-e", "-c", step["run"]], env=env, check=True, capture_output=True)
+            self.assertEqual(
+                calls.read_text().splitlines(),
+                [
+                    f"api -X POST repos/owner/cloud/actions/workflows/{name}/dispatches -f ref=main"
+                    for name in workflows
+                ],
+            )
 
     def test_the_trigger_paths_cover_what_the_job_runs(self):
         paths = self.data["on"]["push"]["paths"]
@@ -228,8 +266,6 @@ class DeployWorkflow(unittest.TestCase):
                 "services-tunnel-secret",
                 "vps-authorize",
                 "platform-rollout",
-                "codex-gateway-rollout",
-                "kv-store-rollout",
                 "platform-deploy",
                 "codex-gateway-deploy",
                 "kv-store-deploy",
@@ -249,9 +285,13 @@ class DeployWorkflow(unittest.TestCase):
         self.assertNotIn("uses", str(failed["steps"]))
         for name in ("observer-access", "services-tunnel-secret"):
             self.assertEqual(self.jobs[name]["uses"], "./.github/workflows/private-release.yml")
-        for name in ("platform-deploy", "codex-gateway-deploy", "kv-store-deploy"):
+        for name, group in (
+            ("platform-deploy", "vps-production"),
+            ("codex-gateway-deploy", "codex-gateway-production"),
+            ("kv-store-deploy", "kv-store-production"),
+        ):
             self.assertEqual(self.jobs[name]["environment"], "production")
-            self.assertEqual(self.jobs[name]["concurrency"]["group"], "vps-production")
+            self.assertEqual(self.jobs[name]["concurrency"], {"group": group, "cancel-in-progress": "false"})
 
     def test_only_the_signing_job_holds_the_deploy_credential_and_only_the_ledger_jobs_write(self):
         """vps-authorize signs (tools/deploy-state/rollout.py authorize) in the production environment with the deploy
@@ -266,7 +306,7 @@ class DeployWorkflow(unittest.TestCase):
             step["run"], 'python3 tools/deploy-state/rollout.py authorize --github-output "$GITHUB_OUTPUT"'
         )
         self.assertEqual(re.findall(r"secrets\.([A-Z0-9_]+)", str(sign)), ["PLATFORM_DEPLOY_TOKEN"])
-        units = {"platform": "platform", "codex-gateway": "codex_gateway", "kv-store": "kv_store"}
+        units = {"platform": "platform"}
         self.assertEqual(set(sign["outputs"]), {key + "_entry" for key in units.values()})
         for unit, key in units.items():
             with self.subTest(unit=unit):
@@ -288,6 +328,56 @@ class DeployWorkflow(unittest.TestCase):
                 self.assertEqual(deploy["with"]["source-sha"], f"${{{{ needs.record.outputs.{key}_source }}}}")
                 for job in (sign, ledger):
                     self.assertEqual(job["steps"][0]["with"]["persist-credentials"], "false")
+
+    def test_a_flux_release_is_attested_before_flux_can_see_it(self):
+        """A Flux release's job asks no daemon and touches no ledger: it pushes the released commit's manifests under
+        the commit's own tag, attests them, and only then moves the tag Flux reads. Every step after the check runs
+        only for a release the check did not find superseded."""
+        for unit, key in (("codex-gateway", "codex_gateway"), ("kv-store", "kv_store")):
+            with self.subTest(unit=unit):
+                job = self.jobs[unit + "-deploy"]
+                self.assertEqual(job["needs"], ["record", "fleet-deploy"])
+                self.assertEqual(
+                    job["permissions"],
+                    {
+                        "contents": "read",
+                        "actions": "read",
+                        "packages": "write",
+                        "id-token": "write",
+                        "attestations": "write",
+                        "deployments": "write",
+                    },
+                )
+                _, release = job["steps"]
+                self.assertEqual(release["uses"], "./.github/actions/deploy-flux")
+                self.assertEqual(release["with"]["unit"], unit)
+                self.assertEqual(release["with"]["source-sha"], f"${{{{ needs.record.outputs.{key}_source }}}}")
+                self.assertEqual(release["with"]["image"], f"${{{{ needs.record.outputs.{key}_image }}}}")
+        steps = workflow_data(REPO / ".github/actions/deploy-flux/action.yml")["runs"]["steps"]
+        names = [step.get("name", step.get("uses", "").split("@")[0]) for step in steps]
+        order = [
+            "Check the commit and fill in its release",
+            "Refuse to delete an object nothing marks for deletion",
+            "Push the release's manifests",
+            "actions/attest-build-provenance",
+            "Hand the release to Flux",
+            "Wait until the cluster runs the release",
+            "Record the running release",
+        ]
+        self.assertEqual([name for name in names if name in order], order)
+        self.assertEqual(steps[0]["with"]["ref"], "${{ inputs.source-sha }}")
+        for step in steps[names.index(order[0]) + 1 :]:
+            if step.get("name") != "Log out":
+                self.assertEqual(step["if"], "steps.prepare.outputs.release == 'true'")
+        removals, push, hand = (steps[names.index(name)]["run"] for name in (order[1], order[2], order[4]))
+        self.assertIn('pull artifact "oci://$name:release-$UNIT"', removals)
+        self.assertIn("tools/flux-release/removals.py", removals)
+        self.assertIn('push artifact "oci://$name:release-$UNIT-$SOURCE"', push)
+        self.assertNotIn("--tag", push)
+        self.assertIn('--tag "release-$UNIT"', hand)
+        attest = steps[names.index(order[3])]["with"]
+        self.assertEqual(attest["subject-digest"], "${{ steps.push.outputs.digest }}")
+        self.assertEqual(attest["push-to-registry"], "true")
 
     def test_the_record_names_each_controlled_units_release_and_holds_home_for_the_private_lane(self):
         """The record job's outputs are release_plan's, per controlled unit; Home also needs its private source
@@ -315,7 +405,7 @@ class DeployWorkflow(unittest.TestCase):
             {name.removesuffix("-deploy") for name in self.jobs} - {"record", "read", "failed-releases", "schedules"},
             units
             | {"observer-access", "services-tunnel-secret", "vps-authorize", "host-converge"}
-            | {unit + "-rollout" for unit in vps},
+            | {"platform-rollout"},  # Flux releases the other VPS units, with no ledger entry
         )
         pending = next(step for step in self.jobs["record"]["steps"] if step.get("id") == "pending")
         self.assertEqual(pending["if"], "steps.record.outputs.dashboard_deploy == 'true'")
@@ -336,7 +426,7 @@ class DeployWorkflow(unittest.TestCase):
         self.assertIn("!cancelled()", lane["if"])
         self.assertNotIn("secrets.", str(lane))
         [start] = lane["steps"]
-        self.assertIn('actions/workflows/private-deploy.yml/dispatches" -f ref=main', start["run"])
+        self.assertIn("actions/workflows/private-deploy.yml/dispatches", start["run"])
         self.assertIn('if [ "$busy" -eq 0 ]; then', start["run"])
 
     # The in-flight checks' list reads: (job, step, the listing it reads).
@@ -412,8 +502,11 @@ class DeployWorkflow(unittest.TestCase):
                         self.assertEqual(outputs, f"busy={'true' if busy else 'false'}\n")
                         self.assertEqual(result.stdout, f"WEBSITE_RELEASE_IN_FLIGHT runs={count}\n")
                     else:
-                        dispatch = ["api -X POST repos/o/r/actions/workflows/private-deploy.yml/dispatches -f ref=main"]
-                        self.assertEqual(calls[1:], [] if busy else dispatch)
+                        dispatch = (
+                            "api -X POST repos/o/r/actions/workflows/private-deploy.yml/dispatches -f ref=main"
+                            " -f inputs[start_reconcile]=true"
+                        )
+                        self.assertEqual(calls[1:], [] if busy else [dispatch])
                         started = "" if busy else f"PRIVATE_LANE_STARTED desired={'a' * 40}\n"
                         self.assertEqual(
                             result.stdout, f"PRIVATE_LANE_IN_FLIGHT runs={count} desired={'a' * 40}\n" + started

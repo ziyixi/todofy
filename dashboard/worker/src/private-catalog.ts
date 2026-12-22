@@ -8,6 +8,7 @@ import { validateRegistry } from './registry-check.ts';
 import { OWNER_ZONE, REGISTRY, registryView } from './registry.ts';
 import type { RegistryDef } from './registry-types.ts';
 import { shellRows, type ShellRow } from './shell-rows.ts';
+import { PUBLIC_MAP, isMapPart, joinMap, type SystemMap } from './system-map.ts';
 
 export const PRIVATE_CATALOG_ERROR = 'PRIVATE_CATALOG_INVALID';
 /** One part's bound, in UTF-8 bytes: below Cloudflare's 5 KB per variable however its KB is counted (as the ops policy's). */
@@ -71,7 +72,7 @@ export interface PrivateCatalog {
    * The private apps' places in the shared app switcher, each naming its page entry (shell-rows.ts), which the parent's
    * .github/scripts/private_catalog.py adds from their app.toml `[platform.switcher]`.
    */
-  readonly switcher?: readonly { readonly entry: string; readonly group: string; readonly order: number }[];
+  readonly switcher?: readonly { readonly entry: string; readonly order: number }[];
   /**
    * Each entry's app directory as the parent sees it (`private/<dir>`), which the parent's
    * .github/scripts/private_catalog.py adds (completeness.py `private_fix_roots`): the root of a code change's scope that
@@ -85,6 +86,11 @@ export interface PrivateCatalog {
    * again when it serves one.
    */
   readonly fix_splits?: readonly FixSplit[];
+  /**
+   * The private apps' stops and links on the system map (system-map.ts), each reading one of the registration's or the
+   * public entries, which the parent's .github/scripts/private_catalog.py adds.
+   */
+  readonly map?: SystemMap;
   /** Salted 16-hex release unit IDs mapped to catalogue entries for unblinding public deploy-state on 发布. */
   readonly release_units?: readonly PrivateReleaseUnit[];
   /** Salted 16-hex private workflow IDs mapped to declared names and overdue bounds. */
@@ -121,6 +127,8 @@ export interface HomeCatalog {
   readonly fixRoots: Readonly<Record<string, string>>;
   /** Those directories' splits by directory; none without a registration or for a directory not split. */
   readonly fixSplits: Readonly<Record<string, Omit<FixSplit, 'root'>>>;
+  /** The system map: the public part, joined by the registration's. */
+  readonly map: SystemMap;
   /** Salted private release unit IDs to catalogue entry IDs for unblinding 发布; empty without a registration. */
   readonly releaseUnits: readonly PrivateReleaseUnit[];
   /** Salted private workflow IDs to declared workflow metadata; empty without a registration. */
@@ -163,12 +171,16 @@ function ownerHost(host: string): boolean {
   );
 }
 
-/** A registration's entry: an app of its own with a public probe or only a link, never one of the public ids. */
+/**
+ * A registration's entry: an app of its own with a public probe or only a link, never one of the public ids. Its
+ * `domain` is its app's, which the parent's .github/scripts/private_catalog.py adds (completeness.py `private_domains`).
+ */
 function checkEntry(entry: unknown): void {
   fields(entry, [
     'id',
     'name',
     'description',
+    'domain',
     'group',
     'icon',
     'accent',
@@ -422,7 +434,7 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
     fields(
       value,
       ['registry', 'desired'],
-      ['capabilities', 'switcher', 'fix_roots', 'fix_splits', 'release_units', 'workflows', 'endpoint_keys'],
+      ['capabilities', 'switcher', 'fix_roots', 'fix_splits', 'map', 'release_units', 'workflows', 'endpoint_keys'],
     );
     fields(value.registry, ['entries', 'workers', 'resources']);
     const registration = value.registry;
@@ -449,6 +461,10 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
       checkFixSplits(
         value.fix_splits,
         new Set(Array.isArray(value.fix_roots) ? value.fix_roots.map((row: Record<string, unknown>) => row.root) : []),
+      );
+    if (value.map !== undefined)
+      requireCatalog(
+        isMapPart(value.map, new Set([...REGISTRY.entries.map((entry): unknown => entry.id), ...entryIds.values()])),
       );
     if (value.release_units !== undefined) checkReleaseUnits(value.release_units, entryIds);
     if (value.workflows !== undefined) checkWorkflows(value.workflows);
@@ -557,6 +573,7 @@ export function homeCatalog(raw?: string): HomeCatalog {
       shellApps: [],
       fixRoots: {},
       fixSplits: {},
+      map: PUBLIC_MAP,
       releaseUnits: [],
       privateWorkflows: [],
     };
@@ -571,6 +588,7 @@ export function homeCatalog(raw?: string): HomeCatalog {
     fixSplits: Object.fromEntries(
       (extra.fix_splits ?? []).map((row) => [row.root, { paths: row.paths, truncated: row.truncated }]),
     ),
+    map: joinMap(extra.map),
     releaseUnits: extra.release_units ?? [],
     privateWorkflows: extra.workflows ?? [],
   };

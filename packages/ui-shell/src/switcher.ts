@@ -1,14 +1,17 @@
 /**
- * The app switcher: the current app's chip and name as a button in the app's own bar; it opens the list of every
- * owner app by group: the public list and the private apps' rows the page was given (rows.ts), by group and order.
+ * The app switcher: the current app's chip and name as a button in the app's own bar, or its suite's (suite.ts); it
+ * opens the list of the suites and the apps outside them by group: the public list and the private apps' rows the page
+ * was given (rows.ts), by group and order. A line parts two groups; a group's name is only spoken, because under it stand
+ * one or two rows.
  * Framework-free so the React apps and the plain-TS apps share one implementation: an app gives it an empty element
  * and calls the returned function to remove it. Keyboard: Enter/Space/ArrowDown open and focus the current app,
  * arrows and Home/End move, Escape or Tab out closes and returns focus to the button.
  */
-import { GROUPS, appUrl, type ShellApp } from './apps.ts';
+import { GROUPS, type ShellApp } from './apps.ts';
 import { icon } from './icons.ts';
 import { pageApps } from './page.ts';
 import { shellApps } from './rows.ts';
+import { switcherCurrent, switcherRows, type SwitcherRow } from './suite.ts';
 
 export interface SwitcherOptions {
   /** The current app's id (an APPS id, one of the page's rows, or one of `extra`). */
@@ -22,7 +25,7 @@ export interface SwitcherOptions {
 
 let instances = 0;
 
-function chip(app: ShellApp): HTMLSpanElement {
+function chip(app: Pick<SwitcherRow, 'hue' | 'icon'>): HTMLSpanElement {
   const element = document.createElement('span');
   element.className = `pc-chip pc-hue-${app.hue}`;
   element.append(icon(app.icon));
@@ -32,8 +35,8 @@ function chip(app: ShellApp): HTMLSpanElement {
 /** Renders the switcher into `slot` (replacing its children) and returns a function that removes it. */
 export function mountAppSwitcher(slot: HTMLElement, options: SwitcherOptions): () => void {
   const apps = shellApps(pageApps(), options.extra ?? []);
-  const current = apps.find((app) => app.id === options.current);
-  if (current === undefined) throw new Error(`unknown app ${options.current}`);
+  const current = switcherCurrent(apps, options.current);
+  const rows = switcherRows(apps, location);
   const menuId = `pc-switcher-menu-${++instances}`;
 
   const root = document.createElement('div');
@@ -56,17 +59,14 @@ export function mountAppSwitcher(slot: HTMLElement, options: SwitcherOptions): (
   menu.setAttribute('aria-label', '个人云应用');
   menu.hidden = true;
   for (const group of GROUPS) {
-    const members = apps.filter((app) => app.group === group.id);
+    const members = rows.filter((row) => row.group === group.id);
     if (members.length === 0) continue;
-    const section = document.createElement('section');
-    const heading = document.createElement('h2');
-    heading.className = 'pc-switcher-group';
-    heading.textContent = group.name;
     const list = document.createElement('ul');
+    list.setAttribute('aria-label', group.name);
     for (const app of members) {
       const item = document.createElement('li');
       const link = document.createElement('a');
-      link.href = appUrl(app, location);
+      link.href = app.href;
       link.className = 'pc-switcher-link';
       const label = document.createElement('span');
       label.textContent = app.name;
@@ -78,8 +78,7 @@ export function mountAppSwitcher(slot: HTMLElement, options: SwitcherOptions): (
       item.append(link);
       list.append(item);
     }
-    section.append(heading, list);
-    menu.append(section);
+    menu.append(list);
   }
   root.append(button, menu);
 

@@ -18,6 +18,7 @@ exit 2: a read or the commit failed (nothing published).
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -30,6 +31,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
+import history
 from api import Api, Reader, ReleaseError, http_status
 from deployments import release_units
 
@@ -85,6 +87,13 @@ ENV_PREFIX = "DEPLOY_STATE_VAR_"
 # The files the Deploy workflow writes (desired.py, rollout.py); a record of what runs carries them over unchanged.
 ROLLOUT_FILE = "rollout.json"
 DESIRED_FILES = frozenset({"desired.json", ROLLOUT_FILE})
+# A setting in a new format waits for the release that reads it (docs/ci-cd.md, Settings): when the version that a
+# setting's reader runs changes, the workflow that publishes the setting runs again. Each names that version's path in
+# releases.json.
+SETTINGS_WORKFLOWS = {
+    "content-config.yml": ("platform", "images", "newsletter"),
+    "settings.yml": ("model-router", "source"),
+}
 README = """# deploy-state
 
 Production state of this repository, written only by two workflows (`tools/deploy-state/` on `main`): what runs, by
@@ -98,6 +107,8 @@ change of either side; nothing else writes here and nothing is built from here.
   credential; the VPS release daemon reads it and releases what it has not released yet.
 - `releases.json`: each release unit's running source commit and when it was verified, from the release receipts;
   for `private`, the parent commit the private lane last settled.
+- `history.json`: the releases of the last two weeks by the `main` commit they were built from: when it was merged and
+  checked, and when each unit went live.
 - `checks.json`: main's newest finished CI with each release unit's deploy job in it, a newer CI run still running,
   and the newest reconcile (infrastructure drift), Infra apply and Infra auto apply runs.
 - `variables.json`: each Actions variable's live value (a SHA-256 for keys) and whether it matches
@@ -264,10 +275,13 @@ def release(api: Reader, repository: str, unit: str) -> dict:
                 "created_at": record.get("created_at"),
             }
             continue
+        # The receipts of this commit up to the verified one: a release that failed wrote one of its own.
+        attempt = sum(other["sha"] == record["sha"] and other["id"] <= record["id"] for other in receipts)
         found = {
             "source": record["sha"],
             "verified_at": verified.get("created_at"),
             "run": verified.get("log_url"),
+            **({"attempt": attempt} if attempt > 1 else {}),
             **_evidence(record["payload"]),
         }
         return found | ({"unverified": pending} if pending else {})
@@ -363,14 +377,16 @@ def _private_workflows(raw: object) -> dict[str, dict]:
     return kept
 
 
-def _private_receipt_extras(payload: object) -> dict[str, object]:
-    """Validated opaque sub-unit and workflow maps carried by a verified private deployment receipt."""
-    if not isinstance(payload, dict):
+def _private_receipt_extras(record: dict | None) -> dict[str, object]:
+    """Validated opaque sub-unit and workflow maps carried by a verified private deployment receipt, and the parent
+    commit that receipt released."""
+    payload = record.get("payload") if record is not None else None
+    if record is None or not isinstance(payload, dict):
         return {}
     extras: dict[str, object] = {}
     units_map = _private_units(payload.get("units"))
     if units_map:
-        extras["private_units"] = units_map
+        extras |= {"private_units": units_map, "released_source": record["sha"]}
     workflows_map = _private_workflows(payload.get("workflows"))
     if workflows_map:
         extras["private_workflows"] = workflows_map
@@ -397,7 +413,7 @@ def _released(api: Reader, repository: str) -> dict:
             "kind": "private",
             "source": record["sha"],
             "verified_at": verified.get("created_at"),
-        } | _private_receipt_extras(record.get("payload"))
+        } | _private_receipt_extras(record)
     return {"kind": "private", "state": "none"}
 
 
@@ -424,7 +440,7 @@ def private_release(api: Reader, repository: str) -> dict:
                 "source": source,
                 "verified_at": run.get("updated_at"),
                 "run": run.get("html_url"),
-            } | _private_receipt_extras(record.get("payload") if record is not None else None)
+            } | _private_receipt_extras(record)
             return found | ({"unverified": pending} if pending else {})
         if decision is not None and pending is None:
             pending = {"source": source, "state": decision, "created_at": run.get("created_at"), "run_id": run["id"]}
@@ -618,10 +634,42 @@ def publish(
     raise StateError("DEPLOY_STATE_PUBLISH_FAILED")
 
 
+def recorded_units(api: Reader, repository: str) -> dict:
+    """The units of the branch's releases.json; none before the first record or when it has another shape."""
+    _, held = branch_head(api, repository)
+    if "releases.json" not in held:
+        return {}
+    blob = api.call(f"/repos/{repository}/git/blobs/{held['releases.json']}")
+    try:
+        if not isinstance(blob, dict):
+            raise TypeError(blob)
+        found = json.loads(base64.b64decode(blob["content"]))["units"]
+    except (KeyError, TypeError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _running(units: dict, path: tuple[str, ...]) -> object:
+    value: object = units
+    for key in path:
+        value = value.get(key) if isinstance(value, dict) else None
+    return value
+
+
+def settings_to_publish(before: dict, now: dict) -> list[str]:
+    """The settings workflows whose reader runs another version than the branch says."""
+    return [
+        workflow
+        for workflow, path in SETTINGS_WORKFLOWS.items()
+        if _running(now, path) is not None and _running(now, path) != _running(before, path)
+    ]
+
+
 def _arguments(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--variables", action="store_true", help="compare DEPLOY_STATE_VAR_<NAME> with the file")
     parser.add_argument("--publish", action="store_true", help="commit the record to the deploy-state branch")
+    parser.add_argument("--github-output", type=Path, help="write the settings workflows to run again here")
     return parser.parse_args(argv)
 
 
@@ -660,11 +708,19 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None) -
             records, drift = observe_variables(load_declared(), environ, datetime.now(UTC))
             files["variables.json"] = render({"format": FORMAT, "variables": records})
         _summary(json.loads(files["releases.json"]), drift)
+        settings = settings_to_publish(recorded_units(api, repository), found["units"])
         if arguments.publish:
+            _, held = branch_head(api, repository)
+            kept = history.read(api, repository, held)
+            kept = history.extend(api, repository, kept, found["units"], datetime.now(UTC))
+            files[history.FILE] = history.render(kept)
             source = environ.get("GITHUB_SHA", "")
             message = "Record what production runs (main " + source[:12] + ")\n\nDeploy-State-Source: " + source + "\n"
             commit = publish(api, repository, files, message, keep=DESIRED_FILES)
             print("DEPLOY_STATE_PUBLISHED " + commit if commit else "DEPLOY_STATE_UNCHANGED", flush=True)
+        if arguments.github_output:
+            with arguments.github_output.open("a") as output:
+                output.write("settings=" + " ".join(settings) + "\n")
     except (StateError, ReleaseError) as error:
         print("DEPLOY_STATE_ERROR " + str(error), flush=True)
         return 2

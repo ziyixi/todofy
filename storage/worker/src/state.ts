@@ -12,7 +12,7 @@ import { credentialFingerprints, withCredentials } from '@ziyixi/ops-kit';
 import { canWrite } from './access.ts';
 import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { batchCreate } from './batch.ts';
-import { Cleanup, parseTarget, trashRestoreProgress } from './cleanup.ts';
+import { APP_PLAN, Cleanup, committedPlan, parseTarget, trashRestoreProgress } from './cleanup.ts';
 import { callers, retentionNamespaces } from './backup-callers.ts';
 import { CODE_CLIENT_ID, CODE_NAMESPACE, codeClient, codeCommitted, codeConfigured, codeState } from './code-backup.ts';
 import { codePlanner } from './code-retention.ts';
@@ -54,7 +54,7 @@ import {
   type RestoreState,
   type StartedRestore,
 } from './restore.ts';
-import { beginScan, runScan, SCAN_STALE_MS, storedScan, type Scan } from './scan.ts';
+import { beginScan, repeatDue, runScan, SCAN_STALE_MS, storedScan, type Scan } from './scan.ts';
 import { dueJob, nextAlarm, type Dues } from './schedule.ts';
 import { Store, type ClientRow } from './store.ts';
 import { FLUSH_DELAY_MS, Usage, type Amounts, type Operation } from './usage.ts';
@@ -82,10 +82,14 @@ import {
   vpsState,
 } from './vps-backup.ts';
 import { copyDue, copyState, copyStep, copyWanted } from './vps-copy.ts';
+import type { Lane } from './write-queue.ts';
 
 /** The deployment's fixed machine clients (VPS, KV and code backups): create, stat, list and read only. */
 const fixed = (client: ClientRow): boolean =>
   client.id === VPS_CLIENT_ID || client.id === CODE_CLIENT_ID || client.id === KV_CLIENT_ID;
+
+/** Every write waits its turn (write-queue.ts) but an application key's, which goes straight to Dropbox. */
+const laneOf = (client: ClientRow): Lane => (fixed(client) ? 'queue' : 'direct');
 
 const OWNER_OPTIONS = {
   domain: DOMAIN,
@@ -250,15 +254,18 @@ export class StorageState extends DurableObject<Env> {
       // A successful write consumed exactly its declared Content-Length, and adds its bytes to the namespace's total.
       case 'put': {
         if (canWrite(client)) this.quota.refuseWrite(client.namespace);
-        const written = await writeContent(request, client, this.dropbox);
+        const written = await writeContent(request, client, this.dropbox, laneOf(client));
         this.quota.add(client.namespace, written.addedBytes);
+        const plan = committedPlan(request.url);
+        if (plan !== null && this.plansItself(client.namespace))
+          await this.startOwnCleanup(client.namespace, plan, APP_PLAN);
         return { response: written.response, amounts: { objects: 1, uploadBytes: contentLength(request.headers) } };
       }
       case 'batch_create': {
         // Fixed backup copies are tier-A data, like BackupObjects' namespaces, until the owner sets them otherwise.
         if (fixed(client)) this.quota.startTier(client.namespace, 'a');
         if (canWrite(client)) this.quota.refuseWrite(client.namespace);
-        const result = await batchCreate(request, client, this.dropbox);
+        const result = await batchCreate(request, client, this.dropbox, laneOf(client));
         this.quota.add(client.namespace, result.createdBytes);
         if (result.response.ok) await this.noteFixedBatchCommit(client, request.headers.get('x-storage-batch'));
         return {
@@ -298,7 +305,8 @@ export class StorageState extends DurableObject<Env> {
         }
       }
       const cleanupId = kvCleanupCommitted(batchHeader);
-      if (cleanupId !== null) await this.startKvRollingCleanup(cleanupId);
+      if (cleanupId !== null && this.rollingNamespaces().has(KV_NAMESPACE))
+        await this.startOwnCleanup(KV_NAMESPACE, cleanupId, 'kv-rolling');
       return;
     }
     if (client.id === CODE_CLIENT_ID) codeCommitted(this.ctx.storage.kv, batchHeader, Date.now());
@@ -327,10 +335,13 @@ export class StorageState extends DurableObject<Env> {
   }
 
   private flushUsage(): void {
+    // Counted before a restore started: no row of theirs goes into the store being filled; they wait for the next flush.
+    if (restoreUnfinished(this.ctx.storage)) return;
     this.usage.flush(this.store, (write) => {
       this.ctx.storage.transactionSync(write);
     });
     this.dropbox.flushRepeatedFailure();
+    this.quota.keepDay(Date.now());
   }
 
   /**
@@ -388,7 +399,7 @@ export class StorageState extends DurableObject<Env> {
           ? Infinity
           : retentionDue(
               retentionState(this.ctx.storage.kv),
-              this.plannedNamespaces(),
+              this.unpausedNamespaces(),
               (app) => provenBackup(drillState(this.ctx.storage.kv), app),
               Date.now(),
             ),
@@ -418,6 +429,11 @@ export class StorageState extends DurableObject<Env> {
     return planned;
   }
 
+  /** The planned namespaces a plan may run in: not one where the owner moved a batch back (cleanup.ts `paused`). */
+  private unpausedNamespaces(): ReadonlyMap<string, string> {
+    return new Map([...this.plannedNamespaces()].filter(([namespace]) => !this.cleanup.paused(namespace)));
+  }
+
   /** A self-retiring caller needs the same durable drill pin that gates its cleanup. */
   backupObjectProven(namespace: string): string | null {
     if (restoreUnfinished(this.ctx.storage)) throw new Error('RESTORE_RUNNING');
@@ -443,7 +459,7 @@ export class StorageState extends DurableObject<Env> {
       {
         kv: this.ctx.storage.kv,
         dropbox: this.dropbox,
-        namespaces: this.plannedNamespaces(),
+        namespaces: this.unpausedNamespaces(),
         proven: (app) => provenBackup(drillState(this.ctx.storage.kv), app),
         planner: codePlanner,
         write: async (namespace, key, body) => {
@@ -471,14 +487,21 @@ export class StorageState extends DurableObject<Env> {
     );
   }
 
-  private async startKvRollingCleanup(manifestId: string): Promise<void> {
-    if (!this.rollingNamespaces().has(KV_NAMESPACE)) return;
-    if (this.store.connection() === null) return;
-    if (this.cleanup.active() !== null || this.cleanup.batch(KV_NAMESPACE, manifestId) !== null) return;
+  /** Whether an application key's own plans run here: the owner switched cleanup on in the console, outside the
+   * namespaces under rolling retention, whose plans come from Storage or a fixed key. */
+  private plansItself(namespace: string): boolean {
+    return this.quota.row(namespace).cleanup === 1 && !this.rollingNamespaces().has(namespace);
+  }
+
+  /** Starts the plan an application committed for its own namespace. While another batch runs it starts nothing: the
+   * application plans again later. */
+  private async startOwnCleanup(namespace: string, manifestId: string, runId: string): Promise<void> {
+    if (this.store.connection() === null || this.cleanup.paused(namespace)) return;
+    if (this.cleanup.active() !== null || this.cleanup.batch(namespace, manifestId) !== null) return;
     const now = Date.now();
-    this.quota.setCleanup(KV_NAMESPACE, true);
-    this.cleanup.start(KV_NAMESPACE, manifestId, 'kv-rolling', now);
-    console.log(JSON.stringify({ cleanup: { retention: KV_NAMESPACE } }));
+    this.quota.setCleanup(namespace, true);
+    this.cleanup.start(namespace, manifestId, runId, now);
+    console.log(JSON.stringify({ cleanup: { retention: namespace } }));
     await this.arm(now);
   }
 
@@ -641,11 +664,15 @@ export class StorageState extends DurableObject<Env> {
     await this.ctx.storage.deleteAll();
   }
 
-  /** The running scan's next run; a running scan without one (started by an earlier release) continues at once. */
+  /**
+   * The running scan's next run (one started by an earlier release has none and continues at once), or, with none
+   * running, when the next scan starts by itself (scan.ts repeatDue).
+   */
   private scanDue(): number {
     const due = this.ctx.storage.kv.get<number>(SCAN_DUE_KEY);
     if (typeof due === 'number') return due;
-    return storedScan(this.store)?.state === 'running' ? 0 : Infinity;
+    if (storedScan(this.store)?.state === 'running') return 0;
+    return repeatDue(this.store, this.quota.facts().reconciled);
   }
 
   /** Arms the Alarm for the job due first, never before `notBefore`; without one, disarms it. */
@@ -677,7 +704,7 @@ export class StorageState extends DurableObject<Env> {
     } else {
       const job = dueJob(this.dues(), now);
       if (job === 'backup') await runBackup(this.ctx.storage, this.env.STORAGE_BACKUPS, now);
-      else if (job === 'scan') await this.runScanJob();
+      else if (job === 'scan') await this.runScanJob(now);
       else if (job === 'cleanup') await this.cleanup.step(this.dropbox, this.quota, now, (ns) => this.requiredRoot(ns));
       else if (job === 'retention') await this.runRetention(now);
       else if (job === 'drill') await this.runDrill(now);
@@ -705,8 +732,14 @@ export class StorageState extends DurableObject<Env> {
     await this.arm(now + CONTINUE_MS);
   }
 
-  /** One bounded run of the object scan; a successful scan sets the namespace totals (quota.ts). */
-  private async runScanJob(): Promise<void> {
+  /**
+   * One bounded run of the object scan, started here when it is only due to repeat; a successful scan sets the
+   * namespace totals (quota.ts). A stored next run without its scan is one a reconnect stopped: it only ends.
+   */
+  private async runScanJob(now: number): Promise<void> {
+    const repeats =
+      this.ctx.storage.kv.get<number>(SCAN_DUE_KEY) === undefined && storedScan(this.store)?.state !== 'running';
+    if (repeats) this.startScanJob(now);
     const next = await runScan(this.store, this.dropbox);
     if (next === null) this.ctx.storage.kv.delete(SCAN_DUE_KEY);
     else this.ctx.storage.kv.put(SCAN_DUE_KEY, next);
@@ -766,7 +799,8 @@ export class StorageState extends DurableObject<Env> {
     return this.cleanup.active() === null ? null : 'busy';
   }
 
-  /** restore_trash (T2, on Home only): a batch back from the trash before its grace period ends. */
+  /** restore_trash (T2, on Home only): a batch back from the trash before its grace period ends; it switches the
+   * namespace's cleanup off, so nothing retires or purges there until the owner switches it on in the console. */
   private restoreTrash(): OpHost {
     return {
       refusal: (request) => {
@@ -781,6 +815,7 @@ export class StorageState extends DurableObject<Env> {
         const target = parseTarget(request.target);
         const batch = target === null ? null : this.cleanup.batch(target.namespace, target.manifestId);
         if (target === null || batch === null) throw new Error('invalid_input');
+        this.quota.setCleanup(target.namespace, false);
         this.cleanup.startRestore(batch, request.runId, now);
         return target.namespace + ':' + target.manifestId + ':' + request.runId;
       },
@@ -952,6 +987,7 @@ export class StorageState extends DurableObject<Env> {
         throw new Error('RETENTION_NOT_ALLOWED');
       }
       if (this.store.connection() === null) throw new Error('NOT_CONFIGURED');
+      if (this.cleanup.paused(namespace)) throw new Error('CLEANUP_PAUSED');
       if (this.cleanup.active() !== null) throw new Error('BUSY');
       if (this.cleanup.batch(namespace, manifestId) !== null) throw new Error('MANIFEST_REUSED');
       const now = Date.now();

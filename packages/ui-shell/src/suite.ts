@@ -1,75 +1,194 @@
 /**
- * The 邮件 suite: 邮件 › 收件, 邮件 › 摘要 and 邮件 › 分拣 are three apps on three hosts that do one job, so they share
- * one tab row (收件箱 · 摘要 · 日报 · 分拣 · 投递 · 运行) and, under a tab with more than one page, one row of its pages.
- * Each app draws the rows with its own links from `mailSuite()`: a page on the same app is a path its router follows,
- * a page on another app a full https address in the zone of the page (appUrl). Data only: no DOM, no framework.
+ * The suites: apps on several hosts that do one job share one name in the switcher and one tab row. Each app keeps its
+ * own host, bundle and API; what it draws here is only links. A page on the same app is a path its router follows, a
+ * page on another app a full https address in the zone of the page (appUrl). Data only: no DOM, no framework; the bar
+ * is drawn by suite-bar.ts, or by react.tsx for the React apps.
  */
-import { APPS, appUrl } from './apps.ts';
-
-export type MailSuiteApp = 'mail-hero' | 'todofy' | 'mailsort';
+import { APPS, appUrl, type ShellApp } from './apps.ts';
+import type { IconName } from './icon-paths.ts';
 
 export interface SuitePage {
   readonly label: string;
-  readonly app: MailSuiteApp;
-  /** Where the link opens on its app. */
+  /** The app that serves it (an APPS id). */
+  readonly app: string;
+  /** Where the link opens on its app: a path, with the part after `#` for an app that routes by it (`/#/usage`). */
   readonly path: string;
-  /** Paths on its app that also count as this page (a message under 收件箱); `path` always does. */
+  /** Routes on its app that also count as this page (a message under 来信); `path` always does. */
   readonly also?: readonly string[];
 }
 
 export interface SuiteTab extends SuitePage {
-  /** The tab's pages, in order; none when the tab is one page. */
+  /** Its mark in the bar at the bottom of a phone's page. */
+  readonly icon: IconName;
+  /** The tab's pages, in order (the first is where the tab opens); none when the tab is one page. */
   readonly pages: readonly SuitePage[];
 }
 
-/**
- * The suite's tabs, in order: what each opens and its pages (运行 last: each app's health and settings). A tab drawn by
- * an app that has one of its pages opens that page instead (运行 on 邮件 › 分拣 opens 分拣设置).
- */
-export const MAIL_SUITE: readonly SuiteTab[] = [
-  { label: '收件箱', app: 'mail-hero', path: '/inbox', also: ['/messages'], pages: [] },
+/** A suite, with the fields of the one switcher row it gives its apps (whose group is theirs: groupOf). */
+export interface Suite extends Pick<ShellApp, 'id' | 'name' | 'icon' | 'hue'> {
+  readonly tabs: readonly SuiteTab[];
+}
+
+type Page = readonly [label: string, app: string, path: string, ...also: string[]];
+
+const page = ([label, app, path, ...also]: Page): SuitePage => ({ label, app, path, also });
+
+/** A tab that opens the first of `pages`; one page is the tab itself. */
+function tab(label: string, icon: IconName, ...pages: readonly [Page, ...Page[]]): SuiteTab {
+  return { ...page(pages[0]), label, icon, pages: pages.length === 1 ? [] : pages.map(page) };
+}
+
+export const SUITES: readonly Suite[] = [
   {
-    label: '摘要',
-    app: 'todofy',
-    path: '/attention',
-    pages: [
-      { label: '关注', app: 'todofy', path: '/attention' },
-      { label: '事件', app: 'todofy', path: '/events' },
+    id: 'mail',
+    name: '邮件',
+    icon: 'mail',
+    hue: 'blue',
+    tabs: [
+      tab('总览', 'chart-column', ['总览', 'mailsort', '/overview', '/review']),
+      tab('来信', 'inbox', ['来信', 'mail-hero', '/inbox', '/messages']),
+      tab(
+        '日报',
+        'newspaper',
+        ['日报', 'todofy', '/digest'],
+        ['关注', 'todofy', '/attention'],
+        ['事件', 'todofy', '/events'],
+      ),
+      tab(
+        '投递',
+        'send',
+        ['概览', 'mail-hero', '/dashboard'],
+        ['记录', 'mail-hero', '/deliveries'],
+        ['Webhook 目标', 'mail-hero', '/endpoints'],
+      ),
+      tab(
+        '设置',
+        'settings',
+        ['分级', 'mailsort', '/labels'],
+        ['分拣设置', 'mailsort', '/settings'],
+        ['收件设置', 'mail-hero', '/settings', '/setup'],
+        ['摘要设置', 'todofy', '/setup'],
+        ['摘要健康', 'todofy', '/health', '/more'],
+        ['模型预算', 'todofy', '/budget'],
+      ),
     ],
   },
-  { label: '日报', app: 'todofy', path: '/digest', pages: [] },
   {
-    label: '分拣',
-    app: 'mailsort',
-    path: '/overview',
-    pages: [
-      { label: '概览', app: 'mailsort', path: '/overview', also: ['/review'] },
-      { label: '分级', app: 'mailsort', path: '/labels' },
+    id: 'reading',
+    name: '阅读',
+    icon: 'newspaper',
+    hue: 'amber',
+    tabs: [
+      tab(
+        '每日简报',
+        'newspaper',
+        ['今天', 'newsletter-console', '/#/'],
+        ['期刊', 'newsletter-console', '/#/issues'],
+        ['来源', 'newsletter-console', '/#/sources'],
+        ['模型', 'newsletter-console', '/#/models'],
+        ['运行记录', 'newsletter-console', '/#/runs'],
+        ['备份', 'newsletter-console', '/#/backup'],
+      ),
+      tab(
+        '网页监视',
+        'eye',
+        ['变化', 'watch', '/'],
+        ['监视', 'watch', '/watches', '/new'],
+        ['运行', 'watch', '/status'],
+      ),
+      tab('浏览记录', 'history', ['时间线', 'recall', '/', '/day', '/pages'], ['设置', 'recall', '/settings']),
+      tab('查找', 'search', ['查找', 'recall', '/search']),
     ],
   },
   {
-    label: '投递',
-    app: 'mail-hero',
-    path: '/dashboard',
-    pages: [
-      { label: '概览', app: 'mail-hero', path: '/dashboard' },
-      { label: '记录', app: 'mail-hero', path: '/deliveries' },
-      { label: 'Webhook 目标', app: 'mail-hero', path: '/endpoints' },
-    ],
-  },
-  {
-    label: '运行',
-    app: 'todofy',
-    path: '/health',
-    pages: [
-      { label: '摘要健康', app: 'todofy', path: '/health', also: ['/more'] },
-      { label: '模型预算', app: 'todofy', path: '/budget' },
-      { label: '摘要设置', app: 'todofy', path: '/setup' },
-      { label: '收件设置', app: 'mail-hero', path: '/settings', also: ['/setup'] },
-      { label: '分拣设置', app: 'mailsort', path: '/settings' },
+    id: 'console',
+    name: '个人控制台',
+    icon: 'gauge',
+    hue: 'slate',
+    tabs: [
+      tab(
+        '总览',
+        'layout-grid',
+        ['总览', 'home', '/#/'],
+        ['应用', 'home', '/#/apps'],
+        ['流程', 'home', '/#/flows'],
+        ['定时任务', 'home', '/#/schedules'],
+        ['约定', 'home', '/#/agreements'],
+        ['事项', 'home', '/#/items'],
+      ),
+      tab('服务器', 'server', ['概览', 'fleet', '/#/'], ['资源', 'fleet', '/#/resources']),
+      tab(
+        '模型',
+        'bot',
+        ['概览', 'model-router', '/#/', '/#/overview'],
+        ['请求', 'model-router', '/#/requests'],
+        ['试运行', 'model-router', '/#/playground'],
+      ),
+      tab(
+        '存储',
+        'database',
+        ['概览', 'storage', '/#overview', '/'],
+        ['密钥', 'storage', '/#keys'],
+        ['活动', 'storage', '/#activity'],
+        ['备份', 'home', '/#/backups'],
+      ),
+      tab('用量', 'chart-column', ['用量', 'home', '/#/usage']),
+      tab('发布', 'rocket', ['发布', 'home', '/#/releases']),
     ],
   },
 ];
+
+/** The suite an app belongs to, or undefined for an app of its own. */
+export function suiteOf(app: string): Suite | undefined {
+  return SUITES.find((suite) => suite.tabs.some((item) => [item, ...item.pages].some((each) => each.app === app)));
+}
+
+const publicApp = (id: string): ShellApp => {
+  const app = APPS.find((candidate) => candidate.id === id);
+  if (app === undefined) throw new Error(`unknown app ${id}`);
+  return app;
+};
+
+/** A suite's group: its apps'. */
+const groupOf = (suite: Suite): ShellApp['group'] => publicApp((suite.tabs[0] as SuiteTab).app).group;
+
+/** Apps the switcher does not list: 个人控制台 › 应用 opens the component site. */
+const UNLISTED: ReadonlySet<string> = new Set(['ui']);
+
+/** A row of the switcher: an app of its own, or a suite, which opens its first tab. */
+export type SwitcherRow = Pick<ShellApp, 'id' | 'name' | 'icon' | 'hue' | 'group'> & {
+  readonly href: string;
+};
+
+/** The switcher's rows by group: each suite once, where the first of its apps was, and every app outside them. */
+export function switcherRows(apps: readonly ShellApp[], here: { readonly hostname: string }): readonly SwitcherRow[] {
+  const seen = new Set<string>();
+  const rows: SwitcherRow[] = [];
+  for (const app of apps) {
+    const suite = suiteOf(app.id);
+    const row = suite ?? app;
+    if (UNLISTED.has(app.id) || seen.has(row.id)) continue;
+    seen.add(row.id);
+    const first = suite?.tabs[0];
+    rows.push({
+      id: row.id,
+      name: row.name,
+      icon: row.icon,
+      hue: row.hue,
+      group: app.group,
+      href: first === undefined ? appUrl(app, here) : appUrl(publicApp(first.app), here, first.path),
+    });
+  }
+  return rows;
+}
+
+/** What the switcher's button shows on a page of `app`: its suite, or itself. */
+export function switcherCurrent(apps: readonly ShellApp[], app: string): Omit<SwitcherRow, 'href'> {
+  const own = apps.find((candidate) => candidate.id === app);
+  if (own === undefined) throw new Error(`unknown app ${app}`);
+  const suite = suiteOf(app);
+  return suite === undefined ? own : { ...suite, group: groupOf(suite) };
+}
 
 export interface SuiteLink {
   readonly label: string;
@@ -84,44 +203,52 @@ export interface SuiteLink {
 }
 
 export interface SuiteNav {
-  readonly tabs: readonly SuiteLink[];
+  readonly suite: Suite;
+  readonly tabs: readonly (SuiteLink & { readonly icon: IconName })[];
   /** The current tab's pages, or none (a one-page tab, or an address outside every tab). */
   readonly pages: readonly SuiteLink[];
   /** The current tab's label, for the pages row's accessible name. */
   readonly tab: string | null;
+  /** The browser tab's title: the page (unless it is the tab's first), the tab, the suite. */
+  readonly title: string;
 }
 
-function matches(page: SuitePage, app: MailSuiteApp, pathname: string): boolean {
-  if (page.app !== app) return false;
-  return [page.path, ...(page.also ?? [])].some((path) => pathname === path || pathname.startsWith(`${path}/`));
+/** The route of an app that routes by the part after `#`: `/#/usage` for `#/usage?days=7`, `/#/` for none. */
+export function hashRoute(here: { readonly hash: string }): string {
+  const [hash = ''] = here.hash.split('?', 1);
+  return `/${hash === '' || hash === '#' ? '#/' : hash}`;
 }
 
-function pageUrl(page: SuitePage, here: { readonly hostname: string }): string {
-  const app = APPS.find((candidate) => candidate.id === page.app);
-  if (app === undefined) throw new Error(`unknown app ${page.app}`);
-  return appUrl(app, here, page.path);
+function matches(item: SuitePage, app: string, route: string): boolean {
+  if (item.app !== app) return false;
+  return [item.path, ...(item.also ?? [])].some(
+    (path) => route === path || (!path.endsWith('/') && route.startsWith(`${path}/`)),
+  );
 }
 
 /**
- * The suite's rows as `app` draws them at `pathname` (its router's path, `/` already resolved to the app's first page):
- * every tab, the current one marked, and the current tab's pages. `here` is the page's `location`.
+ * The suite's rows as `app` draws them at `route` (its path, or hashRoute() for an app that routes by the hash): every
+ * tab, the current one marked, and the current tab's pages. `here` is the page's `location`.
  */
-export function mailSuite(app: MailSuiteApp, pathname: string, here: { readonly hostname: string }): SuiteNav {
-  const link = (page: SuitePage, current: boolean): SuiteLink => ({
-    label: page.label,
-    path: page.path,
-    sameApp: page.app === app,
-    href: page.app === app ? page.path : pageUrl(page, here),
+export function suiteNav(app: string, route: string, here: { readonly hostname: string }): SuiteNav {
+  const suite = suiteOf(app);
+  if (suite === undefined) throw new Error(`${app} is in no suite`);
+  const link = (item: SuitePage, current: boolean): SuiteLink => ({
+    label: item.label,
+    path: item.path,
+    sameApp: item.app === app,
+    href: item.app === app ? item.path : appUrl(publicApp(item.app), here, item.path),
     current,
   });
-  const currentTab = MAIL_SUITE.find(
-    (tab) => matches(tab, app, pathname) || tab.pages.some((page) => matches(page, app, pathname)),
-  );
-  // A tab whose pages span the suite (运行) opens its first page on this app: each app's own run page is one step away.
-  const opens = (tab: SuiteTab): SuitePage => tab.pages.find((page) => page.app === app) ?? tab;
+  const pagesOf = (item: SuiteTab): readonly SuitePage[] => (item.pages.length === 0 ? [item] : item.pages);
+  const current = suite.tabs.find((item) => pagesOf(item).some((each) => matches(each, app, route)));
+  const shown = current === undefined ? undefined : pagesOf(current).find((each) => matches(each, app, route));
+  const second = current !== undefined && shown !== pagesOf(current)[0] ? shown?.label : undefined;
   return {
-    tabs: MAIL_SUITE.map((tab) => ({ ...link(opens(tab), tab === currentTab), label: tab.label })),
-    pages: currentTab === undefined ? [] : currentTab.pages.map((page) => link(page, matches(page, app, pathname))),
-    tab: currentTab?.label ?? null,
+    suite,
+    tabs: suite.tabs.map((item) => ({ ...link(item, item === current), icon: item.icon })),
+    pages: (current?.pages ?? []).map((each) => link(each, each === shown)),
+    tab: current?.label ?? null,
+    title: [second, current?.label, suite.name].filter((part) => part !== undefined).join(' · '),
   };
 }

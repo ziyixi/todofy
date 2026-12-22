@@ -10,6 +10,7 @@ import { PublicationStateSchema } from "@/lib/content/publication-state";
 import {
   assertEquivalentCanonical,
   assertFixtureDeploymentPolicy,
+  assertNoPrivateSourceMaterial,
   assertSegmentPayloadResponse,
   makeSegmentTreePath,
 } from "../support/deployment-contract";
@@ -84,7 +85,7 @@ test.describe("deployed artifact", () => {
         expect(response.headers()["content-type"]?.split(";", 1)[0]).toBe(route.mimeType);
       } else if (route.kind !== "redirect") {
         const body = await response.text();
-        assertNoPrivateSourceMaterial(body);
+        await assertPublicText(route.path, body);
         if (route.kind === "feed") {
           expect(response.headers()["content-type"]).toContain("application/rss+xml");
           expect(body).toContain('<rss version="2.0"');
@@ -126,7 +127,7 @@ test.describe("deployed artifact", () => {
         } catch (error) {
           throw new Error(`${route.path} segment payload contract failed`, { cause: error });
         }
-        assertNoPrivateSourceMaterial(await tree.text());
+        await assertPublicText(treePath, await tree.text());
       }
     }
 
@@ -236,18 +237,28 @@ async function deploymentGet(request: APIRequestContext, pathname: string) {
 }
 
 async function assertNoSecretInHtml(page: Page): Promise<void> {
-  assertNoPrivateSourceMaterial(await page.content());
+  await assertPublicText(new URL(page.url()).pathname, await page.content());
 }
 
-function assertNoPrivateSourceMaterial(text: string): void {
-  const sensitiveValues = [
-    process.env.CLOUDFLARE_API_TOKEN,
-    process.env.NOTION_TOKEN,
-    process.env.NOTION_DATA_SOURCE_ID,
-  ].filter((value): value is string => Boolean(value));
-  for (const value of sensitiveValues) expect(text).not.toContain(value);
-  expect(text).not.toMatch(
-    /https:\/\/[^\s"'<>]*(?:file\.notion\.so|notion-static\.com|amazonaws\.com)/i,
-  );
-  expect(text).not.toMatch(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i);
+async function assertPublicText(pathname: string, text: string): Promise<void> {
+  assertNoPrivateSourceMaterial(pathname, text, {
+    secrets: [
+      process.env.CLOUDFLARE_API_TOKEN,
+      process.env.NOTION_TOKEN,
+      process.env.NOTION_DATA_SOURCE_ID,
+    ].filter((value): value is string => Boolean(value)),
+    publishedContent: await readPublishedContent(),
+  });
+}
+
+/** The snapshot this export was built from; a recorded release comes with its contract only. */
+async function readPublishedContent(): Promise<string | undefined> {
+  if (deploymentContractPath) return undefined;
+  const filename = path.join(process.cwd(), ".generated", "content", "snapshot.json");
+  try {
+    return await readFile(filename, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return "";
+  }
 }

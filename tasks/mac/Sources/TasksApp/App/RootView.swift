@@ -68,10 +68,10 @@ struct RootView: View {
                 if let request = model.editor {
                     let step = request.task?.kind == "step"
                     let size = DetailsDialog.size(in: proxy.size, step: step)
-                    // A click outside closes the dialog, as Close does.
+                    // A click outside closes the dialog, as ✕ does: what it holds is saved first.
                     Color.black.opacity(0.16)
                         .contentShape(Rectangle())
-                        .onTapGesture { model.editor = nil }
+                        .onTapGesture { model.closeEditor() }
                         .transition(.opacity)
                     details(request, twoColumns: DetailsDialog.twoColumns(size))
                         // A step's details are only as tall as what they show, up to their size.
@@ -107,8 +107,8 @@ struct RootView: View {
         // A button that names no style gets the kit's bare one, never the system's bezel.
         .buttonStyle(.kitBare)
         .task {
-            // An update waits while task details or a catalog editor are open (Updater in TasksApp.swift).
-            Updater.shared.holds = { model.editor != nil || model.catalogEditor != nil }
+            // An update waits while something unsaved is open (Updater in TasksApp.swift).
+            Updater.shared.holds = { model.hasUnsavedWork }
             NativeSurfaces.shared.onOpenTask = { id in
                 openWindow(id: "main")
                 NSApp.activate(ignoringOtherApps: true)
@@ -186,7 +186,7 @@ struct RootView: View {
     // feature: task.details
     private func details(_ request: EditorRequest, twoColumns: Bool) -> some View {
         // surface: task.details, step.details, new.task
-        TaskEditorSheet(request: request, timeZone: model.timeZone, twoColumns: twoColumns)
+        TaskEditorSheet(request: request, twoColumns: twoColumns)
             .id(request.id)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.track))

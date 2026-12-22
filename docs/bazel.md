@@ -108,8 +108,9 @@ reformat unless that baseline freezes the file's `format` count: only the privat
 change yet.
 `python3 .github/scripts/test_python_lint.py --write-baseline` records lower counts after a fix (it never raises a
 count or adds one); `--write-baseline --all` freezes every current finding, only when a rule is first turned on.
-Python is type-checked too: `.github/scripts/test_python_types.py` (in the same audit, with the pinned mypy) runs mypy
-with `tools/config/mypy.ini` over every tracked Python file outside Newsletter (whose own `mypy_test` is stricter).
+Python is type-checked too: `.github/scripts/test_python_types.py` (`//.github/scripts:python_types_test`, with the
+pinned mypy) runs mypy with `tools/config/mypy.ini` over every tracked Python file outside Newsletter (whose own
+`mypy_test` is stricter).
 Every function is annotated, except the test functions of `test_*.py` and `conftest.py`, and annotated bodies are
 checked. Each file is checked from its import root (the nearest directory above it without `__init__.py`), with the
 other roots of its top-level directory on `MYPYPATH`; third-party packages are left out (`--no-site-packages`), so the
@@ -165,13 +166,18 @@ publishes the Website; their older, unused audit macros stay until a Website cha
 that still loads `source_audit_files` from `sources.bzl` (one added on an older base, for example) emits no
 `doc_audit_files`, so its parent's group names a missing target and analysis fails; `test_audit_sources` names
 such a BUILD file. Load the macro from `audit_files.bzl` when rebasing a branch that adds an audit package.
-`//.github/scripts:audit_test` runs as four shards on the runner's cores (`shard_count` in its BUILD): `bazel_test.py`
+`.github/scripts/test_*.py` runs in three targets, split by what a module reads, so that a change selects only the
+checks it can alter: `//.github/scripts:ci_test` the modules that read only `.github`, `tools`, `config` and the root's
+files (`CI_TESTS` in the BUILD), `python_types_test` mypy over the packages' Python (`//:repository_python_files`, from
+the macro's third group `python_audit_files`), and `audit_test` everything else, on every source. A new module joins
+`audit_test`. In `ci_test` a case that lists the repository, or a directory its manifest leaves out, fails instead of
+passing on what is missing. An application's TypeScript change used to run all of it, about 240 s of work, and now runs
+about 60 s. `audit_test` and `ci_test` each run as four shards on the runner's cores (`shard_count`): `bazel_test.py`
 deals each class's cases across the shards from an offset the class name fixes, and every shard stages the sources
-itself. One serial run took about 190 s and finished last in most branch runs; the shards take about 55 s. A
-`unittest_test` with `shard_count` is dealt the same way by `tools/bazel/python/unittest_main.py` (a shard with no case
-fails), as `//packages/research-datasets/tests:test_events` is over two shards. A test that runs too close to its
-timeout or holds up the branch runs is split this way, never given a longer timeout; look first for work its cases
-repeat, as `//proto/scripts:rules_selftest` did when it compiled the module once per case.
+itself. A `unittest_test` with `shard_count` is dealt the same way by `tools/bazel/python/unittest_main.py` (a shard
+with no case fails), as `//packages/research-datasets/tests:test_events` is over two shards. A test that runs too close
+to its timeout or holds up the branch runs is split this way, never given a longer timeout; look first for work its
+cases repeat, as `//proto/scripts:rules_selftest` did when it compiled the module once per case.
 
 ## Setup and dependencies
 

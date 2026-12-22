@@ -7,14 +7,19 @@ import { handlers, type OwnerContext } from '../src/owner.ts';
 import {
   addPage,
   beginScan,
+  repeatDue,
   runScan,
+  SCAN_CONNECTED_MS,
   SCAN_MAX_PAGES,
   SCAN_PAGES_PER_RUN,
+  SCAN_REPEAT_MS,
+  SCAN_RETRY_MS,
   SCAN_STALE_MS,
   startScan,
   storedScan,
   type Scan,
 } from '../src/scan.ts';
+import { SCAN_STALE_SIGNAL_MS } from '../src/ops-status.ts';
 import type { Store } from '../src/store.ts';
 import { ownerParts, setupConnected, sqliteStore, unreachedDropbox } from './sqlite.ts';
 
@@ -300,6 +305,21 @@ describe('object scan runs', () => {
     };
     expect(await runScan(store, dropbox, () => NOW)).toBeNull();
     expect(storedScan(store)).toMatchObject({ id: 'synthetic-newer', pages: 0, objects: 0 });
+  });
+
+  it('is due again before its totals read as stale, later after a failure, and never while disconnected', async () => {
+    const { store } = sqliteStore();
+    expect(repeatDue(store, 0)).toBe(Infinity);
+    setupConnected(store, { connectTime: NOW });
+    // Without any totals, a new connection's first scan waits a little.
+    expect(repeatDue(store, 0)).toBe(NOW + SCAN_CONNECTED_MS);
+    expect(repeatDue(store, NOW)).toBe(NOW + SCAN_REPEAT_MS);
+    // A second try after a failed one still comes before the signal.
+    expect(SCAN_REPEAT_MS + SCAN_RETRY_MS).toBeLessThan(SCAN_STALE_SIGNAL_MS);
+    startScan(store, NOW + SCAN_REPEAT_MS);
+    const refused = provider([new RpcError(Code.FAILED_PRECONDITION, 'CONNECTION_INVALID', 'Synthetic.')]).dropbox;
+    await runScan(store, refused, () => NOW + SCAN_REPEAT_MS);
+    expect(repeatDue(store, NOW)).toBe(NOW + SCAN_REPEAT_MS + SCAN_RETRY_MS);
   });
 });
 

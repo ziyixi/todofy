@@ -253,6 +253,7 @@ describe('Mailsort Model Router calls', () => {
         ),
       'infrastructure',
       'codex_unavailable',
+      { reason: 'MODEL_MAINTENANCE', rpcCode: 14, httpStatus: 503 },
     ],
     [
       () =>
@@ -275,6 +276,7 @@ describe('Mailsort Model Router calls', () => {
         ),
       'configuration',
       'codex_auth',
+      { reason: 'MODEL_AUTH', rpcCode: 16, httpStatus: 401 },
     ],
     [
       () =>
@@ -297,20 +299,30 @@ describe('Mailsort Model Router calls', () => {
         ),
       'configuration',
       'codex_not_allowed',
+      { reason: 'CALLER_NOT_CONFIGURED', rpcCode: 7, httpStatus: 403 },
     ],
-    [() => new Response('<html>synthetic gateway page</html>', { status: 502 }), 'infrastructure', 'codex_unavailable'],
+    [
+      () => new Response('<html>synthetic gateway page</html>', { status: 502 }),
+      'infrastructure',
+      'codex_unavailable',
+      { reason: 'MODEL_UNAVAILABLE', rpcCode: 14, httpStatus: 502 },
+    ],
     [
       () => {
         throw new TypeError('synthetic network failure');
       },
       'infrastructure',
       'codex_unavailable',
+      { reason: 'MODEL_UNAVAILABLE', rpcCode: 14 },
     ],
   ] as const)(
     'classifies a Router refusal or transport failure (%#) without per-mail attempts',
-    async (answer, kind, code) => {
+    async (answer, kind, code, refusal) => {
       const router = { fetch: vi.fn(() => Promise.resolve().then(answer)) };
-      await expect(classifyEmails(router, 'codex', EMAILS, PROMPT)).rejects.toMatchObject({ kind, code });
+      const error = await classifyEmails(router, 'codex', EMAILS, PROMPT).catch((value: unknown) => value);
+      expect(error).toMatchObject({ kind, code });
+      // What the status names: exactly this, so a failure without an HTTP answer has no HTTP status.
+      expect((error as ClassificationError).refusal).toEqual(refusal);
     },
   );
 

@@ -6,6 +6,8 @@ observed state into the orphan branch `deploy-state` of this repository, so both
 can put them side by side ([CI/CD](../../docs/ci-cd.md#desired-and-observed-state)).
 
 - `state.py`: the job. It reads GitHub's own records only, never Cloudflare or the VPS.
+- `history.py`: the releases of the last two weeks, which `releases.json` alone would forget; `history-seed.json` is
+  where its first record started.
 - `desired.py` and `.github/workflows/deploy.yml`: what production should run ([Desired state](#desired-state)).
 - `rollout.py`: the VPS releases Deploy signed for the VPS release daemon, which pulls them ([The VPS rollout](#the-vps-rollout)).
 - `.github/workflows/deploy-state.yml`: runs it on `main` after each CI, private lane, reconcile, Infra apply and Infra
@@ -18,6 +20,7 @@ can put them side by side ([CI/CD](../../docs/ci-cd.md#desired-and-observed-stat
 | File | What |
 | --- | --- |
 | `releases.json` | Per release unit (each Worker release unit of the app manifests, `platform`, `codex-gateway`, `kv-store`): the source commit of its newest verified receipt (task `deploy:<unit>`, environment `production`), when it was verified, the run that verified it, and the Worker versions or the VPS release and image digests it verified; `unverified` when a newer receipt has no success status yet. `private`: the parent commit the newest settled run of the [private lane](../../docs/ci-cd.md#private-lane) worked on (its job `Private lane source <commit>`; the lane released every private change up to it, or found none), when it settled and its run; `unverified` (with `run_id`) for a newer lane run still running, deferred behind the private release lock or failed. Without a settled run among the lane's 6 newest that did not skip, the newest successful private release record stands in |
+| `history.json` | The releases of the last 15 days, by the `main` commit they were built from, newest first: when the commit was merged (`merged_at`) and when `main`'s CI finished it (`checked_at`), when each unit's release was verified (`units`) and, for one that failed first, at which attempt (`attempts`). `history.py` adds each release `releases.json` newly names and keeps the file's older ones; a private sub-unit goes by its opaque id. A release replaced before the next record is missing. Home's 发布 page draws its timeline from it |
 | `checks.json` | `main`'s newest CI run that succeeded or failed with each release unit's deploy job conclusion in it (`skipped`: that run did not release it; empty since CI releases nothing, and `desired.json` holds each unit's convergence), a newer CI run on `main` still running, the newest reconcile whose `Require resolved infrastructure drift` job decided after a comparison (a run whose comparison passed over a newer `main` found under its lock compared nothing and is passed over) (its `infrastructure` result, and as `comparison` whether the comparison job itself completed: a failed comparison reached no verdict), the newest successful Infra apply and the newest Infra auto apply run that succeeded or failed |
 | `variables.json` | Each variable of `config/github-variables.toml`: its live value (only a SHA-256 for a key) and `match` or `drift` |
 | `README.md` | What the branch is |
@@ -43,6 +46,13 @@ The commit goes through the Git Data API with the workflow's own token (`content
 starts no workflow for a push made with that token, so a record never starts CI or itself. Nothing else writes the
 branch, and `main` never changes: its protection requires a green `CI gate` for every commit, which a record could not
 have without running CI.
+
+## Settings that waited for a release
+
+A setting in a new format is published only once the version in production can read it
+([Settings](../../docs/ci-cd.md#settings)). `state.py --github-output` compares the version each setting's reader runs
+with the one the branch named before (`SETTINGS_WORKFLOWS`), and the job `Publish the settings that waited for a
+release` starts the workflows of those that changed. They write nothing when nothing waits.
 
 ## Output
 
@@ -124,7 +134,8 @@ every Deploy release reads what to run.
     while they are missing), and `platform` also `platform_gitlink`, the private commit its source pins, for the
     observer access and tunnel secret that precede it. Deploy signs the release and puts it on `rollout.json`
     ([The VPS rollout](#the-vps-rollout)), then runs `deploy-vps` from the workflow's `main` revision with the
-    recorded `<unit>_source` as `source-sha` and the pinned digests, one VPS release at a time.
+    recorded `<unit>_source` as `source-sha` and the pinned digests, one VPS release at a time. `codex-gateway` and
+    `kv-store` are on no ledger: their jobs hand the release to Flux ([flux-release](../flux-release/README.md)).
     While `VPS_DEPLOY_ENABLED` (for `kv-store` also
     `KV_STORE_DEPLOY_ENABLED`) is not `true`, the record prints `DEPLOY_VPS_DISABLED <unit>` and releases nothing there.
   - The website gets only the flag: Deploy asks for a Website release unless one is queued or running.
@@ -140,6 +151,8 @@ every Deploy release reads what to run.
   `failed` (with `failures`, `failed_at`, `retry_at`) until 1, 2, 4 … hours after that start, at most a day (less 10
   minutes, so the hourly run retries), releases nothing and fails the Deploy run (`Fail while a release waits after its
   failure`); then it is due again (`DEPLOY_RELEASE_RETRY`). A newer desired commit or a successful release ends it.
+  Until then its output is `<unit>_deploy=failed`, not `false`, so the units whose Deploy jobs wait for it stay `due`
+  and are not released ahead of it, while every other unit goes on; a hold on the failed unit lets them go.
   An archive older than 7 days is gone:
   `DEPLOY_ARTIFACT_MISSING <unit>`, and the unit waits for its next change or a CI dispatch. Home also needs
   `dashboard_gitlink` (the private commit its source pins): while that is not released (`private_source.py pending`,
@@ -161,8 +174,8 @@ reads and prints the next record without writing it.
 
 ## The VPS rollout
 
-`rollout.json` holds, per VPS unit (`runtime` for the paired Newsletter engine and Platform runtime, `codex-gateway`,
-`kv-store`), the newest release Deploy authorized: its identity (the UUID tools/vps-release gives the source commit),
+`rollout.json` holds, per VPS unit the daemon releases (`runtime`, the paired Newsletter engine and Platform runtime),
+the newest release Deploy authorized: its identity (the UUID tools/vps-release gives the source commit),
 `source_sha`, `targets` (workload key to image digest), `issued_at`, the Deploy `run`, and `mac`. The VPS release daemon
 reads the file while it has no unfinished release (every `[rollout] poll_seconds` of `platform/intent.toml`) and creates
 each release it has not seen ([Convergence](../../platform/src/personal_cloud/deployment/README.md#convergence)), so it

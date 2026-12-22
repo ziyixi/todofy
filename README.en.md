@@ -16,7 +16,7 @@ flowchart TB
     Web["Web UI / PWA"]
     Mac["Tasks Native Mac App"]
     Ext["Chrome / Orion Extension"]
-    Agent["Claude / Duet · ChatGPT Dots"]
+    Agent["Personal assistant (replaceable: Claude Duet, ChatGPT Dot, ...)"]
   end
 
   subgraph Edge["Cloudflare Everyday Apps (Workers / DO / D1 / R2)"]
@@ -101,7 +101,7 @@ Key boundaries (full details in [docs/architecture.md](docs/architecture.md)):
    - **Browsing & monitoring**: [Recall](recall/README.md) captures browsing timelines, full-text search, and screenshots via Chrome and Orion extensions, moving hot blobs out of R2 only after confirmed Dropbox archiving. [Watch](watch/README.md) deterministically monitors pages, feeds, and JSON endpoints, storing evidence for review and sending prompt-injection-safe task notifications.
    - **Publishing & launcher**: [Website](website/README.md) exports a purely static personal site from Notion; [Links](links/README.md) runs a zero-write, anti-enumeration short link redirector and owner launcher.
 3. **AI agents ([Personal MCP](personal-mcp/README.md))**
-   - Managed OAuth MCP connects Claude (including Duet, the morning brief) and ChatGPT's Dots to Tasks, Mail, Recall, Watch, and work-continuation memory. Dedicated operations connections with separate Access audiences let Duet read and act on Home's operations inbox within policy guardrails.
+   - Managed OAuth MCP connects the personal assistant, which can be [changed at any time](personal-mcp/docs/assistant-switch.md) (today Claude's Duet), to Tasks, Mail, Recall, Watch, and work-continuation memory. Dedicated operations connections with separate Access audiences let it read and act on Home's operations inbox within policy guardrails.
 4. **Control plane, budgets & resilience**
    - [Home](dashboard/README.md) polls app Ops entrypoints, Cloudflare usage, GitHub Actions, credential vault fingerprints, and synthetic mail canaries, gating sensitive actions behind WebAuthn passkeys. [Fleet](fleet/README.md) renders read-only VPS/k3s health and release provenance. [Model Router](model-router/README.md) and [Storage](storage/README.md) centralize inference accounting and off-account backups/drills.
 
@@ -145,7 +145,7 @@ All public applications declared via `<app>/app.toml` (see [docs/service-catalog
 | `infra/` | OpenTofu declarations for Cloudflare Access, D1, R2, and Tunnels with encrypted remote state | [infra/README.md](infra/README.md) |
 | `config/` | Public cloud profile (`cloud.toml`) and generated resource IDs (`resources.toml`); no secrets | [config/cloud.toml](config/cloud.toml) |
 | `tools/` | Bazel macros, service-catalog and config generators, `new_app.py`, machine-checked rules, and restore drills | [rules.toml](tools/rules/rules.toml) · [Bazel](docs/bazel.md) |
-| `docs/` | Architecture, CI/CD, dependency policy, daily doc upkeep, rebuild guide, and history archives | [Docs guide](docs/README.md) |
+| `docs/` | Architecture, CI/CD, dependency policy, weekly doc upkeep, rebuild guide, and history archives | [Docs guide](docs/README.md) |
 | `handoff/` | Per-branch handoffs and open post-release follow-ups (`HANDOFF.md` documents the lifecycle) | [HANDOFF.md](HANDOFF.md) |
 | `private/` | Private submodule mounted as `@private` (reuses parent toolchains/locks; public builds need no init) | [private/AGENTS.md](private/AGENTS.md) |
 
@@ -203,7 +203,7 @@ For local Worker execution, use local bindings, `--local` D1, and each app's `.d
 
 1. **Read first**: Start at the [AGENTS.md](AGENTS.md) index to locate the target app's `AGENTS.md`/`README.md`, then read [HANDOFF.md](HANDOFF.md) and relevant `handoff/*.md` files.
    - Multi-agent note: Codex and Antigravity read `AGENTS.md`; Claude Code reads the sibling `CLAUDE.md` (`@AGENTS.md`). Rules live only in `AGENTS.md`.
-2. **Branch & handoff**: Create a branch with a generic `handoff/<slug>.md` recording work done, remaining checks, and evidence. Update affected docs alongside code (the daily [docs/doc-upkeep.md](docs/doc-upkeep.md) run only catches drift).
+2. **Branch & handoff**: Create a branch with a generic `handoff/<slug>.md` recording work done, remaining checks, and evidence. Update affected docs alongside code (the weekly [docs/doc-upkeep.md](docs/doc-upkeep.md) run only catches drift).
 3. **Check locally**: Run the affected Bazel checks. Every machine-enforced failure names its rule ID (e.g. `rule SIZE`, `rule DOCS`, `rule UI-KIT`), whose fix command lives in [tools/rules/rules.toml](tools/rules/rules.toml).
 4. **PR, merge & automatic release**: Push early to run `CI gate` (branch CI never deploys), and archive `handoff/<slug>.md` into `docs/history/handoff/` in the final commit before merging. On `main`, `CI and deploy` builds only the units the Bazel graph marks affected, the `Deploy` workflow releases them from the desired state, and same-SHA `Personal cloud reconcile` verifies live state ([docs/ci-cd.md](docs/ci-cd.md)).
 

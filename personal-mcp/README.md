@@ -19,14 +19,25 @@ bazel build //personal-mcp
 - 关系图：经私有应用的 `GraphQueryApi`（`graph.query.v1`）只读一张由公开文件自动搭起的事物与关系图：按名称或标识找
   事物、列它的关系、找两件事物之间的连接路径、列近期新进图的关系；回答里的名称、引文和网址都是来源数据。
 - 关系图审阅：经同一私有应用的 `GraphReviewApi`（`graph.review.v1`）列出每日审阅包、分页读取、留下逐条结论
-  （第一条生效）；图的作业取回结论后拒掉不成立的关系、转正官方来源的候选。只供定时审阅任务和 owner 要求的审阅使用。
+  （第一条生效），包括当天的新关系和图得出的洞察；图的作业取回结论后拒掉不成立的关系、撤下不成立的洞察、
+  转正官方来源的候选。只供定时审阅任务和 owner 要求的审阅使用。
 - Newsletter：`newsletter_today` 读最新一期的标题和每题一句话；owner 亲口说的选题反馈经 `newsletter_feedback_add`、
-  `newsletter_feedback_remove` 记下，Newsletter 下次选题前当作读者偏好读取。
+  `newsletter_feedback_remove` 记下，Newsletter 下次选题前当作读者偏好读取。它发刊前另读今天起八天内带时间或截止日的
+  任务，发出后交回已提醒过的事项，`day_brief` 当天把它们标成 `in_newsletter`，两边不重复。
 - 定时运行报告：无人值守的定时运行（每周的依赖升级、规范巡检、CI 健康检查、分支和 PR 清理，每月的安全复查）改了东西时用 `run_report` 留一句话，由 `day_brief` 转给晨报。
+- 定时任务登记：助理自己的定时任务报开始、报做完（`schedule_*`），登记库按钟点算出哪次没跑，由下一个开始的任务补跑；
+  不管 Claude 项目的定时任务、GitHub 工作流和各应用自己的定时。
+- 约定：owner 定过的偏好、决定和在办的事只存一份（`agreement*`），每次改动留版本，每个定时任务开始时拿到。两样都见
+  [助理的记录](docs/assistant-records.md)。
+- 交账：助理把财务应用里最近的流水和净资产经 `LedgerFeed`（`money.feed.v1`）交给「钱的流向」（`ledger_replace_days`、
+  `ledger_replace_net_worth`）。只写不读，MCP 自己不留；对不上来源总数的整批不收。
 - 每日简报：`day_brief` 一次读完今天的任务、要处理的邮件、服务提醒数和周期提醒，带 speak 级别，供助理晨报和轻读。
 
-具体工具与权限以目录及 [Plugin skill](plugin/skills/personal-cloud/SKILL.md)、[Claude skill](claude/skills/personal-cloud/SKILL.md)
-为准：两份内容完全相同，一起改（保持 `EVENTS_FROZEN = "true"` 纯定时轮询模式，不启用 Webhook 推送）。业务写入需要 owner 指令或明确
+- 换助理：任何一家的助理都能接手。`assistant_setup` 把技能、任务和步骤交给新助理，`assistant_check` 说还差什么，
+  `assistant_take_over` 由主人一句话生效，之后原来那位的定时任务会自己停下。见[换一位助理](docs/assistant-switch.md)。
+
+具体工具与权限以目录及 [skill](plugin/skills/personal-cloud/SKILL.md) 为准，只有这一份（保持 `EVENTS_FROZEN = "true"`
+纯定时轮询模式，不启用 Webhook 推送）。业务写入需要 owner 指令或明确
 授权的持续职责；日期、承诺、完成、删除由 owner 决定。不确定写入沿用原 request ID 和内容，不盲目再做一次。
 
 ## 订阅和继续工作
@@ -52,9 +63,9 @@ DO Alarm 只轮询有订阅的来源，冻结投递内容并保留原有有界�
 期间事件来源和 Work 的 Watch 动态改为每 15 分钟检查一次（有积压时照常续读到追上），变化稍后送达、不丢，工具调用和回调投递照常。正常发布走 main Actions（分支通过 `CI gate` 后按[合并绿色分支](../docs/ci-cd.md#merging-a-green-branch)合入），在来源入口就绪后发布。扩展工具目录
 后刷新现有私人插件，保留 App/OAuth 身份。连接路径与实际验收分别见：
 
-- [连接](docs/connection.md)、[验收](docs/verification.md)
+- [连接](docs/connection.md)、[助理的记录](docs/assistant-records.md)、[换一位助理](docs/assistant-switch.md)、[验收](docs/verification.md)
 - [备份与恢复](docs/backup.md)、[协作规则](AGENTS.md)
 - [根构建/依赖](../docs/bazel.md)、[CI/CD](../docs/ci-cd.md)
 
 测试使用真实 workerd/SQLite 和本地签名回调，只含合成数据。构建、类型与测试脚本委托 Bazel；交互式本地开发不
-连接生产。一次投递或本地 fixture 不能代替真实 Dots 的继续工作证据。
+连接生产。一次投递或本地 fixture 不能代替助理真的接着做的证据。

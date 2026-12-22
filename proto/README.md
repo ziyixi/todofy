@@ -329,9 +329,9 @@ is the one source of a contract's validation:
   the reader does not know the discriminator's value, and an `open` allowed list (codes that may grow within the
   major version, ops-v1's `reason` and `waiting_code`) accepts any value of the field's format. A closed enum and
   `non_null` hold on a lenient read too. A consumer that passes on what it read writes with
-  `toWire(..., { lenient: true })` (`to_wire(..., lenient=True)`); it cannot pass on a `non_null` enum whose newer
-  value it did not know (that value has no wire name in its build), which is why a contract whose consumers pass
-  messages on closes such an enum;
+  `toWire(..., { lenient: true })` (`to_wire(..., lenient=True)`), or reads and writes at once with `conformWire`, which
+  checks the rules once; it cannot pass on a `non_null` enum whose newer value it did not know (that value has no wire
+  name in its build), which is why a contract whose consumers pass messages on closes such an enum;
 - producers read bounds from the descriptors instead of copying them (`fieldRules(field).maxItems`,
   `field_rules(cls, name).max_items`);
 - `tools/wire_rules.py` refuses at generation a rule that cannot mean anything where it is written (an unknown

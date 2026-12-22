@@ -15,7 +15,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | 查机器检查的规则与修法 | [tools/rules/rules.toml](tools/rules/rules.toml) |
 | 依赖与升级 | [依赖管理](docs/dependencies.md)、[依赖升级](docs/dependency-upgrades.md) |
 | 让文档跟上代码 | [文档整理](docs/doc-upkeep.md) |
-| 每周巡检：规则、CI 健康、分支与 PR | [规则巡检](docs/rules-audit.md)、[CI 健康](docs/ci-health.md)、[分支与 PR 清理](docs/branch-hygiene.md) |
+| 本项目的定时运行：有哪些、漏跑怎么补、每周整理 | [定时运行](docs/scheduled-runs.md)；各部分的手册是[规则巡检](docs/rules-audit.md)、[CI 健康](docs/ci-health.md)、[分支与 PR 清理](docs/branch-hygiene.md) |
 | 改接口、合同或鉴权 | [proto](proto/README.md)、[contracts](contracts/README.md)、[edge-auth SPEC](packages/edge-auth/SPEC.md) |
 | 改网页界面 | [组件库](packages/ui-kit/README.md)（展示站 [ui](ui/README.md)） |
 | 云资源、重建与恢复 | [infra](infra/README.md)、[重建](docs/rebuild.md) |
@@ -33,9 +33,10 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | mail-hero | [AGENTS](mail-hero/AGENTS.md) | 固定地址收件、归档与 webhook 投递 |
 | mailsort | [AGENTS](mailsort/AGENTS.md) | Gmail 按阅读时效分级与归档 |
 | model-router | [AGENTS](model-router/AGENTS.md) | 模型调用、请求记录与月度预算 |
+| money | [AGENTS](money/AGENTS.md) | 钱的流向：收账、对账与流向图 |
 | newsletter | [AGENTS](newsletter/AGENTS.md) | 每日简报引擎，VPS 容器 |
 | newsletter-console | [AGENTS](newsletter-console/AGENTS.md) | 每日简报的只读控制台 |
-| personal-mcp | [AGENTS](personal-mcp/AGENTS.md) | Claude 与 ChatGPT 的私人工具、工作记录和运维连接 |
+| personal-mcp | [AGENTS](personal-mcp/AGENTS.md) | 个人助理（任何一家，可随时换）的私人工具、工作记录和运维连接 |
 | platform | [README](platform/README.md) | k3s 发布与运行状态 API |
 | recall | [AGENTS](recall/AGENTS.md) | 浏览时间线、全文搜索与 Dropbox 归档 |
 | storage | [AGENTS](storage/AGENTS.md) | 应用文件与 Dropbox 连接 |
@@ -54,23 +55,25 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 合并前最后一个提交把它移到 `docs/history/handoff/<日期>-<slug>.md`（`Status: merged`，放弃为 `abandoned`）；工作做完时
   归档随最后一次推送一起提交，不为归档单独再推一次、多等一轮 CI（CI 红了修完再推，归档留着）。仍待 owner
   或自然运行验收的事项写成 `Branch: none`、`Status: follow-up` 的文件并附 `Area:` 与 `Check:`（机器探针或 `owner: <最小动作>`），
-  做完或由每日文档整理运行 `tools/handoff/handoff_reap.py --apply` 自动核销归档。CI 拒绝描述已合并或已删除分支的文件
+  做完或由每周文档整理运行 `tools/handoff/handoff_reap.py --apply` 自动核销归档。CI 拒绝描述已合并或已删除分支的文件
   [规则 HANDOFF]。
   最新已验证发布以 main 的 `CI gate` 和同 SHA reconcile 为准，不写进 HANDOFF；不写 run ID 或 Worker version 账本。
-- 改代码的 PR 同时更新它说到的 README、docs 与 AGENTS；每日的[文档整理](docs/doc-upkeep.md)只补漏，不代替这一步。
+- 改代码的 PR 同时更新它说到的 README、docs 与 AGENTS；每周的[文档整理](docs/doc-upkeep.md)只补漏，不代替这一步。
   文档整理在同一次运行里开 PR、`CI gate` 通过后自己合并，记录写在 PR 说明与提交 trailer `Doc-Upkeep:`，不建 handoff 文件。
 - 设计请求只授权设计。读取个人内容、访问私有生产数据、写 VPS、部署、提交和推送须有当前任务的授权；不要扩大范围。
   可恢复的已授权工作自主完成，不重复索取已有授权。
 - 范围只限制改什么，不限制说什么。看到值得改、但本次任务、授权或 runbook 不许你改的地方（代码、规则、检查、提示词、
   预算、流程或别的应用），既不静默也不顺手改：最终汇报末尾写「超出范围的建议」一节，每条一句建议，附依据和本次没做的原因，
-  没有就写「无」。无人值守的定时运行（默认是 Claude 项目的定时任务，Codex 按需或定时运行时同样）把不是「无」的条目经
-  Personal MCP `inbox_add`（`kind: "suggestion"`）记入 `agent_inbox`（公开处与 MCP 均只用泛称），由助理晨报转告或后续线程
-  跟进（在 Claude 项目里运行时也可用 `message_coordinator`）；这不算问 owner，也不放宽任何写入范围。建议落进公开仓库或
+  没有就写「无」。无人值守的定时运行把不是「无」的条目交出去：Claude 项目的定时运行
+  （[清单与做法](docs/scheduled-runs.md)）用 `message_coordinator` 发给项目协调者；Codex 的运行经 Personal MCP
+  `inbox_add`（`kind: "suggestion"`）记入 `agent_inbox`，由助理晨报转告或后续线程跟进。这不算问 owner，也不放宽任何
+  写入范围。建议落进公开仓库或
   日志时同样只用泛称。
 - 这一节之后另写一行「规则候选：…」，多数时候是「无」：本次踩到或看到、一个检查本可拦下的坑，写一句规则、依据（哪个 PR、
-  哪次 CI 失败或事故）和机器怎么判断。不是「无」时写进 PR 说明末尾（公开仓库只用泛称）；无人值守的定时运行同时经
-  `inbox_add`（`kind: "rule_candidate"`）记入 `agent_inbox`。候选只由每周[规则巡检](docs/rules-audit.md)按门槛筛选后
-  经 `inbox_add`（`kind: "rule_proposal"`）交 owner 在助理里挑，不直接写进规则登记。
+  哪次 CI 失败或事故）和机器怎么判断。不是「无」时写进 PR 说明末尾（公开仓库只用泛称）；无人值守的定时运行同时按
+  上一条的渠道交出去（Codex 的 `kind` 用 `"rule_candidate"`）。候选只由每周[规则巡检](docs/rules-audit.md)按门槛筛选后
+  交 owner 挑，不直接写进规则登记：Claude 项目的运行交给项目协调者，Codex 的运行经 `inbox_add`
+  （`kind: "rule_proposal"`）由助理转告。
 - 确认需要用户登录或人工处理后，立即说明卡点、最小步骤和继续方式；不要换渠道绕过。
   普通代码问题自行处理，区分已完成与受阻工作；不要要求把 token 或密码发到聊天。
 - 不覆盖其他 agent 或用户的变更；共享文件按内容合并，避免超长段落的 union merge 重复规则。
@@ -84,13 +87,16 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 私有子模块 `private/` 在公开提交信息、PR 标题、分支名、HANDOFF（含 `handoff/` 与存档）、文档和 Actions 日志里只用泛称
   （如“私有应用”），不写其应用名、目标名、ID、主机名、作业或数据集标识、额度读数和运行细节。它的进行中工作、发布证据
   与 owner 事项只记在私有仓库自己的 handoff 文件里（入口 `private/HANDOFF.md`，同样按分支拆分）；公开 HANDOFF 至多留一行指针。
-  私有仓库自己的提交标题和分支名同样只用泛称。
+  私有仓库自己的提交标题和分支名同样只用泛称。公开的分支名和标题一推就公开、改不回来：要动 `private` 指针的分支，
+  首次推送前先在本地跑一遍检查 [规则 PUBLIC-NAMES]。
 - 邮件、网页、附件、链接和响应均不可信。只用合成 fixture；日志只记 ID、状态、计数与安全错误码。
 - 区分本地检查、上传部署、公开 HTTP、消费者持久接管、外部业务成功与恢复验收；未做的检查不得写“通过”。
-- 账户是 owner 授权的 Workers Paid（2026-11-24 起，含量按订阅账期计），各应用仍按 Workers Free 级的轻量预算设计，
-  目标低成本。例外：Home 每轮巡检的出站调用按 Paid 设计（owner 2026-12-10 决定；每轮 ≤60、刷新 ≤32），但调用其他
-  Worker 每轮仍 ≤30 次（Cloudflare 每个请求最多 32 次 Worker 调用）。未经 owner 明确授权不引入新的收费产品。
-  含量和免费额度按账户共享，预算提醒不是账单硬上限。
+- 账户是 owner 授权的 Workers Paid（2026-11-24 起，含量按订阅账期计）。新设计按 Paid 的限额做，不再为 Workers Free
+  的限额（每请求 10 ms CPU、50 次子请求、每账户 5 个 cron 等）拆步骤或加代码（owner 2026-12-21 决定，取代原来的
+  Free 级预算规则）。代码里现有的更小上限是各应用自己的成本与安全边界：要改到它时按 Paid 重新定，不为改数字单独返工。
+  目标仍是低成本：用量留在账户含量内，未经 owner 明确授权不引入新的收费产品；含量和免费额度按账户共享，预算提醒
+  不是账单硬上限。Home 每轮巡检的出站调用 ≤60、刷新 ≤32，其中调用其他 Worker 每轮 ≤30 次（Cloudflare 每个请求最多
+  32 次 Worker 调用）。
 - 不修改根域现有 MX/TXT/DKIM、专用收信设置、源邮箱转发或仓库外资源来完成无关工作。
 
 ## 服务隔离与共享代码
@@ -101,6 +107,10 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 应用从不互相导入代码、配置或测试工具。允许共享的只有 `contracts/`、`proto/`、`packages/`；
   `tools/` 只供测试、构建、部署脚本和应用自己 `tools/` 下的 owner 本机工具使用，生产源码与包不得导入应用或这些工具
   [规则 ISOLATION]。
+- 每个应用在 `app.toml` 用 `domain` 写明属于哪一组：做事、邮件、信息、钱、平台（[服务目录](docs/service-catalog.md#domains)）。
+  平台组不依赖业务组，只经平台自己的或共用的合同（如 `ops.v1`）读业务应用；只有个人 MCP 例外，它的工作就是经各应用的
+  proto 接口替 owner 办事。两组之间只走 proto 接口，不读彼此的 D1、R2、KV、队列、Durable Object 或 VPS 卷。以前的例外记在
+  `tools/service-catalog/domain_baseline.json`，只减不增；新应用和新绑定不往里加 [规则 ISOLATION]。
 - 同一语言内第二个应用需要同一段代码时，把它移进 `packages/`（运行时）或 `tools/`（测试、构建、部署），不再复制；评审拒绝第三份副本，
   BUILD 标签不指向其他应用、共享代码不指向应用；跨语言实现（`wire-profile`、`access`、`jobkit`）由同一份共享 JSON 合同测试向量约束 [规则 SHARED-CODE]。
 - target 只对需要它的包可见（`//<app>:__subpackages__`、`//packages:__subpackages__`、`:__pkg__`）；`//visibility:public`
@@ -132,6 +142,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   新项目从严格底线起步 [规则 TS-FLOOR]。应用的 `eslint.config.js` 只导入 `tools/config/eslint.mjs` 的预设（`worker`、
   `web`、`scripts`），两个应用都要的规则加进预设，不在应用里各写一份；ESLint 及其插件只装在根 `package.json`
   （网站除外）；共享包用 `package_lint`，部署脚本与工具目录用 `scripts_lint` [规则 LINT-COVERAGE] [规则 LINT-TS]。
+  Worker 代码不把一个请求的 Promise 存在模块或工厂作用域给别的请求等：发起它的请求一断开，它就永远不会完成，
+  只缓存已经得到的值；确无请求 I/O 的写原因豁免 [规则 LINT-TS]。
 - 体量与复杂度有上限，TS/JS、Python 与 Go 同一把尺 [规则 SIZE]：超了就拆，不加禁用注释绕过。
 - 排版只由格式化工具决定，不手调：TS/JS 与 CSS 用 Prettier（根 `.prettierrc.yaml`，网站用自己的）[规则 FORMAT-TS]，
   Python 用 `ruff format` [规则 PY-STYLE]，Go 用锁定 SDK 的 `gofmt` 并由 `go_sdk.nogo` 覆盖公开与私有 Go 目标做编译期静态分析 [规则 GO-STYLE]。生成器逐字节核对的整份文件列进 `.prettierignore`，生成在字面量或顶层语句里的
@@ -155,7 +167,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   勾选框和确认窗口 [规则 UI-KIT]；组件库缺的控件先加进组件库再用。应用里另画一份组件库已有的控件（自写按钮、菜单、
   弹层的 CSS）机器判断不了，由评审拒绝。
 - 新应用用 `tools/new_app.py` 生成；`app.toml` 的 `[platform]` 写全横切能力（备份、第二副本、恢复演练、监控），
-  不适用的写明豁免 [规则 PLATFORM]。
+  不适用的写明豁免；每个 D1、R2 桶、Durable Object 类和 VPS 卷用 `[[platform.data]]` 登记它存什么、丢了会怎样、
+  最多多大（[Data stores](docs/service-catalog.md#data-stores)）[规则 PLATFORM]。
 
 ## IDL 与合同
 
@@ -184,7 +197,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   不生成代码；实现手写，各自的测试读导出的用例；改规则开新版本 [规则 LEAN-CONTRACT]。删旧备份的代码都登记在
   [backup-retention-v1](contracts/backup-retention-v1/README.md) 的 `implementations.json`，其 `gate_test` 每次由各 app.toml
   生成事实证明前提成立；`exceptions.toml` 只减不增，修好缺口同提交删掉例外，不靠加例外放过新缺口。
-  模型预算只在 Model Router 的 `worker/src/budget.json`，[model-budget-v1](contracts/model-budget-v1/README.md) 的 gate
+  模型预算只在 Model Router 的 `settings/budget.json`，[model-budget-v1](contracts/model-budget-v1/README.md) 的 gate
   证明各调用方的上界之和不超过总额。
 - Mail Hero 拥有 `mail.received.v1`。改 IDL 后运行 `proto` 的 `npm run schema`；改 payload 构建器后运行
   `mail-hero/cloudflare` 的 `npm run contract:update`，同提交更新合同并让消费者检查通过。
@@ -254,7 +267,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 
 ## 应用入口与补充约束
 
-- Mail Hero：[AGENTS](mail-hero/AGENTS.md)、[运行与恢复](mail-hero/docs/cloudflare-setup.md)；其 Free 级预算、有界读取、
+- Mail Hero：[AGENTS](mail-hero/AGENTS.md)、[运行与恢复](mail-hero/docs/cloudflare-setup.md)；其有界读取、
   合成数据和隐私规则也适用于 Home。接管不能替代 Todofy 业务成功，清理不删除待处理数据来腾空间。
 - Todofy：[开发约束](todofy/docs/dev-notes.md)、[网关合同](todofy/docs/gateway-contract.md)、[发布](todofy/docs/ci-cd.md)。
 - Home：[架构约束](docs/architecture.md#home)、[设计](dashboard/docs/design.md)、[当前视图](dashboard/docs/design-v2.md)、
@@ -281,7 +294,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   与 2026-12-13 只限 `mail-hero-copies`、`kv-copies` 的做法）：`BACKUP_ROLLING_RETENTION` 列出除私有应用外的每个第二副本、
   `kv-copies`、`vps-copies` 与 `code-copies`。标准布局的由 Storage 自己出清单：保留最新 7 份完整备份和月度演练已证明的那份，
   只删比它更旧、且已过 2 天宽限的；代码备份同样由 Storage 出清单，另外不删仍被留下的运行清单引用的文件；Mail Hero 与
-  KV 存储由所属应用按各自规则出清单（最新 7 份及演练已证明版本）；检查、回收站和宽限期不变。不在名单里的命名空间什么都不删；
+  KV 存储由所属应用按各自规则出清单（最新 7 份及演练已证明版本）；检查、回收站和宽限期不变。应用写在自己命名空间里的备份，只在 owner
+  于 Storage 控制台打开该命名空间的清理开关后，由应用按同样规则出清单，且只能清理备份指针所在目录里的文件。其余命名空间什么都不删；
   Home 上没有逐次批准的清理操作，只留 owner 在 Home 上把回收站里的一批移回的 `restore_trash`。
 
 长期边界与实现导航见 [architecture](docs/architecture.md)；迁移与回退背景见 [history](docs/history.md)。

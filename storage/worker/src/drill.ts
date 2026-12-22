@@ -684,6 +684,10 @@ async function load(state: DrillState, job: DrillJob, deps: DrillDeps, now: numb
       retry(job, now);
       return;
     }
+    // `next` is stored when a step ends: one cut off with the object (a release) left rows of the parts it repeats.
+    const repeated = parts.slice(job.next, job.next + STEP_PARTS).map((part) => part.table);
+    for (const table of new Set(repeated))
+      if (table !== CHECK_ONLY) await trim(deps.scratch, parts.slice(0, job.next), table);
     let bytes = 0;
     for (let taken = 0; taken < STEP_PARTS; taken += 1) {
       const part = parts[job.next];

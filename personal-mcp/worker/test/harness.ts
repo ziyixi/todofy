@@ -15,7 +15,7 @@ export function uuid(value: number) {
   return `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
 }
 
-export function createTestWorkStorage(): WorkStorage {
+export function createTestWorkStorage(): WorkStorage & Pick<DurableObjectStorage, 'kv'> {
   const database = new DatabaseSync(':memory:');
   databases.push(database);
   const sql = {
@@ -31,9 +31,16 @@ export function createTestWorkStorage(): WorkStorage {
       return { toArray: () => rows };
     },
   } as unknown as SqlStorage;
+  // KV as the newsletter's notes use it; unlike the real one it does not roll back with a transaction.
+  const entries = new Map<string, unknown>();
+  const kv = {
+    get: (key: string) => structuredClone(entries.get(key)),
+    put: (key: string, value: unknown) => void entries.set(key, structuredClone(value)),
+  } as unknown as SyncKvStorage;
   let transaction = 0;
   return {
     sql,
+    kv,
     transactionSync<T>(action: () => T): T {
       const savepoint = `work_test_${String(++transaction)}`;
       database.exec(`SAVEPOINT ${savepoint}`);
@@ -55,7 +62,12 @@ export type ToolCallResponse = {
   error?: { code: number; message: string };
 };
 
-export function createToolCaller(name: string, register: (server: McpServer) => void) {
+/** Calls the tools `register` lists; `client` is the name the caller's client gives itself, null for none. */
+export function createToolCaller(
+  name: string,
+  register: (server: McpServer) => void,
+  client: string | null = 'synthetic',
+) {
   const handler = createMcpHandler(
     () => {
       const server = new McpServer({ name, version: '1.0.0' }, { capabilities: { tools: {} } });
@@ -86,7 +98,7 @@ export function createToolCaller(name: string, register: (server: McpServer) => 
             _meta: {
               'io.modelcontextprotocol/protocolVersion': '2026-07-28',
               'io.modelcontextprotocol/clientCapabilities': {},
-              'io.modelcontextprotocol/clientInfo': { name: 'synthetic', version: '1' },
+              ...(client === null ? {} : { 'io.modelcontextprotocol/clientInfo': { name: client, version: '1' } }),
             },
           },
         }),

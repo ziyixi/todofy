@@ -7,9 +7,12 @@ identity check, the Access probe, an app's own probe, the provider identities), 
 `rollback`: the noted Workers, the last deployed first, go back to their previous versions through `wrangler rollback`,
 and each is read again until that version serves 100%. A Worker is left on the new version when this release migrated
 its D1 database (the old code may not read the new schema, so it is fixed forward), when it served no single version
-before (a first deploy, or a split deployment) or when Cloudflare refuses the rollback (a Durable Object class
-change); every Worker deployed before it then stays too, since the deploy order is the order the Workers may depend
-on each other. A Worker that still serves its previous version (its deploy never went through) needs nothing.
+before (a first deploy, or a split deployment), when its previous version was deployed with an owner's switch that
+allows more than the GitHub variable does now (a version keeps the variables it was deployed with, so going back would
+end the owner's pause) or when Cloudflare refuses the rollback (a Durable Object class change); every Worker deployed
+before it then stays too, since the deploy order is the order the Workers may depend on each other. A Worker that
+still serves its previous version (its deploy never went through) needs nothing; Cloudflare can keep answering with
+that version for a while after a deploy that did go through, so only the same answer after every wait counts.
 
 Wrangler's answers name the token's account, so they are parsed and never printed; only version ids, Worker names and
 fixed codes are: WORKER_PREVIOUS, WORKER_ROLLED_BACK, WORKER_ROLLBACK_SKIPPED, WORKER_ROLLBACK_FAILED and
@@ -20,23 +23,40 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 WORKER = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 VERSION = re.compile(r"[a-zA-Z0-9-]{1,64}")
 DIRECTORY = re.compile(r"[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)*")
 CONFIG = re.compile(r"(?:\.\./)?(?:[a-z0-9][a-z0-9-]*/)*wrangler\.toml")
-# Cloudflare can still answer with the version it served before for a few seconds (tools/deploy-probes/production.sh).
+# Cloudflare can still answer with the version it served before a deploy or a rollback, for a few seconds or, once, in
+# turn with the new one for more than 30 s (tools/deploy-probes/production.sh).
 WAITS = (5, 10, 15, 30, 30)
 MESSAGE = "Automatic rollback: a check after the release failed"
+# The owner's switches (GitHub variables <APP>_<name> that the deploy wrappers inject), each value from the one that
+# stops the most to the one that allows the most. Home's registration window is an instant, or `closed` (allowance).
+WINDOW = "PASSKEY_REGISTRATION_UNTIL"
+SWITCHES = {
+    "CANARY_ENABLED": ("false", "true"),
+    "FORCE_SEND_PAUSED": ("true", "false"),
+    "MAINTENANCE_MODE": ("true", "false"),
+    "MODE": ("off", "shadow", "live"),
+    "NATIVE_BACKUP_ENABLED": ("false", "true"),
+    "PASSKEY_RECOVERY": ("off", "reset"),
+    "PROCESSING_PAUSED": ("true", "false"),
+    WINDOW: ("closed",),
+}
 
 Run = Callable[[Sequence[str], Path], str | None]
+Sleep = Callable[[float], None]
 
 
 class RollbackError(Exception):
@@ -101,6 +121,51 @@ def serving(cwd: Path, config: str, run: Run = run_wrangler) -> str:
     return serving_version(run(["deployments", "status", "--json", "--config", config], cwd))
 
 
+def settled[T](read: Callable[[], T], sleep: Sleep) -> T:
+    """The first truthy answer of `read`, asked again after each of WAITS; its last answer when none is."""
+    for wait in WAITS:
+        if answer := read():
+            return answer
+        sleep(wait)
+    return read()
+
+
+def plain_vars(answer: str | None) -> dict[str, str]:
+    """The plain-text variables of a `wrangler versions view --json` answer; none for anything else."""
+    try:
+        bindings = json.loads(answer or "")["resources"]["bindings"]
+        return {item["name"]: item["text"] for item in bindings if item["type"] == "plain_text"}
+    except (ValueError, KeyError, TypeError):
+        return {}
+
+
+def allowance(name: str, value: str) -> float:
+    """How much a switch's value allows: its place in SWITCHES, or for an open window the time it closes. Unset or empty
+    is the first place, an unknown value above the last."""
+    if name == WINDOW and value:
+        try:
+            closes = datetime.fromisoformat(value)
+            return closes.timestamp() if closes > datetime.now(UTC) else 0
+        except (ValueError, TypeError):
+            pass
+    known = SWITCHES[name]
+    return known.index(value) if value in known else len(known) if value else 0
+
+
+def ends_a_stop(released: Released, cwd: Path, run: Run, sleep: Sleep, variables: Mapping[str, str]) -> bool | None:
+    """Whether the previous version allows more than the owner's variables, which this release was deployed with; None
+    when it cannot be read. A Worker whose switches all allow the most now is not read."""
+    prefix = released.directory.split("/")[0].upper().replace("-", "_") + "_"
+    now = {name: allowance(name, variables[prefix + name]) for name in SWITCHES if prefix + name in variables}
+    if all(name != WINDOW and allowed >= len(SWITCHES[name]) - 1 for name, allowed in now.items()):
+        return False
+    view = ["versions", "view", released.previous, "--json", "--config", released.config]
+    before = settled(lambda: plain_vars(run(view, cwd)), sleep)
+    if not before:
+        return None
+    return any(name in before and allowance(name, before[name]) > allowed for name, allowed in now.items())
+
+
 def read_ledger(path: Path) -> list[Released]:
     """The Workers a release noted, in the order it deployed them; none when the file does not exist."""
     if not path.exists():
@@ -132,29 +197,39 @@ def note(ledger: Path, released: Released) -> str:
 
 
 def roll_back(
-    released: Released, root: Path, run: Run = run_wrangler, sleep: Callable[[float], None] = time.sleep
+    released: Released,
+    root: Path,
+    run: Run = run_wrangler,
+    sleep: Sleep = time.sleep,
+    variables: Mapping[str, str] = os.environ,
 ) -> str:
     """One Worker back on its previous version; the line the log gets."""
     cwd = root / released.directory
-    if released.previous and serving(cwd, released.config, run) == released.previous:
+    if released.previous and not settled(lambda: serving(cwd, released.config, run) != released.previous, sleep):
         return f"WORKER_ROLLBACK_SKIPPED {released.worker} reason=already_previous"
     if released.migrated:
         return f"WORKER_ROLLBACK_SKIPPED {released.worker} reason=d1_migrated"
     if not released.previous:
         return f"WORKER_ROLLBACK_SKIPPED {released.worker} reason=no_previous_version"
+    stop = ends_a_stop(released, cwd, run, sleep, variables)
+    if stop is None:
+        return f"WORKER_ROLLBACK_FAILED {released.worker} reason=previous_not_readable"
+    if stop:
+        return f"WORKER_ROLLBACK_SKIPPED {released.worker} reason=owner_stop"
     arguments = ["rollback", released.previous, "--message", MESSAGE, "--config", released.config]
     if run(arguments, cwd) is None:
         return f"WORKER_ROLLBACK_FAILED {released.worker} reason=rollback_refused"
-    for wait in (*WAITS, None):
-        if serving(cwd, released.config, run) == released.previous:
-            return f"WORKER_ROLLED_BACK {released.worker} version={released.previous}"
-        if wait is not None:
-            sleep(wait)
+    if settled(lambda: serving(cwd, released.config, run) == released.previous, sleep):
+        return f"WORKER_ROLLED_BACK {released.worker} version={released.previous}"
     return f"WORKER_ROLLBACK_FAILED {released.worker} reason=previous_not_serving"
 
 
 def roll_back_all(
-    ledger: Path, root: Path, run: Run = run_wrangler, sleep: Callable[[float], None] = time.sleep
+    ledger: Path,
+    root: Path,
+    run: Run = run_wrangler,
+    sleep: Sleep = time.sleep,
+    variables: Mapping[str, str] = os.environ,
 ) -> tuple[list[str], bool]:
     """Every noted Worker, the last deployed first, until one stays on its new version: the log lines, and whether
     no rollback failed (a Worker rightly left on its new version, and those deployed before it, are not failures)."""
@@ -164,7 +239,7 @@ def roll_back_all(
         if kept:
             lines.append(f"WORKER_ROLLBACK_SKIPPED {released.worker} reason=later_worker_kept")
             continue
-        line = roll_back(released, root, run, sleep)
+        line = roll_back(released, root, run, sleep, variables)
         # The Workers deployed before this one may go back only when this one is on its previous version.
         kept = not (line.startswith("WORKER_ROLLED_BACK ") or line.endswith(" reason=already_previous"))
         lines.append(line)

@@ -150,7 +150,7 @@ private struct GoalSupportRow: View {
     @State private var nextPage = ""
     @State private var error = ""
     @State private var title = ""
-    @State private var requestId = TasksConnection.requestId()
+    @State private var retried = RetriedWrite<ChildForm, TaskItem>()
     @State private var busy = false
     @State private var hover = false
 
@@ -316,22 +316,11 @@ private struct GoalSupportRow: View {
         busy = true
         defer { busy = false }
         do {
-            let step = try await app.api.createTask(.with {
-                $0.requestId = requestId
-                $0.taskId = requestId
-                $0.task = .with {
-                    $0.title = name
-                    $0.parentId = task.id
-                    $0.projectId = task.projectId
-                    $0.sectionId = task.sectionId
-                    $0.priority = 4
-                    $0.kind = "step"
-                    $0.durationMinutes = 30
-                }
-            })
-            steps = (steps ?? []) + [step]
+            let step = try await retried.write(ChildForm(title: name, kind: "step", minutes: 30), over: nil) { form, landed, requestId in
+                try await app.writeChild(form, under: task, over: landed, requestId: requestId)
+            }
+            steps = (steps ?? []).filter { $0.id != step.id } + [step]
             title = ""
-            requestId = TasksConnection.requestId()
             app.childAdded()
         } catch {
             self.error = describeError(error)

@@ -1079,7 +1079,7 @@ message Rule {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 128
   ];
-  // The codes of open items of the same source one of which must be present.
+  // The codes of open items of the same source one of which must be present (or one of explained_by_others).
   repeated string explained_by = 7 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field) = {
@@ -1092,6 +1092,9 @@ message Rule {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
   ];
+  // The open items of other sources one of which must be present (or one of explained_by): the same failure, reported by
+  // another app too.
+  repeated SignalRef explained_by_others = 9 [(common.wire.v1.field).max_items = 128];
 }
 
 // One of an item's runs as the agent reads it.
@@ -1530,6 +1533,38 @@ message ApprovedFix {
   ];
 }
 
+// An item's signal as Home last looked: a fix run judges by it, since the plan's words may describe an earlier cause or
+// one that is gone.
+message ItemSignal {
+  // The item's app.
+  string app = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Source"
+  ];
+  // The signal's code.
+  string code = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // When the item opened, or opened again.
+  string opened_at = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // Whether the signal was still there at Home's last look.
+  bool active = 4 [(google.api.field_behavior) = REQUIRED];
+  // When Home last saw it, at most an hour behind while it is still there.
+  string last_seen = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // What it says now; for one that is gone, what it said last and when it went (times.recovered).
+  Evidence evidence = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
 // One approved code change for a fix run.
 message FixAssignment {
   // The item.
@@ -1561,6 +1596,8 @@ message FixAssignment {
   optional string public_grant = 6 [(common.wire.v1.field).format = "FixGrant"];
   // Signed private-repository Ops-Fix-Grant token when the approved scope includes private/ paths; absent otherwise.
   optional string private_grant = 7 [(common.wire.v1.field).format = "FixGrant"];
+  // The item's signal now; absent from an older Home.
+  optional ItemSignal signal = 8;
 }
 
 // One item waiting for the owner that a fix run may only explain: Home may not approve its change itself (a guarded
@@ -1606,6 +1643,8 @@ message ExplainAssignment {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
   ];
+  // The item's signal now; absent from an older Home.
+  optional ItemSignal signal = 9;
 }
 
 // Output of ReadFixes.

@@ -61,6 +61,16 @@ option (common.wire.v1.formats) = {
   description: "Fixed configuration error code, never exception text."
 };
 option (common.wire.v1.formats) = {
+  name: "IssueDate"
+  pattern: "[0-9]{4}-[0-9]{2}-[0-9]{2}"
+  description: "Calendar date of an edition, in the delivery zone."
+};
+option (common.wire.v1.formats) = {
+  name: "RunCode"
+  pattern: "[a-z][a-z0-9_]{0,39}"
+  description: "Fixed run or step error code, never exception text."
+};
+option (common.wire.v1.formats) = {
   name: "ArmField"
   pattern: "[a-z_]{1,32}"
   description: "Host arm configuration field name not verified on the host."
@@ -120,7 +130,7 @@ message HostReport {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
   ];
-  // Root filesystem percentage, null if unknown.
+  // Used percentage of the fuller of the root and K3s filesystems, null if unknown.
   optional double disk_used_percent = 10 [(common.wire.v1.field) = {
     minimum: 0
     maximum: 100
@@ -711,6 +721,30 @@ message Newsletter {
   optional google.protobuf.Timestamp latest_delivery_time = 10;
   // The separate configuration poller's latest local observation; absent from older producers.
   NewsletterConfigSync config_sync = 11;
+  // The newest run the schedule started; absent before the first one and from older producers.
+  NewsletterDailyRun daily_run = 12;
+}
+// How a scheduled run ended, in the engine's own fixed codes, without content.
+message NewsletterDailyRun {
+  // The edition date the run is for.
+  //
+  // (-- api-linter: core::0142::time-field-type=disabled
+  //     aip.dev/not-precedent: calendar date text, YYYY-MM-DD, in the delivery zone. --)
+  string issue_date = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "IssueDate"
+  ];
+  // The run's state, such as ready, blocked or failed.
+  string state = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "RunCode"
+  ];
+  // Why a blocked or failed run ended.
+  optional string reason = 3 [(common.wire.v1.field).format = "RunCode"];
+  // The error most of the run's failed steps ended with.
+  optional string step_error = 4 [(common.wire.v1.field).format = "RunCode"];
+  // How many steps failed.
+  optional int32 failed_steps = 5 [(common.wire.v1.field).minimum = 0];
 }
 // Read-only configuration identities and poll times. The observed target may precede a newer publication.
 message NewsletterConfigSync {

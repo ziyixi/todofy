@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { CalendarDays, Check, Circle, Plus, Timer, Trash2 } from 'lucide-react';
 import { Checkbox, Select } from '@ziyixi/ui-kit';
-import { api, describeError, type Task } from '../api';
+import { describeError, type Task } from '../api';
 import { dateLabel } from '../dates';
 import { minutesLabel } from '../ui-spec';
+import { writeChild, type ChildForm, type ChildKind } from '../useChildDraft';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
+import { useRetriedWrite } from '../useRetriedWrite';
 import { DeleteChoice } from './DeleteChoice';
-
-type ChildKind = 'task' | 'step';
+import { PlanTodayButton } from './PlanTodayButton';
 
 /** In selection mode a checkbox; otherwise the step's complete (or reopen) button. */
 function StepToggle({
@@ -116,8 +117,9 @@ function ChildKindFields({
 }
 
 /**
- * A Step in a main-list branch: a compact row under the Subtasks, with completion, its date and estimate, and a
- * hover delete with an inline confirmation. Steps are not dragged in main lists; the task's editor orders them.
+ * A Step in a main-list branch: a compact row under the Subtasks, with completion, its date and estimate, and on
+ * hover Plan for today and a delete that asks only when it failed (the notice offers Undo). Steps are not dragged in main lists; the
+ * task's editor orders them.
  */
 export function TaskStepRow({
   step,
@@ -128,6 +130,7 @@ export function TaskStepRow({
   onSelect,
   onOpen,
   onComplete,
+  onDoToday,
   onDelete,
 }: {
   step: Task;
@@ -138,6 +141,7 @@ export function TaskStepRow({
   onSelect: (id: string, range?: boolean) => void;
   onOpen: () => void;
   onComplete: () => void;
+  onDoToday?: () => void;
   onDelete?: (requestId: string) => Promise<void>;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -152,7 +156,9 @@ export function TaskStepRow({
     try {
       await onDelete(request.current);
     } catch (reason) {
+      // The question shows why, with Delete to try again.
       setError(describeError(reason));
+      setConfirming(true);
       setDeleting(false);
     }
   }
@@ -182,6 +188,9 @@ export function TaskStepRow({
           <span className="task-title">{step.title}</span>
         </button>
         <StepMeta step={step} today={today} />
+        {onDoToday && !step.completed && (
+          <PlanTodayButton className="task-step-today" title={step.title} disabled={busy} onClick={onDoToday} />
+        )}
         {onDelete && (
           <button
             className="icon-button task-step-delete"
@@ -189,8 +198,7 @@ export function TaskStepRow({
             disabled={busy || deleting}
             onClick={() => {
               request.current = crypto.randomUUID();
-              setError('');
-              setConfirming(true);
+              void remove();
             }}
           >
             <Trash2 size={14} />
@@ -235,13 +243,14 @@ export function TaskTreeAdd({
   const [kind, setKind] = useState<ChildKind>('task');
   const [minutes, setMinutes] = useState(30);
   const [busy, setBusy] = useState(false);
-  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const [added, setAdded] = useState(0);
+  const retried = useRetriedWrite<ChildForm, Task>();
   const input = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
   useEffect(() => {
     if (open && !busy) input.current?.focus();
-  }, [open, busy, requestId]);
+  }, [open, busy, added]);
   // Closing returns focus to "Add subtask", which renders only once the composer is gone.
   useEffect(() => {
     if (open || !returnFocus.current) return;
@@ -252,26 +261,17 @@ export function TaskTreeAdd({
     returnFocus.current = true;
     setOpen(false);
     setTitle('');
+    retried.forget();
   }
   async function add() {
     if (!title.trim() || busy) return;
     setBusy(true);
     try {
-      const child = await api.createTask({
-        requestId,
-        taskId: requestId,
-        task: {
-          title: title.trim(),
-          parentId: parent.id,
-          projectId: parent.projectId,
-          sectionId: parent.sectionId,
-          priority: 4,
-          kind,
-          durationMinutes: kind === 'step' ? minutes : 0,
-        },
-      });
+      const child = await retried.write({ title, kind, minutes }, undefined, (form, landed, requestId) =>
+        writeChild(parent, form, landed, requestId),
+      );
       setTitle('');
-      setRequestId(crypto.randomUUID());
+      setAdded((count) => count + 1);
       onAdded(child);
     } catch (reason) {
       onError(describeError(reason));
@@ -300,7 +300,7 @@ export function TaskTreeAdd({
           disabled={busy}
           onChange={(event) => setTitle(event.target.value)}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === 'Escape') {
               event.preventDefault();
               event.stopPropagation();

@@ -7,7 +7,7 @@ TypeScript source with no runtime dependency (Web Crypto and Streams only). It s
 ## Writing the daily backup (`sqlBackup`)
 
 `src/write.ts` is the daily backup of a Durable Object's SQLite into the app's own private bucket, one bounded step per
-Alarm: the job Personal MCP wrote first and Home and Storage copied. Home, Personal MCP and Storage run it. The layout and
+Alarm: the job Personal MCP wrote first and Home and Storage copied. Home, Money, Personal MCP and Storage run it. The layout and
 the manifest's bytes are the ones those apps always wrote, so their restores, verification and second copies read old and
 new backups alike.
 
@@ -23,7 +23,7 @@ new backups alike.
 - `excludedTables`, which a backup leaves out and a restore does not fill (a manifest that lists one is refused, unless
   the restore names it in `retiredTables`: a table older backups still hold);
 - `order`: `rowid` (Home, Personal MCP: each line starts with the rowid, read up to the max rowid the first step
-  planned) or `key` (Storage: read by primary key, for a WITHOUT ROWID table or rows a backup filters out);
+  planned) or `key` (Money, Storage: read by primary key, for a WITHOUT ROWID table or rows a backup filters out);
 - `rowFilters` (by key), the rows a backup holds; `noDataRows`, rows that do not make a store non-empty;
 - `kvSkip` (Personal MCP), which turns on the KV family and names the keys it leaves out;
 - `manual` (Personal MCP), manual backups: `trigger` in the manifest and its R2 metadata, the newest manual backup kept
@@ -43,7 +43,7 @@ them, and keep their own jobs, state and retention.
 ## Restoring (`sqlRestore`) and drills
 
 `src/restore.ts` restores a backup that `sqlBackup` wrote into an empty store of the same Durable Object class, from the
-app's own bucket. Home, Personal MCP and Storage run it; `sqlRestore(backup, config)` binds it to the app's `sqlBackup`
+app's own bucket. Home, Money, Personal MCP and Storage run it; `sqlRestore(backup, config)` binds it to the app's `sqlBackup`
 (its format, schema version, order, row filters, no-data rows and KV family). Each app keeps its own entry, the owner
 call that starts it, with its own answers and view, and the config adds what is the app's: `unbound`, the step's code
 without a bucket; `verify`, more checks after the row counts (Personal MCP's delivery totals); `finish`, the app's fresh

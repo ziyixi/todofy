@@ -66,6 +66,7 @@ async function start(persist: string, received: unknown[], options: RuntimeOptio
     conditions: ['workerd', 'worker', 'browser'],
     target: 'es2024',
     external: ['cloudflare:workers', 'node:*'],
+    loader: { '.md': 'text' },
     write: false,
     logLevel: 'silent',
   });
@@ -624,7 +625,7 @@ it('discovers tools/events and preserves the subscription across a restart, then
     'work.attention',
   ]);
   const tools = await call<{ tools: { name: string }[] }>(first, 'tools/list');
-  expect(tools.tools).toHaveLength(61);
+  expect(tools.tools).toHaveLength(76);
   expect(tools.tools.map((tool) => tool.name)).toEqual(
     expect.arrayContaining([
       'action_notice_get',
@@ -653,6 +654,16 @@ it('discovers tools/events and preserves the subscription across a restart, then
       'graph_review_submit',
       'graph_review_report',
       'run_report',
+      'schedule_start',
+      'schedule_finish',
+      'agreements_list',
+      'ledger_replace_days',
+      'ledger_replace_net_worth',
+      'assistant_setup',
+      'assistant_check',
+      'assistant_take_over',
+      'schedule_text_get',
+      'schedule_text_set',
     ]),
   );
   const catalogStatus = await call<ToolReply>(first, 'tools/call', { name: 'connection_status', arguments: {} });

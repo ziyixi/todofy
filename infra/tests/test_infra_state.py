@@ -952,6 +952,26 @@ class Outputs(InfraTestCase):
         with mock.patch.object(infra_state, "read_client_digests", lambda repo=None: {}):
             self.assertEqual(infra_state.client_digest_notices(odd), [])
 
+    def test_a_created_databases_id_to_record_is_printed_until_recorded(self):
+        database_id = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+        document = plan(planned_outputs=dict(OUTPUTS, d1_database_ids={"value": {"app": database_id}}))
+        notice = f'record in config/resources.toml [d1_databases]: "app" = "{database_id}"'
+        for recorded, notices in (
+            ({}, [notice]),
+            ({"app": "f" * 8 + database_id[8:]}, [notice]),
+            ({"app": database_id}, []),
+        ):
+            resources = {"d1_databases": recorded}
+            with (
+                self.subTest(recorded=recorded),
+                mock.patch.object(infra_state, "load_resources", lambda repo=None, value=resources: value),
+            ):
+                self.assertEqual(infra_state.database_notices(document), notices)
+        # Before the apply the id is unknown, and nothing but a well-formed id is ever printed.
+        odd = plan(planned_outputs=dict(OUTPUTS, d1_database_ids={"value": {"app": "x"}}))
+        with mock.patch.object(infra_state, "load_resources", lambda repo=None: {}):
+            self.assertEqual(infra_state.database_notices(odd), [])
+
     def test_a_created_applications_id_and_aud_to_record_are_printed_until_recorded(self):
         app = 'cloudflare_zero_trust_access_application.owner["app"]'
         object_id = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
@@ -1672,7 +1692,7 @@ class ReconcileCommand(InfraTestCase):
                 "root_module": {
                     "resources": [
                         {
-                            "address": "cloudflare_zero_trust_tunnel_cloudflared.platform",
+                            "address": "cloudflare_zero_trust_tunnel_cloudflared.platform_services",
                             "values": {"id": tunnel_id},
                         }
                     ],

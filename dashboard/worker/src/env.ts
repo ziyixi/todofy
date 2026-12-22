@@ -4,6 +4,7 @@
  * proto/ops/v1 that each one implements; nothing here imports app code.
  */
 import type { BackupObjects } from '@ziyixi/backup-copy';
+import type { AssistantRecordsService } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { WebsiteSyncService } from '@ziyixi/proto/website/sync/v1/sync_wire';
@@ -39,13 +40,14 @@ export interface LinksOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.Ops
 /** Storage's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
 export interface StorageOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 export interface WebsiteSyncEntrypoint extends Rpc.WorkerEntrypointBranded, WebsiteSyncService {}
+export interface AssistantRecordsEntrypoint extends Rpc.WorkerEntrypointBranded, AssistantRecordsService {}
 
 /**
  * The optional private registration and desired configuration arrive as the secrets PRIVATE_CATALOG and
  * PRIVATE_CATALOG_01 to PRIVATE_CATALOG_07 (private-catalog.ts PrivateCatalogSecrets), never exposed anonymously.
  * The ops agent's policy arrives as the secrets OPS_POLICY_00 to OPS_POLICY_23 (ops-policy.ts OpsPolicySecrets), the
- * private generator's compiled text in parts, injected by the release; never logged, served or sent. Without a valid one
- * the agent is off and the owner's commands read-only.
+ * private generator's compiled text in parts, injected by the release, until DB holds a later one (settings.ts); never
+ * logged, served or sent. Without a valid one the agent is off and the owner's commands read-only.
  */
 /**
  * Every ops_v1 entry's binding (api-types.ts OpsBinding, generated from the app.toml files) as a plain Ops entrypoint:
@@ -76,6 +78,11 @@ export interface Env extends OpsPolicySecrets, PrivateCatalogSecrets, OpsBinding
    * business-content API.
    */
   readonly PERSONAL_MCP: Service<PersonalMcpOpsEntrypoint>;
+  /**
+   * Personal MCP's AssistantRecords entrypoint: the assistant's schedule registry and the owner's agreements, read for
+   * their two pages alone (assistant-records.ts). Absent in tests without it: the pages say it is unavailable.
+   */
+  readonly ASSISTANT_RECORDS?: Service<AssistantRecordsEntrypoint>;
   /** Unified inference health and its operation runs (backup_now); no prompts, results or guard capability. */
   readonly MODEL_ROUTER?: Service<ModelRouterOpsEntrypoint>;
   /**
@@ -91,6 +98,8 @@ export interface Env extends OpsPolicySecrets, PrivateCatalogSecrets, OpsBinding
   /** The Newsletter console's Ops entrypoint: its own availability only (the engine is Fleet's NEWSLETTER); no guard. */
   readonly NEWSLETTER_CONSOLE: Service<WatchOpsEntrypoint>;
   readonly HOME: DurableObjectNamespace<HomeState>;
+  /** The settings pushed without a release (settings.ts); absent in tests without a database: the release's hold. */
+  readonly DB?: D1Database;
   /**
    * HomeState's own daily backup (backup.ts, docs/backup.md), which a restore also reads; only HomeState's Alarm and
    * the owner's restore call use it. Absent in tests without a bucket: no backup runs.

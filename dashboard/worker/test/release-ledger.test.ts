@@ -173,6 +173,7 @@ const ledger = (overrides: Partial<LedgerDoc> = {}): LedgerDoc => ({
     'desired.json': { listed: sha(14), read: sha(14) },
     'releases.json': { listed: sha(12), read: sha(12) },
     'variables.json': { listed: sha(13), read: sha(13) },
+    'history.json': { listed: sha(15), read: sha(15) },
   },
   checks: parseChecks(CHECKS),
   desired: parseDesired(DESIRED),
@@ -199,6 +200,7 @@ describe('reading the ledger', () => {
             'desired.json': sha(24),
             'releases.json': sha(22),
             'variables.json': sha(13),
+            'history.json': sha(15),
           }),
         ),
       () => json(CHECKS),
@@ -244,6 +246,7 @@ describe('reading the ledger', () => {
             'desired.json': sha(24),
             'releases.json': sha(22),
             'variables.json': sha(13),
+            'history.json': sha(15),
           }),
         ),
       () => json(CHECKS),
@@ -275,6 +278,20 @@ describe('reading the ledger', () => {
     const failed = await pollLedger(ENV, ledger({ tree_at: null }), NOW, broken.fetch, VIEW_BUDGET);
     expect(failed).toMatchObject({ calls: 2, outcome: 'tree+http_502' });
     expect(broken.calls).toHaveLength(2);
+  });
+
+  it("hands on the two weeks' history without keeping it in its own document", async () => {
+    const commits = [{ source: sha(1), merged_at: null, checked_at: null, units: { links: '2026-12-15T10:00:00Z' } }];
+    const { fetch } = fake(() => json({ format: 'release-history-v1', commits }));
+    const changed = ledger({ files: { ...ledger().files, 'history.json': { listed: sha(25), read: sha(15) } } });
+    const poll = await pollLedger(ENV, changed, NOW, fetch);
+    expect(poll).toMatchObject({ calls: 1, outcome: 'history.json' });
+    expect(Object.keys(poll.history ?? {})).toEqual(['2026-12-15']);
+    expect(poll.doc).toEqual({
+      ...changed,
+      checked_at: NOW,
+      files: { ...changed.files, 'history.json': { listed: sha(25), read: sha(25) } },
+    });
   });
 
   it('says the branch is missing on a 404, and reads it again later', async () => {
@@ -624,5 +641,31 @@ describe('the view', () => {
         overdue_hours: 24,
       },
     ]);
+  });
+
+  it('shows a private workflow overdue only by a receipt written after its bound, unknown while an older one stands', () => {
+    const wfId = 'abcdef0123456789';
+    const state = (released: string) => {
+      const units = parseReleases({
+        format: 'deploy-state-v1',
+        units: {
+          private: {
+            kind: 'private',
+            source: sha(1),
+            // The lane's last run, which released nothing: no receipt of its own.
+            verified_at: '2026-12-15T11:30:00Z',
+            private_units: {
+              '0123456789abcdef': { source: sha(1), verified_at: released, action: 'released', reason: 'changed' },
+            },
+            private_workflows: { [wfId]: { conclusion: 'success', at: '2026-12-10T00:00:00Z' } },
+          },
+        },
+      });
+      return releasesView(ledger({ units }), null, NOW, {
+        privateWorkflows: [{ id: wfId, name: 'private_demo_cleanup', overdue_hours: 48 }],
+      }).private_workflows?.map((row) => row.state);
+    };
+    expect(state('2026-12-11T00:00:00Z')).toEqual(['unknown']);
+    expect(state('2026-12-14T00:00:00Z')).toEqual(['overdue']);
   });
 });

@@ -16,6 +16,7 @@ import {
 import { api, describeError } from '../api';
 import { dateLabel, shiftDate, todayDate } from '../dates';
 import { repeatLabel } from '../recurrence-controls';
+import { DATE_ONLY, keepTimeLabel, typedTimeNote, type TypedTime } from '../task-date-actions';
 import { DATE_PANEL_TIMES } from '../ui-spec';
 import { DateCalendar } from './DateCalendar';
 import { RecurrencePicker } from './RecurrencePicker';
@@ -33,7 +34,10 @@ interface Props {
   onTextChange?: (value: string) => void;
   onParse?: () => Promise<void>;
   preview?: string;
+  /** The typed text has a time that is not kept: shown under the text, with what to do about it. */
+  typedTime?: TypedTime;
   time?: string;
+  /** Called again before the last call has settled when more is typed: the host keeps the last one. */
   onTimeChange?: (value: string) => Promise<void>;
   recurrence?: string;
   onRecurrenceChange?: (value: string) => void;
@@ -126,25 +130,29 @@ function ScheduleTrigger({
 }
 
 // ui: date.panel/input
-/** The typed date with Apply (Enter applies too), its help line, the preview and any error. */
+/** The typed date with Apply (Enter applies too), its help line, the preview, a time not kept and any error. */
 function ScheduleSearch({
   isDeadline,
   input,
   text,
   busy,
   preview,
+  typedTime,
   error,
   onText,
   onApply,
+  onChoose,
 }: {
   isDeadline: boolean;
   input: RefObject<HTMLInputElement | null>;
   text: string;
   busy: boolean;
   preview: string | undefined;
+  typedTime: TypedTime | undefined;
   error: string;
   onText: (value: string) => void;
   onApply: () => void;
+  onChoose: (choice: () => Promise<void> | void) => void;
 }) {
   const inputHelpId = useId();
   return (
@@ -153,13 +161,13 @@ function ScheduleSearch({
         <input
           ref={input}
           aria-label={isDeadline ? 'Deadline text' : 'Schedule'}
-          placeholder="YYYY-MM-DD or tomorrow"
+          placeholder="tomorrow, fri, jan 5"
           aria-describedby={inputHelpId}
           value={text}
           disabled={busy}
           onChange={(event) => onText(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
               event.preventDefault();
               event.stopPropagation();
               onApply();
@@ -173,19 +181,49 @@ function ScheduleSearch({
         )}
       </div>
       <p className="schedule-input-help" id={inputHelpId}>
-        YYYY-MM-DD, e.g. 2030-04-15, or tomorrow.
+        {isDeadline ? 'Also in 3 days or 2030-04-15.' : 'Also in 3 days, every day or 2030-04-15.'}
       </p>
       {preview && (
         <p className="schedule-preview" role="status">
           {preview}
         </p>
       )}
+      {typedTime && <TypedTimeNote typed={typedTime} busy={busy} onChoose={onChoose} />}
       {error && (
         <p className="schedule-error" role="alert">
           {error}
         </p>
       )}
     </>
+  );
+}
+
+// feature: task.field.typed-time
+// ui: date.panel/typed-time
+/** Why the typed time is not kept, and the ways on: keep it on a Standalone task, or use the date alone. */
+function TypedTimeNote({
+  typed: { time, onKeep, onDateOnly },
+  busy,
+  onChoose,
+}: {
+  typed: TypedTime;
+  busy: boolean;
+  onChoose: (choice: () => Promise<void> | void) => void;
+}) {
+  return (
+    <div className="schedule-typed-time">
+      <p role="status">{typedTimeNote(time, !onKeep)}</p>
+      {onKeep && (
+        <LinkButton disabled={busy} onClick={() => onChoose(onKeep)}>
+          {keepTimeLabel(time)}
+        </LinkButton>
+      )}
+      {onDateOnly && (
+        <LinkButton disabled={busy} onClick={() => onChoose(onDateOnly)}>
+          {DATE_ONLY}
+        </LinkButton>
+      )}
+    </div>
   );
 }
 
@@ -242,7 +280,17 @@ function TimeSection({
   onTimeChange: (value: string) => Promise<void>;
 }) {
   const [other, setOther] = useState(() => time !== '' && !(DATE_PANEL_TIMES as readonly string[]).includes(time));
-  const off = busy || !value;
+  // The host is busy while it places a time that is being typed: the section stays on, for the minutes after the hours.
+  const [placing, setPlacing] = useState(0);
+  const off = !value || (busy && !placing);
+  async function place(next: string) {
+    setPlacing((count) => count + 1);
+    try {
+      await onTimeChange(next);
+    } finally {
+      setPlacing((count) => count - 1);
+    }
+  }
   return (
     <div className="schedule-section schedule-time" data-off={value ? undefined : ''}>
       <div className="schedule-section-head">
@@ -268,13 +316,13 @@ function TimeSection({
               return;
             }
             setOther(false);
-            void onTimeChange(next);
+            void place(next);
           }}
         />
       </div>
       {other && (
         <div className="schedule-time-other">
-          <TimeField label="Time" value={time} disabled={off} onChange={(next) => void onTimeChange(next)} />
+          <TimeField label="Time" value={time} disabled={off} onChange={(next) => void place(next)} />
           {timeZone && <span className="schedule-zone">{timeZone.replaceAll('_', ' ')}</span>}
         </div>
       )}
@@ -284,7 +332,7 @@ function TimeSection({
           disabled={off}
           onClick={() => {
             setOther(false);
-            void onTimeChange('');
+            void place('');
           }}
         >
           Clear time
@@ -401,6 +449,7 @@ export function SchedulePicker({
   onTextChange,
   onParse,
   preview,
+  typedTime,
   time = '',
   onTimeChange,
   recurrence,
@@ -413,15 +462,19 @@ export function SchedulePicker({
   const input = useRef<HTMLInputElement>(null);
   const today = todayDate(new Date(), timeZone || undefined);
   const isDeadline = label === 'Deadline';
-  async function choose(date: string) {
+  async function attempt(action: () => Promise<void> | void) {
     setError('');
     try {
-      await onChange(date);
-      onOpenChange(false);
+      await action();
     } catch (reason) {
       setError(describeError(reason));
     }
   }
+  const choose = (date: string) =>
+    attempt(async () => {
+      await onChange(date);
+      onOpenChange(false);
+    });
   const { inputText, parsing, setText, parseText } = useScheduleText({
     isDeadline,
     text,
@@ -470,9 +523,11 @@ export function SchedulePicker({
                 text={inputText}
                 busy={busy}
                 preview={preview}
+                typedTime={typedTime}
                 error={error}
                 onText={setText}
                 onApply={() => void parseText()}
+                onChoose={(choice) => void attempt(choice)}
               />
               <ScheduleChoices today={today} isDeadline={isDeadline} busy={busy} choose={(date) => void choose(date)} />
               <DateCalendar

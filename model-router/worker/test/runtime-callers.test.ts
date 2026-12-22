@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
 import {
   startHarness,
@@ -12,6 +12,7 @@ import {
   bge,
   schema,
   seedCost,
+  testBudget,
 } from './runtime-harness.ts';
 import { callerBudget, providerStop } from '../src/budget.ts';
 
@@ -167,6 +168,39 @@ it('tolerates D1 write errors on private-app without dropping responses and roll
     await harness.dispose();
   }
 }, 30000);
+
+it('writes the last buffered private calls to D1 without a later call', async () => {
+  const harness = await startHarness();
+  try {
+    const client = harness.forCaller('private-app');
+    // An isolate's first eight calls are rows of their own; the others wait in memory for their hourly row.
+    for (let i = 0; i < 9; i += 1) {
+      const answer = await client.generate({ model: api, input: `Synthetic call ${i}`, maxOutputTokens: 128 });
+      expect(answer.error).toBeUndefined();
+    }
+    harness.openaiReplies.push({ status: 400, body: { error: { code: 'invalid_request' } } });
+    expect(
+      (await client.generate({ model: api, input: 'Synthetic refused call', maxOutputTokens: 128 })).error,
+    ).toBeDefined();
+    const rows = async () =>
+      (
+        await harness.db
+          .prepare(
+            "SELECT state, count(*) AS calls, sum(json_extract(generation_json,'$.generation.usage.estimated_cost_microusd')) AS cost FROM requests GROUP BY state ORDER BY state",
+          )
+          .all()
+      ).results;
+    expect(await rows()).toEqual([{ state: 'succeeded', calls: 8, cost: 8 * 662 }]);
+    await vi.waitFor(async () => {
+      expect(await rows()).toEqual([
+        { state: 'failed', calls: 1, cost: 0 },
+        { state: 'succeeded', calls: 9, cost: 9 * 662 },
+      ]);
+    }, 20_000);
+  } finally {
+    await harness.dispose();
+  }
+}, 40_000);
 
 describe('Claude research contexts', () => {
   let harness: Awaited<ReturnType<typeof startHarness>>;
@@ -416,7 +450,7 @@ describe('Claude research contexts', () => {
     harness.calls.length = 0;
     const haiku = 'claude-haiku-5-5';
     const now = new Date();
-    const stop = providerStop('anthropic', now.getTime());
+    const stop = providerStop(testBudget, 'anthropic', now.getTime());
     await seedCost(harness, stop, {
       model: haiku,
       started: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 1,
@@ -523,7 +557,7 @@ describe('the second private caller', () => {
         app: 'private-jobs',
         started: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 1,
       });
-      await seedCost(harness, callerBudget('private-jobs', Date.now()).capMicrousd, {
+      await seedCost(harness, callerBudget(testBudget, 'private-jobs', Date.now()).capMicrousd, {
         model: haiku,
         app: 'private-jobs',
       });
@@ -538,7 +572,7 @@ describe('the second private caller', () => {
   }, 30000);
 
   it('yields once the account reaches the yield level while the other callers go on', async () => {
-    const level = callerBudget('private-jobs', Date.now()).yieldAnthropicMicrousd ?? 0;
+    const level = callerBudget(testBudget, 'private-jobs', Date.now()).yieldAnthropicMicrousd ?? 0;
     expect(level).toBeGreaterThan(0);
     for (const [account, yielded] of [
       [level - 1, false],
@@ -724,6 +758,47 @@ describe('private batches', () => {
     }
   }, 30000);
 
+  it('answers a repeated submission under one batch ID with the first batch, submitted and reserved once', async () => {
+    const harness = await startHarness({ anthropic: true });
+    try {
+      const client = harness.forCaller('private-jobs');
+      const batchId = crypto.randomUUID();
+      const name = `batches/${batchId}`;
+      const entries = [entry('e-1'), entry('e-2')];
+      await expect(client.getBatch({ name })).rejects.toMatchObject({ status: { reason: 'BATCH_NOT_FOUND' } });
+      const created = await client.createBatch({ entries, batchId });
+      expect(created.name).toBe(name);
+      expect(await client.createBatch({ entries, batchId })).toEqual(created);
+      expect(harness.calls.map((call) => call.path)).toEqual(['/v1/messages/batches']);
+      expect(await harness.db.prepare('SELECT count(*) AS n FROM requests').first('n')).toBe(1);
+
+      const refused = { status: { status: 'ALREADY_EXISTS', reason: 'BATCH_EXISTS' } };
+      await expect(client.createBatch({ entries: [entry('e-1')], batchId })).rejects.toMatchObject(refused);
+      await expect(harness.forCaller('private-app').createBatch({ entries, batchId })).rejects.toMatchObject(refused);
+      await expect(client.createBatch({ entries, batchId: 'not-a-uuid' })).rejects.toMatchObject({
+        status: { reason: 'INVALID_RESOURCE' },
+      });
+      expect((await client.getBatch({ name })).done).toBe(true);
+    } finally {
+      await harness.dispose();
+    }
+  }, 30000);
+
+  it('stops the second of two submissions under one batch ID that ran at the same time', async () => {
+    const harness = await startHarness({ anthropic: true });
+    try {
+      const client = harness.forCaller('private-jobs');
+      const request = { entries: [entry('e-1')], batchId: crypto.randomUUID() };
+      const answers = await Promise.allSettled([client.createBatch(request), client.createBatch(request)]);
+      expect(answers.some(({ status }) => status === 'fulfilled')).toBe(true);
+      const submitted = harness.calls.filter((call) => call.path === '/v1/messages/batches').length;
+      expect(harness.claudeBatch.cancelled).toHaveLength(submitted - 1);
+      expect(await harness.db.prepare('SELECT count(*) AS n FROM batches').first('n')).toBe(1);
+    } finally {
+      await harness.dispose();
+    }
+  }, 30000);
+
   it("counts a running batch's reservation against the caller's stops and settles a cancelled batch at what ran", async () => {
     const harness = await startHarness({ anthropic: true });
     try {
@@ -734,7 +809,7 @@ describe('private batches', () => {
       // With its own month at its limit less one such reservation, the next batch of the same size no longer fits.
       const fresh = await startHarness({ anthropic: true });
       try {
-        const cap = callerBudget('private-jobs', Date.now()).capMicrousd;
+        const cap = callerBudget(testBudget, 'private-jobs', Date.now()).capMicrousd;
         await seedCost(fresh, cap - reservation, { model: haiku, app: 'private-jobs' });
         await expect(
           fresh.forCaller('private-jobs').createBatch({ entries: [entry('e-1'), entry('e-2')] }),
@@ -776,9 +851,15 @@ describe('private batches', () => {
     const harness = await startHarness({ anthropic: true });
     try {
       const app = harness.forCaller('private-app');
-      // Other apps spent this month's Anthropic limit (budget.json) but one microusd; OpenAI's is spent.
-      await seedCost(harness, providerStop('anthropic', Date.now()) - 1, { model: 'claude-sonnet-5-5', app: 'todofy' });
-      await seedCost(harness, providerStop('openai', Date.now()), { model: 'openai/gpt-6-luna', app: 'console' });
+      // Other apps spent this month's Anthropic limit (testBudget) but one microusd; OpenAI's is spent.
+      await seedCost(harness, providerStop(testBudget, 'anthropic', Date.now()) - 1, {
+        model: 'claude-sonnet-5-5',
+        app: 'todofy',
+      });
+      await seedCost(harness, providerStop(testBudget, 'openai', Date.now()), {
+        model: 'openai/gpt-6-luna',
+        app: 'console',
+      });
       await expect(app.createBatch({ entries: [entry('e-1')] })).rejects.toMatchObject({
         status: {
           status: 'RESOURCE_EXHAUSTED',
@@ -929,7 +1010,7 @@ describe('private batches', () => {
       const callsBefore = harness.calls.length;
       const isolated = await startHarness();
       try {
-        await seedCost(isolated, providerStop('openai', Date.now()) - 1, { model: luna, app: 'todofy' });
+        await seedCost(isolated, providerStop(testBudget, 'openai', Date.now()) - 1, { model: luna, app: 'todofy' });
         await expect(
           isolated.forCaller('private-jobs').createBatch({ entries: [lunaEntry('s-1')] }),
         ).rejects.toMatchObject({

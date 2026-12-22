@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createPrototype } from './fixture';
 import { FocusView } from '../src/FocusView';
 import { PlanView, type PlanViewProps } from '../src/PlanView';
@@ -7,6 +7,10 @@ import { readableDate, weekLabel } from '../src/PlanningCalendar';
 import { OutcomeCard } from '../src/ReviewBoard';
 import type { Language, PlanningTask } from '../src/model';
 
+// Untouched days count from the clock, and a date in another year than the clock's is shown with its year.
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.parse('2026-10-13T12:00:00Z'), toFake: ['Date'] });
+});
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -78,11 +82,6 @@ it('counts steps in natural English and Chinese', async () => {
 });
 
 it('keeps an outcome card to a title and one left-aligned line, the deadline first in a two-part status', async () => {
-  // Untouched days count from the clock.
-  vi.useFakeTimers({
-    now: Date.parse('2026-10-13T12:00:00Z'),
-    toFake: ['Date'],
-  });
   const { plan } = await createPrototype().load();
   const venue: PlanningTask = {
     ...plan.tasks.find((task) => task.id === 'venue')!,

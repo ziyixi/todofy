@@ -36,20 +36,23 @@ The version is `VERSION` plus the commit count, which is also the build number S
 ## Release and install
 
 [`.github/workflows/tasks-mac.yml`](../../.github/workflows/tasks-mac.yml) builds and tests the app on macOS 26.
-A Linux job checks pushes that touch the pnpm catalog. If only the catalog and lockfile changed and the
-`@bufbuild/buf` pin stayed the same, no Mac runner is needed. Manual runs always build.
+A Linux job first compares the app's inputs with the newest release on `main`, or with the merge base on a branch. If
+none of them changed but the pnpm catalog, and its `@bufbuild/buf` pin stayed the same, or the branch only merged
+`main`'s changes to them, no Mac runner is needed; a build that failed is made again by the next push that starts the
+workflow. Manual runs always build.
 On `main` it signs the app with the release identity, publishes `Tasks-<version>.zip` as the GitHub
 Release `tasks-mac-v<version>` (never marked latest) and replaces `appcast.xml` on the release `tasks-mac-appcast`,
-Sparkle's update feed. The identity and Sparkle's key are repository secrets; without them the build is signed ad hoc
-and has no feed.
+Sparkle's update feed; re-running a run that failed in between brings the feed up to its release. The identity and
+Sparkle's key are repository secrets; without them the build is signed ad hoc and has no feed.
 
 First install, or a manual update: `curl -fsSL https://raw.githubusercontent.com/ziyixi/todofy/main/tasks/mac/scripts/install.sh | bash`.
 The script waits for the running app and any install Sparkle started to exit, drops what Sparkle staged, and checks the
 copied version (retrying if something else replaced it). After that the app checks the feed hourly and updates itself:
 Sparkle downloads the update, and the app installs it and relaunches once nobody is using it (in the background, or
-ten minutes without input, and no task details open; `UpdateTiming`), since on its own Sparkle would wait for a quit
-that an app running from login to logout never does. The app also reports its version and build to Tasks at launch
-and every half hour (`UpdateMacApp`, `VersionReport`); Tasks compares them with the feed and raises Home's
+ten minutes without input; `UpdateTiming`) and nothing would be lost: no open task details, dialog or Quick edit, no
+unsaved weekly bet, new steps or kept draft, and no running break (`hasUnsavedWork`). On its own Sparkle would wait for
+a quit that an app running from login to logout never does. The app also reports its version and build to Tasks at
+launch and every half hour (`UpdateMacApp`, `VersionReport`); Tasks compares them with the feed and raises Home's
 `mac_app_behind` when the app has run six hours behind the newest release ([design](../docs/design.md)).
 
 ## Sign-in

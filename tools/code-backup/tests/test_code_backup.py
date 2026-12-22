@@ -18,6 +18,7 @@ import sys
 import tempfile
 import unittest
 import unittest.mock
+import urllib.parse
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -29,7 +30,7 @@ sys.path.insert(0, str(HERE.parents[2] / "packages" / "py-jobkit" / "src"))
 import backup  # noqa: E402
 import github_export  # noqa: E402
 import restore  # noqa: E402
-from jobkit import JobError, Response  # noqa: E402
+from jobkit import JobError, Response, StorageObjects  # noqa: E402
 
 NOW = dt.datetime(2026, 12, 11, 10, 47, tzinfo=dt.UTC)
 GIT = {
@@ -82,6 +83,35 @@ class Origin:
     def refs(self) -> dict[str, str]:
         lines = git("for-each-ref", "--format=%(objectname) %(refname)", cwd=self.bare).splitlines()
         return {ref: target for target, ref in (line.split(" ", 1) for line in lines) if not ref.endswith("/merge")}
+
+
+class Batches:
+    """Storage's machine routes over a folder: the `refused`th batch is answered 503 on every attempt."""
+
+    def __init__(self, folder: backup.LocalStore, refused: int | None = None) -> None:
+        self.folder = folder
+        self.refused = refused
+        self.sent: list[str] = []
+
+    def store(self) -> StorageObjects:
+        store = StorageObjects("https://storage.example.test", "sto_synthetic", sleep=lambda _: None, transport=self)
+        store.BATCH_OBJECTS = 1  # Each object in its own batch, sent when the next one is queued.
+        return store
+
+    def __call__(self, request: Any, *, timeout: float, limit: int) -> Response:
+        url = urllib.parse.urlsplit(request.full_url)
+        if url.path.endswith("/list"):
+            found = [{"key": key} for key in self.folder.keys(json.loads(request.data)["prefix"])]
+            return Response(200, {}, json.dumps({"objects": found, "next_cursor": ""}).encode())
+        if request.get_method() == "GET":
+            return Response(200, {}, self.folder.read(urllib.parse.parse_qs(url.query)["key"][0], limit))
+        (entry,) = json.loads(request.get_header("X-storage-batch"))["objects"]
+        if entry["key"] not in self.sent:
+            self.sent.append(entry["key"])
+        if self.sent.index(entry["key"]) == self.refused:
+            return Response(503)
+        self.folder.put(entry["key"], request.data)
+        return Response(200)
 
 
 class BackupTest(unittest.TestCase):
@@ -226,6 +256,58 @@ class BackupTest(unittest.TestCase):
         manifest = self.manifest(later)
         self.assertEqual(manifest["repositories"][1], self.manifest(NOW)["repositories"][1])
         self.assertNotEqual(manifest["repositories"][0]["refs"], self.manifest(NOW)["repositories"][0]["refs"])
+
+    def test_a_refused_batch_never_leaves_a_manifest_that_names_a_missing_object(self) -> None:
+        self.sources[0] = backup.Repository("todofy", str(self.public.bare), "synthetic/todofy")
+        week = NOW + dt.timedelta(days=7)  # The weekly full run.
+
+        def export(store: Any, repository: backup.Repository, _: object, *, now: dt.datetime, prefix: str) -> Any:
+            records = backup.put_file(store, f"{prefix}{repository.name}/github.json.gz", b"records")
+            return records, [{"tag_name": "v1", "assets": [{"name": f"{now:%d}.zip"}]}]
+
+        def download(asset: Mapping[str, Any]) -> tuple[bytes, str]:
+            data = asset["name"].encode()
+            return data, hashlib.sha256(data).hexdigest()
+
+        def named(manifest: dict) -> set[str]:
+            parts = {
+                part["key"] for entry in manifest["repositories"] for made in entry["bundles"] for part in made["parts"]
+            }
+            records = {entry["metadata"]["key"] for entry in manifest["repositories"] if entry.get("metadata")}
+            return parts | records | {asset["key"] for asset in manifest["assets"]}
+
+        def attempt(folder: backup.LocalStore, now: dt.datetime, refused: int | None = None) -> tuple[list[str], str]:
+            batches, code = Batches(folder, refused), ""
+            with contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    backup.back_up({}, batches.store(), self.root / "work", now, sources=self.sources)
+                except JobError as error:
+                    code = error.code
+            shutil.rmtree(self.root / "work")
+            return batches.sent, code
+
+        with (
+            unittest.mock.patch.object(backup, "export_records", export),
+            unittest.mock.patch.dict(backup.sync_assets.__kwdefaults__, download=download),
+        ):
+            self.assertEqual(attempt(self.store, NOW)[1], "")
+            for origin in (self.public, self.private):
+                commit(origin.work, "c.txt", "three\n")
+                origin.push("main")
+            sent, code = attempt(backup.LocalStore(shutil.copytree(self.store.root, self.root / "whole")), week)
+            self.assertEqual(code, "")
+            manifest_at = next(at for at, key in enumerate(sent) if key.endswith("/manifest.json"))
+            self.assertEqual(manifest_at, 5)  # Two bundles, the records, an asset and restore.py before it.
+            for refused, key in enumerate(sent[:manifest_at]):
+                folder = backup.LocalStore(shutil.copytree(self.store.root, self.root / f"refused-{refused}"))
+                with self.subTest(refused=key.rsplit("/", 1)[-1]):
+                    self.assertEqual(attempt(folder, week, refused)[1], "upload_refused")
+                    # The newest manifest, this run's or the earlier one, restores; so does the next day's run.
+                    manifest = backup.latest_manifest(folder, week)
+                    assert manifest is not None
+                    self.assertEqual(named(manifest[1]) - set(folder.keys("")), set())
+                    backup.drill(folder, manifest[0], self.root / "check")
+                    self.assertEqual(attempt(folder, week + dt.timedelta(days=1))[1], "")
 
     def test_the_drill_refuses_a_changed_part(self) -> None:
         self.run_backup(NOW)

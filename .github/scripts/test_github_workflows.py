@@ -8,7 +8,9 @@ refusal working. Standard library and the locked PyYAML only.
 
 import json
 import os
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -74,12 +76,22 @@ class ListTest(unittest.TestCase):
         workflow = workflow_data(REPO / ".github/workflows/tasks-mac.yml")
         self.assertIn("pnpm-workspace.yaml", workflow["on"]["push"]["paths"])
         jobs = workflow["jobs"]
-        self.assertEqual(jobs["build"]["if"], "needs.inputs.outputs.catalog_only != 'true'")
+        self.assertEqual(
+            jobs["build"]["if"],
+            "needs.inputs.outputs.catalog_only != 'true' && needs.inputs.outputs.own_changes != 'false'",
+        )
         script = next(step["run"] for step in jobs["inputs"]["steps"] if step.get("id") == "filter")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             output = root / ".git/result"
             catalog = root / "pnpm-workspace.yaml"
+            for name in (".github/scripts/own_changes.py", ".github/workflows/tasks-mac.yml"):
+                (root / name).parent.mkdir(parents=True)
+                shutil.copy(REPO / name, root / name)
+            tools = root / ".git/bin"
+            tools.mkdir(parents=True)
+            (tools / "python3").symlink_to(sys.executable)
+            path = f"{tools}{os.pathsep}{os.environ['PATH']}"
 
             def git(*args: str) -> str:
                 return subprocess.check_output(
@@ -95,7 +107,8 @@ class ListTest(unittest.TestCase):
 
             def build(before: str) -> bool:
                 output.write_text("")
-                env = {**os.environ, "GITHUB_OUTPUT": str(output), "BEFORE": before}
+                env = {**os.environ, "PATH": path, "GITHUB_OUTPUT": str(output), "BEFORE": before}
+                env["GITHUB_REF"] = "refs/heads/topic"
                 subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=root, env=env, check=True)
                 return "catalog_only=true" not in output.read_text()
 

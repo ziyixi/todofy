@@ -38,6 +38,7 @@ copied_source_files(
         "limits.ts",
         "mask.ts",
         "mime.ts",
+        "model-error.ts",
         "model.ts",
         "op-runs.ts",
         "ops.ts",
@@ -289,6 +290,7 @@ ts_source_library(
         ":classifier-config.ts",
         ":env.ts",
         ":label-sync.ts",
+        ":model-error.ts",
         ":model.ts",
         ":ops-status.ts",
         ":pipeline.ts",
@@ -452,10 +454,7 @@ ts_source_library(
     srcs = [":ops.ts"],
     deps = [
         ":module_group_17",
-        ":op-runs",
         "//packages/ops-kit:lib",
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ops/v1:ts",
     ],
 )
 

@@ -3,8 +3,9 @@
  * bound. A backup made by the same code on node:sqlite (test/backup-fixture.ts) is put in the bucket of a new, empty
  * Storage, where Ops already refused an operation run; RestoreBackup loads it from the Alarm, every other request is
  * refused until it is done (Ops answers no run), a missing part stops it and the same call resumes it; then the restored store backs itself up from its Alarm while the owner's object scan
- * runs from the same Alarm, and the scan sets the namespace totals. A store with rows is never a restore's target, and an
- * object the Worker does not route to stays quiet. Synthetic data only.
+ * runs from the same Alarm, and the scan sets the namespace totals. A store with rows is never a restore's target, and a
+ * new one that backup clients called before Dropbox is connected still is; an object the Worker does not route to stays
+ * quiet. Synthetic data only.
  */
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
@@ -14,7 +15,7 @@ import { HASH, harness } from './harness.ts';
 
 // The backup's layout, pinned here: bump the schema version (src/backup.ts) with any change of the tables below.
 const FORMAT = 'storage-backup-v1';
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const MANIFEST = 'manifest.json';
 const SLOT = Date.parse('2026-11-28T06:13:00Z');
 const PREFIX = 'backups/2026-11-28T061300Z/';
@@ -141,6 +142,7 @@ it('restores a backup into an empty Storage, then backs it up from its Alarm bes
       ['id'],
     ],
     ['metadata', ['key', 'value'], ['key']],
+    ['namespace_days', ['day', 'namespace', 'bytes'], ['day', 'namespace']],
     ['namespaces', ['namespace', 'tier', 'bytes', 'scan_written', 'reconcile_time', 'cleanup'], ['namespace']],
     [
       'op_runs',
@@ -294,6 +296,59 @@ it('restores a backup into an empty Storage, then backs it up from its Alarm bes
   expect(keys(restored.rows.metadata)).not.toContain('connection');
   expect(keys(restored.rows.metadata)).not.toContain('cursor_key');
   expect(keys(restored.rows.metadata)).toEqual(expect.arrayContaining(['app_key', 'quota_limit', 'object_scan']));
+}, 120_000);
+
+it('restores after backup clients called the new object, and keeps their counts out of the restoring store', async () => {
+  const source = stateStore();
+  seed(source, 200);
+  const memory = new MemoryBucket();
+  await backupJob(source, memory, SLOT);
+  const parts = json<Manifest>(memory, PREFIX + MANIFEST).tables.flatMap((table) => table.parts);
+  const held = parts.find((part) => part.key.includes('usage_daily'))?.key ?? '';
+  const kvKey = 'sto_' + 'q'.repeat(43);
+  current = await harness(false, { kvKey });
+  const bucket = await current.backups();
+  for (const [key, object] of memory.objects)
+    if (key !== held) await bucket.put(key, object.data, { customMetadata: object.customMetadata });
+
+  // Before the owner's call, and before Dropbox is connected: a second copy's upload and the KV store's hourly listing.
+  const upload = new Uint8Array([1, 2, 3]);
+  expect(await current.backupObjects('allowed', 'create', ['backups/x', 3, HASH(upload)], upload)).toEqual({
+    error: 'NOT_CONFIGURED',
+  });
+  const list = async () => {
+    const response = await current?.machine('list', kvKey, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ prefix: 'objects/', cursor: '', page_size: 100 }),
+    });
+    expect(response === undefined ? undefined : await reason(response)).toBe('NOT_CONFIGURED');
+  };
+  await list();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  // This one is still counted in memory when the restore starts.
+  await list();
+  const started = await current.owner('backupStatus:restoreBackup', 'POST', { backup: '' });
+  expect(await started.json<Status>()).toMatchObject({ restore: { backup: PREFIX, state: 'running' } });
+  const status = async (): Promise<Status> => {
+    const response = await current?.owner('backupStatus');
+    return (await response?.json<Status>()) ?? {};
+  };
+  for (let attempt = 0; attempt < 150 && (await status()).restore?.error_code !== 'part_missing'; attempt++)
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  const object = memory.objects.get(held);
+  if (object === undefined) throw new Error('fixture');
+  await bucket.put(held, object.data, { customMetadata: object.customMetadata });
+  // The same call takes the next step at once.
+  await (await current.owner('backupStatus:restoreBackup', 'POST', { backup: PREFIX })).body?.cancel();
+  let ended = await status();
+  for (let attempt = 0; attempt < 250 && ended.restore?.state === 'running'; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    ended = await status();
+  }
+  expect(ended.restore).toMatchObject({ backup: PREFIX, state: 'succeeded' });
+  for (const table of ended.restore?.tables ?? [])
+    expect(table.restored_row_count, table.table).toBe(table.expected_row_count);
 }, 120_000);
 
 it('keeps an object the Worker does not route to quiet', async () => {

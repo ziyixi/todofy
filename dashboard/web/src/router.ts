@@ -1,6 +1,6 @@
 /**
- * Hash routes of the seven tabs (docs/design.md "Home's pages"; DESIGN 4.10): 首页、事项、应用 (and one page per app)、
- * 发布、用量、备份、流程. Hash routing needs no Worker change behind Access. The tabs' earlier routes keep working: v1's section
+ * Hash routes of the pages (docs/design.md "Home's pages"; DESIGN 4.10): 总览、事项、应用 (and one page per app)、
+ * 发布、用量、备份、流程、定时任务、约定. Hash routing needs no Worker change behind Access. The tabs' earlier routes keep working: v1's section
  * anchors (LEGACY_ANCHORS), `#/cloudflare` (now 用量) and `#/ops` (操作与记录, split into 应用 and 事项) are read as
  * their new routes and replaced in place by the canonical hash.
  */
@@ -11,19 +11,21 @@ import type { ViewId } from '../../worker/src/api-types.ts';
 
 export type Route =
   | { readonly view: 'home' }
-  | { readonly view: 'items'; readonly item?: string; readonly state?: string }
+  | { readonly view: 'items'; readonly item?: string; readonly state?: string; readonly domain?: string }
   | { readonly view: 'apps'; readonly app?: string }
   | { readonly view: 'releases' }
   | { readonly view: 'usage'; readonly script?: string }
   | { readonly view: 'backups' }
+  | { readonly view: 'schedules' }
+  | { readonly view: 'agreements' }
   | { readonly view: 'flows'; readonly flow?: string; readonly stage?: string };
 
 /** A tab. */
 export type TabId = Route['view'];
 
 /**
- * The view (GetXView) whose shell a tab shows (the attention strip, the data age) and whose badge it carries: 应用's
- * pages read the ops view's statuses, 用量 the Cloudflare view; 事项, the list of apps and 发布 show the home view's,
+ * The view (GetXView) whose shell a tab shows (the attention strip, the data age): 应用's
+ * pages read the ops view's statuses, 用量 the Cloudflare view; 事项, the list of apps, 发布, 定时任务 and 约定 show the home view's,
  * 备份 the ops view's.
  */
 export const TAB_VIEW: Readonly<Record<TabId, ViewId>> = {
@@ -33,6 +35,8 @@ export const TAB_VIEW: Readonly<Record<TabId, ViewId>> = {
   releases: 'home',
   usage: 'cloudflare',
   backups: 'ops',
+  schedules: 'home',
+  agreements: 'home',
   flows: 'flows',
 };
 
@@ -47,6 +51,8 @@ const ITEM_STATES = [
   'approved_pending_fix',
   'shelved',
 ];
+/** The groups of apps (registry.proto Domain.id). */
+const DOMAINS = ['work', 'mail', 'info', 'money', 'platform'];
 const FLOW_ID = /^[a-z][a-z0-9-]{0,31}$/;
 /** A registry entry's id (registry.proto RegistryEntry.id). */
 const ENTRY_ID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -71,15 +77,24 @@ function flowsRoute(rest: string[]): Route {
   return stage === undefined ? { view: 'flows', flow } : { view: 'flows', flow, stage };
 }
 
-/** #/items/M-17: one item; #/items/state/<state>: the list narrowed to one state. */
+/**
+ * #/items/M-17: one item; #/items/group/<domain>, #/items/state/<state> or the first with the second: the list narrowed
+ * to one group's apps, to one state, or to both.
+ */
 function itemsRoute(rest: string[]): Route {
   if (rest.length === 1 && ITEM_ID.test(rest[0] as string)) return { view: 'items', item: rest[0] as string };
-  if (rest.length === 2 && rest[0] === 'state' && ITEM_STATES.includes(rest[1] as string))
-    return { view: 'items', state: rest[1] as string };
-  return { view: 'items' };
+  const [first, domain, ...then] = rest;
+  const grouped = first === 'group' && DOMAINS.includes(domain as string);
+  const [key, state, ...more] = grouped ? then : rest;
+  const stated = key === 'state' && more.length === 0 && ITEM_STATES.includes(state as string);
+  return {
+    view: 'items',
+    ...(grouped ? { domain: domain as string } : {}),
+    ...(stated ? { state: state as string } : {}),
+  };
 }
 
-/** A location hash → its route; anything unknown is 首页. */
+/** A location hash → its route; anything unknown is 总览. */
 export function parseHash(hash: string): Route {
   const legacy = Object.hasOwn(LEGACY_ANCHORS, hash) ? (LEGACY_ANCHORS[hash] as string) : hash;
   const parts = legacy
@@ -99,6 +114,8 @@ export function parseHash(hash: string): Route {
   }
   if (view === 'backups') return { view: 'backups' };
   if (view === 'releases') return { view: 'releases' };
+  if (view === 'schedules') return { view: 'schedules' };
+  if (view === 'agreements') return { view: 'agreements' };
   if (view === 'items') return itemsRoute(rest);
   return { view: 'home' };
 }
@@ -110,7 +127,11 @@ export function routeHash(route: Route): string {
       return '#/';
     case 'items':
       if (route.item !== undefined) return `#/items/${route.item}`;
-      return route.state === undefined ? '#/items' : `#/items/state/${route.state}`;
+      return [
+        '#/items',
+        ...(route.domain === undefined ? [] : ['group', route.domain]),
+        ...(route.state === undefined ? [] : ['state', route.state]),
+      ].join('/');
     case 'apps':
       return route.app === undefined ? '#/apps' : `#/apps/${route.app}`;
     case 'usage':
@@ -119,6 +140,10 @@ export function routeHash(route: Route): string {
       return '#/backups';
     case 'releases':
       return '#/releases';
+    case 'schedules':
+      return '#/schedules';
+    case 'agreements':
+      return '#/agreements';
     case 'flows':
       if (route.flow === undefined) return '#/flows';
       return route.stage === undefined ? `#/flows/${route.flow}` : `#/flows/${route.flow}/${route.stage}`;

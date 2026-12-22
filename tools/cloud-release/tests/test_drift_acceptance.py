@@ -4,12 +4,14 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
 import urllib.error
 from contextlib import redirect_stdout
 from copy import deepcopy
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
@@ -100,6 +102,8 @@ class ProviderFixture:
             for item in config.get("d1_databases", []):
                 identifier = item["database_id"]
                 self.values["/accounts/" + account + "/d1/database/" + identifier] = {"uuid": identifier}
+                directory = (ROOT / control.WORKERS[app][self.configs.index(config)]).parent / item["migrations_dir"]
+                self.applied(item, max(file.name for file in directory.glob("*.sql")))
             for item in config.get("r2_buckets", []):
                 name = item["bucket_name"]
                 self.values["/accounts/" + account + "/r2/buckets/" + name] = {
@@ -118,7 +122,8 @@ class ProviderFixture:
         method = request.get_method()
         self.requests.append((parsed.hostname, method, path))
         if parsed.hostname == "api.cloudflare.com":
-            if method != "GET":
+            query = json.loads(request.data)["sql"] if method == "POST" and path.endswith("/query") else ""
+            if method != "GET" and not re.fullmatch(r"SELECT [^;]+", query):
                 raise AssertionError("Acceptance checks must never mutate Cloudflare")
             if path not in self.values:
                 self.raise_status(request.full_url, 404)
@@ -149,6 +154,22 @@ class ProviderFixture:
         else:
             raise AssertionError("Unexpected provider operation")
         return io.BytesIO(json.dumps(value).encode())
+
+    def applied(self, database, *names):
+        """The database's newest applied migration, as D1 answers preflight's one read-only query."""
+        path = "/accounts/" + self.resources["account_id"] + "/d1/database/" + database["database_id"] + "/query"
+        self.values[path] = [{"results": [{"name": name} for name in names], "success": True, "meta": {}}]
+
+    def serve(self, version, **texts):
+        """Every Worker of the app now serves `version`: its live bindings with these plain-text values changed."""
+        for config in self.configs:
+            base = "/accounts/" + config["account_id"] + "/workers/scripts/" + config["name"]
+            bindings = deepcopy(self.bindings(config["name"]))
+            for item in bindings:
+                if item["name"] in texts:
+                    item["text"] = texts[item["name"]]
+            self.values[base + "/versions/" + version] = {"resources": {"bindings": bindings}}
+            self.values[base + "/deployments"]["deployments"][0]["versions"][0]["version_id"] = version
 
     def raise_500(self, url):
         self.raise_status(url, 500)
@@ -691,6 +712,81 @@ class DriftAcceptance(unittest.TestCase):
         self.assertEqual(len(fixture.deployments), 1)
         fixture.binding("FORCE_SEND_PAUSED")["text"] = "false"
         self.assertTrue(record(ROOT, fixture.app, SHA, fixture.cloud, fixture.github)["verified"])
+
+    def test_a_repair_never_puts_older_code_over_a_database_a_kept_release_migrated(self):
+        """A release that migrated D1 and failed a check stays live and writes no receipt, so the daily repair selects
+        the commit before it. Its code may not read the new schema: the repair stops. The same drift without a newer
+        migration is still repaired."""
+        newer = "b1234567-1234-4234-8234-123456789abc"
+        for app, script in (("tasks", "tasks"), ("todofy", "todofy-core")):
+            fixture = self.fixture(app)
+            fixture.serve(newer, BUILD_SHA="d" * 40, BUILD_TREE="f" * 40)
+            with self.subTest(app=app):
+                required, result = self.check(fixture)
+                self.assertTrue(required)
+                self.assertEqual(result["state"], "repairable")
+                fixture.applied(fixture.configs[0]["d1_databases"][0], "9999_synthetic_newer.sql")
+                for check_only in (True, False):
+                    output = io.StringIO()
+                    with (
+                        redirect_stdout(output),
+                        self.assertRaisesRegex(ReleaseError, "^REPAIR_MANUAL_REQUIRED$"),
+                    ):
+                        preflight(ROOT, app, SHA, True, fixture.cloud, fixture.github, check_only)
+                    result = json.loads(output.getvalue())
+                    self.assertEqual(result["state"], "manual_required")
+                    self.assertIn({"script": script, "field": "DB", "reason": "D1_AHEAD_OF_SOURCE"}, result["changes"])
+                    self.assertNotIn("9999", output.getvalue())
+                # The next release of the newer commit is what fixes it forward; it is never held here.
+                with redirect_stdout(io.StringIO()):
+                    self.assertTrue(preflight(ROOT, app, SHA, False, fixture.cloud, fixture.github))
+                fixture.applied(fixture.configs[0]["d1_databases"][0])
+                self.assertTrue(self.check(fixture)[0])
+                fixture.applied(fixture.configs[0]["d1_databases"][0], "../escape.sql")
+                with self.assertRaisesRegex(ReleaseError, "^D1_MIGRATIONS_INVALID$"):
+                    self.check(fixture)
+
+    def test_a_repair_of_the_code_that_already_serves_reads_no_database(self):
+        fixture = self.fixture("tasks")
+        fixture.applied(fixture.configs[0]["d1_databases"][0], "9999_synthetic_newer.sql")
+        fixture.schedules().append({"cron": "* * * * *"})
+        self.assertTrue(self.check(fixture)[0])
+        self.assert_readonly(fixture)
+
+    def test_a_closed_passkey_window_verifies_however_the_variable_says_closed(self):
+        """Home's deploy wrapper sends `closed` for an unset, empty or past registration window, so the release that
+        carries it verifies, and the daily comparison is clean."""
+        fixture = self.fixture("dashboard")
+        window = fixture.binding("PASSKEY_REGISTRATION_UNTIL")
+        now = datetime.now(UTC).replace(microsecond=0, tzinfo=None)
+        past, ahead = ((now + timedelta(hours=hours)).isoformat() + "Z" for hours in (-30, 1))
+
+        def verifies():
+            with redirect_stdout(io.StringIO()):
+                self.assertTrue(preflight(ROOT, "dashboard", SHA, False, fixture.cloud, fixture.github))
+            record(ROOT, "dashboard", SHA, fixture.cloud, fixture.github, private_sha=PRIVATE)
+            self.assertEqual(self.check(fixture), (False, {"state": "clean", "changes": []}))
+
+        # An instant already past also matches itself: the release that opened the window sent it.
+        for variable, live in (("closed", "closed"), ("", "closed"), (past, "closed"), (past, past), (ahead, ahead)):
+            with self.subTest(variable=variable, live=live):
+                window["text"] = live
+                with patch.dict(os.environ, {"DASHBOARD_PASSKEY_REGISTRATION_UNTIL": variable}):
+                    verifies()
+        with patch.dict(os.environ):
+            del os.environ["DASHBOARD_PASSKEY_REGISTRATION_UNTIL"]
+            window["text"] = "closed"
+            verifies()
+        recorded = len(fixture.deployments)
+        for variable, live in (("closed", past), ("closed", ahead), (ahead, "closed"), (past, ahead), ("", ahead)):
+            with self.subTest(variable=variable, live=live):
+                window["text"] = live
+                with (
+                    patch.dict(os.environ, {"DASHBOARD_PASSKEY_REGISTRATION_UNTIL": variable}),
+                    self.assertRaisesRegex(ReleaseError, "^WORKER_CONFIGURATION_NOT_VERIFIED$"),
+                ):
+                    record(ROOT, "dashboard", SHA, fixture.cloud, fixture.github, private_sha=PRIVATE)
+        self.assertEqual(len(fixture.deployments), recorded)
 
     def test_a_hostname_another_worker_holds_and_an_undeclared_route_are_kept_for_a_person(self):
         fixture = self.fixture()

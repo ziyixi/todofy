@@ -22,12 +22,17 @@ Application bindings use immutable `props.app`; request JSON cannot choose calle
 content-free Ops API. Owner mutations validate Access, Origin, CSRF header and JSON before reading the body.
 Backups contain no connection credentials or SDK state.
 
-The monthly budget is code, not a deploy variable: `worker/src/budget.json` holds each provider's stop and each
-caller's cap, in-flight limit and per-call bound (plus, under `months`, any UTC month's own amounts, which lapse when
-that month ends), and `//model-router:budget_gate_test` proves the callers' bounds fit the total of the base budget and
-of each such month. A budget change is a reviewed PR and ships with the Worker. A call without reported usage counts its
-reserved amount; in-flight calls can still differ from the estimate, and the Console's monthly spend limit stays the
-real invoice cap. See [design](design.md#月度预算).
+The monthly budget is data, neither code nor a deploy variable: `settings/budget.json` holds each provider's stop and
+each caller's cap, in-flight limit and per-call bound (plus, under `months`, any UTC month's own amounts, which lapse
+when that month ends). `//model-router:settings_check` holds every test that reads it: the Lean gate, which proves the
+callers' bounds fit the total of the base budget and of each such month, and the Worker's own reader. A budget change is
+a PR that releases nothing: the [Settings](../../.github/workflows/settings.yml) workflow writes the file into the D1
+table `settings` when it reaches `main`, and hourly if the two differ (`tools/push-settings.ts`), and the Worker reads
+the row at most 30 seconds later. A row the Worker cannot read leaves the last good budget in force; an isolate that has
+none refuses calls, so the writer first has the reader of the release in production read the file, and waits for the
+next release when that one refuses it. No budget passes `TOTAL_CEILING_USD` in `budget.ts`, which only a release
+changes. A call without reported usage counts its reserved amount; in-flight calls can still differ from the estimate,
+and the Console's monthly spend limit stays the real invoice cap. See [design](design.md#月度预算).
 
 ## Check and publish
 

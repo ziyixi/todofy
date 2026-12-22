@@ -28,6 +28,7 @@ js_library(
     srcs = [
         "app.toml",
         "wrangler.toml",
+        "//dashboard/migrations:all",
     ],
     visibility = ["//visibility:public"],
 )
@@ -114,6 +115,7 @@ js_run_binary(
 source_audit_files(deps = [
     "//dashboard/deploy:source_audit_files",
     "//dashboard/docs:source_audit_files",
+    "//dashboard/migrations:source_audit_files",
     "//dashboard/web:source_audit_files",
     "//dashboard/worker:source_audit_files",
 ])

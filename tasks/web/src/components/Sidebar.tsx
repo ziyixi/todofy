@@ -6,6 +6,7 @@ import {
   ChartLine,
   ChevronDown,
   ChevronRight,
+  Grid3x2,
   Hash,
   Inbox,
   LayoutGrid,
@@ -22,6 +23,8 @@ import { mountAppSwitcher } from '@ziyixi/ui-shell';
 import type { Catalog, CatalogItem, CatalogKind } from '../api';
 import { CatalogMenu } from './CatalogMenu';
 import { routeHref, type Route } from '../routes';
+import type { CatalogDrag } from '../task-drag';
+import { CatalogDropZones, useCatalogDrag } from './CatalogDrag';
 import { TaskCategoryLink } from './TaskDrag';
 import './sidebar.css';
 
@@ -46,7 +49,7 @@ const navigationGroups = [
     title: 'Planning',
     items: [
       { page: 'goals', title: 'Goals', icon: Target },
-      { page: 'plan', title: 'Plan', icon: Target },
+      { page: 'plan', title: 'Plan', icon: Grid3x2 },
       { page: 'focus', title: 'Focus', icon: Timer },
       { page: 'gtd', title: 'GTD', icon: ChartLine },
     ],
@@ -161,9 +164,11 @@ interface ProjectTree {
   toggleProject: (id: string) => void;
 }
 
-/** One project row: its link, its menu and, for a branch, its expand toggle. */
+// ui: lists/sidebar.reorder
+/** One project row: its link, which drags it among its siblings, its menu and, for a branch, its expand toggle. */
 function ProjectRow({
   project,
+  drag,
   depth,
   hasChildren,
   expanded,
@@ -173,6 +178,7 @@ function ProjectRow({
   onToggle,
 }: {
   project: Project;
+  drag: CatalogDrag;
   depth: number;
   hasChildren: boolean;
   expanded: boolean;
@@ -183,6 +189,7 @@ function ProjectRow({
 }) {
   const { onEditCatalog, onCatalogSaved, onError } = handlers;
   const selected = isActive(route, 'project', project.id);
+  const { ref, handle, isDragSource } = useCatalogDrag(drag, project.archived);
   return (
     <CatalogMenu
       kind="project"
@@ -191,13 +198,19 @@ function ProjectRow({
       onSaved={onCatalogSaved}
       onError={onError}
     >
-      <div className={`sidebar-context-row${hasChildren ? ' has-project-children' : ''}`}>
+      <div
+        ref={ref}
+        className={`sidebar-context-row${hasChildren ? ' has-project-children' : ''}${isDragSource ? ' is-dragging' : ''}`}
+      >
         <TaskCategoryLink
           className={`nav-item ${selected ? 'selected' : ''}`}
           style={{ paddingInlineStart: `${12 + depth * 14}px` }}
           href={routeHref({ page: 'project', id: project.id })}
           aria-current={selected ? 'page' : undefined}
           target={project.archived ? undefined : { page: 'project', id: project.id }}
+          handleRef={handle?.ref}
+          aria-describedby={handle?.['aria-describedby']}
+          draggable={false}
         >
           {/* ui: lists/sidebar.projects: a dot in the project's colour, as on the Mac */}
           <span className="sidebar-project-dot" style={{ background: project.color || 'var(--tasks-grey)' }} />
@@ -243,13 +256,17 @@ function ProjectRows({
   handlers: CatalogHandlers;
 }) {
   const { projects, children, showArchived, expandedProjects, toggleProject } = tree;
-  return (showArchived ? projects : (children.get(parentId) ?? [])).map((project) => {
+  const siblings = showArchived ? projects : (children.get(parentId) ?? []);
+  return siblings.map((project) => {
+    const drag: CatalogDrag = { kind: 'project', item: project, siblings };
     const hasChildren = !showArchived && depth < 8 && children.has(project.id);
     const expanded = expandedProjects?.has(project.id) ?? true;
     return (
-      <div key={project.id}>
+      <div key={project.id} className="sidebar-branch">
+        {!showArchived && <CatalogDropZones drag={drag} />}
         <ProjectRow
           project={project}
+          drag={drag}
           depth={depth}
           hasChildren={hasChildren}
           expanded={expanded}

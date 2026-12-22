@@ -1,5 +1,6 @@
 version = 1
 id = "tasks"
+domain = "work"
 target = "cloudflare"
 # Compares the operations below with op-runs.ts and the Ops entrypoint's capabilities.
 operations_test = "tasks/worker/test/op-runs.test.ts"
@@ -68,6 +69,27 @@ cost = { source_requests = 0, model_microusd = 0 }
 profile = "owner-app"
 state = "stateful"
 
+[[platform.data]]
+name = "Tasks 任务库"
+kind = "table"
+where = "d1:DB"
+loss = "irreplaceable"
+max_gb = 1
+
+[[platform.data]]
+name = "Tasks 备份"
+kind = "files"
+where = "r2:BACKUPS"
+loss = "rebuildable"
+max_gb = 0.2
+
+[[platform.data]]
+name = "Tasks 定时任务进度"
+kind = "table"
+where = "do:TaskJobs"
+loss = "rebuildable"
+max_gb = 0.1
+
 [platform.backup]
 binding = "BACKUPS"
 
@@ -78,5 +100,4 @@ namespace = "tasks-copies"
 by = "storage"
 
 [platform.switcher]
-group = "daily"
 order = 1

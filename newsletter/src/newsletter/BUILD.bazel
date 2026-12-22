@@ -246,7 +246,10 @@ py_library(
     name = "deployment_client",
     srcs = ["deployment_client.py"],
     imports = [".."],
-    deps = [":package"],
+    deps = [
+        ":drain",
+        ":package",
+    ],
 )
 
 py_library(
@@ -290,12 +293,14 @@ py_library(
         ":diagnostics",
         ":drain",
         ":errors",
+        ":figures",
         ":model_io",
         ":model_schema",
         ":package",
         ":settings",
         ":types",
         ":usage",
+        "//newsletter/src/newsletter/workflow:brief_format",
         "//newsletter/src/newsletter/workflow:components",
         "//newsletter/src/newsletter/workflow:feed_excerpts",
         "//newsletter/src/newsletter/workflow:package",
@@ -318,6 +323,7 @@ py_library(
     deps = [
         ":contracts",
         ":diagnostics",
+        ":figures",
         ":package",
         "@python_deps//jinja2",
         "@python_deps//markupsafe",
@@ -329,6 +335,16 @@ py_library(
     srcs = ["errors.py"],
     imports = [".."],
     deps = [":package"],
+)
+
+py_library(
+    name = "figures",
+    srcs = ["figures.py"],
+    imports = [".."],
+    deps = [
+        ":package",
+        ":types",
+    ],
 )
 
 py_library(
@@ -431,6 +447,7 @@ py_library(
     deps = [
         ":drain",
         ":package",
+        ":trigger",
     ],
 )
 
@@ -566,10 +583,7 @@ py_library(
     name = "personal",
     srcs = ["personal.py"],
     imports = [".."],
-    deps = [
-        ":package",
-        ":types",
-    ],
+    deps = [":package"],
 )
 
 py_library(
@@ -617,6 +631,17 @@ py_library(
 )
 
 py_library(
+    name = "reminders",
+    srcs = ["reminders.py"],
+    imports = [".."],
+    deps = [
+        ":package",
+        ":personal",
+        ":types",
+    ],
+)
+
+py_library(
     name = "rendering",
     srcs = ["rendering.py"],
     data = [":templates"],
@@ -625,6 +650,7 @@ py_library(
         ":charts",
         ":contracts",
         ":email_templates",
+        ":figures",
         ":package",
         ":types",
         ":usage",
@@ -665,7 +691,7 @@ py_library(
     deps = [
         ":contracts",
         ":package",
-        ":personal",
+        ":reminders",
         ":types",
         "@python_deps//httpx",
     ],
@@ -716,6 +742,7 @@ py_library(
         ":todofy",
         ":types",
         ":usage",
+        "//newsletter/src/newsletter/workflow:publication",
         "//newsletter/src/newsletter/workflow:repository",
         "//newsletter/src/newsletter/workflow:state",
         "@python_deps//ziyixi_protos",
@@ -765,6 +792,7 @@ py_library(
         ":personal",
         ":preflight",
         ":provenance",
+        ":reminders",
         ":rendering",
         ":schema_smoke",
         ":settings",

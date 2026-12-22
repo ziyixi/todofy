@@ -351,6 +351,15 @@ class Owner(Case):
         self.assertEqual(len(self.fake.dispatched), 1)
         self.assertNoValueLeaked("", pat=None)
 
+    def test_store_keeps_an_item_it_must_not_replace(self):
+        loaded = secrets_store.load_manifest(self.manifest)
+        values = {"ALPHA": "fresh-alpha", "BETA": "fresh-beta", "MISSING": "fresh-missing"}
+        secrets_store.store(values, REPOSITORY, self.fake, loaded, keep=frozenset({"ALPHA", "MISSING"}))
+        self.assertEqual(self.fake.items["todofy/github/ALPHA"]["value"], "value-of-alpha")
+        self.assertEqual(self.fake.items["todofy/github/BETA"]["value"], "fresh-beta")
+        self.assertEqual(self.fake.items["todofy/github/MISSING"]["value"], "fresh-missing")
+        self.assertEqual(len(self.fake.dispatched), 1)
+
     def test_store_refuses_without_the_sync_token_item(self):
         del self.fake.items["todofy/github-sync/GITHUB_TOKEN"]
         loaded = secrets_store.load_manifest(self.manifest)

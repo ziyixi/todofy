@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
@@ -9,6 +10,7 @@ import {
   COMPATIBILITY_DATE,
   op,
   ownerMutationHeaders,
+  readAtOnce,
   workerBundler,
 } from '../../../../tools/worker-test/worker-test.mts';
 
@@ -82,6 +84,14 @@ export class FakeDropbox {
     | 'finish_metadata'
     | null = null;
   uploadFault: 'insufficient_space' | null = null;
+  /** Dropbox's folder lock: a commit takes `commitMs`, and one that finds `commitLimit` others running is refused. */
+  commitMs = 0;
+  commitLimit = Infinity;
+  commitRetryAfter = 1;
+  /** Every commit in the order it was answered: its namespace, how many ran beside it, and whether it was refused. */
+  readonly commits: { readonly namespace: string; readonly beside: readonly string[]; readonly refused: boolean }[] =
+    [];
+  private readonly committing: string[] = [];
   /** The account's space, or a token without account_info.read. */
   space: { readonly used: number; readonly allocated: number } | 'missing_scope' = {
     used: 600 * 2 ** 30,
@@ -106,6 +116,29 @@ export class FakeDropbox {
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    if (!/\/(?:upload|finish_batch_v2|move_v2|delete_v2)$/.test(url.pathname)) return this.answer(request, url);
+    const argument = request.headers.get('dropbox-api-arg') ?? (await request.clone().text());
+    const namespace = /\/namespaces\/([^/"]+)/.exec(argument)?.[1] ?? '';
+    const beside = [...this.committing];
+    const refused = beside.length >= this.commitLimit;
+    this.commits.push({ namespace, beside, refused });
+    if (refused) {
+      await request.body?.cancel();
+      return Response.json(
+        { error_summary: 'too_many_write_operations/', error: { '.tag': 'too_many_write_operations' } },
+        { status: 429, headers: { 'retry-after': String(this.commitRetryAfter) } },
+      );
+    }
+    this.committing.push(namespace);
+    try {
+      if (this.commitMs > 0) await new Promise((done) => setTimeout(done, this.commitMs));
+      return await this.answer(request, url);
+    } finally {
+      this.committing.splice(this.committing.indexOf(namespace), 1);
+    }
+  }
+
+  private async answer(request: Request, url: URL): Promise<Response> {
     if (!['api.dropboxapi.com', 'content.dropboxapi.com'].includes(url.hostname))
       throw new Error('unexpected external host in synthetic test');
     if (url.pathname === '/oauth2/token') return this.token(request);
@@ -436,7 +469,8 @@ export async function harness(
     namespace: string,
     access?: 'read_only' | 'read_write',
   ): Promise<{ readonly name: string; readonly api_key: string }>;
-  restart(): Promise<void>;
+  /** Stops the runtime and starts it again on its stored state, which `edit` may change in between, to age it. */
+  restart(edit?: (database: DatabaseSync) => void): Promise<void>;
   dispose(): Promise<void>;
 }> {
   const temporary = await mkdtemp(join(tmpdir(), 'storage-runtime-'));
@@ -526,11 +560,13 @@ export async function harness(
     );
   let mf = start();
   const owner = async (path: string, method = 'GET', body?: unknown): Promise<Response> =>
-    mf.dispatchFetch(ORIGIN + '/api/v1/' + path, {
-      method,
-      headers: ownerMutationHeaders(ORIGIN),
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    }) as unknown as Promise<Response>;
+    readAtOnce(
+      mf.dispatchFetch(ORIGIN + '/api/v1/' + path, {
+        method,
+        headers: ownerMutationHeaders(ORIGIN),
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }),
+    );
   return {
     provider,
     owner,
@@ -570,11 +606,13 @@ export async function harness(
           : init.body === undefined
             ? undefined
             : new Uint8Array(init.body).buffer;
-      return mf.dispatchFetch(ORIGIN + '/api/storage/v1/' + path, {
-        ...(init.method === undefined ? {} : { method: init.method }),
-        ...(body === undefined ? {} : { body }),
-        headers: Object.fromEntries(headers.entries()),
-      }) as unknown as Promise<Response>;
+      return readAtOnce(
+        mf.dispatchFetch(ORIGIN + '/api/storage/v1/' + path, {
+          ...(init.method === undefined ? {} : { method: init.method }),
+          ...(body === undefined ? {} : { body }),
+          headers: Object.fromEntries(headers.entries()),
+        }),
+      );
     },
     async connect() {
       const response = await owner('dropbox:connect', 'POST', { app_key: 'syntheticappkey' });
@@ -596,8 +634,18 @@ export async function harness(
       if (!response.ok) throw new Error('synthetic key create failed: ' + (await response.text()));
       return await response.json<{ name: string; api_key: string }>();
     },
-    async restart() {
+    async restart(edit) {
       await mf.dispose();
+      if (edit !== undefined) {
+        // StorageState's database is the one with its metadata table.
+        for (const name of await readdir(temporary, { recursive: true })) {
+          if (!name.endsWith('.sqlite')) continue;
+          const database = new DatabaseSync(join(temporary, name));
+          if (database.prepare("SELECT 1 FROM sqlite_master WHERE name = 'metadata'").get() !== undefined)
+            edit(database);
+          database.close();
+        }
+      }
       mf = start();
     },
     async dispose() {

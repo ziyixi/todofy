@@ -1,5 +1,7 @@
 """Synthetic bootstrap checks: account scoping, secret reuse and read-only adoption."""
 
+import contextlib
+import io
 import json
 import re
 import stat
@@ -215,20 +217,20 @@ class GitHub(unittest.TestCase):
         """The values go to tools/github-secrets' store (1Password, then a sync); its own tests hold them to stdin."""
         stored = []
 
-        def store(values, repository, run):
-            stored.append((dict(values), repository))
+        def store(values, repository, run, *, keep):
+            stored.append((dict(values), repository, keep))
             return ["PRIVATE_ONLY"]
 
         with mock.patch.object(github_secrets, "store", store):
             kept = github_secrets.store_production("owner/cloud", {"PRIVATE_KEY": "synthetic-hidden-key"})
         self.assertEqual(kept, ["PRIVATE_ONLY"])
-        self.assertEqual(stored, [({"PRIVATE_KEY": "synthetic-hidden-key"}, "owner/cloud")])
+        self.assertEqual(stored, [({"PRIVATE_KEY": "synthetic-hidden-key"}, "owner/cloud", frozenset())])
         for repository, values in (("not a repository", {}), ("owner/cloud", {"lower": "x"})):
             with self.subTest(repository=repository), self.assertRaises(github_secrets.BootstrapError):
                 github_secrets.store_production(repository, values)
 
     def test_a_store_failure_is_a_fixed_code(self):
-        def store(values, repository, run):
+        def store(values, repository, run, *, keep):
             raise github_secrets.SecretsError("SECRETS_SYNC_TOKEN_ITEM_MISSING")
 
         with (
@@ -237,6 +239,39 @@ class GitHub(unittest.TestCase):
         ):
             github_secrets.store_production("owner/cloud", {"PRIVATE_KEY": "synthetic-hidden-key"})
         self.assertEqual(str(caught.exception), "GITHUB_SECRET_STORE_FAILED_SECRETS_SYNC_TOKEN_ITEM_MISSING")
+
+    def test_secrets_never_puts_the_first_token_over_a_narrowed_release_token(self):
+        """`secrets` runs again after an interruption or on an adopted account: a release token the private file names
+        is stored as given, and the first token's copy only fills an item that does not exist yet."""
+        import bootstrap
+
+        for mode in ("fresh", "adopt"):
+            for given, stored_value, keep in (
+                (None, "first", {"CF_DEPLOY_TOKEN"}),
+                ("first", "first", {"CF_DEPLOY_TOKEN"}),
+                ("narrow", "narrow", set()),
+            ):
+                configured = {"CF_API_TOKEN": "first", **({"CF_DEPLOY_TOKEN": given} if given else {})}
+                with (
+                    self.subTest(mode=mode, given=given),
+                    tempfile.TemporaryDirectory() as directory,
+                    mock.patch.object(bootstrap, "read_private", return_value={"connector_token": "synthetic"}),
+                    mock.patch.object(bootstrap, "materialize", return_value=(configured, [])),
+                    mock.patch.object(bootstrap, "vps_credentials", return_value={}),
+                    mock.patch.object(bootstrap, "derived_variables", return_value={}),
+                    mock.patch.object(bootstrap, "initialize_github", return_value={}),
+                    mock.patch.object(bootstrap, "update_private") as saved,
+                    mock.patch.object(bootstrap, "write_private"),
+                    mock.patch.object(bootstrap, "store_production", return_value=[]) as store,
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    arguments = ["secrets", "--mode", mode, "--private-file", "unused.json"]
+                    self.assertEqual(bootstrap.main([*arguments, "--output", directory + "/vps.json"]), 0)
+                    self.assertEqual(store.call_args.args[1]["CF_DEPLOY_TOKEN"], stored_value)
+                    self.assertEqual(store.call_args.kwargs, {"keep": frozenset(keep)})
+                    # The copy never enters the private file, where a later first token would make it look narrowed.
+                    saved_token = saved.call_args.args[1]["github_secrets"].get("CF_DEPLOY_TOKEN")
+                    self.assertEqual(saved_token, "narrow" if given == "narrow" else None)
 
     def test_worker_maps_require_names_and_preserve_existing_keys(self):
         specs = {"app": {"github_secret": "APP_WORKER_SECRETS", "required": ["KEY"], "optional": []}}
@@ -496,6 +531,7 @@ class GitHub(unittest.TestCase):
         self.assertEqual(variables["PERSONAL_CLOUD_AUTO_REPAIR"], "false")
         # Their deploy wrappers refuse a missing value.
         self.assertEqual(variables["MODEL_ROUTER_MAINTENANCE_MODE"], "false")
+        self.assertEqual(variables["MAILSORT_MODE"], "off")
         # Home's passkey window is the production environment's alone.
         self.assertIn(
             ("repos/owner/cloud/environments/production/variables", "POST", "DASHBOARD_PASSKEY_REGISTRATION_UNTIL"),

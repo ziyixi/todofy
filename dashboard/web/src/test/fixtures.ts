@@ -43,6 +43,8 @@ import type {
   UsageHistory,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { REGISTRY, registryView } from '../../../worker/src/registry.ts';
+import type { OverviewAnswers } from './overview-fixtures';
+import type { RecordAnswers } from './records-fixtures';
 
 /** The fixed "now" of every test: 2026-09-29 17:00 UTC (01:00 on 9-30 in Asia/Shanghai). */
 export const NOW = new Date('2026-09-29T17:00:00.000Z');
@@ -336,7 +338,7 @@ export const UNAVAILABLE_USAGE: Usage = usage({
   rows: [],
 });
 
-// ---- entries (首页) --------------------------------------------------------------------------------
+// ---- entries (应用) --------------------------------------------------------------------------------
 
 function entry(id: string, patch: Partial<EntryState> = {}): EntryState {
   return {
@@ -709,7 +711,7 @@ export function guardActive(): GuardView {
 
 // ---- scenarios ------------------------------------------------------------------------------------
 
-export interface Scenario {
+export interface Scenario extends OverviewAnswers, RecordAnswers {
   registry: Registry;
   home: HomeView;
   flows: FlowsView;
@@ -1084,21 +1086,15 @@ export function withPartialSite(patch: Partial<FlowState> = {}): Scenario {
   return { ...base, flows: { ...base.flows, flows }, home: { ...base.home, flows: summaries } };
 }
 
-/**
- * Healthy, plus a synthetic link-only app tile (the registry has had none since 2026-09-30): an
- * Access-protected host shown as a link, never probed.
- */
+/** Healthy, plus a synthetic link-only app tile (none since 2026-09-30): an Access-protected host, never probed. */
 export function withLinkOnly(): Scenario {
   const base = healthy();
   const linkOnly = {
+    ...REGISTRY.entries.find((app) => app.id === 'tasks')!,
     id: 'link-demo',
     name: 'Link Demo',
     description: '仅链接的测试条目',
-    group: 'apps',
-    icon: 'calendar-clock',
-    accent: 'teal',
     url: 'https://link-demo.ziyixi.science/',
-    access: true,
     status: { type: 'link_only' },
     tile_metric: null,
     app_only_signals: [],

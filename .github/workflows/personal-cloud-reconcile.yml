@@ -3,15 +3,17 @@
 #
 # After main's releases it follows the private lane (docs/ci-cd.md, "Private lane"), the only path that releases the
 # private application: each completed Private lane run on main, and each successful CI run on main the lane does not
-# follow (a dispatch; the lane follows CI's push runs). A lane run that failed fails "Require the private lane result",
-# which Home reports, and so does every later daily, CI-triggered or passed-over lane run here until a lane run settles
-# or defers. Every event this run does not follow is decided at job level, so its run concludes skipped and Home passes
-# over it. A lane run it follows but then passes over (every `ignore` answer of private_lane.py reconcile: superseded at
-# admit, stopped by select, settled or deferred with its commit's CI no longer green, cancelled before admit, running
-# again, or a failed run a newer lane run took over from) compares nothing and concludes success, like the reconcile of
-# a CI run on main that a newer push superseded, unless a lane failure stands. So does a comparison job (infrastructure,
-# the VPS or a Worker) that finds a newer main once it holds its lock: it records superseded=true and runs nothing more.
-# An owner's resume or record still fails there, so the owner dispatches it again.
+# follow (a dispatch; the lane follows CI's push runs). GitHub sends no event for a lane run Deploy started with its job
+# token, so that run dispatches this workflow itself and names itself in lane_run. A lane run that failed fails "Require
+# the private lane result", which Home reports, and so does every later daily, CI-triggered or passed-over lane run here
+# until a lane run settles or defers. Every event this run does not follow is decided at job level, so its run concludes
+# skipped and Home passes over it. A lane run it follows but then passes over (every `ignore` answer of private_lane.py
+# reconcile: superseded at admit, stopped by select, settled or deferred with its commit's CI no longer green, cancelled
+# before admit, running again, or a failed run a newer lane run took over from) compares nothing and concludes success,
+# like the reconcile of a CI run on main that a newer push superseded, unless a lane failure stands. So does a
+# comparison job (infrastructure, the VPS or a Worker) that finds a newer main once it holds its lock: it records
+# superseded=true and runs nothing more. An owner's resume or record still fails there, so the owner dispatches it
+# again.
 name: Personal cloud reconcile
 
 on:
@@ -28,13 +30,21 @@ on:
         type: choice
         options: [check, repair, resume, record]
         default: check
+      lane_run:
+        description: The Private lane run to follow, set only by a lane run that Deploy started
+        type: string
+        default: ''
+      lane_sha:
+        description: The commit of lane_run
+        type: string
+        default: ''
       record_app:
         description: Worker whose existing receipt needs verification, only for record
         type: choice
         # Generated: run tools/service-catalog/catalog.py (ci_jobs.reconcile_region).
         options:
           # BEGIN service-catalog reconcile-record-options
-          [mail-hero, todofy, dashboard, links, watch, website-relay, fleet, mailsort, recall, tasks, personal-mcp, model-router, newsletter-console, storage, ui]
+          [mail-hero, todofy, dashboard, links, watch, website-relay, fleet, mailsort, recall, tasks, personal-mcp, model-router, newsletter-console, storage, ui, money]
           # END service-catalog reconcile-record-options
         default: tasks
       record_deployment_id:
@@ -86,21 +96,38 @@ jobs:
       lane_result: ${{ steps.context.outputs.lane_result }}
     steps:
       - name: Check out main's scripts for the private lane's result
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_run'
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_run' || inputs.lane_run != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      # A lane run Deploy started names itself in lane_run as its last job, so it completes just after this starts.
+      - name: Wait for the lane run that started this one
+        if: inputs.lane_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LANE_RUN_ID: ${{ inputs.lane_run }}
+        run: |
+          [[ "$LANE_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]] || { echo '::error::PRIVATE_LANE_INPUT_INVALID'; exit 1; }
+          for _ in {1..20}; do
+            status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$LANE_RUN_ID" --jq .status || true)
+            if [ "$status" = completed ]; then exit 0; fi
+            sleep 6
+          done
+          echo '::error::PRIVATE_LANE_STILL_RUNNING'
+          exit 1
       # Whether the lane run failed (a newer lane run on main that decided takes over from a failed one), settled or
       # deferred its release with CI green at its commit, or is one to pass over, which still reports a failure that
       # stands; .github/scripts/private_lane.py reconcile.
       - name: Read the private lane run
         id: lane
-        if: github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Private lane'
+        if: >-
+          inputs.lane_run != ''
+          || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Private lane')
         env:
           GH_TOKEN: ${{ github.token }}
-          LANE_RUN_ID: ${{ github.event.workflow_run.id }}
-          LANE_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          LANE_RUN_ID: ${{ inputs.lane_run || github.event.workflow_run.id }}
+          LANE_RUN_SHA: ${{ inputs.lane_sha || github.event.workflow_run.head_sha }}
         run: python3 .github/scripts/private_lane.py reconcile --github-output "$GITHUB_OUTPUT"
       # The daily run and a CI-triggered run: whether the newest lane run on main that decided failed, so this run
       # cannot conclude success over it. .github/scripts/private_lane.py standing.
@@ -116,10 +143,10 @@ jobs:
         id: context
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED_SOURCE: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          EXPECTED_SOURCE: ${{ inputs.lane_sha || (github.event_name == 'workflow_run' && github.event.workflow_run.head_sha) || github.sha }}
           REQUESTED_OPERATION: ${{ inputs.operation }}
           AUTO_REPAIR: ${{ vars.PERSONAL_CLOUD_AUTO_REPAIR }}
-          LANE_EVENT: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Private lane' }}
+          LANE_EVENT: ${{ inputs.lane_run != '' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Private lane') }}
           LANE_RESULT: ${{ steps.lane.outputs.result }}
           LANE_STANDING: ${{ steps.standing.outputs.failed }}
         run: |
@@ -158,7 +185,7 @@ jobs:
             exit 0
           fi
           operation=check
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$LANE_EVENT" != true ]; then
             operation="$REQUESTED_OPERATION"
           elif [ "$AUTO_REPAIR" = true ]; then
             operation=repair
@@ -263,7 +290,7 @@ jobs:
     # its own release job.
     if: >-
       ${{ needs.context.outputs.enabled == 'true'
-      && (github.event_name != 'workflow_run'
+      && ((github.event_name != 'workflow_run' && inputs.lane_run == '')
         || (github.event.workflow_run.name == 'Private lane' && github.event.workflow_run.event == 'schedule'))
       && needs.context.outputs.operation != 'resume' && needs.context.outputs.operation != 'record' }}
     strategy:
@@ -273,7 +300,7 @@ jobs:
         # Every Worker the release recipe publishes. Generated: run tools/service-catalog/catalog.py.
         app:
           # BEGIN service-catalog reconcile-matrix
-          [mail-hero, todofy, dashboard, links, watch, website-relay, fleet, mailsort, recall, tasks, personal-mcp, model-router, newsletter-console, storage, ui]
+          [mail-hero, todofy, dashboard, links, watch, website-relay, fleet, mailsort, recall, tasks, personal-mcp, model-router, newsletter-console, storage, ui, money]
           # END service-catalog reconcile-matrix
     permissions:
       contents: read

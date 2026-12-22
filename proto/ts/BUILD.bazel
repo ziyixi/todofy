@@ -123,6 +123,23 @@ ts_proto_library(
 )
 
 ts_proto_library(
+    name = "assistant_records_v1_ts",
+    outs = [
+        "assistant/records/v1/records_service_pb.ts",
+        "assistant/records/v1/records_service_wire.ts",
+    ],
+    proto_package = "assistant.records.v1",
+    protos = ["//proto/assistant/records/v1:proto"],
+    sources = ["assistant/records/v1/records_service.proto"],
+    deps = [
+        ":common_wire_v1_ts",
+        ":google_api_field_behavior_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
     name = "common_backup_v1_ts",
     outs = [
         "common/backup/v1/backup_pb.ts",
@@ -207,6 +224,8 @@ ts_proto_library(
 ts_proto_library(
     name = "dashboard_ui_v1_ts",
     outs = [
+        "dashboard/ui/v1/assistant_view_pb.ts",
+        "dashboard/ui/v1/assistant_view_wire.ts",
         "dashboard/ui/v1/attention_pb.ts",
         "dashboard/ui/v1/attention_wire.ts",
         "dashboard/ui/v1/canary_pb.ts",
@@ -227,14 +246,19 @@ ts_proto_library(
         "dashboard/ui/v1/ops_view_wire.ts",
         "dashboard/ui/v1/registry_pb.ts",
         "dashboard/ui/v1/registry_wire.ts",
+        "dashboard/ui/v1/release_history_pb.ts",
+        "dashboard/ui/v1/release_history_wire.ts",
         "dashboard/ui/v1/releases_view_pb.ts",
         "dashboard/ui/v1/releases_view_wire.ts",
+        "dashboard/ui/v1/system_overview_pb.ts",
+        "dashboard/ui/v1/system_overview_wire.ts",
         "dashboard/ui/v1/usage_pb.ts",
         "dashboard/ui/v1/usage_wire.ts",
     ],
     proto_package = "dashboard.ui.v1",
     protos = ["//proto/dashboard/ui/v1:proto"],
     sources = [
+        "dashboard/ui/v1/assistant_view.proto",
         "dashboard/ui/v1/attention.proto",
         "dashboard/ui/v1/canary.proto",
         "dashboard/ui/v1/cloudflare_view.proto",
@@ -245,10 +269,13 @@ ts_proto_library(
         "dashboard/ui/v1/home_view.proto",
         "dashboard/ui/v1/ops_view.proto",
         "dashboard/ui/v1/registry.proto",
+        "dashboard/ui/v1/release_history.proto",
         "dashboard/ui/v1/releases_view.proto",
+        "dashboard/ui/v1/system_overview.proto",
         "dashboard/ui/v1/usage.proto",
     ],
     deps = [
+        ":assistant_records_v1_ts",
         ":common_backup_v1_ts",
         ":common_wire_v1_ts",
         ":google_api_annotations_ts",
@@ -481,6 +508,48 @@ ts_proto_library(
         ":google_api_field_behavior_ts",
         ":node_modules/@bufbuild/protobuf",
         ":wire-json",
+    ],
+)
+
+ts_proto_library(
+    name = "money_feed_v1_ts",
+    outs = [
+        "money/feed/v1/ledger_feed_pb.ts",
+        "money/feed/v1/ledger_feed_wire.ts",
+    ],
+    proto_package = "money.feed.v1",
+    protos = ["//proto/money/feed/v1:proto"],
+    sources = ["money/feed/v1/ledger_feed.proto"],
+    deps = [
+        ":common_wire_v1_ts",
+        ":google_api_field_behavior_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
+    name = "money_ui_v1_ts",
+    outs = [
+        "money/ui/v1/errors_pb.ts",
+        "money/ui/v1/ledger_pb.ts",
+        "money/ui/v1/money_ui_service_pb.ts",
+    ],
+    proto_package = "money.ui.v1",
+    protos = ["//proto/money/ui/v1:proto"],
+    sources = [
+        "money/ui/v1/errors.proto",
+        "money/ui/v1/ledger.proto",
+        "money/ui/v1/money_ui_service.proto",
+    ],
+    deps = [
+        ":google_api_annotations_ts",
+        ":google_api_client_ts",
+        ":google_api_field_behavior_ts",
+        ":google_api_field_info_ts",
+        ":google_api_resource_ts",
+        ":money_feed_v1_ts",
+        ":node_modules/@bufbuild/protobuf",
     ],
 )
 
@@ -1048,6 +1117,7 @@ js_library(
 js_library(
     name = "all_ts",
     deps = [
+        ":assistant_records_v1_ts",
         ":common_backup_v1_ts",
         ":common_errors_v1_ts",
         ":common_wire_v1_ts",
@@ -1074,6 +1144,8 @@ js_library(
         ":mailhero_webhook_v1_ts",
         ":mailsort_ui_v2_ts",
         ":modelrouter_inference_v1_ts",
+        ":money_feed_v1_ts",
+        ":money_ui_v1_ts",
         ":newsletter_ui_v1_ts",
         ":notes_v1_ts",
         ":ops_catalog_v1_ts",

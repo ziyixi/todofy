@@ -6,6 +6,7 @@ import type { GraphReviewService } from '@ziyixi/proto/graph/review/v1/graph_rev
 import { RunReportStore } from '../src/run-reports.ts';
 import { AgentInboxStore } from '../src/agent-inbox.ts';
 import { createTestWorkStorage, createToolCaller } from './harness.ts';
+import { createTestRecords } from './records.ts';
 
 const NOW = new Date('2026-10-21T15:30:00Z');
 const DAY = '2026-10-21';
@@ -145,9 +146,11 @@ function setup(
     weeklyCycles?: unknown[];
     weeklyReports?: unknown[];
     edition?: { issue_date: string; title: string; items: unknown[] } | 'broken';
+    reminded?: { issue_date: string; keys: string[] };
     reviewPacks?: unknown;
     reports?: RunReportStore | 'broken';
     inbox?: AgentInboxStore | 'broken';
+    records?: DayBriefStores['records'];
   } = {},
 ) {
   const seen: Seen[] = [];
@@ -215,6 +218,10 @@ function setup(
             if (sources.edition === 'broken') throw new Error('Synthetic store failure');
             return { edition: sources.edition, feedback: [] };
           },
+          reminded: () => {
+            if (sources.edition === 'broken') throw new Error('Synthetic store failure');
+            return sources.reminded ?? null;
+          },
         } as unknown as DayBriefStores['newsletter']);
   const reports =
     sources.reports === 'broken'
@@ -233,7 +240,12 @@ function setup(
         }
       : sources.inbox;
   const call = createToolCaller('day-brief', (server) => {
-    registerDayBrief(server, env, notices, () => sources.now ?? NOW, { newsletter, reports, inbox });
+    registerDayBrief(server, env, notices, () => sources.now ?? NOW, {
+      newsletter,
+      reports,
+      inbox,
+      records: sources.records,
+    });
   });
   return { seen, call, reviewCalls };
 }
@@ -394,6 +406,34 @@ it('stays silent on a light check when nothing new needs the owner, and speaks f
   expect(since).toMatchObject({ speak: { level: 'none', reasons: [] }, mail: { new_needs_action_count: 0 } });
 });
 
+it('reads a since with an offset as the moment it names, for new mail and for weekly reports', async () => {
+  const report = {
+    source: 'private-app',
+    report_id: 'rep-2026-W43',
+    cycle: '2026-W43',
+    title: 'Synthetic weekly summary',
+    summary: 'All healthy, no action needed.',
+    alerts: [],
+    published_at: '2026-10-21T14:00:00Z',
+    updated_at: '2026-10-21T14:00:00Z',
+  };
+  const read = async (since: string) => {
+    const brief = (await setup({ weeklyReports: [report] }).call('day_brief', { since })).result
+      ?.structuredContent as Record<string, Record<string, unknown>>;
+    const relayed = (brief['action_notices']?.['weekly_reports'] as unknown[] | undefined)?.length ?? 0;
+    return [brief['since'], brief['mail']?.['new_needs_action_count'], relayed];
+  };
+  // The new mail came, and the report was published, at 14:00Z.
+  const before = ['2026-10-21T13:30:00.000Z', 1, 1];
+  const after = ['2026-10-21T14:30:00.000Z', 0, 0];
+  expect(await read('2026-10-21T13:30:00Z')).toEqual(before);
+  expect(await read('2026-10-21T21:30:00+08:00')).toEqual(before);
+  expect(await read('2026-10-21T14:30:00Z')).toEqual(after);
+  expect(await read('2026-10-21T06:30:00-08:00')).toEqual(after);
+  // A report of the very moment is still relayed, whatever the spelling of its second.
+  expect(await read('2026-10-21T14:00:00Z')).toEqual(['2026-10-21T14:00:00.000Z', 1, 1]);
+});
+
 it('names a failed source and still answers the others', async () => {
   const { call } = setup({ mail: () => new Response(null, { status: 503 }), homeDown: true });
   const result = (await call('day_brief', { mode: 'light' })).result;
@@ -465,6 +505,23 @@ it('names the newest newsletter edition in the morning brief only, and never fai
   const broken = (await setup({ edition: 'broken' }).call('day_brief', {})).result;
   expect(broken?.isError).toBeUndefined();
   expect(broken?.structuredContent).not.toHaveProperty('newsletter');
+});
+
+it("marks what today's newsletter already reminded the owner of", async () => {
+  const edition = { issue_date: DAY, title: 'Synthetic edition title', items: [{}] };
+  const keys = ['todo.tasks.due', 'todo.tasks.late', 'account.todofy.new'];
+  const read = async (issue_date: string) =>
+    (await setup({ edition, reminded: { issue_date, keys } }).call('day_brief', {})).result?.structuredContent as {
+      tasks: { due_today: object[]; overdue: object[] };
+      mail: { needs_action: object[] };
+    };
+  const today = await read(DAY);
+  expect(today.tasks.due_today).toEqual([expect.objectContaining({ id: 'due', in_newsletter: true })]);
+  expect(today.tasks.overdue[0]).not.toHaveProperty('in_newsletter');
+  expect(today.mail.needs_action.map((item) => 'in_newsletter' in item)).toEqual([true, false]);
+  // Yesterday's edition says nothing about today.
+  const yesterday = await read('2026-10-20');
+  expect(JSON.stringify([yesterday.tasks, yesterday.mail])).not.toContain('in_newsletter');
 });
 
 it("relays the link graph review's newest report left since the last morning, in the morning brief only", async () => {
@@ -585,6 +642,40 @@ it('relays fresh weekly_reports in full brief and wakes light brief only on aler
   ).result?.structuredContent as Record<string, unknown>;
   expect(lightAlert['speak']).toEqual({ level: 'light', reasons: ['weekly_report_alert'] });
   expect((lightAlert['action_notices'] as Record<string, unknown>)['weekly_reports']).toEqual([alertReport]);
+});
+
+it("records the morning task's run and hands it what it goes by, on the full read only", async () => {
+  const records = createTestRecords();
+  expect((await setup({ records }).call('day_brief', {})).result?.structuredContent).not.toHaveProperty('schedule');
+  // Due half an hour before the read.
+  const morning = {
+    trigger_id: 'trig_morning',
+    name: 'Synthetic morning',
+    cron: '0 15 * * *',
+    enabled: true,
+    task: 'morning',
+    evidence: 'day_brief',
+  } as const;
+  records.schedules.sync('chan', [morning], Date.parse('2026-10-20T00:00:00Z'));
+  const light = (await setup({ records }).call('day_brief', { mode: 'light' })).result?.structuredContent;
+  expect(light).not.toHaveProperty('schedule');
+  const full = (await setup({ records }).call('day_brief', {})).result?.structuredContent as Record<string, unknown>;
+  expect(full['schedule']).toMatchObject({ task: 'morning', go: true, due_at: '2026-10-21T15:00:00.000Z', owed: [] });
+  expect(records.schedules.view(NOW.getTime()).tasks[0]?.runs.at(-1)?.state).toBe('running');
+  expect(DAY_BRIEF_INSTRUCTIONS).toContain('schedule.instructions');
+
+  // A task whose text changed is named, so that none changes unseen; a first text is not.
+  records.texts.set('morning', 'Synthetic.', null, NOW.getTime());
+  expect((await setup({ records }).call('day_brief', {})).result?.structuredContent).not.toHaveProperty(
+    'task_texts_changed',
+  );
+  records.texts.set('morning', 'Synthetic, changed.', null, NOW.getTime());
+  expect((await setup({ records }).call('day_brief', {})).result?.structuredContent).toMatchObject({
+    task_texts_changed: [{ task: 'morning', version: 2 }],
+  });
+  expect((await setup({ records }).call('day_brief', { mode: 'light' })).result?.structuredContent).not.toHaveProperty(
+    'task_texts_changed',
+  );
 });
 
 it('relays open agent_inbox summary in the morning brief only and never fails the brief on inbox errors', async () => {

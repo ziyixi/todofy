@@ -18,11 +18,20 @@ js_library(
 )
 
 js_library(
+    name = "picture",
+    srcs = [":picture.ts"],
+    deps = [
+        "//website:node_modules/sharp",
+        "//website/src/lib/content:errors",
+    ],
+)
+
+js_library(
     name = "media",
     srcs = [":media.ts"],
     deps = [
+        ":picture",
         ":types",
-        "//website:node_modules/sharp",
         "//website/scripts/content:types",
         "//website/src/lib/content:errors",
     ],

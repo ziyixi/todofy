@@ -12,9 +12,9 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Change a Cloudflare owner API or cross-app contract / 修改接口 | [proto](../proto/README.md) and [contracts](../contracts/README.md); Newsletter's machine/control contracts stay in its app docs |
 | Change auth behavior / 修改鉴权 | [edge-auth SPEC](../packages/edge-auth/SPEC.md) |
 | Check or release code / 检查与发布 | [CI/CD](ci-cd.md), then the application's runbook |
-| Keep documents current / 文档跟上代码 | [Doc upkeep](doc-upkeep.md): what the daily run checks and fixes; [AGENTS](../AGENTS.md) indexes every agent's instructions |
+| Keep documents current / 文档跟上代码 | [Doc upkeep](doc-upkeep.md): what the weekly run checks and fixes; [AGENTS](../AGENTS.md) indexes every agent's instructions |
 | Upgrade dependencies / 依赖升级 | [Dependency upgrades](dependency-upgrades.md): what Renovate merges, what the scheduled runs do; [workspace dependencies](dependencies.md): the locks |
-| Weekly audits / 每周巡检 | [Rules audit](rules-audit.md): rule drift no check holds yet, and up to two rule candidates a week for the owner; [CI health](ci-health.md): flaky and near-limit tests, slow jobs; [branch hygiene](branch-hygiene.md): stalled agent pull requests, finished branches and retired workflows |
+| Scheduled runs / 定时运行 | [Scheduled runs](scheduled-runs.md): the project's own runs, the record each keeps, how a missed one is started again, and the weekly upkeep. Its parts: [rules audit](rules-audit.md): rule drift no check holds yet, and up to two rule candidates a week for the owner; [CI health](ci-health.md): flaky and near-limit tests, slow jobs; [branch hygiene](branch-hygiene.md): stalled agent pull requests, finished branches and retired workflows |
 | Change Cloudflare resources / 修改云资源 | [infra](../infra/README.md) |
 | Recreate or recover the cloud / 重建与恢复 | [Rebuild](rebuild.md): current steps; [verification](rebuild-verification.md): tested scope and remaining exercises; [second backup copies](backup-second-copies.md): their layout and request estimate |
 | Understand older layouts / 查迁移背景 | [History](history.md), including dated old-client compatibility and archived handoffs |
@@ -46,8 +46,9 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Watch | [Design](../watch/docs/design.md), [AGENTS](../watch/AGENTS.md) | [README](../watch/README.md) |
 | Mailsort | [Design](../mailsort/docs/design.md), [AGENTS](../mailsort/AGENTS.md) | [README](../mailsort/README.md), [verification](../mailsort/docs/verification.md) |
 | Recall | [Design](../recall/docs/design.md), [AGENTS](../recall/AGENTS.md) | [Mobile](../recall/docs/mobile.md), [verification](../recall/docs/verification.md) |
+| Money | [Design](../money/docs/design.md), [AGENTS](../money/AGENTS.md) | [README](../money/README.md) |
 | Model Router | [Design](../model-router/docs/design.md), [AGENTS](../model-router/AGENTS.md) | [Deployment](../model-router/docs/deployment.md), [backup](../model-router/docs/backup.md), [verification](../model-router/docs/verification.md) |
-| Personal MCP | [README](../personal-mcp/README.md), [AGENTS](../personal-mcp/AGENTS.md) | [Connection](../personal-mcp/docs/connection.md), [verification](../personal-mcp/docs/verification.md) |
+| Personal MCP | [README](../personal-mcp/README.md), [AGENTS](../personal-mcp/AGENTS.md) | [Connection](../personal-mcp/docs/connection.md), [changing the assistant](../personal-mcp/docs/assistant-switch.md), [verification](../personal-mcp/docs/verification.md) |
 | Website | [Architecture](../website/docs/architecture.md) | [Release](../website/docs/release.md), [cutover](../website/docs/cutover.md), [verification](../website/docs/verification.md) |
 | Newsletter | [README](../newsletter/README.md) | Its independent container release and VPS runbook in `newsletter/` |
 | Newsletter console | [README](../newsletter-console/README.md), [AGENTS](../newsletter-console/AGENTS.md) | Released with the Workers ([CI/CD](ci-cd.md)) |

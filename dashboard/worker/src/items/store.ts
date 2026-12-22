@@ -135,6 +135,8 @@ const NOT_SELFTEST = `NOT (app = 'dashboard' AND code = '${SELFTEST_CODE}')`;
 export interface ListFilter {
   readonly state?: Item['state'];
   readonly app?: string;
+  /** Only these sources' items. */
+  readonly apps?: readonly string[];
   readonly after?: number;
   readonly limit: number;
 }
@@ -264,29 +266,34 @@ export class ItemStore {
     return this.readRows<ItemRow>("SELECT * FROM ops_items WHERE state != 'closed' ORDER BY number").map(fromRow);
   }
 
-  /** The codes of `item`'s source's other open items (OPEN_STATES): what may explain it (a rule's `explained_by`). */
+  /**
+   * The other open items (OPEN_STATES), which may explain `item` (a rule's `explained_by` and `explained_by_others`): by
+   * its code for one of the item's own source, by `source/code` for another's.
+   */
   openCodes(item: Pick<Item, 'number' | 'app'>): Set<string> {
     return new Set(
-      this.readRows<{ code: string }>(
-        `SELECT DISTINCT code FROM ops_items WHERE app = ? AND number != ? AND state IN (${OPEN_SQL})`,
-        item.app,
+      this.readRows<{ app: string; code: string }>(
+        `SELECT DISTINCT app, code FROM ops_items WHERE number != ? AND state IN (${OPEN_SQL})`,
         item.number,
-      ).map((row) => row.code),
+      ).map((row) => (row.app === item.app ? row.code : `${row.app}/${row.code}`)),
     );
   }
 
   /**
    * A page of the items (not Home's self-test item) by number: those in `state`, or every open one (OPEN_STATES), of
-   * `app` when given, after item `after`; one more than `limit` read, so the caller knows whether a page follows.
+   * `app` or of `apps` when given, after item `after`; one more than `limit` read, so the caller knows whether a page follows.
    */
   list(filter: ListFilter): Item[] {
     if (filter.state !== undefined && !ITEM_STATES.includes(filter.state)) return [];
     const states = filter.state === undefined ? OPEN_SQL : `'${filter.state}'`;
+    const apps = filter.apps === undefined ? null : JSON.stringify(filter.apps);
     return this.readRows<ItemRow>(
-      `SELECT * FROM ops_items WHERE state IN (${states}) AND ${NOT_SELFTEST} AND (? IS NULL OR app = ?) AND number > ?
-      ORDER BY number LIMIT ?`,
+      `SELECT * FROM ops_items WHERE state IN (${states}) AND ${NOT_SELFTEST} AND (? IS NULL OR app = ?)
+      AND (? IS NULL OR app IN (SELECT value FROM json_each(?))) AND number > ? ORDER BY number LIMIT ?`,
       filter.app ?? null,
       filter.app ?? null,
+      apps,
+      apps,
       filter.after ?? 0,
       filter.limit + 1,
     ).map(fromRow);

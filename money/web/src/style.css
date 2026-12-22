@@ -1,0 +1,132 @@
+/* The money page: what the shared charts (@ziyixi/ui-charts) and kit do not draw. Colours are tokens only. */
+
+body {
+  margin: 0;
+  background: var(--pc-bg);
+  color: var(--pc-fg);
+  font: var(--pc-text-m) / 1.5 var(--pc-font-sans);
+}
+
+.page {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 14px 20px 56px;
+}
+
+.quiet {
+  margin: 10px 0 0;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-s);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ---- The months ---- */
+
+.strip {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--pc-line);
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.strip-chosen {
+  fill: var(--pc-accent-soft);
+  stroke: var(--pc-accent);
+  stroke-opacity: 0.45;
+}
+
+.years {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+
+/* ---- The app's own charts ---- */
+
+.balance-zero {
+  stroke: var(--pc-border-strong);
+}
+
+.bridge-end {
+  stroke: var(--pc-fg);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.bridge-join {
+  stroke: var(--pc-tick);
+  stroke-dasharray: 2 2;
+}
+
+.bridge-step:hover > .pc-chart-hit,
+.halves-row:hover > .pc-chart-hit {
+  fill: var(--pc-hover);
+}
+
+/* A chosen month is on the accent ground already. */
+.strip .pc-chart-column:not([data-dim]):hover > .pc-chart-hit {
+  fill: transparent;
+}
+
+.pc-chart svg .bridge-value {
+  fill: var(--pc-fg-2);
+}
+
+.payment[data-dim] > .pc-chart-end {
+  opacity: 0.35;
+}
+
+/* ---- Windows ---- */
+
+.back {
+  margin: 0 0 6px;
+}
+
+.import {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+
+.import p {
+  margin: 0;
+}
+
+.import .pc-progress {
+  width: 100%;
+}
+
+.import:has(input:focus-visible) > label {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+
+.problem {
+  color: var(--pc-danger);
+}
+
+@media (max-width: 719px) {
+  .page {
+    padding: 10px 12px 40px;
+  }
+
+  .pc-panel-head:has(.controls) {
+    flex-wrap: wrap;
+  }
+
+  .pc-panel-head:has(.controls) > :first-child {
+    flex-basis: 100%;
+  }
+
+  .controls {
+    justify-content: flex-start;
+  }
+}

@@ -2,12 +2,14 @@
 subpackages."""
 
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 ROOT = Path(__file__).absolute().parents[2]
 SCRIPTS = Path(__file__).absolute().parent
@@ -83,16 +85,18 @@ class AuditSources(unittest.TestCase):
                 self.assertLessEqual(checked, audited(package))
 
     def test_doc_files_mirror_audit_roots(self):
-        # Both aggregates are built from the same list, so a root cannot join one and miss the other.
+        # The aggregates are built from the same list, so a root cannot join one and miss another.
         self.assertEqual(aggregate("repository_audit_files"), '[root + ":source_audit_files" for root in AUDIT_ROOTS]')
         self.assertEqual(aggregate("repository_doc_files"), '[root + ":doc_audit_files" for root in AUDIT_ROOTS]')
+        self.assertEqual(aggregate("repository_python_files"), '[root + ":python_audit_files" for root in AUDIT_ROOTS]')
 
     def test_every_audit_package_uses_the_macro(self):
         # Only the macro emits the doc_audit_files companion that //:repository_doc_files follows through deps.
         raw = [
             path
             for path in build_files()
-            if path.endswith(".bazel") and re.search(r'name = "(?:source|doc)_audit_files"', (ROOT / path).read_text())
+            if path.endswith(".bazel")
+            and re.search(r'name = "(?:source|doc|python)_audit_files"', (ROOT / path).read_text())
         ]
         self.assertEqual(raw, [])
 
@@ -134,6 +138,63 @@ class Manifests(unittest.TestCase):
         result = self.run_with("bazel_test.py", ["BUILD.bazel", "docs/guide.md"])
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Markdown must not enter the repository audit manifest", result.stderr)
+
+    # A staged repository of three test modules, one that reads its own files and two that survey the repository.
+    MODULES: ClassVar[dict[str, str]] = {
+        "plain": "assert (ROOT / 'tools/a.txt').read_text() == 'a'",
+        "root": "sorted(ROOT.glob('*/BUILD.bazel'))",
+        "absent": "sorted((ROOT / 'app').rglob('*.toml'))",
+    }
+
+    def run_modules(self, *arguments: str) -> subprocess.CompletedProcess:
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = Path(temporary) / "runfiles/synthetic"
+            files = {"tools/a.txt": "a"}
+            for name, line in self.MODULES.items():
+                files[f".github/scripts/test_{name}.py"] = (
+                    "import unittest\nfrom pathlib import Path\nROOT = Path(__file__).absolute().parents[2]\n"
+                    f"class T(unittest.TestCase):\n    def test_{name}(self):\n        {line}\n"
+                )
+            for path, text in files.items():
+                (workspace / path).parent.mkdir(parents=True, exist_ok=True)
+                (workspace / path).write_text(text)
+            manifest = Path(temporary) / "manifest.json"
+            manifest.write_text(json.dumps(sorted(files)))
+            environment = {name: value for name, value in os.environ.items() if not name.startswith("TEST_")}
+            return subprocess.run(
+                [sys.executable, str(SCRIPTS / "bazel_test.py"), str(manifest), *arguments],
+                cwd=temporary,
+                env={
+                    **environment,
+                    "TEST_SRCDIR": str(workspace.parent),
+                    "TEST_WORKSPACE": workspace.name,
+                    "TEST_TMPDIR": temporary,
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+    def test_the_targets_split_the_modules(self):
+        everything = self.run_modules()
+        self.assertEqual(everything.returncode, 0, everything.stderr)
+        self.assertIn("Ran 3 tests", everything.stderr)
+        self.assertIn("Ran 1 test", self.run_modules("--only", "test_root").stderr)
+        self.assertIn("Ran 2 tests", self.run_modules("--except", "test_root").stderr)
+        for option in ("--only", "--except"):
+            with self.subTest(option=option):
+                gone = self.run_modules(option, "test_plain", "test_gone")
+                self.assertNotEqual(gone.returncode, 0)
+                self.assertIn("No such test module: test_gone", gone.stderr)
+
+    def test_a_part_of_the_repository_refuses_a_survey(self):
+        plain = self.run_modules("--partial", "--only", "test_plain")
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        for name in ("root", "absent"):
+            with self.subTest(name=name):
+                survey = self.run_modules("--partial", "--only", f"test_{name}")
+                self.assertNotEqual(survey.returncode, 0)
+                self.assertIn("not in this target's manifest", survey.stderr)
 
     def test_the_documentation_check_takes_markdown_only(self):
         result = self.run_with("docs_test.py", ["BUILD.bazel"], ["docs/guide.md", "BUILD.bazel"])

@@ -39,8 +39,11 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "needs.gate.result": "success",
             "needs.changes.outputs.artifact_run_id": "checked-branch-run",
         }
+        # The record job answers for every unit: `false` for each one this Deploy run has nothing to release for.
+        outputs = self.deploy["record"]["outputs"]
+        self.unselected = {f"needs.record.outputs.{key}": "false" for key in outputs if key.endswith("_deploy")}
         # Deploy on main after a record job that selected the platform release from a green commit.
-        self.record = {
+        self.record = self.unselected | {
             "github.repository": "ziyixi/todofy",
             "github.ref": "refs/heads/main",
             "needs.record.result": "success",
@@ -82,7 +85,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         every controlled unit before it is selected by none. Other context entries override."""
         definition = self.deploy["dashboard-deploy"]
         values = {f"needs.{name}.result": "skipped" for name in definition["needs"]}
-        values |= {"github.ref": "refs/heads/main", "needs.record.result": "success"}
+        values |= self.unselected | {"github.ref": "refs/heads/main", "needs.record.result": "success"}
         values |= {f"needs.record.outputs.{key}": value for key, value in outputs.items()} | context
         if expression is None:
             return job_condition(definition, values)
@@ -148,9 +151,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
     def test_a_deploy_job_reads_a_held_predecessor_by_its_selection_never_by_a_skip(self):
         """In Deploy a selected release that failed, was cancelled or was skipped holds every job that needs it, so
         `result == 'skipped'` never stands for "not selected": each job asks the record instead
-        (`needs.<unit>-deploy.result == 'success' || needs.record.outputs.<unit>_deploy != 'true'`)."""
+        (`needs.<unit>-deploy.result == 'success' || needs.record.outputs.<unit>_deploy == 'false'`)."""
         held = re.compile(
-            r"needs\.([a-z-]+)\.result == 'success' \|\| needs\.record\.outputs\.([a-z_]+)_deploy != 'true'"
+            r"needs\.([a-z-]+)\.result == 'success' \|\| needs\.record\.outputs\.([a-z_]+)_deploy == 'false'"
         )
         pairs = 0
         for name, job in self.deploy.items():
@@ -173,32 +176,28 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "needs.record.outputs.fleet_deploy": "true",
             "needs.vps-authorize.result": "success",
             "needs.vps-authorize.outputs.platform_entry": "{}",
-            "needs.vps-authorize.outputs.codex_gateway_entry": "{}",
-            "needs.vps-authorize.outputs.kv_store_entry": "{}",
             "needs.observer-access.result": "success",
             "needs.services-tunnel-secret.result": "success",
         }
-        rollouts = ("platform-rollout", "codex-gateway-rollout", "kv-store-rollout")
+        # The platform's signed release waits, and so do the jobs of the units Flux releases, which have no ledger job.
+        waiting = ("platform-rollout", "codex-gateway-deploy", "kv-store-deploy")
         for result, expected in (("success", True), ("failure", False), ("cancelled", False), ("skipped", False)):
-            for job in rollouts:
+            for job in waiting:
                 with self.subTest(fleet=result, job=job):
                     self.assertEqual(
                         self.deployed(job, values=values | {"needs.fleet-deploy.result": result}), expected
                     )
         values["needs.record.outputs.fleet_deploy"] = "false"
-        for job in rollouts:
+        for job in waiting:
             with self.subTest(fleet="not selected", job=job):
                 self.assertTrue(self.deployed(job, values=values))
-        # A unit the signing job left out (superseded, or not released) stays off the ledger and is not asked for.
-        for job, key in zip(rollouts, ("platform", "codex_gateway", "kv_store"), strict=True):
-            with self.subTest(unsigned=job):
-                self.assertFalse(self.deployed(job, values=values | {f"needs.vps-authorize.outputs.{key}_entry": ""}))
-                self.assertFalse(self.deployed(job, values=values | {"needs.vps-authorize.result": "failure"}))
-        for job in ("platform-deploy", "codex-gateway-deploy", "kv-store-deploy"):
-            ledger = job.removesuffix("-deploy") + "-rollout"
-            with self.subTest(release=job):
-                self.assertTrue(self.deployed(job, values=values | {f"needs.{ledger}.result": "success"}))
-                self.assertFalse(self.deployed(job, values=values | {f"needs.{ledger}.result": "skipped"}))
+        # A release the signing job left out (superseded, or not released) stays off the ledger and is not asked for.
+        entry, signing = "needs.vps-authorize.outputs.platform_entry", "needs.vps-authorize.result"
+        self.assertFalse(self.deployed("platform-rollout", values=values | {entry: ""}))
+        self.assertFalse(self.deployed("platform-rollout", values=values | {signing: "failure"}))
+        for result, expected in (("success", True), ("skipped", False)):
+            given = values | {"needs.platform-rollout.result": result}
+            self.assertEqual(self.deployed("platform-deploy", values=given), expected)
 
     def test_a_private_only_selection_leaves_home_to_the_lane(self):
         """A private release input without a Home change deploys no Home in CI and builds no private Home archive:
@@ -310,9 +309,6 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "restore-check",
             "runtime-restart",
             "runtime-terminate",
-            "private-migration-gates",
-            "private-migration-gates-report",
-            "private-migration-rehearse",
         }
         for operation in (
             *cluster_only,
@@ -329,8 +325,6 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "graph-infra-apply",
             "graph-release",
             "data-check",
-            "private-migration-cutover",
-            "private-migration-rollback",
             "k3s-future",
         ):
             self.context["inputs.operation"] = operation
@@ -340,55 +334,6 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         entry = next(step for step in steps if step.get("name") == ENTRY_STEP)
         self.assertNotIn("if", entry)
         self.assertIn('python3 private/ci/release.py --operation "$PRIVATE_RELEASE_OPERATION"', entry["run"])
-
-    def test_only_the_v4_gate_operations_upload_and_only_their_ciphertext(self):
-        publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
-        steps = publisher["jobs"]["release"]["steps"]
-        uploads = [step for step in steps if "upload-artifact" in step.get("uses", "")]
-        # The only other upload is a failed operation's sealed log (the test below).
-        self.assertEqual(
-            sorted(step["with"]["path"] for step in uploads),
-            ["${{ runner.temp }}/private-failure-logs.bin", "${{ runner.temp }}/private-migration-gates-report.cms"],
-        )
-        upload = next(
-            step for step in uploads if step.get("name") == "Preserve only the encrypted migration gate report"
-        )
-        entry = next(step for step in steps if step.get("name") == ENTRY_STEP)
-        # It follows the entry point, which writes the ciphertext; the runner log file is removed before it.
-        self.assertEqual(steps.index(upload), steps.index(entry) + 1)
-        self.assertIn("trap 'rm -f \"$log\"' EXIT", entry["run"])
-        self.assertEqual(upload["uses"], "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9")
-        self.assertEqual(
-            upload["with"],
-            {
-                "name": "private-migration-gates-report",
-                "path": "${{ runner.temp }}/private-migration-gates-report.cms",
-                "retention-days": "3",
-                "if-no-files-found": "ignore",
-            },
-        )
-        for operation in (
-            "private-migration-gates",
-            "private-migration-gates-report",
-            "private-migration-rehearse",
-            "private-migration-cutover",
-            "private-migration-rollback",
-            "release",
-            "publish",
-            "finish-worker",
-            "verify",
-            "data-check",
-            "restore-check",
-            "infra-apply",
-            "k3s-apply",
-            "k3s-future",
-        ):
-            self.context["inputs.operation"] = operation
-            for cancelled in (False, True):
-                with self.subTest(operation=operation, cancelled=cancelled):
-                    expected = operation.startswith("private-migration-") and not cancelled
-                    # A failed gate run still uploads the partial report its operation encrypted.
-                    self.assertEqual(self.step(upload["if"], cancelled=cancelled), expected)
 
     def test_branch_and_document_only_changes_do_not_publish(self):
         outputs = {"dashboard_deploy": "true", "dashboard_private_pending": "false"}
@@ -497,11 +442,6 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "restore-check",
             "runtime-restart",
             "runtime-terminate",
-            "private-migration-gates",
-            "private-migration-gates-report",
-            "private-migration-rehearse",
-            "private-migration-cutover",
-            "private-migration-rollback",
             "infra-plan",
             "infra-apply",
             "k3s-check",
@@ -528,7 +468,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                         self.assertEqual((captured, left), (True, False))
 
     def test_an_installing_operation_refuses_to_start_without_its_secret_settings(self):
-        installing = ("release", "finish-worker", "private-migration-cutover", "private-migration-rollback")
+        installing = ("release", "finish-worker")
         with tempfile.TemporaryDirectory() as directory:
             for operation in installing:
                 for setting in ("PRIVATE_DEPLOY_VARS", "K3S_CLUSTER_CA"):
@@ -585,7 +525,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(self.deploy["observer-access"]["with"]["operation"], "k3s-apply")
         self.assertEqual(optional & set(self.deploy["services-tunnel-secret"]["secrets"]), {"CF_API_TOKEN"})
         self.assertEqual(self.deploy["services-tunnel-secret"]["with"]["operation"], "k3s-sync-services-tunnel")
-        settings = {"release", "finish-worker", "private-migration-cutover", "private-migration-rollback"}
+        settings = {"release", "finish-worker"}
         infra = settings | {
             "infra-plan",
             "infra-apply",
@@ -1068,15 +1008,14 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 self.assertEqual([key for key in secret if not re.search(pattern, key)], [])
 
     def test_a_failed_operation_uploads_only_its_sealed_log_kept_three_days(self):
-        """After the entry step and the gate report, a failed job seals the kept directory exactly as a failing
+        """After the entry step, a failed job seals the kept directory exactly as a failing
         Private Bazel job does (that seal's own test covers it) and uploads only the sealed file under a name unique
         to the operation and attempt; a successful or cancelled job runs neither, and the ledger step stays last."""
         steps = workflow_data(ROOT / ".github/workflows/private-release.yml")["jobs"]["release"]["steps"]
         names = [step.get("name") for step in steps]
         seal = names.index("Seal the kept private failure output")
         entry = names.index(ENTRY_STEP)
-        self.assertEqual(names[entry + 1], "Preserve only the encrypted migration gate report")
-        self.assertEqual(seal, entry + 2)
+        self.assertEqual(seal, entry + 1)
         self.assertEqual(names[seal + 2 :], ["Record the release on the private ledger"])
         check = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
         self.assertEqual(
@@ -1349,7 +1288,8 @@ class PrivateReleaseWorkflow(unittest.TestCase):
     def test_the_callers_choose_the_forward_check_and_the_main_requirement(self):
         """ci.yml's private check moves the pin only forward from its base when the base pins one, with its needs
         unchanged; the Private lane's plan, on its source's tree, requires a base gitlink to move forward from and the
-        pinned commit on the private main. No other caller passes either input."""
+        pinned commit on the private main. No other caller passes either input. Only the lane reads whether the release
+        inputs changed, so only it asks for `release`."""
         ci = workflow_data(ROOT / ".github/workflows/ci.yml")["jobs"]
         lane = workflow_data(ROOT / ".github/workflows/private-deploy.yml")["jobs"]
         callers = {
@@ -1369,6 +1309,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 "revision": "${{ needs.private-prep.outputs.private_sha }}",
                 "base": "${{ needs.private-prep.outputs.base }}",
                 "order": "true",
+                "slots": "${{ needs.private-prep.outputs.private_order_slots }}",
             },
         )
         self.assertEqual(
@@ -1377,6 +1318,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 "revision": "${{ needs.private-prep.outputs.private_sha }}",
                 "base": "${{ needs.private-prep.outputs.base }}",
                 "verified": "${{ needs.private-prep.outputs.private_verified == 'true' }}",
+                "ancestor": "${{ needs.private-prep.outputs.private_ancestor }}",
+                "merged": "${{ needs.private-prep.outputs.private_merged }}",
+                "slots": "${{ needs.private-prep.outputs.private_slots }}",
                 "forward": "when-base",
             },
         )
@@ -1386,6 +1330,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 "revision": "${{ needs.select.outputs.revision }}",
                 "base": "${{ needs.select.outputs.shadow_base }}",
                 "verified": "true",
+                "release": "true",
                 "require_on_main": "true",
                 "forward": "required",
                 "source": "${{ needs.select.outputs.source }}",
@@ -1505,7 +1450,12 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             workflow["on"]["workflow_dispatch"]["inputs"]["operation"]["options"],
             ["k3s-check", "k3s-plan", "k3s-apply", "k3s-restart", "k3s-enable-kv-store", "host-arm"],
         )
-        self.assertEqual(set(workflow["on"]["workflow_dispatch"]["inputs"]), {"operation", "workload"})
+        self.assertEqual(set(workflow["on"]["workflow_dispatch"]["inputs"]), {"operation", "manifests", "workload"})
+        # The administrator directories; the private code refuses any other.
+        self.assertEqual(
+            workflow["on"]["workflow_dispatch"]["inputs"]["manifests"]["options"],
+            ["private/k3s/release-identity", "platform/flux/controllers", "platform/flux/releases"],
+        )
         # The break-glass restart names a workload from a fixed list; the private code refuses any other.
         self.assertEqual(
             workflow["on"]["workflow_dispatch"]["inputs"]["workload"]["options"],
@@ -1555,7 +1505,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         )
         entry = next(step for step in job["steps"] if step.get("name") == ADMINISTRATION_STEP)
         self.assertEqual(entry["id"], "administer")
-        self.assertEqual(entry["env"]["PRIVATE_K3S_MANIFESTS"], "private/k3s/release-identity")
+        self.assertEqual(entry["env"]["PRIVATE_K3S_MANIFESTS"], "${{ inputs.manifests }}")
         self.assertEqual(entry["env"]["PRIVATE_RELEASE_OPERATION"], "${{ inputs.operation }}")
         self.assertEqual(entry["env"]["PRIVATE_K3S_WORKLOAD"], "${{ inputs.workload }}")
         self.assertEqual(entry["env"]["PRIVATE_HOST_ARM_IMAGE"], "${{ steps.bundle.outputs.image }}")
@@ -1627,16 +1577,17 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                     self.assertEqual((captured, left), (False, False))
 
     def test_public_workflows_and_tools_use_no_private_app_name(self):
+        # --no-index: this module's target stages these files without a Git index (BUILD.bazel, CI_TESTS).
         forbidden = "quan" + "t"
         result = subprocess.run(
-            ["git", "grep", "-i", "-w", forbidden, "--", ".github", "tools"],
+            ["git", "grep", "--no-index", "--exclude-standard", "-i", "-w", forbidden, "--", ".github", "tools"],
             cwd=ROOT,
             capture_output=True,
             text=True,
             check=False,
         )
         prefix_result = subprocess.run(
-            ["git", "grep", "-i", forbidden, "--", ".github", "tools"],
+            ["git", "grep", "--no-index", "--exclude-standard", "-i", forbidden, "--", ".github", "tools"],
             cwd=ROOT,
             capture_output=True,
             text=True,

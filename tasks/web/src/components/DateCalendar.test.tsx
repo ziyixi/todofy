@@ -70,3 +70,26 @@ it.each([
   fireEvent.click(await screen.findByRole('button', { name: /^Next week/u }));
   expect(choose).toHaveBeenCalledWith(expected);
 });
+
+it('keeps the Enter that ends an input method composition from applying the typed date', async () => {
+  const apply = vi.fn().mockResolvedValue(undefined);
+  render(
+    <SchedulePicker
+      label="Date"
+      value=""
+      open
+      onOpenChange={vi.fn()}
+      disabled={false}
+      timeZone="America/Los_Angeles"
+      onChange={vi.fn()}
+      text="2026-12-24"
+      onParse={apply}
+    />,
+  );
+  const text = await screen.findByRole('textbox', { name: 'Schedule' });
+  // WebKit ends the composition before this key, which only its code tells apart.
+  fireEvent.keyDown(text, { key: 'Enter', keyCode: 229 });
+  expect(apply).not.toHaveBeenCalled();
+  fireEvent.keyDown(text, { key: 'Enter', keyCode: 13 });
+  expect(apply).toHaveBeenCalledOnce();
+});

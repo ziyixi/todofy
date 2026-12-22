@@ -10,18 +10,8 @@ import type { Env } from './env.ts';
 /** One verifier per isolate: it caches the issuer's signing keys. */
 const owner = createOwnerAppAuth<Env>((env) => env.PUBLIC_HOST || null);
 
-/** A request from nowhere, without a login: the verifier answers it from the settings alone, with no network. */
-const NO_LOGIN = 'https://ui.invalid/';
-
-/**
- * Whether an owner request can be verified at all (Ops reads it, ops.ts): only complete settings answer a request
- * without a login `missing_token`. Incomplete ones are `not_configured`, and a dev bypass outside loopback
- * `dev_bypass_refused`; either turns every owner request into UNAVAILABLE.
- */
-export async function ownerAuthConfigured(env: Env): Promise<boolean> {
-  const result = await owner.authenticate(new Request(NO_LOGIN), env);
-  return !result.ok && result.failure === 'missing_token';
-}
+/** Whether an owner request can be verified at all (Ops reads it, ops.ts). */
+export const ownerAuthConfigured: (env: Env) => Promise<boolean> = owner.configured;
 
 function text(status: number, body: string, headers: Record<string, string> = {}): Response {
   return new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8', ...headers } });

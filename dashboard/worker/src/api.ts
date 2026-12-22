@@ -2,7 +2,8 @@ import type { OpsApp } from './api-types.ts';
 /**
  * The owner API (proto/dashboard/ui/v1): one handler per rpc of DashboardUiService, served by the shared transcoder
  * (proto/ts/http-transcoder.ts) from src/http.ts after authentication. No business logic: every call is one RPC to
- * HomeState (or none, for the registry), and the Worker never decodes a view. HomeState builds and serializes each
+ * HomeState (or none, for the registry, and one to Personal MCP for the assistant's two pages, assistant-records.ts),
+ * and the Worker never decodes a view of HomeState's. HomeState builds and serializes each
  * view once; a handler answers its bytes as PreEncoded with the view's ETag, or 304 when the request's If-None-Match
  * names it (Workers Free gives this handler 10 ms of CPU). The mutations' answers are small messages the transcoder
  * writes with the wire profile.
@@ -41,6 +42,7 @@ import {
   type DashboardUiService,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type { ErrorReason } from '@ziyixi/proto/dashboard/ui/v1/errors_pb';
+import type { AgreementsView, SchedulesView } from '@ziyixi/proto/dashboard/ui/v1/assistant_view_wire';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
 import { QuotaPlan, QuotaPlanSchema, QuotaResource, QuotaResourceSchema } from '@ziyixi/proto/dashboard/ui/v1/usage_pb';
 import { PreEncoded, type ServiceHandlers, type ShapeOf } from '@ziyixi/proto/http-transcoder';
@@ -50,6 +52,7 @@ import type { DescMessage, MessageShape } from '@ziyixi/proto/protobuf';
 import { fromWire, toWire, wireEnum } from '@ziyixi/proto/wire-json';
 import { RESTORE_REFUSALS } from '@ziyixi/backup-kit';
 import { HISTORY_DAYS_DEFAULT, type ViewId } from './api-types.ts';
+import { readAgreements, readSchedules } from './assistant-records.ts';
 import { buildSha } from './config.ts';
 import type { Env } from './env.ts';
 import { registryBody } from './registry.ts';
@@ -494,6 +497,33 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     return ownAnswer(ReleasesViewSchema, view);
   },
 
+  // Both are long lists, sent as HomeState serialized them (as the views are); the runtime tests hold them to the IDL.
+  async getReleaseHistory(request, ctx) {
+    if (request.name !== 'releaseHistory') throw dashboardError('NOT_FOUND');
+    return new PreEncoded(await callHome(() => home(ctx.env).releaseHistory(ctx.at)));
+  },
+
+  async getSystemOverview(request, ctx) {
+    if (request.name !== 'systemOverview') throw dashboardError('NOT_FOUND');
+    return new PreEncoded(await callHome(() => home(ctx.env).systemOverview(ctx.at)));
+  },
+
+  async getSchedulesView(request, ctx) {
+    if (request.name !== 'schedulesView') throw dashboardError('NOT_FOUND');
+    const read = await readSchedules(ctx.env);
+    if (!read.ok) throw dashboardError('UNAVAILABLE');
+    const view: SchedulesView = { name: request.name, registry: read.value };
+    return new PreEncoded(JSON.stringify(view));
+  },
+
+  async getAgreementsView(request, ctx) {
+    if (request.name !== 'agreementsView') throw dashboardError('NOT_FOUND');
+    const read = await readAgreements(ctx.env);
+    if (!read.ok) throw dashboardError('UNAVAILABLE');
+    const view: AgreementsView = { name: request.name, records: read.value };
+    return new PreEncoded(JSON.stringify(view));
+  },
+
   async getPlatformOpsKey(request, ctx) {
     if (request.name !== 'platformOpsKey') throw dashboardError('NOT_FOUND');
     const key = await callHome(() => home(ctx.env).platformOpsKey(ctx.at) as unknown as Promise<PlatformOpsKeyView>);
@@ -595,8 +625,9 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
   },
 
   async listOpsItems(request, ctx) {
+    const only = { state: request.state, domain: request.domain };
     const result = await callHome(
-      () => home(ctx.env).opsItems(request.state, request.pageSize, request.pageToken) as Promise<HomeAnswer<unknown>>,
+      () => home(ctx.env).opsItems(only, request.pageSize, request.pageToken) as Promise<HomeAnswer<unknown>>,
     );
     return opsAnswer(ListOpsItemsResponseSchema, result);
   },

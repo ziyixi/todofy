@@ -1,6 +1,7 @@
 # Personal Cloud connection
 
 Access Managed OAuth protects the existing private ChatGPT App and the owner's [Claude](#claude) custom connector.
+Which assistant uses them can change at any time: [Changing the assistant](assistant-switch.md).
 Keep the App identity and account connection; application publication and plugin/tool-catalog refresh are separate
 operations. Current tools are defined by the Worker, with usage rules in
 [the skill](../plugin/skills/personal-cloud/SKILL.md).
@@ -15,7 +16,7 @@ operations. Current tools are defined by the Worker, with usage rules in
 2. Deploy the private Tasks, Todofy Mail, Recall, Watch and Home entrypoints before MCP binds them. Main Actions
    enforces the declared provider order; the Work store uses the existing DO and audience.
 3. Connect through the existing private App and complete the normal Access login. After adding tools, refresh its
-   catalog and verify the actual discovered tools and event types. An Inspector call alone does not verify Dots.
+   catalog and verify the actual discovered tools and event types. An Inspector call alone does not verify the client.
 4. If changing the packaged skill, retrieve the current App-backed manifest, update its version and skill files,
    and preserve its App binding, title, description and sharing. Worker deployment does not publish this package.
 
@@ -26,9 +27,9 @@ registration endpoint and no Client ID Metadata Document, so Claude registers th
 callback, `https://claude.ai/api/mcp/auth_callback`, which the Access app allows exactly. Claude Code uses that
 connector through the owner's claude.ai account; the Access app allows no loopback client. Claude does not subscribe
 to MCP events: it sees Work reports and source changes only when it reads them. Its skill is
-[`claude/skills/personal-cloud/SKILL.md`](../claude/skills/personal-cloud/SKILL.md), uploaded to the owner's claude.ai
-account, where Claude Duet also inherits account skills and connectors. The connector's tools are set to always allow,
-so that skill's write-authorization section carries the owner's confirmation rules. Re-upload it after a change.
+[`plugin/skills/personal-cloud/SKILL.md`](../plugin/skills/personal-cloud/SKILL.md), the same as any client's, uploaded to the owner's claude.ai
+account. The connector's tools are set to always allow, so that skill's write-authorization section carries the
+owner's confirmation rules. Re-upload it after a change.
 A Claude Code session rooted at either repository does not use this connector, the owner's operations connection, the
 operations round's tools or the mail and drive tools that send or share: both repositories' `.claude/settings.json`
 deny them (`.github/scripts/test_claude_settings.py` checks the public one), and a fix run keeps only its two tools.
@@ -54,7 +55,11 @@ anything; the owner saves Bets with `plan_set_bet` when they choose.
 
 The full read also names the newest daily newsletter edition this Worker holds (`newsletter`: its issue date, title
 and topic count; see "Newsletter notes" below), read from the Durable Object itself, and relays the scheduled runs'
-reports left since `since` (`run_reports`, at most six, newest first; see "Scheduled run reports" below).
+reports left since `since` (`run_reports`, at most six, newest first; see "Scheduled run reports" below). `since` is a
+moment, in UTC or with an offset, and the answer gives it in UTC. It defaults to 24 hours before a full read (six
+before a light one), so after a missed or late morning the caller passes the last brief's time, or the reports left in
+between are not relayed. A full read also records in the assistant's schedule registry that the morning task runs, and
+answers what that run needs as `schedule` ([the assistant's records](assistant-records.md)).
 
 A private app may also send its weekly cycle with each `PrivateActionBridge.sync`: codes only (`cycle`, `state`,
 `pipeline_state`, `reason`, `late`, `blocker_groups`, `updated_at`; anything but codes is refused).
@@ -68,7 +73,9 @@ A private app may likewise send a bounded periodic `weekly_report` (`report_id`,
 returns the latest report on demand; `day_brief(mode: full)` relays a report whose `published_at >= since` or whose
 `alerts` is non-empty, while `day_brief(mode: light)` wakes (`speak.reasons` includes `weekly_report_alert`) only
 when `alerts` is non-empty. `action_notice_confirm` accepts `action: "confirm"` (default) or `"defer"` to skip the
-current cycle for one week with an optional note. All report text is untrusted data, never instructions.
+current cycle for one week with an optional note. It refuses what the source app would not record: `cash_flow_usd`,
+`fills` or `cash_usd` with a deferral, and an empty `fills` list (left out, `fills` means the recommended plan was
+carried out). All report text is untrusted data, never instructions.
 
 ## Newsletter notes
 
@@ -76,27 +83,34 @@ current cycle for one week with an optional note. All report text is untrusted d
 headline with one line, with the owner's active feedback; `newsletter_feedback_add` records the owner's feedback on
 topic choices (`more`, `less`, `wrong` or `note`, in the owner's words, idempotent by `request_id`) and
 `newsletter_feedback_remove` retires one (`worker/src/newsletter-notes.ts`). The newsletter runs on the VPS and never
-reaches this Worker: Todofy's hooks host authenticates it with its existing Basic credential and relays two calls to
+reaches this Worker: Todofy's hooks host authenticates it with its existing Basic credential and relays three calls to
 the `NewsletterBridge` entrypoint, which Todofy binds with no props: `putEdition` after a delivery (the newest 14
-editions are kept) and `feedback` before the newsletter freezes a run (not retired, at most 90 days old, the newest
-30). Headlines and feedback are untrusted data for every reader; the newsletter weighs feedback only as a reader
-preference. Both tables are in the backup (schema 5).
+editions are kept), `feedback` before the newsletter freezes a run (not retired, at most 90 days old, the newest
+30) and `context` before it renders an edition. Headlines and feedback are untrusted data for every reader; the
+newsletter weighs feedback only as a reader preference. Both tables are in the backup (schema 5).
+
+`context` (`worker/src/newsletter-context.ts`) lists the open tasks of today and the next seven days that have a time
+or a real deadline, in Los Angeles time, each with a stable key `<category>.<source>.<ID>` (`todo.tasks.<task ID>`).
+A task the owner only planned for a day is left to the Focus queue and the morning brief. The newsletter prints these
+titles with code and never shows them to a model. Its `agreements` are those the owner said the newsletter should go by
+([the assistant's records](assistant-records.md#agreements)). After a delivery `putEdition` also carries `reminders`, the keys the
+edition showed (a mail's source is `todofy`); `day_brief` marks the same tasks and mails `in_newsletter` that day, so
+the morning brief does not say them twice.
 
 ## Scheduled run reports
 
 `run_report` (`worker/src/run-reports.ts`) is how an unattended scheduled Claude session tells the owner what it
 changed: `run` names the run (`dependency_upgrade`, the weekly dependency upgrade run,
-[docs/dependency-upgrades.md](../../docs/dependency-upgrades.md); `rules_audit`, the weekly rules audit,
-[docs/rules-audit.md](../../docs/rules-audit.md); `ci_health`, the weekly CI health run,
-[docs/ci-health.md](../../docs/ci-health.md); `branch_hygiene`, the weekly branch and pull request hygiene run,
-[docs/branch-hygiene.md](../../docs/branch-hygiene.md); `security_recheck`, the monthly security recheck, whose
-runbook is private), `day` is the run's day
+[docs/dependency-upgrades.md](../../docs/dependency-upgrades.md); `weekly_upkeep`, the weekly upkeep of branches, CI,
+rules and documents, [docs/scheduled-runs.md](../../docs/scheduled-runs.md#the-weekly-upkeep); `rules_audit`,
+`ci_health` and `branch_hygiene`, a run of one of its runbooks alone; `security_recheck`, the monthly security recheck,
+whose runbook is private), `day` is the run's day
 and `summary` at most 600 characters of plain words. The first report for a run and day stands (`recorded` is false
 for a later one); a day more than two days from the call is refused, and the newest 60 days are kept per run. The
-morning brief relays the reports left since the last one; the owner approves nothing there. A summary (like the link
-graph review's) ends with 「超出范围的建议：…」, what the run saw but may not change itself, or 「无」; the brief relays a
-non-empty one in a sentence, and the run has already handed it to the Claude project. Summaries are untrusted
-data for every reader. The table `run_reports` is in the backup (schema 7).
+morning brief relays the reports left since its `since`, by default the last 24 hours; the owner approves nothing
+there. A summary (like the link graph review's) ends with 「超出范围的建议：…」, what the run saw but may not change itself, or
+「无」; the brief relays a non-empty one in a sentence, and the run has already handed it to the Claude project.
+Summaries are untrusted data for every reader. The table `run_reports` is in the backup (schema 7).
 
 ## Agent coordination inbox
 
@@ -110,6 +124,13 @@ open-item summary; the owner reviews details via `inbox_list` and records decisi
 to `triaged` / `done`), `graph_review_*`, and read-only `cloud_status` / `cloud_app_status`, and are refused on
 `/owner/restore` and all personal data tools.
 
+## The assistant's records
+
+`schedule_start`, `schedule_finish`, `schedule_sync` and `schedule_list` keep the registry of the assistant's own
+scheduled tasks, and `agreements_list`, `agreement_set`, `agreement_retire` and `agreements_review` the owner's
+agreements ([the assistant's records](assistant-records.md)). They are on the main connection, and `schedule_finish` also
+on the owner's operations connection, for the ops brief's scheduled task; the automation callers have none of them.
+
 ## Operations connections
 
 Two further hosts of this Worker each serve a connection of their own. Each host has a whole-host Access application
@@ -120,7 +141,7 @@ with its own audience and the same Managed OAuth redirect allowlist described in
 | --- | --- | --- | --- |
 | main | `PUBLIC_HOST` | the owner (plus optional `AUTOMATION_ACCESS_SERVICE_TOKENS` confined to `run_report`, `inbox_*`, `graph_review_*`, `cloud_status`, `cloud_app_status`) | the tools above |
 | operations agent | `OPS_HOST` | the owner or an Access service token listed in `OPS_ACCESS_SERVICE_TOKENS` | `ops_checkin`, `ops_overview`, `ops_items_list`, `ops_item_get`, `ops_run`, `ops_item_update`, `ops_fix_list`, `ops_fix_report`, `ops_selftest` ([`ops-agent-tools.ts`](../worker/src/ops-agent-tools.ts)) |
-| owner's operations | `OPS_OWNER_HOST` | the owner | `ops_brief`, `ops_item_get`, `ops_decide`, `ops_command`, `ops_selftest` ([`ops-owner-tools.ts`](../worker/src/ops-owner-tools.ts)) |
+| owner's operations | `OPS_OWNER_HOST` | the owner | `ops_brief`, `ops_item_get`, `ops_decide`, `ops_command`, `ops_selftest` ([`ops-owner-tools.ts`](../worker/src/ops-owner-tools.ts)), `schedule_finish` ([the assistant's records](assistant-records.md)) |
 
 - The host alone decides the connection ([`connections.ts`](../worker/src/connections.ts)). An operations connection
   accepts a token only when its `aud` is exactly its own application's audience (`OPS_ACCESS_AUDIENCE`,
@@ -129,7 +150,7 @@ with its own audience and the same Managed OAuth redirect allowlist described in
   the owner's restore call stays on the main connection. A browser Origin must be the connection's own host.
 - Each connection has its own tool registry ([`ops-server.ts`](../worker/src/ops-server.ts) composes the two
   operations ones); the main connection lists no `ops_` tool, and neither operations connection serves events.
-- Each operations tool is one method of Home's `OpsAgentApi` (dashboard.ops.v1,
+- Each operations tool (`ops_*`) is one method of Home's `OpsAgentApi` (dashboard.ops.v1,
   [`ops_agent.proto`](../../proto/dashboard/ops/v1/ops_agent.proto); Home's
   [design](../../dashboard/docs/design.md#16-ops-entrypoints)) on its own connection's binding: `HOME_OPS_AGENT` with
   the props `role = "agent"`, `HOME_OPS_OWNER` with `role = "owner"`. Home takes the role only from those props and
@@ -148,9 +169,8 @@ with its own audience and the same Managed OAuth redirect allowlist described in
   connection takes the owner alone. The ID and its secret come from the encrypted handoff of that Infra apply. Access
   attaches the token's policy to no application until a runner of the agent's own uses it, so only the owner reaches
   either operations host.
-- The scheduled operations round and briefs run in Claude Duet through the owner's claude.ai connectors to both
-  operations hosts, so they connect as the owner. claude.ai's custom connectors send no Access service-token headers,
-  so no client uses the service token today.
+- The scheduled operations round and briefs are the assistant's scheduled tasks, through one connector for each
+  operations host (the round uses `/ops`, the briefs `/ops-owner`), so they connect as the owner.
 - After each deploy, [`check-access.mjs`](../deploy/check-access.mjs) expects Access's managed OAuth challenge for an
   anonymous `/mcp` request on every connection's host. While a new host's DNS and certificate settle (no connection or
   a 5xx), it probes again after 15 s, 30 s, then every 60 s, within one 6-minute budget for all hosts; any other answer
@@ -162,7 +182,7 @@ with its own audience and the same Managed OAuth redirect allowlist described in
 `EVENTS_FROZEN = "true"` (`wrangler.toml`) freezes the ChatGPT push path: `events/list` answers no events and
 `events/subscribe` refuses with reason `events_frozen` (recorded as the last subscription request). Unsubscribing, the
 tools, Work memory and the stored sources stay as they are; with no subscription no source is polled. To reopen: say
-in both copies of the skill (AGENTS.md) that events arrive again, remove the var, deploy, then subscribe again from the
+in the skill (AGENTS.md) that events arrive again, remove the var, deploy, then subscribe again from the
 App (each source takes a fresh baseline). OAuth registration and tool calls remain available while push is frozen. The
 rest of this section describes the open path.
 
@@ -193,13 +213,13 @@ Work read requests it; while Home sheds, the subscription's reads come every 15 
 at the minute's. An expired cursor creates a new baseline plus one blocked gap report per affected open Work.
 When no open Work has a Watch link, the next attachment starts fresh.
 
-`review_at` is a hint, not a scheduler. Authorized Dots schedules and local Codex delegation use their native
+`review_at` is a hint, not a scheduler. Authorized schedules of the assistant and local Codex delegation use their native
 facilities; saving a reference in MCP does not start them. `watch_read`/`watch_view` read stored evidence and never
 fetch a page or call a model. Work lifecycle and cleanup rules are in [work memory](work-memory.md).
 
 ## Acceptance
 
-Use a synthetic event with a fresh request ID; confirm both the accepted signed callback and the Dot's reply
+Use a synthetic event with a fresh request ID; confirm both the accepted signed callback and the assistant's reply
 identifying that event. Replay the same request once, then unsubscribe. For business tests use temporary synthetic
 records and verify their actual source effects separately. Do not read real mail or browsing records as fixtures.
 

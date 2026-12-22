@@ -28,8 +28,8 @@ public enum UiSpec {
     /// A task's menu: the date icons, then (after the priority flags) the items, `-` a divider.
     public static let taskMenuDates = ["today", "tomorrow", "next-weekend", "next-week", "no-date", "more"]
     public static let taskMenuItems = [
-        "edit", "open-details", "deadline", "complete", "-", "move", "duplicate", "copy-link", "go-to-project", "-",
-        "select", "-", "delete",
+        "edit", "open-details", "deadline", "do-today", "complete", "-", "move", "duplicate", "copy-link", "go-to-project",
+        "-", "select", "-", "delete",
     ]
 
     /// The details dialog's side column, its Planning group and a step's rows, in order.

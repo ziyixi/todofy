@@ -7,19 +7,24 @@ name: Private lane
 # commit on main's history whose own CI succeeded (not main's head, which a busy main rarely has green), as long as it is
 # the released parent or descends from it. The lane plans the release, admits it, releases, redeploys Home when Home
 # needs it, and settles. A dispatch on another ref is a rehearsal that releases and deploys nothing. .github/scripts/private_lane.py makes every decision; dispatch inputs reach it only through the
-# select step's environment, and every later job reads select's validated outputs.
+# select step's environment, and every later job reads select's validated outputs. The exception is start_reconcile,
+# which only decides whether the last job runs.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] main's own CI only; private_lane.py decides each event
     workflows: [CI and deploy]
     branches: [main]
     types: [completed]
-  # Daily at 07:23 PST / 08:23 PDT: picks up a release a busy lock deferred.
+  # Daily at 07:23 PST / 08:23 PDT: picks up a release a busy lock or a busy private application deferred.
   schedule:
     - cron: '23 15 * * *'
   workflow_dispatch:
     inputs:
       force_home:
         description: Treat Home's private inputs as changed, so Home's artifact is built
+        type: boolean
+        default: false
+      start_reconcile:
+        description: Start Personal cloud reconcile at the end (Deploy sets it; GitHub starts none after a job token's run)
         type: boolean
         default: false
 
@@ -122,13 +127,13 @@ jobs:
       revision: ${{ needs.select.outputs.revision }}
       base: ${{ needs.select.outputs.shadow_base }}
       verified: true
+      release: true
       require_on_main: true
       forward: required
     secrets:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
     permissions:
       contents: read
-      packages: read # the storage rollback drill pulls a pinned private image
 
   # Whether this run may release now (a rehearsal answers as main would). The source still on main (not asked in a
   # rehearsal), the newest completed CI run there green and, when the plan selected a release, nothing at the private
@@ -171,7 +176,8 @@ jobs:
 
   # The private release: Private release's permissions and the secrets of CI's Observer workload access, through the
   # private-production lock. Only on main, only when admit went in this attempt (`Re-run failed jobs` reuses an
-  # earlier admit and skips it), and only when the plan selected a release. It releases the source's gitlink from the
+  # earlier admit and skips it), and only when the plan selected a release or the daily run or a dispatch found one the
+  # newest release left deferred. It releases the source's gitlink from the
   # source; inside the lock and before any private action, it refuses a source no longer on main or older than the
   # newest released parent (`require_forward`), so an older pin never replaces a newer one.
   # Every job from here on states !cancelled() and its needs' results: a bare condition gets GitHub's implicit
@@ -463,3 +469,34 @@ jobs:
           LANE_HOME_ARTIFACT_RESULT: ${{ needs.home-artifact.result }}
           LANE_HOME_DEPLOY_RESULT: ${{ needs.home-deploy.result }}
         run: python3 .github/scripts/private_lane.py settle --github-output "$GITHUB_OUTPUT"
+
+  # GitHub starts no workflow after a run a job token dispatched, and Deploy dispatches the lane with one, so such a run
+  # starts the reconcile that follows every other lane run, whatever it concluded, and names itself for it. The
+  # reconcile waits for this run to complete. A failed start leaves this run's result alone; the daily reconcile is next.
+  start-reconcile:
+    name: Start the lane's reconcile
+    needs: [select, source, plan, admit, release, home, home-artifact, home-deploy, deferred, settle]
+    if: >-
+      always()
+      && github.repository == 'ziyixi/todofy'
+      && github.ref == 'refs/heads/main'
+      && github.event_name == 'workflow_dispatch'
+      && inputs.start_reconcile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # dispatches Personal cloud reconcile
+    steps:
+      - name: Start Personal cloud reconcile for this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in 1 2 3; do
+            if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/personal-cloud-reconcile.yml/dispatches" \
+              -f ref=main -f "inputs[lane_run]=$GITHUB_RUN_ID" -f "inputs[lane_sha]=$GITHUB_SHA"; then
+              echo "PRIVATE_LANE_RECONCILE_STARTED run=$GITHUB_RUN_ID"
+              exit 0
+            fi
+            sleep "$((attempt * 5))"
+          done
+          echo '::warning::PRIVATE_LANE_RECONCILE_NOT_STARTED'

@@ -106,6 +106,16 @@ schedule = []
 watch = "home"
 
 [[workflow]]
+file = "settings.yml"
+repository = "public"
+name = "settings"
+purpose = "Writes a changed run-time setting, the monthly model budget or the ops policy, where its app reads it."
+schedule = ["27 * * * *"]
+watch = "home"
+overdue_hours = 30
+redispatch_hours = 6
+
+[[workflow]]
 file = "secrets-sync.yml"
 repository = "public"
 name = "secrets_sync"
@@ -160,7 +170,7 @@ file = "branch-cleanup.yml"
 repository = "public"
 name = "branch_cleanup"
 purpose = "Weekly deletion of this repository's finished branches."
-schedule = ["17 23 * * 1"]
+schedule = ["17 5 * * 1"]
 watch = "home"
 overdue_hours = 216
 redispatch_hours = 192
@@ -244,4 +254,4 @@ name = "private_branch_cleanup"
 purpose = "Weekly deletion of the private repository's finished branches."
 schedule = ["27 23 * * 1"]
 watch = "none"
-why = "Home's read-only Actions token reads this repository only; the weekly branch hygiene run checks its last run."
+why = "Home's read-only Actions token reads this repository only; the weekly upkeep checks its last run."

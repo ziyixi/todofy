@@ -35,3 +35,20 @@ it('keeps the rest of the double click that opened it from closing it or pressin
   fireEvent.click(dialog, { detail: 1 });
   expect(close).toHaveBeenCalledOnce();
 });
+
+it('stays open when a press inside it is let go on the backdrop', () => {
+  const close = vi.fn();
+  render(
+    <Dialog title="Synthetic task" onClose={close}>
+      <input aria-label="Synthetic field" />
+    </Dialog>,
+  );
+  const dialog = screen.getByRole('dialog', { name: 'Synthetic task' });
+  // Text selected past the dialog's edge: the click lands on what both ends share, the dialog itself.
+  fireEvent.pointerDown(screen.getByRole('textbox', { name: 'Synthetic field' }));
+  fireEvent.click(dialog, { detail: 1 });
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.pointerDown(dialog);
+  fireEvent.click(dialog, { detail: 1 });
+  expect(close).toHaveBeenCalledOnce();
+});

@@ -6,7 +6,7 @@
  * PageInfo, so it leaves no visit.
  */
 import { denyLevel, routePaths, type DenyLevel, type OwnerPatterns } from '../../shared/denylist.ts';
-import { scrubText, scrubUrl } from '../../shared/scrub.ts';
+import { scrubTitle, scrubUrl } from '../../shared/scrub.ts';
 import { cutText, cutUrl, normalizeUrl, pageIdOf, rootUrl } from '../../shared/url.ts';
 
 /** The levels a recorded page has: with its text, without it, or by its site alone. */
@@ -47,7 +47,7 @@ export async function pageOf(rawUrl: string, denylist: Denylist): Promise<PageIn
   return { pageId: await pageIdOf(normalized.url), url: cut.url, urlTruncated: cut.truncated, level };
 }
 
-/** A title as recorded: scrubbed and cut, and none for a site-only page. */
+/** A title as recorded: scrubbed and cut, and none for a site-only page or one that shows its address as its title. */
 export function titleOf(page: PageInfo, rawTitle: string): string {
-  return page.level === 'site_only' ? '' : cutText(scrubText(rawTitle));
+  return page.level === 'site_only' ? '' : cutText(scrubTitle(rawTitle, page.url));
 }

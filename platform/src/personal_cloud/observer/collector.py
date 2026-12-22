@@ -24,8 +24,8 @@ from ..deployment.kubernetes import Client, DependencyUnavailable
 from .discovery import MAX_JOBS, TIMESTAMP, discover
 from .host_components import host_components
 from .host_converge import host_converge_status
-from .metrics import WORKLOAD_KEY, host_memory, node_metrics
-from .newsletter_outcomes import configuration, outcomes
+from .metrics import WORKLOAD_KEY, host_disk_percent, host_memory, node_metrics
+from .newsletter_outcomes import configuration, daily_run, outcomes
 from .provenance import source_sha
 from .systemd_snapshot import configured_daemons, legacy_daemons
 from .systemd_snapshot import read as systemd_snapshot
@@ -141,6 +141,19 @@ def runtime_status(env: dict[str, str]) -> dict[str, object] | None:
         return None
 
 
+def newsletter_daily_run(token: str) -> dict[str, object] | None:
+    """How the newest scheduled run ended; an engine without the route, or any failure, leaves it out."""
+    try:
+        status, value = _request(
+            "http://newsletter:8080/internal/monitoring/daily-run",
+            headers={"Authorization": f"Bearer {token}"},
+            limit=1024,
+        )
+    except ObserverError:
+        return None
+    return daily_run(status, value)
+
+
 def newsletter(env: dict[str, str]) -> dict[str, object]:
     unknown: dict[str, object] = {
         "state": "unavailable",
@@ -194,6 +207,9 @@ def newsletter(env: dict[str, str]) -> dict[str, object]:
             config = configuration(value.get("config_sync"))
             if config is not None:
                 extra["config_sync"] = config
+            run = newsletter_daily_run(token)
+            if run is not None:
+                extra["daily_run"] = run
         return {
             **extra,
             "state": "healthy" if value["worker_healthy"] else "unavailable",
@@ -213,16 +229,11 @@ def newsletter(env: dict[str, str]) -> dict[str, object]:
 
 
 def resource_percentages() -> tuple[float | None, float | None]:
-    disk = memory = None
-    try:
-        stats = os.statvfs("/var/lib/observer")
-        disk = round((1 - stats.f_bavail / stats.f_blocks) * 100, 1) if stats.f_blocks else None
-    except OSError:
-        pass
-    # The same reading as the node metrics, so Fleet's memory_high agrees with its memory chart.
+    """The host's disk and memory use, from the node metrics' own readings, so Fleet's alerts agree with its charts."""
+    memory = None
     if (reading := host_memory()) is not None:
         memory = round((1 - reading["available_bytes"] / reading["total_bytes"]) * 100, 1)
-    return disk, memory
+    return host_disk_percent(), memory
 
 
 def telemetry(namespace: str, pods: object = None) -> dict[str, object] | None:

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Callable, Sequence
 import datetime
 import functools
 import hashlib
 import importlib.resources as resources
 import json
+import re
 from typing import cast
+import urllib.parse as parse
 
 import jinja2
 import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
@@ -16,10 +19,11 @@ import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
 import newsletter.charts as charts
 import newsletter.contracts as contracts
 import newsletter.email_templates as email_templates
+import newsletter.figures as newsletter_figures
 import newsletter.types as types
 import newsletter.usage as newsletter_usage
 
-RENDERER_VERSION = "python-editorial/6"
+RENDERER_VERSION = "python-editorial/7"
 CHART_CID = "cid:newsletter-chart"
 _KIND_LABELS = {
     "world": "世界简报",
@@ -30,6 +34,20 @@ _KIND_LABELS = {
     "health": "健康与公共卫生",
     "feature": "研究与进展",
     "context": "背景与观察",
+}
+_DATED = re.compile(r"\d{1,2}/\d{1,2}(?:\s|$)")
+_OPEN_LEGEND = "○ 不是你自己做的才要处理"
+# Headings above each run of same-subject stories; the first one leads alone.
+_LEAD_GROUP = "头条"
+_GROUP_LABELS = {
+    "world": "世界",
+    "ai_ml": "AI",
+    "science": "科学",
+    "economy": "经济与产业",
+    "technology": "技术",
+    "health": "健康",
+    "feature": "研究",
+    "context": "背景",
 }
 _ACCESS_LABELS = {
     "metadata": "元数据",
@@ -85,6 +103,67 @@ def preview_html(rendered: types.RenderResult) -> str:
     )
 
 
+def _source_links(references: list[types.Payload]) -> list[types.Payload]:
+    """Name each source once by its site, numbering a site's second link."""
+    links: list[types.Payload] = []
+    seen: dict[str, int] = {}
+    for url in dict.fromkeys(ref["url"] for ref in references):
+        site = (parse.urlsplit(url).hostname or "").removeprefix("www.")
+        seen[site] = seen.get(site, 0) + 1
+        name = site if seen[site] == 1 else f"{site} ({seen[site]})"
+        links.append({"name": name, "url": url})
+    return links
+
+
+def _chips(names: list[str]) -> list[types.Payload]:
+    """Names that each start with a mark (● or ○); none when any does not."""
+    marks = {name[:1] for name in names}
+    if not marks <= {"●", "○"}:
+        return []
+    if len(marks) == 1:
+        # One mark on every name tells nothing apart, so it goes.
+        return [{"text": name[1:], "open": False} for name in names]
+    return [{"text": name, "open": name.startswith("○")} for name in names]
+
+
+def personal_rows(items: list[types.Payload]) -> types.Payload:
+    """The personal block's rows, and apart from them the coming days'.
+
+    "12:30｜lunch" is a margin label and its text (reminders.py); a date in the
+    margin puts the row on the list of the coming days. A title whose text is
+    marked names becomes chips, so several notices of one kind stay on one
+    line.
+    """
+    result: dict[str, list[types.Payload]] = {"rows": [], "coming": []}
+    for item in items:
+        lead, split, title = item["title"].partition("｜")
+        if not split:
+            lead, title = "", item["title"]
+        chips = _chips(title.split("　"))
+        result["coming" if _DATED.match(lead) else "rows"].append(
+            {
+                "lead": lead,
+                "title": "" if chips else title,
+                "chips": chips,
+                "detail": item["detail"],
+            }
+        )
+    return result
+
+
+def _personal_text(personal: types.Payload) -> list[str]:
+    lines = [
+        "TODOFY / 与你有关",
+        personal["title"],
+        personal["meta"],
+        personal["summary"],
+        "",
+    ]
+    for item in personal["items"]:
+        lines.extend([f"{item['rank']}. {item['title']}", item["detail"], ""])
+    return [*lines, personal["provenance"], personal["limitations"], ""]
+
+
 def _render_text(context: types.Payload, draft: types.Payload) -> str:
     sections = context["sections"]
     references = context["references"]
@@ -100,6 +179,8 @@ def _render_text(context: types.Payload, draft: types.Payload) -> str:
     text_lines.extend(
         [str(issue_date), draft["title"], "", draft.get("introduction", ""), ""]
     )
+    if personal:
+        text_lines.extend(_personal_text(personal))
     for section in sections:
         text_lines.extend([f"{section['label']}｜{section['heading']}", ""])
         for paragraph in section["paragraphs"]:
@@ -109,6 +190,8 @@ def _render_text(context: types.Payload, draft: types.Payload) -> str:
             text_lines.extend([paragraph["text"] + markers, ""])
         for limitation in section["limitations"]:
             text_lines.append(f"边界：{limitation}")
+        if section["figure"]:
+            text_lines.extend(newsletter_figures.text_lines(section["figure"]))
         text_lines.append("")
     if chart:
         text_lines.extend(
@@ -156,21 +239,6 @@ def _render_text(context: types.Payload, draft: types.Payload) -> str:
         for ref in references:
             text_lines.extend([f"[{ref['number']}] {ref['title']}", ref["url"]])
         text_lines.append("")
-    if personal:
-        text_lines.extend(
-            [
-                "TODOFY / 与你有关",
-                personal["title"],
-                personal["meta"],
-                personal["summary"],
-                "",
-            ]
-        )
-        for item in personal["items"]:
-            text_lines.extend(
-                [f"{item['rank']}. {item['title']}", item["detail"], ""]
-            )
-        text_lines.extend([personal["provenance"], personal["limitations"], ""])
     if footer:
         text_lines.extend([footer, ""])
     return "\n".join(text_lines).rstrip() + "\n"
@@ -185,8 +253,12 @@ def render_edition(
     usage: newsletter_usage.UsageSummary | types.Payload | None = None,
     *,
     template_source: str | None = None,
+    figures: Sequence[types.Payload] = (),
 ) -> types.RenderResult:
     """Return frozen HTML/plain text/base64 PNG and a hash of those exact bytes.
+
+    ``figures`` are the approved charts frozen beside the draft, each bound to
+    its section's index.
 
     Public URL validation is syntactic here: rendering makes no network calls.
     Unknown citations or unsafe source links fail the shared contract checks.
@@ -197,6 +269,10 @@ def render_edition(
         for packet in packets
     ]
     contracts.validate_draft(draft_message, packet_messages)
+    for item in figures:
+        contracts.validate_draft(
+            {**draft, "chart": item["chart"]}, packet_messages
+        )
     contracts.validate_issue_date(issue_date)
     personal = None
     if personal_digest is not None:
@@ -227,7 +303,15 @@ def render_edition(
             provenance.append(at.strftime("%m-%d %H:%M ") + zone + " 获取")
         personal["meta"] = " · ".join(meta)
         personal["provenance"] = " · ".join(provenance)
-    edition = edition_context(draft, packets)
+        personal.update(personal_rows(personal["items"]))
+        personal["legend"] = (
+            _OPEN_LEGEND
+            if any(
+                chip["open"] for r in personal["rows"] for chip in r["chips"]
+            )
+            else ""
+        )
+    edition = edition_context(draft, packets, figures)
     draft = edition["draft"]
     chart = edition["chart"]
     fixture = bool(
@@ -287,15 +371,66 @@ def render_edition(
     }
 
 
+def _sections(
+    drafted: list[types.Payload], cite: Callable[[str], types.Payload]
+) -> list[types.Payload]:
+    """Lay out each story with its own sources and its subject's heading."""
+    sections: list[types.Payload] = []
+    for index, section in enumerate(drafted):
+        kind = section["kind"]
+        paragraphs = [
+            {
+                "text": p["text"],
+                "references": [cite(c) for c in p.get("citations", [])],
+            }
+            for p in section["paragraphs"]
+        ]
+        group = _GROUP_LABELS[kind] if index else _LEAD_GROUP
+        if index > 1 and drafted[index - 1]["kind"] == kind:
+            group = ""
+        sections.append(
+            {
+                "kind": kind,
+                "label": _KIND_LABELS[kind],
+                "group": group,
+                "heading": section["heading"],
+                "limitations": _limitations(section.get("limitations", "")),
+                "paragraphs": paragraphs,
+                "sources": _source_links(
+                    [ref for p in paragraphs for ref in p["references"]]
+                ),
+                "figure": None,
+            }
+        )
+    return sections
+
+
+def _figure(
+    chart: types.Payload, cite: Callable[[str], types.Payload]
+) -> types.Payload | None:
+    """Measure a frozen chart, or leave it out when it no longer draws."""
+    try:
+        figure = newsletter_figures.layout(chart)
+    except (newsletter_figures.FigureError, ArithmeticError):
+        return None
+    references = [
+        cite(ref) for point in chart["points"] for ref in point["citations"]
+    ]
+    return {**figure, "sources": _source_links(references)}
+
+
 def edition_context(
-    draft: types.Payload, packets: list[types.Payload]
+    draft: types.Payload,
+    packets: list[types.Payload],
+    figures: Sequence[types.Payload] = (),
 ) -> types.Payload:
     """Number an edition's references exactly as its email does.
 
     Returns the normalized ``draft`` and ``packets`` with the email's
     ``sections``, ``chart`` (or None), ``reading`` (or None) and
     ``references``, numbered by first appearance: section paragraphs, then
-    chart points, then the recommended reading and its support. The email and
+    chart points, then the recommended reading and its support, then the
+    sections' own ``figures``. The email and
     a native reader therefore share one numbering. Pure: no chart image,
     template or usage footer. Unknown citations or unsafe source links fail
     as they do when rendering; full draft validation stays with the caller.
@@ -335,22 +470,7 @@ def edition_context(
             )
         return references[numbers[citation] - 1]
 
-    sections = [
-        {
-            "kind": section["kind"],
-            "label": _KIND_LABELS[section["kind"]],
-            "heading": section["heading"],
-            "limitations": _limitations(section.get("limitations", "")),
-            "paragraphs": [
-                {
-                    "text": p["text"],
-                    "references": [cite(c) for c in p.get("citations", [])],
-                }
-                for p in section["paragraphs"]
-            ],
-        }
-        for section in draft["sections"]
-    ]
+    sections = _sections(draft["sections"], cite)
     chart = None
     if draft.get("chart"):
         chart = {
@@ -389,6 +509,8 @@ def edition_context(
             "reason": recommendation["reason"],
             "paragraphs": _reading_paragraphs(recommendation["reason"]),
         }
+    for item in figures:
+        sections[item["section"]]["figure"] = _figure(item["chart"], cite)
     return {
         "draft": draft,
         "packets": packets,

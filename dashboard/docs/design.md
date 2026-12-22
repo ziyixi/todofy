@@ -22,10 +22,12 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | `worker/src/op-catalog-client.ts` | ops.catalog.v1 runs of the operations the registry declares, without a caller yet (§12) |
 | `worker/src/registry.ts`, `registry-operations.ts`, `registry-types.ts`, `registry-check.ts` | Entries, Workers, resources, flow stages, the apps' operations and their validation |
 | `worker/src/usage.ts`, `discovery.ts`, `probe.ts`, `drift.ts`, `github-actions.ts`, `infra-changes.ts` | Bounded provider reads and normalized observations (§4) |
+| `worker/src/usage-carry.ts` | The last storage readings, kept while a new answer has none (§4) |
 | `worker/src/usage-history.ts` | The usage history: each quota line's days, the windows of expected usage, the anomalies and the exhaustion forecasts (§20) |
 | `worker/src/guard.ts`, `canary.ts`, `digest.ts`, `attention-state.ts` | Decisions, state machines and reminder disposition |
 | `worker/src/items/` | The incident inbox: its tables and value checks, store, projection, state machine, audit and brief builder (§11) |
 | `worker/src/ops-policy.ts` | The ops agent's compiled policy (`OPS_POLICY`): strict reader, registry cross-check, effective switches and what the inbox and the brief take from it (§13) |
+| `worker/src/settings.ts` | The policy pushed into Home's D1 without a release, which takes the place of the release's (§13) |
 | `worker/src/item-codes.ts`, `item-codes.json`, `stage-codes.json` | The item codes Home raises itself, by source, and the codes an app's status carries for its flow stages and the platform; the JSON files are their checked copies that the private ops policy's inventory check reads (the digest test fails on a raised code the list lacks) |
 | `worker/src/guardrails/`, `op-queue.ts` | The guardrails' write paths, tables and switches, Home's self-test item, and the queue that runs the runs they accept (§14, §15) |
 | `worker/src/ops-agent.ts`, `ops-report.ts`, `ops-calls.ts` | OpsAgentApi and OpsReportApi, and what HomeState answers them (§16) |
@@ -40,7 +42,8 @@ Tool versions and workspace dependencies come from the root locks and Bazel modu
 
 Home has one SQLite-backed Durable Object, HomeState instance `home-v1`, static assets and a half-hour cron. It
 has no D1 database; its one R2 bucket, `home-backups` (`HOME_BACKUPS`), holds HomeState's own backups. Ops bindings address each producer's named entrypoint; Home binds no Tasks entry that
-creates tasks. The website relay has a separate WebsiteSync contract. Fleet projects VPS observations; Home does not
+creates tasks. The website relay has a separate WebsiteSync contract, and Personal MCP a read-only AssistantRecords
+(§6.1). Fleet projects VPS observations; Home does not
 command a VPS or use business APIs to infer success.
 
 Static host, issuer, audience, account and schedule configuration belongs to Wrangler. The existing deployment
@@ -73,8 +76,9 @@ HomeState creates its versioned SQLite schema in `blockConcurrencyWhile`. Times 
 | `ops_items`, `ops_audit` | The incident inbox (§11): at most 1,024 items, recovered closed and harmless ones and audit rows kept as long as `OPS_POLICY` says (§13) |
 | `ops_rounds`, `ops_runs`, `ops_tokens`, `ops_requests`, `ops_fix_locks` | The guardrails (§14): rounds and the operation ledger kept as long as the audit (each run with its dispatch by the operation queue, §15), at most 2,048 rounds; at most 256 one-time tokens (never backed up), 1,024 request ids for two days, one fix lock per item |
 | `usage_days`, `usage_windows` | The usage history (§20): each quota line's UTC days for 400 days; at most 16 windows of expected usage, kept 35 days after their end |
+| `status_days` | The status history (§21): one row per UTC day with every entry's level at each half-hour tick, kept 90 days |
 
-HomeState's Alarm prunes the inbox, the guardrails and the usage history (§20), backs every table up daily into
+HomeState's Alarm prunes the inbox, the guardrails, the usage history (§20) and the status history (§21), backs every table up daily into
 `home-backups`, checks the newest backup while a `backup_verify` runs, copies the newest complete backup into Dropbox
 through Storage's `BackupObjects`, runs a restore and runs the operation queue (§15), one bounded step per invocation
 through the same serialized chain; it arms itself for whichever is due first, and a tick arms a lost one (and one
@@ -84,7 +88,9 @@ and ticks do nothing. Details and hazards are in [backup](backup.md).
 
 Ordinary successful mutation answers retain the newest 16 request IDs for 24 hours. Method/input identity prevents
 reusing a UUID for a different action. Website dispatch receipts use their separate permanent table, including an
-uncertain first result. Restarts retain these identities; no page read silently starts another operation.
+uncertain first result. Restarts retain these identities; no page read silently starts another operation. A switch of
+the Cloudflare plan keeps only the plan it chose: its answer is the whole Cloudflare view, too large for the log, so a
+repeat answers the view as it is then.
 
 Ticks, refreshes and mutations run through one in-memory promise chain. Read-only views use the same serialized
 state boundary. Each decision receives an explicit clock; cron uses scheduled time and bypassed local requests may
@@ -107,13 +113,18 @@ field/filter baseline, the September 30 Workers AI dataset addition and the revi
 original design. On November 2 the Durable Object and R2 storage caps rose from 10 to 25 and the R2 operation cap
 from 50 to 250, above the account's 13 object classes and 14 buckets (R2 operations are one row per bucket and
 action, free actions included). Only `limit` values changed and rows stay unordered; no `orderBy` was added
-because none was checked on the live account. A dataset that fills its cap is still shown as a lower bound.
+because none was checked on the live account. A dataset that fills its cap is still shown as a lower bound. On December
+22 the three storage datasets began to read the previous UTC day as well (`$sizesFrom`), and the newest day of each
+store is used: they have no row for the new day until some time after 00:00 UTC, and every size was blank until then.
 `usage.test.ts` compares the runtime query with it verbatim after whitespace normalization.
 This preserves a reviewed reference, not a new live-account verification; current execution is in `usage.ts`.
 
 Usage is one GraphQL query per tick, and at most once per minute on an owner refresh. Non-200/error/malformed,
 oversized or timed-out answers retain the previous successful rows and record failure separately. Usage is fresh
 only for the current UTC day and within 90 minutes. A missing credential is `not_configured`, not zero usage.
+Cloudflare's storage datasets hold no row for a UTC day until its first sample, hours into it. Until then
+`worker/src/usage-carry.ts` keeps the last D1, Durable Object and R2 sizes, and `QuotaRow.measured_at` says when they
+were read; the page shows that time beside them.
 Daily/monthly projections are labeled straight-line estimates and suppressed near the period's start; storage is
 not projected. Mapping and configured allowances are in [limits.md](limits.md).
 
@@ -156,7 +167,10 @@ hours late on this repository and drops some, so the bounds are at least a day. 
 the tick's read in turn lists the repository's workflows every six hours instead, keeping only which of the list's
 public workflows that run by themselves are not `active` (or not listed): while one is, the digest has one
 `actions_workflow_disabled` warning (`workflows_disabled`), until a later listing finds them all enabled. The private
-repository's scheduled workflows are not read (the token reads this repository only); the weekly
+repository's scheduled workflows are not read (the token reads this repository only): what Home knows of their last runs
+is what the newest private release receipt in the ledger (§4.4) says, as old as that release. So one counts as overdue,
+here and on 发布, only when a receipt written after its bound had passed still names the older run; when its bound
+passes after the newest receipt was written, 发布 shows it as unknown and nothing is raised. The weekly
 [branch hygiene](../../docs/branch-hygiene.md) run checks their last runs. A failed read
 (an HTTP error, a rate limit, a timeout, an oversized or malformed answer) waits a tick, then twice as long each time up to 12 hours, and at least as long as a rate limit asks; from the
 second in a row the digest has one `actions_unavailable` warning (`consecutive_failures`, `http_status`, `rate_limited`)
@@ -225,20 +239,21 @@ The Deploy state workflow records what production runs on the repository's `depl
 CI run with each unit's deploy job, a newer run still going, the newest reconcile, Infra apply and Infra auto apply),
 `desired.json` (what Deploy releases toward: per unit the commit it asks for and Deploy's verdict, whether the
 controller is on, the green run it folds), `releases.json` (each unit's verified source commit and a newer receipt not
-verified) and `variables.json` (each Actions variable against `config/github-variables.toml`). A tick makes at most one more GET with the same token and repository
+verified), `variables.json` (each Actions variable against `config/github-variables.toml`) and `history.json` (the
+releases of the last two weeks, below). A tick makes at most one more GET with the same token and repository
 (`RELEASES_CALLS_PER_TICK`, in `outboundPerTick()`, [`release-ledger.ts`](../worker/src/release-ledger.ts)): the raw
 blob of the first of those files whose blob the branch's tree lists anew (`checks.json` first), else the branch's tree
 once its last read is twenty minutes old. Ticks alone would show a change within one to five ticks (up to two hours
 behind a branch Deploy writes every few minutes), so opening 发布 reads first when the tree's last read is over two
 minutes old (`LEDGER_VIEW_FRESH_MS`): the tree, then each file whose blob changed, at most `RELEASES_CALLS_PER_VIEW`
-(five) GETs in that request, outside the tick's budget. Of an answer, read up to
-256 KiB without following redirects, Home keeps per file its blob SHA and, of its content, commit SHAs, run ids parsed
+(six) GETs in that request, outside the tick's budget. Of an answer, read up to
+512 KiB without following redirects, Home keeps per file its blob SHA and, of its content, commit SHAs, run ids parsed
 from the run links (never the links), times, conclusion, state and verdict codes, unit and variable names and the declared switch
 values (a word, a number or an instant; a key's digest is not kept): never a URL or other text. A missing branch (404) is
 kept as `missing`; a failed read, or a file not in the ledger's format, waits as §4.1's do.
 
 It is information, never a warning: no item comes from it (a failed release fails its CI run, `actions_ci_failed`, and
-the ledger's own failure is `actions_deploy_state_failed`). GetReleasesView ([`releases-view.ts`](../worker/src/releases-view.ts))
+the ledger's own failure is `actions_deploy_state_failed`) but a private workflow's overdue run (§4.1). GetReleasesView ([`releases-view.ts`](../worker/src/releases-view.ts))
 judges each unit against the desired state Deploy releases toward and, in a ledger written while CI still deployed, main's
 newest decided CI run: **stuck** when its deploy job there failed and it still runs another commit, or a newer receipt
 failed; **converging** while a newer receipt is in progress, the desired state's verdict is `due` (Deploy releases it
@@ -252,6 +267,22 @@ run folded and how many units it names run what it asks. The infrastructure is i
 succeeded and found drift) or without a verdict (the comparison itself failed, as when `main` moved on during it). The
 read is `unavailable` after two failed reads in a row or six hours without a successful one, `reading` while a listed
 file is still to be read.
+
+**The last two weeks.** `history.json` ([`history.py`](../../tools/deploy-state/history.py)) lists each commit released
+in the last fifteen days: when it was merged, when its checks ended and, per unit, when that unit first ran it and at
+which attempt. Home keeps it apart from the ledger's document, which it would outgrow: one document per UTC day of a
+commit's newest release (`release_history:<day>`), and a read writes only the days it changed
+([`release-history.ts`](../worker/src/release-history.ts)). GetReleaseHistory answers up to 600 commits, the newest
+release first, a private unit named by its catalogue entry as in GetReleasesView.
+
+**发布** (`#/releases`) puts this on one screen ([`ReleasesView.tsx`](../web/src/views/ReleasesView.tsx)): the facts (how
+many units run what is asked for, today's releases, the usual time from merge to live), the steps the newest commit of
+`main` has taken to production, each with its state, every unit's releases over fourteen of the owner's days, the
+releases per day and how long each took from merge to live. A click on a unit, a day or a commit opens its window, and a
+click inside it changes that window. Under the charts, one at a time, is what they are drawn from: each unit with the
+commit it runs, when that was verified and how it compares with the desired one; the infrastructure with the newest
+reconcile and applies; the private workflows; and the switches with the declared values. Commits and runs link to
+GitHub. The page has no control of any kind: what is behind converges by itself or is a fix run's.
 
 ## 5. Scheduled decisions
 
@@ -354,6 +385,7 @@ key is involved. Details and per-app policy are in [edge-auth](../../packages/ed
 | Usage history | GetUsageHistory (one line's days, the windows, today's forecasts and anomalies); AddUsageWindow and EndUsageWindow, each with its request id (§20) |
 | App record | GetAppRecord: an app's catalog operations with their latest runs, and its items in any state (§19) |
 | Backup overview | GetBackupOverview answers Home's own backup and each ops-v1 app's as its last stored status reported it, each as common.backup.v1's BackupStatus: one entry per app, no app call; refused while a restore is unfinished ([backup](backup.md#the-backup-overview)) |
+| The assistant's records | GetSchedulesView and GetAgreementsView: one call each to Personal MCP, no object call, nothing kept (§6.1) |
 
 The ordinary-view regression budgets are documented separately from larger stress cases and platform limits:
 
@@ -379,9 +411,11 @@ Worker without another codec pass. Tests strictly decode and re-encode real Work
 respect IDL bounds. ETags combine the state revision and body hash excluding `generated_at`, so time-dependent
 levels cannot produce a stale 304. Responses are `no-store`; the client retains its body/ETag pair itself.
 
-The UI has six hash-routed tabs (§19): 首页, 事项, 应用 (one page per app), 用量 (the Cloudflare observations with the
-usage history, §20), 备份 and 流程. Its name in the bar is the shared app switcher
-([`packages/ui-shell`](../../packages/ui-shell/README.md)), which opens every owner app. Home also answers that
+The UI has nine hash-routed pages: 总览 (§22), 应用 (one page per app), 流程, 定时任务 and 约定 (§6.1), 事项 and 备份 (§19),
+用量 (the Cloudflare observations with the usage history, §20) and 发布 (§4.4). They stand in the rows of the console's suite
+([`packages/ui-shell`](../../packages/ui-shell/README.md)), whose other apps (服务器, 模型, 存储) each stay an app of
+their own: 总览, with 应用, 流程, 定时任务, 约定 and 事项 in its second row, 用量 and 发布 are tabs, and 备份 is in the second row of 存储.
+The name in the bar is the shared app switcher, which opens every owner app. Home also answers that
 switcher's private rows for every owner page: its `ShellApps` entrypoint (`src/shell-apps.ts`, read-only, no props)
 makes them from the private catalogue's `switcher` places and their page entries (`src/shell-rows.ts`, checked as the
 switcher checks them when the catalogue is parsed), and each owner app's Worker binds it as `SHELL`. Only what the shown tab needs is read, every five minutes; registry is read once per
@@ -396,13 +430,15 @@ for every word colour on the grounds it is written on and 3:1 for every status s
 `styles/base.css`, with their React wrappers in `components/ui.tsx` and `components/status.tsx`: card, status mark
 (shape plus word, never colour alone), number, table (label and value rows on a phone, never a sideways scroll),
 button, tabs, list, notice, section and layout (two columns from 960 px, one on a phone in the same order), and the
-dialog and form field. 首页, 事项, 应用 and 备份 use only these; the older pages' own rules (the strip, 流程, 用量's
-tables, 金丝雀) stay in `styles/app.css` until they are rewritten. External fonts, gradients and status-only colour
-meanings are avoided. On a phone the bottom bar holds 首页, 事项, 应用 and 更多 (用量, 备份, 流程) in 60 px plus the safe
-area; on one of those three, 更多's slot shows that tab (its icon, its name and only its own count); from 720 px the six
-tabs sit in the top bar. Text is never scaled with a chart: 用量's daily chart stretches its bars only, its labels are
-the page's own type. A key or code without a Chinese name is never shown inline, only under a folded 原始计数.
-`styles/layout.test.ts` pins these rules.
+dialog and form field. 事项, 应用 and 备份 use only these. 总览, 定时任务, 约定, 用量 and 发布 are drawn with the shared charts
+([`packages/ui-charts`](../../packages/ui-charts/README.md)): facts, steps, a board of panels and figures, each chart with
+a readout on hover and a window on click. Their few rules and the older pages' (the strip, 流程, 用量's tables, 金丝雀)
+are in `styles/app.css`. External fonts, gradients and status-only colour meanings are avoided. Text is never scaled with a chart: a chart is laid out for its
+width, and its labels stay at the page's size. A key or code without a Chinese name is never shown inline, only under a
+folded 原始计数. `styles/layout.test.ts` pins these rules.
+
+**No list of trouble above the charts.** 总览, 定时任务, 约定, 用量 and 发布 show trouble as the colour and the shape of the part it is in
+and carry no strip; 事项, 应用, 流程 and 备份 keep it. What waits for the owner is a task in Tasks and an item on 事项.
 
 | Observation | Level rule |
 | --- | --- |
@@ -422,6 +458,28 @@ is read in Model Router. Home exposes their observation metadata and navigation,
 API/body/read and CPU budgets are executable assertions in `worker/src/api-types.ts`, `idl.ts` and
 unit/workerd suites. Ordinary and retained-decision stress cases have different regression budgets; neither is a
 universal platform limit. Over-budget logging contains counts, never the response body.
+
+### 6.1 The assistant's records
+
+The owner's assistant keeps its schedule registry and the owner's agreements in Personal MCP
+([what they are](../../personal-mcp/docs/assistant-records.md)). Home shows both and owns neither:
+[`assistant-records.ts`](../worker/src/assistant-records.ts) reads the `AssistantRecords` entrypoint
+(`assistant.records.v1`, binding `ASSISTANT_RECORDS`) once for each GetSchedulesView or GetAgreementsView and answers
+what it said, read with the contract's rules. No tick reads them, HomeState and its backup hold none of it, and no item
+or alert comes from a missed run: the registry makes those up by itself. Without an answer the method is UNAVAILABLE.
+
+Only the assistant's own scheduled tasks are in that registry. Workflows, jobs and crons stay with this Worker's own
+sources (§4), and neither starts, checks or makes up the other's.
+
+- **定时任务** (`#/schedules`): today's times or the last seven days on one axis, fourteen days by task, how often it ran,
+  how long each task has gone without being done against the longest it may, and why runs were late. A task opens its last
+  28 runs (minutes waited, minutes run) and its rule; a day opens every time of that day.
+- **约定** (`#/agreements`): from which day each wording counts, what the agreements are about, what changed, how often
+  they were read (each start of a task reads them), the weekly comparison and which run out. An agreement opens its
+  earlier wordings, the owner's words and who reads it. Nothing is edited here: the owner tells the assistant.
+
+Both judge by the time of the read, not the browser's clock. A task that never reported, and a day before its first
+report, is unknown: a gap, never a miss and never fine.
 
 ## 7. Configuration drift
 
@@ -515,31 +573,33 @@ UTC day so far (`evaluate.ts` `errorRateMetrics`: requests, errors, error percen
 `script_exception`, `client_disconnected` and `exceeded_resources`, and the same for their Durable Objects as `do_*`),
 so its item is written at each tick while it lasts, and whoever reads the item after the day ended still sees what kind
 of error it was; the numbers are not part of the signature. A changed signature (the strip's own) takes a new etag,
-and a rise to critical records when. A closed item opens again when its signature changed or its condition recovered in
+and a rise to critical records when, as does the return of a critical condition on an item that stayed open, so the next
+brief names it. A closed item opens again when its signature changed or its condition recovered in
 between; a harmless one when its signature changed or its verdict's validity ended; its attempts stay. An absent condition counts
 as recovered only by the strip's own rule, with the same present conditions, except a Newsletter batch
 (`newsletter_unknown`, `newsletter_side_effect_unknown`): the strip keeps a dismissed batch through a zero count, so its
 item recovers instead once a fresh status shows none of its own records left (for the side-effect batch, no delivery,
 packet or Notion record; interrupted activities and workflow attempts never warn, so they never hold it open). A shelved item returns to `needs_owner`
-when its shelving ends. An item opened by a signal another item's operation declared as expected is linked to that
-item while the expectation holds. At capacity the oldest recovered item closed more than the policy's attempt window ago
-makes room, so a recurrence keeps its attempts; without one (or without a valid policy) a condition waits. A recovered
-condition's item records when (its evidence's `recovered` time, 恢复于). An item in `new`, `in_progress`, `needs_owner` or
-`fixed_pending_verify` whose condition has stayed away six hours since then (`RECOVERED_CLOSE_MS`) is closed with the
-reason `recovered`, once a full brief read came after it opened or turned critical: a problem that went away by itself
-needs no one to close it, and its return opens the item again with its own evidence. The brief names no such item
-(below), so that read does not show it to the owner: it keeps even an incident of the night on Home's pages, quietly,
-until the owner's next report has come. A security item closes this way too (since 2026-12-12: nobody need close a
-problem that went away by itself, and the brief listed it in full while it was present), an item the owner returned with
-a note waits for the round, an owner's question has no condition and never closes this way, and nothing closes without a
-valid policy. Until it closes, an item whose condition recovered (`active` false on an item with a condition of its own:
+when its shelving ends, or at once when its condition rises to critical: the owner set aside the lesser one. An item
+opened by a signal another item's operation declared as expected is linked to that item while the expectation holds.
+At capacity the oldest recovered item closed more than the policy's attempt window ago makes room, so a recurrence
+keeps its attempts; without one (or without a valid policy) a condition waits. A recovered condition's item records
+when (its evidence's `recovered` time, 恢复于). An item in `new`, `in_progress`, `needs_owner` or `fixed_pending_verify`
+whose condition has stayed away six hours since then (`RECOVERED_CLOSE_MS`) is closed with the reason `recovered`,
+once a full brief read came after it opened or turned critical: a problem that went away by itself needs no one to
+close it, and its return opens the item again with its own evidence. The brief names no such item (below), so that
+read does not show it to the owner: it keeps even an incident of the night on Home's pages, quietly, until the owner's
+next report has come. A security item closes this way too (since 2026-12-12: nobody need close a problem that went
+away by itself, and the brief listed it in full while it was present), an item the owner returned with a note waits
+for the round, an owner's question has no condition and never closes this way, and nothing closes without a valid
+policy. Until it closes, an item whose condition recovered (`active` false on an item with a condition of its own:
 `conditionRecovered`) while Home has a valid policy (`awaitsClose`) asks nothing of the owner, even in `needs_owner`:
-首页 lists it after the others, quietly, neither the strip's count nor 事项's badge includes it (§19), and the brief
+事项 lists it after the others, quietly, the strip's count does not include it (§19), and the brief
 neither lists it nor speaks for it. Without a valid policy such an item stays among those waiting on Home's pages, as
-nothing closes it then, but the brief does not list it either: Duet asks nothing about a problem that went away. Home's own guardrail codes and `backup_verify_due` count as recovered whenever they are absent,
-also when their facts were not judged (`agent_missing` while the agent is off, `backup_verify_due` under a draft policy
-or when the backups could not be read), so such an item goes quiet then too. A failed projection writes nothing and
-the digest goes on.
+nothing closes it then, but the brief does not list it either: Duet asks nothing about a problem that went away.
+Home's own guardrail codes and `backup_verify_due` count as recovered whenever they are absent, also when their facts
+were not judged (`agent_missing` while the agent is off, `backup_verify_due` under a draft policy or when the backups
+could not be read), so such an item goes quiet then too. A failed projection writes nothing and the digest goes on.
 
 **State machine.** Every change is one edge, taken from its state by its actor; any other event is refused with a code
 (`invalid_transition`, `actor_not_allowed`, `item_changed` for an older etag, `plan_incomplete`, `plan_not_found`,
@@ -564,7 +624,7 @@ needs_owner ─approve (runtime operation)─▶ in_progress
                                                                 ─fix_explained (reason, until)─▶ harmless
             ─owner_done──────────────────▶ fixed_pending_verify
             ─reject (relayed note)───────▶ in_progress
-            ─shelve (until)──────────────▶ shelved ─(ends: Home)─▶ needs_owner
+            ─shelve (until)──────────────▶ shelved ─(ends, or turns critical: Home)─▶ needs_owner
             ─close (reason)──────────────▶ closed
 closed, harmless ─reopen (Home: the projection above)─▶ new
 new, in_progress, needs_owner, fixed_pending_verify ─recovered (Home: away 6 h, after a full brief)─▶ closed
@@ -700,6 +760,14 @@ of the private check runs the same bundle on the pinned private revision's compi
 the release instead of reaching Home. The private policy documents and their generator are inputs of the private
 release graph, so a change of them alone publishes Home again and the deployed policy follows the pin.
 
+**Without a release.** Home does not wait for that release to use a new policy. When `main` moves the pin,
+[Settings](../../docs/ci-cd.md#settings) compiles the pinned commit's policy and writes the text into the row
+`ops_policy` of Home's D1 table `settings` (`migrations/0001_settings.sql`, `deploy/push-settings.ts`), and HomeState
+reads the row before its next serialized call, at most once a minute (`worker/src/settings.ts`). The same parser and
+registry check it. A valid row takes the place of the release's policy; a row that is missing, cannot be read or is
+refused changes nothing, so a policy that needs a newer Home waits for that Home (the log says `OPS_POLICY_ROW_REFUSED`,
+no value). The table holds nothing else and has no backup: the repository holds it, and the hourly run writes it again.
+
 **Delivery.** Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release gzips the compiled
 text, writes it in base64 (`encodeOpsPolicy`; the JSON compresses about threefold) and writes that as the ordered
 Worker secrets `OPS_POLICY_00` to `OPS_POLICY_23`, cut into parts of at most 4 KiB (`splitOpsPolicy`), 96 KiB in
@@ -722,7 +790,7 @@ design's own limits and floors are the generator's to enforce, not Home's.
 **Served instructions.** `prompts` holds the scheduled runs' instructions as the private prompts wrote them
 (`ops_round`, `duet_full`, `duet_light`, each plain text of at most `PROMPT_MAX` code points with newlines, nothing
 invisible). Home serves the round's in ReadOverview and each read's in ReadBrief (`instructions`, beside the bounded
-brief), so a changed prompt reaches the runs with a release; the scheduled tasks keep a short fixed prompt that names
+brief), so a changed prompt reaches the runs with the policy; the scheduled tasks keep a short fixed prompt that names
 only that field as instructions and everything else as data. A policy without `prompts` serves none.
 
 **Cross-check.** The policy must agree with the registry, its private registration included: an operation the apps
@@ -750,9 +818,10 @@ their own; §11; its sources are named like the rules') and, per harmless rule, 
 Home finds itself (`applicableRule`): the first of the item's signal's rules, its own source's before the any-app ones
 (which cover the public registry's apps only: a private catalog's entry or a reserved app keeps its own rules, so its
 items reach the owner unless the private policy names them),
-whose conditions all hold on the item's metrics (a missing metric fails) and, when it names explaining codes (only a
-harmless rule may: Home refuses a policy where another does), one of them is an open item of the same source; that rule
-must be harmless, `rule_mismatch` otherwise. And the brief's stale-tick and unread thresholds, its speak lists, and the
+whose conditions all hold on the item's metrics (a missing metric fails) and, when it names explaining items (only a
+harmless rule may: Home refuses a policy where another does), one of them is open: an item of the same source
+(`explained_by`) or of another one (`explained_by_others`), so one failure that two apps report is one item to handle;
+that rule must be harmless, `rule_mismatch` otherwise. And the brief's stale-tick and unread thresholds, its speak lists, and the
 security class of an item, which comes from its rules (any rule marked `security` makes it one) and falls back to the
 code's name only where no rule covers it. The digest's `tick_stale` and the strip keep their public thresholds.
 
@@ -782,12 +851,16 @@ and opens `agent_missing` at the policy's number, while the agent is not off. Th
 ended one outlive the audit retention, so an agent gone longer than it stays missing.
 
 **Fix runs.** They take no lease. `ops_fix_list` works only in a fix-run window with the agent mode `allow_t1`: it hands
-out the approved code changes not locked, with their files, at most the day's merges left, each locked for the policy's
+out the approved code changes not locked, with their files and the item's signal as Home last looked (`signal`: whether
+it is still there, when Home last saw it, its evidence now, since the plan may describe a cause that is gone; the items
+under `explain` carry it too), at most the day's merges left, each locked for the policy's
 lock maximum with its own id and token: every handout of the day takes one, reported or not (a merge may land without
 its report), but one that gave the item back to the owner, as do a merge reported that day by an earlier handout and an
 earlier lock still out. An approval whose handouts twice ended without any report is void instead: the item returns to
 the owner with its plan (`reports_missing` in the audit). `ops_fix_report` is taken with the lock of the item's last
-handout, while it holds or after it ended while no newer one was taken, whatever the window or the mode: merged (its
+handout, while it holds or after it ended while no newer one was taken, and while the item is still in the state it was
+handed out in (`item_changed` otherwise; a new etag that only the signal's own numbers caused does not matter), whatever
+the window or the mode: merged (its
 commit recorded in the audit; the item waits for its verification), a CI failure (counted per approval across runs; the
 policy's last one voids the approval and returns the item to the owner with the new diagnosis, or with the plan it had
 when the report brings none Home takes, `plan_kept`, so the item is never handed out again under that approval) or
@@ -887,12 +960,12 @@ connection's (`agent`, `owner_mcp`, `owner_home`), its `reason` a closed code (`
 and GetOperation through Home's signed client, on the same schedule and with the same rules for a lost answer.
 
 ops-v1's guard and Home's own operations are HomeState's code. A shed is the app's override until the run's end, applied
-through the guard's own setGuard path like the owner's OverrideGuard (one the call did not apply is removed again); its
-undo removes it. It takes another override's place only to tighten it, else it is refused (`override_active`): the
-agent's shed never replaces an override of the owner's, set on Home or through a connection; a stop the owner set on
-Home changes only on Home; and no shed is shortened. So the owner's command may shed over a Home `normal`, and a longer
-shed replaces a shorter one made through a connection, which is then no longer a change in effect; so is a queue's
-shed that an override the owner sets on Home replaces. Home's operations
+through the guard's own setGuard path like the owner's OverrideGuard (one the call did not apply is removed again, and
+the one it replaced is put back); its undo removes it. It takes another override's place only to tighten it, else it
+is refused (`override_active`): the agent's shed never replaces an override of the owner's, set on Home or through a
+connection; a stop the owner set on Home changes only on Home; and no shed is shortened. So the owner's command may
+shed over a Home `normal`, and a longer shed replaces a shorter one made through a connection, which is then no longer
+a change in effect; so is a queue's shed that an override the owner sets on Home replaces. Home's operations
 are §12's. A start found `sent` on a later Alarm was interrupted: a shed, a website request (sent once under its
 receipt), a canary already created and a backup verification are read back (a verification its start never recorded
 ends `lost`, `run_lost`); a refresh or a plan switch ends `lost` (`interrupted`) and never runs twice; a shed undone
@@ -1105,7 +1178,7 @@ strings, arrays and maps, at most 4 deep and 16 wide. A refusal is a closed code
   passkey's unused proofs.
 - **The audit.** Every registration, removal and proof answered writes one row to Home's audit (`ops_audit` via `home`:
   `passkey_registered`, `passkey_removed` or `passkey_proof`, with codes, ids and the passkey's label only; a proof's
-  item in the row's item column). 首页 lists the registrations and removals of the last 7 days and the proofs of the
+  item in the row's item column). 事项 lists the registrations and removals of the last 7 days and the proofs of the
   last 24 hours (GetOpsInbox's `passkey_activity`, at most 20, newest first); Duet's brief carries the same rows among
   its activity, and an item's record shows the proofs made for it.
 
@@ -1121,18 +1194,18 @@ ceremonies through the real Worker with a synthetic P-256 authenticator made in 
 
 ## 19. Home's pages
 
-首页, 事项, 应用 and 备份 are the owner's view of the incident inbox, the apps and their backups, and Home's one way to do
+事项, 应用 and 备份 are the owner's view of the incident inbox, the apps and their backups, and Home's one way to do
 what only Home takes (`worker/src/ops-home.ts`, `web/src/views/`). They read the inbox and an app's record through their
 own owner API methods, never a cached view, and write only through the guardrails (§14) as the connection `home`, or
 through the owner methods Home already had (the guard, the canary, the website sync): the owner behind Access, each
 mutation checked for Origin and CSRF (§6) and carrying its request id, counted towards none of the owner's caps.
 
-- **首页**: a line on the agent's health (Duet's last read of the brief, the last round, the agent mode, the policy when
-  it is not approved) and, only while there are any, one line of the changes in effect: an operation's, each with its
+- **事项**, its head: a line on the agent's health (Duet's last read of the brief, the last round, the agent mode, the
+  policy when it is not approved) and, only while there are any, one line of the changes in effect: an operation's, each with its
   end or 「直到你恢复」 and an undo where Home can run one (a shed so far, with a passkey proof for that change: purpose
   `undo`), and a switch that Duet or Home's own triggers lowered, until the owner raises it (as Duet's brief lists it);
   and one line of what the owner's passkeys did lately (§18), linked to the passkeys. Then, in two columns on a wide screen and one on a
-  phone, 「需要你处理」: the guardrails' open incidents, then the items that need the owner, critical first and the
+  phone and only while something waits, 「需要你处理」: the guardrails' open incidents, then the items that need the owner, critical first and the
   longest waiting next, each a card with one line of reason (the plan's conclusion, else the signal's name), its
   recommendation and one primary action. After them, under 条件已恢复, the items that need the owner but only wait for
   Home to close them (§11, `awaitsClose`: the condition recovered, a security item's too, while Home has a valid
@@ -1141,24 +1214,24 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   策略，暂不自动关闭。」 GetOpsInbox lists those
   that await their close last (each group critical first), so the page reads what its 20 left out as awaiting their
   close once the list holds one, and as waiting otherwise; with nothing else waiting the section says so and points to
-  them. Below it the two switches; on the right the agent's latest writes on
-  items (each with its day when not today) and every app, site and background service as a card with one status mark
-  and its number (its reason first when it is not ok). A card with its own address opens the app itself, with a 详情
-  link in its corner to its page here; a background service's card opens its page. 应用 shows the same cards.
+  them. On the right the two switches and the agent's latest writes on items (each with its day when not today).
 - **The strip** ([design-v2 §1](design-v2.md)) still answers without the inbox (§11). While the inbox has something for
   the owner, the page's quiet line says 「有 N 件需要你处理」 instead of 全部正常 (critical with an incident or a
-  critical item among them) and links to 事项; beside reminders the strip names the same count, and 事项's tab badge too.
+  critical item among them) and links to 事项; beside reminders the strip names the same count.
   The count is the incidents and the items that need the owner, less those that only wait for Home to close them,
   which neither count nor make it critical. A code with guidance of its own (`lib/alert-guidance.ts`) is explained
-  on 首页 and folded under 说明 on the other tabs; a code without any gets no sentence.
-- **事项**: the items as cards, the open ones or one state's (`#/items/state/<state>`; the filters offer the states
-  that have items, each with its count: a list, not an alarm), 50 a page by number, an open item whose condition
+  on 事项 and folded under 说明 on the other tabs; a code without any gets no sentence.
+- **事项**, its list: the items as cards, the open ones or one state's (`#/items/state/<state>`; the filters offer the states
+  that have items, each with its count: a list, not an alarm), and every app's or one group's (`#/items/group/<domain>`,
+  with or without a state after it; the account's and Home's own items are the platform's), each card with its group's name, 50 a page by number, an open item whose condition
   recovered marked 条件已恢复 on its card; one item in full at `#/items/M-17`: its evidence (codes, metrics, times and
   ids as Home observed them, by their names), the plan (conclusion, root cause, consequence, marked once as the
   agent's, and each option with its operation or the files a code change may touch), its newest runs with their
   verification, its newest audit rows, and the decisions open now.
-- **应用** (`#/apps`): every entry with a page, by launcher group (Home itself under 平台; the platform's declared
-  unmonitored entries have none). **An app's page** (`#/apps/<entry>`; reminders and items link here, and a reminder
+- **应用** (`#/apps`): every entry with a page as a card with one status mark and its number (its reason first when it is
+  not ok; 未知 when the home view cannot be read), by the owner's group (an entry's `domain`), how the group's apps stand
+  beside its name (Home itself the last of 平台; the platform's declared unmonitored entries have no card). A card with its own address opens the app itself, with a 详情 link in its corner to its
+  page here; a background service's card opens its page. **An app's page** (`#/apps/<entry>`; reminders and items link here, and a reminder
   about Home itself, an `ops` target without an entry, opens Home's page): its status, the entry's level as its card
   says it with its reason (an ops-v1 app's own word on its health beside it where that differs; Home's own judged from
   its last tick, as the Worker judges it), and the first three of its numbers (its own number, today's requests, its
@@ -1177,13 +1250,6 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   verification as GetBackupOverview answers them ([backup](backup.md#the-backup-overview); 已校验，未演练 when a
   verification passed: the backup was read back, no restore was drilled), and nothing for what is not reported; an
   app's page shows the same under 备份.
-- **发布** (`#/releases`): what production runs next to what `main` asks for (GetReleasesView, §4.4), read-only, with no
-  control of any kind: the counts of units in sync, converging and stuck and the two drifts (infrastructure, switches);
-  where the newest commit on `main` is (CI running or decided, how many units run what the desired state asks, the
-  reconcile); each unit with the commit it runs, when that was verified, how it compares with the desired commit and its
-  state, those that need a look first; the infrastructure
-  with the newest reconcile and applies; the switches, drifted first, with the declared value; and the newest releases
-  by time. Commits and runs link to GitHub; the page names when Home last read the ledger.
 - **Decisions.** Approve an option, reject the plan, shelve until a day within the policy's bound (from the browser's
   local midnight of that day), close with `not_needed` or `fixed_elsewhere`, or say it is done; the security class's
   items too (Duet shows them in full, but decides none).
@@ -1210,8 +1276,8 @@ code as a sentence: OPS_REFUSED for the guardrails' (`item_changed`, `plan_chang
 PASSKEY_REQUIRED for a proof's (`passkey_required`, `proof_used`, `purpose_mismatch`, ...), PASSKEY_PRECONDITION for an
 action a proof cannot be asked for now (`last_passkey`, `purpose_closed`), with the code in ErrorInfo's metadata. Text an agent wrote or the owner's relayed words are shown as plain text, bounded as the inbox stored them
 and marked as whose they are; operations are named by their app's title (app.toml). The inbox (GetOpsInbox: at most 20
-items that need the owner with a count of the rest, 12 activity rows, 20 changes) is read once on any tab for 事项's
-badge, every five minutes while 首页 or 事项 is shown (and again on coming back to them once it is a minute old), an
+items that need the owner with a count of the rest, 12 activity rows, 20 changes) is read once on any tab for the
+strip's line, every five minutes while 事项 is shown (and again on coming back to it once it is a minute old), an
 app's record (GetAppRecord: at most 16 operations with their 3 latest runs each, and 20 items with a count of the rest)
 while its page is, every five minutes like the views. GetAppRecord reads the app's rows of the operation ledger once
 (no index by app: the policy's audit retention bounds them) and its items through their (app, code, object) key; an
@@ -1224,7 +1290,9 @@ checks through the real Worker.
 ## 20. Usage history
 
 HomeState keeps each quota line's UTC days, windows of expected usage, and what it judges on them
-(`worker/src/usage-history.ts`); 用量 shows them (§19's pages' sibling, `web/src/components/UsagePanel.tsx`). Nothing
+(`worker/src/usage-history.ts`); 用量 shows them (§19's pages' sibling, `web/src/components/UsageBoard.tsx`), whose
+requests they are added up by the owner's groups or by app, as the page is switched. A group opens its apps, an app its
+Workers. Nothing
 here calls a provider: the days come from the one GraphQL read a tick already makes (§4).
 
 | Table | Contents and bound |
@@ -1276,12 +1344,58 @@ It has no undo of its own: its line in Home's changes in effect links to 用量,
 forecast counts its extra. It starts, stops or cancels nothing, and the guard's shed (§5.3) keeps its own rule; an
 exhaustion item carries how many windows are open, so the rules can keep the agent to reporting while one lasts.
 
-**用量.** The tab Cloudflare 监控 was, now at `#/usage` (`#/cloudflare` still opens it): after the allowances, the forecasts as cards,
-one line's daily bars (30, 90 or 400 days; the baseline as a tick, high and explained days marked, today so far lighter;
-the days newest first behind a disclosure) and the windows as cards with their end and a form behind a disclosure.
+**用量.** The tab at `#/usage` (`#/cloudflare` still opens it): the plan's facts, then every allowance as a bar with the
+share of the period gone beside it and its forecast, whose requests today's are, and each app's requests of the last 28
+days. An allowance's window shows its days (28, 90 or 400; the baseline of each, high and explained days marked, today so
+far apart) and what is left; an app's its Workers; a day's who used the most. Under the charts, one at a time: the
+Workers, the resources, the configuration check, the windows of expected usage with their form, and the plan.
 GetUsageHistory (one line, the days asked, the windows, today's forecasts and anomalies) is read while the tab is shown,
 every five minutes like the views; it reads at most the days asked plus four weeks and the windows, never the views'
 budgets. AddUsageWindow and EndUsageWindow are owner mutations with Origin, CSRF and a request id (USAGE_WINDOW_LIMIT at
 eight). `test/usage-history.test.ts` checks the days, the judgements and the windows on HomeState's schema;
 `test/runtime/usage-history.test.ts` the owner API, the readUsage read and the CSRF checks through the real Worker, and
 `test/runtime/op-queue.test.ts` the operation through the queue.
+
+## 21. Status history
+
+HomeState keeps how each monitored entry stood through the day (`worker/src/status-days.ts`), so a page can show days
+side by side and one day's course. The tick writes it last, from the same states the home view shows
+(`evaluate.ts` `entryState`); it calls nothing.
+
+`status_days` holds one row per UTC day: per entry 48 letters, one per half-hour slot (`o` ok, `h` held, `w` warning,
+`u` unknown, `c` critical, `-` for a slot no tick wrote), and how many ticks each reason held (at most six reasons; the
+rest count as `other`). When two ticks fall in one slot the worse state stays. An entry without a level of its own (a
+link, an unmonitored one) is left out, and an owner's refresh between ticks writes nothing. Beside them stand the
+status's daily counters, those named `…today…` or `…24h…` (at most sixteen), each at the highest value a tick read that
+day, so a day's count misses at most what came after its last tick; a status read on an earlier day adds none. A tick
+reads and rewrites that one row. The Alarm deletes days older than 90 days. `test/status-days.test.ts` checks it on HomeState's schema.
+
+## 22. The overview
+
+**总览** (`#/`, [`OverviewView.tsx`](../web/src/views/OverviewView.tsx)) is the whole system on one screen: the system map
+over the apps every other stands on, every app's last fourteen days, one cell a day and by group, and five small cards,
+what the models cost this month and where the month will end, the Cloudflare allowances that lead, the releases of the
+last days, how old every backup is and how many of the assistant's runs are done today (§6.1). Dots travel the map's
+lines, closer together where more went along in the period shown; a stop that
+is broken turns red, and its lines with it, and nothing moves on them. It lists nothing to do. A click on a stop or a day
+opens one window: how much went through the stop by the hour or the day, how it stood, a picked day by the half hour,
+what was wrong with it, and the way to the app and its page here.
+
+GetSystemOverview ([`system-overview.ts`](../worker/src/system-overview.ts)) answers it from what the ticks stored; it
+calls nothing and writes nothing.
+
+- **How each entry stood**: the letters of §21 for fifteen UTC days, today included, so fourteen of the owner's days always
+  lie within them. Half hours before the ticks recorded anything are filled from the inbox: a warning's or a critical
+  item's from its opening to its last sight, every other one as ok. An entry's last twelve episodes come from the same items.
+- **The map** ([`system-map.ts`](../worker/src/system-map.ts)): stops in columns, from the owner's sources to what comes out,
+  the links between them, and the base under them. The public apps' stops are in that file; a private app's come with the
+  private registration (`private-catalog.ts` `map`), checked against the entries it may name. A stop names the ops-v1
+  counter its amount is read from (`MapReading`): one that counts up over a UTC day, one that is the app's own last 24
+  hours, or a gauge. A link carries what the stop it reaches counts unless it names its own reading, or none.
+- **The amounts**: the last 24 hours, the last seven days, up to thirty days and the last 24 hours by the hour. Today's part
+  is the counter's own; yesterday's is what it still grew after this time of day, from the half-hourly values the tick
+  keeps of the map's counters for two days (`status_days`, `ticks`), and before those exist its total spread over the day.
+- **The month's model cost**: Model Router's own estimate per provider, from its status.
+
+`test/system-overview.test.ts` checks the folding, `test/private-catalog.test.ts` the private part's bounds and
+`test/runtime/digest.test.ts` the answer from HomeState's stored days.

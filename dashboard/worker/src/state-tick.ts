@@ -3,7 +3,8 @@
  * probes, digest and inbox) and what the queue runs in Home (op-queue.ts).
  */
 
-import { HomeViews, perApp, STATUS_REFRESH_MS, REFRESH_MIN_MS, CLOUDFLARE_REFRESH_MIN_MS } from './state-views.ts';
+import { HomeOverview } from './state-overview.ts';
+import { perApp, STATUS_REFRESH_MS, REFRESH_MIN_MS, CLOUDFLARE_REFRESH_MIN_MS } from './state-views.ts';
 import { GUARD_APPS, type CanaryRow, QUEUE_RUN_PREFIX, fromRow } from './state-store.ts';
 import type { GuardState, OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
@@ -63,17 +64,17 @@ import {
   type DriftDoc,
   type DriftRunDoc,
 } from './drift.ts';
-import { targetOf } from './evaluate.ts';
+import { entryState, targetOf } from './evaluate.ts';
 import { pollActions, storedActions } from './github-actions.ts';
 import { pollChanges, storedChanges } from './infra-changes.ts';
 import { pollLayout, storedLayout } from './repo-layout.ts';
-import { pollLedger, storedLedger } from './release-ledger.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import type { Item, Via } from './items/schema.ts';
 import { GUARD_CODES, guardConditions } from './guardrails/conditions.ts';
 import { VERIFY_DUE_CODE, verifyDueConditions } from './verify-due.ts';
 import { RENEWAL_CODE, renewalConditions } from './connection-renewal.ts';
 import type { LedgerRow } from './guardrails/ledger.ts';
+import { dailyCounts } from './status-days.ts';
 import { HOME_OPERATIONS, type HomeOperation, type RunOutcome } from './op-queue.ts';
 import { POLICY_INVALID_CODE, policyConditions, type OpsPolicy } from './ops-policy.ts';
 import { ATTENTION_ROW_LIMIT, NEWSLETTER_BATCH_CODES, type AttentionCondition } from './attention-state.ts';
@@ -91,6 +92,7 @@ import type { WebsiteSyncRequestResult } from './api-types.ts';
 import { nextProbeDoc, probeDue, probeUrl } from './probe.ts';
 import { HOUR_MS, utcDay, utcMonthStart } from './time.ts';
 import { fetchUsage, type UsageErrorCode } from './usage.ts';
+import { keepStorage } from './usage-carry.ts';
 import { ALL_LINES, lineOfItem, windowStartOf, type WindowVia } from './usage-history.ts';
 
 /** Whether an app's status() may be polled at `now`: never polled, or the last attempt is at least 10 minutes old (or from a later clock). */
@@ -116,7 +118,7 @@ export function recoveredClosable(policy: OpsPolicy | null, lastFull: number | n
   return lastFull !== null && lastFull > Math.max(item.opened_at, item.critical_at ?? 0);
 }
 
-export abstract class HomeTick extends HomeViews {
+export abstract class HomeTick extends HomeOverview {
   /** RequestWebsiteSync's work (also the queue's `website_sync`): sent once under its receipt, an unconfirmed one only read again. */
   protected async websiteRequest(requestId: string, now: number): Promise<WebsiteSyncOutcome> {
     const replay = this.replay(requestId, 'website_sync', now);
@@ -283,8 +285,8 @@ export abstract class HomeTick extends HomeViews {
    * The guard's shed of `run` (`shed`): the app's override until the run's end (within ops-v1's bound), applied through
    * the guard's own setGuard path, as the owner's OverrideGuard is. It takes another override's place only as
    * shedReplaces allows (else `override_active`); the one it replaces through a connection is then no longer in effect.
-   * A shed the call did not apply is removed again, so Home keeps no shed the run reports as failed. Repeating it is
-   * harmless.
+   * A shed the call did not apply is removed again and the override it replaced put back, so Home keeps no shed the run
+   * reports as failed and loses none that was in effect. Repeating it is harmless.
    */
   protected override async shedRun(run: LedgerRow, now: number): Promise<RunOutcome> {
     const app = run.app as OpsApp;
@@ -294,9 +296,10 @@ export abstract class HomeTick extends HomeViews {
     if (until <= now) return { state: 'refused', code: 'dispatch_expired' };
     const key = `guard_override:${app}`;
     const current = activeOverride(this.doc<GuardOverrideDoc>(key), now);
-    if (current !== null && current.run_id !== run.run_id) {
-      if (!this.shedReplaces(current, run, until)) return { state: 'refused', code: 'override_active' };
-      if (current.run_id !== undefined) this.queue.ledger.markUndone(current.run_id, now);
+    const replaced = current?.run_id === run.run_id ? null : current;
+    if (replaced !== null) {
+      if (!this.shedReplaces(replaced, run, until)) return { state: 'refused', code: 'override_active' };
+      if (replaced.run_id !== undefined) this.queue.ledger.markUndone(replaced.run_id, now);
     }
     const override: GuardOverrideDoc = {
       level: 'shed',
@@ -313,7 +316,9 @@ export abstract class HomeTick extends HomeViews {
     this.bumpRev(now);
     const applied = this.applied(app);
     if (applied.last_call_at === now && applied.consecutive_failures > 0) {
-      this.deleteDoc(key);
+      if (replaced === null) this.deleteDoc(key);
+      else this.putDoc(key, replaced, now);
+      if (replaced?.run_id !== undefined) this.queue.ledger.markNotUndone(replaced.run_id);
       return { state: 'failed', code: applied.last_error ?? 'guard_apply_failed' };
     }
     return { state: 'succeeded', started_at: override.set_at, effect_until: until };
@@ -384,6 +389,20 @@ export abstract class HomeTick extends HomeViews {
     return observed;
   }
 
+  /** The tick's slot of the status history (status-days.ts): every entry as the home view shows it, and its day's counts. */
+  protected recordStatuses(now: number): void {
+    const input = this.evalInput(now);
+    const counts = Object.entries(input.statuses).flatMap(([id, doc]) => {
+      const read = dailyCounts(doc, now);
+      return read === null ? [] : [[id, read] as const];
+    });
+    this.statusDays.record(
+      this.registry.entries.map((entry) => entryState(entry, input, this.registry)),
+      now,
+      Object.fromEntries(counts),
+    );
+  }
+
   /** One GraphQL request (or none without a token); returns the error code, null on success. */
   protected async pollUsage(now: number): Promise<UsageErrorCode | null> {
     const previous = this.doc<UsageDoc>('usage') ?? NO_USAGE;
@@ -395,16 +414,17 @@ export abstract class HomeTick extends HomeViews {
     if (result.ok) {
       // The previous read was its day's last when this one is of a later day: that day goes into the history.
       this.usageHistory.rollover(previous, now);
+      const data = keepStorage(result.data, previous);
       doc = {
         fetched_at: now,
         day: utcDay(now),
         month: utcMonthStart(now),
-        rows: result.data.rows,
-        paid_rows: result.data.paid_rows,
-        billing_period_start: result.data.billing_period_start,
-        billing_period_end: result.data.billing_period_end,
-        unclassified_r2_operations: result.data.unclassified_r2_operations,
-        resources: result.data.resources,
+        rows: data.rows,
+        paid_rows: data.paid_rows,
+        billing_period_start: data.billing_period_start,
+        billing_period_end: data.billing_period_end,
+        unclassified_r2_operations: data.unclassified_r2_operations,
+        resources: data.resources,
         last_error: null,
         last_error_at: null,
         last_http_status: 200,
@@ -455,17 +475,6 @@ export abstract class HomeTick extends HomeViews {
     const raw = this.doc<unknown>('infra_changes');
     const result = await pollChanges(this.env, storedChanges(raw), now);
     if (JSON.stringify(result.doc) !== JSON.stringify(raw)) this.putDoc('infra_changes', result.doc, now);
-    return result.outcome;
-  }
-
-  /**
-   * The tick's read of the production ledger on the deploy-state branch (release-ledger.ts): at most one request, its
-   * document rewritten only when it changed. Returns the outcome's code for the tick's log.
-   */
-  protected async readLedger(now: number): Promise<string> {
-    const raw = this.doc<unknown>('release_ledger');
-    const result = await pollLedger(this.env, storedLedger(raw), now);
-    if (JSON.stringify(result.doc) !== JSON.stringify(raw)) this.putDoc('release_ledger', result.doc, now);
     return result.outcome;
   }
 

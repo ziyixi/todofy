@@ -18,6 +18,7 @@ import newsletter.store as newsletter_store
 import newsletter.todofy as newsletter_todofy
 import newsletter.types as types
 import newsletter.usage as newsletter_usage
+import newsletter.workflow.publication as publication
 import newsletter.workflow.repository as repository
 import newsletter.workflow.state as state
 
@@ -71,13 +72,17 @@ class Worker:
         """Fetch optional private enrichment without failing the edition."""
         try:
             async with asyncio.timeout(50):
-                digest = await self.todofy.fetch(edition["issue_date"])
+                fetched = await self.todofy.fetch(edition["issue_date"])
+            digest = newsletter_todofy.printed(fetched)
             contracts.validate_personal_digest(digest)
             result = contracts.to_dict(
                 contracts.parse_message(digest, editorial_pb2.PersonalDigest)
             )
             if not edition["is_fixture"] and result["is_fixture"]:
                 return newsletter_todofy.unavailable_digest()
+            self.store.save_reminders(
+                edition["id"], fetched.get(newsletter_todofy.REMINDER_KEYS, [])
+            )
             return result
         except asyncio.CancelledError:
             raise
@@ -106,6 +111,17 @@ class Worker:
             if inputs is not None
             else None
         )
+
+    def frozen_figures(
+        self, binding: types.Payload | None
+    ) -> list[types.Payload]:
+        """Read the charts frozen beside this edition's draft, if any."""
+        if binding is None:
+            return []
+        frozen = publication.PublicationRepository(self.store).get_publication(
+            binding["run_id"]
+        )
+        return frozen.get("figures", []) if frozen else []
 
     async def step(self) -> bool:
         """Advance one queued job or projection and report whether it worked."""
@@ -266,6 +282,7 @@ class Worker:
                 personal_digest=personal,
                 usage=usage,
                 template_source=self.frozen_template(binding),
+                figures=self.frozen_figures(binding),
             )
             # Freeze the precise serialized representation returned to clients.
             rendered = cast(

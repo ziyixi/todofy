@@ -1,6 +1,8 @@
+import type { Fact } from '@ziyixi/ui-charts';
+import { Facts } from '@ziyixi/ui-charts/react';
 import { Segmented } from '@ziyixi/ui-kit';
 import { RefreshCw } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CPU_HINT_US,
   CPU_LIMIT_US,
@@ -14,10 +16,13 @@ import {
   type WorkerRow,
 } from '../../../worker/src/api-types.ts';
 import { ApiError } from '../api/client';
-import { useRefreshCloudflare, useSwitchQuotaPlan } from '../api/queries';
+import { useRefreshCloudflare, useSwitchQuotaPlan, useUsageHistory } from '../api/queries';
 import { DriftPanel } from '../components/DriftPanel';
-import { QuotaGroups } from '../components/QuotaBars';
-import { UsagePanel } from '../components/UsagePanel';
+import { keptReading, QuotaTables } from '../components/Quotas';
+import { UsageBoard, type UsagePick } from '../components/UsageBoard';
+import { UsageDetail } from '../components/UsageDetail';
+import { UsageWindows } from '../components/UsageWindows';
+import { Parts } from '../components/Parts';
 import { LevelMark } from '../components/status';
 import { Button, More, Notice, Time } from '../components/ui';
 import {
@@ -43,6 +48,9 @@ import {
   workerOf,
   type Reg,
 } from '../lib/registry';
+import { coloursOf, requestsBy } from '../lib/usage';
+
+const DAY_MS = 86_400_000;
 
 function errorText(error: unknown): string {
   if (error instanceof ApiError) return error.requestId ? `${error.message}（请求 ${error.requestId}）` : error.message;
@@ -72,7 +80,9 @@ function RefreshUsage({ data, now }: { data: CloudflareViewData; now: Date }) {
           setMessage(refreshDeclinedText(fresh.refresh.next_refresh_at, new Date()));
           return;
         }
-        setMessage(fresh.drift.in_progress ? '用量已刷新，配置核验进行中。' : '用量已刷新，配置核验状态见下方。');
+        // A refresh answers although the read itself failed: then it says so (UsageNotices has the reason).
+        const usage = fresh.usage.last_error === null ? '用量已刷新' : '这次没读到新的用量';
+        setMessage(`${usage}，${fresh.drift.in_progress ? '配置核验进行中' : '配置核验状态见明细'}。`);
       },
       onError: (error) => setMessage(`刷新失败：${errorText(error)}`),
     });
@@ -112,8 +122,8 @@ function UsageNotices({ data, now }: { data: CloudflareViewData; now: Date }) {
         </Notice>
       ) : null}
       {usage.last_error && usage.status !== 'not_configured' ? (
-        <Notice tone={usage.status === 'ok' ? 'info' : 'danger'}>
-          {usage.status === 'ok' ? '上一次获取失败，已在之后成功：' : '获取用量失败：'}
+        <Notice tone={usage.status === 'ok' ? 'warn' : 'danger'}>
+          {usage.status === 'ok' ? '最近一次读取用量失败：' : '获取用量失败：'}
           {usageErrorLabel(usage.last_error)}
           {usage.consecutive_failures > 0 ? `（连续 ${usage.consecutive_failures} 次）` : null}
           {usage.last_error_at ? (
@@ -121,10 +131,8 @@ function UsageNotices({ data, now }: { data: CloudflareViewData; now: Date }) {
               ，<Time iso={usage.last_error_at} now={now} />
             </>
           ) : null}
-          。
-          {usage.status !== 'ok'
-            ? `${usage.rows.length > 0 ? '下方为上次成功获取的数据。' : ''}没有最新用量时不会自动进入降载。`
-            : null}
+          。{usage.rows.length > 0 ? '下方为上次成功获取的数据。' : ''}
+          {usage.status === 'ok' ? null : '没有最新用量时不会自动进入降载。'}
         </Notice>
       ) : null}
       {usage.unclassified_r2_operations > 0 ? (
@@ -477,7 +485,7 @@ function WorkersTable({
 
   return (
     <section className="cf-section" aria-labelledby="workers-title">
-      <h2 id="workers-title">Worker · {rows.length} 个（自动发现）</h2>
+      <h3 id="workers-title">Worker · {rows.length} 个（自动发现）</h3>
       {data.workers_omitted > 0 ? (
         <Notice tone="neutral">
           另有 {data.workers_omitted} 个近 30 天出现过的 Worker 未列出：今天有请求的全部在表中，其余按最近出现时间列出前{' '}
@@ -529,18 +537,21 @@ function ResourceTable({
   kind,
   rows,
   doStorage,
+  kept,
 }: {
   reg: Reg;
   kind: ResourceRow['kind'];
   rows: readonly ResourceRow[];
   doStorage: number | null;
+  /** When the sizes were read, if not by the newest answer (keptReading). */
+  kept: string | null;
 }) {
   const title = { d1: 'D1 数据库', do: 'Durable Objects', r2: 'R2 存储桶' }[kind];
   const headingId = `res-${kind}`;
   const items = rows.filter((row) => row.kind === kind);
   return (
     <section className="panel res" aria-labelledby={headingId}>
-      <h3 id={headingId}>{title}</h3>
+      <h4 id={headingId}>{title}</h4>
       {items.length === 0 ? (
         <p className="small muted res-empty">暂无数据。</p>
       ) : (
@@ -628,9 +639,13 @@ function ResourceTable({
       )}
       {kind === 'do' ? (
         <p className="small muted res-note">
-          存储只有账户总量{doStorage === null ? '' : `（${formatBytesDecimal(doStorage)}）`}，见上方“存储”额度。
+          存储只有账户总量
+          {doStorage === null ? '' : `（${formatBytesDecimal(doStorage)}${kept === null ? '' : `，${kept}`}）`}
+          ，见上方“存储”额度。
         </p>
-      ) : null}
+      ) : kept === null ? null : (
+        <p className="small muted res-note">大小是{kept}：今天（UTC）还没有新的。</p>
+      )}
     </section>
   );
 }
@@ -643,7 +658,7 @@ function GuardLine({ reg, data, plan }: { reg: Reg; data: CloudflareViewData; pl
   // One line of facts; on a phone it wraps, and no wrapped line starts with its separator (base.css .dots).
   return (
     <section className="panel guard-line" aria-labelledby="guard-title">
-      <h2 id="guard-title">非关键后台工作</h2>
+      <h3 id="guard-title">非关键后台工作</h3>
       <div className="dots-wrap">
         <ul className="dots">
           <li>
@@ -685,56 +700,17 @@ function GuardLine({ reg, data, plan }: { reg: Reg; data: CloudflareViewData; pl
   );
 }
 
-/** Where the usage comes from and when it was read, the paid plan's billing period, and the usage's state. */
-function UsageSource({ usage, activePlan }: { usage: CloudflareViewData['usage']; activePlan: QuotaPlan }) {
-  const status = USAGE_STATUS[usage.status];
-  const statusLevel =
-    usage.status === 'ok'
-      ? 'ok'
-      : usage.status === 'stale' || usage.status === 'not_configured'
-        ? 'warning'
-        : 'critical';
-  return (
-    <p className="cf-source">
-      数据来自 Cloudflare GraphQL ·{' '}
-      {usage.fetched_at ? (
-        <>
-          获取于 <time dateTime={usage.fetched_at}>{formatClock(usage.fetched_at)}</time>
-          {usage.day ? <span className="muted nowrap">（统计日 {formatUtcDay(usage.day)}，UTC）</span> : null}
-        </>
-      ) : (
-        '还没有成功获取过用量数据'
-      )}{' '}
-      {activePlan === 'paid' && usage.billing_period_start && usage.billing_period_end ? (
-        <span className="muted">
-          · 当前账期 {formatUtcDay(usage.billing_period_start)} – {formatUtcDay(usage.billing_period_end)}
-          （UTC）{' '}
-        </span>
-      ) : null}
-      · <LevelMark level={statusLevel} word={status.label} size={10} />
-    </p>
-  );
-}
-
-/**
- * 账户额度: the allowances under the plan in effect, or a preview of the other plan's, and the switch that makes the
- * previewed plan the one in effect.
- */
 /** Short enough for a phone's width; the line beside it names the plan in full. */
 const PLAN_OPTIONS: { value: QuotaPlan; label: string }[] = [
   { value: 'paid', label: 'Paid · 月度含额' },
   { value: 'free', label: 'Free · 每日限额' },
 ];
 
-function QuotaSection({
-  registry,
-  usage,
-  activePlan,
-}: {
-  registry: Reg;
-  usage: CloudflareViewData['usage'];
-  activePlan: QuotaPlan;
-}) {
+/**
+ * 套餐: the allowances under the plan in effect, or a preview of the other plan's, and the switch that makes the
+ * previewed plan the one in effect.
+ */
+function PlanPart({ usage, activePlan }: { usage: CloudflareViewData['usage']; activePlan: QuotaPlan }) {
   const [previewPlan, setPreviewPlan] = useState<QuotaPlan | null>(null);
   const [planMessage, setPlanMessage] = useState<string | null>(null);
   const switchPlan = useSwitchQuotaPlan();
@@ -742,7 +718,7 @@ function QuotaSection({
   const displayedRows = viewingPlan === activePlan ? usage.rows : (usage.alternate_rows ?? usage.rows);
   return (
     <section className="cf-section" aria-labelledby="quota-title">
-      <h2 id="quota-title">账户额度</h2>
+      <h3 id="quota-title">套餐和额度</h3>
       <div className="quota-plan-bar">
         <div className="quota-plan-controls">
           <Segmented<QuotaPlan>
@@ -795,13 +771,7 @@ function QuotaSection({
         </p>
       </More>
       {displayedRows.length > 0 ? (
-        <QuotaGroups
-          rows={displayedRows}
-          reg={registry}
-          plan={viewingPlan}
-          billingStart={usage.billing_period_start}
-          billingEnd={usage.billing_period_end}
-        />
+        <QuotaTables rows={displayedRows} plan={viewingPlan} />
       ) : (
         <p className="empty">还没有用量数据。</p>
       )}
@@ -814,7 +784,7 @@ function HistoricalWorkers({ workers }: { workers: CloudflareViewData['historica
   if (!workers?.length) return null;
   return (
     <section className="cf-section" aria-label="历史 Worker 用量">
-      <h2>历史 Worker 用量</h2>
+      <h3>历史 Worker 用量</h3>
       <p className="small muted">以下统计名称没有对应的当前账户资源；保留历史用量，不计入当前 Worker 数量。</p>
       <ul>
         {workers.map((worker) => (
@@ -831,7 +801,7 @@ function HistoricalWorkers({ workers }: { workers: CloudflareViewData['historica
 function ResourcesSection({ registry, cloudflare }: { registry: Reg; cloudflare: CloudflareViewData }) {
   return (
     <section className="cf-section" aria-labelledby="res-title">
-      <h2 id="res-title">存储与资源</h2>
+      <h3 id="res-title">存储与资源</h3>
       <div className="res-grid">
         {(['d1', 'do', 'r2'] as const).map((kind) => (
           <ResourceTable
@@ -840,6 +810,7 @@ function ResourcesSection({ registry, cloudflare }: { registry: Reg; cloudflare:
             kind={kind}
             rows={cloudflare.resources}
             doStorage={cloudflare.do_storage_bytes}
+            kept={keptReading(cloudflare.usage.rows.find((row) => row.id === `${kind}_storage`))}
           />
         ))}
       </div>
@@ -848,9 +819,37 @@ function ResourcesSection({ registry, cloudflare }: { registry: Reg; cloudflare:
   );
 }
 
+/** The plan, its billing period and how long it lasts, what will not last to its end, and how fresh the numbers are. */
+function usageFacts(usage: CloudflareViewData['usage'], plan: QuotaPlan, now: Date): Fact[] {
+  const { billing_period_start: start, billing_period_end: end } = usage;
+  const over = usage.rows.filter((row) => (row.projected_percent ?? 0) >= 100).map((row) => QUOTA[row.id]);
+  // The period's last day is spent whole: it ends at the next day's start.
+  const left = end == null ? null : Math.ceil((Date.parse(`${end}T00:00:00Z`) + DAY_MS - now.getTime()) / DAY_MS);
+  const status = USAGE_STATUS[usage.status];
+  return [
+    { name: '套餐', value: plan === 'paid' ? 'Workers Paid' : 'Workers Free' },
+    ...(plan === 'paid' && start != null && end != null
+      ? [{ name: '账期', value: `${formatUtcDay(start)} 到 ${formatUtcDay(end)}` }]
+      : []),
+    ...(plan === 'paid' && left !== null ? [{ name: '还剩', value: `${String(Math.max(0, left))} 天` }] : []),
+    { name: '预计', value: over.length === 0 ? '都够用' : `${over.join('、')}会超` },
+    {
+      name: '读取于',
+      value:
+        usage.fetched_at === null
+          ? '还没有读到过'
+          : `${formatClock(usage.fetched_at)}${usage.status === 'ok' ? '' : `，${status.label}`}`,
+    },
+  ];
+}
+
+/** The days 每天的请求 shows. */
+const BOARD_DAYS = 28;
+
 /**
- * 用量 `#/usage[/worker/<script>]` (formerly Cloudflare 监控, `#/cloudflare`): allowances, then the usage history's forecasts, daily
- * history and windows (UsagePanel), Workers, drift, resources, the guard.
+ * 用量 `#/usage[/worker/<script>]` (docs/design.md §20; formerly `#/cloudflare`): the plan's facts, the allowances, whose
+ * requests they are and every day's requests on the first screen, each opening its window; under it the Workers, the
+ * resources, the configuration check, the windows of expected usage and the plan, one at a time.
  */
 export function CloudflareView({
   registry,
@@ -863,31 +862,85 @@ export function CloudflareView({
   focus?: string;
   now: Date;
 }) {
-  const activePlan: QuotaPlan = cloudflare.usage.plan ?? 'free';
+  const { usage, workers } = cloudflare;
+  const activePlan: QuotaPlan = usage.plan ?? 'free';
+  const history = useUsageHistory('workers_requests', BOARD_DAYS, true);
+  const [picked, setPicked] = useState<UsagePick | null>(null);
+  const days = history.data?.days;
+  const named = useMemo(
+    () => new Set(coloursOf(registry, days ?? [], requestsBy(registry, workers)).keys()),
+    [registry, days, workers],
+  );
   return (
-    <div className="view view-cloudflare">
+    <div className="view view-charts view-cloudflare">
       <h1 className="visually-hidden">用量</h1>
       <div className="cf-status">
-        <div>
-          <UsageSource usage={cloudflare.usage} activePlan={activePlan} />
-        </div>
+        <Facts items={usageFacts(usage, activePlan, now)} />
         <RefreshUsage data={cloudflare} now={now} />
       </div>
       <UsageNotices data={cloudflare} now={now} />
-
-      <QuotaSection registry={registry} usage={cloudflare.usage} activePlan={activePlan} />
-
-      <UsagePanel reg={registry} now={now} />
-
-      <WorkersTable reg={registry} data={cloudflare} focus={focus} now={now} plan={activePlan} />
-
-      <HistoricalWorkers workers={cloudflare.historical_workers} />
-
-      <DriftPanel drift={cloudflare.drift} now={now} />
-
-      <ResourcesSection registry={registry} cloudflare={cloudflare} />
-
-      <GuardLine reg={registry} data={cloudflare} plan={activePlan} />
+      {history.isError && history.data === undefined ? (
+        <Notice tone="danger">读不到每天的用量：{errorText(history.error)}</Notice>
+      ) : null}
+      <UsageBoard
+        reg={registry}
+        rows={usage.rows}
+        workers={workers}
+        plan={activePlan}
+        history={history.data}
+        onPick={setPicked}
+      />
+      <Parts
+        key={focus ?? ''}
+        first="workers"
+        parts={[
+          {
+            id: 'workers',
+            label: 'Worker',
+            body: (
+              <>
+                <WorkersTable reg={registry} data={cloudflare} focus={focus} now={now} plan={activePlan} />
+                <HistoricalWorkers workers={cloudflare.historical_workers} />
+              </>
+            ),
+          },
+          {
+            id: 'resources',
+            label: '资源',
+            body: <ResourcesSection registry={registry} cloudflare={cloudflare} />,
+          },
+          { id: 'drift', label: '配置核对', body: <DriftPanel drift={cloudflare.drift} now={now} /> },
+          {
+            id: 'windows',
+            label: '预期窗口',
+            body: <UsageWindows windows={history.data?.windows ?? []} now={now} />,
+          },
+          {
+            id: 'plan',
+            label: '套餐',
+            body: (
+              <>
+                <PlanPart usage={usage} activePlan={activePlan} />
+                <GuardLine reg={registry} data={cloudflare} plan={activePlan} />
+              </>
+            ),
+          },
+        ]}
+      />
+      {picked === null ? null : (
+        <UsageDetail
+          reg={registry}
+          pick={picked}
+          rows={usage.rows}
+          workers={workers}
+          days={days ?? []}
+          named={named}
+          plan={activePlan}
+          now={now}
+          onPick={setPicked}
+          onClose={() => setPicked(null)}
+        />
+      )}
     </div>
   );
 }

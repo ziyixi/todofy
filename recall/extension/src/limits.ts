@@ -44,7 +44,7 @@ export const CAPTURE_INTERVAL_MS = MINUTE;
 
 // ---- uploads (upload.ts) ---------------------------------------------------------------------------------------------
 
-/** The outbox is flushed when its oldest upload is this old, or when it holds FLUSH_ITEMS items. */
+/** The outbox is flushed when its last upload is this old, or when it holds FLUSH_ITEMS items or more than a batch. */
 export const FLUSH_INTERVAL_MS = 5 * MINUTE;
 export const FLUSH_ITEMS = 25;
 /** A batch: at most this many items, this much JSON, and this much gzip on the wire. */

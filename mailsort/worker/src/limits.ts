@@ -90,8 +90,9 @@ export const REPLAY_CASES_MAX = 200;
 /**
  * A mail whose Gmail read failed (403, unavailable), or whose model call timed out, waits RETRY_BASE_MS, doubling per
  * failure up to RETRY_MAX_MS, and is given up after MAIL_ATTEMPTS_MAX tries: 5+10+20+40+80+160 minutes, about five
- * hours. The backoff is per mail, and a mail that already failed is retried alone (pipeline.ts runPass), so one mail
- * never holds up or fails the mail behind it.
+ * hours. The backoff is per mail, a mail that already failed is retried alone, and the model's next turn never waits
+ * longer than the owner's interval for a retry (pipeline.ts classifyDue), so one mail never holds up or fails the mail
+ * behind it or the mail that arrives while it waits.
  */
 export const RETRY_BASE_MS = 5 * MINUTE;
 export const RETRY_MAX_MS = 6 * HOUR;

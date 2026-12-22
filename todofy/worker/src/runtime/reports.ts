@@ -8,6 +8,7 @@ import * as carry from '../core/carryover.ts';
 import { Step, type StepPoint } from '../core/metrics.ts';
 import * as prompts from '../core/prompts.ts';
 import { rfc3339 } from '../core/render.ts';
+import { recommendInput, type ReportMail } from '../core/report-mail.ts';
 import {
   EMPTY_WINDOW_SUMMARY,
   fitSummary,
@@ -33,7 +34,7 @@ import { asStr, errorName, nowMs } from './util.ts';
 
 export const SUMMARY = 'summary';
 export const RECOMMENDATION = 'recommendation';
-export const DEFAULT_PRECOMPUTE_UTC = '13:30';
+export const DEFAULT_PRECOMPUTE_UTC = '12:45';
 export const RETRY_DELAY = 10 * MINUTE;
 export const PRECOMPUTE_ATTEMPTS = 3;
 export const SERVABLE: ReadonlySet<string> = new Set([ReportStatus.OK, ReportStatus.EMPTY_WINDOW]);
@@ -99,7 +100,7 @@ function precomputeOffset(value: string): number | null {
   return precomputeOffset(DEFAULT_PRECOMPUTE_UTC);
 }
 
-export async function carryoverSummaries(env: Env, windowStart: number, now: number): Promise<string[]> {
+export async function carryoverMails(env: Env, windowStart: number, now: number): Promise<ReportMail[]> {
   const days = Math.min(integer(env, 'REPORT_CARRYOVER_DAYS', carry.DEFAULT_CARRYOVER_DAYS), carry.MAX_CARRYOVER_DAYS);
   if (days <= 0) return [];
   try {
@@ -115,7 +116,7 @@ export async function carryoverSummaries(env: Env, windowStart: number, now: num
     const rows = await env.DB.prepare(sql.CARRYOVER_SUMMARIES.sql)
       .bind(carry.CARRYOVER_READ_CHARS, ...ids)
       .all<carry.CarryoverSummaryRow>();
-    const carried = carry.carriedLines(rows.results, order, now);
+    const carried = carry.carriedMails(rows.results, order, now);
     console.log(JSON.stringify({ report: RECOMMENDATION, carryover: carried.length }));
     return carried;
   } catch (error) {
@@ -129,14 +130,14 @@ async function generateReport(input: {
   readonly coordinator: ReportCoordinator;
   readonly kind: string;
   readonly topN: number;
-  readonly summaries: readonly string[];
+  readonly mails: readonly ReportMail[];
   readonly now: number;
   readonly budgetMs: number;
   readonly carryover: boolean;
 }): Promise<readonly [string, string]> {
-  const { env, coordinator, kind, topN, summaries, now, budgetMs, carryover } = input;
+  const { env, coordinator, kind, topN, mails, now, budgetMs, carryover } = input;
   const system = kind === SUMMARY ? prompts.SUMMARY_RANGE : prompts.recommendPrompt(topN, carryover);
-  const user = prompts.reportInput(summaries);
+  const user = kind === SUMMARY ? prompts.reportInput(mails.map((mail) => mail.summary)) : recommendInput(mails, now);
   const reserved = Math.ceil(encoder.encode(system + user).byteLength / 2) + OUTPUT_TOKEN_ALLOWANCE;
   if (!coordinator.reserveTokens(reserved, now)) {
     logReport(kind, topN, 'llm_budget_exhausted');
@@ -171,12 +172,12 @@ function buildReportPayload(input: {
   readonly kind: string;
   readonly topN: number;
   readonly text: string | null;
-  readonly count: number;
+  readonly mails: readonly ReportMail[];
   readonly model: string;
   readonly stamps: ReportStamps;
   readonly counts: ReportCounts;
 }): JsonObject {
-  const { kind, topN, text, count, model, stamps, counts } = input;
+  const { kind, topN, text, mails, model, stamps, counts } = input;
   if (text === null) {
     return kind === SUMMARY
       ? summaryReport({ summary: EMPTY_WINDOW_SUMMARY, taskCount: 0, status: ReportStatus.EMPTY_WINDOW, model, stamps })
@@ -197,11 +198,11 @@ function buildReportPayload(input: {
       throw new ReportError(503, ApiError.UNAVAILABLE);
     }
     if (fitted !== text) logReport(kind, topN, 'summary_fitted');
-    return summaryReport({ summary: fitted, taskCount: count, status: ReportStatus.OK, model, stamps });
+    return summaryReport({ summary: fitted, taskCount: mails.length, status: ReportStatus.OK, model, stamps });
   }
   const payload = recommendationFromAnswer({
     text,
-    taskCount: count,
+    mails,
     model,
     topN,
     stamps,
@@ -227,13 +228,13 @@ export async function computeReport(input: {
   if (!coordinator.takeReportSlot(now)) throw new ReportError(429, ApiError.RATE_LIMITED);
   const start = now - WINDOW_HOURS * HOUR;
   const windowRows = (
-    await env.DB.prepare(sql.REPORT_WINDOW.sql).bind(start, now, MAX_WINDOW_SUMMARIES).all<{ summary: string }>()
+    await env.DB.prepare(sql.REPORT_WINDOW.sql).bind(start, now, MAX_WINDOW_SUMMARIES).all<carry.CarryoverSummaryRow>()
   ).results;
-  const fresh = windowRows.map((row) => row.summary);
+  const fresh = windowRows.map((row): ReportMail => ({ ...row, age_days: 0 }));
   const stamps: ReportStamps = { computed_at: stamp(now), window_start: stamp(start), window_end: stamp(now) };
-  let carried: string[] = [];
+  let carried: ReportMail[] = [];
   if (kind === RECOMMENDATION && coordinator.reportFailures(kind, topN, stamps.computed_at.slice(0, 10)) === 0) {
-    carried = await carryoverSummaries(env, start, now);
+    carried = await carryoverMails(env, start, now);
   }
   let text: string | null = null;
   let modelName = '';
@@ -244,7 +245,7 @@ export async function computeReport(input: {
         coordinator,
         kind,
         topN,
-        summaries: [...fresh, ...carried],
+        mails: [...fresh, ...carried],
         now,
         budgetMs,
         carryover: carried.length > 0,
@@ -259,7 +260,7 @@ export async function computeReport(input: {
           coordinator,
           kind,
           topN,
-          summaries: fresh,
+          mails: fresh,
           now,
           budgetMs,
           carryover: false,
@@ -267,12 +268,12 @@ export async function computeReport(input: {
       }
     }
   }
-  const count = fresh.length + carried.length;
+  const mails = [...fresh, ...carried];
   const payload = buildReportPayload({
     kind,
     topN,
     text,
-    count,
+    mails,
     model: modelName,
     stamps,
     counts: { new_count: fresh.length, carryover_count: carried.length },
@@ -285,7 +286,7 @@ export async function computeReport(input: {
       asStr(payload['status']),
       JSON.stringify(payload),
       modelName,
-      count,
+      mails.length,
       start,
       now,
       now,

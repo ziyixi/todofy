@@ -20,7 +20,7 @@ import sys
 import time
 import warnings
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -1041,7 +1041,7 @@ def _prepare_prospective_tail(
     universe: str,
     horizons: tuple[int, ...],
     stores: Any,
-) -> tuple[date, date, pd.DataFrame, pd.DataFrame, pd.DataFrame] | None:
+) -> tuple[date, date, pd.DataFrame, pd.DataFrame, pd.DataFrame, np.ndarray] | None:
     """Materialize the single prospective final anchor on the server reusing in-memory Stores."""
     if prospective_next_session is None:
         return None
@@ -1061,7 +1061,7 @@ def _prepare_prospective_tail(
         end=tail_day,
         benchmark=eff_benchmark,
         universe=universe,
-        include_stores=False,
+        include_stores=True,
         include_labels=True,
         next_session=prospective_next_session,
         include_final_session=True,
@@ -1070,7 +1070,7 @@ def _prepare_prospective_tail(
         _preloaded_event_store=stores.events,
         _preloaded_macro_store=stores.macro,
     )
-    assert tail_mat.y is not None
+    assert tail_mat.y is not None and tail_mat.stores is not None
     tail_anc = tail_mat.anchors.frame.copy()
     if tail_anc.empty:
         return None
@@ -1080,11 +1080,12 @@ def _prepare_prospective_tail(
         tail_anc,
         tail_mat.X.copy(),
         _compact_labels_frame(tail_mat.y, horizons),
+        tail_mat.stores.macro.data[-1].copy(),
     )
 
 
 def _finalize_prospective_tail(
-    tail_raw: tuple[date, date, pd.DataFrame, pd.DataFrame, pd.DataFrame] | None,
+    tail_raw: tuple[date, date, pd.DataFrame, pd.DataFrame, pd.DataFrame, np.ndarray] | None,
     *,
     tier1_columns: Sequence[str],
     eff_allow_news: bool,
@@ -1094,7 +1095,7 @@ def _finalize_prospective_tail(
         return None
     from .raw_diagnostics import frame_raw_missing
 
-    tail_day, next_day, tail_anc, raw_x, tail_labels = tail_raw
+    tail_day, next_day, tail_anc, raw_x, tail_labels, macro_row = tail_raw
     tail_x, _ = build_tier1_features(
         raw_x,
         tail_anc,
@@ -1109,6 +1110,7 @@ def _finalize_prospective_tail(
         tail_x=tail_x,
         tail_labels=tail_labels,
         tail_missing=tail_missing,
+        macro_row=macro_row,
         tier1_columns=tier1_columns,
         out_dir=out_dir,
     )
@@ -2223,8 +2225,8 @@ def _materialize_final_anchor_tail(
     macro_store: MacroStore,
     horizons: tuple[int, ...],
     preserve_columns: Collection[str] | None = None,
-) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, np.ndarray]]:
-    """Materialize only the single final forecast anchor using preloaded Price/Macro stores.
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, np.ndarray], MacroStore]:
+    """Materialize the final forecast anchor and return its clock-aligned macro store.
 
     The fourth item is the tail's exact pre-transform missingness per Tier-1 column (read
     only by the on-request ``raw_missing_mask``; X and labels never use it).
@@ -2237,14 +2239,14 @@ def _materialize_final_anchor_tail(
         start=last_day,
         end=last_day,
         benchmark=_resolve_default_benchmark(dataset),
-        include_stores=False,
+        include_stores=True,
         include_labels=True,
         next_session=next_session,
         include_final_session=include_final_session,
         _preloaded_price_store=price_store,
         _preloaded_macro_store=macro_store,
     )
-    assert tail_mat.y is not None
+    assert tail_mat.y is not None and tail_mat.stores is not None
     tail_anc = tail_mat.anchors.frame.copy()
     news_cfg = (tail_mat.recipe.get("feature_groups") or {}).get("news_intensity") or {}
     tail_x, _ = build_tier1_features(
@@ -2261,7 +2263,7 @@ def _materialize_final_anchor_tail(
             dtype=object,
         )
     tail_missing = frame_raw_missing(tail_mat.X, list(tail_x.columns))
-    return tail_anc, tail_x, tail_labels, tail_missing
+    return tail_anc, tail_x, tail_labels, tail_missing, tail_mat.stores.macro
 
 
 def _raw_source_with_tail(
@@ -2513,7 +2515,7 @@ def _resolve_append_tail(
     horizons: tuple[int, ...],
     expected_x_cols: Sequence[str],
     strict_server: bool,
-) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, np.ndarray]]:
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, np.ndarray], MacroStore]:
     """Load the server-cached prospective tail, or materialize locally only when permitted."""
     if meta is not None and key_prefix is not None:
         cached_tail = load_server_prospective_tail(
@@ -2524,7 +2526,17 @@ def _resolve_append_tail(
             next_session=next_session,
         )
         if cached_tail is not None:
-            return cached_tail
+            # Never mutate the cached historical bundle when appending a forecast.
+            data = macro_store.data.copy()
+            data[-1] = meta["prospective_tail"]["macro_row"]
+            aligned = MacroStore(
+                data,
+                columns=macro_store.columns,
+                sessions=macro_store.sessions,
+                time_policy=macro_store.time_policy,
+                next_session=clocks.day(next_session),
+            )
+            return (*cached_tail, aligned)
     if strict_server:
         raise DatasetError(
             "TRAINING_BUNDLE_REQUIRED",
@@ -2865,7 +2877,7 @@ def load_training_bundle(
             if meta is None:
                 meta, meta_prefix = _read_bundle_meta(dataset, desc)
             expected_cached_x = [*cached_base.x_tier1_cols, "ind_ff12_code"]
-            tail_anc, tail_x, tail_labels, tail_missing = _resolve_append_tail(
+            tail_anc, tail_x, tail_labels, tail_missing, aligned_macro = _resolve_append_tail(
                 dataset,
                 meta=meta,
                 key_prefix=meta_prefix,
@@ -2888,7 +2900,7 @@ def load_training_bundle(
                 expected_anchor_cols=list(cached_base.anchors_df.columns),
             )
             combined = _append_final_anchor_to_loaded(
-                cached_base,
+                replace(cached_base, macro_store=aligned_macro, macro_causal_z=_compute_causal_macro_z(aligned_macro)),
                 tail_anc,
                 tail_x,
                 tail_labels,
@@ -2954,7 +2966,7 @@ def load_training_bundle(
             )
         if reuse_mode == "append_final_anchor" and next_session is not None:
             assert tail_day is not None
-            tail_anc, tail_x, tail_labels, tail_missing = _resolve_append_tail(
+            tail_anc, tail_x, tail_labels, tail_missing, macro_store = _resolve_append_tail(
                 dataset,
                 meta=meta,
                 key_prefix=key_prefix,
@@ -3756,6 +3768,11 @@ def _store_slice(
             columns=loaded.macro_store.columns,
             sessions=loaded.macro_store.sessions[:m_stop],
             time_policy=loaded.macro_store.time_policy,
+            next_session=(
+                loaded.macro_store.sessions[m_stop]
+                if m_stop < len(loaded.macro_store.sessions)
+                else loaded.macro_store.next_session
+            ),
         )
         f_stop = max(0, min(fit_s_idx + 1, p_cut.data.shape[1]))
         if f_stop > 0 and loaded.seq_prefix:

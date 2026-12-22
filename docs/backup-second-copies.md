@@ -2,7 +2,7 @@
 
 A-tier state (data nothing can regenerate) gets a second copy outside R2: each app's newest backup, written through
 Storage's [`BackupObjects`](../storage/README.md#backupobjects) entrypoint into the app's own Dropbox namespace. Tasks,
-Personal MCP, the links app, Mailsort, Watch, Todofy and Home copy theirs with the shared
+Personal MCP, the links app, Mailsort, Watch, Money, Todofy and Home copy theirs with the shared
 [`@ziyixi/backup-copy`](../packages/backup-copy/README.md), calling BackupObjects over JS RPC. Mail Hero copies its snapshots with the
 shared library too. Every namespace but the private application's keeps only the newest seven backups and the one a
 restore drill proved: a [rolling retention](#rolling-retention) retires older ones with no approval per run (owner
@@ -33,6 +33,7 @@ What each stateful public app declares (generated from its `[platform]` by
 | `mail-hero` | binding `BACKUP_STORE` | `mail-hero-copies` | by storage |
 | `mailsort` | binding `BACKUPS` | `mailsort-copies` | by self |
 | `model-router` | binding `BACKUPS` | one copy by design | by self |
+| `money` | binding `BACKUPS` | `money-copies` | by storage |
 | `newsletter` | job `platform-backup` | by storage | by storage |
 | `personal-mcp` | binding `BACKUPS` | `personal-mcp-copies` | by self |
 | `platform` | job `platform-backup` | by storage | by storage |
@@ -124,8 +125,8 @@ Durable Objects requests = O + S + ⌈O / K⌉ + J        (the links app: + T_li
 
 `S` is 0 on a day without a failure, except for Watch's first copy in an object (below). A failed step adds at most one
 `stat` and one more step (a failed listing call one more `list` call: the listing goes on from the page it stopped at);
-a copy that ended failed and is tried again (an hour later, at most three times for a backup) resumes where it stopped
-with one `stat`, and an unfinished listing from its first page.
+a copy that ended failed and is tried again (an hour later three times for a backup, then every 3 hours while Storage
+is what failed) resumes where it stopped with one `stat`, and an unfinished listing from its first page.
 
 ## Pull-back on a new account
 
@@ -135,8 +136,15 @@ Before its first copy, each TypeScript app but Mail Hero checks its namespace on
 manifest, which is the case on an account that has its buckets. On a new account the bucket is empty: the app reads
 that copy back (`get`: one per object, its size and Dropbox content hash checked) and puts it into the bucket under
 the same keys, the manifest last, then `latest.json` when the bucket has none. So after a move the restore finds the
-backup in R2 as it did on the old account, and the owner only starts it. Mail Hero (its snapshots keep their object
-files under `objects/`) and Todofy have no pull-back yet; download their copy by hand.
+backup in R2 as it did on the old account, and the owner only starts it. An app that backed itself up on the new
+account first keeps its `latest.json`: name the pulled `backups/<job start>/` in the restore then.
+
+The apps are released before Storage has a Dropbox connection (its own restore comes first,
+[step by step](../storage/docs/backup.md#step-by-step)), so the check waits for it: one `list` an hour (24 Durable
+Objects requests a day and app) until it is answered, no copy before that, and `second_copy_failed` on Home names what
+it waits for (`storage_not_connected`, `storage_restoring`, `list_failed`). Within an hour of the connection the copies
+are back. Mail Hero (its snapshots keep their object files under `objects/`) and Todofy have no pull-back yet; download
+their copy by hand.
 
 ## Objects per daily backup, by app
 
@@ -212,13 +220,19 @@ two weeks in its trash. Only the private application's copy grows by about one b
 10 MB a day is 3.65 GB a year, under 1% of Storage's 500 GB quota). Read `B_app` from each manifest and the namespaces'
 bytes from Storage's console (its scan) to check.
 
+An application that keeps its backups in its own namespace, beside data that stays, retires the old ones itself once
+the owner switched that namespace's cleanup on
+([an app's own backups](../storage/README.md#an-apps-own-backups)); its size then follows its live data and about a
+month of changes, not its age. No application does this yet.
+
 ## Rolling retention
 
 Old copies leave every namespace that Storage's `BACKUP_ROLLING_RETENTION` lists by rule, with no approval per run
 (owner 2026-12-10 for Mail Hero, 2026-12-13 for the KV store, 2026-12-14 for every other copy): each app's second copy
 but the private application's, `kv-copies`, `vps-copies` and the code backup's `code-copies`. Each batch goes through the same
 [manifest cleanup](../storage/README.md#manifest-cleanup): every root and entry checked again, the entries moved into
-the namespace's trash and deleted after the 14-day grace period, restorable from Storage's console until then.
+the namespace's trash and deleted after the 14-day grace period; until then Home's `restore_trash` moves it back. A
+restore pauses the namespace's retention until the owner switches its cleanup on again in Storage's console.
 
 Storage plans every copy in the shared `backups/<job start>/` layout itself (`storage/worker/src/copy-retention.ts`,
 registered in [backup-retention-v1](../contracts/backup-retention-v1/README.md) as `storage-copy`):
@@ -251,8 +265,10 @@ Mail Hero's namespace would otherwise keep every snapshot's object files, the ma
 the entire cutoff day and the last snapshot verified by Storage (`mail-hero/cloudflare/src/native/second-copy.ts`).
 
 - Once a day, in an Alarm invocation with nothing else due and only while the copy is idle with the newest snapshot
-  copied, Mail Hero lists `snapshots-v2/` and retires only older unpinned snapshots. A missing proven manifest
-  or more than eight roots stops the plan. A changed pin or a new copy invalidates a saved plan.
+  copied, Mail Hero lists `snapshots-v2/` and retires only older unpinned snapshots. The listing goes on over as many
+  steps as it needs (at most 40 pages each) and keeps one file of each snapshot; each day to retire is then listed for
+  its files. A missing proven manifest or more than eight roots stops the plan. A changed pin or a new copy
+  invalidates a saved plan.
   It lists `objects/` and retires only files no kept manifest names. Manifests come from `BACKUP_STORE` or,
   for a proven snapshot rotated out locally, the exact revision in Storage. If any hash or read fails, shared
   objects stay. Storage checks the current proven manifest is a root when it reads the cleanup.
@@ -262,7 +278,8 @@ the entire cutoff day and the last snapshot verified by Storage (`mail-hero/clou
   [manifest cleanup](../storage/README.md#manifest-cleanup) with no approval per run: every root and entry checked
   again, the entries moved into the namespace's trash, deleted after the 14-day grace period. A manifest cut at a
   bound is followed within the hour; Storage busy with another batch, within the hour with the same manifest.
-- Each step reads the pin once. For S snapshots, budget `⌈S × (5 + P_mh_db) / 100⌉` snapshot list calls.
+- Each step reads the pin once. For S snapshots, budget `⌈S × (5 + P_mh_db) / 100⌉` snapshot list calls,
+  and those of the retired days once more.
   Object scans take `⌈N_ns / 100⌉` list calls, ten pages per step, and at most one pinned manifest readback per
   step. A cleanup adds one `create` and one `retire`.
 - Another lineage's snapshots are held for 60 days. After a move to a new account (or a coordinator that lost its

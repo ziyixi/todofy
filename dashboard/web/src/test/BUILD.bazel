@@ -21,6 +21,8 @@ copied_source_files(
         "harness.tsx",
         "no-external.test.ts",
         "ops-fixtures.ts",
+        "overview-fixtures.ts",
+        "records-fixtures.ts",
         "releases-fixtures.ts",
         "setup.ts",
     ],
@@ -34,6 +36,8 @@ copied_source_files(
         "harness.tsx",
         "no-external.test.ts",
         "ops-fixtures.ts",
+        "overview-fixtures.ts",
+        "records-fixtures.ts",
         "releases-fixtures.ts",
         "setup.ts",
     ],
@@ -47,6 +51,8 @@ copied_source_files(
         "harness.tsx",
         "no-external.test.ts",
         "ops-fixtures.ts",
+        "overview-fixtures.ts",
+        "records-fixtures.ts",
         "releases-fixtures.ts",
         "setup.ts",
     ],
@@ -79,7 +85,10 @@ js_library(
 proto_vitest_test(
     name = "src__test__fixtures_test",
     config = "//dashboard/web:test_config",
-    data = COMMON_TEST_DATA_3,
+    data = COMMON_TEST_DATA_3 + [
+        ":overview-fixtures.ts",
+        ":releases-fixtures.ts",
+    ],
     project = "dashboard/web",
     runner = vitest.vitest_test,
     tags = ["unit"],
@@ -144,6 +153,8 @@ js_library(
     srcs = [
         "fixtures.ts",
         "ops-fixtures.ts",
+        "overview-fixtures.ts",
+        "records-fixtures.ts",
         "releases-fixtures.ts",
     ],
 )

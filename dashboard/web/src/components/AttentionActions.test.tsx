@@ -51,7 +51,7 @@ describe('owner reminder actions', () => {
       }
       return apiError(404, 'not_found');
     });
-    const page = renderApp();
+    const page = renderApp('#/items');
     await user.click(await screen.findByRole('button', { name: '不再提醒这批 32 条记录' }));
     expect(await screen.findByText('暂无未处理提醒')).toBeInTheDocument();
     expect(screen.getByText('本次提醒已关闭，刷新和重启后仍有效。')).toHaveFocus();
@@ -64,7 +64,7 @@ describe('owner reminder actions', () => {
     expect(body.request_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     // A new query client/page reads the server result; there is no localStorage dismissal.
     page.unmount();
-    renderApp();
+    renderApp('#/items');
     expect(await screen.findByText('暂无未处理提醒')).toBeInTheDocument();
     await user.click(screen.getByText('已忽略 1 项提醒 · 可恢复'));
     await user.click(screen.getByRole('button', { name: '恢复提醒' }));
@@ -75,7 +75,7 @@ describe('owner reminder actions', () => {
     const user = userEvent.setup();
     const scenario = warned();
     const calls = serve(scenario, () => apiError(409, 'attention_changed', '这项提醒已发生变化，请刷新后重新查看'));
-    renderApp();
+    renderApp('#/items');
     await user.click(await screen.findByRole('button', { name: '不再提醒这批 32 条记录' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('请刷新后重新查看');
     expect(screen.queryByText('暂无未处理提醒')).toBeNull();
@@ -88,7 +88,7 @@ describe('owner reminder actions', () => {
   it('keeps the alert visible and reports a CSRF refusal without retrying', async () => {
     const user = userEvent.setup();
     const calls = serve(warned(), () => apiError(403, 'csrf_failed', '页面安全校验失败'));
-    renderApp();
+    renderApp('#/items');
     await user.click(await screen.findByRole('button', { name: '不再提醒这批 32 条记录' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('页面安全校验失败');
     expect(screen.queryByText('暂无未处理提醒')).toBeNull();
@@ -111,7 +111,7 @@ describe('owner reminder actions', () => {
         return json({ ...item, etag: 'a1-0d8f7a9e-1c2b-4d3e-8f4a-5b6c7d8e9f0b', dismissed_at: NOW.toISOString() });
       },
     );
-    renderApp();
+    renderApp('#/items');
     await user.click(await screen.findByRole('button', { name: '不再提醒这批 32 条记录' }));
     expect(await screen.findByText('暂无未处理提醒')).toBeInTheDocument();
     expect(await screen.findByText(/自动更新失败/)).toBeInTheDocument();
@@ -135,7 +135,7 @@ describe('owner reminder actions', () => {
   it('names the Newsletter batch and its safe next step, also for an older Fleet warning', async () => {
     const scenario = warned();
     serve(scenario, () => apiError(404, 'not_found'));
-    renderApp();
+    renderApp('#/items');
     expect(await screen.findByRole('button', { name: '不再提醒这批 32 条记录' })).toBeInTheDocument();
     expect(
       screen.getAllByText(/先在每日简报核对相关期刊的投递记录与 Notion 备份状态，再核对实际邮件，避免重复发送/).length,
@@ -147,7 +147,7 @@ describe('owner reminder actions', () => {
     const legacy = { ...item, code: 'newsletter_unknown', metrics: { unknown_count: 12, unknown_revision: 7 } };
     scenario.home = { ...scenario.home, attention: { level: 'warning', items: [legacy], info: [], held: [] } };
     serve(scenario, () => apiError(404, 'not_found'));
-    renderApp();
+    renderApp('#/items');
     expect(await screen.findByRole('button', { name: '不再提醒这批 12 条记录' })).toBeInTheDocument();
   });
 });

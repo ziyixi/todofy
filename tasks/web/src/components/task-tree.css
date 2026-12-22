@@ -81,13 +81,16 @@
   border-radius: 4px;
   line-height: 16px;
 }
+.task-step-today,
 .task-step-delete {
   width: 26px;
   height: 26px;
   opacity: 0;
   color: var(--muted);
 }
+.task-step-today:focus-visible,
 .task-step-delete:focus-visible,
+.task-step-row:hover .task-step-today,
 .task-step-row:hover .task-step-delete {
   opacity: 1;
 }

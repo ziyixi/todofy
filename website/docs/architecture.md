@@ -89,7 +89,13 @@ variants at build time ([`scripts/images/prepare.ts`](../scripts/images/prepare.
   2x on high-density screens). `next/image` only ever asks for these widths.
 - The custom loader ([`src/lib/images/loader.ts`](../src/lib/images/loader.ts)) maps `(src, width)` to the
   smallest variant at least that wide, from `.generated/images.json`. Unknown sources (GIF, SVG, external)
-  keep their original URL. The lightbox still opens the original `/media/<sha256>.<ext>`.
+  keep their original URL. The lightbox still opens the full-size `/media/<sha256>.<ext>`.
+- A picture from Notion is published without what a camera or an editor recorded beside it
+  ([`scripts/content/notion/picture.ts`](../scripts/content/notion/picture.ts)): only its pixels, colour profile,
+  animation and orientation stay, and the content address is that of the published file. JPEG, PNG, WebP and GIF are
+  not re-encoded; an AVIF with such data is. An image attached as a file block is treated the same; video, audio,
+  PDF and other attachments are published as uploaded. Recorded dimensions are what a browser shows: one frame, after
+  the orientation is applied.
 - The Open Graph image is still the original portrait PNG (crawlers fetch it rarely).
 - Old image URLs: Vercel's pages referenced `/_next/image?url=…&w=…&q=75`; those URLs answer 404 after the
   cutover (`_redirects` cannot match a query string). Only image-search entries and external hotlinks to

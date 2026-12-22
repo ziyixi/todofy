@@ -39,30 +39,42 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       catalog_only: ${{ steps.filter.outputs.catalog_only }}
+      own_changes: ${{ steps.own.outputs.own_changes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      # The commit before this push may never have built (its run failed or was replaced while it waited), so main
+      # compares with its newest release and a branch with its merge base; without either, the app is built.
       - id: filter
         name: Exclude catalog-only updates that leave Buf unchanged
         env:
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.before }} # empty on a manual run, which always builds
         run: |
-          base="$BEFORE"
-          if [ "$base" = 0000000000000000000000000000000000000000 ]; then
+          [ -n "$BEFORE" ] || exit 0
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            base="$(git describe --tags --abbrev=0 --match 'tasks-mac-v*' HEAD)" || exit 0
+          else
             base="$(git merge-base HEAD origin/main)" || exit 0
           fi
-          if [ -n "$base" ] &&
-             git diff --quiet "$base" HEAD -- . ':!pnpm-workspace.yaml' ':!pnpm-lock.yaml' &&
+          inputs="$(python3 .github/scripts/own_changes.py --workflow .github/workflows/tasks-mac.yml --pathspecs)"
+          mapfile -t inputs <<< "$inputs"
+          if git diff --quiet "$base" HEAD -- "${inputs[@]}" ':!pnpm-workspace.yaml' &&
              git diff --quiet -G'@bufbuild/buf' "$base" HEAD -- pnpm-workspace.yaml; then
             echo "catalog_only=true" >> "$GITHUB_OUTPUT"
           fi
+      # GitHub's filter also starts this on a branch that only merged main's changes to these paths; main's run builds
+      # those.
+      - name: Compare the branch with its merge base on the paths above
+        id: own
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        run: python3 .github/scripts/own_changes.py --workflow .github/workflows/tasks-mac.yml --github-output "$GITHUB_OUTPUT"
 
   build:
     name: Build and test
     needs: inputs
-    if: needs.inputs.outputs.catalog_only != 'true'
+    if: needs.inputs.outputs.catalog_only != 'true' && needs.inputs.outputs.own_changes != 'false'
     runs-on: macos-26
     timeout-minutes: 40
     permissions:
@@ -202,6 +214,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
+          BUILD_NUMBER: ${{ needs.build.outputs.build_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -209,19 +222,27 @@ jobs:
           tag="tasks-mac-v$VERSION"
           refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
           if grep -Fxq "refs/tags/$tag" <<< "$refs"; then
-            echo "::notice::$tag exists: nothing to publish"
-            exit 0
+            # A run that failed after creating the release left the feed behind it, so a re-run brings the feed up to
+            # this build, never back from a newer one. The feed signs this run's zip, which replaces the release's.
+            feed=$(gh release download tasks-mac-appcast --pattern appcast.xml --output - |
+              sed -n 's|.*<sparkle:version>\([0-9]*\)</sparkle:version>.*|\1|p') || feed=""
+            if [ ! -f "$dir/appcast.xml" ] || [ "${feed:-0}" -ge "$BUILD_NUMBER" ]; then
+              echo "::notice::$tag exists: nothing to publish"
+              exit 0
+            fi
+            gh release upload "$tag" "$dir/Tasks-$VERSION.zip" --clobber
+          else
+            {
+              echo "Tasks for Mac $VERSION, built from commit $GITHUB_SHA."
+              echo
+              echo "CI run: $RUN_URL"
+              echo
+              # shellcheck disable=SC2016 # the backticks are Markdown in the release notes
+              echo 'Install or update: `curl -fsSL https://raw.githubusercontent.com/ziyixi/todofy/main/tasks/mac/scripts/install.sh | bash`; afterwards the app updates itself.'
+            } > "$RUNNER_TEMP/notes.md"
+            gh release create "$tag" "$dir/Tasks-$VERSION.zip" --target "$GITHUB_SHA" --latest=false \
+              --title "Tasks for Mac $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
           fi
-          {
-            echo "Tasks for Mac $VERSION, built from commit $GITHUB_SHA."
-            echo
-            echo "CI run: $RUN_URL"
-            echo
-            # shellcheck disable=SC2016 # the backticks are Markdown in the release notes
-            echo 'Install or update: `curl -fsSL https://raw.githubusercontent.com/ziyixi/todofy/main/tasks/mac/scripts/install.sh | bash`; afterwards the app updates itself.'
-          } > "$RUNNER_TEMP/notes.md"
-          gh release create "$tag" "$dir/Tasks-$VERSION.zip" --target "$GITHUB_SHA" --latest=false \
-            --title "Tasks for Mac $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
           if [ -f "$dir/appcast.xml" ]; then
             if ! gh release view tasks-mac-appcast >/dev/null 2>&1; then
               gh release create tasks-mac-appcast --target "$GITHUB_SHA" --latest=false --title "Tasks for Mac update feed" \

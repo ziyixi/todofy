@@ -11,13 +11,13 @@ import type {
   UndeleteTaskRequest,
 } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
-import { addDays, clampMonthEnd, daysBetween, localDate, nextOccurrence } from '@ziyixi/task-dates';
+import { addDays, clampMonthEnd, daysBetween, localDate, nextOccurrence, recurrenceAnchor } from '@ziyixi/task-dates';
 import { checkedId, prerequisiteDone, resourceId, taskColumns, taskMessage, type TaskRow } from './model.ts';
 import { conflict, invalid, missing, precondition, storage } from './errors.ts';
-import { commit, fingerprint, replay } from './receipts.ts';
+import { commit, fingerprint, replay, type RequestHash } from './receipts.ts';
 import { getTask } from './task-read.ts';
 import { taskValues, validateTask } from './task-validation.ts';
-import { moveTaskDescendants } from './task-moves.ts';
+import { LAST_PLACE, leftPlace, moveTaskDescendants, siblingList, unnamedPlace } from './task-moves.ts';
 import { checkedDay, commitChecked, type Check } from './focus.ts';
 import { COUNT_UP_SECONDS } from './focus-timer.ts';
 import { plannedRow } from './planning.ts';
@@ -46,6 +46,24 @@ function serialize(row: TaskRow, today: string): string {
 function checkEtag(row: TaskRow, etag: string): void {
   if (!etag) invalid('An etag is required');
   if (String(row.revision) !== etag) conflict();
+}
+/**
+ * Freezes what a batch decided about a task (its place, its completed children) into the request's receipt, which
+ * storedResult() then answers with, as every replay does.
+ */
+function settleReceipt(db: D1Database, id: string, requestId: string): D1PreparedStatement {
+  return db
+    .prepare(
+      `UPDATE requests SET response=json_set(response,'$.sort_order',(SELECT sort_order FROM tasks WHERE id=?),
+      '$.completed_child_count',(SELECT count(*) FROM tasks WHERE parent_id=? AND deleted_at IS NULL AND completed=1))
+      WHERE id=?`,
+    )
+    .bind(id, id, requestId);
+}
+async function storedResult(db: D1Database, requestId: string, hash: RequestHash) {
+  const stored = await replay(db, requestId, hash);
+  if (stored === null) throw new Error('Committed task receipt is missing');
+  return result(stored);
 }
 const subtree = `WITH RECURSIVE descendants(id) AS (SELECT id FROM tasks WHERE id=? AND deleted_at IS NULL UNION ALL SELECT t.id FROM tasks t JOIN descendants d ON t.parent_id=d.id WHERE t.deleted_at IS NULL)`;
 /** The timer's session when it times the completed task or one of its descendants. */
@@ -121,27 +139,13 @@ export async function createTask(db: D1Database, input: CreateTaskRequest, now: 
   const columns = ['id', ...storedColumns, 'created_at', 'updated_at'];
   const append = input.task.sortOrder === undefined;
   const values = columns.flatMap((column) =>
-    column === 'sort_order' && append
-      ? [row.project_id, row.parent_id, row.section_id]
-      : [row[column as keyof TaskRow]],
+    column === 'sort_order' && append ? siblingList(row) : [row[column as keyof TaskRow]],
   );
-  const placeholders = columns.map((column) =>
-    column === 'sort_order' && append
-      ? `(SELECT COALESCE(MAX(sort_order),0)+1 FROM tasks WHERE project_id=? AND parent_id=? AND section_id=? AND deleted_at IS NULL)`
-      : '?',
-  );
+  const placeholders = columns.map((column) => (column === 'sort_order' && append ? LAST_PLACE : '?'));
   const write = db.prepare(`INSERT INTO tasks(${columns.join(',')}) VALUES(${placeholders.join(',')})`).bind(...values);
   const writes = [write, ...recordCommitment(db, row, now)];
-  if (append) {
-    // Append and freeze its actual position in the same transaction, including concurrent creates.
-    writes.push(
-      db
-        .prepare(
-          `UPDATE requests SET response=json_set(response,'$.sort_order',(SELECT sort_order FROM tasks WHERE id=?)) WHERE id=?`,
-        )
-        .bind(id, input.requestId),
-    );
-  }
+  // Append and freeze its actual position in the same transaction, including concurrent creates.
+  if (append) writes.push(settleReceipt(db, id, input.requestId));
   const response = await commitChecked(
     db,
     {
@@ -156,10 +160,7 @@ export async function createTask(db: D1Database, input: CreateTaskRequest, now: 
     writes,
     row.key_result_id ? [selectableKeyResult(row.key_result_id)] : [],
   );
-  if (!append) return result(response);
-  const stored = await replay(db, input.requestId, hash);
-  if (stored === null) throw new Error('Committed task receipt is missing');
-  return result(stored);
+  return append ? storedResult(db, input.requestId, hash) : result(response);
 }
 /**
  * The stored row with the masked fields written over it. A new parent brings its project (and section) unless the
@@ -186,6 +187,45 @@ async function maskedUpdate(db: D1Database, old: TaskRow, task: Task, paths: rea
   return updated;
 }
 
+/** The date a repeating task's interval counts from after an update (recurrenceAnchor); a new rule starts afresh. */
+function keptAnchor(old: TaskRow, row: TaskRow): string {
+  if (row.recurrence !== old.recurrence) return '';
+  if (row.due_date === old.due_date) return old.recurrence_anchor ?? '';
+  return recurrenceAnchor(row.recurrence, old.recurrence_anchor || old.due_date, row.due_date);
+}
+
+/** The fields the clients' Undo of a recurring completion writes back (tasks/parity/fixtures/undo-plan.json). */
+const completionUndoPaths = ['due_date', 'due_datetime', 'due_timezone', 'deadline', 'lead_days'];
+/**
+ * What a recurring completion changed besides the task's dates, given back by its Undo: the subtasks and Steps it
+ * reopened are complete again, at the time they were, and the Focus queue rows it settled are open. An update is that
+ * Undo when nothing wrote the task since the completion (whose time both columns still hold), it writes exactly the
+ * Undo's fields, and it brings back the date that the completion recorded.
+ */
+function undoOccurrence(db: D1Database, old: TaskRow, row: TaskRow, paths: readonly string[], now: number) {
+  const at = old.completed_at;
+  if (old.completed || at === null || old.updated_at !== at) return [];
+  if (paths.length !== completionUndoPaths.length || !completionUndoPaths.every((path) => paths.includes(path)))
+    return [];
+  const recorded = `EXISTS(SELECT 1 FROM completions WHERE task_id=? AND completed_at=? AND due_date=?)`;
+  const occurrence = [old.id, at, row.due_date];
+  return [
+    db
+      .prepare(
+        `${subtree} UPDATE day_steps SET done_at=NULL,updated_at=? WHERE deleted_at IS NULL AND done_at=?
+        AND task_id IN (SELECT id FROM descendants) AND ${recorded}`,
+      )
+      .bind(old.id, now, at, ...occurrence),
+    db
+      .prepare(
+        `${subtree} UPDATE tasks SET completed=1,completed_at=COALESCE((SELECT h.completed_at FROM completions h
+          WHERE h.task_id=tasks.id ORDER BY h.sequence DESC LIMIT 1),updated_at),revision=revision+1,updated_at=?
+        WHERE id IN (SELECT id FROM descendants) AND id<>? AND completed=0 AND updated_at=? AND ${recorded}`,
+      )
+      .bind(old.id, now, old.id, at, ...occurrence),
+  ];
+}
+
 export async function updateTask(db: D1Database, input: UpdateTaskRequest, now: number, zone: string) {
   const hash = await fingerprint('updateTask', input);
   const previous = await replay(db, input.requestId, hash);
@@ -204,17 +244,28 @@ export async function updateTask(db: D1Database, input: UpdateTaskRequest, now: 
     revision: old.revision + 1,
     updated_at: now,
   };
-  row.recurrence = clampMonthEnd(row.recurrence, row.due_date);
+  // A moved date leaves the rule's text, so its Undo has nothing else to give back; completeTask clamps it if need be.
+  if (row.recurrence !== old.recurrence) row.recurrence = clampMonthEnd(row.recurrence, row.due_date);
   if (row.kind === 'step' && old.kind !== 'step' && !paths.includes('key_result_id')) row.key_result_id = '';
   await validateTask(db, row, old);
   row.project_archived = 0;
+  const place = paths.includes('sort_order') ? null : unnamedPlace(old, row);
+  const undo = undoOccurrence(db, old, row, paths, now);
   const writes = [
     db
       .prepare(
-        `UPDATE tasks SET ${storedColumns.map((c) => `${c}=?`).join(',')},revision=revision+1,updated_at=? WHERE id=?`,
+        `UPDATE tasks SET ${storedColumns.map((c) => `${c}=${c === 'sort_order' && place ? place.sql : '?'}`).join(',')},
+        recurrence_anchor=?,left_place=?,revision=revision+1,updated_at=? WHERE id=?`,
       )
-      .bind(...storedColumns.map((c) => row[c]), now, id),
+      .bind(
+        ...storedColumns.flatMap((c) => (c === 'sort_order' && place ? place.values : [row[c]])),
+        keptAnchor(old, row),
+        leftPlace(old, row),
+        now,
+        id,
+      ),
     ...recordCommitment(db, row, now),
+    ...undo,
   ];
   if (row.project_id !== old.project_id) {
     writes.push(...(await moveTaskDescendants(db, id, row.project_id, now)));
@@ -232,22 +283,23 @@ export async function updateTask(db: D1Database, input: UpdateTaskRequest, now: 
     checks.push(...change.checks);
     row.dependencies = change.dependencies;
   }
-  return result(
-    await commitChecked(
-      db,
-      {
-        requestId: input.requestId,
-        hash,
-        table: 'tasks',
-        id,
-        revision: old.revision,
-        response: serialize(row, today),
-        now,
-      },
-      writes,
-      checks,
-    ),
+  const settled = Boolean(place) || undo.length > 0;
+  if (settled) writes.push(settleReceipt(db, id, input.requestId));
+  const response = await commitChecked(
+    db,
+    {
+      requestId: input.requestId,
+      hash,
+      table: 'tasks',
+      id,
+      revision: old.revision,
+      response: serialize(row, today),
+      now,
+    },
+    writes,
+    checks,
   );
+  return settled ? storedResult(db, input.requestId, hash) : result(response);
 }
 export async function deleteTask(db: D1Database, input: DeleteTaskRequest, now: number) {
   const hash = await fingerprint('deleteTask', input);
@@ -404,7 +456,7 @@ export async function completeTask(db: D1Database, input: CompleteTaskRequest, n
       recurrence,
     };
     try {
-      dates = nextOccurrence(dates, now, zone);
+      dates = nextOccurrence(dates, now, zone, old.recurrence_anchor || old.due_date);
     } catch {
       precondition('Recurring date needs an explicit supported rule or a valid next time');
     }
@@ -456,7 +508,8 @@ export async function completeTask(db: D1Database, input: CompleteTaskRequest, n
   writes.push(
     db
       .prepare(
-        'UPDATE tasks SET completed=?,completed_at=?,due_date=?,due_datetime=?,deadline=?,recurrence=?,revision=revision+1,updated_at=? WHERE id=?',
+        `UPDATE tasks SET completed=?,completed_at=?,due_date=?,due_datetime=?,deadline=?,recurrence=?,recurrence_anchor='',
+        revision=revision+1,updated_at=? WHERE id=?`,
       )
       .bind(row.completed, now, row.due_date, row.due_datetime, row.deadline, row.recurrence, now, id),
     ...settleFocus(db, id, focusDay, now),

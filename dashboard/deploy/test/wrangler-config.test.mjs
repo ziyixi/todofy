@@ -30,6 +30,7 @@ const KEYS = [
   'durable_objects',
   'migrations',
   'r2_buckets',
+  'd1_databases',
   'services',
   'triggers',
   'vars',
@@ -43,14 +44,18 @@ test('observability is on, with its default logs', () => {
 
 entryCase({ APP, config });
 
-test('the Durable Object, its backup bucket, the Ops service bindings, its second copy and the one cron (no TaskInbox: Home creates no task)', () => {
+test('the Durable Object, its settings database, its backup bucket, the Ops service bindings, its second copy and the one cron (no TaskInbox: Home creates no task)', () => {
   assert.deepEqual(config.durable_objects, { bindings: [{ name: 'HOME', class_name: 'HomeState' }] });
   assert.deepEqual(config.migrations, [{ tag: 'v1', new_sqlite_classes: ['HomeState'] }]);
+  // The settings pushed without a release (worker/src/settings.ts), nothing else.
+  const [{ database_id, ...database }, ...others] = config.d1_databases;
+  assert.match(database_id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+  assert.deepEqual([database, others], [{ binding: 'DB', database_name: 'home', migrations_dir: 'migrations' }, []]);
   // HomeState's own backup bucket (docs/backup.md), and no other: Home reads no app's storage.
   assert.deepEqual(config.r2_buckets, [{ binding: 'HOME_BACKUPS', bucket_name: 'home-backups' }]);
   // Each app's Ops binding is generated from its app.toml (tools/service-catalog/catalog.py, region `ops-bindings`):
   // its own Worker's Ops, or Fleet's adapter for a VPS app; each binding once. The catalog's check holds the list.
-  const ops = config.services.slice(0, -2);
+  const ops = config.services.slice(0, -3);
   assert.ok(ops.length > 0);
   assert.equal(new Set(ops.map((service) => service.binding)).size, ops.length);
   for (const service of ops) {
@@ -64,7 +69,9 @@ test('the Durable Object, its backup bucket, the Ops service bindings, its secon
     });
     if (vps) assert.match(service.props.app, /^[a-z][a-z0-9-]*$/);
   }
-  assert.deepEqual(config.services.slice(-2), [
+  assert.deepEqual(config.services.slice(-3), [
+    // Personal MCP's read-only records of the assistant, for its two pages.
+    { binding: 'ASSISTANT_RECORDS', service: 'personal-mcp', entrypoint: 'AssistantRecords' },
     { binding: 'WEBSITE_SYNC', service: 'ziyixi-notion-publish', entrypoint: 'WebsiteSync' },
     // Storage's create-only BackupObjects: HomeState's backup's second copy (docs/backup.md "Second copy").
     {

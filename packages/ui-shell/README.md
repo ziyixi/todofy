@@ -1,28 +1,40 @@
 # UI shell
 
-The parts of the Personal Cloud frame every owner UI shares, framework-free so the React apps and the plain-TS
-apps use one implementation. Draws only with [`@ziyixi/ui-tokens`](../ui-tokens/README.md).
+The parts of the Personal Cloud frame every owner UI shares: the plain-TS apps mount them, the React apps draw them
+(`@ziyixi/ui-shell/react`), a Worker writes them as HTML (`@ziyixi/ui-shell/markup`), all from the same data. Draws only with [`@ziyixi/ui-tokens`](../ui-tokens/README.md).
 
-```ts
+```tsx
 import '@ziyixi/ui-tokens/tokens.css'
 import '@ziyixi/ui-shell/shell.css'
-import { mountAppSwitcher, appName } from '@ziyixi/ui-shell'
+import { SuiteBar } from '@ziyixi/ui-shell/react'
+import { hashRoute } from '@ziyixi/ui-shell'
 
-const unmount = mountAppSwitcher(document.querySelector('.brand')!, { current: 'watch' })
-document.title = `变化 · ${appName('watch')}`
+<SuiteBar app="fleet" route={hashRoute(window.location)}>
+  <button type="button">刷新</button>
+</SuiteBar>
 ```
 
-- **App switcher** (`mountAppSwitcher`): the current app's chip and name as a button in the app's own bar, in the
-  place its name was. It opens every owner app by group (日常, 研究, 运维) with the current one marked; Enter, Space or
-  the arrows open it, the arrows and Home/End move, Escape and Tab out close it. A React app mounts it from an
-  effect on an empty element and returns the unmount function as the cleanup.
+- **Suites** (`src/suite.ts`): apps on several hosts that do one job share one name and one tab row. 邮件 is Mail Hero,
+  Todofy and Mailsort; 阅读 is Newsletter console, Watch and Recall; 个人控制台 is Home, Fleet, Model Router and Storage.
+  Each app keeps its host, bundle and API, and every earlier address keeps working: what it draws are links, a page on
+  the same app as a route it follows itself, one on another app as its full address in the page's zone. `SUITES` lists
+  each tab and, for a tab of several pages, the pages; `suiteNav(app, route, location)` marks where an address belongs
+  and gives the browser tab's title (`页 · 页签 · 套件`). Each app's tests check that it serves every page listed on it.
+- **The suite's bar** (`SuiteBar` in React; `mountSuiteBar({ app, route, go })` for a plain DOM app, whose `paint()`
+  moves the marks after a route change; `suiteBarHtml` in a Worker's page): the switcher, the tabs, the page's own
+  status and actions at the right end, and the current tab's pages in a slim row under the bar. The marks move without
+  redrawing the links, so a tab chosen by keyboard keeps the focus. On a phone the tabs are a bar at the bottom.
+- **App switcher** (`mountAppSwitcher`, `AppSwitcher` in React; an app outside the suites mounts it in its own bar):
+  the name of the current suite, or of the app itself, as a button. It opens one row for each suite and each app outside
+  them, by the owner's groups (做事, 邮件, 信息, 钱, 平台: an app's `domain`), a line between two groups and a group's
+  name only spoken, with the current one marked; Enter, Space or the arrows open it, the arrows and
+  Home/End move, Escape and Tab out close it. The component site is opened from 个人控制台 and has no row.
 - **Server-written switcher** (`switcherHtml`, also `@ziyixi/ui-shell/markup`, which needs no DOM): the same switcher
-  as HTML inside a `<details>` element, for a page a Worker writes without a framework (Storage, which passes the
-  private rows as `extra`). It opens and
-  closes without a script; the page's script adds Escape and an outside press. Links are built from the request's
+  as HTML inside a `<details>` element, for a page a Worker writes without a framework (Storage's bar, which passes the
+  private rows as `extra`). It opens and closes without a script; the page's script adds Escape and an outside press. Links are built from the request's
   host. A test keeps its names, links and order equal to `mountAppSwitcher`'s.
-- **App list** (`src/apps.ts`): one name per app (the name its bar, tab title and Home use), its group, icon and hue
-  (equal to its app.toml entry `icon` and `accent`) and its subdomain and owner path. A page builds the link from
+- **App list** (`src/apps.ts`): one name per app (the name Home uses), its group, icon and hue
+  (equal to its app.toml `domain` and its entry's `icon` and `accent`) and its subdomain and owner path. A page builds the link from
   its own zone (`appUrl(app, location)`, or the request URL on a server), so no absolute URL enters a bundle and the apps' same-origin dist checks still hold.
   `.github/scripts/test_ui_shell_apps.py` checks every line against app.toml and the Worker's Custom Domains, and
   that every Home app tile has a line. Rows carry the app's `[platform.switcher] order` and are listed by group, then
@@ -37,14 +49,8 @@ document.title = `变化 · ${appName('watch')}`
   page passes its generated rows as `extra`. The Worker keeps Home's answer five minutes per isolate and serves the
   page unchanged when Home is slow or fails. `.github/scripts/test_ui_shell_apps.py` fails when a switcher app's Worker
   does not bind or write the rows, or when Home allows an icon or accent the switcher cannot draw.
-- **邮件 suite** (`src/suite.ts`, `mailSuite(app, pathname, location)`): 邮件 › 收件, 邮件 › 摘要 and 邮件 › 分拣 share
-  one tab row, 收件箱 · 摘要 · 日报 · 分拣 · 投递 · 运行, and under a tab with several pages one row of its pages (运行
-  holds each app's health and settings). Data only: each app draws the links its own way, a page on the same app as a
-  router path and one on another app as its full address in the page's zone. A tab whose pages span the suite opens
-  its first page on the app drawing it (运行 on 邮件 › 分拣 opens 分拣设置). Each app's tests check that it serves every
-  page the suite opens on it.
 - **Styles** (`shell.css`): `.pc-chip` (an app's icon on its hue, the only place a hue appears), the switcher,
-  `.pc-appbar` / `.pc-tabs` for apps that adopt the shared bar (at most six tabs; actions are buttons, not tabs), and
-  `.pc-subtabs` / `.pc-subtab` for a tab's pages under the bar (the current one a filled pill).
+  `.pc-suite` with `.pc-appbar` / `.pc-tabs` (at most six tabs; actions are buttons, not tabs) and `.pc-subtabs` /
+  `.pc-subtab` for a tab's pages under the bar (the current one a filled pill). The bar stays at the top of the page.
 
 Run `bazel test //packages/ui-shell:check` for acceptance and `bazel build //packages/ui-shell` for the package.

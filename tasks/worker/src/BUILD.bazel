@@ -543,7 +543,10 @@ ts_source_library(
 ts_source_library(
     name = "task-moves",
     srcs = [":task-moves.ts"],
-    deps = [":errors"],
+    deps = [
+        ":errors",
+        ":model",
+    ],
 )
 
 ts_source_library(
@@ -568,11 +571,17 @@ ts_source_library(
         ":errors",
         ":filters",
         ":model",
+        ":task-search",
         "//packages/task-dates:lib",
         "//proto/tasks/ui/v1:ts",
         "//proto/ts:page-token",
         "//proto/ts:protobuf",
     ],
+)
+
+ts_source_library(
+    name = "task-search",
+    srcs = [":task-search.ts"],
 )
 
 ts_source_library(

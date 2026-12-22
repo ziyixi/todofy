@@ -1,0 +1,214 @@
+/**
+ * The flow chart's stops and ribbons: income on the left, what came in, where it was spent or saved, and the parts of
+ * that. Both sides are equal by construction: what no transfer explains stayed in the everyday account, or came out of
+ * it.
+ */
+import type { FlowLink, FlowStop } from '@ziyixi/ui-charts';
+import {
+  colourOf,
+  income,
+  inRange,
+  PLAIN,
+  ranked,
+  SAVED,
+  spending,
+  sumBy,
+  total,
+  type Book,
+  type Row,
+} from './book.ts';
+import type { MonthRange } from './months.ts';
+import { placed, type Move } from './savings.ts';
+
+/** What a stop opens. */
+export type Target =
+  | { readonly view: 'all' }
+  | { readonly view: 'source'; readonly name: string }
+  | { readonly view: 'group'; readonly name: string }
+  | { readonly view: 'category'; readonly group: string; readonly name: string }
+  | { readonly view: 'account'; readonly name: string }
+  | { readonly view: 'saved' }
+  | { readonly view: 'place'; readonly name: string };
+
+export interface Graph {
+  readonly stops: readonly FlowStop[];
+  readonly links: readonly FlowLink[];
+  readonly targets: ReadonlyMap<string, Target>;
+  readonly income: number;
+  readonly spending: number;
+}
+
+export type Grouping = 'category' | 'account';
+
+export const REST = '其余类别';
+const SHOWN_GROUPS = 6;
+const SHOWN_SOURCES = 5;
+/** A part smaller than this share of the whole is counted in its group's remainder. */
+const SMALLEST_PART = 0.012;
+
+/** How many top categories go by their own name: a remainder of only one would hide it for nothing. */
+const ownNames = ({ groups }: Book) => (groups.length === SHOWN_GROUPS + 1 ? groups.length : SHOWN_GROUPS);
+
+/** The name a top category is drawn under: its own, or the shared remainder. */
+export function shownGroup(book: Book, group: string): string {
+  const index = book.groups.findIndex((each) => each.name === group);
+  return index >= 0 && index < ownNames(book) ? group : REST;
+}
+
+/** The names a range's charts draw, in the book's order, the remainder last. */
+export function shownGroups(book: Book): string[] {
+  const names = book.groups.slice(0, ownNames(book)).map((group) => group.name);
+  return names.length < book.groups.length ? [...names, REST] : names;
+}
+
+class Sketch {
+  readonly stops: FlowStop[] = [];
+  readonly links: FlowLink[] = [];
+  readonly targets = new Map<string, Target>();
+
+  stop(stop: FlowStop, target: Target): void {
+    if (this.targets.has(stop.id)) return;
+    this.stops.push(stop);
+    this.targets.set(stop.id, target);
+  }
+
+  link(from: string, to: string, value: number, colour: FlowStop['colour']): void {
+    if (value > 0) this.links.push({ from, to, value, colour: colour ?? PLAIN });
+  }
+}
+
+/** The largest `most` of `sums`, and what the others add up to. */
+function largest(sums: readonly [string, number][], most: number, smallest = 0): [[string, number][], number] {
+  const shown = sums.filter(([, cents], index) => cents > 0 && index < most && cents >= smallest);
+  const rest = sums.filter(([, cents]) => cents > 0).reduce((sum, [, cents]) => sum + cents, 0);
+  return [shown, rest - shown.reduce((sum, [, cents]) => sum + cents, 0)];
+}
+
+function sources(sketch: Sketch, rows: readonly Row[]): void {
+  const earned = ranked(
+    sumBy(
+      rows.filter((row) => row.kind === 'income'),
+      (row) => row.group,
+    ),
+  )
+    .map(([name, cents]): [string, number] => [name, -cents])
+    .reverse();
+  const [shown, rest] = largest(earned, SHOWN_SOURCES);
+  for (const [name, cents] of rest > 0 ? [...shown, ['其他收入', rest] as [string, number]] : shown) {
+    const id = `source:${name}`;
+    sketch.stop({ id, name, column: 0, colour: PLAIN }, { view: 'source', name });
+    sketch.link(id, 'in', cents, PLAIN);
+  }
+}
+
+interface Spent {
+  readonly name: string;
+  readonly rows: readonly Row[];
+  readonly cents: number;
+}
+
+/** One ribbon from `from` to a category, and its parts when there is more than one. */
+function parts(sketch: Sketch, group: Spent, colour: FlowStop['colour'], whole: number): void {
+  const inside = ranked(sumBy(group.rows, (row) => (group.name === REST ? row.group : row.category)));
+  if (inside.length < 2) return;
+  const [shown, rest] = largest(inside, 5, whole * SMALLEST_PART);
+  if (shown.length === 0) return;
+  const id = `group:${group.name}`;
+  for (const [name, cents] of shown) {
+    const to = `part:${group.name}/${name}`;
+    const target: Target =
+      group.name === REST ? { view: 'group', name } : { view: 'category', group: group.name, name };
+    sketch.stop({ id: to, name: name === group.name ? `${name}（没细分）` : name, column: 3, colour }, target);
+    sketch.link(id, to, cents, colour);
+  }
+  if (rest > 0) {
+    const to = `part:${group.name}/`;
+    sketch.stop({ id: to, name: '零碎的', column: 3, colour }, { view: 'group', name: group.name });
+    sketch.link(id, to, rest, colour);
+  }
+}
+
+function saved(sketch: Sketch, left: number, all: readonly Move[], column: number, detailed: boolean): void {
+  const places = placed(all);
+  const stayed = left - places.reduce((sum, [, cents]) => sum + cents, 0);
+  const into = places.filter(([, cents]) => cents > 0);
+  const kept = into.reduce((sum, [, cents]) => sum + cents, 0) + Math.max(0, stayed);
+  for (const [name, cents] of places.filter(([, value]) => value < 0)) {
+    const id = `back:${name}`;
+    sketch.stop({ id, name: `从${name}取回`, column: 0, colour: SAVED }, { view: 'place', name });
+    sketch.link(id, 'in', -cents, SAVED);
+  }
+  if (stayed < 0) {
+    sketch.stop({ id: 'drawn', name: '动用活期存款', column: 0, colour: SAVED }, { view: 'saved' });
+    sketch.link('drawn', 'in', -stayed, SAVED);
+  }
+  if (kept <= 0) return;
+  sketch.stop({ id: 'saved', name: '存下来', column, colour: SAVED }, { view: 'saved' });
+  sketch.link('in', 'saved', kept, SAVED);
+  if (!detailed) return;
+  for (const [name, cents] of into) {
+    sketch.stop({ id: `place:${name}`, name, column: column + 1, colour: SAVED }, { view: 'place', name });
+    sketch.link('saved', `place:${name}`, cents, SAVED);
+  }
+  if (stayed > 0) {
+    sketch.stop({ id: 'stayed', name: '留在活期', column: column + 1, colour: SAVED }, { view: 'saved' });
+    sketch.link('saved', 'stayed', stayed, SAVED);
+  }
+}
+
+/** What each drawn category cost, its rows with it. */
+function spentBy(book: Book, rows: readonly Row[]): Spent[] {
+  return shownGroups(book).map((name) => {
+    const own = rows.filter((row) => shownGroup(book, row.group) === name);
+    return { name, rows: own, cents: total(own) };
+  });
+}
+
+function accounts(sketch: Sketch, spent: readonly Row[]): void {
+  for (const [name, cents] of ranked(sumBy(spent, (row) => row.account))) {
+    if (cents <= 0) continue;
+    const id = `account:${name}`;
+    sketch.stop({ id, name, column: 2, colour: PLAIN }, { view: 'account', name });
+    sketch.link('in', id, cents, PLAIN);
+  }
+}
+
+export interface GraphOptions {
+  readonly range: MonthRange;
+  readonly moves: readonly Move[];
+  readonly by: Grouping;
+  /** Leaves out the parts, for a narrow page. */
+  readonly short?: boolean;
+}
+
+export function flowGraph(book: Book, { range, moves, by, short = false }: GraphOptions): Graph {
+  const rows = inRange(book.rows, range);
+  const spent = rows.filter((row) => row.kind === 'spending');
+  const [earned, cost] = [income(rows), spending(rows)];
+  const sketch = new Sketch();
+  sources(sketch, rows);
+  sketch.stop({ id: 'in', name: '到手的钱', column: 1, colour: PLAIN }, { view: 'all' });
+  const byAccount = by === 'account';
+  if (byAccount) accounts(sketch, spent);
+  const column = byAccount ? 3 : 2;
+  for (const group of spentBy(book, spent)) {
+    const colour = colourOf(book, group.name);
+    const id = `group:${group.name}`;
+    if (group.cents < 0) {
+      sketch.stop({ id, name: `${group.name}的退款`, column: 0, colour }, { view: 'group', name: group.name });
+      sketch.link(id, 'in', -group.cents, colour);
+    }
+    if (group.cents <= 0) continue;
+    sketch.stop({ id, name: group.name, column, colour }, { view: 'group', name: group.name });
+    if (byAccount) {
+      for (const [account, cents] of ranked(sumBy(group.rows, (row) => row.account)))
+        if (sketch.targets.has(`account:${account}`)) sketch.link(`account:${account}`, id, cents, colour);
+    } else {
+      sketch.link('in', id, group.cents, colour);
+      if (!short) parts(sketch, group, colour, cost);
+    }
+  }
+  const inside = moves.filter(({ row }) => row.month >= range.from && row.month <= range.to);
+  saved(sketch, earned - cost, inside, byAccount ? 2 : column, !byAccount && !short);
+  return { ...sketch, income: earned, spending: cost };
+}

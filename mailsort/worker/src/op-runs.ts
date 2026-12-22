@@ -59,8 +59,6 @@ export {
   LedgerFull,
   MAX_REFUSED,
   MAX_RUNS,
-  parseRunId,
-  parseRunOpInput,
   RECENT_BACKUP_MS,
   REFUSED_RETENTION_MS,
   RUN_RETENTION_MS,

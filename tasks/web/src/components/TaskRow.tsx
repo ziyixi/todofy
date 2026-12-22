@@ -10,12 +10,15 @@ import { ConfirmCard } from './ConfirmCard';
 import { TaskQuickEdit } from './TaskQuickEdit';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
 import { useRowSwipe } from '../useRowSwipe';
+import { namesProject, type RowPlace } from '../task-rows';
 import { TaskMenuChooser, TaskMenuItems, type TaskMenuActions, type TaskMenuProperty } from './TaskMenu';
 
 export interface TaskRowProps {
   task: Task;
   catalog: Catalog;
   today: string;
+  /** The page the row is listed on. */
+  place?: RowPlace;
   parentTitle?: string;
   busyIds: ReadonlySet<string>;
   selected: ReadonlySet<string>;
@@ -40,7 +43,7 @@ function rowClassName(task: Task, states: { selected: boolean; dragging: boolean
 }
 
 /**
- * The row menu's Delete: a fresh request id per confirmation, focus kept on the confirmation's buttons, and the
+ * The row menu's Delete: a fresh request id each time it is chosen, focus kept on the confirmation's buttons, and the
  * last failure shown until the next attempt.
  */
 function useTaskDeletion(task: Task, menuActions: TaskMenuActions | undefined) {
@@ -50,9 +53,11 @@ function useTaskDeletion(task: Task, menuActions: TaskMenuActions | undefined) {
   const { confirmButton, onKeyDown } = useDeleteConfirmation(confirmDelete, deleting, cancel);
   const [deleteError, setDeleteError] = useState('');
   const deleteRequest = useRef('');
+  /** A task with children asks first; one without goes at once, as the notice's Undo brings it back. */
   function ask() {
     deleteRequest.current = crypto.randomUUID();
-    setConfirmDelete(true);
+    if (task.childCount > 0) setConfirmDelete(true);
+    else void remove();
   }
   async function remove() {
     if (!menuActions || deleting) return;
@@ -62,7 +67,9 @@ function useTaskDeletion(task: Task, menuActions: TaskMenuActions | undefined) {
       await menuActions.deleteTask(task, deleteRequest.current);
       setConfirmDelete(false);
     } catch (reason) {
+      // The question shows why, with Delete to try again.
       setDeleteError(describeError(reason));
+      setConfirmDelete(true);
     } finally {
       setDeleting(false);
     }
@@ -153,21 +160,33 @@ function CompleteToggle({
   );
 }
 
-/** Where the task lives: its parent's title, then its project (or Inbox) with the project's colour. */
-function RowContext({ task, catalog, parentTitle }: Pick<TaskRowProps, 'task' | 'catalog' | 'parentTitle'>) {
+/**
+ * Where the task lives: its parent's title, then its project (or Inbox) with the project's colour, which its own page
+ * leaves out.
+ */
+function RowContext({
+  task,
+  catalog,
+  place,
+  parentTitle,
+}: Pick<TaskRowProps, 'task' | 'catalog' | 'place' | 'parentTitle'>) {
   const project = catalog.projects.find((item) => item.id === task.projectId);
+  const named = namesProject(task.projectId, place);
+  if (!named && !parentTitle) return null;
   return (
     <span className="task-context">
       {parentTitle && (
         <span title={`Parent: ${parentTitle}`}>
           <span className="task-context-name">{parentTitle}</span>
-          <ChevronRight size={11} />
+          {named && <ChevronRight size={11} />}
         </span>
       )}
-      <span title={project?.title || 'Inbox'}>
-        <span className="task-context-name">{project?.title || 'Inbox'}</span>
-        <span className="project-dot" style={{ background: project?.color || '#9a9a92' }} />
-      </span>
+      {named && (
+        <span title={project?.title || 'Inbox'}>
+          <span className="task-context-name">{project?.title || 'Inbox'}</span>
+          <span className="project-dot" style={{ background: project?.color || '#9a9a92' }} />
+        </span>
+      )}
     </span>
   );
 }
@@ -206,7 +225,13 @@ function RowMenu({
         <MoreHorizontal size={17} />
       </Menu.Trigger>
       <Menu.Portal>
-        <Menu.Positioner align="end" sideOffset={5} className="task-menu-positioner">
+        {/* The menu is tall: beside a row with too little room below, it moves up over the button instead of being cut. */}
+        <Menu.Positioner
+          align="end"
+          sideOffset={5}
+          collisionAvoidance={{ side: 'shift', align: 'shift' }}
+          className="task-menu-positioner"
+        >
           <Menu.Popup className="task-menu-popup" aria-label={`Actions for ${task.title}`}>
             <TaskMenuItems {...menuProps} actions={actions} />
           </Menu.Popup>
@@ -236,7 +261,7 @@ function TaskDeleteDialog({ task, deletion }: { task: Task; deletion: ReturnType
       onKeep={cancel}
       onRemove={() => void remove()}
     >
-      “{task.title}”{step ? ' will be deleted.' : ' and its subtasks will be deleted.'}
+      “{task.title}”{task.childCount > 0 ? ' and its subtasks will be deleted.' : ' will be deleted.'}
     </ConfirmCard>
   );
 }
@@ -313,12 +338,13 @@ function TaskOpenButton({
   task,
   catalog,
   today,
+  place,
   nested,
   selecting,
   opener,
   onSelect,
   onOpen,
-}: Pick<TaskRowProps, 'task' | 'catalog' | 'today' | 'onSelect' | 'onOpen'> & {
+}: Pick<TaskRowProps, 'task' | 'catalog' | 'today' | 'place' | 'onSelect' | 'onOpen'> & {
   nested: boolean;
   selecting: boolean;
   opener: RefObject<HTMLButtonElement | null>;
@@ -335,7 +361,7 @@ function TaskOpenButton({
     >
       <span className="task-title">{task.title}</span>
       {task.descriptionPreview && !nested && <span className="task-description">{task.descriptionPreview}</span>}
-      <TaskMetadata task={task} catalog={catalog} today={today} />
+      <TaskMetadata task={task} catalog={catalog} today={today} place={place} />
     </button>
   );
 }
@@ -361,7 +387,7 @@ function QuickEditBranch({
       <TaskQuickEdit
         task={task}
         catalog={catalog}
-        onSave={(draft, original) => actions.saveTask(draft, original)}
+        onSave={(draft, original, planning) => actions.saveTask(draft, original, undefined, planning)}
         onClose={onClose}
         onOpenDetails={onOpenDetails}
       />
@@ -460,6 +486,7 @@ export function TaskRow({
   task,
   catalog,
   today,
+  place,
   parentTitle,
   busyIds,
   selected,
@@ -526,13 +553,14 @@ export function TaskRow({
         task={task}
         catalog={catalog}
         today={today}
+        place={place}
         nested={nested}
         selecting={selecting}
         opener={opener}
         onSelect={onSelect}
         onOpen={onOpen}
       />
-      {!nested && <RowContext task={task} catalog={catalog} parentTitle={parentTitle} />}
+      {!nested && <RowContext task={task} catalog={catalog} place={place} parentTitle={parentTitle} />}
       <RowMenus
         task={task}
         catalog={catalog}

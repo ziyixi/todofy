@@ -180,7 +180,8 @@ func (e *Engine) AdvanceFlushedSeq(expectedBase string, newSeq int64) (bool, err
 	return true, nil
 }
 
-// ApplyDeltaRows replays delta operations during empty-disk restore and returns the highest dirty_seq seen.
+// ApplyDeltaRows replays delta operations during empty-disk restore and returns the highest dirty_seq seen. The
+// changelog counter follows, so the next write is numbered after every restored operation and not before flushed_seq.
 func (e *Engine) ApplyDeltaRows(operations []DeltaOp) (int64, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -204,10 +205,25 @@ func (e *Engine) ApplyDeltaRows(operations []DeltaOp) (int64, error) {
 	if _, err := tx.Exec("INSERT OR REPLACE INTO kv_meta(k, v) VALUES ('dirty_seq', ?)", strconv.FormatInt(maxSeq, 10)); err != nil {
 		return 0, err
 	}
+	if err := raiseChangelogCounterTx(tx, maxSeq); err != nil {
+		return 0, err
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
 	return maxSeq, nil
+}
+
+func raiseChangelogCounterTx(tx *sql.Tx, seq int64) error {
+	res, err := tx.Exec("UPDATE sqlite_sequence SET seq = max(seq, ?) WHERE name = 'kv_changelog'", seq)
+	if err != nil {
+		return err
+	}
+	if changed, err := res.RowsAffected(); err != nil || changed > 0 {
+		return err
+	}
+	_, err = tx.Exec("INSERT INTO sqlite_sequence(name, seq) VALUES ('kv_changelog', ?)", seq)
+	return err
 }
 
 func applyOneDeltaOpTx(tx *sql.Tx, item DeltaOp) error {

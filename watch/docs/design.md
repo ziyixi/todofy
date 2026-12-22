@@ -59,7 +59,7 @@ browser ──Access──▶ Worker "watch" (fetch)
   (thresholds, a share of change, a label), `availability` (JSON-LD only).
 - `stability`: the confirmation fetch (HTML only, 15 to 120 minutes, default 15) or `skip_confirmation`.
 - `check_interval_minutes`, `fetcher` (HTTP or BROWSER), `notify_policy` (DIGEST, URGENT, or NONE; the UI saves a
-  new watch as NONE, so its changes stay in the change inbox and Duet's morning brief unless the owner ticks the
+  new watch as NONE, so its changes stay in the change inbox and the assistant's morning brief unless the owner ticks the
   Tasks digest or urgent),
   `request_locale` (the Accept-Language, default `zh-CN,zh;q=0.9,en;q=0.8`: the object runs in one place, so the
   page's language must not depend on it), `ai` (refused when enabled), `fetch_policy`, `shadow_mode`.
@@ -377,8 +377,8 @@ or Dots acceptance result. Current acceptance runs the complete Bazel facade. Or
 
 `web/`: plain DOM and TypeScript (no framework), Chinese, mobile first, light and dark from the system (the shared
 `@ziyixi/ui-tokens`), no external font, script or image, and nothing but its own API through the shared typed client.
-The header is the shared app bar (`@ziyixi/ui-shell`): the app switcher, the tabs 变化, 监视 and 运行, and 添加 as the
-page's action on the right.
+The header is the 阅读 suite's bar (`@ziyixi/ui-shell`): under its 网页监视 tab the pages 变化, 监视 and 运行, and 添加 as
+the page's action on the right.
 
 - `/`: the inbox of new changes across watches (已读 acknowledges) and the suppressed drawer: each suppressed change
   with its reason and "忽略这一行" per line, which adds the line to the watch's ignored lines (dropped from both sides

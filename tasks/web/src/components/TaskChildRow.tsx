@@ -3,6 +3,7 @@ import { CalendarDays, Check, Circle, Flag, GripVertical, Repeat2, Trash2 } from
 import type { Task } from '../api';
 import { dateLabel } from '../dates';
 import { minutesLabel } from '../ui-spec';
+import { PlanTodayButton } from './PlanTodayButton';
 import { TaskRowDropZones, useTaskDrag } from './TaskDrag';
 
 export function TaskChildRow({
@@ -12,6 +13,7 @@ export function TaskChildRow({
   today,
   onOpen,
   onComplete,
+  onDoToday,
   onDelete,
   confirmation,
 }: {
@@ -21,6 +23,7 @@ export function TaskChildRow({
   today: string;
   onOpen: () => void;
   onComplete: () => void;
+  onDoToday: () => void;
   onDelete: () => void;
   confirmation: ReactNode;
 }) {
@@ -79,6 +82,10 @@ export function TaskChildRow({
         )}
       </button>
       {child.durationMinutes > 0 && <span className="child-estimate">{minutesLabel(child.durationMinutes)}</span>}
+      {/* ui: task.details/children.today */}
+      {child.kind === 'step' && !child.completed && (
+        <PlanTodayButton className="child-today" title={child.title} disabled={busy} onClick={onDoToday} />
+      )}
       <button
         type="button"
         className="icon-button child-delete"

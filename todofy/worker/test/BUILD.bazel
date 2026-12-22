@@ -75,6 +75,20 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "report-items_test",
+    config = "//todofy/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "todofy/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":report-items.test.ts"],
+    deps = [
+        "//proto/todofy/report/v1:ts",
+        "//todofy/worker/src/core:lib",
+    ],
+)
+
+proto_vitest_test(
     name = "op-catalog-declared_test",
     config = "//todofy/worker:test_config",
     data = COMMON_TEST_DATA + [
@@ -143,6 +157,7 @@ test_suite(
         ":mail-events-contract_test",
         ":op-catalog-declared_test",
         ":ops-golden_test",
+        ":report-items_test",
         ":retention-contract_test",
         ":schema-sql_test",
     ],

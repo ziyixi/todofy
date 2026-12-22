@@ -272,6 +272,42 @@ class PrivateTestSummaryTests(unittest.TestCase):
             ),
         )
 
+    def test_attempts_near_their_timeout_are_listed_by_hash(self):
+        def completed(name, timeout):
+            identity = {"targetCompleted": {"label": CANONICAL + name, "configuration": {"id": "synthetic"}}}
+            return {"id": identity, "completed": {"success": True, "testTimeout": timeout}}
+
+        def attempt(name, duration, number=1, **body):
+            event = result_event(CANONICAL + name, number, "PASSED")
+            event["testResult"].update({"testAttemptDuration": duration, **body})
+            return event
+
+        bep = lines(
+            completed("near_test", "300s"),
+            attempt("near_test", "120s"),
+            attempt("near_test", "284.4s", 2),
+            completed("edge_test", "60s"),
+            attempt("edge_test", "54s"),
+            # Two shards of one test each have the whole timeout: their sum does not count.
+            completed("shards_test", "60s"),
+            attempt("shards_test", "50s"),
+            attempt("shards_test", "51s"),
+            completed("cached_test", "60s"),
+            attempt("cached_test", "59s", cachedLocally=True),
+            attempt("unknown_test", "59s"),
+        )
+        names = ("near_test", "edge_test", "shards_test", "cached_test", "unknown_test")
+        status, output = self.run_summary(bep, [SELECTED + name for name in names])
+        self.assertEqual(status, 0)
+        self.assertEqual(
+            [line for line in output.splitlines() if line.startswith("PRIVATE_TEST_NEAR_TIMEOUT")],
+            [
+                f"PRIVATE_TEST_NEAR_TIMEOUT {expected_hash('near_test')} 95% 284/300 s",
+                f"PRIVATE_TEST_NEAR_TIMEOUT {expected_hash('edge_test')} 90% 54/60 s",
+            ],
+        )
+        self.assertNotIn("synthetic/alpha", output)
+
     def test_salted_hashes_and_duration_attribution(self):
         salt_hex = "ab" * 32
         salt_bytes = bytes.fromhex(salt_hex)
