@@ -62,4 +62,6 @@ export function lay(leaf: Leaf, language: string, set: Setting, geo: Geometry): 
   fit(leaf.text, geo);
   const end = leaf.text.querySelector('.end');
   leaf.pages = end === null ? 1 : Math.max(1, pageOf(end.getBoundingClientRect(), leaf.text, geo) + 1);
+  leaf.sheet.style.setProperty('--across', String(geo.upright ? 1 : leaf.pages));
+  leaf.sheet.style.setProperty('--down', String(geo.upright ? leaf.pages : 1));
 }

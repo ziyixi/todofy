@@ -1,0 +1,145 @@
+"""Where a figure or a formula stands on a scanned page: the model says about where, and the ink there says the rest."""
+
+from dataclasses import dataclass
+
+import pymupdf
+from PIL import Image
+
+from books_convert.model import Box
+
+# A page is looked at this many pixels across; the measures below are pixels of it.
+_ACROSS = 500
+# How far from the model's box a piece may go on, as a share of the page's height.
+_REACH = 0.05
+# Ink this near is one piece: the parts of a figure, or of a formula from top to bottom.
+_CLOSE = 3
+# The words of a line stand nearer to each other than this, two columns do not.
+_WORDS = 12
+# A line that begins this far to the left of a formula is running text.
+_INDENT = 15
+# About as wide is a letter of the body type.
+_LETTER = 5.0
+
+
+@dataclass(slots=True, frozen=True)
+class _Line:
+    """Rows of a page with ink in each, and how far to both sides that ink goes on."""
+
+    top: int
+    low: int
+    left: int
+    right: int
+
+    def share(self, top: int, low: int) -> float:
+        """How much of its height lies between two rows."""
+        return max(0, min(self.low, low) - max(self.top, top)) / (self.low - self.top)
+
+
+class Ink:
+    """What is dark on a page."""
+
+    def __init__(self, page: pymupdf.Page) -> None:
+        self._zoom = _ACROSS / max(page.rect.width, 1)
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(self._zoom, self._zoom), colorspace=pymupdf.csGRAY, alpha=False)
+        drawn = Image.frombytes("L", (pix.width, pix.height), pix.samples)
+        # Old paper is no white: ink is what is clearly darker than the lighter part of the page.
+        paper = sorted(drawn.resize((40, 40)).tobytes())[1200]
+        self._dark = drawn.point(lambda v: 255 if v < paper - 40 else 0)
+
+    def _runs(self, area: tuple[int, int, int, int], gap: int, *, down: bool) -> list[tuple[int, int]]:
+        """The rows, or the columns, of an area with ink in them, from and to; fewer than `gap` clear ones between two
+        runs do not part them."""
+        left, top, right, low = area
+        start, size, across = (top, (1, low - top), right - left) if down else (left, (right - left, 1), low - top)
+        if min(*size, across) < 1:
+            return []
+        runs: list[tuple[int, int]] = []
+        for at, share in enumerate(self._dark.crop(area).resize(size, Image.Resampling.BOX).tobytes(), start):
+            # A single dark pixel is dust.
+            if share * across < 1.5 * 255:
+                continue
+            if runs and at - runs[-1][1] < gap:
+                runs[-1] = (runs[-1][0], at + 1)
+            else:
+                runs.append((at, at + 1))
+        return runs
+
+    def _spot(self, box: Box) -> tuple[int, int, int, int] | None:
+        """The model's box in pixels; None for one with nothing in it."""
+        ends = (self._dark.width, self._dark.height) * 2
+        x0, y0, x1, y1 = (min(max(round(v * self._zoom), 0), end) for v, end in zip(box, ends, strict=True))
+        return (x0, y0, x1, y1) if x1 - x0 > 1 and y1 - y0 > 1 else None
+
+    def _lines(self, spot: tuple[int, int, int, int], near: int) -> list[_Line]:
+        """The lines that stand in the box's columns, in it and a little over and under it."""
+        x0, y0, x1, y1 = spot
+        reach = round(_REACH * self._dark.height)
+        rows = self._runs((x0, max(0, y0 - reach), x1, min(self._dark.height, y1 + reach)), 1, down=True)
+        lines = []
+        for top, low in rows:
+            runs = self._runs((0, top, self._dark.width, low), near, down=False)
+            met = [run for run in runs if run[0] < x1 and run[1] > x0] or [(x0, x1)]
+            lines.append(_Line(top, low, met[0][0], met[-1][1]))
+        return lines
+
+    def _around(self, lines: list[_Line]) -> Box:
+        """The box around some lines, with a little air for what the rounding took."""
+        left, right = min(line.left for line in lines) - 2, max(line.right for line in lines) + 2
+        return (
+            left / self._zoom,
+            (lines[0].top - 2) / self._zoom,
+            right / self._zoom,
+            (lines[-1].low + 2) / self._zoom,
+        )
+
+    def figure(self, box: Box) -> Box:
+        """A figure whole: every part of it that the box touches, and nothing of a line that it only grazes."""
+        spot = self._spot(box)
+        lines = self._lines(spot, _CLOSE) if spot else []
+        inside = [n for n, line in enumerate(lines) if spot and line.share(spot[1], spot[3]) >= 0.25]
+        if not inside:
+            return box
+        first, last = inside[0], inside[-1]
+        while first and lines[first].top - lines[first - 1].low < _CLOSE:
+            first -= 1
+        while last + 1 < len(lines) and lines[last + 1].top - lines[last].low < _CLOSE:
+            last += 1
+        return self._around(lines[first : last + 1])
+
+    def formula(self, box: Box) -> tuple[Box, float]:
+        """A formula without the running text over and under it, and about how many letters stand in its lines."""
+        spot = self._spot(box)
+        lines = self._lines(spot, _WORDS) if spot else []
+        if spot is None or not (inside := [line for line in lines if line.share(spot[1], spot[3]) >= 0.5]):
+            return box, 0
+        # Its middle is the highest of the lines that go on least to the left of the box.
+        most = max(line.left for line in inside)
+        middle = max(
+            (line for line in inside if line.left >= min(most, spot[0]) - _INDENT), key=lambda x: x.low - x.top
+        )
+        edge = min(spot[0], middle.left) - _INDENT
+        kept = [middle]
+        for beside in (lines[: lines.index(middle)][::-1], lines[lines.index(middle) + 1 :]):
+            for line in beside:
+                gap = max(line.top, kept[-1].top) - min(line.low, kept[-1].low)
+                if line.left < edge or not (line in inside or (gap < _CLOSE and line.share(spot[1], spot[3]) > 0)):
+                    break
+                kept.append(line)
+            kept.sort(key=lambda x: x.top)
+        if kept[-1].low - kept[0].top < 0.3 * (spot[3] - spot[1]):
+            # It stands within a line of text.
+            kept = inside
+        return self._around(kept), self._letters(kept)
+
+    def _letters(self, lines: list[_Line]) -> float:
+        """About how many letters of the body type the lines have room for."""
+        room, low = 0, 0
+        left = right = 0
+        for line in lines:
+            if line.top - low < _CLOSE and low:
+                left, right = min(left, line.left), max(right, line.right)
+            else:
+                room += right - left
+                left, right = line.left, line.right
+            low = line.low
+        return (room + right - left) / _LETTER
