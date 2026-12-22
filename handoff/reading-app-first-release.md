@@ -4,14 +4,12 @@ Branch: none
 Status: follow-up
 Updated: 2026-12-22
 Area: books, books-convert, platform, storage, dashboard
-Check: owner: none; an agent records the login application and the namespace, and adds a real book
+Check: owner: none; an agent adds a real book and reads it on two devices
 
 ## Remaining
 
-1. The buckets, the owner's login application and the converter's are made and recorded; the service is in Flux.
-2. After the first release, record the namespace of `BooksState` in `config/resources.toml` from the release receipt, as
-   the money app did, and take `books` out of `FIRST_DEPLOY_PENDING` in `tools/service-catalog/inventory.py`.
-3. Add a real book on the live page, read it on a phone and a computer, and find a mark of the one on the other.
+1. Add a real book on the live page, read it on a phone and a computer, and find a mark of the one on the other. The
+   buckets, the logins and the namespace are recorded, and the converter is in Flux.
 
 ## After release
 
