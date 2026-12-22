@@ -8,7 +8,6 @@
   --accent: var(--pc-accent);
   --accent-soft: var(--pc-accent-bg);
   --danger: var(--pc-danger);
-  --warn: var(--pc-warn);
   --code-bg: var(--pc-surface-2);
   font-family: var(--pc-font-sans);
   line-height: 1.5;
@@ -79,11 +78,6 @@ button {
 button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
-}
-.pagination button {
-  width: 32px;
-  min-height: 30px;
-  padding: 5px;
 }
 button:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
@@ -170,9 +164,6 @@ code {
 }
 .small {
   font-size: 0.78rem;
-}
-.wrap {
-  overflow-wrap: anywhere;
 }
 .danger-text {
   color: var(--danger);
@@ -368,24 +359,8 @@ code {
 .state-succeeded {
   color: var(--accent);
 }
-.state-failed,
-.state-interrupted {
+.state-failed {
   color: var(--danger);
-}
-.state-running {
-  color: var(--warn);
-}
-.pagination {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  border-top: 1px solid var(--border);
-  padding-top: 13px;
-  margin-top: 5px;
-}
-.pagination > div {
-  display: flex;
-  gap: 6px;
 }
 .facts {
   display: grid;

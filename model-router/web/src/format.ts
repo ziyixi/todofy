@@ -1,4 +1,4 @@
-import type { Generation, Model, Usage } from '@ziyixi/proto/modelrouter/inference/v1/inference_wire';
+import type { Model, Usage } from '@ziyixi/proto/modelrouter/inference/v1/inference_wire';
 
 const numberFormat = new Intl.NumberFormat('zh-CN');
 const timeFormat = new Intl.DateTimeFormat('zh-CN', {
@@ -155,11 +155,6 @@ export function cost(usage: Usage | undefined): string {
   const subscription = usage?.billing_kind === 'subscription';
   if (usage?.estimated_cost_microusd === undefined) return subscription ? 'API 等价估算未提供' : '费用估算未提供';
   return `${money(usage.estimated_cost_microusd)} ${subscription ? 'API 等价（非账单）' : 'API 估算'}`;
-}
-
-export function totalTokens(generation: Generation | undefined): string {
-  if (!generation?.usage?.available) return '未提供';
-  return count((generation.usage.input_tokens ?? 0) + (generation.usage.output_tokens ?? 0));
 }
 
 export function prettyJson(text: string): string {
