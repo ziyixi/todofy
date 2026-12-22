@@ -17,25 +17,31 @@ Archived: 2026-12-22
 - `schedule_finish` is also on the owner's operations connection, the only one the brief's task uses.
 - `assistant.records.v1` and the `AssistantRecords` entrypoint for Home. Backup schema 10 (five new tables).
 - `croner` 11.2.0 reads the cron expressions.
+- Home reads both: `GetSchedulesView` and `GetAgreementsView` in its owner API
+  (`dashboard/worker/src/assistant-records.ts`), one call each over the binding `ASSISTANT_RECORDS`; nothing is kept in
+  HomeState (`dashboard/docs/design.md` §6.1).
+- Recall's test of a refused oversized upload no longer writes a body the Worker closes the connection on (EPIPE in CI).
 
 ## Remaining
 
-- Home's binding, its owner API and the two pages (定时任务, 约定) follow in the next pull request, after the new page frame
-  is on `main`: the entrypoint has to be live before Home binds it.
+- The pages 定时任务 and 约定 and the tile on Home's first page, after the new page frame is on `main`.
 - After the release: register the assistant's tasks with `schedule_sync`, and move the agreements in.
 - The brief's own instructions, in the private policy, still have to tell its task to call `schedule_finish`.
 
 ## Merge order
 
-This part first, then Home's.
+One release: the Deploy workflow releases Home after Personal MCP, whose entrypoint Home's binding names.
 
 ## Evidence
 
 - `//personal-mcp/worker:unit_tests`, `:runtime_tests`, `:lint`, `:typecheck_tests`; new tests `schedules`, `agreements`,
   `schedule-tools`, and one in workerd that records a round on one connection and reads it back as Home does.
+- `//dashboard/worker/test:assistant-records_test`, `:http_test`, `//dashboard/worker:lint`, `:types_typecheck_test`;
+  `//recall/worker/test:runtime_api_test` twenty times.
 - `//proto/tools:api_lint_test`, `:format_test`, `:lint_test`, `//proto:lint`.
 
 ## After release
 
 - `tools/list` on the main connection has the eight tools, and `schedule_list` answers an empty registry.
 - The next daily backup carries schema 10.
+- Home's Cloudflare refresh shows no drift, and `/api/v1/schedulesView` answers the registry.

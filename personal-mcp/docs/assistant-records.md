@@ -11,9 +11,9 @@ the run is rejected and nothing says so; a run that did start can end without it
 succeeded. So each task says here that it starts and that it is done, and the registry works out from the clock what
 is missing. Nothing has to be running to notice it, and a model is asked for two calls, never for the bookkeeping.
 
-Only the assistant's own scheduled tasks belong here. The scheduled runs of the owner's Claude projects, the GitHub
-workflows and the apps' crons are watched by Home and are never registered, started or made up from here, nor the
-other way round.
+Only the assistant's own scheduled tasks belong here. The scheduled runs of the owner's Claude project keep records of
+their own ([docs/scheduled-runs.md](../../docs/scheduled-runs.md)); the GitHub workflows and the apps' crons are watched
+by Home. None of them is registered, started or made up from here, nor the other way round.
 
 ## How a run goes
 
