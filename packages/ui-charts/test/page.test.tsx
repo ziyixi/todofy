@@ -146,6 +146,29 @@ describe('the rail', () => {
     expect(screen.getByRole('link', { name: '全部应用' })).toHaveAttribute('href', '#/apps');
     expect(screen.getByRole('button', { name: /应用/ })).toHaveTextContent('收件');
   });
+
+  it('shows the item it stands at when the list is longer than its room', () => {
+    // jsdom lays nothing out: a room of 100 px, items 29 px high one under the other.
+    const box = (name: string, get: (this: HTMLElement) => number) =>
+      vi.spyOn(HTMLElement.prototype, name as 'offsetTop', 'get').mockImplementation(get);
+    const place = (item: HTMLElement) => [...document.querySelectorAll('.pc-rail-item')].indexOf(item);
+    const spies = [
+      box('offsetHeight', () => 29),
+      box('offsetTop', function () {
+        return 29 * place(this);
+      }),
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(100),
+    ];
+    const items = Array.from({ length: 20 }, (_, index) => ({ id: `r${index}`, name: `第 ${index} 条`, href: '#' }));
+    const rail = (current: string) => <Rail label="规则" current={current} groups={[{ name: '规则', items }]} />;
+    const { rerender } = render(rail('r10'));
+    const list = screen.getByRole('navigation', { name: '规则' });
+    expect(list.scrollTop).toBe(10 * 29 + 14.5 - 50);
+    // One that can be seen already moves nothing.
+    rerender(rail('r9'));
+    expect(list.scrollTop).toBe(254.5);
+    for (const spy of spies) spy.mockRestore();
+  });
 });
 
 describe('React', () => {

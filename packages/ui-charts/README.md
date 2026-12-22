@@ -20,7 +20,7 @@ drawing in `useMemo`: another value repaints. Zoom and focus survive a repaint.
 
 | Drawing     | For                                                                                                                 |
 | ----------- | ------------------------------------------------------------------------------------------------------------------- |
-| `columns`   | amounts by day or hour, stacked, up or down, with a dashed limit                                                    |
+| `columns`   | amounts by day or hour, stacked, up or down, with a dashed limit; `figures` writes them, `cut` tames a huge one     |
 | `history`   | everything kept, and the part of it that is read: columns over a strip whose window is dragged like a stock chart's |
 | `timeline`  | lines (from zero, or from their lowest) over lanes of runs on one time axis; reading line, zoom                     |
 | `flow`      | where an amount went, column to column (a Sankey diagram)                                                           |
@@ -42,7 +42,7 @@ Requests, letters, deliveries, runs: whatever piles up is one page made of the s
    the text of a stretch, `rangeWords` its name.
 2. `history` shows how many over all the time kept. Dragging an edge of its window, or its middle, chooses the time;
    so does a press on a column. `onWindow` runs once, when the hand lets go. Give it `detail` (the hours of a day) when
-   the chosen time has finer parts.
+   the chosen time has finer parts, and `selected` when the page's detail is about one day of them.
 3. `Records` is one dense line for each: when, how it went, its name, what it was about, its kind, a small bar and up to
    four figures under each other, grouped by day. A line opens its `Detail`; one with its own page has an `href`.
 
@@ -51,6 +51,8 @@ One of many things (an app, a source) is chosen in a `Rail` beside its page (`.p
 ## Rules
 
 - **Say what is known.** `null` is "nothing recorded": a gap, a short dash or an empty cell, never a zero.
+- **A number can be read off.** One huge day must not flatten the others: with `cut`, a column at least ten times the rest
+  leaves the scale in a break with its number over it. `figures` writes every column's total where there is room.
 - **Hover names, a click opens.** Every mark has a tip; a mark with `pick` opens its detail. A finger taps for the same.
   A detail opens in one window (`Detail`, `openDetail`) with its own chart first; picking inside changes that window.
 - **One tab stop per chart.** The arrow keys walk its marks by row and column, Enter opens, Escape hides the tip. A

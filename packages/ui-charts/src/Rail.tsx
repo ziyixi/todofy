@@ -1,4 +1,5 @@
 import { Select } from '@ziyixi/ui-kit';
+import { useEffect, useRef } from 'react';
 import { StateMark } from './StateMark.tsx';
 import { STATE_WORDS, type State } from './words.ts';
 
@@ -34,6 +35,16 @@ const ALL = '';
  */
 export function Rail({ label, groups, current = ALL, all }: RailProps) {
   const items = groups.flatMap((group) => group.items);
+  const list = useRef<HTMLElement>(null);
+  // A page opened by a link from elsewhere: a long list shows where it stands.
+  useEffect(() => {
+    const nav = list.current;
+    const item = nav?.querySelector<HTMLElement>('[aria-current]');
+    if (!nav || !item) return;
+    const [top, bottom] = [item.offsetTop, item.offsetTop + item.offsetHeight];
+    if (top < nav.scrollTop || bottom > nav.scrollTop + nav.clientHeight)
+      nav.scrollTop = (top + bottom - nav.clientHeight) / 2;
+  }, [current]);
   const options = [
     ...(all === undefined ? [] : [{ value: ALL, label: all.name }]),
     ...items.map(({ id, name, state, text }) => ({
@@ -51,7 +62,7 @@ export function Rail({ label, groups, current = ALL, all }: RailProps) {
       <div className="pc-rail-field">
         <Select label={label} value={current} options={options} onChange={go} />
       </div>
-      <nav className="pc-rail" aria-label={label}>
+      <nav ref={list} className="pc-rail" aria-label={label}>
         {all !== undefined && (
           <a className="pc-rail-item" href={all.href} aria-current={current === ALL ? 'page' : undefined}>
             {all.name}
