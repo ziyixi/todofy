@@ -8,8 +8,8 @@
     },
     "dashboard": {
       "desired": "cd98ecf0cb715a589e23677808a45a9bba7d9b98",
-      "observed": "20c409b1147f6dd690be7ba3e3832042021521e9",
-      "state": "due"
+      "observed": "cd98ecf0cb715a589e23677808a45a9bba7d9b98",
+      "state": "converged"
     },
     "fleet": {
       "desired": "cd98ecf0cb715a589e23677808a45a9bba7d9b98",
@@ -71,7 +71,7 @@
     },
     "private": {
       "desired": "0e9cbe35fcd02b8706e7b438ca42912d19376218",
-      "observed": "86148d186e1e56bb699c9ef6e2f84c83ec222b01",
+      "observed": "cd98ecf0cb715a589e23677808a45a9bba7d9b98",
       "state": "due"
     },
     "recall": {
@@ -137,7 +137,7 @@
     "tree": "c7f7e008b341bac8c09e33a050eeda90752915cc"
   },
   "holds": [],
-  "run": 51014511901,
+  "run": 51016448284,
   "units": {
     "codex-gateway": {
       "image": "ghcr.io/ziyixi/todofy-codex-gateway@sha256:c46d1d1c2438f5ee0442ed0244c23e0fa167d500c5cb8e074e7e17c572bfc6a5",
