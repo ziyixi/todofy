@@ -5,10 +5,12 @@ unittest_test(
     name = "test_drill",
     srcs = ["test_drill.py"],
     data = [
+        "//config:cloud.toml",
+        "//newsletter/src/newsletter:bootstrap_inputs",
         "//packages/py-jobkit:jobkit.py",
+        "//platform:apparmor_profile",
         "//platform:manifests",
         "//platform/src/personal_cloud:python_sources",
-        "//tools:repository_test_data",
         "//tools/bazel/python:test_cli_bin",
         "//tools/cloud-config:python_sources",
         "//tools/vps-bootstrap:python_sources",

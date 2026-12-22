@@ -16,11 +16,12 @@ config = "dashboard/wrangler.toml"
 # OPS_FIX_GRANT_PUBLIC_KEY).
 personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES", "CF_ANALYTICS_TOKEN", "GITHUB_ACTIONS_TOKEN",
   "OPS_FIX_GRANT_KEY"]
-# The ops policy's parts (worker/src/ops-policy.ts OPS_POLICY_CHUNK_NAMES) and the private registration's
-# (worker/src/private-catalog.ts PRIVATE_CATALOG_CHUNK_NAMES): Cloudflare caps each variable at 5 KB.
+# PRIVATE_CATALOG*: the private registration's parts (worker/src/private-catalog.ts PRIVATE_CATALOG_CHUNK_NAMES):
+# Cloudflare caps each variable at 5 KB.
 # PLATFORM_OPS_*: worker/src/platform-ops-client.ts's operations bearer and Home's service token (infra/platform.tf).
-# ALERT_MAIL_*: the retired fallback mail's (docs/design.md §5.6). Nothing reads or sets them; the next release deletes
-# them from the Worker (.github/actions/release-dashboard), then their names and that step go.
+# ALERT_MAIL_*, OPS_POLICY_*: retired, the fallback mail's (docs/design.md §5.6) and those of the ops policy, which Home
+# reads from its D1 (§13). Nothing reads or sets them; the next release deletes them from the Worker
+# (.github/actions/release-dashboard), then their names and that step go.
 manual_secrets = [
   "OPS_POLICY_00", "OPS_POLICY_01", "OPS_POLICY_02", "OPS_POLICY_03", "OPS_POLICY_04",
   "OPS_POLICY_05", "OPS_POLICY_06", "OPS_POLICY_07", "OPS_POLICY_08", "OPS_POLICY_09",
@@ -32,9 +33,8 @@ manual_secrets = [
   "PLATFORM_OPS_TOKEN", "PLATFORM_OPS_ACCESS_CLIENT_ID", "PLATFORM_OPS_ACCESS_CLIENT_SECRET",
   "ALERT_MAIL_API_KEY", "ALERT_MAIL_FROM",
 ]
-# The ops policy's and the private registration's parts: every Home release writes them again from the selected private
-# source (deploy/ops-policy.mjs, deploy/private-catalog.mjs), so a rebuild needs no vaulted copy. The retired mail's two
-# need none either.
+# The private registration's parts: every Home release writes them again from the selected private source
+# (deploy/private-catalog.mjs), so a rebuild needs no vaulted copy; nor of the retired ones.
 release_secrets = [
   "OPS_POLICY_00", "OPS_POLICY_01", "OPS_POLICY_02", "OPS_POLICY_03", "OPS_POLICY_04",
   "OPS_POLICY_05", "OPS_POLICY_06", "OPS_POLICY_07", "OPS_POLICY_08", "OPS_POLICY_09",
@@ -89,6 +89,251 @@ worker = "home"
 name = "Home"
 paths = [""]
 session = "24h"
+
+# What the Worker calls, with the longest it waits for an answer (docs/service-kit.md "Dependencies"); worker/src keeps
+# the same limits and faults/ holds each of them silent, slow and wrong. First each app's own state, on every round: the
+# ops_v1 entries' bindings, generated (tools/service-catalog/catalog.py) with those of wrangler.toml.
+# BEGIN service-catalog ops-dependencies
+[[dependencies]]
+id = "mail_hero"
+app = "mail-hero"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "MAIL_HERO"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "todofy"
+app = "todofy"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "TODOFY"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "links"
+app = "links"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "LINKS"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "watch"
+app = "watch"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "WATCH"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "notion_publish"
+app = "website"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "NOTION_PUBLISH"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "newsletter"
+app = "fleet"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "NEWSLETTER"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "fleet"
+app = "fleet"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "FLEET"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "mailsort"
+app = "mailsort"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "MAILSORT"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "recall"
+app = "recall"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "RECALL"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "tasks"
+app = "tasks"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "TASKS"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "personal_mcp"
+app = "personal-mcp"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "PERSONAL_MCP"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "codex_gateway"
+app = "fleet"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "CODEX_GATEWAY"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "model_router"
+app = "model-router"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "MODEL_ROUTER"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "newsletter_console"
+app = "newsletter-console"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "NEWSLETTER_CONSOLE"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "storage"
+app = "storage"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "STORAGE"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "ui"
+app = "ui"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "UI"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "money"
+app = "money"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "MONEY"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "traces"
+app = "traces"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "TRACES_OPS"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+# END service-catalog ops-dependencies
+
+# The website relay's sync, for its evidence and the owner's sync requests.
+[[dependencies]]
+id = "website_sync"
+app = "website"
+service = "website.sync.v1.WebsiteSyncService"
+via = "binding"
+name = "WEBSITE_SYNC"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+# Only the pages 定时任务 and 约定 read it, never a round.
+[[dependencies]]
+id = "assistant_records"
+app = "personal-mcp"
+service = "assistant.records.v1.AssistantRecordsService"
+via = "binding"
+name = "ASSISTANT_RECORDS"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+# Only the page 请求 reads it, never a round. The first call for an archived day brings that day back.
+[[dependencies]]
+id = "trace_store"
+app = "traces"
+service = "traces.query.v1.TracesQueryService"
+via = "binding"
+name = "TRACES"
+attempt_ms = 25000
+deadline_ms = 25000
+attempts = 1
+
+[[dependencies]]
+id = "backup_copies"
+app = "storage"
+via = "binding"
+name = "BACKUP_COPIES"
+attempt_ms = 120000
+deadline_ms = 120000
+attempts = 1
+
+# The deployment daemon's signed operations on the VPS, from the operation queue only.
+[[dependencies]]
+id = "platform_ops"
+app = "platform"
+service = "platform.ops.v1.OpsCommandService"
+via = "http"
+name = "PLATFORM_OPS_ORIGIN"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+# The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones. Not
+# `status`: Home reads the others' status, and its own is on its pages. Not `notifications`: it sends none.
+[plugins.backup]
+[plugins.login]
+[plugins.second_copy]
+[plugins.settings]
 
 # Home's own operations (docs/service-catalog.md "Operations"): its existing code paths, which its operation queue runs
 # from the Alarm (worker/src/op-queue.ts HOME_OPERATIONS, docs/design.md §15). No binding reaches them.
@@ -174,12 +419,12 @@ max_gb = 0.1
 [[platform.data]]
 name = "Home 备份"
 kind = "files"
-where = "r2:HOME_BACKUPS"
+where = "r2:BACKUPS"
 loss = "rebuildable"
 max_gb = 0.2
 
 [platform.backup]
-binding = "HOME_BACKUPS"
+binding = "BACKUPS"
 
 [platform.second_copy]
 namespace = "home-copies"

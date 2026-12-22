@@ -9,6 +9,7 @@ packages:
   - "packages/owner-client"
   - "packages/planning-ui"
   - "packages/query-kit"
+  - "packages/settings-kit"
   - "packages/task-dates"
   - "packages/ui-charts"
   - "packages/ui-dom"

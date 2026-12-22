@@ -3,7 +3,7 @@
 import { button, el, fill, kitButton, kitIcon, kitIconButton, textField, type Child } from '@ziyixi/ui-dom';
 import { conditionText, KIND_WORDS, type Condition } from './conditions.ts';
 import { crop } from './crop.ts';
-import { conditionFields, routineFields, type Routine } from './fields.ts';
+import { conditionFields, PaceNote, routineFields, type Routine } from './fields.ts';
 import { blockAt, type Shot } from './geometry.ts';
 import { howToPick, type Pin } from './glass.ts';
 import { kindsOf, moved, narrowed, unfinished, widened, type Pick } from './picks.ts';
@@ -22,7 +22,7 @@ export interface PanelOptions {
   readonly hints: { readonly title: string; readonly blocks: readonly number[] };
   readonly saveLabel: (count: number) => string;
   /** A block as it is first picked. */
-  readonly pickOf: (index: number) => Pick;
+  readonly pickOf: (index: number, taken: readonly string[]) => Pick;
   readonly onPicks: (pins: readonly Pin[]) => void;
   /** Brings a block into view on the page. */
   readonly onShow: (index: number) => void;
@@ -50,6 +50,7 @@ export class PickPanel {
     role: 'group',
     'aria-label': '选中的块',
   });
+  private readonly note = new PaceNote();
   private readonly save = kitButton('', () => this.press(), { kind: 'primary', class: 'pick-save' });
   private picks: readonly Pick[];
   private routine: Routine;
@@ -63,8 +64,9 @@ export class PickPanel {
     this.open = this.picks.length - 1;
     const routine = routineFields(this.routine, (next) => {
       this.routine = next;
+      this.pace();
     });
-    const foot = el('div', { class: 'pick-foot' }, routine, this.save);
+    const foot = el('div', { class: 'pick-foot' }, routine, this.note.element, this.save);
     this.element = el('aside', { class: 'pick-panel', 'aria-label': '要盯的' }, this.list, foot);
     this.draw(this.open);
   }
@@ -74,12 +76,13 @@ export class PickPanel {
     const { shot, single, say, pickOf } = this.options;
     const known = this.picks.findIndex((pick) => pick.index === index);
     const [first] = this.picks;
+    const names = this.picks.map(({ name }) => name);
     if (known < 0 && !single && this.picks.length >= PICKS_MAX) {
       say(`一次最多选 ${String(PICKS_MAX)} 块，先存下这些`);
       return null;
     }
     if (known < 0)
-      this.picks = single && first !== undefined ? [moved(shot, first, index)] : [...this.picks, pickOf(index)];
+      this.picks = single && first !== undefined ? [moved(shot, first, index)] : [...this.picks, pickOf(index, names)];
     this.draw(known < 0 ? this.picks.length - 1 : known);
     const card = this.list.querySelector<HTMLElement>('.pick-card');
     card?.scrollIntoView({ block: 'nearest' });
@@ -116,7 +119,15 @@ export class PickPanel {
     this.pin();
   }
 
+  private pace(): void {
+    this.note.show(
+      this.routine,
+      this.picks.map(({ condition }) => condition.kind),
+    );
+  }
+
   private pin(): void {
+    this.pace();
     this.options.onPicks(this.picks.map(({ index, condition }) => ({ index, kind: condition.kind })));
   }
 

@@ -38,6 +38,7 @@ import { canaryCodeLabel, counterInfo, counterValue, isKnownCounter, reasonLabel
 import {
   activityLabel,
   CLOSE_REASONS,
+  failedJobs,
   INCIDENTS,
   ITEM_FILTERS,
   ITEM_STATE,
@@ -254,12 +255,15 @@ function ItemDetail({ reg, id, now }: { reg: Reg; id: string; now: Date }) {
   }
   const item = query.data;
   const state = ITEM_STATE[item.state];
+  // One item holds every failed job of an app: the title says which fail now.
+  const jobs = failedJobs(item.code, item.evidence.metrics).map((job) => job.name);
   return (
     <article className="view" aria-labelledby="item-title">
       {back}
       <header className="stack">
         <h1 id="item-title" className="wrap">
           {id} · {nameOf(reg, item.app)} · {reasonLabel(item.code)}
+          {jobs.length > 0 ? `：${jobs.join('、')}` : null}
         </h1>
         {/* One mark, the item's state; its severity and whether its condition holds are words beside it. */}
         <div className="cluster">
@@ -508,8 +512,12 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
   );
 }
 
-/** The evidence times with a Chinese name (a condition's `since`: items/project.ts evidenceOf; its `recovered`). */
-const TIME_LABELS: Readonly<Record<string, string>> = { since: '开始于', recovered: '恢复于' };
+/** The evidence times with a Chinese name (items/project.ts: a condition's `since`, `joined` and `recovered`). */
+const TIME_LABELS: Readonly<Record<string, string>> = {
+  since: '开始于',
+  joined: '新任务失败于',
+  recovered: '恢复于',
+};
 
 function Evidence({ item, now }: { item: OpsItem; now: Date }) {
   const { codes, metrics, times, ids } = item.evidence;
@@ -518,7 +526,9 @@ function Evidence({ item, now }: { item: OpsItem; now: Date }) {
   // A reason the same as the signal itself says nothing more.
   const reasons = [...codes.filter((code) => code !== item.code).map(reasonLabel), ...skipped.map(canaryCodeLabel)];
   // A metric, time or id without a Chinese name is never a row of its own: its key and value go under 原始计数.
-  const metricRows = Object.entries(metrics).filter(([name]) => !skipped.includes(name));
+  const jobs = failedJobs(item.code, metrics);
+  const named = new Set([...skipped, ...jobs.map((job) => job.metric)]);
+  const metricRows = Object.entries(metrics).filter(([name]) => !named.has(name));
   const raw = metricRows.filter(([name]) => !isKnownCounter(name));
   const rawTimes = Object.entries(times).filter(([name]) => !Object.hasOwn(TIME_LABELS, name));
   const rawIds = Object.entries(ids).filter(([name]) => !isKnownCounter(name));
@@ -538,6 +548,12 @@ function Evidence({ item, now }: { item: OpsItem; now: Date }) {
           <Time iso={item.last_seen} now={now} />
         </Fact>
         {reasons.length > 0 ? <Fact label="观察到的原因">{reasons.join('、')}</Fact> : null}
+        {jobs.map((job) => (
+          <Fact key={`j-${job.metric}`} label="失败的任务">
+            <code>{job.name}</code>
+            {job.why === null ? null : `：${job.why}`}
+          </Fact>
+        ))}
         {metricRows
           .filter(([name]) => isKnownCounter(name))
           .map(([name, value]) => (

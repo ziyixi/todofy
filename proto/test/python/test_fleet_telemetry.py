@@ -58,12 +58,12 @@ class FleetTelemetry(unittest.TestCase):
         jobs = {row["workload_key"]: row for row in report["workload_inventory"]["jobs"]}
         self.assertTrue(jobs["sample-restore"]["suspended"])
         self.assertNotIn("app", jobs["unowned-sync"])
-        # Deployments stay bounded at 16 as before; CronJobs have their own 24.
+        # Deployments stay bounded at 16 as before; CronJobs have their own 32, with what Flux delivers.
         report["workload_inventory"]["jobs"] = [
-            {**jobs["sample-backup"], "workload_key": f"job-{index:02d}"} for index in range(24)
+            {**jobs["sample-backup"], "workload_key": f"job-{index:02d}"} for index in range(32)
         ]
-        self.assertEqual(len(from_wire(HostReport, report, strict=True).message.workload_inventory.jobs), 24)
-        report["workload_inventory"]["jobs"].append({**jobs["sample-backup"], "workload_key": "job-24"})
+        self.assertEqual(len(from_wire(HostReport, report, strict=True).message.workload_inventory.jobs), 32)
+        report["workload_inventory"]["jobs"].append({**jobs["sample-backup"], "workload_key": "job-32"})
         with self.assertRaises(WireJsonError):
             from_wire(HostReport, report, strict=True)
 

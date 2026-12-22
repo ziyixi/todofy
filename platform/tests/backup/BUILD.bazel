@@ -1,6 +1,6 @@
 load("@rules_python//python:defs.bzl", "py_library")
 load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
-load("//tools/bazel/python:tests.bzl", "unittest_test")
+load("//tools/bazel/python:tests.bzl", "pytest_test")
 
 package(default_visibility = ["//platform:__subpackages__"])
 
@@ -10,71 +10,30 @@ py_library(
     imports = ["../.."],
 )
 
-unittest_test(
-    name = "backup_test_export_restore",
+pytest_test(
+    name = "tests",
     size = "small",
-    srcs = ["test_export_restore.py"],
+    srcs = [
+        "test_export_restore.py",
+        "test_recovery.py",
+        "test_upload_job.py",
+    ],
+    args = ["platform/tests/backup"],
+    config = "//platform:pyproject.toml",
     imports = [
         "..",
         "../..",
         "../../src",
     ],
-    modules = ["tests.backup.test_export_restore"],
     deps = [
         ":package",
-        "//platform/src/personal_cloud/backup:export",
-        "//platform/src/personal_cloud/backup:package",
-        "//platform/src/personal_cloud/backup:restore",
-    ],
-)
-
-unittest_test(
-    name = "backup_test_upload_job",
-    size = "small",
-    srcs = ["test_upload_job.py"],
-    imports = [
-        "..",
-        "../..",
-        "../../src",
-    ],
-    modules = ["tests.backup.test_upload_job"],
-    deps = [
-        ":package",
-        "//platform/src/personal_cloud/backup:export",
-        "//platform/src/personal_cloud/backup:job",
-        "//platform/src/personal_cloud/backup:package",
-        "//platform/src/personal_cloud/backup:upload",
         "//packages/py-jobkit:library",
-    ],
-)
-
-unittest_test(
-    name = "backup_test_recovery",
-    size = "small",
-    srcs = ["test_recovery.py"],
-    imports = [
-        "..",
-        "../..",
-        "../../src",
-    ],
-    modules = ["tests.backup.test_recovery"],
-    deps = [
-        ":package",
         "//platform/src/personal_cloud/backup:export",
         "//platform/src/personal_cloud/backup:job",
         "//platform/src/personal_cloud/backup:package",
         "//platform/src/personal_cloud/backup:recovery",
+        "//platform/src/personal_cloud/backup:restore",
         "//platform/src/personal_cloud/backup:upload",
-        "//packages/py-jobkit:library",
-    ],
-)
-
-test_suite(
-    name = "tests",
-    tests = [
-        ":backup_test_export_restore",
-        ":backup_test_recovery",
-        ":backup_test_upload_job",
     ],
 )
 

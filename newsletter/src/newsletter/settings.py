@@ -94,7 +94,6 @@ class Settings:
     monitor_token: str = dataclasses.field(default="", repr=False)
     # The deployment daemon's operations identity (ops_api.py); "" is off.
     ops_token: str = dataclasses.field(default="", repr=False)
-    bootstrap_drain_key: str = ""
     time_zone: str = "America/Los_Angeles"
     job_timeout_seconds: float = 900
     max_body_bytes: int = 1_048_576
@@ -160,7 +159,6 @@ class Settings:
             send_token=os.getenv("NEWSLETTER_SEND_TOKEN", ""),
             monitor_token=os.getenv("NEWSLETTER_MONITOR_TOKEN", ""),
             ops_token=os.getenv("NEWSLETTER_OPS_TOKEN", ""),
-            bootstrap_drain_key=os.getenv("NEWSLETTER_BOOTSTRAP_DRAIN_KEY", ""),
             time_zone=os.getenv("NEWSLETTER_TIME_ZONE", "America/Los_Angeles"),
             job_timeout_seconds=_number_env(
                 "NEWSLETTER_JOB_TIMEOUT_SECONDS", "900", float
@@ -352,11 +350,6 @@ class Settings:
         if self.mail_backend not in {"fake", "resend"}:
             raise ValueError("NEWSLETTER_MAIL must be fake or resend")
         tokens = [self.editor_token, self.send_token]
-        if self.bootstrap_drain_key and (
-            len(self.bootstrap_drain_key) > 128
-            or any(not 33 <= ord(c) <= 126 for c in self.bootstrap_drain_key)
-        ):
-            raise ValueError("Invalid bootstrap drain identity")
         if self.monitor_token:
             tokens.append(self.monitor_token)
         if self.ops_token:

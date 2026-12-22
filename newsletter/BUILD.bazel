@@ -26,16 +26,6 @@ filegroup(
 )
 
 filegroup(
-    name = "python_sources",
-    srcs = [
-        "//newsletter/scripts:python_sources",
-        "//newsletter/src/newsletter:python_sources",
-        "//newsletter/tests:python_sources",
-    ],
-    visibility = ["//newsletter/tests:__pkg__", "//tools:__pkg__"],
-)
-
-filegroup(
     name = "build_test_data",
     srcs = glob(
         [

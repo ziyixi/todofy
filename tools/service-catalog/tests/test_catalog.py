@@ -11,6 +11,7 @@ import re
 import shutil
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -935,6 +936,15 @@ guard = false
         root = self.operations_fixture(operations, test, f'type = "ops_v1"\nbinding = "DEMO"\nguard = {guard}')
         return load_bound(root, DEMO_BINDING)
 
+    def test_homes_dependencies_are_the_ops_bindings_with_the_worker_that_answers(self):
+        region = catalog.ops_dependencies_region(self.guarded("", guard="false"))
+        [declared] = tomllib.loads(region)["dependencies"]
+        self.assertEqual(
+            {key: declared[key] for key in ("app", "service", "via", "name")},
+            {"app": "demo", "service": "ops.v1.OpsService", "via": "binding", "name": "DEMO"},
+        )
+        self.assertLessEqual(declared["attempt_ms"], declared["deadline_ms"])
+
     def test_operations_are_normalized_onto_the_entry_home_calls(self):
         loaded = catalog.load_catalog(self.operations_fixture(self.OPERATION))
         self.assertEqual(
@@ -1298,7 +1308,7 @@ class CiJobsTests(unittest.TestCase):
         self.assertEqual(ci_jobs.release_input("required"), "${{ steps.preflight.outputs.required }}")
         self.assertEqual(ci_jobs.release_input("cf-api-token"), "${{ secrets.CF_DEPLOY_TOKEN }}")
         self.assertEqual(ci_jobs.release_input("demo-worker-secrets"), "${{ secrets.DEMO_WORKER_SECRETS }}")
-        self.assertEqual(ci_jobs.release_input("ops-policy-file"), "${{ runner.temp }}/ops-policy.json")
+        self.assertEqual(ci_jobs.release_input("private-catalog-file"), "${{ runner.temp }}/private-catalog.json")
 
     def test_a_release_action_must_take_required_and_lowercase_inputs(self):
         with tempfile.TemporaryDirectory() as directory:

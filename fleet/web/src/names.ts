@@ -15,11 +15,13 @@ const WORDS: Readonly<Record<string, string>> = {
   'config-sync': '配置同步',
   console: '控制台',
   daily: '每日运行',
+  delivery: '新版本送达',
   drill: '恢复演练',
   extract: '提取',
   flush: '落盘',
   gateway: '网关',
   ingest: '采集',
+  'k3s-delivery': 'k3s 升级送达',
   observer: '上报',
   pages: '网页',
   restore: '恢复',
@@ -95,6 +97,7 @@ const DAEMON_STATES: Readonly<Record<string, string>> = {
 };
 export const daemonWords = (state: string): string => DAEMON_STATES[state] ?? state;
 
+/** `host_arm`, `host_converge`, `release` and `runtime` codes are only in rows recorded before Flux released the services. */
 const CHANGES: Readonly<Record<string, string>> = {
   cluster_degraded: '集群有问题',
   cluster_unavailable: '集群连不上',

@@ -500,6 +500,9 @@ describe("the agent's verdicts and Home's own events", () => {
           reason: null,
         },
       });
+      // The plan stays for the same condition, and goes when another job failed: it was not about that one.
+      expect(judge(old, { kind: 'reopen', joined: false }, 'system', NOW)).not.toHaveProperty('changes.plan');
+      expect(judge(old, { kind: 'reopen', joined: true }, 'system', NOW)).toHaveProperty('changes.plan', null);
     }
   });
 });

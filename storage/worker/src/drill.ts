@@ -45,8 +45,10 @@ const DAY_MS = 86_400_000;
  */
 export const DRILL_INTERVAL_MS = 30 * DAY_MS;
 export const DRILL_RETRY_MS = DAY_MS;
-/** restore_drill_stale: no passed drill for this long (counted from the first drill state while there is none). */
+/** restore_drill_stale: no passed drill for this long (counted from the app's first drill while none has passed). */
 export const DRILL_STALE_MS = 35 * DAY_MS;
+/** A new app's drill waits this long for the first complete backup, as backup_stale does; then restore_drill_stale. */
+export const FIRST_BACKUP_MS = 3 * DAY_MS;
 /** The second copies a drill leaves out: the private application drills its own repository every month. */
 export const DRILL_EXCLUDED: ReadonlySet<string> = new Set(['private-backup']);
 /** Storage itself: its own backup's drill (restore.ts) counts as this app in drillOps. */
@@ -80,8 +82,11 @@ const KV_FAMILY = '__kv';
 const NEWEST_TRIES = 3;
 /** A part's table for a file a drill only checks (size and SHA-256), loading nothing: a snapshot's, or a shared one. */
 export const CHECK_ONLY = -1;
-/** Per-app counters stop past this many apps, so the status keeps within ops-v1's 32 counters. */
-const MAX_APP_COUNTERS = 12;
+/**
+ * Only this many apps get their own counter: with the status's 16 others (ops-status.ts) that is ops-v1's 32. Home reads
+ * each app's age as the proof that its drill runs, so a test keeps the deployed copies within it.
+ */
+export const MAX_APP_COUNTERS = 16;
 
 export type DrillReason =
   | 'no_backup'
@@ -134,6 +139,8 @@ export interface DrillResult {
   readonly at: number;
   readonly ok: boolean;
   readonly reason: DrillReason | null;
+  /** When the app was first drilled; absent from a result kept before this was recorded. */
+  readonly first_at?: number;
   /** The last passed drill, kept through failed ones. */
   readonly ok_at: number | null;
   /** The backup the last passed drill proved, kept through failed ones. */
@@ -148,7 +155,7 @@ export interface DrillResult {
   readonly build?: string | null;
 }
 export interface DrillState {
-  /** When drills began on this object: restore_drill_stale counts from here while an app has no passed drill. */
+  /** When drills began on this object: restore_drill_stale counts from here while an app has had no drill. */
   readonly since: number;
   job: DrillJob | null;
   apps: Record<string, DrillResult>;
@@ -562,6 +569,7 @@ function finished(
     at: now,
     ok: reason === null,
     reason,
+    first_at: previous?.first_at ?? previous?.at ?? now,
     ok_at: reason === null ? now : (previous?.ok_at ?? null),
     ok_backup: okBackup,
     backup,
@@ -786,74 +794,98 @@ export interface OwnDrill {
   readonly last_passed_at: number | null;
 }
 
-/** ops-v1 allows a signal 12 metrics: restore_drill_failed names its failed apps and their reasons within them. */
+/** ops-v1 allows a signal 12 metrics: the drills' warnings name their apps and reasons within them. */
 const SIGNAL_METRICS_MAX = 12;
 const METRIC_NAME = /^[a-z][a-z0-9_]{0,47}$/;
 
+/** An app a warning is about, and why when there is a reason to name. */
+interface Named {
+  readonly app: string;
+  readonly reason: string | null;
+}
+
 /**
- * restore_drill_failed's metrics: `apps` (how many failed), then `app_<app>` (1) for each failed app and
- * `reason_<reason>` (how many failed for it), hyphens as underscores, while ops-v1's 12 metrics last, so the item says
- * which drill failed and why without a look at the logs. `apps` still counts them all.
+ * A warning's metrics: `apps` (how many it is about), then `app_<app>` (1) for each and `reason_<reason>` (how many for
+ * it), hyphens as underscores, while ops-v1's 12 metrics last, so the item says which drill it is and why without a look
+ * at the logs. `apps` still counts them all.
  */
-function failedMetrics(failed: readonly { readonly app: string; readonly reason: string }[]): Record<string, number> {
-  const metrics: Record<string, number> = { apps: failed.length };
+function namedMetrics(named: readonly Named[]): Record<string, number> {
+  const metrics: Record<string, number> = { apps: named.length };
   const add = (name: string): void => {
     if (!METRIC_NAME.test(name)) return;
     if (Object.hasOwn(metrics, name)) metrics[name] = (metrics[name] ?? 0) + 1;
     else if (Object.keys(metrics).length < SIGNAL_METRICS_MAX) metrics[name] = 1;
   };
-  for (const { app } of failed) add(`app_${app.replace(/-/g, '_')}`);
-  for (const { reason } of failed) add(`reason_${reason.replace(/-/g, '_')}`);
+  for (const { app } of named) add(`app_${app.replace(/-/g, '_')}`);
+  for (const { reason } of named) if (reason !== null) add(`reason_${reason.replace(/-/g, '_')}`);
   return metrics;
+}
+
+/** Whether an app has had no backup to drill yet: a new app before its first one, or before that one's copy is here. */
+const awaitsFirstBackup = (result: DrillResult | undefined): boolean =>
+  result?.reason === 'no_backup' && result.ok_at === null;
+
+/** What one app's drills say: its last pass, since when one is due, why the newest failed, and how long it may lack one. */
+interface Drilled {
+  readonly app: string;
+  readonly okAt: number | null;
+  readonly since: number;
+  readonly failed: string | null;
+  readonly waiting: boolean;
+}
+
+function drilledApp(state: DrillState, app: string): Drilled {
+  const result = state.apps[app];
+  const reason = result?.reason ?? null;
+  const waiting = awaitsFirstBackup(result);
+  return {
+    app,
+    okAt: result?.ok_at ?? null,
+    since: result?.first_at ?? result?.at ?? state.since,
+    failed: reason !== null && !waiting && !INCONCLUSIVE.has(reason) ? reason : null,
+    waiting,
+  };
 }
 
 /**
  * The Ops status's part (ops-status.ts): `drill_<app>_age_hours` since each app's last passed drill (absent before
- * one), `restore_drill_passed_apps` and `restore_drill_failed_apps`, and two warnings: restore_drill_failed (an app's
- * newest drill found its backup wrong; failedMetrics names the apps and reasons) and restore_drill_stale (an app
- * without a passed drill for DRILL_STALE_MS). Storage's own drill (`own`, null before its first; absent while it does
- * not run) counts as the app SELF.
+ * one), `restore_drill_passed_apps` and `restore_drill_failed_apps`, and two warnings, which name their apps and
+ * reasons (namedMetrics): restore_drill_failed (an app's newest drill found its backup wrong) and restore_drill_stale
+ * (an app without a passed drill for DRILL_STALE_MS, or a new one still without a backup after FIRST_BACKUP_MS: before
+ * that its drill only waits, and nothing is reported). Storage's own drill (`own`, null before its first; absent while
+ * it does not run) counts as the app SELF.
  */
 export function drillOps(state: DrillState | null, apps: readonly string[], now: number, own?: OwnDrill | null) {
   const counters: Record<string, number> = {};
   const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
-  const results: { app: string; okAt: number | null; since: number; failed: string | null }[] =
-    state === null
-      ? []
-      : apps.map((app) => {
-          const result = state.apps[app];
-          const reason = result?.reason ?? null;
-          return {
-            app,
-            okAt: result?.ok_at ?? null,
-            since: state.since,
-            failed: reason !== null && !INCONCLUSIVE.has(reason) ? reason : null,
-          };
-        });
+  const results: Drilled[] = state === null ? [] : apps.map((app) => drilledApp(state, app));
   if (own)
     results.push({
       app: SELF,
       okAt: own.last_passed_at,
       since: own.since,
       failed: own.last !== null && own.last.code !== '' ? own.last.code : null,
+      waiting: false,
     });
   if (results.length === 0) return { counters, signals };
-  const failed: { app: string; reason: string }[] = [];
-  let stale = 0;
+  const failed: Named[] = [];
+  const stale: Named[] = [];
   let passed = 0;
-  for (const { app, okAt, since, failed: reason } of results) {
-    if (okAt !== null && results.length <= MAX_APP_COUNTERS) {
+  for (const [index, { app, okAt, since, failed: reason, waiting }] of results.entries()) {
+    if (okAt !== null && index < MAX_APP_COUNTERS) {
       counters[`drill_${app.replace(/-/g, '_')}_age_hours`] = Math.max(Math.floor((now - okAt) / 3_600_000), 0);
     }
     if (reason !== null) failed.push({ app, reason });
-    if (now - (okAt ?? since) > DRILL_STALE_MS) stale += 1;
+    if (now - (okAt ?? since) > (waiting ? FIRST_BACKUP_MS : DRILL_STALE_MS))
+      stale.push({ app, reason: waiting ? 'no_backup' : null });
     else if (okAt !== null) passed += 1;
   }
   counters.restore_drill_passed_apps = passed;
   counters.restore_drill_failed_apps = failed.length;
   if (failed.length > 0)
-    signals.push({ code: 'restore_drill_failed', severity: Severity.WARNING, metrics: failedMetrics(failed) });
-  if (stale > 0) signals.push({ code: 'restore_drill_stale', severity: Severity.WARNING, metrics: { apps: stale } });
+    signals.push({ code: 'restore_drill_failed', severity: Severity.WARNING, metrics: namedMetrics(failed) });
+  if (stale.length > 0)
+    signals.push({ code: 'restore_drill_stale', severity: Severity.WARNING, metrics: namedMetrics(stale) });
   return { counters, signals };
 }
 

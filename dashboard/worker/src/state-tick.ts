@@ -67,7 +67,9 @@ import {
 import { entryState, targetOf } from './evaluate.ts';
 import { pollActions, storedActions } from './github-actions.ts';
 import { pollChanges, storedChanges } from './infra-changes.ts';
+import { pollRefused, withRefusedIds, type RefusedDoc } from './refused-settings.ts';
 import { pollLayout, storedLayout } from './repo-layout.ts';
+import { refusedPolicyConditions, SETTING_REFUSED_CODE } from './settings.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import type { Item, Via } from './items/schema.ts';
 import { GUARD_CODES, guardConditions } from './guardrails/conditions.ts';
@@ -164,7 +166,7 @@ export abstract class HomeTick extends HomeOverview {
         // It only records the run; the Alarm's verification steps read the bucket (alarmStep).
         return startBackupVerify(
           this.ctx.storage,
-          this.env.HOME_BACKUPS,
+          this.env.BACKUPS,
           run.run_id,
           now,
           restoreUnfinished(this.ctx.storage),
@@ -489,6 +491,13 @@ export abstract class HomeTick extends HomeOverview {
     return result.outcome;
   }
 
+  /** Which settings the services whose status says so refuse, and why (refused-settings.ts); one is asked a tick. */
+  protected async readRefused(now: number, statuses: Readonly<Record<OpsApp, OpsStatus | null>>): Promise<void> {
+    const previous = this.doc<RefusedDoc>('refused_settings') ?? {};
+    const refused = await pollRefused(this.env, statuses, previous, now);
+    if (JSON.stringify(refused) !== JSON.stringify(previous)) this.putDoc('refused_settings', refused, now);
+  }
+
   /**
    * The day's drift check: started by the first tick at or after DRIFT_UTC_HOUR, or an explicit refresh.
    * Each invocation advances ≤ DRIFT_CALLS_PER_TICK read-only GETs until complete or DRIFT_MAX_ATTEMPTS
@@ -712,9 +721,14 @@ export abstract class HomeTick extends HomeOverview {
             ),
             ...(this.policyState.status === 'approved' ? this.verifyDue(now) : []),
             ...renewalConditions(this.policyState, now),
+            ...refusedPolicyConditions(this.policySetting),
           ];
     // A tick runs the digest with its own time as the last tick's (state.ts tick); only its sightings count (project.ts).
-    this.projectInbox(now, [...rawItems, ...observedConditions(observed), ...own], resolved, lastTickAt === now);
+    const conditions = withRefusedIds(
+      [...rawItems, ...observedConditions(observed)],
+      this.doc('refused_settings') ?? {},
+    );
+    this.projectInbox(now, [...conditions, ...own], resolved, lastTickAt === now);
     const doc: DigestDoc = { items: rawItems };
     this.putDoc('digest', doc, now);
     return { items: this.undismissed(rawItems).length };
@@ -729,7 +743,7 @@ export abstract class HomeTick extends HomeOverview {
       const overview = backupOverview(
         this.registry,
         this.statusDocs(),
-        backupStatusView(this.ctx.storage, this.env.HOME_BACKUPS, null, now, { restore: false }),
+        backupStatusView(this.ctx.storage, this.env.BACKUPS, null, now, { restore: false }),
       );
       return verifyDueConditions(this.registry, overview, now);
     } catch {
@@ -758,7 +772,7 @@ export abstract class HomeTick extends HomeOverview {
         ? (this.policyState?.policy ?? null) !== null
         : app === 'dashboard' && GUARD_CODES.includes(code)
           ? true
-          : code === VERIFY_DUE_CODE || (app === 'dashboard' && code === RENEWAL_CODE)
+          : code === VERIFY_DUE_CODE || (app === 'dashboard' && [RENEWAL_CODE, SETTING_REFUSED_CODE].includes(code))
             ? true
             : app === 'newsletter' && NEWSLETTER_BATCH_CODES.includes(code)
               ? this.newsletterBatchRecovered(code, now)

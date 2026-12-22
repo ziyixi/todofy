@@ -16,9 +16,9 @@ import {
   type ServiceTestContext,
 } from '@ziyixi/service-test';
 
-/** Home waits this long for a status (dashboard/worker/src/ops-client.ts), here as short as the app's own limits. */
+/** Home waits 10 s for a status (dashboard/worker/src/ops-client.ts), here as short as `timeScale` makes such a limit. */
 const TIME_SCALE = 0.02;
-const HOME_WAITS_MS = 10_000 * TIME_SCALE;
+const HOME_WAITS_MS = 1000 + 9000 * TIME_SCALE;
 /** What starting the first request costs on a slow machine, on top. */
 const SLACK_MS = 1000;
 

@@ -6,6 +6,9 @@ package(default_visibility = ["//watch:__subpackages__"])
 worker_sources(
     plugins = [
         "//packages/backup-copy",
+        "//packages/edge-auth",
+        "//packages/notify-kit",
+        "//packages/ops-kit",
         "//watch/assistant",
     ],
     protos = [
@@ -15,7 +18,7 @@ worker_sources(
         "//proto/ts:http-client",
         "//proto/watch/ui/v1:ts",
     ],
-    web_limits = True,
+    web_types = ["limits.ts"],
     deps = [
         "//contracts:ops-v1/runtime",
         "//watch/worker:node_modules/@cloudflare/puppeteer",

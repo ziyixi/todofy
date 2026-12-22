@@ -19,7 +19,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Infra auto apply](../.github/workflows/infra-auto-apply.yml) | After each Personal cloud reconcile run on `main` that failed | When the comparison found drift the repair did not fix: applies main's newest green commit, unless the plan deletes, replaces, forgets or recreates a vanished object (held for Infra apply); then reconciles again as a check |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan, including what the automatic apply holds |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
-| [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the chosen administrator directory (the private release scope, such as a new application's namespace, or [Flux](../platform/flux/README.md)'s `platform/flux/controllers` and `platform/flux/releases`), the break-glass `k3s-restart` of one declared workload (Newsletter, the Codex gateway or the KV store), and `k3s-enable-kv-store`, which registers the KV store's volume and workload on an existing cluster (idempotent) |
+| [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the chosen administrator directory (the private release scope, such as a new application's namespace, the private settings Flux takes from that repository, or [Flux](../platform/flux/README.md)'s `platform/flux/controllers` and `platform/flux/releases`), the break-glass `k3s-restart` of one declared workload (Newsletter, the Codex gateway or the KV store), `k3s-enable-kv-store`, which registers the KV store's volume and workload on an existing cluster (idempotent), and `host-retire`, which removes the host programs that Flux replaced (once; a second run changes nothing) |
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; when Deploy finds the private application behind; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | Deploy's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
@@ -209,7 +209,8 @@ this table; the full plan runs the same target through the application's `check`
 A new format waits for its release. Each workflow first has the version that production runs, which `deploy-state`
 names, read the value; one it cannot read is published once the release that can is live: Deploy state records it and
 starts the workflow again. A changed reader must still accept the value in force, which stays until then. Home needs no
-such check: a policy it refuses leaves its last release's in force.
+such check: a policy it refuses leaves the last one it accepted in force. A version that a service refuses all the same
+is an item on Home that names the setting, the commit and the reason (`setting_refused`).
 
 ## Private checks
 
@@ -403,7 +404,7 @@ ciphertext as the artifact `private-failure-logs-<operation>-<attempt>`, kept 3 
 the private release (the Private lane, Private operations and Deploy's cluster-only steps) and for Private
 administration, whose job does the same in its own steps.
 
-Home's release and resource reconciliation generate their private catalogue (Home also its compiled ops policy) from
+Home's release and resource reconciliation generate their private catalogue from
 the newest released private source on the selected source's history: the private commit of the newest successful
 private deployment record that a workflow wrote for that source or one of its ancestors, whose gitlink pins that
 commit (`.github/scripts/private_source.py`; no such record, or one that is malformed or pins another commit, fails
@@ -500,8 +501,7 @@ the owner deletes it once this path has merged. To see what a run did:
 - On a `main` push Changes prints `PRIVATE_LANE_PENDING pending=<b>`: whether the pinned private source is not
   released yet (a failure to read the released source counts as pending). When nothing is pending, Home's own changes
   deploy in Deploy's `Dashboard deploy` (Deploy asks the same question for the commit it releases). When something is, `Defer Home to the private lane` runs instead and the
-  lane redeploys Home after the private release, so Home's registration and compiled ops policy change together with
-  the private release.
+  lane redeploys Home after the private release, so Home's registration changes together with the private release.
 - `select` prints `PRIVATE_LANE_SELECT proceed=<b> reason=<reason> source=<sha> revision=<sha> shadow_base=<sha>`;
   `source` is the public commit the run releases and Home deploys from, `revision` its gitlink, and `shadow_base` the
   plan's base, the released parent (the name is older than the single path). A proceeding run also has a job named
@@ -529,8 +529,8 @@ older than the newest released parent (read on `main`'s history) with `supersede
 when the triggering CI run is running again (a re-run) with `ci_busy`.
 Otherwise it reads the source's private gitlink, the newest released private source, Home's receipts and whether Home
 is owed a deferred deploy up to the source. `plan` has Private Bazel compare the release inputs on the source's tree
-(verified with `release: true`, so no private tests are selected or run; skipped when the base is the source itself), and `home` generates Home's private catalogue and
-compiled ops policy from the lane's private commit and from the one Home ran before, compares their SHA-256 digests on
+(verified with `release: true`, so no private tests are selected or run; skipped when the base is the source itself), and `home` generates Home's private catalogue
+from the lane's private commit and from the one Home ran before, compares their SHA-256 digests on
 the runner and removes the files; `home-artifact` builds Home's archive from the source when Home is to be redeployed. Every input and failed
 GitHub read fails with a fixed `PRIVATE_LANE_*` or `PRIVATE_SOURCE_*` code, and the log shows only these codes,
 booleans and SHAs.
@@ -556,17 +556,11 @@ holds the private release lock it first requires the source to still be on `main
 (`require_forward`, see [Private checks](#private-checks)); a release refused there fails `Private lane settled`, and
 the next lane run releases from its own newest green source. A verified release then records what each private
 application runs on the private repository's own `deploy-state` branch (its last step, `Record the release on the
-private ledger`, which holds that repository's optional write deploy key `TODOFY_PRIVATE_LEDGER_KEY`, as the release
-step does for the in-cluster agent's documents below;
-`PRIVATE_LEDGER_PUBLISHED <commit>`, `PRIVATE_LEDGER_UNCHANGED`, or `PRIVATE_LEDGER_UNCONFIGURED` without the key), so
-the per-application details stay private while this repository's ledger names only the private unit's commit and
-state. After that record the release also installs or checks the private side's in-cluster release agent, which
-will pull its cluster changes instead of this job pushing them; that step never fails a verified release and logs
-one generic code (`PRIVATE_AGENT=<code>`), and its desired-state document joins the same ledger commit. A private
-application switched to the agent is released by documents the release step publishes with the ledger key and waits
-for, so only the release operation receives that key. `home` then compares Home's inputs against R: the
-gitlink when this run released it, otherwise the newest released private commit. Home is redeployed (`home-artifact`,
-then the lane's `Dashboard deploy` through the Worker release recipe with `forward_only`) for one of the reasons below.
+private ledger`, which holds that repository's optional write deploy key `TODOFY_PRIVATE_LEDGER_KEY`; the release step
+reads the workflows' last states with it; `PRIVATE_LEDGER_PUBLISHED <commit>`, `PRIVATE_LEDGER_UNCHANGED`, or
+`PRIVATE_LEDGER_UNCONFIGURED` without the key), so the per-application details stay private while this repository's
+ledger names only the private unit's commit and state. `home` then compares Home's inputs against R: the gitlink when
+this run released it, otherwise the newest released private commit. Home is redeployed (`home-artifact`, then the lane's `Dashboard deploy` through the Worker release recipe with `forward_only`) for one of the reasons below.
 The recipe requires CI to have succeeded at the source and the source to be on `main`; when Home's newest verified
 release is from a newer commit (Deploy's `Dashboard deploy` of a later commit), the deploy is superseded
 (`release_superseded`) and changes nothing, and the next lane run compares Home's private inputs again:
@@ -608,10 +602,10 @@ and the lane run settles. The daily run and a dispatch on `main` release what is
 and whatever their plan selects; the release reads the holds again, and defers the application again while one stands. A
 run after CI does not retry it, and once a verified record no longer says `deferred`, nothing extra runs.
 
-**Recovery keeps Home's registry and policy with the release.** Home generates its registration and compiled ops policy
-from the newest released private source, and Home deploys from the lane whenever the pinned source is not released
-yet. If the lane's release fails, Home keeps the registration and policy of the private source that is actually
-running, and its deferred deploy stays owed. Once the cause is fixed, a fresh dispatch on `main` releases and then
+**Recovery keeps Home's registry with the release.** Home generates its registration from the newest released private
+source, and Home deploys from the lane whenever the pinned source is not released yet. If the lane's release fails, Home
+keeps the registration of the private source that is actually running (its ops policy follows the pin, see
+[Settings](#settings)), and its deferred deploy stays owed. Once the cause is fixed, a fresh dispatch on `main` releases and then
 redeploys Home (`owed` or `digest`); if only Home's deploy failed, the same dispatch finds nothing to release and
 redeploys Home.
 

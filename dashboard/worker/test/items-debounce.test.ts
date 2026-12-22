@@ -3,30 +3,19 @@
  * an open item opens it only once later ticks saw it too, a refresh never counts, a blip that is gone by the next tick
  * never opens one, a condition that keeps coming back within the window does, a closed item's recovered condition
  * returns the same way, an item set aside for one failed job opens again when another job fails, and HomeState's ticks
- * count. Synthetic statuses and synthetic policies only (items-fixture.ts,
- * the policy fixture).
+ * count. Synthetic statuses and synthetic policies only (items-fixture.ts, the policy fixture).
  */
-import guardNormal from '../../../contracts/ops-v1/fixtures/GuardState/normal.json';
-import mailHeroDegraded from '../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Env } from '../src/env.ts';
 import { OUT_OF_WINDOW_CODE } from '../src/guardrails/conditions.ts';
 import { INCIDENTS_KEY } from '../src/guardrails/switches.ts';
 import { projectItems, type InboxCondition } from '../src/items/project.ts';
 import type { InboxPolicy } from '../src/items/schema.ts';
 import { ItemStore, SIGHTINGS_KEY, SIGHTINGS_MAX, type Sighting } from '../src/items/store.ts';
-import {
-  inboxPolicy,
-  OPS_POLICY_ERROR,
-  parseOpsPolicy,
-  POLICY_MISSING,
-  splitOpsPolicy,
-  type OpsPolicy,
-} from '../src/ops-policy.ts';
+import { inboxPolicy, OPS_POLICY_ERROR, parseOpsPolicy, POLICY_MISSING, type OpsPolicy } from '../src/ops-policy.ts';
 import { REGISTRY } from '../src/registry.ts';
-import { HomeState } from '../src/state.ts';
 import { closeStores, homeStore, type SqliteStore } from './backup-fixture.ts';
-import { bounds, NOW } from './items-fixture.ts';
+import { home } from './home-fixture.ts';
+import { bounds, NOW, plan } from './items-fixture.ts';
 import { at, edited, POLICY_RAW, type Json, type JsonObject } from './ops-policy-fixture.ts';
 
 afterEach(() => {
@@ -37,6 +26,7 @@ afterEach(() => {
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const TICK = 30 * MINUTE;
+const iso = (at: number): string => new Date(at).toISOString();
 
 /** An inbox under `policy` (synthetic bounds that wait `checks` ticks within six hours by default). */
 function inbox(policy: Partial<InboxPolicy> = {}): { store: SqliteStore; items: ItemStore } {
@@ -163,7 +153,7 @@ describe('the projection', () => {
       const aside = () => {
         const item = items.get(1);
         if (item === null) throw new Error('missing synthetic item');
-        return items.update(item, { state, state_at: NOW, harmless_until: NOW + 30 * 24 * HOUR });
+        return items.update(item, { state, state_at: NOW, harmless_until: NOW + 30 * 24 * HOUR, plan: plan() });
       };
       const { etag } = aside();
       // The same job, whatever its last run says of why it ended.
@@ -172,7 +162,17 @@ describe('the projection', () => {
       expect(items.get(1)).toMatchObject({ state, etag });
       const both = failed('sample_drill_error', 'sample_ingest_error');
       expect(see(items, [both], NOW + 2 * TICK)).toMatchObject({ reopened: 1 });
-      expect(items.get(1)).toMatchObject({ state: 'new', opened_at: NOW + 2 * TICK, harmless_until: null });
+      // Open again, without the plan about the first job, and its evidence says which jobs fail and since when.
+      expect(items.get(1)).toMatchObject({
+        state: 'new',
+        opened_at: NOW + 2 * TICK,
+        harmless_until: null,
+        plan: null,
+        evidence: {
+          metrics: { count: 2, job_sample_drill_error: 1, job_sample_ingest_error: 1 },
+          times: { joined: iso(NOW + 2 * TICK) },
+        },
+      });
       expect(see(items, [both], NOW + 3 * TICK)).toMatchObject({ reopened: 0 });
       aside();
       // One of the two recovers: nothing new to judge. Another job in its place is new.
@@ -180,6 +180,35 @@ describe('the projection', () => {
       expect(see(items, [failed('sample_backup_evicted')], NOW + 5 * TICK)).toMatchObject({ reopened: 1 });
     },
   );
+
+  it('opens a verdict of before Home recorded when jobs joined once: what it covered is unknown', () => {
+    const { items } = inbox({ openAfter: () => 0 });
+    const ingest = failed('sample_ingest_error');
+    see(items, [ingest], NOW);
+    const item = items.get(1);
+    if (item === null) throw new Error('missing synthetic item');
+    const harmless = { state: 'harmless', state_at: NOW, harmless_until: NOW + 30 * 24 * HOUR } as const;
+    // The verdict was on another job, and the evidence was refreshed after it.
+    items.update(item, { ...harmless, plan: plan(), evidence: { ...item.evidence, times: {} } });
+    expect(see(items, [ingest], NOW + TICK)).toMatchObject({ reopened: 1 });
+    const reopened = items.get(1);
+    expect(reopened).toMatchObject({ state: 'new', plan: null, evidence: { times: { joined: iso(NOW + TICK) } } });
+    if (reopened === null) throw new Error('missing synthetic item');
+    items.update(reopened, harmless);
+    expect(see(items, [ingest], NOW + 2 * TICK)).toMatchObject({ reopened: 0 });
+  });
+
+  it('ends the shelving of an item when another job fails, not when the same one keeps failing', () => {
+    const { items } = inbox({ openAfter: () => 0 });
+    see(items, [failed('sample_drill_error')], NOW);
+    const item = items.get(1);
+    if (item === null) throw new Error('missing synthetic item');
+    items.update(item, { state: 'shelved', state_at: NOW, shelved_until: NOW + 5 * 24 * HOUR, plan: plan() });
+    see(items, [failed('sample_drill')], NOW + TICK);
+    expect(items.get(1)).toMatchObject({ state: 'shelved' });
+    see(items, [failed('sample_drill', 'sample_ingest_error')], NOW + 2 * TICK);
+    expect(items.get(1)).toMatchObject({ state: 'needs_owner', state_at: NOW + 2 * TICK, shelved_until: null });
+  });
 
   it('gives an open item a new etag when another job fails, so a verdict on what it said before is refused', () => {
     const { items } = inbox({ openAfter: () => 0 });
@@ -288,30 +317,6 @@ describe("the policy's debounce", () => {
 });
 
 describe('HomeState', () => {
-  function home(store: SqliteStore, policy: string): HomeState {
-    const storage = {
-      ...store.storage,
-      getAlarm: () => Promise.resolve(null),
-      setAlarm: () => Promise.resolve(),
-      deleteAlarm: () => Promise.resolve(),
-    } as unknown as DurableObjectStorage;
-    const ctx = {
-      storage,
-      id: { equals: () => true },
-      blockConcurrencyWhile: <T>(fn: () => Promise<T>): Promise<T> => fn(),
-    } as unknown as DurableObjectState;
-    const env = {
-      ACCOUNT_ID: '0'.repeat(32),
-      CF_ANALYTICS_TOKEN: '',
-      BUILD_SHA: 'unittest',
-      CANARY_ENABLED: 'false',
-      HOME: { idFromName: () => ({}) },
-      MAIL_HERO: { status: () => Promise.resolve(mailHeroDegraded), setGuard: () => Promise.resolve(guardNormal) },
-      ...splitOpsPolicy(policy),
-    } as unknown as Env;
-    return new HomeState(ctx, env);
-  }
-
   it("counts its ticks' sightings, and opens a code the policy gives no ticks at once", async () => {
     vi.stubGlobal('fetch', () =>
       Promise.resolve(new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })),
@@ -329,10 +334,10 @@ describe('HomeState', () => {
     });
     const rows = () =>
       store.database.prepare('SELECT app, code, first_seen, opened_at FROM ops_items ORDER BY app, code').all();
-    await home(store, policy).tick(NOW);
+    await home(store, undefined, policy).tick(NOW);
     // Home's own incident opens at once; Mail Hero's degraded status waits for the next tick.
     expect(rows()).toEqual([{ app: 'dashboard', code: OUT_OF_WINDOW_CODE, first_seen: NOW, opened_at: NOW }]);
-    await home(store, policy).tick(NOW + TICK);
+    await home(store, undefined, policy).tick(NOW + TICK);
     expect(rows()).toEqual(
       expect.arrayContaining([
         { app: 'mail-hero', code: 'endpoint_blocked', first_seen: NOW, opened_at: NOW + TICK },

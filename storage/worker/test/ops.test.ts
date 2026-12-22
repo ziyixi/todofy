@@ -13,7 +13,10 @@ import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { parse } from 'smol-toml';
 import { describe, expect, it } from 'vitest';
+import { callers } from '../src/backup-callers.ts';
 import { parseTarget } from '../src/cleanup.ts';
+import { drilledApps, MAX_APP_COUNTERS } from '../src/drill.ts';
+import { KV_APP } from '../src/kv-backup.ts';
 import {
   OPERATION_TABLE,
   OpRunStore,
@@ -26,6 +29,7 @@ import { SCAN_STALE_SIGNAL_MS, STORAGE_CAPABILITIES, storageStatus, type StatusF
 import { MAX_QUOTA_BYTES } from '../src/quota.ts';
 import { noteRefused, REFUSED_WARN, refusedState } from '../src/refusals.ts';
 import { dueJob, nextAlarm } from '../src/schedule.ts';
+import { VPS_APP } from '../src/vps-backup.ts';
 
 const NOW = Date.parse('2026-11-28T12:00:00Z');
 const HOUR = 3_600_000;
@@ -182,9 +186,46 @@ describe('the restore drills in the status', () => {
         severity: 'warning',
         metrics: { apps: 1, app_tasks: 1, reason_count_mismatch: 1 },
       },
-      { code: 'restore_drill_stale', severity: 'warning', metrics: { apps: 1 } },
+      { code: 'restore_drill_stale', severity: 'warning', metrics: { apps: 1, app_storage: 1 } },
     ]);
     expect(warned.health).toBe('degraded');
+  });
+
+  it("gives every deployed copy its drill's age, with every other counter within ops-v1's 32", () => {
+    const config = parse(readFileSync(new NodeURL('../../wrangler.toml', import.meta.url), 'utf8')) as unknown as {
+      readonly vars: Readonly<Record<string, string>>;
+    };
+    const apps = drilledApps(callers(config.vars.BACKUP_OBJECT_CALLERS), [VPS_APP, KV_APP]);
+    // Storage's own drill is one more; the check that fails here needs a wider contract, not a missing counter.
+    expect(apps.length + 1).toBeLessThanOrEqual(MAX_APP_COUNTERS);
+    const at = NOW - HOUR;
+    const passed = { at, ok: true, reason: null, ok_at: at, backup: null, tables: 1, rows: 1, parts: 1, bytes: 1 };
+    const copy = { since: at, at, copied: null, run: null, errors: 0, due: NOW };
+    const full = (names: readonly string[]) =>
+      status(
+        facts({
+          drill: {
+            state: {
+              since: at,
+              job: null,
+              apps: Object.fromEntries(names.map((app) => [app, { ...passed, duration_ms: 1 }])),
+            },
+            apps: names,
+            own: { since: at, last: { code: '' }, last_passed_at: at },
+          },
+          vps: { since: at, at },
+          vpsCopy: copy,
+          kv: { since: at, at },
+          kvCopy: copy,
+          code: { since: at, at, drill: at },
+          retention: { namespaces: {} },
+        }),
+      ).counters;
+    const counters = full(apps);
+    for (const app of [...apps, 'storage'])
+      expect(counters[`drill_${app.replaceAll('-', '_')}_age_hours`], app).toBe(1);
+    const crowd = Array.from({ length: MAX_APP_COUNTERS + 4 }, (_, index) => `app-${String(index)}`);
+    expect(Object.keys(full(crowd))).toHaveLength(32);
   });
 });
 

@@ -16,7 +16,7 @@ import type { SystemOverview } from '@ziyixi/proto/dashboard/ui/v1/system_overvi
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import { expectWire } from '../wire-conformance.ts';
 import { d1Reads, NOW, PATHS, startFlows, type FlowHarness } from './flows.ts';
-import { agentPolicyBindings, fixture } from './harness.ts';
+import { agentPolicy, fixture } from './harness.ts';
 import { CHANGES_PATHS, CHANGES_RETENTION_MS, commitsUrl } from '../../src/infra-changes.ts';
 import {
   ACTIONS_ENABLED_WORKFLOWS,
@@ -310,8 +310,8 @@ describe('GitHub Actions on main', () => {
   it("reads main's top-level tree once the ops policy is loaded, and keeps only the directories' names", async () => {
     h = await startFlows({
       queueProbe: true,
+      policy: await agentPolicy(),
       bindings: {
-        ...(await agentPolicyBindings()),
         CANARY_UTC_HOUR: '23',
         GITHUB_REPOSITORY: REPOSITORY,
         GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789',

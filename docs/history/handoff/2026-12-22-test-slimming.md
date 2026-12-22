@@ -17,6 +17,9 @@ conditions and constants were mutated one at a time, and what the old tests caug
   (`.github/scripts/test_wrangler_configs.py` holds it).
 - The new-app test stages only what the generators read, so an ordinary change to an app no longer reruns it.
 - The audit tests read the repository once per run and wait one second, not the real retry delays.
+- The workflow tests compare no workflow with its retired versions any more (the single-path conditions, the old plan
+  step, the retired jobs and variables), and a table of rows is gone where a product over every value covers it. Some
+  1,300 changed or deleted lines of five workflows are caught as before.
 - No production code changed.
 
 ## Evidence

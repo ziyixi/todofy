@@ -61,9 +61,9 @@ export class Marks {
   #entries: Entry[] = [];
   readonly #readings = new WeakMap<Element, (index: number, at?: Point) => void>();
 
-  /** Forgets every mark, before a repaint. */
-  clear(): void {
-    this.#entries = [];
+  /** Forgets the marks before a repaint: all of them, or those after the first `kept`. */
+  clear(kept = 0): void {
+    this.#entries = this.#entries.slice(0, kept);
   }
 
   add(node: SVGElement | HTMLElement, mark: Mark): void {
@@ -135,9 +135,10 @@ export class Marks {
     if (entry !== undefined) this.#move(entry);
   }
 
-  /** Makes the chart one tab stop: its first mark, or the last one focused. */
+  /** Makes the chart one tab stop: the mark that holds the focus, or the first one. */
   ready(): void {
-    this.#entries.forEach((entry, index) => entry.node.setAttribute('tabindex', index === 0 ? '0' : '-1'));
+    const stop = Math.max(0, this.focused());
+    this.#entries.forEach((entry, index) => entry.node.setAttribute('tabindex', index === stop ? '0' : '-1'));
   }
 
   #listen(node: SVGElement | HTMLElement, name: () => void, light?: (on: boolean) => void): void {

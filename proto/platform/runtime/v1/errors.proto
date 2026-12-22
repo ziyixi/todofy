@@ -8,42 +8,13 @@ option java_multiple_files = true;
 option java_outer_classname = "ErrorsProto";
 option java_package = "science.ziyixi.platform.runtime.v1";
 
-// Stable safe reasons for the bounded configured workload and persisted deployment APIs.
+// Stable safe reasons for the bounded configured workload API.
 enum ErrorReason {
   // Never sent.
   ERROR_REASON_UNSPECIFIED = 0;
   // NOT_FOUND (404): a valid workload alias is not in the daemon's explicit configuration.
   ERROR_REASON_WORKLOAD_NOT_FOUND = 1;
-  // ALREADY_EXISTS (409): this release UUID4 already belongs to different frozen targets/request identity.
-  ERROR_REASON_RELEASE_CONFLICT = 2;
-  // FAILED_PRECONDITION (400): an existing incomplete release prevents a new operation.
-  ERROR_REASON_RELEASE_HELD = 3;
-  // NOT_FOUND (404): the exact persisted release resource does not exist.
-  ERROR_REASON_RELEASE_NOT_FOUND = 4;
-  // ALREADY_EXISTS (409): this resume request UUID4 already belongs to different continuation input.
-  ERROR_REASON_RESUME_CONFLICT = 5;
-  // ABORTED (409): a resume's etag is stale; read the current persisted operation before deciding again.
-  ERROR_REASON_ETAG_MISMATCH = 6;
-  // FAILED_PRECONDITION (400): explicit resume is allowed only for the documented held/failed phases; a rollback also
-  // needs a release that never went back, is no repair, and whose workloads all deploy one earlier source.
-  ERROR_REASON_RELEASE_NOT_HELD = 7;
-  // ABORTED (409): the current release or bounded live comparison changed since planning.
-  ERROR_REASON_RECONCILE_PLAN_CHANGED = 8;
-  // FAILED_PRECONDITION (400): sensitive drift, an explicit pause or conflicting ownership requires owner action.
-  ERROR_REASON_RECONCILE_MANUAL_REQUIRED = 9;
-  // ALREADY_EXISTS (409): a reconciliation UUID has different frozen source/etag/fingerprint input.
-  ERROR_REASON_RECONCILE_CONFLICT = 10;
-  // ABORTED (409): a creation's expected source is not what its workloads deploy now; read the current release again.
-  ERROR_REASON_RELEASE_BASE_CHANGED = 11;
-  // FAILED_PRECONDITION (400): StartHostConverge found no stored host intent; SetHostIntent stores one.
-  ERROR_REASON_HOST_INTENT_MISSING = 12;
-  // FAILED_PRECONDITION (400): the intent is ordered before the stored one (its epoch, then its sequence).
-  ERROR_REASON_HOST_INTENT_STALE = 13;
-  // FAILED_PRECONDITION (400): a host converge attempt holds releases until root answers it or its deadline passes;
-  // retry the release later (contracts/host-converge-v1's daemon code of the same name).
-  ERROR_REASON_HOST_CONVERGE_IN_PROGRESS = 14;
-  // FAILED_PRECONDITION (400): the declared intent (platform/intent.toml) switches host converges off.
-  ERROR_REASON_HOST_CONVERGE_DISABLED = 15;
-  // ALREADY_EXISTS (409): this attempt's request UUID4 already started an attempt with another intent etag.
-  ERROR_REASON_HOST_CONVERGE_CONFLICT = 16;
+  // The retired release, reconcile and host converge methods.
+  reserved 2 to 16;
+  reserved "ERROR_REASON_RELEASE_CONFLICT", "ERROR_REASON_RELEASE_HELD", "ERROR_REASON_RELEASE_NOT_FOUND", "ERROR_REASON_RESUME_CONFLICT", "ERROR_REASON_ETAG_MISMATCH", "ERROR_REASON_RELEASE_NOT_HELD", "ERROR_REASON_RECONCILE_PLAN_CHANGED", "ERROR_REASON_RECONCILE_MANUAL_REQUIRED", "ERROR_REASON_RECONCILE_CONFLICT", "ERROR_REASON_RELEASE_BASE_CHANGED", "ERROR_REASON_HOST_INTENT_MISSING", "ERROR_REASON_HOST_INTENT_STALE", "ERROR_REASON_HOST_CONVERGE_IN_PROGRESS", "ERROR_REASON_HOST_CONVERGE_DISABLED", "ERROR_REASON_HOST_CONVERGE_CONFLICT";
 }

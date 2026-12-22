@@ -59,7 +59,7 @@ class Hooks(BaseHTTPRequestHandler):
 def hooks_url() -> Iterator[str]:
     Hooks.stored, Hooks.hosts = {}, []
     server = ThreadingHTTPServer(("127.0.0.1", 0), Hooks)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
     thread.start()
     yield f"http://127.0.0.1:{server.server_address[1]}/hooks/mail"
     server.shutdown()

@@ -5,7 +5,6 @@ import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { Report } from './report.ts';
 import { failedJob, FRESH_MS, freshness, pullFailed, reportCodes, unready } from './report.ts';
-import { hostConvergeCounters } from './host-converge.ts';
 import { STATUS_APPS } from './status-apps.ts';
 import { releaseReady, runtimeHealthReady, workload } from './runtime.ts';
 import { configState } from './limits.ts';
@@ -323,18 +322,9 @@ function fleetSignals(
     if (code.startsWith('newsletter_')) continue;
     if (WORKLOAD_CODES.has(code)) continue;
     const unobserved = /^daemon_.+_unknown$/.test(code) && (since(code) ?? -Infinity) > now - DAEMON_UNKNOWN_GRACE_MS;
-    const critical =
-      (code.startsWith('daemon_') && !unobserved) ||
-      ['cluster_unavailable', 'release_failed', 'release_held', 'host_converge_locked'].includes(code);
-    const quiet =
-      code === 'release_in_progress' ||
-      code === 'workload_inventory_incomplete' ||
-      code === 'host_converge_in_progress';
-    const metrics =
-      code === 'host_converge_blocked' && report.host_converge?.agent
-        ? { retry_streak: report.host_converge.agent.retry_streak }
-        : {};
-    add(code, critical ? Severity.CRITICAL : quiet ? Severity.INFO : Severity.WARNING, metrics);
+    const critical = (code.startsWith('daemon_') && !unobserved) || code === 'cluster_unavailable';
+    const quiet = code === 'workload_inventory_incomplete';
+    add(code, critical ? Severity.CRITICAL : quiet ? Severity.INFO : Severity.WARNING);
   }
 }
 
@@ -352,7 +342,6 @@ function countersOf(app: string, fresh: Report | null, receivedAt: number | null
   } else if (fresh && app === 'fleet') {
     if (typeof fresh.disk_used_percent === 'number') counters.disk_used_percent = fresh.disk_used_percent;
     if (typeof fresh.memory_used_percent === 'number') counters.memory_used_percent = fresh.memory_used_percent;
-    Object.assign(counters, hostConvergeCounters(fresh.host_converge));
   }
   if (fresh?.workload_inventory) Object.assign(counters, workloadCounters(fresh.workload_inventory, app));
   return counters;

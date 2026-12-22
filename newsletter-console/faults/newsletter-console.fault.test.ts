@@ -120,7 +120,7 @@ serviceTest('reads nothing for anyone but the owner, and takes nothing from the 
   const anonymous = await service.fetch('/api/v1/overview');
   expect([anonymous.status, await reason(anonymous)]).toEqual([401, 'UNAUTHORIZED']);
   for (const [path, method, status] of [
-    ['/api/v1/overview', 'POST', 403],
+    ['/api/v1/overview', 'POST', 405],
     ['/', 'POST', 405],
     ['/api/v1/notAMethod', 'GET', 404],
     ['/api/v1/runs?page_size=many', 'GET', 400],

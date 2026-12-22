@@ -38,7 +38,7 @@ import { afterEach, expect, it } from 'vitest';
 import { SyntheticAuthenticator } from '../passkey-authenticator.ts';
 import { expectWire } from '../wire-conformance.ts';
 import { startFlows, type FlowHarness } from './flows.ts';
-import { opsAgentPolicyBindings, SYNTHETIC_BINDINGS } from './harness.ts';
+import { opsAgentPolicy, SYNTHETIC_BINDINGS } from './harness.ts';
 
 const HOST = SYNTHETIC_BINDINGS['PUBLIC_HOST'] ?? '';
 const ORIGIN = `https://${HOST}`;
@@ -71,11 +71,11 @@ async function start(options: { queueProbe?: boolean } = {}): Promise<FlowHarnes
   const home = await startFlows({
     ...options,
     opsAgent: true,
+    policy: await opsAgentPolicy('draft'),
     bindings: {
       CANARY_ENABLED: 'false',
       DEV_NOW: T,
       PASSKEY_REGISTRATION_UNTIL: '2030-01-01T13:00:00Z',
-      ...(await opsAgentPolicyBindings('draft')),
     },
   });
   harnesses.push(home);

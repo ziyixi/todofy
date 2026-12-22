@@ -57,6 +57,12 @@ export function dayOf(days: readonly number[], at: number): number {
   return days.findLastIndex((start) => start <= at);
 }
 
+/** The end of the last day. */
+export function endOfDays(days: readonly number[]): number {
+  const last = new Date(days.at(-1) ?? 0);
+  return new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1).getTime();
+}
+
 /** An hourly list added up by day. */
 function byDay(counts: readonly number[], dayOfHour: readonly number[], days: number): number[] {
   const sums = Array.from({ length: days }, () => 0);
@@ -132,6 +138,50 @@ export function dayTotals(history: History): DayCount[] {
     }
     return total;
   });
+}
+
+/** The changes found over all pages, hour by hour from the first day's midnight to the end of the last day. */
+export interface ChangeHours {
+  readonly at: readonly number[];
+  readonly to: number;
+  /** Null for an hour that has not come yet. */
+  readonly changed: readonly (number | null)[];
+  readonly filtered: readonly (number | null)[];
+}
+
+export function changeHours(activity: Activity, days: readonly number[], now: number): ChangeHours {
+  const from = days[0] ?? now;
+  const to = endOfDays(days);
+  const start = activity.startTime === undefined ? now : timestampMs(activity.startTime);
+  const at = Array.from({ length: Math.round((to - from) / HOUR) }, (_, hour) => from + hour * HOUR);
+  const found = at.map((hour) => (hour > now ? null : { changed: 0, filtered: 0 }));
+  for (const { hours } of activity.watches) {
+    for (const hour of hours) {
+      const count = found[Math.floor((start + hour.hourOffset * HOUR - from) / HOUR)];
+      if (count === undefined || count === null) continue;
+      count.changed += hour.confirmedChangeCount;
+      count.filtered += hour.suppressedChangeCount;
+    }
+  }
+  return {
+    at,
+    to,
+    changed: found.map((count) => count?.changed ?? null),
+    filtered: found.map((count) => count?.filtered ?? null),
+  };
+}
+
+/** What was found from `from` to `to`. */
+export function changesWithin(
+  hours: ChangeHours,
+  [from, to]: readonly [number, number],
+): Record<'changed' | 'filtered', number> {
+  const sum = (counts: readonly (number | null)[]) =>
+    counts.reduce<number>((total, count, hour) => {
+      const at = hours.at[hour] ?? 0;
+      return at >= from && at < to ? total + (count ?? 0) : total;
+    }, 0);
+  return { changed: sum(hours.changed), filtered: sum(hours.filtered) };
 }
 
 /** The checks (or the failed ones) of every way of reading together, by day; null before they were counted. */

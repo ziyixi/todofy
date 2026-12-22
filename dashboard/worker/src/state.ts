@@ -288,6 +288,7 @@ export class HomeState extends HomeTick {
         const doc = this.statusDoc(app);
         observed[app] = due.includes(app) ? polled[app] : doc.ok === true ? doc.status : null;
       }
+      await this.readRefused(now, observed);
       const usage = await this.pollUsage(now);
       this.refreshForecast(now);
       const drift = await this.runDrift(now).catch(() => {
@@ -339,7 +340,7 @@ export class HomeState extends HomeTick {
    * once per minute; statuses keep their 10 minutes, probes PROBE_MIN_INTERVAL_SECONDS.
    *
    * `at`, here and on the other API methods: the request's instant when the Worker pins one (DEV_NOW
-   * under the loopback dev bypass, http.ts authenticate); null, always in production, reads Date.now().
+   * under the loopback dev bypass, config.ts requestNow); null, always in production, reads Date.now().
    */
   async view(view: ViewId, refresh: boolean, ifNoneMatch: string | null, at: number | null = null): Promise<ViewBody> {
     // A refresh writes observations and building a view records attention occurrences: neither while a restore fills
@@ -783,7 +784,7 @@ export class HomeState extends HomeTick {
    * state at `at` (the request's pinned instant, else now); answers while a restore runs.
    */
   backupStatus(at: number | null = null): BackupStatus {
-    return backupStatusView(this.ctx.storage, this.env.HOME_BACKUPS, this.secondCopyFacts(), at ?? Date.now());
+    return backupStatusView(this.ctx.storage, this.env.BACKUPS, this.secondCopyFacts(), at ?? Date.now());
   }
 
   /**
@@ -797,7 +798,7 @@ export class HomeState extends HomeTick {
     return backupOverview(
       this.registry,
       this.statusDocs(),
-      backupStatusView(this.ctx.storage, this.env.HOME_BACKUPS, this.secondCopyFacts(), now, { restore: false }),
+      backupStatusView(this.ctx.storage, this.env.BACKUPS, this.secondCopyFacts(), now, { restore: false }),
     );
   }
 
@@ -807,7 +808,7 @@ export class HomeState extends HomeTick {
    */
   restoreBackup(backup: string): Promise<RestoreBackupOutcome> {
     return this.serialize(async (): Promise<RestoreBackupOutcome> => {
-      const started = await startRestore(this.ctx.storage, this.env.HOME_BACKUPS, backup, Date.now());
+      const started = await startRestore(this.ctx.storage, this.env.BACKUPS, backup, Date.now());
       if (!started.ok) return started;
       await this.ctx.storage.setAlarm(Date.now());
       return { ok: true, status: this.backupStatus() };
@@ -825,7 +826,7 @@ export class HomeState extends HomeTick {
     return this.serialize(async () => {
       this.onlyDrillScratch();
       const now = Date.now();
-      const refused = await startHomeDrill(this.ctx.storage, this.env.HOME_BACKUPS, now);
+      const refused = await startHomeDrill(this.ctx.storage, this.env.BACKUPS, now);
       if (refused === null) await this.ctx.storage.setAlarm(now);
       return refused;
     });
@@ -919,7 +920,7 @@ export class HomeState extends HomeTick {
     if (!this.ctx.id.equals(this.env.HOME.idFromName(HOME_OBJECT))) {
       if (this.isDrillScratch()) {
         await this.serialize(async () => {
-          const next = await restoreStep(this.ctx.storage, this.env.HOME_BACKUPS, Date.now());
+          const next = await restoreStep(this.ctx.storage, this.env.BACKUPS, Date.now());
           if (next !== null) await this.ctx.storage.setAlarm(next);
         });
       } else {
@@ -945,7 +946,7 @@ export class HomeState extends HomeTick {
   private async alarmStep(now: number): Promise<void> {
     if (restoreUnfinished(this.ctx.storage)) {
       // Only the restore runs; a failed one waits for the owner to repeat RestoreBackup.
-      const next = await restoreStep(this.ctx.storage, this.env.HOME_BACKUPS, now);
+      const next = await restoreStep(this.ctx.storage, this.env.BACKUPS, now);
       if (next !== null) {
         await this.ctx.storage.setAlarm(next);
         return;
@@ -957,12 +958,12 @@ export class HomeState extends HomeTick {
       pruneGuardrails(this.ctx.storage.sql, this.policyState ?? POLICY_MISSING, now);
       this.usageHistory.prune(now);
       this.statusDays.prune(now);
-      if (backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due <= now)
-        await runBackup(this.ctx.storage, this.env.HOME_BACKUPS, now);
-      else if (verifyDue(this.ctx.storage, this.env.HOME_BACKUPS) <= now)
-        await runVerify(this.ctx.storage, this.env.HOME_BACKUPS, now);
+      if (backupStatus(this.ctx.storage, this.env.BACKUPS).due <= now)
+        await runBackup(this.ctx.storage, this.env.BACKUPS, now);
+      else if (verifyDue(this.ctx.storage, this.env.BACKUPS) <= now)
+        await runVerify(this.ctx.storage, this.env.BACKUPS, now);
       else if (this.secondCopyDue() <= now)
-        await runSecondCopy(this.ctx.storage, this.env.HOME_BACKUPS, this.env.BACKUP_COPIES, now);
+        await runSecondCopy(this.ctx.storage, this.env.BACKUPS, this.env.BACKUP_COPIES, now);
       else if (this.drillDue(now) <= now) await this.drillStep(now);
       else {
         const step = await this.queue.step(now);
@@ -980,8 +981,8 @@ export class HomeState extends HomeTick {
     const due =
       restoreDue(this.ctx.storage, Date.now()) ??
       Math.min(
-        backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due,
-        verifyDue(this.ctx.storage, this.env.HOME_BACKUPS),
+        backupStatus(this.ctx.storage, this.env.BACKUPS).due,
+        verifyDue(this.ctx.storage, this.env.BACKUPS),
         this.secondCopyDue(),
         this.drillDue(Date.now()),
         this.queue.nextDue(),

@@ -1,8 +1,8 @@
 /**
- * A change as a card (the inbox, the suppressed drawer and a watch's own list): what the rules said, the changed lines,
- * and its actions. "已读" acknowledges a new change. In the drawer each line can be ignored ("忽略这一行": the line goes
- * into the watch's normalize.ignored_lines, and is dropped from both sides of every comparison from the next check on;
- * the notified state stays). The toast offers 撤销 at once; any ignored line can be taken back later on the watch's
+ * A change as a card (in a window and in a watch's own list): what the rules said, the changed lines, and its actions.
+ * "已读" acknowledges a new change where opening it does not. Each line of a suppressed change can be ignored
+ * ("忽略这一行": the line goes into the watch's normalize.ignored_lines, and is dropped from both sides of every
+ * comparison from the next check on; the notified state stays). The toast offers 撤销 at once; any ignored line can be taken back later on the watch's
  * page (its settings list them, each with 取消忽略; its own suppressed changes offer 取消忽略 on such a line).
  *
  * For a screen reader each line says 新增 or 删除 in words (the +/− glyph is hidden), and each line's button names it.
@@ -39,10 +39,12 @@ export async function setIgnored(watchName: string, line: string, ignore: boolea
 export interface CardOptions {
   /** Show the watch's name (lists across watches). */
   readonly showWatch: boolean;
-  /** Offer "忽略这一行" on each line (the drawer). */
+  /** Offer "忽略这一行" on each line (a suppressed change). */
   readonly ignorable: boolean;
   /** The watch's ignored lines, when known (its own page): such a line offers 取消忽略 instead. */
   readonly ignoredLines?: readonly string[];
+  /** The change is read by being shown here: no 已读. */
+  readonly readHere?: boolean;
   /** Called after an action changed the change (the list re-renders). */
   readonly onChange: () => void;
 }
@@ -167,7 +169,7 @@ export function changeCard(ctx: ViewContext, change: Change, options: CardOption
   };
   renderLines(false);
   const actions = el('div', { class: 'actions' });
-  if (change.state === Change_State.CONFIRMED) {
+  if (change.state === Change_State.CONFIRMED && options.readHere !== true) {
     actions.append(
       kitButton(
         '已读',

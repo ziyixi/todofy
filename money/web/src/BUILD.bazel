@@ -1,183 +1,21 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm//money/web:vitest/package_json.bzl", vitest = "bin")
-load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "workspace_link")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+load("//tools/service-kit:web.bzl", "web_sources")
 
 package(default_visibility = ["//money:__subpackages__"])
 
-exports_files(
-    glob(
-        ["**"],
-        exclude = SOURCE_AUDIT_EXCLUDES,
-    ),
-    visibility = ["//money:__subpackages__"],
-)
-
-copied_source_files(
-    name = "application_sources_srcs",
-    srcs = glob(
-        ["*"],
-        exclude = ["BUILD.bazel"],
-        exclude_directories = 1,
-    ) + [
-        "//money/web/src/charts:application_sources_srcs",
-        "//money/web/src/model:application_sources_srcs",
-        "//money/web/src/test:application_sources_srcs",
+web_sources(
+    kits = [
+        "owner-client",
     ],
-)
-
-copied_source_files(
-    name = "typecheck_project_srcs",
-    srcs = glob([
-        "*.ts",
-        "*.tsx",
-    ]) + [
-        "//money/web/src/charts:typecheck_project_srcs",
-        "//money/web/src/model:typecheck_project_srcs",
-        "//money/web/src/test:typecheck_project_srcs",
-    ],
-)
-
-copied_source_files(
-    name = "lint_sources",
-    srcs = glob([
-        "*.ts",
-        "*.tsx",
-    ]) + [
-        "//money/web/src/charts:lint_sources",
-        "//money/web/src/model:lint_sources",
-        "//money/web/src/test:lint_sources",
-    ],
-)
-
-workspace_link(
-    name = "owner_client_link",
-    src = "//packages/owner-client:pkg",
-    project = "money/web",
-)
-
-js_library(
-    name = "format",
-    srcs = [":format.ts"],
-    types = [":format.ts"],
-)
-
-js_library(
-    name = "source_setup_ts",
-    srcs = [":setup.ts"],
-)
-
-_SOURCES = [
-    ":App.tsx",
-    ":Details.tsx",
-    ":Flow.tsx",
-    ":Import.tsx",
-    ":Intake.tsx",
-    ":Strip.tsx",
-    ":Why.tsx",
-    ":Worth.tsx",
-    ":api.ts",
-    ":main.tsx",
-    ":page.ts",
-    ":parts.tsx",
-]
-
-js_library(
-    name = "lib",
-    srcs = _SOURCES + [":style.css"],
-    data = [":owner_client_link"],
-    types = _SOURCES,
-    deps = [
-        ":format",
-        "//money/web:node_modules/@tanstack/react-query",
-        "//money/web:node_modules/@ziyixi/ui-charts",
-        "//money/web:node_modules/@ziyixi/ui-kit",
-        "//money/web:node_modules/@ziyixi/ui-shell",
-        "//money/web:node_modules/@ziyixi/ui-tokens",
-        "//money/web:node_modules/react",
-        "//money/web:node_modules/react-dom",
-        "//money/web/src/charts:lib",
-        "//money/web/src/model:lib",
+    protos = [
         "//proto/common/backup/v1:ts",
         "//proto/money/feed/v1:ts",
         "//proto/money/ui/v1:ts",
         "//proto/ts:http-client",
+        "//proto/ts:protobuf",
         "//proto/ts:protobuf-wkt",
         "//proto/ts:rpc-status",
+        "//proto/ts:wire-json",
     ],
-)
-
-_TEST_DATA = [
-    # @testing-library/jest-dom/vitest imports vitest from beside itself: the root workspace link.
-    "//:node_modules/vitest",
-    "//money/web:node_modules/@testing-library/dom",
-    "//money/web:node_modules/@testing-library/jest-dom",
-    "//money/web:node_modules/@testing-library/react",
-    "//money/web:node_modules/@vitejs/plugin-react",
-    "//money/web:node_modules/jsdom",
-    "//money/web:node_modules/react",
-    "//money/web:node_modules/react-dom",
-    "//money/web:node_modules/vite",
-    "//money/web:package_json",
-    "//money/web:test_config",
-    "//money/web:ui_charts_links",
-    ":source_setup_ts",
-]
-
-proto_vitest_test(
-    name = "App_test",
-    config = "//money/web:test_config",
-    data = _TEST_DATA,
-    project = "money/web",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":App.test.tsx"],
-    deps = [
-        ":lib",
-        "//money/web/src/test:world",
-    ],
-)
-
-proto_vitest_test(
-    name = "format_test",
-    config = "//money/web:test_config",
-    data = _TEST_DATA,
-    project = "money/web",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":format.test.ts"],
-    deps = [":format"],
-)
-
-source_audit_files(
-    exclude = SOURCE_AUDIT_EXCLUDES,
-    patterns = ["**"],
-    deps = [
-        "//money/web/src/charts:source_audit_files",
-        "//money/web/src/model:source_audit_files",
-        "//money/web/src/test:source_audit_files",
-    ],
-)
-
-test_suite(
-    name = "check",
-    tests = [
-        ":App_test",
-        ":format_test",
-        "//money/web/src/charts:check",
-        "//money/web/src/model:check",
-        "//money/web/src/test:check",
-    ],
-)
-
-test_suite(
-    name = "unit_tests",
-    tags = ["unit"],
-    tests = [
-        ":App_test",
-        ":format_test",
-        "//money/web/src/charts:unit_tests",
-        "//money/web/src/model:unit_tests",
-        "//money/web/src/test:unit_tests",
-    ],
+    vitest = vitest.vitest_test,
 )

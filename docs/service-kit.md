@@ -51,7 +51,8 @@ without stored data reports to Home with [`statelessStatus`](../packages/ops-kit
 data one Durable Object holds says `api: { object: (env) => … }` and answers there with `objectApi` and the same
 handlers ([`money/worker/src/state.ts`](../money/worker/src/state.ts)). An older app with downloads, a machine API of its
 own or a maintenance mode names them in the same call
-([`mail-hero/worker/src/owner.ts`](../mail-hero/worker/src/owner.ts), [worker-kit](../packages/worker-kit/README.md)).
+([`mail-hero/worker/src/owner.ts`](../mail-hero/worker/src/owner.ts), [worker-kit](../packages/worker-kit/README.md)); one
+that answers two proto services gives a list ([`dashboard/worker/src/http.ts`](../dashboard/worker/src/http.ts)).
 
 ## A Worker's build files
 
@@ -65,9 +66,13 @@ own or a maintenance mode names them in the same call
 | [`links/worker/test/BUILD.bazel`](../links/worker/test/BUILD.bazel) | `worker_tests`: unit tests and tests in workerd |
 | [`links/deploy/BUILD.bazel`](../links/deploy/BUILD.bazel) | `worker_deploy`: the release wrapper and its tests |
 | [`links/faults/BUILD.bazel`](../links/faults/BUILD.bazel) | `worker_faults`: the tests below |
+| [`dashboard/web/src/BUILD.bazel`](../dashboard/web/src/BUILD.bazel) | `web_sources` ([`web.bzl`](../tools/service-kit/web.bzl)): the web UI's sources as one library, its tests as one target, which no release reads |
 
 A macro finds files by where they are, so a new source file needs no edit. The release bundle is the same file, byte for
-byte, as the hand-written build files gave.
+byte, as the hand-written build files gave. What a large app adds is one argument each: `worker_sources(web_types = …)`
+for the types its pages import from the Worker, `worker_app(tools = …)` for the programs its release job runs, and
+`worker_deploy` and `worker_faults(worker_name = …)` for a Worker whose name is not its directory's. Home uses them all
+([`dashboard/BUILD.bazel`](../dashboard/BUILD.bazel)).
 
 ## A Go program
 
@@ -132,7 +137,7 @@ serviceTest('answers a short link in time while D1 hangs', async ({ binding, sta
   const service = await start({ timeScale: 0.1 });
   await makeLink(service, 'docs');
   expectCall(binding('DB'), { sql: /FROM links WHERE key/ }).willOnce(blackhole());
-  expect((await service.fetch('/docs', { signal: AbortSignal.timeout(2000) })).status).toBe(503);
+  expect((await service.fetch('/docs', { signal: AbortSignal.timeout(5000) })).status).toBe(503);
 });
 ```
 
@@ -162,15 +167,20 @@ A test speaks to a service with `fetch('/path')` or, typed, `client(NotesService
 login bypass. To test the login itself, `start({ host: 'https://notes.example.com', … })` sends every request to the
 Worker's public address, where the bypass does not hold. `service.restart()` starts the program again on the same data,
 `advanceClock(ms)` moves a Worker's clock with its alarms, those from before a restart too, and `maxFileBytes` fills a
-program's disk. `timeScale` shortens the service's own limits, so a test of a 5 s limit takes 0.5 s; it changes no
-answer. Use it only with a dependency that is silent: a 1.5 s limit at 0.02 is 30 ms, which a busy machine misses for
-one that answers.
+program's disk. `timeScale` shortens the service's own limits, so that a test of a silent dependency need not wait 25 s;
+it changes no answer. In a Worker it leaves the first second of every limit alone, because a busy machine misses 0.3 s
+for a dependency that does answer: at 0.02 a limit of 25 s ends after 1.5 s. The test itself waits 5 s for an answer. In
+a VPS program it shortens the declared limits as a whole.
 
 `service.client(Api)` calls the public address. `service.client(Api, { binding: { entrypoint: 'Inference', props } })`
 comes in over another Worker's service binding, with the `props` that binding carries, and `service.call({ entrypoint:
 'Ops' }, 'status')` calls one method of an entrypoint. `service.receiveMail({ from, to, raw })` hands it a mail as Email
 Routing does. `service.call({ binding: 'TodofyCore', object: 'inbox-v1' }, 'wake')` calls one of a Durable Object; one
 that only another Worker binds goes by its class name. `streamed(text)` as an argument arrives as a stream.
+
+`dependencies` in the test's context lists what app.toml declares, so that one test can hold every dependency to a rule:
+Home's tests let each of its apps be silent, slow or wrong in turn, and count the calls of one round
+([`home.fault.test.ts`](../dashboard/faults/home.fault.test.ts)).
 
 What it does not reach: calls through `import { env } from 'cloudflare:workers'`, calls to a Durable Object's own
 storage, and the time a database function reads for itself.

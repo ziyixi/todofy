@@ -61,7 +61,7 @@ import {
   VISIT_PAGE_DEFAULT,
   VISIT_PAGE_MAX,
 } from './limits.ts';
-import { documentMessage, pageMessage, siteMessage, time, visitMessage } from './model.ts';
+import { documentMessage, pageMessage, siteMessage, summaryMessage, time, visitMessage } from './model.ts';
 import { recallError, type Reason } from './reasons.ts';
 import { deletePage, deletePageBlobs } from './retention.ts';
 import {
@@ -401,6 +401,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
       ),
       nextPageToken: more ? encodePageToken(upTo, parameters) : '',
       candidatesCapped: found.capped,
+      ...(offset === 0 ? { summary: summaryMessage(found.rows) } : {}),
     });
   },
 

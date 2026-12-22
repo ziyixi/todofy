@@ -81,7 +81,7 @@ describe('stored page evidence', () => {
     const server = new FakeServer([watch('news')], [item]);
     capture(server, BEFORE, 'Before: price 100');
     capture(server, AFTER, 'After: price 80');
-    const root = await mount(server, '/');
+    const root = await mount(server, '/watches/news');
     expect(calls(server, '/changes/0mvg000000000001')).toHaveLength(0);
     const drawer = expand(root, '查看变化前后的页面');
     await until(() => drawer.textContent?.includes('After: price 80') === true);
@@ -141,7 +141,7 @@ describe('stored page evidence', () => {
     capture(server, AFTER, 'Retained synthetic paragraph');
     const partial = server.snapshots.get(AFTER);
     if (partial !== undefined) partial.contentError = 'SELECTOR_MISS';
-    const root = await mount(server, '/');
+    const root = await mount(server, '/watches/news');
     const drawer = expand(root, '查看变化前后的页面');
     await until(() => drawer.querySelector('[aria-label="变化后"] pre') !== null);
     const before = drawer.querySelector('[aria-label="变化前"]');

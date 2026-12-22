@@ -110,6 +110,7 @@
     "second_copy_failed",
     "second_copy_missing",
     "second_copy_stale",
+    "setting_refused",
     "tick_stale",
     "usage_not_configured",
     "usage_unavailable",

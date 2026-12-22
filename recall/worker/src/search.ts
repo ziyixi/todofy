@@ -36,9 +36,10 @@ import {
   SEARCH_SCAN_PAGES,
   SITE_MAX_PAGES,
   SNIPPET_CHARS,
+  SUMMARY_SITES,
   VISIT_MAX_MS,
 } from './limits.ts';
-import { hostKeyRange, type Store } from './store.ts';
+import { hostKeyRange, hostOfKey, type Store } from './store.ts';
 
 /** A query read into terms: `match` is the FTS5 expression (null without a term), `terms` the words to highlight. */
 export interface Query {
@@ -350,6 +351,43 @@ export function search(store: Store, input: SearchInput): SearchRows {
     return { rows: sortResults(pagesAmong(store, site, input, true, matches), input).slice(0, WANTED), capped: false };
   if (matches !== null) return byWords(store, input, matches);
   return byScan(store, input);
+}
+
+// ---- the summary ----------------------------------------------------------------------------------------------------
+
+/** The results on one site; '' for all sites past the named ones together. */
+export interface SiteResultRows {
+  readonly site: string;
+  readonly count: number;
+  readonly focusSeconds: number;
+  /** The latest visit of each result, newest first. */
+  readonly lastVisits: readonly number[];
+}
+
+function siteResults(site: string, rows: readonly ResultRow[]): SiteResultRows {
+  return {
+    site,
+    count: rows.length,
+    focusSeconds: rows.reduce((sum, row) => sum + row.focus_seconds, 0),
+    lastVisits: rows.flatMap((row) => (row.last_ms === null ? [] : [row.last_ms])).sort((a, b) => b - a),
+  };
+}
+
+/** Results by site: those with the most first, SUMMARY_SITES of them, then the rest as one. */
+export function summaryOf(rows: readonly ResultRow[]): readonly SiteResultRows[] {
+  const groups = new Map<string, ResultRow[]>();
+  for (const row of rows) {
+    const site = hostOfKey(row.host_key);
+    const group = groups.get(site);
+    if (group === undefined) groups.set(site, [row]);
+    else group.push(row);
+  }
+  const sites = [...groups]
+    .map(([site, rows]) => siteResults(site, rows))
+    .sort((a, b) => b.count - a.count || b.focusSeconds - a.focusSeconds || a.site.localeCompare(b.site));
+  const named = sites.slice(0, SUMMARY_SITES);
+  const others = sites.slice(SUMMARY_SITES).flatMap(({ site }) => groups.get(site) ?? []);
+  return others.length === 0 ? named : [...named, siteResults('', others)];
 }
 
 // ---- snippets --------------------------------------------------------------------------------------------------------

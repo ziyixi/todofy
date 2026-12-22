@@ -49,5 +49,8 @@ import { hashRoute } from '@ziyixi/ui-shell'
 - **Styles** (`shell.css`): `.pc-chip` (an app's icon on its hue, the only place a hue appears), the switcher,
   `.pc-suite` with `.pc-appbar` / `.pc-tabs` (at most six tabs; actions are buttons, not tabs) and `.pc-subtabs` /
   `.pc-subtab` for a tab's pages under the bar (the current one a filled pill). The bar stays at the top of the page.
+- **One place for the switcher.** The bar is as wide as the window, whatever the page's own width, so going from app to
+  app the switcher does not move; an app sets no edge, padding or height of its own on it. `ui_check` measures the place
+  in every app at both widths. 任务 has the switcher in its side column (`"switcher": "own"` in its ui_check.json).
 
 Run `bazel test //packages/ui-shell:check` for acceptance and `bazel build //packages/ui-shell` for the package.

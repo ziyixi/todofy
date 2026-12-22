@@ -173,5 +173,5 @@ def serve(storage: Storage, port: int, tls: tuple[Path, Path] | None = None) -> 
         context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(*tls)
         server.socket = context.wrap_socket(server.socket, server_side=True)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
     return server

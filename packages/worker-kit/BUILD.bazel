@@ -35,6 +35,7 @@ proto_package(
         "//packages/worker-kit/src:lib",
         # The service the tests declare an app with.
         "//proto/common/operations/v1:ts",
+        "//proto/common/settings/v1:ts",
     ],
 )
 

@@ -7,10 +7,6 @@ package(default_visibility = ["//visibility:public"])
 unittest_test(
     name = "test_binaries",
     srcs = ["test_binaries.py"],
-    data = [
-        "//tools:repository_test_data",
-        "//tools/vps-bootstrap:python_sources",
-    ],
     imports = [
         ".",
         "..",
@@ -29,7 +25,9 @@ unittest_test(
     name = "test_bootstrap",
     srcs = ["test_bootstrap.py"],
     data = [
-        "//tools:repository_test_data",
+        "//config:cloud.toml",
+        "//newsletter/src/newsletter:bootstrap_inputs",
+        "//platform:apparmor_profile",
         "//tools/bazel/python:test_cli_bin",
         "//tools/vps-bootstrap:python_sources",
     ],
@@ -62,7 +60,9 @@ unittest_test(
     name = "test_node_address",
     srcs = ["test_node_address.py"],
     data = [
-        "//tools:repository_test_data",
+        "//config:cloud.toml",
+        "//newsletter/src/newsletter:bootstrap_inputs",
+        "//platform:apparmor_profile",
         "//tools/bazel/python:test_cli_bin",
         "//tools/vps-bootstrap:python_sources",
     ],
@@ -87,10 +87,7 @@ unittest_test(
 unittest_test(
     name = "test_observer_policy",
     srcs = ["test_observer_policy.py"],
-    data = [
-        "//tools:repository_test_data",
-        "//tools/vps-bootstrap:python_sources",
-    ],
+    data = ["//platform:apparmor_profile"],
     imports = [
         ".",
         "..",
@@ -105,10 +102,6 @@ unittest_test(
 unittest_test(
     name = "test_reader",
     srcs = ["test_reader.py"],
-    data = [
-        "//tools:repository_test_data",
-        "//tools/vps-bootstrap:python_sources",
-    ],
     imports = [
         ".",
         "..",

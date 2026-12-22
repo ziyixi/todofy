@@ -5,6 +5,7 @@
 //   - the light scheme;
 //   - no serious or critical axe violation (WCAG 2.1 A and AA rules);
 //   - no page-wide horizontal scroll;
+//   - the app switcher on the same pixels as in every other app;
 //   - no page error, no console error and no request the page answers nowhere: every request goes to the app's
 //     origin, a bundle file or an API answer the config records.
 //
@@ -15,6 +16,7 @@
 //   pages    [{ "name", "path", "heading" }]: each view to check; `heading` is the text of its level-1 heading, which
 //            the check waits for (without it, the check waits for the network to settle).
 //   api      { "<METHOD> <path with query>": { "status", "body" } }: the answers, in the API's wire JSON.
+//   switcher "own" for an app whose switcher is not in the shared app bar (任务 has it in its side column).
 //   known    findings older than the check, as the check prints them ("<page> <view>: <what>"). They pass while they
 //            last (only a new finding fails), a known one that no longer occurs is reported to be removed.
 //
@@ -39,9 +41,10 @@ const TYPES = {
   '.webmanifest': 'application/manifest+json',
   '.woff2': 'font/woff2',
 };
+// `switcher` is where the app's mark stands in the bar (packages/ui-shell/src/shell.css), from the window's corner.
 const VIEWS = [
-  { name: '1440', width: 1440 },
-  { name: '390', width: 390 },
+  { name: '1440', width: 1440, switcher: '23, 18' },
+  { name: '390', width: 390, switcher: '12, 14' },
 ];
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
@@ -147,6 +150,18 @@ async function inspect(page, label) {
   return findings;
 }
 
+/** Whether going to this app from another moves the switcher: where its mark stands, against where it stands everywhere. */
+async function switcherMoved(page, label, expected) {
+  if (config.switcher === 'own') return [];
+  const stands = await page.evaluate(() => {
+    const mark = globalThis.document.querySelector('.pc-appbar .pc-switcher .pc-chip')?.getBoundingClientRect();
+    return mark === undefined ? 'nowhere' : `${String(mark.x)}, ${String(mark.y)}`;
+  });
+  return stands === expected
+    ? []
+    : [{ key: `${label}: the app switcher is not where every app has it`, detail: `at ${stands}, not ${expected}` }];
+}
+
 for (const view of VIEWS) {
   test(`every page at ${view.name}`, async ({ page }) => {
     mkdirSync(SHOTS, { recursive: true });
@@ -160,7 +175,7 @@ for (const view of VIEWS) {
       if (heading !== undefined) await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
       await page.waitForLoadState('networkidle');
       const label = `${name} ${view.name}`;
-      findings.push(...(await inspect(page, label)));
+      findings.push(...(await inspect(page, label)), ...(await switcherMoved(page, label, view.switcher)));
       findings.push(...problems.splice(0).map((problem) => ({ key: `${label}: ${problem}`, detail: '' })));
       await page.screenshot({ path: join(SHOTS, `${name}-${view.name}.png`) });
     }

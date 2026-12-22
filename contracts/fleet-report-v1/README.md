@@ -23,27 +23,25 @@ a diagnosis of the host. Optional fields remain unknown rather than guessed as z
 `GET /api/v1/nodeStatus`; observations older than sixty seconds are not forwarded as current evidence.
 The observer verifies node/workload aliases and unique, sorted configured workload keys. Desired release metadata
 and actual physical image/provenance remain distinct; an absent actual identity cannot prove deployment success.
-`current_release` came from the daemon that released the services before Flux; an observer released since sends none.
 `observer_source_sha` is the observer image's baked build identity,
 or null when unavailable; it does not come from an environment variable or the requested release.
 
-Exactly k3s/cloudflared/ssh aliases are required; cloudflared_platform is optional and expected only when explicitly
-configured. Kubernetes state, readiness, daemon state and Newsletter process/drain state are distinct. None proves
+Exactly the k3s/cloudflared/ssh aliases are required; `configured_daemons` names the ones the host has. Kubernetes state, readiness, daemon state and Newsletter process/drain state are distinct. None proves
 Codex, Notion or email success. `unknown_count` means provider outcomes need reconciliation, not a retry permission.
 Optional `newsletter.daily_run` is the newest run the schedule started: its `issue_date` and `state`, the `reason` a
 blocked or failed one ended with, and the error most of its failed steps ended with (`step_error`, `failed_steps` counts
 them all). They are the engine's fixed codes, never exception text; an engine without the route leaves the object out.
 
-Optional `workload_inventory` reports Kubernetes readiness for Deployments and CronJobs that declare a public monitoring
-alias. It is independent of `runtime.workloads`: discovering a ready workload supplies no release identity, daemon ACK or
+Optional `workload_inventory` reports Kubernetes readiness for Deployments and CronJobs, and the arrival of what Flux
+delivers, for those that declare a public monitoring alias. It is independent of `runtime.workloads`: discovering a ready workload supplies no release identity, daemon ACK or
 business result and changes no release calculation. The report's `observation_time` applies to this inventory.
 `state` is `observed` after a complete discovery, `unavailable` when it could not be read, or `truncated` when the bounded
-discovery is incomplete (more rows than the limit, or CronJobs that could not be listed). A missing inventory from an
+discovery is incomplete (more rows than the limit, or CronJobs or Flux objects that could not be listed). A missing inventory from an
 older observer remains unknown. An empty `observed` inventory means no declared workload was found; `unavailable` and
 `truncated` never establish that an absent workload is healthy.
 
-Deployments are the rows of `workloads` (at most 16, as before) and CronJobs the rows of `jobs` (at most 24; absent
-from older observers, which read Deployments only). Each row has a public `workload_key`, unique across both lists,
+Deployments are the rows of `workloads` (at most 16, as before); CronJobs and Flux deliveries are the rows of `jobs` (at
+most 32, 24 before deliveries; absent from older observers, which read Deployments only). Each row has a public `workload_key`, unique across both lists,
 sorted in ascending order within its list and matching the existing 32-character safe alias format. Rows carry `ready`,
 `starting`, `stopped`, `degraded` or `unknown`, optional nonnegative 32-bit desired/ready/restart counts, and a required
 `readiness_probe` boolean. Missing counts remain unknown. `readiness_probe:false` means no readiness probe was declared;
@@ -58,7 +56,12 @@ not sent. A `degraded` CronJob row may carry why its last run ended, read from t
 `last_failure` is `oom_killed` (the container hit its memory limit), `deadline_exceeded` (the Pod outlived its
 deadline), `evicted` or `error` (any other non-zero exit), and `last_exit_code` (0–255) its container's exit code. Both
 are absent when no failed Pod is left (a Job past its deadline deletes its Pods), on other rows and from older
-observers; no termination message or log line is sent. Namespace, object and Pod names, schedules, URLs, probe bodies
+observers; no termination message or log line is sent.
+A delivery is a Flux Kustomization, and its runs are the versions it was given: `last_schedule_time` is when Flux first
+tried the newest one, `last_success_time` when it first applied the newest one that arrived, `active_count` is 0. Its
+state is `ready` once the newest version is applied, `starting` while one is on its way, `stopped` when suspended, and
+`degraded` when two reports in a row saw it refused: its source could not be read or verified, it could not be applied,
+or what it applied did not get ready. The workloads then go on with the version from before. Namespace, object and Pod names, schedules, URLs, probe bodies
 and response content are never transmitted.
 
 Fleet alerts from the inventory by state alone, with no list of apps: `workload_unready` when a Deployment row is
@@ -76,15 +79,6 @@ Optional `host_components` (at most two) compares the host with the pins the obs
 or newer), `outdated` (older than the pin) or `unknown` (unreadable). An older observer also sends `cloudflared`, the
 host's former connector. Fleet warns `host_component_outdated` on its own
 status while any row is `outdated`; an image without pins sends no rows.
-
-Optional `host_converge` reported the retired host converge agent's state, read read-only from root's status directory
-([host-converge-v1](../host-converge-v1/README.md)): `armed` (`status/protocol`), `agent` (`status/status.json`, without
-`root_nonce`), `arm` (`status/arm.json`) and `arm_refusal` (`status/arm-refusal.json`, categories and public digests
-only). Fleet raises `host_converge_locked` (critical) on a lockout or host error (`lockout`, `HOST_REVIEW_REQUIRED`,
-`HOST_LOCK_INVALID`, `AGENT_CONFIG_INVALID`), `host_converge_failed` (warning) on a rollback or terminal/rejected answer,
-`host_converge_blocked` (warning, with `retry_streak`) when a retryable code repeats 3+ times, `host_arm_refused`
-(warning) when an arm refusal is unresolved by a newer arm, and `host_converge_in_progress` (info) during intermediate
-states. An unarmed host with no refusal emits no alert. `host_converge.json` is the synthetic fixture.
 
 Optional `metrics` carries numbers only: cumulative CPU milliseconds from `/proc/stat`, load averages,
 memory and swap bytes (available memory includes the ZFS ARC above `c_min`), statvfs of fixed filesystem roles

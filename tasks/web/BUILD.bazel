@@ -37,7 +37,7 @@ npm_link_all_packages(name = "node_modules")
 
 proto_package(
     name = "bundle_proto",
-    deps = ["//tasks/web/src:src__main"],
+    deps = ["//tasks/web/src:lib"],
 )
 
 workspace_package_link(
@@ -79,7 +79,7 @@ vite_bundle(
         ":task_dates_bundle_link",
         "//:node_modules/@dnd-kit/geometry",
         "//:node_modules/@dnd-kit/state",
-        "//tasks/web/src:src__main",
+        "//tasks/web/src:lib",
     ],
 )
 
@@ -99,7 +99,7 @@ workspace_package_link(
 
 ts_project(
     name = "types",
-    srcs = ["//tasks/web/src:types_srcs"] + ["//tasks/web/test:types_srcs"] + glob(
+    srcs = ["//tasks/web/src:typecheck_project_srcs"] + ["//tasks/web/test:types_srcs"] + glob(
         ["*.ts"],
         allow_empty = True,
     ),
@@ -123,7 +123,7 @@ ts_project(
         ":task_dates_bundle_link",
         "//:node_modules/@types/react",
         "//:node_modules/@types/react-dom",
-        "//tasks/web/src:src__main",
+        "//tasks/web/src:lib",
     ],
 )
 
@@ -176,7 +176,7 @@ eslint_test(
         ":tsconfig.json",
         "//:node_modules/@types/react",
         "//:node_modules/@types/react-dom",
-        "//tasks/web/src:src__main",
+        "//tasks/web/src:lib",
     ],
     sources = ["//tasks/web/src:lint_sources"] + ["//tasks/web/test:lint_sources"] + glob([
         "public/**/*.js",

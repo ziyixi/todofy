@@ -25,6 +25,8 @@ import {
 /** The outbox waits 5 minutes after a failed call, then 10 (packages/notify-kit/src/task.ts). */
 const MINUTE = 60_000;
 const TIME_SCALE = 0.02;
+/** How long the app then waits for an answer: a shortened limit keeps its first second (tools/service-kit/testing/shim). */
+const waited = (limitMs: number): number => 1000 + (limitMs - 1000) * TIME_SCALE;
 
 export interface FakeTaskInbox {
   /** The call; it creates the task until a test says otherwise. */
@@ -54,22 +56,24 @@ const ended = (service: RunningService, outcome: 'done' | 'retry', count = 1): P
 
 /**
  * The tests every app with the plugin `notifications` passes. `remind` gives the running app one reason for a reminder,
- * which its alarm sends; its second argument is for the fakes of what else that alarm calls. `path` is an owner's read
- * that answers 200.
+ * which its alarm sends. `path` is an owner's read that answers 200. `others` fakes what else that alarm calls, before
+ * the app starts.
  */
 export function reminderFaults(
   path: string,
-  remind: (service: RunningService, context: ServiceTestContext) => Promise<void>,
+  remind: (service: RunningService) => Promise<void>,
+  others: (test: ServiceTestContext) => void = () => undefined,
 ): void {
   serviceTest('makes one task of a reminder, though Tasks refuses it once and loses an answer', async (context) => {
+    others(context);
     const inbox = fakeTaskInbox(context.mock);
     const { attempt_ms: attemptMs } = context.limits('tasks');
     expectCall(inbox.create)
       .willOnce(fail('unavailable'))
-      .willOnce(delay(attemptMs * TIME_SCALE * 5, inbox.accept))
+      .willOnce(delay(waited(attemptMs) * 2, inbox.accept))
       .willOnce(inbox.accept);
     const service = await context.start({ timeScale: TIME_SCALE });
-    await remind(service, context);
+    await remind(service);
     await ended(service, 'retry');
     await service.advanceClock(5 * MINUTE);
     await ended(service, 'retry', 2);
@@ -79,10 +83,11 @@ export function reminderFaults(
   });
 
   serviceTest('works on while Tasks is silent', async (context) => {
+    others(context);
     const inbox = fakeTaskInbox(context.mock);
     expectCall(inbox.create).willRepeatedly(blackhole());
     const service = await context.start({ timeScale: TIME_SCALE });
-    await remind(service, context);
+    await remind(service);
     await inbox.create.called();
     expect((await service.fetch(path)).status).toBe(200);
     await ended(service, 'retry');

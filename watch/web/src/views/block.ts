@@ -7,16 +7,16 @@ import { api, conflictWatch, errorMessage, newRequestId, withRetry } from '../ap
 import type { ViewContext } from '../app.ts';
 import { watchIdOf } from '../format.ts';
 import { conditionOf, KIND_WORDS, missing, triggerOf } from '../picker/conditions.ts';
-import { conditionFields, routineFields } from '../picker/fields.ts';
+import { conditionFields, PaceNote, routineFields } from '../picker/fields.ts';
 import { kindOf } from '../picker/geometry.ts';
 import { maskOf, routineInit, routineOf } from '../picker/picks.ts';
 
 export const blockOf = (watch: Watch): BlockSource | null => watch.source?.block ?? null;
 
-/** 数字，选的时候是 3,900 元. */
+/** 数字，选的时候是 3,900 元. The words in a picture are not what is watched. */
 export function blockText(block: BlockSource): string {
-  const kind = KIND_WORDS[kindOf(block)];
-  return block.text === '' ? kind : `${kind}，选的时候是 ${block.text}`;
+  const kind = kindOf(block);
+  return block.text === '' || kind === 'picture' ? KIND_WORDS[kind] : `${KIND_WORDS[kind]}，选的时候是 ${block.text}`;
 }
 
 /** Runs `read` once `node` comes into view. */
@@ -36,12 +36,29 @@ async function imageOf(snapshot: string, alt: string): Promise<HTMLElement | nul
   return el('img', { src: `data:image/jpeg;base64,${image.jpegBase64}`, alt, decoding: 'async' });
 }
 
-/** The block as the browser last saw it; nothing where no picture is kept. */
-export function blockPicture(watch: Watch): HTMLElement {
-  const place = el('div', { class: 'block-picture' });
-  whenSeen(place, () => {
-    void imageOf(watch.latestSnapshot, `“${watch.displayName}”现在的样子`).then((image) => fill(place, image));
-  });
+/**
+ * What the block was at the last look: a picture as it is, anything else as its words, never as a crop of the page.
+ * `brief`: words read now stand without 现在是, as in a list under the watch's name.
+ */
+export function blockNow(watch: Watch, block: BlockSource, brief = false): HTMLElement {
+  const kind = kindOf(block);
+  const place = el('div', { class: 'block-now', 'data-kind': kind });
+  const picture = async () => {
+    const image = await imageOf(watch.latestSnapshot, `“${watch.displayName}”现在的样子`);
+    fill(place, image ?? el('p', { class: 'hint' }, '还没有存下它的样子'));
+  };
+  const words = async () => {
+    const now = await latestText(watch);
+    const text = now ?? block.text;
+    if (text === '') return;
+    const figure = kind === 'number' || kind === 'date' ? ' block-figure' : '';
+    fill(
+      place,
+      now !== null && brief ? null : el('p', { class: 'hint' }, now === null ? '选的时候是' : '现在是'),
+      el('p', { class: `block-value${figure}` }, text),
+    );
+  };
+  whenSeen(place, () => void (kind === 'picture' ? picture() : words()));
   return place;
 }
 
@@ -72,11 +89,11 @@ export function pickAgain(ctx: ViewContext, watch: Watch): HTMLElement {
   });
 }
 
-/** The block's text as it was last read, or as it was picked. */
-async function readText(watch: Watch, block: BlockSource): Promise<string> {
-  if (watch.latestSnapshot === '') return block.text;
-  const snapshot = await api.getSnapshot({ name: watch.latestSnapshot }).catch(() => null);
-  return snapshot === null || snapshot.markdown === '' ? block.text : snapshot.markdown;
+/** The block's text as it was last read; null: that is not known. */
+async function latestText({ latestSnapshot }: Watch): Promise<string | null> {
+  if (latestSnapshot === '') return null;
+  const snapshot = await api.getSnapshot({ name: latestSnapshot }).catch(() => null);
+  return snapshot === null || snapshot.markdown === '' ? null : snapshot.markdown;
 }
 
 /** Whether both hold the same settings of this form. */
@@ -103,13 +120,15 @@ export function blockSettings(
   const kind = kindOf(block);
   let condition = conditionOf(kind, watch.trigger);
   let routine = routineOf(watch);
+  const note = new PaceNote();
+  note.show(routine, [kind]);
   const name = el('input', { maxlength: '80' });
   name.value = watch.displayName;
   name.addEventListener('input', () => {
     edited = true;
   });
   const store = async () => {
-    const text = await readText(stored, block);
+    const text = (await latestText(stored)) ?? block.text;
     const stuck = name.value.trim() === '' ? '起个名字' : missing(condition, text);
     if (stuck !== null) {
       toast(`还差一步：${stuck}`, { tone: 'info' });
@@ -156,7 +175,9 @@ export function blockSettings(
       routineFields(routine, (next) => {
         routine = next;
         edited = true;
+        note.show(routine, [kind]);
       }),
+      note.element,
       el('div', { class: 'actions' }, save),
     ),
   );

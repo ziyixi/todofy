@@ -63,6 +63,11 @@
       "heading": "总览页"
     },
     {
+      "name": "foundation-records",
+      "path": "/#/foundations/records",
+      "heading": "很多条记录"
+    },
+    {
       "name": "component-button",
       "path": "/#/components/button",
       "heading": "按钮"

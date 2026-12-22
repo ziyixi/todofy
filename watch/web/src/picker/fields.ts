@@ -71,6 +71,15 @@ const THEN: readonly (readonly [boolean, string])[] = [
   [true, '放进任务'],
 ];
 
+/** The note under these choices: only the browser sees a picture, and it looks at a page every six hours at most. */
+export class PaceNote {
+  readonly element = el('p', { class: 'pick-note', hidden: true }, '画面最快每 6 小时看一次。');
+
+  show({ minutes }: Routine, kinds: readonly Kind[]): void {
+    this.element.hidden = minutes !== 60 || !kinds.includes('picture');
+  }
+}
+
 export function routineFields(start: Routine, change: (routine: Routine) => void): HTMLElement {
   const fields = el('div', { class: 'pick-routine' });
   const draw = (now: Routine) => {

@@ -21,7 +21,8 @@ export function serviceTests({ service, tests }) {
     test: {
       include: tests,
       env: { SERVICE_TEST_LAUNCH: at(service) },
-      testTimeout: 30_000,
+      // Real time, not a bound on the service: a full CI run keeps every core busy, and a wait may take 20 s of it.
+      testTimeout: 60_000,
       // Each test has its own service, ports and data, so the tests of a file run side by side.
       sequence: { concurrent: true },
       maxConcurrency: 4,
