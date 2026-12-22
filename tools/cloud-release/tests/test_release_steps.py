@@ -39,6 +39,7 @@ KINDS = {
     "pending": ("d1", "migrations", "list"),
     "status": ("deployments", "status"),
     "version": ("versions", "view"),
+    "retire": ("wrangler secret bulk",),
     "deploy": ("wrangler", "deploy"),
     "access": ("tools/deploy-probes/access.sh",),
     "check": ("deploy/check",),
@@ -145,7 +146,8 @@ class ReleaseTests(unittest.TestCase):
                 units = release_unit.workers(ROOT, app)
                 expected = ["dry-run", "guard"] * len(units)
                 for worker in units:
-                    expected += [*(["migrate"] if worker.d1 else []), "status", "deploy", "status", "version"]
+                    expected += [*(["migrate"] if worker.d1 else []), "status", "deploy"]
+                    expected += [*(["retire"] if worker.name in release.RETIRED_SECRETS else []), "status", "version"]
                     expected += ["pending"] if worker.d1 else []
                 self.assertEqual(production.kinds(), expected)
                 self.assertEqual(
@@ -191,6 +193,25 @@ class ReleaseTests(unittest.TestCase):
 
     def test_a_worker_ships_after_the_one_it_binds(self):
         self.assertEqual([worker.name for worker in release_unit.workers(ROOT, "todofy")], ["todofy-core", "todofy"])
+
+    def test_a_release_deletes_the_retired_secrets_of_its_own_worker_by_name_before_it_reads_back(self):
+        retired = {"todofy-core": ("OLD_KEY", "OLDER_KEY"), "links": ("OTHER_KEY",)}
+        with patch.dict(release.RETIRED_SECRETS, retired, clear=True):
+            for fail, said in (("", "The Worker todofy-core holds none of: OLD_KEY OLDER_KEY\n"), ("retire", "KEPT")):
+                production = Production(fail=fail)
+                with self.subTest(fail=fail):
+                    code, log = self.step("deploy", "todofy", production)
+                    # Nothing reads them: a refused call is a warning, and the release goes on.
+                    self.assertEqual(code, 0)
+                    self.assertIn(said, log)
+                    self.assertEqual("::warning::RETIRED_SECRETS_KEPT todofy-core\n" in log, fail == "retire")
+                    [call] = production.of("retire")
+                    listing = self.scratch / "todofy-core-retired.json"
+                    self.assertEqual(json.loads(listing.read_text()), {"OLD_KEY": None, "OLDER_KEY": None})
+                    self.assertEqual(call.command[3:], ["secret", "bulk", str(listing), "--config", release.CONFIG])
+                    self.assertEqual((call.directory, self.held(call)), ("todofy/worker", {TOKEN: "S:token"}))
+                    kinds = production.kinds()
+                    self.assertEqual(kinds[kinds.index("retire") - 1 :][:3], ["deploy", "retire", "status"])
 
     def test_a_refused_bundle_or_hostname_stops_the_release_before_any_change(self):
         for fail in ("dry-run", "guard"):
