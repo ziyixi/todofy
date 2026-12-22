@@ -100,6 +100,7 @@ copied_source_files(
         "state-store.ts",
         "state-tick.ts",
         "state-views.ts",
+        "status-days.ts",
         "time.ts",
         "usage.ts",
         "usage-history.ts",
@@ -294,6 +295,16 @@ ts_source_library(
         ":registry-types",
         ":time",
         ":usage",
+    ],
+)
+
+ts_source_library(
+    name = "status-days",
+    srcs = [":status-days.ts"],
+    deps = [
+        ":api-types",
+        ":items/audit",
+        ":time",
     ],
 )
 
@@ -902,6 +913,7 @@ ts_source_library(
         ":verify-due",
         ":restore",
         ":second-copy",
+        ":status-days",
         ":time",
         ":usage",
         ":usage-history",
@@ -1164,6 +1176,7 @@ js_library(
         ":second-copy",
         ":shell-apps",
         ":shell-rows",
+        ":status-days",
         ":time",
         ":usage",
         ":usage-history",

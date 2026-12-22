@@ -920,6 +920,7 @@ describe('GetBackupStatus', () => {
       ['ops_rounds', true],
       ['ops_runs', true],
       ['state', true],
+      ['status_days', true],
       ['usage_days', true],
       ['usage_windows', true],
       ['website_sync_requests', true],

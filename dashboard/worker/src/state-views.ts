@@ -178,7 +178,7 @@ export abstract class HomeViews extends HomeStore {
   // ---- v2 views -----------------------------------------------------------------------------------
 
   /** Everything the evaluation reads (evaluate.ts), from the tables. */
-  private evalInput(now: number): EvalInput {
+  protected evalInput(now: number): EvalInput {
     const meta = this.doc<MetaDoc>('meta') ?? NO_META;
     return {
       now,

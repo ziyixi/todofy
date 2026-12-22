@@ -63,7 +63,7 @@ import {
   type DriftDoc,
   type DriftRunDoc,
 } from './drift.ts';
-import { targetOf } from './evaluate.ts';
+import { entryState, targetOf } from './evaluate.ts';
 import { pollActions, storedActions } from './github-actions.ts';
 import { pollChanges, storedChanges } from './infra-changes.ts';
 import { pollLayout, storedLayout } from './repo-layout.ts';
@@ -382,6 +382,15 @@ export abstract class HomeTick extends HomeViews {
       if (result.ok) observed[app] = result.value;
     }
     return observed;
+  }
+
+  /** The tick's slot of the status history (status-days.ts): every entry's state as the home view shows it now. */
+  protected recordStatuses(now: number): void {
+    const input = this.evalInput(now);
+    this.statusDays.record(
+      this.registry.entries.map((entry) => entryState(entry, input, this.registry)),
+      now,
+    );
   }
 
   /** One GraphQL request (or none without a token); returns the error code, null on success. */
