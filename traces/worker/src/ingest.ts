@@ -17,10 +17,6 @@ const refused = (status: number) => new Response(null, { status });
 
 const digest = (text: string): Promise<string> => sha256Hex(new TextEncoder().encode(text));
 
-/** The deployment names a token at all. */
-export const ingestConfigured = (env: Pick<Env, 'INGEST_TOKEN_SHA256'>): boolean =>
-  DIGEST.test(env.INGEST_TOKEN_SHA256 ?? '');
-
 async function allowed(request: Request, env: Env): Promise<boolean> {
   const [, token] = /^Bearer (\S{16,512})$/.exec(request.headers.get('authorization') ?? '') ?? [];
   if (token === undefined) return false;

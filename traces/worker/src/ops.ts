@@ -4,9 +4,8 @@
  */
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { traces, type Env } from './env.ts';
-import { ingestConfigured } from './ingest.ts';
 import { appStatus } from './ops-status.ts';
 
 export const Ops = opsEntrypoint<Env>({
-  status: async (env) => appStatus({ ...(await traces(env).report()), ingest: ingestConfigured(env) }, Date.now()),
+  status: async (env) => appStatus(await traces(env).report(), Date.now()),
 });

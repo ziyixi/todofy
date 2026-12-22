@@ -28,8 +28,7 @@ accent = "slate"
 access = false
 # Every code its Ops status reports (worker/src/ops-status.ts, backup.ts).
 app_only_signals = [
-  "ingest_not_configured", "ingest_silent", "archive_late", "maintenance_mode", "backup_stale", "backup_failed",
-  "second_copy_failed", "second_copy_missing", "second_copy_stale",
+  "maintenance_mode", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_missing", "second_copy_stale",
 ]
 order = 6
 worker = "traces"

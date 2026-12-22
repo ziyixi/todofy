@@ -8,7 +8,7 @@
  *
  * reads CLOUDFLARE_API_TOKEN (Workers Observability Write) and FLEET_REPORT_HMAC_KEY. It prints one code and never a
  * value. A token without the permission is reported and passes, since the Worker itself is released by then: until the
- * destination exists nothing arrives, which the Worker's own status says (ingest_silent, once exports have come).
+ * destination exists nothing arrives, so the page 请求 in Home stays empty.
  */
 import { createHash, hkdfSync } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
