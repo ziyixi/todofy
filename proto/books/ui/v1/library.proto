@@ -116,10 +116,10 @@ message Book {
   int32 progress_percent = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Why it failed, in state FAILED.
   Failure failure = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The size of the owner's file in bytes, at most 536870912 (512 MiB). A book with a `source_uri` is made without one,
-  // and gets it when the file is there.
+  // The size of the owner's file in bytes, at most 536870912 (512 MiB). A book with a `source_uri` is made with 0, and
+  // gets its size when the file is there.
   int32 size_bytes = 8 [
-    (google.api.field_behavior) = OPTIONAL,
+    (google.api.field_behavior) = REQUIRED,
     (google.api.field_behavior) = IMMUTABLE
   ];
   // How many bytes of the file each part holds, the last one less: parts are numbered from 0.
