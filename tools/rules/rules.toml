@@ -73,11 +73,11 @@ fix = "Add package_lint() (shared packages) or scripts_lint() (deploy and tool d
 
 [[rule]]
 id = "LINT-TS"
-rule = "ESLint 规则只在 tools/config/eslint.mjs 的预设里；警告也算失败；旧问题冻结在各包的 eslint-suppressions.json。"
-config = ["tools/config/eslint.mjs"]
+rule = "ESLint 规则只在 tools/config/eslint.mjs 的预设里；警告也算失败；旧问题冻结在各包的 eslint-suppressions.json。Worker 代码不把一个请求的 Promise 存在模块或工厂作用域给别的请求等（house/no-shared-promise）。"
+config = ["tools/config/eslint.mjs", "tools/config/shared-promise.mjs"]
 check = ["tools/bazel/lint/run-eslint.mjs"]
 ledger = ["**/eslint-suppressions.json"]
-fix = "Fix what ESLint reports (`bazel run //<pkg>:lint` lists it); after fixing old findings: ESLINT_SUPPRESSIONS=prune bazel run //<pkg>:lint"
+fix = "Fix what ESLint reports (`bazel run //<pkg>:lint` lists it); for a shared promise, keep the settled value and let each request make its own promise; after fixing old findings: ESLINT_SUPPRESSIONS=prune bazel run //<pkg>:lint"
 
 [[rule]]
 id = "FORMAT-TS"
@@ -236,3 +236,9 @@ rule = "GitHub Actions secrets 是 1Password 条目的副本：config/github-sec
 config = ["config/github-secrets.toml"]
 check = [".github/scripts/test_github_secrets.py"]
 fix = "Add the name to config/github-secrets.toml (scope repository only when a job outside production reads it) and to the Adopt step of .github/workflows/secrets-sync.yml, then create its item with python3 tools/github-secrets/put.py set <NAME>. Never write a GitHub secret from other code: put the value into 1Password instead."
+
+[[rule]]
+id = "PUBLIC-NAMES"
+rule = "公开的分支名、PR 标题和 squash 标题不写私有应用的名字；分支移动 private 指针时也不写它的功能词。词表只在私有仓库，日志只给代码不给词。"
+check = ["tools/bazel/ci/public_names.py"]
+fix = "Use generic words ('Update the private component pin'): change the pull request's title, or push the work under a generic branch name and delete the old branch. python3 tools/bazel/ci/public_names.py branch --branch <name> --base \"$(git merge-base HEAD origin/main)\" --show names the word. A word that means something public: edit private/ci/public-names.json in the same change."

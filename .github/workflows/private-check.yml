@@ -230,6 +230,23 @@ jobs:
             exit 0
           fi
           python3 private/ci/handoff_privacy.py --public-root .
+      # Rule PUBLIC-NAMES (tools/bazel/ci/public_names.py): the branch's name and its open pull requests' titles, which
+      # are public, against the private words of the pinned revision. The log gets fixed codes, never a word. Titles are
+      # public data, so the token needs no extra permission; when they cannot be read, the name is still judged.
+      - name: Keep private features out of the branch name and pull request titles
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main' && !inputs.order
+        env:
+          BASE_SHA: ${{ inputs.base }}
+          BRANCH: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          titles="$RUNNER_TEMP/public-titles.txt"
+          if ! gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" \
+            --jq '.[].title' > "$titles"; then
+            : > "$titles"
+            echo "::warning::PUBLIC_NAMES_TITLES_UNREAD"
+          fi
+          python3 tools/bazel/ci/public_names.py branch --branch "$BRANCH" --base "$BASE_SHA" --titles "$titles"
       # The pinned revision's ops inventory against the codes this tree's app.toml entries declare for their Ops status
       # (ops/check_inventory.py): a declared code the inventory lacks would reach Home as an item no rule covers. Branch
       # pushes only, so it never blocks a main deploy; the log gets a fixed code and a count.

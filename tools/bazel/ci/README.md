@@ -165,6 +165,11 @@ and its target.
 needs it, and `tree` checks out, in each of the run's jobs, a local commit holding the base's tree with the branch's
 gitlink; either prints one line, or a fixed code when it fails.
 
+`public_names.py` holds rule PUBLIC-NAMES: `branch` judges a branch's name and its pull requests' titles against the
+private words of the private checkout (the plan job of Private Bazel runs it on branch pushes; run it with `--show`
+before your first push), and `main --since <revision>` the titles that landed on `main`
+([CI/CD](../../../docs/ci-cd.md#private-checks)).
+
 `private_failure_logs.py seal` turns the output a failing private check step kept in a runner directory (or a passing
 test step: the failed attempts of a test that passed only on a retry) into one
 file sealed with keys derived from the same tree id (an HMAC-SHA256 keystream and MAC, standard library only), removes
