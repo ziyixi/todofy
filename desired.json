@@ -3,13 +3,13 @@
   "convergence": {
     "books": {
       "desired": "109f4fdbac95bbbb56fcca964e429cb757508821",
-      "observed": null,
-      "state": "unknown"
+      "observed": "109f4fdbac95bbbb56fcca964e429cb757508821",
+      "state": "converged"
     },
     "books-convert": {
       "desired": "109f4fdbac95bbbb56fcca964e429cb757508821",
-      "observed": null,
-      "state": "unknown"
+      "observed": "109f4fdbac95bbbb56fcca964e429cb757508821",
+      "state": "converged"
     },
     "codex-gateway": {
       "desired": "f08614a658701aaa9afb78f56d77a2f99783f233",
@@ -18,33 +18,33 @@
     },
     "dashboard": {
       "desired": "109f4fdbac95bbbb56fcca964e429cb757508821",
-      "observed": "c2715270ca846acc7bd4b4a31a7eb4ffdd1ac4d4",
-      "state": "due"
+      "observed": "109f4fdbac95bbbb56fcca964e429cb757508821",
+      "state": "converged"
     },
     "fleet": {
       "desired": "109f4fdbac95bbbb56fcca964e429cb757508821",
-      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "state": "due"
+      "observed": "109f4fdbac95bbbb56fcca964e429cb757508821",
+      "state": "converged"
     },
     "kv-store": {
       "desired": "109f4fdbac95bbbb56fcca964e429cb757508821",
-      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "state": "due"
+      "observed": "109f4fdbac95bbbb56fcca964e429cb757508821",
+      "state": "converged"
     },
     "links": {
       "desired": "109f4fdbac95bbbb56fcca964e429cb757508821",
-      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "state": "due"
+      "observed": "109f4fdbac95bbbb56fcca964e429cb757508821",
+      "state": "converged"
     },
     "mail-hero": {
       "desired": "109f4fdbac95bbbb56fcca964e429cb757508821",
-      "observed": "5da6e2715d14be1992547abfbd7db166ec9ae135",
-      "state": "due"
+      "observed": "109f4fdbac95bbbb56fcca964e429cb757508821",
+      "state": "converged"
     },
     "mailsort": {
       "desired": "109f4fdbac95bbbb56fcca964e429cb757508821",
-      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "state": "due"
+      "observed": "109f4fdbac95bbbb56fcca964e429cb757508821",
+      "state": "converged"
     },
     "model-router": {
       "desired": "deb64fc6448dae196c50cf94e99acc1b2d56a02a",
@@ -53,8 +53,8 @@
     },
     "money": {
       "desired": "109f4fdbac95bbbb56fcca964e429cb757508821",
-      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "state": "due"
+      "observed": "109f4fdbac95bbbb56fcca964e429cb757508821",
+      "state": "converged"
     },
     "newsletter": {
       "desired": "f08614a658701aaa9afb78f56d77a2f99783f233",
@@ -68,8 +68,8 @@
     },
     "personal-mcp": {
       "desired": "109f4fdbac95bbbb56fcca964e429cb757508821",
-      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "state": "due"
+      "observed": "109f4fdbac95bbbb56fcca964e429cb757508821",
+      "state": "converged"
     },
     "platform": {
       "desired": "109f4fdbac95bbbb56fcca964e429cb757508821",
@@ -83,8 +83,8 @@
     },
     "recall": {
       "desired": "109f4fdbac95bbbb56fcca964e429cb757508821",
-      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "state": "due"
+      "observed": "109f4fdbac95bbbb56fcca964e429cb757508821",
+      "state": "converged"
     },
     "recall-extension": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
@@ -93,13 +93,13 @@
     },
     "storage": {
       "desired": "109f4fdbac95bbbb56fcca964e429cb757508821",
-      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "state": "due"
+      "observed": "109f4fdbac95bbbb56fcca964e429cb757508821",
+      "state": "converged"
     },
     "tasks": {
       "desired": "109f4fdbac95bbbb56fcca964e429cb757508821",
-      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "state": "due"
+      "observed": "109f4fdbac95bbbb56fcca964e429cb757508821",
+      "state": "converged"
     },
     "todofy": {
       "desired": "deb64fc6448dae196c50cf94e99acc1b2d56a02a",
@@ -108,18 +108,18 @@
     },
     "traces": {
       "desired": "109f4fdbac95bbbb56fcca964e429cb757508821",
-      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "state": "due"
+      "observed": "109f4fdbac95bbbb56fcca964e429cb757508821",
+      "state": "converged"
     },
     "ui": {
       "desired": "109f4fdbac95bbbb56fcca964e429cb757508821",
-      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "state": "due"
+      "observed": "109f4fdbac95bbbb56fcca964e429cb757508821",
+      "state": "converged"
     },
     "watch": {
       "desired": "109f4fdbac95bbbb56fcca964e429cb757508821",
-      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "state": "due"
+      "observed": "109f4fdbac95bbbb56fcca964e429cb757508821",
+      "state": "converged"
     },
     "website": {
       "desired": "5da6e2715d14be1992547abfbd7db166ec9ae135",
@@ -128,8 +128,8 @@
     },
     "website-relay": {
       "desired": "109f4fdbac95bbbb56fcca964e429cb757508821",
-      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "state": "due"
+      "observed": "109f4fdbac95bbbb56fcca964e429cb757508821",
+      "state": "converged"
     }
   },
   "dispatch": 50744431773,
@@ -168,7 +168,7 @@
       "why": "The issue of December 22 is written while it runs; its next release follows once that issue is checked"
     }
   ],
-  "run": 51076591689,
+  "run": 51077823104,
   "units": {
     "books": {
       "kind": "worker",
