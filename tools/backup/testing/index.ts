@@ -6,11 +6,21 @@
  *   import { backupFaults } from '@ziyixi/service-test/backup';
  *   backupFaults();
  */
-import { blackhole, crash, expect, expectCall, fail, serviceTest, type RunningService } from '@ziyixi/service-test';
+import {
+  blackhole,
+  crash,
+  expect,
+  expectCall,
+  fail,
+  serviceTest,
+  type RunningService,
+  type ServiceTestContext,
+} from '@ziyixi/service-test';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
 const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
+/** The next daily backup is less than two days away, whatever the time of day it is due. */
+const NEXT_BACKUP = 47 * 60 * MINUTE;
 const DONE = /\{"backup":\{"done":/u;
 const STEP_FAILED = /\{"backup":\{"error":.*"step":"finish"/u;
 
@@ -19,33 +29,44 @@ export interface BackupFaults {
   readonly bucket?: string;
   /** Its binding to Storage's BackupObjects. */
   readonly copies?: string;
+  /** Default answers of what else the app's Alarm asks while the days pass. */
+  readonly others?: (test: ServiceTestContext) => void;
 }
 
 /** What Home does every few minutes: it asks for the status, which sets a missing Alarm. */
 const asked = (service: RunningService): Promise<unknown> => service.call({ entrypoint: 'Ops' }, 'status');
 
 /** The tests every app with a daily backup passes: whatever fails, there is a complete backup every day. */
-export function backupFaults({ bucket = 'BACKUPS', copies = 'BACKUP_COPIES' }: BackupFaults = {}): void {
-  serviceTest('backs up at once, then every day', async ({ binding, start }) => {
+export function backupFaults({
+  bucket = 'BACKUPS',
+  copies = 'BACKUP_COPIES',
+  others = () => undefined,
+}: BackupFaults = {}): void {
+  serviceTest('backs up at once, then every day', async (test) => {
+    const { binding, start } = test;
+    others(test);
     fakeBackupCopies(binding(copies));
     const service = await start();
     await asked(service);
     await service.logged(DONE);
-    await service.advanceClock(DAY);
+    await service.advanceClock(NEXT_BACKUP);
     await service.logged(DONE, 2);
   });
 
   serviceTest('backs up the next day although Storage never answers about the second copy', async (test) => {
+    others(test);
     expectCall(test.binding(copies)).willRepeatedly(blackhole());
     const service = await test.start({ timeScale: 0.005 });
     await asked(service);
     await service.logged(DONE);
     await test.binding(copies).called();
-    await service.advanceClock(DAY);
+    await service.advanceClock(NEXT_BACKUP);
     await service.logged(DONE, 2);
   });
 
-  serviceTest('finishes the backup when R2 fails twice on the way', async ({ binding, start }) => {
+  serviceTest('finishes the backup when R2 fails twice on the way', async (test) => {
+    const { binding, start } = test;
+    others(test);
     fakeBackupCopies(binding(copies));
     expectCall(binding(bucket), { method: 'put', key: /manifest\.json$/ })
       .willOnce(fail())
@@ -60,7 +81,9 @@ export function backupFaults({ bucket = 'BACKUPS', copies = 'BACKUP_COPIES' }: B
     expect(service.output).not.toContain('"failed"');
   });
 
-  serviceTest('goes on with the second copy after a crash that lost Storage’s answer', async ({ binding, start }) => {
+  serviceTest('goes on with the second copy after a crash that lost Storage’s answer', async (test) => {
+    const { binding, start } = test;
+    others(test);
     const { objects, accept } = fakeBackupCopies(binding(copies));
     expectCall(binding(copies), { method: 'create' }).willOnce(crash({ after: accept }));
     const service = await start();
