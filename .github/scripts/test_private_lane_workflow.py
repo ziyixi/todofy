@@ -406,7 +406,6 @@ class Workflow(unittest.TestCase):
             catalogues, "rh", ("steps.plan.outputs.revision", "needs.select.outputs.home_before"), strict=True
         ):
             with self.subTest(side=side):
-                catalogue, policy = private_lane.HOME_FILES[side]
                 self.assertEqual(step["if"], "steps.plan.outputs.compare == 'true'")
                 self.assertEqual(
                     step["with"],
@@ -416,8 +415,7 @@ class Workflow(unittest.TestCase):
                         # commits.
                         "generator-root": ".lane/source",
                         "private-ssh-key": "${{ secrets.TODOFY_PRIVATE_SSH_KEY }}",
-                        "output-file": "${{ runner.temp }}/" + catalogue,
-                        "ops-policy-file": "${{ runner.temp }}/" + policy,
+                        "output-file": "${{ runner.temp }}/" + private_lane.HOME_FILES[side],
                         "source": "gitlink",
                         "github-token": "",
                         "source-sha": "",
@@ -448,7 +446,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(compare["env"], lane_inputs)
         self.assertEqual(cleanup["if"], "always()")
         self.assertIn("rm -rf .lane\n", cleanup["run"])
-        for name in (*private_lane.HOME_FILES["r"], *private_lane.HOME_FILES["h"]):
+        for name in private_lane.HOME_FILES.values():
             self.assertIn(f'"$RUNNER_TEMP/{name}"', cleanup["run"])
 
     def test_home_compares_with_the_generator_of_the_source_home_is_deployed_from(self):
@@ -488,7 +486,7 @@ class Workflow(unittest.TestCase):
             (workspace / ".lane/h/private").mkdir(parents=True)
             (workspace / ".lane/r/private/synthetic").write_text("synthetic")
             runner.mkdir()
-            names = (*private_lane.HOME_FILES["r"], *private_lane.HOME_FILES["h"])
+            names = tuple(private_lane.HOME_FILES.values())
             for name in names:
                 (runner / name).write_text("synthetic")
             (runner / "kept.json").write_text("synthetic")
@@ -1200,8 +1198,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout, output), (0, "", f"compare=true\nrevision={first}\n"))
         with tempfile.TemporaryDirectory() as runner:
             for side, content in (("r", b"lane"), ("h", b"home")):
-                for name in private_lane.HOME_FILES[side]:
-                    (Path(runner) / name).write_bytes(content)
+                (Path(runner) / private_lane.HOME_FILES[side]).write_bytes(content)
             result, _, output, _ = self.run_step("home", "home", {**environment, "RUNNER_TEMP": runner}, real=True)
         self.assertEqual(
             (result.returncode, result.stdout, output),

@@ -137,7 +137,6 @@ js_library(
 js_library(
     name = "source_ops_policy_mjs",
     srcs = ["ops-policy.mjs"],
-    deps = [":source_worker_secret_size_mjs"],
 )
 
 js_library(

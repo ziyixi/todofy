@@ -15,10 +15,6 @@ inputs:
   output-file:
     description: New runner-local catalogue file
     required: true
-  ops-policy-file:
-    description: New runner-local compiled ops policy file (OPS_POLICY); empty compiles none
-    required: false
-    default: ''
   source:
     description: "'gitlink' takes the source's exact private gitlink; 'released' the newest released private source on the source's history"
     required: false
@@ -37,7 +33,7 @@ inputs:
     default: ''
 outputs:
   revision:
-    description: The private commit the catalogue and policy were generated from
+    description: The private commit the catalogue was generated from
     value: ${{ steps.private_catalog_source.outputs.revision }}
 runs:
   using: composite
@@ -77,15 +73,3 @@ runs:
       run: |
         python3 "$PRIVATE_CATALOG_GENERATOR/.github/scripts/private_catalog.py" generate \
           --source-root "$PRIVATE_CATALOG_SOURCE" --output "$PRIVATE_CATALOG_OUTPUT" --revision "$PRIVATE_CATALOG_REVISION"
-    # Only when asked, from the same checked private revision (the step above compared it with the selected one). The
-    # generator prints nothing, exits with its fixed code and writes a new 0600 file only.
-    - name: Compile the ops policy without exposing its contents
-      working-directory: .
-      env:
-        OPS_POLICY_SOURCE: ${{ inputs.source-root }}
-        OPS_POLICY_OUTPUT: ${{ inputs.ops-policy-file }}
-      shell: bash -e {0}
-      run: |
-        if [ -n "$OPS_POLICY_OUTPUT" ]; then
-          python3 "$OPS_POLICY_SOURCE/private/ops/generate.py" generate --output "$OPS_POLICY_OUTPUT"
-        fi

@@ -28,10 +28,12 @@ PACKAGE_LINKS = [
     ":backup_copy_link",
     ":backup_kit_link",
     ":ops_kit_link",
+    ":settings_kit_link",
     ":ui_shell_link",
 ]
 
 PROTOS = [
+    "//proto/common/settings/v1:ts",
     "//proto/dashboard/mcp/v1:ts",
     "//proto/dashboard/ops/v1:ts",
     "//proto/dashboard/ui/v1:ts",
@@ -164,6 +166,13 @@ workspace_link(
     project = "dashboard/worker",
 )
 
+# @ziyixi/settings-kit likewise: the pushed ops policy (src/settings.ts), which state.ts imports.
+workspace_link(
+    name = "settings_kit_link",
+    src = "//packages/settings-kit:pkg",
+    project = "dashboard/worker",
+)
+
 # @ziyixi/ui-shell likewise: the page's switcher rows (src/http.ts, src/shell-apps.ts), loaded through the Worker.
 workspace_link(
     name = "ui_shell_link",
@@ -217,6 +226,7 @@ proto_vitest_test(
         "//dashboard/worker/src:probe",
         "//dashboard/worker/src:usage",
         "//dashboard/worker/src:vault-copy",
+        "//proto/common/settings/v1:ts",
         "//proto/dashboard/ui/v1:ts",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",

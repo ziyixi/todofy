@@ -10,7 +10,6 @@ import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { TracesQueryService } from '@ziyixi/proto/traces/query/v1/traces_query_service_wire';
 import type { WebsiteSyncService } from '@ziyixi/proto/website/sync/v1/sync_wire';
 import type { OpsBinding } from './api-types.ts';
-import type { OpsPolicySecrets } from './ops-policy.ts';
 import type { PrivateCatalogSecrets } from './private-catalog.ts';
 import type { HomeState } from './state.ts';
 
@@ -47,9 +46,7 @@ export interface TracesEntrypoint extends Rpc.WorkerEntrypointBranded, TracesQue
 /**
  * The optional private registration and desired configuration arrive as the secrets PRIVATE_CATALOG and
  * PRIVATE_CATALOG_01 to PRIVATE_CATALOG_07 (private-catalog.ts PrivateCatalogSecrets), never exposed anonymously.
- * The ops agent's policy arrives as the secrets OPS_POLICY_00 to OPS_POLICY_23 (ops-policy.ts OpsPolicySecrets), the
- * private generator's compiled text in parts, injected by the release, until DB holds a later one (settings.ts); never
- * logged, served or sent. Without a valid one the agent is off and the owner's commands read-only.
+ * The ops agent's policy is no variable: the Settings workflow writes it to DB (settings.ts).
  */
 /**
  * Every ops_v1 entry's binding (api-types.ts OpsBinding, generated from the app.toml files) as a plain Ops entrypoint:
@@ -57,7 +54,7 @@ export interface TracesEntrypoint extends Rpc.WorkerEntrypointBranded, TracesQue
  */
 type OpsBindings = { readonly [Binding in OpsBinding]?: Service<WatchOpsEntrypoint> };
 
-export interface Env extends OpsPolicySecrets, PrivateCatalogSecrets, OpsBindings {
+export interface Env extends PrivateCatalogSecrets, OpsBindings {
   readonly MAIL_HERO: Service<MailHeroOpsEntrypoint>;
   readonly TODOFY: Service<TodofyOpsEntrypoint>;
   readonly WATCH: Service<WatchCatalogOpsEntrypoint>;

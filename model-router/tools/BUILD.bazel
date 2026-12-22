@@ -65,6 +65,8 @@ test_suite(
         ":push_settings_test",
         ":restore_types_typecheck_test",
         ":test_connections",
+        # The backup format the restore tool reads.
+        "//model-router/worker:backup_types_typecheck_test",
     ],
 )
 

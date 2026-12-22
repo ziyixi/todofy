@@ -166,6 +166,10 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
   host_missing: HOST_UNSEEN,
   deployment_pending: RELEASE_UNVERIFIED,
   backup_stale: BACKUP_MISSING,
+  setting_refused: guide(
+    '应用读到了最新推上来的配置，但它自己的检查没通过，所以继续用上一份好的配置，功能照常。',
+    '事项的证据里有配置名、原因和对应的提交；改正仓库里的那份配置再合并，几分钟后自动恢复。要靠新代码才认得的配置，等该应用发布后自动恢复。',
+  ),
   backup_failed: BACKUP_MISSING,
   second_copy_failed: SECOND_COPY_LATE,
   second_copy_stale: SECOND_COPY_LATE,

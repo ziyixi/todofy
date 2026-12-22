@@ -1,5 +1,5 @@
 /**
- * Synthetic compiled OPS_POLICY values for the tests. fixtures/ops-policy.json was written by the private generator's own
+ * Synthetic compiled ops policies for the tests. fixtures/ops-policy.json was written by the private generator's own
  * serialization from synthetic documents (none of its values is the private policy's): Python's json.dumps with sorted
  * keys and compact separators, and the SHA-256 of the rest. Edits of it are compiled again here, as the generator would.
  */

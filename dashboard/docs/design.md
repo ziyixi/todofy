@@ -27,8 +27,8 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | `worker/src/usage-history.ts` | The usage history: each quota line's days, the windows of expected usage, the anomalies and the exhaustion forecasts (§20) |
 | `worker/src/guard.ts`, `canary.ts`, `digest.ts`, `attention-state.ts` | Decisions, state machines and reminder disposition |
 | `worker/src/items/` | The incident inbox: its tables and value checks, store, projection, state machine, audit and brief builder (§11) |
-| `worker/src/ops-policy.ts` | The ops agent's compiled policy (`OPS_POLICY`): strict reader, registry cross-check, effective switches and what the inbox and the brief take from it (§13) |
-| `worker/src/settings.ts` | The policy pushed into Home's D1 without a release, which takes the place of the release's (§13) |
+| `worker/src/ops-policy.ts` | The ops agent's compiled policy: strict reader, registry cross-check, effective switches and what the inbox and the brief take from it (§13) |
+| `worker/src/settings.ts` | The policy pushed into Home's D1, and the last one HomeState accepted (§13) |
 | `worker/src/item-codes.ts`, `item-codes.json`, `stage-codes.json` | The item codes Home raises itself, by source, and the codes an app's status carries for its flow stages and the platform; the JSON files are their checked copies that the private ops policy's inventory check reads (the digest test fails on a raised code the list lacks) |
 | `worker/src/guardrails/`, `op-queue.ts` | The guardrails' write paths, tables and switches, Home's self-test item, and the queue that runs the runs they accept (§14, §15) |
 | `worker/src/ops-agent.ts`, `ops-report.ts`, `ops-calls.ts` | OpsAgentApi and OpsReportApi, and what HomeState answers them (§16) |
@@ -74,7 +74,7 @@ HomeState creates its versioned SQLite schema in `blockConcurrencyWhile`. Times 
 | `item_since` | First observation of active reminder conditions; inactive keys are removed |
 | `attention_occurrences` | At most 256 reminder-control records, with occurrence identity, etag and disposition |
 | `website_sync_requests` | Permanent indexed UUID receipts, answers bounded to 4,096 characters; uncertainty must never expire into another dispatch |
-| `ops_items`, `ops_audit` | The incident inbox (§11): at most 1,024 items, recovered closed and harmless ones and audit rows kept as long as `OPS_POLICY` says (§13) |
+| `ops_items`, `ops_audit` | The incident inbox (§11): at most 1,024 items, recovered closed and harmless ones and audit rows kept as long as the policy says (§13) |
 | `ops_rounds`, `ops_runs`, `ops_tokens`, `ops_requests`, `ops_fix_locks` | The guardrails (§14): rounds and the operation ledger kept as long as the audit (each run with its dispatch by the operation queue, §15), at most 2,048 rounds; at most 256 one-time tokens (never backed up), 1,024 request ids for two days, one fix lock per item |
 | `usage_days`, `usage_windows` | The usage history (§20): each quota line's UTC days for 400 days; at most 16 windows of expected usage, kept 35 days after their end |
 | `status_days` | The status history (§21): one row per UTC day with every entry's level at each half-hour tick, kept 90 days |
@@ -578,7 +578,7 @@ private read of §9 answer exactly as before (`worker/test/home-read-golden.test
 
 **Projection.** `runDigest` projects the same finalized digest items the strip reads, after the strip's occurrences,
 and the strip's observed reasons (a tile, a flow stage or a Worker's error rate, before the owner's dismissals; one
-item per source and code, the most severe), plus Home's own `ops_policy_invalid` while `OPS_POLICY` is missing or
+item per source and code, the most severe), plus Home's own `ops_policy_invalid` while the policy is missing or
 invalid (§13). A condition without an open item, a new identity or the return of a closed item whose condition had
 recovered, opens it only once it persisted: under the policy's `debounce` (§13) that many later ticks must see it
 again (one by default, so a condition a tick saw and the next found gone never opens an item; a code may have its own
@@ -699,7 +699,7 @@ most 20 approvals by the policy, merges, explanations with their reason and fail
 item's state now and, set aside, until when; the count of approved code changes still waiting and when the next fix-run
 window opens), the items set aside because a scheduled loop takes them (`handed_off`: at most 20, by number, with the
 loop, when each opened and until when; information, never a reason to speak), and `speak`. These are facts for the read to state (what failed, since when, who takes it, its state); a
-plan's advice stays on the item (`ops_item_get`). Each read speaks for the reasons its list in `OPS_POLICY` names (a light read `critical`, a full one `report`):
+plan's advice stays on the item (`ops_item_get`). Each read speaks for the reasons its list in the policy names (a light read `critical`, a full one `report`):
 `new_critical` for an item that opened or became critical in the window and is still open and critical,
 `owner_action_open` for an unshelved item that needs the owner, and the health and activity reasons; it stays silent
 when the agent only did its routine work. An item whose condition recovered (waiting for Home to close it, of the
@@ -774,38 +774,24 @@ outbound calls are unchanged; the workerd suite also calls it over real service 
 
 ## 13. Ops policy
 
-The ops agent's policy lives in the private submodule; Home reads only its compiled form, `OPS_POLICY`
-(`worker/src/ops-policy.ts`), so the public code holds none of its schedules, caps, thresholds or lists.
-The release compiles it on the protected runner from the private commit its registration comes from, the newest
-released private source on the selected source's history (the private catalogue action, `ops-policy-file`), and
-Home's own parser and registry, bundled into the checked archive (`deploy/ops-policy.mjs`), check it before the
-deploy (`OPS_POLICY_INVALID`, nothing printed); the pull request gate
-of the private check runs the same bundle on the pinned private revision's compiled policy. A refused policy fails
-the release instead of reaching Home. The private policy documents and their generator are inputs of the private
-release graph, so a change of them alone publishes Home again and the deployed policy follows the pin.
+The ops agent's policy lives in the private submodule; Home reads only its compiled form (`worker/src/ops-policy.ts`),
+so the public code holds none of its schedules, caps, thresholds or lists. The pull request gate of the private check
+compiles the pinned private revision's policy and checks it with Home's own parser and registry
+(`deploy/ops-policy.mjs`, bundled by Bazel; `OPS_POLICY_INVALID`, nothing printed).
 
-**Without a release.** Home does not wait for that release to use a new policy. When `main` moves the pin,
-[Settings](../../docs/ci-cd.md#settings) compiles the pinned commit's policy and writes the text into the row
-`ops_policy` of Home's D1 table `settings` (`migrations/0001_settings.sql`, `deploy/push-settings.ts`), and HomeState
-reads the row before its next serialized call, at most once a minute (`worker/src/settings.ts`). The same parser and
-registry check it. A valid row takes the place of the release's policy; a row that is missing, cannot be read or is
-refused changes nothing, so a policy that needs a newer Home waits for that Home (the log says `OPS_POLICY_ROW_REFUSED`,
-no value). The table holds nothing else and has no backup: the repository holds it, and the hourly run writes it again.
-
-**Delivery.** Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release gzips the compiled
-text, writes it in base64 (`encodeOpsPolicy`; the JSON compresses about threefold) and writes that as the ordered
-Worker secrets `OPS_POLICY_00` to `OPS_POLICY_23`, cut into parts of at most 4 KiB (`splitOpsPolicy`), 96 KiB in
-all. It writes all twenty-four, the unused ones a single space, because a deploy's secrets file only
-adds or replaces secrets and a stale part must not outlive a smaller policy. Home joins the parts up to the first
-unused one (`joinOpsPolicy`) and expands them (`decodeOpsPolicy`: strict padded base64, gzip, UTF-8, the expanded
-text stopped past its bound); a part after an unused one or over 4 KiB is invalid, and a missing, stale or reordered
-part fails the expansion or the text's own checks below. A joined text that starts with `{` is read as the
-uncompressed JSON earlier releases wrote. Home's secrets-file writers (`deploy/deploy-vars.mjs`,
-`deploy/private-catalog.mjs`, `deploy/ops-policy.mjs`) refuse any value over 5 KB (`deploy/worker-secret-size.mjs`),
-so an oversized secret fails the release before the upload.
+**Delivery.** When `main` moves the pin, [Settings](../../docs/ci-cd.md#settings) compiles the pinned commit's policy
+and writes the text into the row `ops_policy` of Home's D1 table `settings` (`migrations/0001_settings.sql`,
+`deploy/push-settings.ts`); no release follows. HomeState reads the row before its next serialized call, at most once
+a minute (`worker/src/settings.ts`, on [@ziyixi/settings-kit](../../packages/settings-kit/README.md)), checks it with
+the same parser and registry, and keeps the version it accepted in its own storage, which a backup leaves out. A row
+that is missing, cannot be read or is refused changes nothing, also for an instance that starts then, so a policy that
+needs a newer Home waits for that Home; until then Home's own item `dashboard`/`setting_refused` names the reason and
+the commit. Another service's signal `setting_refused` opens the same item under that service, and Home asks its
+`listSettings` for them, one service a tick (`worker/src/refused-settings.ts`). The table holds nothing else and has no backup: the repository holds it, and the
+hourly run writes it again. A Home release carries no policy.
 
 **Reading.** One compact JSON object with sorted keys (`ops`, `policy`, optional `prompts`, `reserved_apps`, `rules`, `sha256`, `status`, `version`), at
-most 256 KiB (`OPS_POLICY_MAX_BYTES`; the twenty-four parts are the tighter bound, and the private generator's tests hold the committed policy to three quarters of both, so it grows into new parts before a release runs out of room), exactly as the generator serializes it (Python's `json.dumps`, sorted keys, compact separators): any
+most 256 KiB (`OPS_POLICY_MAX_BYTES`), exactly as the generator serializes it (Python's `json.dumps`, sorted keys, compact separators): any
 other spacing, key order, escape, duplicate key or number form is refused, and `sha256` must be the SHA-256 (WebCrypto)
 of the rest. Every object is closed and every value has its format (ops-v1's `Code` and `Source`, `HH:MM`, an IANA
 time zone, Home's `SPEAK_REASONS`, the plan types) and a generic bound; a default above read-only is refused. The
@@ -826,7 +812,7 @@ a T1 rule and T2 for a proposal or a runtime plan. The reserved apps, the only p
 from (§16), are unique, named by no operation or rule, and neither a Home source, an app Home reaches over an Ops
 binding nor Home itself. Any disagreement makes the policy invalid.
 
-**Effective state.** HomeState reads the secrets once per instance, before its first serialized call. Without a valid
+**Effective state.** Without a valid
 policy (missing or refused) the agent mode is `off` and the owner's command switch at most `read_only`; the inbox
 deletes nothing, records no attempt or expectation, and refuses a harmless verdict, a shelving and an approval
 (`policy_unavailable`); and Home keeps its own critical item `dashboard`/`ops_policy_invalid` open (metric `missing`),
@@ -852,7 +838,7 @@ code's name only where no rule covers it. The digest's `tick_stale` and the stri
 ## 14. Guardrails
 
 What the ops agent and the owner through the assistant may do is decided here, on the server (`worker/src/guardrails/`),
-never by a prompt; the policy's values are `OPS_POLICY`'s (§13). Every write of `/ops` and `/ops-owner` on the inbox
+never by a prompt; the policy's values are §13's. Every write of `/ops` and `/ops-owner` on the inbox
 goes through `gate.ts`, in one SQLite transaction with its audit row, a refused one included (one with malformed
 arguments, a missing or non-object one among them, writes nothing). Nothing is taken from a call's arguments but bounded
 ids and codes: the connection (`ops`, `ops_owner`, `home`) is the caller's binding's, the rule is the one Home finds,

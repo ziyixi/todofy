@@ -139,6 +139,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   maintenance_mode: '维护模式已开启',
   guard_shed: '降载中',
   op_paused: '运维暂停中',
+  setting_refused: '推上去的新配置没被采用',
   status_unavailable: '状态读取失败',
   subscription_rejected: '订阅请求被拒绝',
   source_unavailable: '来源状态读取失败',
