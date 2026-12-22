@@ -24,7 +24,8 @@ import { placed, type Move } from './savings.ts';
 /** What a stop opens. */
 export type Target =
   | { readonly view: 'all' }
-  | { readonly view: 'source'; readonly name: string }
+  /** One source of income, or the small ones under one name: `of` are the sources that it is about. */
+  | { readonly view: 'source'; readonly name: string; readonly of: readonly string[] }
   | { readonly view: 'group'; readonly name: string }
   | { readonly view: 'category'; readonly group: string; readonly name: string }
   | { readonly view: 'account'; readonly name: string }
@@ -120,11 +121,19 @@ function sources(sketch: Sketch, rows: readonly Row[], short: boolean): void {
     .map(([name, cents]): [string, number] => [name, -cents])
     .reverse();
   const [shown, rest] = largest(earned, SHOWN_SOURCES);
-  for (const [name, cents] of rest > 0 ? [...shown, ['其他收入', rest] as [string, number]] : shown) {
+  for (const [name, cents] of shown) {
     const id = `source:${name}`;
-    sketch.stop({ id, name: short ? brief(name) : name, column: 0, colour: PLAIN }, { view: 'source', name });
+    sketch.stop(
+      { id, name: short ? brief(name) : name, column: 0, colour: PLAIN },
+      { view: 'source', name, of: [name] },
+    );
     sketch.link(id, 'in', cents, PLAIN);
   }
+  if (rest <= 0) return;
+  const of = earned.slice(shown.length).flatMap(([name, cents]) => (cents > 0 ? [name] : []));
+  const name = '其他收入';
+  sketch.stop({ id: 'source:', name, column: 0, colour: PLAIN }, { view: 'source', name, of });
+  sketch.link('source:', 'in', rest, PLAIN);
 }
 
 interface Spent {
@@ -239,14 +248,33 @@ function accountNames(spent: readonly Row[]): (row: Row) => string {
   return ({ account }) => (own.has(account) ? account : OTHER_ACCOUNTS);
 }
 
-function accounts(sketch: Sketch, spent: readonly Row[], nameOf: (row: Row) => string): void {
-  for (const [name, cents] of ranked(sumBy(spent, nameOf))) {
-    if (cents <= 0) continue;
+/** What each account paid of a category. A refund that came to another account is taken off the one that paid most. */
+function paidOf(group: Spent, nameOf: (row: Row) => string): [string, number][] {
+  const sums = ranked(sumBy(group.rows, nameOf));
+  let refund = sums.reduce((sum, [, cents]) => sum + Math.max(0, -cents), 0);
+  return sums.flatMap(([name, cents]): [string, number][] => {
+    const off = Math.min(refund, Math.max(0, cents));
+    refund -= off;
+    return cents > off ? [[name, cents - off]] : [];
+  });
+}
+
+/** The accounts between what came in and the categories on the right: each takes in what its own ribbons give out. */
+function accounts(sketch: Sketch, book: Book, groups: readonly Spent[]): void {
+  const drawn = groups.filter(({ cents }) => cents > 0);
+  const nameOf = accountNames(drawn.flatMap(({ rows }) => rows));
+  const paid = drawn.map((group) => ({ group, by: paidOf(group, nameOf) }));
+  const sums = new Map<string, number>();
+  for (const [name, cents] of paid.flatMap(({ by }) => by)) sums.set(name, (sums.get(name) ?? 0) + cents);
+  for (const [name, cents] of ranked(sums)) {
     const id = `account:${name}`;
     const target: Target = name === OTHER_ACCOUNTS ? { view: 'all' } : { view: 'account', name };
     sketch.stop({ id, name, column: 2, colour: PLAIN }, target);
     sketch.link('in', id, cents, PLAIN);
   }
+  for (const { group, by } of paid)
+    for (const [name, cents] of by)
+      sketch.link(`account:${name}`, `group:${group.name}`, cents, colourOf(book, group.name));
 }
 
 export interface GraphOptions {
@@ -265,11 +293,10 @@ export function flowGraph(book: Book, { range, moves, by, short = false }: Graph
   sources(sketch, rows, short);
   sketch.stop({ id: 'in', name: '到手的钱', column: 1, colour: PLAIN }, { view: 'all' });
   const byAccount = by === 'account';
-  const nameOf = accountNames(spent);
-  if (byAccount) accounts(sketch, spent, nameOf);
   const column = byAccount ? 3 : 2;
   const groups = spentBy(book, spent);
   const smallest = smallestPart(groups, cost);
+  if (byAccount) accounts(sketch, book, groups);
   for (const group of groups) {
     const colour = colourOf(book, group.name);
     const id = `group:${group.name}`;
@@ -279,13 +306,9 @@ export function flowGraph(book: Book, { range, moves, by, short = false }: Graph
     }
     if (group.cents <= 0) continue;
     sketch.stop({ id, name: group.name, column, colour }, { view: 'group', name: group.name });
-    if (byAccount) {
-      for (const [account, cents] of ranked(sumBy(group.rows, nameOf)))
-        if (sketch.targets.has(`account:${account}`)) sketch.link(`account:${account}`, id, cents, colour);
-    } else {
-      sketch.link('in', id, group.cents, colour);
-      if (!short) parts(sketch, group, colour, smallest);
-    }
+    if (byAccount) continue;
+    sketch.link('in', id, group.cents, colour);
+    if (!short) parts(sketch, group, colour, smallest);
   }
   const inside = moves.filter(({ row }) => row.month >= range.from && row.month <= range.to);
   saved(sketch, earned - cost, inside, byAccount ? 2 : column, !byAccount && !short);
