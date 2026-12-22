@@ -1,4 +1,4 @@
-# Bug sweep: backups, mail, Home
+# Bug sweep: backups, Home, Newsletter, Recall, website
 
 Branch: claude/project-thread-4vltdq
 Status: merged
@@ -26,6 +26,19 @@ that failed before the fix, and fixed at its cause.
   the HTML one; long letters show their real summary; private actions refuse mixed instructions instead of dropping
   half; watch events are read to the end; mail times compare as instants.
 
+- **A new account**: an application that finds Storage without its Dropbox connection asks again every hour instead of
+  giving up, and calls refused on the new account no longer block Storage's own restore (`docs/rebuild.md` has the order).
+- **Newsletter**: a researched material found again keeps its research in the notes copy; topics kept for follow-up are no
+  longer pushed out by old briefs; candidates of a failed selection are offered again; one date after the issue day no
+  longer voids a direction. Todofy stores its digest at 12:45 UTC, before the 06:00 Pacific run in both halves of the year.
+- **Codex gateway, Model Router, `py-jobkit`**: a dropped call stops its Codex process; buffered usage reaches D1 without a
+  later call, and an estimate follows a batch settled elsewhere; an answer cut short counts as none and is retried.
+- **Recall, Links**: long IDs in addresses are kept; fields inside frames count when a page is judged; a page without a title
+  stores none; a backlog uploads every minute. A refused change of a link shows its current state.
+- **Website**: pictures are published as pixels, colour profile and orientation only; sizes follow the orientation; public
+  storage links and UUIDs in an article pass; list numbers and line breaks follow Notion.
+- **Personal MCP**: the link tools take any number of relations, and say when the input is at fault.
+
 ## Not done
 
 - A Home operation whose opposite was run by hand (a category switched off, then on again) still shows as in effect in the
@@ -37,4 +50,8 @@ that failed before the fix, and fixed at its cause.
 
 - Mail Hero: if its daily snapshot had already stopped (`manual_required`), ask for one backup by hand, then check that the
   next daily one completes and that the journal shrinks.
+- Newsletter: about 2,000 notes copies are sent once more; the day after the release the digest is computed at 13:30 UTC once
+  more, then at 12:45.
+- Website: an address of a picture published before this release answers 404; if it still answers, purge `/media/*`.
+- Recall: the extension fixes work once the new extension release is installed on each device.
 - Storage: the next daily plan of each namespace runs without an error and removes empty backup folders.
