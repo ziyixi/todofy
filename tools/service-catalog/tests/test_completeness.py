@@ -29,9 +29,10 @@ expected_daemons = ["k3s", "ssh", "cloudflared_platform"]
 """
 
 
-def manifest(app: str, position: int, platform: str, signals: str = "[]") -> str:
+def manifest(app: str, position: int, platform: str, signals: str = "[]", domain: str = "work") -> str:
     return f'''version = 1
 id = "{app}"
+domain = "{domain}"
 target = "cloudflare"
 [[workers]]
 config = "{app}/wrangler.toml"
@@ -79,7 +80,6 @@ namespace = "demo-copies"
 [platform.restore_drill]
 by = "storage"
 [platform.switcher]
-group = "daily"
 order = 1
 """
 DEMO_BINDINGS = """[[r2_buckets]]
@@ -102,13 +102,12 @@ note = "副本存回自己护不住自己"
 [platform.restore_drill]
 by = "self"
 [platform.switcher]
-group = "ops"
 order = 1
 """
 CALLERS = {"demo": "demo-copies", "private-backup": "private-backup-copies"}
 APPS_TS = """export const APPS: readonly ShellApp[] = [
-  { id: 'demo', name: '演示', group: 'daily', icon: 'mail', hue: 'blue', host: 'demo', path: '/' },
-  { id: 'storage', name: '存储', group: 'ops', icon: 'database', hue: 'slate', host: 'storage', path: '/' },
+  { id: 'demo', name: '演示', group: 'work', icon: 'mail', hue: 'blue', host: 'demo', path: '/' },
+  { id: 'storage', name: '存储', group: 'platform', icon: 'database', hue: 'slate', host: 'storage', path: '/' },
 ]
 """
 
@@ -160,9 +159,10 @@ class Fixture:
         callers: dict | None = None,
         platform: str = STORAGE_PLATFORM,
         signals: str = '["restore_drill_failed", "restore_drill_stale"]',
+        domain: str = "platform",
     ) -> None:
         callers = CALLERS if callers is None else callers
-        self.write("storage/app.toml", manifest("storage", 2, platform, signals))
+        self.write("storage/app.toml", manifest("storage", 2, platform, signals, domain))
         self.write(
             "storage/wrangler.toml",
             config("storage", f"BACKUP_OBJECT_CALLERS = '{json.dumps(callers)}'\n")
@@ -214,8 +214,8 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(
             set(rows), {app for app, block in catalog.load_catalog().platform.items() if block is not None}
         )
-        self.assertIn("| `mail-hero-copies` | by storage | daily 2 |", rows["mail-hero"])
-        self.assertIn("| one copy by design | by self | ops 4 |", rows["storage"])
+        self.assertIn("| `mail-hero-copies` | by storage | 2 |", rows["mail-hero"])
+        self.assertIn("| one copy by design | by self | 4 |", rows["storage"])
         self.assertTrue(rows["website"].endswith("| site | stateless | — | — | — | — | — |"))
         self.assertIn("`newsletter-config`, `newsletter-data`", rows["newsletter"])
 
@@ -223,8 +223,15 @@ class RepositoryTests(unittest.TestCase):
         import ci_jobs
 
         loaded = catalog.load_catalog()
-        apps = [row.split("](", 1)[0].removeprefix("| [") for row in catalog.app_table_region(loaded).splitlines()[2:]]
-        self.assertEqual(apps, sorted(loaded.apps))
+        table = [row.split(" | ") for row in catalog.app_table_region(loaded).splitlines()[2:]]
+        apps = [cells[1].split("](", 1)[0].removeprefix("[") for cells in table]
+        self.assertEqual(sorted(apps), sorted(loaded.apps))
+        self.assertEqual(
+            [cells[0] for cells in table], [f"| {catalog.DOMAINS[loaded.apps[app]['domain']]}" for app in apps]
+        )
+        domains = catalog.domain_table_region(loaded)
+        self.assertEqual([line.split("`")[1] for line in domains.splitlines()[2:]], list(catalog.DOMAINS))
+        self.assertEqual([app for app in apps if domains.count(f"`{app}`") < 1], [])
         copies = {row.split(" | ")[0].strip("| `") for row in catalog.second_copy_table_region(loaded).splitlines()[2:]}
         self.assertEqual(
             copies, {app for app, block in loaded.platform.items() if block and block["state"] == "stateful"}
@@ -257,7 +264,7 @@ class FindingTests(unittest.TestCase):
 
     def test_a_required_capability_left_out(self):
         fixture = Fixture(self)
-        fixture.demo(platform=DEMO_PLATFORM.replace('[platform.switcher]\ngroup = "daily"\norder = 1\n', ""))
+        fixture.demo(platform=DEMO_PLATFORM.replace("[platform.switcher]\norder = 1\n", ""))
         self.assertIn(("PLATFORM_CAPABILITY_MISSING", "demo", "switcher"), fixture.findings())
 
     def test_a_backup_bucket_the_declaration_does_not_name(self):
@@ -338,7 +345,8 @@ class FindingTests(unittest.TestCase):
         self.assertEqual(fixture.findings(), [])
         fixture.demo(
             platform=DEMO_PLATFORM.replace(
-                'group = "daily"\norder = 1', 'opt_out = "covered_by"\napp = "storage"\nnote = "由存储代管"'
+                "[platform.switcher]\norder = 1",
+                '[platform.switcher]\nopt_out = "covered_by"\napp = "storage"\nnote = "由存储代管"',
             ).replace(
                 '[platform.restore_drill]\nby = "storage"\n',
                 '[platform.restore_drill]\nopt_out = "covered_by"\napp = "storage"\nnote = "由存储代管"\n',
@@ -348,19 +356,16 @@ class FindingTests(unittest.TestCase):
 
     def test_a_switcher_row_without_a_declaration_and_a_declaration_without_a_row(self):
         fixture = Fixture(self)
-        fixture.write("packages/ui-shell/src/apps.ts", APPS_TS.replace("group: 'daily'", "group: 'ops'"))
+        fixture.write("packages/ui-shell/src/apps.ts", APPS_TS.replace("group: 'work'", "group: 'mail'"))
         self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "demo", "switcher")])
-        ghost = (
-            "  { id: 'ghost', name: '幽灵', group: 'daily', icon: 'mail', hue: 'blue', host: 'ghost', path: '/' },\n"
-        )
+        ghost = "  { id: 'ghost', name: '幽灵', group: 'work', icon: 'mail', hue: 'blue', host: 'ghost', path: '/' },\n"
         fixture.write("packages/ui-shell/src/apps.ts", APPS_TS.replace("\n]\n", "\n" + ghost + "]\n"))
         self.assertEqual(fixture.findings(), [("PLATFORM_UNOWNED", "", "switcher")])
 
     def test_a_stateless_app_with_storage_states_why(self):
         fixture = Fixture(self)
         fixture.demo(
-            platform='[platform]\nprofile = "owner-app"\nstate = "stateless"\n'
-            '[platform.switcher]\ngroup = "daily"\norder = 1\n',
+            platform='[platform]\nprofile = "owner-app"\nstate = "stateless"\n[platform.switcher]\norder = 1\n',
             bindings='[[d1_databases]]\nbinding = "DB"\ndatabase_name = "demo"\n'
             'database_id = "00000000-0000-0000-0000-000000000000"\n',
         )
@@ -370,7 +375,7 @@ class FindingTests(unittest.TestCase):
         fixture.storage(callers={"private-backup": "private-backup-copies"})
         fixture.demo(
             platform='[platform]\nprofile = "owner-app"\nstate = "stateless"\nnote = "只是缓存，可以重建"\n'
-            '[platform.switcher]\ngroup = "daily"\norder = 1\n',
+            "[platform.switcher]\norder = 1\n",
             bindings='[[d1_databases]]\nbinding = "DB"\ndatabase_name = "demo"\n'
             'database_id = "00000000-0000-0000-0000-000000000000"\n',
         )
@@ -380,8 +385,7 @@ class FindingTests(unittest.TestCase):
         fixture = Fixture(self)
         fixture.storage(callers={"private-backup": "private-backup-copies"})
         fixture.demo(
-            platform='[platform]\nprofile = "site"\nstate = "stateless"\n'
-            '[platform.switcher]\ngroup = "daily"\norder = 1\n',
+            platform='[platform]\nprofile = "site"\nstate = "stateless"\n[platform.switcher]\norder = 1\n',
             bindings="",
         )
         fixture.write("packages/ui-shell/src/apps.ts", APPS_TS)
@@ -428,10 +432,20 @@ metadata:
                     "kind": "CronJob",
                     "name": "vps-backup",
                     "databases": ["demo", "other"],
+                    "claims": [],
+                    "hosts": [],
                     "labels": {"x": "y"},
                     "pod_labels": {},
                 },
-                {"kind": "PersistentVolumeClaim", "name": "demo-data", "databases": [], "labels": {}, "pod_labels": {}},
+                {
+                    "kind": "PersistentVolumeClaim",
+                    "name": "demo-data",
+                    "databases": [],
+                    "claims": [],
+                    "hosts": [],
+                    "labels": {},
+                    "pod_labels": {},
+                },
             ],
         )
 
@@ -597,7 +611,7 @@ metadata:
         raw = catalog.tomllib.loads(
             'target = "cloudflare"\n'
             + DEMO_PLATFORM.replace('by = "storage"', 'by = "self"\njob = "other-drill"').replace(
-                '[platform.switcher]\ngroup = "daily"\norder = 1\n',
+                "[platform.switcher]\norder = 1\n",
                 '[platform.switcher]\nopt_out = "third_party_ui"\nnote = "第三方界面"\n',
             )
             + '[platform.vps]\nvolumes = ["other-data"]\n'
@@ -679,10 +693,10 @@ metadata:
         fixture = Fixture(self)
         private = fixture.root / "private"
         app_toml = (
-            'target = "cloudflare"\n[platform]\nprofile = "owner-app"\nstate = "stateful"\n'
+            'domain = "money"\ntarget = "cloudflare"\n[platform]\nprofile = "owner-app"\nstate = "stateful"\n'
             '[platform.backup]\njob = "alpha-snapshot"\n[platform.second_copy]\nnamespace = "private-backup-copies"\n'
             '[platform.restore_drill]\nby = "self"\njob = "alpha-drill"\n'
-            '[platform.switcher]\ngroup = "research"\norder = 1\n'
+            "[platform.switcher]\norder = 1\n"
             '[platform.vps]\nvolumes = ["alpha-data", "alpha-state"]\n'
         )
         fixture.write("private/alpha/app.toml", app_toml)
@@ -715,7 +729,7 @@ metadata:
         )
         fixture.write(
             "private/alpha/web/App.tsx",
-            "const A = { id: 'alpha', group: 'research' };\nmountAppSwitcher(slot, { current: A.id, extra: [A] });\n",
+            "const A = { id: 'alpha', group: 'money' };\nmountAppSwitcher(slot, { current: A.id, extra: [A] });\n",
         )
         public = catalog.load_catalog(fixture.root).platform
 
@@ -738,7 +752,7 @@ metadata:
         fixture.write(
             "private/alpha/app.toml",
             app_toml.replace('"alpha-data", "alpha-state"', '"alpha-data"')
-            .replace('group = "research"', 'group = "daily"')
+            .replace('domain = "money"', 'domain = "work"')
             .replace("alpha-drill", "alpha-check"),
         )
         self.assertEqual(
@@ -761,13 +775,14 @@ metadata:
             self.assertEqual(completeness.main(["--root", str(fixture.root), "--private", str(private)]), 1)
         self.assertEqual(output.getvalue(), "::error::PRIVATE_PLATFORM_INVALID\n")
 
-    def test_private_switcher_places_by_group_and_order(self):
-        """Home's private catalogue gets each private app's switcher place, naming its own page entry."""
+    def test_private_switcher_places_by_order(self):
+        """Home's private catalogue gets each private app's switcher place, naming its own page entry; the `group` an
+        older private app.toml still has is not read."""
         fixture = Fixture(self)
         private = fixture.root / "private"
         base = 'target = "cloudflare"\n[platform]\nprofile = "owner-app"\nstate = "stateless"\n'
         fixture.write("private/alpha/app.toml", base + '[platform.switcher]\ngroup = "research"\norder = 2\n')
-        fixture.write("private/beta/app.toml", base + '[platform.switcher]\ngroup = "research"\norder = 1\n')
+        fixture.write("private/beta/app.toml", base + "[platform.switcher]\norder = 1\n")
         fixture.write(
             "private/gamma/app.toml", base + '[platform.switcher]\nopt_out = "third_party_ui"\nnote = "自带界面"\n'
         )
@@ -781,14 +796,31 @@ metadata:
         self.assertEqual(
             completeness.private_switcher(private, entries),
             [
-                {"entry": "beta-ui", "group": "research", "order": 1},
-                {"entry": "alpha", "group": "research", "order": 2},
+                {"entry": "beta-ui", "order": 1},
+                {"entry": "alpha", "order": 2},
             ],
         )
         # Without its apps entry, alpha's one linked service entry is its page; with a second one, it has none.
         self.assertEqual(completeness.private_switcher(private, entries[1:])[1]["entry"], "alpha-ops")
         with self.assertRaises(catalog.CatalogError):
             completeness.private_switcher(private, [{**entries[1], "id": "alpha-jobs"}, *entries[1:]])
+
+    def test_private_domains_name_the_one_app_that_owns_each_entry(self):
+        """Home's private catalogue gets each entry's domain, its app's; an entry no app owns is refused unnamed."""
+        fixture = Fixture(self)
+        private = fixture.root / "private"
+        fixture.write("private/alpha/app.toml", 'domain = "money"\n')
+        fixture.write("private/nested/beta/app.toml", 'domain = "info"\n')
+        entries = [{"id": "beta-ops"}, {"id": "alpha"}, {"id": "alpha-ops"}]
+        self.assertEqual(
+            completeness.private_domains(private, entries), {"beta-ops": "info", "alpha": "money", "alpha-ops": "money"}
+        )
+        with self.assertRaises(catalog.CatalogError) as refused:
+            completeness.private_domains(private, [{"id": "gamma"}])
+        self.assertNotIn("gamma", str(refused.exception))
+        fixture.write("private/alpha/app.toml", 'target = "cloudflare"\n')
+        with self.assertRaises(catalog.CatalogError):
+            completeness.private_domains(private, entries)
 
     def test_private_fix_roots_name_each_entry_s_app_directory(self):
         """Home's private catalogue gets each entry's app directory, as the parent sees it, for the fix scope."""
@@ -850,8 +882,8 @@ class ShapeTests(unittest.TestCase):
         )
         self.refused(base + '[platform.second_copy]\nby = "self"\n', "demo.platform.second_copy by")
         self.refused(base + '[platform.restore_drill]\nby = "nobody"\n', "demo.platform.restore_drill by")
-        self.refused(base + '[platform.switcher]\ngroup = "misc"\norder = 1\n', "demo.platform.switcher group")
-        self.refused(base + '[platform.switcher]\ngroup = "daily"\norder = 0\n', "demo.platform.switcher order")
+        self.refused(base + "[platform.switcher]\nplace = 1\norder = 1\n", "demo.platform.switcher")
+        self.refused(base + "[platform.switcher]\norder = 0\n", "demo.platform.switcher order")
         self.refused(base + '[platform.vps]\nvolumes = ["Bad"]\n', "demo.platform.vps volumes")
         self.refused(
             base + '[platform.restore_drill]\nby = "storage"\njob = "demo-drill"\n', "demo.platform.restore_drill job"
@@ -871,7 +903,7 @@ class ShapeTests(unittest.TestCase):
 
     def test_two_apps_in_one_switcher_place(self):
         fixture = Fixture(self)
-        fixture.storage(platform=STORAGE_PLATFORM.replace('group = "ops"', 'group = "daily"'))
+        fixture.storage(domain="work")
         with self.assertRaisesRegex(catalog.CatalogError, "switcher order"):
             catalog.load_catalog(fixture.root)
 
@@ -882,11 +914,11 @@ class ShapeTests(unittest.TestCase):
             catalog.switcher_region(loaded).splitlines(),
             [
                 (
-                    "  { id: 'demo', name: 'Demo', group: 'daily', icon: 'mail', hue: 'blue', host: 'demo', path: '/', "
+                    "  { id: 'demo', name: 'Demo', group: 'work', icon: 'mail', hue: 'blue', host: 'demo', path: '/', "
                     "order: 1 },"
                 ),
                 (
-                    "  { id: 'storage', name: 'Demo', group: 'ops', icon: 'mail', hue: 'blue', host: 'storage', "
+                    "  { id: 'storage', name: 'Demo', group: 'platform', icon: 'mail', hue: 'blue', host: 'storage', "
                     "path: '/', order: 1 },"
                 ),
             ],
@@ -917,7 +949,7 @@ class ShapeTests(unittest.TestCase):
                     "backup": {"opt_out": None, "form": "binding", "name": "BACKUPS", "every_hours": None},
                     "second_copy": {"opt_out": None, "namespace": "demo-copies", "by": None},
                     "restore_drill": {"opt_out": None, "by": "storage", "job": None},
-                    "switcher": {"opt_out": None, "group": "daily", "order": 1},
+                    "switcher": {"opt_out": None, "order": 1},
                 },
             },
         )

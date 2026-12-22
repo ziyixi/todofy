@@ -24,7 +24,7 @@ drawing in `useMemo`: another value repaints. Zoom and focus survive a repaint.
 | `timeline` | lines (from zero, or from their lowest) over lanes of runs on one time axis; reading line, zoom |
 | `flow`     | where an amount went, column to column (a Sankey diagram)         |
 | `systemMap` | the parts of a system, how each stands now, and what flows between them |
-| `matrix`   | one row per thing, one cell per day, by state                     |
+| `matrix`   | one row per thing, one cell per day, by state; rows may stand in named groups |
 | `heat`     | weekday by hour, light to dark                                    |
 | `ring`     | parts of a total with its number in the middle and a row each     |
 | `bars`     | a ranking, or how much of a limit is used and where it will stand |

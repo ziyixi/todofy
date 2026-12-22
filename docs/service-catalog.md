@@ -5,7 +5,7 @@ index of those files, not a runtime service or a second infrastructure controlle
 
 | Source | Owns |
 | --- | --- |
-| `<app>/app.toml` | Application identity, Cloudflare or VPS target, Home labels and ordering, probe paths, Access paths and session duration, the runtime operations its Ops entrypoint offers Home ([Operations](#operations)), and its cross-cutting platform capabilities ([Platform capabilities](#platform-capabilities)) |
+| `<app>/app.toml` | Application identity, its [domain](#domains), Cloudflare or VPS target, Home labels and ordering, probe paths, Access paths and session duration, the runtime operations its Ops entrypoint offers Home ([Operations](#operations)), and its cross-cutting platform capabilities ([Platform capabilities](#platform-capabilities)) |
 | The application's committed `wrangler.toml` | Worker name, Custom Domains, resources, bindings, ordinary configuration |
 | `infra/*.tf` outside the marked catalog regions | Resource identities, policy attachment, `prevent_destroy`, storage existence, outputs, encrypted state and provider configuration |
 | GitHub's production environment and application deploy wrappers | Secret values and operational switches |
@@ -61,6 +61,7 @@ the selected Worker's Custom Domain; only paths belong in the manifest.
 ```toml
 version = 1
 id = "example"                 # matches the enclosing app directory
+domain = "work"                # work, mail, info, money or platform
 target = "cloudflare"
 
 [[workers]]
@@ -178,6 +179,53 @@ Hostname and image-owner validation use the public profile in [`config/cloud.tom
 Personal settings and resource identities still do not belong in manifests. A provider field is not a
 general cross-application escape hatch: the schema allows only the two explicit checked Fleet adapters.
 
+## Domains
+
+The owner manages the apps as five groups, each named for one thing it does for them. An app's `domain` says which; it
+is required, in the private applications' `app.toml` too, and an app without one fails the catalog.
+
+<!-- BEGIN service-catalog domain-table -->
+| `domain` | Group | Public apps |
+| --- | --- | --- |
+| `work` | 做事 | `tasks` |
+| `mail` | 邮件 | `mail-hero`, `mailsort`, `todofy` |
+| `info` | 信息 | `newsletter`, `newsletter-console`, `recall`, `watch` |
+| `money` | 钱 | — |
+| `platform` | 平台 | `codex-gateway`, `dashboard`, `fleet`, `kv-store`, `links`, `model-router`, `personal-mcp`, `platform`, `storage`, `ui`, `website` |
+<!-- END service-catalog domain-table -->
+
+The owner's pages show the apps by these groups, in this order: the app switcher (a line between two groups), and in
+Home 应用, the fourteen days on 总览, 事项's filter and 用量's requests. Their names and order are written into both from
+`DOMAINS` in `catalog.py` (region `domains` of [`apps.ts`](../packages/ui-shell/src/apps.ts) and
+[`registry.ts`](../dashboard/worker/src/registry.ts)), so a page takes an app's group from its `app.toml` alone.
+
+A domain says how apps depend on one another, not where they live: hosts, directories, data and releases stay each
+app's own. [`domains.py`](../tools/service-catalog/domains.py) reads what every app reaches at run time (Worker service
+bindings, shared Cloudflare resources, k3s volume claims, in-cluster addresses, imported proto contracts) and holds
+three rules between two domains (rule ISOLATION):
+
+1. No app reads another domain's storage: no shared D1, KV, R2, queue or Durable Object, and no mount of another
+   app's volume.
+2. The platform domain does not depend on a business domain. It may call one only through a contract the platform
+   owns or every app shares, as Home reads every app through `ops.v1`. Personal MCP is the one exception
+   (`FRONT_DOORS`): calling every app is its job, and it does so only through their proto services.
+3. Everything one app offers another is a proto service: each entrypoint class names its service in `INTERFACES`.
+
+`python3 tools/service-catalog/domains.py` prints each new finding and `--edges` every call between two domains;
+`.github/scripts/test_app_domains.py` runs it in the repository audits, and the private check runs it over the private
+applications with the public ones (`--private private`, codes only). What broke the rules when they were written is
+frozen in [`domain_baseline.json`](../tools/service-catalog/domain_baseline.json), which only shrinks: after fixing an
+entry, `python3 tools/service-catalog/domains.py --write-baseline` drops it, and nothing adds one. The entries today:
+
+| Entry | Why it breaks a rule | What removes it |
+| --- | --- | --- |
+| `platform -> newsletter (volume newsletter-data)` | The platform's backup job opens Newsletter's database | Newsletter writes its own backup, as the KV store's own job does |
+| `platform -> newsletter (http newsletter)` | The release daemon and the observer call Newsletter's own monitoring and drain routes | Newsletter answers contracts the platform owns (`ops.v1`, `platform.ops.v1`) for both |
+| `storage BackupObjects`, `dashboard ShellApps`, `personal-mcp NewsletterBridge`, `personal-mcp PrivateActionBridge` | An entrypoint with a TypeScript signature only | A proto service for it |
+
+Calls to a public host that a secret configures (Newsletter's to Todofy's machine routes and to Model Router) are not
+in any file these checks read.
+
 ## Operations
 
 `[[operations]]` declares what Home may ask an application's Ops entrypoint to do at runtime: the operation
@@ -261,8 +309,7 @@ by = "storage"                 # Storage's monthly drill (needs that copy, or th
                                # (by = "self" may add job = "<k3s CronJob>", the CronJob that runs it)
 
 [platform.switcher]
-group = "daily"                # daily | research | ops
-order = 7                      # its place inside the group
+order = 7                      # its place inside its domain, which is the switcher's group
 ```
 
 A capability that is not there says why, with a Chinese note of at most 40 characters. The reasons are `pending` (with
@@ -289,26 +336,26 @@ What every public app declares today (generated from the `[platform]` blocks by 
 profile or state does not need):
 
 <!-- BEGIN service-catalog platform-table -->
-| App | Profile | State | Backup | Second copy | Restore drill | Switcher | VPS volume claims |
+| App | Profile | State | Backup | Second copy | Restore drill | Switcher place | VPS volume claims |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `codex-gateway` | vps-service | stateless | — | — | — | — | `newsletter-auth` |
-| `dashboard` | owner-app | stateful | binding `HOME_BACKUPS` | `home-copies` | by storage | ops 1 | — |
-| `fleet` | owner-app | stateless | — | — | — | ops 2 | — |
+| `dashboard` | owner-app | stateful | binding `HOME_BACKUPS` | `home-copies` | by storage | 1 | — |
+| `fleet` | owner-app | stateless | — | — | — | 2 | — |
 | `kv-store` | vps-service | stateful | job `kv-store-backup` | by storage | by storage | — | `kv-store-data` |
-| `links` | owner-app | stateful | binding `BACKUPS` | `links-copies` | by storage | daily 8 | — |
-| `mail-hero` | owner-app | stateful | binding `BACKUP_STORE` | `mail-hero-copies` | by storage | daily 2 | — |
-| `mailsort` | owner-app | stateful | binding `BACKUPS` | `mailsort-copies` | by self | daily 4 | — |
-| `model-router` | owner-app | stateful | binding `BACKUPS` | one copy by design | by self | ops 3 | — |
+| `links` | owner-app | stateful | binding `BACKUPS` | `links-copies` | by storage | 8 | — |
+| `mail-hero` | owner-app | stateful | binding `BACKUP_STORE` | `mail-hero-copies` | by storage | 2 | — |
+| `mailsort` | owner-app | stateful | binding `BACKUPS` | `mailsort-copies` | by self | 4 | — |
+| `model-router` | owner-app | stateful | binding `BACKUPS` | one copy by design | by self | 3 | — |
 | `newsletter` | vps-service | stateful | job `platform-backup` | by storage | by storage | — | `newsletter-config`, `newsletter-data` |
-| `newsletter-console` | owner-app | stateless | — | — | — | daily 5 | — |
+| `newsletter-console` | owner-app | stateless | — | — | — | 1 | — |
 | `personal-mcp` | service | stateful | binding `BACKUPS` | `personal-mcp-copies` | by self | — | — |
 | `platform` | vps-service | stateful | job `platform-backup` | by storage | by storage | — | `observer-state`, `platform-state` |
-| `recall` | owner-app | stateful | archive `recall-archive-v1` | one copy by design | by self | daily 6 | — |
-| `storage` | owner-app | stateful | binding `STORAGE_BACKUPS` | one copy by design | by self | ops 4 | — |
-| `tasks` | owner-app | stateful | binding `BACKUPS` | `tasks-copies` | by storage | daily 1 | — |
-| `todofy` | owner-app | stateful | binding `BACKUPS` | `todofy-copies` | by storage | daily 3 | — |
-| `ui` | owner-app | stateless | — | — | — | ops 5 | — |
-| `watch` | owner-app | stateful | binding `BACKUPS` | `watch-copies` | by self | daily 7 | — |
+| `recall` | owner-app | stateful | archive `recall-archive-v1` | one copy by design | by self | 6 | — |
+| `storage` | owner-app | stateful | binding `STORAGE_BACKUPS` | one copy by design | by self | 4 | — |
+| `tasks` | owner-app | stateful | binding `BACKUPS` | `tasks-copies` | by storage | 1 | — |
+| `todofy` | owner-app | stateful | binding `BACKUPS` | `todofy-copies` | by storage | 3 | — |
+| `ui` | owner-app | stateless | — | — | — | 5 | — |
+| `watch` | owner-app | stateful | binding `BACKUPS` | `watch-copies` | by self | 7 | — |
 | `website` | site | stateless | — | — | — | — | — |
 <!-- END service-catalog platform-table -->
 
@@ -319,7 +366,7 @@ one `by = "storage"` a `job` backup Storage keeps a fixed client for (`STORAGE_J
 `tools/service-catalog/catalog.py`) with that copy's `<name>_copy_stale` among Storage's signals; a
 drill `by = "storage"` needs a public second copy the drill does not leave out (`storage/worker/src/drill.ts`
 `DRILL_EXCLUDED`) or the VPS backup job, `by = "self"` the entry's
-`restore_drill_failed` and `restore_drill_stale` signals or, with `job`, that CronJob; a switcher group, the app's row in that group. A `pending`
+`restore_drill_failed` and `restore_drill_stale` signals or, with `job`, that CronJob; a switcher place, the app's row in its domain. A `pending`
 opt-out names an open `handoff/<slug>.md`: archiving that handoff while the capability is still pending fails the
 check, so a gap is closed or stays tracked, without dates. `covered_by` names an app that declares the capability.
 
@@ -348,7 +395,7 @@ The private-check job runs `completeness.py --private private` on the pinned che
 rules (a `covered_by` may name a public app; `pending` names a handoff in the private repository's `handoff/`), reads
 the evidence from the files under each application's directory (its Worker configs, its k3s manifests and the volume
 claims its installer creates, `backup_stale` for a `process` backup, `restore_drill_stale` or `restore_check_stale` for
-its own drill, its page's `mountAppSwitcher` `extra` for a switcher group), and finds every Worker config, k3s
+its own drill, its page's `mountAppSwitcher` `extra` with its domain for a switcher place), and finds every Worker config, k3s
 workload, backup or drill CronJob and volume claim that no application declares. A second copy is a Storage
 `BackupObjects` binding whose `app` starts with `private-`; Storage's drill does not restore those, so a private drill is
 `by = "self"`. The job's log prints finding codes only; `--names` prints them in full on a local checkout.
@@ -374,13 +421,13 @@ code is only proto/, so its relay's dispatch token stays unchecked.
 Two lists other apps read follow the `[platform]` declarations: Storage's `BACKUP_OBJECT_CALLERS`
 ([`storage/wrangler.toml`](../storage/wrangler.toml), region `second-copy-callers`: each declared second copy's binding
 props, plus the private applications' pairs as the file holds them) and the switcher's rows
-([`packages/ui-shell/src/apps.ts`](../packages/ui-shell/src/apps.ts), region `switcher`: group and order from
+([`packages/ui-shell/src/apps.ts`](../packages/ui-shell/src/apps.ts), region `switcher`: the group from `domain`, order from
 `[platform.switcher]`, name, icon, accent, host and path from the app's page entry). Fleet's app names
 ([`fleet/web/src/apps.ts`](../fleet/web/src/apps.ts), region `vps-apps`: each app with `[platform.vps]` and its first
 entry's name) group the server's workloads by their `app.kubernetes.io/part-of` label. A new app with a second copy, a
 switcher row or k3s workloads edits only its own directory; regenerating writes them. The private applications' rows
-never enter that file: `.github/scripts/private_catalog.py` adds each private app's place (`[platform.switcher]` group
-and order, and its one page entry: its `apps` or `hidden` entry with a `url`, or a service's one entry with a `url`) to
+never enter that file: `.github/scripts/private_catalog.py` adds each entry's `domain` and each private app's place (`[platform.switcher]`
+order, and its one page entry: its `apps` or `hidden` entry with a `url`, or a service's one entry with a `url`) to
 the private catalogue's `switcher`, Home makes the rows from it (its `ShellApps` entrypoint), and every owner page's
 Worker binds that entrypoint as `SHELL` and writes the rows into its page ([ui-shell](../packages/ui-shell/README.md)),
 so every app's switcher lists the same apps. Home's binding to each `ops_v1` entry's Ops
@@ -486,7 +533,7 @@ build/release dependencies consume it.
 
 ## Adding or changing a service
 
-A new owner app starts from the template: `python3 tools/new_app.py <id> --name 名称 --description "一句话"` (or
+A new owner app starts from the template: `python3 tools/new_app.py <id> --name 名称 --description "一句话" --domain <domain>` (or
 `bazel run //tools:new_app -- <id> …`, with the locked pnpm and Prettier) writes
 `<id>/` (one Worker on `<id>.<zone>` behind Access with an `Ops` entrypoint, its tests, deploy wrapper and bundle
 budget) from [tools/new-app/template](../tools/new-app/template), then runs every generator and

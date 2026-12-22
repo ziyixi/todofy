@@ -1,5 +1,6 @@
 version = 1
 id = "personal-mcp"
+domain = "platform"
 target = "cloudflare"
 # Compares the operations below with op-runs.ts, guard.ts and the Ops entrypoint's capabilities.
 operations_test = "personal-mcp/worker/test/ops.test.ts"

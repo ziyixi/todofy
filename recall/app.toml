@@ -1,5 +1,6 @@
 version = 1
 id = "recall"
+domain = "info"
 target = "cloudflare"
 # Compares the operations below with ops-catalog.ts and the Ops entrypoint's capabilities.
 operations_test = "recall/worker/test/ops-catalog.test.ts"
@@ -93,5 +94,4 @@ note = "存档只写 Dropbox，由 NAS 自行同步一份"
 by = "self"
 
 [platform.switcher]
-group = "daily"
 order = 6

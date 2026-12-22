@@ -1,6 +1,7 @@
 # Public metadata and relative host labels. Generated Wrangler configs own production bindings.
 version = 1
 id = "links"
+domain = "platform"
 target = "cloudflare"
 # Compares the operations below with ops-catalog.ts and the Ops entrypoint's capabilities.
 operations_test = "links/worker/test/ops-catalog.test.ts"
@@ -81,5 +82,4 @@ namespace = "links-copies"
 by = "storage"
 
 [platform.switcher]
-group = "daily"
 order = 8

@@ -5,6 +5,7 @@
  * account identifier a storage resource matches. The UI never imports this file.
  */
 import type {
+  Domain,
   EntryGroup,
   Flow,
   FlowGroup,
@@ -151,6 +152,7 @@ export interface OperationDef {
 
 /** The registry as compiled into the Worker. */
 export interface RegistryDef {
+  readonly domains: readonly Domain[];
   readonly entry_groups: readonly EntryGroup[];
   readonly flow_groups: readonly FlowGroup[];
   readonly entries: readonly EntryDef[];

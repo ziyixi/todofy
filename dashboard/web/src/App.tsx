@@ -172,7 +172,14 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
           now={now}
         />
       ) : tab === 'items' ? (
-        <ItemsView registry={registry} item={route.item} state={route.state} inbox={inbox} now={now} />
+        <ItemsView
+          registry={registry}
+          item={route.item}
+          state={route.state}
+          domain={route.domain}
+          inbox={inbox}
+          now={now}
+        />
       ) : tab === 'apps' ? (
         <AppsView
           registry={registry}

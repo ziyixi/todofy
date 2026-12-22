@@ -1188,14 +1188,15 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   which neither count nor make it critical. A code with guidance of its own (`lib/alert-guidance.ts`) is explained
   on 事项 and folded under 说明 on the other tabs; a code without any gets no sentence.
 - **事项**, its list: the items as cards, the open ones or one state's (`#/items/state/<state>`; the filters offer the states
-  that have items, each with its count: a list, not an alarm), 50 a page by number, an open item whose condition
+  that have items, each with its count: a list, not an alarm), and every app's or one group's (`#/items/group/<domain>`,
+  with or without a state after it; the account's and Home's own items are the platform's), each card with its group's name, 50 a page by number, an open item whose condition
   recovered marked 条件已恢复 on its card; one item in full at `#/items/M-17`: its evidence (codes, metrics, times and
   ids as Home observed them, by their names), the plan (conclusion, root cause, consequence, marked once as the
   agent's, and each option with its operation or the files a code change may touch), its newest runs with their
   verification, its newest audit rows, and the decisions open now.
 - **应用** (`#/apps`): every entry with a page as a card with one status mark and its number (its reason first when it is
-  not ok; 未知 when the home view cannot be read), by launcher group (Home itself under 平台; the platform's declared
-  unmonitored entries have none). A card with its own address opens the app itself, with a 详情 link in its corner to its
+  not ok; 未知 when the home view cannot be read), by the owner's group (an entry's `domain`), how the group's apps stand
+  beside its name (Home itself the last of 平台; the platform's declared unmonitored entries have no card). A card with its own address opens the app itself, with a 详情 link in its corner to its
   page here; a background service's card opens its page. **An app's page** (`#/apps/<entry>`; reminders and items link here, and a reminder
   about Home itself, an `ops` target without an entry, opens Home's page): its status, the entry's level as its card
   says it with its reason (an ops-v1 app's own word on its health beside it where that differs; Home's own judged from
@@ -1255,7 +1256,9 @@ checks through the real Worker.
 ## 20. Usage history
 
 HomeState keeps each quota line's UTC days, windows of expected usage, and what it judges on them
-(`worker/src/usage-history.ts`); 用量 shows them (§19's pages' sibling, `web/src/components/UsagePanel.tsx`). Nothing
+(`worker/src/usage-history.ts`); 用量 shows them (§19's pages' sibling, `web/src/components/UsageBoard.tsx`), whose
+requests they are added up by the owner's groups or by app, as the page is switched. A group opens its apps, an app its
+Workers. Nothing
 here calls a provider: the days come from the one GraphQL read a tick already makes (§4).
 
 | Table | Contents and bound |
@@ -1336,7 +1339,7 @@ reads and rewrites that one row. The Alarm deletes days older than 90 days. `tes
 ## 22. The overview
 
 **总览** (`#/`, [`OverviewView.tsx`](../web/src/views/OverviewView.tsx)) is the whole system on one screen: the system map
-over the apps every other stands on, every app's last fourteen days, one cell a day, and four small cards, what the models
+over the apps every other stands on, every app's last fourteen days, one cell a day and by group, and four small cards, what the models
 cost this month and where the month will end, the Cloudflare allowances that lead, the releases of the last days and how
 old every backup is. Dots travel the map's lines, closer together where more went along in the period shown; a stop that
 is broken turns red, and its lines with it, and nothing moves on them. It lists nothing to do. A click on a stop or a day

@@ -1,6 +1,7 @@
 # Public metadata and relative host labels. Generated Wrangler configs own production bindings.
 version = 1
 id = "dashboard"
+domain = "platform"
 target = "cloudflare"
 # The test that holds the `[[operations]]` below equal to Home's own operation table (worker/src/op-queue.ts).
 operations_test = "dashboard/worker/test/home-operations.test.ts"
@@ -163,5 +164,4 @@ namespace = "home-copies"
 by = "storage"
 
 [platform.switcher]
-group = "ops"
 order = 1

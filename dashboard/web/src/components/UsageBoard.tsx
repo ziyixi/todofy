@@ -1,21 +1,23 @@
 /**
  * 用量's first screen (docs/design.md §20): how much of every allowance is used, whose requests they are, and every
- * day's requests by app. A click opens the line, the app or the day.
+ * day's requests, by the owner's groups or by app. A click opens the line, the group, the app or the day.
  */
 import { bars, columns, count, ring, type Colour, type Share } from '@ziyixi/ui-charts';
 import { Board, Chart, Legend, Panel } from '@ziyixi/ui-charts/react';
-import { useMemo } from 'react';
+import { Segmented } from '@ziyixi/ui-kit';
+import { useMemo, useState } from 'react';
 import type { QuotaPlan, QuotaRow, UsageAnomaly, UsageHistory, WorkerRow } from '../../../worker/src/api-types.ts';
 import { formatPercent, formatQuantity, formatUsedOf, formatUtcDay } from '../lib/format';
 import { QUOTA } from '../lib/labels';
 import type { Reg } from '../lib/registry';
-import { coloursOf, OTHERS, requestsByApp, seriesByConsumer, type AppRequests } from '../lib/usage';
+import { coloursOf, OTHERS, requestsBy, seriesByConsumer, type AppRequests, type By } from '../lib/usage';
 import { quotaTone } from './Quotas';
 
 /** What a click on the board opens. */
 export type UsagePick =
   | { readonly kind: 'quota'; readonly id: QuotaRow['id'] }
   | { readonly kind: 'app'; readonly name: string }
+  | { readonly kind: 'domain'; readonly name: string }
   | { readonly kind: 'day'; readonly day: string };
 
 /** 12/20, from the UTC day it is counted in. */
@@ -93,14 +95,21 @@ function Quotas({ rows, plan, history, onPick }: QuotasProps) {
   );
 }
 
+const BY: { value: By; label: string }[] = [
+  { value: 'domain', label: '按组' },
+  { value: 'app', label: '按应用' },
+];
+
 interface WhoProps {
   apps: readonly AppRequests[];
   colours: ReadonlyMap<string, Colour>;
+  by: By;
+  onBy: (by: By) => void;
   onPick: (pick: UsagePick) => void;
 }
 
-/** Today's requests by app: the coloured ones, and the rest as one part. */
-function Who({ apps, colours, onPick }: WhoProps) {
+/** Today's requests by group or by app: the coloured ones, and the rest as one part. */
+function Who({ apps, colours, by, onBy, onPick }: WhoProps) {
   const drawing = useMemo(() => {
     const total = apps.reduce((sum, app) => sum + app.requests, 0);
     const named = apps.filter((app) => colours.has(app.name));
@@ -113,10 +122,10 @@ function Who({ apps, colours, onPick }: WhoProps) {
       text: count(app.requests),
       sub: share(app.requests),
       colour: colours.get(app.name) ?? 'neutral',
-      pick: () => onPick({ kind: 'app', name: app.name }),
+      pick: () => onPick({ kind: by, name: app.name }),
     }));
     return ring({
-      label: '今天的请求，按应用',
+      label: by === 'app' ? '今天的请求，按应用' : '今天的请求，按组',
       columns: 1,
       centre: { value: count(total), lines: ['次请求', '今天到现在'] },
       parts:
@@ -135,9 +144,14 @@ function Who({ apps, colours, onPick }: WhoProps) {
               },
             ],
     });
-  }, [apps, colours, onPick]);
+  }, [apps, colours, by, onPick]);
   return (
-    <Panel title="请求是谁用的" note="今天（UTC）到现在，点一个看它的 Worker" span={5}>
+    <Panel
+      title="请求是谁用的"
+      note={`今天（UTC）到现在，点一个看它的${by === 'app' ? ' Worker' : '应用'}`}
+      span={5}
+      aside={<Segmented<By> label="怎么加起来" options={BY} value={by} onChange={onBy} />}
+    >
       {apps.length === 0 ? <p className="empty">今天还没有请求。</p> : <Chart drawing={drawing} />}
     </Panel>
   );
@@ -147,29 +161,30 @@ interface DaysProps {
   reg: Reg;
   history: UsageHistory;
   colours: ReadonlyMap<string, Colour>;
+  by: By;
   onPick: (pick: UsagePick) => void;
 }
 
-function Days({ reg, history, colours, onPick }: DaysProps) {
+function Days({ reg, history, colours, by, onPick }: DaysProps) {
   const { days } = history;
-  const series = useMemo(() => seriesByConsumer(reg, days, colours), [reg, days, colours]);
+  const series = useMemo(() => seriesByConsumer(reg, days, colours, by), [reg, days, colours, by]);
   const drawing = useMemo(
     () =>
       columns({
-        label: '每天的请求，按应用',
+        label: by === 'app' ? '每天的请求，按应用' : '每天的请求，按组',
         at: days.map((day) => shortDay(day.day)),
         series,
         height: 190,
         note: (index) => (days[index]?.partial === true ? '今天到现在' : undefined),
         pick: (index) => onPick({ kind: 'day', day: days[index]?.day ?? '' }),
       }),
-    [days, series, onPick],
+    [days, series, by, onPick],
   );
   const first = days[0];
   return (
     <Panel
       title="每天的请求"
-      note={first === undefined ? '还没有历史' : `${formatUtcDay(first.day)}到今天（UTC），每天只记用得最多的几个`}
+      note={first === undefined ? '还没有历史' : `${formatUtcDay(first.day)}到今天（UTC），每天只记用得最多的几个应用`}
       aside={<Legend items={series.map(({ name, colour }) => ({ name, colour: colour ?? 'neutral' }))} />}
     >
       {days.length === 0 ? (
@@ -181,7 +196,7 @@ function Days({ reg, history, colours, onPick }: DaysProps) {
   );
 }
 
-/** The three charts, one colour an app in both that name apps. */
+/** The three charts, one colour a group (or an app) in both that say who. */
 export function UsageBoard({
   reg,
   rows,
@@ -198,16 +213,17 @@ export function UsageBoard({
   history: UsageHistory | undefined;
   onPick: (pick: UsagePick) => void;
 }) {
-  const apps = useMemo(() => requestsByApp(reg, workers), [reg, workers]);
-  const colours = useMemo(() => coloursOf(reg, history?.days ?? [], apps), [reg, history, apps]);
+  const [by, setBy] = useState<By>('domain');
+  const apps = useMemo(() => requestsBy(reg, workers, by), [reg, workers, by]);
+  const colours = useMemo(() => coloursOf(reg, history?.days ?? [], apps, by), [reg, history, apps, by]);
   return (
     <Board>
       <Quotas rows={rows} plan={plan} history={history} onPick={onPick} />
-      <Who apps={apps} colours={colours} onPick={onPick} />
+      <Who apps={apps} colours={colours} by={by} onBy={setBy} onPick={onPick} />
       {history === undefined ? (
         <div className="skeleton-block" aria-hidden="true" />
       ) : (
-        <Days reg={reg} history={history} colours={colours} onPick={onPick} />
+        <Days reg={reg} history={history} colours={colours} by={by} onPick={onPick} />
       )}
     </Board>
   );

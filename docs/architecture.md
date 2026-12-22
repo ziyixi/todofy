@@ -40,6 +40,10 @@ flowchart LR
   Fleet -->|status projections| Home
 ```
 
+The apps form five [domains](service-catalog.md#domains): work, mail, info, money and platform. The platform serves the
+other four and does not depend on them; between two domains there are only proto interfaces, never each other's storage
+(rule ISOLATION, `tools/service-catalog/domains.py`).
+
 Each app owns its storage and behavior. Apps do not import another app's implementation, configuration or test tools.
 Cross-app traffic uses declared proto APIs/events/service bindings. Only these directories provide shared code:
 

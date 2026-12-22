@@ -25,14 +25,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from catalog import (
     CAPABILITIES,
     STORAGE_JOB_COPIES,
-    SWITCHER_GROUPS,
     Catalog,
     CatalogError,
+    domain_of,
     load_catalog,
     platform_block,
     private_capability_reports,
     private_switcher_places,
     read_toml,
+    require,
     vault_checklist,
 )
 
@@ -49,6 +50,10 @@ DRILL_EXCLUDED_LINE = re.compile(r"DRILL_EXCLUDED: ReadonlySet<string> = new Set
 DRILL_SIGNALS = ("restore_drill_failed", "restore_drill_stale")
 SWITCHER_LINE = re.compile(r"\{ id: '([a-z0-9-]+)', name: '[^']*', group: '([a-z]+)',")
 K3S_ROOT = "platform/k3s"
+# A volume claim a workload mounts, and an in-cluster address (`http://<service>[.<namespace>...]`), whose first label
+# is the Service's name (domains.py keeps the ones it knows).
+CLAIM_NAME = re.compile(r"\bclaimName:\s*['\"]?([a-z0-9-]+)")
+CLUSTER_URL = re.compile(r"\bhttp://([a-z][a-z0-9-]*)(?=[:/.\"'`\s]|$)", re.MULTILINE)
 # Fleet finds a VPS workload by its alias label, on the workload and on its Pods (the observer's discovery,
 # platform/src/personal_cloud/observer/discovery.py), and shows it under the app its part-of label names: an app.toml id
 # that declares [platform.vps]. The alias has the observer's shape (WORKLOAD_KEY in observer/metrics.py).
@@ -128,7 +133,7 @@ def drill_excluded(root: Path) -> frozenset[str]:
 
 
 def switcher_rows(root: Path) -> dict[str, str]:
-    """The switcher's apps (packages/ui-shell/src/apps.ts, one per line): entry id → group."""
+    """The switcher's apps (packages/ui-shell/src/apps.ts, one per line): entry id → group (its domain)."""
     source = (root / "packages/ui-shell/src/apps.ts").read_text(encoding="utf-8")
     return {match.group(1): match.group(2) for match in SWITCHER_LINE.finditer(source)}
 
@@ -139,9 +144,10 @@ def k3s_objects(root: Path) -> list[dict]:
 
 
 def manifest_objects(paths: list[Path]) -> list[dict]:
-    """Each object in these k3s manifests, as kind, name, the BACKUP_DATABASES it names, its labels (with those its
-    directory's kustomization.yaml adds) and, for a workload, its Pods' labels (a plain line reader: the manifests keep
-    `kind:` and the metadata name at fixed indents). The private repository reads its own with it."""
+    """Each object in these k3s manifests, as kind, name, the BACKUP_DATABASES it names, the volume claims it mounts,
+    the in-cluster hosts it calls, its labels (with those its directory's kustomization.yaml adds) and, for a workload,
+    its Pods' labels (a plain line reader: the manifests keep `kind:` and the metadata name at fixed indents). The
+    private repository reads its own with it."""
     objects = []
     for path in paths:
         added = kustomize_labels(path)
@@ -157,6 +163,8 @@ def manifest_objects(paths: list[Path]) -> list[dict]:
                     "kind": kind.group(1),
                     "name": name.group(1).strip("'\""),
                     "databases": [item.split("=", 1)[0] for item in databases.group(1).split(",")] if databases else [],
+                    "claims": sorted(set(CLAIM_NAME.findall(document))),
+                    "hosts": sorted(set(CLUSTER_URL.findall(document))),
                     "labels": {**added, **block_mapping(document, ("metadata", "labels"))},
                     "pod_labels": block_mapping(document, pods) if kind.group(1) in WORKLOAD_KINDS else {},
                 }
@@ -710,13 +718,13 @@ def check(catalog: Catalog) -> list[Finding]:
             findings.extend(
                 drill_evidence(catalog, app, backup=backup, copy=copy, drill=drill, configs=configs, excluded=excluded)
             )
-        if switcher is not None and not any(rows.get(entry) == switcher["group"] for entry in entry_ids):
+        if switcher is not None and not any(rows.get(entry) == catalog.apps[app]["domain"] for entry in entry_ids):
             findings.append(
                 Finding(
                     "PLATFORM_EVIDENCE_MISSING",
                     app,
                     "switcher",
-                    f"packages/ui-shell/src/apps.ts 要有 {app} 的条目，group 为 '{switcher['group']}'",
+                    f"packages/ui-shell/src/apps.ts 要有 {app} 的条目，group 为 '{catalog.apps[app]['domain']}'",
                 )
             )
         findings.extend(undeclared_findings(app, platform, configs))
@@ -871,9 +879,9 @@ def private_copy_evidence(app: str, copy: dict, configs: list[dict]) -> list[Fin
     ]
 
 
-def private_evidence(app: str, platform: dict, configs: list[dict], source: str) -> list[Finding]:
-    """A private app's evidence in its own Worker configs and sources, and what those configs hold that its
-    declaration does not."""
+def private_evidence(app: str, platform: dict, domain: object, configs: list[dict], source: str) -> list[Finding]:
+    """A private app's evidence in its own Worker configs and sources (its switcher row stands in its `domain`), and
+    what those configs hold that its declaration does not."""
     findings = []
     backup, copy = active(platform, "backup"), active(platform, "second_copy")
     drill, switcher = active(platform, "restore_drill"), active(platform, "switcher")
@@ -894,13 +902,15 @@ def private_evidence(app: str, platform: dict, configs: list[dict], source: str)
         findings.append(
             Finding("PLATFORM_EVIDENCE_MISSING", app, "restore_drill", "自己的演练要报 restore_drill_stale（或写 job）")
         )
-    if switcher is not None and not (SWITCHER_EXTRA.search(source) and f"group: '{switcher['group']}'" in source):
+    # `domain:` until the private pages' rows drop the older `group` they still carry beside it.
+    listed = re.search(rf"\b(?:group|domain): '{domain}'", source) is not None
+    if switcher is not None and not (SWITCHER_EXTRA.search(source) and listed):
         findings.append(
             Finding(
                 "PLATFORM_EVIDENCE_MISSING",
                 app,
                 "switcher",
-                f"页面要用 mountAppSwitcher 的 extra 把自己加进 '{switcher['group']}' 组",
+                f"页面要用 mountAppSwitcher 的 extra 把自己加进 '{domain}' 组",
             )
         )
     findings.extend(
@@ -935,7 +945,8 @@ def private_check(root: Path, public: dict[str, dict | None], taken: frozenset[s
 
     everyone = {**public, **platforms}
     for app, platform in sorted(platforms.items()):
-        manifest = f"{next(p for p, a in homes.items() if a == app).relative_to(root)}/app.toml"
+        home = next(p for p, a in homes.items() if a == app)
+        manifest = f"{home.relative_to(root)}/app.toml"
         findings.extend(declaration_findings(app, platform, manifest, root / "handoff", everyone))
         if platform is None:
             continue
@@ -944,7 +955,8 @@ def private_check(root: Path, public: dict[str, dict | None], taken: frozenset[s
         own_jobs = {o["name"]: o for o in objects[app] if o["kind"] == "CronJob"}
         own_volumes = {o["name"] for o in objects[app] if o["kind"] == "PersistentVolumeClaim"} | generated[app]
         findings.extend(job_findings(app, platform, own_jobs, own_volumes, "它的目录"))
-        findings.extend(private_evidence(app, platform, configs[app], sources[app]))
+        domain = read_toml(home / "app.toml").get("domain")
+        findings.extend(private_evidence(app, platform, domain, configs[app], sources[app]))
     findings.extend(ownership_findings(cronjobs, volumes, platforms, "私有仓库"))
     return sorted(set(findings))
 
@@ -991,10 +1003,23 @@ def private_fix_roots(root: Path, entries: list[dict]) -> list[dict]:
     return sorted(rows, key=lambda row: row["entry"])
 
 
+def private_domains(root: Path, entries: list[dict]) -> dict[str, str]:
+    """The domain of each of the private checkout `root`'s catalogue entries: that of the one app that owns it (as
+    private_capabilities finds owners). An entry without one is refused; the message names nothing, since the
+    catalogue's errors reach a public log."""
+    apps = {path.parent.name: domain_of(read_toml(path), path.parent.name) for path in private_files(root, "app.toml")}
+    domains = {}
+    for entry in entries:
+        owners = [app for app in apps if entry["id"] == app or entry["id"].startswith(f"{app}-")]
+        require(len(owners) == 1, "private entry domain")
+        domains[entry["id"]] = apps[owners[0]]
+    return domains
+
+
 def private_switcher(root: Path, entries: list[dict]) -> list[dict]:
     """The private checkout `root`'s applications' places in the shared app switcher, for Home's private catalogue:
     each app's `[platform.switcher]` against its entries of the catalogue (as private_capabilities finds them), by
-    group and order."""
+    order. Its domain is its entry's (private_domains)."""
     apps = {
         path.parent.name: platform_block(read_toml(path), path.parent.name) for path in private_files(root, "app.toml")
     }
@@ -1005,7 +1030,7 @@ def private_switcher(root: Path, entries: list[dict]) -> list[dict]:
             block, [entry for entry in entries if entry["id"] == app or entry["id"].startswith(f"{app}-")]
         )
     ]
-    return sorted(places, key=lambda place: (SWITCHER_GROUPS.index(place["group"]), place["order"], place["entry"]))
+    return sorted(places, key=lambda place: (place["order"], place["entry"]))
 
 
 def main(argv: list[str] | None = None) -> int:

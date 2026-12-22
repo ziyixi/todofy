@@ -1,5 +1,6 @@
 version = 1
 id = "model-router"
+domain = "platform"
 target = "cloudflare"
 # Compares the operations below with ops-catalog.ts and the Ops entrypoint's capabilities.
 operations_test = "model-router/worker/test/ops-catalog.test.ts"
@@ -88,5 +89,4 @@ note = "请求日志属 B 级数据，不做第二份"
 by = "self"
 
 [platform.switcher]
-group = "ops"
 order = 3

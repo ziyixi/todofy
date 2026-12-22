@@ -1,6 +1,7 @@
 # Public metadata for the shared VPS KV, content-addressed blob, and FTS5 storage service.
 version = 1
 id = "kv-store"
+domain = "platform"
 target = "vps"
 image = "ghcr.io/ziyixi/todofy-kv-store"
 

@@ -618,10 +618,14 @@ export class HomeState extends HomeTick {
     });
   }
 
-  opsItems(state: string | undefined, pageSize: number, pageToken: string): Promise<HomeAnswer<unknown>> {
+  opsItems(
+    only: { readonly state: string | undefined; readonly domain: string | undefined },
+    pageSize: number,
+    pageToken: string,
+  ): Promise<HomeAnswer<unknown>> {
     return this.serialize(() => {
       this.refuseWhileRestoring();
-      return this.home.list(state, pageSize, pageToken);
+      return this.home.list(only, pageSize, pageToken);
     });
   }
 

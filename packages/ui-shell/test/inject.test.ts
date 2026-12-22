@@ -16,7 +16,7 @@ import { SHELL_APPS_STORAGE_KEY } from '../src/rows.ts';
 const ROW = {
   id: 'lab',
   name: '实验',
-  group: 'research',
+  group: 'money',
   icon: 'database',
   hue: 'teal',
   host: 'lab',

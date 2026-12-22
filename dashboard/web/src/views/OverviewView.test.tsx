@@ -53,6 +53,14 @@ describe('总览', () => {
     expect(window_).toHaveTextContent('无法连接');
   });
 
+  it('puts the apps of a group together in the fourteen days, the groups in the owner’s order', async () => {
+    await showOverview(healthy());
+    const days = region('最近 14 天');
+    await waitFor(() => expect(days.querySelectorAll('.pc-chart-group').length).toBeGreaterThan(0));
+    const names = [...days.querySelectorAll('.pc-chart-group')].map((node) => node.textContent);
+    expect(names).toEqual(['做事', '邮件', '信息', '钱', '平台'].filter((name) => names.includes(name)));
+  });
+
   it('opens a day of an app from the fourteen, and goes back to all of them in the same window', async () => {
     await showOverview(healthy());
     const user = userEvent.setup();

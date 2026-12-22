@@ -48,7 +48,7 @@ import {
   workerOf,
   type Reg,
 } from '../lib/registry';
-import { coloursOf, requestsByApp } from '../lib/usage';
+import { coloursOf, requestsBy } from '../lib/usage';
 
 const DAY_MS = 86_400_000;
 
@@ -860,7 +860,7 @@ export function CloudflareView({
   const [picked, setPicked] = useState<UsagePick | null>(null);
   const days = history.data?.days;
   const named = useMemo(
-    () => new Set(coloursOf(registry, days ?? [], requestsByApp(registry, workers)).keys()),
+    () => new Set(coloursOf(registry, days ?? [], requestsBy(registry, workers)).keys()),
     [registry, days, workers],
   );
   return (

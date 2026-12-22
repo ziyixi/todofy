@@ -128,34 +128,32 @@ describe('应用', () => {
     const calls = serve(healthy());
     renderApp('#/apps');
     expect(await screen.findByRole('heading', { level: 1, name: '应用' })).toBeInTheDocument();
-    const apps = await screen.findByRole('region', { name: '应用' });
+    const apps = await screen.findByRole('region', { name: '邮件' });
     // A card opens the app itself; its 详情 link opens the app's page here.
     // Its name holds what it shows, the description included.
     const mail = await within(apps).findByRole('link', { name: /^邮件 › 收件，.+：正常，今日收件 37，打开应用$/ });
     expect(mail).toHaveAttribute('href', 'https://mail-hero.ziyixi.science/');
     expect(within(apps).getByRole('link', { name: '详情：邮件 › 收件' })).toHaveAttribute('href', '#/apps/mail-hero');
     // One card grid at every width; the description is the one extra, two lines at most on a phone (base.css .card-desc).
-    expect(within(apps).getByRole('list', { name: '应用' })).toHaveClass('grid', 'grid-narrow');
+    expect(within(apps).getByRole('list', { name: '邮件' })).toHaveClass('grid', 'grid-narrow');
     expect(mail.querySelector('.card-desc')).toHaveTextContent(/\S/);
     // Each card says what the app is (the registry's description) and never a made-up green: Storage's is its own status.
-    expect(within(apps).getByRole('link', { name: /^存储，.+：正常，打开应用$/ })).toHaveAttribute(
+    const platform = screen.getByRole('region', { name: '平台' });
+    expect(within(platform).getByRole('link', { name: /^存储，.+：正常，打开应用$/ })).toHaveAttribute(
       'href',
       'https://storage.ziyixi.science/',
     );
-    expect(
-      within(screen.getByRole('region', { name: '站点' })).getByRole('link', {
-        name: /^个人网站，.+：正常，响应 180 ms/,
-      }),
-    ).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('region', { name: '后台服务' })).getByRole('link', { name: /^网站同步，.+：/ }),
-    ).toHaveAttribute('href', '#/apps/notion-publish');
-    const platform = screen.getByRole('region', { name: '平台' });
-    expect(
-      within(platform)
-        .getAllByRole('link')
-        .map((link) => link.getAttribute('href')),
-    ).toEqual(['#/apps/home']);
+    expect(within(platform).getByRole('link', { name: /^个人网站，.+：正常，响应 180 ms/ })).toBeInTheDocument();
+    expect(within(platform).getByRole('link', { name: /^网站同步，.+：/ })).toHaveAttribute(
+      'href',
+      '#/apps/notion-publish',
+    );
+    // Its only link to Home is Home's own card, the last of its group.
+    expect(within(platform).getAllByRole('link').at(-1)).toHaveAttribute('href', '#/apps/home');
+    // The owner's groups, in one order everywhere; how each stands beside its name.
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+    expect(headings.slice(1)).toEqual(['做事', '邮件', '信息', '平台']);
+    expect(apps).toHaveTextContent(/^邮件\d 个，都正常/);
     // Home itself is judged from the view's last tick (the home view has no entry for it), never 未知 once it ticked.
     expect(within(platform).getByRole('link', { name: /^个人控制台，.+：正常，查看应用页$/ })).toBeInTheDocument();
     // The home view, and the inbox once for the 事项 badge.

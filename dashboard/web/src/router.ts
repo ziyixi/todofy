@@ -11,7 +11,7 @@ import type { ViewId } from '../../worker/src/api-types.ts';
 
 export type Route =
   | { readonly view: 'home' }
-  | { readonly view: 'items'; readonly item?: string; readonly state?: string }
+  | { readonly view: 'items'; readonly item?: string; readonly state?: string; readonly domain?: string }
   | { readonly view: 'apps'; readonly app?: string }
   | { readonly view: 'releases' }
   | { readonly view: 'usage'; readonly script?: string }
@@ -47,6 +47,8 @@ const ITEM_STATES = [
   'approved_pending_fix',
   'shelved',
 ];
+/** The groups of apps (registry.proto Domain.id). */
+const DOMAINS = ['work', 'mail', 'info', 'money', 'platform'];
 const FLOW_ID = /^[a-z][a-z0-9-]{0,31}$/;
 /** A registry entry's id (registry.proto RegistryEntry.id). */
 const ENTRY_ID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -71,12 +73,21 @@ function flowsRoute(rest: string[]): Route {
   return stage === undefined ? { view: 'flows', flow } : { view: 'flows', flow, stage };
 }
 
-/** #/items/M-17: one item; #/items/state/<state>: the list narrowed to one state. */
+/**
+ * #/items/M-17: one item; #/items/group/<domain>, #/items/state/<state> or the first with the second: the list narrowed
+ * to one group's apps, to one state, or to both.
+ */
 function itemsRoute(rest: string[]): Route {
   if (rest.length === 1 && ITEM_ID.test(rest[0] as string)) return { view: 'items', item: rest[0] as string };
-  if (rest.length === 2 && rest[0] === 'state' && ITEM_STATES.includes(rest[1] as string))
-    return { view: 'items', state: rest[1] as string };
-  return { view: 'items' };
+  const [first, domain, ...then] = rest;
+  const grouped = first === 'group' && DOMAINS.includes(domain as string);
+  const [key, state, ...more] = grouped ? then : rest;
+  const stated = key === 'state' && more.length === 0 && ITEM_STATES.includes(state as string);
+  return {
+    view: 'items',
+    ...(grouped ? { domain: domain as string } : {}),
+    ...(stated ? { state: state as string } : {}),
+  };
 }
 
 /** A location hash → its route; anything unknown is 总览. */
@@ -110,7 +121,11 @@ export function routeHash(route: Route): string {
       return '#/';
     case 'items':
       if (route.item !== undefined) return `#/items/${route.item}`;
-      return route.state === undefined ? '#/items' : `#/items/state/${route.state}`;
+      return [
+        '#/items',
+        ...(route.domain === undefined ? [] : ['group', route.domain]),
+        ...(route.state === undefined ? [] : ['state', route.state]),
+      ].join('/');
     case 'apps':
       return route.app === undefined ? '#/apps' : `#/apps/${route.app}`;
     case 'usage':

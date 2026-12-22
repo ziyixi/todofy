@@ -27,13 +27,14 @@ import {
   linkWidth,
   monthEnd,
   providerName,
+  standing,
   stopText,
   stretches,
   type Period,
 } from '../lib/overview';
 import { median, minutes, perDay, leads, releases } from '../lib/release-history';
 import { counts } from '../lib/releases';
-import { appGroups, entryOf, nameOf, readsStatus, type Reg } from '../lib/registry';
+import { appGroups, byDomain, domainOf, entryOf, nameOf, readsStatus, type Reg } from '../lib/registry';
 import { routeHash } from '../router';
 
 const DAY_MS = 86_400_000;
@@ -81,7 +82,12 @@ function MapPanel({ reg, overview, home, at, onPick }: MapPanelProps) {
         row: stop.row,
         ...(entry === undefined
           ? {}
-          : { state: LEVEL_STATE[level], word: LEVEL[level].word, picture: () => entryChip(entry) }),
+          : {
+              state: LEVEL_STATE[level],
+              word: LEVEL[level].word,
+              picture: () => entryChip(entry),
+              rows: [{ name: '组', value: domainOf(reg, entry.id)?.name ?? '' }],
+            }),
         ...(open ? { pick: () => onPick({ title: stop.title, entry: stop.entry, stop, day: null }) } : {}),
       };
     };
@@ -136,7 +142,7 @@ function MapPanel({ reg, overview, home, at, onPick }: MapPanelProps) {
   );
 }
 
-/** 最近 14 天: every app, one cell a day. */
+/** 最近 14 天: every app, one cell a day, by group. */
 function DaysPanel({
   reg,
   overview,
@@ -158,25 +164,27 @@ function DaysPanel({
           [...overview.stops, ...overview.base].find((stop) => stop.entry === id && stop.throughput !== null) ?? null,
         day,
       });
+    const entries = byDomain(reg, overview.entries, (entry) => entry.id);
     return matrix({
-      label: '每个应用最近 14 天，每天一格',
+      label: '每个应用最近 14 天，每天一格，按组排',
       at: days.map((day) => day.label),
-      rows: overview.entries.map((entry) => {
+      rows: entries.map((entry) => {
         const all = stretches(entry, overview.starts_at);
         return {
           name: nameOf(reg, entry.id),
+          group: domainOf(reg, entry.id)?.name ?? '其他',
           cells: days.map((day) => dayCell(all, day)),
           pickName: () => open(entry.id, null),
         };
       }),
-      rowHeight: Math.max(19, Math.min(26, Math.floor(372 / Math.max(1, overview.entries.length)))),
-      pick: (row, column) => open((overview.entries[row] as { id: string }).id, column),
+      rowHeight: Math.max(18, Math.min(25, Math.floor(344 / Math.max(1, entries.length)))),
+      pick: (row, column) => open((entries[row] as { id: string }).id, column),
     });
   }, [reg, overview, at, onPick]);
   return (
     <Panel
       title="最近 14 天"
-      note="每个应用每天一格"
+      note="每个应用每天一格，按组排"
       span={4}
       aside={
         <Legend
@@ -359,20 +367,6 @@ function BackupFigure({ list, at }: { list: readonly Backup[]; at: Date }) {
 const fresh = (list: readonly Backup[], at: Date): number =>
   list.filter((backup) => at.getTime() - Date.parse(backup.at) <= DAY_MS + 3_600_000).length;
 
-/** How every app stands now, in one phrase: 15 个，都正常. */
-function standing(overview: SystemOverview, home: HomeView | undefined): string {
-  const count = `${String(overview.entries.length)} 个`;
-  if (home === undefined) return count;
-  const levels = overview.entries.map((entry) => levelOf(home, entry.id));
-  const broken = levels.filter((level) => level === 'critical').length;
-  const small = levels.filter((level) => level === 'warning').length;
-  const words = [
-    ...(broken > 0 ? [`${String(broken)} 个中断`] : []),
-    ...(small > 0 ? [`${String(small)} 个有小问题`] : []),
-  ];
-  return `${count}，${words.length === 0 ? '都正常' : words.join('，')}`;
-}
-
 /** What the page's four small cards and its facts read beside the overview itself. */
 interface Around {
   readonly home: HomeView | undefined;
@@ -411,13 +405,14 @@ export function OverviewView({ reg, around, now }: { reg: Reg; around: Around; n
     );
   }
   const counted = units === undefined ? null : counts(units);
+  const levels = home === undefined ? undefined : overview.entries.map((entry) => levelOf(home, entry.id));
   const checked = home?.refresh.last_tick_at ?? null;
   return (
     <div className="view view-charts">
       <h1 className="visually-hidden">总览</h1>
       <Facts
         items={[
-          { name: '应用', value: standing(overview, home) },
+          { name: '应用', value: standing(overview.entries.length, levels) },
           { name: '上次检查', value: checked === null ? '—' : formatRelative(checked, now) },
           {
             name: '版本',
