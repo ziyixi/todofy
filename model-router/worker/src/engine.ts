@@ -252,10 +252,15 @@ async function bookAbandoned(store: Store): Promise<void> {
   for (let hold = privateHolds.abandoned(); hold; hold = privateHolds.abandoned()) {
     const { app, provider, until, most, trace } = hold;
     const started = millis(trace.startedAt);
+    const error = { code: Code.CANCELLED, reason: 'MODEL_CANCELLED', message: 'The caller left.' };
+    const ended = create(GenerationSchema, {
+      ...(trace.generation ?? create(GenerationSchema)),
+      error: create(ModelErrorSchema, error),
+    });
     const recorded = await store.finishPrivate(
       create(RequestRecordSchema, {
         ...trace,
-        generation: estimated(trace.generation ?? create(GenerationSchema), most),
+        generation: estimated(ended, most),
         state: 'cancelled',
         completedAt: timestamp(until),
         durationMs: until - started,

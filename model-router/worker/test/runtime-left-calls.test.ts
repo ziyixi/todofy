@@ -1,6 +1,7 @@
 /**
- * Private calls whose caller stopped waiting (contracts/model-budget-v1's admission premise): each leaves one record
- * with its actual usage, or with the reserved amount marked as an estimate, and counts once against the month.
+ * Private calls whose caller stopped waiting, or that ran without reporting usage (contracts/model-budget-v1's admission
+ * premise): each leaves one record with its actual usage, or with the reserved amount marked as an estimate, and counts
+ * once against the month.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
@@ -29,7 +30,7 @@ interface Row {
   message: string | null;
 }
 
-describe('A call whose caller left', () => {
+describe('A call whose usage may stay unknown', () => {
   let harness: Awaited<ReturnType<typeof startHarness>>;
   let seeded = '';
   beforeEach(async () => {
@@ -108,6 +109,35 @@ describe('A call whose caller left', () => {
     expect(await rows()).toMatchObject([estimate, { state: 'succeeded', cost: ACTUAL }]);
     expect(await harness.db.prepare('SELECT count(*) AS count FROM budget_breaches').first<number>('count')).toBe(0);
   }, 45_000);
+
+  it('is recorded once at its reserved amount when it runs out of time, and its waiting caller hears no cost', async () => {
+    await leaveRoom(Math.round(1.5 * MOST));
+    const release = harness.holdOpenAI();
+    const answer = await harness.caller(APP, generatePath, { ...request, timeout_ms: 1_000 });
+    release();
+    expect(answer.status).toBe(200);
+    const body = (await answer.json()) as { error: { reason: string }; usage: Record<string, unknown> };
+    expect(body.error.reason).toBe('MODEL_TIMEOUT');
+    expect(body.usage).not.toHaveProperty('estimated_cost_microusd');
+    const estimate = { state: 'failed', cost: MOST, available: null, reason: 'MODEL_TIMEOUT' };
+    expect(await rows()).toMatchObject([estimate]);
+    expect(present((await rows())[0]).message).toContain('reserved');
+    // Read from D1 again, the amount still counts once.
+    await advanceClock(6 * 60_000);
+    expect((await call()).status).toBe(200);
+    expect(await rows()).toMatchObject([estimate, { state: 'succeeded', cost: ACTUAL }]);
+    expect(await harness.db.prepare('SELECT count(*) AS count FROM budget_breaches').first<number>('count')).toBe(0);
+  }, 30_000);
+
+  it('is recorded at its reserved amount when it is answered without usage, not when the provider fails', async () => {
+    const output = [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Synthetic' }] }];
+    harness.openaiReplies.push({ body: { model: 'gpt-6.1-sol', status: 'completed', output } });
+    expect((await call()).status).toBe(200);
+    expect(await rows()).toMatchObject([{ state: 'succeeded', cost: MOST, available: null, reason: null }]);
+    harness.openaiReplies.push(...Array.from({ length: 5 }, () => ({ status: 503, body: { error: {} } })));
+    expect((await call()).status).toBe(200);
+    expect((await rows())[1]).toMatchObject({ state: 'failed', cost: null, reason: 'MODEL_UNAVAILABLE' });
+  }, 30_000);
 
   it('is recorded once by a later request when its own never ends', async () => {
     // Room for the reserved amount and one more call, not for the first call's actual cost beside them.

@@ -427,8 +427,9 @@ export class Store {
     }
   }
   /**
-   * Records an ended private call: as a row of its own for an isolate's first calls and when `alone` (its caller has
-   * gone, so no later flush may come), else in its hour's rollup. Answers whether D1 holds its usage or will.
+   * Records an ended private call: as a row of its own for an isolate's first calls and when `alone` (its cost is an
+   * estimate, or its caller has gone and no later flush may come), else in its hour's rollup. Answers whether D1 holds
+   * its usage or will.
    */
   async finishPrivate(value: RequestRecord, alone = false): Promise<boolean> {
     const generation = generationOf(value);
