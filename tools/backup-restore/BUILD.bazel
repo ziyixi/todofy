@@ -4,17 +4,23 @@ load("@npm//:tsx/package_json.bzl", tsx = "bin")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 
-# The apps' owner-run backup tools (<app>/tools/backup-restore.ts) import restore-kit.mts by its relative path: their
+# The apps' owner-run backup tools (<app>/tools/backup-restore.ts) import these files by their relative path: their
 # tests carry :lib in their runfiles and their type checks read :types.
 js_library(
     name = "lib",
-    srcs = ["restore-kit.mts"],
+    srcs = [
+        "object-kit.mts",
+        "restore-kit.mts",
+    ],
     visibility = ["//visibility:public"],
 )
 
 ts_project(
     name = "types",
-    srcs = ["restore-kit.mts"],
+    srcs = [
+        "object-kit.mts",
+        "restore-kit.mts",
+    ],
     declaration = True,
     emit_declaration_only = True,
     tsconfig = {"compilerOptions": {
@@ -24,6 +30,7 @@ ts_project(
         "moduleResolution": "Bundler",
         "strict": True,
         "noUncheckedIndexedAccess": True,
+        "allowImportingTsExtensions": True,
         "skipLibCheck": True,
         "types": ["node"],
         "typeRoots": ["../../proto/node_modules/@types"],
@@ -36,6 +43,18 @@ source_audit_files(patterns = [
     "*",
     "test/**",
 ])
+
+tsx.tsx_test(
+    name = "object-kit_test",
+    args = [
+        "--test",
+        "tools/backup-restore/test/object-kit.test.mts",
+    ],
+    data = [
+        "test/object-kit.test.mts",
+        ":lib",
+    ],
+)
 
 tsx.tsx_test(
     name = "restore-kit_test",
@@ -53,6 +72,7 @@ test_suite(
     name = "check",
     tests = [
         ":lint",
+        ":object-kit_test",
         ":restore-kit_test",
         ":types_typecheck_test",
     ],

@@ -53,10 +53,10 @@ new_sqlite_classes = ["RouterEngine"]
 [ai]
 binding = "AI"
 
-# Daily backup and bounded cleanup. The request-body bucket expires bodies after seven days; the code keeps the newest
-# seven complete daily backups (worker/src/backup.ts), not the backup bucket's lifecycle (infra/storage.tf).
+# No cron trigger: the daily cleanup and backup are declared jobs (app.toml `[[jobs]]`), which RouterEngine's Alarm runs.
+# The empty list removes the 04:47 one they had (a config without it would leave it).
 [triggers]
-crons = ["47 4 * * *"]
+crons = []
 
 # Home's named entrypoint "ShellApps": the private apps' rows of the shared app switcher, which this Worker writes
 # into its page (packages/ui-shell/src/inject.ts). Read-only: no props, and nothing of this app reaches Home.

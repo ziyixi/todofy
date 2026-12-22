@@ -1,0 +1,48 @@
+load("@npm//packages/worker-jobs:vitest/package_json.bzl", vitest = "bin")
+load("//tools/bazel:js.bzl", "copied_source_files", "vitest_test", "workspace_link")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//packages/worker-jobs:__subpackages__"])
+
+exports_files(glob(["*.ts"]))
+
+workspace_link(
+    name = "proto_test_link",
+    src = "//packages/worker-jobs:proto_package",
+    project = "packages/worker-jobs",
+)
+
+vitest_test(
+    name = "jobs_test",
+    data = [
+        ":proto_test_link",
+        "//packages/go-jobkit/durable:slot_cases",
+        "//packages/worker-jobs:package_metadata",
+        "//packages/worker-jobs/src:lib",
+    ],
+    project = "packages/worker-jobs",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = ["jobs.test.ts"],
+)
+
+test_suite(
+    name = "unit_tests",
+    tags = ["unit"],
+    tests = [":jobs_test"],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":unit_tests",
+        "//packages/worker-jobs:typecheck_tests",
+    ],
+)
+
+source_audit_files(patterns = ["**"])
+
+copied_source_files(
+    name = "typecheck_sources",
+    srcs = glob(["*.ts"]),
+)

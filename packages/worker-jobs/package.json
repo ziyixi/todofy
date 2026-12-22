@@ -1,0 +1,26 @@
+{
+  "name": "@ziyixi/worker-jobs",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "The jobs plugin of the service framework for a Worker: when a job declared in app.toml runs, is tried again or is given up, and the record of it.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ziyixi/proto": "workspace:*",
+    "croner": "catalog:"
+  },
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "typecheck": "bazel test //packages/worker-jobs:typecheck_tests",
+    "test": "bazel test //packages/worker-jobs:unit_tests",
+    "check": "bazel test //packages/worker-jobs:check"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

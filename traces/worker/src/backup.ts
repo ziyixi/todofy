@@ -30,11 +30,11 @@ import {
   type BackupStorage,
 } from '@ziyixi/backup-kit';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
+import { ScheduledJob } from '@ziyixi/worker-jobs';
+import { JOBS } from './jobs.ts';
 import { LIVE_TABLES, SCHEMA_VERSION } from './store.ts';
 
 export const BACKUP_FORMAT = 'traces-backup-v1';
-/** 01:17 UTC: after the day that just ended is archived, clear of the other apps' daily backups. */
-const RUN_MINUTE = 60 + 17;
 /** A restore that failed is tried again this long after it. */
 const RESTORE_AGAIN_MS = 3_600_000;
 const CHECKED_KEY = 'restore_checked';
@@ -47,7 +47,7 @@ type Checked = { readonly done: true } | { readonly done: false; readonly again_
 const job = sqlBackup({
   format: BACKUP_FORMAT,
   schemaVersion: SCHEMA_VERSION,
-  runMinute: RUN_MINUTE,
+  clock: (kv) => new ScheduledJob(JOBS['traces-backup'], kv),
   excludedTables: LIVE_TABLES,
   excluded: { tables: LIVE_TABLES },
   order: 'key',

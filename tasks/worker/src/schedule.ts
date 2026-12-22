@@ -5,9 +5,18 @@
  * demand and reads GetWeeklyReview (review.ts).
  */
 import { addDays, localDate, zonedInstant } from '@ziyixi/task-dates';
+import type { Job } from '@ziyixi/worker-jobs';
 import { accountZone, type Env } from './env.ts';
 import { storage } from './errors.ts';
 import { collectDay } from './gtd.ts';
+
+/** Tasks' `[[jobs]]` (app.toml), which `python3 tools/service-catalog/catalog.py` writes here; ../../../docs/jobs.md. */
+// prettier-ignore
+export const JOBS = {
+  // BEGIN service-catalog jobs
+  'tasks-backup': { id: 'tasks-backup', schedule: '0 10 * * *', timeZone: 'Etc/UTC', catchUp: 'latest', timeoutMinutes: 120, giveUpHours: 24 },
+  // END service-catalog jobs
+} as const satisfies Readonly<Record<string, Job>>;
 
 /** Local hour: the day's counts from COLLECT_HOUR. */
 export const COLLECT_HOUR = 6;

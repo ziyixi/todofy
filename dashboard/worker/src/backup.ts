@@ -17,14 +17,13 @@
  * Every table is included but SQLite's own, Cloudflare's (`_cf_*`) and EXCLUDED_TABLES. A table added later is backed
  * up without a change here.
  *
- * A job starts daily at 05:47 UTC, and at once when the object has no backup state yet (the first job after the release
- * that bound the bucket, or after a restore). A store without rows (a new object waiting for its restore) writes no
+ * When it runs, is tried again and is given up is its `[[jobs]]` row (app.toml, jobs.ts; docs/jobs.md); a new or restored
+ * object runs it at once. A store without rows (a new object waiting for its restore) writes no
  * backup, so latest.json keeps naming real data. The first step fixes each table's max rowid and, like every step,
  * reads synchronously, the tables with the fewest rows first, until STEP_BYTES: a store that fits is one consistent
  * snapshot, and a larger one adds rows of its biggest tables up to the planned rowid in later steps. A cursor moves
  * only after its part is stored, so a failed step repeats from there and overwrites the same keys. MAX_ERRORS failed
- * steps in a row fail the job, which starts again FAILED_RETRY_MS later, or at the next 05:47 after MAX_FAILED_JOBS
- * failed jobs in a row. A job never touches another backup; after its manifest, all but the newest KEEP complete
+ * steps in a row fail the try; the next one starts over. A job never touches another backup; after its manifest, all but the newest KEEP complete
  * backups are deleted with every incomplete prefix older than it.
  *
  * The kit's host (`homeBackup`) runs it with what follows it: the check of the newest backup while a `backup_verify`
@@ -48,12 +47,14 @@ import {
 } from '@ziyixi/backup-kit';
 import { backupHost, type BackupHost, backupParts, type BackupReport } from '@ziyixi/backup-kit/host';
 import { step } from '@ziyixi/tracing';
+import { ScheduledJob } from '@ziyixi/worker-jobs';
 import type { OpsSeverity } from './api-types.ts';
 import { GUARD_EXCLUDED_TABLES } from './guardrails/schema.ts';
+import { JOBS } from './jobs.ts';
 import { PLATFORM_OPS_KEY_TABLES } from './platform-ops-key.ts';
 import { PASSKEY_TABLES } from './passkeys.ts';
 
-export { encodeValue, rowLine, type BackupStorage } from '@ziyixi/backup-kit';
+export { type BackupStorage } from '@ziyixi/backup-kit';
 export type { BackupHost, BackupReport };
 
 export const BACKUP_FORMAT = 'home-backup-v1';
@@ -70,8 +71,6 @@ export const BACKUP_FORMAT = 'home-backup-v1';
 export const SCHEMA_VERSION = 7;
 /** The Alarm's next step comes this soon while something is due. */
 export const CONTINUE_MS = BACKUP_CONTINUE_MS;
-/** 05:47 UTC: clear of the other apps' daily backups (04:17 to 05:25) and of Home's half-hour ticks. */
-const RUN_MINUTE = 5 * 60 + 47;
 /**
  * Tables a backup leaves out and a restore does not fill: the guardrails' one-time decision tokens; the private key
  * Home signs the VPS operations method with (platform-ops-key.ts), which never leaves this object, so a restored store
@@ -88,7 +87,7 @@ export const EXCLUDED_TABLES: readonly string[] = [
 export const backupJob = sqlBackup({
   format: BACKUP_FORMAT,
   schemaVersion: SCHEMA_VERSION,
-  runMinute: RUN_MINUTE,
+  clock: (kv) => new ScheduledJob(JOBS['home-backup'], kv),
   excludedTables: EXCLUDED_TABLES,
   excluded: { tables: EXCLUDED_TABLES },
   order: 'rowid',

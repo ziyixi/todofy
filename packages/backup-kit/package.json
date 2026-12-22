@@ -21,6 +21,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",
+    "@ziyixi/worker-jobs": "workspace:*",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

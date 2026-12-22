@@ -11,10 +11,10 @@ worker_tests(
     ],
     data = {
         "backup.test.ts": ["//model-router/tools:backup-restore"],
-        # The cases of contracts/model-budget-v1 and backup-retention-v1, built by Lean: Linux x86-64 only.
+        "runtime/backup.test.ts": ["//model-router/tools:backup-restore"],
+        # The cases of contracts/model-budget-v1, built by Lean: Linux x86-64 only.
         "budget.test.ts": ["//contracts/model-budget-v1:cases"],
         "budget-contract.test.ts": ["//contracts/model-budget-v1:cases"],
-        "retention-contract.test.ts": ["//tools/backup-contract:lib"],
         # The committed settings against the Worker's own reader; part of //model-router:settings_check.
         "settings.test.ts": ["//model-router/settings:budget"],
     },

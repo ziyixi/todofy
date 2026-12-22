@@ -363,15 +363,15 @@ async function session({ h, meter: worker, object }: SortIsolate, index: number)
           await h.tick(clock);
         }),
       );
-      const state = (await h.kv(what)) as { job?: unknown; state?: string } | null;
-      if (what === 'backup' ? state?.job === null : state?.state !== 'running') return samples;
+      const state = (await h.kv(what)) as { job?: unknown; phase?: string } | null;
+      if (what === 'backup' ? state?.job === null : state?.phase !== 'running') return samples;
     }
     throw new Error(`the ${what} did not end`);
   }
   const backupSteps = await steps('backup');
   expect(backupSteps.length).toBeGreaterThan(3);
   const prefix = ((await h.kv('backup')) as { last_key: string }).last_key;
-  // Its second copy (second-copy.ts), a step a second apart until the manifest is there.
+  // Its second copy, a step a second apart until the manifest is there.
   const copySteps: number[] = [];
   for (let i = 0; ; i++) {
     if (i === 100) throw new Error('the second copy did not end');
@@ -395,7 +395,7 @@ async function session({ h, meter: worker, object }: SortIsolate, index: number)
     body: JSON.stringify({ name: 'backupStatus', backup: prefix }),
   });
   const restoreSteps = await steps('restore');
-  expect(await h.kv('restore')).toMatchObject({ state: 'succeeded' });
+  expect(await h.kv('restore')).toMatchObject({ phase: 'done' });
   expect(await h.sql(`SELECT count(*) AS n FROM examples`)).toEqual([{ n: EXAMPLES }]);
   console.log(
     `cpu backup steps (ms): ${backupSteps.map((ms) => ms.toFixed(0)).join(' ')}; copy steps: ${copySteps.map((ms) => ms.toFixed(0)).join(' ')}; restore steps: ${restoreSteps.map((ms) => ms.toFixed(0)).join(' ')}`,

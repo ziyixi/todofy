@@ -35,7 +35,7 @@ chunk a line and about 8 MiB of JSON a part, and the parts into `archive`.
 All three are the apps' shared code ([backup-kit](../../packages/backup-kit/README.md),
 [backup-copy](../../packages/backup-copy/README.md)), set up in `worker/src/backup.ts`.
 
-- **Daily** at 01:17 UTC, format `traces-backup-v1`: the three index tables and, in the manifest's `evidence`, every day
+- **Daily** at 01:17 UTC (the `traces-backup` job in `app.toml`, [docs/jobs.md](../../docs/jobs.md)), format `traces-backup-v1`: the three index tables and, in the manifest's `evidence`, every day
   file they name with its size and SHA-256. The day files are not copied again. The newest 30 complete backups stay
   ([retention contract](../../contracts/backup-retention-v1/README.md)).
 - **Second copy** in the Dropbox namespace `traces-copies`, through Storage: the backup and each day file once. Storage

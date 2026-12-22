@@ -11,14 +11,13 @@ import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import {
   setGuardRows,
   statusSignal as signal,
-  statusTime as iso,
+  statusTime,
   writeStatus,
   type GuardOutcome,
+  type SignalFacts,
 } from '@ziyixi/ops-kit';
-import type { CopyFacts } from '@ziyixi/backup-copy';
 import { drillOps, type DrillRecord } from '@ziyixi/backup-kit';
-import { backupOps, type BackupFacts } from './backup.ts';
-import { secondCopyOps } from './second-copy.ts';
+import { backupReport, type BackupReport } from '@ziyixi/backup-kit/host';
 import { modeCeiling, publicHost, type Env } from './env.ts';
 import { readClassificationPrompt } from './classification-prompt.ts';
 import { ALARM_IDLE_MS, DAY, MINUTE, SECOND } from './limits.ts';
@@ -128,17 +127,16 @@ function gmailSignals(store: Store, auth: ReturnType<typeof authState>, synced: 
   return [];
 }
 
-/** The daily backup's facts (null without its bucket), its second copy's and the monthly restore drill's record. */
+/** What the object's `backupHost` says of the daily backup and its second copy, and the monthly restore drill's record. */
 export interface StatusFacts {
-  readonly backup?: BackupFacts | null;
-  readonly copy?: CopyFacts | null;
+  readonly backup?: BackupReport;
   readonly drill?: DrillRecord | null;
 }
+const NO_BACKUP: BackupReport = { backup: null, verify: null, copy: null };
 
 /**
- * status(): a few indexed counts and meta rows, the daily backup's facts (null without its bucket), its second copy's
- * (second-copy.ts; nothing when null or not configured) and the monthly restore drill's record (restore.ts; nothing
- * before its first drill).
+ * status(): a few indexed counts and meta rows, the daily backup and its second copy (nothing of one not configured) and
+ * the monthly restore drill's record (restore.ts; nothing before its first drill).
  */
 export function sortStatus(store: Store, env: StatusEnv, now: number, facts: StatusFacts = {}): wire.OpsStatus {
   const host = publicHost(env);
@@ -162,12 +160,10 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, facts: Sta
       const lastSync = Number(store.getMeta('last_sync_at') ?? '');
       const synced = Number.isFinite(lastSync) && lastSync > 0 ? lastSync : null;
 
-      const backups = backupOps(facts.backup ?? null, now);
-      const copies = secondCopyOps(facts.copy ?? null, now);
+      const backups = backupReport(facts.backup ?? NO_BACKUP, now);
+      const lastBackup = facts.backup?.backup?.last_backup_at;
       const drills = drillOps(facts.drill ?? null, now, { warning: Severity.WARNING });
-      const signals: Signal[] = [...backups.signals, ...copies.signals, ...drills.signals].map((item) =>
-        signal(item.code, item.severity, item.metrics),
-      );
+      const signals: SignalFacts[] = [...backups.signals, ...drills.signals];
       if (mode !== 'off')
         signals.push(
           ...gmailSignals(store, auth, synced, now),
@@ -196,7 +192,6 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, facts: Sta
         claude_output_tokens: claude.output_tokens,
         ...(claude.thinking_tokens === null ? {} : { claude_thinking_tokens: claude.thinking_tokens }),
         ...backups.counters,
-        ...copies.counters,
         ...drills.counters,
         ...comparisonCounters(store, now),
       };
@@ -211,7 +206,7 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, facts: Sta
         },
         signals,
         counters,
-        lastBackupAt: backups.lastBackupAt === null ? null : iso(backups.lastBackupAt),
+        lastBackupAt: lastBackup ? statusTime(lastBackup) : null,
       };
     },
   );

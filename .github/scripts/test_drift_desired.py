@@ -205,12 +205,11 @@ class DesiredState(unittest.TestCase):
         self.assertEqual(worker["custom_domains"], ["s.ziyixi.science"])
         self.assertEqual((worker["routes"], worker["personal"]), ([], []))
 
-    def test_the_account_keeps_a_free_cron_trigger(self):
-        """Workers Free allows 5 cron triggers per account. Four Workers use one each; the links app's backup runs on a
-        Durable Object Alarm instead, so a fifth stays free."""
-        crons = {name: worker["crons"] for name, worker in self.state["workers"].items() if worker["crons"]}
-        self.assertEqual(sum(len(schedule) for schedule in crons.values()), 4)
-        self.assertNotIn("links", crons)
+    def test_no_worker_gets_a_new_cron_trigger(self):
+        """A scheduled job is a row of app.toml's `[[jobs]]` and runs from a Durable Object's Alarm (docs/jobs.md). The
+        cron triggers left start Home's rounds, Todofy's pass and the website's relay: this list only shrinks."""
+        crons = {name for name, worker in self.state["workers"].items() if worker["crons"]}
+        self.assertEqual(crons, {"home", "todofy", "ziyixi-notion-publish"})
 
     def test_every_worker_keeps_within_the_free_variable_count(self):
         """Workers Free allows 64 variables per Worker, text and secrets together (Paid 128). Home has the most: its

@@ -25,6 +25,8 @@ filegroup(
         "//infra:ids.tf",
         "//infra:platform-identity.tf",
         "//packages/ui-tokens/src:lib",
+        # An app's second Worker: `$(rootpaths)` names the files of `:app_configs`, not the ones they bring along.
+        "//todofy/gateway:config",
         "//platform:flux_manifests",
         "//tools:BUILD.bazel",
         "//tools:app_configs",

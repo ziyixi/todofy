@@ -15,6 +15,7 @@ import { expect, test } from 'vitest';
 import { validate } from '../../../contracts/ops-v1/validate.mjs';
 import { activeShed, guardState, iso, NEW_CHANGES_COUNTED, setGuard, uiUrl, watchStatus } from '../src/ops-status.ts';
 import { Store } from '../src/store.ts';
+import type { BackupReport } from '@ziyixi/backup-kit/host';
 import { sqlStorage } from './sqlite.ts';
 
 /** A file next to this test (the Workers URL type is not Node's, so paths are strings). */
@@ -29,8 +30,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const TASKS = {} as Service;
-const BACKUPS = {} as R2Bucket;
-const env = { PUBLIC_HOST: 'watch.example.com', TASKS, BACKUPS };
+const env = { PUBLIC_HOST: 'watch.example.com', TASKS };
 
 function store(): Store {
   const value = new Store(sqlStorage());
@@ -89,21 +89,25 @@ function intent(
   );
 }
 
-/** The daily backup's state (backup.ts) as the object stores it. */
-function backup(target: Store, status: 'ok' | 'failed', lastBackupAt: number, since: number): void {
-  target.setMeta(
-    'backup',
-    JSON.stringify({
-      since,
-      next_run: NOW + DAY,
-      failed_jobs: status === 'ok' ? 0 : 1,
-      status,
-      last_backup_at: lastBackupAt,
-      last_key: 'backups/2026-09-27T112300Z/',
-      error_code: status === 'ok' ? '' : 'storage_error',
-      job: null,
-    }),
-  );
+type Facts = Parameters<typeof watchStatus>[3];
+/** What the object's backup host answers with no backup yet and no second copy. */
+const NONE: BackupReport = { backup: null, verify: null, copy: null };
+const NOTHING: Facts = { backup: NONE, drill: null };
+
+/** The facts of a store whose daily backup last completed at `lastBackupAt`. */
+function backedUp(status: 'ok' | 'failed', lastBackupAt: number): Facts {
+  return {
+    backup: {
+      ...NONE,
+      backup: {
+        since: NOW - 30 * DAY,
+        status,
+        last_backup_at: lastBackupAt,
+        last_key: 'backups/2026-09-27T112300Z/',
+      },
+    },
+    drill: null,
+  };
 }
 
 function cases(): Record<string, unknown> {
@@ -119,7 +123,6 @@ function cases(): Record<string, unknown> {
   intent(fresh, 'urgent-c0', 'recorded', NOW - 3 * HOUR);
   fresh.addLedger('2026-10-01', 37);
   fresh.setMeta('last_alarm_at', String(NOW - 5 * MINUTE));
-  backup(fresh, 'ok', Date.parse('2026-10-01T11:23:04Z'), NOW - 30 * DAY);
 
   const degraded = store();
   watch(degraded, 'old', 'broken', 3, NOW - 3 * DAY);
@@ -130,8 +133,6 @@ function cases(): Record<string, unknown> {
   intent(degraded, 'urgent-c9', 'expired', NOW - 8 * DAY, '2026-09-23');
   degraded.run(`UPDATE intents SET updated_at = ? WHERE intent_id = 'urgent-c9'`, NOW - DAY);
   degraded.setMeta('last_alarm_at', String(NOW - 13 * HOUR));
-  // The last complete backup is four days old, and the last job failed.
-  backup(degraded, 'failed', NOW - 4 * DAY, NOW - 30 * DAY);
   const shed = { level: 'shed', reason: 'do_rows_read_high', until: '2026-10-02T01:00:00Z' };
   const guarded = setGuard(degraded, shed, NOW - 30 * MINUTE);
 
@@ -142,12 +143,14 @@ function cases(): Record<string, unknown> {
   broken.run('DROP TABLE intents');
 
   const guards = store();
+  const daily = backedUp('ok', Date.parse('2026-10-01T11:23:04Z'));
   return {
-    'status/ok': watchStatus(fresh, env, NOW),
-    'status/no-host': watchStatus(fresh, { PUBLIC_HOST: '' }, NOW),
-    'status/degraded': watchStatus(degraded, env, NOW),
-    'status/never-ran': watchStatus(never, env, NOW),
-    'status/unavailable': watchStatus(broken, env, NOW),
+    'status/ok': watchStatus(fresh, env, NOW, daily),
+    'status/no-host': watchStatus(fresh, { PUBLIC_HOST: '' }, NOW, NOTHING),
+    // The last complete backup is four days old, and the last job failed.
+    'status/degraded': watchStatus(degraded, env, NOW, backedUp('failed', NOW - 4 * DAY)),
+    'status/never-ran': watchStatus(never, env, NOW, NOTHING),
+    'status/unavailable': watchStatus(broken, env, NOW, NOTHING),
     'guard/normal': guardState(guards, NOW),
     'guard/set-shed': guarded,
     'guard/shed': guardState(degraded, NOW),
@@ -215,7 +218,7 @@ test('new changes are counted up to a bound (one index row each)', () => {
   const target = store();
   watch(target, 'w', 'active');
   for (let n = 0; n < NEW_CHANGES_COUNTED + 5; n++) change(target, `c${String(n)}`, 'w', 'confirmed');
-  const status = watchStatus(target, env, NOW) as unknown as { counters: Record<string, number> };
+  const status = watchStatus(target, env, NOW, NOTHING) as unknown as { counters: Record<string, number> };
   expect(status.counters['changes_new']).toBe(NEW_CHANGES_COUNTED);
 });
 
@@ -236,13 +239,16 @@ test("the monthly restore drill: its age once one passed, a failed drill's code,
       rows: 0,
     },
   };
-  const failed = watchStatus(target, env, NOW, null, drill);
+  const failed = watchStatus(target, env, NOW, { backup: NONE, drill });
   expect(validate(SCHEMA, 'OpsStatus', failed)).toEqual([]);
   expect(drillCodes(failed)).toMatchObject([
     { code: 'restore_drill_failed', severity: 'warning', metrics: { evidence_mismatch: 1, age_hours: 1 } },
   ]);
   expect((failed as unknown as { counters: Record<string, number> }).counters['restore_drill_age_hours']).toBe(3);
-  const never = watchStatus(target, env, NOW, null, { ...drill, last: null, last_passed_at: null });
+  const never = watchStatus(target, env, NOW, {
+    backup: NONE,
+    drill: { ...drill, last: null, last_passed_at: null },
+  });
   expect(validate(SCHEMA, 'OpsStatus', never)).toEqual([]);
   expect(drillCodes(never)).toMatchObject([
     { code: 'restore_drill_stale', severity: 'warning', metrics: { has_passed: 0 } },
@@ -251,7 +257,7 @@ test("the monthly restore drill: its age once one passed, a failed drill's code,
     'restore_drill_age_hours',
   );
   // Before the first drill: nothing.
-  expect(drillCodes(watchStatus(target, env, NOW))).toEqual([]);
+  expect(drillCodes(watchStatus(target, env, NOW, NOTHING))).toEqual([]);
 });
 
 // ui_url is written only when the URL keeps the contract's HttpsUrl format (read from the IDL).

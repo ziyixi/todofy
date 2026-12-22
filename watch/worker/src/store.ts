@@ -23,6 +23,7 @@
  * owner API behind Access.
  */
 import { pruneOutbox } from '@ziyixi/notify-kit';
+import { OP_RUNS_SCHEMA } from '@ziyixi/ops-kit';
 import { MeteredStore, type SqlValue as Value } from '@ziyixi/worker-kit/store';
 import {
   ACTIVITY_KEPT_MS,
@@ -410,22 +411,8 @@ export class Store extends MeteredStore {
       }))
         this.addColumns(table, declarations);
     }
-    if (version < 6) {
-      // The evidence copies in the backup bucket (backup.ts): one row per object copied, so it is copied once. The
-      // backup's own record, never backed up itself.
-      this.sql.exec(
-        `CREATE TABLE IF NOT EXISTS backup_evidence (key TEXT PRIMARY KEY, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL)`,
-      );
-    }
-    if (version < 7) {
-      // The ops.catalog.v1 run ledger (op-runs.ts): one row per run Home started or that was refused, codes, times and
-      // counts only. Backed up like every table; a refused run is not data (backup.ts storeIsEmpty never reads it).
-      this.sql.exec(`CREATE TABLE IF NOT EXISTS op_runs (
-        run_id TEXT PRIMARY KEY, input TEXT NOT NULL, op TEXT NOT NULL, day TEXT NOT NULL, started_at INTEGER NOT NULL,
-        outcome TEXT, code TEXT, finished_at INTEGER, counters TEXT)`);
-      this.sql.exec(`CREATE INDEX IF NOT EXISTS op_runs_day ON op_runs (op, day)`);
-      this.sql.exec(`CREATE INDEX IF NOT EXISTS op_runs_started ON op_runs (started_at)`);
-    }
+    // The ops.catalog.v1 run ledger (op-runs.ts): codes, times and counts only.
+    if (version < 7) for (const statement of OP_RUNS_SCHEMA) this.sql.exec(statement);
     if (version < 8) for (const statement of SCHEMA_V8) this.sql.exec(statement);
     if (version < 9) {
       for (const [table, declarations] of Object.entries(SCHEMA_V9)) this.addColumns(table, declarations);

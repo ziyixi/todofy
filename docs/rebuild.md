@@ -310,7 +310,7 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 | Personal MCP | [每日完整 DO 备份](../personal-mcp/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；恢复 Work、订阅和游标，业务来源从当前状态继续，不重放缺失历史 |
 | Watch | [每日 DO 与证据备份](../watch/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；恢复空对象，旧通知不重发 |
 | Links | [每日完整 D1 备份 / Time Travel](../links/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；逐行核对后切换。JSONL 导出不含完整恢复状态 |
-| Model Router | [每日数据库与请求正文备份](../model-router/docs/backup.md)，代码保留最新 7 份完整的每日副本；不备份供应商凭据或恢复在途模型调用 |
+| Model Router | [每日数据库与请求正文备份](../model-router/docs/backup.md)，最近 7 份定时备份和最新 1 份手动备份；逐行核对后切换，不备份供应商凭据或恢复在途模型调用 |
 | Newsletter 与平台账本 | [每日 VPS 备份](../storage/docs/vps-backup.md)：两个 SQLite 的一致快照，按共享格式写进 Storage 的 `vps-copies` 命名空间（Dropbox）。新 VPS 安装时，安装器在任何服务启动前自动把最新一份恢复成 Newsletter 数据库（已有数据库则不动）；平台账本（运维操作记录）属于原主机，新安装另起，旧账本只按需离线恢复查看 |
 | Todofy | [每日 D1 备份 / Time Travel](../todofy/docs/cloudflare-setup.md#7-backups-and-restore)，最新 7 份完整备份；恢复期间保持 `TODOFY_PROCESSING_PAUSED`，不含供应商 key 和 DO 运行状态 |
 | 请求追踪 | [每日索引备份](../traces/docs/storage.md)：近两周的明细在库里，更早的每天一个归档文件（保留一年），备份清单写明每个文件；新账户的空对象自动拉回第二副本并恢复 |

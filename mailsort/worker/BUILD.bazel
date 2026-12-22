@@ -9,7 +9,6 @@ npm_link_all_packages(name = "node_modules")
 worker_code(
     deps = [
         "//contracts:ops-v1/validate",
-        "//tools/backup-contract:types",
     ],
     lint_data = ["//contracts:ops-v1/fixtures"],
     types_npm = ["smol-toml"],

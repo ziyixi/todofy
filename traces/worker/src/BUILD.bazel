@@ -6,6 +6,7 @@ worker_sources(
     plugins = [
         "//packages/backup-copy",
         "//packages/ops-kit",
+        "//packages/worker-jobs",
     ],
     protos = ["//proto/traces/query/v2:ts"],
 )

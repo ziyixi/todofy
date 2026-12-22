@@ -17,7 +17,7 @@ Current resource identities are in `config/resources.toml`; application membersh
 | The cluster's Tunnel, its CNAMEs and the machine Access apps | `platform.tf` |
 | The former connector's Tunnel, to be retired | `platform_host_tunnel.tf` |
 | D1 databases and private R2 buckets | `storage.tf`; existence and identities, not application data |
-| Router request-body expiry | `storage.tf`; seven days in the request-body bucket. The backup bucket's lifecycle only aborts unfinished uploads: Router keeps its backups in code |
+| Router request-body expiry | `storage.tf`; seven days in the request-body bucket. The backup bucket's lifecycle aborts unfinished uploads and expires the copies of the former layout (`daily/`, `manual/`); Router keeps its backups in code |
 | Retired resource transitions | `retired.tf`, paired with the guard's explicit retirement list |
 
 Wrangler owns Workers, their bindings, variables, secrets, schedules, domains and D1 schema migrations.

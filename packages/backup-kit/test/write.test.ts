@@ -5,14 +5,13 @@
  */
 import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
+import { jobKey, RETRY_MS } from '@ziyixi/worker-jobs';
 import {
   applyRetention,
   BACKUP_CONTINUE_MS,
   BACKUP_ERROR_RETRY_MS,
-  BACKUP_FAILED_RETRY_MS,
   BACKUP_KEEP,
   BACKUP_KEY,
-  BACKUP_MAX_FAILED_JOBS,
   BACKUP_STALE_MS,
   BACKUP_STEP_BYTES,
   backupOps,
@@ -21,7 +20,6 @@ import {
   type DrillRecord,
   LATEST,
   MANIFEST,
-  nextDaily,
   partKey,
   rowLine,
   sqlBackup,
@@ -29,7 +27,7 @@ import {
   storePart,
   timestamp,
 } from '../src/index.ts';
-import { Bucket, NOW, objectStorage, PREFIX, runJob } from './helpers.ts';
+import { Bucket, clock, DAILY, NOW, objectStorage, PREFIX, runJob } from './helpers.ts';
 
 const ROWID = `
   CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, data BLOB);
@@ -41,20 +39,17 @@ const ROWID = `
 const rowidConfig: SqlBackupConfig = {
   format: 'synthetic-backup-v1',
   schemaVersion: 3,
-  runMinute: 5 * 60 + 23,
+  clock,
   excludedTables: ['derived'],
   excluded: { tables: ['derived'], kv: ['backup'] },
   order: 'rowid',
   noDataRows: { op_runs: "outcome IS 'refused'" },
-  kvSkip: ['backup'],
+  kvSkip: ['backup', jobKey(DAILY)],
   manual: true,
 };
 
-it('formats times, daily starts, part keys and row lines as the apps did', () => {
+it('formats times, part keys and row lines as the apps did', () => {
   expect(timestamp(NOW + 456)).toBe('2026-11-28T05:23:00Z');
-  expect(nextDaily(NOW - 1, 323)).toBe(NOW);
-  expect(nextDaily(NOW, 323)).toBe(NOW + 86_400_000);
-  expect(nextDaily(NOW - 60_000, 323, true)).toBe(NOW + 86_400_000);
   expect(partKey(PREFIX, 'tables/items', 7)).toBe(`${PREFIX}tables/items/00007.ndjson.gz`);
   expect(rowLine([1, 'x', null, new Uint8Array([0, 255]).buffer])).toBe('[1,"x",null,{"blob":"AP8="}]');
 });
@@ -158,8 +153,8 @@ it('writes every table but the excluded ones by rowid, the KV family and a manua
     failed_jobs: 0,
     job: null,
     since: NOW,
-    next_run: NOW + 86_400_000,
   });
+  expect(backup.backupStatus(storage, bucket.bucket).due).toBe(NOW + 86_400_000);
 });
 
 it('reads by primary key with row filters, without the KV family or the manual trigger', async () => {
@@ -172,7 +167,7 @@ it('reads by primary key with row filters, without the KV family or the manual t
   const backup = sqlBackup({
     format: 'keyed-backup-v1',
     schemaVersion: 1,
-    runMinute: 0,
+    clock,
     excludedTables: [],
     excluded: { tables: [], metadata_keys: ['secret'] },
     order: 'key',
@@ -208,7 +203,7 @@ it('names the evidence files the rows point at, by their keys under evidence/, a
   const backup = sqlBackup({
     format: 'evidence-backup-v1',
     schemaVersion: 1,
-    runMinute: 0,
+    clock,
     excludedTables: [],
     excluded: {},
     order: 'key',
@@ -242,7 +237,7 @@ it('splits a store larger than a step into parts, by rowid up to the planned max
   const backup = sqlBackup({
     format: 'synthetic-backup-v1',
     schemaVersion: 1,
-    runMinute: 323,
+    clock,
     excludedTables: [],
     excluded: {},
     order: 'rowid',
@@ -270,18 +265,21 @@ it('writes nothing for an empty store, and its no-data rows do not count', async
   expect(backup.storeIsEmpty(storage.sql)).toBe(true);
   await backup.runBackup(storage, bucket.bucket, NOW);
   expect(bucket.objects.size).toBe(0);
-  expect(storage.kv.get<BackupState>(BACKUP_KEY)).toMatchObject({ job: null, next_run: NOW + 86_400_000 });
+  expect(backup.backupStatus(storage, bucket.bucket)).toEqual({
+    facts: { status: 'never', last_backup_at: null, last_key: '', since: null },
+    due: NOW + 86_400_000,
+  });
   backup.deleteNoDataRows(storage.sql);
   expect(db.prepare('SELECT count(*) AS n FROM op_runs').get()).toEqual({ n: 0 });
 });
 
-it('fails a job after three failed steps and retries it later, then at the next daily start', async () => {
+it('fails a try after three failed steps and starts over an hour later, until it backs up', async () => {
   const { storage } = objectStorage(ROWID);
   const backup = sqlBackup(rowidConfig);
   const bucket = new Bucket();
   const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
   let now = NOW;
-  for (let job = 1; job <= BACKUP_MAX_FAILED_JOBS; job++) {
+  for (let job = 1; job <= 3; job++) {
     bucket.failPuts = 3;
     for (let step = 0; step < 3; step++) {
       await backup.runBackup(storage, bucket.bucket, now);
@@ -294,10 +292,7 @@ it('fails a job after three failed steps and retries it later, then at the next 
       job: null,
     });
   }
-  const state = storage.kv.get<BackupState>(BACKUP_KEY);
-  expect(state?.next_run).toBe(
-    nextDaily(NOW + 2 * (BACKUP_FAILED_RETRY_MS + 2 * BACKUP_ERROR_RETRY_MS) + 2 * BACKUP_ERROR_RETRY_MS, 323),
-  );
+  expect(now).toBe(NOW + 3 * (RETRY_MS + 2 * BACKUP_ERROR_RETRY_MS));
   const logged = log.mock.calls.map(
     ([line]) => (JSON.parse(String(line)) as { backup: Record<string, unknown> }).backup,
   );
@@ -319,12 +314,47 @@ it('fails a job after three failed steps and retries it later, then at the next 
   ]);
 });
 
+it("counts a backup the next day's took over from as failed", async () => {
+  const { storage } = objectStorage(ROWID);
+  const backup = sqlBackup(rowidConfig);
+  const bucket = new Bucket();
+  await backup.runBackup(storage, bucket.bucket, NOW);
+  await backup.runBackup(storage, bucket.bucket, NOW + 86_400_000);
+  expect(storage.kv.get<BackupState>(BACKUP_KEY)).toMatchObject({
+    error_code: 'job_too_late',
+    failed_jobs: 1,
+    job: { slot: NOW + 86_400_000 },
+  });
+  expect(backup.backupStatus(storage, bucket.bucket).facts).toMatchObject({ status: 'running', retrying: true });
+});
+
+it('ends a try whose time is up, and the next one starts a backup of its own', async () => {
+  const { storage } = objectStorage(ROWID);
+  const backup = sqlBackup(rowidConfig);
+  const bucket = new Bucket();
+  await backup.runBackup(storage, bucket.bucket, NOW);
+  const late = NOW + DAILY.timeoutMinutes * 60_000;
+  await backup.runBackup(storage, bucket.bucket, late);
+  expect(storage.kv.get<BackupState>(BACKUP_KEY)).toMatchObject({
+    error_code: 'job_timeout',
+    failed_jobs: 1,
+    job: null,
+  });
+  expect(backup.backupStatus(storage, bucket.bucket)).toMatchObject({
+    facts: { status: 'failed' },
+    due: late + RETRY_MS,
+  });
+  await runJob(backup, storage, bucket, late + RETRY_MS);
+  expect(JSON.parse(bucket.text(LATEST))).toEqual({ key: 'backups/2026-11-28T082300Z/' });
+  // Its retention took the unfinished one with it.
+  expect([...bucket.objects.keys()].filter((key) => key.startsWith(PREFIX))).toEqual([]);
+});
+
 it('runs a manual job without moving the schedule and reports its end in the step that stores it', async () => {
   const { storage } = objectStorage(ROWID);
   const backup = sqlBackup(rowidConfig);
   const bucket = new Bucket();
   await runJob(backup, storage, bucket);
-  const scheduled = storage.kv.get<BackupState>(BACKUP_KEY);
   const later = NOW + 3_600_000;
   backup.startManual(storage, 'run-1', later);
   expect(() => {
@@ -345,11 +375,8 @@ it('runs a manual job without moving the schedule and reports its end in the ste
     counters: { rows: 2, parts: 1 },
   });
   const state = storage.kv.get<BackupState>(BACKUP_KEY);
-  expect(state).toMatchObject({
-    next_run: scheduled?.next_run,
-    failed_jobs: 0,
-    last_key: 'backups/2026-11-28T062300Z/',
-  });
+  expect(state).toMatchObject({ failed_jobs: 0, last_key: 'backups/2026-11-28T062300Z/' });
+  expect(backup.backupStatus(storage, bucket.bucket).due).toBe(NOW + 86_400_000);
   expect(bucket.objects.get(`backups/2026-11-28T062300Z/${MANIFEST}`)?.meta?.customMetadata).toEqual({
     trigger: 'manual',
   });
@@ -365,16 +392,29 @@ it('keeps the newest scheduled backups and the newest manual one, and deletes ol
     await bucket.put(`${day(n)}tables/a/00001.ndjson.gz`, 'x');
   }
   await bucket.put(`${day(6)}tables/a/00001.ndjson.gz`, 'incomplete');
-  await applyRetention(bucket.bucket, day(7), 2, false);
+  await applyRetention(bucket.bucket, day(7), { keep: 2, manual: false });
   expect([...bucket.objects.keys()].map((key) => key.slice(8, 18)).filter((v, i, all) => all.indexOf(v) === i)).toEqual(
     ['2026-11-03', '2026-11-05'],
   );
   const plain = new Bucket();
   for (let n = 1; n <= 3; n++) await plain.put(day(n) + MANIFEST, '{}', { customMetadata: { trigger: 'manual' } });
-  await applyRetention(plain.bucket, day(4), 2);
+  await applyRetention(plain.bucket, day(4), { keep: 2 });
   // Without manual backups the metadata is never read: only the newest keep - 1 complete ones stay beside `current`.
   expect([...plain.objects.keys()]).toEqual([day(3) + MANIFEST]);
   expect(plain.lists[0]?.include).toBeUndefined();
+});
+
+it('lets content that expires go with the oldest backup kept: the manual and the proven one too', async () => {
+  const bucket = new Bucket();
+  const day = (n: number) => `backups/2026-11-${String(n).padStart(2, '0')}T052300Z/`;
+  for (let n = 1; n <= 4; n++)
+    await bucket.put(day(n) + MANIFEST, '{}', { customMetadata: { trigger: n === 2 ? 'manual' : 'scheduled' } });
+  const kept = () => [...bucket.objects.keys()].map((key) => key.slice(8, 18));
+  // Days 1, 3, 4 and 5 are the four scheduled ones kept, and day 2's manual one is newer than the oldest of them.
+  await applyRetention(bucket.bucket, day(5), { keep: 4, manual: false, pinned: day(1), expires: true });
+  expect(kept()).toEqual(['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04']);
+  await applyRetention(bucket.bucket, day(5), { keep: 3, manual: false, pinned: day(1), expires: true });
+  expect(kept()).toEqual(['2026-11-03', '2026-11-04']);
 });
 
 it('keeps the backup the newest passed restore drill proved after it leaves the newest BACKUP_KEEP', async () => {

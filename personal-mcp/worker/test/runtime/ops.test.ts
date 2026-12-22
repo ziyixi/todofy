@@ -15,9 +15,10 @@ import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { GuardStateSchema, OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
+import { newestSlot, nextSlot } from '@ziyixi/worker-jobs';
 import { afterEach, expect, it } from 'vitest';
 import { CONTINUE_MS, LATEST, MANIFEST } from '@ziyixi/backup-kit';
-import { backupJob } from '../../src/backup.ts';
+import { JOBS } from '../../src/jobs.ts';
 import type { RestoreState } from '../../src/restore.ts';
 import { cleanUp, json, ops, startStore, type Dump, type OpsAnswer, type Step } from './harness.ts';
 
@@ -96,11 +97,8 @@ async function expectScheduledAfter(
 ): Promise<void> {
   const after = await rt.job('owner', from);
   expect(after[0]?.state?.job).not.toHaveProperty('manual');
-  expect(after.at(-1)?.state).toMatchObject({
-    status: 'ok',
-    job: null,
-    next_run: backupJob.nextRun(after.at(-1)?.at ?? 0, true),
-  });
+  expect(after.at(-1)?.state).toMatchObject({ status: 'ok', job: null });
+  expect(after.at(-1)?.due).toBe(nextSlot(JOBS['personal-mcp-backup'], after.at(-1)?.at ?? 0));
   expect(await prefixes(rt.bucket)).toEqual([...earlier, after.at(-1)?.state?.last_key]);
 }
 
@@ -116,8 +114,9 @@ it('runs backup_now from queued to succeeded through Ops, idempotent per run_id,
 
   // A scheduled backup two days ago: its next slot has passed, and it is not recent.
   await rt.call('owner', 'seed', 300, 200);
-  const scheduled = (await rt.job('owner', backupJob.nextRun(Date.now() - 3 * DAY))).at(-1)?.state;
-  const nextScheduled = scheduled?.next_run ?? 0;
+  const twoDaysAgo = newestSlot(JOBS['personal-mcp-backup'], Date.now() - 2 * DAY) ?? 0;
+  const scheduled = (await rt.job('owner', twoDaysAgo)).at(-1);
+  const nextScheduled = scheduled?.due ?? 0;
   expect(nextScheduled).toBeLessThan(Date.now());
 
   const id = `op-${today()}-00000002`;
@@ -158,11 +157,11 @@ it('runs backup_now from queued to succeeded through Ops, idempotent per run_id,
     last_key: prefix,
     failed_jobs: 0,
     job: null,
-    next_run: nextScheduled,
   });
+  expect(done?.due).toBe(nextScheduled);
   await expectManualBackup(rt, id, prefix, done?.at ?? 0);
   // The scheduled job that fell due while it ran starts at the next step and keeps both backups.
-  await expectScheduledAfter(rt, (done?.at ?? 0) + CONTINUE_MS, [scheduled?.last_key, prefix]);
+  await expectScheduledAfter(rt, (done?.at ?? 0) + CONTINUE_MS, [scheduled?.state?.last_key, prefix]);
 });
 
 it('answers no run while a restore is unfinished, and restores the ledger with the store', async () => {

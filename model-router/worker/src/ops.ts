@@ -1,20 +1,18 @@
 /**
  * Ops (contracts/ops-v1): Home's view of Model Router through its service binding, never a public route: today's request
- * counts, RouterEngine's backup and restore drill facts and pause_background_callers' pause; no guard. With capability `op_catalog` the
- * same entrypoint answers ops.catalog.v1 (proto/ops/catalog/v1; wire JSON in and out): runOp and getOpRun, read strictly
- * here and answered by RouterEngine's run ledger (ops-catalog.ts), which runs backup_now and pause_background_callers;
- * and common.settings.v1's listSettings, which Home calls while the status carries setting_refused.
+ * counts, RouterEngine's backup and restore drill and pause_background_callers' pause; no guard. With capability
+ * `op_catalog` the same entrypoint (@ziyixi/ops-kit `opsEntrypoint`) answers ops.catalog.v1's runOp and getOpRun from
+ * RouterEngine's run ledger, which runs backup_now and pause_background_callers (ops-catalog.ts); and
+ * common.settings.v1's listSettings, which Home calls while the status carries setting_refused.
  */
-import { WorkerEntrypoint } from 'cloudflare:workers';
-import { create } from '@ziyixi/proto/protobuf';
-import { toWire } from '@ziyixi/proto/wire-json';
-import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
+import { drillOps } from '@ziyixi/backup-kit';
+import { backupReport } from '@ziyixi/backup-kit/host';
+import { joinParts, type SignalFacts, writeStatus } from '@ziyixi/ops-kit';
+import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import type * as settings from '@ziyixi/proto/common/settings/v1/settings_wire';
-import { OpsStatusSchema, GuardStateSchema, GuardLevel, Health, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
+import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import { answerGetOpRun, answerRunOp, withSecretFingerprints } from '@ziyixi/ops-kit';
 import { listSettings, refusedSettings } from '@ziyixi/settings-kit';
-import { drillReport } from './backup.ts';
 import {
   BATCH_BREACH_MS,
   budgetCallers,
@@ -28,8 +26,8 @@ import {
 import { budgetSetting } from './settings.ts';
 import { BATCH_STUCK_MS, DAY, PRIVATE_BATCH_STUCK_MS, Store, batchLostSql } from './store.ts';
 import type { RouterEngine } from './engine.ts';
-import { MODEL_ROUTER_CAPABILITIES } from './ops-catalog.ts';
-import type { CallerPause } from './ops-catalog.ts';
+import { DRILL_PACE } from './drill.ts';
+import { MODEL_ROUTER_CAPABILITIES, type CallerPause } from './ops-catalog.ts';
 import type { Env } from './types.ts';
 
 /**
@@ -64,37 +62,20 @@ const AUTH_FAILURES = 3;
 /** The shortest machine token that passes without machine_credential_short. */
 const MIN_TOKEN_LENGTH = 32;
 
-interface StatusSignal {
-  code: string;
-  severity: Severity;
-  metrics: Record<string, number>;
-  since?: string;
-}
-
-/** The status signals for stuck calls, an old backup, the restore drill, a broken budget premise and an active caller
- * pause. */
-function statusSignals(
+/** The signals for stuck calls, a broken budget premise, an active caller pause and maintenance. */
+function callSignals(
   now: number,
   facts: {
     stale: number;
-    backupAge: number;
-    drill: ReturnType<typeof drillReport>;
     premises: ReturnType<typeof premiseReport> | null;
     pause: CallerPause | null;
+    maintenance: boolean;
   },
-): StatusSignal[] {
-  const { stale, backupAge, drill, premises, pause } = facts;
-  const signals: StatusSignal[] = [];
+): SignalFacts[] {
+  const { stale, premises, pause, maintenance } = facts;
+  const signals: SignalFacts[] = [];
+  if (maintenance) signals.push({ code: 'maintenance_mode', severity: Severity.CRITICAL });
   if (stale) signals.push({ code: 'model_execution_unknown', severity: Severity.WARNING, metrics: { count: stale } });
-  if (backupAge > 26 * 3600)
-    signals.push({
-      code: 'backup_stale',
-      severity: Severity.WARNING,
-      metrics: { age_hours: Math.floor(backupAge / 3600) },
-    });
-  // The restore drill every six days (docs/backup.md 恢复演练): a fault it found, or no pass for 7 days.
-  if (drill.failed) signals.push({ code: 'restore_drill_failed', severity: Severity.WARNING, metrics: {} });
-  if (drill.stale) signals.push({ code: 'restore_drill_stale', severity: Severity.WARNING, metrics: {} });
   if (premises && (premises.calls > 0 || premises.batches > 0))
     signals.push({
       code: 'budget_premise_broken',
@@ -142,10 +123,10 @@ async function spendAndKeySignals(
   env: Env,
   store: Store,
   now: number,
-): Promise<{ signals: StatusSignal[]; counters: Record<string, number> }> {
+): Promise<{ signals: SignalFacts[]; counters: Record<string, number> }> {
   const estimates = await monthEstimates(store, now);
   const budget = await store.budget();
-  const signals: StatusSignal[] = [];
+  const signals: SignalFacts[] = [];
   const anthropic = estimates.find(([provider]) => provider === 'anthropic')?.[1];
   const anthropicStop = providerStop(budget, 'anthropic', now);
   if (anthropic !== undefined && anthropic >= SPEND_WARN_SHARE * anthropicStop && anthropic < anthropicStop)
@@ -190,91 +171,79 @@ async function spendAndKeySignals(
   return { signals, counters };
 }
 
-export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catalog.OpCatalogService {
-  async status(): Promise<wire.OpsStatus> {
-    const now = Date.now();
-    const row = await this.env.DB.prepare(
-      "SELECT count(*) AS requests, sum(state = 'succeeded') AS succeeded, sum(state IN ('failed','cancelled','interrupted')) AS failed FROM requests WHERE started_ms >= ?",
-    )
-      .bind(Math.floor(now / DAY) * DAY)
-      .first<{ requests: number; succeeded: number; failed: number }>();
-    // Two days keep a stuck call visible past UTC midnight until the daily sweep marks it interrupted. A batch turn may
-    // run for its context's lifetime (store.ts BATCH_STUCK_MS), a private batch until its caller collects it
-    // (PRIVATE_BATCH_STUCK_MS).
-    const stuck = await this.env.DB.prepare(
-      `SELECT count(*) AS stale FROM requests WHERE state = 'running' AND started_ms >= ?1 AND started_ms < ?2
+async function status(env: Env): Promise<wire.OpsStatus> {
+  const now = Date.now();
+  const row = await env.DB.prepare(
+    "SELECT count(*) AS requests, sum(state = 'succeeded') AS succeeded, sum(state IN ('failed','cancelled','interrupted')) AS failed FROM requests WHERE started_ms >= ?",
+  )
+    .bind(Math.floor(now / DAY) * DAY)
+    .first<{ requests: number; succeeded: number; failed: number }>();
+  // Two days keep a stuck call visible past UTC midnight until the daily sweep marks it interrupted. A batch turn may
+  // run for its context's lifetime (store.ts BATCH_STUCK_MS), a private batch until its caller collects it
+  // (PRIVATE_BATCH_STUCK_MS).
+  const stuck = await env.DB.prepare(
+    `SELECT count(*) AS stale FROM requests WHERE state = 'running' AND started_ms >= ?1 AND started_ms < ?2
         AND ${batchLostSql('?3', '?4')}`,
-    )
-      .bind(now - 2 * DAY, now - 15 * 60000, now - BATCH_STUCK_MS, now - PRIVATE_BATCH_STUCK_MS)
-      .first<{ stale: number }>();
-    const backup = await engine(this.env).backupStatus();
-    const drill = drillReport(await engine(this.env).drillStatus(), now);
-    // Router's own estimates for the UTC month (design.md "Anthropic estimate"), and the spend and key signals.
-    const store = new Store(this.env);
-    const spend = await spendAndKeySignals(this.env, store, now);
-    // contracts/model-budget-v1's premises, checked on the Router's own settles (budget.ts premiseReport); a failed read
-    // leaves the counters out and raises nothing.
-    const premises = await store
-      .premiseBreaches(new Date(now).toISOString().slice(0, 7), now - BATCH_BREACH_MS)
-      .then(async (rows) => premiseReport(await store.budget(), rows, now))
-      .catch(() => null);
-    const pause = await engine(this.env).callerPause();
-    const backupAge = Math.floor((now - (backup.completedMs || backup.startedMs)) / 1000);
-    const signals = [
-      ...spend.signals,
-      ...statusSignals(now, { stale: stuck?.stale ?? 0, backupAge, drill, premises, pause }),
-    ];
-    const maintenance = this.env.MAINTENANCE_MODE === 'true';
-    if (maintenance) signals.unshift({ code: 'maintenance_mode', severity: Severity.CRITICAL, metrics: {} });
-    const status = toWire(
-      OpsStatusSchema,
-      create(OpsStatusSchema, {
-        version: 'ops-v1',
-        app: 'model-router',
-        generatedAt: new Date(now).toISOString(),
-        uiUrl: `https://${this.env.PUBLIC_HOST}/`,
-        // An info signal (the pause) never degrades.
-        health: maintenance
-          ? Health.DOWN
-          : signals.some((signal) => signal.severity !== Severity.INFO)
-            ? Health.DEGRADED
-            : Health.OK,
-        capabilities: [...MODEL_ROUTER_CAPABILITIES],
-        ...(backup.completedMs ? { lastBackupAt: new Date(backup.completedMs).toISOString() } : {}),
-        modes: { maintenance },
-        guard: { level: GuardLevel.NORMAL },
-        counters: {
-          requests_today: row?.requests ?? 0,
-          succeeded_today: row?.succeeded ?? 0,
-          failed_today: row?.failed ?? 0,
-          interrupted: stuck?.stale ?? 0,
-          ...(backup.completedMs ? { backup_age_seconds: backupAge } : {}),
-          ...(drill.passedAgeHours === null ? {} : { restore_drill_age_hours: drill.passedAgeHours }),
-          ...spend.counters,
-          ...(premises === null
-            ? {}
-            : {
-                budget_calls_over_bound_month: premises.calls,
-                budget_batches_over_reservation_month: premises.batches,
-              }),
-        },
-        signals,
-      }),
-    );
-    return await withSecretFingerprints(status, VAULT_CREDENTIALS, this.env);
-  }
-  setGuard(input: wire.SetGuardInput): Promise<wire.GuardState> {
-    if (input.level !== 'normal') throw new Error('invalid_input');
-    return Promise.resolve(toWire(GuardStateSchema, create(GuardStateSchema, { level: GuardLevel.NORMAL })));
-  }
-  /** runOp(input): read strictly before the object is reached; no D1 statement, only RouterEngine's own storage. */
-  runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
-    return answerRunOp(input, async () => await engine(this.env).runOp(input));
-  }
-  /** getOpRun(runId): RouterEngine's ledger only; `not_found` for a run this app has none of. */
-  getOpRun(runId: string): Promise<catalog.OpRun> {
-    return answerGetOpRun(runId, async (id) => await engine(this.env).getOpRun(id));
-  }
+  )
+    .bind(now - 2 * DAY, now - 15 * 60000, now - BATCH_STUCK_MS, now - PRIVATE_BATCH_STUCK_MS)
+    .first<{ stale: number }>();
+  const { drill, pause, ...backup } = await engine(env).report();
+  // Router's own estimates for the UTC month (design.md "Anthropic estimate"), and the spend and key signals.
+  const store = new Store(env);
+  const spend = await spendAndKeySignals(env, store, now);
+  // contracts/model-budget-v1's premises, checked on the Router's own settles (budget.ts premiseReport); a failed read
+  // leaves the counters out and raises nothing.
+  const premises = await store
+    .premiseBreaches(new Date(now).toISOString().slice(0, 7), now - BATCH_BREACH_MS)
+    .then(async (rows) => premiseReport(await store.budget(), rows, now))
+    .catch(() => null);
+  const maintenance = env.MAINTENANCE_MODE === 'true';
+  const stale = stuck?.stale ?? 0;
+  const calls = {
+    requests_today: row?.requests ?? 0,
+    succeeded_today: row?.succeeded ?? 0,
+    failed_today: row?.failed ?? 0,
+    interrupted: stale,
+  };
+  const breaches =
+    premises === null
+      ? {}
+      : {
+          budget_calls_over_bound_month: premises.calls,
+          budget_batches_over_reservation_month: premises.batches,
+        };
+  const frame = {
+    app: 'model-router',
+    now,
+    host: env.PUBLIC_HOST,
+    milliseconds: true,
+    capabilities: MODEL_ROUTER_CAPABILITIES,
+    knownModes: { maintenance },
+  };
+  return writeStatus(frame, () => ({
+    modes: { maintenance },
+    down: maintenance,
+    ...joinParts(
+      { counters: calls, signals: callSignals(now, { stale, premises, pause, maintenance }) },
+      backupReport(backup, now),
+      drillOps(drill, now, { warning: Severity.WARNING }, DRILL_PACE),
+      spend,
+      { counters: breaches },
+    ),
+  }));
+}
+
+/** runOp and getOpRun reach only RouterEngine's own storage: no D1 statement. */
+const Answers = opsEntrypoint<Env>({
+  status,
+  credentials: VAULT_CREDENTIALS,
+  runs: {
+    runOp: (env, input) => engine(env).runOp(input),
+    getOpRun: (env, runId) => engine(env).getOpRun(runId),
+  },
+});
+
+export class Ops extends Answers {
   /** listSettings(request): which budget this Worker uses, and why the newest one is not it (settings.ts). */
   listSettings(request: settings.ListSettingsRequest): Promise<settings.ListSettingsResponse> {
     return listSettings([request], [budgetSetting(this.env.DB)]);

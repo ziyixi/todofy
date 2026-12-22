@@ -1,18 +1,17 @@
 /**
- * The daily backup (src/backup.ts) and its restore (src/restore.ts) in workerd with real SQLite Durable Objects and R2:
- * a populated MailsortState backs itself up from its alarm; a second, empty Miniflare restores that backup through
- * BackupService (common.backup.v1, /api/v1/backupStatus), and every table matches the first, row for row and value for value (its SQLite type included), with the
- * schema; the pipeline then resumes from the mailbox's current state without a Gmail write. Also: the refusals, a part
- * whose SHA-256 is wrong (the failed restore refuses the owner's writes and Ops' runs), the daily share of SQLite writes,
- * the Ops view, and tools/backup-restore.ts downloading and verifying the same backup with wrangler. All data is
- * synthetic.
+ * What Mailsort's daily backup holds (src/backup.ts) and its restore (src/restore.ts), in workerd with real SQLite Durable
+ * Objects and R2; the job itself is @ziyixi/backup-kit's, tested there. A populated MailsortState backs itself up from its
+ * alarm; a second, empty Miniflare restores that backup through BackupService (common.backup.v1), and every table matches
+ * the first, row for row and value for value (its SQLite type included), with the schema; the pipeline then resumes from
+ * the mailbox's current state without a Gmail write. Also: the refusals, a broken part (the failed restore refuses the
+ * owner's writes and Ops' runs), the monthly drill in its scratch object, and tools/backup-restore.ts downloading and
+ * verifying the same backup with wrangler. All data is synthetic.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gunzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampMs } from '@ziyixi/proto/protobuf/wkt';
@@ -22,14 +21,9 @@ import {
   SecondCopy_State,
 } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { Mode, SettingsSchema } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
-import { BACKUP_FORMAT, LATEST, MANIFEST, type BackupManifest } from '../../src/backup.ts';
-import {
-  BACKUP_PART_BYTES,
-  BACKUP_STEP_BYTES,
-  BACKUP_STEP_PARTS,
-  DAY as DAY_MS,
-  RESTORE_ROWS_PER_DAY,
-} from '../../src/limits.ts';
+import { LATEST, MANIFEST } from '@ziyixi/backup-kit';
+import { BACKUP_FORMAT } from '../../src/backup.ts';
+import { DAY as DAY_MS } from '../../src/limits.ts';
 import { MAILSORT_OBJECT } from '../../src/env.ts';
 import { SCHEMA_VERSION } from '../../src/store.ts';
 import { MAILS, type SyntheticMail } from '../fakes/fixtures.ts';
@@ -55,8 +49,14 @@ else process.exitCode = spawnSync(wrangler, args, { stdio: 'inherit' }).status ?
 /** The first backup's clock: the object has no backup state, so its job starts at once. */
 const AT = T0 + 2 * DAY_MS;
 const mail = (i: number): SyntheticMail => ({ ...MAILS.bankEn, id: `abc${i.toString(16).padStart(13, '0')}` });
-/** The largest synthetic row (a part's first row is kept whatever its size). */
-const SLACK = 1_300_000;
+
+interface BackupManifest {
+  format: string;
+  started_at: string;
+  schema_version: number;
+  trigger: string;
+  tables: { name: string; rows: number; parts: { key: string }[] }[];
+}
 
 /** Every table but SQLite's and Cloudflare's own, sorted by name. */
 async function tables(h: Harness): Promise<string[]> {
@@ -73,19 +73,17 @@ async function schema(h: Harness): Promise<unknown[]> {
   );
 }
 
-/** Every row of every table, each value with its SQLite type (a blob as hex), in rowid or key order. */
+/** Every row of every table, each value with its SQLite type (a blob as hex), in primary key order. */
 async function dump(h: Harness): Promise<Record<string, unknown[]>> {
   const out: Record<string, unknown[]> = {};
   for (const table of await tables(h)) {
-    const columns = (await h.sql<{ name: string }>(`PRAGMA table_info("${table}")`)).map((column) => column.name);
-    const sql = (await h.sql<{ sql: string }>(`SELECT sql FROM sqlite_master WHERE name = ?`, table))[0]?.sql ?? '';
-    const rowid = !/WITHOUT ROWID/i.test(sql);
+    const columns = await h.sql<{ name: string; pk: number }>(`PRAGMA table_info("${table}")`);
+    const key = columns.filter((column) => column.pk > 0).sort((a, b) => a.pk - b.pk);
     const values = columns.map(
-      (column) =>
-        `typeof("${column}"), CASE typeof("${column}") WHEN 'blob' THEN hex("${column}") ELSE "${column}" END`,
+      ({ name }) => `typeof("${name}"), CASE typeof("${name}") WHEN 'blob' THEN hex("${name}") ELSE "${name}" END`,
     );
     out[table] = await h.sql(
-      `SELECT ${rowid ? 'rowid, ' : ''}${values.join(', ')} FROM "${table}" ORDER BY ${rowid ? 'rowid' : columns.map((column) => `"${column}"`).join(', ')}`,
+      `SELECT ${values.join(', ')} FROM "${table}" ORDER BY ${key.map((column) => `"${column.name}"`).join(', ')}`,
     );
   }
   return out;
@@ -101,8 +99,8 @@ async function settle(
   for (let ticks = 1; ticks <= limit; ticks++) {
     const at = now + (ticks - 1) * SECOND;
     const last = await h.tick(at);
-    const state = (await h.kv(what)) as { job?: unknown; state?: string } | null;
-    if (what === 'backup' ? state !== null && state.job === null : state?.state !== 'running')
+    const state = (await h.kv(what)) as { job?: unknown; phase?: string } | null;
+    if (what === 'backup' ? state !== null && state.job === null : state?.phase !== 'running')
       return { ticks, last: { ...last, next: last.next - at } };
   }
   throw new Error(`the ${what} did not end`);
@@ -147,7 +145,7 @@ async function populate(h: Harness): Promise<void> {
   const statements = [
     `INSERT INTO examples (id, label_id, summary, origin, message_id, embedding, create_time) VALUES ('ex1', 'p2', '合成摘要 "quoted" it''s' || char(10) || 'two lines', 'correction', 'm-ex1', ${blob}, ${String(T0)})`,
     `INSERT INTO examples (id, label_id, summary, origin, message_id, embedding, create_time) VALUES ('ex2', 'p4', '', 'confirmation', NULL, NULL, ${String(T0)})`,
-    // Six rows of 1.2 MB: each goes alone into a part, and the step's budget spreads them over steps.
+    // Six rows of 1.2 MB: the step's budget spreads them over steps.
     `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 6)
      INSERT INTO review (id, message_id, kind, state, decider, subject, sender, receive_time, create_time)
      SELECT 'r' || i, 'm-r' || i, 'unsure', 'pending', 'claude', 'Synthetic ' || replace(hex(zeroblob(300000)), '0', 'é'), 'Sender <example.org>', ${String(T0)}, ${String(T0)} FROM n`,
@@ -195,70 +193,36 @@ describe('a populated store backs itself up and restores into an empty one', () 
     await target.dispose();
   });
 
-  it('covers every table, in bounded steps, and writes the manifest last, then latest.json', async () => {
+  it('covers every table and leaves out the store version; the next job is the next day', async () => {
     const all = await tables(source);
     // Every table holds rows, so the comparison below proves each one.
-    const empty = [];
-    for (const table of all)
-      if ((await source.sql<{ n: number }>(`SELECT count(*) AS n FROM "${table}"`))[0]?.n === 0) empty.push(table);
-    expect(empty).toEqual([]);
     before = await dump(source);
-    const bucket = await source.mf.getR2Bucket('BACKUPS');
-    const sizes = new Map<string, number>();
-    let steps = 0;
-    for (;;) {
-      const result = await source.tick(AT + steps * SECOND);
-      expect(result.code).toBe('backup');
-      finished = AT + steps * SECOND;
-      steps += 1;
-      // Each step stores at most its parts and bytes (a part's first row may run over).
-      const listed = await bucket.list({ prefix: 'backups/', limit: 1000 });
-      const added = listed.objects.filter((object) => object.key.endsWith('.gz') && !sizes.has(object.key));
-      let bytes = 0;
-      for (const object of added) {
-        const size = gunzipSync(
-          new Uint8Array((await (await bucket.get(object.key))?.arrayBuffer()) ?? new ArrayBuffer(0)),
-        ).byteLength;
-        sizes.set(object.key, size);
-        bytes += size;
-      }
-      expect(added.length).toBeLessThanOrEqual(BACKUP_STEP_PARTS);
-      expect(bytes).toBeLessThanOrEqual(BACKUP_STEP_BYTES + SLACK);
-      // Before its last step, no manifest and no latest.json.
-      const state = (await source.kv('backup')) as { job: unknown };
-      if (state.job === null) break;
-      expect(listed.objects.some((object) => object.key.endsWith(MANIFEST))).toBe(false);
-      expect(await bucket.head(LATEST)).toBeNull();
-      expect(steps).toBeLessThan(50);
-    }
-    expect(steps).toBeGreaterThan(3);
-    prefix = ((await (await bucket.get(LATEST))?.json()) as { key: string }).key;
+    expect(all.filter((table) => before[table]?.length === 0)).toEqual([]);
+    const { ticks } = await settle(source, AT, 'backup');
+    finished = AT + (ticks - 1) * SECOND;
+    expect(ticks).toBeGreaterThan(2);
+    prefix = ((await source.kv('backup')) as { last_key: string }).last_key;
     expect(prefix).toBe('backups/2026-10-03T000000Z/');
     const manifest = await manifestOf(source);
     expect(manifest).toMatchObject({
       format: BACKUP_FORMAT,
-      object: MAILSORT_OBJECT,
       started_at: '2026-10-03T00:00:00Z',
       schema_version: SCHEMA_VERSION,
+      trigger: 'scheduled',
+      excluded: { meta_keys: ['schema_version'] },
     });
-    expect(manifest.tables.map((table) => table.name).sort()).toEqual(all);
-    for (const table of manifest.tables) {
-      expect(table.rows, table.name).toBe(before[table.name]?.length);
-      for (const part of table.parts)
-        expect(sizes.get(part.key), part.key).toBeLessThanOrEqual(BACKUP_PART_BYTES + SLACK);
-    }
-    expect(manifest.tables.find((table) => table.name === 'flow')?.parts.length).toBeGreaterThan(5);
-    // Each large review row went alone into a part of its own.
-    expect(manifest.tables.find((table) => table.name === 'review')?.parts).toHaveLength(6);
-    // The next job is tomorrow's, at 11:41 UTC; until then a tick runs the pipeline.
-    expect(await source.kv('backup')).toMatchObject({
-      status: 'ok',
-      since: AT,
-      last_backup_at: finished,
-      next_run: Date.parse('2026-10-04T11:41:00Z'),
-      job: null,
-    });
+    expect(manifest.tables.map((table) => table.name)).toEqual(all);
+    for (const table of manifest.tables)
+      expect(table.rows, table.name).toBe((before[table.name]?.length ?? 0) - (table.name === 'meta' ? 1 : 0));
+    expect(await source.kv('backup')).toMatchObject({ status: 'ok', since: AT, last_backup_at: finished, job: null });
+    // The next job is that day's, at 11:41 UTC; until then a tick runs the pipeline.
     expect((await source.tick(AT + MINUTE)).code).not.toBe('backup');
+    expect((await source.tick(Date.parse('2026-10-03T11:40:00Z'))).code).not.toBe('backup');
+    expect((await source.tick(Date.parse('2026-10-03T11:41:00Z'))).code).toBe('backup');
+    await settle(source, Date.parse('2026-10-03T11:41:01Z'), 'backup');
+    const next = (await source.kv('backup')) as { last_backup_at: number; last_key: string };
+    expect(next.last_key).toBe('backups/2026-10-03T114100Z/');
+    finished = next.last_backup_at;
   });
 
   it('Ops and the backup status report the backup', async () => {
@@ -267,7 +231,11 @@ describe('a populated store backs itself up and restores into an empty one', () 
     expect((status.counters as Record<string, number>).backup_age_seconds).toBeGreaterThanOrEqual(0);
     expect((status.signals as { code: string }[]).map((signal) => signal.code)).not.toContain('backup_failed');
     const backup = await source.backup.getBackupStatus({ name: 'backupStatus' });
-    expect(backup).toMatchObject({ name: 'backupStatus', state: BackupStatus_State.SUCCEEDED, lastBackup: prefix });
+    expect(backup).toMatchObject({
+      name: 'backupStatus',
+      state: BackupStatus_State.SUCCEEDED,
+      lastBackup: 'backups/2026-10-03T114100Z/',
+    });
     expect(backup.lastBackupTime && timestampMs(backup.lastBackupTime)).toBe(finished);
     // No restore here, and no BackupObjects binding: nothing is copied.
     expect(backup.restore).toBeUndefined();
@@ -296,8 +264,8 @@ describe('a populated store backs itself up and restores into an empty one', () 
     // A new object fills a few tables by itself before the owner starts the restore (history registration).
     await target.step(AT);
     await copyBucket(source, target);
-    const started = await target.backup.restoreBackup({ name: 'backupStatus', backup: prefix.slice(0, -1) });
-    expect(started.restore).toMatchObject({ state: State.RUNNING, backup: prefix, schemaVersion: SCHEMA_VERSION });
+    const started = await target.backup.restoreBackup({ name: 'backupStatus', backup: prefix });
+    expect(started.restore).toMatchObject({ state: State.RUNNING, backup: prefix });
     // Repeating it answers its progress; another backup waits until it ended.
     expect((await target.backup.restoreBackup({ name: 'backupStatus', backup: prefix })).restore).toMatchObject({
       state: State.RUNNING,
@@ -316,20 +284,17 @@ describe('a populated store backs itself up and restores into an empty one', () 
     ).toBe('RESTORE_RUNNING');
     // Neither a pass nor a backup runs meanwhile, and Ops' normal guard request changes no restored row.
     expect(await target.step(AT)).toMatchObject({ code: 'restoring' });
-    for (let tick = 0; tick < 3; tick++) await target.tick(AT + tick * SECOND);
-    expect(await target.sql(`SELECT value FROM meta WHERE key = 'guard_reason'`)).toEqual([{ value: 'usage_80' }]);
+    expect((await target.tick(AT)).code).toBe('restore');
     expect(await target.opsSetGuard({ level: 'normal', reason: 'quota_recovered', until: null })).toMatchObject({
       level: 'normal',
     });
-    const { ticks, last } = await settle(target, AT + 3 * SECOND, 'restore');
-    expect(ticks).toBeGreaterThan(2);
+    const { last } = await settle(target, AT + SECOND, 'restore');
     // Its last step asks for the next alarm at once: the new backup and the pipeline start without waiting for a call.
     expect(last).toEqual({ next: 0, code: 'restore' });
     const done = (await target.backup.getBackupStatus({ name: 'backupStatus' })).restore;
     expect(done).toMatchObject({ state: State.SUCCEEDED, errorCode: '', backup: prefix });
     expect(done?.tables.map((table) => table.table).sort()).toEqual(await tables(source));
     for (const table of done?.tables ?? []) expect(table.restoredRowCount, table.table).toBe(table.expectedRowCount);
-
     expect(await schema(target)).toEqual(await schema(source));
     const after = await dump(target);
     // Intake resumes from the mailbox's current state: the history cursor is the one difference.
@@ -369,7 +334,7 @@ describe('a populated store backs itself up and restores into an empty one', () 
 
   it('tools/backup-restore.ts downloads it with wrangler, checks every part and loads it into SQLite', async () => {
     const work = await mkdtemp(join(tmpdir(), 'mailsort-restore-'));
-    // Each wrangler takes a second or two: it reads latest.json, the manifest and one table; the stand-in the rest.
+    // Each wrangler takes a second or two: it reads the manifest and one table; the stand-in the rest.
     const objects = join(work, 'objects');
     const bucket = await source.mf.getR2Bucket('BACKUPS');
     for (const { key } of (await manifestOf(source, prefix)).tables.flatMap((table) => table.parts)) {
@@ -385,7 +350,8 @@ describe('a populated store backs itself up and restores into an empty one', () 
     try {
       const tool = (...args: string[]) => spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8' });
       const downloaded = tool(
-        ...['download', '--out', join(work, 'restore'), '--local', '--persist-to', source.persistTo],
+        ...['download', '--backup', prefix, '--out', join(work, 'restore')],
+        ...['--local', '--persist-to', source.persistTo],
         ...['--wrangler', [process.execPath, command, objects, WRANGLER].join(' ')],
       );
       expect(downloaded.status, downloaded.stderr).toBe(0);
@@ -396,29 +362,24 @@ describe('a populated store backs itself up and restores into an empty one', () 
       const loaded = tool('sqlite', '--in', join(work, 'restore'), '--out', join(work, 'mailsort.sqlite'));
       expect(loaded.status, loaded.stderr).toBe(0);
       expect(loaded.stdout.trim().split('\n').at(-1)).toBe('sqlite PASS');
-      for (const table of names)
-        expect(loaded.stdout).toContain(
-          `PASS ${table} rows=${String(before[table]?.length)}/${String(before[table]?.length)}\n`,
-        );
+      for (const table of names) {
+        const rows = String((before[table]?.length ?? 0) - (table === 'meta' ? 1 : 0));
+        expect(loaded.stdout).toContain(`PASS ${table} rows=${rows}/${rows}\n`);
+      }
     } finally {
       await rm(work, { recursive: true, force: true });
     }
   });
 });
 
-describe('a broken part, a restart and the daily share of writes', () => {
+describe('a broken part', () => {
   let source: Harness;
   let target: Harness;
-  let prefix: string;
   beforeAll(async () => {
     source = await startHarness({ backups: true });
     await source.step(T0);
     await source.api.initializePriorities({ requestId: op() });
-    // More rows than one day's share: the restore spreads over two UTC days.
-    await source.sql(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${String(RESTORE_ROWS_PER_DAY + 10_000)})
-      INSERT INTO flow (day, stage, outcome, label, n) SELECT printf('2024-%06d', i), 'claude', 'applied', '', i FROM n`);
     await settle(source, AT, 'backup');
-    prefix = 'backups/2026-10-03T000000Z/';
     target = await startHarness({ backups: true });
   });
   afterAll(async () => {
@@ -426,26 +387,19 @@ describe('a broken part, a restart and the daily share of writes', () => {
     await target.dispose();
   });
 
-  it('fails on a part whose SHA-256 differs, keeps refusing writes, and a restart after the fix succeeds over two days', async () => {
-    const broken = (await manifestOf(source)).tables.find((table) => table.name === 'flow')?.parts[1]?.key ?? '';
+  it('fails the restore, which keeps refusing writes and operation runs; the same call after the fix finishes it', async () => {
+    const backup = 'backups/2026-10-03T000000Z/';
+    const broken = (await manifestOf(source)).tables.find((table) => table.name === 'labels')?.parts[0]?.key ?? '';
     await copyBucket(source, target, (key, data) =>
       key === broken ? data.map((byte, i) => (i === 20 ? byte ^ 1 : byte)) : data,
     );
-    await target.backup.restoreBackup({ name: 'backupStatus', backup: prefix });
-    // Three failed steps, a minute apart, fail it.
+    await target.backup.restoreBackup({ name: 'backupStatus', backup });
     for (let minute = 0; minute < 8; minute++) await target.tick(AT + minute * MINUTE);
     const failed = (await target.backup.getBackupStatus({ name: 'backupStatus' })).restore;
-    expect(failed).toMatchObject({ state: State.FAILED, errorCode: 'part_checksum' });
+    expect(failed).toMatchObject({ state: State.FAILED, errorCode: 'part_hash_mismatch' });
     expect(reasonOf(await rejection(target.api.initializePriorities({ requestId: op() })))).toBe('RESTORE_RUNNING');
     // Ops' runOp and getOpRun answer unavailable as while it runs, and write nothing: the ledger may be partly loaded.
-    const ledger = async () =>
-      (
-        await target.sql<{ n: number }>(
-          `SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'op_runs'`,
-        )
-      )[0]?.n === 1
-        ? await target.sql(`SELECT * FROM op_runs ORDER BY run_id`)
-        : null;
+    const ledger = () => target.sql(`SELECT * FROM op_runs ORDER BY run_id`);
     const held = await ledger();
     const run = {
       run_id: 'op-2026-10-03-0000dead',
@@ -461,29 +415,12 @@ describe('a broken part, a restart and the daily share of writes', () => {
     expect((await target.tick(AT + 10 * MINUTE)).next).toBeNull();
 
     await copyBucket(source, target);
-    const restarted = await target.backup.restoreBackup({ name: 'backupStatus', backup: prefix });
+    const restarted = await target.backup.restoreBackup({ name: 'backupStatus', backup });
     expect(restarted.restore?.state).toBe(State.RUNNING);
-    const day = AT + 20 * MINUTE;
-    for (let ticks = 0; ticks < 100; ticks++) {
-      const state = (await target.kv('restore')) as { next_step: number; state: string };
-      if (state.next_step > day + MINUTE) break;
-      await target.tick(day + ticks * SECOND);
-    }
-    const waiting = (await target.backup.getBackupStatus({ name: 'backupStatus' })).restore;
-    expect(waiting?.state).toBe(State.RUNNING);
-    expect(waiting?.resumeTime && timestampMs(waiting.resumeTime)).toBe(AT + DAY_MS);
-    const flow = waiting?.tables.find((table) => table.table === 'flow');
-    expect(flow?.restoredRowCount).toBeLessThan(flow?.expectedRowCount ?? 0);
-    expect(((await target.kv('restore')) as { day_rows: number }).day_rows).toBeGreaterThanOrEqual(
-      RESTORE_ROWS_PER_DAY,
-    );
-    await settle(target, AT + DAY_MS, 'restore');
+    await settle(target, AT + 20 * MINUTE, 'restore');
     const done = (await target.backup.getBackupStatus({ name: 'backupStatus' })).restore;
     expect(done?.state).toBe(State.SUCCEEDED);
     for (const table of done?.tables ?? []) expect(table.restoredRowCount, table.table).toBe(table.expectedRowCount);
-    expect((await target.sql<{ n: number }>(`SELECT count(*) AS n FROM flow`))[0]?.n).toBe(
-      RESTORE_ROWS_PER_DAY + 10_000,
-    );
   });
 });
 
@@ -631,7 +568,15 @@ describe('the monthly restore drill restores the newest backup with this restore
         .map((signal) => signal.code)
         .filter((code) => code.startsWith('restore_drill')),
     ).toEqual([]);
-    // The next drill is a month later: until then the store's ticks run its passes.
+    // The next drill is a month later: until then the store's ticks run its passes. It starts over the emptied scratch,
+    // whose tables are this release's again.
     expect((await h.tick(read + SECOND)).code).not.toBe('restore_drill');
+    const month = read + 30 * DAY_MS;
+    await settle(h, month, 'backup');
+    const again = await call(month + MINUTE);
+    for (at = again; at < again + 50 * SECOND && (await h.drillState())?.phase === 'running'; at += SECOND)
+      await h.drillTick(at);
+    expect(await h.drillState()).toMatchObject({ drill: true, phase: 'done', error_code: '' });
+    expect((await h.drillState())?.backup).not.toBe(prefix);
   });
 });

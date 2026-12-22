@@ -376,7 +376,7 @@ bounded `GetGtdReport` rather than the legacy day counts. Its Time tab contains 
 statistics; selecting a day opens editable Focus records. Plan's weekly review checklist still reads GetWeeklyReview
 (the mail count, and a legacy review task if the week has one) and links to GTD Overview. Legacy days/reviews keep their values
 ([backup](backup.md#one-time-todofy-import)); [GTD](gtd.md) defines rates, inherited areas and historical limits.
-Every day at 10:00 UTC, and at once when the object has no backup state yet, it copies every table into the bucket
+Every day at 10:00 UTC (the `tasks-backup` job in `app.toml`), and at once in an object that never ran it, it copies every table into the bucket
 `tasks-backups` (`backup.ts` says which, `@ziyixi/backup-kit`'s `backupHost` does it), one bounded step a second: the
 plan, then pages of each table into gzip parts, then the manifest and `latest.json`; it keeps the 42 newest
 ([backup](backup.md)). Home's operation `backup_now` starts the same job at once, at

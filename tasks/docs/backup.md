@@ -7,9 +7,9 @@ for older points and a lost database. Home can also ask for one manual backup a 
 ## What the daily backup holds
 
 The `TaskJobs` object (`worker/src/jobs.ts`) runs the shared daily backup
-([`@ziyixi/backup-kit`](../../packages/backup-kit/README.md#the-whole-backup-backuphost)) every day at 10:00 UTC, and at
-once when the object has no backup state yet: right after the release that bound the bucket, or after the object lost its
-storage. `worker/src/backup.ts` says what is Tasks' own: the tables, the time and how many copies stay. It needs no cron,
+([`@ziyixi/backup-kit`](../../packages/backup-kit/README.md#the-whole-backup-backuphost)) every day at 10:00 UTC (its
+`[[jobs]]` row in `app.toml`; [docs/jobs.md](../../docs/jobs.md)), a missed day made up, and at once in an object that
+never ran it. `worker/src/backup.ts` says what is Tasks' own: the tables and how many copies stay. It needs no cron,
 secret, credential or binding to another app; "Infra apply" created the bucket (`infra/storage.tf`).
 
 - Each job writes under its own prefix, named after the second it started:
@@ -26,8 +26,8 @@ secret, credential or binding to another app; "Infra apply" created the bucket (
   Goals' Objective/KR/progress tables and Task/Bet references are included as well; older backups restore them empty.
   `task_labels` and the change feed are left out, because inserts rebuild them.
 - A job runs in steps a second apart, each at most 4 MiB of rows stored as one part per table, then the manifest. A
-  failed step runs again a minute later from the parts stored so far; three failed steps in a row fail the job, which
-  starts again an hour later, or at the next day's 10:00 after the third failed job in a row.
+  failed step runs again a minute later from the parts stored so far; three failed steps in a row fail the try; the
+  next one starts over an hour later, until the next day's backup takes its place.
 - After each new backup the newest 42 complete daily ones stay (six weeks), with the newest manual one and the one the
   newest passed restore drill proved. Every other complete backup and every incomplete prefix older than the new one
   are deleted. A job never rewrites a complete backup.

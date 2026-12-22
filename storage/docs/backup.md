@@ -10,8 +10,8 @@ Storage's (format, filtered rows, schedule). File data lives in Dropbox and is n
 
 ## What the daily backup holds
 
-StorageState's Alarm runs the backup (`worker/src/backup.ts`) daily at 06:13 UTC, and at once when the object has no
-backup state yet: after the release that bound the bucket, and after a restore. The same Alarm runs a restore, the
+StorageState's Alarm runs the backup (`worker/src/backup.ts`) daily at 06:13 UTC (its `[[jobs]]` row in
+`app.toml`; [docs/jobs.md](../../docs/jobs.md)), and at once in an object that never ran it and after a restore. The same Alarm runs a restore, the
 owner's or an operation's object scan, a manifest cleanup's steps and the monthly [restore drills](restore-drill.md)
 (`worker/src/schedule.ts`): every invocation runs only the job due first and arms the Alarm for the next, so a backup
 step never adds its R2 calls to a scan run's subrequests and none starves another. A lost Alarm comes back with the
@@ -38,7 +38,7 @@ app; "Infra apply" creates the bucket (`infra/storage.tf`).
   rows, without awaiting in between, and then stores one part per table it read. Storage's tables fit one step, so a
   backup is one consistent snapshot; a larger store reads the next rows of its biggest tables, as they are then, in
   later steps. A cursor moves only after its part is stored, so a failed step repeats from there. Three failed steps in
-  a row fail the job, which starts again an hour later (three times), then at the next 06:13.
+  a row fail the try; the next one starts over an hour later, until the next day's backup takes its place.
 - **Retention in code.** After each new backup the newest 30 complete backups stay; older ones, and every incomplete
   prefix older than the new one, are deleted, with one listing and a few deletes. A store without rows (a new object
   waiting for its restore, which holds only its own cursor-signing key and perhaps rows that are no data,

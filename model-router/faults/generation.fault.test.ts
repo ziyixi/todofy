@@ -3,6 +3,7 @@ import {
   blackhole,
   crash,
   cutAfter,
+  eventually,
   expect,
   expectCall,
   fail,
@@ -22,6 +23,15 @@ const PROVIDERS = { claude, codex, gemini, openai };
 
 const states = async (service: RunningService): Promise<unknown[]> =>
   (await service.sql('DB', 'SELECT state FROM requests ORDER BY started_ms')).map(({ state }) => state);
+
+/** The next day's cleanup, which Home's status armed, has run once the calls are in these states. */
+async function afterCleanup(service: RunningService, expected: readonly string[]): Promise<void> {
+  await service.call({ entrypoint: 'Ops' }, 'status');
+  await service.advanceClock(DAY);
+  await eventually(async () => {
+    expect(await states(service)).toEqual(expected);
+  });
+}
 
 for (const [name, provider] of Object.entries(PROVIDERS)) {
   const other = provider === claude ? openai : claude;
@@ -105,9 +115,7 @@ serviceTest('gives the answer although D1 cannot record it', async (context) => 
   expectCall(context.binding('DB'), { sql: /UPDATE requests SET model/ }).willOnce(fail());
   expect((await ask(service, claude)).output).toBe('fine');
   await service.logged(/model_request_finish_unrecorded/);
-  await service.advanceClock(DAY);
-  await service.cron();
-  expect(await states(service)).toEqual(['interrupted']);
+  await afterCleanup(service, ['interrupted']);
 });
 
 serviceTest('gives the answer although R2 cannot keep it', async (context) => {
@@ -126,7 +134,5 @@ serviceTest('counts a call that a crash cut off as interrupted, and goes on', as
   await service.crashed();
   await service.restart();
   expect((await ask(service, claude)).output).toBe('fine');
-  await service.advanceClock(DAY);
-  await service.cron();
-  expect(await states(service)).toEqual(['interrupted', 'succeeded']);
+  await afterCleanup(service, ['interrupted', 'succeeded']);
 });

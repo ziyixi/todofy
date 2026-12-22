@@ -1,74 +1,74 @@
 import worker, { Inference, RouterEngine, Ops } from '../../src/index.ts';
-import { backupStep, newBackup, DRILL_PASS_INTERVAL_MS, type BackupCursor, type DrillState } from '../../src/backup.ts';
+import type { DrillTable } from '../../src/drill.ts';
+import { Store } from '../../src/store.ts';
 import type { Env } from '../../src/types.ts';
+import type { Upkeep, UpkeepReport } from '../../src/upkeep.ts';
 
 export { Inference, RouterEngine, Ops };
 
-type TestableRouterEngine = RouterEngine & {
-  setTestBackupTime(time: number): Promise<void>;
-  setTestDailyCursor(started: number, stepped: number): Promise<void>;
-  setTestDrillDue(): Promise<void>;
+/** What a drill of the newest backup found: its codes, and whether its table is gone. */
+export interface DrillAnswer {
+  readonly code: string | null | undefined;
+  readonly verification: unknown;
+  readonly tables: number;
+}
+/** The object's own parts, which only its Alarm reaches outside the tests. */
+interface Reach {
+  readonly ctx: DurableObjectState;
+  readonly upkeep: Pick<Upkeep, 'due' | 'step' | 'report'> & { readonly scratch: DrillTable };
+}
+interface TestableRouterEngine {
+  testRun(from: number, until: number): Promise<UpkeepReport>;
+  testDrill(): Promise<DrillAnswer>;
+}
+const testable: ThisType<Reach> & TestableRouterEngine = {
+  /** The object's jobs as its Alarm would run them between two times, at once: every step at the time it is due. */
+  async testRun(from, until) {
+    let now = from;
+    for (let step = 0; step < 500; step += 1) {
+      await this.upkeep.step(now);
+      const due = this.upkeep.due(now);
+      if (due > until) {
+        await this.ctx.storage.deleteAlarm();
+        return this.upkeep.report(now);
+      }
+      now = Math.max(now, due);
+    }
+    throw new Error('synthetic_run_did_not_end');
+  },
+  /** A drill of the newest backup, step after step, beside the record of the declared ones. */
+  async testDrill() {
+    const { scratch } = this.upkeep;
+    const refused = await scratch.drillStart();
+    while (refused === null && scratch.due() < Infinity) await scratch.step(scratch.due());
+    const state = await scratch.drillState();
+    const tables = this.ctx.storage.sql
+      .exec<{ n: number }>("SELECT count(*) AS n FROM sqlite_master WHERE name = 'drill_requests'")
+      .one().n;
+    return { code: refused ?? state?.error_code, verification: state?.verification, tables };
+  },
 };
-(RouterEngine.prototype as TestableRouterEngine).setTestBackupTime = async function (this: RouterEngine, time: number) {
-  const ctx = (this as unknown as { ctx: DurableObjectState }).ctx;
-  await ctx.storage.delete('backup');
-  await ctx.storage.put('last-backup', { time, requests: 0, bodies: 0, body_bytes: 0 });
-};
-// A daily job as the cron left it and its Alarm last advanced it, without arming the Alarm.
-(RouterEngine.prototype as TestableRouterEngine).setTestDailyCursor = async function (
-  this: RouterEngine,
-  started: number,
-  stepped: number,
-) {
-  const ctx = (this as unknown as { ctx: DurableObjectState }).ctx;
-  await ctx.storage.put('backup', { ...newBackup(started), stepped_ms: stepped });
-};
+Object.assign(RouterEngine.prototype, testable);
 
-// The last drill ended a month ago, so the next Alarm (armed now) runs the next one.
-(RouterEngine.prototype as TestableRouterEngine).setTestDrillDue = async function (this: RouterEngine) {
-  const ctx = (this as unknown as { ctx: DurableObjectState }).ctx;
-  const state = await ctx.storage.get<DrillState>('restore-drill');
-  if (!state?.last) throw new Error('synthetic_drill_not_ended');
-  await ctx.storage.put('restore-drill', {
-    ...state,
-    last: { ...state.last, ended_ms: state.last.ended_ms - DRILL_PASS_INTERVAL_MS },
-  });
-  await ctx.storage.setAlarm(Date.now());
+const hooks: Record<string, (env: Env, body: { from: number; until: number; ms: number }) => Promise<unknown>> = {
+  run: (env, { from, until }) => engine(env).testRun(from, until),
+  drill: (env) => engine(env).testDrill(),
+  cleanup: (env) => new Store(env).cleanup(),
+  'advance-clock': (_env, { ms }) => {
+    const now = Date.now.bind(Date);
+    Date.now = () => now() + ms;
+    return Promise.resolve();
+  },
 };
+const engine = (env: Env) =>
+  env.ENGINE.get(env.ENGINE.idFromName('router-v1')) as unknown as DurableObjectStub & TestableRouterEngine;
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const pathname = new URL(request.url).pathname;
-    if (pathname === '/__test/backup-step') {
-      return Response.json(await backupStep(env, await request.json<BackupCursor>()));
-    }
-    if (pathname === '/__test/set-backup-time') {
-      const { time } = await request.json<{ time: number }>();
-      const engine = env.ENGINE.get(env.ENGINE.idFromName('router-v1')) as DurableObjectStub<TestableRouterEngine>;
-      await engine.setTestBackupTime(time);
-      return new Response(null, { status: 204 });
-    }
-    if (pathname === '/__test/set-daily-cursor') {
-      const { started, stepped } = await request.json<{ started: number; stepped: number }>();
-      const engine = env.ENGINE.get(env.ENGINE.idFromName('router-v1')) as DurableObjectStub<TestableRouterEngine>;
-      await engine.setTestDailyCursor(started, stepped);
-      return new Response(null, { status: 204 });
-    }
-    if (pathname === '/__test/drill-due') {
-      const engine = env.ENGINE.get(env.ENGINE.idFromName('router-v1')) as DurableObjectStub<TestableRouterEngine>;
-      await engine.setTestDrillDue();
-      return new Response(null, { status: 204 });
-    }
-    if (pathname === '/__test/advance-clock') {
-      const { ms } = await request.json<{ ms: number }>();
-      const now = Date.now.bind(Date);
-      Date.now = () => now() + ms;
-      return new Response(null, { status: 204 });
-    }
-    if (pathname === '/__test/cleanup') {
-      await worker.scheduled({} as ScheduledController, env);
-      return new Response(null, { status: 204 });
-    }
-    return worker.fetch(request, env);
+    const [, name] = /^\/__test\/([a-z-]+)$/.exec(new URL(request.url).pathname) ?? [];
+    const hook = name === undefined ? undefined : hooks[name];
+    if (!hook) return worker.fetch(request, env);
+    const answer = await hook(env, request.body ? await request.json() : { from: 0, until: 0, ms: 0 });
+    return answer === undefined ? new Response(null, { status: 204 }) : Response.json(answer);
   },
 };

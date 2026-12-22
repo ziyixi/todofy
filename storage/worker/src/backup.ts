@@ -19,14 +19,13 @@
  * key. After a restore the owner connects Dropbox again, and a new object signs new continuations (old ones last 24 hours
  * anyway). A table added later is backed up without a change here; it needs a primary key.
  *
- * A job starts daily at 06:13 UTC, and at once when the object has no backup state yet (the first job after the release
- * that bound the bucket, or after a restore). A store without rows (a new object waiting for its restore; NO_DATA_ROWS
+ * When it runs, is tried again and is given up is its `[[jobs]]` row (app.toml, jobs.ts; docs/jobs.md); a new or restored
+ * object runs it at once. A store without rows (a new object waiting for its restore; NO_DATA_ROWS
  * do not count) writes no backup, so latest.json keeps naming real data. Each step reads synchronously, the tables with the fewest rows first,
  * until STEP_BYTES: a store that fits is one consistent snapshot (StorageState's tables fit one step), and a larger one
  * reads the next rows of its biggest tables, by primary key, in later steps. A cursor moves only after its part is
- * stored, so a failed step repeats from there and overwrites the same keys. MAX_ERRORS failed steps in a row fail the
- * job, which starts again FAILED_RETRY_MS later, or at the next 06:13 after MAX_FAILED_JOBS failed jobs in a row. A job
- * never touches another backup; after its manifest, all but the newest KEEP complete backups are deleted with every
+ * stored, so a failed step repeats from there and overwrites the same keys. MAX_ERRORS failed steps in a row fail
+ * the try; the next one starts over. A job never touches another backup; after its manifest, all but the newest KEEP complete backups are deleted with every
  * incomplete prefix older than it.
  *
  * Only the Alarm calls R2. Logs carry keys, counts and codes only, never row content.
@@ -35,9 +34,7 @@ import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import {
   BACKUP_CONTINUE_MS,
   BACKUP_ERROR_RETRY_MS,
-  BACKUP_FAILED_RETRY_MS,
   BACKUP_KEEP,
-  BACKUP_MAX_FAILED_JOBS,
   BACKUP_STEP_BYTES,
   type BackupFacts,
   backupOps as kitBackupOps,
@@ -46,11 +43,12 @@ import {
   sqlBackup,
 } from '@ziyixi/backup-kit';
 import { step } from '@ziyixi/tracing';
+import { ScheduledJob } from '@ziyixi/worker-jobs';
+import { JOBS } from './jobs.ts';
 
 export {
   BACKUP_KEY,
   BACKUP_STALE_MS,
-  encodeValue,
   LATEST,
   MANIFEST,
   rowLine,
@@ -76,10 +74,6 @@ export const STEP_BYTES = BACKUP_STEP_BYTES;
 /** While a job runs, the next step comes this soon; after a failed step, ERROR_RETRY_MS. */
 export const CONTINUE_MS = BACKUP_CONTINUE_MS;
 export const ERROR_RETRY_MS = BACKUP_ERROR_RETRY_MS;
-export const FAILED_RETRY_MS = BACKUP_FAILED_RETRY_MS;
-export const MAX_FAILED_JOBS = BACKUP_MAX_FAILED_JOBS;
-/** 06:13 UTC: clear of the other apps' daily backups (04:17 to 05:47). */
-const RUN_MINUTE = 6 * 60 + 13;
 /** Tables a backup leaves out and a restore does not fill; none today. */
 export const EXCLUDED_TABLES: readonly string[] = [];
 /** Metadata rows a backup leaves out: the provider's refresh token, a pending authorization, the cursor-signing key. */
@@ -112,7 +106,7 @@ export type StoreTable = KitStoreTable & { key: string[] };
 export const backupJob = sqlBackup({
   format: BACKUP_FORMAT,
   schemaVersion: SCHEMA_VERSION,
-  runMinute: RUN_MINUTE,
+  clock: (kv) => new ScheduledJob(JOBS['storage-backup'], kv),
   excludedTables: EXCLUDED_TABLES,
   excluded: { tables: EXCLUDED_TABLES, metadata_keys: SECRET_METADATA_KEYS },
   order: 'key',
@@ -125,8 +119,6 @@ export const storeTables = (sql: SqlStorage): StoreTable[] => backupJob.storeTab
 /** No row in any table a backup holds but NO_DATA_ROWS: a new object (its own cursor-signing key aside), which a restore
  * may fill. */
 export const storeIsEmpty = backupJob.storeIsEmpty;
-/** The first 06:13 UTC after `now`; with `skipToday`, not on `now`'s UTC day (a backup finished early). */
-export const nextRun = backupJob.nextRun;
 /** The facts Ops and GetBackupStatus report, and when the next step is due: Infinity without the binding. */
 export const backupStatus = backupJob.backupStatus;
 /** Runs the step due at `now`, if any. The caller arms the Alarm for backupStatus().due. */
