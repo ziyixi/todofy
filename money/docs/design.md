@@ -107,8 +107,8 @@ averages count only the months the ledger has.
   spent beyond the income comes in from the owner's own accounts. A refund is taken off its category, and a category
   that got back more than it cost comes in on the left. By account, a refund on another card than the purchase is taken
   off the account that paid most of that category, so an account's own window, which counts what the account itself got
-  back, may say another number than its ribbon. The chart has one height, so it names the fourteen largest parts, five places
-  savings went to and six accounts; the others share one ribbon each, and nothing is left out of the sums.
+  back, may say another number than its ribbon. The chart has one height, so it names the fourteen largest parts, five
+  places savings went to and six accounts; the others share one ribbon each, and nothing is left out of the sums.
 - **Why more or less.** The same months a year before, or the months right before; while the last month is running, the
   other stretch stops at the same day. A payment of $400 or more whose merchant does not come month after month stands
   apart as a one-off, and so does its refund. The rest is split by category, and a category into how often and how much
