@@ -43,7 +43,7 @@ Deploy waits for them before it records the release. Flux keeps trying a release
 | `flux/` | [Flux](flux/README.md): its two controllers with the grants they hold, and what it releases |
 | `checks/` | The workload admission policy's Python mirror, its crafted cases and the check of the policy against the base commit's workloads (CI's Changes job) |
 | `systemd/` | Host boundary; the units an install writes are in `tools/vps-bootstrap/k3s_files.py` and `node_address.py` |
-| `versions.json` | Pinned k3s and manifest compiler versions/checksums |
+| `versions.json` | Pinned versions and checksums of K3s and of the two tools every private operation fetches (kubectl, cloudflared) |
 | `../tools/flux-release/` | What Deploy runs around a Flux release: fill in the commit, wait for the running Pod, and the reconcile's comparison |
 | `../tools/vps-bootstrap/` | One-time privileged installer and public bundle preparation |
 

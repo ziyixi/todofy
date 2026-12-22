@@ -164,6 +164,14 @@ class Flux(unittest.TestCase):
         self.assertEqual(policy["spec"]["failurePolicy"], "Fail")
         self.assertEqual(len(policy["spec"]["validations"]), 3)
 
+    def test_the_tools_a_private_operation_fetches_stay_pinned(self):
+        """The private repository's operations read these two entries by name; no public code does."""
+        versions = json.loads((ROOT / "versions.json").read_text())
+        for tool in ("kubectl", "cloudflared"):
+            with self.subTest(tool=tool):
+                self.assertEqual(set(versions[tool]), {"version", "linux_amd64_sha256"})
+                self.assertRegex(versions[tool]["linux_amd64_sha256"], r"^[0-9a-f]{64}$")
+
     def test_the_vendored_install_is_the_two_controllers_alone(self):
         text = (ROOT / "flux/controllers/gotk-components.yaml").read_text()
         self.assertRegex(text, r"(?m)^# Flux Version: v\d+\.\d+\.\d+$")
