@@ -23,6 +23,8 @@ const WATCH_MS = 4000;
 /** And while the service does not answer, whether it does again. */
 const AWAY_MS = 30_000;
 const WORKING: readonly Book_State[] = [Book_State.WAITING, Book_State.CONVERTING];
+const working = ({ state, sourceUri }: Book): boolean =>
+  WORKING.includes(state) || (state === Book_State.UPLOADING && sourceUri !== '');
 /** The days the shelf's chart shows. */
 export const DAYS = 30;
 
@@ -149,7 +151,7 @@ export class Library {
   private watch(): void {
     clearTimeout(this.watching);
     const away = network.state !== 'here';
-    if (!away && !this.shelved.some(({ state }) => WORKING.includes(state))) return;
+    if (!away && !this.shelved.some(working)) return;
     this.watching = setTimeout(
       () => {
         if (document.visibilityState === 'visible') void this.load().catch(() => this.watch());

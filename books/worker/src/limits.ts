@@ -19,6 +19,7 @@ export const STRETCH_SLACK = 40;
 
 /** Text bounds, in UTF-16 code units. */
 export const TITLE_MAX = 300;
+export const ADDRESS_MAX = 2000;
 export const FOLDER_TITLE_MAX = 60;
 export const BLOCK_MAX = 40;
 export const DEVICE_MAX = 40;
@@ -56,6 +57,18 @@ export const CONVERTED_FILE_MAX_BYTES = 32 * 1024 * 1024;
 export const CONVERTED_FILES_MAX = 20_000;
 /** The converter's largest JSON request. */
 export const CONVERT_BODY_BYTES = 64 * 1024;
+
+/**
+ * A file from a web address: how long one answer or its next bytes are waited for, how long the whole may take (the
+ * platform ends an Alarm after 15 minutes), the redirects followed, how often it is tried and the time between.
+ */
+export const ANSWER_WAIT_MS = 30_000;
+export const FETCH_MS = 12 * MINUTE_MS;
+export const REDIRECTS_MAX = 5;
+export const FETCH_TRIES = 3;
+export const FETCH_AGAIN_MS = MINUTE_MS;
+/** What a site is told of who asks. */
+export const USER_AGENT = 'Mozilla/5.0 (compatible; ziyixi-books/1.0; personal reading app)';
 
 /** A deleted book comes back until then. */
 export const PURGE_MS = 30 * DAY_MS;

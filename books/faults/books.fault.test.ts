@@ -9,7 +9,7 @@ import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { status, statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
-import { addBook, BOOK, bookOf, bring, converter, finish, page, sendFile } from './support.ts';
+import { addBook, BOOK, bookOf, bring, converter, finish, opened, page, sendFile } from './support.ts';
 
 const MINUTE = 60_000;
 
@@ -92,6 +92,29 @@ serviceTest('says that the contents of a book cannot be read while R2 is silent,
     return answer;
   });
   expect(passages[0]?.text).toBe('An invented paragraph.');
+});
+
+serviceTest('asks a silent site again, and has the file although the machine died meanwhile', async (test) => {
+  fakeBackupCopies(test.binding('BACKUP_COPIES'));
+  const file = '%PDF-1.7 from an invented site';
+  const site = test.mockHost('https://papers.example.net', 'GET', '/one.pdf');
+  expectCall(site)
+    .times(2)
+    .willOnce(blackhole())
+    .willRepeatedly(reply({ body: file }));
+  const service = await test.start({ timeScale: 0.05 });
+  await opened(service);
+  await page(service).createBook({
+    bookId: BOOK,
+    book: { title: 'one', sourceUri: 'https://papers.example.net/one.pdf' },
+  });
+  await site.called(1);
+  await service.kill();
+  await service.restart();
+  await service.advanceClock(2 * MINUTE);
+  await waitFor(async () => {
+    expect(await bookOf(service)).toMatchObject({ state: Book_State.WAITING, sizeBytes: file.length });
+  });
 });
 
 serviceTest('opens the page while Home does not say which private apps there are', async ({ binding, start }) => {

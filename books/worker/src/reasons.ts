@@ -26,6 +26,11 @@ const REASONS: Readonly<Record<Reason, ReasonEntry>> = {
   WRONG_STATE: entry(Code.FAILED_PRECONDITION, 'the book is not in a state for this', '这本书现在不能这样做，刷新看看'),
   SHELF_CHANGED: entry(Code.ABORTED, 'the shelf changed since it was read', '书架在另一台设备上改过了，请再试一次'),
   TOO_MANY_MARKS: entry(Code.FAILED_PRECONDITION, 'the book holds as many marks as it can', '这本书的划线满 2000 条了'),
+  ADDRESS_REFUSED: entry(
+    Code.INVALID_ARGUMENT,
+    'the shelf does not fetch from this address',
+    '这个网址取不了，要一个能公开打开的 http 或 https 网址',
+  ),
   LEASE_LOST: entry(Code.ABORTED, 'the lease ended or the book is gone', '这本书已不归这次转换'),
   FILES_MISSING: entry(Code.FAILED_PRECONDITION, 'fewer files are here than were sent', '转换好的文件不全'),
   RESTORE_RUNNING: entry(

@@ -12,11 +12,14 @@ const TRIES = 3;
 const hex = (bytes: ArrayBuffer): string =>
   [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
-/** Names a file by its size and its two ends, so that adding it again finds the same book. */
-async function idFor(file: File): Promise<string> {
-  const ends = new Blob([String(file.size), file.slice(0, ENDS), file.slice(Math.max(0, file.size - ENDS))]);
-  return `b-${hex(await crypto.subtle.digest('SHA-256', await ends.arrayBuffer())).slice(0, 20)}`;
+/** The ID of a book that `what` tells from every other one. */
+export async function nameFor(what: Blob): Promise<string> {
+  return `b-${hex(await crypto.subtle.digest('SHA-256', await what.arrayBuffer())).slice(0, 20)}`;
 }
+
+/** Names a file by its size and its two ends, so that adding it again finds the same book. */
+const idFor = (file: File): Promise<string> =>
+  nameFor(new Blob([String(file.size), file.slice(0, ENDS), file.slice(Math.max(0, file.size - ENDS))]));
 
 /** A file's name as a title, until the converter reads a better one. */
 export function titleOf(name: string): string {

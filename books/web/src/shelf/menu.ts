@@ -85,11 +85,13 @@ export function bookMenu(library: Library, book: Book, anchor: HTMLElement, inFo
     void library.arrange(fold(library.items, id, id, folder));
     inFolder(folder.id);
   };
+  /** A book whose address led to no file has none to give. */
+  const hasFile = book.sizeBytes > 0;
   const again = (): void => {
     void library
       .change(() => api.convertBook({ name: book.name }))
       .then((done) => {
-        if (done) toast('已排队重新转，现在的文字照样能读');
+        if (done) toast(hasFile ? '已排队重新转，现在的文字照样能读' : '正在再下载一次');
       });
   };
   const menu = el(
@@ -105,8 +107,8 @@ export function bookMenu(library: Library, book: Book, anchor: HTMLElement, inFo
     here === undefined
       ? possible() && readable(book) && row('存到这台设备', () => void store(library, book))
       : row(`从这台设备拿掉（${sizeWords(here.bytes)}）`, () => void library.kept.drop(id)),
-    readable(book) || book.failure !== 0 ? row('重新转一次', again) : null,
-    row('下载原来的 PDF', () => location.assign(`/originals/${id}`)),
+    readable(book) || book.failure !== 0 ? row(hasFile ? '重新转一次' : '再下载一次', again) : null,
+    hasFile && row('下载原来的 PDF', () => location.assign(`/originals/${id}`)),
     row('删掉', () => void remove(library, book), true),
   );
   open = openPopover(anchor, menu, { align: 'end', label: book.title, onClose: () => anchor.focus() });

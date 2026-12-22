@@ -37,7 +37,7 @@ export class ShelfPage {
   private readonly library: Library;
   private readonly outbox: Outbox;
   private readonly open: (id: string) => void;
-  private readonly add: () => void;
+  private readonly add: (anchor: HTMLElement) => void;
   private readonly top = el('div');
   private readonly head = el('div', { class: 'folder-head' });
   private readonly grid = el('ul', { class: 'grid', 'aria-label': '书架上的书' });
@@ -50,7 +50,7 @@ export class ShelfPage {
   /** The folder and name the line over it was drawn from. */
   private headKey = '';
 
-  constructor(library: Library, outbox: Outbox, open: (id: string) => void, add: () => void) {
+  constructor(library: Library, outbox: Outbox, open: (id: string) => void, add: (anchor: HTMLElement) => void) {
     this.library = library;
     this.outbox = outbox;
     this.open = open;
@@ -99,12 +99,9 @@ export class ShelfPage {
     const { library, folder } = this;
     if (folder === null) this.inside = null;
     if (library.shelved.length === 0) {
+      const start = kitButton('添加书', () => this.add(start), { kind: 'primary' });
       this.top.replaceChildren(
-        emptyState(
-          '书架还是空的',
-          '把 PDF 拖进这个窗口，或者点一下选文件。转成能翻页的书一般要几分钟。',
-          kitButton('添加书', this.add, { kind: 'primary' }),
-        ),
+        emptyState('书架还是空的', '把 PDF 拖进这个窗口，或者选文件、给一个网址。转成能翻页的书一般要几分钟。', start),
       );
       this.head.hidden = this.grid.hidden = true;
       this.topKey = '';

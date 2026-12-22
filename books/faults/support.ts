@@ -35,7 +35,7 @@ export async function sendFile(service: RunningService): Promise<number> {
 }
 
 /** Resolves once a new shelf knows that there is no backup of it to restore; with a silent Storage after an hour. */
-async function opened(service: RunningService): Promise<void> {
+export async function opened(service: RunningService): Promise<void> {
   const open = (): Promise<unknown> => waitFor(() => page(service).getShelf({ name: 'shelf' }), { timeout: 3000 });
   await open().catch(async () => {
     await service.advanceClock(61 * 60_000);

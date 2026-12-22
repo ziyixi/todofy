@@ -8,5 +8,6 @@ bazel-*/
 
 # Written by tools/cloud-config/generate.py, which checks them byte for byte.
 dashboard/worker/src/resource-identities.ts
+books/worker/src/deployment.ts
 fleet/web/src/deployment.ts
 watch/worker/src/deployment.ts

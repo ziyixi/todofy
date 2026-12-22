@@ -10,6 +10,7 @@ export { ApiError, CSRF_HEADER, errorMessage } from '@ziyixi/owner-client';
 /** The page's own copy for the reasons it can say more plainly; the rest show the server's message. */
 const COPY: ErrorCopy = {
   messages: {
+    ADDRESS_REFUSED: '这个网址取不了，要一个能公开打开的网址。',
     BAD_REQUEST: '输入不对，检查后再试一次。',
     CSRF_FAILED: '页面已过期，刷新后再试。',
     FILE_TOO_LARGE: '这个文件是空的，或者超过了 512 MB。',

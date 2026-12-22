@@ -2,7 +2,7 @@
  * workerd harness: bundles test-worker.ts with esbuild and runs it in Miniflare as the Worker "books" with a real SQLite
  * BooksState, its two buckets and a fake of Storage's BackupObjects, next to "probe", which calls the Ops entrypoint as
  * Home does, BooksApi as the assistant's tools do, and test-worker.ts's calls. The owner is signed in over loopback http by the dev bypass; the converter has
- * its token. Every book is invented, and there is no network.
+ * its token. Every book is invented, and so is what answers for the web.
  */
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -54,7 +54,8 @@ export interface Harness {
   dispose(): Promise<void>;
 }
 
-export async function startHarness(): Promise<Harness> {
+/** `site` answers for the web: undefined for an address it does not have. */
+export async function startHarness(site: (url: string) => Response | undefined = () => undefined): Promise<Harness> {
   const temp = await mkdtemp(join(tmpdir(), 'books-runtime-'));
   const { logs, handleStructuredLogs } = logCapture();
   const mf = new Miniflare(
@@ -87,7 +88,8 @@ export async function startHarness(): Promise<Harness> {
             DEV_AUTH_BYPASS: 'true',
             CONVERT_TOKEN_SHA256: sha256(TOKEN),
           },
-          outboundService: () => new Response('no network in tests', { status: 599 }),
+          outboundService: ({ url }: { readonly url: string }) =>
+            (site(url) ?? new Response('no network in tests', { status: 599 })) as never,
         },
         {
           name: 'probe',

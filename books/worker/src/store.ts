@@ -105,8 +105,17 @@ const SCHEMA_V1: readonly string[] = [
     PRIMARY KEY (book, seq)
   ) WITHOUT ROWID`,
 ];
-/** The marks of every book by when they were made. */
-const SCHEMA_V2 = `CREATE INDEX IF NOT EXISTS marks_made ON marks (created_at, book, id)`;
+const SCHEMA_V2: readonly string[] = [
+  // The marks of every book by when they were made.
+  `CREATE INDEX IF NOT EXISTS marks_made ON marks (created_at, book, id)`,
+  // The books whose file comes from a web address, and when the shelf asks there next; null once it needs not.
+  `CREATE TABLE IF NOT EXISTS sources (
+    book TEXT PRIMARY KEY,
+    uri TEXT NOT NULL,
+    tries INTEGER NOT NULL,
+    due_at INTEGER
+  ) WITHOUT ROWID`,
+];
 
 /** Tables no backup holds: what is under way, and what the converted files say again. */
 export const DERIVED_TABLES: readonly string[] = ['jobs', 'passages'];
@@ -147,6 +156,12 @@ export interface PartRow extends Row {
   part: number;
   bytes: number;
   sha256: string;
+}
+export interface SourceRow extends Row {
+  book: string;
+  uri: string;
+  tries: number;
+  due_at: number | null;
 }
 export interface PlaceRow extends Row {
   book: string;
@@ -236,7 +251,7 @@ export class Store extends MeteredStore {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
     const version = Number(this.getMeta('schema_version') ?? 0);
     if (version < 1) for (const statement of SCHEMA_V1) this.sql.exec(statement);
-    if (version < 2) this.sql.exec(SCHEMA_V2);
+    if (version < 2) for (const statement of SCHEMA_V2) this.sql.exec(statement);
     if (version !== SCHEMA_VERSION) this.setMeta('schema_version', String(SCHEMA_VERSION));
     this.takeMeter();
   }
@@ -281,6 +296,32 @@ export class Store extends MeteredStore {
 
   putPart(book: string, part: PartRow): void {
     this.put('parts', { book, ...part });
+  }
+
+  dropParts(book: string): void {
+    this.run(`DELETE FROM parts WHERE book = ?`, book);
+  }
+
+  source(book: string): SourceRow | undefined {
+    return this.one<SourceRow>(`SELECT * FROM sources WHERE book = ?`, book);
+  }
+
+  putSource(source: SourceRow): void {
+    this.put('sources', source);
+  }
+
+  /** The web addresses the books' files come from. */
+  addresses(): ReadonlyMap<string, string> {
+    const rows = this.all<{ book: string; uri: string }>(`SELECT book, uri FROM sources`);
+    return new Map(rows.map(({ book, uri }) => [book, uri]));
+  }
+
+  /** The files the shelf still has to fetch, for books that are there. */
+  wanted(): SourceRow[] {
+    return this.all<SourceRow>(
+      `SELECT sources.* FROM sources JOIN books ON books.id = sources.book
+        WHERE due_at IS NOT NULL AND deleted_at IS NULL ORDER BY due_at, book`,
+    );
   }
 
   /** The parts of every book whose file is still on its way. */
@@ -442,7 +483,7 @@ export class Store extends MeteredStore {
   /** Removes a book for good; the days it was read on stay in the owner's history. */
   purge(book: string): void {
     this.run(`DELETE FROM books WHERE id = ?`, book);
-    for (const table of ['parts', 'places', 'stretches', 'marks', 'jobs', 'passages'])
+    for (const table of ['parts', 'sources', 'places', 'stretches', 'marks', 'jobs', 'passages'])
       this.run(`DELETE FROM ${table} WHERE book = ?`, book);
   }
 }

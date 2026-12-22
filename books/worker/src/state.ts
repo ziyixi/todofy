@@ -23,6 +23,7 @@ import { shelfBackup } from './backup.ts';
 import { Chores } from './chores.ts';
 import { convertHandlers, leasedBook } from './convert.ts';
 import type { Env } from './env.ts';
+import { fileless } from './fetch.ts';
 import { ALARM_RETRY_MS, ALARM_STEP_MS, BUCKET_WAIT_MS, PART_BYTES } from './limits.ts';
 import { API, booksError, type Reason } from './reasons.ts';
 import { Store, type PartRow } from './store.ts';
@@ -117,7 +118,7 @@ export class BooksState extends DurableObject<Env> {
   /** The owner's own file of a book. */
   original(id: string): Answer<{ readonly title: string; readonly bytes: number; readonly parts: number }> {
     const book = this.store.book(id);
-    if (book === undefined || book.state === State.UPLOADING) return { refused: 'NOT_FOUND' };
+    if (book === undefined || book.state === State.UPLOADING || fileless(book)) return { refused: 'NOT_FOUND' };
     return { ok: { title: book.title, bytes: book.size_bytes, parts: Math.ceil(book.size_bytes / PART_BYTES) } };
   }
 

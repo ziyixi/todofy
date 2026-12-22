@@ -36,6 +36,10 @@ part size and which file may be written or read.
 IDs in a resource name (`namedIds`), the fields an `update_mask` names (`namedFields`) and a day of the calendar
 (`dayStart`).
 
+`@ziyixi/worker-kit/public-url` (`src/public-url.ts`): `publicUrl` and `publicRedirect` say which address an app may ask
+for a stranger's page or file, and where its redirects may lead: a public host name over `https:` (or `http:` where the
+caller allows it), never one of the owner's own.
+
 `createFrontDoor(options)` returns the Worker's fetch handler (`src/front-door.ts`, module comment for the full order):
 
 - the app's pre-login routes (`beforeLogin`), then `GET /health`;

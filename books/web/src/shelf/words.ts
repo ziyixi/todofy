@@ -8,17 +8,23 @@ const FAILURES: Readonly<Record<Failure, string>> = {
   [Failure.NOT_A_PDF]: '这个文件不是 PDF，或者坏了',
   [Failure.LOCKED]: 'PDF 有密码，打不开',
   [Failure.PICTURES_ONLY]: '每一页都是图片，里面没有文字',
-  [Failure.TOO_LARGE]: '页数太多，转不了',
+  [Failure.TOO_LARGE]: '太大了，转不了',
   [Failure.CONVERTER]: '试了三次都没有转成',
+  [Failure.NOT_FETCHED]: '这个网址没有给出文件',
 };
 
-export const failureWords = (book: Book): string => FAILURES[book.failure] ?? '没有转成';
+export const failureWords = (book: Book): string =>
+  // Most often the address of a page about the file.
+  book.failure === Failure.NOT_A_PDF && book.sourceUri !== ''
+    ? '这个网址打开的不是 PDF'
+    : (FAILURES[book.failure] ?? '没有转成');
 
 /** Where a book is on its way to a text; empty once it can be read. */
 export function stateWords(book: Book): string {
   switch (book.state) {
     case Book_State.UPLOADING:
-      return `正在上传 ${String(book.progressPercent)}%`;
+      if (book.sourceUri === '') return `正在上传 ${String(book.progressPercent)}%`;
+      return book.progressPercent === 0 ? '正在下载' : `正在下载 ${String(book.progressPercent)}%`;
     case Book_State.WAITING:
       return readable(book) ? '等着重新转' : '排队等着转';
     case Book_State.CONVERTING:

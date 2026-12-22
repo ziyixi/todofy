@@ -7,7 +7,9 @@ and a converter on the VPS that asks it for work. The Worker checks every caller
 
 1. The page cuts a PDF into parts of 16 MiB and uploads each with its SHA-256 (`PUT /upload/{book}/{part}`). A book's ID
    comes from the file's size and its two ends, so the same file added again is the same book, and an upload that broke
-   goes on with the missing parts.
+   goes on with the missing parts. A file on the web needs no device: the page gives its address (`Book.source_uri`), and
+   the object's Alarm reads the file into the same parts (`worker/src/fetch.ts`). A site that does not answer is asked
+   three times in all, a minute apart.
 2. `FinishUpload` puts it in the queue (`jobs`). The converter claims the book that has waited longest, reads its parts,
    and writes the converted files under a new revision (`files.ts`). Its lease ends ten minutes after its last call; the
    book then goes to the next claim, and after three claims without a result it is shown as failed.
@@ -15,8 +17,9 @@ and a converter on the VPS that asks it for work. The Worker checks every caller
    are there. From then on the shelf opens the new revision; the one before stays a day for a device that has it open.
 4. The object reads `find.json` into the table the search over all books uses.
 
-A failed book says why in the owner's words: not a PDF, locked with a password, pictures only, too large, or the
-converter gave up. The file stays, and can be converted again.
+A failed book says why in the owner's words: not a PDF, locked with a password, pictures only, too large, no file at its
+web address, or the converter gave up. The file stays, and can be converted again; one that never came can be asked for
+again.
 
 ## Storage
 
@@ -24,6 +27,7 @@ converter gave up. The file stays, and can be converted again.
 | --- | --- | --- |
 | `books` | A row a book: title, author, language, state, revision, sizes, times | yes |
 | `parts` | The parts of its own file, with their SHA-256 | yes |
+| `sources` | The web address a book's file comes from, and when it is asked next | yes |
 | `places` | The last place of each of the eight devices used last | yes |
 | `stretches` | Which letters of the book were read, as merged ranges | yes |
 | `marks` | Marks and notes, with the words they stand on | yes |
@@ -69,7 +73,7 @@ lists, and the content security policy allows no script or style but the page's 
 ## Chores
 
 The object's one Alarm takes a step at a time: a restore first, then the chores, then the backup and its copy. The chores
-read a new revision into the search, take a deleted book away for good after 30 days, and delete files nothing names any
+fetch the files that come from a web address, read a new revision into the search, take a deleted book away for good after 30 days, and delete files nothing names any
 more: converted ones at once, the owner's own file 35 days later, when no kept backup names it.
 
 A new object does not know whether it lost its data. Until it has looked for a backup in its bucket and, through Storage,
@@ -78,7 +82,8 @@ in Dropbox, every call answers `RESTORE_RUNNING`. A Storage that says nothing fo
 ## Limits
 
 `worker/src/limits.ts` has them all. The ones an owner may meet: 512 MB a file, 1000 books, 2000 marks a book, 500 matches
-counted a book, 100 characters a search.
+counted a book, 100 characters a search. A file from a web address has 12 minutes to come, for the platform ends an Alarm
+after 15.
 
 ## The page
 

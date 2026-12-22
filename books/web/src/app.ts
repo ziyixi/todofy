@@ -13,6 +13,7 @@ import { Outbox } from './reading.ts';
 import { openBook, type OpenBook } from './reader/open.ts';
 import { SearchPage, type Found } from './search.ts';
 import { SettingsPage } from './settings.ts';
+import { addMenu } from './shelf/add.ts';
 import { idOf, lastPlace, Library, readable } from './shelf/library.ts';
 import { ShelfPage } from './shelf/page.ts';
 import { forgetFiles, openText, type Text } from './text.ts';
@@ -87,7 +88,7 @@ export class App {
       library,
       outbox,
       (id) => this.go(`book/${id}`),
-      () => this.file.click(),
+      (anchor) => this.offer(anchor),
     );
     this.search = new SearchPage(library, (found) => this.follow(found));
     this.settings = new SettingsPage(library);
@@ -103,6 +104,12 @@ export class App {
 
   async start(): Promise<void> {
     const brand = el('span', { class: 'pc-switcher' });
+    const label = el('span', { class: 'add' }, sign('add'), el('span', {}, '添加书'));
+    const adding = kitButton(label, () => this.offer(adding), {
+      kind: 'primary',
+      'aria-label': '添加书',
+      'aria-haspopup': 'menu',
+    });
     this.desk.append(
       el(
         'header',
@@ -115,10 +122,7 @@ export class App {
           el(
             'div',
             { class: 'pc-appbar-end' },
-            kitButton(el('span', { class: 'add' }, sign('add'), el('span', {}, '添加书')), () => this.file.click(), {
-              kind: 'primary',
-              'aria-label': '添加书',
-            }),
+            adding,
             kitButton(sign('sliders'), () => this.go('settings'), { kind: 'quiet', 'aria-label': '设置' }),
           ),
         ),
@@ -361,6 +365,10 @@ export class App {
       await this.library.loadDays();
     };
     void fresh().catch(() => undefined);
+  }
+
+  private offer(anchor: HTMLElement): void {
+    addMenu(this.library, anchor, () => this.file.click());
   }
 
   /** Takes files to the shelf, one after the other. */

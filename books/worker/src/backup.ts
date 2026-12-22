@@ -11,6 +11,7 @@ import { storeHost, type StoreHost } from '@ziyixi/backup-kit/store';
 import { Book_State as State } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { step } from '@ziyixi/tracing';
 import { ScheduledJob } from '@ziyixi/worker-jobs';
+import { fileless } from './fetch.ts';
 import { partKey } from './files.ts';
 import { JOBS } from './jobs.ts';
 import { DERIVED_TABLES, SCHEMA_VERSION, Store } from './store.ts';
@@ -47,7 +48,7 @@ const restore = sqlRestore(job, {
   finish: (sql, _state, now) => {
     const store = new Store(sql);
     for (const book of store.books())
-      if (book.state !== State.UPLOADING) store.enqueue({ ...book, revision: 0, indexed: 0 }, now);
+      if (book.state !== State.UPLOADING && !fileless(book)) store.enqueue({ ...book, revision: 0, indexed: 0 }, now);
   },
 });
 

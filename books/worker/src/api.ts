@@ -13,6 +13,7 @@ import {
 import {
   Book_Failure as Failure,
   Book_State as State,
+  type Book,
   type Place,
   type Shelf,
 } from '@ziyixi/proto/books/ui/v1/library_pb';
@@ -25,6 +26,8 @@ import { EmptySchema } from '@ziyixi/proto/protobuf/wkt';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { arranged, rearranged, type Item } from './arrangement.ts';
+import { addressOf, fileless, order } from './fetch.ts';
+import { originalsPrefix } from './files.ts';
 import {
   AGE_SECONDS_MAX,
   BLOCK_MAX,
@@ -123,10 +126,24 @@ function newBook(id: string, title: string, author: string, sizeBytes: number, n
   };
 }
 
+/** The web address a new book's file comes from, or null for one the page sends, whose size is then checked. */
+function sentAddress({ sourceUri, sizeBytes }: Book): string | null {
+  if (sourceUri === '') {
+    if (sizeBytes < 1 || sizeBytes > FILE_MAX_BYTES) throw booksError('FILE_TOO_LARGE');
+    return null;
+  }
+  const address = addressOf(sourceUri);
+  if (address === null) throw booksError('ADDRESS_REFUSED');
+  if (sizeBytes !== 0) bad('the size of a file from an address is not known yet');
+  return address;
+}
+
 /** A part of a file still on its way: how long it must be, and the SHA-256 of the one that is here. */
 export function expectedPart(store: Store, id: string, part: number): { bytes: number; sha256: string } | null {
   const book = store.book(id);
   if (book === undefined || book.deleted_at !== null || book.state !== State.UPLOADING) return null;
+  // The shelf fetches this one itself.
+  if (store.source(id) !== undefined) return null;
   const bytes = Math.min(PART_BYTES, book.size_bytes - part * PART_BYTES);
   return bytes > 0 ? { bytes, sha256: store.parts(id).find((kept) => kept.part === part)?.sha256 ?? '' } : null;
 }
@@ -167,24 +184,29 @@ const shelfHandlers: Pick<
     );
   },
 
-  createBook({ book, bookId }, { env, now }) {
+  async createBook({ book, bookId }, { env, now }) {
     if (book === undefined || !ID.test(bookId)) bad('book or book_id is not valid');
-    if (book.sizeBytes < 1 || book.sizeBytes > FILE_MAX_BYTES) throw booksError('FILE_TOO_LARGE');
+    const address = sentAddress(book);
     const title = text(book.title.trim(), TITLE_MAX, 'title', true);
     const author = text(book.author.trim(), TITLE_MAX, 'author');
     const { store } = env;
-    return Promise.resolve(
-      env.transact(() => {
-        const known = store.book(bookId);
-        if (known !== undefined && known.size_bytes !== book.sizeBytes) bad('the book_id is another file’s');
-        if (known === undefined && store.books().length >= BOOKS_MAX) throw booksError('SHELF_FULL');
-        // The same file again: the book as it is, and back on the shelf if it was deleted.
-        const row =
-          known === undefined ? newBook(bookId, title, author, book.sizeBytes, now) : { ...known, deleted_at: null };
-        store.putBook(row);
-        return oneBook(store, row);
-      }),
-    );
+    const answer = env.transact(() => {
+      const known = store.book(bookId);
+      const from = store.source(bookId)?.uri ?? null;
+      if (known !== undefined && (from !== address || (from === null && known.size_bytes !== book.sizeBytes)))
+        bad('the book_id is another file’s');
+      if (known === undefined && store.books().length >= BOOKS_MAX) throw booksError('SHELF_FULL');
+      // The same file again: the book as it is, and back on the shelf if it was deleted.
+      const row =
+        known === undefined ? newBook(bookId, title, author, book.sizeBytes, now) : { ...known, deleted_at: null };
+      store.putBook(row);
+      // The parts of a book that was here once wait to be deleted: they are this one's now.
+      if (known === undefined) store.dropLeftover(originalsPrefix(bookId));
+      if (address !== null && (known === undefined || fileless(known))) order(store, row, address, now);
+      return oneBook(store, store.book(bookId) ?? row);
+    });
+    await env.arm();
+    return answer;
   },
 
   async finishUpload(request, { env, now }) {
@@ -193,7 +215,7 @@ const shelfHandlers: Pick<
       const book = bookOf(store, request.name);
       if (book.state === State.UPLOADING) {
         const here = store.parts(book.id).reduce((sum, { bytes }) => sum + bytes, 0);
-        if (here !== book.size_bytes) throw booksError('PARTS_MISSING');
+        if (here !== book.size_bytes || store.source(book.id) !== undefined) throw booksError('PARTS_MISSING');
         store.enqueue(book, now);
       }
       return oneBook(store, store.book(book.id) ?? book);
@@ -228,27 +250,29 @@ const shelfHandlers: Pick<
     return answer;
   },
 
-  undeleteBook(request, { env, now }) {
+  async undeleteBook(request, { env, now }) {
     const { store } = env;
-    return Promise.resolve(
-      env.transact(() => {
-        const row = { ...bookOf(store, request.name, { live: false }), deleted_at: null, updated_at: now };
-        store.putBook(row);
-        return oneBook(store, row);
-      }),
-    );
+    const answer = env.transact(() => {
+      const row = { ...bookOf(store, request.name, { live: false }), deleted_at: null, updated_at: now };
+      store.putBook(row);
+      return oneBook(store, row);
+    });
+    await env.arm();
+    return answer;
   },
 
-  convertBook(request, { env, now }) {
+  async convertBook(request, { env, now }) {
     const { store } = env;
-    return Promise.resolve(
-      env.transact(() => {
-        const book = bookOf(store, request.name);
-        if (book.state === State.UPLOADING) throw booksError('WRONG_STATE');
-        if (book.state === State.READY || book.state === State.FAILED) store.enqueue(book, now);
-        return oneBook(store, store.book(book.id) ?? book);
-      }),
-    );
+    const answer = env.transact(() => {
+      const book = bookOf(store, request.name);
+      if (book.state === State.UPLOADING) throw booksError('WRONG_STATE');
+      const from = store.source(book.id);
+      if (fileless(book) && from !== undefined) order(store, book, from.uri, now);
+      else if (book.state === State.READY || book.state === State.FAILED) store.enqueue(book, now);
+      return oneBook(store, store.book(book.id) ?? book);
+    });
+    await env.arm();
+    return answer;
   },
 };
 

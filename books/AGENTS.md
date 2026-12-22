@@ -16,8 +16,9 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Design: [`docs/design.md`
 - **The owner's file is the only thing that cannot be made again**, with the marks, notes and places. It lives in the
   backup bucket and in the second copy. Nothing deletes one before the owner deleted the book, 30 days passed, and no
   kept backup names it any more.
-- **The Worker calls nobody but Storage and Home's app list.** The converter asks for work with its own token; the Worker
-  holds only the token's SHA-256.
+- **The Worker calls nobody but Storage, Home's app list and the web address of a book's file.** An address and every
+  redirect of it pass one rule (`@ziyixi/worker-kit/public-url`): a public host, never one of the owner's own. No address
+  is ever in a log. The converter asks for work with its own token; the Worker holds only the token's SHA-256.
 - **The assistant reads and never writes** (`assistant/`): its binding lets `GET` through only. A tool there is one method
   of the API whose answer comes in pages; a new one also says in `assistant/guide.md` when to use it.
 - **The APIs are `books.ui.v1` and `books.convert.v1`**: change `proto/books/` first and run its lint, API lint and breaking

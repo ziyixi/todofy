@@ -73,7 +73,8 @@ service BooksUiService {
   }
 
   // Makes a place on the shelf for a file, which the page then sends in parts (AIP-133). Repeating it with the same
-  // `book_id` and size answers the book as it is, so a broken upload goes on with the parts that are missing.
+  // `book_id` and size answers the book as it is, so a broken upload goes on with the parts that are missing. With a
+  // `source_uri` in place of a size the shelf fetches the file itself; ADDRESS_REFUSED for one it does not ask.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc CreateBook(CreateBookRequest) returns (Book) {
@@ -123,7 +124,8 @@ service BooksUiService {
     };
   }
 
-  // Converts a book's file again (AIP-136): one that failed, or one an improved converter does better. The text that is
+  // Converts a book's file again (AIP-136): one that failed, or one an improved converter does better. A file that could
+  // not be fetched is asked for again. The text that is
   // there stays readable meanwhile, and marks keep their places.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
@@ -240,7 +242,7 @@ message ListBooksResponse {
 
 // Input of CreateBook.
 message CreateBookRequest {
-  // The book: its title and size.
+  // The book: its title, and its size or the address its file comes from.
   Book book = 1 [(google.api.field_behavior) = REQUIRED];
   // The `{book}` of its name, which the page makes once for each file.
   string book_id = 2 [(google.api.field_behavior) = REQUIRED];
