@@ -26,8 +26,8 @@ const (
 var ErrInvalid = errors.New("the engine answered something else")
 
 var (
-	statusFields   = []string{"version", "worker_healthy", "drain_state", "queued_count", "inflight_count", "unknown_count", "build_source_sha", "release_request_id"}
-	outcomeFields  = []string{"unknown_by_kind", "unknown_revision", "latest_delivery"}
+	statusFields  = []string{"version", "worker_healthy", "drain_state", "queued_count", "inflight_count", "unknown_count", "build_source_sha", "release_request_id"}
+	outcomeFields = []string{"unknown_by_kind", "unknown_revision", "latest_delivery"}
 	// outcomeKinds are in every answer; an engine that counts another kind names it alike.
 	outcomeKinds   = []string{"delivery", "interrupted_activities", "packets", "workflow_attempts"}
 	drainStates    = []string{"active", "draining", "frozen"}
