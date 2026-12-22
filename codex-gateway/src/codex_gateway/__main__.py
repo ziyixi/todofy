@@ -34,7 +34,8 @@ class Server(uvicorn.Server):
 
 
 def serve(app: FastAPI, executor: ModelExecutor) -> None:
-    server = Server(uvicorn.Config(app, host="0.0.0.0", port=8080, access_log=False), executor)
+    port = int(os.environ.get("CODEX_GATEWAY_PORT", "8080"))
+    server = Server(uvicorn.Config(app, host="0.0.0.0", port=port, access_log=False), executor)
     server.run()
     if not server.started:
         sys.exit(1)

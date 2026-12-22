@@ -82,8 +82,11 @@ the KV store is the example. How it runs is [below](#releasing-to-the-vps).
 - `goservice.Mux` answers `/healthz` with the program's own facts, and `goservice.Serve` listens and, when told to stop,
   finishes the requests under way.
 
-Python services keep their own code. They declare their dependencies the same way, and the same tests run them, since a
-test only starts a program and speaks to it.
+Python services keep their own code. They declare how they run and what they call the same way, and the same tests run
+them, since a test only starts a program and speaks to it. A Worker's requests to a `mockHost` come to the mock by
+themselves; a program is told where it is in `SERVICE_HOSTS`, and a small start-up file of the tests puts it in place.
+[The Codex gateway's](../codex-gateway/faults/gateway.py) also puts a stand-in in the place of Codex, a program the
+gateway runs, so that a test can let it hang, die or refuse.
 
 ## Calling another service
 
@@ -146,7 +149,7 @@ moment after it answered.
 | A proto service in `[[dependencies]]` | `mock('storage', StorageObjectsService).getObject` |
 | A route of a dependency that is not in its proto | `mockRoute('storage', 'PUT', '/v1/objects/:id')` |
 | A Worker's binding: D1, R2, another Worker's entrypoint | `binding('DB')`, `binding('SHELL')` |
-| A host on the internet a Worker asks by address | `mockHost('https://team.example.com', 'GET', '/keys')` |
+| A host on the internet a service asks by address | `mockHost('https://team.example.com', 'GET', '/keys')` |
 
 | Action | What the dependency does |
 | --- | --- |

@@ -261,6 +261,7 @@ test_suite(
         ":ruff_check_test",
         ":ruff_format_test",
         ":tests",
+        "//codex-gateway/faults:check",
         "//tools/container-release:build_identity_test",
     ],
 )
@@ -283,6 +284,7 @@ source_audit_files(
     ],
     deps = [
         "//codex-gateway/checks:source_audit_files",
+        "//codex-gateway/faults:source_audit_files",
         "//codex-gateway/src/codex_gateway:source_audit_files",
         "//codex-gateway/tests:source_audit_files",
     ],
@@ -298,6 +300,7 @@ filegroup(
     name = "python_lint_inputs",
     srcs = [
         "pyproject.toml",
+        "//codex-gateway/faults:python_sources",
         "//codex-gateway/src/codex_gateway:python_sources",
         "//codex-gateway/tests:python_sources",
     ],

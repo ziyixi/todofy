@@ -129,7 +129,11 @@ export interface ServiceTestContext {
   mock<D extends DescService>(id: string, service: D): MockService<D>;
   /** A route of the declared dependency `id` that no proto describes (binary bodies, third parties). */
   mockRoute(id: string, method: string, path: string): MockMethod<RawRequest, RawReply>;
-  /** A route of a host the Worker reaches by an address of its own (`https://…`, the login keys), before `start`. */
+  /**
+   * A route of a host the service reaches by an address of its own (`https://…`, the login keys), before `start`. A
+   * Worker's requests to it come here by themselves; a VPS program is told where with SERVICE_HOSTS, a JSON object of
+   * the host's address to the mock's.
+   */
   mockHost(origin: string, method: string, path: string): MockMethod<RawRequest, RawReply>;
   /** A Worker's binding by its name in wrangler.toml: D1, R2 and KV do the real thing until a test says otherwise. */
   binding(name: string): BindingMock;
@@ -289,7 +293,6 @@ class Bench {
       },
       mockRoute: (id, method, path) => this.#fake(id).route(method, path),
       mockHost: (origin, method, path) => {
-        this.#workerBindings();
         const fake = this.#hosts.get(origin) ?? new HttpFake(new URL(origin).host, this.#host);
         this.#hosts.set(origin, fake);
         return fake.route(method, path);
@@ -323,9 +326,11 @@ class Bench {
 
   #program(origins: Record<string, string>): Program {
     const launch = this.#launch;
+    const hosts = new Map([...this.#hosts].map(([origin, fake]) => [origin, fake.origin]));
     if (launch.kind === 'process') {
       const { binary } = launch.process;
-      return new ProcessService({ ...launch.process, binary: resolve(binary) }, origins);
+      const told = hosts.size > 0 ? { SERVICE_HOSTS: JSON.stringify(Object.fromEntries(hosts)) } : {};
+      return new ProcessService({ ...launch.process, binary: resolve(binary) }, { ...origins, ...told });
     }
     const Runner = launch.worker.self_hosted === true ? SelfHostedWorker : WorkerService;
     return new Runner({
@@ -333,7 +338,7 @@ class Bench {
       mocks: this.#workerBindings(),
       origins,
       standIns: this.#standIns,
-      hosts: new Map([...this.#hosts].map(([origin, fake]) => [origin, fake.origin])),
+      hosts,
     });
   }
 

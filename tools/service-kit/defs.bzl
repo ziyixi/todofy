@@ -34,7 +34,7 @@ _COMMON_ATTRS = {
     "_declaration": attr.label(default = Label("//tools/service-catalog:service_sections"), executable = True, cfg = "exec"),
 }
 
-def _service(ctx, launch, files):
+def _service(ctx, launch, files, program = None):
     out = ctx.actions.declare_file(ctx.label.name + ".json")
     ctx.actions.run(
         executable = ctx.executable._declaration,
@@ -51,6 +51,8 @@ def _service(ctx, launch, files):
         for info in protos
         for part in [info.transitive_sources, info.transitive_types, info.npm_sources]
     ]))
+    if program:
+        runfiles = runfiles.merge(program[DefaultInfo].default_runfiles)
     return [DefaultInfo(files = depset([out]), runfiles = runfiles), ServiceInfo(launch = out)]
 
 def _vps_service_impl(ctx):
@@ -65,7 +67,7 @@ def _vps_service_impl(ctx):
             "ports": ctx.attr.ports,
         },
     }
-    return _service(ctx, launch, [ctx.executable.binary])
+    return _service(ctx, launch, [ctx.executable.binary], ctx.attr.binary)
 
 _vps_service = rule(
     implementation = _vps_service_impl,
