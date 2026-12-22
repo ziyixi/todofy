@@ -141,6 +141,7 @@ _EDGAR_CLOSURES = frozenset(
         date(2025, 1, 9),  # national day of mourning
         date(2025, 12, 24),  # executive order
         date(2025, 12, 26),  # executive order
+        date(2026, 12, 24),  # executive order
     }
 )
 _NYSE_CLOSURES = frozenset(

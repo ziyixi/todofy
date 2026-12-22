@@ -55,7 +55,7 @@ HANDOFF, Actions run links or Worker version IDs.
    `Status: merged`; what still waits for the owner or a natural run becomes a new `Branch: none` follow-up. A slug
    is used once: an active file whose slug is already archived fails the check.
 4. **Abandon:** archive the file the same way with `Status: abandoned` and say why.
-5. **Close a follow-up:** archive it the same way once it is done; daily [doc upkeep](docs/doc-upkeep.md) runs
+5. **Close a follow-up:** archive it the same way once it is done; weekly [doc upkeep](docs/doc-upkeep.md) runs
    `python3 tools/handoff/handoff_reap.py --apply` to archive `Branch: none` follow-ups whose machine probe is satisfied
    while leaving `owner:` items untouched.
 

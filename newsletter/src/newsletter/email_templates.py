@@ -26,6 +26,7 @@ import markupsafe
 
 import newsletter.contracts as contracts
 import newsletter.diagnostics as diagnostics
+import newsletter.figures as figures
 
 MAX_TEMPLATE_BYTES = 64 * 1024
 MAX_TEMPLATE_OUTPUT_BYTES = 1024 * 1024
@@ -593,8 +594,64 @@ def _render(template: jinja2.Template, context: dict[str, Any]) -> str:
         _BUDGET.reset(token)
 
 
-def _fixture_context(*, full: bool) -> dict[str, Any]:
-    """Exercise the renderer contract with synthetic markers, not live data."""
+# One synthetic chart of every kind, so a template must know how to draw each.
+_FIXTURE_CHARTS = (
+    ("bar", ("VALIDATE_BAR_LOW", "-1"), ("VALIDATE_BAR_HIGH", "3")),
+    (
+        "line",
+        ("VALIDATE_LINE_FIRST", "1"),
+        ("VALIDATE_LINE_NEXT", "2"),
+        ("VALIDATE_LINE_LAST", "4"),
+    ),
+    ("share", ("VALIDATE_SHARE_MOST", "70"), ("VALIDATE_SHARE_REST", "30")),
+    ("share", ("VALIDATE_SHARE_WIDE", "95"), ("VALIDATE_SHARE_THIN", "5")),
+    ("steps", ("VALIDATE_WHO：VALIDATE_STEP → 新：VALIDATE_NEW_STEP", "")),
+)
+
+
+def _fixture_figure(kind: str, *points: tuple[str, str]) -> dict[str, Any]:
+    chart = {
+        "kind": kind,
+        "question": f"VALIDATE_{kind.upper()}_TITLE",
+        "metric": "",
+        "unit": "VALIDATE_FIGURE_UNIT",
+        "period": "",
+        "caption": f"VALIDATE_{kind.upper()}_NOTE",
+        "alt_text": f"VALIDATE_{kind.upper()}_ALT",
+        "points": [
+            {"label": label, **({"decimal_value": value} if value else {})}
+            for label, value in points
+        ],
+    }
+    link = {
+        "name": "VALIDATE_FIGURE_SITE",
+        "url": "https://example.org/template-fixture",
+    }
+    return {**figures.layout(chart), "sources": [link]}
+
+
+def _figure_markers() -> list[str]:
+    """Everything a figure says that its reader must find in the email."""
+    markers = ["VALIDATE_WHO", "VALIDATE_STEP", "VALIDATE_NEW_STEP"]
+    markers += ["VALIDATE_FIGURE_UNIT", "VALIDATE_FIGURE_SITE"]
+    for kind, *points in _FIXTURE_CHARTS:
+        markers += [f"VALIDATE_{kind.upper()}_{end}" for end in _FIGURE_TEXT]
+        if kind != "steps":
+            markers += [label for label, _ in points]
+    return markers
+
+
+_FIGURE_TEXT = ("TITLE", "NOTE")
+
+
+def _fixture_context(
+    *, full: bool, own_figures: bool = False
+) -> dict[str, Any]:
+    """Exercise the renderer contract with synthetic markers, not live data.
+
+    ``own_figures`` gives every story its own chart; the older layout has one
+    shared chart image instead.
+    """
     reference = {
         "number": 1,
         "citation": "fixture/source",
@@ -603,6 +660,24 @@ def _fixture_context(*, full: bool) -> dict[str, Any]:
         "published_at": "2026-01-01",
         "access_scope": "全文",
     }
+    section: dict[str, Any] = {
+        "kind": "world",
+        "label": "世界简报",
+        "group": "VALIDATE_GROUP",
+        "heading": "VALIDATE_HEADING",
+        "limitations": ["VALIDATE_LIMITATION"] if full else [],
+        "paragraphs": [
+            {"text": "VALIDATE_PARAGRAPH", "references": [reference]}
+        ],
+        "sources": [{"name": "VALIDATE_SITE", "url": reference["url"]}],
+        "figure": None,
+    }
+    sections = [section]
+    if full and own_figures:
+        sections += [
+            {**section, "group": "", "figure": _fixture_figure(*chart)}
+            for chart in _FIXTURE_CHARTS
+        ]
     return {
         "draft": {
             "subject": "VALIDATE_SUBJECT",
@@ -610,17 +685,7 @@ def _fixture_context(*, full: bool) -> dict[str, Any]:
             "introduction": "VALIDATE_INTRODUCTION",
             "limitations": [],
         },
-        "sections": [
-            {
-                "kind": "world",
-                "label": "世界简报",
-                "heading": "VALIDATE_HEADING",
-                "limitations": ["VALIDATE_LIMITATION"] if full else [],
-                "paragraphs": [
-                    {"text": "VALIDATE_PARAGRAPH", "references": [reference]}
-                ],
-            }
-        ],
+        "sections": sections,
         "references": [reference],
         "chart": {
             "kind": "bar",
@@ -648,7 +713,7 @@ def _fixture_context(*, full: bool) -> dict[str, Any]:
                 },
             ],
         }
-        if full
+        if full and not own_figures
         else None,
         "chart_cid": "cid:newsletter-chart",
         "reading": {
@@ -676,6 +741,24 @@ def _fixture_context(*, full: bool) -> dict[str, Any]:
                     "detail": "VALIDATE_PERSONAL_DETAIL",
                 }
             ],
+            "rows": [
+                {
+                    "lead": "VALIDATE_LEAD",
+                    "title": "VALIDATE_PERSONAL_ITEM",
+                    "chips": [],
+                    "detail": "VALIDATE_PERSONAL_DETAIL",
+                },
+                {
+                    "lead": "",
+                    "title": "",
+                    "chips": [
+                        {"text": "VALIDATE_CHIP", "open": False},
+                        {"text": "VALIDATE_OPEN_CHIP", "open": True},
+                    ],
+                    "detail": "",
+                },
+            ],
+            "legend": "VALIDATE_LEGEND",
         }
         if full
         else None,
@@ -683,61 +766,82 @@ def _fixture_context(*, full: bool) -> dict[str, Any]:
     }
 
 
+_PERSONAL_MARKERS = (
+    "VALIDATE_PERSONAL_TITLE",
+    "VALIDATE_PERSONAL_SUMMARY",
+    "VALIDATE_PERSONAL_ITEM",
+    "VALIDATE_PERSONAL_DETAIL",
+)
+
+
+def _required_markers(*, full: bool, own_figures: bool) -> list[str]:
+    """What a reader must find, in the layout this template is written for."""
+    required = ["VALIDATE_TITLE", "VALIDATE_HEADING", "VALIDATE_PARAGRAPH"]
+    required += (
+        ["VALIDATE_GROUP", "VALIDATE_SITE"]
+        if own_figures
+        else ["VALIDATE_INTRODUCTION", "VALIDATE_SOURCE"]
+    )
+    if not full:
+        return required
+    required += [
+        "VALIDATE_LIMITATION",
+        "VALIDATE_READING",
+        *_PERSONAL_MARKERS,
+        "VALIDATE_TOKEN_FOOTER",
+    ]
+    if own_figures:
+        return [
+            *required,
+            *_figure_markers(),
+            "VALIDATE_LEAD",
+            "VALIDATE_CHIP",
+            "VALIDATE_OPEN_CHIP",
+            "VALIDATE_LEGEND",
+        ]
+    return [
+        *required,
+        "VALIDATE_CHART_QUESTION",
+        "VALIDATE_CHART_CAPTION",
+        "VALIDATE_CHART_METADATA",
+        "VALIDATE_CHART_SOURCE",
+        "VALIDATE_POINT",
+        "VALIDATE_MISSING_REASON",
+        "VALIDATE_CHART_LIMITATION",
+    ]
+
+
+def _draws_own_figures(source: str) -> bool:
+    """Whether a template draws each story's chart, not one shared image."""
+    names = meta.find_undeclared_variables(_environment().parse(source))
+    return "chart" not in names
+
+
 @functools.lru_cache(maxsize=16)
 def validate_template(source: str) -> None:
     """Compile and exercise required and optional layout branches offline."""
     template = _compile(source)
+    own_figures = _draws_own_figures(source)
     for full in (False, True):
-        context = _fixture_context(full=full)
+        context = _fixture_context(full=full, own_figures=own_figures)
         html = _render(template, context)
         parsed = _EmailHTML(
             frozenset(reference["url"] for reference in context["references"])
         )
         parsed.feed(html)
         visible = "".join(parsed.visible)
-        required = [
-            "VALIDATE_TITLE",
-            "VALIDATE_INTRODUCTION",
-            "VALIDATE_HEADING",
-            "VALIDATE_PARAGRAPH",
-            "VALIDATE_SOURCE",
-        ]
-        if full:
-            required += [
-                "VALIDATE_LIMITATION",
-                "VALIDATE_CHART_QUESTION",
-                "VALIDATE_CHART_CAPTION",
-                "VALIDATE_CHART_METADATA",
-                "VALIDATE_CHART_SOURCE",
-                "VALIDATE_POINT",
-                "VALIDATE_MISSING_REASON",
-                "VALIDATE_CHART_LIMITATION",
-                "VALIDATE_READING",
-                "VALIDATE_PERSONAL_TITLE",
-                "VALIDATE_PERSONAL_SUMMARY",
-                "VALIDATE_PERSONAL_ITEM",
-                "VALIDATE_PERSONAL_DETAIL",
-                "VALIDATE_TOKEN_FOOTER",
-            ]
-            if (
-                'src="cid:newsletter-chart"' not in html
-                and "src='cid:newsletter-chart'" not in html
-            ):
-                raise TemplateValidationError(
-                    "Email template must retain the frozen chart image"
-                )
+        required = _required_markers(full=full, own_figures=own_figures)
         if any(marker not in visible for marker in required):
             raise TemplateValidationError(
                 "Email template omits required edition content"
             )
-        if full and (
-            visible.index("VALIDATE_PERSONAL_TITLE")
-            < visible.index("VALIDATE_READING")
-            or visible.index("VALIDATE_TOKEN_FOOTER")
-            < visible.index("VALIDATE_PERSONAL_DETAIL")
+        if full and visible.index("VALIDATE_TOKEN_FOOTER") < max(
+            visible.rindex(marker)
+            for marker in required
+            if marker != "VALIDATE_TOKEN_FOOTER"
         ):
             raise TemplateValidationError(
-                "Email template must keep personal events and usage last"
+                "Email template must keep the usage footer last"
             )
 
 

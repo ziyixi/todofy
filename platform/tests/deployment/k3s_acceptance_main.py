@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import IO
 
 ROOT = Path(__file__).absolute().parents[2]
-# This digest pins the isolated test fixture, independently of the VPS installer.
-IMAGE_DIGEST = "sha256:ca7f37d993d82ef0dcdcfecb2e0e2618ea541dbaffc620c8cedebe01a82acd0d"
+# This digest pins the isolated test fixture; it moves with the K3s version in versions.json.
+IMAGE_DIGEST = "sha256:df13d70f3ae9f8b4fc60516ef6c78d6f7da7367e41016611ed9a7f2e9b804f9a"
 
 
 def docker(
