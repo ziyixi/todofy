@@ -440,6 +440,28 @@ describe('a shed over another override', () => {
     expect(await undone(home, first.run_id)).toBe(T + 2 * MIN);
     expect(await undone(home, longer.run_id)).toBeNull();
   });
+
+  it('keeps the shed in effect when the call for a longer one fails', async () => {
+    const { h: flows, home } = await start();
+    const first = shed(T + 5 * HOUR);
+    await home.probeRecord([first]);
+    await home.probeAlarm(T);
+    const before = await home.probeDoc('guard_override:mail-hero');
+    await flows.callsOf('mail-hero', 'setGuard');
+    await flows.answer('mail-hero', 'setGuard', { throw: 'unavailable' });
+    await home.probeRecord([shed(T + 8 * HOUR, { at: T + MIN })]);
+    await home.probeAlarm(T + MIN);
+    expect((await runs(home))[1]).toMatchObject({ state: 'failed', next_at: null });
+    // The first one is still a change in effect, and the next tick asks the app for it again, never for normal.
+    expect(await home.probeDoc('guard_override:mail-hero')).toEqual(before);
+    expect(await undone(home, first.run_id)).toBeNull();
+    await flows.callsOf('mail-hero', 'setGuard');
+    await flows.answer('mail-hero', 'setGuard', undefined);
+    await flows.tick(T + 30 * MIN);
+    expect(await flows.callsOf('mail-hero', 'setGuard')).toEqual([
+      [{ level: 'shed', reason: 'owner_shed', until: new Date(T + 5 * HOUR).toISOString() }],
+    ]);
+  });
 });
 
 describe('an interrupted shed', () => {

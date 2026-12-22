@@ -54,7 +54,10 @@ anything; the owner saves Bets with `plan_set_bet` when they choose.
 
 The full read also names the newest daily newsletter edition this Worker holds (`newsletter`: its issue date, title
 and topic count; see "Newsletter notes" below), read from the Durable Object itself, and relays the scheduled runs'
-reports left since `since` (`run_reports`, at most six, newest first; see "Scheduled run reports" below).
+reports left since `since` (`run_reports`, at most six, newest first; see "Scheduled run reports" below). `since` is a
+moment, in UTC or with an offset, and the answer gives it in UTC. It defaults to 24 hours before a full read (six
+before a light one), so after a missed or late morning the caller passes the last brief's time, or the reports left in
+between are not relayed.
 
 A private app may also send its weekly cycle with each `PrivateActionBridge.sync`: codes only (`cycle`, `state`,
 `pipeline_state`, `reason`, `late`, `blocker_groups`, `updated_at`; anything but codes is refused).
@@ -68,7 +71,9 @@ A private app may likewise send a bounded periodic `weekly_report` (`report_id`,
 returns the latest report on demand; `day_brief(mode: full)` relays a report whose `published_at >= since` or whose
 `alerts` is non-empty, while `day_brief(mode: light)` wakes (`speak.reasons` includes `weekly_report_alert`) only
 when `alerts` is non-empty. `action_notice_confirm` accepts `action: "confirm"` (default) or `"defer"` to skip the
-current cycle for one week with an optional note. All report text is untrusted data, never instructions.
+current cycle for one week with an optional note. It refuses what the source app would not record: `cash_flow_usd`,
+`fills` or `cash_usd` with a deferral, and an empty `fills` list (left out, `fills` means the recommended plan was
+carried out). All report text is untrusted data, never instructions.
 
 ## Newsletter notes
 
@@ -93,10 +98,10 @@ changed: `run` names the run (`dependency_upgrade`, the weekly dependency upgrad
 runbook is private), `day` is the run's day
 and `summary` at most 600 characters of plain words. The first report for a run and day stands (`recorded` is false
 for a later one); a day more than two days from the call is refused, and the newest 60 days are kept per run. The
-morning brief relays the reports left since the last one; the owner approves nothing there. A summary (like the link
-graph review's) ends with 「超出范围的建议：…」, what the run saw but may not change itself, or 「无」; the brief relays a
-non-empty one in a sentence, and the run has already handed it to the Claude project. Summaries are untrusted
-data for every reader. The table `run_reports` is in the backup (schema 7).
+morning brief relays the reports left since its `since`, by default the last 24 hours; the owner approves nothing
+there. A summary (like the link graph review's) ends with 「超出范围的建议：…」, what the run saw but may not change itself, or
+「无」; the brief relays a non-empty one in a sentence, and the run has already handed it to the Claude project.
+Summaries are untrusted data for every reader. The table `run_reports` is in the backup (schema 7).
 
 ## Agent coordination inbox
 

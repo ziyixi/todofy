@@ -625,4 +625,30 @@ describe('the view', () => {
       },
     ]);
   });
+
+  it('shows a private workflow overdue only by a receipt written after its bound, unknown while an older one stands', () => {
+    const wfId = 'abcdef0123456789';
+    const state = (released: string) => {
+      const units = parseReleases({
+        format: 'deploy-state-v1',
+        units: {
+          private: {
+            kind: 'private',
+            source: sha(1),
+            // The lane's last run, which released nothing: no receipt of its own.
+            verified_at: '2026-12-15T11:30:00Z',
+            private_units: {
+              '0123456789abcdef': { source: sha(1), verified_at: released, action: 'released', reason: 'changed' },
+            },
+            private_workflows: { [wfId]: { conclusion: 'success', at: '2026-12-10T00:00:00Z' } },
+          },
+        },
+      });
+      return releasesView(ledger({ units }), null, NOW, {
+        privateWorkflows: [{ id: wfId, name: 'private_demo_cleanup', overdue_hours: 48 }],
+      }).private_workflows?.map((row) => row.state);
+    };
+    expect(state('2026-12-11T00:00:00Z')).toEqual(['unknown']);
+    expect(state('2026-12-14T00:00:00Z')).toEqual(['overdue']);
+  });
 });

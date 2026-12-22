@@ -369,6 +369,19 @@ function parsePrivateWorkflows(raw: unknown): Record<string, LedgerPrivateWorkfl
   return Object.keys(kept).length === 0 ? undefined : kept;
 }
 
+/**
+ * The latest time the newest private receipt, which `private_units` and `private_workflows` come from, is known to have
+ * been written at or after: the newest release and run it names; null when it names none. Not the unit's `verified_at`,
+ * which is the last lane run's, also one that released nothing and wrote no receipt.
+ */
+export function privateObservedAt(unit: LedgerUnit | undefined): number | null {
+  const times = [
+    ...Object.values(unit?.private_units ?? {}).map((row) => row.verified_at),
+    ...Object.values(unit?.private_workflows ?? {}).map((row) => row.at),
+  ].filter((at) => at !== null);
+  return times.length === 0 ? null : Math.max(...times);
+}
+
 /** A unit's record (tools/deploy-state state.py `release`), or null. */
 function unit(value: unknown): LedgerUnit | null {
   const row = record(value);
