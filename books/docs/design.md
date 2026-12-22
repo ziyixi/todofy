@@ -44,8 +44,10 @@ without a word in it ends as pictures only.
 | The Router, the model or the binding is away | Goes back to the queue for ten minutes and loses no try; `conversion_stuck` reports it after two hours |
 | The month's budget for `books` is spent (`model-router/settings/budget.json`) | Fails and says so; converted again next month, it goes on where it stopped |
 
-A page costs about 0.1 cent and a book of 300 pages about 0.30 US dollars. The settings page says what was spent, from the
-table `readings`. A book with a text of its own asks no model.
+A page costs about 0.08 cent, a book of 300 pages about 0.25 US dollars, and such a book takes four to five minutes
+(measured on December 22, 2026 with gpt-6-luna: 281 English pages with formulas for 0.21 dollars, 132 pages of vertical
+Chinese for 0.11). In 1,000 words of the English book, compared with its true text, none was wrong. The settings page
+says what was spent, from the table `readings`. A book with a text of its own asks no model.
 
 ## Storage
 

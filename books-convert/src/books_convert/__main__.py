@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -25,25 +26,36 @@ from books_convert.turn import turn
 
 POLL_SECONDS = wait(30)
 AWAY_SECONDS = wait(60)
-# The loop beats at least once a minute, also while it converts; a call sent again and again may take six.
-SILENT_SECONDS = 600
+# The loop beats at least once a minute, also while it converts, and before every call; one call and the pause after it
+# take less than three (shelf.py). After more than this it hangs, and the cluster starts the program again.
+SILENT_SECONDS = 240
 # The image names the commit it was built from here (tools/bazel/images/image_identity.py).
 BUILD_INFO = Path("/opt/books-convert/build-info.json")
 
 
 class Pulse:
-    """When the loop last did something."""
+    """When the loop last did something. It is made in the loop's thread."""
 
     def __init__(self) -> None:
-        self._at = time.monotonic()
+        self._at, self._loop, self._told = time.monotonic(), threading.get_ident(), False
 
     def beat(self) -> None:
         """The loop is alive."""
         self._at = time.monotonic()
 
     def alive(self) -> bool:
-        """Whether it was within SILENT_SECONDS."""
-        return time.monotonic() - self._at < SILENT_SECONDS
+        """Whether it was within SILENT_SECONDS. The first time it was not, the log and the traces learn where."""
+        alive = time.monotonic() - self._at < SILENT_SECONDS
+        if not alive and not self._told:
+            self._told = True
+            places = [
+                f"{Path(at.filename).stem}.{at.name}"
+                for at in traceback.extract_stack(sys._current_frames()[self._loop])
+            ]
+            log({"event": "hangs", "at": places})
+            with step(f"hangs.{places[-1]}".lower()):
+                pass
+        return alive
 
 
 def log(line: dict[str, object]) -> None:
@@ -126,7 +138,7 @@ def run() -> int:
         signal.signal(name, lambda *_: stop.set())
     server = health_server(pulse, int(os.environ.get("PORT", "8080")))
     stop_traces = start("books-convert")
-    with contextlib.closing(Shelf(os.environ["BOOKS_ORIGIN"], tokens)) as shelf:
+    with contextlib.closing(Shelf(os.environ["BOOKS_ORIGIN"], tokens, beat=pulse.beat)) as shelf:
         serve(shelf, stop, pulse)
     stop_traces()
     server.shutdown()
