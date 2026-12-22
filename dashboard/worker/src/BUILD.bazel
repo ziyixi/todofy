@@ -155,6 +155,16 @@ copied_source_files(
     visibility = ["//visibility:public"],
 )
 
+# The other files here that the catalog's generators write, for //tools/new-app:new_app_test.
+filegroup(
+    name = "generated_reports",
+    srcs = [
+        ":capability-report.ts",
+        ":drift-desired.json",
+    ],
+    visibility = ["//tools/new-app:__pkg__"],
+)
+
 ts_source_library(
     name = "account-inventory_json",
     srcs = [":account-inventory.json"],

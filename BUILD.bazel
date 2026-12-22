@@ -79,7 +79,10 @@ filegroup(
 filegroup(
     name = "rebuild_doc",
     srcs = ["docs/rebuild.md"],
-    visibility = ["//tools/service-catalog/tests:__pkg__"],
+    visibility = [
+        "//tools/new-app:__pkg__",
+        "//tools/service-catalog/tests:__pkg__",
+    ],
 )
 
 alias(
@@ -195,7 +198,20 @@ filegroup(
         "docs/ci-cd.md",
         "docs/service-catalog.md",
     ],
-    visibility = ["//tools/service-catalog/tests:__pkg__"],
+    visibility = [
+        "//tools/new-app:__pkg__",
+        "//tools/service-catalog/tests:__pkg__",
+    ],
+)
+
+# This directory's lists of every app (tools/service-catalog/catalog.py REGISTRATION_FILES).
+filegroup(
+    name = "registration_files",
+    srcs = [
+        "BUILD.bazel",
+        "pnpm-workspace.yaml",
+    ],
+    visibility = ["//tools/new-app:__pkg__"],
 )
 
 _prettier.prettier_binary(

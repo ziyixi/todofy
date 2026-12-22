@@ -3,6 +3,18 @@ load("//tools/bazel/python:tests.bzl", "unittest_test")
 
 package(default_visibility = ["//visibility:public"])
 
+# The files outside //tools:repository_test_data that hold a generated region or that the generators read.
+filegroup(
+    name = "catalog_regions",
+    srcs = [
+        "//fleet/web/src:catalog_region",
+        "//fleet/worker/src:catalog_region",
+        "//packages/ui-shell/src:lib",
+        "//storage/worker/src:drill_exclusions",
+    ],
+    visibility = ["//tools/new-app:__pkg__"],
+)
+
 unittest_test(
     name = "test_catalog",
     srcs = ["test_catalog.py"],
