@@ -1,17 +1,19 @@
 """Inputs of the clean-host drill (README.md), made without root: synthetic credentials, synthetic off-site backups and
 the image references the drill's bundle is rendered with.
 
-`bazel run //tools/vps-bootstrap/drill:prepare_drill -- --work DIR --newsletter-layout DIR --platform-layout DIR`
-writes into the new, empty DIR:
+`bazel run //tools/vps-bootstrap/drill:prepare_drill -- --work DIR --layout SERVICE=DIR ...` writes into the new, empty
+work DIR:
 
 - credentials.json (0600): the installer's private input with random synthetic values. Every token is new, nothing is
   a production value, and every outbound address is a reserved `.invalid` name but the Router's: the node address,
   where clean_host.py serves its stand-in (fake_router.py).
 - storage/: what Storage's `vps-copies` namespace would hold, written by the platform program's own backup job: an older
   complete backup with other rows, the expected backup, and a newer one without its manifest (incomplete).
-- storage.key (0600): the Storage key derived from the synthetic Fleet key, which the fake Storage requires.
+- storage.key and kv-storage.key (0600): the Storage keys of the backup job and of the KV store, derived from the
+  synthetic Fleet key, which the fake Storage requires.
 - expected.json: the expected backup's time and its drill table's row count and digest.
-- images.json: each image's reference, its repository from the cloud profile and its OCI layout's manifest digest.
+- images.json: the reference of each service's image, from the repository its release file names and its OCI layout's
+  manifest digest.
 
 It prints one JSON line and logs no value.
 """
@@ -40,6 +42,8 @@ from jobkit import storage_key  # noqa: E402
 # The program of the platform's image (//platform/go/cmd/platform), relative to where Bazel starts this.
 PLATFORM_PROGRAM = Path(os.environ.get("PLATFORM_PROGRAM", "platform")).absolute()
 STORAGE_INFO = "todofy storage vps-backup v1"
+# The KV store's own (kv-store/go/sync/sync.go).
+KV_STORAGE_INFO = "todofy storage kv-backup v1"
 MANIFEST = "/manifest.json"
 EXPECTED_ROWS = 240
 INVALID = ".invalid"
@@ -146,7 +150,7 @@ def back_up(storage: fake_storage.Storage, report_key: str, origin: str, sources
 
 def backups(work: Path, storage: fake_storage.Storage, report_key: str) -> dict:
     """Three backups in Storage's layout: an older complete one, the expected one, a newer incomplete one."""
-    server = fake_storage.serve(storage, 0)
+    server = fake_storage.serve(storage)
     origin = "http://127.0.0.1:" + str(server.server_address[1])
     seeds = {name: secrets.token_bytes(16) for name in ("older", "expected", "incomplete")}
     written = {}
@@ -170,15 +174,14 @@ def backups(work: Path, storage: fake_storage.Storage, report_key: str) -> dict:
     }
 
 
-def images(newsletter: Path, platform_layout: Path, root: Path = ROOT) -> dict:
-    """Each image as the bundle names it: the cloud profile's repository, pinned by its layout's manifest digest."""
-    sys.path.insert(0, str(root / "tools/cloud-config"))
-    from cloud_profile import image_repository, load_profile
-
-    profile = load_profile(root)
+def images(layouts: dict[str, Path], root: Path = ROOT) -> dict:
+    """Each service's image as a release names it: the repository its release file has, pinned by its layout's manifest
+    digest."""
     result = {}
-    for service, layout in (("newsletter", newsletter), ("platform", platform_layout)):
-        repository = image_repository(profile, service)
+    for service, layout in layouts.items():
+        declared = (root / "platform/k3s" / service / "release.properties").read_text().splitlines()
+        (image,) = [line.removeprefix("image=") for line in declared if line.startswith("image=")]
+        repository = image.split("@", 1)[0]
         result[service] = {
             "reference": f"{repository}@{layout_digest(layout)}",
             "repository": repository,
@@ -187,7 +190,7 @@ def images(newsletter: Path, platform_layout: Path, root: Path = ROOT) -> dict:
     return result
 
 
-def prepare(work: Path, newsletter: Path, platform_layout: Path, root: Path = ROOT) -> dict:
+def prepare(work: Path, layouts: dict[str, Path], root: Path = ROOT) -> dict:
     work.mkdir(parents=True, exist_ok=True)
     if any(work.iterdir()):
         raise ValueError("work_not_empty")
@@ -195,23 +198,30 @@ def prepare(work: Path, newsletter: Path, platform_layout: Path, root: Path = RO
     private_write(work / "credentials.json", json.dumps(private, indent=2) + "\n")
     key = storage_key(private["fleet_key"], STORAGE_INFO)
     private_write(work / "storage.key", key)
-    (work / "storage").mkdir()
+    private_write(work / "kv-storage.key", storage_key(private["fleet_key"], KV_STORAGE_INFO))
+    for namespace in ("storage", "kv-storage"):
+        (work / namespace).mkdir()
     expected = backups(work, fake_storage.Storage(work / "storage", key), private["fleet_key"])
     (work / "expected.json").write_text(json.dumps(expected, indent=2) + "\n")
-    (work / "images.json").write_text(json.dumps(images(newsletter, platform_layout, root), indent=2) + "\n")
+    (work / "images.json").write_text(json.dumps(images(layouts, root), indent=2) + "\n")
     return expected
+
+
+def named(value: str) -> tuple[str, Path]:
+    service, _, directory = value.partition("=")
+    return service, Path(directory)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", type=Path, required=True)
-    parser.add_argument("--newsletter-layout", type=Path, required=True)
-    parser.add_argument("--platform-layout", type=Path, required=True)
+    parser.add_argument("--layout", type=named, action="append", required=True, metavar="SERVICE=DIR")
     args = parser.parse_args()
-    for path in (args.work, args.newsletter_layout, args.platform_layout):
+    layouts = dict(args.layout)
+    for path in (args.work, *layouts.values()):
         if not path.is_absolute():
             raise SystemExit("paths must be absolute (bazel run changes the working directory)")
-    expected = prepare(args.work, args.newsletter_layout, args.platform_layout)
+    expected = prepare(args.work, layouts)
     print(
         json.dumps(
             {"event": "clean_host_drill", "phase": "prepared", "backup": expected["backup"], "rows": expected["rows"]}

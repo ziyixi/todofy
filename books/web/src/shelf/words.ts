@@ -7,18 +7,25 @@ const FAILURES: Readonly<Record<Failure, string>> = {
   [Failure.UNSPECIFIED]: '没有转成',
   [Failure.NOT_A_PDF]: '这个文件不是 PDF，或者坏了',
   [Failure.LOCKED]: 'PDF 有密码，打不开',
-  [Failure.PICTURES_ONLY]: '每一页都是图片，里面没有文字',
-  [Failure.TOO_LARGE]: '页数太多，转不了',
+  [Failure.PICTURES_ONLY]: '每一页都是图片，没有认出文字',
+  [Failure.TOO_LARGE]: '太大了，转不了',
   [Failure.CONVERTER]: '试了三次都没有转成',
+  [Failure.NOT_FETCHED]: '这个网址没有给出文件',
+  [Failure.READING_LIMIT]: '这个月认字的额度用完了，下个月再转，认过的页不会重认',
 };
 
-export const failureWords = (book: Book): string => FAILURES[book.failure] ?? '没有转成';
+export const failureWords = (book: Book): string =>
+  // Most often the address of a page about the file.
+  book.failure === Failure.NOT_A_PDF && book.sourceUri !== ''
+    ? '这个网址打开的不是 PDF'
+    : (FAILURES[book.failure] ?? '没有转成');
 
 /** Where a book is on its way to a text; empty once it can be read. */
 export function stateWords(book: Book): string {
   switch (book.state) {
     case Book_State.UPLOADING:
-      return `正在上传 ${String(book.progressPercent)}%`;
+      if (book.sourceUri === '') return `正在上传 ${String(book.progressPercent)}%`;
+      return book.progressPercent === 0 ? '正在下载' : `正在下载 ${String(book.progressPercent)}%`;
     case Book_State.WAITING:
       return readable(book) ? '等着重新转' : '排队等着转';
     case Book_State.CONVERTING:
@@ -53,3 +60,7 @@ export function timeWords(seconds: number): string {
   if (minutes < 60) return `${String(minutes)} 分钟`;
   return `${(minutes / 60).toFixed(1)} 小时`;
 }
+
+/** What a model that read pictures of pages cost; one is about a tenth of a cent. */
+export const costWords = (microusd: number): string =>
+  microusd < 10_000 ? '不到 0.01 美元' : `${(microusd / 1_000_000).toFixed(2)} 美元`;

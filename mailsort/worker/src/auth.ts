@@ -1,6 +1,6 @@
 /**
  * The mailsort app's adapter of packages/edge-auth (its SPEC §5.4: the dashboard's and the links app's
- * parameters): Cloudflare Access for the owner on every path but /health, and Origin, a custom CSRF header and JSON media type (cookie `mailsort_csrf`) for every mutation.
+ * parameters): Cloudflare Access for the owner on every path but /health, and Origin, a custom CSRF header and JSON media type for every mutation.
  */
 import {
   createOwnerAppAuth,

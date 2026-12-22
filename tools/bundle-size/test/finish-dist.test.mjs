@@ -108,3 +108,61 @@ test('cross-origin references, inline and data: scripts, stray files and the bud
     'over budget',
   ]);
 });
+
+const INSTALLED = {
+  'index.html': PAGE(''),
+  'assets/index.js': 'export {}',
+  'sw.js': 'self.addEventListener("fetch", () => {})',
+  'manifest.webmanifest': '{"name":"App"}',
+  'icons/icon.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
+  'reader-1.0/wasm/a.wasm': 'https://example.com/ inside bytes nobody reads as text',
+};
+const ALSO = [
+  /^sw\.js$/,
+  /^manifest\.webmanifest$/,
+  /^icons\/[\w-]+\.(?:svg|png)$/,
+  /^reader-[\d.]+\/wasm\/\w+\.wasm$/,
+];
+
+test('an installed app has further files only where it names them', () => {
+  assert.deepEqual(check(INSTALLED, { rules: { also: ALSO } }).problems, []);
+  assert.deepEqual(check(INSTALLED).problems, [
+    'icons/icon.svg: not where the Worker serves the UI from',
+    'manifest.webmanifest: not where the Worker serves the UI from',
+    'reader-1.0/wasm/a.wasm: not where the Worker serves the UI from',
+    'sw.js: not where the Worker serves the UI from',
+  ]);
+  assert.deepEqual(
+    check({ ...INSTALLED, 'icons/deep/icon.svg': '', 'push/sw.js': '' }, { rules: { also: ALSO } }).problems,
+    [
+      'icons/deep/icon.svg: not where the Worker serves the UI from',
+      'push/sw.js: not where the Worker serves the UI from',
+    ],
+  );
+});
+
+test('a service worker, a manifest and an icon keep the same rules as the page', () => {
+  const files = {
+    ...INSTALLED,
+    'sw.js': 'importScripts("https://example.com/sw.js"); import("data:text/javascript,1")',
+    'manifest.webmanifest': '{"start_url":"https://example.com/"}',
+    'icons/icon.svg': '<svg><image href="//example.com/a.png"/></svg>',
+  };
+  assert.deepEqual(check(files, { rules: { also: ALSO } }).problems, [
+    'icons/icon.svg: //example.com/a.png',
+    'manifest.webmanifest: https://example.com/',
+    'sw.js: https://example.com/sw.js',
+    'sw.js: data: script',
+  ]);
+  const plain = check(INSTALLED, { rules: { also: ALSO } }).js;
+  assert.deepEqual(plain.files, ['index.js', 'sw.js']);
+  assert.equal(plain.raw, INSTALLED['assets/index.js'].length + INSTALLED['sw.js'].length);
+});
+
+test('an address a library only names is inert for the app that says so', () => {
+  const files = { 'index.html': PAGE(''), 'assets/index.js': '"http://schema.example/form/"; "http://schema.example"' };
+  assert.deepEqual(check(files, { rules: { inert: [/^http:\/\/schema\.example\/form\/$/] } }).problems, [
+    'assets/index.js: http://schema.example',
+  ]);
+  assert.equal(check(files).problems.length, 2);
+});

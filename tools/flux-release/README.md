@@ -15,7 +15,9 @@ runtime, the Codex gateway and the KV store.
 3. The Flux CLI pushes that directory to the platform package as `release-<unit>-<commit>`, the workflow attests it, and
    only then the tag Flux reads, `release-<unit>`, moves to it.
 4. `observe.py` waits up to 20 minutes for the status API to report the new Pod (50 for Newsletter and the Codex
-   gateway, which finish their running work before they stop), and writes the receipt [`vps_record.py`](../cloud-release/vps_record.py) records.
+   gateway, which finish their running work before they stop), and writes the receipt
+   [`vps_record.py`](../cloud-release/vps_record.py) records. A new Pod whose program still ends five minutes after it
+   first did fails the release at once (`RELEASE_DOES_NOT_START`): the releases behind it wait no longer.
 
 A release that does not get ready fails step 4; Flux keeps trying, the next Deploy run releases the commit again after
 its backoff, and a revert on `main` goes back.

@@ -70,29 +70,20 @@
     </td></tr>
    </table>
 {% endif %}
+{% if section.figure %}
+   <p class="ink" style="font-family:{{ sans }};font-size:12px;line-height:1.8;color:#697669;margin:0 0 8px;">{{ section.figure.title }}</p>
+   <table aria-label="{{ section.figure.alt_text }}" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;">
+{% for row in section.figure.rows %}
+    <tr><td class="ink" style="font-family:{{ sans }};font-size:12px;line-height:1.8;color:#697669;margin:0 0 8px;">{{ row.label }}{% if section.figure.kind == 'steps' %}{% for step in row.steps %} → {{ step.text }}{% endfor %}{% endif %}</td><td align="right" class="ink" style="font-family:{{ sans }};font-size:12px;line-height:1.8;color:#697669;margin:0 0 8px;">{% if section.figure.kind != 'steps' %}{{ row.value }}{% endif %}</td></tr>
+{% endfor %}
+   </table>
+   <p class="muted" style="font-family:{{ sans }};font-size:12px;line-height:1.8;color:#697669;margin:0 0 8px;">{{ section.figure.note }}{{ section.figure.unit }}{% for link in section.figure.sources %} {{ link.name }}{% endfor %}</p>
+{% endif %}
+   <p class="muted" style="font-family:{{ sans }};font-size:12px;line-height:1.8;color:#697669;margin:0 0 8px;">{{ section.group }}{% for link in section.sources %} {{ link.name }}{% endfor %}</p>
     </td></tr>
    </table>
   </td></tr>
 {% endfor %}
-{% if chart %}
-  <tr><td class="inset" style="padding:0 40px 28px;">
-   <p class="accent" style="font-family:{{ sans }};border-top:2px solid #244c38;padding-top:22px;margin:0 0 11px;font-size:12px;line-height:1.7;font-weight:700;letter-spacing:1px;color:#426449;">一图看懂 / 数据视角</p>
-   <h2 class="ink" style="font-family:{{ serif }};font-size:25px;line-height:1.5;color:#202d25;margin:0 0 14px;word-wrap:break-word;overflow-wrap:anywhere;">{{ chart.question }}</h2>
-   <p class="body-copy ink" style="font-family:{{ sans }};font-size:16px;line-height:1.85;color:#334037;margin:0 0 16px;word-wrap:break-word;overflow-wrap:anywhere;">{{ chart.caption }}</p>
-   <img src="{{ chart_cid }}" alt="{{ chart.alt_text }}" width="580" border="0" style="display:block;width:100%;max-width:580px;height:auto;border:0;font-family:{{ sans }};font-size:14px;color:#596858;">
-   <p class="muted" style="font-family:{{ sans }};font-size:12px;line-height:1.8;margin:10px 0 13px;color:#697669;word-wrap:break-word;overflow-wrap:anywhere;">{{ chart.metadata }}<br>{% if chart.kind == 'line' %}缺失值断线，不作零值处理。{% else %}条形以零为基线；缺失不代表零。{% endif %}</p>
-   <p class="muted" style="font-family:{{ sans }};font-size:12px;line-height:1.8;margin:0 0 13px;color:#697669;word-wrap:break-word;overflow-wrap:anywhere;">{{ chart.source_note }}</p>
-   <table aria-label="图表原始数据" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;border-collapse:collapse;">
-    <tr><th scope="col" align="left" class="muted" style="font-family:{{ sans }};font-size:12px;line-height:1.7;color:#697669;padding:8px 0;border-bottom:1px solid #dce2d9;font-weight:400;">观察项</th><th scope="col" align="right" class="muted" style="font-family:{{ sans }};font-size:12px;line-height:1.7;color:#697669;padding:8px 0;border-bottom:1px solid #dce2d9;font-weight:400;word-wrap:break-word;overflow-wrap:anywhere;">{{ chart.unit }}</th></tr>
-{% for row in chart.rows %}
-    <tr><th scope="row" align="left" class="ink" style="font-family:{{ sans }};font-size:13px;line-height:1.8;color:#334037;padding:7px 8px 7px 0;border-bottom:1px solid #edf0e9;font-weight:400;word-wrap:break-word;overflow-wrap:anywhere;">{{ row.label }}</th><td align="right" class="ink" style="font-family:{{ sans }};font-size:13px;line-height:1.8;color:#334037;padding:7px 0;border-bottom:1px solid #edf0e9;word-wrap:break-word;overflow-wrap:anywhere;">{% if row.value is not none %}{{ row.value }}{% else %}缺失（{{ row.missing_reason }}）{% endif %}{% for ref in row.references %}<sup style="font-family:{{ sans }};font-size:11px;line-height:0;color:#697669;">[{{ ref.number }}]</sup>{% endfor %}</td></tr>
-{% endfor %}
-   </table>
-{% for limitation in chart.limitations %}
-   <p class="muted" style="font-family:{{ sans }};font-size:12px;line-height:1.8;color:#697669;margin:12px 0 0;">阅读边界：{{ limitation }}</p>
-{% endfor %}
-  </td></tr>
-{% endif %}
 {% if reading %}
   <tr><td class="inset" style="padding:0 40px 28px;">
    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f6f3eb" class="reading-panel" style="width:100%;table-layout:fixed;background-color:#f6f3eb;">
@@ -141,6 +132,7 @@
       </td></tr>
      </table>
 {% endfor %}
+     <p class="muted" style="font-family:{{ sans }};font-size:12px;line-height:1.8;color:#697669;margin:0 0 8px;">{% for row in personal.rows %}{{ row.lead }}{% for chip in row.chips %} {{ chip.text }}{% endfor %} {% endfor %}{{ personal.legend }}</p>
 {% if personal.limitations %}
      <p class="muted" style="font-family:{{ sans }};font-size:12px;line-height:1.8;color:#61705d;margin:12px 0 0;word-wrap:break-word;overflow-wrap:anywhere;">{{ personal.limitations }}</p>
 {% endif %}

@@ -106,11 +106,13 @@ async function session({ h, meter }: HomeIsolate): Promise<Measurement[]> {
     await meter.measure('GET ops, If-None-Match (304)', () => get(h, PATHS.ops, ops.etag ?? ''), RUNS),
     // Every backup Home can see: one stored status per app, decoded and written by the profile in the Worker.
     await meter.measure('GET backupOverview', () => get(h, PATHS.backupOverview), RUNS),
+    // Every declared job with its application's record of it, up to eight runs each.
+    await meter.measure('GET jobOverview', () => get(h, PATHS.jobOverview), RUNS),
     // Two weeks of half hours per entry and a month of its counts, folded from the stored days.
     await meter.measure('GET systemOverview', () => get(h, PATHS.systemOverview), RUNS),
   ];
   // A guard override forcing a shed (CSRF and Origin checked, one RPC; the stubs answer setGuard; a clear would take a
-  // passkey proof each time). The harness fetched the CSRF token once, before the first run.
+  // passkey proof each time).
   requests.push(
     await meter.measure(
       GUARD_LABEL,

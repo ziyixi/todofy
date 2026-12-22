@@ -3,7 +3,7 @@ import { drawStrip, seekOn } from '../charts/strip.ts';
 import { setting } from '../device.ts';
 import { hidePop } from '../pop.ts';
 import { Reading, type Outbox } from '../reading.ts';
-import { clamp, openText } from '../text.ts';
+import { clamp, type Text } from '../text.ts';
 import { frame, type Frame } from './frame.ts';
 import { hands } from './hands.ts';
 import { Marks } from './marks.ts';
@@ -46,27 +46,26 @@ function seeking(reader: Reader, { strip, stripTip }: Frame): () => void {
 }
 
 export interface Opening {
-  readonly book: string;
-  readonly revision: number;
+  readonly text: Text;
   /** Where to open it; without one, where it was read last. */
   readonly spot: Spot | null;
   /** The newest place the shelf knows. */
   readonly last: (Spot & { readonly at: number }) | null;
 }
 
-/** Opens a book in `host`; `leave` goes back to the shelf. Throws when its text cannot be loaded. */
+/** Opens a book in `host`; `leave` goes back to the shelf. Throws when its page cannot be loaded. */
 export async function openBook(
   host: HTMLElement,
   opening: Opening,
   outbox: Outbox,
   leave: () => void,
 ): Promise<OpenBook> {
-  const text = await openText(opening.book, opening.revision);
+  const { text } = opening;
   const parts = frame();
   const { root } = parts;
   root.dataset['paper'] = setting().paper;
   host.replaceChildren(root);
-  const reading = new Reading(opening.book, outbox);
+  const reading = new Reading(text.id, outbox);
   const reader = new Reader(text, parts, reading);
   const marks = new Marks(reader);
   const redraw = seeking(reader, parts);

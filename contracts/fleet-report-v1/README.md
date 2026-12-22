@@ -6,7 +6,7 @@ using `X-Fleet-Key-Id: primary` and `X-Fleet-Signature: <64 lowercase hex>`.
 The path alone is exempt from owner Access; the signature is mandatory even for a logged-in owner.
 
 The authoritative IDL is `proto/fleet/telemetry/v1/host_report.proto`; its generated JSON Schema and the synthetic
-fixture are consumer artifacts. Raw reports are limited to 16 KiB. No logs, private hostnames/IP addresses,
+fixture are consumer artifacts. Raw reports are limited to 64 KiB. No logs, private hostnames/IP addresses,
 configuration/environment, mail, tasks, prompts or provider responses may be sent.
 
 `host_key` is the configured public alias and `epoch` is an explicitly configured generation. A new host/credential
@@ -56,7 +56,12 @@ not sent. A `degraded` CronJob row may carry why its last run ended, read from t
 `last_failure` is `oom_killed` (the container hit its memory limit), `deadline_exceeded` (the Pod outlived its
 deadline), `evicted` or `error` (any other non-zero exit), and `last_exit_code` (0–255) its container's exit code. Both
 are absent when no failed Pod is left (a Job past its deadline deletes its Pods), on other rows and from older
-observers; no termination message or log line is sent.
+observers; no log line is sent.
+
+Optional `job` is the record of the declared job that a CronJob looks at (`common.jobs.v1.Job`,
+[docs/jobs.md](../../docs/jobs.md)): the job writes it to its container's termination message, and the observer passes on
+the newest one it can read; any other message of a container stays where it is. A report over the limit drops these records first.
+
 A delivery is a Flux Kustomization, and its runs are the versions it was given: `last_schedule_time` is when Flux first
 tried the newest one, `last_success_time` when it first applied the newest one that arrived, `active_count` is 0. Its
 state is `ready` once the newest version is applied, `starting` while one is on its way, `stopped` when suspended, and

@@ -85,6 +85,32 @@ class ApiMetadataTests(unittest.TestCase):
         self.assertNotIn(private, output.getvalue())
         self.assertNotIn("https://", output.getvalue())
 
+    def test_a_read_the_provider_could_not_serve_is_asked_again(self):
+        def answers(*codes):
+            class Opener:
+                def open(self, request, timeout):
+                    code = codes[len(asked)]
+                    asked.append(request.get_method())
+                    if code == 200:
+                        return io.BytesIO(b"[]")
+                    if code is None:
+                        raise urllib.error.URLError("refused")
+                    error = urllib.error.HTTPError(request.full_url, code, "", {}, None)
+                    error.close()
+                    raise error
+
+            asked, waited = [], []
+            return Api("github", "synthetic-token", Opener(), sleep=waited.append), asked, waited
+
+        with redirect_stdout(io.StringIO()):
+            api, asked, waited = answers(500, None, 200)
+            self.assertEqual((api.call("/repos/example/cloud"), waited), ([], [2, 8]))
+            for method, codes, tries in (("GET", (502, 502, 502), 3), ("GET", (404,), 1), ("POST", (500,), 1)):
+                api, asked, waited = answers(*codes)
+                with self.subTest(method=method), self.assertRaisesRegex(ReleaseError, f"^PROVIDER_HTTP_{codes[0]}$"):
+                    api.call("/repos/example/cloud", method=method)
+                self.assertEqual((len(asked), len(waited)), (tries, tries - 1))
+
     def api(self, response):
         class Opener:
             def open(self, request, timeout):

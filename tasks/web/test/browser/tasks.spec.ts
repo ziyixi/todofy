@@ -1,5 +1,5 @@
 import { dragTask } from './drag';
-import { seedTask, csrfToken, jsonBody, type WireTask, type WireTaskList, type WireCatalogItem } from './seed';
+import { seedTask, jsonBody, type WireTask, type WireTaskList, type WireCatalogItem } from './seed';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { expectTime, fillTime, selectValue } from './kit';
 
@@ -189,8 +189,7 @@ test('property menus search colored project sections, support keyboard choices a
   page,
   request,
 }) => {
-  const token = await csrfToken(request);
-  const headers = { 'x-csrf-token': token, origin: 'http://127.0.0.1:8798' };
+  const headers = { 'x-csrf-token': '1', origin: 'http://127.0.0.1:8798' };
   const projectResponse = await request.post(`/api/tasks/v1/projects?request_id=${crypto.randomUUID()}`, {
     headers,
     data: { title: 'Synthetic menu studio', color: '#db4035' },
@@ -335,11 +334,10 @@ test('a completion that fails shows its reason inside the open editor', async ({
   });
   await expect(complete).toBeVisible();
   // Another window edits the task after this editor read it.
-  const token = await csrfToken(request);
   const changed = await request.patch(
     `/api/tasks/v1/tasks/${task.id}?request_id=${crypto.randomUUID()}&update_mask=title&etag=${task.etag}`,
     {
-      headers: { 'x-csrf-token': token, origin: 'http://127.0.0.1:8798' },
+      headers: { 'x-csrf-token': '1', origin: 'http://127.0.0.1:8798' },
       data: { title: 'Synthetic title changed elsewhere' },
     },
   );

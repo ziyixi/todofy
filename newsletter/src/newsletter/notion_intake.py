@@ -239,6 +239,7 @@ class NotionIntake:
                     packets=packets,
                     include_personal=self.include_personal,
                     edition_type=edition_type,
+                    figures=j.figures(run_id),
                 )
                 j.enqueue("edition", projection)
                 self._link(projection.key, run_id, edition, packets)

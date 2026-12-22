@@ -11,11 +11,14 @@ import { storeHost, type StoreHost } from '@ziyixi/backup-kit/store';
 import { Book_State as State } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { step } from '@ziyixi/tracing';
 import { ScheduledJob } from '@ziyixi/worker-jobs';
+import { fileless } from './fetch.ts';
 import { partKey } from './files.ts';
 import { JOBS } from './jobs.ts';
 import { DERIVED_TABLES, SCHEMA_VERSION, Store } from './store.ts';
 
 export const BACKUP_FORMAT = 'books-backup-v1';
+/** More conversions than a book has between two backups: a device may still keep one that the backup does not know. */
+const REVISIONS_SKIPPED = 100;
 /** `meta` rows a backup leaves out: the store's own version, which a new object has too. */
 const EXCLUDED_META = 'schema_version';
 
@@ -43,11 +46,15 @@ const job = sqlBackup({
   around: (name, id, run) => step(`backup.${name}`, [`books-${id}`], run),
 });
 const restore = sqlRestore(job, {
-  // The converted files are not in the backup, nor is what the converter was doing.
+  // The converted files are not in the backup, nor is what the converter was doing, nor a file that was on its way.
   finish: (sql, _state, now) => {
     const store = new Store(sql);
-    for (const book of store.books())
-      if (book.state !== State.UPLOADING) store.enqueue({ ...book, revision: 0, indexed: 0 }, now);
+    for (const known of store.books()) {
+      const book = { ...known, revisions: known.revisions + REVISIONS_SKIPPED };
+      if (book.state === State.UPLOADING) store.dropParts(book.id);
+      if (book.state === State.UPLOADING || fileless(book)) store.putBook(book);
+      else store.enqueue({ ...book, revision: 0, indexed: 0 }, now);
+    }
   },
 });
 

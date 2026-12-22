@@ -1,7 +1,7 @@
 /**
  * recall's adapter of packages/edge-auth (its SPEC §5.4: mailsort's parameters): Cloudflare Access for the owner on
- * every path but /health and the machine routes, and Origin, a custom CSRF header and JSON media type (cookie
- * `recall_csrf`) for every mutation. A machine token never reaches this code, and an Access JWT never replaces a
+ * every path but /health and the machine routes, and Origin, a custom CSRF header and JSON media type
+ * for every mutation. A machine token never reaches this code, and an Access JWT never replaces a
  * machine token (machine.ts).
  */
 import { createOwnerAppAuth, type OwnerAuthentication } from '@ziyixi/edge-auth';

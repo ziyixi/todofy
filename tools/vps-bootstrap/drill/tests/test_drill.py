@@ -40,6 +40,7 @@ import prepare
 import prepare_drill
 import registry
 import rows
+import services_drill
 from jobkit import JobError, StorageObjects, storage_key
 
 import config
@@ -93,7 +94,7 @@ class DrillTests(unittest.TestCase):
         root = self.base / "storage"
         root.mkdir()
         storage = fake_storage.Storage(root, storage_key(REPORT_KEY, prepare_drill.STORAGE_INFO))
-        server = fake_storage.serve(storage, 0)
+        server = fake_storage.serve(storage)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         return storage, "http://127.0.0.1:" + str(server.server_address[1])
@@ -179,7 +180,10 @@ class DrillTests(unittest.TestCase):
         self.assertEqual(registry.layout_digest(self.base / "platform"), digest)
         pulls = {}
         layouts = registry.Layouts(
-            {"ziyixi/todofy-platform": self.base / "platform", "ziyixi/todofy-newsletter": self.base / "newsletter"}
+            {
+                "ziyixi/todofy-platform": [self.base / "second", self.base / "platform"],
+                "ziyixi/todofy-newsletter": [self.base / "newsletter"],
+            }
         )
         server = registry.serve(layouts, 0, pulls)
         self.addCleanup(server.shutdown)
@@ -267,6 +271,12 @@ class DrillTests(unittest.TestCase):
         self.assertNotIn("no-such-work", output.getvalue())
         with self.assertRaises(clean_host.DrillError):
             clean_host.Phases().enter("elsewhere")
+
+    def test_the_host_hands_the_storage_port_of_the_node_address_alone_to_the_stand_in(self):
+        rules = [" ".join(rule) for rule in clean_host.storage_redirect("10.0.0.7")]
+        sent = "-d 10.0.0.7/32 -p tcp --dport 443 -j REDIRECT --to-ports 9443"
+        nat = "/usr/sbin/iptables -w 5 -t nat -I "
+        self.assertEqual(rules, [nat + "PREROUTING " + sent, nat + "OUTPUT " + sent])
 
     def test_a_port_already_taken_names_the_programs_that_listen(self):
         lines = (
@@ -453,7 +463,7 @@ class DrillTests(unittest.TestCase):
         storage_root = self.base / "storage"
         storage_root.mkdir()
         storage = fake_storage.Storage(storage_root, key)
-        server = fake_storage.serve(storage, 0, (paths["certificate"], paths["key"]))
+        server = fake_storage.serve(storage, tls=(paths["certificate"], paths["key"]))
         self.addCleanup(server.shutdown)
         self.assertEqual(server.server_address[0], "0.0.0.0")
         url = "https://127.0.0.1:" + str(server.server_address[1]) + "/api/storage/v1/list"
@@ -620,12 +630,12 @@ class DrillTests(unittest.TestCase):
 
     def test_prepared_inputs_are_private_synthetic_and_accepted_by_the_installer(self):
         layouts = {}
-        for name in ("newsletter", "platform"):
+        for name in services_drill.admission_drill.KUSTOMIZATIONS:
             layout(self.base / name, {}, json.dumps({"mediaType": registry.OCI_MANIFEST, "name": name}).encode())
             layouts[name] = self.base / name
         work = self.base / "work"
-        expected = prepare_drill.prepare(work, layouts["newsletter"], layouts["platform"], ROOT)
-        for name in ("credentials.json", "storage.key"):
+        expected = prepare_drill.prepare(work, layouts, ROOT)
+        for name in ("credentials.json", "storage.key", "kv-storage.key"):
             self.assertEqual((work / name).stat().st_mode & 0o777, 0o600, name)
         private = config.credentials(work / "credentials.json", prepare.allowed_keys(ROOT))
         self.assertEqual(
@@ -642,11 +652,15 @@ class DrillTests(unittest.TestCase):
             images["platform"]["reference"],
             "ghcr.io/ziyixi/todofy-platform@" + registry.layout_digest(layouts["platform"]),
         )
+        # The shelf's converter keeps its images in the platform's package.
+        self.assertEqual(images["books-convert"]["repository"], images["platform"]["repository"])
+        self.assertNotEqual(images["books-convert"]["reference"], images["platform"]["reference"])
+        self.assertEqual(images["kv-store"]["repository"], "ghcr.io/ziyixi/todofy-kv-store")
         self.assertEqual(json.loads((work / "expected.json").read_text()), expected)
         with self.assertRaisesRegex(ValueError, "work_not_empty"):
-            prepare_drill.prepare(work, layouts["newsletter"], layouts["platform"], ROOT)
+            prepare_drill.prepare(work, layouts, ROOT)
         second = self.base / "second"
-        prepare_drill.prepare(second, layouts["newsletter"], layouts["platform"], ROOT)
+        prepare_drill.prepare(second, layouts, ROOT)
         self.assertNotEqual((second / "storage.key").read_text(), (work / "storage.key").read_text())
 
 

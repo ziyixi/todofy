@@ -146,7 +146,8 @@ repository retains its earlier history. Newsletter retains its own runtime and i
 The Cloudflare owner APIs use the shared proto HTTP pattern. The old-client windows (Mail Hero until 2026-11-01,
 Home and Todofy until 2026-11-02, Mailsort's `mailsort.ui.v1` until 2026-11-10) closed, and on 2026-12-11 their 410
 reload answers, the static `GET /api/csrf` of Mail Hero, Home and Todofy, and Todofy's old `owner_api` core RPC were
-removed ([handoff](history/handoff/2026-12-11-expired-compat-removal.md)). Those paths now get each app's NOT_FOUND.
+removed ([handoff](history/handoff/2026-12-11-expired-compat-removal.md)). On 2026-12-22 the same static reply of
+Links, Mailsort, Recall, Tasks and Watch went as well. Those paths now get each app's NOT_FOUND.
 These dates do **not** authorise deleting legacy webhook fixtures, schemas, event identities or database migrations.
 Frozen bytes prove compatibility with events persisted by older code, including restored backups.
 

@@ -104,6 +104,16 @@ serviceTest('asks for an upload again when R2 fails, and keeps it once', async (
   expect(await found(service, 'zephyr')).toBe(1);
 });
 
+serviceTest('asks for an upload again when R2 is silent, and takes the next ones', async ({ binding, start }) => {
+  expectCall(binding('STORE'), { method: 'put' }).willOnce(blackhole());
+  const service = await start({ timeScale: 0.02 });
+  const refused = await upload(service, 'A synthetic text about zephyr.');
+  expect([refused.status, refused.headers.get('retry-after')]).toEqual([503, '60']);
+  expect((await upload(service, 'A synthetic text about quartz.', 2)).status).toBe(200);
+  expect((await upload(service, 'A synthetic text about zephyr.')).status).toBe(200);
+  expect([await found(service, 'zephyr'), await found(service, 'quartz')]).toEqual([1, 1]);
+});
+
 serviceTest(
   'records on while Dropbox is silent, and archives everything once it answers',
   async ({ mockHost, start }) => {

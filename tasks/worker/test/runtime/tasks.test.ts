@@ -608,12 +608,6 @@ test('a change baseline skips history and preserves subsequent edits without acc
   expect(await conflict.text()).toContain('Baseline requires an empty change cursor');
 });
 
-test('the compatibility token needs no signing key or cookie', async () => {
-  const response = await harness.fetch('/api/tasks/csrf');
-  expect(response.headers.get('set-cookie')).toBeNull();
-  expect(await response.json()).toEqual({ token: '1' });
-});
-
 test('rejects an unauthorized Origin before parsing malformed JSON', async () => {
   const response = await harness.fetch('/api/tasks/v1/tasks?request_id=' + randomUUID(), {
     method: 'POST',

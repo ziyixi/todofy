@@ -8,7 +8,6 @@
  *   CSRF header and JSON media type, checked before the body is read; the request then goes to MailsortState
  *   (state.ts), whose transcoders answer it. This handler stays thin (Workers Free: 10 ms of CPU): the JWT, the CSRF
  *   token and one call to the object;
- * - GET /api/csrf: static compatibility token `1`, without a cookie (transport, not part of the service);
  * - any other /api path: NOT_FOUND;
  * - GET /health: the build, without data;
  * - POST /__dev/clock?now=<ms> and /__dev/step?now=<ms>: local development only (`wrangler dev` with

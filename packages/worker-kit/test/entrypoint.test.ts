@@ -1,0 +1,62 @@
+/** An app's API behind a binding (src/entrypoint.ts): what each access opens, in Node. */
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('cloudflare:workers', () => ({
+  WorkerEntrypoint: class {
+    readonly ctx: unknown;
+    readonly env: unknown;
+    constructor(ctx: unknown, env: unknown) {
+      this.ctx = ctx;
+      this.env = env;
+    }
+  },
+}));
+
+import { apiEntrypoint } from '../src/entrypoint.ts';
+import type { FetchTarget } from '../src/front-door.ts';
+
+const URL_OF_IT = 'https://demo.internal/api/v1/things';
+
+/** The answer of an entrypoint bound with `access`, whose object is `target`; its status, reason and body. */
+async function ask(access: unknown, request: Request, target: FetchTarget): Promise<[number, unknown]> {
+  const Api = apiEntrypoint<FetchTarget>({ domain: 'demo.example.com', object: (env) => env });
+  const context = { props: { access } } as unknown as ExecutionContext;
+  const response = await new Api(context, target).fetch(request);
+  expect(response.headers.get('cache-control')).toContain('no-store');
+  const body: { error?: { details: { reason?: string }[] } } = await response.json();
+  return [response.status, body.error?.details.find(({ reason }) => reason !== undefined)?.reason ?? body];
+}
+
+/** An object that says what reached it. */
+const object: FetchTarget = {
+  fetch: async (request) =>
+    Response.json({ method: request.method, id: request.headers.get('x-request-id'), body: await request.text() }),
+};
+const get = (url = URL_OF_IT): Request => new Request(url, { headers: { 'x-request-id': 'from outside' } });
+const post = (): Request => new Request(URL_OF_IT, { method: 'POST', body: '{"a":1}' });
+
+describe('an API behind a binding', () => {
+  it('passes a read on with a request ID of its own', async () => {
+    for (const access of ['read', 'read-write'])
+      expect(await ask(access, get(), object)).toEqual([
+        200,
+        { method: 'GET', id: expect.stringMatching(/^[0-9a-f]{16}$/) as string, body: '' },
+      ]);
+  });
+
+  it('passes a change on only where the binding opens changes', async () => {
+    expect(await ask('read-write', post(), object)).toMatchObject([200, { method: 'POST', body: '{"a":1}' }]);
+    expect((await ask('read', post(), object))[1]).toBe('METHOD_NOT_ALLOWED');
+  });
+
+  it('opens nothing to a binding that names no access, and only the API to any', async () => {
+    for (const access of [undefined, 'admin', true])
+      expect(await ask(access, get(), object)).toEqual([401, 'UNAUTHORIZED']);
+    expect(await ask('read', get('https://demo.internal/files/one'), object)).toEqual([404, 'NOT_FOUND']);
+  });
+
+  it('is unavailable while the object does not answer', async () => {
+    const gone: FetchTarget = { fetch: () => Promise.reject(new Error('the object was reset')) };
+    expect(await ask('read', get(), gone)).toEqual([503, 'UNAVAILABLE']);
+  });
+});

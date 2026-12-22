@@ -29,17 +29,17 @@ def layout_digest(layout: Path) -> str:
 
 
 class Layouts:
-    """Each repository's layout; a blob is served only from its own repository's layout."""
+    """Each repository's layouts (one may keep the images of two services); a blob is served only from those of its own
+    repository."""
 
-    def __init__(self, layouts: dict[str, Path]) -> None:
-        self.layouts = {name: Path(path) for name, path in layouts.items()}
+    def __init__(self, layouts: dict[str, list[Path]]) -> None:
+        self.layouts = layouts
 
     def blob(self, name: str, digest: str) -> Path | None:
-        layout = self.layouts.get(name)
-        if layout is None or DIGEST.fullmatch(digest) is None:
+        if DIGEST.fullmatch(digest) is None:
             return None
-        path = layout / "blobs" / "sha256" / digest.removeprefix("sha256:")
-        return path if path.is_file() else None
+        held = Path("blobs") / "sha256" / digest.removeprefix("sha256:")
+        return next((layout / held for layout in self.layouts.get(name, []) if (layout / held).is_file()), None)
 
 
 def media_type(path: Path) -> str:

@@ -2,7 +2,8 @@
 
 The owner's PDFs as books: a shelf with folders, pages that turn instead of scroll, text laid out for the screen it is
 on, marks and notes, and the same place on every device. The reader draws its own pages; a PDF is only where the text
-comes from, and its original page is one press away.
+comes from, and its original page is one press away. A scanned book has its pages
+[read by a model](docs/design.md#scanned-books) first, for about 0.1 cent a page.
 
 | Read | For |
 | --- | --- |
@@ -17,10 +18,12 @@ comes from, and its original page is one press away.
 
 | Path | Holds |
 | --- | --- |
-| `worker/src/` | The Worker: `index.ts` (login, page, status), `machine.ts` (the converter's token), `files.ts` (files between requests and buckets), `state.ts` (the Durable Object), `api.ts` and `convert.ts` (the two APIs), `store.ts` (the tables), `chores.ts`, `backup.ts` |
+| `worker/src/` | The Worker: `index.ts` (login, page, status), `machine.ts` (the converter's token), `files.ts` (files between requests and buckets), `state.ts` (the Durable Object), `api.ts`, `lists.ts` and `convert.ts` (the two APIs), `pages.ts` (a scanned page and the model that reads it), `requests.ts` (what they check), `store.ts` (the tables), `chores.ts`, `backup.ts` |
+| `worker/ai/` | The prompt that reads a scanned page ([AI kit](../packages/ai-kit/README.md)) |
 | `worker/test/` | Node tests of the rules, and `runtime/`: the built Worker and its object in workerd |
-| `faults/` | The running Worker while the converter, Storage, Home, Access, R2 or the machine fails ([service kit](../docs/service-kit.md)) |
-| `web/src/` | The page: `app.ts`, `reading.ts` (what this device read, kept until it is sent), `search.ts`, `settings.ts`, `upload.ts`; `shelf/`, `reader/` and `charts/` have a file a part |
+| `faults/` | The running Worker while the converter, Storage, Home, Access, the Model Router, R2 or the machine fails ([service kit](../docs/service-kit.md)) |
+| `web/src/` | The page: `app.ts`, `reading.ts` (what this device read, kept until it is sent), `kept.ts` and `network.ts` (reading [without a network](docs/design.md#without-a-network)), `search.ts`, `settings.ts`, `upload.ts`; `shelf/`, `reader/` and `charts/` have a file a part |
+| `assistant/` | What the owner's assistant may read of it, and how to use it well ([tools/assistant](../tools/assistant/README.md)) |
 | `deploy/` | The deploy variables' guard and the bundle size check |
 
 ## Checks

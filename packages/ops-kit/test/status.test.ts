@@ -115,7 +115,8 @@ describe('writeStatus', () => {
           lastBackupAt: '2026-11-28T03:00:00Z',
         },
         { signals: [{ code: 'synthetic_lost', severity: Severity.CRITICAL, metrics: { hours: 1 } }] },
-        {},
+        { jobs: [{ name: 'jobs/synthetic-backup', late: true, recent_runs: [] }] },
+        { jobs: [{ name: 'jobs/synthetic-cleanup' }] },
       ),
     }));
     fromWire(OpsStatusSchema, status as never, { strict: true });
@@ -128,8 +129,9 @@ describe('writeStatus', () => {
         { code: 'synthetic_lost', metrics: { hours: 1 } },
         { code: 'synthetic_late', since: '2026-11-28T11:00:00Z' },
       ],
+      jobs: [{ name: 'jobs/synthetic-backup', late: true }, { name: 'jobs/synthetic-cleanup' }],
     });
-    expect(joinParts()).toEqual({ signals: [], counters: {}, lastBackupAt: undefined });
+    expect(joinParts()).toEqual({ signals: [], counters: {}, jobs: [], lastBackupAt: undefined });
   });
 
   it('is down while the app refuses every request, and still says what it read', () => {

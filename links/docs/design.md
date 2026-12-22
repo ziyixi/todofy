@@ -25,7 +25,6 @@ section numbers are cited from the code. Deployment hosts come from the public c
 | `/_/` | owner | the launcher page |
 | `/_/assets/*` | owner (Access at the edge) | the launcher's hashed files, served by the asset layer without the Worker |
 | `/_/k/<key>[+][/<rest>]` | owner | the live link's answer (redirect or preview), else the launcher, which offers to create, restore or edit the key |
-| `/_/api/csrf` | owner | the CSRF token (transport) |
 | `/_/api/v1/...` | owner | `links.ui.v1` (§6) |
 
 Keys: `^[a-z0-9][a-z0-9-]{0,62}$` after ASCII lower-casing (`GH` is `gh`); reserved `_`, `s`, `api`, `v1`, `search`,

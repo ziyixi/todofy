@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { settledBox } from './kit';
-import { createResource, readTask, jsonBody, type WireTask, type WireTaskList, csrfToken } from './seed';
+import { createResource, readTask, jsonBody, type WireTask, type WireTaskList } from './seed';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'UTC' });
 
@@ -137,9 +137,8 @@ test('Duplicate copies full details and active subtasks once even when its respo
     title: 'Synthetic duplicate completed child',
     parent_id: task.id,
   });
-  const token = await csrfToken(request);
   const complete = await request.post(`/api/tasks/v1/tasks/${completed.id}:complete`, {
-    headers: { 'x-csrf-token': token, origin: 'http://127.0.0.1:8798' },
+    headers: { 'x-csrf-token': '1', origin: 'http://127.0.0.1:8798' },
     data: { request_id: crypto.randomUUID(), etag: completed.etag },
   });
   expect(complete.status()).toBe(200);

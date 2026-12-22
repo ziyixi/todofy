@@ -1,4 +1,4 @@
-/** The converter while the shelf is silent, answers nonsense, drops a file half way or takes the book back, and while it is itself told to stop or killed. */
+/** The converter while the shelf is silent, answers nonsense, drops a file half way, takes the book back or has nobody to read a scanned page, and while it is itself told to stop or killed. */
 import { BooksConvertService, FailBookRequest_Cause } from '@ziyixi/proto/books/convert/v1/books_convert_service_pb';
 import {
   atLeast,
@@ -22,10 +22,12 @@ import { fakeTraces, workOf } from '@ziyixi/service-test/traces';
 
 const LINE = 'The lamp stood by the window and the river ran below it all night long.';
 
-/** A PDF of one page of plain text, set by hand. */
-function pdf(): Buffer {
-  const lines = Array.from({ length: 40 }, () => `(${LINE}) Tj T*`).join('\n');
-  const content = `BT /F1 10 Tf 13 TL 60 760 Td\n${lines}\nET`;
+const TEXT = `BT /F1 10 Tf 13 TL 60 760 Td\n${Array.from({ length: 40 }, () => `(${LINE}) Tj T*`).join('\n')}\nET`;
+/** A grey square: a page without a letter, as a scanner leaves one. */
+const SCAN = '0.5 g 60 300 400 400 re f';
+
+/** A PDF of one page, set by hand. */
+function pdf(content: string): Buffer {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
@@ -43,9 +45,20 @@ function pdf(): Buffer {
   return Buffer.from(`${text}${table}trailer << /Size 6 /Root 1 0 R >>\nstartxref\n${String(text.length)}\n%%EOF\n`);
 }
 
-const file = pdf();
+const file = pdf(TEXT);
+const scanned = pdf(SCAN);
 const said = (body: Buffer | string = '{}') => reply<unknown, RawReply>({ body });
-const claimed = (lease: string) => reply({ bookId: 'b-0123456789', lease, partCount: 1, sizeBytes: file.length });
+const claimed = (lease: string, sizeBytes = file.length) =>
+  reply({ bookId: 'b-0123456789', lease, partCount: 1, sizeBytes });
+const readings = JSON.stringify({ blocks: [{ kind: 'text', text: LINE.repeat(4) }] });
+
+/** A shelf that gives out a scanned book, and the call that has its page read. */
+function scanShelf(context: ServiceTestContext) {
+  const all = shelf(context);
+  onCall(all.part).willByDefault(said(scanned));
+  const read = context.mockRoute('books', 'POST', '/api/convert/v1/books/b-0123456789/pages/1:read');
+  return { ...all, read };
+}
 
 /** A shelf with nothing to convert that takes whatever it is given; a test changes what it says. */
 function shelf({ mock, mockRoute }: ServiceTestContext) {
@@ -170,4 +183,28 @@ serviceTest('begins anew after it was killed with a book in hand', async (contex
   await eventually(async () => {
     expect(await health(service)).toMatchObject({ status: 'ok' });
   });
+});
+
+serviceTest('has the page of a scanned book read again after a wrong or a missing answer', async (context) => {
+  const { books, read } = scanShelf(context);
+  expectCall(books.claimBook).willOnce(claimed('lease-1', scanned.length));
+  expectCall(read, ({ headers }) => headers['x-lease'] === 'lease-1' && headers['content-type'] === 'image/jpeg')
+    .willOnce(replyError('UNAVAILABLE'))
+    .willOnce(replyError('ABORTED', 'PAGE_UNREADABLE'))
+    .willOnce(said(readings));
+  expectCall(books.finishBook, { lease: 'lease-1', pageCount: 1 });
+  await start(context);
+  const { input } = await books.finishBook.called();
+  expect(input.letterCount).toBeGreaterThan(200);
+});
+
+serviceTest('gives a scanned book back to wait while there is nobody to read it', async (context) => {
+  const { books, put, read } = scanShelf(context);
+  expectCall(books.claimBook).willOnce(claimed('lease-1', scanned.length));
+  expectCall(read).willRepeatedly(replyError('UNAVAILABLE', 'READER_AWAY'));
+  expectCall(books.failBook, { lease: 'lease-1', cause: FailBookRequest_Cause.READER_AWAY });
+  const service = await start(context);
+  await books.failBook.called();
+  expect(put.calls).toHaveLength(0);
+  expect(await health(service)).toMatchObject({ status: 'ok' });
 });

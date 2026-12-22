@@ -2,7 +2,7 @@
 
 A-tier state (data nothing can regenerate) gets a second copy outside R2: each app's newest backup, written through
 Storage's [`BackupObjects`](../storage/README.md#backupobjects) entrypoint into the app's own Dropbox namespace. Tasks,
-Personal MCP, the links app, Mailsort, Watch, Money, Books, Traces, Todofy and Home copy theirs with the shared
+Personal MCP, the links app, Mailsort, Watch, Money, Books, Piano, Traces, Todofy and Home copy theirs with the shared
 [`@ziyixi/backup-copy`](../packages/backup-copy/README.md), calling BackupObjects over JS RPC. Mail Hero copies its snapshots with the
 shared library too. Every namespace but the private application's keeps only the newest seven backups and the one a
 restore drill proved: a [rolling retention](#rolling-retention) retires older ones with no approval per run (owner
@@ -37,6 +37,7 @@ What each stateful public app declares (generated from its `[platform]` by
 | `money` | binding `BACKUPS` | `money-copies` | by storage |
 | `newsletter` | job `platform-backup` | by storage | by storage |
 | `personal-mcp` | binding `BACKUPS` | `personal-mcp-copies` | by self |
+| `piano` | binding `BACKUPS` | `piano-copies` | by storage |
 | `platform` | job `platform-backup` | by storage | by storage |
 | `recall` | archive `recall-archive-v1` | one copy by design | by self |
 | `storage` | binding `STORAGE_BACKUPS` | one copy by design | by self |
@@ -58,9 +59,10 @@ manual/<job start>/...             Tasks' manual ones made before 2026-12-22
 evidence/<key>                     Watch's evidence copies, one per key, named by many manifests
 ```
 
-Mail Hero's snapshots keep their own layout, except their object files: a snapshot names each mail-store object by
-its key (`objects/<sha256 of the key>.bin`), whose bytes never change, so the namespace keeps each one once, at the
-root:
+Mail Hero's snapshots keep their own layout, except their object files: a snapshot's manifest names each mail-store
+object by its key (`objects/<sha256 of the key>.bin`), whose bytes never change, so the namespace keeps each one once,
+at the root (its bucket keeps them once too, by their own hash:
+[the bucket's layout](../mail-hero/docs/native-backup.md)):
 
 ```text
 objects/<sha256 of the key>.bin            each object file once, named by every snapshot that holds it
@@ -74,9 +76,9 @@ manifest names it (as Watch's own retention does in R2). Every copy but the priv
 `latest.json`, `state.json` and Mail Hero's `verified-v2/` markers are not copied (BackupObjects is create-only, and
 the newest manifest is the newest key under its prefix; a marker's facts are its manifest's hash, size and file
 count). To restore Mail Hero from the copy, put a snapshot's directory and the object files its manifest names (from
-`objects/` into its own `objects/`) back together: that is the snapshot as `BACKUP_STORE` held it. A receipt rebuilt
-from the copied manifest checks the files only against that manifest, so a restore from the copy alone has no
-independent checksum, unless a download of the same backup was kept with its receipt before.
+`objects/` into its own `objects/`) back together: that is the whole snapshot, as the restore tool downloads it. A
+receipt rebuilt from the copied manifest checks the files only against that manifest, so a restore from the copy alone
+has no independent checksum, unless a download of the same backup was kept with its receipt before.
 
 ## What one copied object costs
 

@@ -201,6 +201,130 @@
           "items": {
             "$ref": "#/$defs/CredentialFingerprint"
           }
+        },
+        "jobs": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "description": "`jobs/<id>`, the id of its `[[jobs]]` row.",
+                "type": "string"
+              },
+              "next_run_time": {
+                "description": "Its next scheduled time.",
+                "type": "string"
+              },
+              "expected_run_time": {
+                "description": "The newest scheduled time that should be done by now; absent for a job younger than its first one.",
+                "type": "string"
+              },
+              "late": {
+                "description": "Whether that one is not done. It comes from the clock and the schedule, so a job that never started is late too.",
+                "type": "boolean"
+              },
+              "recent_runs": {
+                "description": "Its newest runs, newest first. A run's `create_time` is its scheduled time and its id `<job>-<that time>`, so every try of one run is the same operation.",
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "description": "`operations/<id>`; the id is the caller's request ID.",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "description": "Which work it is: a job's id in app.toml, `model_batch`, `training`.",
+                      "type": "string",
+                      "pattern": "^(?:[a-z][a-z0-9_-]{0,62})$(?!\\n)"
+                    },
+                    "state": {
+                      "description": "How far it is.",
+                      "enum": [
+                        "queued",
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "cancelled"
+                      ]
+                    },
+                    "create_time": {
+                      "description": "When it was accepted.",
+                      "type": "string"
+                    },
+                    "start_time": {
+                      "description": "When its first attempt started; absent while it is queued.",
+                      "type": "string"
+                    },
+                    "end_time": {
+                      "description": "When it ended; absent before.",
+                      "type": "string"
+                    },
+                    "expire_time": {
+                      "description": "When it is given up as failed if it has not ended.",
+                      "type": "string"
+                    },
+                    "progress": {
+                      "description": "The step it is at; absent for work that reports none.",
+                      "type": "object",
+                      "properties": {
+                        "step": {
+                          "description": "The step's name.",
+                          "type": "string",
+                          "pattern": "^(?:[a-z0-9][a-z0-9_./-]{0,127})$(?!\\n)"
+                        },
+                        "done_count": {
+                          "description": "Steps, entries or parts done.",
+                          "type": "integer"
+                        },
+                        "total_count": {
+                          "description": "How many there are; 0 when that is not known yet.",
+                          "type": "integer"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "error": {
+                      "description": "Why it failed or, while it is under way, why its last attempt did; absent when neither did.",
+                      "type": "object",
+                      "properties": {
+                        "reason": {
+                          "description": "The service's own reason code.",
+                          "type": "string",
+                          "pattern": "^(?:[a-z][a-z0-9_]{0,47})$(?!\\n)"
+                        },
+                        "retryable": {
+                          "description": "Whether starting the same work again may succeed without a change.",
+                          "type": "boolean"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "counters": {
+                      "description": "Numbers it reports, by code: rows, bytes, files, tokens, what it cost (`cost_microusd`).",
+                      "type": "object",
+                      "maxProperties": 16,
+                      "propertyNames": {
+                        "type": "string",
+                        "pattern": "^(?:[a-z][a-z0-9_]{0,47})$(?!\\n)"
+                      },
+                      "additionalProperties": {
+                        "type": "number"
+                      }
+                    },
+                    "attempt_count": {
+                      "description": "How many attempts were started: one that was cut off or failed is followed by another until `expire_time`.",
+                      "type": "integer"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false

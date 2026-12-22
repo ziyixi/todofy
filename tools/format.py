@@ -86,10 +86,14 @@ def run_prettier(
 
 
 def run_ruff(ruff: Path, repo: Path, files: list[str], *, check: bool) -> None:
-    """Format or check Python files with Bazel's locked Ruff executable."""
+    """Format or check Python files with Bazel's locked Ruff executable.
+
+    Ruff formats a file named on its command line even where its configuration excludes it, unless told otherwise. The
+    feature groups of packages/research-datasets are excluded because their exact source text keys stored features.
+    """
     if not files:
         return
-    base = [str(ruff), "format", "--no-cache"]
+    base = [str(ruff), "format", "--no-cache", "--force-exclude"]
     if check:
         base.append("--check")
     for start in range(0, len(files), CHUNK_SIZE):

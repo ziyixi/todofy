@@ -84,7 +84,7 @@ describe('while the keys cannot be fetched', () => {
 
 describe('the owner half (/_/)', () => {
   it('needs the owner token on every path', async () => {
-    for (const path of ['/_/', '/_/api/v1/links', '/_/api/csrf', '/_/k/priv']) {
+    for (const path of ['/_/', '/_/api/v1/links', '/_/api/unknown', '/_/k/priv']) {
       const response = await h.fetch(path);
       expect(response.status, path).toBe(401);
       expect(reasonOf(await response.json())).toBe('UNAUTHORIZED');

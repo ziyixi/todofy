@@ -15,4 +15,6 @@ Check: owner: none; an agent adds a real book and reads it on two devices
 
 - The first daily backup and its copy: no `backup_stale` or `second_copy_stale` on Home after four days, and the app in
   Storage's next monthly drill.
-- Next steps: reading without a network, the assistant's read-only tools, and scanned books through the Model Router.
+- Scanned books: add one real scan, compare a dozen of its pages with the pictures, and note on the settings page what a
+  page cost. The estimate is 0.1 cent; more than 0.3 cent, or a wrong word in every few lines, means another model or
+  prompt ([design](../books/docs/design.md#scanned-books)).

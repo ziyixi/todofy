@@ -79,7 +79,7 @@ async def test_mock_checks_real_resources_without_provider_calls(
     assert report.checks == (
         "model_output_schema_subset",
         "sqlite_wal_write_and_integrity",
-        "proto_cjk_png",
+        "proto_dependency",
     )
     assert not report.limitations
     assert list(settings.data_dir.iterdir()) == []
@@ -194,17 +194,6 @@ async def test_router_startup_failures_are_safe(live, router, failure):
         )
     with pytest.raises(preflight.PreflightError):
         await preflight.preflight(live, model_router=client)
-
-
-async def test_missing_font_is_a_startup_failure(settings, monkeypatch):
-    def missing(*args, **kwargs):
-        raise ValueError("private-configured-path")
-
-    monkeypatch.setattr(preflight.charts, "render_chart_png", missing)
-    with pytest.raises(
-        preflight.PreflightError, match="RESOURCES_CHECK_FAILED"
-    ):
-        await preflight.preflight(settings)
 
 
 @pytest.fixture
@@ -640,16 +629,4 @@ async def test_modified_proto_fails_before_any_provider(settings, monkeypatch):
     with pytest.raises(
         preflight.PreflightError, match="PROTO_INTEGRITY_FAILED"
     ):
-        await preflight.preflight(settings)
-
-
-async def test_font_with_only_missing_glyph_boxes_is_rejected(
-    settings, monkeypatch
-):
-    monkeypatch.setattr(
-        preflight.charts,
-        "load_font",
-        lambda _: types.SimpleNamespace(getmask=lambda _: b"same-box"),
-    )
-    with pytest.raises(preflight.PreflightError, match="CJK_FONT_UNAVAILABLE"):
         await preflight.preflight(settings)

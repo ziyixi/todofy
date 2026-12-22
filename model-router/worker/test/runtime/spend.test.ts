@@ -231,6 +231,27 @@ describe('Monthly spend limits and caller policies on the Router', () => {
     expect((await harness.bucket.list()).objects).toHaveLength(1);
   });
 
+  it("asks with a page of a book and keeps nothing of it, and of another caller's picture only the kind", async () => {
+    const pictures = [{ mimeType: 'image/jpeg', dataBase64: '/9j/AAAA' }];
+    const asked = { model: api, input: 'Synthetic question', pictures };
+    const luna = { ...asked, model: 'openai/gpt-6-luna', feature: 'books.read-page' };
+    const page = await harness.forCaller('books').generate(luna);
+    expect(page.error).toBeUndefined();
+    expect(await harness.owner.getRequest({ name: page.name })).toMatchObject({
+      app: 'books',
+      feature: 'books.read-page',
+      contentAvailable: false,
+    });
+    expect((await harness.bucket.list()).objects).toHaveLength(0);
+    const task = await harness.forCaller('todofy').generate(asked);
+    expect((await harness.owner.getRequest({ name: task.name })).request).toMatchObject({
+      input: 'Synthetic question',
+      pictures: [{ mimeType: 'image/jpeg', dataBase64: '' }],
+    });
+    const sent = harness.calls.map((call) => JSON.stringify(call.body));
+    expect(sent.filter((body) => body.includes('data:image/jpeg;base64,/9j/AAAA'))).toHaveLength(2);
+  });
+
   it('raises the spend and key signals from the request ledger', async () => {
     const haiku = 'claude-haiku-5-5';
     const started = Date.now() - 10_000;

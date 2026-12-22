@@ -4,7 +4,7 @@
     {
       "id": "backup-kit",
       "place": "bucket",
-      "apps": ["books", "dashboard", "links", "mailsort", "money", "personal-mcp", "storage", "tasks", "todofy", "traces", "watch"],
+      "apps": ["books", "dashboard", "links", "mailsort", "money", "personal-mcp", "piano", "storage", "tasks", "todofy", "traces", "watch"],
       "source": "packages/backup-kit/src/job.ts",
       "function": "applyRetention",
       "keep": 30,
@@ -83,6 +83,7 @@
         "money",
         "newsletter",
         "personal-mcp",
+        "piano",
         "platform",
         "tasks",
         "todofy",
@@ -123,16 +124,16 @@
   ],
   "other_deleters": [
     {
-      "path": "books/worker/src/files.ts",
-      "reason": "deletes a book's own file 35 days after the book is gone for good, when no kept backup names it, and converted files, which are in none"
-    },
-    {
       "path": "mail-hero/worker/src/deletion-journal.ts",
       "reason": "moves old deletion records into their archive, never a backup copy"
     },
     {
       "path": "mail-hero/worker/src/native-backup-runner.ts",
       "reason": "deletes a finished run's two work objects, never a backup copy"
+    },
+    {
+      "path": "piano/worker/src/chores.ts",
+      "reason": "deletes a piece's own files 35 days after the piece is gone for good, when no kept backup names them; parts of an upload that never got whole, which no backup names, go the same way"
     },
     {
       "path": "traces/worker/src/archive.ts",

@@ -154,9 +154,10 @@ jobs:
         run: python3 tools/bazel/ci/drill_shards.py apply --work "$RUNNER_TEMP/account-drill" --plan-sha256 "$PLAN_SHA256"
       - name: Prepare the isolated browser environment
         if: matrix.cache == 'browser'
-        run: |
-          bazel run //tools/bazel/browser:install_dependencies \
-            "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" "--disk_cache=$HOME/.cache/personal-cloud-bazel/actions"
+        timeout-minutes: 10
+        env:
+          BAZEL_GROUP: ${{ matrix.group }}
+        run: python3 tools/bazel/ci/browser_host.py --plan "$RUNNER_TEMP/account-drill/plan.json" --group "$BAZEL_GROUP"
       - name: Run this group's tests
         env:
           BAZEL_GROUP: ${{ matrix.group }}

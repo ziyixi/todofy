@@ -74,19 +74,13 @@ export async function readTask(request: APIRequestContext, id: string): Promise<
   return jsonBody<WireTask>(await request.get(`/api/tasks/v1/tasks/${id}`));
 }
 
-/** The CSRF token every write sends. */
-export async function csrfToken(request: APIRequestContext, origin = ''): Promise<string> {
-  return (await jsonBody<{ token: string }>(await request.get(`${origin}/api/tasks/csrf`))).token;
-}
-
 export async function createResource<T = SeededResource>(
   request: APIRequestContext,
   kind: string,
   fields: Record<string, unknown>,
 ): Promise<T> {
-  const token = await csrfToken(request);
   const response = await request.post(`/api/tasks/v1/${kind}?request_id=${crypto.randomUUID()}`, {
-    headers: { 'x-csrf-token': token, origin: ORIGIN },
+    headers: { 'x-csrf-token': '1', origin: ORIGIN },
     data: fields,
   });
   expect(response.status(), await response.text()).toBe(200);

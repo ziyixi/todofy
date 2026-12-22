@@ -38,7 +38,7 @@ function contractSignals(): Record<string, string[]> {
     return [...line.replace(/\([^)]*\)/g, '').matchAll(/`([a-z][a-z0-9_]*)`/g)].map((match) => match[1] as string);
   };
   const every = row('every app');
-  const copies = row('Tasks, Personal MCP, links, mailsort, watch, Money, Books, Traces, Todofy');
+  const copies = row('Tasks, Personal MCP, links, mailsort, watch, Money, Books, Piano, Traces, Todofy');
   const drills = row('mailsort, Personal MCP, watch');
   const workloads = row('Newsletter, Codex gateway');
   return {
@@ -61,6 +61,7 @@ function contractSignals(): Record<string, string[]> {
     'personal-mcp': [...row('Personal MCP'), ...copies, ...drills],
     money: [...row('Money'), ...copies],
     books: [...row('Books'), ...copies],
+    piano: [...row('Piano'), ...copies],
     traces: [...row('Traces'), ...copies],
   };
 }
@@ -261,7 +262,7 @@ describe('the registry', () => {
     // a new account before `finalize`, where every namespace does and nothing else.
     const namespaces = REGISTRY.resources.filter((r) => r.kind === 'do').map((r) => r.id);
     const fresh = namespaces.every((id) => !RESOURCE_IDENTITIES[id]);
-    const pending = ['storage-state', 'money-state', 'books-state', 'traces-state'].filter(
+    const pending = ['storage-state', 'money-state', 'books-state', 'piano-state', 'traces-state'].filter(
       (id) => !RESOURCE_IDENTITIES[id],
     );
     const unmatched = REGISTRY.resources.filter((r) => r.match === null).map((r) => r.id);

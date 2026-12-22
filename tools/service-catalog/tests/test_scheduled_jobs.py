@@ -103,6 +103,13 @@ class JobsTests(unittest.TestCase):
         self.assertIn("kv-store-backup", found)
         self.assertEqual(len(found), len(set(found)))
 
+    def test_home_lists_every_job_under_its_app_s_entry(self):
+        links = {**catalog.load_catalog().apps["links"], "jobs": [GOOD]}
+        rows = catalog.declared_jobs_region(SimpleNamespace(apps={"links": links}))
+        self.assertIn("id: 'demo-backup', entry: 'links', title: '示例备份', schedule: '35 11 * * *'", rows)
+        with self.assertRaisesRegex(catalog.CatalogError, "unique among all apps"):
+            catalog.declared_jobs_region(SimpleNamespace(apps={"links": links, "tasks": links}))
+
 
 if __name__ == "__main__":
     unittest.main()

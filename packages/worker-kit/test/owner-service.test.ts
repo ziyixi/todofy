@@ -229,8 +229,8 @@ describe('an owner app from its proto', () => {
     expect([large.status, sent < 10]).toEqual([400, true]);
   });
 
-  it('has no CSRF token to give, and logs which check refused a login', async () => {
-    expect((await ask('/api/csrf')).status).toBe(404);
+  it('logs why a path or a login was refused', async () => {
+    expect((await ask('/api/unknown')).status).toBe(404);
     await service.fetch(new Request(`https://${HOST}/api/v1/operations/one`), env);
     const [missing, refused] = logs.map((line): unknown => JSON.parse(line));
     expect(missing).toMatchObject({ status: 404, reason: 'NOT_FOUND' });

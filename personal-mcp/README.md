@@ -38,7 +38,7 @@ bazel build //personal-mcp
   生效，只转试跑成功的，原来那位的同一件会自己停下。见[换一位助理](docs/assistant-switch.md)。
 
 - 应用自己的工具：一个工具只是调用某个应用的一个方法时，由那个应用在自己目录里写一张表（`<应用>/assistant/tools.toml`），
-  构建时按它的 proto 核对，这里不写代码，见[应用给助理的工具](../tools/assistant/README.md)。目前是 Watch 的四个。
+  构建时按它的 proto 核对，这里不写代码，见[应用给助理的工具](../tools/assistant/README.md)。目前是 Watch 的四个和书架的五个（只读：书单、目录、正文、划线与笔记、阅读时长）。
 
 具体工具与权限以目录及 [skill](plugin/skills/personal-cloud/SKILL.md) 为准，只有这一份（保持 `EVENTS_FROZEN = "true"`
 纯定时轮询模式，不启用 Webhook 推送）。业务写入需要 owner 指令或明确

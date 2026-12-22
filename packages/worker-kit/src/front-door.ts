@@ -8,7 +8,6 @@
  * - the owner's login (edge-auth, the app's policy): a page load Access let through but this check refused gets the
  *   re-login answer (edge-auth SPEC.md §5.6), any other refusal the app's UNAUTHORIZED, UNAVAILABLE (keys unavailable)
  *   or ACCESS_NOT_CONFIGURED Status;
- * - GET /api/csrf: static compatibility token `1`, without a cookie, unless the app never had one (`csrfToken: false`);
  * - the API's mixin resources outside its prefix (common.backup.v1's `/api/v1/backupStatus` for an API on `/api/v2/`),
  *   when the app has them: as the API below, ahead of the `owner` paths (a retired version's prefix may hold them);
  * - `owner` paths (a retired API version, an OAuth callback), when the app has them;
@@ -24,7 +23,7 @@
  * - everything else (GET and HEAD): the UI's static files, through the single-page fallback.
  *
  * Every response carries the private headers (no-store, nosniff, no referrer, never framed, the strict CSP); hashed
- * files under /assets/ are cacheable. A refusal is the app's google.rpc.Status body and one log line with the request
+ * files under /assets/ are cacheable, and an app's own route may name another cache-control. A refusal is the app's google.rpc.Status body and one log line with the request
  * ID, status and reason only (and which check refused a login, a fixed code), never a path, query, token or body.
  */
 import {
@@ -59,6 +58,8 @@ export interface Routed {
   readonly response: Response;
   /** A hashed static file (cacheable). */
   readonly asset?: boolean;
+  /** Replaces `no-store` for a file that is no owner data, such as an installed page's service worker (`no-cache`). */
+  readonly cacheControl?: string;
   /** The refusal's reason, for the log line. */
   readonly reason?: string | undefined;
   /** Which check refused the login, for the log line. */
@@ -139,8 +140,6 @@ export interface FrontDoorOptions<E> {
   /** The app's Status response for a refusal. */
   readonly errorResponse: (error: RpcError, requestId: string, head: boolean) => Response;
   readonly api: ForwardedApi<E> | AnsweredApi<E>;
-  /** False for an app without GET /api/csrf: its pages never asked for the token. */
-  readonly csrfToken?: false;
   /** The app's files: its assets binding, or one that rewrites its pages (`@ziyixi/ui-shell/inject` shellAssets). */
   readonly assets: (env: E) => { fetch(request: Request): Promise<Response> };
   /** Paths answered before the owner login; undefined when the path is not theirs. */
@@ -217,10 +216,6 @@ async function route<E>(options: FrontDoorOptions<E>, context: RouteContext<E>):
     }
     return refuse(auth.failure === 'keys_unavailable' ? 'UNAVAILABLE' : 'ACCESS_NOT_CONFIGURED');
   }
-  if (url.pathname === '/api/csrf' && options.csrfToken !== false) {
-    if (request.method !== 'GET') return methodNotAllowed('GET');
-    return { response: Response.json({ token: '1' }) };
-  }
   if (options.api.mixins?.some((path) => url.pathname === path || url.pathname.startsWith(`${path}:`)) === true)
     return api(options, context, auth.bypassed);
   const owned = await options.owner?.({ ...context, bypassed: auth.bypassed });
@@ -272,10 +267,11 @@ async function api<E>(options: FrontDoorOptions<E>, context: RouteContext<E>, by
   }
 }
 
-function finalize(response: Response, asset: boolean, csp: string): Response {
+function finalize({ response, asset = false, cacheControl }: Routed, csp: string): Response {
   const mediaType = (response.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
   const cacheable = asset && response.status === 200 && mediaType !== 'text/html';
-  return withPrivateHeaders(response, cacheable ? { csp, cacheControl: IMMUTABLE } : { csp });
+  const kept = cacheable ? IMMUTABLE : cacheControl;
+  return withPrivateHeaders(response, kept === undefined ? { csp } : { csp, cacheControl: kept });
 }
 
 /** The Worker's fetch handler for these options. */
@@ -304,6 +300,6 @@ export function createFrontDoor<E>(options: FrontDoorOptions<E>): (request: Requ
       console.log(JSON.stringify({ request_id: requestId, status: response.status, reason, detail }));
     }
     if (request.body !== null && !request.body.locked) await request.body.cancel();
-    return finalize(routed.response, routed.asset === true, options.csp ?? STRICT_CSP);
+    return finalize(routed, options.csp ?? STRICT_CSP);
   };
 }

@@ -6,7 +6,7 @@
 // Native Tasks owner API. Tasks owns task content, planning facts and dependencies (task.proto), Plan (plan.proto),
 // Focus: each day's queue of steps, the one timer and the time records (focus.proto), turning a mail into a task with
 // the owner's mail categories (mail.proto), and the GTD statistics and weekly reviews (gtd.proto). Access is verified
-// before reading a body; mutations also require same-origin Origin and the signed tasks_csrf token. The TasksApi
+// before reading a body; mutations also require same-origin Origin and the fixed header X-CSRF-Token: 1. The TasksApi
 // service binding gives generic access with the same protobuf messages, without exposing a machine-auth route: a
 // `read` binding may only read, and a `read-write` binding may also write. A caller that only creates tasks binds the
 // create-only TaskInbox instead (tasks.inbox.v1). Bodies are bounded to 64 KiB.

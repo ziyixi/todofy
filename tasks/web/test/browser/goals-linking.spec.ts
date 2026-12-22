@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator } from '@playwright/test';
 import { pick, settledBox } from './kit';
-import { createResource, csrfToken, readTask, jsonBody } from './seed';
+import { createResource, readTask, jsonBody } from './seed';
 
 /** Plan's week as the Tasks API answers it: its start and the week's Bets. */
 interface WirePlan {
@@ -181,12 +181,11 @@ test('Plan reads joined Bet titles without a catalog read and text edits and cle
 }) => {
   const goal = await seedGoal(request);
   const plan = await jsonBody<WirePlan>(await request.get('/api/tasks/v1/plan'));
-  const token = await csrfToken(request);
   const current = plan.weekly_bets?.find((bet) => bet.week_start === plan.week_start && bet.area === 'work');
   const seed = await request.patch(
     `/api/tasks/v1/weeklyBets/${plan.week_start}-work?update_mask=text,key_result_id&etag=${current?.etag ?? ''}`,
     {
-      headers: { 'x-csrf-token': token, origin: 'http://127.0.0.1:8798' },
+      headers: { 'x-csrf-token': '1', origin: 'http://127.0.0.1:8798' },
       data: { text: 'Synthetic weekly result', key_result_id: goal.id },
     },
   );

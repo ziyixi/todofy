@@ -13,7 +13,7 @@ import newsletter.rendering as rendering
     ("module", "unneeded"),
     [
         ("cli", {"app"}),
-        ("charts", {"rendering"}),
+        ("figures", {"rendering"}),
         ("model_io", {"editor"}),
         ("model_schema", {"editor"}),
         # The console's pure rules and its Access check need no engine.

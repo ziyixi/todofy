@@ -544,7 +544,7 @@ describe('the store bound', () => {
 });
 
 describe('the transport', () => {
-  it('needs the CSRF token and the same Origin for every mutation, checked before the body', async () => {
+  it('needs the CSRF header and the same Origin for every mutation, checked before the body', async () => {
     const noToken = await h.fetch('/_/api/v1/links?link_id=a', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1' },
@@ -552,14 +552,9 @@ describe('the transport', () => {
     });
     expect(noToken.status).toBe(403);
     expect(reasonOf(await noToken.json())).toBe('CSRF_FAILED');
-    const csrf = await h.fetch('/_/api/csrf');
-    const token = (await csrf.json<{ token: string }>()).token;
-    const cookie = (csrf.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
-    expect(token).toBe('1');
-    expect(csrf.headers.get('set-cookie')).toBeNull();
     const otherOrigin = await h.fetch('/_/api/v1/links?link_id=a', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', origin: 'https://evil.example', 'x-csrf-token': token, cookie },
+      headers: { 'content-type': 'application/json', origin: 'https://evil.example', 'x-csrf-token': '1' },
       body: '{"target":"https://a.example/"}',
     });
     expect(reasonOf(await otherOrigin.json())).toBe('CSRF_FAILED');

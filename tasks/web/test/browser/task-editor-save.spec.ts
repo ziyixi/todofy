@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { kitSelect, pick } from './kit';
-import { seedTask, type SeededResource, csrfToken, readTask } from './seed';
+import { seedTask, type SeededResource, readTask } from './seed';
 
 test.use({ serviceWorkers: 'block', viewport: { width: 1440, height: 1000 } });
 
@@ -466,11 +466,10 @@ async function make(request: APIRequestContext, title: string, description = '')
 }
 async function externalRename(request: APIRequestContext, id: string, title: string) {
   const current = (await readTask(request, id)) as SeededResource;
-  const token = await csrfToken(request);
   const response = await request.patch(
     `/api/tasks/v1/tasks/${id}?request_id=${crypto.randomUUID()}&etag=${current.etag}&update_mask=title`,
     {
-      headers: { 'x-csrf-token': token, origin: 'http://127.0.0.1:8798' },
+      headers: { 'x-csrf-token': '1', origin: 'http://127.0.0.1:8798' },
       data: { title },
     },
   );

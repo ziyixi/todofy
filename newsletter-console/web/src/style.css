@@ -1134,6 +1134,12 @@ tbody tr:last-child th {
   border-radius: var(--pc-radius-m);
   overflow: hidden;
 }
+/* Far wider than the picture, which therefore stands whole in the middle instead of being cut. */
+.story-banner > .art {
+  width: auto;
+  aspect-ratio: 16 / 9;
+  margin-inline: auto;
+}
 .story-chart {
   margin: 14px 0;
 }

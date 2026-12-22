@@ -15,3 +15,6 @@ Check: owner: after three mornings, confirm on Storage's console that Dropbox re
 - The next complete copies of the VPS, the KV store and the private applications must also be there, with their usual
   duration. On 2026-12-22 a copy of thousands of small files took more than five times as long, because each file waited
   for a commit of its own; files that wait together have shared one commit since. It should be back near its usual time.
+- Mail Hero's bucket backup keeps each mail file once since 2026-12-22. Its next daily snapshot (04:17 UTC) must be
+  complete, its second copy after it too, and the bucket must no longer grow by a whole set of mail files a day: read
+  the backup and second copy times on Home and the bucket's size on Home's usage page.

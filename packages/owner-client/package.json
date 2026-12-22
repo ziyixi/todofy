@@ -5,7 +5,8 @@
   "type": "module",
   "description": "The owner's same-origin browser transport to an app's own UI API: CSRF header, ApiError copy, request IDs, bounded lists and one retry.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./parts": "./src/parts.ts"
   },
   "dependencies": {
     "@ziyixi/proto": "workspace:*"

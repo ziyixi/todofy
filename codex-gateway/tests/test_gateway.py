@@ -447,6 +447,29 @@ class PrivateCliHome(unittest.TestCase):
                         executor.shutdown = AsyncMock()  # the open one is closed with the server
                     await serving
 
+    def test_the_port_is_never_the_address_kubernetes_sets_for_the_service(self):
+        started = []
+
+        class Started:
+            started = True
+
+            def __init__(self, config, _executor):
+                started.append(config.port)
+
+            def run(self):
+                pass
+
+        linked = {
+            "CODEX_GATEWAY_PORT": "tcp://10.43.0.9:8080",
+            "CODEX_GATEWAY_SERVICE_HOST": "10.43.0.9",
+            "CODEX_GATEWAY_SERVICE_PORT": "8080",
+        }
+        with patch.object(server, "Server", Started):
+            for given in ({}, {"CODEX_GATEWAY_LISTEN_PORT": "18080"}):
+                with patch.dict(os.environ, {**linked, **given}):
+                    server.serve(object(), StubExecutor())
+        self.assertEqual(started, [8080, 18080])
+
     def test_server_failure_cleans_private_home_and_retains_shared_login(self):
         with tempfile.TemporaryDirectory() as directory:
             shared = pathlib.Path(directory)

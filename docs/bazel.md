@@ -78,7 +78,8 @@ Every lint test also checks its files' formatting: Prettier with the root `.pret
 quotes, trailing commas, tagged templates left alone) must leave each file unchanged, except what the root
 `.prettierignore` names (files a generator checks byte for byte). `bazel run //:format` formats the repository's
 TypeScript, JavaScript, CSS, Python and Go with the locked Prettier, Ruff and Go SDK formatter (`//:format_ts`,
-`//:format_py` or `//:format_go` for one language; paths after `--` narrow it, `--check` only checks); `pnpm format` does the Prettier part with the root's
+`//:format_py` or `//:format_go` for one language; paths after `--` narrow it, `--check` only checks) and leaves alone what
+`.prettierignore` or a `ruff.toml` excludes; `pnpm format` does the Prettier part with the root's
 install; `PRETTIER=write bazel run //<package>:lint` formats one package. Regions a generator writes inside a
 hand-written file carry `// prettier-ignore` (catalog.py emits it before each top-level statement, and the declaration
 around a region inside a literal has it), so the generator's layout and Prettier never fight. `tools/new_app.py`
@@ -140,7 +141,8 @@ A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call
 npm packages from the UI's `package.json` and the proto libraries from its sources (`web_sources`), so nothing is listed
 twice, and reads `<app>/web/src`'s `application_sources_srcs`, `typecheck_project_srcs`, `lint_sources`, `check` and
 `unit_tests`. Every build ends with the same check (`tools/bundle-size/finish-dist.mjs`): the size guard, no inline or
-foreign script, and no address of another site unless the UI says `links_elsewhere`. Tasks' web root keeps its own shape
+foreign script, and no address of another site unless the UI says `links_elsewhere`; an installed app names its service
+worker, manifest and icons for it in `<app>/web/dist-rules.js`. Tasks' web root keeps its own shape
 (browser tests, planning UI links). A UI's `tsconfig.json` may extend `tools/config/tsconfig.web.json` (plain Vite) or
 `tsconfig.web-react.json` (React); `web_package` gives both to the type check (`:web_config`) and the lint.
 

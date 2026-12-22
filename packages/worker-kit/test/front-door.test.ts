@@ -152,14 +152,6 @@ describe('createFrontDoor', () => {
     expect(forwarded).toEqual([]);
   });
 
-  it('answers the CSRF compatibility token to the owner, GET only', async () => {
-    const handle = frontDoor();
-    const token = await handle(new Request('https://app.example.com/api/csrf'), env());
-    expect(await token.json()).toEqual({ token: '1' });
-    const post = await handle(new Request('https://app.example.com/api/csrf', { method: 'POST' }), env());
-    expect([post.status, post.headers.get('allow')]).toEqual([405, 'GET']);
-  });
-
   it('forwards the API with the request ID and without the dropped headers', async () => {
     const handle = frontDoor();
     const response = await handle(
@@ -327,6 +319,20 @@ describe('createFrontDoor', () => {
     expect([put.status, put.headers.get('allow')]).toEqual([405, 'GET, HEAD']);
     const down = await handle(new Request('https://app.example.com/settings'), env({ assetsFail: true }));
     expect([down.status, await reason(down)]).toEqual([503, 'UNAVAILABLE']);
+  });
+
+  it('lets an app route name the cache-control of a file that is no owner data', async () => {
+    const kept = frontDoor({
+      owner: ({ url }) =>
+        Promise.resolve(
+          url.pathname === '/sw.js' ? { response: new Response('worker'), cacheControl: 'no-cache' } : undefined,
+        ),
+    });
+    const worker = await kept(new Request('https://app.example.com/sw.js'), env());
+    expect(worker.headers.get('cache-control')).toBe('no-cache');
+    expect(worker.headers.get('x-content-type-options')).toBe('nosniff');
+    const page = await kept(new Request('https://app.example.com/'), env());
+    expect(page.headers.get('cache-control')).toBe('no-store');
   });
 });
 

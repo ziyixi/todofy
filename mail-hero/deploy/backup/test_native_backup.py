@@ -20,7 +20,7 @@ class NativeFixture:
         stage.mkdir(mode=0o700)
         (stage / "objects").mkdir()
         index = legacy.collect_snapshot(self.source, stage)
-        self.objects, files = {}, []
+        self.objects, self.content, files = {}, {}, []
         by_path = {item["path"]: item for item in index["objects"]}
         for path in sorted(stage.rglob("*")):
             if not path.is_file() or path.name == "bundle.json":
@@ -77,10 +77,32 @@ class NativeFixture:
             "manifest_sha256": legacy.digest(raw),
             "created_at": NOW,
             "verified_at": NOW,
-            "size_bytes": sum(map(len, self.objects.values())),
-            "object_count": len(self.objects),
+            "size_bytes": sum(item["size"] for item in self.listed()),
+            "object_count": len(self.listed()),
             "proof": "native_readback_verified",
         }
+
+    def share_mail_files(self):
+        """Keeps the mail files' bytes under content/, by their hash, as the snapshots since 2026-12-23 do."""
+        for file in self.manifest["files"]:
+            if file["kind"] == "object":
+                self.content[f"content/{file['sha256']}.bin"] = self.objects.pop(self.prefix + file["path"])
+                file["shared"] = True
+        self.refresh_manifest()
+
+    def listed(self):
+        """What list-v2-objects answers: the snapshot's own files, then those its manifest shares."""
+
+        def item(key, raw, **more):
+            meta = {"sha256": legacy.digest(raw), "backup_id": BACKUP}
+            return {"key": key, "size": len(raw), "customMetadata": meta, **more}
+
+        shared = [file for file in self.manifest["files"] if file.get("shared")]
+        return [item(key, self.objects[key]) for key in sorted(self.objects)] + [
+            item(key, self.content[key], path=file["path"])
+            for file in shared
+            for key in [f"content/{file['sha256']}.bin"]
+        ]
 
     def replace_file(self, path, raw):
         file = next(item for item in self.manifest["files"] if item["path"] == path)
@@ -93,22 +115,15 @@ class NativeFixture:
         if action == "/artifacts/deletions":
             return {"items": [], "cursor": None}, b""
         if action == "/artifacts/list-v2-objects":
-            keys = sorted(self.objects)
+            items = self.listed()
             offset = int((query or {}).get("cursor") or 0)
-            items = [
-                {
-                    "key": key,
-                    "size": len(self.objects[key]),
-                    "customMetadata": {"sha256": legacy.digest(self.objects[key]), "backup_id": BACKUP},
-                }
-                for key in keys[offset : offset + 7]
-            ]
-            cursor = str(offset + 7) if offset + 7 < len(keys) else None
-            return {"version": 2, "objects": items, "cursor": cursor, "complete": cursor is None}, b""
+            cursor = str(offset + 7) if offset + 7 < len(items) else None
+            page = items[offset : offset + 7]
+            return {"version": 2, "objects": page, "cursor": cursor, "complete": cursor is None}, b""
         raise AssertionError("unexpected fixture route")
 
     def download(self, _action, query, stream, size, *, expected_hash):
-        data = self.objects[query["key"]]
+        data = {**self.objects, **self.content}[query["key"]]
         legacy.require(len(data) == size and legacy.digest(data) == expected_hash, "object_sha256_mismatch")
         stream.write(data)
 
@@ -276,6 +291,55 @@ class NativeBackupTests(unittest.TestCase):
         path, checksum = self.fetch()
         with self.assertRaisesRegex(legacy.BackupError, "backup_attachments_reference_missing"):
             self.recover(path, checksum)
+
+    def test_shared_mail_files_download_and_restore_as_the_snapshots_own_do(self):
+        def objects(path):
+            return {file.name: file.read_bytes() for file in (path / "snapshot/objects").iterdir()}
+
+        own, _ = self.fetch("own")
+        self.fixture.share_mail_files()
+        shared, checksum = self.fetch("shared")
+        self.assertTrue(self.fixture.content)
+        self.assertEqual(objects(shared), objects(own))
+        self.recover(shared, checksum)
+        inventory = json.loads((self.root / "restored/r2-objects.json").read_bytes())["objects"]
+        payload = next(item for item in inventory if item["key"] == f"payload/{EVENT}.json")
+        self.assertEqual((self.root / "restored" / payload["path"]).read_bytes(), self.fixture.source.payload)
+
+    def test_shared_file_must_name_its_own_bytes_and_a_mail_files_path(self):
+        self.fixture.share_mail_files()
+        listed = self.fixture.listed()
+        first, second = (index for index, item in enumerate(listed) if "path" in item and index >= len(listed) - 2)
+        for number, (change, error) in enumerate(
+            [
+                ({"key": "content/" + "0" * 64 + ".bin"}, "key_outside_snapshot"),
+                ({"key": "content/../verified-v2/x.json"}, "key_outside_snapshot"),
+                ({"path": None}, "logical_path"),
+                ({"path": "control.json"}, "logical_path"),
+                ({"path": "../outside"}, "logical_path"),
+                ({"path": listed[second]["path"]}, "invalid_inventory"),
+            ]
+        ):
+            changed = [{**item, **change} if index == first else item for index, item in enumerate(listed)]
+            with (
+                self.subTest(change=change),
+                patch.object(self.fixture, "listed", return_value=changed),
+                self.assertRaisesRegex(legacy.BackupError, error),
+            ):
+                self.fetch(f"refused-{number}")
+            self.assertFalse((self.root / f"refused-{number}").exists())
+
+    def test_shared_entry_of_a_receipt_is_checked_against_its_key(self):
+        self.fixture.share_mail_files()
+        path, _ = self.fetch()
+        receipt = json.loads((path / "receipt.json").read_bytes())
+        entry = next(item for item in receipt["objects"] if item["key"].startswith("content/"))
+        for change in ({"key": "content/" + "0" * 64 + ".bin"}, {"path": "objects/x"}, {"path": None}):
+            changed = [{**item, **change} if item is entry else item for item in receipt["objects"]]
+            raw = legacy.canonical({**receipt, "objects": changed})
+            (path / "receipt.json").write_bytes(raw)
+            with self.subTest(change=change), self.assertRaises(legacy.BackupError):
+                self.recover(path, legacy.digest(raw))
 
     def test_inventory_path_cannot_escape_snapshot(self):
         self.fixture.objects[self.fixture.prefix + "../outside"] = b"untrusted"

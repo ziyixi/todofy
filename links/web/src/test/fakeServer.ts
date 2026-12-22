@@ -266,7 +266,6 @@ export class FakeServer {
         const body = typeof init.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null;
         const call: Call = { method: init.method ?? 'GET', path: url, headers, body };
         this.calls.push(call);
-        if (url === '/_/api/csrf') return Response.json({ token: 'synthetic-token' });
         return this.handle(call, {
           method: call.method,
           headers: init.headers ?? {},

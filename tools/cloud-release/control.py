@@ -47,15 +47,8 @@ MANUAL = {
 # version still has them: a normal release removes them, a repair still stops. A change that renames or removes one adds
 # it here, or that Worker's next release stops; retired.py checks it on a branch. Remove an entry in a later change,
 # after a verified release.
-# The names below went on 2026-12-22, and nothing they point at goes: Home's backup bucket is bound as BACKUPS, Todofy's
-# gateway reads PUBLIC_HOST, and the declared jobs hold the times of Mail Hero's backup and the website's daily sync.
 # Secrets never go here: deploy keeps unnamed secrets, so retire those separately before release.
-RETIRED_BINDINGS: dict[str, set[str]] = {
-    "home": {"HOME_BACKUPS"},
-    "mail-hero": {"NATIVE_BACKUP_AT_UTC"},
-    "todofy": {"TODOFY_PUBLIC_HOST"},
-    "ziyixi-notion-publish": {"DAILY_SYNC_CRON"},
-}
+RETIRED_BINDINGS: dict[str, set[str]] = {}
 
 
 def read_toml(path: Path) -> dict:

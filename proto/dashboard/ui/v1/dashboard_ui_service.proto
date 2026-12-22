@@ -16,8 +16,7 @@
 // Authentication, in front of the transcoder (packages/edge-auth, the dashboard's parameters in its SPEC §5.4):
 // the whole host is behind Cloudflare Access, and every route needs the owner's Access JWT (header
 // Cf-Access-Jwt-Assertion or cookie CF_Authorization); every method other than GET also needs the same-origin
-// Origin header and the signed double-submit CSRF token (header X-CSRF-Token, cookie home_csrf), issued by
-// GET /api/csrf, which is transport, not part of this service. OverrideGuard and RunCanary take a `request_id`
+// Origin header and the fixed header X-CSRF-Token: 1. OverrideGuard and RunCanary take a `request_id`
 // (AIP-155, a UUID4 the browser makes once per user action): repeating it within 24 hours answers the first
 // response and changes nothing; reused for another rpc it is INVALID_ARGUMENT (BAD_REQUEST). Without one the
 // request is applied as it comes.
@@ -68,6 +67,7 @@ import "dashboard/ui/v1/cloudflare_view.proto";
 import "dashboard/ui/v1/flows_view.proto";
 import "dashboard/ui/v1/guard.proto";
 import "dashboard/ui/v1/home_view.proto";
+import "dashboard/ui/v1/job_overview.proto";
 import "dashboard/ui/v1/ops_view.proto";
 import "dashboard/ui/v1/registry.proto";
 import "dashboard/ui/v1/release_history.proto";
@@ -605,6 +605,15 @@ service DashboardUiService {
     option (google.api.method_signature) = "name";
   }
 
+  // Every scheduled job the applications declare (AIP-131, a singleton; dashboard/docs/design.md "Home's pages"): the
+  // declarations of this build with what each application's last status said of them, and Home's own. It calls nothing;
+  // refused while a restore is unfinished (RESTORE_RUNNING).
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc GetJobOverview(GetJobOverviewRequest) returns (JobOverview) {
+    option (google.api.http) = {get: "/api/v1/{name=jobOverview}"};
+    option (google.api.method_signature) = "name";
+  }
+
   // The releases view (AIP-131, a singleton; dashboard/docs/design.md "Releases"): what production runs next to what
   // main asks for, from the deploy-state branch as the tick last read it. It calls nothing.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -749,6 +758,15 @@ message GetBackupOverviewRequest {
   string name = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "home.ziyixi.science/BackupOverview"
+  ];
+}
+
+// Input of GetJobOverview.
+message GetJobOverviewRequest {
+  // `jobOverview`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/JobOverview"
   ];
 }
 

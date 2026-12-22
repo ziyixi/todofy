@@ -262,8 +262,8 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 所以新账户上 Deploy 的发布顺序不受服务绑定限制。按绑定排出的最少占位顺序如下，Durable Object 的宿主总在使用者之前：
 
 1. 先发占位：`home`（入口 `HomeApi`、`OpsAgentApi`、`ShellApps`）、`mail-hero`（入口 `MailIntake`、`Ops`）、`personal-mcp`（入口 `AssistantRecords`、`NewsletterBridge`、`Ops`），以及私有仓库的 2 个 Worker。
-2. 依次发布：`fleet` → `model-router` → `newsletter-console` → `recall` → `storage` → `ui` → `ziyixi-notion-publish` → `ziyixi-website` → `books` → `links` → `money` → `todofy-core` → `traces` → `todofy` → `mailsort` → `tasks` → `mail-hero` → `watch` → `home` → `personal-mcp`。
-   互相绑定的 `books`、`fleet`、`home`、`links`、`mail-hero`、`mailsort`、`model-router`、`money`、`newsletter-console`、`personal-mcp`、`recall`、`storage`、`tasks`、`todofy`、`todofy-core`、`traces`、`ui`、`watch` 靠占位打开循环。
+2. 依次发布：`fleet` → `model-router` → `newsletter-console` → `recall` → `storage` → `ui` → `ziyixi-notion-publish` → `ziyixi-website` → `books` → `links` → `money` → `piano` → `todofy-core` → `traces` → `todofy` → `mailsort` → `tasks` → `mail-hero` → `watch` → `home` → `personal-mcp`。
+   互相绑定的 `books`、`fleet`、`home`、`links`、`mail-hero`、`mailsort`、`model-router`、`money`、`newsletter-console`、`personal-mcp`、`piano`、`recall`、`storage`、`tasks`、`todofy`、`todofy-core`、`traces`、`ui`、`watch` 靠占位打开循环。
 
 各应用的数据和恢复能力（`[platform]` 声明，`//tools/service-catalog:completeness_test` 逐项核对实现）：
 
@@ -280,6 +280,7 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 | `books` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `books-copies` | Storage 每月 |
 | `links` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `links-copies` | Storage 每月 |
 | `money` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `money-copies` | Storage 每月 |
+| `piano` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `piano-copies` | Storage 每月 |
 | `todofy` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `todofy-copies` | Storage 每月 |
 | `traces` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `traces-copies` | Storage 每月 |
 | `mailsort` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `mailsort-copies` | 自带 |
@@ -336,7 +337,7 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 旧账户上这次检查只列一次目录，结果是 `present`。Todofy 还没有自动拉回：把 `todofy-copies` 里的
 `backups/<job start>/` 下载进新桶再恢复。Mail Hero 保留最新 7 份完整快照、第 7 份所在日的全部快照和最近一次演练通过的快照。
 对象文件在命名空间根目录的 `objects/` 下只存一次。把 `snapshots-v2/<日期>/<ID>/`
-和它的 manifest 列出的 `objects/…` 放回同一快照目录，就是原快照，再按
+和它的 manifest 列出的 `objects/…` 放回同一快照目录，就是完整快照，再按
 [Mail Hero 手册](../mail-hero/docs/native-backup.md#第二副本) 离线恢复。新账户的快照收件序号从头开始，滚动保留认出
 旧账户的快照后暂缓退役 60 天，Home 报 `second_copy_retention_held` 并显示剩余天数：在此之前下载恢复。
 

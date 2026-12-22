@@ -33,7 +33,8 @@ After reviewing a metadata change, regenerate with:
 ```sh
 python3 tools/service-catalog/catalog.py
 python3 tools/service-catalog/rebuild_order.py --write
-git diff -- dashboard/worker/src/registry.ts dashboard/worker/src/registry-operations.ts infra/access.tf storage/wrangler.toml packages/ui-shell/src/apps.ts \
+git diff -- dashboard/worker/src/registry.ts dashboard/worker/src/registry-operations.ts dashboard/worker/src/registry-jobs.ts \
+  infra/access.tf storage/wrangler.toml packages/ui-shell/src/apps.ts \
   fleet/web/src/apps.ts dashboard/wrangler.toml dashboard/worker/src/api-types.ts .github/workflows/ci.yml \
   .github/workflows/personal-cloud-reconcile.yml docs/service-catalog.md docs/rebuild.md
 python3 tools/service-catalog/catalog.py --check
@@ -188,7 +189,7 @@ is required, in the private applications' `app.toml` too, and an app without one
 | --- | --- | --- |
 | `work` | 做事 | `tasks` |
 | `mail` | 邮件 | `mail-hero`, `mailsort`, `todofy` |
-| `info` | 信息 | `books`, `books-convert`, `newsletter`, `newsletter-console`, `recall`, `watch` |
+| `info` | 信息 | `books`, `books-convert`, `newsletter`, `newsletter-console`, `piano`, `recall`, `watch` |
 | `money` | 钱 | `money` |
 | `platform` | 平台 | `codex-gateway`, `dashboard`, `fleet`, `kv-store`, `links`, `model-router`, `personal-mcp`, `platform`, `storage`, `traces`, `ui`, `website`, `website-relay` |
 <!-- END service-catalog domain-table -->
@@ -385,6 +386,7 @@ profile or state does not need):
 | `newsletter` | vps-service | stateful | job `platform-backup` | by storage | by storage | — | `newsletter-config`, `newsletter-data` |
 | `newsletter-console` | owner-app | stateless | — | — | — | 1 | — |
 | `personal-mcp` | service | stateful | binding `BACKUPS` | `personal-mcp-copies` | by self | — | — |
+| `piano` | owner-app | stateful | binding `BACKUPS` | `piano-copies` | by storage | 9 | — |
 | `platform` | vps-service | stateful | job `platform-backup` | by storage | by storage | — | `observer-state`, `platform-state` |
 | `recall` | owner-app | stateful | archive `recall-archive-v1` | one copy by design | by self | 6 | — |
 | `storage` | owner-app | stateful | binding `STORAGE_BACKUPS` | one copy by design | by self | 4 | — |
@@ -455,6 +457,8 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `newsletter` | Newsletter 编辑配置 | volume `newsletter-config` | rebuildable | 1 GB |
 | `personal-mcp` | Personal MCP 工作与订阅 | Durable Object `SubscriptionStore` | irreplaceable | 0.5 GB |
 | `personal-mcp` | Personal MCP 备份 | R2 `personal-mcp-backups` | rebuildable | 0.2 GB |
+| `piano` | 谱架、笔迹、段落与练习记录 | Durable Object `PianoState` | irreplaceable | 1 GB |
+| `piano` | 乐谱原文件与谱架备份 | R2 `piano-backups` | irreplaceable | 20 GB |
 | `platform` | VPS 发布状态 | volume `platform-state` | irreplaceable | 21 GB |
 | `platform` | VPS 观测上报状态 | volume `observer-state` | rebuildable | 0.0625 GB |
 | `recall` | recall 浏览记录与索引 | Durable Object `RecallState` | irreplaceable | 1 GB |
@@ -473,7 +477,7 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `watch` | Watch 页面证据与截图 | R2 `watch-evidence` | irreplaceable | 0.5 GB |
 | `watch` | Watch 备份 | R2 `watch-backups` | rebuildable | 0.3 GB |
 
-Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 7.7 GB in 15; R2 45.3 GB in 18; volume 63.0625 GB in 6.
+Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 8.7 GB in 16; R2 65.3 GB in 19; volume 63.0625 GB in 6.
 <!-- END service-catalog data-table -->
 
 ### Features only Cloudflare has
@@ -641,7 +645,8 @@ may name.
 
 [`dashboard/worker/src/registry.ts`](../dashboard/worker/src/registry.ts) receives the catalog's Home entries
 and Worker-to-entry mapping. [`registry-operations.ts`](../dashboard/worker/src/registry-operations.ts) supplies
-`REGISTRY.operations`, which Home validates and GetRegistry omits. The external self-hosted-services entry, flows and runtime behavior
+`REGISTRY.operations`, which Home validates and GetRegistry omits, and
+[`registry-jobs.ts`](../dashboard/worker/src/registry-jobs.ts) the declared jobs of the page 后台任务. The external self-hosted-services entry, flows and runtime behavior
 remain explicitly maintained outside these regions. The independent cloud-config generator owns public
 [`resource-identities.ts`](../dashboard/worker/src/resource-identities.ts), consumed outside catalog regions.
 

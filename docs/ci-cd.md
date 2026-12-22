@@ -980,7 +980,7 @@ Every release unit, as generated:
 | --- | --- | --- |
 | `mail-hero` | `mail-hero-deploy`, generated | `todofy`, `mailsort`, `storage`, `ui` |
 | `todofy` | `todofy-deploy`, generated | `model-router`, `storage`, `ui` |
-| `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money`, `traces`, `books` |
+| `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money`, `traces`, `books`, `piano` |
 | `links` | `links-deploy`, generated | `storage`, `ui` |
 | `watch` | `watch-deploy`, generated | `tasks`, `storage`, `ui` |
 | `website-relay` | `website-relay-deploy`, generated | `ui` |
@@ -989,14 +989,15 @@ Every release unit, as generated:
 | `mailsort` | `mailsort-deploy`, generated | `todofy`, `model-router`, `storage`, `ui` |
 | `recall` | `recall-deploy`, generated | `ui` |
 | `tasks` | `tasks-deploy`, generated | `todofy`, `storage`, `ui` |
-| `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage`, `ui`, `money` |
+| `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage`, `ui`, `money`, `books` |
 | `model-router` | `model-router-deploy`, generated | `ui`, `codex-gateway` |
 | `newsletter-console` | `newsletter-console-deploy`, generated | `ui`, `newsletter` |
 | `storage` | `storage-deploy`, generated | `ui` |
 | `ui` | `ui-deploy`, generated | — |
 | `money` | `money-deploy`, generated | `storage`, `ui` |
 | `traces` | `traces-deploy`, generated | `storage`, `ui` |
-| `books` | `books-deploy`, generated | `storage`, `ui` |
+| `books` | `books-deploy`, generated | `model-router`, `storage`, `ui` |
+| `piano` | `piano-deploy`, generated | `storage`, `ui` |
 <!-- END service-catalog release-table -->
 Each VPS service releases by itself once its image is published; the KV store's release also needs the repository variable
 `KV_STORE_DEPLOY_ENABLED=true` beside `VPS_DEPLOY_ENABLED`. Website keeps its own content/publication lock.
@@ -1056,7 +1057,7 @@ through) only when Cloudflare answers that after every wait. The log gets only f
 
 The release job stays failed and writes no receipt. The next record reads that run's release jobs (the run that
 releases names itself in `desired.json`'s `run`) and marks the unit `failed` with its count (`failures`): it is not
-released from the same commit again until 1, 2, 4 … hours after the failed run started, at most a day, and every Deploy
+released from the same commit again until 1, 2, 4 … hours after the failed run ended, at most a day, and every Deploy
 run fails while one waits (`DEPLOY_RELEASE_FAILED <unit> source=… failures=… retry_at=… run=…`), so Home opens
 `actions_deploy_failed`, which the ops fix runs take up, and 发布 shows the unit 卡住. A newer desired commit (the fix
 merged) releases at once, and a successful release clears the count. Bound resources (D1 rows, Durable Object storage,

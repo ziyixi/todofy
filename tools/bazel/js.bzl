@@ -240,10 +240,16 @@ export default async env => {
     name: 'dist-check',
     async writeBundle() {
       const { finishDist } = await import(%s);
-      finishDist({ web: process.cwd(), dist: %s, linksElsewhere: %s });
+      const rules = %s;
+      finishDist({ web: process.cwd(), dist: %s, linksElsewhere: %s, rules });
     },
   }];
-""" % (json.encode("./" + dist_check), json.encode(ctx.attr.out_dir), json.encode(ctx.attr.links_elsewhere))
+""" % (
+            json.encode("./" + dist_check),
+            "await import(%s)" % json.encode("./" + ctx.file.dist_rules.basename) if ctx.file.dist_rules else "{}",
+            json.encode(ctx.attr.out_dir),
+            json.encode(ctx.attr.links_elsewhere),
+        )
     content += "  return result;\n};\n"
     ctx.actions.write(output, content)
     return [DefaultInfo(files = depset([output]))]
@@ -254,17 +260,26 @@ _vite_build_template = rule(
         "config": attr.label(mandatory = True, allow_single_file = True),
         "out_dir": attr.string(default = "dist"),
         "dist_check": attr.label(allow_single_file = True),
+        "dist_rules": attr.label(allow_single_file = True),
         "links_elsewhere": attr.bool(),
     },
     doc = "Adapt the app's Vite build to declared canonical paths, and check what it wrote.",
 )
 
-def vite_build_config(name, config, out_dir = "dist", dist_check = None, links_elsewhere = False, stamp = -1):
+def vite_build_config(
+        name,
+        config,
+        out_dir = "dist",
+        dist_check = None,
+        dist_rules = None,
+        links_elsewhere = False,
+        stamp = -1):
     """Stamp only the terminal Vite configuration, retaining stable ordinary builds."""
     _vite_build_template(
         name = name + "_template",
         config = config,
         dist_check = dist_check,
+        dist_rules = dist_rules,
         links_elsewhere = links_elsewhere,
         out_dir = out_dir,
     )
@@ -300,17 +315,27 @@ def vite_build_config(name, config, out_dir = "dist", dist_check = None, links_e
         substitutions = substitutions,
     )
 
-def vite_bundle(name, tool, deps, data = [], out_dir = "dist", dist_check = None, links_elsewhere = False, stamp = -1):
+def vite_bundle(
+        name,
+        tool,
+        deps,
+        data = [],
+        out_dir = "dist",
+        dist_check = None,
+        dist_rules = None,
+        links_elsewhere = False,
+        stamp = -1):
     """Bundle a Vite entrypoint with its declared dependencies.
 
     `dist_check` is a module whose finishDist checks the result (tools/bundle-size/finish-dist.mjs), and is told whether
-    the UI's scripts may name other sites (`links_elsewhere`).
+    the UI's scripts may name other sites (`links_elsewhere`) and what the UI's own `dist_rules` module allows.
     """
     config_name = name + "_config"
     vite_build_config(
         name = config_name,
         config = "vite.config.ts",
         dist_check = dist_check,
+        dist_rules = dist_rules,
         links_elsewhere = links_elsewhere,
         out_dir = out_dir,
         stamp = stamp,
@@ -318,7 +343,8 @@ def vite_bundle(name, tool, deps, data = [], out_dir = "dist", dist_check = None
     js_run_binary(
         name = name,
         tool = tool,
-        srcs = deps + data + ["index.html", "package.json", "vite.config.ts", ":" + config_name],
+        srcs = deps + data + ["index.html", "package.json", "vite.config.ts", ":" + config_name] +
+               ([dist_rules] if dist_rules else []),
         args = ["build", "--config", config_name + ".mjs"],
         chdir = native.package_name(),
         out_dirs = [out_dir.split("/")[0]],

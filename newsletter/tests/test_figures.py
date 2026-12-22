@@ -27,7 +27,7 @@ def chart(kind, *points, **changes):
     }
 
 
-def test_bars_share_one_zero_line_and_mark_the_largest():
+def test_bars_share_one_zero_line_and_mark_the_first():
     figure = figures.layout(
         chart("bar", ("甲", "30"), ("乙", "15"), ("丙", "-10"), unit="%")
     )
@@ -37,6 +37,46 @@ def test_bars_share_one_zero_line_and_mark_the_largest():
     assert [row["value"] for row in figure["rows"]] == ["30%", "15%", "-10%"]
     assert [row["strong"] for row in figure["rows"]] == [True, False, False]
     assert figure["unit"] == ""
+
+
+def test_the_marked_bar_is_the_subject_and_not_the_largest():
+    figure = figures.layout(chart("bar", ("甲", "15"), ("乙", "30")))
+    assert [row["strong"] for row in figure["rows"]] == [True, False]
+    assert not any(row["gap"] for row in figure["rows"])
+
+
+def test_a_grouped_comparison_marks_one_method_in_every_group():
+    figure = figures.layout(
+        chart(
+            "bar",
+            ("小芯片 新办法", "12"),
+            ("小芯片 旧办法", "40"),
+            ("大芯片 新办法", "154"),
+            ("大芯片 旧办法", "90"),
+        )
+    )
+    rows = figure["rows"]
+    assert [row["strong"] for row in rows] == [True, False, True, False]
+    assert [row["gap"] for row in rows] == [False, False, True, False]
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [
+        ("2025 年", "2026 年", "2027 年"),
+        ("甲 新", "甲 旧", "乙 新"),
+        ("甲 新", "乙 新", "甲 旧", "乙 旧"),
+        ("甲 新", "甲 旧", "乙", "丙"),
+    ],
+)
+def test_other_labels_are_a_plain_list(labels):
+    figure = figures.layout(
+        chart("bar", *((label, str(n + 1)) for n, label in enumerate(labels)))
+    )
+    assert [row["strong"] for row in figure["rows"]] == [
+        index == 0 for index in range(len(labels))
+    ]
+    assert not any(row["gap"] for row in figure["rows"])
 
 
 def test_a_tiny_bar_stays_visible_and_every_row_fills_the_width():
@@ -153,3 +193,36 @@ def test_plain_text_says_what_the_figure_shows():
         chart("line", ("一月", "1"), ("二月", "2"), ("三月", "3"))
     )
     assert figures.text_lines(columns)[-1] == "  每天开出的班次。（单位：班）"
+
+
+@pytest.mark.parametrize(
+    "metric,unit,expected",
+    [
+        ("Cohen's d", "Cohen's d", "指标：Cohen's d · 范围：离线时点"),
+        (
+            "标准化差异（Cohen's d）",
+            "Cohen's d",
+            "指标：标准化差异（Cohen's d） · 范围：离线时点",
+        ),
+        (
+            "Difference (Cohen's d)",
+            "Cohen's d",
+            "指标：Difference (Cohen's d) · 范围：离线时点",
+        ),
+        (
+            "Cohen's d sensitivity",
+            "Cohen's d",
+            "指标：Cohen's d sensitivity（Cohen's d） · 范围：离线时点",
+        ),
+        ("响应占比", "%", "指标：响应占比（%） · 范围：离线时点"),
+    ],
+)
+def test_metadata_deduplicates_only_identical_or_parenthesized_unit(
+    metric, unit, expected
+):
+    assert (
+        figures.chart_metadata(
+            {"metric": metric, "unit": unit, "period": "离线时点"}
+        )
+        == expected
+    )

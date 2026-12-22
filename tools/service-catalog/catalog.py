@@ -1200,6 +1200,18 @@ def entries_region(catalog: Catalog) -> str:
     return "\n".join(rows)
 
 
+def declared_jobs_region(catalog: Catalog) -> str:
+    """Every app's `[[jobs]]` for Home's page of them, under the app's own registry entry."""
+    rows = [
+        scheduled_jobs.job_row(job, data["entries"][0]["id"])
+        for data in catalog.apps.values()
+        for job in data.get("jobs", [])
+    ]
+    names = [row["id"] for row in rows]
+    require(len(set(names)) == len(names), "jobs ids are unique among all apps")
+    return "\n".join(f"  {ts(row)}," for row in rows)
+
+
 def operations_region(catalog: Catalog) -> str:
     keys = (
         "entry",
@@ -1875,6 +1887,18 @@ def fleet_status_apps_region(catalog: Catalog) -> str:
     )
 
 
+def fleet_day_jobs_region(catalog: Catalog) -> str:
+    """The VPS jobs of the day (`once_per`), whose service keeps its own record: Fleet tells of them from the runs of
+    their CronJobs (fleet/worker/src/job-records.ts)."""
+    return "\n".join(
+        f"  {ts(scheduled_jobs.ts_job(job))},"
+        for data in catalog.apps.values()
+        if data["target"] == "vps"
+        for job in data.get("jobs", [])
+        if "once_per" in job
+    )
+
+
 def ops_apps_region(catalog: Catalog) -> str:
     """Home's OpsApp and OpsBinding types (dashboard/worker/src/api-types.ts): every ops_v1 entry and its binding, in
     entry order."""
@@ -1952,6 +1976,10 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     operations = replace_region(
         (catalog.root / operations_path).read_text(), "operations", operations_region(catalog), "  //"
     )
+    declared_path = "dashboard/worker/src/registry-jobs.ts"
+    declared_jobs = replace_region(
+        (catalog.root / declared_path).read_text(), "declared-jobs", declared_jobs_region(catalog), "  //"
+    )
     storage_path, switcher_path = "storage/wrangler.toml", "packages/ui-shell/src/apps.ts"
     storage = replace_region(
         (catalog.root / storage_path).read_text(), "second-copy-callers", second_copy_callers_region(catalog), "#"
@@ -1974,6 +2002,10 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     status_apps_path = "fleet/worker/src/status-apps.ts"
     status_apps = replace_region(
         (catalog.root / status_apps_path).read_text(), "fleet-status-apps", fleet_status_apps_region(catalog), "  //"
+    )
+    day_jobs_path = "fleet/worker/src/job-records.ts"
+    day_jobs = replace_region(
+        (catalog.root / day_jobs_path).read_text(), "fleet-day-jobs", fleet_day_jobs_region(catalog), "  //"
     )
     reports_path = "dashboard/worker/src/capability-report.ts"
     reports = replace_region(
@@ -2025,6 +2057,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     return {
         registry_path: registry,
         operations_path: operations,
+        declared_path: declared_jobs,
         "infra/access.tf": access_file(catalog),
         storage_path: storage,
         switcher_path: switcher,
@@ -2036,6 +2069,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         limits_path: limits,
         fleet_path: fleet,
         status_apps_path: status_apps,
+        day_jobs_path: day_jobs,
         ci_path: ci,
         deploy_path: deploy,
         lane_path: lane,

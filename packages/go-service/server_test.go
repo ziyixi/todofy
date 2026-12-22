@@ -97,18 +97,20 @@ func TestMuxRefusesBeforeTheHandler(t *testing.T) {
 	})
 	stranger := ask(t, "POST", server.URL+"/echo", "application/json", `{"keys":["a"]}`)
 	stranger.Header.Del("Authorization")
-	cases := map[string]struct {
+	cases := []struct {
+		reason  string
 		request *http.Request
 		status  int
 	}{
-		"ECHO_UNAUTHENTICATED":      {stranger, 401},
-		"ECHO_INVALID_CONTENT_TYPE": {ask(t, "POST", server.URL+"/echo", "text/plain", "{}"), 400},
-		"ECHO_INVALID_REQUEST":      {ask(t, "POST", server.URL+"/echo", "application/json", "{"), 400},
-		"ECHO_BODY_TOO_LARGE":       {ask(t, "PUT", server.URL+"/raw", "application/octet-stream", "12345"), 400},
+		{"ECHO_UNAUTHENTICATED", stranger, 401},
+		{"ECHO_INVALID_CONTENT_TYPE", ask(t, "POST", server.URL+"/echo", "text/plain", "{}"), 400},
+		{"ECHO_INVALID_REQUEST", ask(t, "POST", server.URL+"/echo", "application/json", "{"), 400},
+		{"ECHO_INVALID_REQUEST", ask(t, "POST", server.URL+"/echo?keys=a", "application/json", "{}"), 400},
+		{"ECHO_BODY_TOO_LARGE", ask(t, "PUT", server.URL+"/raw", "application/octet-stream", "12345"), 400},
 	}
-	for reason, c := range cases {
-		if answer := send(t, c.request); answer.status != c.status || answer.reason != reason {
-			t.Errorf("%s: answered %+v", reason, answer)
+	for _, c := range cases {
+		if answer := send(t, c.request); answer.status != c.status || answer.reason != c.reason {
+			t.Errorf("%s: answered %+v", c.reason, answer)
 		}
 	}
 }

@@ -1,0 +1,30 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//tools/bazel:js.bzl", "copied_source_files")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//packages/offline-shell:__subpackages__"])
+
+# vite.mjs reads worker.ts as text and writes it out as the service worker.
+_SOURCES = [
+    "index.ts",
+    "shapes.ts",
+    "vite.d.mts",
+    "vite.mjs",
+    "worker.ts",
+]
+
+js_library(
+    name = "lib",
+    srcs = _SOURCES,
+    types = [name for name in _SOURCES if name != "vite.mjs"],
+)
+
+source_audit_files(
+    patterns = ["**"],
+)
+
+# The lint reads the same files as the type check, the plugin among them.
+copied_source_files(
+    name = "typecheck_sources",
+    srcs = _SOURCES,
+)

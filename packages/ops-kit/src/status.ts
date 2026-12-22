@@ -18,8 +18,10 @@ import {
   type GuardState,
   type Signal,
 } from '@ziyixi/proto/ops/v1/ops_pb';
+import { JobSchema } from '@ziyixi/proto/common/jobs/v1/jobs_pb';
+import type { Job } from '@ziyixi/proto/common/jobs/v1/jobs_wire';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
-import { fieldRules, formatMatches, fromWireArguments, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
+import { fieldRules, formatMatches, fromWire, fromWireArguments, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import type { PauseMeta } from './operations.ts';
 
 /** An ops-v1 timestamp: RFC 3339 UTC without milliseconds, e.g. 2026-10-01T14:00:00Z. */
@@ -101,19 +103,26 @@ export interface StatusRead {
   readonly counters: Readonly<Record<string, number>>;
   /** When the last complete backup finished, an ops-v1 timestamp; none or null before one. */
   readonly lastBackupAt?: string | null | undefined;
+  /** Its scheduled jobs as their record tells them (@ziyixi/worker-jobs `report`). */
+  readonly jobs?: readonly Job[];
 }
 
 /** What one part of the app says of itself (its backup, the second copy, its own work): all of it may be empty. */
-export type StatusPart = Partial<Pick<StatusRead, 'signals' | 'counters' | 'lastBackupAt'>>;
+export type StatusPart = Partial<JoinedParts>;
+type JoinedParts = Pick<StatusRead, 'signals' | 'counters' | 'lastBackupAt' | 'jobs'>;
 
 /** One read from the app's parts, their counters in the parts' order; the last part that names a backup says when. */
-export function joinParts(...parts: readonly StatusPart[]): Pick<StatusRead, 'signals' | 'counters' | 'lastBackupAt'> {
+export function joinParts(...parts: readonly StatusPart[]): JoinedParts {
   return {
     signals: parts.flatMap(({ signals }) => signals ?? []),
     counters: Object.assign({}, ...parts.map(({ counters }) => counters ?? {})) as Record<string, number>,
     lastBackupAt: parts.findLast(({ lastBackupAt }) => lastBackupAt != null)?.lastBackupAt,
+    jobs: parts.flatMap(({ jobs }) => jobs ?? []),
   };
 }
+
+/** The scheduled jobs' records as a status holds them, for an app that writes its status itself. */
+export const jobRecords = (jobs: readonly Job[] = []) => jobs.map((job) => fromWire(JobSchema, job).message);
 
 function healthOf({ down, degrades, signals }: StatusRead): Health {
   if (down === true) return Health.DOWN;
@@ -157,6 +166,7 @@ export function writeStatus(frame: StatusFrame, read: () => StatusRead): wire.Op
           ),
         counters: { ...found.counters },
         ...(found.lastBackupAt == null ? {} : { lastBackupAt: found.lastBackupAt }),
+        jobs: jobRecords(found.jobs),
       }),
     );
   } catch {

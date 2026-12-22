@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { kitSelect, pick, selectValue, settledBox } from './kit';
-import { createResource, csrfToken, readTask, jsonBody, type WireTaskList } from './seed';
+import { createResource, readTask, jsonBody, type WireTaskList } from './seed';
 
 test.use({ serviceWorkers: 'block', viewport: { width: 1440, height: 1200 } });
 test('details show Execution immediately and keep their controls fixed as children arrive', async ({
@@ -84,11 +84,10 @@ test('reopening a task shows its dependencies with the dialog, with no check pen
     title: `Synthetic awaited ${crypto.randomUUID()}`,
   });
   const parent = await createResource(request, 'tasks', { title });
-  const token = await csrfToken(request);
   const linked = await request.patch(
     `/api/tasks/v1/tasks/${parent.id}?etag=1&request_id=${crypto.randomUUID()}&update_mask=dependencies`,
     {
-      headers: { 'x-csrf-token': token, origin: 'http://127.0.0.1:8798' },
+      headers: { 'x-csrf-token': '1', origin: 'http://127.0.0.1:8798' },
       data: { dependencies: [{ prerequisite_id: prerequisite.id }] },
     },
   );

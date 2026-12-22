@@ -669,7 +669,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       if (alarm === null) await this.schedulePending();
       else if (backupAt < alarm) await this.ctx.storage.setAlarm(Math.max(backupAt, Date.now()));
     }
-    return buildOpsStatus(status);
+    const now = Date.now();
+    return buildOpsStatus(status, now, this.backup.report(now).job);
   }
 
   /**

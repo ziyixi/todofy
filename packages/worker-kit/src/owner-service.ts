@@ -97,7 +97,8 @@ export function ownerApi<S extends GenServiceMethods, E>(
   };
 }
 
-const REQUEST_ID = 'x-request-id';
+/** The header that carries the request ID to the object. */
+export const REQUEST_ID = 'x-request-id';
 const MAX_BODY_BYTES = 64 * 1024;
 
 function answering<E>(options: OwnerApiOptions, apis: readonly Api<E>[]) {
@@ -185,7 +186,6 @@ export function ownerService<E extends OwnerServiceEnv>(options: OwnerServiceOpt
       },
       ...(options.owner === undefined ? {} : { owner: options.owner }),
       ...(options.csp === undefined ? {} : { csp: options.csp }),
-      csrfToken: false,
       api:
         'object' in api
           ? { prefix, maxBodyBytes, target: api.object, requestIdHeader: REQUEST_ID }

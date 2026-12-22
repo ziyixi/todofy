@@ -85,6 +85,14 @@ export const DROPBOX_TOKEN_MARGIN_MS = 5 * MINUTE;
 /** A connection the owner started and did not finish at Dropbox expires after this. */
 export const DROPBOX_CONNECT_MS = 15 * MINUTE;
 
+// ---- the bucket (state.ts) ----------------------------------------------------------------------------------------
+
+/**
+ * How long RecallState waits for one R2 call. Uploads and alarm passes run one at a time, so one that never answers would
+ * hold them all; a failed one is tried again. Shorter than the extension's wait for an upload's answer (25 s).
+ */
+export const BUCKET_WAIT_MS = 15 * SECOND;
+
 // ---- ingest (ingest.ts) -------------------------------------------------------------------------------------------
 
 /** An item's time may be at most this far after its batch's sent_time (the same clock). */

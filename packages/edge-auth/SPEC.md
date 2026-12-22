@@ -66,11 +66,8 @@ their failure mappings and production acceptance.
 
 ### 3.1 Owner mutation compatibility
 
-Owner JSON clients send `X-CSRF-Token: 1` directly. Authenticated compatibility GET endpoints
-(`/api/csrf`, `/_/api/csrf` or `/api/tasks/csrf`; Todofy's, Mail Hero's and Home's were removed on 2026-12-11,
-[history](../../docs/history.md#owner-api-compatibility)) may return the static value
-`1` under their existing response field. They set no cookie and make no business change. Current
-clients do not call them. A bounded nonempty old header remains accepted for cached clients, subject
+Owner JSON clients send `X-CSRF-Token: 1` directly; no app has a path that gives a token out (the last ones were
+removed on 2026-12-22, [history](../../docs/history.md#owner-api-compatibility)). A bounded nonempty old header remains accepted for cached clients, subject
 to the same exact Origin and JSON checks; the old cookie/signature is ignored.
 
 The retired signed-CSRF decisions remain numbered in §4 for compatibility references.

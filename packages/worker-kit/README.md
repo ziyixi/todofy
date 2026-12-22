@@ -18,9 +18,28 @@ Content-Security-Policy. `ownerApi`'s `ready` runs before every handler and thro
 (maintenance); its `refusal` turns the errors of the app's own modules into its reasons.
 [Mail Hero](../../mail-hero/worker/src/owner.ts) uses all of them.
 
+`@ziyixi/worker-kit/entrypoint` (`src/entrypoint.ts`): `apiEntrypoint({ ...API, object })` is the class such an app exports
+to let another Worker of the account, such as the owner's assistant's ([tools/assistant](../../tools/assistant/README.md)),
+call its API over a binding: "read" in the binding's `props.access` opens every GET, "read-write" every method.
+
 `@ziyixi/worker-kit/dependency` (`src/dependency.ts`): `outbound` calls another service within the limits app.toml
 declares, `within` limits one call of a binding that takes no signal, and `limited` every method of one; `ownerApi`
 answers their `DependencyTimeout` as UNAVAILABLE.
+
+`@ziyixi/worker-kit/file-parts` (`src/file-parts.ts`): the owner's files, which a page sends in parts with their SHA-256
+and a private bucket keeps a part an object. `putPart` checks a part and puts it into the bucket between two calls to the
+app's object (what the part must be, and that it is here now); `pouredParts` answers the parts one right after the other;
+`deleteUnder` deletes what lies under a prefix a page of objects at a time. The app keeps its paths, its keys' prefix, its
+part size and which file may be written or read. [Books](../../books/worker/src/files.ts) and
+[Piano](../../piano/worker/src/files.ts) use it.
+
+`@ziyixi/worker-kit/request` (`src/request.ts`): what every handler asks of a request alike, with the common refusals: the
+IDs in a resource name (`namedIds`), the fields an `update_mask` names (`namedFields`) and a day of the calendar
+(`dayStart`).
+
+`@ziyixi/worker-kit/public-url` (`src/public-url.ts`): `publicUrl` and `publicRedirect` say which address an app may ask
+for a stranger's page or file, and where its redirects may lead: a public host name over `https:` (or `http:` where the
+caller allows it), never one of the owner's own.
 
 `createFrontDoor(options)` returns the Worker's fetch handler (`src/front-door.ts`, module comment for the full order):
 
@@ -28,8 +47,7 @@ answers their `DependencyTimeout` as UNAVAILABLE.
 - the owner's login through the app's `authenticate` (edge-auth's owner-app preset): a page load that Access let
   through but the check refused gets edge-auth's re-login answer (SPEC.md §5.6); other refusals are the app's
   UNAUTHORIZED, UNAVAILABLE or ACCESS_NOT_CONFIGURED Status;
-- `GET /api/csrf` (static compatibility token `1`; `ownerService` has none, since its apps' pages never asked for one),
-  then the API's mixin resources outside its prefix (`api.mixins`,
+- the API's mixin resources outside its prefix (`api.mixins`,
   e.g. common.backup.v1's `/api/v1/backupStatus` and its `:restoreBackup` for an API on `/api/v2/`) checked and
   forwarded as the API below, then the app's owner routes (`owner`: a retired API version, an OAuth callback);
 - the API prefix: CSRF and the body limit before the body is read, then the object with the request ID header and
@@ -37,7 +55,8 @@ answers their `DependencyTimeout` as UNAVAILABLE.
   method first, checks CSRF next, and reads a body up to its limit only; any other `/api` path is NOT_FOUND;
 - `POST /__dev/clock` and `/__dev/step` for a bypassed local request when the app's `devClock` returns the object;
 - the UI's static files, with hashed `/assets/` cacheable;
-- the private headers (edge-auth, STRICT_CSP or the app's `csp`) on every response and one log line per refusal (request ID, status,
+- the private headers (edge-auth, STRICT_CSP or the app's `csp`; a route of the app may answer with a `cacheControl` of
+  its own) on every response and one log line per refusal (request ID, status,
   reason, and which check refused a login).
 
 `frontDoorError` builds the RpcError of a front-door reason from the app's table; `newRequestId` is the 16-hex request
@@ -61,7 +80,9 @@ reason of a refusal, and uses the app's own transcoder and reason table for an u
 - the row meter: every statement through `all`, `one`, `run` and `count` runs to its end and its cursor's rows read and
   written are counted (`takeMeter`, `addMeter`: the workerd tests' row budgets); a store that also charges the rows
   elsewhere overrides `counted` (Recall's daily row budget);
-- the `meta` key-value table (`getMeta`, `setMeta`, `deleteMeta`);
+- the `meta` key-value table (`getMeta`, `setMeta`, `deleteMeta`), and `upgradeSchema`, which runs the statements of each
+  version of the app's schema once and notes the version there;
+- `putRow`: a whole row written over the one with its key;
 - the newest error codes, newest first and each once, in meta's `recent_errors` (`errors`, `pushError`; 8 kept unless
   the app says otherwise);
 - the AIP-155 request log, the `requests` table: `request` answers a request ID again for the app's `requestTtlMs`
@@ -81,7 +102,7 @@ to.
 
 ## Users
 
-The component library's site, the Newsletter console, Money, Mail Hero and Home (two services in one `api` list):
+The component library's site, the Newsletter console, Money, Mail Hero, Piano and Home (two services in one `api` list):
 `owner-service`. Mailsort, Watch, Recall and Money: the front
 door, the Status responses and the store (Watch and Money keep no recent errors). Links, Tasks and the service-only
 Workers answer different route shapes and keep their own front doors; their stores and error answers differ too, as does
@@ -91,5 +112,6 @@ Home's store.
 
 `bazel test //packages/worker-kit:check`: the route order, login mapping, CSRF and body checks, forwarding, the
 development clock and the asset caching with synthetic owner checks, object and assets; the Status responses from a
-synthetic reason table; the store's meter, meta, recent errors and request log under both column namings over Node's
-SQLite. The apps' own suites (unit and workerd, row budgets included) cover the same code through their stores.
+synthetic reason table; a file's parts over a synthetic bucket; the store's meter, meta, schema versions, recent errors and
+request log under both column namings over Node's SQLite. The apps' own suites (unit and workerd, row budgets included)
+cover the same code through their stores.

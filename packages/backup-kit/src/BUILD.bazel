@@ -24,6 +24,7 @@ js_library(
     deps = [
         "//packages/backup-copy:lib",
         "//packages/ops-kit:lib",
+        "//proto/common/jobs/v1:ts",
         "//proto/ops/v1:ts",
     ],
 )

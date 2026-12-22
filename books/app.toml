@@ -67,7 +67,24 @@ attempt_ms = 1500
 deadline_ms = 1500
 attempts = 1
 
+# Longer than the model may take to read a page (worker/ai/read-page.prompt), so that its own timeout is told apart from
+# an outage.
+[[dependencies]]
+id = "model_router"
+app = "model-router"
+service = "modelrouter.inference.v1.ModelService"
+via = "binding"
+name = "MODEL_ROUTER"
+attempt_ms = 110000
+deadline_ms = 110000
+attempts = 1
+
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+# The assistant's tools (assistant/tools.toml) call the entrypoint below, which lets reads through only.
+[plugins.ai]
+[plugins.assistant]
+entrypoint = "BooksApi"
+access = "read"
 [plugins.backup]
 [plugins.jobs]
 [plugins.login]

@@ -20,8 +20,7 @@
 // Authentication, in front of the transcoder (packages/edge-auth, the watch app's parameters in its SPEC
 // §5.4): the whole host is behind Cloudflare Access, and every route needs the owner's Access JWT (header
 // Cf-Access-Jwt-Assertion or cookie CF_Authorization); every method other than GET also needs the
-// same-origin Origin header and the signed double-submit CSRF token (header X-CSRF-Token, cookie
-// watch_csrf), issued by GET /api/csrf, which is transport, not part of this service. A mutation takes a
+// same-origin Origin header and the fixed header X-CSRF-Token: 1. A mutation takes a
 // `request_id` (AIP-155, a UUID4 the browser makes once per user action): repeating it within 24 hours
 // answers the first response and changes nothing; reused for another rpc or resource it is INVALID_ARGUMENT
 // (BAD_REQUEST).

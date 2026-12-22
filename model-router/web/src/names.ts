@@ -9,6 +9,7 @@ const CALLER_NAMES: Readonly<Record<string, string>> = {
   'private-app': '私有应用',
   mailsort: '邮件分拣',
   newsletter: '每日简报',
+  books: '书架',
   console: '试运行',
 };
 export const CALLERS: readonly string[] = Object.keys(CALLER_NAMES);
@@ -32,7 +33,14 @@ export function callerLabel(caller: string | undefined): string {
 
 /** What the applications of this repository ask a model for; `<app>.<feature>` as the caller names it. */
 const FEATURE_NAMES: Readonly<Record<string, string>> = {
+  'books.read-page': '认出扫描书的一页',
   'mailsort.classify': '给邮件分级',
+  'newsletter.discovery': '给简报搜集线索',
+  'newsletter.repair-reviewer': '再审改过的稿子',
+  'newsletter.repair-writer': '按审稿意见改稿',
+  'newsletter.reviewer': '审简报的稿子',
+  'newsletter.selection': '给简报选题',
+  'newsletter.writer': '写简报的稿子',
   'todofy.daily-picks': '每天挑出要看的邮件',
   'todofy.daily-summary': '写每天的总结',
   'todofy.mail-summary': '写一封邮件的摘要',

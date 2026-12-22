@@ -7,7 +7,9 @@ and a converter on the VPS that asks it for work. The Worker checks every caller
 
 1. The page cuts a PDF into parts of 16 MiB and uploads each with its SHA-256 (`PUT /upload/{book}/{part}`). A book's ID
    comes from the file's size and its two ends, so the same file added again is the same book, and an upload that broke
-   goes on with the missing parts.
+   goes on with the missing parts. A file on the web needs no device: the page gives its address (`Book.source_uri`), and
+   the object's Alarm reads the file into the same parts (`worker/src/fetch.ts`). A site that does not answer is asked
+   three times in all, a minute apart.
 2. `FinishUpload` puts it in the queue (`jobs`). The converter claims the book that has waited longest, reads its parts,
    and writes the converted files under a new revision (`files.ts`). Its lease ends ten minutes after its last call; the
    book then goes to the next claim, and after three claims without a result it is shown as failed.
@@ -15,8 +17,35 @@ and a converter on the VPS that asks it for work. The Worker checks every caller
    are there. From then on the shelf opens the new revision; the one before stays a day for a device that has it open.
 4. The object reads `find.json` into the table the search over all books uses.
 
-A failed book says why in the owner's words: not a PDF, locked with a password, pictures only, too large, or the
-converter gave up. The file stays, and can be converted again.
+A failed book says why in the owner's words: not a PDF, locked with a password, pictures without words, too large, no file
+at its web address, no more pages to be read this month, or the converter gave up. The file stays, and can be converted
+again; one that never came can be asked for again.
+
+## Scanned books
+
+A file whose pages hold fewer than 20 letters to be seen is a scan (the median of a sample; letters a scanner hid behind
+its picture do not count, for they are often wrong). Its pages are read by a model that takes pictures, one at a time:
+
+1. The converter draws a page in grey, as large as the model looks at (2,500 squares of 32 px), and sends it to the Worker
+   (`ReadPage`, `worker/src/pages.ts`). The Worker asks through the Model Router; the prompt is
+   [`worker/ai/read-page.prompt`](../worker/ai/read-page.prompt). Six pages are read at a time.
+2. The model answers with the page's blocks: headings, text, list items, code, tables, formulas, captions, notes, running
+   heads, and boxes where pictures are. The converter makes of them what it makes of any page: chapters, paragraphs that
+   go on over a page, notes, and figures cut out of the page.
+3. A reading is kept (`books-files`, `{book}/read/`) under the picture, the model and the prompt that made it. A conversion
+   that broke off, or one made again, pays only for pages it has not read. A new prompt or model reads anew.
+
+Nobody checks the words against the page, so the page stays one press away as in every book. Nothing the model says is
+trusted: four tags get through, all else is text. A page it cannot read after two tries is shown as its picture; a book
+without a word in it ends as pictures only.
+
+| When | The book |
+| --- | --- |
+| The Router, the model or the binding is away | Goes back to the queue for ten minutes and loses no try; `conversion_stuck` reports it after two hours |
+| The month's budget for `books` is spent (`model-router/settings/budget.json`) | Fails and says so; converted again next month, it goes on where it stopped |
+
+A page costs about 0.1 cent and a book of 300 pages about 0.30 US dollars. The settings page says what was spent, from the
+table `readings`. A book with a text of its own asks no model.
 
 ## Storage
 
@@ -24,10 +53,12 @@ converter gave up. The file stays, and can be converted again.
 | --- | --- | --- |
 | `books` | A row a book: title, author, language, state, revision, sizes, times | yes |
 | `parts` | The parts of its own file, with their SHA-256 | yes |
+| `sources` | The web address a book's file comes from, and when it is asked next | yes |
 | `places` | The last place of each of the eight devices used last | yes |
 | `stretches` | Which letters of the book were read, as merged ranges | yes |
 | `marks` | Marks and notes, with the words they stand on | yes |
 | `reading_days` | Seconds and letters a day and book; stays when a book is deleted | yes |
+| `readings` | How many pages of a scanned book a model read, and what that cost | yes |
 | `leftovers` | Files to delete and when | yes |
 | `meta` | The shelf's order and its version | yes |
 | `jobs` | What the converter works on | no: queued again |
@@ -36,7 +67,7 @@ converter gave up. The file stays, and can be converted again.
 | Bucket | Holds |
 | --- | --- |
 | `books-backups` | `evidence/originals/{book}/{part}`: the owner's files; `backups/`: the daily backup |
-| `books-files` | `{book}/{revision}/…`: the converted books, which can always be made again |
+| `books-files` | `{book}/{revision}/…`: the converted books; `{book}/read/…`: what a model read off scanned pages. Both can be made again, the second for money |
 
 Places in a book are a paragraph's ID and a letter offset, not a page number: pages depend on the screen. A mark also
 keeps its words, which find it again after another conversion.
@@ -58,13 +89,19 @@ lists, and the content security policy allows no script or style but the page's 
 
 - `books.ui.v1`, for the owner behind Access: the shelf, books, reading, marks and the search. The shelf's order has one
   version; a change made on an older one is refused, and the page shows the newer order.
+- The same API without its writes, for the owner's assistant: the entrypoint `BooksApi`, which only a binding reaches and
+  which lets nothing but `GET` through. [`assistant/tools.toml`](../assistant/tools.toml) names the methods that are its
+  tools: the books, a book's headings, its text from letter to letter or by the words it holds, the marks with their
+  notes, and the days that were read. Each answer is a page (`worker/src/lists.ts`): at most 24,000 letters of text, so
+  that a book is read as far as a question needs.
 - `books.convert.v1` under `/api/convert/v1`, for the converter. Access lets this one path through; every request carries
-  a token derived from the Fleet report key (`deploy/deploy-vars.mjs`), of which the Worker holds the SHA-256.
+  a token derived from the Fleet report key (`deploy/deploy-vars.mjs`), of which the Worker holds the SHA-256. Asking a
+  model takes the lease of a book as well, so that this token alone spends nothing.
 
 ## Chores
 
 The object's one Alarm takes a step at a time: a restore first, then the chores, then the backup and its copy. The chores
-read a new revision into the search, take a deleted book away for good after 30 days, and delete files nothing names any
+fetch the files that come from a web address, read a new revision into the search, take a deleted book away for good after 30 days, and delete files nothing names any
 more: converted ones at once, the owner's own file 35 days later, when no kept backup names it.
 
 A new object does not know whether it lost its data. Until it has looked for a backup in its bucket and, through Storage,
@@ -73,7 +110,8 @@ in Dropbox, every call answers `RESTORE_RUNNING`. A Storage that says nothing fo
 ## Limits
 
 `worker/src/limits.ts` has them all. The ones an owner may meet: 512 MB a file, 1000 books, 2000 marks a book, 500 matches
-counted a book, 100 characters a search.
+counted a book, 100 characters a search. A file from a web address has 12 minutes to come, for the platform ends an Alarm
+after 15.
 
 ## The page
 
@@ -81,11 +119,32 @@ Plain TypeScript with the shared kit and D3. A chapter is one long column box cu
 moves the box. The device keeps its type settings; paper, marks and places come from the service. What is read is sent five
 seconds after the last page turn, a mark at once, and what could not be sent waits in the browser's storage.
 
+## Without a network
+
+The page is an app a phone can put on its home screen (`web/public/`). Three things stay on the device:
+
+| What | Where | Until |
+| --- | --- | --- |
+| The page | A cache of the service worker ([`packages/offline-shell`](../../packages/offline-shell)) | The next version, which takes over while nobody looks at the page |
+| The shelf and the reading days | The last answer of each call (`web/src/network.ts`) | The next answer |
+| A book's text, figures and cover | A cache a book (`web/src/kept.ts`), from which the worker answers `/files/` | The book leaves the shelf, a newer revision is here, or 1 GB is full and it was opened longest ago |
+
+A book is kept when it is opened, or from its menu; the pictures of its original pages are not, being most of its bytes (a
+book of 417 pages takes 11 MB without them). A kept book opens from the device also with a network. While the service does
+not answer, the shelf says so, shows what it knew last, and opens only kept books; what is read and marked waits as it
+always does. Everything else (adding, moving, the search over all books) needs the service.
+
+When only the login has run out, the page goes to renew it at an address the worker leaves to the network, at most once a
+minute by itself; an open book is not interrupted. Whoever can unlock the device can read the books kept on it without
+that login; taking a book off the shelf takes it off each device the next time the shelf is read there.
+
+A page may be older than the Worker that answers it, by the time one device was not used: the APIs stay compatible.
+
 ## Signals
 
 | Code | Means |
 | --- | --- |
 | `access_not_configured` | No Access application yet: nobody can open the shelf |
 | `maintenance_mode` | A restore is unfinished |
-| `conversion_stuck` | A book has waited two hours for the converter |
+| `conversion_stuck` | A book has waited two hours for the converter, or a scanned one for its reader |
 | `backup_*`, `second_copy_*` | The daily backup or its copy is late, failed or missing |
