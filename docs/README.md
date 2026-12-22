@@ -13,6 +13,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Change a Cloudflare owner API or cross-app contract / 修改接口 | [proto](../proto/README.md) and [contracts](../contracts/README.md); Newsletter's machine/control contracts stay in its app docs |
 | Change auth behavior / 修改鉴权 | [edge-auth SPEC](../packages/edge-auth/SPEC.md) |
 | Check or release code / 检查与发布 | [CI/CD](ci-cd.md), then the application's runbook |
+| Change a model or a prompt / 换模型或改提示词 | [Exams](../tools/evals/README.md): sit the feature's exam before and after |
 | Keep documents current / 文档跟上代码 | [Doc upkeep](doc-upkeep.md): what the weekly run checks and fixes; [AGENTS](../AGENTS.md) indexes every agent's instructions |
 | Upgrade dependencies / 依赖升级 | [Dependency upgrades](dependency-upgrades.md): what Renovate merges, what the scheduled runs do; [workspace dependencies](dependencies.md): the locks |
 | Scheduled runs / 定时运行 | [Scheduled runs](scheduled-runs.md): the project's own runs, the record each keeps, how a missed one is started again, and the weekly upkeep. Its parts: [rules audit](rules-audit.md): rule drift no check holds yet, and up to two rule candidates a week for the owner; [CI health](ci-health.md): flaky and near-limit tests, slow jobs; [branch hygiene](branch-hygiene.md): stalled agent pull requests, finished branches and retired workflows |

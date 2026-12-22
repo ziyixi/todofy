@@ -1,0 +1,49 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+# Exams are run by hand from a checkout (README.md); no build or release depends on them, and no test asks a model.
+py_library(
+    name = "evals",
+    srcs = [
+        "adapter.py",
+        "exams.py",
+        "run.py",
+        "scoring.py",
+        "sitting.py",
+    ],
+    data = ["app_code.mjs"],
+    imports = ["."],
+    # The private repository's sets load their keys with it.
+    visibility = ["//visibility:public"],
+)
+
+unittest_test(
+    name = "evals_test",
+    size = "small",
+    srcs = ["test_evals.py"],
+    data = [
+        "//tools/bazel/python:node_binary",
+    ] + glob(["testdata/**"]),
+    env = {"BAZEL_NODE": "$(rootpath //tools/bazel/python:node_binary)"},
+    imports = ["."],
+    modules = ["test_evals"],
+    deps = [":evals"],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":evals_test",
+        ":lint",
+    ],
+    visibility = ["//tools:__pkg__"],
+)
+
+source_audit_files(patterns = [
+    "*",
+    "testdata/**",
+])
+
+scripts_lint()

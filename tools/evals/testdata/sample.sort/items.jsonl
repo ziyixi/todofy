@@ -1,0 +1,6 @@
+{"id": "a1", "split": "dev", "tags": [], "input": {"text": "Your parcel can be picked up until 6 pm today."}}
+{"id": "a2", "split": "dev", "tags": [], "input": {"text": "Everything in the shop is 20% off."}}
+{"id": "b1", "split": "hold", "tags": [], "input": {"text": "The dentist moved your visit to this afternoon."}}
+{"id": "b2", "split": "hold", "tags": [], "input": {"text": "Our autumn catalogue is here."}}
+{"id": "b3", "split": "hold", "tags": [], "input": {"text": "Your monthly summary is ready."}}
+{"id": "b4", "split": "hold", "tags": [], "input": {"text": "Something may have changed."}}
