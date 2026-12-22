@@ -16,6 +16,7 @@ import (
 
 	gojobkit "github.com/ziyixi/todofy/packages/go-jobkit"
 	goservice "github.com/ziyixi/todofy/packages/go-service"
+	tracing "github.com/ziyixi/todofy/packages/go-tracing"
 	"github.com/ziyixi/todofy/platform/go/declared"
 )
 
@@ -51,7 +52,7 @@ func Open(namespace string) (*Client, error) {
 	}
 	tokenFile := variable("KUBERNETES_TOKEN_FILE", serviceAccount+"token")
 	caFile := variable("KUBERNETES_CA_FILE", serviceAccount+"ca.crt")
-	api, err := declared.Kubernetes.Open("", identity(tokenFile, caFile))
+	api, err := declared.Kubernetes.Open("", identity(tokenFile, caFile), tracing.Transport)
 	if err != nil {
 		return nil, err
 	}

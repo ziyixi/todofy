@@ -26,6 +26,7 @@ import { OperationSchema, RunOperationRequestSchema } from '@ziyixi/proto/platfo
 import type * as platform from '@ziyixi/proto/platform/ops/v1/ops_command_service_wire';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
 import { conformWire, fromWire, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
+import { inject } from '@ziyixi/tracing';
 import { boundedText } from './github-actions.ts';
 import type { OperationDef, RegistryDef } from './registry-types.ts';
 
@@ -268,9 +269,16 @@ export interface PlatformOpsDeps {
   readonly fetcher?: PlatformFetch;
 }
 
+/** `fetch` that passes the caller's trace on: the platform does not follow a call to the VPS by itself. */
+const traced: PlatformFetch = (url, init) => {
+  const headers = new Headers(init.headers);
+  inject(headers);
+  return globalThis.fetch(url, { ...init, headers });
+};
+
 /** The signed client over `deps`: a request only for a declared operation, a configured channel and a run's id. */
 export function platformOps(deps: PlatformOpsDeps): PlatformOps {
-  const fetcher = deps.fetcher ?? ((url, init) => globalThis.fetch(url, init));
+  const fetcher = deps.fetcher ?? traced;
   const ready = (app: string, op: string, runId: string) => {
     if (platformOperation(deps.registry, app, op) === undefined) return { ok: false, code: 'not_offered' } as const;
     const settings = platformOpsSettings(deps.config);

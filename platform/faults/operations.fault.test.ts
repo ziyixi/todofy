@@ -16,6 +16,7 @@ import {
   type RawRequest,
   type RunningService,
 } from '@ziyixi/service-test';
+import { fakeTraces, workOf } from '@ziyixi/service-test/traces';
 
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 const TOKEN = 'synthetic-operations-token-0003';
@@ -67,6 +68,7 @@ const ended = (service: RunningService, nonce: string): Promise<Operation> =>
   );
 
 serviceTest('an operation the power cut off is never started again', async ({ mockRoute, start }) => {
+  fakeTraces(mockRoute);
   const route = mockRoute('newsletter_ops', 'POST', ROUTE);
   expectCall(route)
     .willOnce(crash({ after: done }))
@@ -94,6 +96,7 @@ for (const [what, action, code] of [
   ['a refused credential', replyHttp(401), 'newsletter_unauthorized'],
 ] as const)
   serviceTest(`${what} from Newsletter ends the operation once, with its reason`, async ({ mockRoute, start }) => {
+    fakeTraces(mockRoute);
     const route = mockRoute('newsletter_ops', 'POST', ROUTE);
     expectCall(route).willOnce(action);
     const service = await start({ env: ENV, timeScale: 0.002 });
@@ -105,6 +108,7 @@ for (const [what, action, code] of [
   });
 
 serviceTest('a full disk accepts no operation, and says so', async ({ mockRoute, start }) => {
+  fakeTraces(mockRoute);
   onCall(mockRoute('newsletter_ops', 'POST', ROUTE)).willByDefault(done);
   const service = await start({ env: ENV });
   await service.restart({ env: ENV, maxFileBytes: 128 * 1024 });
@@ -129,4 +133,20 @@ serviceTest('refused operations settings stop only the channel', async ({ start 
   const service = await start({ env: { ...ENV, NEWSLETTER_OPS_TOKEN: TOKEN } });
   expect((await service.fetch('/healthz')).status).toBe(200);
   expect((await call(service, 'operations:run', signed(randomUUID()))).status).toBe(401);
+});
+
+serviceTest('an operation is one piece of work, from Home to Newsletter', async ({ mockRoute, start }) => {
+  const traces = fakeTraces(mockRoute);
+  const route = mockRoute('newsletter_ops', 'POST', ROUTE);
+  onCall(route).willByDefault(done);
+  const service = await start({ env: ENV });
+  const nonce = randomUUID();
+  expect((await call(service, 'operations:run', signed(nonce))).status).toBe(200);
+  await ended(service, nonce);
+  await service.stop();
+  const steps = traces.spans.filter((span) => workOf(span).includes(nonce));
+  expect(steps.map(({ name }) => name).toSorted()).toEqual(['operation.accept', 'operation.run']);
+  const asked = traces.spans.find(({ name }) => name === 'call.newsletter_ops');
+  expect(steps.map(({ spanId }) => spanId)).toContain(asked?.parentSpanId);
+  expect(route.calls[0]?.input.headers['traceparent']).toContain(asked?.spanId);
 });

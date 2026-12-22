@@ -53,6 +53,8 @@ spec:
                       key: FLEET_REPORT_HMAC_KEY
                 - name: STORAGE_ORIGIN
                   value: https://storage.ziyixi.science
+                - name: TRACES_ORIGIN
+                  value: https://traces.ziyixi.science
                 - name: BACKUP_DATABASES
                   value: newsletter=/var/lib/newsletter/newsletter.sqlite3,platform=/var/lib/personal-cloud/releases.sqlite3
                 # Where SQLite keeps its temporary files, and where the restore of a new disk, made from this Pod

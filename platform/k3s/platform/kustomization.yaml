@@ -21,7 +21,9 @@ replacements:
   - source: {kind: ConfigMap, name: platform-release, fieldPath: data.image}
     targets:
       - select: {kind: Deployment, name: platform-runtime}
-        fieldPaths: ['spec.template.spec.containers.*.image']
+        fieldPaths:
+          - spec.template.spec.initContainers.*.image
+          - spec.template.spec.containers.*.image
       - select: {kind: CronJob, name: platform-backup}
         fieldPaths: ['spec.jobTemplate.spec.template.spec.containers.*.image']
       - select: {kind: CronJob, name: platform-observer}

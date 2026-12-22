@@ -3,7 +3,7 @@
 Branch: none
 Status: follow-up
 Updated: 2026-12-22
-Area: traces, storage, dashboard
+Area: traces, storage, dashboard, newsletter, codex-gateway, platform, kv-store
 Check: owner: add Workers Observability Edit to the deploy token
 
 ## Done
@@ -22,7 +22,8 @@ Check: owner: add Workers Observability Edit to the deploy token
 
 ## After release
 
-- Until a service turns tracing on, the store is empty and its status quiet: `ingest_silent` counts from the first
-  export.
+- The services on the VPS send to the store themselves and wait for neither step above. Home's page 请求追踪 shows the KV
+  store, the platform's report every five minutes, its daily backup (11:20 UTC), the Codex gateway, and one edition of
+  the Newsletter from its first step to its mail.
 - The first daily backup (01:17 UTC) and its copy: no `backup_stale` or `second_copy_stale` on Home after four days, and
   the app in Storage's next monthly drill. Watch's next drill also reads its shared files for the first time.

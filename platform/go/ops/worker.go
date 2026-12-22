@@ -3,6 +3,8 @@ package ops
 import (
 	"context"
 	"time"
+
+	tracing "github.com/ziyixi/todofy/packages/go-tracing"
 )
 
 const (
@@ -40,7 +42,7 @@ func (c *Commands) step() (worked bool, err error) {
 		if err != nil || claimed == nil {
 			return false, err
 		}
-		c.unwritten = &finished{id: claimed.id, ended: c.call(claimed.op)}
+		c.unwritten = &finished{id: claimed.id, ended: c.call(claimed)}
 	}
 	if err := c.ledger.finish(c.unwritten.id, c.unwritten.ended); err != nil {
 		return false, err
@@ -49,8 +51,13 @@ func (c *Commands) step() (worked bool, err error) {
 	return true, nil
 }
 
-func (c *Commands) call(op string) outcome {
-	counters, err := c.newsletter.Run(context.Background(), routes[op])
+func (c *Commands) call(claimed *receipt) outcome {
+	var counters map[string]int32
+	// The operation's ID is its run's at Home, whose trace it belongs to.
+	err := tracing.Step(context.Background(), "operation.run", []string{claimed.id}, func(ctx context.Context) (err error) {
+		counters, err = c.newsletter.Run(ctx, routes[claimed.op])
+		return err
+	})
 	switch {
 	case err != nil:
 		return outcome{state: "failed", code: err.Error()}

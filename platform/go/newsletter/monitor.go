@@ -9,6 +9,7 @@ import (
 	"time"
 
 	goservice "github.com/ziyixi/todofy/packages/go-service"
+	tracing "github.com/ziyixi/todofy/packages/go-tracing"
 	"github.com/ziyixi/todofy/platform/go/answer"
 	"github.com/ziyixi/todofy/platform/go/declared"
 )
@@ -37,7 +38,7 @@ func OpenMonitor(token string) (Monitor, error) {
 	if token == "" {
 		return Monitor{}, nil
 	}
-	engine, err := declared.Newsletter.Open(token)
+	engine, err := declared.Newsletter.Open(token, tracing.Transport)
 	return Monitor{engine: engine}, err
 }
 

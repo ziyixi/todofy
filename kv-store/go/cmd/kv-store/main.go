@@ -78,7 +78,7 @@ func blobSource() (server.FetchBlob, error) {
 
 // record sends the command's spans to the trace store until the returned function is called.
 func record() (stop func()) {
-	return tracing.Start("kv-store", declared.Traces, tracing.Token(strings.TrimSpace(os.Getenv("FLEET_REPORT_HMAC_KEY"))))
+	return tracing.Start("kv-store", declared.Traces)
 }
 
 func loadPolicy() (*auth.TokenPolicy, error) {
