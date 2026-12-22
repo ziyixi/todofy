@@ -301,6 +301,11 @@ digest 为 64 位小写十六进制。目标是上次观察结果，不能据此
 监视读取不会拉取远端、切换版本、写配置、执行回退或重试。响应不含仓库、目录、配置包、
 提示词、私有内容或异常原文；观察到配置失败也不表示业务 Worker 已不可用。
 
+`GET /internal/monitoring/daily-run` 用同一身份回答定时启动的最新一次运行：`issue_date`、`state`，受阻或失败时的
+`reason`，以及失败步骤里最多的错误码 `step_error` 和失败步骤数 `failed_steps`；没有运行时 `run` 为 null。都是引擎的固定代码，
+不认识的写成空串。它不并入上面的状态响应：读者会拒绝不认识的字段，发布 daemon 会因此把引擎当作不健康。
+Fleet 把它带在 `newsletter_delivery_overdue` 和每日任务的 `workload_job_failed` 上，Home 的事项不用打开控制台就能看到原因。
+
 ## 从 Fleet 与 Home 验收激活
 
 Fleet 复用现有 owner 接口 `GET /api/v1/fleetStatus`，配置观察位于
