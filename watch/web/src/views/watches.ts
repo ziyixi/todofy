@@ -20,6 +20,8 @@ import { CHANGED, FILTERED, openPage } from './windows.ts';
 export function lastCheck(watch: Watch, now: number): string {
   const health = watch.health;
   if (health?.lastCheckTime === undefined) return '尚未检查';
+  if (health.lastOutcome === WatchHealth_Outcome.UNSPECIFIED)
+    return `${blockOf(watch) === null ? '换了要读的' : '换了一块'}，等下一次检查`;
   if (health.lastOutcome === WatchHealth_Outcome.FAILED)
     return `${relative(health.lastCheckTime, now)}：${failureText(health.lastFailure, health.lastHttpStatus)}`;
   const outcome =
@@ -101,10 +103,14 @@ export async function renderWatches(ctx: ViewContext): Promise<void> {
     () => null,
   );
   const checks = new CheckNow({ host: ctx.host, shown: () => list.isConnected, redraw: () => void load() });
+  let loads = 0;
   const load = async () => {
+    const number = ++loads;
     try {
       const text = search.value.trim();
       const [watches, history] = await Promise.all([listAllWatches(text === '' ? '' : quoteLiteral(text)), activity]);
+      // A slow answer to what the box said before.
+      if (number !== loads) return;
       const byId = new Map(watches.map((watch) => [watchIdOf(watch.name), watch]));
       const stripOf = (id: string) =>
         history === null
@@ -116,7 +122,7 @@ export async function renderWatches(ctx: ViewContext): Promise<void> {
       if (watches.length === 0)
         list.append(text === '' ? emptyState('还没有监视', '点右上角的“添加”开始。') : emptyState('没有匹配的监视'));
     } catch (error) {
-      list.replaceChildren(el('p', { class: 'status' }, errorMessage(error)));
+      if (number === loads) list.replaceChildren(el('p', { class: 'status' }, errorMessage(error)));
     }
   };
   let timer: ReturnType<typeof setTimeout> | undefined;

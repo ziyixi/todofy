@@ -165,7 +165,8 @@ Deterministic, in order (`worker/src/pipeline.ts`); D is a default, W a per-watc
    error, a missing trigger value, a picked block that is not surely found (`BLOCK_LOST`), the JS quota and an unexpected error of the check after its fetch
    (`INTERNAL_ERROR`) are all failures, never "no change". Three in a row make the
    watch BROKEN and put one `watch_broken` event in the outbox (always DIGEST: a broken page is never urgent); 14
-   days of failures pause it (`BROKEN_TOO_LONG`, one `watch_paused` event). A success makes it ACTIVE again.
+   days of failures pause it (`BROKEN_TOO_LONG`, one `watch_paused` event). A success makes it ACTIVE again, and so
+   does an edit of what it reads (its block picked again): its health then waits for the first check of that.
 1. **Short-circuit**: a 304, or the same raw bytes (SHA-256) read with the same settings (the check hash), writes
    only the scheduling rows.
 2. **Extraction** per source (W). Feeds and JSON give items with keys (a feed item's guid, id or link; a JSON

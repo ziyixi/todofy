@@ -9,6 +9,7 @@ import {
   FailureReason,
   TriggerSchema,
   Watch_NotifyPolicy,
+  WatchHealth_Outcome,
   WatchHealthSchema,
 } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { CapturePageResponseSchema, type CapturePageResponse } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
@@ -384,6 +385,30 @@ describe('a watch of a picked block', () => {
       source: { block: { fingerprint: 'mark of 3,900 yuan' } },
       notifyPolicy: Watch_NotifyPolicy.DIGEST,
     });
+  });
+
+  it('that was picked again waits for its first check, and shows by itself what that found', async () => {
+    // As the Worker leaves it: what the checks of the lost block found is over.
+    const picked = { lastCheckTime: timestampFromMs(NOW - 3_600_000), nextCheckTime: timestampFromMs(NOW) };
+    const server = new FakeServer([watch('flat', { ...FLAT, health: create(WatchHealthSchema, picked) })]);
+    let check: () => void = () => undefined;
+    const wait = () =>
+      new Promise<void>((resolve) => {
+        check = resolve;
+      });
+    const root = await mount(server, '/watches/flat', wait);
+    await until(() => text(root).includes('正在检查…'));
+    expect(text(root)).toContain('换了一块，等下一次检查');
+    server.write({
+      ...server.existing('watches/flat'),
+      health: create(WatchHealthSchema, {
+        lastCheckTime: timestampFromMs(NOW),
+        nextCheckTime: timestampFromMs(NOW + 3_600_000),
+        lastOutcome: WatchHealth_Outcome.UNCHANGED,
+      }),
+    });
+    check();
+    await until(() => text(root).includes('检查：无变化') && text(root).includes('立即检查'));
   });
 
   it('offers the likely ones when the page has changed too much to be sure', async () => {

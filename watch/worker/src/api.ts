@@ -261,6 +261,18 @@ function shadowEnd(row: Pick<WatchRow, 'shadow_end'> | null, on: boolean | null,
 
 // ---- the handlers ----------------------------------------------------------------------------------------------------
 
+/** A watch that reads something else now: what its checks found of what it read before, its failures above all, is over. */
+function unread(state: WatchRow['state']): Partial<WatchRow> {
+  return {
+    state: state === 'broken' ? 'active' : state,
+    last_outcome: null,
+    last_failure: null,
+    last_http_status: 0,
+    failures: 0,
+    failure_start: null,
+  };
+}
+
 const CHANGE_FILTERS: Readonly<Record<string, ChangeStateName>> = {
   NEW: 'confirmed',
   CONFIRMED: 'confirmed',
@@ -489,8 +501,10 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
         update_time: ctx.now,
         shadow_end: shadowEnd(current, shadow, ctx.now),
         next_check_at: nextCheck,
-        // A block picked again was just captured, as for a new watch.
-        ...(config.source.kind === 'block' && hashes.read_hash !== current.read_hash ? { reread: 1 } : {}),
+        ...(hashes.read_hash === current.read_hash
+          ? {}
+          : // A block picked again was just captured, as for a new watch.
+            { ...unread(current.state), ...(config.source.kind === 'block' ? { reread: 1 } : {}) }),
       });
       return message(ctx, existing(ctx, id));
     });
