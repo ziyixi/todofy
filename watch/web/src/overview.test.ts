@@ -5,11 +5,15 @@ import { ActivitySchema, ReadActivity_Method } from '@ziyixi/proto/watch/ui/v1/a
 import { Change_State, Change_SuppressionReason } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { FailureReason, Watch_State } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { expect, it } from 'vitest';
-import { button, change, FakeServer, mount, NOW, until, watch } from './test/fakeServer.ts';
+import { historyOf } from './activity.ts';
+import { button, change, FakeServer, mount, NOW, settle, until, watch } from './test/fakeServer.ts';
+import { readingCells } from './views/windows.ts';
 
 const HOUR = 3_600_000;
 const HOURS = 29 * 24 + 1;
 const last = (value: number) => Array.from({ length: HOURS }, (_, hour) => (hour === HOURS - 1 ? value : 0));
+
+const hour = (hoursAgo: number, counts: object) => ({ hourOffset: HOURS - 1 - hoursAgo, ...counts });
 
 function server(): FakeServer {
   const fake = new FakeServer(
@@ -33,7 +37,6 @@ function server(): FakeServer {
       }),
     ],
   );
-  const hour = (hoursAgo: number, counts: object) => ({ hourOffset: HOURS - 1 - hoursAgo, ...counts });
   fake.activity = create(ActivitySchema, {
     name: 'activity',
     startTime: timestampFromMs(NOW - 29 * 24 * HOUR),
@@ -129,6 +132,87 @@ it('a change shown in a window is read, and the latest changes say so', async ()
   button(window, '这天一共 2 处').click();
   await until(() => window.querySelectorAll('article.change').length === 2);
   expect(dialogs()).toHaveLength(1);
+});
+
+it('a change of a window that was left before it showed them stays unread', async () => {
+  const fake = server();
+  const root = await mount(fake, '/');
+  let answer: () => void = () => undefined;
+  const slow = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  fake.slow = (path) => (path.startsWith('/api/v1/watches/kettle/changes?') ? slow : Promise.resolve());
+  press(mark(root, 'Watch kettle 10/1'));
+  dialogs()[0]?.close();
+  answer();
+  await settle();
+  await settle();
+  expect(fake.calls.at(-1)?.path).toContain('/watches/kettle/changes?');
+  expect(fake.mutations()).toHaveLength(0);
+});
+
+it('a change from before the days of the chart opens with no day lit and no way to another day', async () => {
+  const fake = server();
+  const old = { watchDisplayName: 'Watch news', detectTime: timestampFromMs(NOW - 60 * 24 * HOUR) };
+  fake.changes.unshift(change('news', '0mvg000000000000', { state: Change_State.ACKNOWLEDGED, ...old }));
+  if (fake.activity === null) throw new Error('no activity');
+  const watches = [{ watch: 'watches/news', hours: [hour(27 * 24, { confirmedChangeCount: 3 })] }];
+  fake.activity.watches = create(ActivitySchema, { watches }).watches;
+  const root = await mount(fake, '/');
+  root.querySelector<HTMLButtonElement>('.pc-panel[aria-label="最近的变化"] .pc-chart-rows button')?.click();
+  const [window] = dialogs();
+  expect(window?.querySelectorAll('article.change')).toHaveLength(1);
+  expect(window?.textContent).not.toContain('这天一共');
+  expect(window?.querySelectorAll('[data-dim]')).toHaveLength(0);
+});
+
+it('a day of repeats shows the noise they repeat, and only a day without it says it was cleared', async () => {
+  const fake = server();
+  fake.changes.push(
+    change('news', '0mvg000000000004', {
+      state: Change_State.SUPPRESSED,
+      suppressionReason: Change_SuppressionReason.SELF_CHANGING,
+      detectTime: timestampFromMs(NOW - 42 * HOUR),
+      resolveTime: timestampFromMs(NOW - 26 * HOUR),
+      repeatCount: 5,
+    }),
+  );
+  fake.changes.splice(2, 1);
+  if (fake.activity === null) throw new Error('no activity');
+  const hours = [hour(26, { suppressedChangeCount: 5 }), hour(100, { suppressedChangeCount: 2 })];
+  fake.activity.watches = create(ActivitySchema, { watches: [{ watch: 'watches/news', hours }] }).watches;
+  const root = await mount(fake, '/watches');
+  press(mark(root.querySelector('[data-watch="news"]') ?? root, '9/30'));
+  const [window] = dialogs();
+  if (window === undefined) throw new Error('no window');
+  await until(() => window.querySelectorAll('article.change').length === 1);
+  expect(window.textContent).toMatch(/这天的都是 09-29 .+ 那处噪声的重复/);
+  expect(window.textContent).toContain('一天内又动了 5 次');
+  expect(window.textContent).not.toContain('已经清掉了');
+  press(mark(window, '9/27'));
+  await until(() => (window.textContent ?? '').includes('这天的变化已经清掉了'));
+});
+
+it('a day on which a page was not looked at has no reading', () => {
+  const day = 24 * HOUR;
+  const history = historyOf(
+    create(ActivitySchema, {
+      startTime: timestampFromMs(NOW - 29 * day),
+      recordStartTime: timestampFromMs(NOW - 20 * day),
+      watches: [{ watch: 'watches/forum', hours: [hour(6 * 24, { failedCheckCount: 2, brokenCheckCount: 2 })] }],
+      reads: [{ method: ReadActivity_Method.DIRECT, checkCounts: last(1) }],
+    }),
+    NOW,
+  );
+  const health = { lastCheckTime: timestampFromMs(NOW - 6 * day), lastFailure: FailureReason.CHALLENGE_PAGE };
+  const states = (more: object) =>
+    readingCells(history, watch('forum', { createTime: timestampFromMs(NOW - 9 * day), health, ...more }))
+      .slice(-11)
+      .map(({ state }) => state);
+  const [none, ok] = ['unknown', 'ok'];
+  expect(states({})).toEqual([none, ok, ok, ok, 'danger', ok, ok, ok, ok, ok, ok]);
+  const paused = { state: Watch_State.PAUSED };
+  expect(states(paused)).toEqual([none, ok, ok, ok, 'danger', none, none, none, none, none, none]);
 });
 
 it('a step opens what is behind it: the pages that cannot be read, and from one of them its window', async () => {
