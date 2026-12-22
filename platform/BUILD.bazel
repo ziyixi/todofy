@@ -22,7 +22,6 @@ exports_files(
 exports_files(
     [
         "k3s/newsletter/codex-gateway.yaml",
-        "k3s/newsletter/kv-store.yaml",
         "k3s/newsletter/kustomization.yaml",
     ],
     visibility = ["//tools/vps-release:__pkg__"],
@@ -50,6 +49,7 @@ filegroup(
 filegroup(
     name = "manifests",
     srcs = glob([
+        "k3s/**/*.properties",
         "k3s/**/*.yaml",
         "versions.json",
     ]),
@@ -67,7 +67,17 @@ filegroup(
 filegroup(
     name = "flux_manifests",
     srcs = glob(["flux/**/*.yaml"]),
-    visibility = ["//platform/tests/flux:__pkg__"],
+    visibility = [
+        "//platform/tests/flux:__pkg__",
+        "//tools/flux-release/tests:__pkg__",
+    ],
+)
+
+# The KV store's release, which Flux applies: Deploy publishes this directory (tools/flux-release).
+filegroup(
+    name = "kv_store_manifests",
+    srcs = glob(["k3s/kv-store/*"]),
+    visibility = ["//tools/flux-release:__subpackages__"],
 )
 
 py_package(

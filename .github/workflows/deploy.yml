@@ -719,8 +719,7 @@ jobs:
       && needs.record.result == 'success'
       && github.ref == 'refs/heads/main'
       && (needs.record.outputs.platform_deploy == 'true'
-        || needs.record.outputs.codex_gateway_deploy == 'true'
-        || needs.record.outputs.kv_store_deploy == 'true') }}
+        || needs.record.outputs.codex_gateway_deploy == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: production
@@ -731,7 +730,6 @@ jobs:
     outputs:
       platform_entry: ${{ steps.sign.outputs.platform_entry }}
       codex_gateway_entry: ${{ steps.sign.outputs.codex_gateway_entry }}
-      kv_store_entry: ${{ steps.sign.outputs.kv_store_entry }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -757,9 +755,6 @@ jobs:
           ROLLOUT_CODEX_GATEWAY_DEPLOY: ${{ needs.record.outputs.codex_gateway_deploy }}
           ROLLOUT_CODEX_GATEWAY_SOURCE: ${{ needs.record.outputs.codex_gateway_source }}
           ROLLOUT_CODEX_GATEWAY_IMAGE: ${{ needs.record.outputs.codex_gateway_image }}
-          ROLLOUT_KV_STORE_DEPLOY: ${{ needs.record.outputs.kv_store_deploy }}
-          ROLLOUT_KV_STORE_SOURCE: ${{ needs.record.outputs.kv_store_source }}
-          ROLLOUT_KV_STORE_IMAGE: ${{ needs.record.outputs.kv_store_image }}
         run: python3 tools/deploy-state/rollout.py authorize --github-output "$GITHUB_OUTPUT"
 
   # Each signed VPS release goes onto the ledger (rollout.json) once the units it waits for have released; the daemon
@@ -829,37 +824,6 @@ jobs:
           ROLLOUT_ENTRY: ${{ needs.vps-authorize.outputs.codex_gateway_entry }}
         run: python3 tools/deploy-state/rollout.py publish --unit codex-gateway
 
-  kv-store-rollout:
-    name: Put the KV store release on the ledger
-    needs: [record, vps-authorize, fleet-deploy]
-    if: >-
-      ${{ !cancelled()
-      && needs.vps-authorize.result == 'success'
-      && needs.vps-authorize.outputs.kv_store_entry != ''
-      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy != 'true') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write # commits rollout.json to the deploy-state branch through the Git Data API
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /config/cloud.toml
-            /tools/bazel/ci/
-            /tools/cloud-config/
-            /tools/cloud-release/
-            /tools/deploy-state/
-            /tools/vps-release/
-      - name: Write the signed release
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PYTHONPATH: tools/cloud-release:tools/bazel/ci:tools/vps-release
-          ROLLOUT_ENTRY: ${{ needs.vps-authorize.outputs.kv_store_entry }}
-        run: python3 tools/deploy-state/rollout.py publish --unit kv-store
-
   platform-deploy:
     name: VPS deploy
     needs: [record, platform-rollout]
@@ -890,10 +854,8 @@ jobs:
           newsletter-image: ${{ needs.record.outputs.newsletter_image }}
           platform-image: ${{ needs.record.outputs.platform_image }}
           codex-gateway-image: ''
-          kv-store-image: ''
           resume-release: 'false'
           gateway-only: 'false'
-          kv-store-only: 'false'
           source-sha: ${{ needs.record.outputs.platform_source }}
 
   codex-gateway-deploy:
@@ -926,47 +888,48 @@ jobs:
           newsletter-image: ''
           platform-image: ''
           codex-gateway-image: ${{ needs.record.outputs.codex_gateway_image }}
-          kv-store-image: ''
           resume-release: 'false'
           gateway-only: 'false'
-          kv-store-only: 'false'
           source-sha: ${{ needs.record.outputs.codex_gateway_source }}
 
+  # Released by Flux, not by the release daemon (platform/flux/README.md): this job publishes the commit's manifests with
+  # their image digest as an artifact this workflow attests, and Flux takes it. Nothing else releases with it, so it
+  # holds no lock but its own.
   kv-store-deploy:
     name: KV store deploy
-    needs: [record, kv-store-rollout]
+    needs: [record, fleet-deploy]
     if: >-
       ${{ !cancelled()
-      && needs.kv-store-rollout.result == 'success'
+      && needs.record.result == 'success'
       && github.ref == 'refs/heads/main'
-      && needs.record.outputs.kv_store_deploy == 'true' }}
+      && needs.record.outputs.kv_store_deploy == 'true'
+      && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: production
     permissions:
-      contents: read # run the release client from this workflow's main revision
-      deployments: write # records the VPS deployment
+      contents: read # the release tools and the released commit's manifests
+      actions: read # main's CI run at the released commit
+      packages: write # pushes the release artifact beside the platform image
+      id-token: write # signs the artifact's provenance, which Flux checks
+      attestations: write # records that provenance on GitHub
+      deployments: write # reads the newest verified release and records this one
     concurrency:
-      group: vps-production
+      group: kv-store-production
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Release the independent KV store service
-        uses: ./.github/actions/deploy-vps
+        uses: ./.github/actions/deploy-flux
         with:
+          unit: kv-store
+          source-sha: ${{ needs.record.outputs.kv_store_source }}
+          image: ${{ needs.record.outputs.kv_store_image }}
           platform-access-client-id: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           platform-access-client-secret: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
           platform-deploy-token: ${{ secrets.PLATFORM_DEPLOY_TOKEN }}
-          newsletter-image: ''
-          platform-image: ''
-          codex-gateway-image: ''
-          kv-store-image: ${{ needs.record.outputs.kv_store_image }}
-          resume-release: 'false'
-          gateway-only: 'false'
-          kv-store-only: 'false'
-          source-sha: ${{ needs.record.outputs.kv_store_source }}
 
   # The host converge (contracts/host-converge-v1, tools/vps-release/README.md#host-converge): once this run released
   # the platform unit, the release daemon gets the host intent main's CI signed for that commit (vps-host.yml), with

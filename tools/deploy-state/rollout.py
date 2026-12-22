@@ -43,7 +43,6 @@ FORMAT = "vps-rollout-v1"
 UNITS = {
     "platform": ("runtime", None),
     "codex-gateway": ("codex-gateway", "codex-gateway"),
-    "kv-store": ("kv-store", "kv-store"),
 }
 FIELDS = frozenset({"release_id", "source_sha", "targets", "issued_at", "run", "mac"})
 SHA = re.compile(r"[0-9a-f]{40}")

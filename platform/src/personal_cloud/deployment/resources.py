@@ -15,11 +15,6 @@ NAMES = {
     ("Deployment", "codex-gateway"),
     ("Service", "codex-gateway"),
     ("ConfigMap", "codex-gateway-release"),
-    ("Deployment", "kv-store"),
-    ("Service", "kv-store"),
-    ("ConfigMap", "kv-store-release"),
-    ("CronJob", "kv-store-flush"),
-    ("CronJob", "kv-store-backup"),
     ("Deployment", "newsletter"),
     ("Deployment", "newsletter-config-sync"),
     ("Deployment", "platform-runtime"),
@@ -79,7 +74,6 @@ def repository(config: Configuration, adapter: str) -> str:
         "newsletter": "newsletter",
         "personal-cloud": "platform",
         "codex-gateway": "codex-gateway",
-        "kv-store": "kv-store",
     }[adapter]
     return config.repository.split("/", 1)[0].lower() + "/" + config.repository.split("/", 1)[1].lower() + "-" + suffix
 
@@ -89,7 +83,7 @@ def image(config: Configuration, adapter: str, digest: str) -> str:
 
 
 class Renderer:
-    ADAPTERS = frozenset({"newsletter", "personal-cloud", "codex-gateway", "kv-store"})
+    ADAPTERS = frozenset({"newsletter", "personal-cloud", "codex-gateway"})
 
     def __init__(self, config: Configuration, *, asset: dict | None = None):
         self.config = config
@@ -104,13 +98,9 @@ class Renderer:
             raise ValueError("unsupported_release_profile")
         self.asset = load() if asset is None else deepcopy(asset)
         names = {(item["kind"], item["metadata"]["name"]) for item in self.asset["items"]}
-        no_kv = {name for name in NAMES if not name[1].startswith("kv-store")}
-        legacy = {name for name in no_kv if not name[1].startswith("codex-gateway")}
         allowed = [NAMES]
-        if "kv-store" not in self.workloads:
-            allowed.append(no_kv)
-            if "codex-gateway" not in self.workloads:
-                allowed.append(legacy)
+        if "codex-gateway" not in self.workloads:
+            allowed.append({name for name in NAMES if not name[1].startswith("codex-gateway")})
         if names not in allowed or len(self.asset["items"]) != len(names):
             raise ValueError("invalid_resource_asset")
 
@@ -118,8 +108,6 @@ class Renderer:
     def adapter(name: str) -> str:
         if name.startswith("codex-gateway"):
             return "codex-gateway"
-        if name.startswith("kv-store"):
-            return "kv-store"
         return "personal-cloud" if name.startswith("platform-") else "newsletter"
 
     def sources(self, targets: Iterable[pb.ReleaseTarget]) -> tuple[dict, ...]:
@@ -176,14 +164,6 @@ class Renderer:
                 {
                     "codex-gateway": gateway.deployment,
                     "codex-gateway-release": gateway.release_configmap,
-                }
-            )
-        if "kv-store" in self.workloads:
-            kv = self.workloads["kv-store"]
-            replacements.update(
-                {
-                    "kv-store": kv.deployment,
-                    "kv-store-release": kv.release_configmap,
                 }
             )
         return replacements
@@ -277,7 +257,6 @@ class Renderer:
             container["name"] = workload.container
             release_env = {
                 "codex-gateway": "CODEX_GATEWAY_RELEASE_REQUEST_ID",
-                "kv-store": "KV_STORE_RELEASE_REQUEST_ID",
                 "personal-cloud": "PLATFORM_RELEASE_REQUEST_ID",
             }
             values = (

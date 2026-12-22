@@ -48,8 +48,6 @@ def verified_images(root: Path, sha: str, images: dict[str, str]) -> tuple[dict,
         {"codex-gateway"},
         {"kv-store"},
         {"newsletter", "platform", "codex-gateway"},
-        {"newsletter", "platform", "kv-store"},
-        {"newsletter", "platform", "codex-gateway", "kv-store"},
     ):
         raise ValueError("Invalid release images")
     repositories = image_repositories(profile)

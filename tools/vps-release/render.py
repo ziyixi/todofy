@@ -33,16 +33,6 @@ def render(root: Path, sha: str, images: dict[str, str]) -> dict:
                 "codex-gateway",
             )
         )
-    if "kv-store" in images:
-        workloads.append(
-            Workload(
-                "kv-store",
-                "kv-store",
-                "kv-store",
-                "kv-store-release",
-                "kv-store",
-            )
-        )
     config = Configuration(
         profile["vps"]["observer_node_key"],
         profile["vps"]["namespace"],
@@ -62,8 +52,7 @@ def render(root: Path, sha: str, images: dict[str, str]) -> dict:
             "items": list(yaml.safe_load_all(raw)),
         },
     )
-    standalone = next(iter(images)) if set(images) in ({"codex-gateway"}, {"kv-store"}) else None
-    identity = release_id(sha, standalone=standalone)
+    identity = release_id(sha, standalone="codex-gateway" if set(images) == {"codex-gateway"} else None)
     targets = tuple(
         pb.ReleaseTarget(workload_key=key, source_sha=sha, image_digest=digest, request_id=identity)
         for key, digest in sorted(digests.items())

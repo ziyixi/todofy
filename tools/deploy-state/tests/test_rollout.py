@@ -37,9 +37,6 @@ RECORD = {
     "codex_gateway_deploy": "true",
     "codex_gateway_source": B,
     "codex_gateway_image": "ghcr.io/ziyixi/todofy-codex-gateway@sha256:" + "d" * 64,
-    "kv_store_deploy": "false",
-    "kv_store_source": "",
-    "kv_store_image": "",
 }
 
 
@@ -119,8 +116,7 @@ class Authorizing(unittest.TestCase):
         outputs, events = rollout.authorize(
             object(), REPO, RECORD, token=TOKEN, run="42", now=NOW, ci_green=green, forward=forward
         )
-        self.assertEqual(set(outputs), {"platform_entry", "codex_gateway_entry", "kv_store_entry"})
-        self.assertEqual(outputs["kv_store_entry"], "")
+        self.assertEqual(set(outputs), {"platform_entry", "codex_gateway_entry"})
         self.assertEqual(json.loads(outputs["platform_entry"]), entry())
         self.assertEqual(json.loads(outputs["codex_gateway_entry"])["source_sha"], B)
         self.assertEqual(
@@ -245,9 +241,9 @@ class Command(unittest.TestCase):
     def test_authorize_writes_the_job_outputs_and_publish_refuses_a_bad_entry(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "output"
-            environ = {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "synthetic", "ROLLOUT_KV_STORE_DEPLOY": "false"}
+            environ = {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "synthetic", "ROLLOUT_CODEX_GATEWAY_DEPLOY": "false"}
             self.assertEqual(rollout.main(["authorize", "--github-output", str(output)], environ), 0)
-            self.assertEqual(output.read_text(), "codex_gateway_entry=\nkv_store_entry=\nplatform_entry=\n")
+            self.assertEqual(output.read_text(), "codex_gateway_entry=\nplatform_entry=\n")
         self.assertEqual(
             rollout.main(["publish", "--unit", "platform"], {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "x"}), 2
         )

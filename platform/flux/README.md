@@ -1,10 +1,10 @@
 # Flux on the VPS cluster
 
 [Flux](https://fluxcd.io) (source-controller and kustomize-controller, nothing else) converges the cluster on what
-Deploy published. Deploy pushes one service's rendered manifests, image digests included, as an OCI artifact in the
-platform package and attests it; Flux reads the artifact's tag every minute, takes only one that Deploy on `main`
+Deploy published. Deploy pushes one service's Kustomize directory, its image digest filled in, as an OCI artifact in the
+platform package and attests it ([flux-release](../../tools/flux-release/README.md)); Flux reads the artifact's tag every minute, takes only one that Deploy on `main`
 attested, applies it, puts drift back every 10 minutes and deletes what a release no longer holds. Nothing outside
-calls into the cluster for a release.
+calls into the cluster for a release. The KV store is released this way; the release daemon still releases the others.
 
 | Directory | Contents |
 | --- | --- |
@@ -43,5 +43,6 @@ gh workflow run private-admin.yml --ref main -f operation=k3s-apply -f manifests
 
 To move to another Flux version, run that version's `flux install --export
 --components=source-controller,kustomize-controller` over `gotk-components.yaml`, put the two images' digests in
-`controllers/kustomization.yaml`, and apply `controllers` as above. `//platform/tests/flux` holds the rendered result to
+`controllers/kustomization.yaml` and the CLI's version and checksum in
+[`deploy-flux`](../../.github/actions/deploy-flux/action.yml), and apply `controllers` as above. `//platform/tests/flux` holds the rendered result to
 what this page says.

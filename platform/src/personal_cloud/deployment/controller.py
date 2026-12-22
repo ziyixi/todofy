@@ -194,12 +194,9 @@ class Controller:
         selected = {target.workload_key for target in targets}
         paired = {self.workloads[key].key for key in ("newsletter", "personal-cloud")}
         gateway = self.workloads.get("codex-gateway")
-        kv = self.workloads.get("kv-store")
         allowed_sets = [paired]
         if gateway:
             allowed_sets.append({gateway.key})
-        if kv:
-            allowed_sets.append({kv.key})
         if (
             len(targets) != len(selected)
             or selected not in allowed_sets
@@ -209,10 +206,7 @@ class Controller:
             raise _error(
                 "INVALID_ARGUMENT",
                 CommonReason.BAD_REQUEST,
-                (
-                    "Select the paired runtime workloads, the Codex gateway or the KV store"
-                    " with one source and creation identity."
-                ),
+                "Select the paired runtime workloads or the Codex gateway with one source and creation identity.",
             )
         return selected, {
             "request_id": request.request_id,
@@ -564,10 +558,8 @@ class Controller:
         if self.intent is None:
             return False
         keys = {target["workload_key"] for target in record.body["targets"]}
-        standalone = any(
-            self.workloads.get(adapter) is not None and keys == {self.workloads[adapter].key}
-            for adapter in ("codex-gateway", "kv-store")
-        )
+        gateway = self.workloads.get("codex-gateway")
+        standalone = gateway is not None and keys == {gateway.key}
         if record.checkpoint not in (STANDALONE_ROLLBACK_CHECKPOINTS if standalone else ROLLBACK_CHECKPOINTS):
             return False
         if self.store.continuations(record.identity) < self.intent.rollback_after:
@@ -639,10 +631,9 @@ class Controller:
 
     def _step(self, record: Record) -> bool:
         targets = self.release(record).targets
-        for adapter in ("codex-gateway", "kv-store"):
-            standalone = self.workloads.get(adapter)
-            if standalone and {target.workload_key for target in targets} == {standalone.key}:
-                return self._gateway_step(record, targets, standalone)
+        gateway = self.workloads.get("codex-gateway")
+        if gateway and {target.workload_key for target in targets} == {gateway.key}:
+            return self._gateway_step(record, targets, gateway)
         platform = self.workloads["personal-cloud"]
         platform_target = next(target for target in targets if target.workload_key == platform.key)
         gate_key = record.gate_key or "release-" + targets[0].source_sha

@@ -12,15 +12,6 @@ filegroup(
     ],
 )
 
-filegroup(
-    name = "kv_store_deployment_inputs",
-    srcs = [
-        ":render",
-        "//platform:k3s/newsletter/kv-store.yaml",
-        "//platform:k3s/newsletter/kustomization.yaml",
-    ],
-)
-
 py_library(
     name = "deploy",
     srcs = ["deploy.py"],

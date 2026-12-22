@@ -1,0 +1,58 @@
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//tools/flux-release:__subpackages__"])
+
+# What Flux applies for the KV store: a change to it releases the service (kv-store/BUILD.bazel), whose artifact is this
+# directory (README.md).
+filegroup(
+    name = "kv_store_deployment_inputs",
+    srcs = ["//platform:kv_store_manifests"],
+    visibility = ["//kv-store:__pkg__"],
+)
+
+# .github/actions/deploy-flux runs prepare_release.py with the runner's own Python, tools/cloud-release and
+# tools/vps-release on PYTHONPATH; Bazel only tests it.
+py_library(
+    name = "prepare_release",
+    srcs = ["prepare_release.py"],
+    data = ["//config:cloud.toml"],
+    imports = ["."],
+    deps = [
+        "//tools/cloud-release:api",
+        "//tools/cloud-release:control",
+        "//tools/vps-release:release_identity",
+    ],
+)
+
+py_library(
+    name = "observe",
+    srcs = ["observe.py"],
+    imports = ["."],
+    deps = [
+        "//proto/platform/runtime/v1:python",
+        "//tools/vps-release:deploy",
+        "//tools/vps-release:evidence",
+        "//tools/vps-release:release_identity",
+        "//tools/vps-release:transport",
+    ],
+)
+
+py_binary(
+    name = "observe_cli",
+    srcs = ["observe.py"],
+    legacy_create_init = False,
+    main = "observe.py",
+    deps = [":observe"],
+)
+
+test_suite(
+    name = "check",
+    tests = ["//tools/flux-release/tests:check"],
+    visibility = ["//tools:__pkg__"],
+)
+
+source_audit_files(
+    patterns = ["*"],
+    deps = ["//tools/flux-release/tests:source_audit_files"],
+)

@@ -86,18 +86,20 @@ class Signature(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(rollout.parse(document(runtime=entry), TOKEN), ((), 1))
 
-    def test_one_refused_entry_leaves_the_others_and_entries_come_oldest_first(self):
+    def test_a_refused_entry_or_another_units_leaves_the_others_and_entries_come_oldest_first(self):
         gateway = signed(
             "codex-gateway",
             release_id=NEWER,
             targets={"codex-gateway": "sha256:" + "d" * 64},
             issued_at="2026-10-02T11:00:00Z",
         )
-        entries, refused = rollout.parse(
-            document(runtime=signed(), **{"codex-gateway": gateway, "kv-store": dict(VECTOR)}), TOKEN
-        )
+        # The ledger may still name a unit that moved to Flux; it is neither read nor counted as refused.
+        moved = {"kv-store": signed("kv-store", targets={"kv-store": "sha256:" + "e" * 64})}
+        entries, refused = rollout.parse(document(runtime=signed(), **{"codex-gateway": gateway}, **moved), TOKEN)
         self.assertEqual([entry.unit for entry in entries], ["codex-gateway", "runtime"])
-        self.assertEqual(refused, 1)
+        self.assertEqual(refused, 0)
+        entries, refused = rollout.parse(document(runtime=signed(), **{"codex-gateway": dict(VECTOR)}), TOKEN)
+        self.assertEqual(([entry.unit for entry in entries], refused), (["runtime"], 1))
 
     def test_a_document_of_another_shape_is_not_read(self):
         for text in (
@@ -105,7 +107,7 @@ class Signature(unittest.TestCase):
             b"\xff",
             json.dumps([]).encode(),
             json.dumps({"format": "vps-rollout-v2", "releases": {}}).encode(),
-            json.dumps({"format": rollout.FORMAT, "releases": {"website": signed()}}).encode(),
+            json.dumps({"format": rollout.FORMAT, "releases": []}).encode(),
             json.dumps({"format": rollout.FORMAT, "releases": {}, "extra": 1}).encode(),
         ):
             with self.subTest(text=text), self.assertRaises(RolloutUnavailable):

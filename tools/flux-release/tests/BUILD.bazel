@@ -1,0 +1,58 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+package(default_visibility = ["//tools/flux-release:__subpackages__"])
+
+# The repository's own profile and the KV store's own manifests, which kubectl renders as Flux will.
+unittest_test(
+    name = "test_prepare_release",
+    srcs = ["test_prepare_release.py"],
+    data = [
+        "//platform:flux_manifests",
+        "//platform:kv_store_manifests",
+        "//tools/bazel/python:test_cli_bin",
+    ],
+    env = {
+        "BAZEL_COPY_WORKSPACE": "1",
+        "BAZEL_TEST_BIN": "$(rootpath //tools/bazel/python:test_cli_bin)",
+    },
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_prepare_release"],
+    deps = [
+        "//tools/cloud-release:api",
+        "//tools/flux-release:prepare_release",
+        "//tools/vps-release:release_identity",
+        "@python_deps//pyyaml",
+    ],
+)
+
+unittest_test(
+    name = "test_observe",
+    srcs = ["test_observe.py"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_observe"],
+    deps = [
+        "//proto/platform/runtime/v1:python",
+        "//tools/flux-release:observe",
+        "//tools/vps-release:deploy",
+        "//tools/vps-release:evidence",
+        "//tools/vps-release:release_identity",
+        "//tools/vps-release:transport",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":test_observe",
+        ":test_prepare_release",
+    ],
+)
+
+source_audit_files(patterns = ["*"])

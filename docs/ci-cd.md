@@ -71,7 +71,7 @@ the alarm when even that does not happen (at least six hours after `redispatch_h
 | Complete a Worker receipt | Personal cloud reconcile, `record` with `record_app` and `record_deployment_id` |
 | Operate the private application | Private operations, choose `operation` |
 | Change cluster-wide k3s access (the release scope, a new application's namespace) | Edit the private release scope's directory, pin it, then Private administration `k3s-plan` and `k3s-apply` |
-| Install or change Flux, or what it releases | Edit [platform/flux](../platform/flux/README.md), then Private administration `k3s-plan` and `k3s-apply` with `manifests` naming the directory |
+| Install or change Flux, or add a service it releases | Edit [platform/flux](../platform/flux/README.md), then Private administration `k3s-plan` and `k3s-apply` with `manifests` naming the directory |
 | Rehearse the private lane on a branch | Private lane dispatched on that branch, optionally with `force_home`; nothing releases or deploys |
 | Repeat a private lane run | Dispatch Private lane on `main`, or `Re-run all jobs`; never `Re-run failed jobs`. A run that deferred its release (`busy`) is replayed by the next Deploy run (hourly), which starts the lane while the private application runs an older commit than main's newest green one, or by the lane's daily run (15:23 UTC) |
 | Update the website from Notion now | Home's 立即同步 |
@@ -942,10 +942,12 @@ failed check (a recipe check included) fails the run, so Deploy folds none of it
   can release there ([The VPS rollout](../tools/deploy-state/README.md#the-vps-rollout)). The signing job checks that
   `main`'s CI passed at the source and that no newer verified release superseded it. Deploy then asks the daemon for the
   same release and records the verified receipt. The platform release goes on the ledger after Fleet, Model Router, the
-  observer access and the tunnel secret; the Codex gateway's and the KV store's after Fleet. While `VPS_DEPLOY_ENABLED`
+  observer access and the tunnel secret; the Codex gateway's after Fleet. While `VPS_DEPLOY_ENABLED`
   (for the KV store also `KV_STORE_DEPLOY_ENABLED`) is not `true`, the record prints `DEPLOY_VPS_DISABLED <unit>` and
-  releases nothing there. One VPS release runs at a time (`vps-production`), and the daemon itself continues a release
-  it holds. After a platform release, the run's host converge job follows in the same group ([Host
+  releases nothing there. One of the daemon's releases runs at a time (`vps-production`), and the daemon itself continues
+  a release it holds. The KV store takes no part in that: after Fleet, its job pushes and attests its manifests at the
+  source commit, [Flux](../platform/flux/README.md) applies them by itself, and the job waits for the running Pod and
+  records the same kind of receipt ([flux-release](../tools/flux-release/README.md), group `kv-store-production`). After a platform release, the run's host converge job follows in the same group ([Host
   converge](#host-converge)).
 - The website runs its own release workflow, which Deploy asks for unless one is already queued or running.
 - The private application (`private`) should run the newest folded green commit and runs the one the
