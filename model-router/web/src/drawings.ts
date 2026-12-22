@@ -21,29 +21,30 @@ import type { Model } from '@ziyixi/proto/modelrouter/inference/v1/inference_wir
 import { dollars, modelErrorExplanation, percent, seconds, stateLabel } from './format';
 import { CALLERS, callerLabel, featureLabel, modelShortName, providerName } from './names';
 import { openThing } from './opened';
-import { DAY, monthBuckets, OTHER, partsOf, seriesOf, type Budget, type Counts, type Month, type Split } from './usage';
+import { monthBuckets, OTHER, partsOf, seriesOf, type Budget, type Counts, type Month, type Split } from './usage';
 
 const HOUR = 3_600_000;
 
-/** What the page read, and how it names and colours a caller or a model everywhere on it. */
-export interface View {
-  month: Month;
-  buckets: readonly UsageBucket[];
-  speeds: readonly CallSpeed[];
-  models: readonly Model[];
+/** How a page names and colours a caller or a model everywhere on it. */
+export interface Naming {
   nameOf: (split: Split, id: string) => string;
   colourOf: (split: Split, id: string) => Colour;
 }
 
-export function viewOf(month: Month, read: Pick<View, 'buckets' | 'speeds' | 'models'>): View {
-  const { buckets, models } = read;
+/** What the page read, and its naming. */
+export interface View extends Naming {
+  month: Month;
+  buckets: readonly UsageBucket[];
+  speeds: readonly CallSpeed[];
+  models: readonly Model[];
+}
+
+export function namingOf(buckets: readonly UsageBucket[], models: readonly Model[]): Naming {
   const order = {
     app: [...new Set([...CALLERS, ...partsOf(buckets, 'app').map((part) => part.id)])],
     model: partsOf(buckets, 'model').map((part) => part.id),
   };
   return {
-    ...read,
-    month,
     nameOf: (split, id) => {
       if (id === OTHER) return '其他';
       return split === 'app' ? callerLabel(id) : modelShortName(id, models);
@@ -53,6 +54,10 @@ export function viewOf(month: Month, read: Pick<View, 'buckets' | 'speeds' | 'mo
       return place < 0 || id === OTHER ? 'neutral' : seriesColour(place);
     },
   };
+}
+
+export function viewOf(month: Month, read: Pick<View, 'buckets' | 'speeds' | 'models'>): View {
+  return { ...read, month, ...namingOf(read.buckets, read.models) };
 }
 
 /** 12/21 of a UTC day. */
@@ -103,6 +108,7 @@ const NOTHING: Counts = {
   cost: 0,
   unpriced: 0,
   calls: 0,
+  succeeded: 0,
   failures: 0,
   atLeast: false,
   subscriptionCalls: 0,
@@ -160,16 +166,15 @@ interface Daily {
 
 interface Slots {
   at: readonly number[];
-  step: number;
   names: readonly string[];
   pick?: (index: number) => void;
 }
 
 function stacked(view: View, buckets: readonly UsageBucket[], options: Daily, slots: Slots): Drawing {
   const { label, split, measure = 'cost', height = 190, reference } = options;
-  const { at, step, names, pick } = slots;
+  const { at, names, pick } = slots;
   const value = (counts: Counts) => (measure === 'calls' ? counts.calls : counts.cost);
-  const series = seriesOf(buckets, { at, step, split, value }).map(({ id, values }) => ({
+  const series = seriesOf(buckets, { at, split, value }).map(({ id, values }) => ({
     name: view.nameOf(split, id),
     colour: view.colourOf(split, id),
     values,
@@ -191,7 +196,6 @@ export function daily(view: View, buckets: readonly UsageBucket[], options: Dail
   const { days } = view.month;
   return stacked(view, buckets, options, {
     at: days,
-    step: DAY,
     names: days.map(dayName),
     pick: (index) => openThing('day', dayId(days[index] ?? 0)),
   });
@@ -200,7 +204,7 @@ export function daily(view: View, buckets: readonly UsageBucket[], options: Dail
 /** One UTC day's columns by the hour, named in the reader's clock. */
 export function hourly(view: View, buckets: readonly UsageBucket[], options: Daily & { day: number }): Drawing {
   const at = Array.from({ length: 24 }, (_, index) => options.day + index * HOUR);
-  return stacked(view, buckets, options, { at, step: HOUR, names: at.map(clock) });
+  return stacked(view, buckets, options, { at, names: at.map(clock) });
 }
 
 /** The home page's columns: a limit line at what each day may cost for the month to stay within its total. */

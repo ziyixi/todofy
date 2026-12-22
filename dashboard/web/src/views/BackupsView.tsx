@@ -1,111 +1,253 @@
+import { bars, timeline, type Colour, type Share, type TimelineLane } from '@ziyixi/ui-charts';
+import { Board, Chart, Detail, Facts as Line, Figure, Legend, Panel } from '@ziyixi/ui-charts/react';
+import { useMemo, useState } from 'react';
 import type { OpsView, RegistryEntry } from '../../../worker/src/api-types.ts';
 import type { AppBackup } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { useBackupOverview, useBackupStatus } from '../api/queries';
 import { BackupExtraFacts } from '../components/AppSections';
-import { EntryIcon } from '../components/status';
-import { Card, Fact, Facts, Grid, Pill, Section, Stats, Time } from '../components/ui';
+import { Fact, Facts, Pill, Time } from '../components/ui';
 import { appBackup, homeBackup, NOT_REPORTED, type BackupState } from '../lib/backup';
-import { formatNumber } from '../lib/format';
+import { formatRelative } from '../lib/format';
+import type { Tone } from '../lib/labels';
+import { backupRuns } from '../lib/past';
 import { appGroups, appHash, readsStatus, type Reg } from '../lib/registry';
 
-/**
- * 备份 `#/backups` (DESIGN 4.10; docs/design.md "Home's pages"): every app's backup as it reports it (its last complete
- * backup and its backup signals, through its ops-v1 status) and Home's own (GetBackupStatus), in 应用's order, each with
- * its second copy and newest verification as GetBackupOverview answers them; nothing stands in for what is not reported.
- */
-export function BackupsView({ registry, ops, now }: { registry: Reg; ops: OpsView; now: Date }) {
-  const own = useBackupStatus(true);
-  const overview = useBackupOverview(true);
-  // The apps in 应用's order (Home itself last, under 平台): those Home reads a status of (through their Ops entrypoint or
-  // their probe's answer), and Home's own.
-  const rows: { entry: RegistryEntry; backup: BackupState; extra: AppBackup | undefined }[] = appGroups(registry)
-    .flatMap(({ entries }) => entries)
-    .filter((entry) => entry.status_type === 'self' || readsStatus(entry, ops))
-    .map((entry) => ({
+interface Row {
+  readonly entry: RegistryEntry;
+  readonly group: string;
+  readonly backup: BackupState;
+  readonly extra: AppBackup | undefined;
+}
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+/** The axis reaches back to the oldest backup shown, within these. */
+const REACH = [3 * DAY_MS, 14 * DAY_MS] as const;
+
+const BAND: Readonly<Record<Tone, Colour>> = {
+  ok: 'ok-soft',
+  info: 'ok-soft',
+  neutral: 'quiet',
+  warn: 'warn',
+  danger: 'danger',
+};
+
+const ago = (iso: string, now: Date): number => now.getTime() - Date.parse(iso);
+
+/** Every app that reports a backup, and the others by why nothing is known of theirs. */
+function read(reg: Reg, ops: OpsView, own: Parameters<typeof homeBackup>[0], apps: readonly AppBackup[]) {
+  const entries = appGroups(reg).flatMap(({ domain, entries: all }) =>
+    all.map((entry) => ({ entry, group: domain.name })),
+  );
+  const reads = (entry: RegistryEntry) => entry.status_type === 'self' || readsStatus(entry, ops);
+  const rows = entries
+    .filter(({ entry }) => reads(entry))
+    .map(({ entry, group }): Row => ({
       entry,
+      group,
       backup:
-        entry.status_type === 'self'
-          ? homeBackup(own.data)
-          : appBackup(ops.apps.find((card) => card.entry === entry.id)),
-      extra: overview.data?.apps.find((app) => app.entry === entry.id),
+        entry.status_type === 'self' ? homeBackup(own) : appBackup(ops.apps.find((card) => card.entry === entry.id)),
+      extra: apps.find((app) => app.entry === entry.id),
     }));
-  // An app that reports no backup at all is named once below the cards, not given a card of its own; so is one whose
-  // status Home does not read (not connected, or probed or linked only), each with why.
-  const silent = rows.filter((row) => row.backup.label === NOT_REPORTED);
-  const unread = appGroups(registry)
-    .flatMap(({ entries }) => entries)
-    .filter((entry) => entry.status_type !== 'self' && !readsStatus(entry, ops));
+  const unread = entries.map(({ entry }) => entry).filter((entry) => !reads(entry));
   const unlisted = [
-    { why: '不报告备份', names: silent.map((row) => row.entry.name) },
+    {
+      why: '不报告备份',
+      names: rows.filter((row) => row.backup.label === NOT_REPORTED).map((row) => row.entry.name),
+    },
     { why: '未接入监控', names: unread.filter((entry) => entry.status_type === 'none').map((entry) => entry.name) },
     { why: 'Home 不读状态', names: unread.filter((entry) => entry.status_type !== 'none').map((entry) => entry.name) },
   ].filter((group) => group.names.length > 0);
-  const shown = rows.filter((row) => row.backup.label !== NOT_REPORTED);
-  const reported = rows.filter((row) => row.backup.at !== null).length;
-  const attention = rows.filter((row) => row.backup.tone === 'warn' || row.backup.tone === 'danger').length;
+  return { shown: rows.filter((row) => row.backup.label !== NOT_REPORTED), unlisted };
+}
+
+/** Every app on one time axis: a band from its newest complete backup to now, and what was made or checked of it. */
+function Ages({ rows, now, onPick }: { rows: readonly Row[]; now: Date; onPick: (entry: string) => void }) {
+  const drawing = useMemo(() => {
+    const oldest = Math.max(0, ...rows.map(({ backup }) => (backup.at === null ? 0 : ago(backup.at, now))));
+    const from = now.getTime() - Math.min(REACH[1], Math.max(REACH[0], oldest * 1.15));
+    return timeline({
+      label: '每个应用最近一次完整备份、第二副本和读回校验',
+      from,
+      to: now.getTime(),
+      laneHeight: 25,
+      lanes: rows.map(({ entry, group, backup, extra }): TimelineLane => {
+        const pick = () => onPick(entry.id);
+        return {
+          name: entry.name,
+          group,
+          note: backup.tone === 'ok' && backup.at !== null ? formatRelative(backup.at, now) : backup.label,
+          pick,
+          runs: [
+            ...(backup.at === null
+              ? []
+              : [
+                  {
+                    from: Math.max(from, Date.parse(backup.at)),
+                    to: now.getTime(),
+                    colour: BAND[backup.tone],
+                    tip: {
+                      title: entry.name,
+                      rows: [{ name: '最近一份', value: formatRelative(backup.at, now) }],
+                      note: backup.label,
+                    },
+                    pick,
+                  },
+                ]),
+            ...backupRuns(backup.at, extra, now)
+              .filter((run) => run.from >= from)
+              .map((run) => ({ ...run, pick })),
+          ],
+        };
+      }),
+    });
+  }, [rows, now, onPick]);
   return (
-    <div className="view">
-      <div className="view-head">
-        <h1>备份</h1>
-        <p className="small muted">各应用自己报告的最近一次完整备份。</p>
-      </div>
-      <Stats
-        label="备份概况"
-        items={[
-          { label: '有备份记录', value: `${formatNumber(reported)} / ${formatNumber(shown.length)}` },
-          { label: '过旧或失败', value: formatNumber(attention) },
-        ]}
-      />
-      <Section id="backups-apps" title="应用">
-        <Grid list label="各应用的备份">
-          {shown.map(({ entry, backup, extra }) => (
-            <li key={entry.id}>
-              <BackupCard entry={entry} backup={backup} extra={extra} now={now} />
-            </li>
-          ))}
-        </Grid>
-        {unlisted.length > 0 ? (
-          <ul className="small muted" aria-label="没有列出的应用">
-            {unlisted.map((group) => (
-              <li key={group.why}>
-                {group.why}：{group.names.join('、')}。
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </Section>
-    </div>
+    <Panel
+      title="每份备份有多新"
+      note="色带从最近一份完整备份画到现在，越短越新；点一行看它的副本和校验"
+      aside={
+        <Legend
+          items={[
+            { name: '完整备份', colour: 1 },
+            { name: '第二副本', colour: 4 },
+            { name: '读回校验', colour: 'ok' },
+            { name: '过旧或失败', colour: 'warn' },
+          ]}
+        />
+      }
+    >
+      <Chart drawing={drawing} />
+    </Panel>
   );
 }
 
-function BackupCard({
-  entry,
-  backup,
-  extra,
-  now,
+const LONGEST = 4;
+
+/** How long ago something was, the longest first. */
+function agesOf(
+  rows: readonly Row[],
+  time: (row: Row) => string | null | undefined,
+  now: Date,
+  onPick: (entry: string) => void,
+): Share[] {
+  return rows
+    .flatMap((row): Share[] => {
+      const at = time(row);
+      if (at == null) return [];
+      return [
+        {
+          name: row.entry.name,
+          value: Math.max(0.1, ago(at, now) / HOUR_MS),
+          text: formatRelative(at, now),
+          pick: () => onPick(row.entry.id),
+        },
+      ];
+    })
+    .toSorted((a, b) => b.value - a.value);
+}
+
+/** One of the three things a backup should have: how many apps have it, and where it is the oldest. */
+function Have({
+  title,
+  sub,
+  parts,
+  total,
+  recent,
 }: {
-  entry: RegistryEntry;
-  backup: BackupState;
-  extra: AppBackup | undefined;
-  now: Date;
+  title: string;
+  sub: string;
+  parts: readonly Share[];
+  total: number;
+  /** Counts only what is no older than this many hours. */
+  recent?: number;
 }) {
+  const drawing = useMemo(() => bars({ label: title, parts: parts.slice(0, LONGEST) }), [title, parts]);
+  const have = recent === undefined ? parts.length : parts.filter(({ value }) => value <= recent).length;
   return (
-    <Card
-      id={`backup-${entry.id}`}
-      title={
-        <span className="cluster">
-          <EntryIcon icon={entry.icon} accent={entry.accent} small />
-          <a href={appHash(entry.id)}>{entry.name}</a>
-        </span>
-      }
-      actions={<Pill tone={backup.tone}>{backup.label}</Pill>}
-    >
-      {/* The value always under its label: every card reads the same, however long its time. */}
-      <Facts stacked>
+    <Figure title={title} number={String(have)} unit={`/ ${String(total)} 个应用`} sub={sub} span={4}>
+      {parts.length === 0 ? null : <Chart drawing={drawing} />}
+    </Figure>
+  );
+}
+
+function BackupWindow({ row, now, onClose }: { row: Row; now: Date; onClose: () => void }) {
+  const { entry, backup, extra } = row;
+  return (
+    <Detail title={`${entry.name}的备份`} onClose={onClose}>
+      <p>
+        <Pill tone={backup.tone}>{backup.label}</Pill>
+      </p>
+      <Facts>
         <Fact label="上次完整备份">{backup.at !== null ? <Time iso={backup.at} now={now} /> : '没有记录'}</Fact>
         <BackupExtraFacts extra={extra} lastBackupAt={backup.at} now={now} />
       </Facts>
       {backup.note !== null ? <p className="small muted">{backup.note}</p> : null}
-    </Card>
+      <p className="small">
+        <a href={appHash(entry.id)}>{entry.name} 的应用页 →</a>
+      </p>
+    </Detail>
+  );
+}
+
+/**
+ * 备份 `#/backups` (DESIGN 4.10; docs/design.md "Home's pages"): every app's backup as it reports it (its last complete
+ * backup and its backup signals, through its ops-v1 status) and Home's own (GetBackupStatus), each with its second copy
+ * and newest verification as GetBackupOverview answers them, on one time axis; nothing stands in for what is not
+ * reported.
+ */
+export function BackupsView({ registry, ops, now }: { registry: Reg; ops: OpsView; now: Date }) {
+  const own = useBackupStatus(true).data;
+  const apps = useBackupOverview(true).data?.apps;
+  const [picked, setPicked] = useState<string | null>(null);
+  const { shown, unlisted } = useMemo(() => read(registry, ops, own, apps ?? []), [registry, ops, own, apps]);
+  const attention = shown.filter(({ backup }) => backup.tone === 'warn' || backup.tone === 'danger');
+  const row = shown.find(({ entry }) => entry.id === picked);
+  return (
+    <div className="view view-charts">
+      <h1 className="visually-hidden">备份</h1>
+      <Line
+        items={[
+          {
+            name: '有备份记录',
+            value: `${String(shown.filter(({ backup }) => backup.at !== null).length)} / ${String(shown.length)}`,
+          },
+          {
+            name: '过旧或失败',
+            value: attention.length === 0 ? '没有' : attention.map(({ entry }) => entry.name).join('、'),
+          },
+          ...unlisted.map(({ why, names }) => ({ name: why, value: names.join('、') })),
+        ]}
+      />
+      <Board>
+        <Ages rows={shown} now={now} onPick={setPicked} />
+        <Have
+          title="一天之内备份过"
+          sub="下面是隔得最久的几个"
+          parts={agesOf(shown, ({ backup }) => backup.at, now, setPicked)}
+          total={shown.length}
+          recent={26}
+        />
+        <Have
+          title="有第二副本"
+          sub="在另一家存着的一份，隔得最久的几个"
+          parts={agesOf(shown, ({ extra }) => extra?.backup?.second_copy?.copy_time, now, setPicked)}
+          total={shown.length}
+        />
+        <Have
+          title="读回来校验过"
+          sub="把备份读回来核对，隔得最久的几个"
+          parts={agesOf(
+            shown,
+            ({ extra }) =>
+              extra?.backup?.verification?.result === 'passed' ? extra.backup.verification.end_time : undefined,
+            now,
+            setPicked,
+          )}
+          total={shown.length}
+        />
+      </Board>
+      {row === undefined ? null : <BackupWindow row={row} now={now} onClose={() => setPicked(null)} />}
+    </div>
   );
 }

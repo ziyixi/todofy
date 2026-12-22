@@ -78,7 +78,7 @@ export function rangeOf([from, to]: Span): string {
 }
 
 /** 12/21, with the year when it is not the present one. */
-function shortDay(ms: number): string {
+export function shortDay(ms: number): string {
   const date = new Date(ms);
   const day = `${date.getMonth() + 1}/${date.getDate()}`;
   return date.getFullYear() === new Date().getFullYear() ? day : `${date.getFullYear()}/${day}`;

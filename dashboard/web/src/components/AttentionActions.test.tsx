@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AttentionItem } from '../../../worker/src/api-types.ts';
-import { apiError, json, renderApp, serve } from '../test/harness';
+import { apiError, json, openPart, renderApp, serve } from '../test/harness';
 import { healthy, NOW } from '../test/fixtures';
 import { attentionFor } from './AttentionActions';
 
@@ -65,6 +65,7 @@ describe('owner reminder actions', () => {
     // A new query client/page reads the server result; there is no localStorage dismissal.
     page.unmount();
     renderApp('#/items');
+    await openPart('提醒');
     expect(await screen.findByText('暂无未处理提醒')).toBeInTheDocument();
     await user.click(screen.getByText('已忽略 1 项提醒 · 可恢复'));
     await user.click(screen.getByRole('button', { name: '恢复提醒' }));

@@ -1,184 +1,213 @@
-import { ArrowUpRight, X } from 'lucide-react';
+/**
+ * One request in the page's one window: how it went beside its caller's other calls, what it used, and what was written
+ * and read, one text at a time, as long as the Router keeps them.
+ */
+import { ArrowUpRight } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import type { RequestRecord } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
+import { dayWords, clock, type Drawing } from '@ziyixi/ui-charts';
+import { Chart, Detail } from '@ziyixi/ui-charts/react';
+import { Button, Segmented } from '@ziyixi/ui-kit';
+import { Fragment, useMemo, useState } from 'react';
+import type { Generation, Model } from '@ziyixi/proto/modelrouter/inference/v1/inference_wire';
+import type { CallSpeed, RequestRecord } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
 import type { RouterApi } from './api';
+import { CodeBlock, Failure, GenerationError, Loading, UsageDetails } from './components';
+import { duration, modelName, providerLabel, requestId, seconds, stateLabel, time } from './format';
+import { callerLabel, featureLabel, modelShortName } from './names';
 import type { PlaygroundDraft } from './Playground';
-import { CodeBlock, Failure, GenerationOutput, Loading, Status, UsageDetails } from './components';
-import { duration, modelName, providerLabel, requestId, time } from './format';
+import { manyWords, speedBars, timed, tokenBars } from './requests';
 
-type StoredGeneration = NonNullable<RequestRecord['generation']>;
-type StoredRequest = NonNullable<RequestRecord['request']>;
+/** One sentence that says what it was. */
+function lead(record: RequestRecord, models: readonly Model[]): string {
+  const took = timed(record);
+  return [
+    ...(record.feature ? [featureLabel(record.feature)] : []),
+    ...(manyWords(record) ? [manyWords(record)] : []),
+    `用的是 ${modelShortName(record.generation?.model ?? '', models)}`,
+    ...(took === undefined ? [] : [`花了 ${seconds(took)}`]),
+    stateLabel(record.state),
+  ].join('，');
+}
 
-function RecordFacts({
-  record,
-  generation,
-  request,
-  provider,
-}: {
-  record: RequestRecord;
-  generation: StoredGeneration;
-  request: StoredRequest | undefined;
-  provider: string;
-}) {
+function Charts({ record, speed }: { record: RequestRecord; speed: CallSpeed | undefined }) {
+  const charts = useMemo(
+    () =>
+      [
+        { title: '用了多久', drawing: speedBars(record, speed) },
+        { title: '用了多少 token', drawing: tokenBars(record.generation?.usage) },
+      ].filter((chart): chart is { title: string; drawing: Drawing } => chart.drawing !== null),
+    [record, speed],
+  );
+  return (
+    <div className="pc-detail-columns">
+      {charts.map(({ title, drawing }) => (
+        <section key={title}>
+          <h3>{title}</h3>
+          <Chart drawing={drawing} />
+        </section>
+      ))}
+    </div>
+  );
+}
+
+interface Text {
+  name: string;
+  text: string | undefined;
+  json?: boolean;
+}
+
+/** What was written and read; the answer first. */
+function textsOf({ request, generation }: RequestRecord): Text[] {
+  const own = generation ?? {};
+  return [
+    { name: '输出', text: own.output, json: true },
+    { name: '输入', text: request?.input },
+    ...(request?.instructions ?? []).map((block, index, all) => ({
+      name: all.length > 1 ? `指令 ${String(index + 1)}` : '指令',
+      text: block.text,
+    })),
+    ...(request?.output_schema_json ? [{ name: 'JSON Schema', text: request.output_schema_json, json: true }] : []),
+    {
+      name: '选项',
+      json: true,
+      text: JSON.stringify({
+        effort: request?.effort,
+        max_output_tokens: request?.max_output_tokens,
+        allow_fallback: request?.allow_fallback,
+        conversation: request?.conversation,
+        timeout_ms: request?.timeout_ms,
+        cached_instructions: request?.instructions?.filter((block) => block.cache).length || undefined,
+      }),
+    },
+    ...(own.observations ? [{ name: '实际观测', text: JSON.stringify(own.observations), json: true }] : []),
+  ];
+}
+
+function Contents({ record }: { record: RequestRecord }) {
+  const texts = textsOf(record);
+  const [shown, setShown] = useState(() => (record.generation?.output ? '输出' : '输入'));
+  const text = texts.find((each) => each.name === shown) ?? texts[0];
+  return (
+    <section className="request-contents">
+      <Segmented
+        label="看哪一段"
+        size="s"
+        options={texts.map(({ name }) => ({ value: name, label: name }))}
+        value={text?.name ?? ''}
+        onChange={setShown}
+      />
+      {text && <CodeBlock key={text.name} title={text.name} text={text.text} json={text.json === true} />}
+    </section>
+  );
+}
+
+/** The exact names and times behind the sentence. */
+function Facts({ record, generation }: { record: RequestRecord; generation: Generation }) {
+  const provider = providerLabel(record.provider);
+  const asked = record.request?.model;
+  const facts: [string, string][] = [
+    ['调用方', `${record.app || '未提供'}，由身份认证确定`],
+    ['执行模型', `${provider} · ${modelName(generation.model)}`],
+    ...(asked && asked !== generation.model ? [['原请求模型', asked] as [string, string]] : []),
+    ['服务报告模型', record.reported_model || '未提供'],
+    ...(generation.contributing_models?.length
+      ? [['参与输出的模型', generation.contributing_models.join('，')] as [string, string]]
+      : []),
+    ['开始', time(record.started_at)],
+    ['完成', time(record.completed_at)],
+    ['耗时', duration(record.duration_ms)],
+    ['内容到期', time(record.content_expire_time)],
+    ['编号', requestId(generation.name)],
+  ];
   return (
     <dl className="facts">
-      <dt>调用应用</dt>
-      <dd>
-        {record.app || '未提供'} <span className="small muted">由身份认证确定</span>
-      </dd>
-      <dt>供应商</dt>
-      <dd>{provider}</dd>
-      <dt>执行模型</dt>
-      <dd>
-        {provider} · {modelName(generation.model)}
-      </dd>
-      <dt>原请求模型</dt>
-      <dd>{request?.model ? `${provider} · ${request.model}` : '未提供'}</dd>
-      <dt>服务报告模型</dt>
-      <dd>{record.reported_model ? `${provider} · ${record.reported_model}` : '未提供'}</dd>
-      <dt>开始</dt>
-      <dd>{time(record.started_at)}</dd>
-      <dt>完成</dt>
-      <dd>{time(record.completed_at)}</dd>
-      <dt>耗时</dt>
-      <dd>{duration(record.duration_ms)}</dd>
-      <dt>内容到期</dt>
-      <dd>{time(record.content_expire_time)}</dd>
+      {facts.map(([name, value]) => (
+        <Fragment key={name}>
+          <dt>{name}</dt>
+          <dd>{value}</dd>
+        </Fragment>
+      ))}
     </dl>
   );
 }
 
-function RequestContent({ request }: { request: StoredRequest }) {
-  return (
-    <>
-      <section className="detail-section">
-        <h3>原请求选项</h3>
-        <CodeBlock
-          title="选项"
-          json
-          text={JSON.stringify({
-            effort: request.effort,
-            max_output_tokens: request.max_output_tokens,
-            allow_fallback: request.allow_fallback,
-            conversation: request.conversation,
-            timeout_ms: request.timeout_ms,
-          })}
-        />
-      </section>
-      {request.instructions?.length ? (
-        request.instructions.map((block, index) => (
-          <CodeBlock
-            key={index}
-            title={`Instructions ${index + 1}${block.cache ? ' · 稳定缓存块' : ''}`}
-            text={block.text}
-          />
-        ))
-      ) : (
-        <CodeBlock title="Instructions" text={undefined} />
-      )}
-      <CodeBlock title="输入" text={request.input} />
-      {request.output_schema_json && <CodeBlock title="JSON Schema" text={request.output_schema_json} json />}
-    </>
-  );
-}
-
-function DetailContent({
+function Request({
   record,
-  generation,
-  request,
-  provider,
+  models,
+  speeds,
+  onCopy,
 }: {
   record: RequestRecord;
-  generation: StoredGeneration;
-  request: StoredRequest | undefined;
-  provider: string;
+  models: readonly Model[];
+  speeds: readonly CallSpeed[];
+  onCopy: (draft: PlaygroundDraft) => void;
 }) {
-  const contentAvailable = record.content_available === true;
+  const generation = record.generation ?? {};
+  const kept = record.content_available === true;
+  const request = kept ? record.request : undefined;
   return (
-    <div className="detail-content">
-      <RecordFacts record={record} generation={generation} request={request} provider={provider} />
-      {!contentAvailable && (
-        <div className="notice subtle" role="status">
-          <p>内容已到期或暂不可用。输入、指令和输出保留 7 天，请求元数据保留 90 天。</p>
-        </div>
+    <>
+      <p className="pc-detail-lead">{lead(record, models)}。</p>
+      {generation.error && <GenerationError error={generation.error} />}
+      <Charts record={record} speed={speeds.find((speed) => speed.app === record.app)} />
+      <div className="request-contents-head">
+        <h3>内容</h3>
+        <Button
+          size="s"
+          kind="quiet"
+          icon={<ArrowUpRight size={14} aria-hidden="true" />}
+          disabled={!request}
+          onClick={() => {
+            if (request)
+              onCopy({
+                request: { ...request, model: request.model || generation.model },
+                sourceRequest: requestId(generation.name),
+              });
+          }}
+        >
+          复制到试运行
+        </Button>
+      </div>
+      {kept ? (
+        <Contents record={record} />
+      ) : (
+        <p className="muted small" role="status">
+          内容已到期或暂不可用：读入和写出的内容留 7 天，其余留 90 天。
+        </p>
       )}
-      {request && <RequestContent request={request} />}
-      {contentAvailable && <GenerationOutput generation={generation} />}
-      {!contentAvailable && generation.error && <GenerationOutput generation={{ error: generation.error }} />}
-      <section className="detail-section">
-        <h3>用量</h3>
+      <h3>用量和细节</h3>
+      <div className="pc-detail-columns">
         <UsageDetails usage={generation.usage} />
-      </section>
-      {generation.contributing_models?.length ? (
-        <CodeBlock
-          title="参与输出的模型"
-          text={generation.contributing_models.map((model) => `${provider} · ${model}`).join('\n')}
-        />
-      ) : null}
-      {contentAvailable && generation.observations && (
-        <CodeBlock title="实际观测" text={JSON.stringify(generation.observations)} json />
-      )}
-    </div>
+        <Facts record={record} generation={generation} />
+      </div>
+    </>
   );
 }
 
 export function RequestDetail({
   name,
-  summary,
   api,
+  models,
+  speeds,
   onClose,
   onCopy,
 }: {
   name: string;
-  summary?: RequestRecord;
   api: RouterApi;
+  models: readonly Model[];
+  speeds: readonly CallSpeed[];
   onClose: () => void;
   onCopy: (draft: PlaygroundDraft) => void;
 }) {
   const query = useQuery({ queryKey: ['router-request', name], queryFn: () => api.getRequest(name) });
   const record = query.data;
-  const metadata = record ?? summary;
-  const generation = metadata?.generation;
-  const contentAvailable = record?.content_available === true;
-  const request = contentAvailable ? record?.request : undefined;
-  const provider = providerLabel(metadata?.provider);
+  const started = Date.parse(record?.started_at ?? '');
+  const title = record ? `${callerLabel(record.app)}，${dayWords(started)} ${clock(started)}` : '请求';
   return (
-    <aside className="panel request-detail" aria-label="请求详情" aria-busy={query.isFetching}>
-      <div className="section-heading detail-heading">
-        <div>
-          <h2>请求详情</h2>
-          <code className="small muted wrap">{requestId(name)}</code>
-        </div>
-        <button type="button" className="icon-button" aria-label="关闭请求详情" onClick={onClose}>
-          <X size={18} />
-        </button>
-      </div>
-      <div className="detail-status">
-        {metadata && <Status state={metadata.state} />}
-        <button
-          className="text-button"
-          disabled={!request}
-          onClick={() => {
-            if (request)
-              onCopy({
-                request: { ...request, model: request.model || generation?.model },
-                sourceRequest: requestId(name),
-              });
-          }}
-        >
-          <ArrowUpRight size={14} aria-hidden="true" />
-          复制到试运行
-        </button>
-      </div>
-      {query.isPending && (
-        <div className="detail-loading">
-          <Loading>正在读取此请求…</Loading>
-        </div>
-      )}
+    <Detail title={title} onClose={onClose}>
+      {query.isPending && <Loading>正在读取此请求…</Loading>}
       {query.error && <Failure error={query.error} retry={() => void query.refetch()} />}
-      {record && generation && (
-        <DetailContent record={record} generation={generation} request={request} provider={provider} />
-      )}
-    </aside>
+      {record && <Request record={record} models={models} speeds={speeds} onCopy={onCopy} />}
+    </Detail>
   );
 }

@@ -15,15 +15,22 @@ import {
   type Call,
 } from '../test/harness';
 
-/** The 事项 tab: its list by state, one item in full, and the owner's decisions with their passkey and refusals. */
+/** The rows of the items' list; each is a link whose name is its whole line. */
+const rows = async () => within(await screen.findByRole('group', { name: '事项' })).getAllByRole('link');
+const rowOf = async (id: string) => {
+  const row = (await rows()).find((link) => link.getAttribute('href') === `#/items/${id}`);
+  if (row === undefined) throw new Error(`no row for ${id}`);
+  return row;
+};
+
+/** The 事项 tab: its way, two weeks and list, one item in full, and the owner's decisions with their passkey and refusals. */
 describe('事项', () => {
-  it('lists the items as cards with their state, and filters by state', async () => {
+  it('shows how many items stand at each step of their way, and lists them, those that wait for the owner first', async () => {
     freezeClock();
     const calls = serve({
       ...healthy(),
       inbox: opsInbox({ states: { needs_owner: 1, in_progress: 2 } }),
       items: [
-        itemSummary(),
         itemSummary({
           name: 'opsItems/M-18',
           state: 'in_progress',
@@ -31,33 +38,49 @@ describe('事项', () => {
           recommendation: null,
           code: 'backup_stale',
         }),
+        itemSummary(),
       ],
     });
     renderApp('#/items');
-    const list = await screen.findByRole('link', { name: 'M-17：邮件 › 收件，需要你处理' });
-    expect(list).toHaveAttribute('href', '#/items/M-17');
-    expect(list).toHaveTextContent('合成：投递积压超过一小时，影响任务及时创建。');
-    expect(screen.getByRole('link', { name: 'M-18：邮件 › 收件，处理中' })).toBeInTheDocument();
+    expect((await rows()).map((row) => row.getAttribute('href'))).toEqual(['#/items/M-17', '#/items/M-18']);
+    const waiting = await rowOf('M-17');
+    expect(waiting).toHaveTextContent('合成：投递积压超过一小时，影响任务及时创建。');
+    expect(waiting).toHaveTextContent('需要你处理');
+    expect(waiting.closest('section')).toHaveTextContent(/^等你决定/);
+    expect(await rowOf('M-18')).toHaveTextContent('处理中');
+    const way = within(screen.getByRole('list', { name: '一件事项走到哪' }));
+    expect(way.getAllByRole('link').map((step) => [step.textContent, step.getAttribute('href')])).toEqual([
+      [expect.stringMatching(/新发现.*没有$/), '#/items/state/new'],
+      [expect.stringMatching(/Agent 在处理.*2 件$/), '#/items/state/in_progress'],
+      [expect.stringMatching(/等你决定.*1 件$/), '#/items/state/needs_owner'],
+      [expect.stringMatching(/已批准，待修复.*没有$/), '#/items/state/approved_pending_fix'],
+      [expect.stringMatching(/已修复，待验证.*没有$/), '#/items/state/fixed_pending_verify'],
+      [expect.stringMatching(/已关闭.*看最近关掉的$/), '#/items/state/closed'],
+    ]);
+    expect(calls.some((call) => call.path.startsWith('/api/v1/opsItems?'))).toBe(true);
+    // Beside the way: only what is not on it, and only while there is any.
     const filters = screen.getByRole('navigation', { name: '按状态筛选' });
-    expect(within(filters).getByRole('link', { name: '未关闭' })).toHaveAttribute('aria-current', 'page');
-    expect(within(filters).getByRole('link', { name: /^需要你处理\s*1$/ })).toHaveAttribute(
-      'href',
-      '#/items/state/needs_owner',
-    );
-    expect(
-      calls.some((call) => call.path === '/api/v1/opsItems?pageSize=50' || call.path.startsWith('/api/v1/opsItems?')),
-    ).toBe(true);
-    // Only the states with items are offered (and 未关闭 and 已关闭), named as the cards name them.
     expect(
       within(filters)
         .getAllByRole('link')
         .map((link) => link.getAttribute('href')),
-    ).toEqual(['#/items', '#/items/state/needs_owner', '#/items/state/in_progress', '#/items/state/closed']);
+    ).toEqual(['#/items']);
     // The passkeys are on Home's own page now (应用 › 个人控制台).
     expect(screen.queryByRole('region', { name: '通行密钥' })).toBeNull();
   });
 
-  it('marks an open item whose condition recovered on its card, and keeps listing it by its state', async () => {
+  it('draws the two weeks: a lane an app with its items, each leading to its page', async () => {
+    freezeClock();
+    const user = userEvent.setup();
+    serve({ ...healthy(), items: [itemSummary()] });
+    renderApp('#/items');
+    await rows();
+    const past = screen.getByRole('region', { name: '这两周出过什么事' });
+    await user.click(within(past).getAllByRole('button', { name: /^M-17 / })[0] as HTMLElement);
+    expect(window.location.hash).toBe('#/items/M-17');
+  });
+
+  it('marks an open item whose condition recovered, and keeps listing it by its state', async () => {
     freezeClock();
     serve({
       ...healthy(),
@@ -65,9 +88,13 @@ describe('事项', () => {
       items: [itemSummary(), itemSummary({ name: 'opsItems/M-19', severity: 'critical', active: false })],
     });
     renderApp('#/items/state/needs_owner');
-    const recovered = await screen.findByRole('link', { name: 'M-19：邮件 › 收件，需要你处理' });
-    expect(recovered).toHaveTextContent(/^.*严重.*条件已恢复$/);
-    expect(screen.getByRole('link', { name: 'M-17：邮件 › 收件，需要你处理' })).not.toHaveTextContent('条件已恢复');
+    const recovered = await rowOf('M-19');
+    expect(recovered).toHaveTextContent(/，条件已恢复/);
+    // It only waits for Home to close it: under its day, not among those that wait for the owner.
+    expect(recovered.closest('section')).not.toHaveTextContent('等你决定');
+    expect(await rowOf('M-17')).not.toHaveTextContent('条件已恢复');
+    const way = within(screen.getByRole('list', { name: '一件事项走到哪' }));
+    expect(way.getByRole('link', { name: /等你决定/ })).toHaveAttribute('aria-current', 'step');
   });
 
   it('marks no closed item, whose condition is gone with it', async () => {
@@ -78,22 +105,26 @@ describe('事项', () => {
       items: [itemSummary({ name: 'opsItems/M-19', state: 'closed', active: false })],
     });
     renderApp('#/items/state/closed');
-    expect(await screen.findByRole('link', { name: /^M-19：/ })).not.toHaveTextContent('条件已恢复');
+    expect(await rowOf('M-19')).not.toHaveTextContent('条件已恢复');
   });
 
   it('asks the API for one state', async () => {
     const calls = serve({ ...healthy(), items: [] });
     renderApp('#/items/state/shelved');
     expect(await screen.findByText('没有「已搁置」的事项。')).toBeInTheDocument();
-    expect(calls.find((call) => call.path.startsWith('/api/v1/opsItems?'))?.path).toMatch(/state=shelved/);
+    expect(calls.some((call) => call.path.startsWith('/api/v1/opsItems?') && /state=shelved/.test(call.path))).toBe(
+      true,
+    );
   });
 
-  it('names the group of every item, and asks the API for one group’s, in the state chosen beside it', async () => {
+  it('asks the API for one group’s, in the state chosen beside it', async () => {
     freezeClock();
     const calls = serve({ ...healthy(), inbox: opsInbox({ states: { shelved: 2 } }), items: [itemSummary()] });
     renderApp('#/items/group/mail');
-    expect(await screen.findByRole('link', { name: 'M-17：邮件 › 收件，需要你处理' })).toHaveTextContent('邮件 · 警告');
-    expect(calls.find((call) => call.path.startsWith('/api/v1/opsItems?'))?.path).toMatch(/domain=mail/);
+    expect(await rowOf('M-17')).toHaveTextContent('邮件 › 收件');
+    const asked = calls.filter((call) => call.path.startsWith('/api/v1/opsItems?')).map((call) => call.path);
+    expect(asked.length).toBeGreaterThan(0);
+    for (const path of asked) expect(path).toMatch(/domain=mail/);
     const groups = screen.getByRole('navigation', { name: '按组筛选' });
     expect(
       within(groups)

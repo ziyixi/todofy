@@ -53,6 +53,7 @@ export {
   rangeSpan,
   rangeWords,
   READY_RANGES,
+  shortDay,
   spanWords,
   type ReadyRange,
   type Span,

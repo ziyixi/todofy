@@ -24,6 +24,8 @@ import { Code, RpcError, invalid } from './errors.ts';
 export const DAY = 86_400_000;
 export const CONTENT_DAYS = 7;
 export const METADATA_DAYS = 90;
+/** A list's state filter for every call that ended without a result. */
+const UNSUCCESSFUL = 'unsuccessful';
 /** Longer than the longest 840-second turn; a row still running after this lost its invocation. */
 export const STUCK_MS = 20 * 60_000;
 /** A batch turn (RequestRecord.batch) runs at most its context's six hours; one still running after seven lost its context. */
@@ -677,13 +679,14 @@ export class Store {
     for (const [column, value] of [
       ['app', query.app],
       ['model', query.model],
-      ['state', query.state],
+      ['state', query.state === UNSUCCESSFUL ? '' : query.state],
     ] as const) {
       if (value) {
         where.push(`${column} = ?`);
         values.push(value);
       }
     }
+    if (query.state === UNSUCCESSFUL) where.push("state IN ('failed','cancelled','interrupted')");
     if (query.pageToken) {
       let cursor: { time: number; id: string };
       try {

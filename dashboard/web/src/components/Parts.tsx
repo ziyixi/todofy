@@ -10,11 +10,14 @@ export interface Part {
 }
 
 /**
- * 明细: what a page has under its first screen, one part shown at a time. The others stay mounted, so a half-filled form
- * or a chosen order is still there on the way back.
+ * 明细: what a page has under its first screen, one part shown at a time: `first` (which may settle as the page's answers
+ * arrive) until another is chosen. The others stay mounted, so a half-filled form or a chosen order is still there on
+ * the way back.
  */
 export function Parts({ parts, first }: { parts: readonly Part[]; first: string }) {
-  const [shown, setShown] = useState(first);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const wanted = chosen ?? first;
+  const shown = parts.some(({ id }) => id === wanted) ? wanted : (parts[0]?.id ?? '');
   return (
     <Panel
       title="明细"
@@ -23,12 +26,12 @@ export function Parts({ parts, first }: { parts: readonly Part[]; first: string 
           label="明细"
           options={parts.map(({ id, label }) => ({ value: id, label }))}
           value={shown}
-          onChange={setShown}
+          onChange={setChosen}
         />
       }
     >
       {parts.map(({ id, body }) => (
-        <div key={id} hidden={id !== shown}>
+        <div key={id} className="pane" hidden={id !== shown}>
           {body}
         </div>
       ))}

@@ -47,26 +47,11 @@ import { itemText } from './AttentionStrip';
 import { CanaryRun } from './CanaryRun';
 import { GuardControl, GuardRule } from './GuardControls';
 import { NewsletterConfigDetails } from './NewsletterConfigDetails';
-import { ItemCard } from './OpsCards';
+import { ItemRecords } from './ItemRecords';
 import { PersonalMcpDetails } from './PersonalMcpDetails';
 import { keptReading } from './Quotas';
 import { LevelMark } from './status';
-import {
-  Empty,
-  Fact,
-  Facts,
-  Grid,
-  Metrics,
-  More,
-  Notice,
-  Pill,
-  RawCounts,
-  Row,
-  Rows,
-  Section,
-  Table,
-  Time,
-} from './ui';
+import { Empty, Fact, Facts, Metrics, More, Notice, Pill, RawCounts, Row, Rows, Section, Table, Time } from './ui';
 import { WebsiteSyncDetails } from './WebsiteSyncPanel';
 
 /** A status older than this is marked as possibly outdated (the cron reads it every 30 minutes). */
@@ -629,7 +614,7 @@ export function UsageSection({
 
 // ---- 历史事项 ------------------------------------------------------------------------------------------------------
 
-/** 历史事项: the app's items in any state, newest first, as cards (the same as 事项's, without the app's name). */
+/** 历史事项: the app's items in any state, newest first, as 事项's lines without the app's name. */
 export function ItemsSection({
   reg,
   record,
@@ -645,11 +630,7 @@ export function ItemsSection({
       {record.isPending ? <div className="skeleton-line" aria-hidden="true" /> : null}
       {record.data && items.length === 0 ? <Empty>这个应用还没有事项。</Empty> : null}
       {items.length > 0 ? (
-        <Grid list label="这个应用的事项">
-          {items.map((item) => (
-            <ItemCard key={item.name} reg={reg} item={item} now={now} withApp={false} />
-          ))}
-        </Grid>
+        <ItemRecords reg={reg} items={items} now={now} label="这个应用的事项" withApp={false} />
       ) : null}
       {record.data && record.data.items_omitted > 0 ? (
         <p className="small muted">还有 {String(record.data.items_omitted)} 条更早的事项。</p>

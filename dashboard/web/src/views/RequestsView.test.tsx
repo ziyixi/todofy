@@ -123,7 +123,7 @@ describe('请求', () => {
     const calls = serve(healthy());
     renderApp('#/requests');
     expect(await screen.findByRole('region', { name: '每个服务每小时跑了多少次' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: '请求' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: '请求追踪' })).toBeInTheDocument();
     for (const name of ['一个个看', '每天多少次', '每个服务通常多久'])
       expect(screen.getByRole('region', { name })).toBeInTheDocument();
     const asked = calls.filter(({ path }) => path.includes('requestsView'));
