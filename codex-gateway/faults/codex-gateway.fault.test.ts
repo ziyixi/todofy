@@ -125,7 +125,8 @@ serviceTest('a Codex that hangs costs its caller the time it asked for, and is g
   onCall(turn).willByDefault(blackhole());
   const service = await context.start();
   const at = performance.now();
-  expect((await generate(service, 1500)).error).toMatchObject({ reason: 'MODEL_TIMEOUT' });
+  // Long enough for a busy machine to start Codex and reach the model: only then is it the model's silence that costs time.
+  expect((await generate(service, 6000)).error).toMatchObject({ reason: 'MODEL_TIMEOUT' });
   expect(performance.now() - at).toBeLessThan(12_000);
   // The process that waited for the model has ended with the call.
   await turn.abandoned();
