@@ -99,6 +99,7 @@ proto_vitest_test(
         ":sqlite",
         "//watch/worker:backup_copy_types_link",
         "//watch/worker:backup_kit_types_link",
+        "//watch/worker:notify_kit_types_link",
         "//watch/worker:ops_kit_types_link",
         "//watch/worker:worker_kit_types_link",
         "//watch/worker:node_modules/vitest",
