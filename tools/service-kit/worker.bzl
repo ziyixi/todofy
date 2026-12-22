@@ -12,7 +12,7 @@ What an app adds is an argument; what every app needs is not one, so a new app c
 CI/CD publishes, the bundle guard, the configuration tests, the lint, the type checks and the audit files.
 """
 
-load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@npm//:defs.bzl", "npm_link_targets")
 load("@npm//:tsx/package_json.bzl", tsx = "bin")
@@ -21,6 +21,7 @@ load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "ts_sou
 load("//tools/bazel:worker.bzl", "WORKER_PROTOS", "kit_link", "worker_package")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
 load("//tools/bazel/lint:defs.bzl", "scripts_lint")
+load("//tools/bundle-size:defs.bzl", "bundle_size_test")
 load("//tools/service-kit:defs.bzl", "service_test", "worker_service")
 load("//tools/service-kit:plugin.bzl", "plugin_part", "service_check", "use_plugins")
 
@@ -294,14 +295,7 @@ def worker_deploy(data = {}, deps = [], checks = [], steps = [], worker_name = N
         data = steps,
         deps = deps + ["//tools/cloud-config/secrets:" + (worker_name or app)],
     )
-    js_library(name = "source_bundle_size_mjs", srcs = ["bundle-size.mjs"], deps = ["//tools/bundle-size:library"])
-    js_test(
-        name = "bundle_size_test",
-        args = ["$(rootpath //" + app + ":worker_bundle)"],
-        data = [":source_bundle_size_mjs", "//" + app + ":worker_bundle"],
-        entry_point = "bundle-size.mjs",
-        preserve_symlinks_main = False,
-    )
+    bundle_size_test(name = "bundle_size_test", bundle = "//" + app + ":worker_bundle", app = app)
     tests = [":bundle_size_test", ":lint"] + checks
     for test in native.glob(["test/*.test.mjs"], allow_empty = True):
         name = test.removeprefix("test/").removesuffix(".test.mjs") + "_test"

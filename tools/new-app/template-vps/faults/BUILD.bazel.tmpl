@@ -1,0 +1,20 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:defs.bzl", "service_test", "vps_service")
+
+package(default_visibility = ["//{{app}}:__subpackages__"])
+
+vps_service(
+    name = "service",
+    app = "//{{app}}:app.toml",
+    args = ["serve"],
+    binary = "//{{app}}/go:{{app}}",
+    ports = {"http": "PORT"},
+)
+
+service_test(
+    name = "fault_test",
+    srcs = ["service.fault.test.ts"],
+    service = ":service",
+)
+
+source_audit_files()

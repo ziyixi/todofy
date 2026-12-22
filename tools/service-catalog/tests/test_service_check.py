@@ -63,6 +63,20 @@ class Platform(unittest.TestCase):
             [problem.split()[0] for problem in refused], ["PLATFORM_STATE_NOTE_MISSING", "PLATFORM_DATA_MISSING"]
         )
 
+    def test_a_job_on_the_vps_may_fill_the_backup_bucket(self):
+        config = tomllib.loads(CONFIG + '[[r2_buckets]]\nbinding = "BACKUPS"\nbucket_name = "notes-backups"\n')
+        manifest = MANIFEST.replace('state = "stateless"', 'state = "stateful"') + (
+            '[platform.backup]\njob = "notes-snapshot"\n'
+            '[platform.second_copy]\nnamespace = "notes-copies"\n'
+            '[platform.restore_drill]\nby = "self"\njob = "notes-drill"\n'
+            '[[platform.data]]\nname = "备份"\nkind = "files"\nwhere = "r2:BACKUPS"\nloss = "rebuildable"\nmax_gb = 1\n'
+        )
+        undeclared = [
+            [item for item in check(tomllib.loads(text), config, BUNDLE, [AI]) if "PLATFORM_UNDECLARED" in item]
+            for text in (manifest, manifest + '[platform.vps]\nnamespace = "notes"\n')
+        ]
+        self.assertEqual([len(found) for found in undeclared], [1, 0])
+
     def test_a_feature_only_cloudflare_has_is_named_with_what_replaces_it(self):
         config = tomllib.loads(CONFIG + '[browser]\nbinding = "BROWSER"\n')
         named = MANIFEST + '[platform.cloudflare_only]\nbrowser = "VPS 上另跑一个浏览器服务"\n'

@@ -140,15 +140,15 @@ def backups(work: Path, storage: Path, now: dt.datetime) -> dict:
 def images(newsletter: Path, platform: Path, root: Path = ROOT) -> dict:
     """Each image as the bundle names it: the cloud profile's repository, pinned by its layout's manifest digest."""
     sys.path.insert(0, str(root / "tools/cloud-config"))
-    from cloud_profile import image_repositories, load_profile
+    from cloud_profile import image_repository, load_profile
 
-    repositories = image_repositories(load_profile(root))
+    profile = load_profile(root)
     result = {}
     for service, layout in (("newsletter", newsletter), ("platform", platform)):
-        digest = layout_digest(layout)
+        repository = image_repository(profile, service)
         result[service] = {
-            "reference": repositories[service] + "@" + digest,
-            "repository": repositories[service],
+            "reference": f"{repository}@{layout_digest(layout)}",
+            "repository": repository,
             "layout": str(layout.resolve()),
         }
     return result

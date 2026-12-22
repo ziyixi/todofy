@@ -96,6 +96,13 @@ APP_TEST_DATA = [
     "//watch:config",
     "//website:config",
 ]
+
+VPS_APPS = [
+    "//codex-gateway",
+    "//kv-store",
+    "//newsletter",
+    "//platform",
+]
 # END service-catalog app-test-data
 
 # Every app's app.toml (and Worker configs), for checks that read every declaration: a new app joins by itself.
@@ -111,11 +118,7 @@ filegroup(
 
 # The package with each app's deploy-vars wrapper, which .github/scripts/drift_desired.py imports: <app>/deploy, so a new
 # app's joins by itself, or the directory its WRAPPER_EXCEPTIONS names. The VPS services have none.
-_WRAPPER_PACKAGES = {
-    "//codex-gateway": [],
-    "//kv-store": [],
-    "//newsletter": [],
-    "//platform": [],
+_WRAPPER_PACKAGES = {app: [] for app in VPS_APPS} | {
     "//website": ["//website/relay/deploy"],
 }
 

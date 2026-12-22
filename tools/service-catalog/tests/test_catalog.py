@@ -1345,7 +1345,6 @@ class CiJobsTests(unittest.TestCase):
             *(f"{app}/worker/package.json" for app in ("links", "model-router", "newsletter-console", "watch")),
             "links/deploy/deploy-vars.mjs",
             "newsletter-console/deploy/deploy-vars.mjs",
-            "watch/deploy/bundle-size.mjs",
             "watch/deploy/deploy-vars.mjs",
             "watch/web/package.json",
         ):
@@ -1370,7 +1369,6 @@ class CiJobsTests(unittest.TestCase):
             "        filters: 'watch-worker... watch-web...'",
             "        WATCH_ACCESS_OWNER: ${{ inputs.dashboard-access-owner }}",
             "        WATCH_WORKER_SECRETS: ${{ inputs.watch-worker-secrets }}",
-            "        bundle-size: 'true'",
             "        d1: 'false'",
             "        assets: 'true'",
             "        access-paths: /",
@@ -1402,7 +1400,8 @@ class CiJobsTests(unittest.TestCase):
         self.assertIn("tasks", ci_jobs.standard_units(loaded))
 
     def test_the_registration_lists_name_each_app(self):
-        """The workspace, audit roots and tests' data list every app's directory; the rest of each file stays."""
+        """The workspace, audit roots and tests' data list every app's directory, and the Flux releases the VPS
+        services'; the rest of each file stays."""
         loaded = public()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1410,11 +1409,19 @@ class CiJobsTests(unittest.TestCase):
                 ("pnpm-workspace.yaml", "app-packages", "  #"),
                 ("BUILD.bazel", "app-roots", "#"),
                 ("tools/BUILD.bazel", "app-test-data", "#"),
+                ("tools/flux-release/BUILD.bazel", "released-services", "#"),
+                ("platform/flux/releases/kustomization.yaml", "flux-releases", "  #"),
             ):
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).write_text(
                     f"kept\n{prefix} BEGIN service-catalog {name}\nstale\n{prefix} END service-catalog {name}\n"
                 )
+            manual = {"workload_key": "newsletter", "adapter": "newsletter"}
+            gone = {"workload_key": "gone", "adapter": "service"}
+            (root / "platform/k3s/platform").mkdir(parents=True)
+            (root / "platform/k3s/platform/runtime.json").write_text(
+                json.dumps({"version": 1, "workloads": [manual, gone]})
+            )
             for package in ("watch/worker", "watch/web", "todofy", "watch/worker/node_modules/x", "watch/.cache"):
                 (root / package).mkdir(parents=True, exist_ok=True)
                 (root / package / "package.json").write_text("{}")
@@ -1430,6 +1437,31 @@ class CiJobsTests(unittest.TestCase):
             '    "//platform:static_deployment_inputs",\n    "//recall:config",\n', outputs["tools/BUILD.bazel"]
         )
         self.assertTrue(outputs["tools/BUILD.bazel"].startswith("kept\n"))
+        released = [app for app in apps if loaded.apps[app]["target"] == "vps"]
+        self.assertLessEqual({"kv-store", "platform"}, set(released))
+        self.assertIn(
+            "_RELEASED = [\n" + "".join(f'    "{app}",\n' for app in released) + "]\n",
+            outputs["tools/flux-release/BUILD.bazel"],
+        )
+        generated = [app for app in released if "deployment" in loaded.apps[app]]
+        self.assertIn("kv-store", generated)
+        self.assertIn(
+            "flux-releases\n" + "".join(f"  - {app}.yaml\n" for app in generated) + "  # END",
+            outputs["platform/flux/releases/kustomization.yaml"],
+        )
+        observed = json.loads(outputs["platform/k3s/platform/runtime.json"])["workloads"]
+        self.assertEqual([row["workload_key"] for row in observed], sorted([*generated, "newsletter"]))
+        self.assertIn(manual, observed)
+
+    def test_the_agent_index_keeps_what_is_written_and_adds_a_new_app(self):
+        """A row in AGENTS.md is worded by hand; an app without one gets it from its app.toml."""
+        loaded = public()
+        written = "| links | [AGENTS](links/AGENTS.md) | 手写的说明 |"
+        rows = catalog.agent_index_region(loaded, written + "\n| gone | [README](gone/README.md) | 已删 |").splitlines()
+        self.assertEqual(len(rows), 2 + len(loaded.apps))
+        self.assertIn(written, rows)
+        self.assertIn("| kv-store | [README](kv-store/README.md) | VPS 共享 KV、Blob 与全文检索存储服务 |", rows)
+        self.assertFalse([row for row in rows if "gone" in row])
 
 
 if __name__ == "__main__":

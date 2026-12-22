@@ -15,7 +15,7 @@ go_library(
         "run.go",
     ],
     importpath = "github.com/ziyixi/todofy/packages/go-jobkit/durable",
-    visibility = ["//kv-store:__subpackages__"],
+    visibility = ["//visibility:public"],
     deps = [
         "//packages/go-jobkit",
         "@com_github_robfig_cron_v3//:cron",

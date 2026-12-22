@@ -12,7 +12,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"os"
 	"os/signal"
 	"strings"
 	"syscall"
@@ -34,7 +36,8 @@ type Options struct {
 	ReasonPrefix string
 	// MaxBodyBytes bounds a JSON body; a larger one is refused before it is parsed.
 	MaxBodyBytes int
-	// Authorize runs before any byte of the body is read. The context it returns reaches the handler.
+	// Authorize runs before any byte of the body is read. The context it returns reaches the handler. Without one, every
+	// call but the health page is refused.
 	Authorize func(*http.Request) (context.Context, error)
 	// MapError turns the application's own errors into answers. nil answers INTERNAL, which no caller repeats.
 	MapError func(error) *Error
@@ -47,7 +50,14 @@ type Mux struct {
 }
 
 // NewMux returns an empty Mux.
-func NewMux(options Options) *Mux { return &Mux{options: options} }
+func NewMux(options Options) *Mux {
+	if options.Authorize == nil {
+		options.Authorize = func(*http.Request) (context.Context, error) {
+			return nil, NewError(PermissionDenied, options.ReasonPrefix+"NO_CALLERS", "This service names no callers")
+		}
+	}
+	return &Mux{options: options}
+}
 
 // Unary registers one rpc of a proto service; generated code calls it.
 func Unary[Q, A proto.Message](m *Mux, pattern string, newRequest func() Q, call func(context.Context, Q) (A, error)) {
@@ -141,16 +151,27 @@ func (m *Mux) raw(route RawRoute, r *http.Request) (*Raw, error) {
 	return route.Serve(ctx, r, body)
 }
 
-// Health registers GET /healthz: 200 with the facts, or the error's status when they cannot be read. It needs no
-// credentials, so facts carry versions and counters only.
-func (m *Mux) Health(facts func() (map[string]any, error)) {
+// Health registers GET /healthz: 200 with which release of the service is running, which the platform's status API
+// compares with the release it was given, and the facts if there are any; or the error's status when those cannot be
+// read. It needs no credentials, so facts carry versions and counters only.
+func (m *Mux) Health(service string, facts func() (map[string]any, error)) {
+	identity := map[string]any{"service": service, "status": "ok", "source_sha": nil}
+	if sha := SourceSHA(BuildInfoPath()); sha != "" {
+		identity["source_sha"] = sha
+	}
+	request := strings.ToUpper(strings.ReplaceAll(service, "-", "_")) + "_RELEASE_REQUEST_ID"
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		values, err := facts()
-		if err != nil {
-			m.writeError(w, err)
-			return
+		answer := map[string]any{"release_request_id": os.Getenv(request)}
+		if facts != nil {
+			values, err := facts()
+			if err != nil {
+				m.writeError(w, err)
+				return
+			}
+			maps.Copy(answer, values)
 		}
-		raw, err := json.Marshal(values)
+		maps.Copy(answer, identity)
+		raw, err := json.Marshal(answer)
 		if err != nil {
 			m.writeError(w, err)
 			return

@@ -40,7 +40,7 @@ import type { RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type { Env } from './env.ts';
 import { backupPage, PAGE_STATEMENTS, planBackup } from './backup.ts';
 import { OPERATION_TABLE, type OpHost, type Progress } from './op-runs.ts';
-// Last: the bundler then puts the kit beside this file, where it compresses best (deploy/bundle-size.mjs).
+// Last: the bundler then puts the kit beside this file, where it compresses best.
 import {
   BACKUP_ROOT,
   BACKUP_STALE_MS,

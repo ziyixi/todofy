@@ -149,7 +149,7 @@ changes what the other Workers deploy (a var or secret the shared helpers produc
 code or a branch the canary does not run. The canary injects only `BUILD_SHA`, names its owner, uses only the `strict`
 guard, deploys static assets and declares no D1 or Durable Object migrations, so it leaves out, among others: D1
 migrations before the deploy (Links, Mail Hero, Model Router, Tasks), a deploy without static assets (Personal MCP,
-Storage), `production: 'false'` and the private catalog step (Home), no bundle-size check or no Access paths (Personal MCP),
+Storage), `production: 'false'` and the private catalog step (Home), no Access paths (Personal MCP),
 the owner taken from the app's own secret map (`owner: null`, Tasks), the `zeros` and `required` guards (Links, Tasks,
 Watch; Mailsort, Recall, Personal MCP), `secrets` rows (Fleet), `ownerOnly` secrets (Mailsort, Recall), a toggle var
 (Mailsort), `BUILD_TREE` (Tasks), Durable Object migrations, and the Todofy and Website relay release actions, which use
@@ -960,8 +960,11 @@ a placeholder) does not order. The plain Worker release jobs are generated from 
 ([ci_jobs.py](../tools/service-catalog/ci_jobs.py)) into `deploy.yml` (regions `controlled-deploys` and
 `controlled-outputs`), with the VPS releases no binding names (`ci_jobs.VPS_WAITS`). A new app's job appears when
 `catalog.py` runs. Home's job is generated too (`deploy.yml` region `home-deploy`): it waits for every unit it binds,
-each that releases in the run having to succeed first, and holds for a pending private release. The website and the
-VPS releases keep hand-written jobs (`ci_jobs.HAND_KEPT` says why for the website). The
+each that releases in the run having to succeed first, and holds for a pending private release. The website keeps a
+hand-written job (`ci_jobs.HAND_KEPT` says why). The VPS services' jobs come from their `app.toml`
+([vps_jobs.py](../tools/service-catalog/vps_jobs.py)): `<app>-image` in `ci.yml` publishes the tested image and
+`<app>-deploy` in `deploy.yml` releases it, after the releases `[deployment]` names in `after`; `vps_jobs.HAND_KEPT`
+says which deploy jobs are still hand-written, and why. The
 recipe's step that runs a unit's own release action is generated the same way (`worker-release.yml` regions
 `release-steps` and `release-url`), from the inputs that action declares; a unit without an action of its own gets the
 standard one, which `catalog.py` writes from the app's files
@@ -999,7 +1002,7 @@ owner-connection check), which is what a recipe check runs. Drift repair uses th
 recipe; it can rebuild that fixed source with Bazel without relying on an old Actions artifact still being retained.
 
 Each app's `release-<app>` action writes and removes its own secrets file and runs only the probes that app alone has.
-The steps the apps share (workspace install and config read in `worker-prepare`; dry run and bundle-size check, hostname
+The steps the apps share (workspace install and config read in `worker-prepare`; dry run, hostname
 guard, migrations and deploy, version and Access probes in `worker-deploy`) take the app's differences as literal
 inputs. Todofy's two Workers and the website relay keep their own recipes, and the four VPS images share
 `publish-image`.

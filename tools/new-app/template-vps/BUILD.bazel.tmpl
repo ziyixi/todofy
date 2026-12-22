@@ -1,0 +1,32 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:image.bzl", "go_service_image")
+
+package(default_visibility = ["//{{app}}:__subpackages__"])
+
+go_service_image(
+    name = "{{app}}",
+    binary = "//{{app}}/go:{{app}}",
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":container_test",
+        "//{{app}}/faults:check",
+    ],
+    visibility = ["//:__pkg__"],
+)
+
+filegroup(
+    name = "config",
+    srcs = ["app.toml"],
+    visibility = ["//tools:__pkg__"],
+)
+
+source_audit_files(
+    patterns = ["*"],
+    deps = [
+        "//{{app}}/faults:source_audit_files",
+        "//{{app}}/go:source_audit_files",
+    ],
+)

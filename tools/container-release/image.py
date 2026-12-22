@@ -174,11 +174,7 @@ def main() -> None:
     parser.add_argument("--sha", required=True)
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument("--image")
-    parser.add_argument(
-        "--service",
-        choices=("newsletter", "platform", "codex-gateway", "kv-store"),
-        default="newsletter",
-    )
+    parser.add_argument("--service", help="publish: the app whose image it is")
     parser.add_argument("--receipt", type=Path)
     parser.add_argument("--github-output", action="store_true")
     args = parser.parse_args()
@@ -189,6 +185,8 @@ def main() -> None:
             parser.error("save requires --image")
         save(args.image, args.sha, args.directory)
     else:
+        if not re.fullmatch(r"[a-z][a-z0-9-]*", args.service or ""):
+            parser.error("publish requires --service")
         profile = tomllib.loads((Path(__file__).resolve().parents[2] / "config/cloud.toml").read_text())
         repository = profile["repository"].lower()
         receipt = publish(args.sha, args.directory, f"ghcr.io/{repository}-{args.service}")

@@ -12,7 +12,7 @@ that is suspended or stuck holds no other.
 | Directory | Contents |
 | --- | --- |
 | [`controllers/`](controllers/kustomization.yaml) | The two controllers from `flux install --export` ([gotk-components.yaml](controllers/gotk-components.yaml), never edited by hand), the patches on it, and [access.yaml](controllers/access.yaml), every grant they hold |
-| [`releases/`](releases/releases.yaml) | One `OCIRepository` (where a service's artifact is and who must have attested it) and one `Kustomization` (as whom and where it is applied) for each service, and the [K3s upgrade](#k3s) |
+| [`releases/`](releases/kustomization.yaml) | One `OCIRepository` (where a service's artifact is and who must have attested it) and one `Kustomization` (as whom and where it is applied) for each service, and the [K3s upgrade](#k3s) |
 
 Settings that a private application reads at run time come the same way, from the private repository's `main` instead of
 an artifact; their objects and grants are in that repository (`private/k3s/flux`).

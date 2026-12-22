@@ -493,8 +493,8 @@ opt-out names an open `handoff/<slug>.md`: archiving that handoff while the capa
 check, so a gap is closed or stays tracked, without dates. `covered_by` names an app that declares the capability.
 
 The reverse holds too, so nothing deployable is unowned: an R2 binding whose name contains `BACKUP` is its app's declared
-backup; a `BackupObjects` binding is a declared second copy; every public `BACKUP_OBJECT_CALLERS` pair, every switcher
-row, every k3s CronJob named for a backup, drill or snapshot (an app's backup `job` or drill `job`), every database a backup job names and every k3s volume
+backup, or the bucket its declared VPS `job` fills through the app's own Worker; a `BackupObjects` binding is a declared
+second copy; every public `BACKUP_OBJECT_CALLERS` pair, every switcher row, every k3s CronJob named for a backup, drill or snapshot (an app's backup `job` or drill `job`), every database a backup job names and every k3s volume
 claim belongs to exactly one declaration.
 
 Every k3s workload (Deployment, StatefulSet, DaemonSet, CronJob) says which app it belongs to, so Fleet shows it under
@@ -564,7 +564,9 @@ all in [`deploy.yml`](../.github/workflows/deploy.yml) (regions `controlled-depl
 [desired state](../tools/deploy-state/README.md#desired-state)); [`ci.yml`](../.github/workflows/ci.yml) only uploads
 each Worker's archive (region `worker-artifact-uploads`). Each release unit's job waits for the units it binds and the
 VPS releases of `ci_jobs.VPS_WAITS`, and Home's job (`deploy.yml` region `home-deploy`) waits for every unit it binds;
-the website's job, which `ci_jobs.HAND_KEPT` names, stays hand-written in `deploy.yml`. The reconcile's Worker
+the website's job, which `ci_jobs.HAND_KEPT` names, stays hand-written in `deploy.yml`. The VPS services' image and
+release jobs are generated the same way ([`vps_jobs.py`](../tools/service-catalog/vps_jobs.py); `ci.yml` regions
+`vps-image-outputs` and `vps-images`, `deploy.yml` regions `vps-outputs` and `vps-deploys`). The reconcile's Worker
 list (its comparison matrix and the `record_app` choices,
 [`personal-cloud-reconcile.yml`](../.github/workflows/personal-cloud-reconcile.yml) regions `reconcile-matrix` and
 `reconcile-record-options`) is every unit the shared release recipe publishes. That recipe's call of each unit's own
@@ -574,16 +576,19 @@ upper snake case, `cf-api-token` the deploy token, `required` the preflight's an
 `<name>.json` the recipe writes. A unit with no action of its own gets the standard one
 (`ci_jobs.standard_action`, first line `GENERATED_ACTION`): one Worker at `<app>/wrangler.toml` with `worker/` and
 `deploy/deploy-vars.mjs`, the owner's identity from Home's secrets, the Worker's secrets map, and worker-deploy's
-literal inputs from the app's files (bundle-size check, D1, assets, `/` when a whole-host Access application gates it).
+literal inputs from the app's files (D1, assets, `/` when a whole-host Access application gates it).
 Regenerating rewrites an action that starts with that line; remove the line to keep the action by hand.
 
-Three lists outside the apps' directories name every app, each around a region with its other members kept by hand:
-the pnpm workspace's app packages ([`pnpm-workspace.yaml`](../pnpm-workspace.yaml) region `app-packages`: every
+Six lists outside the apps' directories name the apps, each with its other members kept by hand: the pnpm workspace's app packages ([`pnpm-workspace.yaml`](../pnpm-workspace.yaml) region `app-packages`: every
 directory under an app's own that holds a `package.json`), the repository audits' roots
-([`BUILD.bazel`](../BUILD.bazel) `APP_ROOTS`, region `app-roots`) and the catalog tests' data
+([`BUILD.bazel`](../BUILD.bazel) `APP_ROOTS`, region `app-roots`), the catalog tests' data
 ([`tools/BUILD.bazel`](../tools/BUILD.bazel) `APP_TEST_DATA`, region `app-test-data`: each app's `config`, or the
-target `catalog.TEST_DATA_TARGETS` names). They are checked where those files are, a checkout and the audit staging of
-`//.github/scripts:generated_config_test`; `test_dependency_workspaces` and `test_audit_sources` still compare the
+target `catalog.TEST_DATA_TARGETS` names), the VPS services Flux releases
+([`tools/flux-release/BUILD.bazel`](../tools/flux-release/BUILD.bazel), region `released-services`), the generated files
+among [Flux's releases](../platform/flux/releases/kustomization.yaml) (region `flux-releases`) and the workloads the
+status API reports ([`runtime.json`](../platform/k3s/platform/runtime.json): a service made from `[deployment]` says on
+its own `/healthz` which release it is, and Deploy waits for that). They are checked where those files are, a checkout
+and the audit staging of `//.github/scripts:generated_config_test`; `test_dependency_workspaces` and `test_audit_sources` still compare the
 whole lists with the tracked files. After a new `package.json`, `pnpm install` writes its lock importer.
 
 The check above proves the repository consistent, not that a declared capability runs. Home closes that loop at run
@@ -666,7 +671,8 @@ A new owner app starts from the template: `python3 tools/new_app.py <id> --name 
 budget) from [tools/new-app/template](../tools/new-app/template), then runs every generator and
 `pnpm install --lockfile-only`. Nothing outside `<id>/` is edited by hand: `//tools/new-app:new_app_test` makes an app
 on a staged copy of the files the generators read and fails when `new_app.py` itself changes a file outside its
-directory, or when a check of the generated files fails. The app's README lists what follows (its Access application, then its
+directory, or when a check of the generated files fails. `--target vps` writes a Go program on the VPS instead, from
+[tools/new-app/template-vps](../tools/new-app/template-vps) (`:new_vps_app_test`). The app's README lists what follows (its Access application, then its
 `[platform]` capabilities once it holds data). For any other service:
 
 1. Add an application-owned manifest and, for Cloudflare, the committed production config and its

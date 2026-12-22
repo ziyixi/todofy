@@ -1,4 +1,4 @@
-"""Bake the KV store identity (and Access policy once configured in resources.toml) into the image layer."""
+"""Bake a Go service's identity (and its Access policy, once resources.toml has one) into its image's last layer."""
 
 import argparse
 import json
@@ -10,6 +10,7 @@ from ziyixi_access import AccessVerifier
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--app", required=True)
     parser.add_argument("--status", type=Path, required=True)
     parser.add_argument("--profile", type=Path, required=True)
     parser.add_argument("--resources", type=Path, required=True)
@@ -24,14 +25,14 @@ if __name__ == "__main__":
     resources = tomllib.loads(args.resources.read_text())
     issuer = profile["access_issuer"]
     policy: dict[str, str] = {"source_sha": sha, "access_issuer": issuer}
-    audience = resources.get("access_audiences", {}).get("kv-store")
+    audience = resources.get("access_audiences", {}).get(args.app)
     if isinstance(audience, str) and audience:
         policy["access_audience"] = audience
-        digest = resources.get("access_client_digests", {}).get("kv-store")
+        digest = resources.get("access_client_digests", {}).get(args.app)
         if isinstance(digest, str) and digest:
             policy["access_client_digest"] = digest
         AccessVerifier(issuer, audience, caller="service", client_digest=digest if isinstance(digest, str) else None)
-    output = args.out / "opt/kv-store/build-info.json"
+    output = args.out / "opt" / args.app / "build-info.json"
     output.parent.mkdir(parents=True)
     output.write_text(json.dumps(policy) + "\n")
     args.labels.write_text(

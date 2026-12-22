@@ -4,11 +4,12 @@ import argparse
 import json
 import re
 import subprocess
+import tarfile
 import tomllib
 from pathlib import Path
+from typing import IO
 
 ROOT = Path(__file__).resolve().parents[2]
-SERVICES = ("newsletter", "platform", "codex-gateway", "kv-store")
 IMAGE_FORMAT = (
     '{"id":{{json .Id}},'
     '"revision":{{json (index .Config.Labels "org.opencontainers.image.revision")}},'
@@ -16,9 +17,32 @@ IMAGE_FORMAT = (
 )
 
 
+def on_vps(service: str) -> bool:
+    """Whether the app has an image: its app.toml says that it runs on the VPS."""
+    manifest = ROOT / service / "app.toml"
+    known = re.fullmatch(r"[a-z][a-z0-9-]*", service) is not None and manifest.is_file()
+    return known and tomllib.loads(manifest.read_text()).get("target") == "vps"
+
+
+def installed_sources(archive: Path) -> set[str]:
+    """The source SHA of every build-info.json in the image's last layer, which holds nothing but its identity."""
+    with tarfile.open(archive) as image:
+        (described,) = json.load(_member(image, "manifest.json"))
+        with tarfile.open(fileobj=_member(image, described["Layers"][-1])) as layer:
+            found = [name for name in layer.getnames() if name.rpartition("/")[2] == "build-info.json"]
+            return {json.load(_member(layer, name))["source_sha"] for name in found}
+
+
+def _member(archive: tarfile.TarFile, name: str) -> IO[bytes]:
+    file = archive.extractfile(name)
+    if file is None:
+        raise ValueError("The image archive is malformed")
+    return file
+
+
 def build(service: str, sha: str) -> dict[str, str]:
     """Build one real checkout identity before handing it to the existing probes."""
-    if service not in SERVICES or not re.fullmatch(r"[0-9a-f]{40}", sha) or sha == "0" * 40:
+    if not re.fullmatch(r"[0-9a-f]{40}", sha) or sha == "0" * 40 or not on_vps(service):
         raise ValueError("A service and a real, full source SHA are required")
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if head != sha:
@@ -44,6 +68,8 @@ def build(service: str, sha: str) -> dict[str, str]:
     archive = ROOT / outputs[0]
     if not archive.is_file():
         raise ValueError("Bazel's tested image archive is missing")
+    if installed_sources(archive) != {sha}:
+        raise ValueError("The image's installed identity does not match the checkout")
     subprocess.run(["docker", "load", "--input", str(archive)], check=True)
     loaded = json.loads(
         subprocess.check_output(
@@ -73,7 +99,7 @@ def build(service: str, sha: str) -> dict[str, str]:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--service", choices=SERVICES, required=True)
+    parser.add_argument("--service", required=True)
     parser.add_argument("--sha", required=True)
     args = parser.parse_args()
     print(json.dumps(build(args.service, args.sha), sort_keys=True))

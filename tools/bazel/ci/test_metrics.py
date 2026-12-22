@@ -260,7 +260,6 @@ class WorkflowContract(unittest.TestCase):
             metrics.PRIVATE_PLAN,
             metrics.PRIVATE_AGGREGATE,
             metrics.EXTENSION_JOB,
-            *metrics.IMAGE_JOBS,
         ):
             self.assertIn(exact, names)
         self.assertTrue(any(name.startswith(metrics.PRIVATE_SHARD) for name in names))
@@ -301,8 +300,14 @@ class WorkflowContract(unittest.TestCase):
         self.assertFalse({"Private deploy", metrics.HOME_ARTIFACT} & names)
         self.assertFalse(any(name.startswith("Private deploy / ") for name in names))
         self.assertEqual(metrics.classify_job("Build artifact (${{ matrix.kind }}, ${{ matrix.app }})"), "artifact")
-        for name in ("Newsletter deploy", "Platform deploy", "Codex gateway deploy", "KV store deploy"):
-            self.assertIn(name, self.job_names(".github/workflows/deploy.yml"))
+        deploys = self.job_names(".github/workflows/deploy.yml")
+        for unit in ("newsletter", "platform", "codex-gateway", "kv-store"):
+            self.assertIn(f"{unit} deploy", deploys)
+            self.assertIn(f"{unit} image", names)
+            self.assertEqual(metrics.classify_job(f"{unit} deploy"), "vps")
+            self.assertEqual(metrics.classify_job(f"{unit} image"), "vps")
+        # The names of older runs.
+        for name in ("Newsletter image publish", "KV store image", "Codex gateway deploy"):
             self.assertEqual(metrics.classify_job(name), "vps")
 
     def test_step_names_the_metrics_rely_on_exist(self):

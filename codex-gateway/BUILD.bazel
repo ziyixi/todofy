@@ -1,28 +1,12 @@
-load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
+load("@rules_oci//oci:defs.bzl", "oci_image")
 load("@rules_pkg//pkg:mappings.bzl", "REMOVE_BASE_DIRECTORY", "pkg_attributes", "pkg_files", "pkg_mkdirs", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:packaging.bzl", "py_package")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/images:images.bzl", "gateway_image_identity", "python_runtime_tree")
-load("//tools/bazel/python:container_test.bzl", "container_image_test")
+load("//tools/service-kit:image.bzl", "service_image")
 
 package(default_visibility = ["//visibility:public"])
-
-filegroup(
-    name = "release",
-    srcs = [
-        ":codex-gateway",
-        "//.github/actions:build-codex-gateway/action.yml",
-        "//.github/actions:publish-image/action.yml",
-        "//tools/container-release:release_inputs",
-        "//tools/flux-release:codex_gateway_deployment_inputs",
-    ],
-    tags = [
-        "artifact://codex-gateway:codex-gateway",
-        "release:image:codex-gateway",
-    ],
-    visibility = ["//visibility:public"],
-)
 
 py_package(
     name = "image_dependencies",
@@ -234,24 +218,9 @@ oci_image(
     workdir = "/opt/codex-gateway",
 )
 
-oci_load(
-    name = "image_load",
-    image = ":image",
-    repo_tags = ["todofy-codex-gateway:bazel"],
-    tags = ["manual"],
-)
-
-filegroup(
-    name = "image_tar",
-    srcs = [":image_load"],
-    output_group = "tarball",
-    tags = ["manual"],
-)
-
-alias(
+service_image(
     name = "codex-gateway",
-    actual = ":image_tar",
-    tags = ["manual"],
+    probe_sources = ["//codex-gateway/tests:image_probe.py"],
 )
 
 test_suite(
@@ -261,6 +230,7 @@ test_suite(
         ":ruff_check_test",
         ":ruff_format_test",
         ":tests",
+        "//codex-gateway/faults:check",
         "//tools/container-release:build_identity_test",
     ],
 )
@@ -283,6 +253,7 @@ source_audit_files(
     ],
     deps = [
         "//codex-gateway/checks:source_audit_files",
+        "//codex-gateway/faults:source_audit_files",
         "//codex-gateway/src/codex_gateway:source_audit_files",
         "//codex-gateway/tests:source_audit_files",
     ],
@@ -298,20 +269,10 @@ filegroup(
     name = "python_lint_inputs",
     srcs = [
         "pyproject.toml",
+        "//codex-gateway/faults:python_sources",
         "//codex-gateway/src/codex_gateway:python_sources",
         "//codex-gateway/tests:python_sources",
     ],
-)
-
-filegroup(
-    name = "container_probe_inputs",
-    srcs = ["//codex-gateway/tests:image_probe.py"],
-)
-
-container_image_test(
-    name = "container_test",
-    service = "codex-gateway",
-    sources = ":container_probe_inputs",
 )
 
 alias(

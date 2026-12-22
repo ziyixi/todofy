@@ -17,7 +17,7 @@
 4. 下一次新触发采用新版本。正在运行的采集、汇编、渲染及重放使用原冻结快照；
    旧邮件、Notion 档案和发送账本都不会被重新生成或改写。
 
-配置 CI 用实际 `Newsletter image publish` job 已成功的固定
+配置 CI 用实际 `newsletter image` job 已成功的固定
 `ghcr.io/ziyixi/todofy-newsletter:service-<monorepo commit>` 镜像进行离线检查，不调用模型、
 Notion 或邮件。只有整体 CI 绿色或镜像 job 被跳过时，不把该提交认作已发布引擎。
 代码兼容性以最近通过 CI 的主干为基准：从那次提交到现在，`newsletter/` 下的引擎代码没有变，就用已发布的镜像校验并发布；

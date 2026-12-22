@@ -97,6 +97,12 @@ class Flux(unittest.TestCase):
         (role,) = (item for item in self.of("Role") if item["metadata"]["name"] == binding["roleRef"]["name"])
         self.assertEqual({verb for rule in role["rules"] for verb in rule["verbs"]}, {"list"})
 
+    def test_every_release_file_is_applied(self):
+        # catalog.py writes one for each app with a `[deployment]`; its line in the kustomization is written by hand.
+        directory = ROOT / "flux/releases"
+        listed = yaml.safe_load((directory / "kustomization.yaml").read_text())["resources"]
+        self.assertEqual(listed, sorted({item.name for item in directory.iterdir()} - {"kustomization.yaml"}))
+
     def test_every_release_takes_only_what_deploy_on_main_attested(self):
         sources = {item["metadata"]["name"]: item["spec"] for item in self.of("OCIRepository")}
         kustomizations = {item["metadata"]["name"]: item["spec"] for item in self.of("Kustomization")}

@@ -76,19 +76,28 @@ for the types its pages import from the Worker, `worker_app(tools = …)` for th
 
 ## A Go program
 
+`python3 tools/new_app.py <id> … --target vps` writes a service on the VPS that is complete in the same way: a program
+of one file with a health page, its image, its manifests and its release through Flux, its jobs in CI and Deploy, its
+line in Home's catalog and a test with faults. It refuses every call until `Authorize` in its `main.go` says who may
+call it.
+
 [`tools/service-kit/go.bzl`](../tools/service-kit/go.bzl) and [`packages/go-service`](../packages/go-service/README.md);
-the KV store is the example.
+the KV store is the example. How it runs is [below](#releasing-to-the-vps).
 
 - `go_service_library` generates a proto package's Go server interface, routes and client
   ([`kv-store/go/kvstoreapi`](../kv-store/go/kvstoreapi/BUILD.bazel)). The program implements the interface; decoding, encoding, error
   answers and method checks are the kit's.
 - `go_service_declaration` turns app.toml's dependencies into Go values, so a program asks for `declared.Storage` and not
   for an address, a timeout and a retry loop.
-- `goservice.Mux` answers `/healthz` with the program's own facts, and `goservice.Serve` listens and, when told to stop,
+- `goservice.Mux` answers `/healthz` with the release that is running, which Deploy waits for, and the program's own
+  facts; `goservice.Serve` listens and, when told to stop,
   finishes the requests under way.
 
-Python services keep their own code. They declare their dependencies the same way, and the same tests run them, since a
-test only starts a program and speaks to it.
+Python services keep their own code. They declare how they run and what they call the same way, and the same tests run
+them, since a test only starts a program and speaks to it. A Worker's requests to a `mockHost` come to the mock by
+themselves; a program is told where it is in `SERVICE_HOSTS`, and a small start-up file of the tests puts it in place.
+[The Codex gateway's](../codex-gateway/faults/gateway.py) also puts a stand-in in the place of Codex, a program the
+gateway runs, so that a test can let it hang, die or refuse.
 
 ## Calling another service
 
@@ -151,7 +160,7 @@ moment after it answered.
 | A proto service in `[[dependencies]]` | `mock('storage', StorageObjectsService).getObject` |
 | A route of a dependency that is not in its proto | `mockRoute('storage', 'PUT', '/v1/objects/:id')` |
 | A Worker's binding: D1, R2, another Worker's entrypoint | `binding('DB')`, `binding('SHELL')` |
-| A host on the internet a Worker asks by address | `mockHost('https://team.example.com', 'GET', '/keys')` |
+| A host on the internet a service asks by address | `mockHost('https://team.example.com', 'GET', '/keys')` |
 
 | Action | What the dependency does |
 | --- | --- |
@@ -184,6 +193,10 @@ Home's tests let each of its apps be silent, slow or wrong in turn, and count th
 What it does not reach: calls through `import { env } from 'cloudflare:workers'`, calls to a Durable Object's own
 storage, and the time a database function reads for itself.
 
+An application of the private repository uses `worker_service`, `vps_service` and `service_test` from
+`@personal_cloud//tools/service-kit:defs.bzl` in the same way. Its `app.toml` needs an `id`, and the directory of the
+tests an `eslint.config.js`, since it is linted with its own repository's rules.
+
 The tests are TypeScript for Workers, Go and Python programs alike, so the generated client and mocks, the fault actions
 and the plugins' fakes exist once. A language's own unit tests stay in that language.
 
@@ -208,6 +221,51 @@ another Worker without its `[[dependencies]]`. D1, R2, KV and a Durable Object's
 What the second run does not show: the test answers for the other Workers and calls the cron handler itself, and D1, R2
 and KV in workerd are marked experimental by their authors. workerd lets a Worker it reads from a `wrangler.json` call
 public addresses only, so a service on the VPS would reach a neighbour by its public name.
+
+## Releasing to the VPS
+
+A Worker's release is made from its `wrangler.toml` and `worker_app`. A program on the VPS says in `app.toml` how it runs
+([the KV store's](../kv-store/app.toml), [the Codex gateway's](../codex-gateway/app.toml)):
+
+```toml
+[deployment]
+args = ["serve"]
+before = ["restore"]                         # a command that runs first, on the same data
+ports = { http = 8080 }                      # the first one answers /healthz
+stop_seconds = 60                            # how long it may take to finish what it is doing
+cpu = ["100m", "1"]                          # asked for, and the limit
+memory = ["256Mi", "1Gi"]
+tmp = "64Mi"
+data = { NOTES_DATA_DIR = "/data/notes" }    # where the volume of [[platform.data]] is mounted
+env = { NOTES_MODE = "daily" }
+after = ["fleet"]                            # releases that go out first
+secrets = { NOTES_KEY = "notes-settings" }   # the Kubernetes Secret with it; "notes-settings?" where it may be missing
+```
+
+`python3 tools/service-catalog/catalog.py` writes `platform/k3s/<app>/` and `platform/flux/releases/<app>.yaml` from it:
+the Deployment, its Service, a CronJob for each `[[jobs]]`, the address of each service in `[[dependencies]]`, the probes,
+and what Flux needs to take the release. It also writes the jobs that publish the image and release it
+([vps_jobs.py](../tools/service-catalog/vps_jobs.py)). No other file lists the VPS services: the release tools read which
+there are from each `app.toml` or from `platform/k3s/`. A stale file fails `//.github/scripts:generated_config_test`. What every service
+must have is not a field and cannot be left out: no root, no extra capabilities, no service account token, limits, and a
+read-only root file system unless `writable_root = true` says otherwise.
+
+Its image takes one call in its `BUILD.bazel` ([image.bzl](../tools/service-kit/image.bzl)):
+
+```starlark
+go_service_image(
+    name = "notes",
+    binary = "//notes/go/cmd/notes",
+)
+```
+
+That makes the image of the static program, the commit and the Access policy baked into it, the release target CI and
+Deploy look for, and `container_test`, which runs the program's `identity` and `probe` commands in the finished image
+without a network. A service in another language makes its own `oci_image` and hands it to `service_image`, as the Codex
+gateway does.
+
+A release never deletes by omission: an object that is no longer generated must be named with its reason in
+`platform/k3s/<app>/removed.toml` ([flux-release](../tools/flux-release/README.md)).
 
 ## Long work
 
