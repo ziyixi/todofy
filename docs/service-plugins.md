@@ -30,6 +30,7 @@ plugin to the apps in this repository whose app.toml names it.
 | `login` | [`packages/edge-auth`](../packages/edge-auth/README.md) | The owner's login and the checks before a change |
 | `status` | [`packages/ops-kit`](../packages/ops-kit/README.md) | Its entrypoint `Ops`: health, counters and operations for Home |
 | `notifications` | [`packages/notify-kit`](../packages/notify-kit/README.md) | Reminders for the owner, each one task in Tasks |
+| `backup` | [`packages/backup-kit`](../packages/backup-kit/README.md) | A daily backup of its rows into its own bucket, restorable |
 | `second_copy` | [`packages/backup-copy`](../packages/backup-copy/README.md) | A second copy of its backup in Dropbox |
 
 ## Write one

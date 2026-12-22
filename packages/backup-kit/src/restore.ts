@@ -22,16 +22,9 @@
  * keeps only the state, which stays unfinished for good: a scratch never serves, never backs itself up and never runs
  * the app's work, and the next drill starts over it. Logs carry keys, counts and codes only, never row content.
  */
+import { BACKUP_KEY, LATEST, timestamp, type BackupStorage } from './job.ts';
 import { type CheckedPart, MANIFEST, sha256Hex } from './verify.ts';
-import {
-  BACKUP_KEY,
-  LATEST,
-  rowLine,
-  timestamp,
-  type BackupStorage,
-  type SqlBackup,
-  type StoreTable,
-} from './write.ts';
+import { rowLine, type SqlBackup, type StoreTable } from './write.ts';
 
 /** A JSON object (not null, not an array) whose fields are still unchecked. */
 function isRecord(value: unknown): value is Record<string, unknown> {

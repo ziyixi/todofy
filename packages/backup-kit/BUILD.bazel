@@ -4,6 +4,7 @@ load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "package_lint")
+load("//tools/service-kit:plugin.bzl", "service_plugin")
 
 package(default_visibility = ["//packages/backup-kit:__subpackages__"])
 
@@ -29,9 +30,23 @@ npm_package(
     visibility = ["//visibility:public"],
 )
 
-alias(
+# The app's daily backup (docs/service-plugins.md).
+service_plugin(
     name = "backup-kit",
-    actual = "//packages/backup-kit/src:lib",
+    code = "//packages/backup-kit/src:lib",
+    fakes = "//tools/backup/testing",
+    needs = {
+        "plugin": "backup",
+        "platform": [
+            "backup",
+            "restore_drill",
+        ],
+        "resources": [{
+            "kind": "files",
+            "name": "BACKUPS",
+        }],
+    },
+    proto = "//proto/common/backup/v1",
     visibility = ["//visibility:public"],
 )
 

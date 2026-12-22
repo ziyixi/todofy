@@ -1,16 +1,15 @@
 /**
  * Ops (contracts/ops-v1): Home's view of the links app through its service binding, never a public route.
- * One D1 read of at most one row shows the database answers, and state.json gives the daily backup's facts
- * (ops-status.ts builds the answer); each call also arms the backup's Alarm (backup-alarm.ts). A read that does not
- * answer in STATUS_READ_MS counts as failed, so Home hears what is wrong before it stops waiting. There is no guard.
+ * One D1 read of at most one row shows the database answers, and the LinksBackup object (backup-object.ts) gives the
+ * daily backup's facts, arming its Alarm as it does (ops-status.ts builds the answer). A read that does not answer in
+ * STATUS_READ_MS counts as failed, so Home hears what is wrong before it stops waiting. There is no guard.
  * With capability `op_catalog` the same entrypoint answers ops.catalog.v1 (proto/ops/catalog/v1): runOp and getOpRun,
- * answered by the LinksBackup object's run ledger (ops-catalog.ts), which runs backup_now.
+ * answered by the object's run ledger (ops-catalog.ts), which runs backup_now.
  */
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { within } from '@ziyixi/worker-kit/dependency';
-import { armBackup, backupObject, type LinksBackup } from './backup-alarm.ts';
-import { backupFacts, UNREADABLE_BACKUP } from './backup-runner.ts';
+import { backupObject, type LinksBackup, type LinksBackupFacts } from './backup-object.ts';
 import { type Env, publicHost } from './env.ts';
 import { STATUS_READ_MS } from './limits.ts';
 import { linksStatus } from './ops-status.ts';
@@ -19,13 +18,16 @@ import { linksStatus } from './ops-status.ts';
 const read = <T, F>(what: string, call: Promise<T>, failed: F): Promise<T | F> =>
   within(what, STATUS_READ_MS, call).catch(() => failed);
 
+/** An object that does not answer is a failed backup: no step can run either. */
+const SILENT: LinksBackupFacts = {
+  backup: { status: 'failed', last_backup_at: null, last_key: '', since: null },
+  copy: null,
+};
+
 async function status(env: Env): Promise<wire.OpsStatus> {
-  const now = Date.now();
   const object = backupObject(env);
-  // The bucket not answering is a failed backup; D1 not answering is the app down. The second copy (second-copy.ts) is
-  // read only with its binding: an object that does not answer reports none.
-  const [backup, database, copy] = await Promise.all([
-    read('R2', backupFacts(env), UNREADABLE_BACKUP),
+  const [facts, database] = await Promise.all([
+    object ? read('LinksBackup', object.facts(), SILENT) : null,
     read(
       'D1',
       env.DB.prepare('SELECT key FROM links LIMIT 1')
@@ -33,12 +35,8 @@ async function status(env: Env): Promise<wire.OpsStatus> {
         .then(() => true),
       false,
     ),
-    env.BACKUP_COPIES && object ? read('LinksBackup', object.secondCopy(), null) : null,
   ]);
-  // Arms the backup's Alarm (a lost one comes back at Home's next tick), at once while there is no backup state yet.
-  // Not arming leaves the answer as it is: the next call tries again.
-  await read('LinksBackup', armBackup(env, backup?.status === 'never'), undefined);
-  return linksStatus({ now, host: publicHost(env), database, backup, copy });
+  return linksStatus({ now: Date.now(), host: publicHost(env), database, backup: null, ...facts });
 }
 
 /** The object that keeps the run ledger. */

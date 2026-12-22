@@ -2,6 +2,7 @@
 import { Link_Visibility } from '@ziyixi/proto/links/ui/v1/link_pb';
 import { LinksUiService } from '@ziyixi/proto/links/ui/v1/links_ui_service_pb';
 import { blackhole, expect, expectCall, fail, serviceTest, type RunningService } from '@ziyixi/service-test';
+import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
 import { statusFaults } from '@ziyixi/service-test/status';
 
@@ -42,4 +43,5 @@ serviceTest('serves the launcher without the switcher while Home is silent', asy
 });
 
 loginFaults('/_/api/v1/links');
-statusFaults('links', ['DB', 'BACKUPS']);
+statusFaults('links', ['DB']);
+backupFaults();

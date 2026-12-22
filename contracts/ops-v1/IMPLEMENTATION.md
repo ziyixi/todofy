@@ -496,8 +496,8 @@ Its run's end is recorded in the step that stores it, with its counters also whe
 
 ## 3i. Links
 
-Sources: `links/worker/src/ops.ts`, `ops-status.ts` and `ops-catalog.ts`. `status()` checks one D1 row and the
-backup's `state.json`, then arms the backup object's alarm. D1 failure is `status_unavailable`; bucket failure is
+Sources: `links/worker/src/ops.ts`, `ops-status.ts` and `ops-catalog.ts`. `status()` checks one D1 row and asks
+the backup's object for its facts, which arms its Alarm. D1 failure is `status_unavailable`; an object that does not answer is
 `backup_failed`; a read without an answer for 4 seconds is a failed one, so Home (which waits 10) hears it. Counters are `database_ready` and known `backup_age_seconds`. Backup stale means three days without
 completion. There is no guard capability; `maintenance` is false. `ui_url` names the `/_/` launcher. No link key,
 target or inventory count is returned. Golden and real-binding backup tests protect the adapter.
@@ -507,23 +507,19 @@ until). `runOp` reads its input strictly in the Worker, then the `LinksBackup` o
 own SQLite, not D1, so in no backup) and answers it; `getOpRun` reads that ledger only. A started run is kept 30 days
 after it started and a refused one a day, at most 1,000 of each, as Mail Hero's (2.7). `links/app.toml` declares
 `backup_now` as `ops-catalog.ts`'s `OPERATION_TABLE` holds it (T1, idempotent, once a UTC day, any caller);
-`worker/test/ops-catalog.test.ts` compares the two. An accepted run brings the object's Alarm forward to now, whose
-run starts the daily backup's job marked manual (`backup-runner.ts`), before a scheduled job that is due. Its steps
-are the daily job's, five minutes apart; redirects and owner edits go on, so nothing pauses. Its manifest carries the
-custom metadata `trigger: manual`, so it never takes one of the 30 scheduled places; only the newest manual backup is
-kept beside them. It leaves the daily slot and a failed job's retries (`next_run`, `failed_jobs`) where they were, and
-ends like a scheduled job: a success sets `last_backup_at` and clears `backup_failed`, a failure raises it. A job that
-runs after a failed one keeps `backup_failed` until it succeeds, so the condition clears only on a success. The Alarm
-and `runOp` run one at a time in the object. Refusals, checked in this order: `invalid_argument` (a target or until),
+`worker/test/ops-catalog.test.ts` compares the two. An accepted run starts the daily
+backup's job at once, marked manual (`packages/backup-kit`); redirects and owner edits go on, so nothing pauses. Its
+manifest carries the custom metadata `trigger: manual`, so it never takes one of the 30 scheduled places; only the newest
+manual backup is kept beside them. It leaves the daily start and a failed job's retries where they were, and ends like a
+scheduled job: a success sets `last_backup_at` and clears `backup_failed`, a failure raises it. A job that runs after a
+failed one keeps `backup_failed` until it succeeds, so the condition clears only on a success. Refusals, checked in this order: `invalid_argument` (a target or until),
 `backup_unconfigured` (no bucket), `daily_cap` (a run already started this UTC day, a failed one included), `busy` (a
-job runs or is due now: a scheduled one, a queued manual one, or no `state.json` yet), `recent_backup` (a complete
-backup finished within `RECENT_BACKUP_MS`, 20 hours). The app has no maintenance mode, restore mode or automatic-backup
-switch, so none of Mail Hero's other refusals apply. Only a run that passes every other rule reads `state.json`. An
-accepted run is `queued` until the Alarm starts its job and `running` until it ends; `state.json` keeps the last manual
-job's end (`manual`), from which the Alarm records `succeeded` (counters `rows` and `bytes` of the backup) or `failed`
-(the job's error code; `run_lost` for a job gone from `state.json` without its end; `backup_unconfigured` when the
-bucket's binding went away). Unit tests on node:sqlite and a real-binding test through the entrypoint and the Alarm
-cover it, and the CPU test measures `runOp` and `getOpRun`.
+job runs), `recent_backup` (a complete backup finished within `RECENT_BACKUP_MS`, 20 hours). The app has no maintenance
+mode, restore mode or automatic-backup switch, so none of Mail Hero's other refusals apply. An accepted run is `queued`
+until the job's first step and `running` until it ends; the step that stores the job's end records `succeeded` (counters
+`rows`, `parts` and `bytes` of the backup) or `failed` (the job's error code) with it. The ledger's tests are
+`packages/ops-kit`'s; a real-binding test runs a backup through the entrypoint and the Alarm, and the CPU test measures
+`runOp` and `getOpRun`.
 
 ## 3j. Storage
 

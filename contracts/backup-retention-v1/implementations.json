@@ -4,8 +4,8 @@
     {
       "id": "backup-kit",
       "place": "bucket",
-      "apps": ["dashboard", "money", "personal-mcp", "storage"],
-      "source": "packages/backup-kit/src/write.ts",
+      "apps": ["dashboard", "links", "money", "personal-mcp", "storage"],
+      "source": "packages/backup-kit/src/job.ts",
       "function": "applyRetention",
       "keep": 30,
       "pins_proven": true,
@@ -30,16 +30,6 @@
       "keep": 30,
       "pins_proven": true,
       "test": "watch/worker/test/retention-contract.test.ts"
-    },
-    {
-      "id": "links",
-      "place": "bucket",
-      "apps": ["links"],
-      "source": "links/worker/src/backup-runner.ts",
-      "function": "applyRetention",
-      "keep": 30,
-      "pins_proven": false,
-      "test": "links/worker/test/retention-contract.test.ts"
     },
     {
       "id": "tasks",

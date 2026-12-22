@@ -3,8 +3,7 @@
  * "links" with a real D1 database (../../../migrations applied and recorded in d1_migrations, as wrangler does), a fake
  * ASSETS binding (the launcher's page at /_/), the backup's LinksBackup object (BACKUP_ALARM, as in production) and on
  * request the backup bucket BACKUPS, the Worker "links-ops" that calls the Ops entrypoint as Home's binding does (its
- * status, setGuard, and ops.catalog.v1's runOp and getOpRun), the Worker "links-alarm" that calls the object's arm(),
- * and an outbound handler for extra routes (a synthetic Access
+ * status, setGuard, and ops.catalog.v1's runOp and getOpRun), and an outbound handler for extra routes (a synthetic Access
  * issuer's keys). With the dev bypass (the default) the
  * owner is signed in over loopback http under /_/, and on a short link only a request carrying an Access token (any
  * CF_Authorization cookie: OWNER_COOKIE) is the owner. All data is synthetic; nothing leaves the process.
@@ -74,14 +73,10 @@ export interface Harness {
   readonly logs: string[];
   /** Requests the fake ASSETS binding received (path only). */
   readonly assetRequests: string[];
-  /** The directory `wrangler ... --local --persist-to` reads the same D1 and R2 from (tools/backup-restore.ts). */
-  readonly persistTo: string;
-  /** LinksBackup.arm(due) on the one object backup-v1: when its Alarm fires. */
-  arm(due?: boolean): Promise<number>;
   /** A method of the Ops entrypoint with these arguments, as Home's binding calls it. */
   ops(method: 'status' | 'setGuard' | 'runOp' | 'getOpRun', ...args: unknown[]): Promise<OpsAnswer>;
-  /** Waits until the object's Alarm has run `count` times in all (its one log line each), then answers that line. */
-  alarmRun(count: number): Promise<{ step: string; next: number | null; error?: string }>;
+  /** Waits until the object's Alarm has completed `count` backups in all (one log line each). */
+  backupsDone(count: number): Promise<void>;
   /** The fake BackupObjects' view (`copies: true`): GET /state, /object?key=. */
   storage(path: string): Promise<Response>;
   /** A request to "links" over loopback http. */
@@ -128,7 +123,6 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       handleStructuredLogs,
       host: '127.0.0.1',
       port: 0,
-      // wrangler's own layout, so `--local --persist-to <persistTo>` reads the same D1 and R2.
       resourcePersistencePath: join(temp, 'v3'),
       ...(options.inspectorPort === undefined ? {} : { inspectorPort: options.inspectorPort }),
       workers: [
@@ -174,14 +168,6 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
               },
             ]
           : []),
-        // The backup's object, as the Worker reaches it: GET answers arm(), with ?due arm(true).
-        {
-          name: 'links-alarm',
-          modules: true,
-          compatibilityDate: COMPATIBILITY_DATE,
-          script: `export default {async fetch(request,env){const stub=env.BACKUP_ALARM.get(env.BACKUP_ALARM.idFromName('backup-v1'));return Response.json(await stub.arm(new URL(request.url).searchParams.has('due')));}}`,
-          durableObjects: { BACKUP_ALARM: { className: 'LinksBackup', scriptName: 'links', useSQLite: true } },
-        },
       ],
     }),
   );
@@ -198,22 +184,11 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     const text = await response.text();
     return { status: response.status, body: (text === '' ? null : JSON.parse(text)) as T, headers: response.headers };
   };
-  const alarmRuns = () =>
-    logs.flatMap((line) =>
-      line.startsWith('{"backup":{"step"')
-        ? [(JSON.parse(line) as { backup: { step: string; next: number | null; error?: string } }).backup]
-        : [],
-    );
   return {
     mf,
     db,
     logs,
     assetRequests,
-    persistTo: temp,
-    async arm(due = false) {
-      const worker = await mf.getWorker('links-alarm');
-      return (await (await worker.fetch(`https://links-alarm.internal/${due ? '?due' : ''}`)).json()) as number;
-    },
     async ops(method: string, ...args: unknown[]) {
       const worker = await mf.getWorker('links-ops');
       const response = await worker.fetch('https://links-ops.internal/call', {
@@ -225,13 +200,12 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     async storage(path: string) {
       return (await (await mf.getWorker('storage')).fetch(`https://storage.internal${path}`)) as unknown as Response;
     },
-    async alarmRun(count: number) {
+    async backupsDone(count: number) {
       for (let waited = 0; waited < 20_000; waited += 20) {
-        const runs = alarmRuns();
-        if (runs.length >= count) return runs[count - 1] as { step: string; next: number | null; error?: string };
+        if (logs.filter((line) => line.startsWith('{"backup":{"done"')).length >= count) return;
         await new Promise((done) => setTimeout(done, 20));
       }
-      throw new Error(`The backup's Alarm did not run ${String(count)} times`);
+      throw new Error(`The Alarm did not complete ${String(count)} backups`);
     },
     fetch: fetchLinks,
     async get<T>(path: string) {
