@@ -65,6 +65,8 @@ block-fragment links are unsupported. Ordinary links/bookmarks may use HTTP, HTT
 fetches and canonical URLs require HTTPS. Links to Notion's own file hosts, signed (temporary) storage links and the
 IDs of the source's own pages and blocks stop the release; other S3 links and UUIDs are ordinary content.
 
+A numbered list keeps the number it starts with in Notion, and Shift+Enter stays a line break.
+
 Images support JPEG, PNG, WebP, AVIF and GIF, with a 20 MiB image cap. Attachments and videos have a 24 MiB cap;
 all media shares the 200 MiB synchronization cap. Required media failures stop the snapshot. Add captions for useful
 alt text. Download host rules and exact validation are defined in
