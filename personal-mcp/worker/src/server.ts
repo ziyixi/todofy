@@ -14,6 +14,7 @@ import { registerNewsletterTools, type NewsletterNotesStore } from './newsletter
 import { registerRunReportTools, type RunReportStore } from './run-reports.ts';
 import { registerActionNoticeTools, type ActionNoticeStore } from './private-actions.ts';
 import { registerDayBrief } from './day-brief.ts';
+import { type AssistantRecordStores, registerAssistantRecordTools } from './schedule-tools.ts';
 
 export const TEST_EVENT_NAME = 'personal_cloud.test';
 export const TEST_EVENT_MESSAGE = 'Personal MCP connection test';
@@ -86,7 +87,7 @@ export type SubscribeParams = z.infer<typeof subscribeParamsSchema>;
 export type SubscribeResult = z.infer<typeof subscribeResultSchema>;
 export type UnsubscribeParams = z.infer<typeof unsubscribeParamsSchema>;
 
-export interface GateApi extends TaskWriteState {
+export interface GateApi extends TaskWriteState, AssistantRecordStores {
   readonly work: WorkStore;
   readonly actions: ActionNoticeStore;
   readonly newsletter: NewsletterNotesStore;
@@ -245,10 +246,12 @@ export function createServer(
   registerNewsletterTools(server, api.newsletter);
   registerRunReportTools(server, api.runReports);
   registerAgentInboxTools(server, api.inbox, 'owner');
+  registerAssistantRecordTools(server, api);
   registerDayBrief(server, env, api.actions, undefined, {
     newsletter: api.newsletter,
     reports: api.runReports,
     inbox: api.inbox,
+    records: api,
   });
   return server;
 }

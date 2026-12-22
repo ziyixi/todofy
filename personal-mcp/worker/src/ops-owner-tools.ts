@@ -10,6 +10,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import type * as W from '@ziyixi/proto/dashboard/ops/v1/ops_agent_wire';
 import { DATA, dispatch, OWNER_WRITE, READ, requestOf, SERVED } from './ops-tools.ts';
+import { type AssistantRecordStores, runStarted } from './schedule-tools.ts';
 import { answer } from './source-tools.ts';
 
 export interface OpsOwnerToolEnv {
@@ -34,7 +35,7 @@ const INPUTS = {
   command: requestOf('command'),
 };
 
-export function registerOpsOwnerTools(server: McpServer, env: OpsOwnerToolEnv): void {
+export function registerOpsOwnerTools(server: McpServer, env: OpsOwnerToolEnv, records?: AssistantRecordStores): void {
   const home = env.HOME_OPS_OWNER;
   const call = (method: keyof W.OpsAgentService) => (input: unknown) =>
     answer('OPS', () => dispatch(home, method, input));
@@ -44,12 +45,17 @@ export function registerOpsOwnerTools(server: McpServer, env: OpsOwnerToolEnv): 
     {
       title: 'Ops brief',
       description:
-        "Read the ops brief: mode full for the full report, light for a check between reports. speak.level says whether to say anything: none means output nothing at all; critical or report, with speak.reasons in their order, say why to speak (a report may have no reason when infra_changes lists merges). needs_owner lists the items (M-n) with their app, signal code, conclusion, recommendation type and approvable actions; new_critical lists the open critical items (M-n, app, code, state, age) that triggered new_critical even before they reach needs_owner; both list security items in full like any other, marked security (only Home decides them; their security.count is always 0); activity what was done in the window, on every item; health.last_round a failed round's own code; handed_off the items set aside because a scheduled loop of the owner's project takes them (handler names the loop; information, never a reason to speak); changes what is still in effect and how each is undone; infra_changes the window's merges to main that changed CI or infrastructure, information only (status unavailable or truncated: the list may be incomplete); health the last round, a round under way, Home's last check and the previous read. since sets the window's start (default: the previous full read). instructions, when present, are this read's own from the owner's policy. Home records only this read's time. " +
+        "Read the ops brief: mode full for the full report, light for a check between reports. speak.level says whether to say anything: none means output nothing at all; critical or report, with speak.reasons in their order, say why to speak (a report may have no reason when infra_changes lists merges). needs_owner lists the items (M-n) with their app, signal code, conclusion, recommendation type and approvable actions; new_critical lists the open critical items (M-n, app, code, state, age) that triggered new_critical even before they reach needs_owner; both list security items in full like any other, marked security (only Home decides them; their security.count is always 0); activity what was done in the window, on every item; health.last_round a failed round's own code; handed_off the items set aside because a scheduled loop of the owner's project takes them (handler names the loop; information, never a reason to speak); changes what is still in effect and how each is undone; infra_changes the window's merges to main that changed CI or infrastructure, information only (status unavailable or truncated: the list may be incomplete); health the last round, a round under way, Home's last check and the previous read. since sets the window's start (default: the previous full read). instructions, when present, are this read's own from the owner's policy. Home records only this read's time. schedule, on a full read, is not Home's but the assistant's schedule registry (schedule_start on the main connection): the scheduled task that reports this brief follows its instructions, any other reader ignores it. " +
         SERVED,
       inputSchema: INPUTS.readBrief,
       annotations: READ,
     },
-    call('readBrief'),
+    (input) =>
+      answer('OPS', async () => {
+        const brief = await dispatch(home, 'readBrief', input);
+        const schedule = input.mode === 'full' ? runStarted(records, 'ops_brief', Date.now()) : null;
+        return schedule === null ? brief : { ...brief, schedule };
+      }),
   );
 
   server.registerTool(

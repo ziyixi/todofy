@@ -114,6 +114,9 @@ catalogs:
     chrono-node:
       specifier: 2.10.3
       version: 2.10.3
+    croner:
+      specifier: 11.2.0
+      version: 11.2.0
     d3-array:
       specifier: 3.2.5
       version: 3.2.5
@@ -1464,6 +1467,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      croner:
+        specifier: 'catalog:'
+        version: 11.2.0
       standardwebhooks:
         specifier: 'catalog:'
         version: 1.4.2
@@ -4278,6 +4284,10 @@ packages:
   cosmiconfig@10.0.1:
     resolution: {integrity: sha512-/zvGoYn0y27QTBmK+0B+oPdEPC4fKGUmJsMTQbDjqph00TrkqfVFW/M+C6ya54sYCgHC6QCwK/mI6djt8cEGHQ==}
     engines: {node: ^22.18 || >= 24}
+
+  croner@11.2.0:
+    resolution: {integrity: sha512-+Aq6/3KuXdJLKVS7sjykUMyqgfIOogCJwcaqhB/6QU/toTrOnEWNhr5EPblhms5Wx+rlOr63N9m7al6lQR0NrQ==}
+    engines: {node: '>=18.0'}
 
   cross-spawn@7.1.2:
     resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
@@ -7902,6 +7912,8 @@ snapshots:
     dependencies:
       env-paths: 2.2.1
       js-yaml: 5.6.1
+
+  croner@11.2.0: {}
 
   cross-spawn@7.1.2:
     dependencies:

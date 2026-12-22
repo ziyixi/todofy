@@ -40,7 +40,8 @@ Tool versions and workspace dependencies come from the root locks and Bazel modu
 
 Home has one SQLite-backed Durable Object, HomeState instance `home-v1`, static assets and a half-hour cron. It
 has no D1 database; its one R2 bucket, `home-backups` (`HOME_BACKUPS`), holds HomeState's own backups. Ops bindings address each producer's named entrypoint; Home binds no Tasks entry that
-creates tasks. The website relay has a separate WebsiteSync contract. Fleet projects VPS observations; Home does not
+creates tasks. The website relay has a separate WebsiteSync contract, and Personal MCP a read-only AssistantRecords
+(§6.1). Fleet projects VPS observations; Home does not
 command a VPS or use business APIs to infer success.
 
 Static host, issuer, audience, account and schedule configuration belongs to Wrangler. The existing deployment
@@ -372,6 +373,7 @@ key is involved. Details and per-app policy are in [edge-auth](../../packages/ed
 | Usage history | GetUsageHistory (one line's days, the windows, today's forecasts and anomalies); AddUsageWindow and EndUsageWindow, each with its request id (§20) |
 | App record | GetAppRecord: an app's catalog operations with their latest runs, and its items in any state (§19) |
 | Backup overview | GetBackupOverview answers Home's own backup and each ops-v1 app's as its last stored status reported it, each as common.backup.v1's BackupStatus: one entry per app, no app call; refused while a restore is unfinished ([backup](backup.md#the-backup-overview)) |
+| The assistant's records | GetSchedulesView and GetAgreementsView: one call each to Personal MCP, no object call, nothing kept (§6.1) |
 
 The ordinary-view regression budgets are documented separately from larger stress cases and platform limits:
 
@@ -444,6 +446,18 @@ is read in Model Router. Home exposes their observation metadata and navigation,
 API/body/read and CPU budgets are executable assertions in `worker/src/api-types.ts`, `idl.ts` and
 unit/workerd suites. Ordinary and retained-decision stress cases have different regression budgets; neither is a
 universal platform limit. Over-budget logging contains counts, never the response body.
+
+### 6.1 The assistant's records
+
+The owner's assistant keeps its schedule registry and the owner's agreements in Personal MCP
+([what they are](../../personal-mcp/docs/assistant-records.md)). Home shows both and owns neither:
+[`assistant-records.ts`](../worker/src/assistant-records.ts) reads the `AssistantRecords` entrypoint
+(`assistant.records.v1`, binding `ASSISTANT_RECORDS`) once for each GetSchedulesView or GetAgreementsView and answers
+what it said, read with the contract's rules. No tick reads them, HomeState and its backup hold none of it, and no item
+or alert comes from a missed run: the registry makes those up by itself. Without an answer the method is UNAVAILABLE.
+
+Only the assistant's own scheduled tasks are in that registry. Workflows, jobs and crons stay with this Worker's own
+sources (§4), and neither starts, checks or makes up the other's.
 
 ## 7. Configuration drift
 

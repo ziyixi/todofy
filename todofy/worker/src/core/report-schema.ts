@@ -5,12 +5,15 @@ import { create, type JsonObject } from '@ziyixi/proto/protobuf';
 import {
   file_todofy_report_v1_report,
   RecommendationReportSchema,
+  RecommendedTaskKind,
+  RecommendedTaskKindSchema,
   RecommendedTaskSchema,
   ReportStatus as ProtoReportStatus,
   ReportStatusSchema,
   SummaryReportSchema,
 } from '@ziyixi/proto/todofy/report/v1/report_pb';
 import { fieldRules, formatMatches, toWire, wireEnum } from '@ziyixi/proto/wire-json';
+import type { ReportMail } from './report-mail.ts';
 
 export const DEFAULT_TOP_N = 3;
 export const MAX_RESPONSE_BYTES = 128 * 1024;
@@ -28,6 +31,8 @@ export const ReportStatus = {
 export type ReportStatus = (typeof ReportStatus)[keyof typeof ReportStatus];
 
 const STATUS_ENUM = wireEnum(ReportStatusSchema, ProtoReportStatus);
+const KIND_ENUM = wireEnum(RecommendedTaskKindSchema, RecommendedTaskKind);
+const MAX_EVENT_IDS = Math.trunc(fieldRules(RecommendedTaskSchema.field.eventIds).maxItems);
 const INTEGER = /^[+-]?[0-9]+$/;
 // eslint-disable-next-line no-control-regex -- intentionally strips ASCII control chars from untrusted model output
 const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g;
@@ -40,6 +45,12 @@ export interface Recommendation {
   readonly rank: number;
   readonly title: string;
   readonly reason: string;
+  readonly kind: RecommendedTaskKind;
+  readonly label?: string;
+  readonly day?: string;
+  readonly startTime?: string;
+  readonly eventIds: readonly string[];
+  readonly ageDays?: number;
 }
 
 export interface ReportStamps {
@@ -73,7 +84,40 @@ export function parseTopN(value: string | null | undefined): number {
   return parsed;
 }
 
-function parseSingleRecommendation(item: unknown, topN: number): Recommendation | null {
+/** A real calendar day, which the format's digits alone do not promise. */
+function isDay(value: string): boolean {
+  if (!formatMatches(file_todofy_report_v1_report, 'Day', value)) return false;
+  const at = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(at) && new Date(at).toISOString().slice(0, 10) === value;
+}
+
+/** The optional parts of an item. A value that is missing or wrong is left out: it never costs the item itself. */
+function recommendationDetails(
+  record: Record<string, unknown>,
+  mails: readonly ReportMail[],
+): Omit<Recommendation, 'rank' | 'title' | 'reason'> {
+  const text = (key: string): string => (typeof record[key] === 'string' ? record[key].trim() : '');
+  const label = text('label');
+  const day = text('day');
+  const time = text('time');
+  const numbers = Array.isArray(record['mails']) ? new Set<unknown>(record['mails']) : new Set<unknown>();
+  const sources = mails
+    .filter(
+      (mail, index) => numbers.has(index + 1) && formatMatches(file_todofy_report_v1_report, 'EventId', mail.event_id),
+    )
+    .slice(0, MAX_EVENT_IDS);
+  const dated = isDay(day);
+  return {
+    kind: KIND_ENUM.value(text('kind')) ?? RecommendedTaskKind.UNSPECIFIED,
+    ...(formatMatches(file_todofy_report_v1_report, 'Label', label) ? { label } : {}),
+    ...(dated ? { day } : {}),
+    ...(dated && formatMatches(file_todofy_report_v1_report, 'TimeOfDay', time) ? { startTime: time } : {}),
+    eventIds: sources.map((mail) => mail.event_id),
+    ...(sources.length > 0 ? { ageDays: Math.min(...sources.map((mail) => mail.age_days)) } : {}),
+  };
+}
+
+function parseSingleRecommendation(item: unknown, topN: number, mails: readonly ReportMail[]): Recommendation | null {
   if (typeof item !== 'object' || item === null || Array.isArray(item)) return null;
   const record = item as Record<string, unknown>;
   const { rank, title, reason } = record;
@@ -81,10 +125,14 @@ function parseSingleRecommendation(item: unknown, topN: number): Recommendation 
   if (typeof title !== 'string' || typeof reason !== 'string') return null;
   if (!formatMatches(file_todofy_report_v1_report, 'Title', title)) return null;
   if (!formatMatches(file_todofy_report_v1_report, 'Reason', reason)) return null;
-  return { rank, title, reason };
+  return { rank, title, reason, ...recommendationDetails(record, mails) };
 }
 
-export function parseRecommendations(modelOutput: string, topN: number): Recommendation[] | null {
+export function parseRecommendations(
+  modelOutput: string,
+  topN: number,
+  mails: readonly ReportMail[] = [],
+): Recommendation[] | null {
   let raw = modelOutput.trim();
   if (raw.startsWith('```json')) raw = raw.slice('```json'.length);
   else if (raw.startsWith('```')) raw = raw.slice('```'.length);
@@ -100,7 +148,7 @@ export function parseRecommendations(modelOutput: string, topN: number): Recomme
   const recommendations: Recommendation[] = [];
   const seenRanks = new Set<number>();
   for (const item of items) {
-    const rec = parseSingleRecommendation(item, topN);
+    const rec = parseSingleRecommendation(item, topN, mails);
     if (rec === null || seenRanks.has(rec.rank)) return null;
     seenRanks.add(rec.rank);
     recommendations.push(rec);
@@ -149,7 +197,7 @@ export function recommendationReport(input: {
   return toWire(
     RecommendationReportSchema,
     create(RecommendationReportSchema, {
-      tasks: input.tasks.map((t) => create(RecommendedTaskSchema, { rank: t.rank, title: t.title, reason: t.reason })),
+      tasks: input.tasks.map((task) => create(RecommendedTaskSchema, { ...task, eventIds: [...task.eventIds] })),
       model: input.model,
       taskCount: input.taskCount,
       status: toProtoStatus(input.status),
@@ -165,7 +213,8 @@ export function recommendationReport(input: {
 
 export function recommendationFromAnswer(input: {
   readonly text: string;
-  readonly taskCount: number;
+  /** The mails the prompt showed, in its order: the answer names them by number. */
+  readonly mails: readonly ReportMail[];
   readonly model: string;
   readonly topN: number;
   readonly stamps: ReportStamps;
@@ -173,11 +222,11 @@ export function recommendationFromAnswer(input: {
   readonly maxBytes?: number;
 }): JsonObject {
   const maxBytes = input.maxBytes ?? MAX_RESPONSE_BYTES;
-  const recommendations = parseRecommendations(input.text, input.topN);
+  const recommendations = parseRecommendations(input.text, input.topN, input.mails);
   if (recommendations !== null) {
     const report = recommendationReport({
       tasks: recommendations,
-      taskCount: input.taskCount,
+      taskCount: input.mails.length,
       status: ReportStatus.OK,
       model: input.model,
       topN: input.topN,
@@ -188,7 +237,7 @@ export function recommendationFromAnswer(input: {
   }
   return recommendationReport({
     tasks: [],
-    taskCount: input.taskCount,
+    taskCount: input.mails.length,
     status: ReportStatus.MODEL_OUTPUT_INVALID,
     model: input.model,
     topN: input.topN,
@@ -205,10 +254,15 @@ export function recommendationResponseSchema(topN: number): Record<string, unkno
       type: 'object',
       properties: {
         rank: { type: 'integer' },
+        kind: { type: 'string', enum: KIND_ENUM.names },
         title: { type: 'string' },
+        label: { type: 'string' },
         reason: { type: 'string' },
+        day: { type: 'string' },
+        time: { type: 'string' },
+        mails: { type: 'array', items: { type: 'integer' } },
       },
-      required: ['rank', 'title', 'reason'],
+      required: ['rank', 'kind', 'title', 'label', 'reason', 'day', 'time', 'mails'],
       additionalProperties: false,
     },
   };
