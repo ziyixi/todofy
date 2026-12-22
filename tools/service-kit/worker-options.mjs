@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 
-const { unstable_getMiniflareWorkerOptions: workerOptions } = createRequire(
+const { unstable_getMiniflareWorkerOptions: workerOptions, unstable_readConfig: readConfig } = createRequire(
   new URL('../bazel/js-deps/package.json', import.meta.url),
 )('wrangler');
 const [config, out] = process.argv.slice(2).map((path) => resolve(process.env.JS_BINARY__EXECROOT, path));
@@ -18,10 +18,28 @@ const root = mkdtempSync(join(tmpdir(), 'worker-options-'));
 const alone = join(root, 'wrangler.toml');
 copyFileSync(config, alone);
 const { workerOptions: options, define } = workerOptions(alone);
+const { migrations } = readConfig({ config: alone });
 rmSync(root, { recursive: true });
 
 const { bindings, compatibilityDate, compatibilityFlags, assets } = options;
-const { d1Databases, durableObjects, kvNamespaces, r2Buckets, ratelimits, serviceBindings } = options;
+const { d1Databases, kvNamespaces, r2Buckets, ratelimits, serviceBindings } = options;
+
+/** The Durable Object classes this Worker has after its migrations. */
+const classes = new Map();
+for (const migration of migrations) {
+  for (const name of migration.new_classes ?? []) classes.set(name, { useSQLite: false });
+  for (const name of migration.new_sqlite_classes ?? []) classes.set(name, { useSQLite: true });
+  for (const { from, to } of migration.renamed_classes ?? []) {
+    classes.set(to, classes.get(from));
+    classes.delete(from);
+  }
+  for (const name of migration.deleted_classes ?? []) classes.delete(name);
+}
+const durableObjects = { ...options.durableObjects };
+for (const { className } of Object.values(durableObjects)) classes.delete(className);
+// Only another Worker binds these (its `script_name`): here they go by the name of their class.
+for (const [className, storage] of classes) durableObjects[className] = { className, ...storage };
+
 const known = { bindings, d1Databases, durableObjects, kvNamespaces, r2Buckets, ratelimits, serviceBindings };
 const directory = assets === undefined ? undefined : relative(root, assets.directory);
 const result = {

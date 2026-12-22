@@ -40,6 +40,7 @@ js_library(
         "//fleet/deploy:__pkg__",
         "//links/deploy:__pkg__",
         "//mailsort/deploy:__pkg__",
+        "//model-router/deploy:__pkg__",
         "//newsletter-console/deploy:__pkg__",
         "//recall/deploy:__pkg__",
         "//watch/deploy:__pkg__",

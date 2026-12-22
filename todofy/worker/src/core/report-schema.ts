@@ -13,6 +13,8 @@ import {
   SummaryReportSchema,
 } from '@ziyixi/proto/todofy/report/v1/report_pb';
 import { fieldRules, formatMatches, toWire, wireEnum } from '@ziyixi/proto/wire-json';
+import type { OutputOf } from '@ziyixi/ai-kit';
+import type { dailyPicks } from '../../ai/daily-picks.ts';
 import type { ReportMail } from './report-mail.ts';
 
 export const DEFAULT_TOP_N = 3;
@@ -40,6 +42,9 @@ const encoder = new TextEncoder();
 
 export const MAX_SUMMARY_CHARS = 12_000;
 export const SUMMARY_TRUNCATED_NOTICE = '\n（列表过长，已截断以适应 newsletter。）';
+
+/** One item as the model writes it. */
+export type DailyPick = OutputOf<typeof dailyPicks>[number];
 
 export interface Recommendation {
   readonly rank: number;
@@ -91,16 +96,13 @@ function isDay(value: string): boolean {
   return !Number.isNaN(at) && new Date(at).toISOString().slice(0, 10) === value;
 }
 
-/** The optional parts of an item. A value that is missing or wrong is left out: it never costs the item itself. */
+/** The optional parts of an item. A value that is wrong is left out: it never costs the item itself. */
 function recommendationDetails(
-  record: Record<string, unknown>,
+  pick: DailyPick,
   mails: readonly ReportMail[],
 ): Omit<Recommendation, 'rank' | 'title' | 'reason'> {
-  const text = (key: string): string => (typeof record[key] === 'string' ? record[key].trim() : '');
-  const label = text('label');
-  const day = text('day');
-  const time = text('time');
-  const numbers = Array.isArray(record['mails']) ? new Set<unknown>(record['mails']) : new Set<unknown>();
+  const [label, day, time] = [pick.label.trim(), pick.day.trim(), pick.time.trim()];
+  const numbers = new Set(pick.mails);
   const sources = mails
     .filter(
       (mail, index) => numbers.has(index + 1) && formatMatches(file_todofy_report_v1_report, 'EventId', mail.event_id),
@@ -108,7 +110,7 @@ function recommendationDetails(
     .slice(0, MAX_EVENT_IDS);
   const dated = isDay(day);
   return {
-    kind: KIND_ENUM.value(text('kind')) ?? RecommendedTaskKind.UNSPECIFIED,
+    kind: KIND_ENUM.value(pick.kind) ?? RecommendedTaskKind.UNSPECIFIED,
     ...(formatMatches(file_todofy_report_v1_report, 'Label', label) ? { label } : {}),
     ...(dated ? { day } : {}),
     ...(dated && formatMatches(file_todofy_report_v1_report, 'TimeOfDay', time) ? { startTime: time } : {}),
@@ -117,43 +119,28 @@ function recommendationDetails(
   };
 }
 
-function parseSingleRecommendation(item: unknown, topN: number, mails: readonly ReportMail[]): Recommendation | null {
-  if (typeof item !== 'object' || item === null || Array.isArray(item)) return null;
-  const record = item as Record<string, unknown>;
-  const { rank, title, reason } = record;
-  if (typeof rank !== 'number' || !Number.isInteger(rank) || rank < 1 || rank > topN) return null;
-  if (typeof title !== 'string' || typeof reason !== 'string') return null;
-  if (!formatMatches(file_todofy_report_v1_report, 'Title', title)) return null;
-  if (!formatMatches(file_todofy_report_v1_report, 'Reason', reason)) return null;
-  return { rank, title, reason, ...recommendationDetails(record, mails) };
-}
-
-export function parseRecommendations(
-  modelOutput: string,
+/** The items in rank order, or null when one has no place in the report. The declaration has checked their shape. */
+export function readRecommendations(
+  picks: readonly DailyPick[],
   topN: number,
   mails: readonly ReportMail[] = [],
 ): Recommendation[] | null {
-  let raw = modelOutput.trim();
-  if (raw.startsWith('```json')) raw = raw.slice('```json'.length);
-  else if (raw.startsWith('```')) raw = raw.slice('```'.length);
-  if (raw.endsWith('```')) raw = raw.slice(0, -'```'.length);
-  raw = raw.trim();
-  let items: unknown;
-  try {
-    items = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (!Array.isArray(items) || items.length > topN) return null;
-  const recommendations: Recommendation[] = [];
-  const seenRanks = new Set<number>();
-  for (const item of items) {
-    const rec = parseSingleRecommendation(item, topN, mails);
-    if (rec === null || seenRanks.has(rec.rank)) return null;
-    seenRanks.add(rec.rank);
-    recommendations.push(rec);
-  }
-  return recommendations.sort((a, b) => a.rank - b.rank);
+  const valid = picks.every(
+    ({ rank, title, reason }) =>
+      rank >= 1 &&
+      rank <= topN &&
+      formatMatches(file_todofy_report_v1_report, 'Title', title) &&
+      formatMatches(file_todofy_report_v1_report, 'Reason', reason),
+  );
+  if (!valid || new Set(picks.map(({ rank }) => rank)).size !== picks.length) return null;
+  return picks
+    .map((pick) => ({
+      rank: pick.rank,
+      title: pick.title,
+      reason: pick.reason,
+      ...recommendationDetails(pick, mails),
+    }))
+    .sort((a, b) => a.rank - b.rank);
 }
 
 function toProtoStatus(status: string): ProtoReportStatus {
@@ -212,7 +199,7 @@ export function recommendationReport(input: {
 }
 
 export function recommendationFromAnswer(input: {
-  readonly text: string;
+  readonly picks: readonly DailyPick[];
   /** The mails the prompt showed, in its order: the answer names them by number. */
   readonly mails: readonly ReportMail[];
   readonly model: string;
@@ -222,7 +209,7 @@ export function recommendationFromAnswer(input: {
   readonly maxBytes?: number;
 }): JsonObject {
   const maxBytes = input.maxBytes ?? MAX_RESPONSE_BYTES;
-  const recommendations = parseRecommendations(input.text, input.topN, input.mails);
+  const recommendations = readRecommendations(input.picks, input.topN, input.mails);
   if (recommendations !== null) {
     const report = recommendationReport({
       tasks: recommendations,
@@ -244,26 +231,4 @@ export function recommendationFromAnswer(input: {
     stamps: input.stamps,
     counts: input.counts,
   });
-}
-
-export function recommendationResponseSchema(topN: number): Record<string, unknown> {
-  return {
-    type: 'array',
-    maxItems: topN,
-    items: {
-      type: 'object',
-      properties: {
-        rank: { type: 'integer' },
-        kind: { type: 'string', enum: KIND_ENUM.names },
-        title: { type: 'string' },
-        label: { type: 'string' },
-        reason: { type: 'string' },
-        day: { type: 'string' },
-        time: { type: 'string' },
-        mails: { type: 'array', items: { type: 'integer' } },
-      },
-      required: ['rank', 'kind', 'title', 'label', 'reason', 'day', 'time', 'mails'],
-      additionalProperties: false,
-    },
-  };
 }

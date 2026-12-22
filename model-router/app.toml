@@ -50,6 +50,27 @@ session = "24h"
 # The framework's plugins it uses (docs/service-plugins.md): the monthly budget (worker/src/settings.ts).
 [plugins.settings]
 
+# Whom it calls besides the providers, whose addresses are their own (worker/src/providers). The executor's attempt is the
+# longest time a caller may give a generation (worker/src/schema.ts budget); each call gets its own, and none is repeated.
+[[dependencies]]
+id = "codex_gateway"
+app = "codex-gateway"
+service = "modelrouter.inference.v1.ModelService"
+via = "http"
+name = "CODEX_EXECUTOR_ORIGIN"
+attempt_ms = 840000
+deadline_ms = 840000
+attempts = 1
+
+[[dependencies]]
+id = "home"
+app = "dashboard"
+via = "binding"
+name = "SHELL"
+attempt_ms = 1500
+deadline_ms = 1500
+attempts = 1
+
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"). No guard, so no shed.
 [[operations]]
 # ops.catalog.v1 (worker/src/ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md "Model Router"): the daily copy's steps, now.

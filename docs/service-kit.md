@@ -122,6 +122,8 @@ and `maxFileBytes` fills a program's disk. `timeScale` shortens the service's ow
 `service.client(Api)` calls the public address. `service.client(Api, { binding: { entrypoint: 'Inference', props } })`
 comes in over another Worker's service binding, with the `props` that binding carries, and
 `service.call({ entrypoint: 'Ops' }, 'status')` calls one method of an entrypoint.
+`service.call({ binding: 'TodofyCore', object: 'inbox-v1' }, 'wake')` calls one of a Durable Object; one that only
+another Worker binds goes by its class name. `streamed(text)` as an argument arrives as a stream.
 
 What it does not reach: calls through `import { env } from 'cloudflare:workers'`, calls to a Durable Object's own
 storage, and the time a database function reads for itself.

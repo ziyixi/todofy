@@ -1,15 +1,18 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_run_binary")
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@rules_pkg//pkg:mappings.bzl", "REMOVE_BASE_DIRECTORY", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("//tools/bazel:cloudflare.bzl", "wrangler_release_outdir")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:plugin.bzl", "service_check")
 
 package(default_visibility = ["//todofy:__subpackages__"])
 
 filegroup(
     name = "release",
     srcs = [
+        ":declaration",
         ":todofy",
         "//.github/actions:release-todofy/action.yml",
         "//todofy/deploy:release_wrapper",
@@ -35,7 +38,7 @@ js_library(
 )
 
 js_run_binary(
-    name = "core_bundle",
+    name = "worker_bundle",
     srcs = [
         ":core_application_sources",
         "//todofy/worker:runtime_test_inputs",
@@ -46,7 +49,7 @@ js_run_binary(
         "--config",
         "wrangler.toml",
         "--outdir",
-        "core_bundle",
+        "worker_bundle",
     ],
     chdir = "todofy",
     env = {
@@ -55,15 +58,29 @@ js_run_binary(
     },
     include_transitive_types = True,
     include_types = True,
-    out_dirs = ["core_bundle"],
-    tool = "//tools/bazel:wrangler",
+    out_dirs = ["worker_bundle"],
+    tool = "//todofy/worker:wrangler",
+)
+
+# app.toml against what the core and its plugins need (tools/service-kit); `:release` fails without it.
+service_check(
+    name = "declaration",
+    app = "app.toml",
+    bundle = ":worker_bundle",
+    config = "wrangler.toml",
+    needs = ["//todofy/worker/src:plugin_needs"],
+)
+
+build_test(
+    name = "declaration_test",
+    targets = [":declaration"],
 )
 
 # The release archive leaves out the README.md, dated at build time, that Wrangler writes into each outdir.
 wrangler_release_outdir(
     name = "core_release_bundle",
-    bundle = ":core_bundle",
-    outdir = "todofy/core_bundle",
+    bundle = ":worker_bundle",
+    outdir = "todofy/worker_bundle",
 )
 
 wrangler_release_outdir(
@@ -93,20 +110,20 @@ pkg_files(
     renames = {"//todofy/web:bundle": REMOVE_BASE_DIRECTORY},
 )
 
-filegroup(
+js_library(
     name = "config",
     srcs = [
         "app.toml",
         "pyproject.toml",
         "wrangler.toml",
-        ":migrations",
         "//todofy/gateway:config",
-    ],
+    ] + glob(["migrations/*.sql"]),
     visibility = [
         "//todofy/deploy:__pkg__",
         "//todofy/tests/fakes:__pkg__",
         "//todofy/tools:__pkg__",
         "//todofy/tools/legacy_migration:__pkg__",
+        "//todofy/worker/test:__pkg__",
         "//tools:__pkg__",
     ],
 )
@@ -133,6 +150,7 @@ pkg_tar(
 test_suite(
     name = "check",
     tests = [
+        ":declaration_test",
         ":host_python_tests",
         ":legacy_d1_roundtrip_test",
         ":ruff_check_test",
@@ -140,11 +158,13 @@ test_suite(
         ":runtime_tests",
         ":tests",
         "//todofy/deploy:check",
+        "//todofy/faults:check",
         "//todofy/gateway:check",
         "//todofy/tests:check",
         "//todofy/tools:check",
         "//todofy/web:check",
         "//todofy/worker:check",
+        "//todofy/worker/src:plugin_check",
     ],
     visibility = ["//:__pkg__"],
 )
@@ -159,6 +179,7 @@ source_audit_files(
         "//todofy/api:source_audit_files",
         "//todofy/checks:source_audit_files",
         "//todofy/deploy:source_audit_files",
+        "//todofy/faults:source_audit_files",
         "//todofy/gateway:source_audit_files",
         "//todofy/tests:source_audit_files",
         "//todofy/tools:source_audit_files",
@@ -221,24 +242,13 @@ test_suite(
     tests = ["//todofy/tests/unit:tests"],
 )
 
-js_library(
-    name = "app_toml",
-    srcs = ["app.toml"],
-    visibility = ["//todofy:__subpackages__"],
-)
-
-js_library(
-    name = "migrations_lib",
-    srcs = glob(["migrations/*.sql"]),
-    visibility = ["//todofy:__subpackages__"],
-)
-
 exports_files(
     [
         "app.toml",
         "pyproject.toml",
         "conftest.py",
         "wrangler.test.toml",
+        "wrangler.toml",
     ],
     visibility = ["//todofy:__subpackages__"],
 )

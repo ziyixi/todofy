@@ -66,12 +66,6 @@ ZONES = (load_profile(REPO)["zone"],)
 # wrapper beside that Worker's config, at `<config directory>/deploy/deploy-vars.mjs`, so a new app's wrapper is found
 # there; WRAPPER_EXCEPTIONS names the units whose wrapper is elsewhere or serves two Workers.
 WRAPPER_EXCEPTIONS = {
-    "model-router": {
-        "language": "js",
-        "file": "model-router/tools/deploy-vars.mjs",
-        "vars": "model-router",
-        "secrets": "model-router",
-    },
     "todofy": {
         "language": "py",
         "file": "todofy/deploy/deploy_vars.py",

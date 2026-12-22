@@ -6,6 +6,7 @@
   "scripts": {
     "postinstall": "node ../../proto/tools/ensure.mjs",
     "test": "bazel test //model-router/worker:unit_tests",
+    "test:runtime": "bazel test //model-router/worker:runtime_tests --nocache_test_results",
     "typecheck": "bazel test //model-router/worker:typecheck_tests",
     "lint": "bazel test //model-router/worker:lint",
     "build": "bazel build //model-router:worker_bundle",
@@ -25,7 +26,6 @@
     "@cloudflare/workers-types": "catalog:",
     "@types/node": "catalog:",
     "esbuild": "catalog:",
-    "jose": "catalog:",
     "miniflare": "catalog:",
     "smol-toml": "catalog:",
     "typescript": "catalog:",

@@ -1,6 +1,7 @@
 /**
  * The owner API todofy.ui.v1 (proto/todofy/ui/v1) inside TodofyCore.
  */
+import { AiError } from '@ziyixi/ai-kit';
 import { create, type DescMessage, type Message } from '@ziyixi/proto/protobuf';
 import { LegacyTextSchema, MailEventSchema, type MailEvent } from '@ziyixi/proto/todofy/ui/v1/mail_event_pb';
 import { LatestReportsSchema } from '@ziyixi/proto/todofy/ui/v1/reports_pb';
@@ -41,7 +42,6 @@ import * as api from './api.ts';
 import { holdsLedger } from './backup.ts';
 import * as metrics from './metrics.ts';
 import { catalogModelSettings, updateModelSettings } from './model-settings.ts';
-import { ModelRouterError } from './model.ts';
 import * as reports from './reports.ts';
 import { errorName, nowS } from './util.ts';
 
@@ -319,8 +319,6 @@ function isBugError(error: unknown): boolean {
   );
 }
 
-const NOT_CONFIGURED_ROUTER_CODES = new Set(['UNAUTHENTICATED', 'PERMISSION_DENIED', 'FAILED_PRECONDITION']);
-
 export async function handleOwnerUi(input: {
   readonly env: Env;
   readonly coordinator: OwnerUiCoordinator;
@@ -341,10 +339,8 @@ export async function handleOwnerUi(input: {
     return { ok: ui.answer(entry.output, result.message), next_cursor: result.nextCursor ?? null };
   } catch (error) {
     if (error instanceof UiError) return refusal(error);
-    if (error instanceof ModelRouterError) {
-      const reason = NOT_CONFIGURED_ROUTER_CODES.has(error.code) ? Reason.NOT_CONFIGURED : Reason.UNAVAILABLE;
-      return refusal(new UiError(reason));
-    }
+    if (error instanceof AiError)
+      return refusal(new UiError(error.kind === 'configuration' ? Reason.NOT_CONFIGURED : Reason.UNAVAILABLE));
     if (isBugError(error)) {
       const rpc = Object.hasOwn(METHODS, method) ? method : null;
       console.log(JSON.stringify({ owner_ui: 'internal', rpc, error: errorName(error) }));

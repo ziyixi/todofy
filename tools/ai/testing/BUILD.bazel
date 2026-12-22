@@ -1,0 +1,8 @@
+load("//tools/service-kit:defs.bzl", "service_fakes")
+
+# The Model Router's failures and the tests of every AI feature: `import { aiFaultTests } from '@ziyixi/service-test/ai'`.
+service_fakes(deps = [
+    "//packages/ai-kit:lib",
+    "//proto/modelrouter/inference/v1:ts",
+    "//proto/ts:rpc-status",
+])
