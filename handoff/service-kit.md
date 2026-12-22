@@ -1,7 +1,7 @@
 # One way to write a service
 
 Branch: claude/project-thread-qtnp77
-Status: in progress
+Status: in-progress
 Updated: 2026-12-22
 Area: platform
 
