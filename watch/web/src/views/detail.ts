@@ -9,6 +9,7 @@
 import { Change_State } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { Watch_State, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { api, conflictWatch, errorMessage, newRequestId, withRetry } from '../api.ts';
+import { CheckNow } from '../check-now.ts';
 import { el, fill, kitButton, segmented, textField, toast } from '@ziyixi/ui-dom';
 import { failureText, relative, watchState, when } from '../format.ts';
 import { currentEvidence } from '../evidence.ts';
@@ -91,13 +92,13 @@ function actButton(
 function watchActions(
   ctx: ViewContext,
   watch: Watch,
-  { name, reload }: { readonly name: string; readonly reload: () => void },
+  { name, reload, checks }: { readonly name: string; readonly reload: () => void; readonly checks: CheckNow },
 ): HTMLElement {
   const paused = watch.state === Watch_State.PAUSED;
   return el(
     'div',
     { class: 'actions' },
-    actButton('立即检查', (requestId) => api.checkWatch({ name, requestId }), { done: '已安排检查', reload }),
+    checks.button(watch),
     paused
       ? actButton('恢复', (requestId) => api.resumeWatch({ name, etag: watch.etag, requestId }), {
           done: '已恢复',
@@ -241,6 +242,7 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
     });
   };
 
+  const checks = new CheckNow({ host: ctx.host, shown: () => head.isConnected, redraw: () => void load() });
   const renderHead = (watch: Watch) => {
     const state = watchState(watch);
     const facts = healthFacts(watch, ctx.host.now());
@@ -258,11 +260,12 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
       watch.health?.pendingConfirmation === true
         ? el('p', { class: 'hint' }, '有一个变化，约 1 分钟后再打开一次确认。')
         : null,
-      watchActions(ctx, watch, { name, reload: () => void load() }),
+      watchActions(ctx, watch, { name, reload: () => void load(), checks }),
     );
   };
 
   let section: SettingsSection | null = null;
+  let opened = false;
   /** Reads the watch again; `saved` draws its settings afresh, any other action keeps what is typed there. */
   const load = async (saved = false) => {
     try {
@@ -278,6 +281,10 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
       }
       evidence.replaceChildren(currentEvidence(watch.latestSnapshot));
       await loadChanges();
+      // A new watch's first check is a minute away: what it finds shows by itself too.
+      if (!opened && watch.state === Watch_State.ACTIVE && watch.health?.lastCheckTime === undefined)
+        void checks.follow(watch);
+      opened = true;
     } catch (error) {
       head.replaceChildren(el('p', { class: 'status' }, errorMessage(error)));
     }

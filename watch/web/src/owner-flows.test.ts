@@ -204,7 +204,7 @@ describe('ignored lines', () => {
     document.querySelector('dialog')?.close();
     window.history.replaceState(null, '', '/watches/news');
     root.replaceChildren();
-    await mountApp(root, { now: () => NOW, confirm: () => Promise.resolve(true) });
+    await mountApp(root, { now: () => NOW, confirm: () => Promise.resolve(true), wait: settle });
     await until(() => root.querySelectorAll('ul.ignored li').length === 2);
     const first = [...root.querySelectorAll('ul.ignored li')].find((li) =>
       (li.textContent ?? '').includes('Visitors 121'),

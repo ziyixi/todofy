@@ -8,8 +8,9 @@ import { chartBox, columns, monthDay } from '@ziyixi/ui-charts';
 import { quoteLiteral } from '@ziyixi/proto/filter';
 import { WatchHealth_Outcome, Watch_Fetcher, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { daysOf, historyOf, type History } from '../activity.ts';
-import { api, errorMessage, listAllWatches, newRequestId, withRetry } from '../api.ts';
-import { el, emptyState, kitButton, textField, toast } from '@ziyixi/ui-dom';
+import { api, errorMessage, listAllWatches } from '../api.ts';
+import { CheckNow } from '../check-now.ts';
+import { el, emptyState, textField } from '@ziyixi/ui-dom';
 import { failureText, hostOf, relative, watchIdOf, watchState } from '../format.ts';
 import type { ViewContext } from '../app.ts';
 import { blockNow, blockOf } from './block.ts';
@@ -52,12 +53,7 @@ function changeStrip(history: History, id: string, pick: (day: number) => void):
 }
 
 /** A watch as a card; `strip` is its chart, where the page has one. */
-export function watchRow(
-  ctx: ViewContext,
-  watch: Watch,
-  onChange: () => void,
-  strip: HTMLElement | null = null,
-): HTMLElement {
+function watchRow(ctx: ViewContext, watch: Watch, checks: CheckNow, strip: HTMLElement | null): HTMLElement {
   const id = watchIdOf(watch.name);
   const state = watchState(watch);
   const block = blockOf(watch);
@@ -84,20 +80,7 @@ export function watchRow(
       'div',
       { class: 'actions' },
       watch.newChangeCount > 0 ? el('span', { class: 'chip new' }, `${String(watch.newChangeCount)} 个新变化`) : null,
-      kitButton(
-        '立即检查',
-        () => {
-          const requestId = newRequestId();
-          void withRetry(() => api.checkWatch({ name: watch.name, requestId })).then(
-            (checked) => {
-              toast(`已安排检查：${relative(checked.health?.nextCheckTime, ctx.host.now())}`);
-              onChange();
-            },
-            (error: unknown) => toast(errorMessage(error), { tone: 'danger' }),
-          );
-        },
-        { size: 's' },
-      ),
+      checks.button(watch),
     ),
   );
 }
@@ -117,6 +100,7 @@ export async function renderWatches(ctx: ViewContext): Promise<void> {
     (answer) => historyOf(answer, ctx.host.now()),
     () => null,
   );
+  const checks = new CheckNow({ host: ctx.host, shown: () => list.isConnected, redraw: () => void load() });
   const load = async () => {
     try {
       const text = search.value.trim();
@@ -128,9 +112,7 @@ export async function renderWatches(ctx: ViewContext): Promise<void> {
           : changeStrip(history, id, (day) =>
               openPage({ ctx, history, watches: byId, changed: () => void load() }, id, day),
             );
-      list.replaceChildren(
-        ...watches.map((watch) => watchRow(ctx, watch, () => void load(), stripOf(watchIdOf(watch.name)))),
-      );
+      list.replaceChildren(...watches.map((watch) => watchRow(ctx, watch, checks, stripOf(watchIdOf(watch.name)))));
       if (watches.length === 0)
         list.append(text === '' ? emptyState('还没有监视', '点右上角的“添加”开始。') : emptyState('没有匹配的监视'));
     } catch (error) {
