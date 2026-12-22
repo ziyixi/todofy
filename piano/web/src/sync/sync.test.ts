@@ -516,6 +516,9 @@ describe('a shelf that came back from a backup', () => {
 });
 
 describe('the files that come behind', () => {
+  /** So many pages of a book. */
+  const first = (count: number): Piece['pages'] => Array.from({ length: count }, () => pageOf([0.2]));
+
   async function two(): Promise<Awaited<ReturnType<typeof device>>> {
     const pad = await device();
     await pad.store.add(pieceOf('nocturne-1', { opened: 2 }), [fileOf()]);
@@ -527,11 +530,11 @@ describe('the files that come behind', () => {
   it('wait at the next page while a piece is open', async () => {
     const mac = await two();
     let read = 0;
-    mac.read.mockImplementation(async (_piece, _files, onPage: OnPage) => {
+    mac.read.mockImplementation(async (_piece, _files, _known, onPage: OnPage) => {
       for (let page = 1; page <= 3; page++) {
         read++;
         if (page === 1) mac.sync.hold(true);
-        await onPage(page, 3);
+        await onPage(first(page), 3);
       }
       return { pages, cover: 'data:cover', reading: 1 };
     });
@@ -546,14 +549,85 @@ describe('the files that come behind', () => {
   it('come first for the piece that is asked for, also in the middle of a book', async () => {
     const mac = await two();
     const order: string[] = [];
-    mac.read.mockImplementation(async (piece: Piece, _files, onPage: OnPage) => {
-      order.push(piece.id);
+    mac.read.mockImplementation(async (piece: Piece, _files, known, onPage: OnPage) => {
+      order.push(`${piece.id} from ${String(known.length)}`);
       if (order.length === 1) mac.sync.ask('waltz-001');
-      await onPage(1, 2);
+      await onPage(first(known.length + 1), 2);
       return { pages, cover: 'data:cover', reading: 1 };
     });
     await round(mac);
-    expect(order).toEqual(['nocturne-1', 'waltz-001', 'nocturne-1']);
+    expect(order).toEqual(['nocturne-1 from 0', 'waltz-001 from 0', 'nocturne-1 from 1']);
+    expect(mac.store.piece('nocturne-1')).toMatchObject({ pages, reading: 1 });
+    expect(mac.store.piece('nocturne-1')).not.toHaveProperty('begun');
+  });
+
+  it('go on from the page they reached, and are not given up for having waited', async () => {
+    const mac = await two();
+    const from: number[] = [];
+    for (let start = 1; start <= 5; start++) {
+      const again = await device(mac.storage);
+      again.read.mockImplementation(async (_piece, _files, known, onPage: OnPage) => {
+        from.push(known.length);
+        // The owner opens another piece meanwhile, and closes the app from there.
+        again.sync.hold(true);
+        await onPage(first(known.length + 1), 9);
+        return { pages, cover: '', reading: 1 };
+      });
+      await again.sync.run();
+      await vi.waitFor(() => expect(again.sync.progress).toEqual({ done: start, all: 9 }));
+      expect(again.sync.spoiled.size).toBe(0);
+    }
+    expect(from).toEqual([0, 1, 2, 3, 4]);
+    // What an older way of reading found is not mixed with what the present one finds.
+    const newer = await device(mac.storage);
+    newer.store.take('nocturne-1', (now) => ({ ...now, begun: { pages, reading: 0 } }));
+    newer.read.mockImplementation((_piece, _files, known) => {
+      from.push(known.length);
+      return new Promise(() => undefined);
+    });
+    await newer.sync.run();
+    await vi.waitFor(() => expect(from.at(-1)).toBe(0));
+  });
+
+  it('are read without a network when they are here, and one try is enough to know that the others do not come', async () => {
+    const mac = await two();
+    const fetching = vi.fn(() => Promise.reject(new TypeError('Failed to fetch')));
+    vi.stubGlobal('fetch', fetching);
+    await round(mac);
+    server.state = 'offline';
+    await mac.store.add(pieceOf('sonata-01', { pages: [], reading: 0, opened: 0 }), [fileOf()]);
+    fetching.mockClear();
+    await round(mac);
+    expect(mac.sync.health).toBe('offline');
+    expect(mac.store.piece('sonata-01')).toMatchObject({ pages, reading: 1 });
+    expect(fetching).toHaveBeenCalledOnce();
+  });
+
+  it('do not hold up a book when they cannot come, and come as soon as the network is back', async () => {
+    const mac = await two();
+    const { fetch } = server;
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
+    await round(mac);
+    server.state = 'offline';
+    await mac.store.add(pieceOf('sonata-01', { pages: [], reading: 0, opened: 0 }), [fileOf()]);
+    const from: string[] = [];
+    mac.read.mockImplementation(async (piece: Piece, _files, known, onPage: OnPage) => {
+      from.push(`${piece.id} from ${String(known.length)}`);
+      for (let page = known.length + 1; piece.id === 'sonata-01' && page <= 6; page++) {
+        if (page === 2) mac.sync.ask('waltz-001');
+        if (page === 5) {
+          vi.stubGlobal('fetch', fetch);
+          server.state = 'there';
+          await mac.sync.run();
+        }
+        await onPage(first(page), 6);
+      }
+      return { pages, cover: 'data:cover', reading: 1 };
+    });
+    await round(mac);
+    // Asked for in vain, it is tried once; then the book goes on until the other one can come.
+    const book = [0, 2, 5].map((page) => `sonata-01 from ${String(page)}`);
+    expect(from).toEqual([...book.slice(0, 2), 'waltz-001 from 0', ...book.slice(2), 'nocturne-1 from 0']);
   });
 
   it('are left alone when reading them ended the app three times, until they are asked for', async () => {
@@ -575,6 +649,32 @@ describe('the files that come behind', () => {
     const asked = await device(mac.storage);
     asked.sync.ask('nocturne-1');
     await vi.waitFor(() => expect(asked.store.piece('nocturne-1')?.reading).toBe(1));
+  });
+
+  it('stay as an older release read them, without a word, when reading them anew ended the app three times', async () => {
+    const mac = await two();
+    await round(mac);
+    const later = async (reading: number): Promise<Awaited<ReturnType<typeof device>>> => {
+      const again = await device(mac.storage);
+      const read = vi.fn<SyncTools['read']>(() => new Promise(() => undefined));
+      const sync = new Sync(again.store, { api: server.api, signedOut: () => Promise.resolve(false), read, reading });
+      return { ...again, sync, read };
+    };
+    for (let start = 1; start <= 3; start++) {
+      const again = await later(2);
+      await again.sync.run();
+      await vi.waitFor(() => expect(again.read).toHaveBeenCalledOnce());
+      expect(again.read.mock.calls[0]?.[0].id).toBe('nocturne-1');
+    }
+    const last = await later(2);
+    await last.sync.run();
+    await vi.waitFor(() => expect(last.read).toHaveBeenCalledOnce());
+    expect(last.read.mock.calls[0]?.[0].id).toBe('waltz-001');
+    expect(last.sync.health).toBe('fresh');
+    // A release that reads better still tries it again.
+    const newer = await later(3);
+    await newer.sync.run();
+    await vi.waitFor(() => expect(newer.read.mock.calls[0]?.[0].id).toBe('nocturne-1'));
   });
 
   it('are tried again in the next round when they were not there, and when they are asked for after a failure', async () => {

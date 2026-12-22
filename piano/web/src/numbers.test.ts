@@ -60,3 +60,39 @@ describe('what a bar is called', () => {
     expect(names([[], [61], [65]], 4).slice(0, 5)).toEqual([57, 58, 59, 60, 61]);
   });
 });
+
+/** What the first bar of each system is called. */
+const heads = (seen: number[][], bars: number): number[] => names(seen, bars).filter((_, bar) => bar % bars === 0);
+
+describe('several pieces or movements in one file', () => {
+  it('are each counted from 1, the longest wherever it stands', () => {
+    const [short, long] = [
+      [[], [5], [9]],
+      [[], [5], [9], [13], [17]],
+    ];
+    expect(heads([...short, ...long, ...short], 4)).toEqual([1, 5, 9, 1, 5, 9, 13, 17, 1, 5, 9]);
+    expect(names([...short, ...long], 4).slice(8, 14)).toEqual([9, 10, 11, 12, 1, 2]);
+  });
+  it('may each begin with an upbeat', () => {
+    expect(heads([[], [4], [8], [], [4], [8]], 4)).toEqual([0, 4, 8, 0, 4, 8]);
+  });
+  it('may be of two lines each, with a single number', () => {
+    expect(heads([[], [5], [], [5], [], [5]], 4)).toEqual([1, 5, 1, 5, 1, 5]);
+  });
+  it('may print the 1 as well, or miss a number', () => {
+    expect(heads([[], [5], [9], [1], [5], [9]], 4)).toEqual([1, 5, 9, 1, 5, 9]);
+    expect(heads([[], [5], [9], [13], [], [], [9]], 4)).toEqual([1, 5, 9, 13, 1, 5, 9]);
+  });
+  it('may begin with one that has no numbers', () => {
+    expect(heads([[], [], [], [], [5], [9], [13], [17]], 4)).toEqual([1, 5, 9, 1, 5, 9, 13, 17]);
+  });
+  it('are not made up from a number that was misread, or missed where a fingering stands', () => {
+    const print = [[], [5], [9], [13], [17], [21], [25], [29]];
+    for (let system = 1; system < print.length; system++)
+      for (const wrong of [[], [1], [2], [3], [4], [5], [6], [system], [system * 4 + 71]]) {
+        const called = heads(print.with(system, wrong), 4);
+        expect(called.toSorted((a, b) => a - b)).toEqual(called);
+        expect(called.slice(system + 1)).toEqual([5, 9, 13, 17, 21, 25, 29].slice(system));
+      }
+  });
+});

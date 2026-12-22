@@ -2,8 +2,10 @@
 import { toInk } from '../paper/clean.ts';
 import { partOf, type Source } from '../paper/source.ts';
 import type { Placed } from '../layout.ts';
-import type { Score } from '../score.ts';
-import type { SystemPlace } from '../sheet/analyse.ts';
+import type { Box } from '../sheet/systems.ts';
+import { movementOf, type Score } from '../score.ts';
+import type { StaffPlace, SystemPlace } from '../sheet/analyse.ts';
+import { headsBefore } from '../sheet/before.ts';
 
 /** How many drawn systems are kept: two halves on the screen, the ones after them and the one before. */
 const KEPT = 14;
@@ -15,25 +17,108 @@ interface Part {
   readonly h: number;
 }
 
-/** What is drawn again before the second row of a system: brace, clefs and key, without the words and the number over them. */
-function headOf({ box, left, staves }: SystemPlace, width: number, start: number): Part[] {
+/** The clef and the key of one staff, with the height of the staff's middle line and the distance to the next. */
+interface Signs extends Part {
+  readonly line: number;
+  readonly gap: number;
+}
+
+/** How strongly a clef and a key are drawn that may not hold any more. */
+const PALE = 0.35;
+
+/** How far the lowest clefs reach under a staff's first line, in spaces. */
+const UNDER = 6.3;
+/** Staves whose sizes differ by less are as large as each other: their measure is no finer, and drawn anew lines blur. */
+const SAME = 0.05;
+
+/** How high the first line of a staff lies at a place across the page. */
+function heightAt({ y, bend }: StaffPlace, x: number): number {
+  const [first] = bend ?? [];
+  if (bend === undefined || first === undefined) return y;
+  let [left, high] = first;
+  for (const [right, low] of bend) {
+    if (right >= x) return right > left ? high + ((low - high) * (Math.max(x, left) - left)) / (right - left) : low;
+    [left, high] = [right, low];
+  }
+  return high;
+}
+
+/** Where the clefs of a system begin, just before the first of them, in shares of the page's width. */
+function edgeOf({ clefs = [], left, head, staves }: SystemPlace): number {
+  const gap = staves[0]?.gap ?? 0;
+  const firsts = staves.flatMap((_, staff) => clefs.find((clef) => clef.staff === staff) ?? []);
+  const known = firsts.filter(({ sign }) => sign !== null).map(({ x }) => x);
+  // The line before the staves is some points wide, and a brace can count as their beginning.
+  const edge = Math.max(left + 0.3 * gap, known.length === 0 ? left + gap : Math.min(...known));
+  // Without a head the row begins at once: ink is clear beside it, and what is drawn twice would show through.
+  return Math.min(edge, head);
+}
+
+/**
+ * What stands before the clefs, brace and line, without the words and the number over them; a clef may reach there.
+ * On a page that bends it sinks to where the staves lie at `x`.
+ */
+function braceOf(place: SystemPlace, width: number, x: number): Part & { readonly sink: number } {
+  const { box, staves } = place;
   const [first] = staves;
   const last = staves.at(-1);
-  if (first === undefined || last === undefined) return [];
-  const { gap } = first;
-  const edge = Math.min(start, Math.round((left - box.left + gap) * width));
-  const part = (x: number, end: number, over: number): Part => {
-    const y = Math.max(0, Math.round((first.y - over * gap - box.top) * width));
-    const bottom = Math.round((Math.min(box.bottom, last.y + (4 + over) * last.gap) - box.top) * width);
-    return { x, y, w: end - x, h: bottom - y };
+  if (first === undefined || last === undefined) return { x: 0, y: 0, w: 0, h: 0, sink: 0 };
+  const edge = edgeOf(place);
+  const [high, low] = [heightAt(first, edge), heightAt(last, edge)];
+  const y = Math.max(0, Math.round((high - 0.6 * first.gap - box.top) * width));
+  const bottom = Math.round((Math.min(box.bottom, low + UNDER * last.gap) - box.top) * width);
+  const sink = Math.round(((heightAt(first, x) - high + heightAt(last, x) - low) / 2) * width);
+  return { x: 0, y, w: Math.round((edge - box.left) * width), h: bottom - y, sink };
+}
+
+/**
+ * A clef reaches two spaces over its staff and a little more under it, but never half way to the next staff. `at` is
+ * where the staff's height counts, on a page that bends: at the clef itself, or where the row goes on behind it.
+ */
+function signsOf(place: SystemPlace, index: number, width: number, at = edgeOf(place)): Signs | undefined {
+  const { box, staves, head } = place;
+  const staff = staves[index];
+  if (staff === undefined) return undefined;
+  const { gap } = staff;
+  const y = heightAt(staff, at);
+  const [above, below] = [staves[index - 1], staves[index + 1]];
+  const over = above === undefined ? 0 : (heightAt(above, at) + 4 * above.gap + y) / 2;
+  const under = below === undefined ? Infinity : (y + 4 * gap + heightAt(below, at)) / 2;
+  const top = Math.max(box.top, y - 2 * gap, over);
+  const bottom = Math.min(box.bottom, y + UNDER * gap, under);
+  const x = Math.round((edgeOf(place) - box.left) * width);
+  const row = Math.round((top - box.top) * width);
+  return {
+    x,
+    y: row,
+    w: Math.round((head - box.left) * width) - x,
+    h: Math.round((bottom - box.top) * width) - row,
+    line: (y + 2 * gap - box.top) * width,
+    gap: gap * width,
   };
-  // A clef reaches two spaces over its staff; the number of the bar stands there too, but further to the left.
-  return [part(0, edge, 0.6), part(edge, start, 2)].filter(({ w, h }) => w > 0 && h > 0);
+}
+
+/** Draws a staff's signs before a row where those of `room` stood, as large as that staff is. */
+function lay(
+  context: CanvasRenderingContext2D,
+  strip: HTMLCanvasElement,
+  { x, y, w, h, line, gap }: Signs,
+  room: Signs,
+): void {
+  if (w <= 0 || h <= 0 || room.w <= 0) return;
+  const size = Math.abs(room.gap / gap - 1) < SAME ? 1 : room.gap / gap;
+  const top = Math.round(room.line - (line - y) * size);
+  const wide = Math.min(room.w, Math.round(w * size));
+  const high = Math.round(h * size);
+  context.drawImage(strip, x, y, w, h, room.x, top, wide, high);
+  // Where they are narrower only the staff's lines go on to the first bar.
+  if (wide < room.w) context.drawImage(strip, x + w - 1, y, 1, h, room.x + wide, top, room.w - wide, high);
 }
 
 export class Strips {
   private readonly source: Source;
   private readonly score: Score;
+  private readonly places: readonly SystemPlace[];
   private readonly drawn = new Map<string, Promise<HTMLCanvasElement | null>>();
   /** One after the other: two pages drawn at once take longer than each in turn, and the first is the one waited for. */
   private last: Promise<unknown> = Promise.resolve();
@@ -41,6 +126,7 @@ export class Strips {
   constructor(source: Source, score: Score) {
     this.source = source;
     this.score = score;
+    this.places = score.systems.map(({ place }) => place);
   }
 
   /** A whole system as ink, with its page `width` device pixels wide. */
@@ -52,19 +138,37 @@ export class Strips {
       this.drawn.set(key, known);
       return known;
     }
-    const drawing = this.last.then(() => this.draw(index, width));
-    this.last = drawing.catch(() => undefined);
+    const system = this.score.systems[index];
+    const drawing = this.inTurn(async () =>
+      system === undefined ? null : this.draw(system.page, system.place.box, width, system.place.strange),
+    );
     this.drawn.set(key, drawing);
     for (const old of [...this.drawn.keys()].slice(0, Math.max(0, this.drawn.size - KEPT))) this.drawn.delete(old);
     return drawing;
   }
 
-  private async draw(index: number, width: number): Promise<HTMLCanvasElement | null> {
-    const system = this.score.systems[index];
-    const page = system === undefined ? undefined : this.score.pages[system.page];
-    if (system === undefined || page === undefined) return null;
-    const { box, strange } = system.place;
-    const context = await partOf(this.source, system.page, { box, width, lean: page.lean });
+  /** A whole page as ink, `width` device pixels wide. */
+  page(index: number, width: number): Promise<HTMLCanvasElement | null> {
+    const bottom = this.score.pages[index]?.ratio ?? 1;
+    return this.inTurn(() => this.draw(index, { left: 0, top: 0, right: 1, bottom }, width));
+  }
+
+  private inTurn<T>(draw: () => Promise<T>): Promise<T> {
+    const drawing = this.last.then(draw);
+    this.last = drawing.catch(() => undefined);
+    return drawing;
+  }
+
+  /** A part of a page as ink, with what is `strange` to it taken away. */
+  private async draw(
+    index: number,
+    box: Box,
+    width: number,
+    strange: readonly Box[] = [],
+  ): Promise<HTMLCanvasElement | null> {
+    const page = this.score.pages[index];
+    if (page === undefined) return null;
+    const context = await partOf(this.source, index, { box, width, pose: page });
     const { canvas } = context;
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.fillStyle = `rgb(${String(page.tone.paper)} ${String(page.tone.paper)} ${String(page.tone.paper)})`;
@@ -87,14 +191,31 @@ export class Strips {
     canvas.height = Math.max(1, Math.round(row.height * ratio));
     canvas.style.width = `${String(canvas.width / ratio)}px`;
     canvas.style.height = `${String(canvas.height / ratio)}px`;
-    const strip = await this.system(row.system, width);
-    const system = this.score.systems[row.system];
-    const context = canvas.getContext('2d');
-    if (strip === null || context === null || system === undefined) return canvas;
-    const { box } = system.place;
     const start = Math.round(row.start * ratio);
-    if (start > 0)
-      for (const { x, y, w, h } of headOf(system.place, width, start)) context.drawImage(strip, x, y, w, h, x, y, w, h);
+    const [, end] = movementOf(this.score, row.first);
+    const after = (this.score.bars[end]?.system ?? this.places.length) + 1;
+    const copied = start > 0 ? headsBefore(this.places, row.system, row.from, after) : [];
+    // All asked for at once: a system that another row waits for is drawn after those this one needs.
+    const [strip = null, ...others] = await Promise.all(
+      [row.system, ...copied.map(({ system }) => system)].map((system) => this.system(system, width)),
+    );
+    const place = this.places[row.system];
+    const context = canvas.getContext('2d');
+    if (strip === null || context === null || place === undefined) return canvas;
+    const { box } = place;
+    if (start > 0) {
+      const { x, y, w, h, sink } = braceOf(place, width, row.from);
+      if (w > 0 && h > 0) context.drawImage(strip, x, y, w, h, x, y + sink, w, h);
+      copied.forEach(({ system, staff, sure }, index) => {
+        const [source, drawn] = [this.places[system], others[index] ?? null];
+        const room = signsOf(place, index, width, row.from);
+        const signs = source === undefined ? undefined : signsOf(source, staff, width);
+        if (drawn === null || room === undefined || signs === undefined) return;
+        context.globalAlpha = sure ? 1 : PALE;
+        lay(context, drawn, signs, room);
+        context.globalAlpha = 1;
+      });
+    }
     const from = Math.round((row.from - box.left) * width);
     const wide = Math.min(canvas.width - start, strip.width - from);
     if (wide > 0) context.drawImage(strip, from, 0, wide, strip.height, start, 0, wide, strip.height);

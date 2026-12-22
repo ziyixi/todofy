@@ -1,18 +1,20 @@
 /** An open piece: the score over the whole screen, the buttons when they are called, and practising a passage. */
 import { button, el, kitButton, toast } from '@ziyixi/ui-dom';
 import { stayAwake } from '../awake.ts';
-import { barNear, spotOf } from '../anchor.ts';
-import { newId, practiceOf, practised, type Colour, type Hands, type Passage, type Piece } from '../piece.ts';
-import { numberOf, scoreOf, type Score } from '../score.ts';
+import { barNear, barsOf, spotOf } from '../anchor.ts';
+import { dayOf, newId, practiceOf, practised, type Colour, type Hands, type Passage, type Piece } from '../piece.ts';
+import { numberOf, movementOf, scoreOf, type Score } from '../score.ts';
 import type { Source } from '../paper/source.ts';
 import { choice, closePanel, panelAt, retool, setting, stepper, tool } from './bars.ts';
 import { Metronome, tapped } from './beat.ts';
 import { listen } from './hands.ts';
 import { pieceMap } from './map.ts';
+import { leftOut, named, placeOf } from './names.ts';
 import { hasUpbeat, repeating, walkOrder } from './order.ts';
 import { Pen, type Tool } from './pen.ts';
 import { Stage } from './stage.ts';
 import { Strips } from './strips.ts';
+import { Whole } from './whole.ts';
 
 export interface ReaderEvents {
   /** Changes the piece as it is kept now, and answers it: another device may have changed it since. */
@@ -69,6 +71,9 @@ const HANDS: readonly (readonly [Hands, string])[] = [
 
 type Mode = 'play' | 'choose' | 'passage';
 
+/** Whether a moment was on another day: whoever played a piece to its end begins it again then. */
+const isPast = (at: number): boolean => dayOf(at) !== dayOf(Date.now());
+
 export class Reader {
   readonly root = el('div', { class: 'reader', tabindex: '-1' });
   private piece: Piece;
@@ -93,6 +98,8 @@ export class Reader {
    * go on there, until the owner goes elsewhere.
    */
   private coming: readonly number[] = [];
+  /** The pages as they are in the file, while they lie over the score. */
+  private whole: Whole | null = null;
   private colour: Colour = 'red';
   /** The owner put the pencil's buttons away: a line does not bring them back. */
   private quiet = false;
@@ -147,8 +154,8 @@ export class Reader {
   /** Called when it is on the page and has a size. */
   start(): void {
     const { root, stage } = this;
-    const { place } = this.piece;
-    stage.lay(this.piece.parts, null, place === null ? 0 : barNear(this.score, place));
+    const { place, parts } = this.piece;
+    stage.lay(parts, null, place === null ? 0 : barNear(this.score, place), isPast(this.piece.opened));
     this.endings.push(
       listen(stage.root, {
         turn: (by) => this.turn(by),
@@ -167,16 +174,27 @@ export class Reader {
     );
     const size = new ResizeObserver(() => {
       const { clientWidth, clientHeight } = stage.root;
-      if (clientWidth !== width || clientHeight !== height) stage.resize();
+      if (clientWidth !== width || clientHeight !== height) {
+        // The bar a panel hangs on lies elsewhere then; a panel over a button goes with it.
+        if (root.querySelector('.spot') !== null) closePanel();
+        stage.resize();
+        this.whole?.show();
+      }
       width = clientWidth;
       height = clientHeight;
     });
     let width = stage.root.clientWidth;
     let height = stage.root.clientHeight;
     size.observe(stage.root);
+    let away = Date.now();
     const left = (): void => {
-      if (document.visibilityState !== 'hidden') this.since = performance.now();
-      else {
+      if (document.visibilityState !== 'hidden') {
+        this.since = performance.now();
+        // The iPad was locked with the piece open, and is taken up again on another day.
+        if (this.mode === 'play' && this.coming.length === 0 && isPast(away))
+          stage.lay(this.piece.parts, null, stage.bar, true);
+      } else {
+        away = Date.now();
         this.settle();
         // Behind a locked screen the clicks would go on, and count rounds that nobody plays.
         if (this.beat.walking) this.halt();
@@ -227,16 +245,27 @@ export class Reader {
   private turned(): void {
     this.settle();
     this.seen = this.stage.bars;
-    if (this.mode === 'play') this.save({ place: spotOf(this.score, this.stage.bar), opened: Date.now() });
-    if (this.shown === 'pen') this.hideFoot();
+    if (this.mode === 'play') this.remember();
+    this.keepClear();
+    // Under a passage nothing turns but the iPad, and there they stay.
+    if (this.shown === 'pen' && this.mode === 'play') this.hideFoot();
     const done = this.line.firstElementChild;
     if (done instanceof HTMLElement)
       done.style.width = `${String((100 * (this.stage.pane + 1)) / Math.max(1, this.stage.panes))}%`;
   }
 
+  /** This is where the piece opens again. */
+  private remember(): void {
+    this.save({ place: spotOf(this.score, this.stage.bar), opened: Date.now() });
+  }
+
   // ---- Turning ----------------------------------------------------------------------------------------------------
 
   private turn(by: 1 | -1): void {
+    if (this.whole !== null) {
+      this.whole.turn(by);
+      return;
+    }
     if (this.mode === 'passage') {
       // A pedal beside a passage starts and stops it.
       this.toggleWalk();
@@ -293,10 +322,15 @@ export class Reader {
     this.foot.replaceChildren(...children);
     this.foot.dataset['kind'] = kind;
     this.root.dataset['foot'] = 'shown';
-    // Over the music that is not being played; those of the pencil go where the hand is not (makeRoom).
-    const over = (kind === 'walk' || kind === 'hint') && this.stage.low;
-    if (kind !== 'pen' && kind !== 'choose') this.foot.dataset['at'] = over ? 'top' : 'bottom';
+    // Those of the pencil go where the hand is not (makeRoom).
+    if (kind !== 'pen' && kind !== 'choose') this.foot.dataset['at'] = 'bottom';
+    this.keepClear();
     if (kind !== 'pen') this.pen.tool = this.colour;
+  }
+
+  /** The buttons of a walk lie over the music that is not being played, also when the iPad was turned meanwhile. */
+  private keepClear(): void {
+    if (this.shown === 'walk' || this.shown === 'hint') this.foot.dataset['at'] = this.stage.low ? 'top' : 'bottom';
   }
 
   /** The buttons of what is going on. */
@@ -330,16 +364,11 @@ export class Reader {
   }
 
   private where(): string {
-    const { bars } = this.stage;
-    const total = this.score.bars.length;
-    if (!this.score.read) return `第 ${String((bars[0] ?? 0) + 1)} 半页，共 ${String(total)} 半页`;
-    return `${this.named(bars[0] ?? 0, bars.at(-1) ?? 0)}，共 ${String(this.numberOf(total - 1))} 小节`;
+    return placeOf(this.score, this.piece, this.stage.bars);
   }
 
-  /** Bars by the numbers the print gives them. */
   private named(from: number, to = from): string {
-    const [low, high] = [this.numberOf(from), this.numberOf(to)];
-    return low === high ? `第 ${String(low)} 小节` : `第 ${String(low)}–${String(high)} 小节`;
+    return named(this.score, this.piece, from, to);
   }
 
   private numberOf(bar: number): number {
@@ -368,7 +397,7 @@ export class Reader {
       el(
         'p',
         { class: 'hint' },
-        '拆开的行只在小节线断开，每行前面都带谱号和调号。再拆也不会更大的地方，就不多拆。两根手指捏合也能改。',
+        '拆开的行只在小节线断开，每行前面都补上谱号和调号。颜色淡的是原谱这一行开头的，到这里可能已经变了。再拆也不会更大的地方，就不多拆。两根手指捏合也能改。',
       ),
     ]);
   }
@@ -393,20 +422,51 @@ export class Reader {
   }
 
   private showMap(anchor: HTMLElement): void {
+    const missing = leftOut(this.score, this.piece);
     const minutes = Math.round(practiceOf(this.piece).bars.reduce((sum, seconds) => sum + seconds, 0) / 60);
     panelAt(anchor, '曲子地图', [
       el(
         'p',
         { class: 'hint' },
-        minutes === 0 ? '一格是一小节，练得越久颜色越深。' : `一共练了 ${String(minutes)} 分钟，颜色越深练得越久。`,
+        minutes === 0
+          ? `一格是${this.score.read ? '一小节' : '半页'}，练得越久颜色越深。`
+          : `一共练了 ${String(minutes)} 分钟，颜色越深练得越久。`,
       ),
       pieceMap(this.piece, this.score, this.stage.bars, (bar) => {
         closePanel();
         this.stage.reach(bar);
       }),
+      missing === '' ? null : el('p', { class: 'hint' }, `${missing}，在整页里能看到。`),
+      button(
+        '看原来的整页',
+        () => {
+          closePanel();
+          this.showWhole();
+        },
+        { class: 'pc-btn wide' },
+      ),
     ]);
     // In a long piece the bars on the screen are far down the map.
     document.querySelector('.map-bar[data-here]')?.scrollIntoView({ block: 'center' });
+  }
+
+  private showWhole(): void {
+    const { score, stage } = this;
+    const at = score.systems[score.bars[stage.bar]?.system ?? 0]?.page ?? 0;
+    const whole = new Whole(
+      this.strips,
+      score.pages.map(({ ratio }) => ratio),
+      at,
+      () => {
+        whole.root.remove();
+        this.whole = null;
+        this.root.focus({ preventScroll: true });
+      },
+    );
+    this.whole = whole;
+    this.root.append(whole.root);
+    whole.root.focus({ preventScroll: true });
+    whole.show();
   }
 
   // ---- The beat ---------------------------------------------------------------------------------------------------
@@ -481,19 +541,21 @@ export class Reader {
       (value) => this.save({ repeats: value }),
     );
     const here = this.stage.bar;
+    const [first] = movementOf(this.score, here);
     panelAt(anchor, '跟着走', [
       ...this.beatSettings(),
       repeating(this.score) ? setting('反复', repeats) : null,
       el('p', { class: 'hint' }, this.walkHint()),
       start('从这里开始', here, 'primary'),
-      here > 0 ? start('从头开始', 0) : null,
+      here > first ? start(first > 0 ? '从这一首的开头开始' : '从头开始', first) : null,
     ]);
   }
 
   private walkHint(): string {
     const walk = '先数一小节再开始，到地方自己换页，翻页就停下。';
-    if (hasUpbeat(this.score, this.piece)) return `${walk}弱起在数拍的末尾弹，后面每小节都按满拍走。`;
-    const upbeat = this.numberOf(0) === 1 ? '开头是弱起的话，按住第一小节，把小节号改成 0。' : '';
+    if (hasUpbeat(this.score, this.piece, this.stage.bar)) return `${walk}弱起在数拍的末尾弹，后面每小节都按满拍走。`;
+    const [first] = movementOf(this.score, this.stage.bar);
+    const upbeat = first === 0 && this.numberOf(0) === 1 ? '开头是弱起的话，按住第一小节，把小节号改成 0。' : '';
     return `${walk}每小节都按满拍走。${upbeat}`;
   }
 
@@ -501,7 +563,8 @@ export class Reader {
   private walk(order: readonly number[]): void {
     this.pass(order);
     // The eyes begin where the hands do, while it still counts.
-    if (order[0] === 1 && hasUpbeat(this.score, this.piece)) this.stage.light([0]);
+    const upbeat = (order[0] ?? 0) - 1;
+    if (upbeat >= 0 && this.numberOf(upbeat) === 0) this.stage.light([upbeat]);
     this.beat.start({
       order,
       loops: false,
@@ -509,8 +572,9 @@ export class Reader {
       onRound: () => undefined,
       onEnd: () => {
         this.leaveWalk();
-        // Begun again from here, it begins with the last half and not with its last bar.
-        this.stage.reach(this.stage.bars[0] ?? 0);
+        // Begun again from here, it begins with the last half and not with its last bar, nor with a piece that ends there.
+        const [first] = movementOf(this.score, order.at(-1) ?? 0);
+        this.stage.reach(Math.max(first, this.stage.bars[0] ?? 0));
         // Whoever is writing goes on writing.
         if (this.shown !== 'pen') this.showMain();
       },
@@ -634,8 +698,8 @@ export class Reader {
   }
 
   private stretch(passage: Passage): Stretch {
-    const { score } = this;
-    return { passage, from: barNear(score, passage.from), to: barNear(score, passage.to) };
+    const [from, to] = barsOf(this.score, passage);
+    return { passage, from, to };
   }
 
   /** Waits for a finger to run over the bars, or to touch the first and then the last, perhaps some pages on. */
@@ -694,17 +758,21 @@ export class Reader {
     const bar = this.stage.barUnder(x, y);
     if (bar === null) return;
     this.stage.light([bar]);
-    const { counted } = this.score;
+    const { counted, begins } = this.score;
     const before = counted[bar] ?? bar;
-    const number = stepper('小节号', this.numberOf(bar), { least: before, most: before + 500, step: 1 }, (shown) =>
+    // No piece begins below 0.
+    const least = before + Math.max(0, -(counted[0] ?? 0));
+    const number = stepper('小节号', this.numberOf(bar), { least, most: before + 500, step: 1 }, (shown) =>
       this.save({ first: shown - before }),
     );
+    // Moved are the bars up to where the print begins to count again; from there on they have its own numbers.
+    const movable = bar < (begins[1] ?? Infinity);
     const spot = el('span', { class: 'spot', 'aria-hidden': 'true' });
     spot.style.left = `${String(x)}px`;
     spot.style.top = `${String(y)}px`;
     this.root.append(spot);
     const lines = [
-      setting('这是谱上第几小节', number.root),
+      setting('这是谱上第几小节', movable ? number.root : el('span', { class: 'number' }, String(this.numberOf(bar)))),
       button(
         '从这里练一段',
         () => {
@@ -873,7 +941,7 @@ export class Reader {
     if (laid) {
       this.showHands(this.wholeHands);
       this.stage.lay(this.piece.parts, null, from);
-    }
+    } else this.remember();
     this.showMain();
   }
 

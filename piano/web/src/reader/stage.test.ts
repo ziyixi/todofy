@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SheetPage } from '../paper/read.ts';
-import { scoreOf } from '../score.ts';
+import { scoreOf, type Score } from '../score.ts';
 import { pageOf } from '../test/pieces.ts';
 import { Stage } from './stage.ts';
 import type { Strips } from './strips.ts';
@@ -69,6 +69,26 @@ describe('the two halves', () => {
     // What stands there already stays.
     stage.reach(18);
     expect(seen(stage)).toEqual(['(21)', 18]);
+  });
+
+  it('begin again when the piece is opened anew at its end, and only then', () => {
+    const anew = (bar: number): Stage => {
+      const stage = open(8);
+      stage.lay(1, null, bar, true);
+      return stage;
+    };
+    expect([seen(anew(22)), anew(22).bar]).toEqual([[0, '(3)'], 0]);
+    // Each page is a movement that counts from 1.
+    const pages = Array.from({ length: 4 }, () => ({ ...pageOf([0.2, 0.6]), numbers: [[], [4]] }));
+    const of = (score: Score, bar: number): number => {
+      const stage = new Stage(score, strips);
+      stage.lay(1, null, bar, true);
+      return stage.bar;
+    };
+    expect([22, 10, 7].map((bar) => of(scoreOf(pages), bar))).toEqual([18, 6, 7]);
+    // Where another one begins on the same half, that may be the one being learnt.
+    expect(of({ ...scoreOf(pages), begins: [0, 5] }, 3)).toBe(3);
+    expect([seen(anew(19)), anew(19).bar]).toEqual([[18, '(21)'], 19]);
   });
 
   it('show early where a repeat goes back to', () => {

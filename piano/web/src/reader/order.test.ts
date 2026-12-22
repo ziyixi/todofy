@@ -4,14 +4,14 @@ import { scoreOf, type Score } from '../score.ts';
 import { pageOf } from '../test/pieces.ts';
 import { hasUpbeat, repeating, walkOrder } from './order.ts';
 
-/** One line of bars, closed where told, with brackets over some of them, the next line beginning with a number. */
+/** One line of bars, closed where told, with brackets over some, the next line beginning with a number: then the first bar is short. */
 function lineOf(count: number, closed: readonly number[], under: readonly number[] = [], number?: number): Score {
   const page = pageOf([0.2, 0.6]);
   const [system, last] = page.systems;
   if (system === undefined || last === undefined) throw new Error('a page of two systems was made');
   const at = (k: number): number => 0.2 + k * 0.08;
   const cuts = Array.from({ length: count + 1 }, (_, k) => ({
-    x: at(k),
+    x: k === 0 && number !== undefined ? 0.23 : at(k),
     opens: false,
     closes: closed.includes(k - 1),
   }));
@@ -39,16 +39,26 @@ describe('the bars of a walk', () => {
 
   it('do not count the upbeat, neither at the beginning nor where a repeat goes back to it', () => {
     const score = lineOf(4, [2], [], 4);
-    expect(hasUpbeat(score, all)).toBe(true);
+    expect(hasUpbeat(score, all, 3)).toBe(true);
     expect(walkOrder(score, all, 0)).toEqual([1, 2, 1, 2, 3, 4, 5, 6]);
     expect(walkOrder(score, once, 2)).toEqual([2, 3, 4, 5, 6]);
   });
 
   it('begin with an upbeat when the owner calls the first bar 0, and with a whole bar when it is called anything else', () => {
     const counted = lineOf(4, []);
-    expect([1, 0, 41].map((first) => hasUpbeat(counted, { first }))).toEqual([false, true, false]);
+    expect([1, 0, 41].map((first) => hasUpbeat(counted, { first }, 0))).toEqual([false, true, false]);
     expect(walkOrder(counted, { ...all, first: 41 }, 0)).toEqual([0, 1, 2, 3, 4, 5, 6]);
     // The print seems to say 0, and the owner says 1.
-    expect(hasUpbeat(lineOf(4, [], [], 4), { first: 2 })).toBe(false);
+    expect(hasUpbeat(lineOf(4, [], [], 4), { first: 2 }, 0)).toBe(false);
+  });
+
+  it('end with the movement they are in, and go back no further than to its beginning', () => {
+    const score: Score = { ...lineOf(4, [3]), counted: [-1, 0, -1, 0, 1, 2, 3], begins: [0, 2] };
+    expect(walkOrder(score, all, 0)).toEqual([1]);
+    expect(walkOrder(score, all, 2)).toEqual([3, 3, 4, 5, 6]);
+    expect(walkOrder(score, once, 5)).toEqual([5, 6]);
+    // What the owner calls the first bar of the file says nothing about the second movement.
+    expect(walkOrder(score, { ...once, first: 2 }, 0)).toEqual([0, 1]);
+    expect(walkOrder(score, { ...once, first: 2 }, 2)).toEqual([3, 4, 5, 6]);
   });
 });

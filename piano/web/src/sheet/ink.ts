@@ -39,9 +39,9 @@ function parting(data: Uint8Array): number {
   return best.at;
 }
 
-/** Sums over rectangles from the top left corner, one row and column larger than the page. */
-function sums({ data, w, h }: Grey): Float64Array {
-  const total = new Float64Array((w + 1) * (h + 1));
+/** Sums over rectangles from the top left corner, one row and column larger than the page: 16 million points fit in. */
+function sums({ data, w, h }: Grey): Uint32Array {
+  const total = new Uint32Array((w + 1) * (h + 1));
   for (let y = 0; y < h; y++) {
     let row = 0;
     for (let x = 0; x < w; x++) {
@@ -52,30 +52,32 @@ function sums({ data, w, h }: Grey): Float64Array {
   return total;
 }
 
+/** The mean grey of the points around one, as far as `across` to its sides and `down` over and under it. */
+export function meansOf(grey: Grey): (x: number, y: number, across: number, down: number) => number {
+  const { w, h } = grey;
+  const total = sums(grey);
+  return (x, y, across, down) => {
+    const [left, right] = [Math.max(0, x - across), Math.min(w, x + across + 1)];
+    const [top, bottom] = [Math.max(0, y - down), Math.min(h, y + down + 1)];
+    const at = (column: number, row: number): number => total[row * (w + 1) + column] ?? 0;
+    const inside = at(right, bottom) - at(right, top) - at(left, bottom) + at(left, top);
+    return inside / ((right - left) * (bottom - top));
+  };
+}
+
 /** Ink is what is clearly darker than the paper around it, so a shaded scan keeps its thin lines. */
 export function inkOf(grey: Grey): Ink {
   const { data, w, h } = grey;
   const at = parting(data);
-  const total = sums(grey);
+  const mean = meansOf(grey);
   const reach = Math.max(12, Math.round(w / 45));
   const on = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) {
-    const top = Math.max(0, y - reach) * (w + 1);
-    const bottom = Math.min(h, y + reach + 1) * (w + 1);
-    const rows = (bottom - top) / (w + 1);
+  for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const value = data[y * w + x] ?? 255;
-      if (value > 235) continue;
-      const left = Math.max(0, x - reach);
-      const right = Math.min(w, x + reach + 1);
-      const inside =
-        (total[bottom + right] ?? 0) -
-        (total[top + right] ?? 0) -
-        (total[bottom + left] ?? 0) +
-        (total[top + left] ?? 0);
-      const mean = inside / ((right - left) * rows);
-      if (value < at * 0.6 || (value < mean * 0.86 && value < at + 60)) on[y * w + x] = 1;
+      if (value > 235 || value >= at + 60) continue;
+      // What is this dark is ink on any paper: most of it, so that few points need their neighbours looked at.
+      if (value < at * 0.6 || value < mean(x, y, reach, reach) * 0.86) on[y * w + x] = 1;
     }
-  }
   return { on, w, h };
 }

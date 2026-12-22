@@ -21,7 +21,8 @@ export interface Measure {
   readonly line: number;
 }
 
-const STRIPS = 40;
+/** A page is looked through in strips from top to bottom, side by side. */
+export const STRIPS = 40;
 
 export const lineAt = (staff: Staff, x: number, line: number): number => staff.y0 + staff.slope * x + line * staff.gap;
 export const topOf = (staff: Staff): number => lineAt(staff, (staff.left + staff.right) / 2, 0);
@@ -149,11 +150,13 @@ function likenessOf(strip: Strip, h: number, gap: number): Float32Array {
 
 interface Spot {
   readonly strip: number;
+  /** The middle of the strip. */
+  readonly x: number;
   readonly y: number;
   readonly like: number;
 }
 
-function spotsOf(strip: Strip, index: number, h: number, gap: number): Spot[] {
+function spotsOf(strip: Strip, place: Pick<Spot, 'strip' | 'x'>, h: number, gap: number): Spot[] {
   const like = likenessOf(strip, h, gap);
   const reach = Math.round(gap * 0.6);
   const spots: Spot[] = [];
@@ -165,7 +168,7 @@ function spotsOf(strip: Strip, index: number, h: number, gap: number): Spot[] {
       const there = like[y + k] ?? 0;
       top = there < here || k === 0 || (k > 0 && there === here);
     }
-    if (top) spots.push({ strip: index, y, like: here });
+    if (top) spots.push({ ...place, y, like: here });
   }
   return spots.sort((a, b) => b.like - a.like);
 }
@@ -203,6 +206,26 @@ function rowsOf(spots: readonly (readonly Spot[])[], gap: number): Spot[][] {
   );
 }
 
+/** What may be a staff, strip by strip from left to right. */
+export interface Trail {
+  readonly gap: number;
+  readonly spots: readonly Spot[];
+}
+
+/** Everything on a page that goes on like the five lines of a staff, of either size. */
+export function trailsOf(ink: Ink, { gaps, line }: Measure): Trail[] {
+  const { w, h } = ink;
+  const width = w / STRIPS;
+  const longest = Math.max(line + 2, Math.round(line * 1.9));
+  return gaps.flatMap((gap) => {
+    const spots = Array.from({ length: STRIPS }, (_, strip) => {
+      const [from, to] = [Math.floor(strip * width), Math.floor((strip + 1) * width)];
+      return spotsOf(stripOf(ink, from, to, longest), { strip, x: (strip + 0.5) * width }, h, gap);
+    });
+    return rowsOf(spots, gap).map((row): Trail => ({ gap, spots: row }));
+  });
+}
+
 interface Lines {
   /** The first line's height at the middle of the staff. */
   readonly y: number;
@@ -211,19 +234,19 @@ interface Lines {
 }
 
 /** Straight line through a row of spots. */
-function through(row: readonly Spot[], width: number, middle: number, gap: number): Lines {
+function through({ spots, gap }: Trail, middle: number): Lines {
   let sx = 0;
   let sy = 0;
   let sxx = 0;
   let sxy = 0;
-  for (const { strip, y } of row) {
-    const x = (strip + 0.5) * width - middle;
+  for (const spot of spots) {
+    const [x, y] = [spot.x - middle, spot.y];
     sx += x;
     sy += y;
     sxx += x * x;
     sxy += x * y;
   }
-  const n = row.length;
+  const n = spots.length;
   const across = n * sxx - sx * sx;
   const slope = across === 0 ? 0 : (n * sxy - sx * sy) / across;
   return { y: (sy - slope * sx) / n, gap, slope };
@@ -325,34 +348,27 @@ const share = (a: Staff, b: Staff): number => {
 };
 const beside = (a: Staff, b: Staff): boolean => Math.min(a.right, b.right) > Math.max(a.left, b.left);
 
-function stavesOfSize(ink: Ink, gap: number, line: number): Staff[] {
-  const { w, h } = ink;
+function staffOf(ink: Ink, trail: Trail): Staff | null {
+  const { w } = ink;
   const width = w / STRIPS;
-  const longest = Math.max(line + 2, Math.round(line * 1.9));
-  const spots = Array.from({ length: STRIPS }, (_, index) =>
-    spotsOf(stripOf(ink, Math.floor(index * width), Math.floor((index + 1) * width), longest), index, h, gap),
-  );
-  const staves: Staff[] = [];
-  for (const row of rowsOf(spots, gap)) {
-    const from = (row[0]?.strip ?? 0) * width;
-    const to = ((row.at(-1)?.strip ?? 0) + 1) * width;
-    const middle = (from + to) / 2;
-    const lines = settle(ink, through(row, width, middle, gap), from, to);
-    if (lines.sure < 0.55) continue;
-    const left = endOf(ink, lines, middle, Math.round(from + width / 2), -1);
-    const right = endOf(ink, lines, middle, Math.round(to - width / 2), 1);
-    if (right - left < w * 0.12) continue;
-    const { slope, sure } = lines;
-    const staff: Staff = { y0: lines.y - slope * middle, slope, gap: lines.gap, left, right, sure };
-    if (runsOn(ink, staff)) staves.push(staff);
-  }
-  return staves;
+  const from = (trail.spots[0]?.strip ?? 0) * width;
+  const to = ((trail.spots.at(-1)?.strip ?? 0) + 1) * width;
+  const middle = (from + to) / 2;
+  const lines = settle(ink, through(trail, middle), from, to);
+  if (lines.sure < 0.55) return null;
+  const left = endOf(ink, lines, middle, Math.round(from + width / 2), -1);
+  const right = endOf(ink, lines, middle, Math.round(to - width / 2), 1);
+  if (right - left < w * 0.12) return null;
+  const { slope, sure } = lines;
+  const staff: Staff = { y0: lines.y - slope * middle, slope, gap: lines.gap, left, right, sure };
+  return runsOn(ink, staff) ? staff : null;
 }
 
 /** Every staff of a page from the top down; where two answers lie on each other, the longer and surer one. */
-export function stavesOf(ink: Ink, { gaps, line }: Measure): Staff[] {
-  const found = gaps
-    .flatMap((gap) => stavesOfSize(ink, gap, line))
+export function stavesOf(ink: Ink, trails: readonly Trail[]): Staff[] {
+  const found = trails
+    .map((trail) => staffOf(ink, trail))
+    .filter((staff) => staff !== null)
     .sort((a, b) => b.sure * (b.right - b.left) - a.sure * (a.right - a.left));
   const kept: Staff[] = [];
   for (const staff of found)

@@ -56,6 +56,8 @@ export interface Piece {
   /** Its pages as this device read them, and with which reading; none until its files are here. */
   readonly pages: readonly SheetPage[];
   readonly reading: number;
+  /** The pages read so far of a reading that has not come to its end, and which reading that is. */
+  readonly begun?: { readonly pages: readonly SheetPage[]; readonly reading: number };
   /** Its first system as a small picture. */
   readonly cover: string;
   /** Rows a system is parted into on this device. */
