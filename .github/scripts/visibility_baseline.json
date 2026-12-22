@@ -15,7 +15,7 @@
     "packages/backup-kit": 5,
     "packages/edge-auth": 5,
     "packages/go-access": 2,
-    "packages/go-jobkit": 2,
+    "packages/go-jobkit": 3,
     "packages/go-service": 2,
     "packages/model-router-client": 12,
     "packages/notify-kit": 4,
