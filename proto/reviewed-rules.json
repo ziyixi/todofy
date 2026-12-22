@@ -122,6 +122,16 @@
       "after": 256,
       "since": "2026-12-14",
       "reason": "A private app's fix scope comes from the split the private catalogue carries, up to 256 paths; public splits stay at 128. Home (the producer) and Personal MCP (the reader) release from the same commit, and only a private item's scope can pass 128."
+    },
+    {
+      "message": "fleet.telemetry.v1.WorkloadInventory",
+      "field": "jobs",
+      "number": 3,
+      "rule": "max_items",
+      "before": 24,
+      "after": 32,
+      "since": "2026-12-22",
+      "reason": "Flux deliveries join the CronJobs in this list. Fleet reads up to 32 rows before the observer sends more than 24: the rows of today are 23, so an older Fleet accepts every report of the newer observer."
     }
   ]
 }
