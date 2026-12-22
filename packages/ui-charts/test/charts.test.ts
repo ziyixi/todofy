@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   bars,
+  binTotals,
   columns,
   cutAt,
+  dayBins,
+  dayGroups,
   flow,
   heat,
   history,
+  hourBins,
   matrix,
   mountChart,
   rangeChoices,
@@ -19,6 +23,7 @@ import {
   systemMap,
   textWidth,
   timeline,
+  tookWords,
   type Drawing,
 } from '../src/index.ts';
 import { GROUP_GAP } from '../src/grid.ts';
@@ -894,5 +899,79 @@ describe('the time that is read', () => {
       value: '2026-12-01_2026-12-07',
       name: '12/1 – 12/7',
     });
+  });
+});
+
+describe('records by day', () => {
+  const at = (day: number, hour = 0, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
+  const series = [{ name: '送到', colour: 1 }, { name: '没送到' }] as const;
+
+  it('gives every day from the first record to today, the ones left out as none', () => {
+    const days = [
+      { day: '2026-12-02', values: [3, 1] },
+      { day: '2026-12-04', values: [2, 0] },
+    ];
+    expect(dayBins({ start: at(2, 15), now: at(5, 9), days, series })).toEqual({
+      at: [at(2), at(3), at(4), at(5)],
+      to: at(6),
+      series: [
+        { name: '送到', colour: 1, values: [3, 0, 2, 0] },
+        { name: '没送到', values: [1, 0, 0, 0] },
+      ],
+    });
+    expect(dayBins({ start: null, now: at(5, 9), days: [], series }).at).toEqual([at(5)]);
+  });
+
+  it('adds up a stretch of whole days, and says nothing of one that cuts a day', () => {
+    const days = [
+      { day: '2026-12-02', values: [3, 1] },
+      { day: '2026-12-04', values: [2, 0] },
+    ];
+    const bins = dayBins({ start: at(2, 15), now: at(5, 9), days, series });
+    expect(binTotals(bins, null)).toEqual([5, 1]);
+    expect(binTotals(bins, [at(3), at(9)])).toEqual([2, 0]);
+    expect(binTotals(bins, [at(1), at(3)])).toEqual([3, 1]);
+    expect(binTotals(bins, [at(4, 6), at(5)])).toBeNull();
+  });
+
+  it('counts the hours of a short stretch from its records', () => {
+    const {
+      at: hours,
+      to,
+      series: counted,
+    } = hourBins([at(5), at(6)], series, [
+      [at(5, 8, 10), 0],
+      [at(5, 8, 50), 0],
+      [at(5, 23, 59), 1],
+      [at(6, 0), 0],
+    ]);
+    expect([hours.length, hours[8], to]).toEqual([24, at(5, 8), at(6)]);
+    expect(counted.map(({ values }) => [values[8], values[23]])).toEqual([
+      [2, 0],
+      [0, 1],
+    ]);
+  });
+
+  it('puts records under their day in the order they come', () => {
+    const groups = dayGroups(
+      [at(5, 9, 5), at(5, 8), at(4, 22)],
+      (ms) => ms,
+      (ms, time) => ({ id: String(ms), time, name: '一封' }),
+      (records) => `${records.length} 封`,
+    );
+    expect(groups.map(({ title, note, rows }) => [title, note, rows.map(({ time }) => time)])).toEqual([
+      ['12/5 周六', '2 封', ['09:05', '08:00']],
+      ['12/4 周五', '1 封', ['22:00']],
+    ]);
+  });
+
+  it.each([
+    [430, '0.4 秒'],
+    [12_400, '12 秒'],
+    [59_700, '1 分'],
+    [3 * 3_600_000, '3 小时'],
+    [60 * 3_600_000, '3 天'],
+  ])('says how long %d ms is', (ms, words) => {
+    expect(tookWords(ms)).toBe(words);
   });
 });

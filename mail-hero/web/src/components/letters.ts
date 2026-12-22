@@ -1,7 +1,6 @@
 import { MessageNote_Tier, type Message, type MessageNote } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
 import type { AnnotateMessagesResponse } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import type { Colour } from '@ziyixi/ui-charts';
-import { timeOf } from '../api/client';
 import { messageSender } from './messageDisplay';
 
 /** What the 来信 page says about a page of letters, as plain values. */
@@ -77,11 +76,4 @@ export function shortWhen(iso: string | null, now: number): string {
   if (at.getTime() >= today) return clock;
   if (at.getTime() >= new Date(today).setDate(new Date(today).getDate() - 1)) return `昨天 ${clock}`;
   return `${at.getMonth() + 1}/${at.getDate()} ${clock}`;
-}
-
-/** How many of the newest letters came today; `more` says that older ones exist, so a page full of today is 100+. */
-export function lettersToday(messages: readonly Message[], more: boolean, now: number): string {
-  const today = midnight(now);
-  const count = messages.filter((message) => Date.parse(timeOf(message.receiveTime) ?? '') >= today).length;
-  return more && count === messages.length ? `${count}+ 封` : `${count} 封`;
 }

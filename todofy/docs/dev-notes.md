@@ -80,7 +80,12 @@ User-facing Chinese labels live in the UI's label module. Source/event identitie
 
 Every D1 statement is a `Query` constant under `worker/src/core/sql/`, with the key/index it uses. `worker/test/schema-sql.test.ts` discovers these
 queries and checks their actual query plans. Keep active/due/attention predicates in the existing shared SQL rules,
-not slightly different copies in readers.
+not slightly different copies in readers. A page of events names its index (`INDEXED BY`): with a bound on both sides of
+the time SQLite would leave the state's index for the one by time.
+
+The 事件 page (`/events`) counts the browser's days with `SummarizeMailEvents` and lists the chosen time with
+`ListMailEvents`. What needs the owner is one of its choices (`?state=attention`); a state is offered only while the
+chosen time has such mail, so the task states of older rows do not show.
 
 A state transition is one `(state,version)` compare-and-set plus its transition/summary/owner-action effects in the
 same batch. Dependent statements are guarded by the preceding `changes() = 1`; a lost transition writes no

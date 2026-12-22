@@ -330,43 +330,6 @@ main > .notice {
   color: var(--muted);
 }
 
-.chip {
-  flex: none;
-  min-height: 34px;
-  padding: 0 var(--space-3);
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--text-s);
-  cursor: pointer;
-}
-
-.chip[aria-pressed='true'] {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.filter-row {
-  display: flex;
-  gap: var(--space-2);
-  overflow-x: auto;
-  margin: 0 calc(var(--space-3) * -1) var(--space-3);
-  padding: 0 var(--space-3) var(--space-1);
-  scrollbar-width: none;
-}
-
-@media (min-width: 768px) {
-  .filter-row {
-    flex-wrap: wrap;
-    margin: 0 0 var(--space-3);
-    padding: 0;
-  }
-}
-
 .action-row {
   display: flex;
   flex-wrap: wrap;
@@ -491,95 +454,21 @@ pre.pre {
   gap: var(--space-1);
 }
 
-/* Event cards */
+/* 事件: a phone has room for two or three of the choices side by side. */
 
-.event-list,
-.row-list,
+.event-choice > .pc-seg {
+  flex-wrap: wrap;
+  margin-bottom: var(--space-3);
+}
+
+/* Lists without marks */
+
 .menu-list,
 .check-list,
 .count-grid {
   list-style: none;
   margin: 0;
   padding: 0;
-}
-
-.event-list,
-.row-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.event-card,
-.row-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: inherit;
-  text-decoration: none;
-}
-
-.event-card {
-  transition:
-    border-color 120ms ease,
-    transform 120ms ease;
-}
-
-.event-card:hover {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-}
-
-.event-card:active {
-  transform: scale(0.995);
-}
-
-.event-card-top,
-.row-card-top {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.event-id {
-  font-size: var(--text-m);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.event-card-chevron {
-  margin-left: auto;
-  color: var(--muted);
-}
-
-.event-card-error {
-  display: flex;
-  flex-direction: column;
-  font-size: var(--text-s);
-}
-
-.event-card-error .muted {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.event-card-meta {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: var(--space-3);
-  row-gap: 0;
-  font-size: var(--text-s);
-}
-
-.list-more {
-  display: flex;
-  justify-content: center;
-  margin-top: var(--space-3);
 }
 
 /* Detail layout */

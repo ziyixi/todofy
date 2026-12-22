@@ -1,19 +1,18 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { MailEvent_State } from '@ziyixi/proto/todofy/ui/v1/mail_event_pb';
 import { useRef } from 'react';
 import { todofy } from './client';
-import { iso, mailEventName, type EventState, type MailEvent } from './types';
+import { iso, mailEventName, type MailEvent } from './types';
 
 /** The service status is an aggregate: every screen shares one cached copy refreshed every five minutes. */
 export const OVERVIEW_INTERVAL_MS = 5 * 60 * 1000;
-const PAGE_SIZE = 50;
-
-export type EventView = 'recent' | 'attention';
+const PAGE_SIZE = 100;
 
 export const keys = {
   overview: ['overview'] as const,
   events: ['events'] as const,
-  eventList: (view: EventView, state: EventState | null) => ['events', view, state] as const,
+  eventList: (filter: string) => ['events', 'list', filter] as const,
+  eventDays: (timeZone: string) => ['events', 'days', timeZone] as const,
   event: (id: string) => ['event', id] as const,
   legacyText: (name: string) => ['legacy-text', name] as const,
   reports: ['reports'] as const,
@@ -31,27 +30,24 @@ export function useOverview() {
   });
 }
 
-/**
- * ListMailEventsRequest.filter (AIP-160, one restriction): the attention list, one state (its IDL name, upper case),
- * or every event.
- */
-export function eventFilter(view: EventView, state: EventState | null): string {
-  if (view === 'attention') return 'attention = true';
-  return state === null ? '' : `state = ${state.toUpperCase()}`;
-}
-
-/** Recent events (newest first, optionally of one state) or the attention list (oldest first), a page at a time. */
-export function useEventList(view: EventView, state: EventState | null = null) {
+/** The events a filter matches (lib/events.ts), a page at a time; the last ones stay while the next filter is read. */
+export function useEventList(filter: string) {
   return useInfiniteQuery({
-    queryKey: keys.eventList(view, state),
-    queryFn: ({ pageParam }) =>
-      todofy.listMailEvents({
-        pageSize: PAGE_SIZE,
-        pageToken: pageParam,
-        filter: eventFilter(view, state),
-      }),
+    queryKey: keys.eventList(filter),
+    queryFn: ({ pageParam }) => todofy.listMailEvents({ pageSize: PAGE_SIZE, pageToken: pageParam, filter }),
     initialPageParam: '',
     getNextPageParam: (page) => page.nextPageToken || undefined,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** How many events each of the browser's days received, by how they stand now. */
+export function useEventDays() {
+  const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  return useQuery({
+    queryKey: keys.eventDays(timeZone),
+    queryFn: () => todofy.summarizeMailEvents({ timeZone }),
+    staleTime: 60_000,
   });
 }
 

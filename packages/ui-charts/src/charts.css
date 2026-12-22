@@ -290,6 +290,11 @@ svg[data-zoomed] {
   font-variant-numeric: tabular-nums;
 }
 
+/* Over the chart whose legend stands in the panel's head. */
+.pc-days-range {
+  margin-bottom: 10px;
+}
+
 /* ---- Records, one line each -------------------------------------------------------------------------------------- */
 
 /* One grid for all the days, so that every column stands under itself. */
@@ -390,6 +395,12 @@ svg[data-zoomed] {
   font: inherit;
   text-align: start;
   text-decoration: none;
+}
+
+.pc-records-more {
+  margin: 0;
+  padding-top: 12px;
+  text-align: center;
 }
 
 a.pc-record,

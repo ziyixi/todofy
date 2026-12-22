@@ -38,7 +38,7 @@ describe('event detail', () => {
     const link = await screen.findByRole('link', { name: /6X7rM8997g3RQmvh/ });
     expect(link).toHaveAttribute('href', '/task/6X7rM8997g3RQmvh');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(screen.queryByRole('region', { name: '需要你处理' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '可以做的' })).not.toBeInTheDocument();
   });
 
   it('loads the imported legacy text only on request', async () => {
@@ -72,7 +72,7 @@ describe('event detail', () => {
     expect(status).toHaveTextContent('金丝雀事件');
     expect(status).toHaveTextContent('不会创建任务');
     expect(status).toHaveTextContent('金丝雀（合成检查）');
-    expect(screen.queryByRole('region', { name: '需要你处理' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '可以做的' })).not.toBeInTheDocument();
   });
 
   it('shows the reason and request ID for a missing event', async () => {
@@ -246,7 +246,7 @@ describe('reconcile dialogs', () => {
     expect(alert).toHaveTextContent('req-409');
     expect(alert).toHaveTextContent('事件在你查看后已被更新');
     // The page already shows the event the error carried: no action is offered any more.
-    await waitFor(() => expect(screen.queryByRole('region', { name: '需要你处理' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('region', { name: '可以做的' })).not.toBeInTheDocument());
     await user.click(within(dialog).getByRole('button', { name: '刷新事件' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await waitFor(() => expect(calls.filter((call) => call.path === `/api/v1/mailEvents/${EVENT_ID}`)).toHaveLength(2));

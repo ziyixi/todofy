@@ -255,7 +255,6 @@ export default function EndpointsPage() {
   return (
     <>
       <PageHead
-        eyebrow="WEBHOOK · 交付目标"
         title="Webhook 目标"
         description="邮件会按保存时选定的目标版本发送。编辑 URL 不会悄悄改送历史事件。"
         action={
@@ -407,7 +406,6 @@ function EndpointDetail({
             <Webhook size={23} />
           </div>
           <div>
-            <span className="eyebrow">WEBHOOK ENDPOINT</span>
             <h2>{endpoint.displayName}</h2>
             <p>{endpoint.uri}</p>
           </div>
