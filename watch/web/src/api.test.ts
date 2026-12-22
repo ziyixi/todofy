@@ -14,7 +14,7 @@ function status(httpStatus: number, code: Code, reason: string): Response {
 
 describe('the transport', () => {
   it('sends same-origin requests that never follow a redirect, with the CSRF token on mutations only', async () => {
-    const fetch = vi.fn((url: string, init: RequestInit) => {
+    const fetch = vi.fn((_url: string, init: RequestInit) => {
       expect(init).toMatchObject({ credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
       return Promise.resolve(Response.json(init.method === 'GET' ? { watches: [] } : {}));
     });
