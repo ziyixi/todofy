@@ -16,7 +16,7 @@ worker_code(
     deps = ["//tools/backup-contract:types"],
     npm = ["@cloudflare/puppeteer"],
     types_npm = ["smol-toml"],
-    web_limits = True,
+    web_types = True,
     wrangler = wrangler.wrangler_binary,
 )
 

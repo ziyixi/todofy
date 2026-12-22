@@ -1,121 +1,54 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_run_binary")
-load("//tools/bazel:cloudflare.bzl", "worker_artifact")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:worker.bzl", "worker_app")
 
-package(default_visibility = ["//visibility:private"])
-
-filegroup(
-    name = "release",
-    srcs = [
-        ":dashboard",
-        "//.github/actions:release-dashboard/action.yml",
+worker_app(
+    checks = ["//dashboard/web:check"],
+    operations_test = "//dashboard/worker/test:home-operations.test.ts",
+    release = [
         "//.github/actions:private-catalog/action.yml",
         "//.github/actions:private-checkout/action.yml",
         "//.github/scripts:private_catalog.py",
         "//.github/scripts:private_source.py",
-        "//dashboard/deploy:source_deploy_vars_mjs",
     ],
-    tags = [
-        "artifact://dashboard:dashboard",
-        "recipe-user:worker",
-        "release:worker:dashboard",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-js_library(
-    name = "config",
-    srcs = [
-        "app.toml",
-        "wrangler.toml",
-        "//dashboard/migrations:all",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-# The test app.toml names as `operations_test`, read by the catalog's own check (tools/service-catalog).
-filegroup(
-    name = "operations_test",
-    srcs = ["//dashboard/worker/test:home-operations.test.ts"],
-    visibility = ["//tools/service-catalog:__subpackages__"],
-)
-
-test_suite(
-    name = "check",
-    tests = [
-        "//dashboard/deploy:check",
-        "//dashboard/web:check",
-        "//dashboard/worker:check",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-worker_artifact(
-    name = "dashboard",
-    srcs = [
-        ":config",
-        "//dashboard/web:bundle",
-        "//dashboard/worker:application_sources",
-        "//dashboard/worker:backup_copy_types_link",
-        "//dashboard/worker:backup_kit_types_link",
-        "//dashboard/worker:edge_auth_types_link",
-        "//dashboard/worker:ops_kit_types_link",
-        "//dashboard/worker:ui_shell_types_link",
-        "//dashboard/worker:proto_types_link",
-        "//dashboard/worker/src:lib",
-    ],
-    bundle_visibility = ["//dashboard:__subpackages__"],
-    tool = "//dashboard/worker:wrangler",
     tools = [
         ":ops_policy_cli",
         ":private_catalog_cli",
     ],
-    visibility = ["//visibility:public"],
     web = "//dashboard/web:bundle",
 )
 
-# The generated private catalogue is checked with Home's own parser and plain Node before release.
-js_run_binary(
-    name = "private_catalog_cli",
+# What the release job checks before it publishes, each a program with Home's own parser that runs on plain Node: the
+# generated private catalogue, and the compiled ops policy. Neither prints a value.
+[
+    js_run_binary(
+        name = program.replace("-", "_") + "_cli",
+        srcs = [
+            "//dashboard/deploy:source_" + program.replace("-", "_") + "_mjs",
+            "//dashboard/worker:package_links",
+            "//dashboard/worker/src:lib",
+            "//tools/cloud-config/secrets:home",
+        ],
+        outs = ["tools/" + program + ".mjs"],
+        args = [
+            "deploy/" + program + ".mjs",
+            "tools/" + program + ".mjs",
+        ],
+        chdir = package_name(),
+        tool = "//dashboard/worker:bundle_node",
+        visibility = ["//dashboard:__subpackages__"],
+    )
+    for program in [
+        "ops-policy",
+        "private-catalog",
+    ]
+]
+
+# The documents that tests hold the code to.
+js_library(
+    name = "docs",
     srcs = [
-        "//dashboard/deploy:source_private_catalog_mjs",
-        "//dashboard/worker:proto_types_link",
-        "//dashboard/worker/src:lib",
-        "//tools/cloud-config/secrets:home",
+        "docs/design.md",
+        "docs/limits.md",
     ],
-    outs = ["tools/private-catalog.mjs"],
-    args = [
-        "deploy/private-catalog.mjs",
-        "tools/private-catalog.mjs",
-    ],
-    chdir = package_name(),
-    tool = "//dashboard/worker:bundle_node",
     visibility = ["//dashboard:__subpackages__"],
 )
-
-# The compiled ops policy is checked the same way: Home's own parser and registry, plain Node, no value printed.
-js_run_binary(
-    name = "ops_policy_cli",
-    srcs = [
-        "//dashboard/deploy:source_ops_policy_mjs",
-        "//dashboard/worker:proto_types_link",
-        "//dashboard/worker/src:lib",
-        "//tools/cloud-config/secrets:home",
-    ],
-    outs = ["tools/ops-policy.mjs"],
-    args = [
-        "deploy/ops-policy.mjs",
-        "tools/ops-policy.mjs",
-    ],
-    chdir = package_name(),
-    tool = "//dashboard/worker:bundle_node",
-    visibility = ["//dashboard:__subpackages__"],
-)
-
-source_audit_files(deps = [
-    "//dashboard/deploy:source_audit_files",
-    "//dashboard/docs:source_audit_files",
-    "//dashboard/migrations:source_audit_files",
-    "//dashboard/web:source_audit_files",
-    "//dashboard/worker:source_audit_files",
-])

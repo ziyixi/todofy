@@ -127,7 +127,7 @@ ts_source_library(
         "//fleet/web:node_modules/@ziyixi/ui-kit",
         "//fleet/web:node_modules/react",
         "//fleet/web:node_modules/react-dom",
-        "//fleet/worker/src:limits_web",
+        "//fleet/worker/src:web_types",
         "//proto/fleet/telemetry/v1:ts",
         "//proto/fleet/ui/v1:ts",
         "//proto/platform/runtime/v1:ts",
