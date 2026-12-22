@@ -88,7 +88,7 @@ bucket `tasks-backups` from its `TaskJobs` Alarm, and Todofy's weekly job backs 
 binds no other app and `TasksApi.exportBackup` is gone. Once the one-time Tasks Todofy import had copied the GTD days,
 the weekly reviews, the Mail categories and the routes, its workflow and generator were deleted and Todofy's
 `0015_drop_copied_stores.sql` dropped `gtd_daily`, `gtd_reviews`, `plan_categories` and `plan_settings`
-(`mail_reminders` stays while `tools/legacy_migration` loads into it). The gateway's refusals went, and Mail Hero's
+(`mail_reminders` stays with the days the one-time host import loaded). The gateway's refusals went, and Mail Hero's
 `0011_drop_alert_outbox.sql` dropped the alert outbox its Worker had stopped using in the release before.
 
 ## FlowDay retirement and the planning store drop, decided October 20

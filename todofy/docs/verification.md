@@ -19,7 +19,8 @@ Access, provider limits or the later natural schedules.
 The original local runs, rollout identities, measured values and then-pending checks remain in
 [the dated source](https://github.com/ziyixi/todofy/blob/288e5ef7c9e3df3761b45b0e436b86503bf38cba/todofy/docs/verification.md).
 Its Todoist-era paths, generator commands and September pending list are historical. Tasks now owns task data,
-Model Router owns provider calls, and this document does not authorize repeating the old data import.
+Model Router owns provider calls, and this document does not authorize repeating the old data import. Its tool
+(`todofy/tools/legacy_migration`) was removed on 2026-12-22 and is in Git history at `f08614a6`.
 
 ## Gemini email model order (2026-10-04/05; superseded by Model Router on 2026-10-27)
 

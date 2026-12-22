@@ -32,8 +32,6 @@ test_suite(
     tests = [
         "//todofy/tools:host_backup_restore_test",
         "//todofy/tools:host_smoke_webhook_test",
-        "//todofy/tools/legacy_migration:host_legacy_snapshot_test",
-        "//todofy/tools/legacy_migration:host_legacy_to_d1_test",
     ],
 )
 
