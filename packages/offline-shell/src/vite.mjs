@@ -56,7 +56,7 @@ function resolveCopy(root, { package: name, to, env, directories, leaveOut = [] 
 const UNASKED = [/^[_.]/, /\.map$/, /(?:^|\/)LICENSE[^/]*$/];
 
 /** What the service worker is told, from every file of the build and its digest. */
-export function buildOf(built, page, isLater) {
+export function buildOf(built, page, isLater, { pageKeeps = [], network = [] } = {}) {
   const paths = [...built.keys()]
     .filter((name) => name !== 'index.html' && !UNASKED.some((pattern) => pattern.test(name)))
     .sort();
@@ -71,6 +71,8 @@ export function buildOf(built, page, isLater) {
     marks,
     first: ['/', ...all.filter((path) => !isLater(path))],
     later: all.filter(isLater),
+    pageKeeps,
+    network,
   };
 }
 
@@ -78,7 +80,7 @@ export function buildOf(built, page, isLater) {
 const assetFileNames = ({ names }) =>
   extname(names[0] ?? '') === '.mjs' ? 'assets/[name]-[hash].js' : 'assets/[name]-[hash][extname]';
 
-export function offlineShell({ later = [], copies = [] } = {}) {
+export function offlineShell({ later = [], copies = [], pageKeeps = [], network = [] } = {}) {
   let resolved = [];
   let publicDir = '';
   return {
@@ -124,7 +126,8 @@ export function offlineShell({ later = [], copies = [] } = {}) {
         built.set('_worker', digest(workerScript(null)));
         const isLater = (path) => copied.has(path) || later.some((pattern) => pattern.test(path));
         const page = String(bundle['index.html']?.source ?? '');
-        this.emitFile({ type: 'asset', fileName: 'sw.js', source: workerScript(buildOf(built, page, isLater)) });
+        const build = buildOf(built, page, isLater, { pageKeeps, network });
+        this.emitFile({ type: 'asset', fileName: 'sw.js', source: workerScript(build) });
       },
     },
   };

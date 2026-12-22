@@ -11,6 +11,8 @@ const build = (version: string, later: readonly string[] = ['/fonts-1/a.pfb', '/
   marks: [`/assets/app-${version}.js`],
   first: ['/', `/assets/app-${version}.js`, '/icons/icon.svg'],
   later,
+  pageKeeps: ['/files/'],
+  network: ['/originals'],
 });
 
 let site: Site;
@@ -95,7 +97,15 @@ describe('a version installs', () => {
 describe('the network', () => {
   it('keeps what is not the page', async () => {
     const app = await running('1');
-    for (const path of ['/api', '/api/v1/notes', '/upload/x', '/files/x.pdf', '/cdn-cgi/access/logout', '/health']) {
+    for (const path of [
+      '/api',
+      '/api/v1/notes',
+      '/upload/x',
+      '/files',
+      '/originals/x',
+      '/cdn-cgi/access/logout',
+      '/health',
+    ]) {
       expect(await app.open(path), path).toBeNull();
       expect(await app.ask(path), path).toBeNull();
     }
@@ -118,6 +128,24 @@ describe('the network', () => {
     browser.caches.clear();
     expect(await app.open('/')).toBe(page('1'));
     expect(site.asked).toEqual(['/']);
+  });
+});
+
+describe('what the page keeps by itself', () => {
+  it('is answered from the cache of the page, else by the network, and never added to', async () => {
+    const app = await running('1');
+    site.files.set('/files/b-1/2/c0.json', { body: 'a chapter' });
+    expect(await app.ask('/files/b-1/2/c0.json')).toBe('a chapter');
+    site.reachable = false;
+    await expect(app.ask('/files/b-1/2/c0.json')).rejects.toThrow('no network');
+    const own = await browser.storage().open('books-b-1');
+    await own.put('/files/b-1/2/c0.json', new Response('a chapter, kept'));
+    expect(await app.ask('/files/b-1/2/c0.json')).toBe('a chapter, kept');
+    site.reachable = true;
+    const next = await waiting('2');
+    await next.activate();
+    site.reachable = false;
+    expect(await next.ask('/files/b-1/2/c0.json')).toBe('a chapter, kept');
   });
 });
 

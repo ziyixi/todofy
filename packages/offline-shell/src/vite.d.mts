@@ -20,6 +20,13 @@ export interface OfflineShellOptions {
    */
   readonly later?: readonly RegExp[];
   readonly copies?: readonly PackageFiles[];
+  /**
+   * Beginnings of paths, each with its last slash, whose files the page puts into caches of its own (`caches.open`):
+   * the worker answers them from there, else from the network. For files that never change under their path.
+   */
+  readonly pageKeeps?: readonly string[];
+  /** Paths of the service besides /api, /upload, /files and /health: an address that starts a download, say. */
+  readonly network?: readonly string[];
 }
 
 /** The plugin, for `plugins` in vite.config.ts. */
@@ -29,4 +36,9 @@ export function offlineShell(options?: OfflineShellOptions): { name: string };
 export function workerScript(build: Build | null): string;
 
 /** What the worker is told of a build: each file's name under dist with its digest, the page, and which are later. */
-export function buildOf(built: ReadonlyMap<string, string>, page: string, isLater: (path: string) => boolean): Build;
+export function buildOf(
+  built: ReadonlyMap<string, string>,
+  page: string,
+  isLater: (path: string) => boolean,
+  paths?: Partial<Pick<Build, 'pageKeeps' | 'network'>>,
+): Build;

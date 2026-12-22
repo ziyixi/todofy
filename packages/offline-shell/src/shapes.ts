@@ -13,6 +13,10 @@ export interface Build {
   readonly first: readonly string[];
   /** Big files that change their path when they change, kept the first time each is read. */
   readonly later: readonly string[];
+  /** Beginnings of paths whose files the page keeps by itself, in caches of its own. */
+  readonly pageKeeps: readonly string[];
+  /** Further paths of the service, which are never answered here. */
+  readonly network: readonly string[];
 }
 
 /**

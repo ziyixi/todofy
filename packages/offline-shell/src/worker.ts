@@ -7,6 +7,7 @@
  * - The page is answered from that cache at once, without asking the network. Only an address with `login` in its query
  *   goes to the network, where Cloudflare Access can renew the login.
  * - The later files go into one cache that outlives versions, the first time each is read or when the page asks.
+ * - What the page keeps by itself is answered from the page's own caches, else by the network; nothing is added to them.
  * - What NETWORK_ONLY names, anything but a GET and other origins are left alone: never answered here, never kept.
  */
 import type { Build, FetchEvent, MessageEventIn, ToWorker, WorkerScope } from './shapes.ts';
@@ -20,7 +21,7 @@ const LATER = `${PREFIX}later`;
 /** A version notes in its cache each window that shows its page, as this and the window's id. */
 const WINDOW = '/offline-shell/window/';
 /** The API, uploads and the owner's files; the login's and the service's own pages. */
-const NETWORK_ONLY = ['/api', '/upload', '/files', '/cdn-cgi', '/health'];
+const NETWORK_ONLY = ['/api', '/upload', '/files', '/cdn-cgi', '/health', ...BUILD.network];
 const LANES = 6;
 
 const first = new Set(BUILD.first);
@@ -133,6 +134,11 @@ async function laterFile(event: FetchEvent, path: string): Promise<Response> {
   return response;
 }
 
+/** A file that the page put into a cache of its own, if it did. */
+async function pageFile(request: Request, path: string): Promise<Response> {
+  return (await caches.match(path, { ignoreVary: true })) ?? fetch(request);
+}
+
 /** Keeps every later file. Each lane stops at its first failure: without a network, no other would come either. */
 async function keepLater(): Promise<boolean> {
   const cache = await caches.open(LATER);
@@ -159,6 +165,10 @@ function onFetch(event: FetchEvent): void {
   // A part of a file would need an answer cut to size.
   if (request.method !== 'GET' || request.headers.has('range')) return;
   if (url.origin !== self.location.origin) return;
+  if (BUILD.pageKeeps.some((beginning) => path.startsWith(beginning))) {
+    event.respondWith(pageFile(request, path));
+    return;
+  }
   if (NETWORK_ONLY.some((root) => path === root || path.startsWith(`${root}/`))) return;
   if (request.mode === 'navigate' && url.searchParams.has('login')) {
     event.waitUntil(shownIn(event.resultingClientId));
