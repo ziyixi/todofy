@@ -52,7 +52,6 @@ def _declared(macro: str, app: str, call: str) -> str:
     )
     for parameter, value in lists.items():
         body = re.sub(rf"(?<=[=+] ){parameter}\b", value.replace("\\", r"\\"), body)
-    body = body.replace('" + (worker_name or app)', f'{named[1] if named else app}"')
     return body.replace('" + app + "', app).replace('" + app', f'{app}"').replace("= app,", f'= "{app}",')
 
 

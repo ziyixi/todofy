@@ -337,7 +337,7 @@ class CompositeActions(unittest.TestCase):
         self.assertEqual(recipe[check]["if"], "steps.preflight.outputs.required == 'true'")
         # The archive stages its tools beside the compiled Worker (.compiled/tools/, tools/bazel/cloudflare.bzl).
         build = build_text("dashboard")
-        self.assertIn('":private_catalog_cli",', build.split("worker_artifact(", 1)[1].split("\n)\n", 1)[0])
+        self.assertIn('":private_catalog_cli",', build.split("worker_app(", 1)[1].split("\n)\n", 1)[0])
         self.assertIn('outs = ["tools/" + program + ".mjs"]', build)
         self.assertIn('"private-catalog",', build)
 
@@ -362,7 +362,7 @@ class CompositeActions(unittest.TestCase):
         self.assertEqual(recipe[policy]["env"], {"OPS_POLICY_FILE": "${{ runner.temp }}/ops-policy.json"})
         self.assertEqual(recipe[policy]["if"], "steps.preflight.outputs.required == 'true'")
         build = build_text("dashboard")
-        self.assertIn('":ops_policy_cli",', build.split("worker_artifact(", 1)[1].split("\n)\n", 1)[0])
+        self.assertIn('":ops_policy_cli",', build.split("worker_app(", 1)[1].split("\n)\n", 1)[0])
         self.assertIn('outs = ["tools/" + program + ".mjs"]', build)
         self.assertIn('"ops-policy",', build)
 
