@@ -76,7 +76,12 @@ describe('the merged list', () => {
     const first = row({ id: 'first', name: '第一', order: 1 }) as ShellApp;
     const tools = row({ id: 'tools', name: '工具', group: 'platform', order: 0 }) as ShellApp;
     const apps = shellApps([second, tools], [late, first]);
-    expect(apps.filter((app) => app.group === 'money').map((app) => app.id)).toEqual(['first', 'second', 'late']);
+    expect(apps.filter((app) => app.group === 'money').map((app) => app.id)).toEqual([
+      'first',
+      'money',
+      'second',
+      'late',
+    ]);
     expect(apps.filter((app) => app.group === 'platform')[0]?.id).toBe('tools');
     const groups = apps.map((app) => GROUPS.findIndex((group) => group.id === app.group));
     expect(groups).toEqual([...groups].sort((a, b) => a - b));
