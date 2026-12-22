@@ -386,7 +386,10 @@ export abstract class HomeTick extends HomeOverview {
         doc = { ...doc, ...(evidence ? { website_sync: evidence } : {}) };
       }
       this.putDoc(`status:${app}`, doc, now);
-      if (result.ok) observed[app] = result.value;
+      if (!result.ok) continue;
+      observed[app] = result.value;
+      // A change the app no longer shows was put back, there or by another operation: no longer one in effect.
+      this.queue.ledger.restored(app, result.value.modes, Date.parse(result.value.generated_at), now);
     }
     return observed;
   }

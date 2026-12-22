@@ -150,6 +150,7 @@ OPERATION_FIELDS = {
     "tier",
     "undo",
     "until_max_hours",
+    "effect_mode",
     "target",
     "per_utc_day",
     "via",
@@ -256,6 +257,11 @@ def operation(raw: object, app: str, entry: dict, field: str) -> dict:
     require((until is not None) == (op["undo"] == "expires"), f"{field} until_max_hours")
     if until is not None:
         bounded(until, 1, UNTIL_MAX_HOURS, f"{field} until_max_hours")
+    # The mode of the app's ops-v1 status that is true while the change holds: how Home sees that it was put back.
+    effect_mode = op.get("effect_mode")
+    if effect_mode is not None:
+        require(isinstance(effect_mode, str) and CODE.fullmatch(effect_mode) is not None, f"{field} effect_mode")
+        require(op["undo"] == "manual" and entry["status"]["type"] == "ops_v1", f"{field} effect_mode")
     target = op.get("target")
     if target is not None:
         require(isinstance(target, str) and CODE.fullmatch(target) is not None and target != "none", f"{field} target")
@@ -335,6 +341,7 @@ def operation(raw: object, app: str, entry: dict, field: str) -> dict:
         "tier": op["tier"],
         "undo": op["undo"],
         "until_max_hours": until,
+        "effect_mode": effect_mode,
         "target": target,
         "per_utc_day": per_day,
         "via": via,
@@ -1190,6 +1197,7 @@ def operations_region(catalog: Catalog) -> str:
         "tier",
         "undo",
         "until_max_hours",
+        "effect_mode",
         "target",
         "per_utc_day",
         "via",
