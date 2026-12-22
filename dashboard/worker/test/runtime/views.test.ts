@@ -683,6 +683,21 @@ describe('GetFlowsView, GetOpsView and the mutations', () => {
       period: 'monthly',
       limit: 10_000_000,
     });
+
+    // Switching back and forth the same day keeps answering: the request log holds no view.
+    let last = requestId;
+    for (const plan of ['free', 'paid', 'free'] as const) {
+      last = crypto.randomUUID();
+      const again = await h.post('/api/v1/cloudflareView:switchQuotaPlan', {
+        plan,
+        request_id: last,
+        proof: await h.prove({ kind: 'quota_plan', value: plan }),
+      });
+      expect(again.status, plan).toBe(200);
+      expect(((await again.json()) as CloudflareView).usage.plan).toBe(plan);
+    }
+    const repeated = await h.post('/api/v1/cloudflareView:switchQuotaPlan', { plan: 'free', request_id: last });
+    expect(((await repeated.json()) as CloudflareView).usage.plan).toBe('free');
   });
 });
 

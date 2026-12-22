@@ -457,7 +457,8 @@ export class HomeState extends HomeTick {
    * SwitchQuotaPlan: persists the active billing plan (`free` or `paid`) and optional renewal anchor day,
    * re-evaluates automatic guard & digest against the selected plan's allowances, and answers the updated CloudflareView.
    * Either plan changes what the guard sheds, so it takes the owner's passkey proof for exactly that plan (purpose
-   * `quota_plan`).
+   * `quota_plan`). The request log keeps only that the switch happened, never the view (some 30 KB: two would not fit
+   * the log's document); a repeated request answers the view as it is now.
    */
   switchQuotaPlan(
     plan: QuotaPlan,
@@ -472,7 +473,7 @@ export class HomeState extends HomeTick {
       const inputKey = JSON.stringify([plan, billingAnchorDay]);
       const replay = this.replay(requestId, 'switch_quota_plan', now, inputKey);
       if (replay === 'reused') return { ok: false, code: 'request_id_reused' };
-      if (replay !== null) return { ok: true, ...(replay as { body: string; etag: string }) };
+      if (replay !== null) return { ok: true, ...this.cloudflareAnswer(now) };
       const denied = await this.proofDenied(proof, { kind: 'quota_plan', value: plan }, now);
       if (denied !== null) return { ok: false, code: denied };
       const meta = this.doc<MetaDoc>('meta') ?? NO_META;
@@ -493,12 +494,16 @@ export class HomeState extends HomeTick {
       this.refreshForecast(now);
       this.runDigest(now, meta.last_tick_at);
       console.log(JSON.stringify({ event: 'quota_plan', plan, guard: guard.desired.level, guard_calls: guard.calls }));
-      const view = this.buildView('cloudflare', now, false) as CloudflareView;
-      const serialized = serializeView(view, null);
-      const answer = { body: serialized.body ?? JSON.stringify(view), etag: serialized.etag };
-      this.remember(requestId, 'switch_quota_plan', answer, now, inputKey);
-      return { ok: true, ...answer };
+      this.remember(requestId, 'switch_quota_plan', { plan }, now, inputKey);
+      return { ok: true, ...this.cloudflareAnswer(now) };
     });
+  }
+
+  /** The Cloudflare view at `now` as SwitchQuotaPlan answers it. */
+  private cloudflareAnswer(now: number): { readonly body: string; readonly etag: string } {
+    const view = this.buildView('cloudflare', now, false) as CloudflareView;
+    const serialized = serializeView(view, null);
+    return { body: serialized.body ?? JSON.stringify(view), etag: serialized.etag };
   }
 
   /** Why the owner's passkey proof does not take `purpose` (null: it does, and is spent): none given, or its check. */
@@ -802,16 +807,16 @@ export class HomeState extends HomeTick {
    * while a restore is unfinished, one that started during the read too: its write would take a restored row's place.
    */
   async releasesView(at: number | null = null): Promise<ReleasesView> {
+    this.refuseWhileRestoring();
     const now = at ?? Date.now();
     const raw = this.doc<unknown>('release_ledger');
     const result = await pollLedger(this.env, storedLedger(raw), now, undefined, VIEW_BUDGET);
+    this.refuseWhileRestoring();
     if (JSON.stringify(result.doc) !== JSON.stringify(raw)) this.putDoc('release_ledger', result.doc, now);
     const config = actionsConfig(this.env);
-    this.refuseWhileRestoring();
     return releasesView(result.doc, config?.repository ?? null, now, {
       releaseUnits: this.releaseUnits,
       privateWorkflows: this.privateWorkflows,
-    this.refuseWhileRestoring();
     });
   }
 

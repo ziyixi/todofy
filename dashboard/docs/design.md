@@ -84,7 +84,9 @@ and ticks do nothing. Details and hazards are in [backup](backup.md).
 
 Ordinary successful mutation answers retain the newest 16 request IDs for 24 hours. Method/input identity prevents
 reusing a UUID for a different action. Website dispatch receipts use their separate permanent table, including an
-uncertain first result. Restarts retain these identities; no page read silently starts another operation.
+uncertain first result. Restarts retain these identities; no page read silently starts another operation. A switch of
+the Cloudflare plan keeps only the plan it chose: its answer is the whole Cloudflare view, too large for the log, so a
+repeat answers the view as it is then.
 
 Ticks, refreshes and mutations run through one in-memory promise chain. Read-only views use the same serialized
 state boundary. Each decision receives an explicit clock; cron uses scheduled time and bypassed local requests may
