@@ -19,7 +19,6 @@ unittest_test(
     name = "test_catalog",
     srcs = ["test_catalog.py"],
     data = [
-        "//.github/actions:action_files",
         "//.github/workflows:ci.yml",
         "//.github/workflows:deploy.yml",
         "//.github/workflows:worker-release.yml",
@@ -37,6 +36,7 @@ unittest_test(
         "//tasks:operations_test",
         "//todofy:operations_test",
         "//tools:app_configs",
+        "//tools/cloud-release:release_inputs",
         "//watch:operations_test",
     ],
     env = {"BAZEL_COPY_WORKSPACE": "1"},
@@ -45,7 +45,10 @@ unittest_test(
         "..",
     ],
     modules = ["test_catalog"],
-    deps = ["//tools/service-catalog:catalog"],
+    deps = [
+        "//tools/service-catalog:catalog",
+        "@python_deps//pyyaml",
+    ],
 )
 
 unittest_test(
@@ -76,7 +79,6 @@ unittest_test(
     srcs = ["test_completeness.py"],
     data = [
         "//:service_catalog_doc",
-        "//.github/actions:action_files",
         "//config:profile_inputs",
         "//contracts:recall-archive-v1/recall-archive-v1.schema.json",
         "//packages/ui-shell/src:lib",

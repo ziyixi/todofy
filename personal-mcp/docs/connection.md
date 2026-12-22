@@ -170,7 +170,7 @@ with its own audience and the same Managed OAuth redirect allowlist described in
   either operations host.
 - The scheduled operations round and briefs are the assistant's scheduled tasks, through one connector for each
   operations host (the round uses `/ops`, the briefs `/ops-owner`), so they connect as the owner.
-- After each deploy, [`check-access.mjs`](../deploy/check-access.mjs) expects Access's managed OAuth challenge for an
+- After each deploy, [`deploy/check.mjs`](../deploy/check.mjs) expects Access's managed OAuth challenge for an
   anonymous `/mcp` request on every connection's host. While a new host's DNS and certificate settle (no connection or
   a 5xx), it probes again after 15 s, 30 s, then every 60 s, within one 6-minute budget for all hosts; any other answer
   fails the release at once.

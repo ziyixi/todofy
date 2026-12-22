@@ -21,6 +21,9 @@ entry = "recall"
 role = "浏览记录、搜索与归档"
 position = 13
 
+[workers.release]
+access_paths = ["/", "/api/v1/serviceStatus", "/settings", "/api/machine/v1/other"]
+
 [[entries]]
 id = "recall"
 name = "浏览记录"

@@ -2,4 +2,4 @@ load("//tools/service-kit:worker.bzl", "worker_deploy")
 
 package(default_visibility = ["//personal-mcp:__subpackages__"])
 
-worker_deploy(steps = ["check-access.mjs"])
+worker_deploy()

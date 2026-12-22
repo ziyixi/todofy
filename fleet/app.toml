@@ -13,6 +13,9 @@ entry = "fleet"
 role = "VPS 与后台服务监控"
 position = 11
 
+[workers.release]
+access_paths = ["/", "/api/v1/fleetStatus"]
+
 [[entries]]
 id = "fleet"
 name = "服务器"

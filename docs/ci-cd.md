@@ -971,26 +971,26 @@ standard one, which `catalog.py` writes from the app's files
 ([service catalog](service-catalog.md#generated-outputs-and-consumers)). Every release unit, as generated:
 
 <!-- BEGIN service-catalog release-table -->
-| Release unit | Deploy job | Waits for | Release action |
-| --- | --- | --- | --- |
-| `mail-hero` | `mail-hero-deploy`, generated | `todofy`, `mailsort`, `storage`, `ui` | [`release-mail-hero`](../.github/actions/release-mail-hero/action.yml) |
-| `todofy` | `todofy-deploy`, generated | `model-router`, `storage`, `ui` | [`release-todofy`](../.github/actions/release-todofy/action.yml) |
-| `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money`, `traces` | [`release-dashboard`](../.github/actions/release-dashboard/action.yml) |
-| `links` | `links-deploy`, generated | `storage`, `ui` | [`release-links`](../.github/actions/release-links/action.yml) |
-| `watch` | `watch-deploy`, generated | `tasks`, `storage`, `ui` | [`release-watch`](../.github/actions/release-watch/action.yml) |
-| `website-relay` | `website-relay-deploy`, generated | `ui` | standard, generated |
-| `website` | hand-written: a static site published by the website repository's workflow | `ui` | — (its own workflow) |
-| `fleet` | `fleet-deploy`, generated | `ui` | [`release-fleet`](../.github/actions/release-fleet/action.yml) |
-| `mailsort` | `mailsort-deploy`, generated | `todofy`, `model-router`, `storage`, `ui` | [`release-mailsort`](../.github/actions/release-mailsort/action.yml) |
-| `recall` | `recall-deploy`, generated | `ui` | [`release-recall`](../.github/actions/release-recall/action.yml) |
-| `tasks` | `tasks-deploy`, generated | `todofy`, `storage`, `ui` | [`release-tasks`](../.github/actions/release-tasks/action.yml) |
-| `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage`, `ui`, `money` | [`release-personal-mcp`](../.github/actions/release-personal-mcp/action.yml) |
-| `model-router` | `model-router-deploy`, generated | `ui`, `codex-gateway` | [`release-model-router`](../.github/actions/release-model-router/action.yml) |
-| `newsletter-console` | `newsletter-console-deploy`, generated | `ui`, `newsletter` | [`release-newsletter-console`](../.github/actions/release-newsletter-console/action.yml) |
-| `storage` | `storage-deploy`, generated | `ui` | [`release-storage`](../.github/actions/release-storage/action.yml) |
-| `ui` | `ui-deploy`, generated | — | standard, generated |
-| `money` | `money-deploy`, generated | `storage`, `ui` | standard, generated |
-| `traces` | `traces-deploy`, generated | `storage`, `ui` | [`release-traces`](../.github/actions/release-traces/action.yml) |
+| Release unit | Deploy job | Waits for |
+| --- | --- | --- |
+| `mail-hero` | `mail-hero-deploy`, generated | `todofy`, `mailsort`, `storage`, `ui` |
+| `todofy` | `todofy-deploy`, generated | `model-router`, `storage`, `ui` |
+| `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money`, `traces` |
+| `links` | `links-deploy`, generated | `storage`, `ui` |
+| `watch` | `watch-deploy`, generated | `tasks`, `storage`, `ui` |
+| `website-relay` | `website-relay-deploy`, generated | `ui` |
+| `website` | hand-written: a static site published by the website repository's workflow | `ui` |
+| `fleet` | `fleet-deploy`, generated | `ui` |
+| `mailsort` | `mailsort-deploy`, generated | `todofy`, `model-router`, `storage`, `ui` |
+| `recall` | `recall-deploy`, generated | `ui` |
+| `tasks` | `tasks-deploy`, generated | `todofy`, `storage`, `ui` |
+| `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage`, `ui`, `money` |
+| `model-router` | `model-router-deploy`, generated | `ui`, `codex-gateway` |
+| `newsletter-console` | `newsletter-console-deploy`, generated | `ui`, `newsletter` |
+| `storage` | `storage-deploy`, generated | `ui` |
+| `ui` | `ui-deploy`, generated | — |
+| `money` | `money-deploy`, generated | `storage`, `ui` |
+| `traces` | `traces-deploy`, generated | `storage`, `ui` |
 <!-- END service-catalog release-table -->
 Each VPS service releases by itself once its image is published; the KV store's release also needs the repository variable
 `KV_STORE_DEPLOY_ENABLED=true` beside `VPS_DEPLOY_ENABLED`. Website keeps its own content/publication lock.

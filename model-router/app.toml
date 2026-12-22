@@ -21,6 +21,9 @@ entry = "model-router"
 role = "统一模型推理与私有控制台"
 position = 33
 
+[workers.release]
+access_paths = ["/", "/api/model/v1/requests", "/api/model/v1/usage"]
+
 [[entries]]
 id = "model-router"
 name = "模型路由"

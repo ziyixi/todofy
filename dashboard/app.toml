@@ -20,8 +20,8 @@ personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES", "CF_ANALYTICS_TOKEN"
 # Cloudflare caps each variable at 5 KB.
 # PLATFORM_OPS_*: worker/src/platform-ops-client.ts's operations bearer and Home's service token (infra/platform.tf).
 # ALERT_MAIL_*, OPS_POLICY_*: retired, the fallback mail's (docs/design.md §5.6) and those of the ops policy, which Home
-# reads from its D1 (§13). Nothing reads or sets them; the next release deletes them from the Worker
-# (.github/actions/release-dashboard), then their names and that step go.
+# reads from its D1 (§13). Nothing reads or sets them, and a release has deleted them from the Worker, so their names
+# go next.
 manual_secrets = [
   "OPS_POLICY_00", "OPS_POLICY_01", "OPS_POLICY_02", "OPS_POLICY_03", "OPS_POLICY_04",
   "OPS_POLICY_05", "OPS_POLICY_06", "OPS_POLICY_07", "OPS_POLICY_08", "OPS_POLICY_09",
@@ -65,6 +65,9 @@ hosts = ["home"]
 entry = "home"
 role = "本面板"
 position = 4
+
+[workers.release]
+access_paths = ["/", "/api/v1/homeView"]
 
 [[entries]]
 # No Home tile for Home itself; its Cloudflare row and tick_stale signal remain visible.

@@ -1,7 +1,7 @@
 """One Worker's release from its built bundle, for the releases that do not run the shared workflow (the private
 applications' Workers, from their own release scripts): the hostname guard, the deploy, and the read-back that
-production serves exactly one version at 100 %, built from this source (what tools/deploy-probes/production.sh checks
-for the shared workflow).
+production serves exactly one version at 100 %, built from this source. The shared workflow (release.py) reads back with
+the same `verify_build`.
 
 The caller passes `run(arguments, capture=False)`, which runs a command from the repository root with the deploy token
 in its environment, raises on a non-zero exit, and returns standard output when `capture` is set; and the Wrangler
@@ -27,8 +27,8 @@ VERSION_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 # A var value is a single printable line: Wrangler takes NAME:value as one argument.
 VAR_VALUE = re.compile(r"[\x21-\x7e][\x20-\x7e]{0,1023}")
 # Cloudflare can answer with the version it served before for a few seconds after a deploy, and a read can fail outright
-# in that time (production.sh, which waits the same): a mismatch or a failed read is read again after each of these
-# waits. On 12-11 two releases kept reading the old and the new version in turn for more than the first three waits.
+# in that time: a mismatch or a failed read is read again after each of these waits. On 12-11 two releases kept reading
+# the old and the new version in turn for more than the first three waits.
 READ_BACK_WAITS = (5, 10, 15, 30, 30)
 # The reads that failed rather than answered: read again, as a mismatch is. A split or an invalid version id is an
 # answer, and refuses at once.

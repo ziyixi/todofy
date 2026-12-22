@@ -16,6 +16,9 @@ entry = "links"
 role = "短链接跳转与启动器"
 position = 7
 
+[workers.release]
+access_paths = ["/_", "/_/", "/_/api/v1/links"]
+
 [[entries]]
 id = "links"
 name = "短链接"

@@ -27,7 +27,7 @@ REPO = (
     if "BUILD_WORKSPACE_DIRECTORY" in os.environ
     else Path(__file__).resolve().parents[2]
 )
-sys.path.insert(0, str(REPO / "tools" / "cloud-config"))
+sys.path[:0] = [str(REPO / "tools" / "cloud-config"), str(REPO / "tools" / "cloud-release")]
 from cloud_profile import (  # noqa: E402
     ProfileError,
     connection_key,
@@ -36,6 +36,7 @@ from cloud_profile import (  # noqa: E402
     load_profile,
     worker_secret_specs,
 )
+from release_unit import UnitError, release_table  # noqa: E402
 from service_sections import (  # noqa: E402
     PLUGIN_BINDINGS,
     SECTIONS,
@@ -652,6 +653,7 @@ WORKER_FIELDS = {
     "release_secrets",
     "derived_secrets",
     "identity_from",
+    "release",
 }
 ENTRY_FIELDS = {
     "id",
@@ -719,7 +721,7 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
         state.apps[app] = data
         state.platform[app] = platform_block(data, app)
         for raw in data.get("workers", []):
-            _load_worker(state, app, raw)
+            _load_worker(state, app, data, raw)
         own = [_load_entry(state, app, data, raw) for raw in data["entries"]]
         state.ops.extend(operations(data, app, own))
         for raw in data.get("access", []):
@@ -784,7 +786,7 @@ def _manifest(manifest: Path, profile: dict, *, bootstrap: bool) -> tuple[str, d
     return app, data
 
 
-def _load_worker(state: _Loading, app: str, raw: object) -> None:
+def _load_worker(state: _Loading, app: str, manifest: dict, raw: object) -> None:
     """One `[[workers]]` row: its config, position and hosts, recorded in `state`."""
     worker = fields(raw, WORKER_FIELDS, {"config", "hosts", "entry", "role", "position"}, f"{app}.worker")
     _worker_secret_lists(worker, app)
@@ -816,6 +818,10 @@ def _load_worker(state: _Loading, app: str, raw: object) -> None:
         and [route.get("pattern") for route in routes] == hosts,
         f"{app}.generated routes",
     )
+    try:
+        release_table(app, worker, manifest, config)
+    except UnitError as error:
+        fail(str(error))
     state.paths.add(worker["config"])
     state.positions.add(position)
     state.configs[script] = config
@@ -1974,10 +1980,9 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         reconcile = replace_region(reconcile, region, ci_jobs.reconcile_region(catalog), "          #")
     recipe_path = ".github/workflows/worker-release.yml"
     recipe = replace_region(
-        (catalog.root / recipe_path).read_text(), "release-url", ci_jobs.release_url_region(catalog), "      #"
+        (catalog.root / recipe_path).read_text(), "release-secrets", ci_jobs.recipe_secrets_region(catalog), "    #"
     )
-    recipe = replace_region(recipe, "release-steps", ci_jobs.release_steps_region(catalog), "      #")
-    recipe = replace_region(recipe, "release-secrets", ci_jobs.recipe_secrets_region(catalog), "    #")
+    recipe = replace_region(recipe, "release-secret-env", ci_jobs.recipe_secret_env_region(catalog), "          #")
     return {
         registry_path: registry,
         operations_path: operations,
@@ -1997,7 +2002,6 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         lane_path: lane,
         reconcile_path: reconcile,
         recipe_path: recipe,
-        **ci_jobs.action_files(catalog),
         **operation_table_files(catalog),
         **vault_credentials_files(catalog),
         **vps_release_files(catalog),

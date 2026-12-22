@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { DEADLINE_MS, checkAccessChallenge, checkConnections, connectionHosts } from '../check-access.mjs';
+import { DEADLINE_MS, checkAccessChallenge, checkConnections, connectionHosts } from '../check.mjs';
 
 const host = 'mcp.example.com';
 const challenge = 'Bearer resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource"';

@@ -15,6 +15,9 @@ entry = "tasks"
 role = "任务存储与桌面规划"
 position = 30
 
+[workers.release]
+access_paths = ["/", "/api/tasks/v1/catalog"]
+
 [[entries]]
 id = "tasks"
 name = "任务"

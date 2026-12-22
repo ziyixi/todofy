@@ -110,38 +110,34 @@ def expand_actions(block: str, root: Path = ROOT) -> str:
     return header + "    steps:\n" + "".join(expanded)
 
 
+RELEASE_RECIPE = "./.github/workflows/worker-release.yml"
+
+
+def release_apps() -> list[str]:
+    """The applications whose Workers the Deploy workflow releases, each with one call of the shared recipe."""
+    calls = workflow_data(ROOT / ".github/workflows/deploy.yml")["jobs"].values()
+    return [
+        call["with"]["app"]
+        for call in calls
+        if call.get("uses") == RELEASE_RECIPE and call["with"].get("check_only") != "true"
+    ]
+
+
 def release_jobs() -> dict[str, str]:
-    """One concrete view per app, for the existing app-specific safety assertions."""
-    block = jobs((ROOT / ".github/workflows/worker-release.yml").read_text())["release"]
-    header, body = block.split("    steps:\n", 1)
-    calls = steps(body)
+    """The shared recipe as each application's job runs it: without the few steps that another application has."""
+    header, body = jobs((ROOT / ".github/workflows/worker-release.yml").read_text())["release"].split("    steps:\n", 1)
+    own = re.compile(r"^        if: (?:always\(\) && )?inputs\.app == '([a-z-]+)'(?: && .+)?$", re.MULTILINE)
     result = {}
-    for call in calls:
-        app_match = re.search(r"uses: \./\.github/actions/release-([a-z-]+)", call)
-        if not app_match:
-            continue
-        app = app_match.group(1)
+    for app in release_apps():
         selected = []
-        for step in calls:
-            if ".github/actions/release-" in step and step != call:
+        for step in steps(body):
+            only = own.search(step)
+            if only and only.group(1) != app:
                 continue
-            target = re.search(
-                r"^        if: (?:always\(\) && )?inputs.app == '([a-z-]+)'(?: && .+)?$", step, re.MULTILINE
-            )
-            if target and target.group(1) != app:
-                continue
-            if target:
-                step = step.replace(f"inputs.app == '{app}' && ", "", 1)
-                step = step.replace(f"always() && inputs.app == '{app}'", "always()", 1)
-            selected.append(step)
-        concrete = header.replace("${{ inputs.app }}", app)
-        concrete = re.sub(
-            r"^      url: .*",
-            "      url: ${{ steps.config.outputs.url }}",
-            concrete,
-            flags=re.MULTILINE,
-        )
-        result[app + "-deploy"] = expand_actions(concrete + "    steps:\n" + "".join(selected))
+            step = step.replace(f"inputs.app == '{app}' && ", "", 1)
+            selected.append(step.replace(f"always() && inputs.app == '{app}'", "always()", 1))
+        concrete = header.replace("${{ inputs.app }}", app) + "    steps:\n" + "".join(selected)
+        result[app + "-deploy"] = expand_actions(concrete)
     return result
 
 

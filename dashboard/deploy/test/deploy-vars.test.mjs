@@ -172,13 +172,13 @@ test("a value the Worker secrets map carries over Cloudflare's per-variable boun
 
 test('reusing the deploy token as the analytics token is flagged, not refused', () => {
   const token = environment().DASHBOARD_CF_ANALYTICS_TOKEN;
-  assert.equal(generateSecrets({ ...environment(), CF_API_TOKEN: token }).CF_ANALYTICS_TOKEN, token);
-  assert.equal(deployTokenReused({ ...environment(), CF_API_TOKEN: token }), true);
-  assert.equal(deployTokenReused({ ...environment(), CF_API_TOKEN: ` ${token}\n` }), true);
-  assert.equal(deployTokenReused({ ...environment(), CF_API_TOKEN: 'synthetic-deploy-token-0000000000000000' }), false);
-  assert.equal(deployTokenReused({ ...environment(), CF_API_TOKEN: '' }), false);
+  assert.equal(generateSecrets({ ...environment(), CF_DEPLOY_TOKEN: token }).CF_ANALYTICS_TOKEN, token);
+  assert.equal(deployTokenReused({ ...environment(), CF_DEPLOY_TOKEN: token }), true);
+  assert.equal(deployTokenReused({ ...environment(), CF_DEPLOY_TOKEN: ` ${token}\n` }), true);
+  assert.equal(deployTokenReused({ ...environment(), CF_DEPLOY_TOKEN: 'synthetic-deploy-token-0000000000000000' }), false);
+  assert.equal(deployTokenReused({ ...environment(), CF_DEPLOY_TOKEN: '' }), false);
   assert.equal(deployTokenReused(environment()), false);
-  const env = { ...environment(), CF_API_TOKEN: 'synthetic-deploy-token-0000000000000000' };
+  const env = { ...environment(), CF_DEPLOY_TOKEN: 'synthetic-deploy-token-0000000000000000' };
   assert.ok(!JSON.stringify([injectedVars(env), generateSecrets(env)]).includes('synthetic-deploy-token'));
 });
 

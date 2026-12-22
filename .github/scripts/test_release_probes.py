@@ -10,7 +10,6 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from typing import ClassVar
 
 from workflow_sources import effective_ci
 
@@ -27,16 +26,6 @@ def needs(block):
 
 def job_condition(block):
     return re.search(r"(?ms)^    if: >-\n(.*?)(?=^    \S)", block).group(1)
-
-
-def source_files(pattern):
-    """Inspect repository source, excluding dependency installs and Bazel's output symlinks."""
-    for directory in REPO.iterdir():
-        if directory.is_symlink() or not directory.is_dir() or directory.name in {"node_modules", ".venv"}:
-            continue
-        for source in directory.glob(pattern.removeprefix("*/")):
-            if "node_modules" not in source.relative_to(REPO).parts:
-                yield source
 
 
 def workflow_jobs():
@@ -548,9 +537,37 @@ class WebsiteDailySchedule(unittest.TestCase):
         self.assertEqual(set(WebsiteRelease().release_jobs()), {"release"})
 
 
-@unittest.skipUnless(shutil.which("bash"), "needs bash (on the runner)")
+def run_check(path, answers_to, environment):
+    """An application's check of its public address (or a shared probe), run as release.py runs it, from a workspace
+    whose path has a space; `answers_to` gives the stand-ins for curl and sleep, which are first on PATH."""
+    with tempfile.TemporaryDirectory() as root:
+        workspace = Path(root, "workspace with spaces")
+        workspace.symlink_to(REPO, target_is_directory=True)
+        tools = Path(root, "bin")
+        tools.mkdir()
+        for name, program in {"sleep": "#!/usr/bin/env bash\nexit 0\n", **answers_to(root)}.items():
+            (tools / name).write_text(program)
+            (tools / name).chmod(0o755)
+        script, *arguments = path
+        result = subprocess.run(
+            ["bash", str(workspace / script), *arguments],
+            cwd=workspace / script.split("/deploy/")[0] if "/deploy/" in script else workspace,
+            env={
+                **os.environ,
+                "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+                "RUNNER_TEMP": root,
+                **environment,
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        kept = {file.name: file.read_text() for file in Path(root).iterdir() if file.is_file()}
+        return result.returncode, result.stdout + result.stderr, kept
+
+
 class AccessProbe(unittest.TestCase):
-    """The Dashboard deploy's Access probe, run as the workflow runs it, against a stubbed curl.
+    """The probe of every host that Access guards (tools/deploy-probes/access.sh), against a stubbed curl.
 
     Only Access's own login page for this host passes; a 302 to anywhere else on the team domain (for
     example a zone Redirect Rule to the App Launcher, which runs before Access and the Worker) fails.
@@ -559,23 +576,14 @@ class AccessProbe(unittest.TestCase):
     ISSUER = "https://example.cloudflareaccess.com"
     HOST = "home.example.org"
 
-    def script(self, job="dashboard-deploy"):
-        return workflow_run_step(job, "Check that Access answers unauthenticated requests")[0]
+    def probe(self, *answers):
+        """Asks for two paths; curl answers each request with the next of `answers` ("<code> <location>", optionally
+        "|<curl exit status>"), the last one repeating."""
 
-    def probe(self, *answers, job="dashboard-deploy"):
-        """Runs the step with the issuer and host the config step reads from dashboard/wrangler.toml; curl
-        answers each request with the next of `answers` ("<code> <location>", optionally "|<curl exit status>"), the
-        last one repeating."""
-        with tempfile.TemporaryDirectory() as root:
-            # GitHub's workspace may contain spaces; the helper must be independent of app defaults.
-            workspace = Path(root, "workspace with spaces")
-            workspace.symlink_to(REPO, target_is_directory=True)
-            bin_dir = Path(root, "bin")
-            bin_dir.mkdir()
+        def stand_in(root):
             Path(root, "answers").write_text("\n".join(answers) + "\n")
-            curl = bin_dir / "curl"
-            curl.write_text(
-                "#!/usr/bin/env bash\n"
+            return {
+                "curl": "#!/usr/bin/env bash\n"
                 f'answers="{root}/answers"\n'
                 # The last answer repeats for every later request.
                 'line=$(head -n 1 "$answers")\n'
@@ -585,117 +593,10 @@ class AccessProbe(unittest.TestCase):
                 # "<answer>|<status>": curl prints what it has, then exits with that status, as on a timeout.
                 'printf "%s" "${line%%|*}"\n'
                 'case "$line" in *"|"*) exit "${line##*|}" ;; esac\n'
-            )
-            (bin_dir / "sleep").write_text("#!/usr/bin/env bash\nexit 0\n")
-            for tool in (curl, bin_dir / "sleep"):
-                tool.chmod(0o755)
-            env = {
-                **os.environ,
-                "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-                "ACCESS_ISSUER": self.ISSUER,
-                "PUBLIC_HOST": self.HOST,
-                "GITHUB_WORKSPACE": str(workspace),
             }
-            script, directory = workflow_run_step(job, "Check that Access answers unauthenticated requests")
-            result = subprocess.run(
-                ["bash", "-e", "-c", script],
-                cwd=workspace / directory,
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            return result.returncode, result.stdout + result.stderr
 
-    def test_every_app_probe_runs_from_its_effective_workflow_directory(self):
-        login = f"{self.ISSUER}/cdn-cgi/access/login/{self.HOST}"
-        jobs = ("dashboard-deploy", "links-deploy", "watch-deploy")
-        for job in jobs:
-            with self.subTest(job=job):
-                code, output = self.probe(f"302 {login}", job=job)
-                self.assertEqual(code, 0, output)
-                code, output = self.probe("200 ", job=job)
-                self.assertEqual(code, 1, output)
-                self.assertIn("was answered with", output)
-
-    def test_links_deploy_runs_the_same_probe_on_the_owners_half(self):
-        """The links deploy's probe is this very script too, fed from links/wrangler.toml, on the paths the path-scoped
-        Access app covers: its exact destination /_, the launcher /_/ and the owner API."""
-        name = "- name: Check that Access answers unauthenticated requests\n"
-
-        def step(job):
-            return workflow_jobs()[job].split(name, 1)[1].split("\n      - ", 1)[0]
-
-        def body(job):
-            """The step's `run: |` lines only (the next step's leading comments are not part of it)."""
-            lines = step(job).split("        run: |\n", 1)[1].splitlines()
-            return "\n".join(line for line in lines if not line.strip() or line.startswith("          ")).rstrip()
-
-        links = body("links-deploy")
-        self.assertIn(
-            'bash "$GITHUB_WORKSPACE/tools/deploy-probes/access.sh" /_ /_/ /_/api/v1/links',
-            links,
-        )
-        self.assertEqual(
-            links.replace('access.sh" /_ /_/ /_/api/v1/links', 'access.sh" / /api/v1/homeView'),
-            body("dashboard-deploy"),
-        )
-        self.assertIn(
-            "ACCESS_ISSUER: ${{ steps.config.outputs.access_issuer }}",
-            step("links-deploy"),
-        )
-        self.assertIn("PUBLIC_HOST: ${{ steps.config.outputs.host }}", step("links-deploy"))
-        block = workflow_jobs()["links-deploy"]
-        config = block.split("- name: Read the host and the Access issuer from the committed config\n", 1)[1]
-        self.assertIn('open("wrangler.toml", "rb")', config.split("\n      - ", 1)[0])
-        self.assertLess(
-            block.index("- name: Check that production runs this commit\n"),
-            block.index(name),
-        )
-
-    def test_watch_deploy_runs_the_same_probe_on_the_whole_host(self):
-        """The watch deploy's probe is this very script too, fed from watch/wrangler.toml, on the inbox, the owner API
-        and the add-from-phone page: the whole host is behind the Access application "watch"."""
-        name = "- name: Check that Access answers unauthenticated requests\n"
-
-        def step(job):
-            return workflow_jobs()[job].split(name, 1)[1].split("\n      - ", 1)[0]
-
-        def body(job):
-            """The step's `run: |` lines only (the next step's leading comments are not part of it)."""
-            lines = step(job).split("        run: |\n", 1)[1].splitlines()
-            return "\n".join(line for line in lines if not line.strip() or line.startswith("          ")).rstrip()
-
-        watch = body("watch-deploy")
-        self.assertIn(
-            'bash "$GITHUB_WORKSPACE/tools/deploy-probes/access.sh" / /api/v1/watches /new',
-            watch,
-        )
-        self.assertEqual(
-            watch.replace('access.sh" / /api/v1/watches /new', 'access.sh" / /api/v1/homeView'),
-            body("dashboard-deploy"),
-        )
-        self.assertIn(
-            "ACCESS_ISSUER: ${{ steps.config.outputs.access_issuer }}",
-            step("watch-deploy"),
-        )
-        self.assertIn("PUBLIC_HOST: ${{ steps.config.outputs.host }}", step("watch-deploy"))
-        block = workflow_jobs()["watch-deploy"]
-        config = block.split("- name: Read the host and the Access issuer from the committed config\n", 1)[1]
-        self.assertIn('open("wrangler.toml", "rb")', config.split("\n      - ", 1)[0])
-        self.assertLess(
-            block.index("- name: Check that production runs this commit\n"),
-            block.index(name),
-        )
-
-    def test_the_issuer_and_host_come_from_the_committed_config(self):
-        block = workflow_jobs()["dashboard-deploy"]
-        name = "- name: Check that Access answers unauthenticated requests\n"
-        step = block.split(name, 1)[1].split("\n      - ", 1)[0]
-        self.assertIn("ACCESS_ISSUER: ${{ steps.config.outputs.access_issuer }}", step)
-        self.assertIn("PUBLIC_HOST: ${{ steps.config.outputs.host }}", step)
-        config = block.split("- name: Read the host and the Access issuer from the committed config\n", 1)[1]
-        self.assertIn('open("wrangler.toml", "rb")', config.split("\n      - ", 1)[0])
+        script = ("tools/deploy-probes/access.sh", "/", "/api/v1/homeView")
+        return run_check(script, stand_in, {"ACCESS_ISSUER": self.ISSUER, "PUBLIC_HOST": self.HOST})[:2]
 
     def test_the_login_page_for_this_host_passes(self):
         login = f"{self.ISSUER}/cdn-cgi/access/login/{self.HOST}"
@@ -755,13 +656,13 @@ class AccessProbe(unittest.TestCase):
 
 
 class LinksWorkerProbe(unittest.TestCase):
-    """Links deploy's check of the host's anonymous half, run as the workflow runs it against a stubbed curl.
+    """Links' check of the host's anonymous half (links/deploy/check.sh) against a stubbed curl.
 
     Only /_ and /_/* are behind the path-scoped Access app "links"; /robots.txt and every short link reach the Worker
-    anonymously. The step passes only when the Worker itself answers: its robots.txt (200, text/plain, its exact text)
+    anonymously. It passes only when the Worker itself answers: its robots.txt (200, text/plain, its exact text)
     and, for a key no link uses, the 302 to this host's /_/k/<key>, both no-store and noindex."""
 
-    STEP = "- name: Check that the Worker answers short links without Access\n"
+    SCRIPT = "links/deploy/check.sh"
     ISSUER = "https://example.cloudflareaccess.com"
     HOST = "s.example.org"
     ROBOTS = "User-agent: *\nDisallow: /\n"
@@ -789,28 +690,19 @@ class LinksWorkerProbe(unittest.TestCase):
         }
 
     def script(self):
-        block = workflow_jobs()["links-deploy"]
-        body = block.split(self.STEP, 1)[1].split("        run: |\n", 1)[1]
-        lines = []
-        for line in body.splitlines():
-            if line.strip() and not line.startswith("          "):
-                break
-            lines.append(line[10:])
-        return "\n".join(lines) + "\n"
+        return (REPO / self.SCRIPT).read_text()
 
     def check(self, answers, host=HOST):
-        """Runs the step; curl answers each URL with answers[path] (one answer, or a list whose last item repeats),
+        """Runs the check; curl answers each URL with answers[path] (one answer, or a list whose last item repeats),
         writes the body to its -o file and prints the -w fields joined by "|". Returns (exit code, output, URLs)."""
-        with tempfile.TemporaryDirectory() as root:
-            bin_dir = Path(root, "bin")
-            bin_dir.mkdir()
+
+        def stand_in(root):
             queues = {path: (answer if isinstance(answer[0], list) else [answer]) for path, answer in answers.items()}
             Path(root, "answers.json").write_text(
                 json.dumps({f"https://{host}{path}": queue for path, queue in queues.items()})
             )
-            curl = bin_dir / "curl"
-            curl.write_text(
-                f"#!{sys.executable}\n"
+            return {
+                "curl": f"#!{sys.executable} -IS\n"
                 "import json, sys\n"
                 f"root = {root!r}\n"
                 "args = sys.argv[1:]\n"
@@ -822,27 +714,10 @@ class LinksWorkerProbe(unittest.TestCase):
                 "json.dump(table, open(root + '/answers.json', 'w'))\n"
                 "open(args[args.index('-o') + 1], 'w').write(answer[5])\n"
                 "sys.stdout.write('|'.join(answer[:5]))\n"
-            )
-            (bin_dir / "sleep").write_text("#!/usr/bin/env bash\nexit 0\n")
-            for tool in (curl, bin_dir / "sleep"):
-                tool.chmod(0o755)
-            env = {
-                **os.environ,
-                "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-                "ACCESS_ISSUER": self.ISSUER,
-                "PUBLIC_HOST": host,
-                "RUNNER_TEMP": root,
             }
-            result = subprocess.run(
-                ["bash", "-e", "-c", self.script()],
-                cwd=REPO,
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            urls = Path(root, "urls").read_text().splitlines() if Path(root, "urls").exists() else []
-            return result.returncode, result.stdout + result.stderr, urls
+
+        code, output, kept = run_check([self.SCRIPT], stand_in, {"ACCESS_ISSUER": self.ISSUER, "PUBLIC_HOST": host})
+        return code, output, kept.get("urls", "").splitlines()
 
     def test_the_workers_own_answers_pass(self):
         code, output, urls = self.check(self.good())
@@ -952,46 +827,32 @@ class LinksWorkerProbe(unittest.TestCase):
         self.assertIn(f"{self.KEY} never reached the Worker", output)
         self.assertEqual(len(urls), 11)
 
-    def test_the_host_and_issuer_come_from_the_committed_config_after_the_access_probe(
-        self,
-    ):
-        block = workflow_jobs()["links-deploy"]
-        step = block.split(self.STEP, 1)[1].split("\n      - ", 1)[0]
-        self.assertIn("PUBLIC_HOST: ${{ steps.config.outputs.host }}", step)
-        self.assertIn("ACCESS_ISSUER: ${{ steps.config.outputs.access_issuer }}", step)
-        self.assertLess(
-            block.index("- name: Check that Access answers unauthenticated requests\n"),
-            block.index(self.STEP),
-        )
+    def test_nothing_is_asked_without_a_host(self):
         code, _, urls = self.check(self.good(), host="")
         self.assertNotEqual(code, 0)
         self.assertEqual(urls, [])
 
 
-class StorageProbe:
-    """One of Storage deploy's post-deploy probes, run as the workflow runs it against a stubbed curl and sleep."""
+class StorageCheck(unittest.TestCase):
+    """Storage's check (storage/deploy/check.sh) against a stubbed curl and sleep. First, only its three machine routes
+    bypass Access: each answers an anonymous POST with the Worker's own 401 JSON, never an Access login. Then its
+    Durable Object starts: the Worker itself refuses a request without a well-formed key, so only a well-formed unknown
+    key reaches the object, whose 401 JSON shows that it started after the deploy."""
 
-    STEP = ""
     HOST = "storage.example.org"
-    CODE = ""
-
-    def script(self):
-        body = workflow_jobs()["storage-deploy"].split(self.STEP, 1)[1].split("        run: |\n", 1)[1]
-        lines = []
-        for line in body.splitlines():
-            if line.strip() and not line.startswith("          "):
-                break
-            lines.append(line[10:])
-        return "\n".join(lines) + "\n"
+    ROUTES = ("/api/storage/v1/stat", "/api/storage/v1/list", "/api/storage/v1/content")
+    REFUSED = "401|application/json; charset=utf-8|"
+    # What each part of the check prints when it fails, after how many refusals it starts.
+    PARTS = (("STORAGE_MACHINE_BOUNDARY_FAILED", 0), ("STORAGE_OBJECT_START_FAILED", len(ROUTES)))
 
     def check(self, *answers):
-        """Runs the step; curl answers each request with the next of `answers` (the last one repeating), exiting
+        """Runs the check; curl answers each request with the next of `answers` (the last one repeating), exiting
         non-zero without an HTTP status as curl does. Returns (exit code, output, each request's arguments, sleeps)."""
-        with tempfile.TemporaryDirectory() as root:
+
+        def stand_in(root):
             Path(root, "answers.json").write_text(json.dumps(list(answers)))
-            curl = Path(root, "curl")
-            curl.write_text(
-                f"#!{sys.executable}\n"
+            return {
+                "curl": f"#!{sys.executable} -IS\n"
                 "import json, sys\n"
                 f"root = {root!r}\n"
                 "open(root + '/calls', 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
@@ -999,23 +860,30 @@ class StorageProbe:
                 "answer = queue.pop(0) if len(queue) > 1 else queue[0]\n"
                 "json.dump(queue, open(root + '/answers.json', 'w'))\n"
                 "sys.stdout.write(answer)\n"
-                "sys.exit(7 if answer.split('|')[0] in ('', '000') else 0)\n"
-            )
-            sleep = Path(root, "sleep")
-            sleep.write_text(f'#!/usr/bin/env bash\necho "$1" >> {root!r}/sleeps\n')
-            for tool in (curl, sleep):
-                tool.chmod(0o755)
-            result = subprocess.run(
-                ["bash", "-e", "-c", self.script()],
-                cwd=REPO,
-                env={**os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}", "PUBLIC_HOST": self.HOST},
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            calls = [json.loads(line) for line in Path(root, "calls").read_text().splitlines()]
-            sleeps = Path(root, "sleeps").read_text().split() if Path(root, "sleeps").exists() else []
-            return result.returncode, result.stdout + result.stderr, calls, sleeps
+                "sys.exit(7 if answer.split('|')[0] in ('', '000') else 0)\n",
+                "sleep": f'#!/usr/bin/env bash\necho "$1" >> {root!r}/sleeps\n',
+            }
+
+        code, output, kept = run_check(["storage/deploy/check.sh"], stand_in, {"PUBLIC_HOST": self.HOST})
+        calls = [json.loads(line) for line in kept["calls"].splitlines()]
+        return code, output, calls, kept.get("sleeps", "").split()
+
+    def test_the_machine_routes_and_then_the_object_refuse_an_unknown_caller(self):
+        code, output, calls, sleeps = self.check(self.REFUSED)
+        self.assertEqual((code, sleeps), (0, []), output)
+        self.assertEqual(
+            [call[-1] for call in calls], [f"https://{self.HOST}{route}" for route in (*self.ROUTES, self.ROUTES[0])]
+        )
+        for call in calls:
+            self.assertEqual(call[call.index("-X") + 1], "POST")
+            self.assertEqual(call[call.index("--proto") + 1], "=https")
+        *anonymous, known = calls
+        for call in anonymous:
+            self.assertNotIn("-H", call)
+        # A key the Worker's own format check refused would be answered there, and the object would never start.
+        env = (REPO / "storage" / "worker" / "src" / "env.ts").read_text()
+        pattern = re.search(r"^export const MACHINE_AUTHORIZATION = /(.+)/;$", env, re.MULTILINE).group(1)
+        self.assertRegex(known[known.index("-H") + 1].removeprefix("Authorization: "), pattern)
 
     def test_another_answer_fails_at_once(self):
         for answer in (
@@ -1026,62 +894,34 @@ class StorageProbe:
             "403|application/json|",
             "404|text/plain|",
         ):
-            with self.subTest(answer=answer):
-                code, output, calls, sleeps = self.check(answer, "401|application/json|")
-                self.assertEqual(code, 1, output)
-                self.assertIn(self.CODE, output)
-                self.assertEqual((len(calls), sleeps), (1, []))
+            for reason, before in self.PARTS:
+                with self.subTest(answer=answer, reason=reason):
+                    code, output, calls, sleeps = self.check(*[self.REFUSED] * before, answer, self.REFUSED)
+                    self.assertEqual(code, 1, output)
+                    self.assertIn(reason, output)
+                    self.assertEqual((len(calls), sleeps), (before + 1, []))
 
     def test_no_answer_or_a_5xx_is_asked_again_nine_times_then_fails(self):
         for answer in ("000||", "", "500|application/json|", "503|text/html|"):
-            with self.subTest(answer=answer):
-                code, output, calls, sleeps = self.check(answer)
-                self.assertEqual(code, 1, output)
-                self.assertIn(self.CODE, output)
-                self.assertEqual(len(calls), 10)
-                self.assertEqual(sleeps, ["15"] * 9)
-
-    def settle(self):
-        """No answer, then a 5xx, then the Worker's 401: the step waits twice and passes. Returns the requests."""
-        code, output, calls, sleeps = self.check("000||", "503|text/html|", "401|application/json; charset=utf-8|")
-        self.assertEqual(code, 0, output)
-        self.assertEqual(sleeps, ["15", "15"])
-        self.assertIn("asking again in 15 s (wait 2 of 9)", output)
-        return calls
-
-
-class StorageMachineRouteProbe(StorageProbe, unittest.TestCase):
-    """Storage deploy's check that only its three machine routes bypass Access: each answers an anonymous POST with
-    the Worker's own 401 JSON, never an Access login. Unsettled answers share one budget of nine waits."""
-
-    STEP = "- name: Verify only the three machine routes bypass Access\n"
-    CODE = "STORAGE_MACHINE_BOUNDARY_FAILED"
-    ROUTES = ("/api/storage/v1/stat", "/api/storage/v1/list", "/api/storage/v1/content")
-
-    def test_each_machine_route_refuses_an_anonymous_request(self):
-        code, output, calls, sleeps = self.check("401|application/json; charset=utf-8|")
-        self.assertEqual(code, 0, output)
-        self.assertEqual([call[-1] for call in calls], [f"https://{self.HOST}{route}" for route in self.ROUTES])
-        for call in calls:
-            self.assertEqual(call[call.index("-X") + 1], "POST")
-            self.assertEqual(call[call.index("--proto") + 1], "=https")
-            self.assertNotIn("-H", call)
-        self.assertEqual(sleeps, [])
+            for reason, before in self.PARTS:
+                with self.subTest(answer=answer, reason=reason):
+                    code, output, calls, sleeps = self.check(*[self.REFUSED] * before, answer)
+                    self.assertEqual(code, 1, output)
+                    self.assertIn(reason, output)
+                    self.assertEqual((len(calls), sleeps), (before + 10, ["15"] * 9))
 
     def test_a_settling_host_passes_once_it_answers(self):
-        calls = self.settle()
-        self.assertEqual(
-            [call[-1] for call in calls],
-            [f"https://{self.HOST}{route}" for route in (self.ROUTES[0],) * 3 + self.ROUTES[1:]],
-        )
+        for _, before in self.PARTS:
+            with self.subTest(before=before):
+                code, output, calls, sleeps = self.check(
+                    *[self.REFUSED] * before, "000||", "503|text/html|", self.REFUSED
+                )
+                self.assertEqual((code, len(calls), sleeps), (0, 6, ["15", "15"]), output)
+                self.assertIn("asking again in 15 s (wait 2 of 9)", output)
 
-    def test_a_later_routes_answer_fails_at_once_and_the_budget_is_shared(self):
-        code, output, calls, sleeps = self.check("401|application/json|", "200|application/json|")
-        self.assertEqual((code, len(calls), sleeps), (1, 2, []), output)
-        self.assertIn(self.CODE, output)
-        code, output, calls, sleeps = self.check(*["000||"] * 5, "401|application/json|", "503|text/html|")
-        self.assertEqual(code, 1, output)
-        self.assertEqual(sleeps, ["15"] * 9)
+    def test_the_machine_routes_share_their_waits(self):
+        code, output, calls, sleeps = self.check(*["000||"] * 5, self.REFUSED, "503|text/html|")
+        self.assertEqual((code, sleeps), (1, ["15"] * 9), output)
         self.assertEqual(
             [call[-1].removeprefix(f"https://{self.HOST}") for call in calls],
             [self.ROUTES[0]] * 6 + [self.ROUTES[1]] * 5,
@@ -1089,418 +929,57 @@ class StorageMachineRouteProbe(StorageProbe, unittest.TestCase):
         self.assertIn(f"Storage machine route {self.ROUTES[1]}: still 503 after 9 waits.", output)
 
 
-class StorageObjectProbe(StorageProbe, unittest.TestCase):
-    """Storage deploy's start of its Durable Object, run as the workflow runs it against a stubbed curl.
+class TodofyCheck(unittest.TestCase):
+    """Todofy's check (todofy/gateway/deploy/check.sh): the hooks host serves this source, and the gateway reaches
+    todofy-core, whose refusal of a wrong password shows that the binding works."""
 
-    The Worker itself refuses a request without a well-formed key, so only a well-formed unknown key reaches the
-    Durable Object; its 401 JSON shows the object started after the deploy."""
+    UNREACHED = "The gateway did not reach todofy-core (last status 000)."
 
-    STEP = "- name: Verify the Durable Object starts and refuses an unknown key\n"
-    CODE = "STORAGE_OBJECT_START_FAILED"
+    def check(self, builds, statuses, source=SHA):
+        """Runs the check; each read of /health answers the next build (the last one repeating), each call of the
+        summary the next status, 000 being curl's own timeout (exit 28)."""
 
-    def test_the_objects_refusal_of_a_well_formed_key_passes(self):
-        code, output, calls, sleeps = self.check("401|application/json; charset=utf-8|")
-        self.assertEqual(code, 0, output)
-        self.assertEqual((len(calls), sleeps), (1, []))
-        args = calls[0]
-        self.assertEqual(args[-1], f"https://{self.HOST}/api/storage/v1/stat")
-        self.assertIn("--proto", args)
-        # A key the Worker's own format check refused would be answered there, and the object would never start.
-        env = (REPO / "storage" / "worker" / "src" / "env.ts").read_text()
-        pattern = re.search(r"^export const MACHINE_AUTHORIZATION = /(.+)/;$", env, re.MULTILINE).group(1)
-        self.assertRegex(args[args.index("-H") + 1].removeprefix("Authorization: "), pattern)
-
-    def test_a_settling_host_passes_once_it_answers(self):
-        calls = self.settle()
-        self.assertEqual(len(calls), 3)
-        self.assertEqual({call[-1] for call in calls}, {f"https://{self.HOST}/api/storage/v1/stat"})
-
-
-class LinksProductionCheck(unittest.TestCase):
-    """Links deploy's hostname-free check, run as the workflow runs it against a stubbed npx (wrangler). Nothing
-    anonymous on the host shows the build, so the deployed version's BUILD_SHA tells whether this commit serves.
-
-    It passes only when the live deployment serves one version at 100% whose BUILD_SHA is this commit and no D1
-    migration is pending, and it never prints wrangler's JSON (it names the token's account email)."""
-
-    JOB = "links-deploy"
-    WORKER = "links"
-    STEP = "- name: Check that production runs this commit\n"
-    VERSION = "0b9c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
-    # The version served before this deploy, built from another commit.
-    PREVIOUS = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
-    EMAIL = "deployer@example.org"
-
-    def script(self):
-        return workflow_run_step(self.JOB, "Check that production runs this commit")[0]
-
-    def deployment(self, *versions):
-        return {
-            "id": "synthetic",
-            "author_email": self.EMAIL,
-            "versions": [{"version_id": v, "percentage": share} for v, share in versions] or [],
-        }
-
-    def version(self, build):
-        bindings = [
-            {"name": "DB", "type": "d1", "id": "synthetic"},
-            {"name": "ACCESS_OWNER", "type": "secret_text"},
-        ]
-        if build is not None:
-            bindings.append({"name": "BUILD_SHA", "type": "plain_text", "text": build})
-        return {
-            "id": self.VERSION,
-            "metadata": {"author_email": self.EMAIL},
-            "resources": {"bindings": bindings},
-        }
-
-    def check(
-        self,
-        deployment,
-        version,
-        *,
-        migrations="\u2705 No migrations to apply!",
-        token="synthetic-token",
-        fail="",
-        build_source="",
-        earlier=(),
-        fail_reads=99,
-    ):
-        """Runs the step; the stub answers `deployments status`, `versions view` and `d1 migrations list`, or exits 1
-        for the command named in `fail` (its first `fail_reads` calls). The first deployment reads answer `earlier`, one
-        each, as Cloudflare can for a few seconds after a deploy; a stubbed sleep records the waits in self.sleeps.
-        Returns (exit code, output, the commands npx was asked to run)."""
-        if shutil.which("jq") is None and os.environ.get("GITHUB_ACTIONS") != "true":
-            self.skipTest("needs jq (the runner has it)")
-        with tempfile.TemporaryDirectory() as root:
-            workspace = Path(root, "workspace with spaces")
-            workspace.symlink_to(REPO, target_is_directory=True)
-            bin_dir = Path(root, "bin")
-            bin_dir.mkdir()
-            Path(root, "deployment.json").write_text(json.dumps(deployment))
-            for index, served in enumerate(earlier):
-                Path(root, f"deployment-{index}.json").write_text(json.dumps(served))
-            Path(root, "version.json").write_text(json.dumps(version))
-            Path(root, "previous.json").write_text(json.dumps(self.version("c" * 40)))
-            Path(root, "migrations.txt").write_text(migrations + "\n")
-            npx = bin_dir / "npx"
-            npx.write_text(
-                "#!/usr/bin/env bash\n"
-                # Wrangler and its relative config resolve in the app's installed worker directory.
-                "test -f ../wrangler.toml || exit 4\n"
-                f'echo "$*" >> "{root}/calls"\n'
-                'args=" $* "\n'
-                + (
-                    f'case "$args" in *" {fail} "*)\n'
-                    f'  [ "$(grep -c -- " {fail} " "{root}/calls")" -gt {fail_reads} ] || exit 1 ;;\n'
-                    "esac\n"
-                    if fail
-                    else ""
-                )
-                + 'case "$args" in\n'
-                f'  *" deployments status "*) read=$(grep -c "deployments status" "{root}/calls")\n'
-                f'    served="{root}/deployment-$((read - 1)).json"\n'
-                f'    if [ -f "$served" ]; then cat "$served"; else cat "{root}/deployment.json"; fi ;;\n'
-                f'  *" versions view {self.VERSION} "*) cat "{root}/version.json" ;;\n'
-                f'  *" versions view {self.PREVIOUS} "*) cat "{root}/previous.json" ;;\n'
-                f'  *" d1 migrations list DB --remote "*) cat "{root}/migrations.txt" ;;\n'
-                '  *) echo "unexpected npx call" >&2; exit 3 ;;\n'
-                "esac\n"
-            )
-            sleep = bin_dir / "sleep"
-            sleep.write_text(f'#!/usr/bin/env bash\necho "$1" >> "{root}/sleeps"\n')
-            for tool in (npx, sleep):
-                tool.chmod(0o755)
-            env = {
-                **os.environ,
-                "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-                "CLOUDFLARE_API_TOKEN": token,
-                "GITHUB_SHA": SHA,
-                "BUILD_SOURCE_SHA": build_source,
-                "GITHUB_WORKSPACE": str(workspace),
+        def stand_in(root):
+            Path(root, "health.json").write_text(json.dumps(list(builds)))
+            Path(root, "summary.json").write_text(json.dumps(list(statuses)))
+            return {
+                "curl": f"#!{sys.executable} -IS\n"
+                "import json, sys\n"
+                "url = sys.argv[-1]\n"
+                f"file = {root!r} + ('/health.json' if url.endswith('/health') else '/summary.json')\n"
+                "assert url.startswith('https://hooks.example.invalid/')\n"
+                "queue = json.load(open(file))\n"
+                "answer = queue.pop(0) if len(queue) > 1 else queue[0]\n"
+                "json.dump(queue, open(file, 'w'))\n"
+                "sys.stdout.write(json.dumps({'build': answer}) if 'health' in file else answer)\n"
+                "sys.exit(28 if answer == '000' else 0)\n"
             }
-            script, directory = workflow_run_step(self.JOB, "Check that production runs this commit")
-            self.assertEqual(directory, Path(self.WORKER) / "worker")
-            result = subprocess.run(
-                ["bash", "-e", "-c", script],
-                cwd=workspace / directory,
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            calls = Path(root, "calls").read_text().splitlines() if Path(root, "calls").exists() else []
-            self.sleeps = Path(root, "sleeps").read_text().split() if Path(root, "sleeps").exists() else []
-            output = result.stdout + result.stderr
-            self.assertNotIn(self.EMAIL, output)
-            return result.returncode, output, calls
 
-    def test_this_commit_at_100_percent_with_no_pending_migration_passes(self):
-        code, output, calls = self.check(self.deployment((self.VERSION, 100)), self.version(SHA))
-        self.assertEqual(code, 0, output)
-        self.assertIn(
-            f"The Worker {self.WORKER} serves version {self.VERSION} at 100%, built from {SHA}",
-            output,
-        )
-        self.assertIn("No D1 migration is pending.", output)
-        self.assertEqual(
-            calls,
-            [
-                "--no-install wrangler deployments status --json --config ../wrangler.toml",
-                f"--no-install wrangler versions view {self.VERSION} --json --config ../wrangler.toml",
-                "--no-install wrangler d1 migrations list DB --remote --config ../wrangler.toml",
-            ],
-        )
+        hosts = "hooks.example.invalid,other.example.invalid"
+        return run_check(
+            ["todofy/gateway/deploy/check.sh"], stand_in, {"TODOFY_HOOKS_HOSTS": hosts, "BUILD_SOURCE_SHA": source}
+        )[:2]
 
-    def test_another_build_or_none_fails(self):
-        for build in ("c" * 40, "", None):
-            with self.subTest(build=build):
-                code, output, _ = self.check(self.deployment((self.VERSION, 100)), self.version(build))
-                self.assertEqual(code, 1, output)
-                self.assertIn(f"was not built from {SHA}", output)
-                if build:
-                    self.assertNotIn(build, output)
-                self.assertEqual(self.sleeps, ["5", "10", "15", "30", "30"])
+    def test_a_request_without_an_answer_is_tried_again(self):
+        for statuses, answered in ((["000", "503", "401"], "401"), (["429"], "429")):
+            with self.subTest(statuses=statuses):
+                code, output = self.check(["b" * 40, SHA], statuses)
+                self.assertEqual((code, output.splitlines()[-1]), (0, f"todofy-core answered {answered}."))
+        code, output = self.check([SHA], ["503", "503", "503", "503", "000"])
+        self.assertEqual((code, output.splitlines()[-1]), (1, self.UNREACHED))
 
-    def test_a_read_that_still_answers_the_previous_version_is_read_again(self):
-        """For a few seconds after a deploy Cloudflare can still answer with the version it served before: the check
-        reads again after 5 and 10 s and passes once this commit's version answers."""
-        previous = self.deployment((self.PREVIOUS, 100))
-        code, output, calls = self.check(
-            self.deployment((self.VERSION, 100)),
-            self.version(SHA),
-            earlier=(previous, previous),
-        )
-        self.assertEqual(code, 0, output)
-        self.assertEqual(self.sleeps, ["5", "10"])
-        self.assertIn(
-            f"The deployed version {self.PREVIOUS} was not built from {SHA} yet; reading again in 5 s.",
-            output,
-        )
-        self.assertIn(f"serves version {self.VERSION} at 100%, built from {SHA}", output)
-        self.assertEqual(
-            [call for call in calls if "versions view" in call],
-            [
-                f"--no-install wrangler versions view {self.PREVIOUS} --json --config ../wrangler.toml",
-                f"--no-install wrangler versions view {self.PREVIOUS} --json --config ../wrangler.toml",
-                f"--no-install wrangler versions view {self.VERSION} --json --config ../wrangler.toml",
-            ],
-        )
-
-    def test_a_version_that_cannot_be_read_yet_is_read_again(self):
-        """A version deployed seconds ago can fail to read (12-10: Newsletter console's release): the check reads again
-        after 5 s, as for a version that is not this commit's yet, and passes once it answers."""
-        for fail, message in (
-            ("view", f"Could not read the deployed version {self.VERSION} yet; reading again in 5 s."),
-            ("deployments", f"Could not read the deployment of the Worker {self.WORKER} yet; reading again in 5 s."),
-        ):
-            with self.subTest(fail=fail):
-                code, output, _ = self.check(
-                    self.deployment((self.VERSION, 100)), self.version(SHA), fail=fail, fail_reads=1
-                )
-                self.assertEqual(code, 0, output)
-                self.assertEqual(self.sleeps, ["5"])
-                self.assertIn(message, output)
-                self.assertIn(f"serves version {self.VERSION} at 100%, built from {SHA}", output)
-
-    def test_repair_build_source_is_verified_and_reported(self):
-        repaired_sha = "d" * 40
-        code, output, _ = self.check(
-            self.deployment((self.VERSION, 100)),
-            self.version(repaired_sha),
-            build_source=repaired_sha,
-        )
-        self.assertEqual(code, 0, output)
-        self.assertIn(f"built from {repaired_sha}", output)
-        self.assertNotIn(SHA, output)
-
-    def test_repair_mismatch_reports_expected_build_source(self):
-        repaired_sha = "d" * 40
-        code, output, _ = self.check(
-            self.deployment((self.VERSION, 100)),
-            self.version(SHA),
-            build_source=repaired_sha,
-        )
-        self.assertEqual(code, 1, output)
-        self.assertIn(f"was not built from {repaired_sha}", output)
-        self.assertNotIn(SHA, output)
-
-    def test_a_split_or_empty_deployment_fails(self):
-        for versions in (
-            ((self.VERSION, 50), ("1" * 8 + "-0000-4000-8000-" + "1" * 12, 50)),
-            ((self.VERSION, 90),),
-            (),
-        ):
-            with self.subTest(versions=versions):
-                code, output, calls = self.check(self.deployment(*versions), self.version(SHA))
-                self.assertEqual(code, 1, output)
-                self.assertIn("does not serve exactly one version at 100%", output)
-                self.assertEqual(len(calls), 1)
-
-    def test_a_pending_migration_fails(self):
-        pending = "Migrations to be applied:\n| Name |\n| 0004_next.sql |"
-        code, output, _ = self.check(self.deployment((self.VERSION, 100)), self.version(SHA), migrations=pending)
-        self.assertEqual(code, 1, output)
-        self.assertIn("D1 migrations are still pending.", output)
-
-    def test_a_failed_read_or_a_missing_token_fails(self):
-        for fail, message in (
-            ("deployments", "Could not read the deployment"),
-            ("view", "Could not read the deployed version"),
-            ("list", "Could not list the D1 migrations"),
-        ):
-            with self.subTest(fail=fail):
-                code, output, _ = self.check(self.deployment((self.VERSION, 100)), self.version(SHA), fail=fail)
-                self.assertEqual(code, 1, output)
-                self.assertIn(message, output)
-                self.assertEqual(self.sleeps, [] if fail == "list" else ["5", "10", "15", "30", "30"])
-        code, output, calls = self.check(self.deployment((self.VERSION, 100)), self.version(SHA), token="")
-        self.assertNotEqual(code, 0, output)
-        self.assertEqual(calls, [])
-
-
-class WatchProductionCheck(LinksProductionCheck):
-    """Watch deploy's check: the same step without the D1 part (the watch app has no D1). Nothing anonymous on the host
-    shows the build (it is all behind Access), so the deployed version's BUILD_SHA tells whether this commit serves."""
-
-    JOB = "watch-deploy"
-    WORKER = "watch"
-
-    def test_the_same_step_as_the_links_app_without_d1(self):
-        links = LinksProductionCheck.script(LinksProductionCheck())
-        self.assertEqual(
-            self.script(),
-            links.replace('production.sh" links', 'production.sh" watch').replace("wrangler.toml DB", "wrangler.toml"),
-        )
-        self.assertNotIn(" DB", self.script())
-
-    def test_this_commit_at_100_percent_with_no_pending_migration_passes(self):
-        code, output, calls = self.check(self.deployment((self.VERSION, 100)), self.version(SHA))
-        self.assertEqual(code, 0, output)
-        self.assertIn(
-            f"The Worker {self.WORKER} serves version {self.VERSION} at 100%, built from {SHA}",
-            output,
-        )
-        self.assertNotIn("migration", output)
-        self.assertEqual(
-            calls,
-            [
-                "--no-install wrangler deployments status --json --config ../wrangler.toml",
-                f"--no-install wrangler versions view {self.VERSION} --json --config ../wrangler.toml",
-            ],
-        )
-
-    def test_a_pending_migration_fails(self):
-        self.skipTest("the watch app has no D1 database")
-
-    def test_a_failed_read_or_a_missing_token_fails(self):
-        for fail, message in (
-            ("deployments", "Could not read the deployment"),
-            ("view", "Could not read the deployed version"),
-        ):
-            with self.subTest(fail=fail):
-                code, output, _ = self.check(self.deployment((self.VERSION, 100)), self.version(SHA), fail=fail)
-                self.assertEqual(code, 1, output)
-                self.assertIn(message, output)
-                self.assertEqual(self.sleeps, [] if fail == "list" else ["5", "10", "15", "30", "30"])
-        code, output, calls = self.check(self.deployment((self.VERSION, 100)), self.version(SHA), token="")
-        self.assertNotEqual(code, 0, output)
-        self.assertEqual(calls, [])
+    def test_another_build_fails(self):
+        code, output = self.check(["b" * 40], ["401"])
+        self.assertEqual((code, output), (1, f"The hooks host never reported build {SHA}.\n"))
 
 
 class HostnameGuard(unittest.TestCase):
-    """Every deploy that applies a wrangler.toml with Custom Domains or zone routes runs tools/cf-guard on that
-    config, with the job's own token, before the first production change (D1 migrations or wrangler deploy)."""
+    """The website's own release runs tools/cf-guard on its config before the first production change. Every other
+    Worker gets it from the shared release (tools/cloud-release/tests/test_release_steps.py)."""
 
-    GUARD = "node tools/cf-guard/cf-guard.mjs"
-    STEP = "- name: Check the hostnames against production\n"
-    # Intentional hostname changes, (CF_GUARD_ALLOW_REMOVE, CF_GUARD_ALLOW_CONFLICT) per job, set only in the commit
-    # that makes them (a cutover onto a hostname sets both for its deploy; the next commit clears them). None today.
-    # A conflict allowance names its kind: "dns:<host>", "worker:<host>" or "route:<pattern>" (tools/cf-guard).
-    ALLOWED: ClassVar[dict[str, tuple[str, str]]] = {}
-
-    @staticmethod
-    def has_routes(config):
-        import tomllib
-
-        with open(REPO / config, "rb") as handle:
-            data = tomllib.load(handle)
-        return bool(data.get("routes") or data.get("route"))
-
-    def test_each_deploy_guards_its_configs_before_changing_production(self):
-        blocks = workflow_jobs()
-        compiled_deploy = (
-            'deploy-vars.mjs exec -- npx --no-install wrangler deploy "$PWD/../.compiled/worker/index.js" '
-            "--no-bundle --config"
-        )
-        for job, configs, token, first_change in (
-            (
-                "todofy-deploy",
-                ["todofy/wrangler.toml", "todofy/gateway/wrangler.toml"],
-                "CF_DEPLOY_TOKEN",
-                "wrangler d1 migrations apply",
-            ),
-            (
-                "mail-hero-deploy",
-                ["mail-hero/wrangler.toml"],
-                "CF_DEPLOY_TOKEN",
-                "wrangler d1 migrations apply",
-            ),
-            (
-                "dashboard-deploy",
-                ["dashboard/wrangler.toml"],
-                "CF_DEPLOY_TOKEN",
-                compiled_deploy,
-            ),
-            (
-                "links-deploy",
-                ["links/wrangler.toml"],
-                "CF_DEPLOY_TOKEN",
-                "wrangler d1 migrations apply",
-            ),
-            (
-                "watch-deploy",
-                ["watch/wrangler.toml"],
-                "CF_DEPLOY_TOKEN",
-                compiled_deploy,
-            ),
-            (
-                "fleet-deploy",
-                ["fleet/wrangler.toml"],
-                "CF_DEPLOY_TOKEN",
-                compiled_deploy,
-            ),
-        ):
-            block = blocks[job]
-            with self.subTest(job=job):
-                # Todofy's two Workers are deployed one after the other, each behind its own guard.
-                guards = block.split(self.STEP)
-                self.assertEqual(len(guards) - 1, len(configs))
-                for config, guard in zip(configs, guards[1:], strict=True):
-                    step = guard.split("\n      - ", 1)[0]
-                    self.assertIn("        working-directory: .\n", step)
-                    self.assertIn(f"CLOUDFLARE_API_TOKEN: ${{{{ secrets.{token} }}}}", step)
-                    remove, conflict = (value or "''" for value in self.ALLOWED.get(job, ("", "")))
-                    self.assertIn(f"CF_GUARD_ALLOW_REMOVE: {remove}\n", step)
-                    self.assertIn(f"CF_GUARD_ALLOW_CONFLICT: {conflict}\n", step)
-                    self.assertIn(f"{self.GUARD} --config {config}\n", step + "\n")
-                    self.assertIn(compiled_deploy, guard)
-                self.assertLess(block.index(self.STEP), block.index(first_change))
-                self.assertTrue(any(self.has_routes(config) for config in configs))
-
-    def test_every_production_config_with_routes_is_guarded(self):
-        text = effective_ci()
+    def test_the_website_release_names_the_guard(self):
         release = (REPO / ".github" / "workflows" / "website-release.yml").read_text()
-        for config in sorted(source_files("*/**/wrangler.toml")):
-            relative = config.relative_to(REPO).as_posix()
-            if "node_modules" in relative or not self.has_routes(relative):
-                continue
-            with self.subTest(config=relative):
-                if relative == "website/wrangler.toml":
-                    # The site release runs the guard through `pnpm release hostnames` and inside `deploy`.
-                    self.assertIn("\n        run: pnpm release hostnames\n", release)
-                else:
-                    self.assertIn(f"--config {relative}", text)
+        self.assertIn("\n        run: pnpm release hostnames\n", release)
 
     def test_the_website_release_guards_before_the_upload_and_the_deploy(self):
         release = (REPO / ".github" / "workflows" / "website-release.yml").read_text()

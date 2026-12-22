@@ -82,6 +82,37 @@ unittest_test(
     ],
 )
 
+# The shared release on every application of this repository, with a stand-in for each program it starts.
+unittest_test(
+    name = "test_release_steps_test",
+    srcs = ["test_release_steps.py"],
+    data = ["//tools/cloud-release:release_inputs"],
+    env = {"BAZEL_COPY_WORKSPACE": "1"},
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_release_steps"],
+    deps = [
+        "//tools/cloud-release:api",
+        "//tools/cloud-release:release",
+        "//tools/cloud-release:release_unit",
+        "//tools/cloud-release:worker_release",
+        "//tools/cloud-release:worker_rollback",
+    ],
+)
+
+unittest_test(
+    name = "test_release_unit_test",
+    srcs = ["test_release_unit.py"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_release_unit"],
+    deps = ["//tools/cloud-release:release_unit"],
+)
+
 unittest_test(
     name = "test_worker_rollback_test",
     srcs = ["test_worker_rollback.py"],
@@ -130,7 +161,9 @@ test_suite(
         ":test_assets_session_retry_test",
         ":test_drift_acceptance_test",
         ":test_placeholders_test",
+        ":test_release_steps_test",
         ":test_release_test",
+        ":test_release_unit_test",
         ":test_vps_record_test",
         ":test_worker_release_test",
         ":test_worker_rollback_test",

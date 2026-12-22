@@ -3,22 +3,20 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//visibility:public"])
 
-# The shared Worker release recipe: what every Worker release runs besides its own release-<app> action, deploy
-# wrapper and archive. No release facade depends on it. Each one names it with the tag recipe-user:worker instead,
-# and tools/bazel/ci/plan.py selects this facade (tag recipe:worker) as a target of its own. A change here really
-# releases only the canary, //newsletter-console:release (recipe-canary:worker), and runs the check-only preflight
-# for every other recipe user; a commit trailer `Release-All: true` releases all of them (docs/ci-cd.md).
+# The shared Worker release recipe: what every Worker release runs besides its own deploy wrapper, check and archive.
+# No release facade depends on it. Each one names it with the tag recipe-user:worker instead, and
+# tools/bazel/ci/plan.py selects this facade (tag recipe:worker) as a target of its own. A change here really releases
+# only the canary, //newsletter-console:release (recipe-canary:worker), and runs the check-only preflight for every
+# other recipe user; a commit trailer `Release-All: true` releases all of them (docs/ci-cd.md).
 # No tag here may contain "release:", which the release query matches anywhere in a tag list.
 filegroup(
     name = "worker_recipe",
     srcs = [
         "assets-session-retry.sh",
         ":artifact",
-        ":worker_rollback",
+        ":release",
         "//.github/actions:setup-bazel/action.yml",
         "//.github/actions:setup-workspace/action.yml",
-        "//.github/actions:worker-deploy/action.yml",
-        "//.github/actions:worker-prepare/action.yml",
         "//.github/workflows:worker-release.yml",
         "//tools:release_probes",
         "//tools/cf-guard:cli",
@@ -69,7 +67,43 @@ py_library(
     deps = ["//tools/cloud-release:api"],
 )
 
-# One Worker's release from its built bundle for a release outside the shared workflow (a private application's).
+# The steps of the shared workflow, for every application.
+py_library(
+    name = "release",
+    srcs = ["release.py"],
+    imports = ["."],
+    deps = [
+        ":api",
+        ":release_unit",
+        ":worker_release",
+        ":worker_rollback",
+    ],
+)
+
+# What releasing an application takes, read from its own files; the catalog checks and generates from it.
+py_library(
+    name = "release_unit",
+    srcs = ["release_unit.py"],
+    imports = ["."],
+)
+
+# What release_unit.py reads of every application, for the tests that run it on this repository.
+filegroup(
+    name = "release_inputs",
+    srcs = [
+        "//config:github-secrets.toml",
+        "//config:profile_inputs",
+        "//tools:app_configs",
+        "//tools:deploy_wrappers",
+        "//tools/cloud-config/secrets:source_audit_files",
+    ],
+    visibility = [
+        "//tools/cloud-release/tests:__pkg__",
+        "//tools/service-catalog/tests:__pkg__",
+    ],
+)
+
+# One Worker's release from its built bundle, and the read-back that production runs it.
 py_library(
     name = "worker_release",
     srcs = ["worker_release.py"],

@@ -16,6 +16,9 @@ entry = "watch"
 role = "网页监视与 UI"
 position = 8
 
+[workers.release]
+access_paths = ["/", "/api/v1/watches", "/new"]
+
 [[entries]]
 id = "watch"
 name = "网页监视"

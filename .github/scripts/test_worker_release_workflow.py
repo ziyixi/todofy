@@ -1,7 +1,6 @@
 """Check the actual caller and reusable workflow independently of effective_ci()."""
 
 import json
-import posixpath
 import re
 import subprocess
 import sys
@@ -12,8 +11,10 @@ from build_text import build_text
 from workflow_sources import jobs, release_jobs, workflow_data
 
 ROOT = Path(__file__).absolute().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "cloud-release"))
 sys.path.insert(0, str(ROOT / "tools" / "service-catalog"))
 import ci_jobs  # noqa: E402
+import release_unit  # noqa: E402
 from catalog import load_catalog  # noqa: E402
 
 # The Worker release units: the catalog's, without the assets-only website and its own release workflow.
@@ -27,6 +28,12 @@ def steps(block):
     return ["      - " + part for part in parts[1:]]
 
 
+def runs(recipe, program):
+    """The one step of a recipe (parsed) that runs `program`."""
+    [step] = [step for step in recipe if program in step.get("run", "")]
+    return step
+
+
 def field(step, name):
     match = re.search(r"^        " + re.escape(name) + r": (.+)$", step, flags=re.MULTILINE)
     return match.group(1) if match else None
@@ -37,7 +44,7 @@ class WorkerReleaseWorkflow(unittest.TestCase):
         recipe = self.release_data["jobs"]["release"]["steps"]
         generate = next(step for step in recipe if step.get("uses") == "./.github/actions/private-catalog")
         preflight = next(step for step in recipe if step.get("id") == "preflight")
-        release = next(step for step in recipe if step.get("uses") == "./.github/actions/release-dashboard")
+        attach = runs(recipe, ".compiled/tools/private-catalog.mjs")
         cleanup = next(step for step in recipe if step.get("name") == "Remove the generated private registration")
         self.assertEqual(generate["if"], "inputs.app == 'dashboard' && " + REQUIRED)
         self.assertEqual(generate["id"], "private_catalog")
@@ -58,16 +65,20 @@ class WorkerReleaseWorkflow(unittest.TestCase):
             },
         )
         self.assertLess(recipe.index(preflight), recipe.index(generate))
-        self.assertLess(recipe.index(generate), recipe.index(release))
-        self.assertEqual(release["with"]["private-catalog-file"], "${{ runner.temp }}/private-catalog.json")
+        # Home's own parser refuses a registration that Home would refuse, after the secrets file that takes it is
+        # written and before anything is deployed (dashboard/deploy/private-catalog.mjs).
+        order = [generate, runs(recipe, "release.py secrets"), attach, runs(recipe, "release.py deploy")]
+        self.assertEqual(order, sorted(order, key=recipe.index))
+        self.assertEqual(attach["if"], "inputs.app == 'dashboard' && " + REQUIRED)
+        [home] = release_unit.workers(ROOT, "dashboard")
+        self.assertIn(f'"$RUNNER_TEMP/{home.name}-secrets.json" "$RUNNER_TEMP/private-catalog.json"', attach["run"])
         self.assertEqual(cleanup["if"], "always() && inputs.app == 'dashboard'")
         self.assertEqual(cleanup["run"], 'rm -f "$RUNNER_TEMP/private-catalog.json"')
         self.assertNotIn("secrets.PRIVATE_CATALOG", self.release_text)
         self.assertNotIn("ops-policy", self.release_text)
         for app in APPS:
             block = self.releases[app + "-deploy"]
-            for name in ("Read the selected private revision", "Remove the generated private registration"):
-                self.assertEqual(name in block, app == "dashboard")
+            self.assertEqual("private-catalog.json" in block, app == "dashboard", app)
 
     def test_home_catalogue_generator_is_the_checkout_home_was_built_from(self):
         """Home validates and serves the catalogue with the parser in the archive built from .release-source, so the
@@ -91,11 +102,8 @@ class WorkerReleaseWorkflow(unittest.TestCase):
             )
         )
         # Home's own parser checks the catalogue from that same checkout before the deploy.
-        dashboard = workflow_data(ROOT / ".github/actions/release-dashboard/action.yml")
-        validate = next(
-            step for step in dashboard["runs"]["steps"] if "tools/private-catalog.mjs" in step.get("run", "")
-        )
-        self.assertEqual(validate["working-directory"], ".release-source/dashboard/worker")
+        validate = runs(recipe, "node .compiled/tools/private-catalog.mjs")
+        self.assertEqual(validate["working-directory"], ".release-source/dashboard")
 
     def test_home_receipt_records_the_private_commit_its_registration_came_from(self):
         recipe = self.release_data["jobs"]["release"]["steps"]
@@ -341,8 +349,8 @@ with tempfile.TemporaryDirectory() as directory:
         preflight = next(step for step in recipe if step.get("id") == "preflight")
         self.assertIn("--check-only", preflight["run"])
         for step in recipe[recipe.index(preflight) + 1 :]:
-            if step.get("uses", "").startswith(("./.github/actions/release-", "actions/download-artifact@")) or (
-                "control.py record" in step.get("run", "") or "artifact.py" in step.get("run", "")
+            if step.get("uses", "").startswith("actions/download-artifact@") or re.search(
+                r"control\.py record|artifact\.py|release\.py", step.get("run", "")
             ):
                 with self.subTest(step=step.get("name") or step.get("uses")):
                     self.assertIn(REQUIRED, step["if"])
@@ -410,17 +418,13 @@ with tempfile.TemporaryDirectory() as directory:
         image = (ROOT / ".github/actions/publish-image/action.yml").read_text()
         self.assertIn("-image-${{ github.sha }}", image)
 
-    def test_the_environment_url_names_every_release_that_reports_one(self):
-        # A release whose composite reports a url but is missing here records no environment URL (Tasks' did not).
+    def test_the_environment_url_is_the_address_of_the_released_application(self):
         recipe = self.release_data["jobs"]["release"]
-        named = set(re.findall(r"steps\.([a-z_]+)\.outputs\.url", recipe["environment"]["url"]))
-        reporting = {
-            step["id"]
-            for step in recipe["steps"]
-            if step.get("uses", "").startswith("./.github/actions/release-")
-            and "url" in workflow_data(ROOT / step["uses"] / "action.yml").get("outputs", {})
-        }
-        self.assertEqual(named, reporting)
+        self.assertEqual(recipe["environment"]["url"], "${{ steps.plan.outputs.url }}")
+        plan = runs(recipe["steps"], "release.py plan")
+        self.assertEqual(plan["id"], "plan")
+        installed = next(step for step in recipe["steps"] if step.get("uses") == "./.github/actions/setup-workspace")
+        self.assertEqual(installed["with"], {"root": ".release-source", "filters": "${{ steps.plan.outputs.filters }}"})
 
     def test_write_permission_is_granted_by_the_real_caller_and_recipe(self):
         permissions = {"contents": "read", "actions": "read", "deployments": "write"}
@@ -432,7 +436,7 @@ with tempfile.TemporaryDirectory() as directory:
     def test_router_connections_gate_runs_after_publish_even_when_upload_is_not_required(self):
         recipe = self.release_data["jobs"]["release"]["steps"]
         gate = next(step for step in recipe if "check_connections.py" in step.get("run", ""))
-        upload = next(step for step in recipe if step.get("uses") == "./.github/actions/release-model-router")
+        upload = runs(recipe, "release.py deploy")
         record = next(step for step in recipe if "control.py record " in step.get("run", ""))
         # A superseded selection (reconcile's comparison that main moved past) runs no check at all.
         self.assertEqual(gate["if"], "inputs.app == 'model-router' && steps.source.outputs.superseded != 'true'")
@@ -450,34 +454,27 @@ with tempfile.TemporaryDirectory() as directory:
         self.assertEqual(set(step["env"]), {"GH_TOKEN", "CLOUDFLARE_API_TOKEN", "RELEASE_APP", "RELEASE_SOURCE"})
         self.assertIn("--source-root .release-source", step["run"])
         stage = next(step for step in recipe if "artifact.py stage " in step.get("run", ""))
-        uploads = [
-            index for index, item in enumerate(recipe) if item.get("uses", "").startswith("./.github/actions/release-")
-        ]
         self.assertLess(recipe.index(stage), recipe.index(step))
-        self.assertLess(recipe.index(step), min(uploads))
+        self.assertLess(recipe.index(step), recipe.index(runs(recipe, "release.py deploy")))
 
     def test_releases_hold_only_the_deploy_token_and_the_broad_token_stays_with_infrastructure(self):
         # A secret a job references reaches its runner, so a release job must not name the broad token
         # even as a fallback: only CF_DEPLOY_TOKEN (Workers, D1, R2 read, routes) reaches Worker and website releases.
         workflows = ROOT / ".github/workflows"
-        for path in [
-            workflows / "worker-release.yml",
-            workflows / "website-release.yml",
-            *sorted((ROOT / ".github/actions").glob("release-*/action.yml")),
-        ]:
+        for path in (workflows / "worker-release.yml", workflows / "website-release.yml"):
             with self.subTest(path=path.relative_to(ROOT).as_posix()):
                 text = path.read_text()
                 self.assertNotRegex(text, r"secrets\.CF_API_TOKEN\b")
                 self.assertNotIn("toJSON(secrets)", text)
-        # The deploy token reaches the recipe's own steps as CLOUDFLARE_API_TOKEN and a unit's release action as its
-        # cf-api-token input (one per generated release step that declares it), and nowhere else.
+        # The source preflight, the stand-ins, the deploy, the trace store's destination, the Router connections gate,
+        # the record and the rollback read or change the account; the receipt-only job is the eighth. Home's wrapper
+        # stores the token as a Worker secret under its own name (dashboard/deploy/deploy-vars.mjs).
         uses = [line.strip() for line in self.release_text.splitlines() if "secrets.CF_DEPLOY_TOKEN }}" in line]
         self.assertEqual(
-            set(uses),
-            {"CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}", "cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}"},
+            sorted(uses),
+            ["CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}"]
+            + ["CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}"] * (7 + 1),
         )
-        # The source preflight, the stand-ins, the Router connections gate, the record and the rollback.
-        self.assertEqual(uses.count("CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}"), 5 + 1)
         reconcile = workflow_data(workflows / "personal-cloud-reconcile.yml")["jobs"]
         holders = sorted(
             name for name, job in reconcile.items() if "secrets.CF_API_TOKEN }}" in str(job.get("steps", ""))
@@ -485,6 +482,28 @@ with tempfile.TemporaryDirectory() as directory:
         self.assertEqual(holders, ["infra"])
         inventory = next(step for step in reconcile["inventory"]["steps"] if "inventory.py" in step.get("run", ""))
         self.assertEqual(inventory["env"], {"CLOUDFLARE_API_TOKEN": "${{ secrets.CF_DEPLOY_TOKEN }}"})
+
+    def test_a_workers_secrets_reach_only_the_step_that_writes_their_files(self):
+        """Every secret of every unit is named there, for a caller passes only its own; the deploy and the checks see
+        none, and the files are removed whatever happened (release.py gives each wrapper the inputs it names)."""
+        recipe = self.release_data["jobs"]["release"]["steps"]
+        write = runs(recipe, "release.py secrets")
+        held = {name: value for name, value in write["env"].items() if "secrets." in value}
+        used = {name for app in APPS for name in release_unit.github_secrets(ROOT, app)}
+        self.assertEqual(held, {name: f"${{{{ secrets.{name} }}}}" for name in used})
+        for step in recipe:
+            if step is not write:
+                named = set(re.findall(r"secrets\.([A-Z0-9_]+)", str(step)))
+                # The key that checks out Home's private source, and the trace store's token for its exporters.
+                allowed = {"CF_DEPLOY_TOKEN", "TODOFY_PRIVATE_SSH_KEY"}
+                allowed |= {"FLEET_REPORT_HMAC_KEY"} if "trace-export.mjs" in step.get("run", "") else set()
+                self.assertLessEqual(named, allowed, step.get("name"))
+        deploy = runs(recipe, "release.py deploy")
+        self.assertEqual(set(deploy["env"]), {"CLOUDFLARE_API_TOKEN", "RELEASE_APP"})
+        self.assertEqual(set(runs(recipe, "release.py check")["env"]), {"RELEASE_APP"})
+        remove = runs(recipe, '"$RUNNER_TEMP"/*-secrets.json')
+        self.assertEqual((remove["if"], remove["run"]), ("always()", 'rm -f "$RUNNER_TEMP"/*-secrets.json'))
+        self.assertEqual(recipe.index(remove), recipe.index(deploy) + 1)
 
     def test_source_selection_is_inside_the_app_lock_and_production_environment(self):
         for app in APPS:
@@ -501,88 +520,32 @@ with tempfile.TemporaryDirectory() as directory:
                 self.assertIn('--expected-main-sha "$RELEASE_EXPECTED_MAIN"', source)
                 self.assertIn('control.py prepare --app "$RELEASE_APP" --source-sha "$RELEASE_SOURCE"', source)
 
-    def test_builds_and_probes_use_the_selected_checkout(self):
-        for app in APPS:
-            with self.subTest(app=app):
-                block = self.releases[app + "-deploy"]
-                recipe = steps(block)
-                checkout = next(step for step in recipe if "path: .release-source" in step)
-                self.assertIn("ref: ${{ steps.source.outputs.source_sha }}", checkout)
-                self.assertIn("persist-credentials: false", checkout)
-                self.assertRegex(block, r"(?m)^        working-directory: \.release-source/[^\n]+$")
-                preflight = next(step for step in recipe if field(step, "id") == "preflight")
-                self.assertIn("RELEASE_SOURCE: ${{ steps.source.outputs.source_sha }}", preflight)
-                self.assertIn("--source-root .release-source", preflight)
-                self.assertLess(recipe.index(checkout), recipe.index(preflight))
-                if app == "dashboard":
-                    self.assertIn('.release-source/tools/deploy-probes/access.sh"', block)
-                else:
-                    self.assertIn('.release-source/tools/deploy-probes/production.sh"', block)
+    def test_every_step_after_the_selection_reads_the_selected_checkout(self):
+        recipe = self.release_data["jobs"]["release"]["steps"]
+        checkout = next(step for step in recipe if step.get("with", {}).get("path") == ".release-source")
+        self.assertEqual(checkout["with"]["ref"], "${{ steps.source.outputs.source_sha }}")
+        self.assertEqual(checkout["with"]["persist-credentials"], "false")
+        preflight = next(step for step in recipe if step.get("id") == "preflight")
+        self.assertEqual(preflight["env"]["RELEASE_SOURCE"], "${{ steps.source.outputs.source_sha }}")
+        self.assertIn("--source-root .release-source", preflight["run"])
+        self.assertLess(recipe.index(checkout), recipe.index(preflight))
+        for program in ("plan", "secrets", "deploy", "check"):
+            step = runs(recipe, f"release.py {program}")
+            command = f'release.py {program} --app "$RELEASE_APP" --source-root .release-source'
+            with self.subTest(program=program):
+                self.assertEqual(step["run"], "python3 tools/cloud-release/" + command)
+                self.assertEqual(step["env"]["RELEASE_APP"], "${{ inputs.app }}")
+                self.assertEqual(step["if"], REQUIRED)
 
-    def test_static_asset_deploys_repeat_only_an_unopened_upload_session(self):
-        """wrangler never retries opening the asset upload session; tools/cloud-release/assets-session-retry.sh
-        repeats a deploy that failed there, and only a deploy of a Worker with static assets opens one. The step that
-        migrates D1 always goes through it, though Todofy's core has D1 and no assets."""
-        helper = 'bash "$GITHUB_WORKSPACE/tools/cloud-release/assets-session-retry.sh" '
-        wrapped = 0
-        for app in APPS:
-            for step in steps(self.releases[app + "-deploy"]):
-                directory = field(step, "working-directory")
-                for line in step.replace("\\\n", " ").splitlines():
-                    deploy = re.search(r"(?<![\w-])wrangler deploy\b.*--config[ =](\S+)", line)
-                    if not deploy or "--dry-run" in line:
-                        continue
-                    config = (ROOT / directory.removeprefix(".release-source/") / deploy.group(1)).read_text()
-                    assets = bool(re.search(r"(?m)^\[(?:assets|\[d1_databases\])\]", config))
-                    with self.subTest(app=app, config=deploy.group(1)):
-                        self.assertEqual(line.strip().startswith(helper), assets)
-                    wrapped += assets
-        self.assertGreaterEqual(wrapped, 11)
-
-    def test_every_worker_deploy_is_noted_first_and_rolled_back_after_a_failed_check(self):
-        """Each Worker a release deploys is first noted in the release's ledger file with the version it serves, from
-        the same directory and config the deploy uses; a note after a D1 migration says whether one was applied (the
-        rollback leaves that Worker on its new version), and the job's last provider step rolls the ledger back only
+    def test_a_failed_release_is_rolled_back_from_what_it_noted(self):
+        """release.py notes each Worker it deploys in the ledger file; the job's last provider step takes it back only
         when an earlier step failed (tools/cloud-release/worker_rollback.py)."""
-        note = re.compile(
-            r'python3 "\$GITHUB_WORKSPACE/tools/cloud-release/worker_rollback\.py" note '
-            r'--ledger "\$RUNNER_TEMP/released-workers\.tsv" --worker (\S+) --directory (\S+) --config (\S+) '
-            r"--migrated (\S+)$"
-        )
-        deployed = 0
-        for app in APPS:
-            recipe = steps(self.releases[app + "-deploy"])
-            noted: set[str] = set()
-            applied: set[str] = set()
-            for step in recipe:
-                directory = (field(step, "working-directory") or ".").removeprefix(".release-source/")
-                for line in step.replace("\\\n", " ").splitlines():
-                    line = re.sub(r"\s+", " ", line.strip())
-                    migration = re.search(r"wrangler d1 migrations apply DB --remote --config (\S+)", line)
-                    if migration:
-                        applied.add(posixpath.normpath(f"{directory}/{migration.group(1)}"))
-                    found = note.search(line)
-                    if found:
-                        worker, noted_directory, config, migrated = found.groups()
-                        path = posixpath.normpath(f"{directory}/{config}")
-                        with self.subTest(app=app, worker=worker):
-                            self.assertEqual(noted_directory, directory)
-                            self.assertRegex((ROOT / path).read_text(), rf'(?m)^name = "{re.escape(worker)}"$')
-                            self.assertEqual(migrated, '"$migrated"' if path in applied else "0")
-                        noted.add(path)
-                    deploy = re.search(r"(?<![\w-])wrangler deploy\b.*--config[ =](\S+)", line)
-                    if deploy and "--dry-run" not in line:
-                        with self.subTest(app=app, deploy=deploy.group(1)):
-                            self.assertIn(posixpath.normpath(f"{directory}/{deploy.group(1)}"), noted)
-                        deployed += 1
-            rollback = [step for step in recipe if "worker_rollback.py rollback " in step]
-            record = next(step for step in recipe if "control.py record " in step)
-            with self.subTest(app=app):
-                self.assertEqual(len(rollback), 1)
-                self.assertEqual(field(rollback[0], "if"), "failure() && " + REQUIRED)
-                self.assertIn('--ledger "$RUNNER_TEMP/released-workers.tsv" --root .release-source', rollback[0])
-                self.assertLess(recipe.index(record), recipe.index(rollback[0]))
-        self.assertGreaterEqual(deployed, len(APPS) + 1)
+        recipe = self.release_data["jobs"]["release"]["steps"]
+        rollback = runs(recipe, "worker_rollback.py ")
+        self.assertEqual(rollback["if"], "failure() && " + REQUIRED)
+        self.assertIn('--ledger "$RUNNER_TEMP/released-workers.tsv" --root .release-source', rollback["run"])
+        self.assertLess(recipe.index(runs(recipe, "control.py record ")), recipe.index(rollback))
+        self.assertIn('"released-workers.tsv"', (ROOT / "tools/cloud-release/release.py").read_text())
 
     def test_the_rollback_reads_every_switch_a_release_injects(self):
         """A rollback never ends a stop the owner has set: it orders each switch's values (worker_rollback.SWITCHES)
@@ -617,7 +580,7 @@ with tempfile.TemporaryDirectory() as directory:
                     if re.search(r"(?m)^        run: rm -f ", step):
                         continue
                     # The rollback runs only after a failed write, and only one the release itself made.
-                    if "worker_rollback.py rollback " in step:
+                    if "worker_rollback.py " in step:
                         self.assertEqual(field(step, "if"), "failure() && " + REQUIRED)
                         continue
                     # The Router connection gate performs one metadata GET even without an upload.
@@ -643,8 +606,8 @@ with tempfile.TemporaryDirectory() as directory:
                 self.assertIsNone(field(record, "continue-on-error"))
                 self.assertIn("RELEASE_SOURCE: ${{ steps.source.outputs.source_sha }}", record)
                 self.assertIn("--source-root .release-source", record)
-                probes = [step for step in recipe if "curl " in step or "tools/deploy-probes/" in step]
-                self.assertTrue(probes)
+                probes = [step for step in recipe if re.search(r"release\.py (?:deploy|check)", step)]
+                self.assertEqual(len(probes), 2)
                 for probe in probes:
                     self.assertLess(recipe.index(probe), recipe.index(record))
                     self.assertIsNone(field(probe, "continue-on-error"))

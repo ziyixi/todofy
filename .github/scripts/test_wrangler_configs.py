@@ -67,7 +67,9 @@ def release_source() -> str:
 
 
 # Worker/config identity comes from the per-app catalog; hosts remain Wrangler-owned.
+sys.path.insert(0, str(REPO / "tools" / "cloud-release"))
 sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
+import release_unit  # noqa: E402
 from catalog import load_catalog  # noqa: E402
 
 PRODUCTION = load_catalog(REPO).worker_configs()
@@ -92,15 +94,6 @@ TEST_CONFIGS = {
 
 # Each Worker's deploy-vars wrapper: drift_desired.py's one map.
 WRAPPERS = drift_desired.WRAPPERS
-
-
-def wrapper_calls(step: dict, line: str) -> list[tuple[str, str]]:
-    """The wrapper calls on a step's shell line: the wrapper's file, found from the step's directory, and its mode."""
-    directory = REPO / step["working-directory"].strip("'\"")
-    return [
-        (os.path.relpath(os.path.normpath(directory / path), REPO), mode)
-        for path, mode in re.findall(r"(\S*deploy-vars\.mjs) (exec|secrets)\b", line)
-    ]
 
 
 # Worker vars that must never be committed: personal values (GitHub environment secrets) ...
@@ -135,23 +128,6 @@ PERSONAL_INPUTS = {
     "PERSONAL_MCP_ACCESS_OWNER_ALIASES",
     "NEWSLETTER_CONSOLE_ACCESS_OWNER",
     "NEWSLETTER_CONSOLE_ACCESS_OWNER_ALIASES",
-}
-# Personal inputs a deploy job reads from another app's secret: the owner of the links app, the watch app, mailsort
-# and recall is the dashboard's owner (one person, the same Access identities), so their deploys read the
-# dashboard's secrets (links/README.md "Deploy", watch/README.md "Deploy").
-SHARED_SECRETS = {
-    "LINKS_ACCESS_OWNER": "DASHBOARD_ACCESS_OWNER",
-    "LINKS_ACCESS_OWNER_ALIASES": "DASHBOARD_ACCESS_OWNER_ALIASES",
-    "WATCH_ACCESS_OWNER": "DASHBOARD_ACCESS_OWNER",
-    "WATCH_ACCESS_OWNER_ALIASES": "DASHBOARD_ACCESS_OWNER_ALIASES",
-    "MAILSORT_ACCESS_OWNER": "DASHBOARD_ACCESS_OWNER",
-    "MAILSORT_ACCESS_OWNER_ALIASES": "DASHBOARD_ACCESS_OWNER_ALIASES",
-    "RECALL_ACCESS_OWNER": "DASHBOARD_ACCESS_OWNER",
-    "RECALL_ACCESS_OWNER_ALIASES": "DASHBOARD_ACCESS_OWNER_ALIASES",
-    "PERSONAL_MCP_ACCESS_OWNER": "DASHBOARD_ACCESS_OWNER",
-    "PERSONAL_MCP_ACCESS_OWNER_ALIASES": "DASHBOARD_ACCESS_OWNER_ALIASES",
-    "NEWSLETTER_CONSOLE_ACCESS_OWNER": "DASHBOARD_ACCESS_OWNER",
-    "NEWSLETTER_CONSOLE_ACCESS_OWNER_ALIASES": "DASHBOARD_ACCESS_OWNER_ALIASES",
 }
 # The only GitHub variables CI reads: the operational switches, stated at every deploy (mail-hero AGENTS.md §8).
 TOGGLES = {
@@ -235,10 +211,7 @@ def tracked_files() -> list[str]:
 
 def markers(wrapper: str) -> dict[str, list[str]]:
     """The wrapper's `deploy-vars-inputs <mode>: NAMES` lines, by mode (a mode may take several lines)."""
-    found: dict[str, list[str]] = {}
-    for mode, names in re.findall(r"^// deploy-vars-inputs (\w+): (.+)$", (REPO / wrapper).read_text(), re.MULTILINE):
-        found.setdefault(mode, []).extend(names.split())
-    return found
+    return release_unit.wrapper_inputs((REPO / wrapper).read_text())
 
 
 # The shared deploy-vars core: a wrapper that imports it declares its inputs and takes the core's rules and refusals.
@@ -1304,53 +1277,33 @@ class Workflow(unittest.TestCase):
     def setUp(self):
         self.jobs = workflow_jobs()
 
-    def app_jobs(self, app):
-        return {name: block for name, block in self.jobs.items() if name.startswith(f"{app}-")}
-
-    def test_every_wrapper_call_sets_every_input(self):
-        """A missing --var deletes that var: each wrapper receives each input through the job or step env, or from an
-        earlier step of the job that appends it to $GITHUB_ENV (GITHUB_* come from Actions itself), and each app's
-        dry run and deploy both call it."""
-        exported_pattern = re.compile(
-            r"""^printf '([A-Z][A-Z0-9_]*)=%s\\n' "\$[a-z_]+" >> "\$GITHUB_ENV"$""", re.MULTILINE
-        )
+    def test_a_wrapper_finds_every_input_in_the_release_job(self):
+        """A missing --var deletes that var: each input of `exec` is in the release job's environment, or an earlier
+        step appends it to $GITHUB_ENV (GITHUB_* come from Actions itself). The inputs of `secrets` come from the one
+        step that writes the secrets files, each from the GitHub secret release_unit.py finds for it."""
+        job = workflow_data(REPO / ".github/workflows/worker-release.yml")["jobs"]["release"]
+        [write] = [step for step in job["steps"] if "release.py secrets" in step.get("run", "")]
+        [tree] = [step for step in job["steps"] if step.get("id") == "tree"]
+        self.assertIn("""printf 'BUILD_SOURCE_TREE=%s\\n' "$tree" >> "$GITHUB_ENV\"""", tree["run"])
+        self.assertLess(job["steps"].index(tree), job["steps"].index(write))
+        # `control.py prepare` selects the source, first of all.
+        self.assertIn('handle.write("BUILD_SOURCE_SHA="', (REPO / "tools/cloud-release/control.py").read_text())
+        exported = {"BUILD_SOURCE_SHA", "BUILD_SOURCE_TREE"}
         for worker, wrapper in WRAPPERS.items():
-            inputs = markers(wrapper["file"])
-            calls = 0
-            for job_name, job in self.app_jobs(wrapper["app"]).items():
-                exported: set[str] = set()
-                for step in steps(job):
-                    for file, mode in wrapper_calls(step, step["run"]):
-                        if file != wrapper["file"]:
-                            continue
-                        # A mode without inputs has no marker line (todofy-core's `secrets`).
-                        needed = {name for name in inputs.get(mode, []) if not name.startswith("GITHUB_")}
-                        calls += 1
-                        with self.subTest(job=job_name, step=step["name"], worker=worker, mode=mode):
-                            self.assertLessEqual(needed, set(job_environment(job)) | set(step["env"]) | exported)
-                    exported |= set(exported_pattern.findall(step["run"]))
-            self.assertGreaterEqual(calls, 2, worker)
+            with self.subTest(worker=worker):
+                needed = {name for name in markers(wrapper["file"])["exec"] if not name.startswith("GITHUB_")}
+                self.assertLessEqual(needed, set(job["env"]) | exported)
+                directory = wrapper["file"].removesuffix("/deploy/deploy-vars.mjs")
+                for name, secret in release_unit.secret_inputs(REPO, directory, worker).items():
+                    self.assertEqual(write["env"][secret], f"${{{{ secrets.{secret} }}}}", name)
 
-    def test_the_release_job_exports_the_selected_source_tree_before_any_wrapper_runs(self):
-        """Tasks' wrapper needs BUILD_SOURCE_TREE; the recipe sets it right after checking out the selected source."""
-        self.assertIn("BUILD_SOURCE_TREE", markers(WRAPPERS["tasks"]["file"])["exec"])
-        job = self.jobs["tasks-deploy"]
-        names = [step["name"] for step in steps(job)]
-        tree = names.index("Read the selected source's code tree")
-        self.assertLess(tree, min(index for index, step in enumerate(steps(job)) if "deploy-vars.mjs" in step["run"]))
-        self.assertIn('''printf 'BUILD_SOURCE_TREE=%s\\n' "$tree" >> "$GITHUB_ENV"''', steps(job)[tree]["run"])
-
-    def test_every_production_deploy_of_these_apps_runs_through_its_wrapper(self):
-        files = {wrapper["file"] for wrapper in WRAPPERS.values()}
-        for app in {wrapper["app"] for wrapper in WRAPPERS.values()}:
-            for job_name, job in self.app_jobs(app).items():
-                for step in steps(job):
-                    for line in step["run"].replace("\\\n", " ").splitlines():
-                        if {"deploy", "versions upload"} & set(wrangler_commands(line)):
-                            with self.subTest(job=job_name, line=line.strip()):
-                                self.assertRegex(line, r"deploy-vars\.mjs exec -- ")
-                                self.assertLessEqual({file for file, _ in wrapper_calls(step, line)}, files)
-                                self.assertNotRegex(line, r"--env\b|--keep-vars|--var\b|wrangler\.production")
+    def test_only_the_shared_release_deploys_a_worker(self):
+        """No workflow or action step deploys a Worker itself: release.py does, through the Worker's wrapper, which
+        refuses a missing value (tools/cloud-release/tests/test_release_steps.py)."""
+        for job_name in DEPLOY_JOBS:
+            for step in steps(self.jobs[job_name]):
+                with self.subTest(job=job_name, step=step["name"]):
+                    self.assertEqual(wrangler_commands(step["run"].replace("\\\n", " ")), [])
 
     def test_the_deploy_detector_sees_every_spelling(self):
         for line in (
@@ -1452,32 +1405,15 @@ class Workflow(unittest.TestCase):
         self.assertEqual(needs("    needs: [changes, gate]\n"), ["changes", "gate"])
 
     def test_personal_values_are_worker_secrets(self):
-        """Every personal value (the receive address, the owners' Access identities) reaches
-        its Worker as a Worker secret (a wrapper's `secrets` mode, deployed with --secrets-file), never as a --var:
-        Wrangler and the Cloudflare dashboard show a plain var's value. Every deploy (and dry-run) that runs `exec` of
-        such a wrapper passes exactly the file that the same job's `secrets` call wrote for that Worker."""
+        """Every personal value (the receive address, the owners' Access identities) reaches its Worker as a Worker
+        secret (a wrapper's `secrets` mode, deployed with --secrets-file), never as a --var: Wrangler and Cloudflare's
+        dashboard show a plain var's value. A deploy passes the file its own wrapper wrote (test_release_steps.py)."""
         found = set()
         for worker, wrapper in WRAPPERS.items():
             inputs = markers(wrapper["file"])
             with self.subTest(worker=worker):
                 self.assertFalse(PERSONAL_INPUTS & set(inputs["exec"]))
-                personal = PERSONAL_INPUTS & set(inputs.get("secrets", []))
-                found |= personal
-                if not personal:
-                    continue
-                calls = 0
-                for job_name, job in self.app_jobs(wrapper["app"]).items():
-                    written = None
-                    for step in steps(job):
-                        for line in step["run"].replace("\\\n", " ").splitlines():
-                            modes = {mode for file, mode in wrapper_calls(step, line) if file == wrapper["file"]}
-                            if "secrets" in modes:
-                                [written] = re.findall(r"deploy-vars\.mjs secrets (\S+)", line)
-                            if "exec" in modes and re.search(r"\bwrangler deploy\b", line):
-                                calls += 1
-                                with self.subTest(job=job_name, step=step["name"]):
-                                    self.assertEqual(re.findall(r"--secrets-file[ =](\S+)", line), [written])
-                self.assertGreaterEqual(calls, 2)
+                found |= PERSONAL_INPUTS & set(inputs.get("secrets", []))
         self.assertEqual(found, PERSONAL_INPUTS)
 
     def test_deploy_jobs_restate_every_switch_from_its_variable(self):
@@ -1550,160 +1486,38 @@ class Workflow(unittest.TestCase):
                     value = step["env"][name]
                     with self.subTest(job=job_name, step=step["name"], name=name):
                         if job_name in DEPLOY_JOBS:
-                            self.assertEqual(value, f"${{{{ secrets.{SHARED_SECRETS.get(name, name)} }}}}")
+                            self.assertEqual(value, f"${{{{ secrets.{name} }}}}")
                         else:
                             self.assertRegex(value, r"^(''|placeholder|[a-z.-]*@([a-z-]+\.)*example\.com)$")
 
-    def test_links_deploy_reads_the_dashboard_owner_without_a_csrf_secret(self):
-        """The links app's owner addresses come from the dashboard's secrets (no LINKS_ACCESS_OWNER* secret exists); its
-        owner values are read only where the secrets file is written; no CSRF secret is required."""
-        self.assertLessEqual(set(SHARED_SECRETS), PERSONAL_INPUTS)
-        self.assertLessEqual(set(SHARED_SECRETS.values()), PERSONAL_INPUTS)
-        read = {}
-        for step in steps(self.jobs["links-deploy"]):
-            for name, value in step["env"].items():
-                if match := re.fullmatch(r"\$\{\{ secrets\.([A-Z0-9_]+) \}\}", value):
-                    read.setdefault(name, set()).add(match.group(1))
-        self.assertEqual(read["LINKS_ACCESS_OWNER"], {"DASHBOARD_ACCESS_OWNER"})
-        self.assertEqual(read["LINKS_ACCESS_OWNER_ALIASES"], {"DASHBOARD_ACCESS_OWNER_ALIASES"})
-        self.assertNotIn("LINKS_CSRF_SIGNING_KEY", read)
-        self.assertEqual(read["CLOUDFLARE_API_TOKEN"], {"CF_DEPLOY_TOKEN"})
+    def test_the_owner_is_one_person_whose_identity_most_apps_read_from_home(self):
+        """The owner of Links, Watch and the others is Home's (one person, the same Access identities), so they have no
+        GitHub secret of their own for it (links/README.md "Deploy"); no release needs a CSRF secret. The Newsletter
+        console takes only that identity from Home, never its other secrets, such as the analytics token."""
+        own = {"DASHBOARD", "FLEET", "MAIL_HERO", "TODOFY"}
+        for name in sorted(name for name in PERSONAL_INPUTS if "_ACCESS_OWNER" in name):
+            prefix, _, suffix = name.partition("_ACCESS_OWNER")
+            [worker] = [
+                worker for worker, wrapper in WRAPPERS.items() if name in markers(wrapper["file"]).get("secrets", [])
+            ]
+            directory = WRAPPERS[worker]["file"].removesuffix("/deploy/deploy-vars.mjs")
+            given = release_unit.secret_inputs(REPO, directory, worker)
+            with self.subTest(input=name):
+                self.assertEqual(given[name], (prefix if prefix in own else "DASHBOARD") + "_ACCESS_OWNER" + suffix)
+                self.assertFalse([key for key in given if "CSRF" in key])
         self.assertEqual(
-            set(read), {*markers(WRAPPERS["links"]["file"])["secrets"], "LINKS_WORKER_SECRETS", "CLOUDFLARE_API_TOKEN"}
+            release_unit.github_secrets(REPO, "newsletter-console"),
+            ["DASHBOARD_ACCESS_OWNER", "DASHBOARD_ACCESS_OWNER_ALIASES", "DASHBOARD_WORKER_SECRETS"],
         )
-        self.assertNotRegex(effective_ci(), r"secrets\.LINKS_ACCESS_OWNER")
-        writers = [step["name"] for step in steps(self.jobs["links-deploy"]) if "LINKS_ACCESS_OWNER" in step["env"]]
-        self.assertEqual(writers, ["Write the Worker secrets file"])
 
-    def test_links_deploy_applies_migrations_before_the_worker_and_then_checks_production_and_the_host(self):
-        """L2: after the hostname guard, `wrangler d1 migrations apply DB --remote` and then the real deploy through the
-        wrapper in one step; then a check of the live version and the migrations through the API (reads only), the
-        Access probe of the owner's half and the probe of the Worker's own anonymous answers."""
-        links = steps(self.jobs["links-deploy"])
-        names = [step["name"] for step in links]
-        guard = names.index("Check the hostnames against production")
-        [deploy] = [
-            i for i, s in enumerate(links) if "deploy" in wrangler_commands(s["run"]) and "--dry-run" not in s["run"]
-        ]
-        self.assertLess(guard, deploy)
-        script = links[deploy]["run"]
-        self.assertLess(
-            script.index("wrangler d1 migrations apply DB --remote --config ../wrangler.toml"),
-            script.index("deploy-vars.mjs exec"),
-        )
-        check = links[deploy + 1]
-        self.assertEqual(check["name"], "Check that production runs this commit")
-        self.assertEqual(
-            check["run"], 'bash "$GITHUB_WORKSPACE/tools/deploy-probes/production.sh" links ../wrangler.toml DB'
-        )
-        probe = (REPO / "tools/deploy-probes/production.sh").read_text()
-        for command in ("deployments status", "versions view", 'd1 migrations list "$d1" --remote'):
-            self.assertIn(f"wrangler {command}", probe)
-        # Reads only: no deploy, upload, rollback, secret or SQL in the check.
-        self.assertFalse(
-            {"deploy", "versions upload", "versions deploy", "rollback", "secret"} & set(wrangler_commands(probe))
-        )
-        self.assertNotIn("execute", probe)
-        self.assertEqual(
-            names[deploy + 2 :],
-            [
-                "Check that Access answers unauthenticated requests",
-                "Check that the Worker answers short links without Access",
-                "Remove the secrets file",
-                "Verify provider identities and record successful deployment",
-                "Roll the deployed Workers back after a failed check",
-            ],
-        )
-        # Only the last step, which runs when a step above failed, takes the Workers back (worker_rollback.py;
-        # its condition is held by test_worker_release_workflow).
-        for step in links[deploy + 1 : -1]:
-            with self.subTest(step=step["name"]):
-                self.assertFalse(
-                    {"deploy", "versions upload", "versions deploy", "rollback", "secret"}
-                    & set(wrangler_commands(step["run"]))
-                )
+    def test_the_newsletter_console_ships_after_its_engine(self):
+        """The console reads its engine: it waits for the engine's release (deploy.yml `newsletter-deploy`)."""
+        self.assertIn("newsletter-deploy", needs(self.jobs["newsletter-console-deploy"]))
 
-    def test_watch_deploy_reads_the_dashboard_owner_without_a_csrf_secret(self):
-        """The watch app's owner addresses come from the dashboard's secrets (no WATCH_ACCESS_OWNER* secret exists); its
-        owner values are read only where the secrets file is written; no CSRF secret is required."""
-        read = {}
-        for step in steps(self.jobs["watch-deploy"]):
-            for name, value in step["env"].items():
-                if match := re.fullmatch(r"\$\{\{ secrets\.([A-Z0-9_]+) \}\}", value):
-                    read.setdefault(name, set()).add(match.group(1))
-        self.assertEqual(read["WATCH_ACCESS_OWNER"], {"DASHBOARD_ACCESS_OWNER"})
-        self.assertEqual(read["WATCH_ACCESS_OWNER_ALIASES"], {"DASHBOARD_ACCESS_OWNER_ALIASES"})
-        self.assertNotIn("WATCH_CSRF_SIGNING_KEY", read)
-        self.assertEqual(read["CLOUDFLARE_API_TOKEN"], {"CF_DEPLOY_TOKEN"})
-        self.assertEqual(
-            set(read), {*markers(WRAPPERS["watch"]["file"])["secrets"], "WATCH_WORKER_SECRETS", "CLOUDFLARE_API_TOKEN"}
-        )
-        self.assertNotRegex(effective_ci(), r"secrets\.WATCH_ACCESS_OWNER")
-        writers = [step["name"] for step in steps(self.jobs["watch-deploy"]) if "WATCH_ACCESS_OWNER" in step["env"]]
-        self.assertEqual(writers, ["Write the Worker secrets file"])
-
-    def test_watch_deploy_guards_the_host_then_deploys_and_checks_production_and_access(self):
-        """W2: after the dry run and the hostname guard, the real deploy through the wrapper (no D1); then the links
-        app's check of the live version without its D1 part (reads only) and the Access probe of the whole host."""
-        watch = steps(self.jobs["watch-deploy"])
-        names = [step["name"] for step in watch]
-        guard = names.index("Check the hostnames against production")
-        [dry] = [i for i, s in enumerate(watch) if "--dry-run" in s["run"] and "deploy-vars.mjs exec" in s["run"]]
-        [deploy] = [
-            i for i, s in enumerate(watch) if "deploy" in wrangler_commands(s["run"]) and "--dry-run" not in s["run"]
-        ]
-        self.assertLess(dry, guard)
-        self.assertLess(guard, deploy)
-        self.assertNotIn("d1", watch[deploy]["run"])
-        check = watch[deploy + 1]
-        self.assertEqual(check["name"], "Check that production runs this commit")
-        self.assertEqual(
-            names[deploy + 2 :],
-            [
-                "Check that Access answers unauthenticated requests",
-                "Remove the secrets file",
-                "Verify provider identities and record successful deployment",
-                "Roll the deployed Workers back after a failed check",
-            ],
-        )
-        # Only the last step, which runs when a step above failed, takes the Workers back (worker_rollback.py;
-        # its condition is held by test_worker_release_workflow).
-        for step in watch[deploy + 1 : -1]:
-            with self.subTest(step=step["name"]):
-                self.assertFalse(
-                    {"deploy", "versions upload", "versions deploy", "rollback", "secret"}
-                    & set(wrangler_commands(step["run"]))
-                )
-
-    def test_fleet_has_dedicated_secrets_readonly_probes_and_guarded_deploy(self):
-        job = self.jobs["fleet-deploy"]
-        deploy_steps = steps(job)
-        [secret] = [step for step in deploy_steps if "deploy-vars.mjs secrets" in step["run"]]
-        self.assertEqual(
-            secret["env"],
-            {
-                "FLEET_ACCESS_OWNER": "${{ secrets.FLEET_ACCESS_OWNER }}",
-                "FLEET_ACCESS_OWNER_ALIASES": "${{ secrets.FLEET_ACCESS_OWNER_ALIASES }}",
-                "FLEET_REPORT_HMAC_KEY": "${{ secrets.FLEET_REPORT_HMAC_KEY }}",
-                "FLEET_REPORT_HMAC_KEY_PREVIOUS": "${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}",
-                "FLEET_WORKER_SECRETS": "${{ secrets.FLEET_WORKER_SECRETS }}",
-            },
-        )
-        runs = "\n".join(step["run"] for step in deploy_steps)
-        guard = runs.index("cf-guard.mjs --config fleet/wrangler.toml")
-        deploy = runs.index('wrangler deploy "$PWD/../.compiled/worker/index.js" --no-bundle --config ../wrangler.toml')
-        version = runs.index("production.sh")
-        probe = runs.index("access.sh")
-        self.assertLess(guard, deploy)
-        self.assertLess(deploy, version)
-        self.assertLess(version, probe)
-        self.assertIn('access.sh" / /api/v1/fleetStatus', runs)
-        self.assertNotIn("--remote", runs)
-        self.assertNotIn("--var", runs)
-        # Deploy releases Fleet and Home from green commits only; CI releases nothing.
-        self.assertIn("fleet-deploy", source_jobs(DEPLOY_WORKFLOW.read_text()))
-        self.assertIn("dashboard-deploy", source_jobs(DEPLOY_WORKFLOW.read_text()))
-        self.assertNotIn("fleet-deploy", source_jobs(WORKFLOW.read_text()))
+    def test_deploy_releases_every_worker_and_ci_none(self):
+        """Deploy releases from green commits only."""
+        self.assertFalse(set(DEPLOY_JOBS) & set(source_jobs(WORKFLOW.read_text())))
+        self.assertLessEqual({"fleet-deploy", "dashboard-deploy"}, set(DEPLOY_JOBS))
 
     def test_every_worker_deploy_other_than_ui_waits_for_the_ui_canary(self):
         """ui-deploy acts as the vanguard canary for every other Worker release (generated and HAND_KEPT alike):
@@ -1761,47 +1575,13 @@ class Workflow(unittest.TestCase):
                 self.assertIn(job, needs(home))
                 self.assertIn(f"needs.{job}.result == 'success'", home)
 
-    def test_the_newsletter_console_takes_only_homes_owner_identity_and_probes_both_hosts(self):
-        """The console has no secret of its own: its deploy reads Home's identity secrets and Home's map (which the
-        wrapper filters to the identity), never Home's analytics token; it guards the host, deploys, checks the version,
-        then probes Access on the console's host and on Newsletter's read path; it ships after the VPS release, and
-        Home's deploy, whose NEWSLETTER_CONSOLE binding names the console's Ops entrypoint, after it."""
-        job = self.jobs["newsletter-console-deploy"]
-        deploy_steps = steps(job)
-        [secret] = [step for step in deploy_steps if "deploy-vars.mjs secrets" in step["run"]]
-        self.assertEqual(
-            secret["env"],
-            {
-                "NEWSLETTER_CONSOLE_ACCESS_OWNER": "${{ secrets.DASHBOARD_ACCESS_OWNER }}",
-                "NEWSLETTER_CONSOLE_ACCESS_OWNER_ALIASES": "${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}",
-                "DASHBOARD_WORKER_SECRETS": "${{ secrets.DASHBOARD_WORKER_SECRETS }}",
-            },
-        )
-        self.assertNotIn("CF_ANALYTICS_TOKEN", job)
-        self.assertNotIn("NEWSLETTER_CONSOLE_WORKER_SECRETS", effective_ci())
-        runs = "\n".join(step["run"] for step in deploy_steps)
-        guard = runs.index("cf-guard.mjs --config newsletter-console/wrangler.toml")
-        deploy = runs.index('wrangler deploy "$PWD/../.compiled/worker/index.js" --no-bundle --config ../wrangler.toml')
-        version = runs.index("production.sh")
-        probe = runs.index('access.sh" / /api/v1/overview')
-        self.assertLess(guard, deploy)
-        self.assertLess(deploy, version)
-        self.assertLess(version, probe)
-        self.assertIn('PUBLIC_HOST="$NEWSLETTER_HOST" bash', runs)
-        self.assertIn('access.sh" /api/newsletter/v1/overview', runs)
-        self.assertNotIn("--remote", runs)
-        # The console reads its engine: it waits for the engine's release (deploy.yml `newsletter-deploy`).
-        self.assertIn("newsletter-deploy", needs(job))
-        self.assertIn("newsletter-console-deploy", source_jobs(DEPLOY_WORKFLOW.read_text()))
-        self.assertIn("dashboard-deploy", source_jobs(DEPLOY_WORKFLOW.read_text()))
-
     def test_deploy_jobs_pass_values_through_env_only(self):
         """No ${{ }} inside a deploy job's scripts (values reach them through env:), no account variable
         (account_id is committed), and only the environment's switches and secrets."""
         for job_name in DEPLOY_JOBS:
             job = self.jobs[job_name]
             self.assertNotIn("CLOUDFLARE_ACCOUNT_ID", job)
-            self.assertIn("url: ${{ steps.config.outputs.url }}", job)
+            self.assertIn("url: ${{ steps.plan.outputs.url }}", job)
             for step in steps(job):
                 with self.subTest(job=job_name, step=step["name"]):
                     self.assertNotIn("${{", step["run"])

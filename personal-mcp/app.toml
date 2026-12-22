@@ -18,6 +18,11 @@ entry = "personal-mcp"
 role = "私有工具与事件订阅"
 position = 31
 
+[workers.release]
+# An anonymous MCP request gets Access's managed OAuth challenge, not the login page: the check asks for it on every
+# connection's host.
+access_paths = []
+
 [[entries]]
 id = "personal-mcp"
 name = "个人 MCP"

@@ -118,8 +118,9 @@ filegroup(
     ],
 )
 
-# The package with each Worker's deploy-vars wrapper, which .github/scripts/drift_desired.py imports: deploy/ beside its
-# configuration, so a new app's joins by itself. The VPS services and the static site have none.
+# The package with each Worker's deploy-vars wrapper (and the application's own check after a release), which
+# .github/scripts/drift_desired.py imports: deploy/ beside its configuration, so a new app's joins by itself. The VPS
+# services and the static site have none.
 _WRAPPER_PACKAGES = {app: [] for app in VPS_APPS} | {
     "//website": [],
 }
@@ -131,7 +132,10 @@ filegroup(
         for app in [target.split(":")[0] for target in APP_TEST_DATA]
         for package in _WRAPPER_PACKAGES.get(app, [app + "/deploy"])
     ],
-    visibility = ["//tools/new-app:__pkg__"],
+    visibility = [
+        "//tools/cloud-release:__pkg__",
+        "//tools/new-app:__pkg__",
+    ],
 )
 
 source_audit_files(
