@@ -57,6 +57,12 @@ body {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
 }
 
+/* The buttons of a row of watches stand on one line, whatever is over them. */
+.list.cards .watch {
+  display: flex;
+  flex-direction: column;
+}
+
 /* Under the sticky app bar when the list is jumped to. */
 #unread {
   margin-top: 2rem;
@@ -188,6 +194,11 @@ button:disabled {
   flex-wrap: wrap;
   align-items: center;
   margin-top: 0.4rem;
+}
+
+.list.cards .watch .actions {
+  margin-top: auto;
+  padding-top: 0.5rem;
 }
 
 .chip {

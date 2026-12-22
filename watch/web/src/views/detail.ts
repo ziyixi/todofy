@@ -14,7 +14,7 @@ import { failureText, relative, watchState, when } from '../format.ts';
 import { currentEvidence } from '../evidence.ts';
 import { draftOf, sameSettings, SAVE_MASK, settingsForm, watchOf } from '../settings.ts';
 import type { ViewContext } from '../app.ts';
-import { blockOf, blockPicture, blockSettings, blockText, pickAgain } from './block.ts';
+import { blockNow, blockOf, blockSettings, blockText, pickAgain } from './block.ts';
 import { changeCard, listPages, setIgnored } from './changes.ts';
 import { lastCheck } from './watches.ts';
 
@@ -244,6 +244,7 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
   const renderHead = (watch: Watch) => {
     const state = watchState(watch);
     const facts = healthFacts(watch, ctx.host.now());
+    const block = blockOf(watch);
     fill(
       head,
       el(
@@ -252,11 +253,11 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
         el('h1', {}, watch.displayName),
         el('span', { class: `chip ${state.tone}` }, state.label),
       ),
+      block === null ? null : blockNow(watch, block),
       el('dl', { class: 'facts' }, ...facts.flatMap(([term, value]) => [el('dt', {}, term), el('dd', {}, value)])),
       watch.health?.pendingConfirmation === true
         ? el('p', { class: 'hint' }, '有一个变化，约 1 分钟后再打开一次确认。')
         : null,
-      blockOf(watch) === null ? null : blockPicture(watch),
       watchActions(ctx, watch, { name, reload: () => void load() }),
     );
   };

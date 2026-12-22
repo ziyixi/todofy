@@ -15,10 +15,27 @@ export interface Pick {
   readonly inner: readonly number[];
 }
 
-/** A block as it is first picked: named after its label, and told of at any change. */
-export function pickOf(shot: Shot, index: number): Pick {
-  const { kind, title } = blockAt(shot, index);
-  return { index, name: title, named: false, condition: { kind, when: firstWhen(kind), arg: '' }, inner: [] };
+/** Like a block's title (the Worker's blockTitle): letters, digits and spaces, too few to say anything. */
+const NAME_MAX = 24;
+const plain = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/** The page's own name: its title up to the sign that parts it from the site's, and up to a whole word. */
+export function pageName({ title }: Shot): string {
+  const letters = Array.from(plain(title.split(/\s+[-–—·•:]\s+|[|_]/u).find((part) => plain(part) !== '') ?? ''));
+  const cut = letters.slice(0, NAME_MAX).join('');
+  return letters.length > NAME_MAX && cut.includes(' ') ? cut.slice(0, cut.lastIndexOf(' ')) : cut;
+}
+
+/**
+ * A block as it is first picked, told of at any change. Its name is its label; a block without one is named after its
+ * page, unless another pick is (`taken`), because its own first words are what may change.
+ */
+export function pickOf(shot: Shot, index: number, taken: readonly string[] = []): Pick {
+  const { kind, title, text } = blockAt(shot, index);
+  const page = pageName(shot);
+  const labelled = title !== '' && !plain(text).startsWith(title);
+  const name = labelled || page === '' || taken.includes(page) ? title : page;
+  return { index, name, named: false, condition: { kind, when: firstWhen(kind), arg: '' }, inner: [] };
 }
 
 const fromDigit = (text: string) => text.slice(Math.max(0, text.search(/\d/)));
@@ -34,7 +51,8 @@ export function kindsOf(shot: Shot, { index, inner }: Pick): readonly Kind[] {
 
 /** The same watch on another block: its name if the owner gave it, and its condition where that block has one. */
 export function moved(shot: Shot, pick: Pick, index: number, inner: readonly number[] = []): Pick {
-  const fresh = { ...pickOf(shot, index), inner };
+  const page = pageName(shot);
+  const fresh = { ...pickOf(shot, index, pick.name === page ? [] : [page]), inner };
   const keeps = kindsOf(shot, fresh).includes(pick.condition.kind);
   return {
     ...fresh,

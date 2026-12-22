@@ -3,7 +3,7 @@ import { beforeEach, vi } from 'vitest';
 import { create, type MessageInitShape } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { Change_TriggerKind } from '@ziyixi/proto/watch/ui/v1/change_pb';
-import { SnapshotImageSchema } from '@ziyixi/proto/watch/ui/v1/snapshot_pb';
+import { SnapshotImageSchema, SnapshotSchema } from '@ziyixi/proto/watch/ui/v1/snapshot_pb';
 import {
   BlockSource_Kind,
   FailureReason,
@@ -196,6 +196,20 @@ describe('a picked block', () => {
     expect(viewing?.condition.kind).toBe('text');
   });
 
+  it('is named after its label, or after its page when its own words are all there is', () => {
+    const nameOf = (title: string, own: readonly [string, string], taken: readonly string[] = []) =>
+      pickOf(shotOf(page({ title, blocks: [block([0, 0, 90, 30], TEXT, own)] })), 0, taken).name;
+    expect(nameOf('Get Python | Python.org', ['Lowest rent', '3,900 yuan'])).toBe('Lowest rent');
+    expect(nameOf('Get Python | Python.org', ['Download', 'Download Python 3.15.3'])).toBe('Get Python');
+    expect(nameOf('Cloud Status', ['No major incidents', 'No major incidents. All is well'])).toBe('Cloud Status');
+    expect(nameOf('Cloud Status', ['No major incidents', 'No major incidents.'], ['Cloud Status'])).toBe(
+      'No major incidents',
+    );
+    expect(nameOf('半山公寓_租房', ['', '有房'])).toBe('半山公寓');
+    expect(nameOf('Resource Center for Every Interest Rate', ['', 'x'])).toBe('Resource Center for');
+    expect(nameOf('', ['Download', 'Download 3'])).toBe('Download');
+  });
+
   it('becomes the source as it came, watched as what the owner chose', () => {
     const init = pickInit(SHOT, { ...pickOf(SHOT, RENT), condition: { kind: 'picture', when: 'clear', arg: '' } });
     expect(init.source).toMatchObject({ block: { kind: PICTURE, fingerprint: 'mark of 3,900 yuan' } });
@@ -375,6 +389,19 @@ describe('a watch of a picked block', () => {
     expect(stored?.trigger?.number?.direction).toBe(1);
     expect(stored?.source?.block?.fingerprint).toBe('mark of old');
     expect(stored?.notifyPolicy).toBe(Watch_NotifyPolicy.DIGEST);
+  });
+
+  it('says what it reads now in words, and what it was picked as when there is no reading', async () => {
+    const server = new FakeServer([watch('flat', FLAT)]);
+    const name = FLAT.latestSnapshot;
+    server.snapshots.set(name, create(SnapshotSchema, { name, contentAvailable: true, markdown: '3,900 yuan' }));
+    const root = await mount(server, '/watches');
+    await until(() => root.querySelector('.block-value') !== null);
+    expect(root.querySelector('.block-now')?.textContent).toBe('3,900 yuan');
+    expect(root.querySelector('.block-now img')).toBeNull();
+    const gone = await mount(new FakeServer([watch('flat', FLAT)]), '/watches/flat');
+    await until(() => gone.querySelector('.block-value') !== null);
+    expect(gone.querySelector('.block-now')?.textContent).toBe('选的时候是4,100 yuan');
   });
 
   it('of a picture says how often it is looked at when that is less than was chosen', async () => {

@@ -112,7 +112,7 @@ class Picker {
           ? { title: '这一页里像是会变的', blocks: shot.likely }
           : { title: '可能是这几块，点一下就接上', blocks: shot.found },
       saveLabel: (count) => (watch !== null ? '就盯这一块' : count > 1 ? `开始盯这 ${String(count)} 块` : '开始盯'),
-      pickOf: (index) => (watch === null ? pickOf(shot, index) : storedPick(shot, watch, index)),
+      pickOf: (index, taken) => (watch === null ? pickOf(shot, index, taken) : storedPick(shot, watch, index)),
       onPicks: (pins) => glass.pins(pins),
       onShow: (index) => glass.show(index),
       onSave: (picks, routine) => {

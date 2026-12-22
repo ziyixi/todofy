@@ -289,6 +289,9 @@ say for long, so a watch keeps what a reader would go by.
   another look a minute later. A picture that never comes out the same twice is `SELF_CHANGING`, and for a day every
   further difference is one more of the same. The compared pictures are the snapshots' reading evidence, so without it
   the check fails.
+- **How it is shown.** A text, number or date is written in the app's own type as it was last read; only a watched
+  picture shows a piece of the page. A new watch is named after the block's label, or after the page when the block has
+  none but its own first words, which are what may change.
 
 PreviewWatch runs stages 0 to 5 for given settings without storing anything but the etiquette rows and the fetch
 (below), and answers every stage: the fetch (status, type, charset and whether it came from a meta tag, redirects,

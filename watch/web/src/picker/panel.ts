@@ -22,7 +22,7 @@ export interface PanelOptions {
   readonly hints: { readonly title: string; readonly blocks: readonly number[] };
   readonly saveLabel: (count: number) => string;
   /** A block as it is first picked. */
-  readonly pickOf: (index: number) => Pick;
+  readonly pickOf: (index: number, taken: readonly string[]) => Pick;
   readonly onPicks: (pins: readonly Pin[]) => void;
   /** Brings a block into view on the page. */
   readonly onShow: (index: number) => void;
@@ -76,12 +76,13 @@ export class PickPanel {
     const { shot, single, say, pickOf } = this.options;
     const known = this.picks.findIndex((pick) => pick.index === index);
     const [first] = this.picks;
+    const names = this.picks.map(({ name }) => name);
     if (known < 0 && !single && this.picks.length >= PICKS_MAX) {
       say(`一次最多选 ${String(PICKS_MAX)} 块，先存下这些`);
       return null;
     }
     if (known < 0)
-      this.picks = single && first !== undefined ? [moved(shot, first, index)] : [...this.picks, pickOf(index)];
+      this.picks = single && first !== undefined ? [moved(shot, first, index)] : [...this.picks, pickOf(index, names)];
     this.draw(known < 0 ? this.picks.length - 1 : known);
     const card = this.list.querySelector<HTMLElement>('.pick-card');
     card?.scrollIntoView({ block: 'nearest' });
