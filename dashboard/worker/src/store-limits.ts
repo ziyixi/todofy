@@ -28,6 +28,7 @@ export const STORE_LIMITS_GB: Readonly<Record<string, number>> = {
   'r2:model-router-request-bodies': 0.5,
   'r2:money-backups': 0.3,
   'r2:personal-mcp-backups': 0.2,
+  'r2:piano-backups': 20,
   'r2:recall-store': 1.5,
   'r2:storage-backups': 1.5,
   'r2:tasks-backups': 0.2,

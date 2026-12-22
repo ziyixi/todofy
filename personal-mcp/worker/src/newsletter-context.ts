@@ -1,13 +1,13 @@
 /**
  * What the daily newsletter may know about the owner's day (`NewsletterBridge.context`, index.ts), read right before
  * it renders an edition: `today` lists the open tasks that carry a real deadline or a time of day, for today and the
- * week ahead, and `agreements` what the owner has settled about reminders. Todofy's hooks host relays the answer
- * under the newsletter's existing credential.
+ * week ahead, and those the owner put on today without either; `agreements` what the owner has settled about
+ * reminders. Todofy's hooks host relays the answer under the newsletter's existing credential.
  *
- * The rest of the day has its own owner: a task the owner only planned for a day belongs to the Focus queue and the
- * morning brief, and mail reaches the newsletter through Todofy's report. Each source is read on its own; one that
- * fails is named in `unavailable` and the edition goes out without it. The titles are the owner's data: they are
- * never logged, and the newsletter prints them itself instead of showing them to a model.
+ * The rest has its own owner: overdue tasks and what is planned for later days belong to the morning brief, and mail
+ * reaches the newsletter through Todofy's report. Each source is read on its own; one that fails is named in
+ * `unavailable` and the edition goes out without it. The titles are the owner's data: they are never logged, and the
+ * newsletter prints them itself instead of showing them to a model.
  */
 import type { Task } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import type { ActiveAgreement } from './agreements.ts';
@@ -35,15 +35,15 @@ const TIME_FORMAT = new Intl.DateTimeFormat('en-GB', {
   hourCycle: 'h23',
 });
 
-/** An open task on a day: `timed` when it has a time that day, `deadline` when it has to be done by then. */
+/** An open task on a day: `timed` has a time that day, `deadline` is due by then, `planned` is only put on today. */
 export interface DatedTask {
   /** Stable across days, `todo.tasks.<task ID>`: what an edition says it has already shown. */
   key: string;
   title: string;
-  kind: 'timed' | 'deadline';
+  kind: 'timed' | 'deadline' | 'planned';
   /** YYYY-MM-DD. */
   day: string;
-  /** HH:MM, or '' for a deadline. */
+  /** HH:MM, or '' for a deadline and a planned task. */
   time: string;
 }
 
@@ -64,10 +64,11 @@ function addDays(day: string, days: number): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** When a task falls: its time if it has one, else its deadline; null for a task that is only planned for a day. */
-function dated(task: Task): Pick<DatedTask, 'kind' | 'day' | 'time'> | null {
+/** When a task falls: its time if it has one, else today if it is planned for today, else its deadline. */
+function dated(task: Task, today: string): Pick<DatedTask, 'kind' | 'day' | 'time'> | null {
   const at = task.dueDatetime ? new Date(task.dueDatetime) : null;
   if (at && !Number.isNaN(at.getTime())) return { kind: 'timed', day: ownerDay(at), time: TIME_FORMAT.format(at) };
+  if (task.dueDate === today && task.deadline !== today) return { kind: 'planned', day: today, time: '' };
   return task.deadline ? { kind: 'deadline', day: task.deadline, time: '' } : null;
 }
 
@@ -81,7 +82,7 @@ async function datedTasks(env: TaskToolEnv, day: string): Promise<DatedTask[]> {
   });
   return page.tasks
     .flatMap((task): DatedTask[] => {
-      const when = dated(task);
+      const when = dated(task, day);
       if (task.completed || task.archived || !when || when.day < day || when.day > last) return [];
       return [{ key: `todo.tasks.${task.id}`, title: Array.from(task.title).slice(0, MAX_TITLE).join(''), ...when }];
     })

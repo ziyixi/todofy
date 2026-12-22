@@ -23,6 +23,7 @@ NEW_STEP = "新："
 MAX_ROW_UNIT_CHARS = 4
 _SYMBOLS = frozenset({"%", "％", "‰", "°C"})
 _COLUMN_PIXELS = 84
+_GROUPED = re.compile(r"(\S.*?)\s*[\s·，：]\s*([^\s·，：]+)")
 # Below this share a name no longer fits under its own segment.
 _NARROW = 18
 
@@ -55,19 +56,43 @@ def _percent(part: decimal.Decimal, whole: decimal.Decimal) -> int:
     return int((part * 100 / whole).to_integral_value(decimal.ROUND_HALF_UP))
 
 
+def _groups(labels: list[str]) -> list[tuple[str, str]]:
+    """Split "design method" labels when every design has every method."""
+    parts = [_GROUPED.fullmatch(label) for label in labels]
+    pairs = [(part[1], part[2]) for part in parts if part]
+    heads = {head for head, _ in pairs}
+    tails = {tail for _, tail in pairs}
+    complete = len(set(pairs)) == len(labels) == len(heads) * len(tails)
+    # Rows of one group must also stand together to be read as one.
+    runs = sum(
+        index == 0 or pairs[index - 1][0] != head
+        for index, (head, _) in enumerate(pairs)
+    )
+    if not complete or min(len(heads), len(tails)) < 2 or runs != len(heads):
+        return []
+    return pairs
+
+
 def _bars(
     chart: types.Payload, values: list[decimal.Decimal]
 ) -> list[types.Payload]:
-    """Measure every bar from one zero line, left of it when negative."""
+    """Measure every bar from one zero line, left of it when negative.
+
+    The color follows what the first row names, which the writer is asked to
+    make the story's subject. In a grouped comparison that is its method in
+    every group, never whichever single number happens to be the largest.
+    """
     low = min(decimal.Decimal(0), *values)
     high = max(decimal.Decimal(0), *values)
     if low == high:
         raise FigureError("figure_has_no_difference")
     span = high - low
-    peak = max(values, key=abs)
     unit = _shown_unit(chart)
-    rows = []
-    for point, value in zip(chart["points"], values, strict=True):
+    groups = _groups([str(point["label"]).strip() for point in chart["points"]])
+    rows: list[types.Payload] = []
+    for index, (point, value) in enumerate(
+        zip(chart["points"], values, strict=True)
+    ):
         lead = _percent(min(value, decimal.Decimal(0)) - low, span)
         width = max(1, _percent(abs(value), span))
         lead = min(lead, 100 - width)
@@ -78,7 +103,12 @@ def _bars(
                 "lead": lead,
                 "width": width,
                 "rest": 100 - lead - width,
-                "strong": value == peak,
+                "strong": groups[index][1] == groups[0][1]
+                if groups
+                else index == 0,
+                "gap": bool(groups)
+                and index > 0
+                and groups[index][0] != groups[index - 1][0],
             }
         )
     return rows

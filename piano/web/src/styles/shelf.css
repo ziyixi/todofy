@@ -1,0 +1,412 @@
+/* The shelf of pieces, and what every view shares. */
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--pc-bg);
+  color: var(--pc-fg);
+  font-family: var(--pc-font-sans);
+  font-size: var(--pc-text-m);
+  line-height: 1.5;
+  overscroll-behavior: none;
+}
+
+/* Fingers, not a pointer: everything pressed here is at least 44 points tall, in panels and windows too. */
+:root {
+  --pc-button-h: 44px;
+  --pc-button-h-s: 44px;
+  --pc-control-h: 44px;
+  --pc-field-h: 44px;
+}
+
+.pc-toast > .pc-link,
+.shelf-foot .pc-link {
+  min-height: 44px;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  touch-action: manipulation;
+}
+
+.sign {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.with-sign {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.with-sign .sign {
+  width: 18px;
+  height: 18px;
+}
+
+.desk[hidden],
+.stand[hidden],
+.find[hidden] {
+  display: none;
+}
+
+.desk main {
+  box-sizing: border-box;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 20px max(24px, env(safe-area-inset-right)) max(40px, env(safe-area-inset-bottom))
+    max(24px, env(safe-area-inset-left));
+}
+
+.status[data-urgent] {
+  color: var(--pc-warn);
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.status .sign {
+  width: 18px;
+  height: 18px;
+}
+
+.front {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+.hero,
+.lately,
+.tile {
+  position: relative;
+  box-sizing: border-box;
+  padding: 18px;
+  border: 1px solid var(--pc-border);
+  border-radius: 16px;
+  background: var(--pc-surface);
+}
+
+.opener {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  cursor: pointer;
+}
+
+.cover {
+  overflow: hidden;
+  height: 74px;
+}
+
+/* Five empty lines, where this device has not read the first bars yet. */
+.cover.blank {
+  background: repeating-linear-gradient(to bottom, var(--pc-border) 0 1px, transparent 1px 9px) left center / 100% 37px
+    no-repeat;
+}
+
+.cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: left center;
+}
+
+/* The large one is only as high as its bars are at the width they have. */
+.hero .cover {
+  height: auto;
+}
+
+.hero .cover.blank {
+  height: 168px;
+}
+
+.hero .cover img {
+  height: auto;
+  max-height: 168px;
+}
+
+.names {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-top: 14px;
+}
+
+.hero h2 {
+  margin: 0;
+  font-size: var(--pc-text-xl);
+}
+
+/* What was practised stands at the foot: on one line across a row, whether or not a card names a composer. */
+.hero,
+.tile {
+  display: flex;
+  flex-direction: column;
+}
+
+.tile b {
+  display: block;
+  margin-top: 12px;
+  overflow: hidden;
+  padding-right: 34px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.by,
+.facts,
+.hint {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-s);
+}
+
+.facts {
+  margin: 8px 0 0;
+}
+
+/* A name out of a file may be one long word. */
+.hero,
+.tile,
+.bin-name,
+.pc-toast {
+  overflow-wrap: anywhere;
+}
+
+/* A long one goes on in the next line between two facts, not inside one; on the large card the dots stand at its end. */
+.hero .facts,
+.tile .facts {
+  word-break: keep-all;
+}
+
+.hero .facts {
+  padding-right: 40px;
+}
+
+.strip {
+  display: flex;
+  gap: 1px;
+  height: 10px;
+  margin-top: auto;
+  padding-top: 12px;
+}
+
+.strip span {
+  flex: 1;
+  min-width: 0;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--pc-accent) calc(var(--shade) * 100%), var(--pc-track));
+}
+
+.lately {
+  display: flex;
+  flex-direction: column;
+}
+
+.big {
+  color: var(--pc-fg-2);
+}
+
+.big b {
+  color: var(--pc-fg);
+  font-size: 2.6rem;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.lately .big {
+  margin-bottom: 2px;
+}
+
+.lately .facts {
+  margin: 0 0 10px;
+}
+
+/* Titles can be long: each name is one line, cut where it ends. */
+.lately .pc-legend {
+  padding-top: 10px;
+}
+
+.lately li {
+  display: block;
+  overflow: hidden;
+  max-width: 11em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lately .pc-chart-dot {
+  margin-right: 6px;
+}
+
+.find {
+  max-width: 340px;
+  margin-bottom: 18px;
+}
+
+.news {
+  margin: 0;
+}
+
+.trouble {
+  margin: 0;
+  color: var(--pc-danger);
+  font-size: var(--pc-text-s);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tile-more {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--pc-muted);
+  cursor: pointer;
+}
+
+.opener:focus-visible,
+.tile-more:focus-visible,
+.tool:focus-visible,
+.step:focus-visible,
+.map-bar:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+
+.tile-more .sign {
+  stroke-width: 2.6;
+}
+
+/* Beside the title, which begins 104px down: the facts under it need the whole width. */
+.tile .tile-more {
+  top: 93px;
+  bottom: auto;
+}
+
+.none {
+  color: var(--pc-muted);
+}
+
+/* An empty shelf: five lines waiting for notes, and what to do, in the middle. */
+.shelf > .pc-empty {
+  align-content: center;
+  gap: 12px;
+  min-height: 60dvh;
+  font-size: var(--pc-text-m);
+}
+
+.shelf > .pc-empty::before {
+  width: min(360px, 80%);
+  height: 56px;
+  background: repeating-linear-gradient(to bottom, var(--pc-border) 0 1px, transparent 1px 13px);
+  content: '';
+}
+
+.shelf > .pc-empty > span {
+  max-width: 34em;
+}
+
+.shelf .pc-empty-title {
+  font-size: var(--pc-text-xl);
+}
+
+.shelf > .pc-empty > .pc-btn {
+  margin-top: 8px;
+  padding: 0 28px;
+}
+
+.shelf-foot {
+  margin: 22px 0 0;
+  text-align: center;
+}
+
+.bin {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bin li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.bin-name {
+  flex: 1;
+  min-width: 12em;
+}
+
+.busy {
+  position: fixed;
+  z-index: 20;
+  top: max(16px, env(safe-area-inset-top));
+  left: 50%;
+  max-width: min(90vw, 40em);
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--pc-fg);
+  color: var(--pc-surface);
+  font-size: var(--pc-text-s);
+  transform: translateX(-50%);
+}
+
+.busy[hidden] {
+  display: none;
+}
+
+@media (width <= 760px) {
+  .front {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* In a second window, instead of everything else. */
+.elsewhere {
+  max-width: 26rem;
+  margin: 20vh auto 0;
+  padding: 0 24px;
+  text-align: center;
+}
+
+.elsewhere p {
+  margin: 12px 0 24px;
+}

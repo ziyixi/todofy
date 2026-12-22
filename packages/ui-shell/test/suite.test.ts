@@ -82,6 +82,7 @@ describe("the switcher's rows", () => {
       ['mail', '邮件', 'https://sort.example.org/overview'],
       ['info', '阅读', 'https://news.example.org/#/'],
       ['info', '书架', 'https://books.example.org/'],
+      ['info', '练琴', 'https://piano.example.org/'],
       ['money', '钱的流向', 'https://money.example.org/'],
       ['platform', '个人控制台', 'https://home.example.org/#/'],
       ['platform', '短链接', 'https://s.example.org/_/'],
