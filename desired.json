@@ -1,6 +1,16 @@
 {
   "controller": "on",
   "convergence": {
+    "books": {
+      "desired": null,
+      "observed": null,
+      "state": "unknown"
+    },
+    "books-convert": {
+      "desired": null,
+      "observed": null,
+      "state": "unknown"
+    },
     "codex-gateway": {
       "desired": "f08614a658701aaa9afb78f56d77a2f99783f233",
       "observed": "f08614a658701aaa9afb78f56d77a2f99783f233",
@@ -74,8 +84,8 @@
     },
     "private": {
       "desired": "62c5314ee4ad20991ae136463488cb89fcc4c1da",
-      "observed": null,
-      "state": "unknown"
+      "observed": "5da6e2715d14be1992547abfbd7db166ec9ae135",
+      "state": "due"
     },
     "recall": {
       "desired": "5da6e2715d14be1992547abfbd7db166ec9ae135",
@@ -177,7 +187,7 @@
       "why": "The issue of December 22 is written while it runs; its next release follows once that issue is checked"
     }
   ],
-  "run": 51064261602,
+  "run": 51067424939,
   "units": {
     "codex-gateway": {
       "image": "ghcr.io/ziyixi/todofy-codex-gateway@sha256:104dbf33782bdd5bab21320319861e3cd174c4ca86d6a68e2f24054c450aa7eb",
