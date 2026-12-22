@@ -344,7 +344,8 @@ describe('read and model recovery', () => {
     await setup();
     h.up.claude.spendLimit = true;
     deliver(h, { ...MAILS.bankEn, id: 'abc0000000000115' }, now + MINUTE);
-    await step();
+    now += 5 * MINUTE;
+    expect(await h.step(now)).toMatchObject({ code: 'claude_spend_limit', decided: 0, deferred: 1 });
     const november = Date.parse('2026-11-01T00:00:00Z');
     expect(await decision(h, 'abc0000000000115')).toBeUndefined();
     expect(await h.sql(`SELECT attempts, not_before FROM pending`)).toEqual([{ attempts: 0, not_before: november }]);
@@ -354,6 +355,8 @@ describe('read and model recovery', () => {
     );
     h.up.claude.spendLimit = false;
     await step();
+    deliver(h, { ...MAILS.bankEn, id: 'abc0000000000118' }, now + MINUTE);
+    await h.step(T0 + DAY);
     expect(h.up.claude.calls).toHaveLength(1);
     expect(modifies(h)).toEqual([]);
     await h.step(november);
@@ -366,7 +369,14 @@ describe('read and model recovery', () => {
     h.up.claude.badItems = true;
     const id = 'abc0000000000116';
     deliver(h, { ...MAILS.bankEn, id }, now + MINUTE);
-    for (let i = 0; i < 3; i++) {
+    now += 5 * MINUTE;
+    expect(await h.step(now)).toMatchObject({ code: 'claude_bad_answer', decided: 0 });
+    expect(await h.sql(`SELECT attempts, not_before FROM pending`)).toEqual([
+      { attempts: 1, not_before: now + 5 * MINUTE },
+    ]);
+    expect(await h.sql(`SELECT requests, cost_micros FROM claude_usage`)).toEqual([{ requests: 1, cost_micros: 7200 }]);
+    expect(await decision(h, id)).toBeUndefined();
+    for (let i = 0; i < 2; i++) {
       await step();
       const row = (await h.sql<{ not_before: number }>(`SELECT not_before FROM pending WHERE message_id = ?`, id))[0];
       if (row !== undefined) now = row.not_before - 5 * MINUTE;
