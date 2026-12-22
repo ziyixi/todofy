@@ -1,5 +1,6 @@
 """The Access assertion check for both callers: what is admitted, what is refused, key outages and policy files."""
 
+import io
 import json
 import os
 import pathlib
@@ -7,6 +8,7 @@ import tempfile
 import time
 import unittest
 import urllib.error
+from unittest import mock
 
 import jwt
 import ziyixi_access as access
@@ -113,6 +115,7 @@ class VerifyTests(unittest.TestCase):
             verifier.verify(fx.assertion())
             self.assertEqual(fetch.call_count, 1)
             self.assertEqual(fetch.call_args.args[0].full_url, fx.CERTS)
+            self.assertLessEqual(fetch.call_args.kwargs["timeout"], 5)
             fetch.side_effect = urllib.error.URLError("synthetic-private-upstream")
             fresh = access.AccessVerifier(fx.ISSUER, fx.AUDIENCE, caller="identity")
             with self.assertRaises(access.AccessKeysUnavailableError) as raised:
@@ -120,6 +123,18 @@ class VerifyTests(unittest.TestCase):
             self.assertNotIn("synthetic-private-upstream", repr(raised.exception))
         finally:
             patch.stop()
+
+    def test_a_withdrawn_signing_key_is_refused_five_minutes_later(self):
+        verifier = access.AccessVerifier(fx.ISSUER, fx.AUDIENCE, caller="identity")
+        without = json.dumps({"keys": [{**fx.JWK, "kid": "its-follower"}]}).encode()
+        with fx.patched_jwks() as fetch, mock.patch("time.monotonic", return_value=1000.0) as clock:
+            verifier.verify(fx.assertion())
+            fetch.side_effect = lambda *_args, **_kwargs: io.BytesIO(without)
+            clock.return_value += 299
+            verifier.verify(fx.assertion())
+            clock.return_value += 2
+            with self.assertRaises(access.InvalidAccessTokenError):
+                verifier.verify(fx.assertion())
 
     def test_the_policy_itself_is_checked(self):
         cases = [
