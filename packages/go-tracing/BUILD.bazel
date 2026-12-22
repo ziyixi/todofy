@@ -90,5 +90,4 @@ source_audit_files(
         "*",
         "testdata/**",
     ],
-    deps = ["//packages/go-tracing/tracedjob:source_audit_files"],
 )

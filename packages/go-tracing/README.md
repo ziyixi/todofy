@@ -9,7 +9,8 @@ defer tracing.Start("kv-store", declared.Traces)()           // once, in main: s
 handler := tracing.Handler(mux)                             // a listener's requests, named by their route's pattern
 storage, err := declared.Storage.Open(key, tracing.Transport) // each attempt of a call to another service
 err = tracing.Step(ctx, "backup.upload", []string{id}, run) // a step of a piece of work
-counts, err := tracedjob.Try(run, "kv-store-backup", …)     // a job's try, with its calls to Storage (tracedjob/)
+durable.Options{Dir: dir, Around: tracing.Try}              // every try of the service's jobs, a step each
+declared.Storage.OpenObjects(key, tracing.Within(ctx))      // a client that takes no context, in the step of ctx
 ```
 
 - It is the plugin `tracing` of a Go program ([service plugins](../../docs/service-plugins.md)):

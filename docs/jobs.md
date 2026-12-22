@@ -116,6 +116,9 @@ one method for each job, so a declared job without its code does not build. The 
 durable.Main(args, jobs.Declared, jobs.Bind(handlers), durable.Options{Dir: dir})
 ```
 
+`Options.Around` goes around every try; a service that uses the plugin `tracing` gives it `tracing.Try`, and each run is
+then one line on Home's page 请求追踪 with the calls it made.
+
 In a Worker the plugin is [worker-jobs](../packages/worker-jobs/README.md): the catalog writes the declarations into the
 application's `jobs.ts` (or the file that already says when its jobs run), and its Durable Object asks the plugin at every Alarm what to do and when to wake next.
 

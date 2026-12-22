@@ -6,6 +6,7 @@
 //	handler := tracing.Handler(mux)                               // a listener's requests
 //	declared.Storage.Open(key, tracing.Transport)                 // calls to another service
 //	err := tracing.Step(ctx, "backup.upload", []string{id}, run)  // a step of a piece of work
+//	durable.Options{Dir: dir, Around: tracing.Try}                // every try of the service's jobs
 package tracing
 
 import (
@@ -173,6 +174,29 @@ func Transport(called goservice.DependencySpec, next gojobkit.Transport) gojobki
 		}
 		return answer
 	}
+}
+
+// Within is Transport for a client that takes no context, such as go-jobkit's StorageObjects: its calls belong to the
+// step that ctx is of. When they end is still the client's to say.
+func Within(ctx context.Context) goservice.Wrap {
+	step := trace.SpanContextFromContext(ctx)
+	return func(called goservice.DependencySpec, next gojobkit.Transport) gojobkit.Transport {
+		send := Transport(called, next)
+		return func(spec gojobkit.RequestSpec) gojobkit.Response {
+			own := spec.Context
+			if own == nil {
+				own = context.Background()
+			}
+			spec.Context = trace.ContextWithSpanContext(own, step)
+			return send(spec)
+		}
+	}
+}
+
+// Try runs one try of a scheduled job as a step, for the Around of go-jobkit's durable.Options. The slot is the work's
+// ID, so the tries of one slot belong together.
+func Try(ctx context.Context, job string, slot time.Time, try func(context.Context) error) error {
+	return Step(ctx, "job."+job, []string{job + ":" + slot.UTC().Format("20060102T1504")}, try)
 }
 
 // Step runs one step of the work the IDs stand for in a span of its own and returns its error. Steps that share an ID

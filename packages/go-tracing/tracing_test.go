@@ -165,6 +165,53 @@ func TestRequestStepAndCallAreOneTrace(t *testing.T) {
 	}
 }
 
+func TestEachTryOfAJobIsAStepWithItsCalls(t *testing.T) {
+	store := &fakeStore{status: http.StatusOK}
+	stop := traced(t, store.send)
+	slot := time.Date(2026, 12, 22, 11, 20, 0, 0, time.UTC)
+	var deadline time.Time
+	for _, status := range []int{http.StatusBadGateway, http.StatusOK} {
+		_ = Try(t.Context(), "kv-store-backup", slot, func(ctx context.Context) error {
+			send := Within(ctx)(storage, func(spec gojobkit.RequestSpec) gojobkit.Response {
+				deadline, _ = spec.Context.Deadline()
+				return gojobkit.Response{Status: status}
+			})
+			own, cancel := context.WithDeadline(context.Background(), slot)
+			defer cancel()
+			send(gojobkit.RequestSpec{Context: own})
+			if send(gojobkit.RequestSpec{}).Status != http.StatusOK {
+				return errors.New("a message")
+			}
+			return nil
+		})
+	}
+	stop()
+
+	steps, calls := map[string]string{}, map[string]int{}
+	for _, found := range store.spans(t) {
+		if found.Name == "call.storage" {
+			calls[found.Parent]++
+			continue
+		}
+		for _, field := range found.Attributes {
+			if field.Key == string(workKey) {
+				steps[found.SpanID] = found.Name + " " + *field.Value.Text
+			}
+		}
+	}
+	if len(steps) != 2 || len(calls) != 2 {
+		t.Fatalf("want two steps with calls, got %v and %v", steps, calls)
+	}
+	for id, step := range steps {
+		if step != "job.kv-store-backup kv-store-backup:20261222T1120" || calls[id] != 2 {
+			t.Errorf("the step %q has %d calls", step, calls[id])
+		}
+	}
+	if !deadline.IsZero() {
+		t.Errorf("a call without a context got the deadline %v", deadline)
+	}
+}
+
 func TestFailuresAreMarkedWithoutTheirMessage(t *testing.T) {
 	store := &fakeStore{status: http.StatusOK}
 	stop := traced(t, store.send)

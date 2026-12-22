@@ -89,7 +89,8 @@ func routes(node *status.Service, commands *ops.Commands) http.Handler {
 
 func job(args []string) (int, error) {
 	defer record()()
-	return durable.Main(args, jobs.Declared, jobs.Bind(platformJobs{}), durable.Options{Dir: jobRecords(), Out: os.Stdout})
+	options := durable.Options{Dir: jobRecords(), Out: os.Stdout, Around: tracing.Try}
+	return durable.Main(args, jobs.Declared, jobs.Bind(platformJobs{}), options)
 }
 
 // rebuild is for a backup downloaded by hand (storage/docs/vps-backup.md).

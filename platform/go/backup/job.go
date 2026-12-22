@@ -15,7 +15,8 @@ import (
 
 	gojobkit "github.com/ziyixi/todofy/packages/go-jobkit"
 	"github.com/ziyixi/todofy/packages/go-jobkit/durable"
-	"github.com/ziyixi/todofy/packages/go-tracing/tracedjob"
+	goservice "github.com/ziyixi/todofy/packages/go-service"
+	tracing "github.com/ziyixi/todofy/packages/go-tracing"
 	"github.com/ziyixi/todofy/platform/go/declared"
 )
 
@@ -36,12 +37,12 @@ func readDatabases(text string) (map[string]string, error) {
 	return found, nil
 }
 
-func openStorage() (*gojobkit.StorageObjects, error) {
+func openStorage(wraps ...goservice.Wrap) (*gojobkit.StorageObjects, error) {
 	key, err := gojobkit.StorageKey(os.Getenv("FLEET_REPORT_HMAC_KEY"), storageInfo)
 	if err != nil {
 		return nil, err
 	}
-	return declared.Storage.OpenObjects(key)
+	return declared.Storage.OpenObjects(key, wraps...)
 }
 
 // Job is the job platform-backup of app.toml: a snapshot of each database, then its tables, then the manifest. A try
@@ -51,14 +52,11 @@ func Job(run *durable.Run) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	storage, err := openStorage()
+	storage, err := openStorage(tracing.Within(run.Context()))
 	if err != nil {
 		return nil, err
 	}
-	copies := tracedjob.Storage{Declared: declared.Storage, Objects: storage}
-	return tracedjob.Try(run, "platform-backup", copies, func(storage *gojobkit.StorageObjects) durable.Handler {
-		return func(run *durable.Run) (map[string]any, error) { return copyAll(run, storage, sources) }
-	})
+	return copyAll(run, storage, sources)
 }
 
 func copyAll(run *durable.Run, storage *gojobkit.StorageObjects, sources map[string]string) (map[string]any, error) {
