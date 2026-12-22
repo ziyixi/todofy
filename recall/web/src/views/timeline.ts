@@ -146,9 +146,9 @@ export async function renderTimeline(ctx: ViewContext, key: string | null, above
   );
 
   const onKey = (event: KeyboardEvent) => {
-    // ← → inside the hour grid move between its hours, not between days.
-    const inGrid = event.target instanceof Element && event.target.closest('.hours') !== null;
-    if (event.altKey || event.ctrlKey || event.metaKey || typing(event) || inGrid) return;
+    // ← → taken by the hour grid or a chart move inside it, and an open window has the keys to itself.
+    const taken = event.defaultPrevented || document.querySelector('dialog[open]') !== null;
+    if (!bar.isConnected || taken || event.altKey || event.ctrlKey || event.metaKey || typing(event)) return;
     if (event.key === 'ArrowLeft' && !earlier.disabled) open(addDays(day, -1));
     else if (event.key === 'ArrowRight' && !later.disabled) open(addDays(day, 1));
     else if (event.key === 't' && day !== today) open(today);

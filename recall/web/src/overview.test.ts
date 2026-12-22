@@ -6,7 +6,7 @@
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { expect, it } from 'vitest';
 import { FakeServer, NOW, page, pageId, settle, visit } from './test/fakeServer.ts';
-import { buttonNamed, open, type } from './test/helpers.ts';
+import { buttonNamed, open, press as pressKey, type } from './test/helpers.ts';
 
 const PHONE = { deviceId: '00000000-0000-4000-8000-0000000000bb', deviceLabel: 'iPhone' };
 
@@ -36,8 +36,8 @@ function opened(): HTMLElement {
 }
 
 /** A chart's mark by its name. */
-function mark(root: ParentNode, name: string): Element {
-  const found = [...root.querySelectorAll('.pc-chart [role="button"]')].find((node) =>
+function mark(root: ParentNode, name: string): SVGElement {
+  const found = [...root.querySelectorAll<SVGElement>('.pc-chart [role="button"]')].find((node) =>
     node.getAttribute('aria-label')?.startsWith(name),
   );
   if (found === undefined) throw new Error(`no mark ${name}`);
@@ -108,6 +108,25 @@ it('opens a day by device, and leaving for its page closes the window', async ()
   expect(dialogs()).toHaveLength(0);
   expect(window.location.pathname).toBe('/day/2026-10-09');
   expect(root.querySelector('.overview')).toBeNull();
+});
+
+it('moves inside a chart and a window with ← →, and not to another day', async () => {
+  const root = await open(server(), '/');
+  mark(root, '10/9 周五 10 点').focus();
+  pressKey('ArrowLeft');
+  await settle();
+  expect(document.activeElement?.getAttribute('aria-label')).toContain('10/9 周五 9 点');
+  expect(window.location.pathname).toBe('/');
+  press(mark(root, '10/9 周五 9 点'));
+  await settle();
+  const window_ = opened();
+  mark(window_, '指南').focus();
+  pressKey('ArrowLeft');
+  window_.querySelector('a')?.focus();
+  pressKey('ArrowLeft');
+  await settle();
+  expect(opened()).toBe(window_);
+  expect(window.location.pathname).toBe('/');
 });
 
 it('opens a site from the address, with its pages and the way to all of them', async () => {
