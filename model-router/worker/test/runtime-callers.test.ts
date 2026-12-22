@@ -725,6 +725,47 @@ describe('private batches', () => {
     }
   }, 30000);
 
+  it('answers a repeated submission under one batch ID with the first batch, submitted and reserved once', async () => {
+    const harness = await startHarness({ anthropic: true });
+    try {
+      const client = harness.forCaller('private-jobs');
+      const batchId = crypto.randomUUID();
+      const name = `batches/${batchId}`;
+      const entries = [entry('e-1'), entry('e-2')];
+      await expect(client.getBatch({ name })).rejects.toMatchObject({ status: { reason: 'BATCH_NOT_FOUND' } });
+      const created = await client.createBatch({ entries, batchId });
+      expect(created.name).toBe(name);
+      expect(await client.createBatch({ entries, batchId })).toEqual(created);
+      expect(harness.calls.map((call) => call.path)).toEqual(['/v1/messages/batches']);
+      expect(await harness.db.prepare('SELECT count(*) AS n FROM requests').first('n')).toBe(1);
+
+      const refused = { status: { status: 'ALREADY_EXISTS', reason: 'BATCH_EXISTS' } };
+      await expect(client.createBatch({ entries: [entry('e-1')], batchId })).rejects.toMatchObject(refused);
+      await expect(harness.forCaller('private-app').createBatch({ entries, batchId })).rejects.toMatchObject(refused);
+      await expect(client.createBatch({ entries, batchId: 'not-a-uuid' })).rejects.toMatchObject({
+        status: { reason: 'INVALID_RESOURCE' },
+      });
+      expect((await client.getBatch({ name })).done).toBe(true);
+    } finally {
+      await harness.dispose();
+    }
+  }, 30000);
+
+  it('stops the second of two submissions under one batch ID that ran at the same time', async () => {
+    const harness = await startHarness({ anthropic: true });
+    try {
+      const client = harness.forCaller('private-jobs');
+      const request = { entries: [entry('e-1')], batchId: crypto.randomUUID() };
+      const answers = await Promise.allSettled([client.createBatch(request), client.createBatch(request)]);
+      expect(answers.some(({ status }) => status === 'fulfilled')).toBe(true);
+      const submitted = harness.calls.filter((call) => call.path === '/v1/messages/batches').length;
+      expect(harness.claudeBatch.cancelled).toHaveLength(submitted - 1);
+      expect(await harness.db.prepare('SELECT count(*) AS n FROM batches').first('n')).toBe(1);
+    } finally {
+      await harness.dispose();
+    }
+  }, 30000);
+
   it("counts a running batch's reservation against the caller's stops and settles a cancelled batch at what ran", async () => {
     const harness = await startHarness({ anthropic: true });
     try {
