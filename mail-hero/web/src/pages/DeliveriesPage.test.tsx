@@ -67,13 +67,31 @@ it('reads the last thirty days, narrows them to a state, and says what became of
   const fake = installFakeServer({ deliveries: [delivery({ createTime: timestamp(new Date().toISOString()) })] });
   renderAt(<DeliveriesPage />, '/deliveries');
   expect((await screen.findByText('这段时间')).textContent).toBe('这段时间 1 次');
-  await chooseOption(clicker, await screen.findByRole('button', { name: /^筛选投递状态/ }), '等待重试');
+  await chooseOption(clicker, await screen.findByRole('button', { name: /^筛选投递状态/ }), '还在等');
+  // One choice for what the overview counts as one: pending, being sent, or waiting for its next attempt.
   await waitFor(() =>
     expect(fake.callsOf('listDeliveries').at(-1)?.['filter']).toMatch(
-      /^state = RETRY_WAIT AND create_time >= "[^"]+" AND create_time < "[^"]+"$/,
+      /^waiting = true AND create_time >= "[^"]+" AND create_time < "[^"]+"$/,
     ),
   );
   expect(fake.callsOf('listDeliveries')[0]?.['filter']).toMatch(/^create_time >= /);
+});
+
+it('offers the time first when none of a state are in it, then every state', async () => {
+  const fake = installFakeServer();
+  const old = delivery({ name: 'deliveries/old', subject: 'Synthetic old letter', attemptCount: 48 });
+  fake.answer.listDeliveries = ({ filter }) =>
+    create(ListDeliveriesResponseSchema, { deliveries: filter === 'state = FAILED' ? [old] : [] });
+  renderAt(<DeliveriesPage />, '/deliveries?status=failed');
+  // An old failure is outside the last thirty days: the way to it is the time, not every state of those days.
+  fireEvent.click(await screen.findByRole('button', { name: '看全部时间' }));
+  expect(await screen.findByRole('button', { name: /Synthetic old letter/ })).toBeTruthy();
+  fake.answer.listDeliveries = () => create(ListDeliveriesResponseSchema, {});
+  cleanup();
+  renderAt(<DeliveriesPage />, '/deliveries?status=failed&range=all');
+  expect(await screen.findByText('没有这个状态的投递')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '看全部状态' }));
+  expect(await screen.findByText('还没有投递')).toBeTruthy();
 });
 
 it('has the hours of a short stretch counted for it, whatever state the list is narrowed to', async () => {
