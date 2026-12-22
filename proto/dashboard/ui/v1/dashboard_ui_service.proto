@@ -930,7 +930,8 @@ message OverrideGuardRequest {
       "mail-hero",
       "todofy",
       "watch",
-      "mailsort"
+      "mailsort",
+      "personal-mcp"
     ]
   }];
   // `guard`.

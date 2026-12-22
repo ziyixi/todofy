@@ -90,6 +90,8 @@ final class TaskCaptureTests: XCTestCase {
     @MainActor
     private final class Host {
         var sent: [(title: String, requestId: String)] = []
+        /// The children added, with the title of the parent they went under and of the child they were written over.
+        var children: [(title: String, parent: String, landed: String?, requestId: String)] = []
         var kept: [KeptDraft] = []
         var refuse = false
         /// Holds the next write until `release`.
@@ -107,14 +109,24 @@ final class TaskCaptureTests: XCTestCase {
             return saved
         }
 
+        func writeChild(_ form: ChildForm, _ parent: TaskItem, _ landed: TaskItem?, _ requestId: String) async throws -> TaskItem {
+            children.append((form.title, parent.title, landed?.title, requestId))
+            if held { await withCheckedContinuation { waiting = $0 } }
+            if refuse { throw Refused() }
+            var child = landed ?? .with { $0.id = requestId }
+            form.apply(to: &child)
+            return child
+        }
+
         func release() {
             held = false
             waiting?.resume()
             waiting = nil
         }
 
-        func editing(_ task: TaskItem?, form: TaskForm? = nil) -> TaskEditing {
-            TaskEditing(task: task, form: form, timeZone: "UTC", write: { try await self.write($0, $1, $2) }, keep: { self.kept.append($0) })
+        func editing(_ task: TaskItem?, form: TaskForm? = nil, lost: WriteAttempt<TaskForm, TaskItem>? = nil) -> TaskEditing {
+            TaskEditing(task: task, form: form, lost: lost, timeZone: "UTC", write: { try await self.write($0, $1, $2) },
+                        writeChild: { try await self.writeChild($0, $1, $2, $3) }, keep: { self.kept.append($0) })
         }
     }
 
@@ -240,6 +252,132 @@ final class TaskCaptureTests: XCTestCase {
         XCTAssertTrue(left)
         XCTAssertTrue(host.sent.isEmpty)
         XCTAssertEqual(host.kept.map(\.form.draft.title), ["Call the plumber"])
+    }
+
+    // MARK: A subtask or step typed in its line and not entered
+
+    func testEveryWayOutAddsATypedStep() async {
+        for way in ["save", "leave", "complete"] {
+            let host = Host()
+            let edit = host.editing(task("Plan the trip"))
+            edit.child.open("step")
+            XCTAssertFalse(edit.changed, "an open line without a name is nothing to lose")
+            edit.child.title = " Book the room "
+            edit.child.minutes = 60
+            XCTAssertTrue(edit.changed)
+            switch way {
+            case "save":
+                let closes = await edit.saveToClose()
+                XCTAssertTrue(closes)
+            case "leave":
+                let left = await edit.leave()
+                XCTAssertTrue(left)
+            default:
+                var completed = false
+                await edit.after {
+                    completed = true
+                    return nil
+                }
+                XCTAssertTrue(completed)
+            }
+            XCTAssertEqual(host.children.map(\.title), ["Book the room"], way)
+            XCTAssertEqual(edit.newChild?.kind, "step")
+            XCTAssertEqual(edit.newChild?.durationMinutes, 60)
+            XCTAssertEqual(edit.child.title, "")
+            XCTAssertFalse(edit.changed)
+        }
+    }
+
+    func testAStepThatCannotBeAddedKeepsTheDialog() async {
+        let host = Host()
+        host.refuse = true
+        let edit = host.editing(task("Plan the trip"))
+        edit.child.open("step")
+        edit.child.title = "Book the room"
+        let left = await edit.leave()
+        XCTAssertFalse(left)
+        let closes = await edit.saveToClose()
+        XCTAssertFalse(closes)
+        await edit.after {
+            XCTFail("the step could not be added")
+            return nil
+        }
+        XCTAssertTrue(host.sent.isEmpty, "the form waits for the step")
+        XCTAssertEqual(edit.error, "Changed elsewhere.")
+        XCTAssertEqual(edit.child.title, "Book the room")
+        host.refuse = false
+        let again = await edit.leave()
+        XCTAssertTrue(again)
+        XCTAssertEqual(Set(host.children.map(\.requestId)).count, 1, "each try is the same request")
+    }
+
+    func testAClosedLineIsGivenUp() async {
+        let host = Host()
+        let edit = host.editing(task("Plan the trip"))
+        edit.child.open("task")
+        edit.child.title = "Book the room"
+        edit.child.close()
+        XCTAssertFalse(edit.changed)
+        let left = await edit.leave()
+        XCTAssertTrue(left)
+        XCTAssertTrue(host.children.isEmpty)
+    }
+
+    func testLeavingWaitsForTheStepOnItsWay() async {
+        let host = Host()
+        let edit = host.editing(task("Plan the trip"))
+        edit.form.draft.title = "Plan the winter trip"
+        edit.child.open("step")
+        edit.child.title = "Book the room"
+        host.held = true
+        let adding = Task { await edit.addChild() }
+        await settle()
+        XCTAssertTrue(edit.busy)
+        let leaving = Task { await edit.leave() }
+        await settle()
+        XCTAssertTrue(host.sent.isEmpty)
+        host.release()
+        await adding.value
+        let left = await leaving.value
+        XCTAssertTrue(left)
+        XCTAssertEqual(host.children.count, 1)
+        XCTAssertEqual(host.sent.map(\.title), ["Plan the winter trip"])
+    }
+
+    // MARK: A form that changed after a lost answer
+
+    func testALostSaveGoesAgainBeforeWhatWasTypedSince() async {
+        let host = Host()
+        let edit = host.editing(task("Draft report"))
+        edit.form.draft.title = "Final report"
+        host.refuse = true
+        _ = await edit.save()
+        host.refuse = false
+        edit.form.draft.title = "Final report, signed"
+        let left = await edit.leave()
+        XCTAssertTrue(left)
+        XCTAssertEqual(host.sent.map(\.title), ["Final report", "Final report", "Final report, signed"])
+        XCTAssertEqual(host.sent[0].requestId, host.sent[1].requestId)
+        XCTAssertNotEqual(host.sent[1].requestId, host.sent[2].requestId)
+        XCTAssertEqual(edit.current?.title, "Final report, signed")
+    }
+
+    func testAKeptDraftKnowsItsLostAdd() async throws {
+        let host = Host()
+        let first = host.editing(nil)
+        first.form.draft.title = "Buy milk"
+        host.refuse = true
+        _ = await first.save()
+        host.refuse = false
+        _ = await first.leave()
+        let kept = try XCTUnwrap(host.kept.first)
+        XCTAssertEqual(kept.lost?.form.draft.title, "Buy milk")
+        let again = host.editing(nil, form: kept.form, lost: kept.lost)
+        again.form.draft.title = "Buy oat milk"
+        let closes = await again.saveToClose()
+        XCTAssertTrue(closes)
+        XCTAssertEqual(host.sent.map(\.title), ["Buy milk", "Buy milk", "Buy oat milk"])
+        XCTAssertEqual(host.sent[0].requestId, host.sent[1].requestId)
     }
 
     func testCompletingSavesTheChangesFirst() async {

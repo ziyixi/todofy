@@ -93,7 +93,10 @@ export const handlers: ServiceHandlers<ShapeOf<typeof TasksUiService>, ApiContex
     try {
       const zone = input.timeZone || accountZone(env);
       return Promise.resolve(
-        create(PreviewDateResponseSchema, previewDate(input.text, input.referenceDate || localDate(now, zone), zone)),
+        create(
+          PreviewDateResponseSchema,
+          previewDate(input.text, input.referenceDate || localDate(now, zone), zone, now),
+        ),
       );
     } catch {
       return invalid('Enter a complete supported date or recurrence');

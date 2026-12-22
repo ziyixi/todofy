@@ -334,7 +334,7 @@ archive that did not change lends only its name. `:private_handoff_test` covers 
 [CI health](../../../docs/ci-health.md) run: for each private PR merged in the window (default seven days), was there
 a branch push run created before the merge that pinned the merged head (or an earlier commit of the PR that differs
 from it only in handoff notes) and was green apart from the pin job, judged by the jobs that had finished by the merge time (only jobs that started before `CI gate` count). It prints one
-`PRIVATE_MERGE_AUDIT ... verdict=OK|NO_PIN_RUN|UNFINISHED|ORDER_RED|CHECKS_RED` line per merge and a summary, reads
+`PRIVATE_MERGE_AUDIT ... verdict=OK|NO_PIN_RUN|NO_CHECKS|UNFINISHED|ORDER_RED|CHECKS_RED` line per merge and a summary, reads
 GitHub only, and never checks merges from before the rule reached main; `:private_merge_audit_test` covers it.
 
 ## Metrics

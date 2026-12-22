@@ -151,6 +151,8 @@ every Deploy release reads what to run.
   `failed` (with `failures`, `failed_at`, `retry_at`) until 1, 2, 4 … hours after that start, at most a day (less 10
   minutes, so the hourly run retries), releases nothing and fails the Deploy run (`Fail while a release waits after its
   failure`); then it is due again (`DEPLOY_RELEASE_RETRY`). A newer desired commit or a successful release ends it.
+  Until then its output is `<unit>_deploy=failed`, not `false`, so the units whose Deploy jobs wait for it stay `due`
+  and are not released ahead of it, while every other unit goes on; a hold on the failed unit lets them go.
   An archive older than 7 days is gone:
   `DEPLOY_ARTIFACT_MISSING <unit>`, and the unit waits for its next change or a CI dispatch. Home also needs
   `dashboard_gitlink` (the private commit its source pins): while that is not released (`private_source.py pending`,

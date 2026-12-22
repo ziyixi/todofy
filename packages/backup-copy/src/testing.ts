@@ -26,6 +26,8 @@ export interface FakeFault {
   list?: number;
   /** The next this many reads (get) reject with UNAVAILABLE. */
   get?: number;
+  /** FakeBackupObjects only: every call rejects with this reason (Storage without a Dropbox connection, or restoring). */
+  refuse?: string;
 }
 
 /** A listing page as Storage answers it: the keys under `prefix` in key order from the cursor's offset. */
@@ -62,6 +64,7 @@ export class FakeBackupObjects implements BackupObjects {
     body: ReadableStream<Uint8Array>,
   ): Promise<unknown> {
     this.calls.push({ method: 'create', key, at: Date.now() });
+    if (this.fault.refuse !== undefined) throw new Error(this.fault.refuse);
     const bytes = new Uint8Array(await new Response(body).arrayBuffer());
     if (bytes.byteLength !== sizeBytes) throw new Error('UPLOAD_LENGTH_MISMATCH');
     if ((await contentHashOf(bytes)) !== contentHash) throw new Error('UPLOAD_HASH_MISMATCH');
@@ -76,11 +79,13 @@ export class FakeBackupObjects implements BackupObjects {
 
   stat(key: string): Promise<unknown> {
     this.calls.push({ method: 'stat', key, at: Date.now() });
+    if (this.fault.refuse !== undefined) return Promise.reject(new Error(this.fault.refuse));
     return Promise.resolve(this.metadata(key));
   }
 
   list(prefix: string, cursor: string, pageSize: number): Promise<unknown> {
     this.calls.push({ method: 'list', key: prefix, at: Date.now() });
+    if (this.fault.refuse !== undefined) return Promise.reject(new Error(this.fault.refuse));
     if ((this.fault.list ?? 0) > 0) {
       this.fault = { ...this.fault, list: (this.fault.list ?? 0) - 1 };
       return Promise.reject(new Error('UNAVAILABLE'));
@@ -94,6 +99,7 @@ export class FakeBackupObjects implements BackupObjects {
 
   get(key: string): Promise<{ metadata: unknown; body: ReadableStream<Uint8Array> } | null> {
     this.calls.push({ method: 'get', key, at: Date.now() });
+    if (this.fault.refuse !== undefined) return Promise.reject(new Error(this.fault.refuse));
     if ((this.fault.get ?? 0) > 0) {
       this.fault = { ...this.fault, get: (this.fault.get ?? 0) - 1 };
       return Promise.reject(new Error('UNAVAILABLE'));

@@ -3,7 +3,8 @@
 GitHub compares a push with the branch's previous commit, so a branch that merges main also starts every workflow whose
 inputs main changed meanwhile. Main's own run checks those changes; repeating it on each such branch holds a runner the
 other runs wait for. This compares the branch with its merge base instead, over the same paths, which it reads from the
-workflow's file.
+workflow's file. `--pathspecs` only prints those paths as git pathspecs, one a line, for a workflow that compares them
+with another commit itself.
 
 Runs with the runner's own Python: standard library only.
 """
@@ -53,9 +54,15 @@ def changed(root: Path, paths: list[str], main: str = "origin/main") -> bool:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workflow", type=Path, required=True)
-    parser.add_argument("--github-output", type=Path, required=True)
+    result = parser.add_mutually_exclusive_group(required=True)
+    result.add_argument("--github-output", type=Path)
+    result.add_argument("--pathspecs", action="store_true")
     arguments = parser.parse_args()
-    answer = str(changed(Path.cwd(), push_paths(arguments.workflow.read_text(encoding="utf-8")))).lower()
+    paths = push_paths(arguments.workflow.read_text(encoding="utf-8"))
+    if arguments.pathspecs:
+        print("\n".join(pathspecs(paths)))
+        return
+    answer = str(changed(Path.cwd(), paths)).lower()
     with arguments.github_output.open("a", encoding="utf-8") as output:
         output.write(f"own_changes={answer}\n")
     print(f"OWN_CHANGES={answer}")

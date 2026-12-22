@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ziyixi/todofy/kv-store/go/engine"
 	gojobkit "github.com/ziyixi/todofy/packages/go-jobkit"
@@ -22,6 +23,7 @@ type fakeStorage struct {
 	revisions    map[string]string
 	revSeq       int
 	calls        [][2]string
+	refused      map[string]bool
 }
 
 func newFakeStorage(expectedKey string) *fakeStorage {
@@ -111,11 +113,27 @@ func (f *fakeStorage) handleGet(spec gojobkit.RequestSpec) gojobkit.Response {
 		return gojobkit.Response{Status: 400}
 	}
 	key := u.Query().Get("key")
+	if f.refused[key] {
+		return gojobkit.Response{Status: 503}
+	}
 	data, ok := f.objects[key]
 	if !ok {
 		return gojobkit.Response{Status: 404, Body: []byte("missing")}
 	}
 	return gojobkit.Response{Status: 200, Body: append([]byte(nil), data...)}
+}
+
+func newSyncFixture(t *testing.T) (*fakeStorage, *gojobkit.StorageObjects) {
+	t.Helper()
+	key, err := KvStorageKey(strings.Repeat("d", 64))
+	mustOK(t, "kv storage key", err)
+	fake := newFakeStorage(key)
+	storage, err := gojobkit.NewStorageObjects("https://storage.example.test", key, gojobkit.StorageOptions{
+		Transport: fake.transport,
+		Sleep:     func(time.Duration) {},
+	})
+	mustOK(t, "storage client", err)
+	return fake, storage
 }
 
 func mustOK(t *testing.T, msg string, err error) {
@@ -288,5 +306,145 @@ func TestRollingCleanupGraceAndBoundedDrain(t *testing.T) {
 	count := drain2["cleanup_entries"].(int)
 	if count <= 0 || count >= 200 {
 		t.Fatalf("expected second drain in (0,200), got %d", count)
+	}
+}
+
+func putKeys(t *testing.T, eng *engine.Engine, keys ...string) {
+	t.Helper()
+	for _, key := range keys {
+		_, _, err := eng.BatchPut("alpha", []engine.PutSpec{{Key: key, Value: []byte(key)}})
+		mustOK(t, "put "+key, err)
+	}
+}
+
+func missingKeys(t *testing.T, dataDir string, keys ...string) []string {
+	t.Helper()
+	eng, err := engine.Open(dataDir, engine.Options{})
+	mustOK(t, "open for reading", err)
+	defer eng.Close()
+	_, missing, err := eng.BatchGet("alpha", keys)
+	mustOK(t, "batch_get", err)
+	return missing
+}
+
+// uploadBaseAndDeltas stores one base ("base") and two hourly deltas ("delta-1" with two writes, "delta-2").
+func uploadBaseAndDeltas(t *testing.T, storage *gojobkit.StorageObjects) (string, []string) {
+	t.Helper()
+	eng, err := engine.Open(filepath.Join(t.TempDir(), "src"), engine.Options{})
+	mustOK(t, "open source", err)
+	defer eng.Close()
+	putKeys(t, eng, "base")
+	base, err := SnapshotBase(eng, storage, SnapshotOptions{NowSec: 1_797_000_000})
+	mustOK(t, "base", err)
+	var deltas []string
+	for i, keys := range [][]string{{"delta-1a", "delta-1b"}, {"delta-2"}} {
+		putKeys(t, eng, keys...)
+		res, err := FlushDelta(eng, storage, FlushOptions{NowSec: float64(1_797_003_600 + i*3600)})
+		mustOK(t, "delta", err)
+		deltas = append(deltas, res["manifest"].(string))
+	}
+	return base["manifest"].(string), deltas
+}
+
+func TestInterruptedRestoreStartsOver(t *testing.T) {
+	fake, storage := newSyncFixture(t)
+	base, deltas := uploadBaseAndDeltas(t, storage)
+	for _, force := range []bool{false, true} {
+		dataDir := filepath.Join(t.TempDir(), "volume")
+		if force {
+			eng, err := engine.Open(dataDir, engine.Options{})
+			mustOK(t, "open old store", err)
+			putKeys(t, eng, "old")
+			mustOK(t, "close old store", eng.Close())
+		}
+		fake.refused = map[string]bool{deltas[1]: true}
+		if res, err := RestoreFromStorage(dataDir, storage, force); err == nil {
+			t.Fatalf("expected the refused delta to fail the restore, got %+v", res)
+		}
+		if _, err := os.Stat(filepath.Join(dataDir, "kv.db")); os.IsNotExist(err) != !force {
+			t.Fatalf("force=%v: an interrupted restore must leave kv.db as it was: %v", force, err)
+		}
+		if force {
+			if missing := missingKeys(t, dataDir, "old"); len(missing) != 0 {
+				t.Fatalf("an interrupted forced restore lost the store in place")
+			}
+		}
+		fake.refused = nil
+		res, err := RestoreFromStorage(dataDir, storage, force)
+		mustOK(t, "second attempt", err)
+		if res["status"] != "restored" || res["base_manifest"] != base || res["deltas_applied"] != 2 {
+			t.Fatalf("second attempt: %+v", res)
+		}
+		if missing := missingKeys(t, dataDir, "base", "delta-1a", "delta-1b", "delta-2"); len(missing) != 0 {
+			t.Fatalf("restored store misses %v", missing)
+		}
+		if left, _ := filepath.Glob(filepath.Join(dataDir, ".tmp-*")); len(left) != 0 {
+			t.Fatalf("left behind: %v", left)
+		}
+		if res, err := RestoreFromStorage(dataDir, storage, false); err != nil || res["status"] != "already_present" {
+			t.Fatalf("a finished restore must be kept: %+v %v", res, err)
+		}
+	}
+}
+
+func TestWritesAfterARestoreAreFlushedAndRestoredAgain(t *testing.T) {
+	_, storage := newSyncFixture(t)
+	base, _ := uploadBaseAndDeltas(t, storage)
+	first := filepath.Join(t.TempDir(), "first")
+	restored, err := RestoreFromStorage(first, storage, false)
+	mustOK(t, "restore", err)
+
+	eng, err := engine.Open(first, engine.Options{})
+	mustOK(t, "open restored", err)
+	defer eng.Close()
+	_, seq, err := eng.BatchPut("alpha", []engine.PutSpec{{Key: "after-restore", Value: []byte("x")}})
+	mustOK(t, "put after restore", err)
+	if seq <= restored["dirty_seq"].(int64) {
+		t.Fatalf("a new write got sequence %d, not after the restored %v", seq, restored["dirty_seq"])
+	}
+	flushed, err := FlushDelta(eng, storage, FlushOptions{NowSec: 1_797_014_400})
+	mustOK(t, "flush after restore", err)
+	if flushed["status"] != "delta_uploaded" || flushed["ops"] != 1 || flushed["base_manifest"] != base {
+		t.Fatalf("the first write after a restore was not uploaded: %+v", flushed)
+	}
+
+	second := filepath.Join(t.TempDir(), "second")
+	_, err = RestoreFromStorage(second, storage, false)
+	mustOK(t, "second restore", err)
+	if missing := missingKeys(t, second, "base", "delta-1a", "delta-1b", "delta-2", "after-restore"); len(missing) != 0 {
+		t.Fatalf("second restore misses %v", missing)
+	}
+}
+
+func TestCleanupPlansNothingWhileAManifestCannotBeRead(t *testing.T) {
+	fake, storage := newSyncFixture(t)
+	eng, err := engine.Open(filepath.Join(t.TempDir(), "data"), engine.Options{})
+	mustOK(t, "open", err)
+	defer eng.Close()
+	snapshot := func(day int) map[string]any {
+		putKeys(t, eng, fmt.Sprintf("day-%d", day))
+		res, err := SnapshotBase(eng, storage, SnapshotOptions{NowSec: float64(1_797_000_000 + day*86_400)})
+		mustOK(t, "snapshot", err)
+		return res
+	}
+	for day := 1; day <= 5; day++ {
+		snapshot(day)
+	}
+	kept := snapshot(6)["manifest"].(string)
+	snapshot(7)
+	snapshot(8)
+
+	fake.refused = map[string]bool{kept: true}
+	refused := snapshot(9)
+	if refused["status"] != "base_uploaded" || refused["cleanup_skipped"] != "read_refused" || refused["cleanup_entries"] != 0 {
+		t.Fatalf("expected the cleanup to be skipped: %+v", refused)
+	}
+
+	fake.refused = nil
+	fake.objects[kept] = []byte("{}")
+	broken := snapshot(10)
+	raw := string(fake.objects[*broken["cleanup_manifest"].(*string)])
+	if !strings.Contains(raw, kept) {
+		t.Fatalf("a manifest that was read and is malformed still leaves: %s", raw)
 	}
 }

@@ -191,8 +191,8 @@ def test_material_request_lists_columns_and_body():
         "key": MATERIAL,
         "properties": json.dumps(projection.properties),
     }
-    version = {"blocks": json.dumps(projection.blocks)}
-    request = notes_archive.material_request(entity, version, False)
+    blocks = projection.blocks
+    request = notes_archive.material_request(entity, blocks, False)
     assert request["key"] == MATERIAL
     assert request["title"] == "Synthetic work with a defined comparison"
     assert request["folders"] == ["材料（测试）", "2026-09"]
@@ -205,7 +205,7 @@ def test_material_request_lists_columns_and_body():
     assert attributes["url"] == "https://example.org/paper"
     assert attributes["first-seen"] == notion_content.DAY
     assert all(value for value in attributes.values())
-    published = notes_archive.material_request(entity, version, True)
+    published = notes_archive.material_request(entity, blocks, True)
     assert published["attributes"]["progress"] == "已刊出"
 
 
@@ -276,6 +276,52 @@ async def test_a_new_version_is_sent_again(rig):
     assert [body["key"] for body in fake.bodies] == [MATERIAL, MATERIAL]
     assert "A revised synthetic body." in fake.bodies[1]["markdown"]
     assert archive.summary()["outcomes"] == {"updated": 1}
+
+
+async def test_a_researched_material_found_again_keeps_its_research(rig):
+    journal, archive, fake, _ = rig
+
+    def found(evidence=None, **changes):
+        return newsletter_notion_content.material_projection(
+            notion_content.candidate(**changes),
+            key=MATERIAL,
+            first_seen=notion_content.DAY,
+            run_id="offline-run",
+            evidence=evidence,
+            progress="已研究" if evidence else "候选",
+        )
+
+    packet = notion_content.packet()
+    packet["content"]["body"] = "Synthetic first findings."
+    packet["content"]["sources"][0]["access_scope"] = "full_text"
+    packet["content"]["sources"][0]["url"] = notion_content.candidate()["url"]
+    packet["content_hash"] = contracts.content_hash(packet["content"])
+    journal.enqueue("material", found())
+    journal.enqueue("material", found([packet]))
+    await drain(archive)
+    researched = fake.bodies[-1]
+    assert researched["attributes"]["access-scope"] == "全文"
+    # The next day's discovery reports the same page in other words.
+    journal.enqueue("material", found(summary="A reworded synthetic lead."))
+    archive._next_scan = 0
+    assert await drain(archive) == 1
+    again = fake.bodies[-1]
+    assert again["attributes"] == researched["attributes"]
+    assert "A reworded synthetic lead." in again["markdown"]
+    _, _, research = researched["markdown"].partition("## 关联研究记录")
+    assert "Synthetic first findings." in research
+    assert again["markdown"].count("## 发现线索") == 1
+    assert again["markdown"].endswith("## 关联研究记录" + research)
+    # New research replaces the earlier one, as any newer body does.
+    packet["content"]["body"] = "Synthetic second findings."
+    packet["content_hash"] = contracts.content_hash(packet["content"])
+    journal.enqueue(
+        "material", found([packet], summary="A reworded synthetic lead.")
+    )
+    archive._next_scan = 0
+    assert await drain(archive) == 1
+    assert "Synthetic second findings." in fake.bodies[-1]["markdown"]
+    assert "Synthetic first findings." not in fake.bodies[-1]["markdown"]
 
 
 async def test_an_edition_is_sent_again_when_a_material_gets_its_copy(rig):

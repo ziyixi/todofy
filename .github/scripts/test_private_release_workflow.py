@@ -39,8 +39,11 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "needs.gate.result": "success",
             "needs.changes.outputs.artifact_run_id": "checked-branch-run",
         }
+        # The record job answers for every unit: `false` for each one this Deploy run has nothing to release for.
+        outputs = self.deploy["record"]["outputs"]
+        self.unselected = {f"needs.record.outputs.{key}": "false" for key in outputs if key.endswith("_deploy")}
         # Deploy on main after a record job that selected the platform release from a green commit.
-        self.record = {
+        self.record = self.unselected | {
             "github.repository": "ziyixi/todofy",
             "github.ref": "refs/heads/main",
             "needs.record.result": "success",
@@ -82,7 +85,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         every controlled unit before it is selected by none. Other context entries override."""
         definition = self.deploy["dashboard-deploy"]
         values = {f"needs.{name}.result": "skipped" for name in definition["needs"]}
-        values |= {"github.ref": "refs/heads/main", "needs.record.result": "success"}
+        values |= self.unselected | {"github.ref": "refs/heads/main", "needs.record.result": "success"}
         values |= {f"needs.record.outputs.{key}": value for key, value in outputs.items()} | context
         if expression is None:
             return job_condition(definition, values)
@@ -148,9 +151,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
     def test_a_deploy_job_reads_a_held_predecessor_by_its_selection_never_by_a_skip(self):
         """In Deploy a selected release that failed, was cancelled or was skipped holds every job that needs it, so
         `result == 'skipped'` never stands for "not selected": each job asks the record instead
-        (`needs.<unit>-deploy.result == 'success' || needs.record.outputs.<unit>_deploy != 'true'`)."""
+        (`needs.<unit>-deploy.result == 'success' || needs.record.outputs.<unit>_deploy == 'false'`)."""
         held = re.compile(
-            r"needs\.([a-z-]+)\.result == 'success' \|\| needs\.record\.outputs\.([a-z_]+)_deploy != 'true'"
+            r"needs\.([a-z-]+)\.result == 'success' \|\| needs\.record\.outputs\.([a-z_]+)_deploy == 'false'"
         )
         pairs = 0
         for name, job in self.deploy.items():

@@ -407,6 +407,34 @@ it('stays silent on a light check when nothing new needs the owner, and speaks f
   expect(since).toMatchObject({ speak: { level: 'none', reasons: [] }, mail: { new_needs_action_count: 0 } });
 });
 
+it('reads a since with an offset as the moment it names, for new mail and for weekly reports', async () => {
+  const report = {
+    source: 'private-app',
+    report_id: 'rep-2026-W43',
+    cycle: '2026-W43',
+    title: 'Synthetic weekly summary',
+    summary: 'All healthy, no action needed.',
+    alerts: [],
+    published_at: '2026-10-21T14:00:00Z',
+    updated_at: '2026-10-21T14:00:00Z',
+  };
+  const read = async (since: string) => {
+    const brief = (await setup({ weeklyReports: [report] }).call('day_brief', { since })).result
+      ?.structuredContent as Record<string, Record<string, unknown>>;
+    const relayed = (brief['action_notices']?.['weekly_reports'] as unknown[] | undefined)?.length ?? 0;
+    return [brief['since'], brief['mail']?.['new_needs_action_count'], relayed];
+  };
+  // The new mail came, and the report was published, at 14:00Z.
+  const before = ['2026-10-21T13:30:00.000Z', 1, 1];
+  const after = ['2026-10-21T14:30:00.000Z', 0, 0];
+  expect(await read('2026-10-21T13:30:00Z')).toEqual(before);
+  expect(await read('2026-10-21T21:30:00+08:00')).toEqual(before);
+  expect(await read('2026-10-21T14:30:00Z')).toEqual(after);
+  expect(await read('2026-10-21T06:30:00-08:00')).toEqual(after);
+  // A report of the very moment is still relayed, whatever the spelling of its second.
+  expect(await read('2026-10-21T14:00:00Z')).toEqual(['2026-10-21T14:00:00.000Z', 1, 1]);
+});
+
 it('names a failed source and still answers the others', async () => {
   const { call } = setup({ mail: () => new Response(null, { status: 503 }), homeDown: true });
   const result = (await call('day_brief', { mode: 'light' })).result;

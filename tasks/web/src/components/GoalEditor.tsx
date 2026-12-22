@@ -3,6 +3,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { Checkbox, Select } from '@ziyixi/ui-kit';
 import type { KeyResult, Objective } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
 import { api, describeError } from '../api';
+import { useRetriedWrite } from '../useRetriedWrite';
 import { Dialog } from './Dialog';
 
 const RESULT_KINDS = [
@@ -273,17 +274,20 @@ export function GoalEditor(props: EditorProps) {
     setDraft((current) => ({ ...current, milestones: change(current.milestones) }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [requestId] = useState(() => crypto.randomUUID());
+  const retried = useRetriedWrite<GoalDraft, SavedGoal>();
   async function save(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError('');
     try {
-      const saved: SavedGoal =
-        kind === 'objective'
-          ? await writeObjective(props, draft, requestId)
-          : await writeKeyResult(props, draft, requestId);
-      await onSaved(saved);
+      await retried.write(draft, item, async (form, original, requestId) => {
+        const saved =
+          kind === 'objective'
+            ? await writeObjective({ ...props, objective: original as Objective | undefined }, form, requestId)
+            : await writeKeyResult({ ...props, keyResult: original as KeyResult | undefined }, form, requestId);
+        await onSaved(saved);
+        return saved;
+      });
       onClose();
     } catch (reason) {
       setError(describeError(reason));
@@ -374,7 +378,7 @@ export function GoalFocusEditor({
   const [text, setText] = useState(keyResult.focusText);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [requestId] = useState(() => crypto.randomUUID());
+  const retried = useRetriedWrite<{ start: string; end: string; text: string }, KeyResult>();
   async function save(event: FormEvent) {
     event.preventDefault();
     // A focus is both months and its text, or nothing (the text box asks for itself).
@@ -385,20 +389,23 @@ export function GoalFocusEditor({
     setBusy(true);
     setError('');
     try {
-      const saved = await api.updateKeyResult({
-        keyResult: {
-          name: keyResult.name,
-          focusStartMonth: start,
-          focusEndMonth: end,
-          focusText: text,
-        },
-        etag: keyResult.etag,
-        requestId,
-        updateMask: {
-          paths: ['focus_start_month', 'focus_end_month', 'focus_text'],
-        },
+      await retried.write({ start, end, text }, keyResult, async (form, original, requestId) => {
+        const saved = await api.updateKeyResult({
+          keyResult: {
+            name: keyResult.name,
+            focusStartMonth: form.start,
+            focusEndMonth: form.end,
+            focusText: form.text,
+          },
+          etag: (original ?? keyResult).etag,
+          requestId,
+          updateMask: {
+            paths: ['focus_start_month', 'focus_end_month', 'focus_text'],
+          },
+        });
+        await onSaved(saved);
+        return saved;
       });
-      await onSaved(saved);
       onClose();
     } catch (reason) {
       setError(describeError(reason));

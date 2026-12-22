@@ -302,10 +302,13 @@ none while an object scan runs:
 4. The batch stays in the trash for 14 days, its bytes still in the namespace's quota total. Until then Home's
    ops.catalog.v1 operation `restore_trash` (T2, target `<namespace>:<manifest id>`, refused with `owner_home_only`
    unless `via` is `owner_home`, the owner on Home's own page) moves it back; an entry whose key is taken again stays in
-   the trash, held, and is never deleted.
+   the trash, held, and is never deleted. The restore also switches the namespace's cleanup off, and there no plan
+   starts and no other batch is purged until the owner switches it on again in the console: the next daily plan would
+   retire the same objects (BackupObjects `retire` answers `CLEANUP_PAUSED`).
 5. After the grace period, while the namespace's cleanup is still switched on, each trashed entry is deleted at exactly
    its trashed revision, and its bytes leave the namespace's total. Switching cleanup off in the console pauses the
-   purge: the batch waits in the trash (the card says so), and the purge goes on once the next plan switches it on.
+   purge: the batch waits in the trash (the card says so), and the purge goes on once the next plan switches it on
+   (after a restore, once the owner does).
 
 Every batch, entry and outcome is recorded in StorageState (`cleanup_batches`, `cleanup_entries`) and shown on the
 namespace's card: running until the batch is in the trash, then trashed (entries, bytes, moved) or failed with its
@@ -329,7 +332,8 @@ the `proven_root_missing` guard for drilled copies, the trash, the grace period 
   they are 2 days old. Without a proven backup, or while it is gone from the copy, nothing leaves. Storage writes the
   plan as `.storage-cleanup/rolling-<time>.json` (the proven backup's manifest is a root) and starts its batch; a plan
   cut at the manifest's bounds goes on an hour later. BackupObjects `retire` is refused there
-  (`RETENTION_NOT_ALLOWED`).
+  (`RETENTION_NOT_ALLOWED`). Dropbox keeps the folders whose files moved, and a listing counts them, so each plan also
+  deletes up to 20 backup folders that its listing showed without any file and that it might retire.
 - **Storage's plan of the code backup** (`worker/src/code-retention.ts`), on the same job and schedule: a run's
   manifest names bundle parts in earlier run folders and the shared `assets/<sha256>`, so it keeps the newest 7
   complete runs and the run the newest drill marker (`drills/<year>/<job start>.json`) proved, reads the manifest of

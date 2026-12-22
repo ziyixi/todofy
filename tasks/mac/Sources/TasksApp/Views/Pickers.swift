@@ -89,8 +89,7 @@ struct SideDivider: View {
 struct ProjectSectionPicker: View {
     @Environment(AppModel.self) private var model
     @Environment(\.propertyColumn) private var column
-    @Binding var projectId: String
-    @Binding var sectionId: String
+    @Binding var draft: TaskItem
     /// The borderless value of a property row; otherwise a field.
     var plain = false
 
@@ -109,13 +108,13 @@ struct ProjectSectionPicker: View {
 
     var body: some View {
         KitSelect(selection: Binding(
-            get: { "\(projectId)|\(sectionId)" },
+            get: { "\(draft.projectId)|\(draft.sectionId)" },
             set: { value in
                 let parts = value.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-                projectId = parts.first ?? ""
-                sectionId = parts.count > 1 ? parts[1] : ""
+                draft.place(projectId: parts.first ?? "", sectionId: parts.count > 1 ? parts[1] : "")
             }
-        ), options: Self.options(model.catalog, projectId: projectId, sectionId: sectionId), plain: plain, width: 260, column: column)
+        ), options: Self.options(model.catalog, projectId: draft.projectId, sectionId: draft.sectionId), plain: plain, width: 260,
+        column: column)
     }
 }
 

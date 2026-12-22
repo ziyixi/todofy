@@ -289,7 +289,9 @@ plan job uploads a new index), not only the failed shard.
 
 Private Bazel output never reaches the public log. Bazel names private targets even when everything passes, so the
 build and the tests write their output to a runner file that the step deletes: a passing step prints none of it, a
-failing one keeps all of it, failing tests' logs included (`--test_output=errors`), and keeps its exit status. A failing job's
+failing one keeps all of it, failing tests' logs included (`--test_output=errors`), and keeps its exit status. The plan
+step treats its planner's output the same way: the log shows fixed codes only, and a failure ends with
+`PRIVATE_PLAN_FAILED`, after the planner's own `PRIVATE_PLAN_<CODE>` when it refused its input. A failing job's
 last steps seal what its steps kept (`tools/bazel/ci/private_failure_logs.py`) and upload only the ciphertext as the
 artifact `private-failure-logs-<job>-<index>-<attempt>` (`<job>-order` in the order run), kept 3 days. Its keys are derived from the pinned private
 checkout's tree id, like the shard index's, and each file carries a MAC. Open it on your own machine from a private
@@ -406,8 +408,8 @@ and the private lane's Home comparison runs its source's generator, the one its 
 private commits.
 The temporary file stays on the runner, is validated by Home's parser and is deleted afterwards. No catalogue
 Secret update or second Home dispatch is required. Private source, configuration and build output remain outside
-public artifacts and logs; public logs carry private target names only in the output of a failing private check step
-(see above). Successful publication records its verified identity through GitHub Deployments.
+public artifacts and logs; the public logs name no private target, not even when a private check step fails (see
+above). Successful publication records its verified identity through GitHub Deployments.
 The main-only `Private operations` workflow remains available for recovery and explicit operating commands. Its one
 schedule (19:41 UTC on the 3rd of each month) runs only `restore-check`, the scratch off-site restore whose marker the
 private application's `/healthz/backup` probe reads (stale after 35 days); like a dispatch it counts as busy for the
@@ -450,9 +452,9 @@ job and `CI gate`). On `PRIVATE_MERGE_READY` the same call merges exactly the he
 `PRIVATE_MERGED ... commit=<sha>`, the commit to pin next; a commit pushed meanwhile gives
 `PRIVATE_MERGE_REFUSED reason=HEAD_MOVED` and nothing merges. It makes a merge commit; `--merge squash` squashes, and
 `--message-file` gives the commit's title and body when a trailer must survive. `PRIVATE_MERGE_WAIT` (no run yet, or
-still running) and `PRIVATE_MERGE_REFUSED` (a closed PR, a pin of another commit, a cancelled run, or failing jobs,
-listed one per line; `reason=PRIVATE_ORDER_FAILED` when the order run is among them) exit 1. Never merge a private PR
-another way: a commit pushed after a separate `READY` answer would reach the private `main` without any run, and the
+still running) and `PRIVATE_MERGE_REFUSED` (a closed PR, a pin of another commit, a cancelled run, a run in which no
+private check passed, or failing jobs, listed one per line; `reason=PRIVATE_ORDER_FAILED` when the order run is among
+them) exit 1. Never merge a private PR another way: a commit pushed after a separate `READY` answer would reach the private `main` without any run, and the
 private repository has no checks of its own to stop it. The weekly [CI health](ci-health.md) run checks the week's
 private merges against this rule after the fact (`tools/bazel/ci/private_merge_audit.py`).
 
@@ -946,8 +948,10 @@ separate files and carry the other's over, so neither erases the other.
 
 With the controller on, Deploy then releases each unit that is `due` or `unknown`. A release that failed is `failed`
 until its backoff ends (1, 2, 4 … hours after the failed run, at most a day; [Rollback](#rollback)), then due again; a
-newer desired commit releases at once. CI releases nothing: it builds each selected Worker's archive and publishes each selected VPS image, and a
-failed check (a recipe check included) fails the run, so Deploy folds none of it.
+newer desired commit releases at once. The units that wait for a failed one wait out its backoff with it, unless a hold
+in `config/deploy.toml` keeps it where it runs. CI releases nothing: it builds each selected Worker's archive and
+publishes each selected VPS image, and a failed check (a recipe check included) fails the run, so Deploy folds none of
+it.
 
 - A Worker (`ui` first, which every other Worker waits for) runs the shared Worker recipe forward only, from the desired
   commit and the archive CI built for that commit's tree, after the units it binds; Model Router also waits for the
@@ -1122,14 +1126,18 @@ Green CI does not prove a release works in production, so every Worker release c
 version at 100% is this commit's (`tools/deploy-probes/production.sh`), Access answers anonymous requests, the app's own
 probes pass and `control.py record` verifies the provider identities. When any of those, or a later deploy of the same
 release, fails, the recipe's last step puts the Workers back
-([worker_rollback.py](../tools/cloud-release/worker_rollback.py)). Just before each Worker deploy, the release notes
-the version the Worker serves in a ledger file on the runner; the rollback takes the noted Workers, the last deployed
-first, back to those versions with `wrangler rollback` and reads each deployment until that version serves 100%. A
-Worker stays on its new version, and every Worker deployed before it with it, when the release applied a D1 migration
-to it (the old code may not read the new schema, so it is fixed forward), when it served no single version before (a
-first deploy or a split deployment) or when Cloudflare refuses the rollback (a Durable Object class change). The log
-gets only fixed codes, Worker names and version ids (`WORKER_PREVIOUS`, `WORKER_ROLLED_BACK`,
-`WORKER_ROLLBACK_SKIPPED <worker> reason=…`, `WORKER_ROLLBACK_FAILED <worker> reason=…`).
+([worker_rollback.py](../tools/cloud-release/worker_rollback.py)). Just before each Worker deploy, the release notes the
+version the Worker serves in a ledger file on the runner; the rollback takes the noted Workers, the last deployed first,
+back to those versions with `wrangler rollback` and reads each deployment until that version serves 100%. A Worker stays
+on its new version, and every Worker deployed before it with it, when the release applied a D1 migration to it (the old
+code may not read the new schema, so it is fixed forward), when it served no single version before (a first deploy or a
+split deployment), when the version before was deployed with an owner's switch that allows more than its GitHub variable
+does now (`reason=owner_stop`) or when Cloudflare refuses the rollback (a Durable Object class change). A version
+carries the variables and secrets it was deployed with, so the switches are compared first: a failed release never ends
+a pause it brought. A Worker counts as still on its previous version (`already_previous`, a deploy that never went
+through) only when Cloudflare answers that after every wait. The log gets only fixed codes, Worker names and version ids
+(`WORKER_PREVIOUS`, `WORKER_ROLLED_BACK`, `WORKER_ROLLBACK_SKIPPED <worker> reason=…`,
+`WORKER_ROLLBACK_FAILED <worker> reason=…`).
 
 The release job stays failed and writes no receipt. The next record reads that run's release jobs (the run that
 releases names itself in `desired.json`'s `run`) and marks the unit `failed` with its count (`failures`): it is not
@@ -1138,6 +1146,10 @@ run fails while one waits (`DEPLOY_RELEASE_FAILED <unit> source=… failures=…
 `actions_deploy_failed`, which the ops fix runs take up, and 发布 shows the unit 卡住. A newer desired commit (the fix
 merged) releases at once, and a successful release clears the count. Bound resources (D1 rows, Durable Object storage,
 R2, KV) are never rolled back.
+
+The daily repair keeps to the same rule. A Worker kept on its new version has no receipt, so the repair selects the
+commit before it; when the database's newest applied migration is not in that source it changes nothing and stops with
+`D1_AHEAD_OF_SOURCE`, and the next release of the newer commit fixes it forward.
 
 A VPS release verifies on the VPS itself: the daemon marks it ready only once the running digests, build and health
 match. When its images do not come up (it stopped again while installing, applying or verifying them after

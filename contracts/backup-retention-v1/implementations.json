@@ -160,6 +160,10 @@
   ],
   "other_deleters": [
     {
+      "path": "mail-hero/cloudflare/src/native/deletion-journal.ts",
+      "reason": "moves old deletion records into their archive, never a backup copy"
+    },
+    {
       "path": "mail-hero/cloudflare/src/native/native-backup-runner.ts",
       "reason": "deletes a finished run's two work objects, never a backup copy"
     }

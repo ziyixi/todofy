@@ -21,12 +21,13 @@ WORKERS = {unit: paths for unit, paths in release_units(ROOT).items() if unit !=
 # The release wrapper stamps these from the selected source; they are never an owner's operational switch.
 BUILD_IDENTITIES = {"BUILD_SHA", "BUILD_TREE"}
 # Operational switches whose deploy wrapper reads an unset or empty GitHub variable as a value: the Worker gets that
-# value, so the release checks it. Home's passkey recovery is off unless set (dashboard/deploy/deploy-vars.mjs
-# passkeyRecovery); every other switch must be set.
-OPERATIONAL_DEFAULTS = {"DASHBOARD_PASSKEY_RECOVERY": "off"}
+# value, so the release checks it. Home's passkey recovery is off and its registration window closed unless set
+# (dashboard/deploy/deploy-vars.mjs passkeyRecovery, registrationWindow); every other switch must be set.
+OPERATIONAL_DEFAULTS = {"DASHBOARD_PASSKEY_RECOVERY": "off", "DASHBOARD_PASSKEY_REGISTRATION_UNTIL": "closed"}
 # A receipt reads at most this many 100-job pages of one CI run.
 MAX_JOB_PAGES = 5
 SHA = re.compile(r"[0-9a-f]{40}")
+MIGRATION = re.compile(r"[0-9A-Za-z][0-9A-Za-z_.-]*\.sql")
 # Home registers the private application from a private commit (.github/actions/private-catalog); its receipt records
 # that commit as `private_sha`, so a repair restores the same private inputs.
 PRIVATE_SOURCE_APP = "dashboard"
@@ -40,6 +41,7 @@ MANUAL = {
     "DOMAIN_OWNERSHIP_CONFLICT",
     "ROUTE_REMOVAL_REQUIRED",
     "ROUTE_OWNERSHIP_CONFLICT",
+    "D1_AHEAD_OF_SOURCE",
 }
 RETIRED_WEBSITE_BINDINGS = {
     "NOTION_TOKEN",
@@ -393,6 +395,29 @@ def prepare(
     )["source_sha"]
 
 
+def migrations_ahead(cloud: Api, directory: Path, config: dict) -> list[dict[str, str]]:
+    """The Worker's D1 databases whose newest applied migration the selected source (`directory` holds its Wrangler
+    config) does not have. A release that migrated a database and then failed a check stays live without a receipt
+    (worker_rollback.py), because the older code may not read the new schema: a repair must not put it back either."""
+    ahead = []
+    for binding in config.get("d1_databases", []):
+        answer = cloud.call(
+            "/accounts/" + config["account_id"] + "/d1/database/" + binding["database_id"] + "/query",
+            method="POST",
+            body={"sql": "SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1"},
+        )
+        rows = answer[0].get("results") if isinstance(answer, list) and answer and isinstance(answer[0], dict) else None
+        if not isinstance(rows, list) or len(rows) > 1:
+            raise ReleaseError("D1_MIGRATIONS_INVALID")
+        for row in rows:
+            name = row.get("name") if isinstance(row, dict) else None
+            if not isinstance(name, str) or not MIGRATION.fullmatch(name):
+                raise ReleaseError("D1_MIGRATIONS_INVALID")
+            if not (directory / binding.get("migrations_dir", "migrations") / name).is_file():
+                ahead.append({"field": binding["binding"], "reason": "D1_AHEAD_OF_SOURCE"})
+    return ahead
+
+
 # The release workflow's test (.github/scripts/test_worker_release_workflow.py) passes the two clients positionally.
 def preflight(  # noqa: PLR0917
     source: Path, app: str, sha: str, repair: bool, cloud: Api, github: Api, check_only: bool = False
@@ -407,7 +432,7 @@ def preflight(  # noqa: PLR0917
         raise ReleaseError("PERSISTENT_RESOURCE_IDENTITY_CHANGED")
     tree = declared_tree(source, configs, desired)
     changes = []
-    for config in configs:
+    for path, config in zip(WORKERS[app], configs, strict=True):
         saved = next(
             (item for item in (baseline or {}).get("workers", []) if item["script"] == config["name"]),
             None,
@@ -429,6 +454,8 @@ def preflight(  # noqa: PLR0917
             if str(error) != "PROVIDER_HTTP_404" or repair:
                 raise
             found = [{"field": "script", "reason": "FIRST_DEPLOYMENT"}]
+        if repair and any(change["reason"] == "BUILD_IDENTITY_CHANGED" for change in found):
+            found += migrations_ahead(cloud, (source / path).parent, config)
         found += routes_differences(
             cloud,
             resources["account_id"],

@@ -12,8 +12,8 @@
  * 3. every string scrubbed again (shared/scrub.ts) and cut to its bound;
  * 4. skipped, as accepted, when it changes nothing: a visit revision not above the stored one, a second capture of a
  *    page on its UTC day, a capture with the page's latest text, a visit or capture that began before its page's
- *    deletion (the device's time moved to recall's clock by the batch's skew first); refused as `id_conflict` when
- *    recall holds its ID with other content.
+ *    deletion (the device's time moved to recall's clock by the batch's skew first), a later revision of a visit whose
+ *    site became site-only since; refused as `id_conflict` when recall holds its ID with other content.
  *
  * The kept texts go to R2 first (gzip, with R2's SHA-256 check), then one transaction writes every row: the device,
  * the pages and sites, each new or changed visit and document with the feed's next seq, and the index rows. If the
@@ -41,7 +41,7 @@ import { create } from '@ziyixi/proto/protobuf';
 import { timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { fieldRules, fromWire, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import { denyLevel, routePaths, type DenyLevel, type OwnerPatterns } from '../../shared/denylist.ts';
-import { scrubText, scrubUrl } from '../../shared/scrub.ts';
+import { scrubText, scrubTitle, scrubUrl } from '../../shared/scrub.ts';
 import { cutText, cutUrl, cutUtf8, DOCUMENT_MAX_BYTES, pageIdOf, rootUrl, siteOf } from '../../shared/url.ts';
 import { machineError, machineJson, type MachineAnswer } from './answers.ts';
 import { blobKey, deleteBlobs, putText, sha256Hex, storedText, textBlobPath, type StoredText } from './blobs.ts';
@@ -405,7 +405,7 @@ export async function planVisit(item: VisitItem, { envelope, patterns, ownHosts,
       pageId: item.pageId,
       url: url.url,
       urlTruncated: item.urlTruncated || url.truncated,
-      title: cutText(scrubText(item.title)),
+      title: cutText(scrubTitle(item.title, item.url)),
     };
   }
   const row = visitRow(plan, 1, 0, 0, envelope.device);
@@ -467,7 +467,7 @@ export async function planDocument(
     pageId: item.pageId,
     url: url.url,
     urlTruncated: item.urlTruncated || url.truncated,
-    title: cutText(scrubText(item.title)),
+    title: cutText(scrubTitle(item.title, item.url)),
     description: cutText(scrubText(item.description)),
     site: siteOf(parsed.host),
     captureMs,
@@ -650,7 +650,8 @@ function applyVisit({ store, totals, nextSeq, now, device }: Apply, plan: VisitP
     const holder = pageIdOfRowid(store, existing.page_rowid);
     // Its page was deleted since: the alarm removes the row, and a late revision changes nothing.
     if (holder === undefined) return { outcome: 'skip' };
-    if (holder !== plan.pageId) return { outcome: 'id_conflict' };
+    // Its site became site-only after the visit was stored under its page: what recall has stays, and nothing is added.
+    if (holder !== plan.pageId) return { outcome: plan.level === 'site_only' ? 'skip' : 'id_conflict' };
     if (plan.revision <= existing.revision) return { outcome: 'skip' };
   }
   const found = livePage(store, plan.pageId);

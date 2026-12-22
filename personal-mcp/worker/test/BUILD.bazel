@@ -185,7 +185,11 @@ proto_vitest_test(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [":graph.test.ts"],
-    deps = ["//personal-mcp/worker/src:graph"],
+    deps = [
+        "//personal-mcp/worker/src:contract-tools",
+        "//personal-mcp/worker/src:graph",
+        "//proto/graph/query/v1:ts",
+    ],
 )
 
 proto_vitest_test(

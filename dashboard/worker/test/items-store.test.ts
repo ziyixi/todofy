@@ -424,6 +424,22 @@ describe('projection from the digest', () => {
     });
   });
 
+  it('dates a critical condition that comes back on its open item from its return, for the brief', () => {
+    const { items } = inbox();
+    const critical = [condition('unreachable', { severity: 'critical' })];
+    projectItems(items, critical, NOW, () => false);
+    // Present all along, it keeps the time it opened.
+    projectItems(items, critical, NOW + SEEN_STEP_MS, () => false);
+    expect(items.get(1)).toMatchObject({ opened_at: NOW, critical_at: NOW, active: true });
+    // It recovers, a full brief names nothing of it, and it is back before Home closed the item.
+    projectItems(items, [], NOW + 2 * SEEN_STEP_MS, () => true);
+    const back = NOW + 3 * SEEN_STEP_MS;
+    projectItems(items, critical, back, () => false);
+    expect(items.get(1)).toMatchObject({ state: 'new', opened_at: NOW, critical_at: back, active: true });
+    projectItems(items, critical, back + SEEN_STEP_MS, () => false);
+    expect(items.get(1)?.critical_at).toBe(back);
+  });
+
   it("closes an item that recovered before its time was recorded from its last sighting, and never an owner's question", () => {
     const { items } = inbox();
     const old = created(items, 'backup_stale');
@@ -476,6 +492,28 @@ describe('projection from the digest', () => {
     projectItems(items, [], NOW + DAY, () => false);
     expect(items.get(1)).toMatchObject({ state: 'needs_owner', state_at: NOW + DAY, shelved_until: null });
     expect(items.get(1)?.etag).not.toBe(item.etag);
+  });
+
+  it('returns a shelved item before its time when its condition turns critical, not for any other change', () => {
+    const { items } = inbox();
+    const item = created(items, 'backup_stale');
+    items.update(item, { state: 'shelved', shelved_until: NOW + 5 * DAY, plan: plan() });
+    const see = (severity: OpsReportItem['severity'], at: number) =>
+      projectItems(items, [condition('backup_stale', { severity })], at, () => false);
+    see('info', NOW + 1);
+    expect(items.get(1)).toMatchObject({ state: 'shelved', severity: 'info', critical_at: null });
+    see('critical', NOW + DAY);
+    expect(items.get(1)).toMatchObject({
+      state: 'needs_owner',
+      state_at: NOW + DAY,
+      severity: 'critical',
+      critical_at: NOW + DAY,
+      shelved_until: null,
+    });
+    // One the owner shelved while it was critical stays aside until its time.
+    items.update(items.get(1) as Item, { state: 'shelved', shelved_until: NOW + 5 * DAY });
+    see('critical', NOW + 2 * DAY);
+    expect(items.get(1)?.state).toBe('shelved');
   });
 
   it("keeps a run's expected signals as its own, their time following the run's end", () => {

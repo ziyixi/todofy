@@ -200,6 +200,8 @@ gh variable set TODOFY_PROCESSING_PAUSED --body false -R "$cloud_repo"
 gh workflow run ci.yml --ref main -R "$cloud_repo" -f app=both
 ```
 
+Mailsort 的模式上限 `MAILSORT_MODE` 由 bootstrap 建为 `off`；Gmail 授权配好后把它改为 `shadow` 或 `live`，再以 `-f app=mailsort` 发布。
+
 已有环境在变量原来的 repo/environment 范围修改；`production` 变量用 `--env production`。
 仅修改 GitHub 变量不会改变已运行 Worker：这次 dispatch 成功后，Deploy 重新发布它构建过的 Worker。
 
@@ -221,6 +223,7 @@ gh workflow run personal-cloud-reconcile.yml --ref main -R "$cloud_repo" -f oper
 | repairable | 运行 repair，等待实际状态再次核验 |
 | Access/密钥/字段归属变化 | 无需操作：Infra auto apply 用最新通过 CI 的 main 自动应用，随后再对账；若它停下（删除、替换、移除或重建已消失的对象），核对地址表后按 expect 在 main 上运行 Infra apply |
 | 数据库、桶、DO 或 PVC 身份缺失/变化 | 进入恢复，普通 repair 不创建空资源替代 |
+| `D1_AHEAD_OF_SOURCE` | 一次发布已迁移 D1 但检查失败、留在新版本：repair 不放回旧代码，由 Deploy 重试或修复后的新提交向前修好 |
 | 修复事务 held/failed | 处理错误后运行下方修复 resume，填写该修复的原 `releases/<UUID>` |
 | 普通发布 held/failed | 处理错误；daemon 在重试时间后自己继续它（见下方） |
 | daemon、K3s 或 Tunnel 不可达 | 恢复宿主入口 |
@@ -407,10 +410,16 @@ Newsletter 状态及 daemon 发布账本。按对应手册恢复、验证，再�
 | Home | [每日完整 DO 备份](../dashboard/docs/backup.md)，最近 30 份，最新一份另有第二副本；只恢复空对象，提醒序号跳过 1,000,000，保留网站同步回执（备份后的请求可能再次派发），守护覆盖、配额套餐、用量历史和预期用量窗口回到备份时（之后的用量日从下一天重新记） |
 
 [重建计划](#rebuild-plan)表里有账户外副本的应用，最新完整备份另有一份经 Storage 写到 Dropbox 的副本
-（[第二副本](backup-second-copies.md)，键与 R2 中相同）。新账户上不用手动搬：Home、Tasks、Personal MCP、Links、
-Mailsort、Watch 首次复制前各查一次自己的命名空间，桶里没有最新完整副本时自动把它拉回空桶（同样的键，清单最后写，
-没有 `latest.json` 时补上指向它的一份；[拉回](backup-second-copies.md#pull-back-on-a-new-account)），owner 只需按各应用手册
-启动恢复。旧账户上这次检查只列一次目录，结果是 `present`。Todofy 还没有自动拉回：把 `todofy-copies` 里的
+（[第二副本](backup-second-copies.md)，键与 R2 中相同）。新账户上不用手动搬，顺序是：
+1. 先按 [Storage 手册](../storage/docs/backup.md#step-by-step)恢复 Storage，再在它的控制台连接 Dropbox（没有 Storage 备份就直接连接）。
+   在此之前各应用和 VPS 作业的调用只会被拒绝，不影响 Storage 恢复；第 5 步的 VPS 恢复也要等连接好之后再做。
+2. Home、Tasks、Personal MCP、Links、Mailsort、Watch 首次复制前各查自己的命名空间；Storage 还没恢复或没连接 Dropbox 时每小时
+   再试一次，不会放弃，期间不写新副本，Home 报 `second_copy_failed`（`storage_not_connected` 等）。连接后一小时内，桶里没有的
+   最新完整副本自动拉回（同样的键，清单最后写，没有 `latest.json` 时补上指向它的一份；
+   [拉回](backup-second-copies.md#pull-back-on-a-new-account)）。
+3. owner 按各应用手册启动恢复。新账户上的应用已经自己备份过时 `latest.json` 指向那份新的，恢复时要写明拉回的 `backups/<job start>/`。
+
+旧账户上这次检查只列一次目录，结果是 `present`。Todofy 还没有自动拉回：把 `todofy-copies` 里的
 `backups/<job start>/` 下载进新桶再恢复。Mail Hero 保留最新 7 份完整快照、第 7 份所在日的全部快照和最近一次演练通过的快照。
 对象文件在命名空间根目录的 `objects/` 下只存一次。把 `snapshots-v2/<日期>/<ID>/`
 和它的 manifest 列出的 `objects/…` 放回同一快照目录，就是原快照，再按

@@ -6,6 +6,7 @@ import path from "node:path";
 
 import { ContentError } from "../../../src/lib/content/errors";
 import type { MediaAsset } from "../types";
+import { publishedPicture } from "./picture";
 import type { RemoteFile, RemoteFileKind, RemoteImage, ResolvedFile, ResolvedImage } from "./types";
 
 const MIME_EXTENSIONS: Record<string, string> = {
@@ -115,15 +116,9 @@ export function createMediaResolver(options: MediaResolverOptions) {
       "Image",
       MIME_EXTENSIONS[mimeType],
       async (bytes) => {
-        const sharpModule = await import("sharp");
-        const metadata = await sharpModule.default(bytes, { animated: true }).metadata();
-        if (!metadata.width || !metadata.height) {
-          throw new ContentError(
-            "INVALID_IMAGE",
-            `Image block ${image.notionBlockId} has no readable dimensions.`,
-          );
-        }
-        dimensions = { width: metadata.width, height: metadata.height };
+        const picture = await publishedPicture(bytes, image.notionBlockId);
+        dimensions = { width: picture.width, height: picture.height };
+        return picture.bytes;
       },
     );
     if (!dimensions) throw new ContentError("INVALID_IMAGE", "Image dimensions are unavailable.");
@@ -159,10 +154,13 @@ export function createMediaResolver(options: MediaResolverOptions) {
       maxBytes,
       "Media",
       ATTACHMENT_MIME_EXTENSIONS[mimeType],
-      (bytes) => {
+      async (bytes) => {
         if (mimeType === "application/pdf" && !looksLikePdf(bytes)) {
           throw new ContentError("INVALID_MEDIA", `PDF block ${file.notionBlockId} is not a PDF.`);
         }
+        return MIME_EXTENSIONS[mimeType]
+          ? (await publishedPicture(bytes, file.notionBlockId)).bytes
+          : bytes;
       },
     );
     return { asset, kind };
@@ -174,7 +172,7 @@ export function createMediaResolver(options: MediaResolverOptions) {
     maxBytes: number,
     mediaKind: string,
     extension: string,
-    validate?: (bytes: Uint8Array) => Promise<void> | void,
+    prepare: (downloaded: Uint8Array) => Promise<Uint8Array>,
   ): Promise<{ asset: MediaAsset; bytes: Uint8Array }> {
     const mimeType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
     if (!mimeType) throw new ContentError("UNSUPPORTED_MEDIA_TYPE", "Media type is missing.");
@@ -197,19 +195,19 @@ export function createMediaResolver(options: MediaResolverOptions) {
         `Downloaded media exceeds the ${maxTotalBytes}-byte total limit.`,
       );
     }
-    const bytes = await readLimitedResponseBody(response, {
+    const downloaded = await readLimitedResponseBody(response, {
       maxImageBytes: maxBytes,
       maxTotalRemainingBytes: remainingTotalBytes,
       notionBlockId,
       mediaKind,
     });
-    await validate?.(bytes);
+    const bytes = await prepare(downloaded);
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     const filename = `${sha256}.${extension}`;
     const diskPath = path.join(mediaDirectory, filename);
     await mkdir(mediaDirectory, { recursive: true });
     await writeContentAddressedFile(diskPath, bytes, sha256);
-    totalBytes += bytes.byteLength;
+    totalBytes += downloaded.byteLength;
     return {
       bytes,
       asset: {

@@ -15,7 +15,7 @@ line, then up to MAX_LISTED details (failing jobs, other changed files, handoff 
     PRIVATE_MERGE_REFUSED reason=PRIVATE_PR_NOT_OPEN|PIN_PR_NOT_OPEN|RUN_CANCELLED ...
     PRIVATE_MERGE_REFUSED reason=PIN_MISMATCH ... pinned=<sha> [files=<n>]
     PRIVATE_MERGE_REFUSED reason=HANDOFF_CHECK_FAILED ... pinned=<sha> findings=<n>
-    PRIVATE_MERGE_REFUSED reason=PRIVATE_ORDER_FAILED|CHECKS_FAILED ... jobs=<n>
+    PRIVATE_MERGE_REFUSED reason=PRIVATE_ORDER_FAILED|CHECKS_FAILED|NO_CHECKS ... jobs=<n>
 
 READY exits 0, and with `--merge` the same call then merges exactly the head it judged (`sha=<private_head>`), so a
 commit pushed meanwhile stops the merge instead of joining it:
@@ -25,8 +25,9 @@ commit pushed meanwhile stops the merge instead of joining it:
 
 Then re-pin the parent to that commit. WAIT and REFUSED exit 1. A red `Private order` means the private change needs
 the pin's public files: land them on main on their own first. A cancelled run (a newer push superseded it, or someone
-stopped it) proves nothing: re-run it. Errors exit 2 with one `MERGE_READY_ERROR <code>` line on stderr; after
-MERGE_FAILED ask again, because the merge may have gone through (PRIVATE_PR_NOT_OPEN then).
+stopped it) proves nothing: re-run it. Neither does a run without a private check that passed (NO_CHECKS), such as one
+GitHub ended with no jobs because the workflow file is invalid. Errors exit 2 with one `MERGE_READY_ERROR <code>` line
+on stderr; after MERGE_FAILED ask again, because the merge may have gone through (PRIVATE_PR_NOT_OPEN then).
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ WORKFLOW = "ci.yml"
 PIN_JOB = "Private Bazel / Require the pinned private commit on the private main"
 # They only gather the pin job's result, so they fail with it.
 GATHERING_JOBS = frozenset({"Private Bazel / Build and test pinned private sources", "CI gate"})
+CHECK_PREFIX = "Private Bazel / "
 ORDER_PREFIX = "Private order / "
 GREEN = frozenset({"success", "skipped"})
 # GitHub's answers to a merge it does not make: the head is another commit now, or the merge is not possible.
@@ -140,7 +142,8 @@ def jobs(fetch: Fetch, repo: str, run_id: int) -> list[dict[str, Any]]:
 
 
 def judge(run_jobs: list[dict[str, Any]]) -> tuple[str, list[str]]:
-    """("", []) when the run is green apart from the pin job, else the refusal reason and the failing jobs."""
+    """("", []) when the run is green apart from the pin job and a private check passed in it, else the refusal reason
+    and the failing jobs."""
     pin_failed = any(job["name"] == PIN_JOB and job.get("conclusion") not in GREEN for job in run_jobs)
     failing = sorted(
         str(job["name"])
@@ -151,7 +154,13 @@ def judge(run_jobs: list[dict[str, Any]]) -> tuple[str, list[str]]:
     )
     if any(name.startswith(ORDER_PREFIX) for name in failing):
         return "PRIVATE_ORDER_FAILED", failing
-    return ("CHECKS_FAILED", failing) if failing else ("", [])
+    if failing:
+        return "CHECKS_FAILED", failing
+    checked = any(
+        job["name"].startswith(CHECK_PREFIX) and job["name"] != PIN_JOB and job.get("conclusion") == "success"
+        for job in run_jobs
+    )
+    return ("" if checked else "NO_CHECKS"), []
 
 
 def matches_pin(fetch: Fetch, repo: str, number: int, head: str, gitlink: str) -> tuple[str, str, list[str]]:

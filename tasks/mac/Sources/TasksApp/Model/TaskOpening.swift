@@ -31,12 +31,19 @@ extension TaskForm {
 /// The task dialog: what opens it and what may close it (web useTaskOpening). Another task, a new one and every way out
 /// but Cancel save what the open dialog holds first (TaskEditing.leave).
 extension AppModel {
-    private func editing(_ task: TaskItem?, form: TaskForm? = nil, goalTitle: String = "") -> TaskEditing {
-        TaskEditing(task: task, form: form, goalTitle: goalTitle, timeZone: timeZone) { [weak self] form, original, requestId in
+    private func editing(_ task: TaskItem?, form: TaskForm? = nil, goalTitle: String = "",
+                         lost: WriteAttempt<TaskForm, TaskItem>? = nil) -> TaskEditing
+    {
+        TaskEditing(task: task, form: form, goalTitle: goalTitle, lost: lost, timeZone: timeZone) { [weak self] form, original, requestId in
             guard let self else { throw CancellationError() }
             let changes = form.planning.changes(from: PlanningDraft(original))
             return try await saveTask(try await form.resolved(self), original: original, requestId: requestId,
                                       planning: changes.paths.isEmpty ? nil : changes)
+        } writeChild: { [weak self] form, parent, landed, requestId in
+            guard let self else { throw CancellationError() }
+            let child = try await writeChild(form, under: parent, over: landed, requestId: requestId)
+            childAdded()
+            return child
         } keep: { [weak self] in
             self?.keepDraft($0)
         }
@@ -73,7 +80,8 @@ extension AppModel {
         keptDraft = nil
         var form = kept?.form ?? TaskForm(task: nil, defaults: defaults, timeZone: timeZone)
         place(&form)
-        editor = EditorRequest(edit: editing(nil, form: form, goalTitle: goalTitle.isEmpty ? kept?.goalTitle ?? "" : goalTitle))
+        editor = EditorRequest(edit: editing(nil, form: form, goalTitle: goalTitle.isEmpty ? kept?.goalTitle ?? "" : goalTitle,
+                                             lost: kept?.lost))
     }
 
     /// Add task from the current page, with what the page fills in; a kept draft comes back as it was closed. The

@@ -331,6 +331,30 @@ describe('read and model recovery', () => {
     expect(h.up.gmail.calls.filter((call) => call.url.includes(`/messages/${poison}`))).toHaveLength(7);
   });
 
+  it('grades mail that arrives while only a failed mail waits for its retry, at the ordinary interval', async () => {
+    await setup();
+    const poison = 'abc0000000000114';
+    h.up.gmail.failWhen = (method, url) =>
+      method === 'GET' && url.pathname.endsWith(`/messages/${poison}`) ? 403 : null;
+    deliver(h, { ...MAILS.bankEn, id: poison }, now + MINUTE);
+    // The mail's fourth failure: its own next try is 40 minutes away.
+    now += 2 * MINUTE;
+    await h.step(now);
+    await h.sql(`UPDATE pending SET attempts = 3, not_before = 0 WHERE message_id = ?`, poison);
+    await h.sql(`UPDATE meta SET value = '0' WHERE key = 'next_model_at'`);
+    await h.step(now);
+    expect(await h.sql(`SELECT attempts, not_before FROM pending`)).toEqual([
+      { attempts: 4, not_before: now + 40 * MINUTE },
+    ]);
+    expect(await h.sql(`SELECT value FROM meta WHERE key = 'next_model_at'`)).toEqual([
+      { value: String(now + 15 * MINUTE) },
+    ]);
+    deliver(h, { ...MAILS.bankEn, id: 'abc0000000000115' }, now + MINUTE);
+    await h.step(now + 15 * MINUTE);
+    expect(await decision(h, 'abc0000000000115')).toMatchObject({ label_id: 'p2' });
+    expect(await h.sql(`SELECT attempts FROM pending`)).toEqual([{ attempts: 4 }]);
+  });
+
   it('never queues Gmail message IDs refused by the closed table', async () => {
     await setup();
     deliver(h, { ...MAILS.bankEn, id: 'invalid-gmail-id' }, now + MINUTE);

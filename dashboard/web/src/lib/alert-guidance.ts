@@ -45,7 +45,7 @@ const BACKUP_MISSING = guide(
 /** The latest backup not copied to the second copy in time. */
 const SECOND_COPY_LATE = guide(
   'R2 里最新的完整备份没有按时复制到 Dropbox 的第二副本，或最近一次复制失败；R2 里的备份不受影响。',
-  '按提醒里的结果码查看（caller_not_allowed：Storage 还没有发布允许名单；quota_exceeded：Dropbox 配额已满；copy_conflict：Dropbox 里同名对象内容不同，不会覆盖），失败的复制一小时后从停下处重试（每份备份最多 3 次），之后等下一份备份；复制完成后该问题恢复。',
+  '按提醒里的结果码查看（caller_not_allowed：Storage 还没有发布允许名单；quota_exceeded：Dropbox 配额已满；copy_conflict：Dropbox 里同名对象内容不同，不会覆盖；storage_not_connected、storage_restoring、list_failed：新账户的应用在等 Storage 恢复完、连接 Dropbox 后取回旧副本，每小时自己再试），失败的复制一小时后从停下处重试（每份备份最多 3 次），之后等下一份备份；复制完成后该问题恢复。',
 );
 
 /** The code repositories' backup or its drill overdue. */

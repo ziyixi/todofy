@@ -14,6 +14,7 @@
  *   characters of the base64url alphabet mixing upper case, lower case and digits), unless such a segment is a slug, a
  *   hex ID or the document ID of a Google Docs or Drive link (kept, so the link still opens from recall: the owner's
  *   choice, §12).
+ * - A title that is only its page's own address (a page without a title) is dropped: the scrubbed URL stands for it.
  * - Every string is made well-formed (a lone surrogate becomes U+FFFD), so every JSON reader and writer agrees on it.
  *
  * Scrubbing is idempotent: `[redacted]` matches no rule.
@@ -60,11 +61,16 @@ const TOKEN_PATTERNS: readonly RegExp[] = [
 ];
 
 /**
- * A card number candidate: 13 to 19 digits starting with 2 to 6 (the networks' prefixes: no ID that starts with 1,
- * such as a millisecond time or a post's snowflake), with single spaces or dashes allowed between digits. A candidate
- * is redacted when its digits pass the Luhn check and its groups are a card's (cardShaped).
+ * A card number candidate: 13 to 19 digits starting with 2 to 6 (the networks' prefixes: no number that starts with 1,
+ * such as a millisecond time), with single spaces or dashes allowed between digits. A candidate is redacted when its
+ * digits pass the Luhn check, its groups are a card's (cardShaped) and, when it starts with 2, so is its prefix.
  */
 const CARD_CANDIDATE = /(?<![0-9])[2-6][0-9](?:[ -]?[0-9]){11,17}(?![0-9])/g;
+/**
+ * A card that starts with 2: 16 digits, 2221-2720 (Mastercard) or 2200-2204 (Mir). Any other number that does is an ID
+ * or a time (a post's 19-digit snowflake, `20261222…`), and one in ten of those passes the Luhn check too.
+ */
+const CARD_FROM_2 = /^(?:220[0-4]|222[1-9]|22[3-9][0-9]|2[3-6][0-9]{2}|27[01][0-9]|2720)[0-9]{12}$/;
 /** A US social security number in its dashed form, without the numbers that are never issued. */
 const SSN = /(?<![0-9-])(?!000|666|9[0-9]{2})[0-9]{3}-(?!00)[0-9]{2}-(?!0000)[0-9]{4}(?![0-9-])/g;
 
@@ -92,9 +98,10 @@ function cardShaped(candidate: string): boolean {
   return groups.length >= 4 && groups.slice(0, -1).every((length) => length === 4) && last >= 1 && last <= 4;
 }
 
-/** A card number's candidate redacted when it is one (Luhn and a card's grouping), else kept. */
+/** A card number's candidate redacted when it is one (Luhn, a card's grouping and prefix), else kept. */
 function scrubCard(candidate: string): string {
   const digits = candidate.replace(/[ -]/g, '');
+  if (digits.startsWith('2') && !CARD_FROM_2.test(digits)) return candidate;
   return digits.length >= 13 && digits.length <= 19 && cardShaped(candidate) && luhn(digits) ? REDACTED : candidate;
 }
 
@@ -352,4 +359,27 @@ export function scrubUrl(url: string): string {
     fragment = `${scrubPath('', route)}${routeQuery}`;
   }
   return scrubText(`${url.slice(0, authorityStart)}${authority}${scrubPath(host, path)}${query}${fragment}`);
+}
+
+/** Whether a title is the address of its own page: with or without its scheme and `www.`, and more than the host. */
+function isOwnAddress(title: string, url: string): boolean {
+  try {
+    const shown = new URL(/^https?:\/\//i.test(title) ? title : `https://${title}`);
+    const site = (host: string): string => host.replace(/^www\./, '').replace(/\.+$/, '');
+    return (
+      site(shown.hostname) === site(new URL(url).hostname) &&
+      (shown.pathname !== '/' || shown.search !== '' || shown.hash !== '')
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Secrets out of a page's title. A browser shows a page without a title under its address (partly decoded, without the
+ * scheme and `www.`), where scrubText knows neither a query's names nor a path's tokens: such a title is recorded as
+ * none, and the page's scrubbed URL stands for it.
+ */
+export function scrubTitle(title: string, url: string): string {
+  return isOwnAddress(title.trim(), url) ? '' : scrubText(title);
 }

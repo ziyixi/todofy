@@ -218,8 +218,9 @@ export const USAGE_FORECAST_KEY = 'usage_forecast';
 /**
  * AIP-155: the answers of the owner's mutations by request_id (RunCanary, OverrideGuard, SwitchQuotaPlan), so a repeated request
  * (the UI retries a lost response with the same ID) answers the first response and changes nothing. Kept 24 hours,
- * at most REQUEST_LOG_MAX entries (a few hundred bytes each), in one `state` document. Only a success is kept: a
- * refused request changed nothing, so its repeat is decided again. Website dispatch receipts use a separate
+ * at most REQUEST_LOG_MAX entries (a few hundred bytes each; SwitchQuotaPlan's is only its plan, and its repeat answers
+ * the view as it is then), in one `state` document. Only a success is kept: a refused request changed nothing, so its
+ * repeat is decided again. Website dispatch receipts use a separate
  * permanent SQLite row, including uncertain answers, because an expired receipt must never re-dispatch.
  */
 export const REQUEST_LOG_KEY = 'request_log';

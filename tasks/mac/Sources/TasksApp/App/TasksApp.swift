@@ -106,13 +106,13 @@ enum CredentialImport {
 /// Sparkle checks hourly and downloads an update by itself, but on its own installs it only when the app quits, and the
 /// app runs from login to logout: a downloaded update waited for days and newer releases were never taken. So the
 /// updater takes over the install (`willInstallUpdateOnQuit`) and installs and relaunches as soon as nobody is using
-/// the app (`UpdateTiming`): when it is in the background, or the Mac has had no input for ten minutes, and no task
-/// details are open (`holds`, which RootView sets, keeps an unsaved form). It also reports the running version to
+/// the app (`UpdateTiming`): when it is in the background, or the Mac has had no input for ten minutes, and nothing
+/// unsaved is open (`holds`, which RootView sets). It also reports the running version to
 /// Tasks, which tells Home when the app keeps running behind the feed (`startReporting`).
 @MainActor
 final class Updater {
     static let shared = Updater()
-    /// While true the update waits (task details open); RootView sets it.
+    /// While true the update waits (an open form, unsaved text); RootView sets it.
     var holds: () -> Bool = { false }
     private var reporting: Task<Void, Never>?
 
@@ -202,7 +202,30 @@ final class Updater {
     #endif
 }
 
+private struct HoldsUpdate: ViewModifier {
+    let unsaved: Bool
+    @State private var text = UnsavedText()
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: unsaved, initial: true) { _, now in text.held = now }
+            .onDisappear { text.held = false }
+    }
+}
+
+extension View {
+    /// While `unsaved`, the update that relaunches the app waits (`Updater`): the view has text that is saved nowhere.
+    func holdsUpdate(_ unsaved: Bool) -> some View { modifier(HoldsUpdate(unsaved: unsaved)) }
+}
+
 extension AppModel {
+    /// Whether a relaunch now would lose something: an open form (task details, a catalog, goal, progress or mail
+    /// categories editor), a new task's kept draft, text a page has not saved, or a running break.
+    var hasUnsavedWork: Bool {
+        editor != nil || catalogEditor != nil || keptDraft != nil || Overlays.shared.sheet != nil || UnsavedText.any
+            || NativeSurfaces.shared.breakEnd != nil
+    }
+
     /// A deep link: `ziyixi-tasks://today`, `ziyixi-tasks://project/<id>`, `ziyixi-tasks://task/<id>`.
     func open(_ url: URL) {
         if url.host == "task", let id = url.pathComponents.dropFirst().first {

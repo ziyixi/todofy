@@ -7,7 +7,7 @@ import { postponeDelay, retryDelay, summaryGivesUp } from '../src/core/backoff.t
 import { jobPrefix, manifest, nextRun, Part, partKey, retained } from '../src/core/backup.ts';
 import { carriedMails, pickCarried } from '../src/core/carryover.ts';
 import { ContractError, parseMailEvent } from '../src/core/contract.ts';
-import { briefOf, checkId, needsAction, nextPage, pageCursor } from '../src/core/mailbox.ts';
+import { briefOf, checkId, needsAction, nextPage, pageCursor, storedBrief } from '../src/core/mailbox.ts';
 import { dailySeries, dayValues, Key, Step, stepCounters, stepDataPoint, transitionKeys } from '../src/core/metrics.ts';
 import { summaryContent, userTurn } from '../src/core/model-input.ts';
 import {
@@ -145,6 +145,18 @@ describe('backup, carryover, mailbox & metrics', () => {
     ]);
     expect(new TextEncoder().encode(carried[0]?.summary).byteLength).toBeLessThanOrEqual(1024);
     expect(briefOf('**SUBJECT: Foo**\n---\n订单已付款，无需操作。第二句。')).toBe('订单已付款，无需操作。');
+    const long = parseMailEvent(validEventBytes({ text: 'a'.repeat(60 * 1024) }));
+    const cutAndLong = { ...long, textTruncated: true, originalTextBytes: 300_000 };
+    const answer = '周五前需在官网确认续费，否则服务停止。其他说明。';
+    for (const event of [long, cutAndLong]) {
+      const summary = cleanSummary(answer, event);
+      expect(summary).toContain('正文较长：');
+      expect(briefOf(summary)).toBe('周五前需在官网确认续费，否则服务停止。');
+      // The notice an earlier release kept as such a mail's brief is not shown as one.
+      const kept = '正文较长：摘要只读取了前 49152 bytes，可能遗漏尾部内容。';
+      expect(storedBrief(kept, summary)).toBe('周五前需在官网确认续费，否则服务停止。');
+    }
+    expect(storedBrief('已付款。', '别的。')).toBe('已付款。');
     expect(needsAction('订单已付款，无需操作。', '')).toBe(false);
     expect(needsAction('请在周五前付款。', '')).toBe(true);
     const token = nextPage({ created_at: 123, event_id: 'abc' });

@@ -310,6 +310,29 @@ test(
       const journal = await (await api('deletions')).json();
       assert.deepEqual(journal.items, [{ id: deletionID, scope: 'raw', deleted_at: '2026-09-26T12:00:00Z' }]);
       assert.equal(journal.complete, true);
+      // The entry's time is also metadata, so that a snapshot reads it from the listing.
+      const entry = await bucket.head(`deletion-journal/${deletionID}/raw.json`);
+      assert.equal(entry.customMetadata.deleted_at, '2026-09-26T12:00:00Z');
+      // Entries moved to the archive follow the journal's, an archive object a page.
+      const moved = [1, 2].map((day) => ({
+        id: crypto.randomUUID(),
+        scope: 'content',
+        deleted_at: `2026-05-0${day}T12:00:00Z`,
+      }));
+      for (const [index, item] of moved.entries())
+        await bucket.put(
+          `deletion-archive/2026-07-0${index + 1}/x-0.json`,
+          JSON.stringify({ version: 1, items: [item] }),
+        );
+      const listed = [];
+      for (let cursor = '', pages = 0; cursor !== null; pages++) {
+        assert.ok(pages < 5, 'the archive cursor must advance');
+        const page = await (await api('deletions?' + new URLSearchParams(cursor ? { cursor } : {}))).json();
+        assert.equal(page.complete, page.cursor === null);
+        listed.push(...page.items);
+        cursor = page.cursor;
+      }
+      assert.deepEqual(listed, [...journal.items, ...moved]);
       assert.equal((await api('prune', 'POST', { backup_id: id, manifest_sha256: manifest })).status, 409);
       // Unrecognized object metadata must never become automatic prune candidates.
       const unknown = `snapshots/2026-09-01/${crypto.randomUUID()}.tar.gz.gpg`;

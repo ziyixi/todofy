@@ -2,7 +2,7 @@
  * The kit's confirmation for plain DOM (never the browser's confirm window): the React kit's small glass dialog on
  * the browser's own modal <dialog>, focus on the confirming button. Escape, 取消 and a press on the scrim answer no.
  */
-import { KIT_WORDS, type KitLanguage } from '@ziyixi/ui-kit/plain';
+import { KIT_WORDS, onScrimPress, type KitLanguage } from '@ziyixi/ui-kit/plain';
 import { kitId } from './select.ts';
 
 export interface ConfirmOptions {
@@ -65,10 +65,7 @@ export function confirmDialog(options: ConfirmOptions): Promise<boolean> {
       event.preventDefault();
       answer(false);
     });
-    // A press on the scrim lands on the <dialog> itself (its content fills the box).
-    dialog.addEventListener('click', (event) => {
-      if (event.target === dialog) answer(false);
-    });
+    onScrimPress(dialog, () => answer(false));
     document.body.append(dialog);
     dialog.showModal();
     confirm.focus();

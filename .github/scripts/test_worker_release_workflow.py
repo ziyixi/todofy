@@ -590,6 +590,27 @@ with tempfile.TemporaryDirectory() as directory:
                 self.assertLess(recipe.index(record), recipe.index(rollback[0]))
         self.assertGreaterEqual(deployed, len(APPS) + 1)
 
+    def test_the_rollback_reads_every_switch_a_release_injects(self):
+        """A rollback never ends a stop the owner has set: it orders each switch's values (worker_rollback.SWITCHES)
+        and reads the owner's variable from the job's environment, as the deploy wrappers do."""
+        sys.path.insert(0, str(ROOT / "tools/cloud-release"))
+        try:
+            import worker_rollback
+        finally:
+            sys.path.remove(str(ROOT / "tools/cloud-release"))
+        workers = json.loads((ROOT / "dashboard/worker/src/drift-desired.json").read_text())["workers"]
+        injected = {
+            (worker["release"].upper().replace("-", "_"), binding["name"])
+            for worker in CATALOG.workers
+            if worker["release"] != "website"
+            for binding in workers[worker["script"]]["bindings"]
+            if binding.get("source") == "deploy" and binding["type"] == "plain_text"
+            if binding["name"] not in {"BUILD_SHA", "BUILD_TREE"}
+        }
+        self.assertEqual({name for _, name in injected}, set(worker_rollback.SWITCHES))
+        environment = self.release_data["jobs"]["release"]["env"]
+        self.assertLessEqual({prefix + "_" + name for prefix, name in injected}, set(environment))
+
     def test_check_only_forwards_to_preflight_and_guards_every_following_write(self):
         for app in APPS:
             with self.subTest(app=app):

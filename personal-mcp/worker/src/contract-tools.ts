@@ -5,7 +5,7 @@
  */
 import { ProtocolError, type CallToolResult } from '@modelcontextprotocol/server';
 import type { DescMessage } from '@ziyixi/proto/protobuf';
-import { fromWire, toWire, type WireOf } from '@ziyixi/proto/wire-json';
+import { fromWire, toWire, WireJsonError, type WireOf } from '@ziyixi/proto/wire-json';
 
 /** A tool-level refusal: a fixed code and message. */
 export interface Refusal {
@@ -40,9 +40,17 @@ export async function contractAnswer(
   }
 }
 
-/** A request as the contract reads it, strictly: what the tool's own schema let through must also hold here. */
+/**
+ * A request as the contract reads it, strictly: what the tool's own schema let through must also hold here. One the
+ * contract refuses is `invalid_input`, the source's own refusal of it: the input is at fault, not the source.
+ */
 export function request<Desc extends DescMessage>(schema: Desc, wire: unknown): WireOf<Desc> {
-  return toWire(schema, fromWire(schema, wire, { strict: true }).message);
+  try {
+    return toWire(schema, fromWire(schema, wire, { strict: true }).message);
+  } catch (error) {
+    if (error instanceof WireJsonError) throw new Error('invalid_input', { cause: error });
+    throw error;
+  }
 }
 
 /** An answer checked against the contract (leniently, as a consumer reads), as a plain tool result. */

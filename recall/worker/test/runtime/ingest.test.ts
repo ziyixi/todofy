@@ -310,6 +310,44 @@ describe("the server's own scrub and denylist for an older build's upload", () =
     expect((await h.sql<{ n: number }>(`SELECT count(*) AS n FROM documents`))[0]?.n).toBe(1);
   });
 
+  it('gives no title to a page that an older build titled with its address', async () => {
+    const url = 'https://files.example.com/raw/config.yml?token=synthetic42';
+    const title = 'files.example.com/raw/config.yml?token=synthetic42';
+    const items = [
+      await visit({ id: uuid(20), url, title, spans: [[T0 - 5 * MINUTE, T0 - 4 * MINUTE]] }),
+      await document({ id: uuid(21), visitId: uuid(20), url, title, captureMs: T0 - 4 * MINUTE, text: 'synthetic' }),
+    ];
+    expect(await ok(await h.upload(batch(items)))).toMatchObject({ accepted_count: 2, rejected: [] });
+    const shown = await h.api.getPage({ name: `pages/${(await page(url)).pageId}` });
+    expect(shown).toMatchObject({ url: 'https://files.example.com/raw/config.yml?token=[redacted]', title: '' });
+    expect((await h.api.getDocument({ name: shown.latestDocument })).title).toBe('');
+  });
+
+  it('adds nothing to a visit whose site became site-only after it was stored, and refuses nothing', async () => {
+    const url = 'https://portal.example.net/accounts/synthetic';
+    const revised = (revision: number, end: number) =>
+      visit({ id: uuid(22), url, title: 'Synthetic', revision, spans: [[T0 - 9 * MINUTE, end]] });
+    await ok(await h.upload(batch([await revised(1, T0 - 8 * MINUTE)])));
+    const { pageId } = await page(url);
+    const before = await h.api.getPage({ name: `pages/${pageId}` });
+    const setSiteOnly = (siteOnlyPatterns: string[]) =>
+      h.api.updateSettings({
+        settings: create(SettingsSchema, { name: 'settings', siteOnlyPatterns }),
+        updateMask: { paths: ['site_only_patterns'] },
+        requestId: op(),
+      });
+    await setSiteOnly(['portal.example.net']);
+    // The extension learns the list from this very answer, so its revision still names the full page.
+    expect(await ok(await h.upload(batch([await revised(2, T0 - 2 * MINUTE)])))).toMatchObject({
+      accepted_count: 1,
+      rejected: [],
+      site_only_patterns: ['portal.example.net'],
+    });
+    expect(await h.api.getPage({ name: `pages/${pageId}` })).toEqual(before);
+    expect(await h.sql(`SELECT id FROM pages WHERE url = 'https://portal.example.net/'`)).toEqual([]);
+    await setSiteOnly([]);
+  });
+
   it("applies the owner's new pattern to the next upload at once, and hands the list back", async () => {
     const updated = await h.api.updateSettings({
       settings: create(SettingsSchema, { name: 'settings', denylistPatterns: ['Example.NET/private/'] }),

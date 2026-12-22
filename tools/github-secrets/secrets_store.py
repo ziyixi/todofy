@@ -264,10 +264,16 @@ def create_root(run: Run, manifest: Manifest, repository: str, *, write: bool = 
 
 
 def store(
-    values: Mapping[str, str], repository: str, run: Run = subprocess.run, manifest: Manifest | None = None
+    values: Mapping[str, str],
+    repository: str,
+    run: Run = subprocess.run,
+    manifest: Manifest | None = None,
+    *,
+    keep: frozenset[str] = frozenset(),
 ) -> list[str]:
-    """A fresh account's secrets (tools/cloud-bootstrap): each named one into its item, a read-only service account
-    when GitHub has none, then a sync. Answers the names it skipped because the manifest does not list them."""
+    """A fresh account's secrets (tools/cloud-bootstrap): each named one into its item (a name in `keep` only when it
+    has none), a read-only service account when GitHub has none, then a sync. Answers the names it skipped because the
+    manifest does not list them."""
     manifest = manifest or load_manifest()
     onepassword = OnePassword(run, manifest)
     items = onepassword.items()
@@ -281,6 +287,8 @@ def store(
         found = items.get(manifest.title(name), [])
         if len(found) > 1:
             raise SecretsError("SECRETS_ITEM_DUPLICATE")
+        if found and name in keep:
+            continue
         onepassword.put(manifest.title(name), value, found[0] if found else None)
     github = GitHub(run, repository, "")
     if ("production", ROOT) not in github.secrets():

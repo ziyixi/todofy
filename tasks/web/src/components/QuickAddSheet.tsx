@@ -3,9 +3,11 @@ import { ArrowUp, Maximize2 } from 'lucide-react';
 import { describeError, type Catalog, type Task, type TaskDraft } from '../api';
 import { useKeyboardInset } from '../phone';
 import { typedSchedule } from '../task-date-actions';
-import { newDraft, type KeptDraft } from '../task-draft';
+import { newDraft, type KeptDraft, type TaskForm } from '../task-draft';
 import { standaloneDraft } from '../task-planning';
 import { scheduledDate, scheduledTime } from '../task-schedule';
+import { useRetriedWrite } from '../useRetriedWrite';
+import { formPlanning, type SaveProps } from '../useTaskSave';
 import { useTypedTime } from '../useTypedTime';
 import { Dialog } from './Dialog';
 import { LabelPicker } from './LabelPicker';
@@ -17,29 +19,26 @@ import './quick-add-sheet.css';
 type Property = 'date' | 'priority' | 'labels' | 'project';
 
 // feature: phone.quick-add-sheet
+interface QuickAddProps {
+  catalog: Catalog;
+  defaults?: Partial<TaskDraft>;
+  /** The add of this draft whose answer was lost before the sheet was closed. */
+  lost?: KeptDraft['lost'];
+  onSave: SaveProps['onSave'];
+  /** Continue in the details dialog with this draft. */
+  onMore: (draft: KeptDraft) => void;
+  /** The sheet closed with this in it, for the next Add task. */
+  onKeep: (draft: KeptDraft) => void;
+  onClose: () => void;
+}
+
 /**
  * Quick add on a phone: a sheet above the keyboard with the name, a description and the everyday properties as
  * chips (date, priority, labels, project), as phone task apps capture. Add saves and keeps the sheet open, with its
  * project, date, priority and labels, for the next task; More opens the details dialog with what was typed. The name
  * is plain text: nothing in it is read as a date, project or label. Closing it with something typed keeps the draft.
  */
-export function QuickAddSheet({
-  catalog,
-  defaults,
-  onSave,
-  onMore,
-  onKeep,
-  onClose,
-}: {
-  catalog: Catalog;
-  defaults?: Partial<TaskDraft>;
-  onSave: (draft: KeptDraft) => Promise<Task>;
-  /** Continue in the details dialog with this draft. */
-  onMore: (draft: KeptDraft) => void;
-  /** The sheet closed with this in it, for the next Add task. */
-  onKeep: (draft: KeptDraft) => void;
-  onClose: () => void;
-}) {
+export function QuickAddSheet({ catalog, defaults, lost, onSave, onMore, onKeep, onClose }: QuickAddProps) {
   const [draft, setDraft] = useState(() => newDraft(defaults));
   // Made Standalone to keep a typed time; without the time it is an ordinary task again.
   const [standalone, setStandalone] = useState(false);
@@ -51,6 +50,7 @@ export function QuickAddSheet({
   const title = useRef<HTMLInputElement>(null);
   // Closed while an add was on its way: the sheet goes once the task is added.
   const closing = useRef(false);
+  const write = useQuickAdd(onSave, lost);
   useKeyboardInset(true);
   const patch = (values: Partial<TaskDraft>) => setDraft((current) => ({ ...current, ...values }));
   const change = (property: Property) => (next: boolean) =>
@@ -60,7 +60,7 @@ export function QuickAddSheet({
     setSaving(true);
     setError('');
     try {
-      await onSave({ draft: { ...draft, title: draft.title.trim() }, planning });
+      await write.add({ draft: { ...draft, title: draft.title.trim() }, planning });
       // The next task keeps where and when this one went; only its words start over.
       patch({ title: '', description: '' });
       setAdded((count) => count + 1);
@@ -76,7 +76,7 @@ export function QuickAddSheet({
   function close() {
     closing.current = saving;
     if (saving) return;
-    onKeep({ draft, planning });
+    onKeep({ draft, planning, lost: write.lost() });
     onClose();
   }
   return (
@@ -140,11 +140,26 @@ export function QuickAddSheet({
           <span className="spacer" role="status" aria-live="polite">
             {added > 0 && !draft.title ? `${added} added` : ''}
           </span>
-          <QuickAddSend ready={!saving && Boolean(draft.title.trim())} onMore={() => onMore({ draft, planning })} />
+          <QuickAddSend
+            ready={!saving && Boolean(draft.title.trim())}
+            onMore={() => onMore({ draft, planning, lost: write.lost() })}
+          />
         </footer>
       </form>
     </Dialog>
   );
+}
+
+/** Adds what was typed; an add whose answer was lost, also before the sheet was closed (`lost`), is not done twice. */
+function useQuickAdd(onSave: SaveProps['onSave'], lost: KeptDraft['lost']) {
+  const retried = useRetriedWrite<TaskForm, Task>(lost);
+  return {
+    lost: retried.lost,
+    add: (typed: TaskForm) =>
+      retried.write(typed, undefined, (form, original, requestId) =>
+        onSave(form.draft, original, requestId, formPlanning(form, original)),
+      ),
+  };
 }
 
 /** More options, then the round Add button. */
