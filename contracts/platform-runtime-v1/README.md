@@ -23,8 +23,6 @@ hostname/IP, raw provider objects, credentials, logs and exception messages. Nod
 sixteen unique workloads sorted by key. List pagination never enumerates beyond configuration.
 
 Fleet is a read-only consumer, not an alternative deployment surface.
-`NodeStatus.ops_channel` is `invalid` when the daemon refused its operations settings at startup and serves
-with that channel off; it is absent otherwise.
 
 `ReleaseTarget` carries source SHA, immutable physical image digest, UUID4 release request identity and an
 optional positive Kubernetes generation. `ReleaseStatus.desired` is the trusted configured target;

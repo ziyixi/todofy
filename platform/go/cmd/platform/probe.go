@@ -8,13 +8,12 @@ import (
 	"time"
 
 	goservice "github.com/ziyixi/todofy/packages/go-service"
-	"github.com/ziyixi/todofy/platform/go/ops"
 	"github.com/ziyixi/todofy/platform/go/status"
 	"github.com/ziyixi/todofy/platform/go/systemd"
 )
 
 // probeImage runs in the finished image, without a network, a cluster or a credential (tools/service-kit/image.bzl): the
-// daemon answers its health page over a new ledger, and a host whose service manager says nothing is unknown.
+// daemon answers its health page, and a host whose service manager says nothing is unknown.
 func probeImage([]string) error {
 	directory, err := os.MkdirTemp("", "platform-probe-*")
 	if err != nil {
@@ -25,12 +24,7 @@ func probeImage([]string) error {
 	if err != nil {
 		return err
 	}
-	commands, err := ops.Open(directory)
-	if err != nil {
-		return err
-	}
-	defer commands.Close()
-	if err := goservice.Probe(routes(node, commands)); err != nil {
+	if err := goservice.Probe(node.Mux()); err != nil {
 		return err
 	}
 	return silentHost(directory)

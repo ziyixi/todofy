@@ -241,10 +241,8 @@ message NodeStatus {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 16
   ];
-  // The signed operations channel (platform.ops.v1): `invalid` when its settings were refused at startup, so the daemon
-  // serves with the channel off. Absent while the channel is on or not configured, and for legacy producers.
-  optional string ops_channel = 8 [(common.wire.v1.field).allowed = "invalid"];
-  // The retired release daemon's current operation, drift comparison and host converge; Flux releases and compares now.
-  reserved 6, 7, 9;
-  reserved "current_release", "reconcile_plan", "host";
+  // The retired release daemon's current operation, drift comparison and host converge (Flux releases and compares now),
+  // and the state of the retired signed operations channel.
+  reserved 6, 7, 8, 9;
+  reserved "current_release", "reconcile_plan", "ops_channel", "host";
 }

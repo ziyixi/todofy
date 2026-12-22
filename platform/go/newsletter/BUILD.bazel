@@ -5,10 +5,7 @@ package(default_visibility = ["//platform:__subpackages__"])
 
 go_library(
     name = "newsletter",
-    srcs = [
-        "monitor.go",
-        "operations.go",
-    ],
+    srcs = ["monitor.go"],
     importpath = "github.com/ziyixi/todofy/platform/go/newsletter",
     deps = [
         "//packages/go-service",

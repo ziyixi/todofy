@@ -18,11 +18,9 @@ personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES", "CF_ANALYTICS_TOKEN"
   "OPS_FIX_GRANT_KEY"]
 # PRIVATE_CATALOG*: the private registration's parts (worker/src/private-catalog.ts PRIVATE_CATALOG_CHUNK_NAMES):
 # Cloudflare caps each variable at 5 KB.
-# PLATFORM_OPS_*: worker/src/platform-ops-client.ts's operations bearer and Home's service token (infra/platform.tf).
 manual_secrets = [
   "PRIVATE_CATALOG", "PRIVATE_CATALOG_01", "PRIVATE_CATALOG_02", "PRIVATE_CATALOG_03", "PRIVATE_CATALOG_04",
   "PRIVATE_CATALOG_05", "PRIVATE_CATALOG_06", "PRIVATE_CATALOG_07",
-  "PLATFORM_OPS_TOKEN", "PLATFORM_OPS_ACCESS_CLIENT_ID", "PLATFORM_OPS_ACCESS_CLIENT_SECRET",
 ]
 # The private registration's parts: every Home release writes them again from the selected private source
 # (deploy/private-catalog.mjs), so a rebuild needs no vaulted copy.
@@ -39,7 +37,6 @@ optional_secrets = [
   "PRIVATE_CATALOG", "PRIVATE_CATALOG_01", "PRIVATE_CATALOG_02", "PRIVATE_CATALOG_03", "PRIVATE_CATALOG_04",
   "PRIVATE_CATALOG_05", "PRIVATE_CATALOG_06", "PRIVATE_CATALOG_07",
   "GITHUB_ACTIONS_TOKEN", "OPS_FIX_GRANT_KEY",
-  "PLATFORM_OPS_TOKEN", "PLATFORM_OPS_ACCESS_CLIENT_ID", "PLATFORM_OPS_ACCESS_CLIENT_SECRET",
 ]
 hosts = ["home"]
 entry = "home"
@@ -318,17 +315,6 @@ via = "binding"
 name = "BACKUP_COPIES"
 attempt_ms = 120000
 deadline_ms = 120000
-attempts = 1
-
-# The deployment daemon's signed operations on the VPS, from the operation queue only.
-[[dependencies]]
-id = "platform_ops"
-app = "platform"
-service = "platform.ops.v1.OpsCommandService"
-via = "http"
-name = "PLATFORM_OPS_ORIGIN"
-attempt_ms = 10000
-deadline_ms = 10000
 attempts = 1
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones. Not

@@ -1,11 +1,9 @@
-// Command platform is everything the platform itself runs on the VPS: the host observer, the status and operations
-// daemon, the off-site backup and the restore of a new disk (platform/README.md).
+// Command platform is everything the platform itself runs on the VPS: the host observer, the status daemon, the off-site backup and the restore of a new disk (platform/README.md).
 package main
 
 import (
 	"encoding/json"
 	"errors"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,7 +14,6 @@ import (
 	"github.com/ziyixi/todofy/platform/go/backup"
 	"github.com/ziyixi/todofy/platform/go/declared"
 	"github.com/ziyixi/todofy/platform/go/jobs"
-	"github.com/ziyixi/todofy/platform/go/ops"
 	"github.com/ziyixi/todofy/platform/go/reach"
 	"github.com/ziyixi/todofy/platform/go/status"
 )
@@ -32,7 +29,7 @@ type platformJobs struct{}
 
 func (platformJobs) PlatformBackup(run *durable.Run) (map[string]any, error) { return backup.Job(run) }
 
-// stateDirectory is the platform's own volume: the operations ledger, the jobs' record and the Codex gateway's folder.
+// stateDirectory is the platform's own volume: the jobs' record and the Codex gateway's folder.
 func stateDirectory() string {
 	if directory := os.Getenv("PLATFORM_STATE_DIR"); directory != "" {
 		return directory
@@ -58,33 +55,18 @@ func serve([]string) error {
 	if err != nil {
 		return err
 	}
-	state := stateDirectory()
 	// The volume's owner makes this before the Codex gateway mounts it as its own subPath.
-	if err := os.MkdirAll(filepath.Join(state, "codex-gateway"), stateMode); err != nil {
+	if err := os.MkdirAll(filepath.Join(stateDirectory(), "codex-gateway"), stateMode); err != nil {
 		return err
 	}
 	node, err := status.Open()
 	if err != nil {
 		return err
 	}
-	commands, err := ops.Open(state)
-	if err != nil {
-		// Refused operations settings stop only that channel. The runtime API goes on and says so, which Fleet turns into
-		// an alert, until the settings are right and the daemon starts again.
-		node.OpsChannelInvalid()
-	}
-	defer commands.Close()
 	defer record()()
 	// Deploy asks for the node every few seconds until it shows the release.
-	handler := tracing.Handler(routes(node, commands), "/api/v1/nodeStatus")
+	handler := tracing.Handler(node.Mux(), "/api/v1/nodeStatus")
 	return goservice.Serve(goservice.Listener{Port: listen, Handler: handler})
-}
-
-func routes(node *status.Service, commands *ops.Commands) http.Handler {
-	root := http.NewServeMux()
-	root.Handle("/api/ops/", commands.Mux())
-	root.Handle("/", node.Mux())
-	return root
 }
 
 func job(args []string) (int, error) {

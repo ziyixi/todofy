@@ -35,7 +35,6 @@ ARTIFACTS = {
     "kv_store_bootstrap": "kv-store-bootstrap.hpke",
     "personal_mcp_automation_bootstrap": "personal-mcp-automation-bootstrap.hpke",
     "personal_mcp_ops_bootstrap": "personal-mcp-ops-bootstrap.hpke",
-    "platform_ops_bootstrap": "platform-ops-bootstrap.hpke",
     "tasks_mac_bootstrap": "tasks-mac-bootstrap.hpke",
 }
 

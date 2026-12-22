@@ -212,49 +212,6 @@ describe('refusals', () => {
 });
 
 describe('a restore', () => {
-  it('leaves the VPS signing key out: the target keeps its own, and no backup brings one in', async () => {
-    const key = (keyId: string) =>
-      `INSERT INTO platform_ops_key (slot, key_id, public_key, private_key, created_at) VALUES (1, '${keyId}', '${'A'.repeat(43)}', 'c3ludGhldGlj', 1)`;
-    const source = homeStore();
-    seed(source.database, 50);
-    source.database.exec(key('home_00000000000a'));
-    const bucket = await bucketOf(source);
-    const manifest = json<Manifest>(bucket, `${PREFIX}${MANIFEST}`);
-    expect(manifest.tables.map((table) => table.name)).not.toContain('platform_ops_key');
-    // Made on the new store before its restore (the owner read its public key): the store is still empty.
-    const target = homeStore();
-    target.database.exec(key('home_00000000000b'));
-    // A manifest that names the table anyway is refused, its part inside the backup's own prefix.
-    const crafted = 'backups/2020-01-09T000000Z/';
-    const part = {
-      key: `${crafted}tables/platform_ops_key/00000.ndjson.gz`,
-      rows: 1,
-      bytes: 1,
-      sha256: '0'.repeat(64),
-    };
-    await bucket.put(
-      `${crafted}${MANIFEST}`,
-      JSON.stringify({
-        ...manifest,
-        tables: [
-          ...manifest.tables.map((table) => ({ ...table, parts: [] })),
-          {
-            name: 'platform_ops_key',
-            columns: ['rowid', 'slot', 'key_id', 'public_key', 'private_key', 'created_at'],
-            rows: 1,
-            sequence: null,
-            parts: [part],
-          },
-        ],
-      }),
-    );
-    expect(await starting(target, bucket, crafted)).toEqual(refused('backup_unsupported'));
-    await restored(target, bucket, PREFIX);
-    expect(target.database.prepare('SELECT key_id FROM platform_ops_key').all()).toEqual([
-      { key_id: 'home_00000000000b' },
-    ]);
-  });
-
   it('leaves the passkeys out: the target keeps its own, and no backup brings one back', async () => {
     const source = homeStore();
     seed(source.database, 50);
@@ -588,8 +545,6 @@ describe('HomeState while a restore is unfinished', () => {
       () => home.requestWebsiteSync(request, SLOT),
       () => home.dismissAttention('attentionItems/k2', 'a1-2', request, SLOT),
       () => home.restoreAttention('attentionItems/k2', 'a1-2', request, SLOT),
-      () => home.platformOpsKey(SLOT),
-      () => home.rotatePlatformOpsKey(undefined, request, SLOT),
       () => home.passkeyStatus(SLOT),
       () => home.startPasskeyRegistration('', SLOT),
       () => home.startPasskeyAssertion({ kind: 'remove_passkey', passkey: 'passkeys/AAAA' }, SLOT),

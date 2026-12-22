@@ -39,19 +39,14 @@ unchanged. Introducing this hostname, or an application destination for it, chec
 Access inventories before applying the saved plan (the two managed applications that may hold it are not conflicts).
 The token's credentials leave only through the encrypted one-time handoff (`k3s-api-bootstrap`).
 
-The Platform daemon's operations path (`/api/ops/v1/*` on the runtime host) has its own path application that
-admits only Home's service token. Its Tunnel rule sends the path to the same daemon, but only with that
-application's audience; its status API keeps its own application and credential. The token's credentials leave only
-through the encrypted one-time handoff, as the inference token's do.
-
 The KV store's machine API (`/api/kv/v1/*`) has its own path application, service token and non-identity policy, and
 its credentials leave only through the encrypted one-time handoff (`kv-store-bootstrap`).
 
 One Tunnel serves the cluster (`platform_services`, CNAME on `platform_services_host`, credentials exported via
 `platform-services-bootstrap.hpke`): it runs as an in-cluster Deployment (`platform/k3s/platform/services-tunnel.yaml`) and routes
 `/api/codex/v1/*`, `/api/kv/v1/*`, and `/api/newsletter/v1/*` directly to their in-cluster Services with the same
-application audiences, and those applications list only the data-plane host. The runtime host (the Platform daemon's status and
-`/api/ops/v1/*`) and the Kubernetes API use the same Tunnel, each rule with its own application's audience. The host's
+application audiences, and those applications list only the data-plane host. The runtime host (the Platform daemon's
+status) and the Kubernetes API use the same Tunnel, each rule with its own application's audience. The host's
 older Tunnel (`platform`) still runs, but no hostname points at it; it goes with the host's `cloudflared`. When the
 cluster's connector is down, the owner's separate SSH connector is the way in.
 

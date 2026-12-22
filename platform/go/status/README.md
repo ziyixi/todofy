@@ -19,9 +19,7 @@ errors use the shared Google RPC Status. Unknown workload aliases and invalid qu
 - `service.go`: the API. One observation answers every reader for thirty seconds.
 
 The server listens on container port 8080. Status reads require the private ClusterIP transport or Cloudflare Access on
-the runtime host: Deploy and the reconcile read it there without a kubeconfig, SSH key or Kubernetes token. The
-operations prefix `/api/ops/` has its own credential and handler ([operations channel](../ops/README.md)), which
-authorizes a request before its body is read. Bodies are at most 16 KiB.
+the runtime host: Deploy and the reconcile read it there without a kubeconfig, SSH key or Kubernetes token.
 
 `PLATFORM_RUNTIME_CONFIG` selects `/etc/personal-cloud/runtime.json` by default:
 

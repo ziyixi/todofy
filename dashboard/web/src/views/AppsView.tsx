@@ -30,7 +30,6 @@ import {
 import { EntryWindow } from '../components/EntryWindow';
 import { Parts, type Part } from '../components/Parts';
 import { PasskeysPanel } from '../components/PasskeysPanel';
-import { PlatformKeyPanel } from '../components/PlatformKeyPanel';
 import { EntryIcon } from '../components/status';
 import { Empty, Notice, Pill, Time } from '../components/ui';
 import { appBackup, homeBackup, NO_STATUS, NOT_REPORTED, type BackupState } from '../lib/backup';
@@ -391,12 +390,7 @@ function partsOf({ reg, entry, now, home, ops, cloudflare }: AppPageProps, facts
     { id: 'usage', label: '用量', body: <UsageSection reg={reg} entry={entry} cloudflare={cloudflare} /> },
     { id: 'items', label: '历史事项', body: <ItemsSection reg={reg} record={record} now={now} /> },
     { id: 'backup', label: '备份', body: <BackupSection backup={backup} extra={extra} now={now} /> },
-    ...(self
-      ? [
-          { id: 'passkeys', label: '通行密钥', body: <PasskeysPanel now={now} /> },
-          { id: 'key', label: '签名密钥', body: <PlatformKeyPanel now={now} /> },
-        ]
-      : []),
+    ...(self ? [{ id: 'passkeys', label: '通行密钥', body: <PasskeysPanel now={now} /> }] : []),
     { id: 'about', label: '这个应用', body: <AboutSection reg={reg} entry={entry} /> },
   ];
 }

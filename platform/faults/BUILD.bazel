@@ -29,7 +29,6 @@ vps_service(
     },
     ports = {"http": "PLATFORM_PORT"},
     protos = [
-        "//proto/platform/ops/v1:ts",
         "//proto/platform/runtime/v1:ts",
         "//proto/storage/objects/v1:ts",
     ],
@@ -40,7 +39,6 @@ service_test(
     srcs = [
         "backup.fault.test.ts",
         "observation.fault.test.ts",
-        "operations.fault.test.ts",
     ],
     data = [
         "testdata/service-account",
