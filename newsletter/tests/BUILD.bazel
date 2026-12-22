@@ -1093,6 +1093,24 @@ pytest_test(
 )
 
 pytest_test(
+    name = "test_figures",
+    srcs = ["test_figures.py"],
+    config = _TEST_CONFIG,
+    data = _TEST_DATA,
+    env = _TEST_ENV,
+    imports = _TEST_IMPORTS,
+    plugins = ["pytest_asyncio.plugin"],
+    deps = [
+        ":package",
+        "//newsletter/src/newsletter:figures",
+        "//newsletter/tests/support:editor",
+        "//newsletter/tests/support:story_editor",
+        "//newsletter/tests/support:story_pipeline",
+        "@python_deps//pytest_asyncio",
+    ],
+)
+
+pytest_test(
     name = "test_publication",
     srcs = ["test_publication.py"],
     config = _TEST_CONFIG,
@@ -1486,7 +1504,6 @@ pytest_test(
         "//newsletter/tests/support:story_pipeline",
         "//newsletter/tests/support:usage",
         "@python_deps//httpx",
-        "@python_deps//pillow",
         "@python_deps//pytest_asyncio",
     ],
 )
@@ -1961,6 +1978,7 @@ test_suite(
         ":test_editor_provenance",
         ":test_email_design",
         ":test_email_templates",
+        ":test_figures",
         ":test_image_release",
         ":test_legacy_retirement",
         ":test_lifecycle",
