@@ -41,6 +41,7 @@ export { atLeast, atMost, between, expectCall, onCall, type Call, type MockMetho
 export type { BindingCall, BindingMock } from './binding-mock.ts';
 export type { MockService, RawReply, RawRequest } from './http-fake.ts';
 export { succeeded, type Finished, type StartOptions } from './process.ts';
+export { untilUtc } from './time-of-day.ts';
 export { streamed, type ServiceBinding, type Target } from './worker.ts';
 export { expect } from 'vitest';
 

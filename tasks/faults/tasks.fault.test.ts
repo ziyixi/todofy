@@ -136,5 +136,5 @@ serviceTest('serves the page without the switcher while Home is silent', async (
   expect(await answer.text()).toContain('<div id="root">');
 });
 
-statusFaults('tasks', ['DB']);
+statusFaults('tasks', ['DB'], mailCounts);
 backupFaults({ others: mailCounts });
