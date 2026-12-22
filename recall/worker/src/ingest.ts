@@ -12,8 +12,8 @@
  * 3. every string scrubbed again (shared/scrub.ts) and cut to its bound;
  * 4. skipped, as accepted, when it changes nothing: a visit revision not above the stored one, a second capture of a
  *    page on its UTC day, a capture with the page's latest text, a visit or capture that began before its page's
- *    deletion (the device's time moved to recall's clock by the batch's skew first); refused as `id_conflict` when
- *    recall holds its ID with other content.
+ *    deletion (the device's time moved to recall's clock by the batch's skew first), a later revision of a visit whose
+ *    site became site-only since; refused as `id_conflict` when recall holds its ID with other content.
  *
  * The kept texts go to R2 first (gzip, with R2's SHA-256 check), then one transaction writes every row: the device,
  * the pages and sites, each new or changed visit and document with the feed's next seq, and the index rows. If the
@@ -650,7 +650,8 @@ function applyVisit({ store, totals, nextSeq, now, device }: Apply, plan: VisitP
     const holder = pageIdOfRowid(store, existing.page_rowid);
     // Its page was deleted since: the alarm removes the row, and a late revision changes nothing.
     if (holder === undefined) return { outcome: 'skip' };
-    if (holder !== plan.pageId) return { outcome: 'id_conflict' };
+    // Its site became site-only after the visit was stored under its page: what recall has stays, and nothing is added.
+    if (holder !== plan.pageId) return { outcome: plan.level === 'site_only' ? 'skip' : 'id_conflict' };
     if (plan.revision <= existing.revision) return { outcome: 'skip' };
   }
   const found = livePage(store, plan.pageId);

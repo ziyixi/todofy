@@ -202,8 +202,9 @@ installation is explicit and has no unpacked-folder self-update.
 
 `recall.ingest.v1` defines gzip batch/device/visit/document wire JSON. The object bounds decompressed data at 4 MiB,
 uses the strict shared codec, re-scrubs/re-filters, computes focus totals and applies idempotency. Older visit revisions,
-unchanged snapshots and pre-tombstone records are accepted without duplicate writes. Device clock skew translates
-tombstone comparisons to the Recall clock; items are not rejected merely for age or string length. Invalid data,
+unchanged snapshots and pre-tombstone records are accepted without duplicate writes, and so is a later revision of a
+visit whose site became site-only after it was stored: recall keeps what it has and adds nothing. Device clock skew
+translates tombstone comparisons to the Recall clock; items are not rejected merely for age or string length. Invalid data,
 conflicting document identity and newer unsupported fields/kinds have separate rejection codes.
 
 Blob bytes go to R2 with digest checks before the row transaction. New/changed rows, seqs and index state commit
