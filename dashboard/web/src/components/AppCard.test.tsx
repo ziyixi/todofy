@@ -42,9 +42,7 @@ describe("an app's card", () => {
   });
 
   it("shows a background service's number like any app's, and opens its page here", async () => {
-    await showApps(
-      withEntry('personal-mcp', { metric: { kind: 'counter', name: 'active_subscriptions', value: 0 } }),
-    );
+    await showApps(withEntry('personal-mcp', { metric: { kind: 'counter', name: 'active_subscriptions', value: 0 } }));
     expect(says('个人 MCP')).toBe('正常，当前订阅 0，查看应用页');
     expect(card('个人 MCP')).toHaveAttribute('href', '#/apps/personal-mcp');
   });

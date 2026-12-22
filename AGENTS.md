@@ -17,7 +17,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | 让文档跟上代码 | [文档整理](docs/doc-upkeep.md) |
 | 本项目的定时运行：有哪些、漏跑怎么补、每周整理 | [定时运行](docs/scheduled-runs.md)；各部分的手册是[规则巡检](docs/rules-audit.md)、[CI 健康](docs/ci-health.md)、[分支与 PR 清理](docs/branch-hygiene.md) |
 | 改接口、合同或鉴权 | [proto](proto/README.md)、[contracts](contracts/README.md)、[edge-auth SPEC](packages/edge-auth/SPEC.md) |
-| 改网页界面 | [组件库](packages/ui-kit/README.md)（展示站 [ui](ui/README.md)） |
+| 改网页界面 | [组件库](packages/ui-kit/README.md)、[图表](packages/ui-charts/README.md)（展示站 [ui](ui/README.md)） |
 | 云资源、重建与恢复 | [infra](infra/README.md)、[重建](docs/rebuild.md) |
 | 私有子模块 `private/` | [private/AGENTS.md](private/AGENTS.md)、[private/HANDOFF.md](private/HANDOFF.md)：私有应用的规则与交接只在那里 |
 

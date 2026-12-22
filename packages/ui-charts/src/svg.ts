@@ -51,10 +51,16 @@ export function seriesColour(index: number): Colour {
   return SERIES_ORDER[index] ?? 'neutral';
 }
 
-/** Roughly how wide `text` draws at `size` pixels: a Chinese character is square, a Latin letter a little over half. */
+/** How much of its size a character is wide: a Chinese one is square, the charts' figures are all as wide as a zero. */
+function share(character: string): number {
+  if ((character.codePointAt(0) ?? 0) > 0x2e7f) return 1;
+  return character >= '0' && character <= '9' ? 0.64 : 0.58;
+}
+
+/** Roughly how wide `text` draws at `size` pixels. */
 export function textWidth(text: string, size = 12): number {
   let width = 0;
-  for (const character of text) width += (character.codePointAt(0) ?? 0) > 0x2e7f ? size : size * 0.58;
+  for (const character of text) width += size * share(character);
   return Math.ceil(width);
 }
 

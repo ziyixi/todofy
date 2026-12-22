@@ -4,7 +4,16 @@
  * went along it. Hovering a stop lights every line through it; a click opens it. Drawn with the shared charts' marks,
  * so the pointer, a finger and the keyboard work as in every other chart.
  */
-import { draw, ink, seriesColour, type Drawing, type Frame, type State, type TipRow } from '@ziyixi/ui-charts';
+import {
+  draw,
+  ink,
+  seriesColour,
+  type Drawing,
+  type Frame,
+  type State,
+  type Tip,
+  type TipRow,
+} from '@ziyixi/ui-charts';
 import type { MapLink } from '@ziyixi/proto/dashboard/ui/v1/system_overview_wire';
 import { icon, ICONS, type IconName } from '@ziyixi/ui-shell';
 
@@ -34,8 +43,11 @@ export interface MapOptions {
   readonly lines: readonly MapLine[];
 }
 
-const NODE_HEIGHT = 44;
-const ROW_HEIGHT = 66;
+/** A stop's height (app.css .map-node). */
+const NODE_HEIGHT = 42;
+/** The rows share this much height, no closer than the first and no wider than the second. */
+const ROWS_HEIGHT = 330;
+const ROW_HEIGHT = [52, 66] as const;
 /** Narrower than this, the map scrolls sideways. */
 const NARROWEST = 720;
 const SOURCE_WIDTH = 122;
@@ -47,7 +59,6 @@ interface Box {
   readonly middle: number;
 }
 
-const top = (row: number): number => row * ROW_HEIGHT;
 const curve = (x0: number, y0: number, x1: number, y1: number): string =>
   `C${(x0 + x1) / 2},${y0} ${(x0 + x1) / 2},${y1} ${x1},${y1}`;
 
@@ -100,12 +111,12 @@ function origins(options: MapOptions): (line: MapLine) => string {
   return (line) => into(line.source) ?? ink('neutral');
 }
 
-function box(node: MapNode, left: number): HTMLElement {
+function box(node: MapNode, left: number, top: number): HTMLElement {
   const element = document.createElement(node.pick === undefined ? 'div' : 'button');
   if (element instanceof HTMLButtonElement) element.type = 'button';
   element.className = node.app === undefined ? 'map-node map-source' : 'map-node';
   element.style.left = `${left}px`;
-  element.style.top = `${top(node.row)}px`;
+  element.style.top = `${top}px`;
   element.style.width = `${node.column === 0 ? SOURCE_WIDTH : APP_WIDTH}px`;
   if (node.app !== undefined) {
     const chip = document.createElement('span');
@@ -131,11 +142,24 @@ function box(node: MapNode, left: number): HTMLElement {
   return element;
 }
 
+/** What a stop says: its tip, and a name that begins with the words on it, so saying them finds it. */
+function spoken(node: MapNode): { tip: Tip; label: string } {
+  const rows = [
+    ...(node.app === undefined ? [] : [{ name: '现在', value: node.app.word }]),
+    ...(node.text === '' ? [] : [{ name: '数量', value: node.text }]),
+    ...(node.rows ?? []),
+  ];
+  const said = node.text === '' ? node.title : `${node.title} ${node.text}`;
+  return { tip: { title: node.title, rows }, label: node.app === undefined ? said : `${said}，${node.app.word}` };
+}
+
 function paint(options: MapOptions, frame: Frame): void {
   const { nodes, lines } = options;
   const count = Math.max(...nodes.map((node) => node.column), 0) + 1;
   const rows = Math.max(...nodes.map((node) => node.row), 0);
   const lefts = columns(frame.width, count);
+  const rowHeight = Math.max(ROW_HEIGHT[0], Math.min(ROW_HEIGHT[1], Math.floor(ROWS_HEIGHT / Math.max(1, rows))));
+  const top = (row: number): number => row * rowHeight;
   const height = top(rows) + NODE_HEIGHT;
   const boxes = new Map<string, Box>(
     nodes.map((node) => {
@@ -180,20 +204,15 @@ function paint(options: MapOptions, frame: Frame): void {
     const row = { name: '经过', value: line.text ?? '没有计数' };
     frame.marks.add(shape, {
       tip: { title, rows: [row] },
-      at: [column - 0.5, (from.middle + end) / 2 / ROW_HEIGHT],
+      at: [column - 0.5, (from.middle + end) / 2 / rowHeight],
       light: (on) => light(on ? new Set([line]) : null),
     });
   }
   for (const node of nodes) {
-    const element = box(node, lefts[node.column] ?? 0);
+    const element = box(node, lefts[node.column] ?? 0, top(node.row));
     frame.root.append(element);
-    const rowsOf = [
-      ...(node.app === undefined ? [] : [{ name: '现在', value: node.app.word }]),
-      ...(node.text === '' ? [] : [{ name: '数量', value: node.text }]),
-      ...(node.rows ?? []),
-    ];
     frame.marks.add(element, {
-      tip: { title: node.title, rows: rowsOf },
+      ...spoken(node),
       at: [node.column, node.row],
       light: (on) => light(on ? through(lines, node.id) : null),
       ...(node.pick === undefined ? {} : { pick: node.pick }),

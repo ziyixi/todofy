@@ -20,7 +20,9 @@ const isoAt = (ms: number): string => new Date(ms).toISOString();
 export function levels(runs: readonly (readonly [from: string, letters: string])[] = []): string {
   const all = 'o'.repeat(HALF_HOURS).split('');
   for (const [from, letters] of runs)
-    [...letters].forEach((letter, index) => (all[(Date.parse(from) - Date.parse(STARTS_AT)) / HALF_HOUR + index] = letter));
+    [...letters].forEach(
+      (letter, index) => (all[(Date.parse(from) - Date.parse(STARTS_AT)) / HALF_HOUR + index] = letter),
+    );
   return all.join('');
 }
 

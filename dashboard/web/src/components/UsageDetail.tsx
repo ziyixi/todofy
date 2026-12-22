@@ -32,8 +32,7 @@ const RANGES = [28, 90, 400] as const;
 type Range = (typeof RANGES)[number];
 const RANGE_OPTIONS = RANGES.map((days) => ({ value: days, label: days === 400 ? '全部' : `${String(days)} 天` }));
 
-const isLine = (id: QuotaRow['id']): id is QuotaResource & QuotaRow['id'] =>
-  (HISTORY_LINES as readonly string[]).includes(id);
+const isLine = (id: QuotaRow['id']): id is QuotaResource => (HISTORY_LINES as readonly string[]).includes(id);
 
 /** What one day of a line's chart says beside its amount: its baseline and who used the most. */
 function dayNote(reg: Reg, line: QuotaResource, day: UsageDay): string {
@@ -86,7 +85,8 @@ function Forecast({ forecast, now }: { forecast: UsageForecast; now: Date }) {
       最近 {forecast.rate_days} 天每天约 {formatQuantity(forecast.rate, unit)}，
       {forecast.runs_out ? (
         <span className="text-warn">
-          约 {formatNumber(forecast.days_left ?? 0)} 天后用完，账期还有 {formatNumber(forecast.period_days_left)} 天，{end}
+          约 {formatNumber(forecast.days_left ?? 0)} 天后用完，账期还有 {formatNumber(forecast.period_days_left)} 天，
+          {end}
           结束时会超出 {formatQuantity(Math.max(0, -left), unit)}
         </span>
       ) : (
@@ -94,8 +94,7 @@ function Forecast({ forecast, now }: { forecast: UsageForecast; now: Date }) {
           够用到{end}账期结束，到时约剩 {formatQuantity(left, unit)}
         </>
       )}
-      。
-      {forecast.window_extra > 0 ? `已算进预期窗口还要多用的 ${formatQuantity(forecast.window_extra, unit)}。` : null}
+      。{forecast.window_extra > 0 ? `已算进预期窗口还要多用的 ${formatQuantity(forecast.window_extra, unit)}。` : null}
       {forecast.window_ends_at !== null && forecast.remaining_after_window !== null
         ? `窗口 ${formatTime(forecast.window_ends_at, now)} 结束后约剩 ${formatQuantity(forecast.remaining_after_window, unit)}。`
         : null}
@@ -135,8 +134,9 @@ function Daily({ reg, line, now }: { reg: Reg; line: QuotaResource; now: Date })
       <More summary="怎么算的">
         <p className="small muted">
           每根柱是一个 UTC 日，取当天最后一次读取；离当天结束超过一小时的记为没有记录。平时是前 {BASELINE_WEEKS}{' '}
-          周同一星期几的中位数，超过它 {ANOMALY_FACTOR} 倍算偏高。Workers CPU 和 R2 操作按账期或自然月累计读取，用前后两天之差算当天。够不够用按最近{' '}
-          {RATE_DAYS} 个完整的 UTC 日推算，是估算，不是账单。
+          周同一星期几的中位数，超过它 {ANOMALY_FACTOR} 倍算偏高。Workers CPU 和 R2
+          操作按账期或自然月累计读取，用前后两天之差算当天。够不够用按最近 {RATE_DAYS} 个完整的 UTC
+          日推算，是估算，不是账单。
         </p>
       </More>
     </section>

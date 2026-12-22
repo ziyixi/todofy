@@ -28,23 +28,21 @@ describe('总览', () => {
   it('draws the system: every stop with its state and its amount, and what every app stands on', async () => {
     await showOverview(healthy());
     const map = within(region('整个系统现在怎么转'));
-    await waitFor(() =>
-      expect(map.getByRole('button', { name: /^收件，/ })).toHaveAccessibleName('收件，现在 正常，数量 37 封'),
-    );
-    expect(map.getByRole('button', { name: /^短链接，/ })).toHaveAccessibleName(/数量 5 次$/);
+    await waitFor(() => expect(map.getByRole('button', { name: /^收件 / })).toHaveAccessibleName('收件 37 封，正常'));
+    expect(map.getByRole('button', { name: /^短链接 / })).toHaveAccessibleName(/ 5 次，/);
     // A line says what went along it, or that nothing counts it.
     expect(map.getByRole('img', { name: '邮箱 到 收件，经过 37 封' })).toBeInTheDocument();
     const base = within(map.getByRole('list', { name: '每个应用都用到的' }));
     expect(base.getByRole('button')).toHaveTextContent('模型 120 次调用');
     // A week instead of a day.
     await userEvent.setup().click(map.getByRole('button', { name: '7 天' }));
-    expect(map.getByRole('button', { name: /^收件，/ })).toHaveAccessibleName(/数量 222 封$/);
+    expect(map.getByRole('button', { name: /^收件 / })).toHaveAccessibleName(/ 222 封，/);
   });
 
   it("opens an app from the map: today by the half hour, all fourteen days, then the app's own pages", async () => {
     await showOverview(healthy());
     const user = userEvent.setup();
-    await user.click(within(region('整个系统现在怎么转')).getByRole('button', { name: /^收件，/ }));
+    await user.click(within(region('整个系统现在怎么转')).getByRole('button', { name: /^收件 / }));
     const window_ = await screen.findByRole('dialog', { name: '收件' });
     expect(within(window_).getByRole('heading', { name: '经过多少' })).toBeInTheDocument();
     expect(within(window_).getByRole('link', { name: /^打开/ })).toHaveAttribute(
@@ -88,8 +86,8 @@ describe('总览', () => {
   it('shows trouble as the state of the app it is in, and lists nothing to do', async () => {
     await showOverview({ ...oneWarning(), inbox: opsInbox({ needs_owner: [itemSummary()] }) });
     await waitFor(() => expect(facts()).toHaveTextContent('应用 3 个，1 个有小问题'));
-    const digest = within(region('整个系统现在怎么转')).getByRole('button', { name: /^日报，/ });
-    expect(digest).toHaveAccessibleName(/^日报，现在 需关注/);
+    const digest = within(region('整个系统现在怎么转')).getByRole('button', { name: /^日报/ });
+    expect(digest).toHaveAccessibleName(/^日报.*，需关注$/);
     expect(digest.querySelector('.pc-state')).toHaveAttribute('data-state', 'warn');
     expect(screen.queryByRole('region', { name: '需要你处理' })).toBeNull();
     expect(screen.queryByText(/件需要你处理/)).toBeNull();

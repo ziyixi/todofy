@@ -63,7 +63,7 @@ describe('the UI fixtures', () => {
     expect(unrecognized(OpsViewSchema, scenario.ops)).toEqual([]);
   });
 
-  it("so are the two weeks 总览 and 发布 draw", () => {
+  it('so are the two weeks 总览 and 发布 draw', () => {
     expect(unrecognized(SystemOverviewSchema, systemOverview())).toEqual([]);
     expect(unrecognized(ReleaseHistorySchema, releaseHistory())).toEqual([]);
   });

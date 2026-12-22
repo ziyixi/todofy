@@ -38,7 +38,8 @@ function quotaShare(row: QuotaRow, anomaly: UsageAnomaly | undefined, pick: () =
     rows: [
       {
         name: '已用',
-        value: row.used === null ? '无数据' : `${formatQuantity(row.used, row.unit)}，${formatPercent(row.percent ?? 0)}`,
+        value:
+          row.used === null ? '无数据' : `${formatQuantity(row.used, row.unit)}，${formatPercent(row.percent ?? 0)}`,
       },
       { name: '额度', value: formatQuantity(row.limit, row.unit) },
       ...(row.projected_percent === null

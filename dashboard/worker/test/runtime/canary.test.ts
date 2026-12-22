@@ -228,16 +228,20 @@ describe('manual canary runs', () => {
     h = await startFlows();
     // Mail Hero without canary_producer: each run ends (skipped) at once, freeing the next.
     await h.answer('mail-hero', 'status', { value: await status('mail-hero', { capabilities: ['guard'] }) });
+    const started: string[] = [];
     for (let i = 0; i < 3; i++) {
       const response = await h.post(PATHS.canary, {});
       expect(response.status).toBe(200);
-      expect(((await response.json()) as RunCanaryResponse).run).toMatchObject({
-        outcome: 'skipped',
-        code: 'canary_producer_missing',
-      });
+      const { run } = (await response.json()) as RunCanaryResponse;
+      expect(run).toMatchObject({ outcome: 'skipped', code: 'canary_producer_missing' });
+      started.push(run.run_id);
     }
     // Started within the same second, yet three distinct run IDs.
-    expect(new Set((await h.snapshot()).canary.recent.map((r) => r.run_id)).size).toBe(3);
+    expect(new Set(started).size).toBe(3);
+    // The day has one entry in the views, so its extra runs push no other day out of the last 14.
+    const { recent } = (await h.snapshot()).canary;
+    expect(recent).toHaveLength(1);
+    expect(started).toContain(recent[0]?.run_id);
     const fourth = await h.post(PATHS.canary, {});
     expect(fourth.status).toBe(429);
     expect(parseStatus(429, await fourth.json())?.reason).toBe('CANARY_LIMIT');

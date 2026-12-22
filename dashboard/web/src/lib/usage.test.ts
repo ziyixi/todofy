@@ -27,7 +27,12 @@ describe('today’s requests', () => {
     // todofy has two Workers (todofy, todofy-core): one row.
     expect(apps.filter((app) => app.entry === 'todofy')).toHaveLength(1);
     expect(apps.find((app) => app.entry === 'todofy')?.workers.length).toBeGreaterThan(1);
-    expect(requestsByApp(registry, cloudflare.workers.map((worker) => ({ ...worker, requests: 0 })))).toEqual([]);
+    expect(
+      requestsByApp(
+        registry,
+        cloudflare.workers.map((worker) => ({ ...worker, requests: 0 })),
+      ),
+    ).toEqual([]);
   });
 });
 

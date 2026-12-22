@@ -21,7 +21,7 @@ drawing in `useMemo`: another value repaints. Zoom and focus survive a repaint.
 | Drawing    | For                                                               |
 | ---------- | ----------------------------------------------------------------- |
 | `columns`  | amounts by day or hour, stacked by series, with a dashed limit    |
-| `timeline` | lines over lanes of runs on one time axis; reading line, zoom     |
+| `timeline` | lines (from zero, or from their lowest) over lanes of runs on one time axis; reading line, zoom |
 | `flow`     | where an amount went, column to column (a Sankey diagram)         |
 | `matrix`   | one row per thing, one cell per day, by state                     |
 | `heat`     | weekday by hour, light to dark                                    |

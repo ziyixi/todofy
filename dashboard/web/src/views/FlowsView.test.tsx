@@ -238,7 +238,7 @@ describe('流程', () => {
     ]);
     expect(within(canary).getByText('本 UTC 日（9月29日）手动运行').nextElementSibling).toHaveTextContent('0 / 3 次');
     expect(within(canary).getByRole('link', { name: '「个人控制台」的应用页' })).toHaveAttribute('href', '#/apps/home');
-    expect(within(canary).getByText('最近 14 次运行')).toBeInTheDocument();
+    expect(within(canary).getByText('最近 14 天，每天最后一次运行')).toBeInTheDocument();
   });
 
   it('marks a failed canary on its stage and in the day strip', async () => {

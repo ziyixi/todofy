@@ -35,9 +35,7 @@ describe('page shell', () => {
     ]);
 
     await waitFor(() =>
-      expect(calls.map((call) => call.path).sort()).toEqual(
-        [PATHS.registry, PATHS.inbox, ...OVERVIEW_READS].sort(),
-      ),
+      expect(calls.map((call) => call.path).sort()).toEqual([PATHS.registry, PATHS.inbox, ...OVERVIEW_READS].sort()),
     );
     for (const call of calls)
       expect(call.init).toMatchObject({ credentials: 'same-origin', redirect: 'error', cache: 'no-store' });

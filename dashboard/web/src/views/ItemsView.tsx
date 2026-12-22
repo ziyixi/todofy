@@ -82,8 +82,7 @@ export function ItemsView({
       </div>
     );
   const data = inbox.data;
-  const waits =
-    data !== undefined && data.needs_owner.length + data.incidents.length + data.needs_owner_omitted > 0;
+  const waits = data !== undefined && data.needs_owner.length + data.incidents.length + data.needs_owner_omitted > 0;
   return (
     <div className="view">
       <h1 className="visually-hidden">事项</h1>
@@ -91,12 +90,7 @@ export function ItemsView({
       <Columns>
         <Column>
           {waits ? <NeedsOwner reg={registry} inbox={data} now={now} /> : null}
-          <ItemList
-            reg={registry}
-            state={(state ?? null) as ItemState | null}
-            counts={data?.states ?? {}}
-            now={now}
-          />
+          <ItemList reg={registry} state={(state ?? null) as ItemState | null} counts={data?.states ?? {}} now={now} />
         </Column>
         <Column>
           {data === undefined ? null : (

@@ -703,13 +703,7 @@ const PLAN_OPTIONS: { value: QuotaPlan; label: string }[] = [
  * 套餐: the allowances under the plan in effect, or a preview of the other plan's, and the switch that makes the
  * previewed plan the one in effect.
  */
-function PlanPart({
-  usage,
-  activePlan,
-}: {
-  usage: CloudflareViewData['usage'];
-  activePlan: QuotaPlan;
-}) {
+function PlanPart({ usage, activePlan }: { usage: CloudflareViewData['usage']; activePlan: QuotaPlan }) {
   const [previewPlan, setPreviewPlan] = useState<QuotaPlan | null>(null);
   const [planMessage, setPlanMessage] = useState<string | null>(null);
   const switchPlan = useSwitchQuotaPlan();

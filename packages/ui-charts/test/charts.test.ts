@@ -162,7 +162,8 @@ describe('timeline', () => {
 
   it('starts its value axis at 0, or by the lowest value for one that does not stand on 0', () => {
     const lines = { at: [0, 100], series: [{ name: '净值', values: [98, 104] }] };
-    const axis = (host: Element) => [...host.querySelectorAll('text[text-anchor="end"]')].map((text) => text.textContent);
+    const axis = (host: Element) =>
+      [...host.querySelectorAll('text[text-anchor="end"]')].map((text) => text.textContent);
     expect(axis(paint(timeline({ ...options, lines })).host)[0]).toBe('0');
     const low = axis(paint(timeline({ ...options, lines: { ...lines, start: 'lowest' } })).host);
     expect(low[0]).toBe('98');

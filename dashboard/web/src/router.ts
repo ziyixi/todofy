@@ -22,7 +22,7 @@ export type Route =
 export type TabId = Route['view'];
 
 /**
- * The view (GetXView) whose shell a tab shows (the attention strip, the data age) and whose badge it carries: 应用's
+ * The view (GetXView) whose shell a tab shows (the attention strip, the data age): 应用's
  * pages read the ops view's statuses, 用量 the Cloudflare view; 事项, the list of apps and 发布 show the home view's,
  * 备份 the ops view's.
  */

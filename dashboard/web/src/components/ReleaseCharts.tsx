@@ -215,7 +215,9 @@ function CommitWindow({ reg, view, commit, now, onPick }: WindowProps & { commit
             {
               name: '检查',
               note: lasted(merged, checked),
-              runs: [{ from: merged, to: checked, colour: 'neutral', tip: { title: '检查', note: lasted(merged, checked) } }],
+              runs: [
+                { from: merged, to: checked, colour: 'neutral', tip: { title: '检查', note: lasted(merged, checked) } },
+              ],
             },
           ];
     const end = Math.max(...live.map((unit) => unit.at), checked ?? 0);

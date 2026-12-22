@@ -421,7 +421,8 @@ function zoomable(
     })
     .on('start', steps.start)
     .on('zoom', (event: D3ZoomEvent<SVGSVGElement, unknown>) => {
-      kept.value = event.transform;
+      // Back out all the way, rounding would leave what stands on an edge just outside it.
+      kept.value = event.transform.k < 1.0001 ? zoomIdentity : event.transform;
       steps.zoom();
     })
     .on('end', steps.end);

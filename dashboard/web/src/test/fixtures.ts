@@ -338,7 +338,7 @@ export const UNAVAILABLE_USAGE: Usage = usage({
   rows: [],
 });
 
-// ---- entries (首页) --------------------------------------------------------------------------------
+// ---- entries (应用) --------------------------------------------------------------------------------
 
 function entry(id: string, patch: Partial<EntryState> = {}): EntryState {
   return {

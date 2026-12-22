@@ -9,7 +9,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import type { GuardState, SetGuardInput } from '@ziyixi/proto/ops/v1/ops_wire';
-import type { AppErrorCode, OpsApp, QuotaPlan, QuotaRow } from './api-types.ts';
+import { CANARY_MANUAL_PER_DAY, type AppErrorCode, type OpsApp, type QuotaPlan, type QuotaRow } from './api-types.ts';
 import { CANARY_RECENT_RUNS } from './idl.ts';
 import type { CanaryRecord } from './canary.ts';
 import { buildSha, publicHost } from './config.ts';
@@ -62,6 +62,9 @@ import { STATUS_SCHEMA, StatusDays } from './status-days.ts';
 import { tracedCounters, type SystemMap } from './system-map.ts';
 import { headlineOf, USAGE_SCHEMA, UsageStore, type ForecastDoc } from './usage-history.ts';
 import { fnv1a } from './views.ts';
+
+/** A day's canary runs at most: the scheduled one, the owner's manual ones and the operations queue's. */
+const RUNS_PER_DAY = 1 + 2 * CANARY_MANUAL_PER_DAY;
 
 /** The ops-v1 apps the registry lets the guard drive (`status.guard`): the only ones it lists, overrides or calls. */
 export const GUARD_APPS: readonly OpsApp[] = OPS_APPS.filter((app) => {
@@ -685,16 +688,33 @@ export abstract class HomeStore extends DurableObject<Env> {
     return rows;
   }
 
-  /** The newest CANARY_RECENT_RUNS runs (once per view build). */
-  protected recentRuns(): CanaryRecord[] {
+  /** The newest runs, enough for each day's last over CANARY_RECENT_RUNS days (once per view build). */
+  private newestRuns(): CanaryRecord[] {
     const cached = this.readCache?.get('#recent_runs') as CanaryRecord[] | undefined;
     if (cached !== undefined) return cached;
     const runs = this.rows<CanaryRow>(
       'SELECT * FROM canary_runs ORDER BY created_at DESC LIMIT ?',
-      CANARY_RECENT_RUNS,
+      CANARY_RECENT_RUNS * RUNS_PER_DAY,
     ).map(fromRow);
     this.readCache?.set('#recent_runs', runs);
     return runs;
+  }
+
+  /** The newest CANARY_RECENT_RUNS runs, of any day. */
+  protected recentRuns(): CanaryRecord[] {
+    return this.newestRuns().slice(0, CANARY_RECENT_RUNS);
+  }
+
+  /** Each UTC day's last run, newest first, for the newest CANARY_RECENT_RUNS days that had one (the views' strip). */
+  protected recentDays(): CanaryRecord[] {
+    const seen = new Set<string>();
+    return this.newestRuns()
+      .filter((run) => {
+        if (seen.has(run.day)) return false;
+        seen.add(run.day);
+        return true;
+      })
+      .slice(0, CANARY_RECENT_RUNS);
   }
 
   protected putDoc(key: string, value: unknown, now: number): void {

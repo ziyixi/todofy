@@ -90,9 +90,7 @@ describe('用量 on its first screen', () => {
     const who = within(window_).getByRole('group', { name: 'Workers 请求，谁用得最多' });
     expect(who).toHaveTextContent('mail-hero（邮件 › 收件）');
     expect(who).toHaveTextContent('new-worker');
-    await waitFor(() =>
-      expect(within(window_).getByRole('group', { name: /，每天的用量$/ })).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(within(window_).getByRole('group', { name: /，每天的用量$/ })).toBeInTheDocument());
     expect(calls.some((call) => call.path === `${PATHS.usageHistory}?quota=workers_requests&days=28`)).toBe(true);
   });
 
@@ -102,17 +100,16 @@ describe('用量 on its first screen', () => {
       ['D1 读取行数', ['mail-hero 主库 · 邮件 › 收件', '未登记 · 8f14e45f'], IDS.mailHeroDb],
       [
         'Durable Objects SQLite 写入行数',
-        [
-          'MailCoordinator · 邮件 › 收件',
-          'TodofyCore · 邮件 › 摘要',
-          'HomeState · 个人控制台',
-          '未登记 · 01234567',
-        ],
+        ['MailCoordinator · 邮件 › 收件', 'TodofyCore · 邮件 › 摘要', 'HomeState · 个人控制台', '未登记 · 01234567'],
         'a87ff679',
       ],
       // Counted per script: named like the Worker rows.
       ['Durable Objects 请求', ['mail-hero（邮件 › 收件）', 'todofy-core（邮件 › 摘要）'], 'a87ff679'],
-      ['R2 存储', ['mail-hero 邮件存储 · 邮件 › 收件', 'todofy 备份 · 邮件 › 摘要', '未登记 · scratch-bucket'], 'a87ff679'],
+      [
+        'R2 存储',
+        ['mail-hero 邮件存储 · 邮件 › 收件', 'todofy 备份 · 邮件 › 摘要', '未登记 · scratch-bucket'],
+        'a87ff679',
+      ],
     ];
     for (const [name, names, never] of seen) {
       const window_ = await openAllowance(name);
@@ -199,10 +196,11 @@ describe('用量 on its first screen', () => {
     await userEvent.setup().click(within(ring).getByRole('button', { name: /^邮件 › 摘要，/ }));
     const window_ = await screen.findByRole('dialog', { name: '邮件 › 摘要' });
     const workers = within(window_).getByRole('group', { name: '邮件 › 摘要，今天每个 Worker 的请求' });
-    expect(within(workers).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
-      expect.stringMatching(/^todofy /) as string,
-      expect.stringMatching(/^todofy-core /) as string,
-    ]);
+    expect(
+      within(workers)
+        .getAllByRole('listitem')
+        .map((row) => row.textContent),
+    ).toEqual([expect.stringMatching(/^todofy /) as string, expect.stringMatching(/^todofy-core /) as string]);
     expect(within(window_).getByRole('link', { name: '信号、操作和备份' })).toHaveAttribute('href', '#/apps/todofy');
   });
 
@@ -216,7 +214,7 @@ describe('用量 on its first screen', () => {
     expect(window_).toHaveTextContent('其他 3,600 次');
   });
 
-  it("says when the days cannot be read, and keeps the allowances", async () => {
+  it('says when the days cannot be read, and keeps the allowances', async () => {
     const calls = await showCloudflare((call) => {
       if (call.path.startsWith(PATHS.usageHistory)) throw new TypeError('synthetic read failure');
       return healthy();
@@ -236,12 +234,11 @@ describe('用量 in 明细', () => {
       '每天 00:00 UTC 重置，计入自动降载（Workers AI neurons 除外）',
     );
     const row = within(plan).getByRole('row', { name: /^Workers 请求/ });
-    expect(within(row).getAllByRole('cell').map((cell) => cell.textContent?.trim())).toEqual([
-      '712 次',
-      '100,000 次',
-      '0.7%',
-      '0.8%',
-    ]);
+    expect(
+      within(row)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent?.trim()),
+    ).toEqual(['712 次', '100,000 次', '0.7%', '0.8%']);
   });
 
   it("warns on Workers AI at 80 % but never names it as the guard's highest trigger", async () => {
@@ -650,14 +647,17 @@ describe('用量 in 明细', () => {
 
   it('does not call a usage refresh a completed configuration check while its bounded check is in progress', async () => {
     const base = configDrift();
-    const calls = await showCloudflare((call) => ({
-      ...base,
-      cloudflare: {
-        ...base.cloudflare,
-        drift: { ...base.cloudflare.drift, in_progress: call.path === PATHS.refreshCloudflare },
-        refresh: { ...base.cloudflare.refresh, refreshed: call.path === PATHS.refreshCloudflare },
-      },
-    }), { part: '配置核对' });
+    const calls = await showCloudflare(
+      (call) => ({
+        ...base,
+        cloudflare: {
+          ...base.cloudflare,
+          drift: { ...base.cloudflare.drift, in_progress: call.path === PATHS.refreshCloudflare },
+          refresh: { ...base.cloudflare.refresh, refreshed: call.path === PATHS.refreshCloudflare },
+        },
+      }),
+      { part: '配置核对' },
+    );
     const drift = section('配置漂移');
     const checkedAt = base.cloudflare.drift.checked_at as string;
     expect(drift.querySelector(`time[datetime="${checkedAt}"]`)).not.toBeNull();

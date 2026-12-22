@@ -1,5 +1,5 @@
 /**
- * 发布's words and derivations (docs/design.md "Home's pages", §4.4): a unit's name and state, how it compares with
+ * 发布's words and derivations (docs/design.md "Releases"): a unit's name and state, how it compares with
  * main, the newest commit's way from main to the ledger, and the newest changes by time. Read-only: nothing here asks
  * the owner for anything.
  */

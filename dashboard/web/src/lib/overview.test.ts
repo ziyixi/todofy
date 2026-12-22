@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { NOW } from '../test/fixtures';
 import { levels, STARTS_AT, systemOverview } from '../test/overview-fixtures';
-import { amount, dayCell, lastDays, linkWidth, monthEnd, providerName, stateRuns, stopText, stretches, within } from './overview';
+import {
+  amount,
+  dayCell,
+  lastDays,
+  linkWidth,
+  monthEnd,
+  providerName,
+  stateRuns,
+  stopText,
+  stretches,
+  within,
+} from './overview';
 
 // The tests' zone is Asia/Shanghai: NOW is 01:00 on 9-30 there.
 const local = (text: string): number => new Date(text).getTime();

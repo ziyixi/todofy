@@ -43,9 +43,7 @@ describe("an allowance's window", () => {
     expect(opened).toHaveTextContent('昨天（9月28日，UTC）用了 12,000 次，是平时的 3.9 倍，没有预期窗口能解释。');
     for (const word of ['当天用量', '偏高', '有预期窗口']) expect(within(opened).getByText(word)).toBeInTheDocument();
     const yesterday = within(days).getByRole('img', { name: /^9\/28，/ });
-    expect(yesterday).toHaveAccessibleName(
-      '9/28，偏高 12,000 次，平时 3,100 次；最多的是邮件 › 收件、retired-worker',
-    );
+    expect(yesterday).toHaveAccessibleName('9/28，偏高 12,000 次，平时 3,100 次；最多的是邮件 › 收件、retired-worker');
     expect(within(days).getByRole('img', { name: /^9\/29，/ })).toHaveAccessibleName(/今天到现在/);
   });
 

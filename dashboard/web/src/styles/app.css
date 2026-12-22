@@ -317,8 +317,7 @@
   text-align: end;
 }
 
-button.map-node:hover,
-.map-base button:hover {
+button.map-node:hover {
   border-color: var(--border-strong);
   background: var(--surface-2);
 }
@@ -328,8 +327,7 @@ button.map-source:hover {
   background: none;
 }
 
-.map-node:focus-visible,
-.map-base button:focus-visible {
+.map-node:focus-visible {
   outline: 2px solid var(--pc-focus);
   outline-offset: 1px;
 }
@@ -380,6 +378,16 @@ button.map-source:hover {
   height: 42px;
 }
 
+.map-base button:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+
+.map-base button:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 1px;
+}
+
 /* The four fullest allowances in 总览's small card. */
 .mini-bars {
   display: grid;
@@ -425,8 +433,7 @@ button.map-source:hover {
   margin-top: 0;
 }
 
-.pc-detail section > h3,
-.window-head > h3 {
+.pc-detail h3 {
   margin: 0 0 6px;
   font-size: var(--text-s);
   font-weight: 650;

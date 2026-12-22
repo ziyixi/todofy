@@ -517,7 +517,7 @@ export abstract class HomeViews extends HomeStore {
 
   private canaryView(now: number): CanaryState {
     const day = utcDay(now);
-    const recent = this.recentRuns();
+    const recent = this.recentDays();
     const active = this.activeRun();
     const today = recent.find((run) => run.day === day) ?? null;
     const hour = canaryHour(this.env);

@@ -5,7 +5,13 @@ import { useCallback, useMemo, useState } from 'react';
 import type { MapStop, SystemOverview } from '@ziyixi/proto/dashboard/ui/v1/system_overview_wire';
 import type { CloudflareView, HomeView, Level, OpsView } from '../../../worker/src/api-types.ts';
 import { toApiError } from '../api/client';
-import { useBackupOverview, useBackupStatus, useReleaseHistory, useReleasesView, useSystemOverview } from '../api/queries';
+import {
+  useBackupOverview,
+  useBackupStatus,
+  useReleaseHistory,
+  useReleasesView,
+  useSystemOverview,
+} from '../api/queries';
 import { EntryWindow, type Picked } from '../components/EntryWindow';
 import { EntryIcon } from '../components/status';
 import { systemMap, type MapNode } from '../components/SystemMap';
@@ -143,7 +149,8 @@ function DaysPanel({
       onPick({
         title: nameOf(reg, id),
         entry: id,
-        stop: [...overview.stops, ...overview.base].find((stop) => stop.entry === id && stop.throughput !== null) ?? null,
+        stop:
+          [...overview.stops, ...overview.base].find((stop) => stop.entry === id && stop.throughput !== null) ?? null,
         day,
       });
     return matrix({
@@ -319,7 +326,9 @@ function BackupFigure({ list, at }: { list: readonly Backup[]; at: Date }) {
       columns({
         label: '每个应用的上一次完整备份是几小时前',
         at: list.map((backup) => backup.name),
-        series: [{ name: '几小时前', values: list.map((backup) => (at.getTime() - Date.parse(backup.at)) / 3_600_000) }],
+        series: [
+          { name: '几小时前', values: list.map((backup) => (at.getTime() - Date.parse(backup.at)) / 3_600_000) },
+        ],
         axis: false,
         height: 52,
         format: (value) => `${value.toFixed(value < 10 ? 1 : 0)} 小时前`,

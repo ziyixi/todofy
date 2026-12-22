@@ -374,7 +374,7 @@ export const api = {
   /** Every backup Home can see, each with its second copy and newest verification (dashboard/docs/backup.md). */
   backupOverview: (): Promise<BackupOverview> =>
     wire(BackupOverviewSchema, () => client.getBackupOverview({ name: 'backupOverview' })),
-  /** What production runs next to what main asks for (docs/design.md §4.4): 发布 shows it. */
+  /** What production runs next to what main asks for (docs/design.md "Releases"): 发布 shows it. */
   releasesView: (): Promise<ReleasesView> =>
     wire(ReleasesViewSchema, () => client.getReleasesView({ name: 'releasesView' })),
   releaseHistory: (): Promise<ReleaseHistory> =>

@@ -235,6 +235,8 @@ describe("发布's words", () => {
     expect(screen.getByText(/耗时 42s · 闭包变更/)).toBeInTheDocument();
     const details = screen.getByRole('region', { name: '明细' });
     await userEvent.setup().click(within(details).getByRole('button', { name: '私有工作流' }));
-    expect(within(details).getByRole('table', { name: '私有仓库定时工作流状态' })).toHaveTextContent('private_demo_cleanup');
+    expect(within(details).getByRole('table', { name: '私有仓库定时工作流状态' })).toHaveTextContent(
+      'private_demo_cleanup',
+    );
   });
 });

@@ -238,11 +238,13 @@ copied_source_files(
         "api/passkey-proof.test.ts",
         "api/passkey-proof.ts",
         "api/queries.ts",
+        "components/AppCard.test.tsx",
         "components/AppCard.tsx",
         "components/AppSections.test.tsx",
         "components/AppSections.tsx",
         "components/AttentionActions.test.tsx",
         "components/AttentionActions.tsx",
+        "components/AttentionStrip.test.tsx",
         "components/AttentionStrip.tsx",
         "components/Canary.tsx",
         "components/CanaryRun.test.tsx",
@@ -1588,6 +1590,28 @@ proto_vitest_test(
     deps = COMMON_TEST_DEPS,
 )
 
+proto_vitest_test(
+    name = "src__components__AppCard_test",
+    config = "//dashboard/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "dashboard/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":components/AppCard.test.tsx"],
+    deps = COMMON_TEST_DEPS,
+)
+
+proto_vitest_test(
+    name = "src__components__AttentionStrip_test",
+    config = "//dashboard/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "dashboard/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":components/AttentionStrip.test.tsx"],
+    deps = COMMON_TEST_DEPS,
+)
+
 source_audit_files(
     exclude = SOURCE_AUDIT_EXCLUDES,
     patterns = ["**"],
@@ -1601,8 +1625,10 @@ test_suite(
         ":src__api__attention-cache_test",
         ":src__api__client_test",
         ":src__api__passkey-proof_test",
+        ":src__components__AppCard_test",
         ":src__components__AppSections_test",
         ":src__components__AttentionActions_test",
+        ":src__components__AttentionStrip_test",
         ":src__components__CanaryRun_test",
         ":src__components__NewsletterConfigDetails_test",
         ":src__components__OpsCards_test",
@@ -1640,8 +1666,10 @@ test_suite(
         ":src__api__attention-cache_test",
         ":src__api__client_test",
         ":src__api__passkey-proof_test",
+        ":src__components__AppCard_test",
         ":src__components__AppSections_test",
         ":src__components__AttentionActions_test",
+        ":src__components__AttentionStrip_test",
         ":src__components__CanaryRun_test",
         ":src__components__NewsletterConfigDetails_test",
         ":src__components__OpsCards_test",
