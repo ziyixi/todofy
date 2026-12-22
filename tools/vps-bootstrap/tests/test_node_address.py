@@ -218,12 +218,12 @@ class FakeHost:
                 self.marker, self.coredns = marker, self.kubelet
                 self.recreations += 1
             return CompletedProcess(args, 0, b"", b"")
-        if "exec" in args and node_address.UPSTREAM_PROBE in args:
-            # Direct UDP from the Pod network: 3 is the script's definite "no reply".
+        if "exec" in args and "resolvers" in args:
+            # Direct UDP from the Pod network: 3 is the program's definite "no reply".
             if not (self.pod_exec or self.advertised == node_address.ADDRESS):
                 return CompletedProcess(args, 1, b"", b"")
             return CompletedProcess(args, 3 if self.blocked else 0, b"", b"")
-        if "exec" in args and node_address.LOOKUP in args:
+        if "exec" in args and "name" in args:
             healthy = not (self.blocked and self.coredns == "fixed")
             return CompletedProcess(args, 0 if healthy else 1, b"", b"")
         if "exec" in args:
@@ -550,7 +550,7 @@ class NodeAddressTests(unittest.TestCase):
         self.assertEqual(
             upstreams[1][-5:],
             [
-                node_address.UPSTREAM_PROBE,
+                "resolvers",
                 self.public["profile"]["fleet_host"] + ".",
                 "1.1.1.1",
                 "1.0.0.1",
@@ -571,10 +571,11 @@ class NodeAddressTests(unittest.TestCase):
                     "platform-runtime",
                 ],
             )
-        self.assertEqual(read[1][-2:], [node_address.PROBE, namespace])
+            self.assertEqual(probe[6:9], ["--", "/opt/platform/platform", "reach"])
+        self.assertEqual(read[1][-2:], ["cluster", namespace])
         self.assertEqual(
             lookup[1][-2:],
-            [node_address.LOOKUP, self.public["profile"]["fleet_host"] + "."],
+            ["name", self.public["profile"]["fleet_host"] + "."],
         )
         events = [json.loads(line) for line in output.getvalue().splitlines()]
         self.assertEqual(
