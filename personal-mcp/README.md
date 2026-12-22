@@ -1,6 +1,6 @@
 # Personal MCP
 
-私人 Dots 工具、持久工作记录和事件订阅。一个 Worker、一个 SQLite DO；Access 负责 OAuth。任务、邮件和浏览
+私人助理工具、持久工作记录和事件订阅。一个 Worker、一个 SQLite DO；Access 负责 OAuth。任务、邮件和浏览
 内容留在原应用，MCP 保存继续工作所需的范围、状态和引用。
 
 ```sh
@@ -11,7 +11,7 @@ bazel build //personal-mcp
 ## 能做什么
 
 - Work：读取上下文、创建工作、静默 checkpoint、报告与导出。
-- Watch：指派监视、读取变化证据和实际截图，关联 Work 后由 Dot 判断意义。
+- Watch：指派监视、读取变化证据和实际截图，关联 Work 后由助理判断意义。
 - Tasks/Plan/Focus：经原生 API 收集、修改、安排和完成；不改变真实日期来实现日队列。
 - Mail/Recall/Home：授权范围内读取、收进 Inbox、检索活动、查看截图与内容无关状态。
 - 笔记：经私有应用的 `NotesApi`（`notes.v1`）只读 owner 标为可读的笔记本，检索、读文档、查数据库；只在收件箱笔记本
@@ -23,9 +23,10 @@ bazel build //personal-mcp
 - Newsletter：`newsletter_today` 读最新一期的标题和每题一句话；owner 亲口说的选题反馈经 `newsletter_feedback_add`、
   `newsletter_feedback_remove` 记下，Newsletter 下次选题前当作读者偏好读取。
 - 定时运行报告：无人值守的定时运行（每周的依赖升级、规范巡检、CI 健康检查、分支和 PR 清理，每月的安全复查）改了东西时用 `run_report` 留一句话，由 `day_brief` 转给晨报。
-- 每日简报：`day_brief` 一次读完今天的任务、要处理的邮件、服务提醒数和周期提醒，带 speak 级别，供 Duet 晨报和轻读。
+- 每日简报：`day_brief` 一次读完今天的任务、要处理的邮件、服务提醒数和周期提醒，带 speak 级别，供助理晨报和轻读。
 
-具体工具与权限以目录及 [Dot skill](plugin/skills/personal-cloud/SKILL.md) / [Claude skill](claude/skills/personal-cloud/SKILL.md) 为准（保持 `EVENTS_FROZEN = "true"` 纯定时轮询模式，不启用 Webhook 推送）。业务写入需要 owner 指令或明确
+具体工具与权限以目录及 [Plugin skill](plugin/skills/personal-cloud/SKILL.md)、[Claude skill](claude/skills/personal-cloud/SKILL.md)
+为准：两份内容完全相同，一起改（保持 `EVENTS_FROZEN = "true"` 纯定时轮询模式，不启用 Webhook 推送）。业务写入需要 owner 指令或明确
 授权的持续职责；日期、承诺、完成、删除由 owner 决定。不确定写入沿用原 request ID 和内容，不盲目再做一次。
 
 ## 订阅和继续工作
@@ -34,7 +35,7 @@ bazel build //personal-mcp
 旧内容。订阅前已有的待处理报告从 Work context 读取。Watch 证据变化成为关联 Work 的报告，没有另一套公开
 Watch 通知协议。
 
-DO Alarm 只轮询有订阅的来源，冻结投递内容并保留原有有界重试。回调 accepted 只说明接收端接受，不代表 Dot
+DO Alarm 只轮询有订阅的来源，冻结投递内容并保留原有有界重试。回调 accepted 只说明接收端接受，不代表助理
 完成工作。Checkpoint 不通知；显式 report 可以通知。见[工作记忆](docs/work-memory.md)。
 
 ## 边界与运维

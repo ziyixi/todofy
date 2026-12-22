@@ -3,7 +3,7 @@
 Claude threads and scheduled runs, Antigravity, Codex, Renovate and the owner all open branches and pull requests in
 both repositories. GitHub deletes a branch when its pull request merges, but a pull request closed unmerged, a branch
 that never had one, and a pull request whose thread stopped stay behind. So does a workflow whose file was deleted:
-the Actions list keeps showing it while any of its runs exist. Once a week a scheduled Codex run moves automated
+the Actions list keeps showing it while any of its runs exist. Once a week a scheduled Claude run moves automated
 stalled pull requests forward or closes them and deletes the runs of retired workflows, and a workflow deletes the
 branches whose work is finished.
 
@@ -30,7 +30,7 @@ on dispatch, with its own token), so its branch names stay in its own Actions.
 
 ## The weekly run
 
-One scheduled Codex automation, every Monday afternoon (Pacific), after the [dependency run](dependency-upgrades.md),
+One scheduled Claude run, every Monday afternoon (Pacific), after the [dependency run](dependency-upgrades.md),
 starts a fresh session with both repositories checked out from `origin/main` and follows this section. Its standing
 authorization: push to the `claude/*` and automated `codex/<task>-*` (`ops-fix`, `docs`, `deps`, `rules`, `ci-health`,
 `review`, `security`) branches of stalled agent pull requests, merge `origin/main` into them, squash-merge them once
