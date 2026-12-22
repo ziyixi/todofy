@@ -5,7 +5,7 @@ import { EndpointSchema } from '@ziyixi/proto/mailhero/ui/v2/endpoint_pb';
 import { SummarizeDeliveryAttemptsResponseSchema } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import { OverviewSchema } from '@ziyixi/proto/mailhero/ui/v2/settings_pb';
 import { timestamp } from '../api/client';
-import { deliveryFacts, deliverySteps, endpointState, lastDates } from './attemptCharts';
+import { deliveryFacts, deliverySteps, endpointState, lastAttemptsFailed, lastDates } from './attemptCharts';
 import { dayByHour, weekByHour } from './attemptWindow';
 
 const zone = 'America/Los_Angeles';
@@ -71,6 +71,36 @@ it('marks the step a letter is stuck in, and none before the overview is known',
   expect(new Set(deliverySteps(undefined, now).map(({ state }) => state))).toEqual(new Set(['unknown']));
 });
 
+it('says the sending step stands still while the target takes nothing or the last attempts failed', () => {
+  const sending = (target: MessageInitShape<typeof EndpointSchema> | undefined, missed: boolean, waiting = 1) => {
+    const steps = deliverySteps(overview({ pendingDeliveryCount: waiting }), now, {
+      target: target === undefined ? undefined : create(EndpointSchema, target),
+      missed,
+    });
+    const { text, state, href } = steps.find(({ name }) => name === '投递')!;
+    return [text, state, href];
+  };
+  const blocked = (blockedReason: string) => sending({ blockedReason }, true);
+  expect(blocked('http_401')).toEqual(['目标拒绝了凭据', 'danger', '/endpoints']);
+  expect(blocked('http_404')).toEqual(['目标地址不对', 'danger', '/endpoints']);
+  expect(sending({ paused: true }, false)).toEqual(['目标已暂停', 'warn', '/endpoints']);
+  // A target that answers 500 is never blocked: the mail waits for its next attempt.
+  expect(sending({}, true)).toEqual(['最近几次都没送到', 'warn', '/deliveries?status=waiting&range=all']);
+  expect(sending({}, true, 0)).toEqual(['没有失败', undefined, undefined]);
+  expect(sending(undefined, false)).toEqual(['没有失败', undefined, undefined]);
+});
+
+it('takes the last hour with attempts for how sending goes now', () => {
+  const missed = (...hours: { succeededCount?: number; retriedCount?: number }[]) =>
+    lastAttemptsFailed(
+      create(SummarizeDeliveryAttemptsResponseSchema, { buckets: hours.map((counts) => ({ counts })) }),
+    );
+  expect(missed({ succeededCount: 4 }, { retriedCount: 1 }, {})).toBe(true);
+  expect(missed({ retriedCount: 1 }, { succeededCount: 1, retriedCount: 1 }, {})).toBe(false);
+  expect(missed({}, {})).toBe(false);
+  expect(lastAttemptsFailed(undefined)).toBe(false);
+});
+
 it('says why a target takes nothing', () => {
   const at = (fields: MessageInitShape<typeof EndpointSchema>) =>
     endpointState(create(EndpointSchema, { ratePerMinute: 2, ...fields }), now);
@@ -78,6 +108,8 @@ it('says why a target takes nothing', () => {
   expect(at({ paused: true })).toEqual({ state: 'warn', text: '已暂停' });
   expect(at({ blockedReason: 'http_404', blockExpireTime: timestamp('2026-11-03T22:15:00Z') })).toEqual({
     state: 'danger',
-    text: '连不上，14:15 再试',
+    text: '目标地址不对，14:15 再试',
   });
+  // The target was reached: it refused the credential, and only the owner can change that.
+  expect(at({ blockedReason: 'http_401' })).toEqual({ state: 'danger', text: '目标拒绝了凭据' });
 });

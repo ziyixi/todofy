@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { startQuick } from '@ziyixi/offline-shell/quick';
+import { KitProvider } from '@ziyixi/ui-kit';
 import { BrowserRouter } from 'react-router';
 import App from './app/App';
 import '@ziyixi/ui-tokens/tokens.css';
@@ -20,7 +21,9 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <App />
+        <KitProvider>
+          <App />
+        </KitProvider>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

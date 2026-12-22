@@ -21,6 +21,7 @@ import { Endpoint_AuthType, type Endpoint } from '@ziyixi/proto/mailhero/ui/v2/e
 import type { Overview } from '@ziyixi/proto/mailhero/ui/v2/settings_pb';
 import { api, ApiError, idOf, newRequestId, timeOf } from '../api/client';
 import { endpointsQuery, overviewQuery, settingsQuery } from '../api/queries';
+import { isRouteBlock } from '../components/blocks';
 import { Button, Card, Empty, ErrorState, formatDate, Loading, Modal, PageHead, SectionTitle } from '../components/UI';
 
 function blockedReasonText(code: string): string {
@@ -33,9 +34,6 @@ function blockedReasonText(code: string): string {
 }
 // Mirrors the Worker: route-class blocks get at most 8 six-hour rechecks, then stay until the owner unblocks.
 const ROUTE_BLOCK_MAX_RECHECKS = 8;
-function isRouteBlock(code: string): boolean {
-  return code === 'http_404' || code === 'http_405' || /^http_3\d\d$/.test(code);
-}
 function recheckText(endpoint: Endpoint): string {
   const armed = endpoint.blockedRecheckCount;
   if (!endpoint.blockedReason || !isRouteBlock(endpoint.blockedReason)) return '';

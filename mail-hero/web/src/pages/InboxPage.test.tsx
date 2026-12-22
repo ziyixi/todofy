@@ -231,7 +231,7 @@ it("shows the open letter's delivery state as its latest delivery's effective on
   await screen.findByRole('heading', { name: 'Synthetic subject' });
   // The list shows the stored state; the reader, the effective one.
   expect(await screen.findByRole('button', { name: /Synthetic subject.*等待重试/ })).toBeTruthy();
-  expect(await screen.findByText('已暂停')).toBeTruthy();
+  expect(await screen.findByText('暂不投递')).toBeTruthy();
   expect(fake.callsOf('listDeliveries')[0]).toMatchObject({
     filter: `message = "messages/${MESSAGE_ID}"`,
     pageSize: 1,

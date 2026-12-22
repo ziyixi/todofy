@@ -13,6 +13,9 @@ import type { Endpoint } from '@ziyixi/proto/mailhero/ui/v2/endpoint_pb';
 import { Message_ParseState, type Message } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
 import { api, deliveryName, endpointName, enumName, idOf, loadDelivery, newRequestId, timeOf } from '../api/client';
 import { endpointsQuery } from '../api/queries';
+import { nextAttempt } from '../components/deliveryRows';
+import { HoldNote } from '../components/HoldNote';
+import { useTell } from '../components/useTell';
 import {
   Button,
   Card,
@@ -36,24 +39,44 @@ function pretty(body: string): string {
   }
 }
 
+/** For so long after it was opened or acted on, the page reads its delivery again and again while an attempt is due. */
+const FOLLOW_MS = 60_000;
+const FOLLOW_EVERY_MS = 3000;
+
+/** The delivery with its attempts and frozen request; `follow` begins the minute of reading it again anew. */
+function useDelivery(id: string) {
+  const [followUntil, setFollowUntil] = useState(() => Date.now() + FOLLOW_MS);
+  const result = useQuery({
+    queryKey: ['delivery', id],
+    queryFn: () => loadDelivery(id),
+    enabled: !!id,
+    refetchInterval: ({ state }) => {
+      const now = state.data?.delivery.effectiveState;
+      const due = now === Delivery_State.PENDING || now === Delivery_State.SENDING;
+      return due && Date.now() < followUntil ? FOLLOW_EVERY_MS : false;
+    },
+  });
+  return { result, follow: () => setFollowUntil(Date.now() + FOLLOW_MS) };
+}
+
 type Action = 'retry' | 'cancel' | 'replay';
 
-/** One action at a time on delivery `id`: its dialog, then its notice or error, fresh queries and an optional next page. */
-function useActions(id: string) {
+/** One action at a time on delivery `id`: its dialog with its error, then its notice, fresh queries and an optional next page. */
+function useActions(id: string, follow: () => void) {
+  const tell = useTell();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [modal, setModal] = useState<Action | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
-  const [notice, setNotice] = useState('');
-  async function act<T>(work: () => Promise<T>, success: string, next?: (value: T) => string | null) {
+  async function act<T>(work: () => Promise<T>, success: (value: T) => string, next?: (value: T) => string | null) {
     setBusy(true);
     setActionError('');
-    setNotice('');
     try {
       const value = await work();
       setModal(null);
-      setNotice(success);
+      tell(success(value));
+      follow();
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['delivery', id] }),
         queryClient.invalidateQueries({ queryKey: ['deliveries'] }),
@@ -68,13 +91,13 @@ function useActions(id: string) {
       setBusy(false);
     }
   }
-  return { modal, setModal, busy, actionError, setActionError, notice, act };
+  return { modal, setModal, busy, actionError, setActionError, act };
 }
 
 export default function DeliveryPage() {
   const { id = '' } = useParams();
   const location = useLocation();
-  const result = useQuery({ queryKey: ['delivery', id], queryFn: () => loadDelivery(id), enabled: !!id });
+  const { result, follow } = useDelivery(id);
   const endpoints = useQuery(endpointsQuery);
   // The related message (a synthetic test's or canary's is NOT_FOUND: the card says it is not available).
   const messageID = result.data ? idOf(result.data.delivery.message) : '';
@@ -83,7 +106,7 @@ export default function DeliveryPage() {
     queryFn: () => api.getMessage({ name: result.data!.delivery.message }),
     enabled: !!messageID,
   });
-  const { modal, setModal, busy, actionError, setActionError, notice, act } = useActions(id);
+  const { modal, setModal, busy, actionError, setActionError, act } = useActions(id, follow);
   const [requestId, setRequestId] = useState('');
   const [endpointId, setEndpointId] = useState('');
   function open(kind: Action) {
@@ -93,7 +116,8 @@ export default function DeliveryPage() {
     setModal(kind);
   }
   if (result.isPending) return <Loading label="正在读取投递详情…" />;
-  if (result.isError) return <ErrorState error={result.error} retry={() => void result.refetch()} />;
+  // A later read that fails leaves the page as it was.
+  if (result.data === undefined) return <ErrorState error={result.error} retry={() => void result.refetch()} />;
   const { delivery, attempts, payload } = result.data;
   const state = enumName(Delivery_State, delivery.state);
   const name = deliveryName(id);
@@ -128,7 +152,6 @@ export default function DeliveryPage() {
           </div>
         }
       />
-      <Banners notice={notice} error={actionError} />
       <div className="detail-grid">
         <div className="detail-main">
           <DeliverySummary id={id} delivery={delivery} state={state} />
@@ -145,7 +168,7 @@ export default function DeliveryPage() {
           busy={busy}
           error={actionError}
           close={() => setModal(null)}
-          confirm={() => void act(() => api.retryDelivery({ name, requestId }), '已安排一次受限重试。')}
+          confirm={() => void act(() => api.retryDelivery({ name, requestId }), retryNotice)}
         />
       )}
       {modal === 'cancel' && (
@@ -153,7 +176,7 @@ export default function DeliveryPage() {
           busy={busy}
           error={actionError}
           close={() => setModal(null)}
-          confirm={() => void act(() => api.cancelDelivery({ name, requestId }), '后续尝试已取消。')}
+          confirm={() => void act(() => api.cancelDelivery({ name, requestId }), () => '后续尝试已取消。')}
         />
       )}
       {modal === 'replay' && (
@@ -170,7 +193,7 @@ export default function DeliveryPage() {
                   messageEtag: message.data!.etag,
                   requestId,
                 }),
-              '已创建新的投递事件。',
+              () => '已创建新的投递事件。',
               (value) => (value.delivery ? `/deliveries/${encodeURIComponent(idOf(value.delivery.name))}` : null),
             )
           }
@@ -184,22 +207,15 @@ export default function DeliveryPage() {
   );
 }
 
-/** The last action's outcome: a notice when it worked, its error when it did not. */
-function Banners({ notice, error }: { notice: string; error: string }) {
-  return (
-    <>
-      {notice && (
-        <div className="success-banner" role="status">
-          {notice}
-        </div>
-      )}
-      {error && (
-        <div className="inline-error" role="alert">
-          {error}
-        </div>
-      )}
-    </>
-  );
+/** A retry of a held delivery is kept, and sent once nothing holds it. */
+const retryNotice = ({ effectiveState }: Delivery) =>
+  effectiveState === Delivery_State.PAUSED ? '已安排重试，等投递恢复后再送。' : '已安排一次受限重试。';
+
+/** What is known of the delivery beside its state. */
+function stateDetail({ state, effectiveState, lastError }: Delivery): string {
+  if (state === Delivery_State.DELIVERED) return '消费者已持久接管此事件。后续业务结果请在消费者服务查看。';
+  // HoldNote says why a held one waits.
+  return lastError || (effectiveState === Delivery_State.PAUSED ? '' : 'Mail Hero 将按当前状态处理此事件。');
 }
 
 function DeliverySummary({ id, delivery, state }: { id: string; delivery: Delivery; state: string }) {
@@ -211,11 +227,8 @@ function DeliverySummary({ id, delivery, state }: { id: string; delivery: Delive
           <h2>
             <Status state={enumName(Delivery_State, delivery.effectiveState) || state} />
           </h2>
-          <p>
-            {state === 'delivered'
-              ? '消费者已持久接管此事件。后续业务结果请在消费者服务查看。'
-              : delivery.lastError || 'Mail Hero 将按当前状态处理此事件。'}
-          </p>
+          <p>{stateDetail(delivery)}</p>
+          {delivery.effectiveState === Delivery_State.PAUSED && <HoldNote delivery={delivery} />}
         </div>
         <div className="delivery-count">
           <strong>{delivery.attemptCount}</strong>
@@ -234,7 +247,7 @@ function DeliverySummary({ id, delivery, state }: { id: string; delivery: Delive
         )}
         <InfoRow label="目标">{delivery.endpointDisplayName || idOf(delivery.endpoint) || '—'}</InfoRow>
         <InfoRow label="创建时间">{formatDate(timeOf(delivery.createTime))}</InfoRow>
-        <InfoRow label="下次尝试">{formatDate(timeOf(delivery.nextAttemptTime))}</InfoRow>
+        <InfoRow label="下次尝试">{formatDate(nextAttempt(delivery))}</InfoRow>
         <InfoRow label="完成时间">{formatDate(timeOf(delivery.deliverTime))}</InfoRow>
         {delivery.sourceDelivery && (
           <InfoRow label="重发自">
