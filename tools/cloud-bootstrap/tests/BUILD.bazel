@@ -7,10 +7,10 @@ unittest_test(
     name = "test_bootstrap",
     srcs = ["test_bootstrap.py"],
     data = [
-        "//tools:repository_test_data",
+        "//config:profile_inputs",
+        "//infra:config",
+        "//tools:app_configs",
         "//tools/cloud-bootstrap:python_sources",
-        "//tools/cloud-release:python_sources",
-        "//tools/service-catalog:python_sources",
     ],
     env = {"BAZEL_COPY_WORKSPACE": "1"},
     imports = [
@@ -38,8 +38,9 @@ unittest_test(
     name = "test_fresh_drill",
     srcs = ["test_fresh_drill.py"],
     data = [
-        "//tools:repository_test_data",
-        "//tools/cloud-bootstrap:python_sources",
+        "//config:profile_inputs",
+        "//infra:config",
+        "//tools:app_configs",
     ],
     env = {"BAZEL_COPY_WORKSPACE": "1"},
     imports = [
@@ -56,10 +57,6 @@ unittest_test(
 unittest_test(
     name = "test_fresh_collisions",
     srcs = ["test_fresh_collisions.py"],
-    data = [
-        "//tools:repository_test_data",
-        "//tools/cloud-bootstrap:python_sources",
-    ],
     imports = [
         ".",
         "..",
