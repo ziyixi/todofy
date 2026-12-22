@@ -26,9 +26,11 @@
  */
 import {
   ACTIONS_CALLS_PER_TICK,
+  CANARY_CALLS_PER_TICK,
   CHANGES_CALLS_PER_TICK,
   DRIFT_CALLS_PER_TICK,
   LAYOUT_CALLS_PER_TICK,
+  MAX_WORKER_CALLS,
   SETTINGS_CALLS_PER_TICK,
   RELEASES_CALLS_PER_TICK,
   VIEW_BODY_BUDGET,
@@ -890,7 +892,7 @@ export function outboundPerTick(registry: RegistryDef = REGISTRY): number {
     probeCount(registry) +
     1 +
     guarded.length +
-    2 * canaries +
+    CANARY_CALLS_PER_TICK * canaries +
     DRIFT_CALLS_PER_TICK +
     ACTIONS_CALLS_PER_TICK +
     CHANGES_CALLS_PER_TICK +
@@ -906,13 +908,26 @@ export function outboundPerRefresh(registry: RegistryDef = REGISTRY): number {
 }
 
 /**
- * Calls of one tick into other Workers through service bindings, within MAX_WORKER_CALLS: status() per ops_v1 entry (and
- * the relay's getSyncStatus), one's listSettings, setGuard per guarded entry, the canary's two. Probes, GraphQL, drift and GitHub are fetches.
+ * Calls into other Workers through service bindings that a tick must always have room for, within MAX_WORKER_CALLS:
+ * status() per ops_v1 entry (and the relay's getSyncStatus) and setGuard per guarded entry. Its other calls take what is
+ * left (roomAfterGuard); probes, GraphQL, drift and GitHub are fetches.
  */
 export function workerCallsPerTick(registry: RegistryDef = REGISTRY): number {
   const guarded = registry.entries.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard).length;
-  const canaries = registry.flows.filter((flow) => flow.canary !== null).length;
-  return statusCalls(registry) + SETTINGS_CALLS_PER_TICK + guarded + 2 * canaries;
+  return statusCalls(registry) + guarded;
+}
+
+/**
+ * Which of a tick's calls that can wait for the next one still fit within MAX_WORKER_CALLS, after the status reads and
+ * the `guardCalls` setGuard calls it made: the canary's two first, then one service's listSettings. setGuard is called
+ * only when a level changes or is lost, so on an ordinary tick both fit.
+ */
+export function roomAfterGuard(
+  guardCalls: number,
+  registry: RegistryDef = REGISTRY,
+): { readonly canary: boolean; readonly settings: boolean } {
+  const left = MAX_WORKER_CALLS - statusCalls(registry) - guardCalls;
+  return { canary: left >= CANARY_CALLS_PER_TICK, settings: left >= CANARY_CALLS_PER_TICK + SETTINGS_CALLS_PER_TICK };
 }
 
 /** Calls of one owner refresh into other Workers: the status reads. */

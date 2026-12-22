@@ -60,6 +60,10 @@ message Method {
   string mask = 9 [(google.api.field_behavior) = OPTIONAL];
   // The name of the request's schema.
   string request = 10 [(google.api.field_behavior) = REQUIRED];
-  // The name of the answer's schema; empty for an empty answer.
+  // The name of the answer's schema; empty for an empty answer and for a file.
   string response = 11 [(google.api.field_behavior) = OPTIONAL];
+  // The body is a file as it is (common.file.v1.File); `body` names its field, which no message has.
+  bool takes_file = 12 [(google.api.field_behavior) = OPTIONAL];
+  // The answer is a file as it is, under its own content type.
+  bool answers_file = 13 [(google.api.field_behavior) = OPTIONAL];
 }

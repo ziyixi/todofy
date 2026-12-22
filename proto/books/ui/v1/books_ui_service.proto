@@ -12,8 +12,8 @@
 // bodies are at most 256 KiB. Errors: errors.proto (this app's reasons) and common/errors/v1/errors.proto (the reasons
 // every API shares).
 //
-// Files are no messages: the page sends a book's file in parts with `PUT /upload/{book}/{part}`, each with its SHA-256
-// in `x-part-sha256`, and reads the converted files at `GET /files/{book}/{revision}/{path}`, which never change.
+// Files are no messages: the page sends a book's file in parts and reads the converted files with the methods of
+// books_files_service.proto.
 //
 // Authentication, in front of the transcoder (packages/edge-auth): the whole host is behind Cloudflare Access, and every
 // route needs the owner's Access JWT; every method other than GET also needs the same-origin Origin header and a custom
@@ -29,6 +29,7 @@ package books.ui.v1;
 
 import "books/ui/v1/library.proto";
 import "books/ui/v1/reading.proto";
+import "common/effect/v1/effect.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
@@ -64,6 +65,7 @@ service BooksUiService {
       patch: "/api/v1/{shelf.name=shelf}"
       body: "shelf"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "shelf,update_mask";
   }
 
@@ -82,6 +84,7 @@ service BooksUiService {
       post: "/api/v1/books"
       body: "book"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "book,book_id";
   }
 
@@ -93,6 +96,7 @@ service BooksUiService {
       post: "/api/v1/{name=books/*}:finishUpload"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
 
   // Changes a book's title or author (AIP-134); a later conversion leaves what the owner wrote.
@@ -103,6 +107,7 @@ service BooksUiService {
       patch: "/api/v1/{book.name=books/*}"
       body: "book"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "book,update_mask";
   }
 
@@ -111,6 +116,7 @@ service BooksUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc DeleteBook(DeleteBookRequest) returns (Book) {
     option (google.api.http) = {delete: "/api/v1/{name=books/*}"};
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name";
   }
 
@@ -122,6 +128,7 @@ service BooksUiService {
       post: "/api/v1/{name=books/*}:undelete"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
 
   // Converts a book's file again (AIP-136): one that failed, or one an improved converter does better. A file that could
@@ -134,6 +141,7 @@ service BooksUiService {
       post: "/api/v1/{name=books/*}:convert"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
 
   // Where the owner is in a book on each device, and what they marked (AIP-131, AIP-156).
@@ -151,6 +159,7 @@ service BooksUiService {
       post: "/api/v1/{name=books/*/reading}:record"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
 
   // The marks of a book, or of every book, the one made last first (AIP-132).
@@ -167,6 +176,7 @@ service BooksUiService {
       patch: "/api/v1/{mark.name=books/*/marks/*}"
       body: "mark"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "mark,update_mask";
   }
 
@@ -175,6 +185,7 @@ service BooksUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc DeleteMark(DeleteMarkRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/api/v1/{name=books/*/marks/*}"};
+    option (common.effect.v1.effect) = EFFECT_DELETE;
     option (google.api.method_signature) = "name";
   }
 

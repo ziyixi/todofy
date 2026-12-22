@@ -13,6 +13,9 @@ export const CALLS_PAGE = { usual: 50, most: 200 } as const;
 export const CALL_BODY_BYTES = 1024 * 1024;
 /** How long an app has for its answer: a page that is taken as a picture needs most of it. */
 export const CALL_MS = 60_000;
+/** The largest file one call sends, twice the parts the apps take a file in, and how long it may be on its way. */
+export const CALL_FILE_BYTES = 32 * 1024 * 1024;
+export const CALL_FILE_MS = 300_000;
 
 /** How often one program may call, in a minute of the clock. */
 export const READS_PER_MINUTE = 120;

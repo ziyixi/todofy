@@ -1,0 +1,28 @@
+// A file as it is, which is no message: a PDF, a picture, a mail as it came.
+//
+// The bytes are the whole body, of the request or of the answer, under a content type of their own. No JSON holds them,
+// so a file may be larger than a message and is passed on as it arrives. A method that has to do with one says so in the
+// proto all the same, with this message in the file's place, so that whoever reads the proto knows of it: its address,
+// what it does and who may call it (tools/programs).
+//
+//   rpc DownloadOriginal(DownloadOriginalRequest) returns (common.file.v1.File) {
+//     option (google.api.http) = {get: "/originals/{book}"};
+//   }
+//   rpc UploadPart(UploadPartRequest) returns (google.protobuf.Empty) {
+//     option (google.api.http) = {put: "/upload/{book}/{part}" body: "file"};
+//   }
+//
+// Such methods are a service of their own: the shared transcoder answers messages, and the app's Worker answers these
+// beside it. A request that carries a file names the SHA-256 of its bytes in the header `x-part-sha256`, in lower-case
+// hexadecimal digits, and its length in `content-length` (packages/worker-kit/src/file-parts.ts).
+
+syntax = "proto3";
+
+package common.file.v1;
+
+option java_multiple_files = true;
+option java_outer_classname = "FileProto";
+option java_package = "science.ziyixi.common.file.v1";
+
+// Stands for the bytes of a file. It has no field, and is never sent as JSON.
+message File {}

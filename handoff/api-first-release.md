@@ -4,17 +4,17 @@ Branch: none
 Status: follow-up
 Updated: 2026-12-22
 Area: api, dashboard, storage
-Check: owner: none; an agent follows the steps below in the next pull request
+Check: owner: none; an agent looks at Home's backup items for api after four days
+
+## Done
+
+- 2026-12-22: released, and a call without a key is refused. Its bucket, its login application, the bypass for the
+  programs' addresses and its store are on record.
 
 ## Remaining
 
-1. Infra auto apply makes the bucket `api-backups`, the owner's Access application and the bypass for the programs'
-   addresses. Until then every owner request is UNAVAILABLE and Home shows `access_not_configured`.
-2. The second pull request records what now exists: the application and its audience, the namespace `api-state`
-   (`config/resources.toml`, `infra/ids.tf`, `api/wrangler.toml` through `tools/cloud-config/generate.py`), raises the guard in
-   `api/deploy/deploy-vars.mjs` to `'strict'` and empties `FIRST_DEPLOY_PENDING`.
-3. Then, on the live page: make a program that may read, call `/directory` and one method with its key, stop it, and see
-   the next call refused.
+1. On the live page: make a program that may read, call `/directory` and one method with its key, ask `/mcp` for its
+   tools, stop it, and see the next call refused.
 
 ## After release
 

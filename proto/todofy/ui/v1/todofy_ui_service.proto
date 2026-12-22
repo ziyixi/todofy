@@ -50,6 +50,7 @@ syntax = "proto3";
 
 package todofy.ui.v1;
 
+import "common/effect/v1/effect.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
@@ -119,6 +120,7 @@ service TodofyUiService {
       post: "/api/v1/{name=mailEvents/*}:reconcile"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
 
   // The stored reports exactly as the newsletter endpoints return them. Replaces GET /api/v1/reports/latest.
@@ -137,6 +139,7 @@ service TodofyUiService {
       post: "/api/v1/{name=latestReports}:recompute"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_SPEND;
   }
 
   // The mail pipeline's finished UTC days, newest first. Replaces GET /api/v1/metrics/daily.
@@ -189,6 +192,7 @@ service TodofyUiService {
       patch: "/api/v1/{settings.name=modelSettings}"
       body: "settings"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "settings,update_mask";
   }
 }

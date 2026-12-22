@@ -6,17 +6,23 @@
  */
 import '@ziyixi/tracing/worker';
 import { newRequestId } from '@ziyixi/worker-kit';
+import { apiEntrypoint } from '@ziyixi/worker-kit/entrypoint';
 import { coordinator } from './coordinator.ts';
 import { csv, variable, type Env } from './env.ts';
 import { handleHooks } from './hooks.ts';
 import { declaredBytes, recordRequest, routeOf, type HostKind } from './metrics.ts';
-import { service } from './owner.ts';
+import { answerApi, service } from './owner.ts';
+import { API_DOMAIN } from './ui.ts';
 
 // The named entrypoints other Workers of the account bind; no public route serves any. Ops: ops-v1, for the
 // dashboard (contracts/ops-v1). Mail: todofy.mail.v1, for the access its binding's props grant (Tasks, the Personal
-// MCP).
+// MCP). TodofyUiApi: the page's API, the entry programs call (tools/programs).
 export { Ops } from './ops.ts';
 export { Mail } from './mail.ts';
+export const TodofyUiApi = apiEntrypoint<Env>({
+  domain: API_DOMAIN,
+  object: (env) => ({ fetch: (request) => answerApi(request, env) }),
+});
 
 /** The public host is matched before the hooks hosts. */
 function hostKind(env: Env, url: URL): HostKind {

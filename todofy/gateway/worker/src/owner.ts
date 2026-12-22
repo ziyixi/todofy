@@ -4,9 +4,10 @@
  * that task in Tasks (TASKS_PUBLIC_URL), the link the page shows for a task.
  */
 import type { FetchTarget, RouteContext, Routed } from '@ziyixi/worker-kit';
+import type { ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { TodofyUiService } from '@ziyixi/proto/todofy/ui/v1/todofy_ui_service_pb';
 import { shellAssets } from '@ziyixi/ui-shell/inject';
-import { ownerApi, ownerService } from '@ziyixi/worker-kit/owner-service';
+import { objectApi, ownerApi, ownerService } from '@ziyixi/worker-kit/owner-service';
 import { flag, variable, type Env } from './env.ts';
 import { API_DOMAIN, handlers, MAINTENANCE_RETRY_AFTER_S, REASONS, uiError } from './ui.ts';
 
@@ -28,18 +29,22 @@ function taskLink({ env, url, head, request, fail, methodNotAllowed }: RouteCont
   return Promise.resolve(answer);
 }
 
+const API = { domain: API_DOMAIN, reasons: REASONS, maxBodyBytes: MAX_BODY_BYTES };
+const UI = ownerApi<ShapeOf<typeof TodofyUiService>, Env>(TodofyUiService, handlers, {
+  // TodofyCore refuses writes in maintenance too; the page shows MAINTENANCE until Retry-After.
+  ready: ({ env, request }) => {
+    if (flag(env, 'MAINTENANCE_MODE') && request.method !== 'GET' && request.method !== 'HEAD')
+      throw uiError('MAINTENANCE', [], { 'retry-after': MAINTENANCE_RETRY_AFTER_S });
+  },
+});
+
+/** The page's API for another Worker of the account, whose binding has said what it opens (index.ts TodofyUiApi). */
+export const answerApi = objectApi<Env>(API, UI);
+
 export const service = ownerService<Env>({
+  ...API,
   app: 'todofy',
-  domain: API_DOMAIN,
-  reasons: REASONS,
-  maxBodyBytes: MAX_BODY_BYTES,
-  api: ownerApi(TodofyUiService, handlers, {
-    // TodofyCore refuses writes in maintenance too; the page shows MAINTENANCE until Retry-After.
-    ready: ({ env, request }) => {
-      if (flag(env, 'MAINTENANCE_MODE') && request.method !== 'GET' && request.method !== 'HEAD')
-        throw uiError('MAINTENANCE', [], { 'retry-after': MAINTENANCE_RETRY_AFTER_S });
-    },
-  }),
+  api: UI,
   owner: taskLink,
   pages: (env): FetchTarget => shellAssets(env.ASSETS, env.SHELL),
 });

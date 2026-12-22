@@ -3,10 +3,12 @@
  * checks the login, Origin and CSRF). Beside the proto it answers two downloads, which stream bytes
  * (mail_hero_ui_service.proto says why), and the backup API of another program, which brings its own credential.
  */
+import type { ShapeOf } from '@ziyixi/proto/http-transcoder';
 import type { FetchTarget, RouteContext, Routed } from '@ziyixi/worker-kit';
 import { MailHeroUiService } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import { shellAssets } from '@ziyixi/ui-shell/inject';
-import { ownerApi, ownerService } from '@ziyixi/worker-kit/owner-service';
+import { apiEntrypoint } from '@ziyixi/worker-kit/entrypoint';
+import { objectApi, ownerApi, ownerService } from '@ziyixi/worker-kit/owner-service';
 import { downloadMessage } from './api-messages.ts';
 import { API_PREFIX, fromHttpError, handlers, mhError, REASONS, refusal } from './api-v2.ts';
 import { answerBackup } from './backup.ts';
@@ -44,18 +46,27 @@ async function download({ request, env, url, fail, methodNotAllowed }: RouteCont
   }
 }
 
+const API = { domain: 'mail-hero.ziyixi.science', prefix: API_PREFIX, reasons: REASONS };
+const UI = ownerApi<ShapeOf<typeof MailHeroUiService>, Env>(MailHeroUiService, handlers, {
+  ready: ({ env, request }) => {
+    if (env.MAINTENANCE_MODE === 'true' && request.method !== 'GET') throw mhError('MAINTENANCE');
+  },
+  refusal,
+});
+const answerApi = objectApi<Env>(API, UI);
+
+/** What the page does, for another Worker of the account, whose binding says what it opens: the entry programs call. */
+export const MailHeroUiApi = apiEntrypoint<Env>({
+  ...API,
+  object: (env) => ({ fetch: (request: Request) => answerApi(request, withDependencies(env)) }),
+  owner: (context) => download({ ...context, env: withDependencies(context.env) }),
+});
+
 const service = ownerService<Env>({
+  ...API,
   app: 'mail-hero',
-  domain: 'mail-hero.ziyixi.science',
-  prefix: API_PREFIX,
-  reasons: REASONS,
   csp: CSP,
-  api: ownerApi(MailHeroUiService, handlers, {
-    ready: ({ env, request }) => {
-      if (env.MAINTENANCE_MODE === 'true' && request.method !== 'GET') throw mhError('MAINTENANCE');
-    },
-    refusal,
-  }),
+  api: UI,
   machine: answerBackup,
   owner: download,
   pages: (env): FetchTarget => shellAssets(env.ASSETS, env.SHELL),
