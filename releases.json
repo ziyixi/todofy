@@ -6,11 +6,11 @@
     },
     "books": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51180622251",
-      "source": "8a48c1ea28275e350ea07ca616178634323e699b",
-      "verified_at": "2026-12-22T22:10:52Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51180855474",
+      "source": "e50f7be254609a13577bd7d8ad76dd3972c880fe",
+      "verified_at": "2026-12-22T22:25:33Z",
       "versions": {
-        "books": "df57286e-526c-4912-a0dd-76013cc3f13a"
+        "books": "2e6cd6af-071c-42fb-8298-cba7b9be90db"
       }
     },
     "books-convert": {
@@ -108,13 +108,13 @@
     },
     "newsletter": {
       "images": {
-        "newsletter": "sha256:e9ef63d84b33e53136c698befe653a04b8c8320fb3a66ac4d53b0114d96ebc69"
+        "newsletter": "sha256:ce28347b38e8a9a0b43660e2642857982762b0d67b21b34d9a4ca978f301d958"
       },
       "kind": "vps",
-      "release": "releases/974c770f-3699-4aae-857d-94b9597c5317",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51180622251",
-      "source": "8a48c1ea28275e350ea07ca616178634323e699b",
-      "verified_at": "2026-12-22T22:11:51Z"
+      "release": "releases/89c0940c-63b6-4020-a093-91143e3f2fef",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51180855474",
+      "source": "e50f7be254609a13577bd7d8ad76dd3972c880fe",
+      "verified_at": "2026-12-22T22:25:42Z"
     },
     "newsletter-console": {
       "kind": "worker",
@@ -227,12 +227,12 @@
     },
     "todofy": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51180622251",
-      "source": "8a48c1ea28275e350ea07ca616178634323e699b",
-      "verified_at": "2026-12-22T22:11:04Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51180855474",
+      "source": "e50f7be254609a13577bd7d8ad76dd3972c880fe",
+      "verified_at": "2026-12-22T22:25:55Z",
       "versions": {
-        "todofy": "8c4cbf81-1f8d-4336-a582-238c8f8f7144",
-        "todofy-core": "e4674345-d6e0-4e76-ba57-f7b4505217d1"
+        "todofy": "75618f07-a734-4280-b14b-2c588ce75197",
+        "todofy-core": "b8116c87-a200-4cc1-be02-34cf2ba62c17"
       }
     },
     "traces": {
