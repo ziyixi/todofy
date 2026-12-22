@@ -35,7 +35,7 @@ runs:
       uses: ./.github/actions/worker-prepare
       with:
         app: money
-        filters: 'money-worker...'
+        filters: 'money-worker... money-web...'
     - name: Write the Worker secrets file
       if: inputs.required == 'true'
       working-directory: .release-source/money/worker
@@ -55,7 +55,7 @@ runs:
         tools-directory: deploy
         bundle-size: 'true'
         d1: 'false'
-        assets: 'false'
+        assets: 'true'
         production: 'true'
         access-paths: ''
         cf-api-token: ${{ inputs.cf-api-token }}

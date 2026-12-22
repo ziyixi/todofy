@@ -99,7 +99,11 @@ describe('the ops-v1 status', () => {
 });
 
 describe('Access readiness', () => {
-  const deployed: Env = { ...deployedAccess('money.example.test'), MONEY: undefined as unknown as Env['MONEY'] };
+  const deployed: Env = {
+    ...deployedAccess('money.example.test'),
+    MONEY: undefined as unknown as Env['MONEY'],
+    ASSETS: undefined as unknown as Env['ASSETS'],
+  };
 
   it('holds only with the deployed policy, and asks nothing of the network', async () => {
     expect(await readiness(ownerAuthConfigured, deployed)).toEqual(READY_ONLY_AS_DEPLOYED);

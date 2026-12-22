@@ -62,6 +62,7 @@ js_library(
         "//money/worker:backup_copy_types_link",
         "//money/worker:backup_kit_types_link",
         "//money/worker:ops_kit_types_link",
+        "//money/worker:ui_shell_types_link",
         "//money/worker:worker_kit_types_link",
     ],
     types = [":runtime/harness.ts"],
@@ -139,11 +140,18 @@ workspace_link(
     project = "money/worker",
 )
 
+workspace_link(
+    name = "http_test_ui_shell_link",
+    src = "//packages/ui-shell:pkg",
+    project = "money/worker",
+)
+
 proto_vitest_test(
     name = "http_test",
     config = "//money/worker:test_config",
     data = [
         ":http_test_edge_auth_link",
+        ":http_test_ui_shell_link",
         ":worker_kit_link",
         "//money/worker:node_modules/vitest",
         "//money/worker:package_json",

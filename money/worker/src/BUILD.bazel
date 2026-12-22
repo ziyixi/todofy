@@ -122,6 +122,7 @@ ts_source_library(
         ":env_state",
         ":limits",
         ":reasons",
+        "//packages/ui-shell:lib",
         "//packages/worker-kit:lib",
     ],
 )
@@ -223,6 +224,7 @@ ts_source_library(
         ":reasons",
         ":store",
         "//packages/backup-copy:lib",
+        "//packages/ui-shell:lib",
         "//packages/worker-kit:lib",
         "//proto/common/backup/v1:ts",
         "//proto/money/feed/v1:ts",

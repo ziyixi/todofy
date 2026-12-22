@@ -35,6 +35,7 @@ test_suite(
     name = "check",
     tests = [
         "//money/deploy:check",
+        "//money/web:check",
         "//money/worker:check",
     ],
     visibility = ["//:__pkg__"],
@@ -44,17 +45,20 @@ worker_artifact(
     name = "money",
     srcs = [
         ":config",
+        "//money/web:bundle",
         "//money/worker:application_sources",
         "//money/worker:backup_copy_types_link",
         "//money/worker:backup_kit_types_link",
         "//money/worker:edge_auth_types_link",
         "//money/worker:ops_kit_types_link",
         "//money/worker:proto_types_link",
+        "//money/worker:ui_shell_types_link",
         "//money/worker:worker_kit_types_link",
         "//money/worker/src:lib",
     ],
     bundle_visibility = ["//money:__subpackages__"],
     tool = "//money/worker:wrangler",
+    web = "//money/web:bundle",
 )
 
 source_audit_files(
@@ -64,6 +68,7 @@ source_audit_files(
     ],
     deps = [
         "//money/deploy:source_audit_files",
+        "//money/web:source_audit_files",
         "//money/worker:source_audit_files",
     ],
 )

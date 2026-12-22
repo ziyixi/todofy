@@ -1023,6 +1023,11 @@
           "optional": true
         },
         {
+          "name": "ASSETS",
+          "type": "assets",
+          "source": "config"
+        },
+        {
           "name": "BACKUPS",
           "type": "r2_bucket",
           "source": "config"
@@ -1045,6 +1050,11 @@
         {
           "name": "PUBLIC_HOST",
           "type": "plain_text",
+          "source": "config"
+        },
+        {
+          "name": "SHELL",
+          "type": "service",
           "source": "config"
         }
       ],

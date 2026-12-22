@@ -13,6 +13,7 @@ worker_package(
         "backup-kit",
         "edge-auth",
         "ops-kit",
+        "ui-shell",
         "worker-kit",
     ],
     protos = [

@@ -78,5 +78,26 @@ A filled gap or an import does not count as a daily hand-over.
 
 ## Page
 
-The page is not built yet; the address answers a line of text behind Access. It will compute the three views in the
-browser from `SearchTransactions` and `QueryNetWorth`, so the Worker stays a store with checks.
+`web/` is a React page on the shared kits; its charts are drawn with [ui-charts](../../packages/ui-charts/README.md) and
+the app's own five in `web/src/charts`. The Worker stays a store with checks: every sum is made in the browser, in
+`web/src/model`, from the rows of `SearchTransactions` and the days of `QueryNetWorth`. The page reads twenty-four months
+at a time: the twelve on the month strip and the twelve before them to compare with. It is light only.
+
+One choice of months drives everything: a click or a drag on the strip, a preset, or the months played one by one.
+
+- **Flow.** Income, what came in, where it was spent or saved, and the parts of that. Both sides are equal by
+  construction: what no transfer explains stayed in the everyday account, or came out of it. The source mostly shows one
+  side of a transfer, so its destination is the account its other side names when the ledger has it (the same amount
+  within five days), and otherwise what its own name says (`model/savings.ts`). A card payment is no saving.
+- **Why more or less.** The same months a year before, or the months right before; while the last month is running, the
+  other stretch stops at the same day. A payment of $400 or more whose merchant does not come month after month stands
+  apart as a one-off. The rest is split by category, and a category into how often and how much each time: the change
+  in the number of payments at the average of both prices, and the remainder, which is the price.
+- **Net worth.** Each month's change less what was saved (income less spending) is the rest. That is mostly the market,
+  and also money an employer pays straight into a pension, which never passes a bank.
+
+What the finance app leaves out of its own totals is left out here and counted in the ledger line at the top. Categories
+keep their colour and their place whatever is chosen; green always means saved.
+
+The import reads the finance app's export (CSV) in the browser and sends only the fields the ledger keeps, never the
+account number or a note, a part of the days at a time. By default it fills only the days the ledger lacks.

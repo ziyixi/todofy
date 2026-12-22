@@ -1,7 +1,12 @@
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
-package(default_visibility = ["//visibility:public"])
+# The proto aggregations, the app, and Personal MCP, which hands the ledger over.
+package(default_visibility = [
+    "//money:__subpackages__",
+    "//personal-mcp:__subpackages__",
+    "//proto:__subpackages__",
+])
 
 proto_library(
     name = "proto",

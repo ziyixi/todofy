@@ -159,6 +159,10 @@ svg[data-zoomed] {
   opacity: 0.08;
 }
 
+.pc-chart-grains {
+  pointer-events: none;
+}
+
 .pc-chart-slice {
   transition: opacity var(--pc-motion-fast) ease-out;
 }

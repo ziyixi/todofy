@@ -17,8 +17,19 @@ const object = {
     },
   }),
 };
+const PAGE = '<!doctype html><head></head><div id="root"></div>';
+/** The page at / and nothing else, as the assets binding answers it. */
+const assets = {
+  fetch: (request: Request) =>
+    Promise.resolve(
+      new URL(request.url).pathname === '/'
+        ? new Response(PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+        : new Response('Not found', { status: 404 }),
+    ),
+};
 const env = (change: Partial<Env> = {}): Env => ({
   MONEY: object as unknown as Env['MONEY'],
+  ASSETS: assets as unknown as Env['ASSETS'],
   PUBLIC_HOST: 'money.example.test',
   ACCESS_ISSUER: 'https://synthetic.cloudflareaccess.com',
   ACCESS_OWNER: 'owner@example.com',
@@ -48,7 +59,7 @@ describe('the owner surface', () => {
     const page = await handleRequest(new Request('http://127.0.0.1:8800/'), local);
     expect(page.status).toBe(200);
     expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
-    expect(await page.text()).toContain('<h1>');
+    expect(await page.text()).toContain('<div id="root">');
     expect((await handleRequest(new Request('http://127.0.0.1:8800/missing'), local)).status).toBe(404);
   });
 

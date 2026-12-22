@@ -3,7 +3,7 @@
  * value (`columns({...})`) that `mountChart` or `chartBox` paints; `@ziyixi/ui-charts/react` paints the same values in
  * React. An app loads `@ziyixi/ui-tokens/tokens.css`, `@ziyixi/ui-kit/kit.css` and `@ziyixi/ui-charts/charts.css`.
  */
-export { clock, count, moment, monthDay } from './axis.ts';
+export { clock, count, footLabel, LABEL_ROW, moment, monthDay, PLOT_TOP, valueLines, type ValueAxis } from './axis.ts';
 export { mountChart, type ChartView, type Drawing, type Frame } from './chart.ts';
 export { columns, type ColumnSeries, type ColumnsOptions } from './columns.ts';
 export { flow, type FlowLink, type FlowOptions, type FlowStop } from './flow.ts';
@@ -35,7 +35,7 @@ export {
 } from './page.ts';
 export { bars, ring, split, type BarsOptions, type RingOptions, type Share, type SplitOptions } from './shares.ts';
 export { spark, type SparkOptions } from './spark.ts';
-export { draw, fitText, ink, SERIES_ORDER, seriesColour, textWidth, type Colour } from './svg.ts';
+export { draw, fitText, ink, rowName, SERIES_ORDER, seriesColour, textWidth, type Colour } from './svg.ts';
 export {
   timeline,
   type TimelineLane,

@@ -27,8 +27,12 @@ Older history comes once from the owner's export file, on the page.
 | --- | --- |
 | `worker/src/` | The Worker: `http.ts` (Access, then the object), `service.ts` (the hand-over's entrypoint), `state.ts` (the Durable Object), `feed.ts` and `ledger.ts` (the checks), `api.ts` (the owner API), `backup.ts` (backup and restore), `ops.ts` |
 | `worker/test/` | Node tests of the rules, and `runtime/`: the built Worker and its object in workerd |
+| `web/src/model/` | What the page computes: the ledger's rows, savings, the flow, the comparison, net worth, the export file |
+| `web/src/charts/` | The drawings only this app has: the month strip, columns around zero, the bridge, the two halves, one dot a payment |
+| `web/src/` | The page: `App.tsx`, a file a panel, `Details.tsx` (the windows behind every mark), `Import.tsx`; `test/sample.ts` is the invented ledger |
 | `deploy/` | The deploy variables' guard and the bundle size check |
 
 ## Checks
 
-`bazel test //money:check`: type checks, lint, unit and workerd tests, and the bundle size. Fixtures are invented.
+`bazel test //money:check`: type checks, lint, unit and workerd tests, the page in a real browser, and the bundle size.
+Fixtures are invented.

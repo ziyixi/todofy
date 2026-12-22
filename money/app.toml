@@ -22,11 +22,11 @@ position = 37
 id = "money"
 name = "钱的流向"
 description = "钱从哪来、花到哪去、存进了哪里：每天收一次账，对上总数后画成一张流向图"
-# A service without a link until the page is built; then `apps`, with url_path = "/" and its line in the switcher.
-group = "services"
-icon = "database"
+group = "apps"
+icon = "wallet"
 accent = "teal"
 access = true
+url_path = "/"
 # Every code its Ops status reports (worker/src/ops-status.ts).
 app_only_signals = ["access_not_configured", "maintenance_mode", "ledger_stale", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_missing", "second_copy_stale"]
 order = 37
@@ -48,10 +48,14 @@ paths = [""]
 session = "24h"
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"). It holds the ledger the assistant hands
-# over and the years the owner imported once. A service until its page is built; then an owner-app.
+# over and the years the owner imported once.
 [platform]
-profile = "service"
+profile = "owner-app"
 state = "stateful"
+
+[platform.switcher]
+group = "daily"
+order = 9
 
 [platform.backup]
 binding = "BACKUPS"

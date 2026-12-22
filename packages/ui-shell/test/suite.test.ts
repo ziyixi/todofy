@@ -83,6 +83,7 @@ describe("the switcher's rows", () => {
       ['daily', '邮件', 'https://sort.example.org/overview'],
       ['daily', '阅读', 'https://news.example.org/#/'],
       ['daily', '短链接', 'https://s.example.org/_/'],
+      ['daily', '钱的流向', 'https://money.example.org/'],
       ['ops', '个人控制台', 'https://home.example.org/#/'],
     ]);
     for (const row of rows) expect(GROUPS.map((group) => group.id)).toContain(row.group);

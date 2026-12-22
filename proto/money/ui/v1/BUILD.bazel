@@ -1,7 +1,10 @@
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
-package(default_visibility = ["//visibility:public"])
+package(default_visibility = [
+    "//money:__subpackages__",
+    "//proto:__subpackages__",
+])
 
 proto_library(
     name = "proto",

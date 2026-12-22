@@ -40,6 +40,8 @@ drawing in `useMemo`: another value repaints. Zoom and focus survive a repaint.
 - **Colour.** A series takes the slots of `SERIES_ORDER` (seven, checked for colour-blind readers in both schemes); an
   eighth part goes into 其他. Status colours (`ok`, `warn`, `danger`) never stand for a series, and a state also differs
   in shape and in words.
+- **Motion.** Only `flow` with `moving` moves: it glides to newly chosen amounts and lets small grains run for a few
+  seconds, or along the lit path. A reader who asked for less motion sees it stand still.
 - **Narrow pages.** Columns, grids and lines fit a phone; `flow` scrolls sideways under 540 px.
 - Labels are measured by a rule of thumb (`textWidth`), so a chart needs no canvas and paints the same in a test. Without
   a layout engine it is 720 px wide.

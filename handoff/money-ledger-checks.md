@@ -12,9 +12,7 @@ Check: owner: check one natural daily hand-over on the page
    `python3 tools/cloud-config/generate.py` and raise the guard in `money/deploy/deploy-vars.mjs` to `'strict'`.
 2. After the first deploy, record the namespace of `MoneyState` as `money-state` in `config/resources.toml` and take
    `money` out of `FIRST_DEPLOY_PENDING` in `tools/service-catalog/inventory.py`.
-3. The page with the three views ([design](../money/docs/design.md)). With it `money/app.toml` becomes an `owner-app`: entry
-   group `apps`, `url_path = "/"`, `[platform.switcher]` (group `daily`, order 9), and the `SHELL` and `ASSETS` bindings.
-4. The hand-over tool in Personal MCP and its `LedgerFeed` binding.
+3. The hand-over tool in Personal MCP and its `LedgerFeed` binding.
 
 ## After release
 
