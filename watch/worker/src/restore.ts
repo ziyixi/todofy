@@ -49,6 +49,7 @@ import {
   type Manifest,
 } from './backup.ts';
 import { DRILL_OBJECT, drillDue, drillRecord, drillTick, type DrillState } from '@ziyixi/backup-kit';
+import { settleOutbox } from '@ziyixi/notify-kit';
 import { sha256Hex } from './config.ts';
 import { gunzip } from './snapshot.ts';
 import { SCHEMA_VERSION, type Store } from './store.ts';
@@ -497,10 +498,7 @@ function finish(deps: RestoreDeps, manifest: Manifest, state: RestoreState, now:
   const settled = transact(() => {
     // The old state's deliveries: settled, never sent (the changes stay in the inbox).
     const notifications = store.run(`UPDATE notifications SET delivered_at = ? WHERE delivered_at IS NULL`, now);
-    const intents = store.run(
-      `UPDATE intents SET state = 'superseded', payload = '', event_ids = '[]', last_code = 'restored', updated_at = ? WHERE state = 'open'`,
-      now,
-    );
+    const intents = settleOutbox(store, now);
     // The event feed: every saved position expires, and new sequences are past any it saw.
     const head = store.one<{ seq: number }>(`SELECT seq FROM sqlite_sequence WHERE name = 'notifications'`)?.seq ?? 0;
     const moved = head + RESTORE_SEQUENCE_GAP;
