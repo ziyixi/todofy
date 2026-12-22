@@ -414,6 +414,9 @@ importers:
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
+      '@ziyixi/worker-jobs':
+        specifier: workspace:*
+        version: link:../../packages/worker-jobs
       '@ziyixi/worker-kit':
         specifier: workspace:*
         version: link:../../packages/worker-kit

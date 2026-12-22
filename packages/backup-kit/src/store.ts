@@ -113,8 +113,12 @@ export function storeHost(storage: BackupStorage, config: StoreHostConfig): Stor
       if (restored?.phase === 'failed') await restore.startRestore(storage, bucket, restored.backup, now);
       else if (restored?.phase === 'running') await restore.restoreStep(storage, bucket, now);
       else if (!settling()) await host.step(now);
-      else if (pull(now) === Infinity) await look(now);
-      else await runCopy(copyDeps(storage, config), now);
+      else if (pull(now) !== Infinity) await runCopy(copyDeps(storage, config), now);
+      else {
+        await look(now);
+        // Nothing to come back from: the day's backup is over as well, before the first rows come.
+        if (!settling()) await host.step(now);
+      }
     },
     report,
     settling,

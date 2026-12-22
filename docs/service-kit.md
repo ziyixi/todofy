@@ -292,23 +292,14 @@ go_service_image(
 )
 ```
 
-```starlark
-python_service_image(
-    name = "notes",
-    library = "//notes/src/notes:library",  # its __main__.py takes serve, identity and probe
-    module = "notes",
-    sources = ["notes/src"],
-)
-```
-
-That makes the image of the program, the commit and the Access policy baked into it, the release target CI and
+That makes the image of the static program, the commit and the Access policy baked into it, the release target CI and
 Deploy look for, and `container_test`, which runs the program's `identity` and `probe` commands in the finished image
 without a network.
 
 `python_service_image` ([python_image.bzl](../tools/service-kit/python_image.bzl)) does the same for a Python program: from
 its library, its entry point and what is special about it, such as fonts or a program inside a package. The same base,
-user, order of layers and `build-info.json` come with it. `container_test` runs what the service gives it as
-`probe_sources`. An image made in another way is handed to `service_image`.
+user, order of layers and `build-info.json` come with it. `container_test` runs the same two commands
+(`books-convert`), or what the service gives it as `probe_sources`. An image made in another way is handed to `service_image`.
 
 `image` in `app.toml` is the package of the registry the image goes to: the service's own, or `ghcr.io/ziyixi/todofy-platform`,
 where its tags begin with its name. **A new service takes the platform's.** The registry makes every new package private,

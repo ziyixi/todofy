@@ -17,8 +17,7 @@ Archived: 2026-12-22
   take it from `@ziyixi/backup-kit/store` ([README](../../../packages/backup-kit/README.md)).
 - A new VPS service keeps its images in the platform's package under its own tags, because a new package on GitHub is
   private until the owner opens it (`tools/cloud-config/cloud_profile.py`, [service kit](../../service-kit.md)).
-- A Python service can be put together with `python_service_image`, and its fault tests run in a data directory of their
-  own. `ui_check.json` can name a page without the app bar (`"fullscreen": true`).
+- `ui_check.json` can name a page without the app bar (`"fullscreen": true`).
 - Home, the app switcher and the ops policy know the app and its signal `conversion_stuck`.
 
 ## Evidence

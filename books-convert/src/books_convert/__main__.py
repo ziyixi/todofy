@@ -25,7 +25,7 @@ POLL_SECONDS = wait(30)
 AWAY_SECONDS = wait(60)
 # The loop beats at least once a minute, also while it converts; a call sent again and again may take six.
 SILENT_SECONDS = 600
-# The image names the commit it was built from here (tools/bazel/images/service_identity.py).
+# The image names the commit it was built from here (tools/bazel/images/image_identity.py).
 BUILD_INFO = Path("/opt/books-convert/build-info.json")
 
 

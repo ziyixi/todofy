@@ -73,8 +73,10 @@ it('settles a new store without any backup, and starts nothing before that', asy
   expect(host.settling()).toBe(true);
   // Nothing is wrong with it, so nobody hears of it.
   expect(host.report().restoring).toBe(false);
-  await run(host, NOW, () => !host.settling());
+  const settled = await run(host, NOW, () => !host.settling());
   expect(host.settling()).toBe(false);
+  // Its day is over: the first rows, whenever they come, are backed up with the next one.
+  expect(host.due(settled)).toBe(NOW + DAY);
   expect(host.report()).toMatchObject({ restoring: false, backup: { status: 'never' } });
 });
 

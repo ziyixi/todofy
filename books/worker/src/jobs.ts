@@ -4,6 +4,6 @@ import type { Job } from '@ziyixi/worker-jobs';
 // prettier-ignore
 export const JOBS = {
   // BEGIN service-catalog jobs
-  'traces-backup': { id: 'traces-backup', schedule: '17 1 * * *', timeZone: 'Etc/UTC', catchUp: 'latest', timeoutMinutes: 120, giveUpHours: 24 },
+  'books-backup': { id: 'books-backup', schedule: '29 7 * * *', timeZone: 'Etc/UTC', catchUp: 'latest', timeoutMinutes: 120, giveUpHours: 24 },
   // END service-catalog jobs
 } as const satisfies Readonly<Record<string, Job>>;
