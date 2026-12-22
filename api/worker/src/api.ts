@@ -3,21 +3,18 @@
  * ApiState (state.ts), after the Worker's checks (index.ts). A key is in the answer that made it and nowhere else; a
  * program's title never reaches a log.
  */
-import { RESTORE_REFUSALS } from '@ziyixi/backup-kit';
 import type { StoreHost } from '@ziyixi/backup-kit/store';
+import { storeBackupHandlers } from '@ziyixi/backup-kit/store-api';
 import {
   ListCallsResponseSchema,
   ListProgramsResponseSchema,
   type ApiUiService,
 } from '@ziyixi/proto/api/ui/v1/api_ui_service_pb';
 import { CallSchema, ProgramSchema, type Call as CallMessage, type Program } from '@ziyixi/proto/api/ui/v1/program_pb';
-import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
-import type { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import type { ServiceHandlers, ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { encodePageToken } from '@ziyixi/proto/page-token';
 import { create } from '@ziyixi/proto/protobuf';
 import { EmptySchema, timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
-import { fromWire } from '@ziyixi/proto/wire-json';
 import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { badRequest, namedFields, namedIds, notFound } from '@ziyixi/worker-kit/request';
 import { cursorOf } from '@ziyixi/worker-kit/status';
@@ -151,14 +148,4 @@ export const handlers: ServiceHandlers<ShapeOf<typeof ApiUiService>, Call> = {
   },
 };
 
-export const backupHandlers: ServiceHandlers<ShapeOf<typeof BackupService>, Call> = {
-  getBackupStatus: (_request, { env, now }) =>
-    Promise.resolve(fromWire(BackupStatusSchema, env.backup.status(now)).message),
-
-  async restoreBackup({ backup }, { env, now }) {
-    const started = await env.backup.start(backup, now);
-    if (!started.ok) throw apiError(RESTORE_REFUSALS[started.code].reason);
-    await env.arm();
-    return fromWire(BackupStatusSchema, env.backup.status(now)).message;
-  },
-};
+export const backupHandlers = storeBackupHandlers(apiError);

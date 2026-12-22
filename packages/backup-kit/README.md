@@ -59,8 +59,8 @@ bucket is empty too, look for the newest backup and restore it, so nobody has to
 - A backup that cannot be read, and a restore that failed, are tried again every `RESTORE_AGAIN_MS` (an hour), and until
   then the status says `maintenance_mode`: `storeReport(report, now)` is `backupReport` with that condition.
 - `report(now)` carries the job's record too, which Home's page 后台任务 shows; without the time it leaves the record out.
-- `start(named, now)` is the owner's restore of a backup by name, and `status(now)` the owner's view of it all
-  (`common.backup.v1`).
+- `start(named, now)` is the owner's restore of a backup by name, and `status(now)` the owner's view of it all.
+  `storeBackupHandlers(error)` (`@ziyixi/backup-kit/store-api`) answers both as the shared API `common.backup.v1`.
 
 ## The daily backup
 
