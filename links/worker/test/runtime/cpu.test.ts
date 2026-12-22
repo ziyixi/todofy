@@ -10,14 +10,8 @@
  * page of LIST_PAGE or EXPORT_PAGE, an import of IMPORT_LINES_MAX lines). No dev bypass: Access is verified as in
  * production.
  *
- * The daily backup's Alarm runs (the LinksBackup object, in the same isolates after the requests) on LINKS_MAX links
- * with three revisions each: the plan, export steps of STEP_BYTES of rows (D1's JSON, gzip and SHA-256), the last step
- * (the parts checked, the manifest, retention), the first step of its second copy into a fake BackupObjects (ten parts
- * read, hashed and streamed) and an idle run that only reads state.json. An Alarm may use 30 s of CPU
- * on Workers Free. The test keeps each step below the old cron trigger's 10 ms budget, with a separate warm bound
- * for export. A manual job (backup_now) runs the same steps. Then Home's ops.catalog.v1 calls through the Ops
- * entrypoint, within the owner API's bounds: backup_now refused after its read of state.json (the longest refusal: the
- * ledger, one R2 read and a refused row) and getOpRun (the ledger alone).
+ * Then Home's ops.catalog.v1 calls through the Ops entrypoint, within the owner API's bounds: runOp refused (the ledger
+ * and a refused row; the bucket is unbound, so no backup runs beside the measurements) and getOpRun.
  *
  * The whole session runs in COLD_ISOLATES fresh isolates (a new harness each, measureInIsolates): every number is
  * divided by its own isolate's speed (never below 1), and the bounds hold each number's median across the isolates,
@@ -34,7 +28,6 @@ import {
   type Isolate,
   type Measurement,
 } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
-import { STATE, type BackupState } from '../../src/backup-runner.ts';
 import { EXPORT_PAGE, IMPORT_LINES_MAX, LINKS_MAX, LIST_PAGE } from '../../src/limits.ts';
 import { accessClaims, testIssuer } from '../../../../tools/worker-test/jwt.mts';
 import { op, startHarness, SYNTHETIC_BINDINGS, type Harness } from './harness.ts';
@@ -60,18 +53,6 @@ const API_INIT_BOUND_MS = 0.9 * FREE_CPU_MS;
  */
 const API_COLD_BOUND_MS = 0.7 * FREE_CPU_MS;
 const API_BOUND_MS = 0.5 * FREE_CPU_MS;
-/**
- * Export advances the cursor between samples. Its warm upper median needs the same headroom as its first run.
- */
-const BACKUP_EXPORT_WARM_BOUND_MS = 0.7 * FREE_CPU_MS;
-/**
- * A step of the second copy (one run: its median is its first), in reference milliseconds. It measured 4.6-5.9 ms per
- * isolate on the reference machine, and its median of three read 7.13-7.37 on GitHub runners four times between
- * 2026-12-08 and 2026-12-11, against the owner API's 7 ms first-run bound: the cold reading on a runner, about 1.3 times
- * the reference (tools/workerd-cpu/README.md), puts 5.9 ms at 7.7. Allow 8.5 ms: an injected 5 ms of work still fails
- * (4.6 + 5 > 8.5), and an Alarm's step stays below the old cron trigger's 10 ms.
- */
-const COPY_STEP_BOUND_MS = 0.85 * FREE_CPU_MS;
 const RUNS = 11;
 const ISSUER = SYNTHETIC_BINDINGS['ACCESS_ISSUER'] ?? '';
 const AUDIENCE = SYNTHETIC_BINDINGS['ACCESS_AUDIENCE'] ?? '';
@@ -99,8 +80,6 @@ async function startIsolate(): Promise<LinksIsolate> {
   // Port 0: the OS picks a free port, which the meter reads back from Miniflare.
   const h = await startHarness({
     inspectorPort: 0,
-    backups: true,
-    copies: true,
     bindings: { DEV_AUTH_BYPASS: 'false' },
     routes: new Map([[`${ISSUER}/cdn-cgi/access/certs`, () => Response.json(issuerJwks)]]),
   });
@@ -122,14 +101,6 @@ async function startIsolate(): Promise<LinksIsolate> {
       now,
       JSON.stringify(rows),
     );
-    // Three kept revisions per link, each about as long as its link: what the backup's export steps read.
-    await h.sql(
-      `INSERT INTO link_revisions (key, revision, create_time, target, path_mode, visibility, description, tags, expire_time)
-       SELECT l.key, r.value, l.create_time, l.target, l.path_mode, l.visibility, l.description, l.tags, l.expire_time
-       FROM links l, json_each('[1,2,3]') r`,
-    );
-    // A backup state with nothing due, so the Alarm the owner's first request arms only reads it.
-    await putState(h, { next_run: Date.parse('2099-01-01T00:00:00Z') });
     const meter = await connectCpuMeter(h.mf, 'links');
     return {
       h,
@@ -143,22 +114,6 @@ async function startIsolate(): Promise<LinksIsolate> {
     await h.dispose();
     throw error;
   }
-}
-
-/** Writes state.json with no job, `fields` over a never-run backup. */
-async function putState(h: Harness, fields: Partial<BackupState>): Promise<void> {
-  const state: BackupState = {
-    since: Date.now(),
-    next_run: 0,
-    failed_jobs: 0,
-    status: 'never',
-    last_backup_at: null,
-    last_key: '',
-    error_code: '',
-    job: null,
-    ...fields,
-  };
-  await (await h.mf.getR2Bucket('BACKUPS', 'links')).put(STATE, JSON.stringify(state));
 }
 
 async function expectStatus(h: Harness, path: string, status: number, init: RequestInit = {}): Promise<void> {
@@ -250,51 +205,6 @@ async function session({ h, meter }: LinksIsolate): Promise<Measurement[]> {
       RUNS,
     ),
   ];
-  // The owner's first request armed the Alarm, whose run found nothing due. Then a job is due at once, and each run is
-  // brought forward to now (arm(true)) instead of waiting STEP_MS.
-  await h.alarmRun(1);
-  let runs = 1;
-  await putState(h, { next_run: 0 });
-  const tick = async () => {
-    await h.arm(true);
-    await h.alarmRun(++runs);
-  };
-  const step = async () => {
-    const object = await h.mf.getR2Bucket('BACKUPS', 'links').then((bucket) => bucket.get(STATE));
-    const state = (await object?.json()) as
-      { job: { planned: boolean; cursors: { done: boolean }[] } | null } | undefined;
-    return !state?.job
-      ? 'idle'
-      : !state.job.planned
-        ? 'plan'
-        : state.job.cursors.some((cursor) => !cursor.done)
-          ? 'export'
-          : 'finish';
-  };
-  const backup: Measurement[] = [await meter.measure(BACKUP_PLAN, tick, 1)];
-  if ((await step()) !== 'export') throw new Error('the plan did not open the export');
-  backup.push(await meter.measure(BACKUP_EXPORT, tick, EXPORT_STEPS));
-  while ((await step()) === 'export') await tick();
-  backup.push(await meter.measure(BACKUP_FINISH, tick, 1));
-  if ((await step()) !== 'idle') throw new Error('the backup did not finish');
-  // Its second copy (second-copy.ts): the Alarm's own runs a second apart (bringing one forward would find its step not
-  // due yet), the first measured, the rest until the copy completed.
-  const copyRun = async () => {
-    await h.alarmRun(++runs);
-  };
-  backup.push(await meter.measure(COPY_STEP, copyRun, 1));
-  const copied = async () => {
-    const answer = await h.ops('status');
-    return (
-      'ok' in answer && (answer.ok as { counters: Record<string, number> }).counters.second_copy_at_ms !== undefined
-    );
-  };
-  for (let steps = 0; !(await copied()); steps++) {
-    if (steps === 50) throw new Error('the second copy did not end');
-    await copyRun();
-  }
-  backup.push(await meter.measure(BACKUP_IDLE, tick, RUNS));
-  // The backup just finished: backup_now is refused with recent_backup once it read state.json.
   let opRuns = 0;
   const runOp = async () => {
     const run_id = `op-cpu-${String(++opRuns).padStart(8, '0')}`;
@@ -306,7 +216,7 @@ async function session({ h, meter }: LinksIsolate): Promise<Measurement[]> {
       reason: 'backup_stale',
       via: 'agent',
     });
-    if (!('ok' in answer) || (answer.ok as { code?: unknown }).code !== 'recent_backup')
+    if (!('ok' in answer) || (answer.ok as { code?: unknown }).code !== 'backup_unconfigured')
       throw new Error(`runOp: ${JSON.stringify(answer)}`);
   };
   const getOpRun = async () => {
@@ -314,17 +224,10 @@ async function session({ h, meter }: LinksIsolate): Promise<Measurement[]> {
     if (!('ok' in answer)) throw new Error(`getOpRun: ${answer.error}`);
   };
   const ops: Measurement[] = [await meter.measure(OPS_RUN, runOp, RUNS), await meter.measure(OPS_GET, getOpRun, RUNS)];
-  return [cold, ...redirects, apiInit, ...api, ...backup, ...ops];
+  return [cold, ...redirects, apiInit, ...api, ...ops];
 }
 
-const BACKUP_PLAN = 'Alarm: the backup plan';
-/** LINKS_MAX links and their revisions fill more export steps than this, so every measured one reads STEP_BYTES. */
-const EXPORT_STEPS = 3;
-const BACKUP_EXPORT = 'Alarm: a backup export step';
-const BACKUP_FINISH = 'Alarm: the backup check, manifest and retention';
-const BACKUP_IDLE = 'Alarm: idle (reads state.json)';
-const COPY_STEP = 'Alarm: a step of the second copy (ten parts)';
-const OPS_RUN = 'Ops.runOp: backup_now refused after reading state.json';
+const OPS_RUN = 'Ops.runOp: backup_now refused';
 const OPS_GET = 'Ops.getOpRun (the run ledger)';
 
 /** The redirects measured after the isolate's first request (each is bounded by the redirect bounds). */
@@ -345,8 +248,7 @@ describe('CPU per request (Workers Free: 10 ms)', () => {
       console.log(
         `cpu bounds (reference ms, medians of ${String(COLD_ISOLATES)} isolates): redirect first < ${REDIRECT_COLD_BOUND_MS.toFixed(2)}, ` +
           `median < ${REDIRECT_BOUND_MS.toFixed(2)}; API's first request < ${API_INIT_BOUND_MS.toFixed(2)}, API first < ${API_COLD_BOUND_MS.toFixed(2)}, ` +
-          `median < ${API_BOUND_MS.toFixed(2)}; backup export warm median < ${BACKUP_EXPORT_WARM_BOUND_MS.toFixed(2)}; ` +
-          `second copy step < ${COPY_STEP_BOUND_MS.toFixed(2)}`,
+          `median < ${API_BOUND_MS.toFixed(2)}`,
       );
       for (const { label, first, median } of reference.values()) {
         if (label === REDIRECT_COLD) assertBelow(label, first, REDIRECT_COLD_BOUND_MS);
@@ -354,15 +256,12 @@ describe('CPU per request (Workers Free: 10 ms)', () => {
         else if (REDIRECTS.has(label)) {
           assertBelow(`${label}: first run`, first, REDIRECT_COLD_BOUND_MS);
           assertBelow(`${label}: warm median`, median, REDIRECT_BOUND_MS);
-        } else if (label === COPY_STEP) {
-          assertBelow(`${label}: first run`, first, COPY_STEP_BOUND_MS);
         } else {
           assertBelow(`${label}: first run`, first, API_COLD_BOUND_MS);
-          const warmBound = label === BACKUP_EXPORT ? BACKUP_EXPORT_WARM_BOUND_MS : API_BOUND_MS;
-          assertBelow(`${label}: warm median`, median, warmBound);
+          assertBelow(`${label}: warm median`, median, API_BOUND_MS);
         }
       }
-      expect(reference.size).toBe(2 + REDIRECTS.size + 4 + 5 + 2);
+      expect(reference.size).toBe(2 + REDIRECTS.size + 4 + 2);
     },
   );
 });

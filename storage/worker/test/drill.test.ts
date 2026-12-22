@@ -145,6 +145,18 @@ function snapshotFixture(): Fixture {
   return { objects, manifest, backup: SNAPSHOT };
 }
 
+/** The fixture's backup naming two files it shares with other backups, as Watch and the trace store write them. */
+function evidenceFixture(): Fixture {
+  const value = fixture();
+  const objects = ['2026/12-07.gz', '2026/12-08.gz'].map((key) => {
+    const data = bytes(`synthetic ${key}`);
+    value.objects.set('evidence/' + key, data);
+    return { key, sha256: sha256(data), bytes: data.byteLength };
+  });
+  setManifest(value, { ...value.manifest, evidence: { root: 'evidence/', objects, missing: [] } });
+  return value;
+}
+
 /** A source over the fixture: `failOpen` failed opens first, `breakKey` errors mid-body once. */
 function source(
   fixture: Fixture,
@@ -340,6 +352,34 @@ describe('a manifest plan', () => {
     expect(fail({ ...manifest, files: [{ ...files[0], sha256: 'x' }] })).toBe('manifest_invalid');
     const many = Array.from({ length: MAX_PARTS + 1 }, () => files[0]);
     expect(fail({ ...manifest, files: many })).toBe('too_large');
+  });
+
+  it('plans the files a backup shares with others as check-only parts, as many as fit', () => {
+    const { manifest } = evidenceFixture();
+    const plan = planOf(manifest, PREFIX);
+    expect(plan.tables).toHaveLength(2);
+    expect(plan.parts.slice(3).map((entry) => [entry.table, entry.key, entry.rows])).toEqual([
+      [CHECK_ONLY, 'evidence/2026/12-07.gz', 0],
+      [CHECK_ONLY, 'evidence/2026/12-08.gz', 0],
+    ]);
+    const evidence = manifest.evidence as { root: string; objects: Record<string, unknown>[] };
+    const [first] = evidence.objects;
+    const fail = (section: unknown) => {
+      try {
+        planOf({ ...manifest, evidence: section }, PREFIX);
+      } catch (error) {
+        return (error as { reason?: string }).reason;
+      }
+      return null;
+    };
+    expect(fail([])).toBe('manifest_invalid');
+    expect(fail({ ...evidence, root: 'backups/' })).toBe('manifest_invalid');
+    expect(fail({ ...evidence, objects: [{ ...first, key: '../x' }] })).toBe('manifest_invalid');
+    expect(fail({ ...evidence, objects: [{ ...first, sha256: 'x' }] })).toBe('manifest_invalid');
+    expect(fail({ ...evidence, objects: [{ ...first, bytes: 33 << 20 }] })).toBe('too_large');
+    // More files than a drill reads: the first ones, never a failed drill.
+    const many = { ...evidence, objects: Array.from({ length: MAX_PARTS }, () => first) };
+    expect(planOf({ ...manifest, evidence: many }, PREFIX).parts).toHaveLength(MAX_PARTS);
   });
 
   it('decodes each value form, and a KV row as its key and the value JSON', () => {
@@ -605,6 +645,28 @@ describe('a drill', () => {
     await run(broken.value);
     expect(result(broken.state())).toMatchObject({ ok: true, parts: 4 });
     expect(trim).not.toHaveBeenCalled();
+  });
+
+  it('checks the files a backup shares with others, and finds a changed or missing one', async () => {
+    const good = evidenceFixture();
+    const passing = deps(good);
+    await run(passing.value);
+    expect(result(passing.state())).toMatchObject({ ok: true, tables: 2, rows: 4, parts: 5 });
+    expect(passing.from.opened).toContain('evidence/2026/12-08.gz');
+    const changed = evidenceFixture();
+    const key = 'evidence/2026/12-08.gz';
+    changed.objects.set(
+      key,
+      (changed.objects.get(key) ?? new Uint8Array()).map((byte) => byte ^ 1),
+    );
+    const wrong = deps(changed);
+    await run(wrong.value);
+    expect(result(wrong.state())).toMatchObject({ ok: false, reason: 'sha256_mismatch' });
+    const lost = evidenceFixture();
+    lost.objects.delete(key);
+    const missing = deps(lost);
+    await run(missing.value);
+    expect(result(missing.state())).toMatchObject({ ok: false, reason: 'part_missing' });
   });
 
   it('drills each due app in turn: never drilled first, then the oldest', async () => {

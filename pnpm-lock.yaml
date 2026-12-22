@@ -144,6 +144,9 @@ catalogs:
     d3-zoom:
       specifier: 3.0.1
       version: 3.0.1
+    dotprompt:
+      specifier: 1.1.3
+      version: 1.1.3
     esbuild:
       specifier: 0.28.2
       version: 0.28.2
@@ -168,6 +171,9 @@ catalogs:
     globals:
       specifier: 17.15.0
       version: 17.15.0
+    handlebars:
+      specifier: 4.7.10
+      version: 4.7.10
     jose:
       specifier: 6.3.1
       version: 6.3.1
@@ -267,6 +273,12 @@ catalogs:
     zod:
       specifier: 4.6.7
       version: 4.6.7
+
+overrides:
+  eslint-plugin-jsx-a11y>eslint:peer: '10'
+  eslint-plugin-import>eslint:peer: '10'
+  eslint-plugin-react>eslint:peer: '10'
+  vite>yaml: '-'
 
 importers:
 
@@ -500,6 +512,9 @@ importers:
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
+      '@ziyixi/ops-kit':
+        specifier: workspace:*
+        version: link:../../packages/ops-kit
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
@@ -615,55 +630,6 @@ importers:
         specifier: 'catalog:'
         version: 4.175.0(@types/node@26.6.12)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)))
 
-  mail-hero/cloudflare:
-    dependencies:
-      '@noble/hashes':
-        specifier: 'catalog:'
-        version: 2.5.1
-      '@ziyixi/backup-copy':
-        specifier: workspace:*
-        version: link:../../packages/backup-copy
-      '@ziyixi/edge-auth':
-        specifier: workspace:*
-        version: link:../../packages/edge-auth
-      '@ziyixi/ops-kit':
-        specifier: workspace:*
-        version: link:../../packages/ops-kit
-      '@ziyixi/proto':
-        specifier: workspace:*
-        version: link:../../proto/ts
-      '@ziyixi/ui-shell':
-        specifier: workspace:*
-        version: link:../../packages/ui-shell
-      parse5:
-        specifier: 'catalog:'
-        version: 8.1.1
-      postal-mime:
-        specifier: 'catalog:'
-        version: 4.2.1
-    devDependencies:
-      '@cloudflare/workers-types':
-        specifier: 'catalog:'
-        version: 5.20261210.1
-      esbuild:
-        specifier: 'catalog:'
-        version: 0.28.2
-      jose:
-        specifier: 'catalog:'
-        version: 6.3.1
-      miniflare:
-        specifier: 'catalog:'
-        version: 5.20261210.1(@types/node@26.6.12)
-      smol-toml:
-        specifier: 'catalog:'
-        version: 1.9.1
-      typescript:
-        specifier: 'catalog:'
-        version: '@typescript/typescript6@6.0.2'
-      wrangler:
-        specifier: 'catalog:'
-        version: 4.175.0(@types/node@26.6.12)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)))
-
   mail-hero/web:
     dependencies:
       '@tanstack/react-query':
@@ -722,6 +688,61 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16))
 
+  mail-hero/worker:
+    dependencies:
+      '@noble/hashes':
+        specifier: 'catalog:'
+        version: 2.5.1
+      '@ziyixi/backup-copy':
+        specifier: workspace:*
+        version: link:../../packages/backup-copy
+      '@ziyixi/edge-auth':
+        specifier: workspace:*
+        version: link:../../packages/edge-auth
+      '@ziyixi/ops-kit':
+        specifier: workspace:*
+        version: link:../../packages/ops-kit
+      '@ziyixi/proto':
+        specifier: workspace:*
+        version: link:../../proto/ts
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
+      parse5:
+        specifier: 'catalog:'
+        version: 8.1.1
+      postal-mime:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261210.1
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      esbuild:
+        specifier: 'catalog:'
+        version: 0.28.2
+      jose:
+        specifier: 'catalog:'
+        version: 6.3.1
+      miniflare:
+        specifier: 'catalog:'
+        version: 5.20261210.1(@types/node@26.6.12)
+      smol-toml:
+        specifier: 'catalog:'
+        version: 1.9.1
+      typescript:
+        specifier: 'catalog:'
+        version: '@typescript/typescript6@6.0.2'
+      wrangler:
+        specifier: 'catalog:'
+        version: 4.175.0(@types/node@26.6.12)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)))
+
   mailsort/web:
     dependencies:
       '@ziyixi/owner-client':
@@ -730,6 +751,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-charts':
+        specifier: workspace:*
+        version: link:../../packages/ui-charts
       '@ziyixi/ui-dom':
         specifier: workspace:*
         version: link:../../packages/ui-dom
@@ -742,16 +766,7 @@ importers:
       '@ziyixi/ui-tokens':
         specifier: workspace:*
         version: link:../../packages/ui-tokens
-      d3-sankey:
-        specifier: 'catalog:'
-        version: 0.12.3
     devDependencies:
-      '@types/d3-sankey':
-        specifier: 'catalog:'
-        version: 0.12.5
-      '@types/d3-shape':
-        specifier: 'catalog:'
-        version: 3.2.0
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
@@ -770,6 +785,9 @@ importers:
 
   mailsort/worker:
     dependencies:
+      '@ziyixi/ai-kit':
+        specifier: workspace:*
+        version: link:../../packages/ai-kit
       '@ziyixi/backup-copy':
         specifier: workspace:*
         version: link:../../packages/backup-copy
@@ -923,9 +941,6 @@ importers:
       esbuild:
         specifier: 'catalog:'
         version: 0.28.2
-      jose:
-        specifier: 'catalog:'
-        version: 6.3.1
       miniflare:
         specifier: 'catalog:'
         version: 5.20261210.1(@types/node@26.6.12)
@@ -1130,12 +1145,18 @@ importers:
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
+      '@ziyixi/ops-kit':
+        specifier: workspace:*
+        version: link:../../packages/ops-kit
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -1158,6 +1179,25 @@ importers:
       wrangler:
         specifier: 'catalog:'
         version: 4.175.0(@types/node@26.6.12)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)))
+
+  packages/ai-kit:
+    dependencies:
+      '@ziyixi/model-router-client':
+        specifier: workspace:*
+        version: link:../model-router-client
+      '@ziyixi/proto':
+        specifier: workspace:*
+        version: link:../../proto/ts
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261210.1
+      typescript:
+        specifier: 'catalog:'
+        version: '@typescript/typescript6@6.0.2'
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16))
 
   packages/backup-copy:
     devDependencies:
@@ -1216,6 +1256,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -1638,6 +1681,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
       croner:
         specifier: 'catalog:'
         version: 11.2.0
@@ -2000,6 +2046,9 @@ importers:
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -2049,6 +2098,9 @@ importers:
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -2144,6 +2196,9 @@ importers:
 
   todofy/worker:
     dependencies:
+      '@ziyixi/ai-kit':
+        specifier: workspace:*
+        version: link:../../packages/ai-kit
       '@ziyixi/backup-copy':
         specifier: workspace:*
         version: link:../../packages/backup-copy
@@ -2156,6 +2211,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -2172,6 +2230,18 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16))
+      wrangler:
+        specifier: 'catalog:'
+        version: 4.175.0(@types/node@26.6.12)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)))
+
+  tools/ai:
+    dependencies:
+      dotprompt:
+        specifier: 'catalog:'
+        version: 1.1.3
+      handlebars:
+        specifier: 'catalog:'
+        version: 4.7.10
 
   tools/bazel/js-deps:
     dependencies:
@@ -2248,6 +2318,46 @@ importers:
         specifier: 'catalog:'
         version: 4.175.0(@types/node@26.6.12)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)))
 
+  traces/worker:
+    dependencies:
+      '@ziyixi/backup-copy':
+        specifier: workspace:*
+        version: link:../../packages/backup-copy
+      '@ziyixi/backup-kit':
+        specifier: workspace:*
+        version: link:../../packages/backup-kit
+      '@ziyixi/edge-auth':
+        specifier: workspace:*
+        version: link:../../packages/edge-auth
+      '@ziyixi/ops-kit':
+        specifier: workspace:*
+        version: link:../../packages/ops-kit
+      '@ziyixi/proto':
+        specifier: workspace:*
+        version: link:../../proto/ts
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261210.1
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      esbuild:
+        specifier: 'catalog:'
+        version: 0.28.2
+      miniflare:
+        specifier: 'catalog:'
+        version: 5.20261210.1(@types/node@26.6.12)
+      typescript:
+        specifier: 'catalog:'
+        version: '@typescript/typescript6@6.0.2'
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16))
+      wrangler:
+        specifier: 'catalog:'
+        version: 4.175.0(@types/node@26.6.12)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)))
+
   ui/web:
     dependencies:
       '@ziyixi/ui-charts':
@@ -2317,12 +2427,18 @@ importers:
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
+      '@ziyixi/ops-kit':
+        specifier: workspace:*
+        version: link:../../packages/ops-kit
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -4707,6 +4823,9 @@ packages:
     resolution: {integrity: sha512-IPzF4w4/Rd94bA9imS68tZBaYyBWSCE47V1RGuMrB94iyTOIEwRmVL2x/4An+6mETpLrKJ5hQkB8W4kFAadeIQ==}
     engines: {node: '>=12'}
 
+  dotprompt@1.1.3:
+    resolution: {integrity: sha512-De6wWotpndZgwo4NJ3VhuCB8ikAUUq+MmFPWrxzEqWMvxsD0etqZdQ9KrfHGpM3A5d7xtRfKRPq/O+gjcD5/UA==}
+
   dunder-proto@1.0.1:
     resolution: {integrity: sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==}
     engines: {node: '>= 0.4'}
@@ -4841,7 +4960,7 @@ packages:
     engines: {node: '>=4'}
     peerDependencies:
       '@typescript-eslint/parser': '*'
-      eslint: ^2 || ^3 || ^4 || ^5 || ^6 || ^7.2.0 || ^8 || ^9
+      eslint: '10'
     peerDependenciesMeta:
       '@typescript-eslint/parser':
         optional: true
@@ -4850,7 +4969,7 @@ packages:
     resolution: {integrity: sha512-scB3nz4WmG75pV8+3eRUQOHZlNSUhFNq37xnpgRkCCELU3XMvXAxLk1eqWWyE22Ki4Q01Fnsw9BA3cJHDPgn2Q==}
     engines: {node: '>=4.0'}
     peerDependencies:
-      eslint: ^3 || ^4 || ^5 || ^6 || ^7 || ^8 || ^9
+      eslint: '10'
 
   eslint-plugin-react-hooks@7.1.1:
     resolution: {integrity: sha512-f2I7Gw6JbvCexzIInuSbZpfdQ44D7iqdWX01FKLvrPgqxoE7oMj8clOfto8U6vYiz4yd5oKu39rRSVOe1zRu0g==}
@@ -4862,7 +4981,7 @@ packages:
     resolution: {integrity: sha512-Qteup0SqU15kdocexFNAJMvCJEfa2xUKNV4CC1xsVMrIIqEy3SQ/rqyxCWNzfrd3/ldy6HMlD2e0JDVpDg2qIA==}
     engines: {node: '>=4'}
     peerDependencies:
-      eslint: ^3 || ^4 || ^5 || ^6 || ^7 || ^8 || ^9.7
+      eslint: '10'
 
   eslint-scope@9.1.3:
     resolution: {integrity: sha512-2xcpwhZm063GTeitwFjQM9AXfCFCNVJVMbvCmNbFs1H+Q8RTx/VkH3HvfvDmDAvg3xiThSTqZ7XcTMsLsHfitQ==}
@@ -5047,6 +5166,11 @@ packages:
   gopd@1.2.0:
     resolution: {integrity: sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg==}
     engines: {node: '>= 0.4'}
+
+  handlebars@4.7.10:
+    resolution: {integrity: sha512-P5VJMVM7qgBn6vjXMw8WG9uVI+ncf2pi72j4de4yz5ZULLj2RGqLYaKOYGsgyrViQ0tePOVlN1tDCCXXtFqXKg==}
+    engines: {node: '>=0.4.7'}
+    hasBin: true
 
   has-bigints@1.1.0:
     resolution: {integrity: sha512-R3pbpkcIqv2Pm3dUwgjclDRVmWpTJW2DcMzcIhEXEx1oh/CEMObMm3KLmRJOdvhM7o4uQBnwr8pzRK2sJWIqfg==}
@@ -5669,6 +5793,9 @@ packages:
   natural-compare@1.4.0:
     resolution: {integrity: sha512-OWND8ei3VtNC9h7V60qff3SVobHr996CTwgxubgyQYEpg290h9J0buyECNNJexkFm5sOajh5G116RYA1c8ZMSw==}
 
+  neo-async@2.6.2:
+    resolution: {integrity: sha512-Yd3UES5mWCSqR+qNT93S3UoYUkqAZ9lLg8a7g9rimsWmYGK8cVToA4/sF3RrshdyV3sAGMXVUmpMYOw+dLpOuw==}
+
   next@16.5.3:
     resolution: {integrity: sha512-B70cRnJcU6bYtTNOp3dA2kQypTQ1hLvqUvKqK/nsuRDXOj6dMpsC3KLk2AFCE3ZAM22/9ZRRbnOkuonQN4k1tA==}
     engines: {node: '>=20.9.0'}
@@ -6100,6 +6227,10 @@ packages:
     resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==}
     engines: {node: '>=6.0.0'}
 
+  source-map@0.6.1:
+    resolution: {integrity: sha512-UjgapumWlbMhkBgzT7Ykc5YXUT46F0iKu8SGXq0bcwP5dz/h0Plj6enJqjz1Zbq2l5WaqYnrVbwWOWMyF3F47g==}
+    engines: {node: '>=0.10.0'}
+
   space-separated-tokens@2.0.2:
     resolution: {integrity: sha512-PEGlAwrG8yXGXRjW32fGbg66JAlOAwbObuqVoJpv/mRgoWDQfgH1wDPvtzWyUSNAXBGSk8h755YDbbcEy3SH2Q==}
 
@@ -6293,6 +6424,11 @@ packages:
     engines: {node: '>=16.20.0'}
     hasBin: true
 
+  uglify-js@3.19.3:
+    resolution: {integrity: sha512-v3Xu+yuwBXisp6QYTcH4UbH+xYJXqnq2m/LtQVWKWzYc1iehYnLixoQDN9FH6/j9/oybfd6W9Ghwkl8+UMKTKQ==}
+    engines: {node: '>=0.8.0'}
+    hasBin: true
+
   unbox-primitive@1.1.0:
     resolution: {integrity: sha512-nWJ91DjeOkej/TA8pXQ3myruKpKEYgqvpw9lz4OPHj/NWFNluYrjbz9j01CJ8yKQd2g4jFoOkINCTW2I5LEEyw==}
     engines: {node: '>= 0.4'}
@@ -6377,7 +6513,6 @@ packages:
       sugarss: ^5.0.0
       terser: ^5.16.0
       tsx: ^4.8.1
-      yaml: ^2.4.2
     peerDependenciesMeta:
       '@types/node':
         optional: true
@@ -6400,8 +6535,6 @@ packages:
       terser:
         optional: true
       tsx:
-        optional: true
-      yaml:
         optional: true
 
   vitest@5.1.2:
@@ -6501,6 +6634,9 @@ packages:
     resolution: {integrity: sha512-BN22B5eaMMI9UMtjrGd5g5eCYPpCPDUy0FJXbYsaT5zYxjFOckS53SQDE3pWkVoWpHXVb3BrYcEN4Twa55B5cA==}
     engines: {node: '>=0.10.0'}
 
+  wordwrap@1.0.0:
+    resolution: {integrity: sha512-gvVzJFlPycKc5dZN4yPkP8w7Dc37BtP1yczEneOb4uq34pXZcvrtRTmWV8W+Ume+XCxKgbjM+nevkyFPMybd4Q==}
+
   workerd@1.20261210.1:
     resolution: {integrity: sha512-UC2x7nJDaaLp+gx4Ouw8+9Mqp5O+NXs9yYnn4oBqoP28I8tpBqgYt34eNH/D1SOqx3ivcUpxTe05Hoc3pvYQrA==}
     engines: {node: '>=16'}
@@ -6536,6 +6672,11 @@ packages:
 
   yallist@3.1.1:
     resolution: {integrity: sha512-a4UGQaWPH59mOXUYnAG2ewncQS4i4F43Tv3JoAM+s2VDAmS9NsK8GpDMLrCHPksFT7h3K6TOoUNn2pb7RoXx4g==}
+
+  yaml@2.9.1:
+    resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
+    engines: {node: '>= 14.6'}
+    hasBin: true
 
   yocto-queue@0.1.0:
     resolution: {integrity: sha512-rVksvsnNCdJ/ohGc6xgPwyN8eheCxsiLM8mxuE/t/mOVqJewPuO1miLpTHQiRgTKCLexL4MeAFVagts7HmNZ2Q==}
@@ -8360,6 +8501,11 @@ snapshots:
 
   dotenv@16.3.1: {}
 
+  dotprompt@1.1.3:
+    dependencies:
+      handlebars: 4.7.10
+      yaml: 2.9.1
+
   dunder-proto@1.0.1:
     dependencies:
       call-bind-apply-helpers: 1.0.2
@@ -8872,6 +9018,15 @@ snapshots:
       gopd: 1.2.0
 
   gopd@1.2.0: {}
+
+  handlebars@4.7.10:
+    dependencies:
+      minimist: 1.2.8
+      neo-async: 2.6.2
+      source-map: 0.6.1
+      wordwrap: 1.0.0
+    optionalDependencies:
+      uglify-js: 3.19.3
 
   has-bigints@1.1.0: {}
 
@@ -9704,6 +9859,8 @@ snapshots:
 
   natural-compare@1.4.0: {}
 
+  neo-async@2.6.2: {}
+
   next@16.5.3(@babel/core@7.29.21(supports-color@10.2.2))(@opentelemetry/api@1.10.0)(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       '@next/env': 16.5.3
@@ -10260,6 +10417,8 @@ snapshots:
 
   source-map-js@1.3.0: {}
 
+  source-map@0.6.1: {}
+
   space-separated-tokens@2.0.2: {}
 
   stable-hash@0.0.5: {}
@@ -10514,6 +10673,9 @@ snapshots:
       '@typescript/typescript-win32-arm64': 7.1.2
       '@typescript/typescript-win32-x64': 7.1.2
 
+  uglify-js@3.19.3:
+    optional: true
+
   unbox-primitive@1.1.0:
     dependencies:
       call-bound: 1.0.4
@@ -10731,6 +10893,8 @@ snapshots:
 
   word-wrap@1.2.5: {}
 
+  wordwrap@1.0.0: {}
+
   workerd@1.20261210.1:
     optionalDependencies:
       '@cloudflare/workerd-darwin-64': 1.20261210.1
@@ -10776,6 +10940,8 @@ snapshots:
   xmlchars@2.2.0: {}
 
   yallist@3.1.1: {}
+
+  yaml@2.9.1: {}
 
   yocto-queue@0.1.0: {}
 

@@ -6,5 +6,6 @@ worker_faults(
     d1 = "DB",
     protos = ["//proto/links/ui/v1:ts"],
     vars = {"PUBLIC_HOST": "s.example.com"},
+    vps = True,
     web = "//links/web:bundle",
 )

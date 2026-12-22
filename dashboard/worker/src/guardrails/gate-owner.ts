@@ -102,8 +102,8 @@ export abstract class GuardOwner extends GuardRound {
   /**
    * `/ops-owner`'s ops_item_get: every item in full, the security class's too, with its plan, what may be approved, the
    * agent's view of it, and while the switch allows it (`read_only` on Home's self-test item) and something may be
-   * approved through Duet, a one-time decision token bound to this version. Only Home decides a security item: each of
-   * its options is `home_only`, and it takes no token.
+   * approved through the assistant, a one-time decision token bound to this version. Only Home decides a security item:
+   * each of its options is `home_only`, and it takes no token.
    */
   async ownerItem(via: Via, itemId: string, now: number): Promise<Outcome<OwnerItemView>> {
     if (via !== 'ops_owner' && via !== 'home') return refused('connection_not_allowed');
@@ -213,8 +213,9 @@ export abstract class GuardOwner extends GuardRound {
     const item = this.inbox.get(d.number);
     if (item === null) return this.refuse(call, 'item_not_found');
     if (item.etag !== d.etag || before?.etag !== item.etag) return this.refuse(call, 'item_changed');
-    // A security item is Home's for every decision. The owner reads it in full through Duet (ownerItem), its etag too,
-    // so a decision that names it is the owner asking in the wrong place: refused with Home's path, the switch kept.
+    // A security item is Home's for every decision. The owner reads it in full through the assistant (ownerItem), its
+    // etag too, so a decision that names it is the owner asking in the wrong place: refused with Home's path, the
+    // switch kept.
     if (via === 'ops_owner' && securityClass(policy, item)) return this.refuse(call, 'security_home_only', true);
     if (via === 'ops_owner' && ownerCapHit(policy, this.requests.counts(capDayStart(policy.policy, now)), d.kind)) {
       this.exhausted('mcp_command', now);
@@ -590,7 +591,7 @@ export abstract class GuardOwner extends GuardRound {
     return { ok: true, applied: OWNER_QUESTION, item: itemRef(item) };
   }
 
-  /** Whether `item` is of the security class: only Home decides it (Duet and Home both show it in full). */
+  /** Whether `item` is of the security class: only Home decides it (the assistant and Home both show it in full). */
   isSecurity(item: Item): boolean {
     return securityClass(this.validPolicy(), item);
   }

@@ -29,6 +29,13 @@ exports_files(
     ],
 )
 
+# The same list for the check of every declared AI feature (//tools/ai:defs.bzl).
+js_library(
+    name = "caller_models",
+    srcs = ["caller-models.json"],
+    visibility = ["//:__subpackages__"],
+)
+
 js_library(
     name = "lib",
     srcs = [

@@ -13,12 +13,6 @@ routes = [
   { pattern = "mcp-owner.ziyixi.science", custom_domain = true },
 ]
 
-# The assistant's skill (plugin/skills/), which the Worker serves to a new assistant.
-[[rules]]
-type = "Text"
-globs = ["**/*.md"]
-fallthrough = false
-
 [observability]
 enabled = true
 [observability.logs]
@@ -113,6 +107,16 @@ binding = "WATCH"
 service = "watch"
 entrypoint = "WatchApi"
 props = { access = "read-write" }
+
+# Each app's entrypoint for the tools it declares for the assistant (tools/assistant/README.md), with the access it names.
+# Generated from `[plugins.assistant]` of each app.toml by tools/service-catalog/catalog.py: run it after a change.
+# BEGIN service-catalog assistant-bindings
+[[services]]
+binding = "ASSISTANT_WATCH"
+service = "watch"
+entrypoint = "WatchApi"
+props = { access = "read-write" }
+# END service-catalog assistant-bindings
 
 # Home's ops entrypoint once per operations connection (worker/src/ops-agent-tools.ts, ops-owner-tools.ts): Home takes
 # the role only from these props, and only these two values, once each (dashboard/docs/design.md "Ops entrypoints").

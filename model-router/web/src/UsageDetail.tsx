@@ -16,6 +16,7 @@ import {
   daily,
   dayName,
   failureBars,
+  featureBars,
   hourly,
   shareBars,
   speedLines,
@@ -110,6 +111,18 @@ function Failures({ read }: { read: UsageDetail }) {
     <>
       <h3>为什么失败</h3>
       {read.failures?.length ? <Chart drawing={drawing} /> : <p className="pc-detail-lead">这段时间没有失败。</p>}
+    </>
+  );
+}
+
+/** What a caller's calls were for, once at least one of them says so. */
+function Features({ read }: { read: UsageDetail }) {
+  const drawing = useMemo(() => featureBars(read.features ?? []), [read]);
+  if (!read.features?.some(({ feature }) => feature)) return null;
+  return (
+    <>
+      <h3>用来做什么</h3>
+      <Chart drawing={drawing} />
     </>
   );
 }
@@ -221,6 +234,7 @@ function PartDetail({ api, view, id, split }: Shown & { split: Split }) {
           <Read detail={detail}>{(read) => <Failures read={read} />}</Read>
         </div>
       </div>
+      {split === 'app' && detail.data && <Features read={detail.data} />}
       {detail.data && <Costliest view={view} read={detail.data} />}
       <Tokens buckets={buckets} />
     </>

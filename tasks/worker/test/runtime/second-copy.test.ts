@@ -3,7 +3,7 @@
  * with Tasks' props into a fake BackupObjects entrypoint: once Home's status starts the first backup, its parts follow
  * in the manifest's order and the manifest last, byte for byte, none before the backup completed, at most
  * OBJECTS_PER_STEP an Alarm; the status and Ops report it. Without the binding nothing is copied or reported.
- * test/second-copy.test.ts covers a lost answer, an existing key and a different one in Node. Synthetic rows only.
+ * packages/backup-copy's copy.test.ts covers a lost answer, an existing key and a different one. Synthetic rows only.
  */
 import { OBJECTS_PER_STEP } from '@ziyixi/backup-copy';
 import type { FakeState } from '@ziyixi/backup-copy/testing';
@@ -12,8 +12,8 @@ import { LATEST, MANIFEST } from '../../src/backup-runner.ts';
 import { manifestParts } from '../../src/backup-verify.ts';
 import { startHarness, type Harness } from './harness.ts';
 
-/** More tasks than one backup step's pages read: the tasks table alone takes more parts than a copy step creates. */
-const TASK_ROWS = 16_000;
+/** More tasks than one backup step's pages read, so the tasks table takes two parts. */
+const TASK_ROWS = 1600;
 
 interface Status {
   counters: Record<string, number>;
@@ -25,9 +25,19 @@ interface Jobs {
   second_copy: { status: string; copied_at: number | null; backup_at: number | null; code: string | null };
 }
 
+/** One row in each of six tables: with the tasks and the rows the migrations write, more parts than a copy step takes. */
+const SMALL_TABLES = [
+  "projects(id,title,created_at,updated_at) VALUES('work','Synthetic work',1,1)",
+  "sections(id,title,project_id,created_at,updated_at) VALUES('s1','Synthetic section','work',1,1)",
+  "labels(id,title,created_at,updated_at) VALUES('l1','synthetic',1,1)",
+  "filters(id,title,query,created_at,updated_at) VALUES('f1','Synthetic filter','today',1,1)",
+  "weekly_bets(week_start,area,text,created_at,updated_at) VALUES('2026-10-19','work','Synthetic bet',1,1)",
+  "completions(id,task_id,title,completed_at,project_id) VALUES('c1','t00001','Synthetic task 1',5,'work')",
+];
+
 async function seed(harness: Harness, rows: number) {
   await harness.db.batch([
-    harness.db.prepare("INSERT INTO projects(id,title,created_at,updated_at) VALUES('work','Synthetic work',1,1)"),
+    ...SMALL_TABLES.map((row) => harness.db.prepare(`INSERT INTO ${row}`)),
     harness.db
       .prepare(
         `INSERT INTO tasks(id,title,description,project_id,label_ids,sort_order,created_at,updated_at)
@@ -46,7 +56,7 @@ async function until(harness: Harness, done: (status: Status) => boolean, limit 
     const status = (await (await ops.fetch('https://tasks-ops.internal/')).json()) as Status;
     if (done(status)) return status;
     expect(Date.now() - started).toBeLessThan(limit);
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await new Promise((resolve) => setTimeout(resolve, 100));
   }
 }
 async function jobs(harness: Harness): Promise<Jobs> {

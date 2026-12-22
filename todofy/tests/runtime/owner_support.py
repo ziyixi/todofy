@@ -19,14 +19,13 @@ import yaml
 from ziyixi_proto.wire_json import from_wire
 
 from tests.mail_contract import api_schemas
-from tests.runtime.harness import PUBLIC_HOST, Worker, reason
+from tests.runtime.harness import PUBLIC_HOST, Worker, insert, reason
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = "https://todofy.local/api/"
 DOCUMENT = BASE + "machine-api-v1.openapi.yaml"
 SPEC: dict[str, Any] = yaml.safe_load((ROOT / "api" / "machine-api-v1.openapi.yaml").read_text())
 
-CSRF_KEY = "5c" * 32
 ORIGIN = f"http://{PUBLIC_HOST}"
 PRIVATE_HEADERS = {
     "cache-control": "no-store",
@@ -98,23 +97,6 @@ def assert_private(response: httpx.Response) -> None:
 def csrf_headers(origin: str = ORIGIN) -> dict[str, str]:
     """The headers a same-origin browser POST carries."""
     return {"origin": origin, "x-csrf-token": "1"}
-
-
-def sql_literal(value: Any) -> str:
-    if value is None:
-        return "NULL"
-    if isinstance(value, bool):
-        return str(int(value))
-    if isinstance(value, int):
-        return str(value)
-    return "'" + str(value).replace("'", "''") + "'"
-
-
-def insert(table: str, rows: list[dict[str, Any]]) -> str:
-    """One multi-row INSERT for Worker.d1 (each wrangler call takes about a second)."""
-    columns = list(rows[0])
-    values = ", ".join("(" + ", ".join(sql_literal(row[column]) for column in columns) + ")" for row in rows)
-    return f"INSERT INTO {table} ({', '.join(columns)}) VALUES {values}"
 
 
 def event_row(event_id: str, state: str, created_at: int, **columns: Any) -> dict[str, Any]:

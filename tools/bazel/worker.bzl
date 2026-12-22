@@ -23,6 +23,7 @@ WORKER_PROTOS = [
     "//proto/ts:page-token",
     "//proto/ts:protobuf",
     "//proto/ts:protobuf-wkt",
+    "//proto/ts:read-capped",
     "//proto/ts:rpc-status",
     "//proto/ts:wire-json",
 ]
@@ -37,6 +38,9 @@ _NO_EMIT = {
     "include": [],
     "exclude": [],
 }
+
+# What a workspace package imports from npm, which has to be linked beside it.
+_KIT_NPM = {"task-dates": ["chrono-node", "rrule"]}
 
 def kit_link(kit):
     """The label of a workspace package's link in a Worker's root package: `edge-auth` -> `:edge_auth_types_link`."""
@@ -86,23 +90,31 @@ def worker_package(
     """
     worker = "//" + app + "/worker"
     lib = worker + "/src:lib"
+
+    # An app whose tests all run the real Worker (<app>/faults) has no test directory. One whose tests are plain Node test
+    # files (test/*.test.mjs) has the directory without a Vitest configuration: nothing in it takes part in a type check.
+    has_tests = bool(native.subpackages(include = ["test"], allow_empty = True))
+    has_vitest = bool(native.glob(["vitest.config.ts"], allow_empty = True))
     links = [kit_link(kit) for kit in kits]
     node_modules = [":node_modules/" + name for name in npm]
     types_node_modules = [":node_modules/" + name for name in types_npm]
 
+    # An app tested in workerd from outside this package has no runtime configuration, and no Miniflare of its own.
+    runtime_config = native.glob(["vitest.runtime.config.ts"], allow_empty = True)
+    runtime_npm = [":node_modules/esbuild", ":node_modules/miniflare"] if runtime_config else []
+    runtime_types = runtime_types and bool(runtime_config)
+    configs = (["vitest.config.ts"] if has_vitest else []) + runtime_config
+
     native.exports_files(
-        [
-            "package.json",
-            "tsconfig.json",
-            "vitest.config.ts",
-            "vitest.runtime.config.ts",
-        ],
+        ["package.json", "tsconfig.json"] + configs,
         visibility = ["//" + app + ":__subpackages__"],
     )
     native.alias(name = "package_json", actual = ":package_metadata")
     js_library(name = "package_metadata", srcs = [":package.json"])
-    js_library(name = "test_config", srcs = ["vitest.config.ts"])
-    js_library(name = "runtime_test_config", srcs = ["vitest.runtime.config.ts"])
+    if has_vitest:
+        js_library(name = "test_config", srcs = ["vitest.config.ts"])
+    if runtime_config:
+        js_library(name = "runtime_test_config", srcs = runtime_config)
     native.alias(name = "lib", actual = lib)
 
     proto_package(name = "proto_types_package", deps = [lib] + protos)
@@ -112,32 +124,32 @@ def worker_package(
         runtime_dependencies = ["@bufbuild/protobuf"],
     )
     for kit in kits:
-        workspace_package_link(name = kit_link(kit)[1:], src = "//packages/" + kit + ":pkg")
+        workspace_package_link(
+            name = kit_link(kit)[1:],
+            src = "//packages/" + kit + ":pkg",
+            runtime_dependencies = _KIT_NPM.get(kit, []),
+        )
+
+    # All of them, for a bundle or a test the macros do not declare.
+    native.filegroup(name = "package_links", srcs = links + [":proto_types_link"])
 
     ts_project(
         name = "types",
-        srcs = types_srcs + [
-            ":vitest.config.ts",
-            ":vitest.runtime.config.ts",
-            worker + "/src:types_srcs",
-            worker + "/test:types_srcs",
-        ],
-        data = types_data + [
-            ":vitest.config.ts",
-            ":vitest.runtime.config.ts",
-        ],
+        srcs = types_srcs + configs + [worker + "/src:types_srcs"] + ([worker + "/test:types_srcs"] if has_vitest else []),
+        data = types_data + configs,
         no_emit = True,
         resolve_json_module = resolve_json_module,
         tsconfig = ":worker_config",
         deps = links + node_modules + types_node_modules + deps + [
             ":node_modules/@cloudflare/workers-types",
             ":node_modules/@types/node",
-            ":node_modules/vitest",
             ":proto_types_link",
             lib,
+        ] + ([
+            ":node_modules/vitest",
             # The unit tests' shared checks (owner-surface.mts), as declarations.
             "//tools/worker-test:types",
-        ],
+        ] if has_vitest else []),
     )
     native.alias(name = "typecheck", actual = ":types_typecheck")
     wrangler(name = "wrangler")
@@ -152,19 +164,16 @@ def worker_package(
     )
 
     ts_config(name = "worker_config", src = ":tsconfig.json", deps = [_WORKER_TSCONFIG])
-    runtime_types_deps = links + node_modules + deps + runtime_deps + [
+    runtime_types_deps = links + node_modules + deps + runtime_deps + runtime_npm + [
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@types/node",
-        ":node_modules/esbuild",
-        ":node_modules/miniflare",
         ":node_modules/vitest",
         ":proto_types_link",
         "//:node_modules/@cloudflare/workers-types",
         lib,
-        worker + "/test:test_support",
         "//tools/worker-test:types",
         "//tools/workerd-cpu:types",
-    ]
+    ] + ([worker + "/test:test_support"] if has_vitest else [])
     typechecks = [":types_typecheck_test"]
     if runtime_types:
         ts_config(
@@ -185,14 +194,11 @@ def worker_package(
 
     eslint_test(
         name = "lint",
-        data = links + node_modules + types_node_modules + deps + lint_data + [
+        data = links + node_modules + types_node_modules + deps + lint_data + runtime_npm + [
             ":application_sources",
             ":node_modules/@cloudflare/workers-types",
             ":node_modules/@types/node",
-            ":node_modules/esbuild",
-            ":node_modules/miniflare",
             ":node_modules/typescript",
-            ":node_modules/vitest",
             ":node_modules/wrangler",
             ":package.json",
             ":proto_types_link",
@@ -200,13 +206,10 @@ def worker_package(
             _WORKER_TSCONFIG_FILE,
             "//:node_modules/@cloudflare/workers-types",
             lib,
-            worker + "/test:lint_data",
-            worker + "/test:runtime_helpers",
-            worker + "/test:test_support",
             "//tools/worker-test:types",
             "//tools/workerd-cpu:types",
-        ],
-        sources = [worker + "/src:lint_sources", worker + "/test:lint_sources"] + native.glob(
+        ] + ([worker + "/test:" + name for name in ["lint_data", "runtime_helpers", "test_support"]] + [":node_modules/vitest"] if has_vitest else []),
+        sources = [worker + "/src:lint_sources"] + ([worker + "/test:lint_sources"] if has_tests else []) + native.glob(
             [
                 "scripts/**/*.mjs",
                 "*.js",
@@ -273,14 +276,19 @@ def worker_package(
                 "include": [],
                 "exclude": [],
             },
-            deps = [":node_modules/@cloudflare/workers-types"],
+            deps = [
+                ":node_modules/@cloudflare/workers-types",
+                ":proto_types_link",
+            ],
         )
         checks.append(":web_limits_types_typecheck_test")
 
     native.test_suite(name = "typecheck_tests", tests = typechecks)
-    native.test_suite(name = "check", tests = [":lint", worker + "/test:check"] + typechecks + smoke + checks)
-    native.test_suite(name = "unit_tests", tags = ["unit"], tests = [worker + "/test:unit_tests"])
-    native.test_suite(name = "runtime_tests", tests = [worker + "/test:runtime_tests"])
+    native.test_suite(name = "check", tests = [":lint"] + ([worker + "/test:check"] if has_tests else []) + typechecks + smoke + checks)
+    if has_tests:
+        native.test_suite(name = "unit_tests", tags = ["unit"], tests = [worker + "/test:unit_tests"])
+    if has_vitest:
+        native.test_suite(name = "runtime_tests", tests = [worker + "/test:runtime_tests"])
 
     source_audit_files(
         patterns = [
@@ -288,8 +296,5 @@ def worker_package(
             "src/**",
             "test/**",
         ],
-        deps = [
-            worker + "/src:source_audit_files",
-            worker + "/test:source_audit_files",
-        ],
+        deps = [worker + "/src:source_audit_files"] + ([worker + "/test:source_audit_files"] if has_tests else []),
     )

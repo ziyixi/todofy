@@ -1,7 +1,8 @@
 """A package's BUILD.bazel as the audits read it: with the rules that a call of a Worker macro declares.
 
 The audits read build files as text. An app built by tools/service-kit/worker.bzl writes one call where another writes
-its rules, so the text here is the file followed by the called macros' bodies, with the app's name filled in.
+its rules, so the text here is the file followed by the called macros' bodies, with the app's name filled in. The proto
+packages have one table instead (proto/bazel/packages.bzl), which api_packages reads.
 Standard library only.
 """
 
@@ -11,10 +12,14 @@ import functools
 import re
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).absolute().parents[2]
 MACROS = ROOT / "tools/service-kit/worker.bzl"
-CALL = re.compile(r"^(worker_\w+)\(", re.MULTILINE)
+API_PACKAGES = ROOT / "proto/bazel/packages.bzl"
+CANARY = '(["recipe-canary:worker"] if canary else [])'
+# A call and its arguments, up to the line that closes it.
+CALL = re.compile(r"^(worker_\w+)\((.*?)\)$", re.MULTILINE | re.DOTALL)
 
 
 @functools.cache
@@ -24,8 +29,14 @@ def _bodies() -> dict[str, str]:
     return {name: textwrap.dedent(body) for name, body in macro.findall(MACROS.read_text(encoding="utf-8"))}
 
 
-def _declared(macro: str, app: str) -> str:
+def _declared(macro: str, app: str, call: str) -> str:
+    """The macro's statements for this app, with the lists the call passes in the place of their parameters."""
+    canary = re.search(r"^    canary = True,$", call, re.MULTILINE) is not None
+    lists = dict(re.findall(r"^\s*(?:worker_\w+\()?(\w+) = (\[[^\[\]]*\])", call, re.MULTILINE))
     body = _bodies()[macro].replace("native.", "").replace('_worker(app) + "', f'"//{app}/worker')
+    body = body.replace(CANARY, '["recipe-canary:worker"]' if canary else "[]")
+    for parameter, value in lists.items():
+        body = re.sub(rf"(?<=[=+] ){parameter}\b", value.replace("\\", r"\\"), body)
     return body.replace('" + app + "', app).replace('" + app', f'{app}"').replace("= app,", f'= "{app}",')
 
 
@@ -35,8 +46,16 @@ def build_text(package: str) -> str:
     if not path.is_file():
         return ""
     text = path.read_text(encoding="utf-8")
-    calls = [name for name in CALL.findall(text) if name in _bodies()]
+    calls = {found[1]: found[0] for found in CALL.finditer(text) if found[1] in _bodies()}
     # worker_app audits the sources of every part whose check it runs.
     checked = re.findall(r'"//([^:"]+):check"', text) if "worker_app" in calls else []
-    declared = [_declared(name, package.split("/")[0]) for name in calls]
+    declared = [_declared(name, package.split("/")[0], call) for name, call in calls.items()]
     return "\n".join([text, *declared, *(f'"//{part}:source_audit_files"' for part in checked)])
+
+
+@functools.cache
+def api_packages() -> dict[str, SimpleNamespace]:
+    """The table of proto packages: Starlark that is Python as well, given its one builtin that is not."""
+    names: dict = {"struct": SimpleNamespace}
+    exec(compile(API_PACKAGES.read_text(encoding="utf-8"), API_PACKAGES, "exec"), names)  # noqa: S102 - our own table
+    return names["API_PACKAGES"]

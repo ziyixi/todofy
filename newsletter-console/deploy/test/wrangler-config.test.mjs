@@ -121,7 +121,8 @@ test('the secrets file holds the owner values only, and no development setting',
   assert.deepEqual(Object.keys(secrets).sort(), ['ACCESS_OWNER', 'ACCESS_OWNER_ALIASES']);
 });
 
-devSettingsCase({ APP, config, values, INJECTED, secrets, declared: ['DEV_AUTH_BYPASS'] });
+// The login's own development setting is the shared one (packages/worker-kit owner-service); the app has none.
+devSettingsCase({ APP, config, values, INJECTED, secrets, declared: [], source: 'worker/src/index.ts' });
 
 compatibilityDateCase({ APP, config });
 

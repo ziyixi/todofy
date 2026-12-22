@@ -25,13 +25,13 @@ icon = "newspaper"
 accent = "amber"
 access = true
 url_path = "/"
-# Every code its Ops status reports (worker/src/ops-status.ts): the console's own availability, in no flow stage.
+# Every code its Ops status reports (worker/src/index.ts): the console's own availability, in no flow stage.
 app_only_signals = ["access_not_configured", "ui_unavailable", "upstream_not_configured"]
 order = 11
 worker = "newsletter-console"
 position = 34
 [entries.status]
-# The Ops entrypoint (worker/src/ops.ts): its own configuration and static assets; the engine's status is Fleet's.
+# The Ops entrypoint (worker/src/index.ts): its own configuration and static assets; the engine's status is Fleet's.
 type = "ops_v1"
 binding = "NEWSLETTER_CONSOLE"
 guard = false
@@ -46,6 +46,31 @@ name = "Newsletter"
 paths = [""]
 runtime_paths = ["/api/newsletter/v1/*"]
 session = "24h"
+
+# The services it calls (docs/service-kit.md): how long it waits for each and how often it asks. Its fault tests
+# (faults/) take them from here.
+[[dependencies]]
+id = "newsletter"
+app = "newsletter"
+service = "newsletter.ui.v1.NewsletterUiService"
+via = "http"
+name = "NEWSLETTER_ORIGIN"
+attempt_ms = 15000
+deadline_ms = 15000
+attempts = 1
+
+[[dependencies]]
+id = "home"
+app = "dashboard"
+via = "binding"
+name = "SHELL"
+attempt_ms = 1500
+deadline_ms = 1500
+attempts = 1
+
+# The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.login]
+[plugins.status]
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
 # needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.

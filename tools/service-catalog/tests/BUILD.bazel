@@ -3,28 +3,43 @@ load("//tools/bazel/python:tests.bzl", "unittest_test")
 
 package(default_visibility = ["//visibility:public"])
 
+# The files outside the apps' own configuration that hold a generated region or that the generators read.
+filegroup(
+    name = "catalog_regions",
+    srcs = [
+        "//fleet/web/src:catalog_region",
+        "//fleet/worker/src:catalog_region",
+        "//packages/ui-shell/src:lib",
+        "//storage/worker/src:drill_exclusions",
+    ],
+    visibility = ["//tools/new-app:__pkg__"],
+)
+
 unittest_test(
     name = "test_catalog",
     srcs = ["test_catalog.py"],
     data = [
+        "//.github/actions:action_files",
+        "//.github/workflows:ci.yml",
+        "//.github/workflows:deploy.yml",
+        "//.github/workflows:worker-release.yml",
+        "//config:profile_inputs",
         "//dashboard:operations_test",
-        "//fleet/web/src:catalog_region",
-        "//fleet/worker/src:catalog_region",
         "//links:operations_test",
         "//mail-hero:operations_test",
         "//mailsort:operations_test",
         "//model-router:operations_test",
         "//newsletter:operations_test",
-        "//packages/ui-shell/src:lib",
         "//personal-mcp:operations_test",
         "//recall:operations_test",
         "//storage:operations_test",
+        "//storage/worker/src:fixed_backup_clients",
         "//tasks:operations_test",
         "//todofy:operations_test",
-        "//tools:repository_test_data",
+        "//tools:app_configs",
         "//watch:operations_test",
-        "//tools/service-catalog:python_sources",
     ],
+    env = {"BAZEL_COPY_WORKSPACE": "1"},
     imports = [
         ".",
         "..",
@@ -37,9 +52,11 @@ unittest_test(
     name = "test_inventory",
     srcs = ["test_inventory.py"],
     data = [
-        "//tools:repository_test_data",
-        "//tools/service-catalog:python_sources",
+        "//config:files",
+        "//dashboard/worker/test:private_catalog_fixture",
+        "//tools:app_configs",
     ],
+    env = {"BAZEL_COPY_WORKSPACE": "1"},
     imports = [
         ".",
         "..",
@@ -52,21 +69,21 @@ unittest_test(
 )
 
 # The platform completeness gate (docs/service-catalog.md "Platform capabilities"): every app's `[platform]` against
-# the files that wire each capability up. A pending capability names an open handoff, so the handoffs are data too;
-# a declared archive names its contract.
+# the files that wire each capability up; a declared archive names its contract. No public capability may be pending
+# (test_no_public_platform_capability_is_pending), so the handoffs one would name are not data.
 unittest_test(
     name = "test_completeness",
     srcs = ["test_completeness.py"],
     data = [
-        "//.github/actions:action_files",
         "//:service_catalog_doc",
+        "//.github/actions:action_files",
+        "//config:profile_inputs",
         "//contracts:recall-archive-v1/recall-archive-v1.schema.json",
-        "//handoff:files",
         "//packages/ui-shell/src:lib",
         "//storage/worker/src:drill_exclusions",
-        "//tools:repository_test_data",
-        "//tools/service-catalog:python_sources",
+        "//tools:app_configs",
     ],
+    env = {"BAZEL_COPY_WORKSPACE": "1"},
     imports = [
         ".",
         "..",
@@ -102,10 +119,13 @@ unittest_test(
     srcs = ["test_rebuild_order.py"],
     data = [
         "//:rebuild_doc",
-        "//tools:repository_test_data",
-        "//tools/service-catalog:python_sources",
+        "//config:profile_inputs",
+        "//tools:app_configs",
     ],
-    env = {"REBUILD_DOC": "$(rootpath //:rebuild_doc)"},
+    env = {
+        "BAZEL_COPY_WORKSPACE": "1",
+        "REBUILD_DOC": "$(rootpath //:rebuild_doc)",
+    },
     imports = [
         ".",
         "..",
@@ -158,6 +178,24 @@ unittest_test(
     deps = ["//tools/service-catalog:model_callers"],
 )
 
+unittest_test(
+    name = "test_scheduled_jobs",
+    srcs = ["test_scheduled_jobs.py"],
+    data = [
+        "//tools:repository_test_data",
+        "//tools/service-catalog:python_sources",
+    ],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_scheduled_jobs"],
+    deps = [
+        "//tools/service-catalog:catalog",
+        "//tools/service-catalog:scheduled_jobs",
+    ],
+)
+
 test_suite(
     name = "check",
     tests = [
@@ -168,13 +206,9 @@ test_suite(
         ":test_inventory",
         ":test_model_callers",
         ":test_rebuild_order",
+        ":test_scheduled_jobs",
         ":test_service_check",
     ],
-)
-
-filegroup(
-    name = "fixtures",
-    srcs = glob(["*.json"]),
 )
 
 filegroup(

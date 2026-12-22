@@ -25,7 +25,8 @@ Older history comes once from the owner's export file, on the page.
 
 | Path | Holds |
 | --- | --- |
-| `worker/src/` | The Worker: `http.ts` (Access, then the object), `service.ts` (the hand-over's entrypoint), `state.ts` (the Durable Object), `feed.ts` and `ledger.ts` (the checks), `api.ts` (the owner API), `backup.ts` (backup and restore), `ops.ts` |
+| `worker/src/` | The Worker: `index.ts` (login, pages, status: all from the service kit), `service.ts` (the hand-over's entrypoint), `state.ts` (the Durable Object), `feed.ts` and `ledger.ts` (the checks), `api.ts` (the owner API), `backup.ts` (backup and restore) |
+| `faults/` | The running Worker while Storage, Home, Access or R2 fails ([service kit](../docs/service-kit.md)) |
 | `worker/test/` | Node tests of the rules, and `runtime/`: the built Worker and its object in workerd |
 | `web/src/model/` | What the page computes: the ledger's rows, savings, the flow, the comparison, net worth, the export file |
 | `web/src/charts/` | The drawings only this app has: the month strip, columns around zero, the bridge, the two halves, one dot a payment |

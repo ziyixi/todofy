@@ -54,6 +54,7 @@ import "google/protobuf/timestamp.proto";
 import "mailsort/ui/v2/consolidation.proto";
 import "mailsort/ui/v2/flow.proto";
 import "mailsort/ui/v2/label.proto";
+import "mailsort/ui/v2/overview.proto";
 import "mailsort/ui/v2/prompt.proto";
 import "mailsort/ui/v2/replay.proto";
 import "mailsort/ui/v2/review.proto";
@@ -314,6 +315,21 @@ service MailsortUiService {
   rpc GetMailFlow(GetMailFlowRequest) returns (MailFlow) {
     option (google.api.http) = {get: "/api/v2/{name=mailFlows/*}"};
     option (google.api.method_signature) = "name";
+  }
+
+  // The suite's overview: the last 28 days of decided mail per hour, who wrote most, and today's counts of Mail Hero
+  // and Todofy, each left out when it does not answer in time.
+  // (-- api-linter: core::0136::http-uri-suffix=disabled
+  //     aip.dev/not-precedent: a custom method on the mail as a whole, `mail:summarize`. --)
+  rpc SummarizeMail(SummarizeMailRequest) returns (SummarizeMailResponse) {
+    option (google.api.http) = {get: "/api/v2/mail:summarize"};
+  }
+
+  // The decided mail behind one part of the overview: a tier, a place, a sender, a span of time, or several at once.
+  // (-- api-linter: core::0136::http-uri-suffix=disabled
+  //     aip.dev/not-precedent: a custom method on the mail as a whole, `mail:inspect`. --)
+  rpc InspectMail(InspectMailRequest) returns (InspectMailResponse) {
+    option (google.api.http) = {get: "/api/v2/mail:inspect"};
   }
 
   // The label report of the last 7 days.
@@ -648,6 +664,63 @@ message SkipReviewItemRequest {
   ];
 }
 
+// Input of SummarizeMail.
+message SummarizeMailRequest {
+  // The start of the caller's day (local midnight), for the counts of Mail Hero and Todofy; at most 48 hours ago.
+  google.protobuf.Timestamp day_start_time = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Output of SummarizeMail.
+message SummarizeMailResponse {
+  // The first hour counted, a whole UTC hour 29 days ago: 28 local days fit in any time zone.
+  google.protobuf.Timestamp start_time = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The decided mails by tier, decider and place; mail mailsort skipped is left out.
+  repeated MailSeries series = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The 8 senders with the most mails of the last 28 days, most first.
+  repeated MailSender senders = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Mails waiting for the next batch.
+  int32 waiting_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the newest decision was made; absent before the first.
+  google.protobuf.Timestamp decide_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Mail Hero's counts since day_start_time; absent when it did not answer.
+  MailIntake intake = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Todofy's counts since day_start_time; absent when it did not answer.
+  MailDigest digest = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of InspectMail. What is left out does not restrict.
+message InspectMailRequest {
+  // The first moment of arrival; at most 29 days ago.
+  google.protobuf.Timestamp start_time = 1 [(google.api.field_behavior) = REQUIRED];
+  // The end of the span (exclusive).
+  google.protobuf.Timestamp end_time = 2 [(google.api.field_behavior) = REQUIRED];
+  // Only this tier, as in MailSeries.label.
+  string label = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.resource_reference).type = "sort.ziyixi.science/Label"
+  ];
+  // Only the mails in this place.
+  MailPlace place = 4 [(google.api.field_behavior) = OPTIONAL];
+  // Only this sender (MailSender.key).
+  string sender = 5 [(google.api.field_behavior) = OPTIONAL];
+  // Only the mails without a tier; not together with `label`.
+  bool unlabeled = 6 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of InspectMail.
+message InspectMailResponse {
+  // The newest 30 mails of the span.
+  repeated MailLetter letters = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Every mail of the span.
+  int32 total_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The 6 senders with the most mails of the span, most first.
+  repeated MailSender senders = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What the span stands in: the mails of the same tier, place and sender over the whole time SummarizeMail counts.
+  repeated MailSeries series = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The first hour of `series`, as SummarizeMailResponse.start_time.
+  google.protobuf.Timestamp series_start_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
 // Input of GetMailFlow.
 message GetMailFlowRequest {
   // `mailFlows/today`, `mailFlows/last-7-days` or `mailFlows/last-30-days`.
@@ -783,6 +856,9 @@ message UndoLedgerEntriesRequest {
     (google.api.field_behavior) = OPTIONAL,
     (google.api.resource_reference).type = "sort.ziyixi.science/Label"
   ];
+  // The next_resume_token of the call before, to go on with the entries older than those it tried; same range and
+  // label. Empty starts at the newest.
+  string resume_token = 5 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Output of UndoLedgerEntries.
@@ -791,9 +867,11 @@ message UndoLedgerEntriesResponse {
   int32 undone_count = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Entries Gmail refused to undo (left applied).
   int32 failed_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Undoable entries of the range still left for another call (entries whose label was deleted here or went
-  // missing in Gmail are not undoable and not counted).
+  // Undoable entries of the range no call has tried yet (entries whose label was deleted here or went missing in
+  // Gmail are not undoable and not counted).
   int32 remaining_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Goes on with the entries not tried yet; empty when there are none, or when Google stopped answering.
+  string next_resume_token = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of GetLabelReport.

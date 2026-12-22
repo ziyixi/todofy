@@ -1,0 +1,18 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//model-router:__subpackages__"])
+
+worker_faults(
+    d1 = "DB",
+    protos = ["//proto/modelrouter/inference/v1:ts"],
+    vars = {
+        "ANTHROPIC_API_KEY": "synthetic-anthropic-key",
+        "CODEX_ACCESS_CLIENT_ID": "synthetic-client.access",
+        "CODEX_ACCESS_CLIENT_SECRET": "synthetic-secret",
+        "GEMINI_API_KEY": "synthetic-gemini-key",
+        "MODEL_ROUTER_NEWSLETTER_TOKEN": "synthetic-newsletter-model-token",
+        "OPENAI_API_KEY": "synthetic-openai-key",
+        "PUBLIC_HOST": "models.example.com",
+    },
+    web = "//model-router/web:bundle",
+)

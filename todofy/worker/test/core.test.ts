@@ -9,7 +9,7 @@ import { carriedMails, pickCarried } from '../src/core/carryover.ts';
 import { ContractError, parseMailEvent } from '../src/core/contract.ts';
 import { briefOf, checkId, needsAction, nextPage, pageCursor, storedBrief } from '../src/core/mailbox.ts';
 import { dailySeries, dayValues, Key, Step, stepCounters, stepDataPoint, transitionKeys } from '../src/core/metrics.ts';
-import { summaryContent, userTurn } from '../src/core/model-input.ts';
+import { fenced, summaryContent } from '../src/core/model-input.ts';
 import {
   buildArchiveRequest,
   escapeMarkdown,
@@ -23,7 +23,6 @@ import { dayCursor, etagVersion, eventCursor, eventFilter, pageSize, UiError } f
 import { cleanSummary, rfc3339 } from '../src/core/render.ts';
 import {
   fitSummary,
-  parseRecommendations,
   parseTopN,
   recommendationFromAnswer,
   ReportStatus,
@@ -76,7 +75,7 @@ describe('contract & render', () => {
         ),
       ),
     ).toThrow(ContractError);
-    expect(userTurn('<<<BEGIN_CONTENT>>> hi', 'pre')).toContain('[marker removed]');
+    expect(fenced('<<<BEGIN_CONTENT>>> hi <<< end_content >>>')).toBe('[marker removed] hi [marker removed]');
     expect(summaryContent(event)).toBe('Body content');
   });
 });
@@ -207,7 +206,6 @@ describe('notes-archive, report-schema, ops & owner-ui', () => {
   it('validates report schemas, ops status and owner-ui inputs', () => {
     expect(fitSummary('hello')).toBe('hello');
     expect(parseTopN('5')).toBe(5);
-    expect(parseRecommendations('[{"rank":1,"title":"付款","reason":"账单到期。"}]', 3)?.length).toBe(1);
     const stamps = {
       computed_at: '2026-10-01T13:30:00Z',
       window_start: '2026-09-30T13:30:00Z',
@@ -218,7 +216,7 @@ describe('notes-archive, report-schema, ops & owner-ui', () => {
     );
     expect(
       recommendationFromAnswer({
-        text: 'not json',
+        picks: [{ rank: 9, kind: 'todo', title: '付款', label: '', reason: '到期。', day: '', time: '', mails: [] }],
         mails: [{ event_id: 'e1', summary: 's', created_at: 1_790_000_000, age_days: 0 }],
         model: 'm1',
         topN: 3,

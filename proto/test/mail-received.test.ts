@@ -3,7 +3,7 @@
  * test/python/test_mail_received.py; test/cross-language.test.ts pipes the fixtures through both codecs).
  *
  * Every current fixture is the bytes the codec writes after a lenient read (Mail Hero's builder writes them with it:
- * mail-hero/cloudflare/test/contract-fixtures.test.mjs); a frozen legacy event reads, and the codec would not write
+ * mail-hero/worker/test/contract-fixtures.test.mjs); a frozen legacy event reads, and the codec would not write
  * it again byte for byte (no `warnings`), which is why a delivery's retries resend the frozen bytes and nothing builds
  * an event twice. A consumer's lenient read skips a newer field and checks every rule.
  */

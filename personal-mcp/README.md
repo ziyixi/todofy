@@ -36,6 +36,9 @@ bazel build //personal-mcp
 - 换助理：任何一家的助理都能接手。`assistant_setup` 把技能、任务和步骤交给新助理，`assistant_check` 说还差什么，
   `assistant_take_over` 由主人一句话生效，之后原来那位的定时任务会自己停下。见[换一位助理](docs/assistant-switch.md)。
 
+- 应用自己的工具：一个工具只是调用某个应用的一个方法时，由那个应用在自己目录里写一张表（`<应用>/assistant/tools.toml`），
+  构建时按它的 proto 核对，这里不写代码，见[应用给助理的工具](../tools/assistant/README.md)。目前是 Watch 的四个。
+
 具体工具与权限以目录及 [skill](plugin/skills/personal-cloud/SKILL.md) 为准，只有这一份（保持 `EVENTS_FROZEN = "true"`
 纯定时轮询模式，不启用 Webhook 推送）。业务写入需要 owner 指令或明确
 授权的持续职责；日期、承诺、完成、删除由 owner 决定。不确定写入沿用原 request ID 和内容，不盲目再做一次。
@@ -48,6 +51,10 @@ Watch 通知协议。
 
 DO Alarm 只轮询有订阅的来源，冻结投递内容并保留原有有界重试。回调 accepted 只说明接收端接受，不代表助理
 完成工作。Checkpoint 不通知；显式 report 可以通知。见[工作记忆](docs/work-memory.md)。
+
+存储对象调用每个绑定都有最长等待时间（`worker/src/dependencies.ts`，与 `app.toml` 的 `[[dependencies]]` 一致）：某个应用或
+备份桶一直不回话时，这一次调用报错，其余的投递、检查和备份照常进行。`faults/` 用正式产物验证这一点
+（[写法](../docs/service-kit.md#tests-with-faults)）。
 
 ## 边界与运维
 

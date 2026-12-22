@@ -8,9 +8,10 @@ unittest_test(
     name = "test_apply_diagnostics",
     srcs = ["test_apply_diagnostics.py"],
     data = [
-        "//infra:python_sources",
-        "//infra:variables.tf",
-        "//tools:repository_test_data",
+        "//config:profile_inputs",
+        "//infra:config",
+        "//tools:app_configs",
+        "//tools/infra-plan-summary:summary.py",
     ],
     imports = [
         ".",
@@ -27,9 +28,10 @@ unittest_test(
     name = "test_infra_state",
     srcs = ["test_infra_state.py"],
     data = [
-        "//infra:python_sources",
-        "//infra:variables.tf",
-        "//tools:repository_test_data",
+        "//config:profile_inputs",
+        "//infra:config",
+        "//tools:app_configs",
+        "//tools/infra-plan-summary:summary.py",
     ],
     imports = [
         ".",
@@ -46,9 +48,9 @@ unittest_test(
     name = "test_local_tfvars",
     srcs = ["test_local_tfvars.py"],
     data = [
-        "//infra:python_sources",
         "//infra:variables.tf",
-        "//tools:repository_test_data",
+        "//infra/scripts:local_tfvars.py",
+        "//tools/cloud-config:cloud_profile.py",
     ],
     imports = [
         ".",
@@ -61,12 +63,7 @@ unittest_test(
 unittest_test(
     name = "test_platform_export",
     srcs = ["test_platform_export.py"],
-    data = [
-        "//infra:python_sources",
-        "//infra:variables.tf",
-        "//tools:repository_test_data",
-        "//tools/hpke-tool:hpke-tool",
-    ],
+    data = ["//tools/hpke-tool:hpke-tool"],
     env = {
         "HPKE_TOOL_BIN": "$(rootpath //tools/hpke-tool:hpke-tool)",
     },
@@ -81,11 +78,6 @@ unittest_test(
 unittest_test(
     name = "test_reconcile",
     srcs = ["test_reconcile.py"],
-    data = [
-        "//infra:python_sources",
-        "//infra:variables.tf",
-        "//tools:repository_test_data",
-    ],
     imports = [
         ".",
         "../scripts",

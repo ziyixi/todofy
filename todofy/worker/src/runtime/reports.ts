@@ -2,13 +2,15 @@
  * Daily summary and recommendation reports for the newsletter.
  */
 import type { JsonObject } from '@ziyixi/proto/protobuf';
+import { dailyPicks } from '../../ai/daily-picks.ts';
+import { dailySummary } from '../../ai/daily-summary.ts';
 import { ApiError } from '../core/api-errors.ts';
 import { DAY, HOUR, MINUTE, REPORT_ON_DEMAND_BUDGET } from '../core/backoff.ts';
 import * as carry from '../core/carryover.ts';
 import { Step, type StepPoint } from '../core/metrics.ts';
-import * as prompts from '../core/prompts.ts';
+import { fenced } from '../core/model-input.ts';
 import { rfc3339 } from '../core/render.ts';
-import { recommendInput, type ReportMail } from '../core/report-mail.ts';
+import { recommendInput, summaryInput, type ReportMail } from '../core/report-mail.ts';
 import {
   EMPTY_WINDOW_SUMMARY,
   fitSummary,
@@ -17,10 +19,10 @@ import {
   parseTopN,
   recommendationFromAnswer,
   recommendationReport,
-  recommendationResponseSchema,
   ReportStatus,
   summaryReport,
   WINDOW_HOURS,
+  type DailyPick,
   type ReportCounts,
   type ReportStamps,
 } from '../core/report-schema.ts';
@@ -29,20 +31,16 @@ import { flag, integer, reportDefaultTop, variable, type Env } from '../env.ts';
 import { failed, ok, type Result } from './http.ts';
 import { geminiPoint } from './metrics.ts';
 import { fallbackModels, getModelSettings } from './model-settings.ts';
-import { generate } from './model.ts';
+import { generate, reservation } from './model.ts';
 import { asStr, errorName, nowMs } from './util.ts';
 
 export const SUMMARY = 'summary';
 export const RECOMMENDATION = 'recommendation';
 export const DEFAULT_PRECOMPUTE_UTC = '12:45';
 export const RETRY_DELAY = 10 * MINUTE;
-export const PRECOMPUTE_ATTEMPTS = 3;
 export const SERVABLE: ReadonlySet<string> = new Set([ReportStatus.OK, ReportStatus.EMPTY_WINDOW]);
 export const LOCKOUT_FAILURES = 20;
 export const MAX_WINDOW_SUMMARIES = 1000;
-export const OUTPUT_TOKEN_ALLOWANCE = 4096;
-
-const encoder = new TextEncoder();
 
 export class ReportError extends Error {
   readonly status: number;
@@ -125,6 +123,9 @@ export async function carryoverMails(env: Env, windowStart: number, now: number)
   }
 }
 
+/** The summary's text, or the recommendation's items. */
+type ReportAnswer = string | readonly DailyPick[];
+
 async function generateReport(input: {
   readonly env: Env;
   readonly coordinator: ReportCoordinator;
@@ -134,11 +135,11 @@ async function generateReport(input: {
   readonly now: number;
   readonly budgetMs: number;
   readonly carryover: boolean;
-}): Promise<readonly [string, string]> {
+}): Promise<readonly [ReportAnswer, string]> {
   const { env, coordinator, kind, topN, mails, now, budgetMs, carryover } = input;
-  const system = kind === SUMMARY ? prompts.SUMMARY_RANGE : prompts.recommendPrompt(topN, carryover);
-  const user = kind === SUMMARY ? prompts.reportInput(mails.map((mail) => mail.summary)) : recommendInput(mails, now);
-  const reserved = Math.ceil(encoder.encode(system + user).byteLength / 2) + OUTPUT_TOKEN_ALLOWANCE;
+  const summaryVars = { content: fenced(summaryInput(mails)) };
+  const picksVars = { topN, carryover, content: fenced(recommendInput(mails, now)) };
+  const reserved = kind === SUMMARY ? reservation(dailySummary, summaryVars) : reservation(dailyPicks, picksVars);
   if (!coordinator.reserveTokens(reserved, now)) {
     logReport(kind, topN, 'llm_budget_exhausted');
     throw new TokenBudgetError();
@@ -148,37 +149,34 @@ async function generateReport(input: {
   let result;
   try {
     const selected = (await getModelSettings(env)).reportModel;
-    result = await generate(env, {
-      system,
-      user,
-      deadlineMs: started + budgetMs,
-      model: selected,
-      fallbackModels: fallbackModels(selected, true),
-      responseSchema: kind === SUMMARY ? null : recommendationResponseSchema(topN),
-    });
+    const choice = { model: selected, fallbackModels: fallbackModels(selected, true), budgetMs };
+    result =
+      kind === SUMMARY
+        ? await generate(env, dailySummary, { ...choice, vars: summaryVars })
+        : await generate(env, dailyPicks, { ...choice, vars: picksVars });
     used = result.usageAvailable ? result.tokens : reserved;
   } finally {
     coordinator.settleTokens(reserved, used, now);
   }
   coordinator.recordStep(geminiPoint(Step.REPORT, result, nowMs() - started), now);
-  if (!result.verdict.ok) {
-    logReport(kind, topN, result.verdict.code ?? '');
+  if (result.output === null) {
+    logReport(kind, topN, result.code ?? '');
     throw new ReportError(503, ApiError.UNAVAILABLE);
   }
-  return [result.text, result.model];
+  return [result.output, result.model];
 }
 
 function buildReportPayload(input: {
   readonly kind: string;
   readonly topN: number;
-  readonly text: string | null;
+  readonly answer: ReportAnswer | null;
   readonly mails: readonly ReportMail[];
   readonly model: string;
   readonly stamps: ReportStamps;
   readonly counts: ReportCounts;
 }): JsonObject {
-  const { kind, topN, text, mails, model, stamps, counts } = input;
-  if (text === null) {
+  const { kind, topN, answer, mails, model, stamps, counts } = input;
+  if (answer === null) {
     return kind === SUMMARY
       ? summaryReport({ summary: EMPTY_WINDOW_SUMMARY, taskCount: 0, status: ReportStatus.EMPTY_WINDOW, model, stamps })
       : recommendationReport({
@@ -191,17 +189,17 @@ function buildReportPayload(input: {
           counts,
         });
   }
-  if (kind === SUMMARY) {
-    const fitted = fitSummary(text);
+  if (typeof answer === 'string') {
+    const fitted = fitSummary(answer);
     if (fitted === null) {
       logReport(kind, topN, 'model_output_invalid');
       throw new ReportError(503, ApiError.UNAVAILABLE);
     }
-    if (fitted !== text) logReport(kind, topN, 'summary_fitted');
+    if (fitted !== answer) logReport(kind, topN, 'summary_fitted');
     return summaryReport({ summary: fitted, taskCount: mails.length, status: ReportStatus.OK, model, stamps });
   }
   const payload = recommendationFromAnswer({
-    text,
+    picks: answer,
     mails,
     model,
     topN,
@@ -236,11 +234,11 @@ export async function computeReport(input: {
   if (kind === RECOMMENDATION && coordinator.reportFailures(kind, topN, stamps.computed_at.slice(0, 10)) === 0) {
     carried = await carryoverMails(env, start, now);
   }
-  let text: string | null = null;
+  let answer: ReportAnswer | null = null;
   let modelName = '';
   if (fresh.length > 0 || carried.length > 0) {
     try {
-      [text, modelName] = await generateReport({
+      [answer, modelName] = await generateReport({
         env,
         coordinator,
         kind,
@@ -255,7 +253,7 @@ export async function computeReport(input: {
       logReport(kind, topN, 'carryover_dropped');
       carried = [];
       if (fresh.length > 0) {
-        [text, modelName] = await generateReport({
+        [answer, modelName] = await generateReport({
           env,
           coordinator,
           kind,
@@ -272,7 +270,7 @@ export async function computeReport(input: {
   const payload = buildReportPayload({
     kind,
     topN,
-    text,
+    answer,
     mails,
     model: modelName,
     stamps,
@@ -311,7 +309,7 @@ export async function tickReports(env: Env, coordinator: ReportCoordinator, now:
       .first<{ computed_at: number; status: string }>();
     if (row !== null && row.computed_at >= due && SERVABLE.has(row.status)) continue;
     const failures = coordinator.reportFailures(kind, topN, day);
-    if (failures < PRECOMPUTE_ATTEMPTS) todo.push([failures, kind, topN]);
+    if (failures < (kind === SUMMARY ? dailySummary : dailyPicks).attempts.content) todo.push([failures, kind, topN]);
   }
   if (todo.length === 0) return due + DAY;
   todo.sort((a, b) => a[0] - b[0]);

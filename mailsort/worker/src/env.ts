@@ -5,13 +5,14 @@ import type { ShellAppsSource } from '@ziyixi/ui-shell/inject';
 import type { BackupObjects } from '@ziyixi/backup-copy';
 import type { MailsortState } from './state.ts';
 import type { ModelBinding } from '@ziyixi/model-router-client';
+import type { Neighbours } from './neighbours.ts';
 
 /** The name of the single MailsortState instance. */
 export const MAILSORT_OBJECT = 'mailsort-v1';
 /** The header the Worker passes its request ID to MailsortState in. */
 export const REQUEST_ID_HEADER = 'x-mailsort-request-id';
 
-export interface Env {
+export interface Env extends Neighbours {
   /** The single SQLite-backed object "mailsort-v1": every label, decision and example, and the scheduler. */
   readonly MAILSORT: DurableObjectNamespace<MailsortState>;
   /** The UI's static files (web/dist). */
@@ -58,8 +59,8 @@ export interface Env {
   /** `true`: MailsortState never arms its alarm and reads a clock the tests set; the tests call `step(now)`. */
   readonly DEV_MANUAL_ALARMS?: string;
   /**
-   * `http://127.0.0.1:<port>`: every Google request and every Model Router call goes to this local fake (the smoke
-   * test's fake Gmail and fake Router) instead. Honoured only together with DEV_AUTH_BYPASS and only for a loopback origin.
+   * `http://127.0.0.1:<port>`: every Google request and every Model Router call goes to this local fake
+   * (test/runtime/serve-fakes.ts) instead. Honoured only together with DEV_AUTH_BYPASS and only for a loopback origin.
    */
   readonly DEV_FAKE_UPSTREAM?: string;
 }
@@ -102,7 +103,7 @@ export function devUpstream(env: Pick<Env, 'DEV_FAKE_UPSTREAM' | 'DEV_AUTH_BYPAS
   }
 }
 
-/** Local smoke tests expose the same common Router API on the existing loopback fake. */
+/** Local development has the common Router API on the same loopback fake. */
 export function modelRouterBinding(
   env: Pick<Env, 'MODEL_ROUTER' | 'DEV_FAKE_UPSTREAM' | 'DEV_AUTH_BYPASS'>,
 ): ModelBinding | undefined {

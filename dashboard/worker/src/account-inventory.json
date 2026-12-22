@@ -14,6 +14,7 @@
     "tasks",
     "todofy",
     "todofy-core",
+    "traces",
     "ui",
     "watch",
     "ziyixi-notion-publish",
@@ -56,6 +57,7 @@
     "storage-backups",
     "tasks-backups",
     "todofy-backups",
+    "traces-backups",
     "vultr-backup",
     "watch-backups",
     "watch-evidence"

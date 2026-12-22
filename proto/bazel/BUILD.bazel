@@ -6,6 +6,7 @@ exports_files([
     "repositories.bzl",
     "ts_package.bzl",
     "materialize.bzl",
+    "package.bzl",
     "packages.bzl",
 ])
 

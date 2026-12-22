@@ -24,6 +24,7 @@ import { BindingMocks, type BindingMock } from './binding-mock.ts';
 import { HttpFake, type FakeHost, type MockService, type RawReply, type RawRequest } from './http-fake.ts';
 import { Mocks, type MockMethod } from './mock.ts';
 import { ProcessService, type Finished, type ProcessLaunch, type StartOptions } from './process.ts';
+import { SelfHostedWorker } from './self-hosted.ts';
 import {
   bindingKinds,
   readWranglerOptions,
@@ -31,6 +32,7 @@ import {
   type ServiceBinding,
   type Target,
   type WorkerLaunch,
+  type WorkerProgram,
 } from './worker.ts';
 
 export * from './actions.ts';
@@ -38,7 +40,7 @@ export { atLeast, atMost, between, expectCall, onCall, type Call, type MockMetho
 export type { BindingCall, BindingMock } from './binding-mock.ts';
 export type { MockService, RawReply, RawRequest } from './http-fake.ts';
 export { succeeded, type Finished, type StartOptions } from './process.ts';
-export type { ServiceBinding, Target } from './worker.ts';
+export { streamed, type ServiceBinding, type Target } from './worker.ts';
 export { expect } from 'vitest';
 
 /** Repeats an assertion until it holds. `expect.poll` fails here: the tests of a file run side by side. */
@@ -66,7 +68,8 @@ type Launch = {
 export interface RunningService {
   /**
    * A request to it, any status. `listener` picks another port than a program's main one; `binding` sends it over another
-   * Worker's service binding.
+   * Worker's service binding. A Worker also takes a full address, as if that name of its own had been asked
+   * (`start({ host })` for every request).
    */
   fetch(path: string, init?: RequestInit & Way): Promise<Response>;
   /** A typed client of one of its proto services: over HTTP, or as another Worker calls its `entrypoint`. */
@@ -90,8 +93,20 @@ export interface RunningService {
   /** A Worker: a method of an entrypoint or of one Durable Object, the cron trigger, its clock and its D1 databases. */
   call(target: Target, method: string, ...args: unknown[]): Promise<unknown>;
   cron(expression?: string, at?: Date): Promise<string>;
+  /**
+   * One mail to an address routed to the Worker. Answers null once the Worker took it, or why it refused it for good; a
+   * handler that throws rejects, which tells the sending server to try again later.
+   */
+  receiveMail(mail: Mail): Promise<string | null>;
   advanceClock(ms: number): Promise<void>;
   sql(binding: string, query: string, ...params: unknown[]): Promise<Record<string, unknown>[]>;
+}
+
+/** A mail as its server hands it over: the envelope's addresses and the whole message. */
+export interface Mail {
+  readonly from: string;
+  readonly to: string;
+  readonly raw: string | Uint8Array;
 }
 
 /** Which door a request comes in by, when it is not the public address. */
@@ -134,7 +149,11 @@ function loadLaunch(): Launch {
   return JSON.parse(readFileSync(path, 'utf8')) as Launch;
 }
 
-type Program = ProcessService | WorkerService;
+type Program = ProcessService | WorkerProgram;
+
+/** Repeats an assertion until it holds, 20 s at most: for a state the service reaches a moment after it answered. */
+export const eventually = <T>(assertion: () => T | Promise<T>): Promise<T> =>
+  vi.waitFor(assertion, { timeout: 20_000, interval: 20 });
 
 /** Waits for something in the service's own time, 10 s at most. */
 async function until(done: () => boolean, problem: () => string): Promise<void> {
@@ -147,17 +166,15 @@ async function until(done: () => boolean, problem: () => string): Promise<void> 
 /** One interface over both kinds; what only the other kind has says so. */
 function running(program: Program): RunningService {
   const only = <K extends 'process' | 'worker'>(kind: K) => {
-    const right = kind === 'process' ? program instanceof ProcessService : program instanceof WorkerService;
-    if (!right) throw new Error(`only a ${kind === 'process' ? 'VPS program' : 'Worker'} has this`);
-    return program as K extends 'process' ? ProcessService : WorkerService;
+    if ((kind === 'process') !== program instanceof ProcessService)
+      throw new Error(`only a ${kind === 'process' ? 'VPS program' : 'Worker'} has this`);
+    return program as K extends 'process' ? ProcessService : WorkerProgram;
   };
-  const fetchService: RunningService['fetch'] = (path, { listener, binding, ...init } = {}) =>
-    binding === undefined
-      ? fetch(program instanceof ProcessService ? program.url(path, listener) : program.url(path), {
-          redirect: 'manual',
-          ...init,
-        })
-      : only('worker').fetchBound(binding, path, init);
+  const fetchService: RunningService['fetch'] = (path, { listener, binding, ...options } = {}) => {
+    const init: RequestInit = { redirect: 'manual', ...options };
+    if (program instanceof ProcessService) return fetch(program.url(path, listener), init);
+    return binding === undefined ? program.fetch(path, init) : program.fetchBound(binding, path, init);
+  };
   return {
     fetch: fetchService,
     client: (service, options = {}) =>
@@ -188,6 +205,10 @@ function running(program: Program): RunningService {
     stop: () => only('process').stop(),
     call: (target, method, ...args) => only('worker').call(target, method, ...args),
     cron: (expression, at) => only('worker').cron(expression, at),
+    receiveMail: async ({ from, to, raw }) => {
+      const mail = { from, to, raw: Buffer.from(raw as string).toString('base64') };
+      return (await only('worker').call({ entrypoint: 'ServiceTestControl' }, 'receiveMail', mail)) as string | null;
+    },
     advanceClock: (ms) => only('worker').advanceClock(ms),
     sql: (binding, query, ...params) => only('worker').sql(binding, query, ...params),
   };
@@ -219,7 +240,7 @@ function httpClient<D extends DescService>(
   ) as unknown as HttpClient<ShapeOf<D>>;
 }
 
-function bindingClient<D extends DescService>(program: WorkerService, service: D, entrypoint: string) {
+function bindingClient<D extends DescService>(program: WorkerProgram, service: D, entrypoint: string) {
   const methods = service.methods.map((method) => [
     method.localName,
     async (request: Record<string, unknown>) => {
@@ -306,7 +327,8 @@ class Bench {
       const { binary } = launch.process;
       return new ProcessService({ ...launch.process, binary: resolve(binary) }, origins);
     }
-    return new WorkerService({
+    const Runner = launch.worker.self_hosted === true ? SelfHostedWorker : WorkerService;
+    return new Runner({
       launch: launch.worker,
       mocks: this.#workerBindings(),
       origins,

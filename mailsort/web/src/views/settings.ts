@@ -27,6 +27,7 @@ import type { Host, ViewContext } from '../app.ts';
 import { replayCard } from './replay.ts';
 import { promptCard } from './prompt.ts';
 import { act, allLabels, frame, labelSelect } from './common.ts';
+import { budgetCard } from './budget.ts';
 import { classifierDetails } from './classifier.ts';
 
 const MODES: readonly (readonly [Mode, string])[] = [Mode.OFF, Mode.SHADOW, Mode.LIVE].map(
@@ -337,23 +338,33 @@ async function countUndoable(from: number, to: number, label: string): Promise<{
   return { count, capped: true };
 }
 
-/** Undoes every undoable entry of [from, to) (of `label` only when set), 20 per call, and answers the totals. */
+/**
+ * Undoes every undoable entry of [from, to) (of `label` only when set), 20 per call, each tried once, and answers the
+ * totals; it stops early when Google stopped answering.
+ */
 async function undoAll(
   from: number,
   to: number,
   label: string,
 ): Promise<{ undone: number; failed: number; remaining: number }> {
   const totals = { undone: 0, failed: 0, remaining: 0 };
+  let resumeToken = '';
   for (let round = 0; round < UNDO_ROUNDS_MAX; round++) {
     const requestId = newRequestId();
     const answer = await withRetry(() =>
-      api.undoLedgerEntries({ startTime: timestampFromMs(from), endTime: timestampFromMs(to), label, requestId }),
+      api.undoLedgerEntries({
+        startTime: timestampFromMs(from),
+        endTime: timestampFromMs(to),
+        label,
+        resumeToken,
+        requestId,
+      }),
     );
     totals.undone += answer.undoneCount;
     totals.failed += answer.failedCount;
     totals.remaining = answer.remainingCount;
-    // Nothing left, or a call that undid nothing (Gmail refused them all): repeating would not help.
-    if (answer.remainingCount === 0 || answer.undoneCount === 0) break;
+    resumeToken = answer.nextResumeToken;
+    if (resumeToken === '') break;
   }
   return totals;
 }
@@ -477,6 +488,7 @@ export async function renderSettings(ctx: ViewContext): Promise<void> {
       modeCard(settings, status, ctx, () => reload()),
       providerCard(settings, status, ctx, () => reload()),
       intervalCard(settings, status, ctx, () => reload()),
+      ...(status === null ? [] : [budgetCard(status, ctx.host.now())]),
       prompt,
       undoCard(labels, ctx.host),
       await replayCard(labels),

@@ -1,0 +1,13 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//tasks:__subpackages__"])
+
+worker_faults(
+    d1 = "DB",
+    protos = [
+        "//proto/tasks/ui/v1:ts",
+        "//proto/todofy/mail/v1:ts",
+    ],
+    vars = {"PUBLIC_HOST": "tasks.example.com"},
+    web = "//tasks/web:bundle",
+)

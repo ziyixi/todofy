@@ -43,12 +43,12 @@ js_test(
 js_test(
     name = "core_bundle_size_test",
     args = [
-        "$(rootpath //todofy:core_bundle)",
+        "$(rootpath //todofy:worker_bundle)",
         "Todofy core",
     ],
     data = [
         ":source_bundle_size_mjs",
-        "//todofy:core_bundle",
+        "//todofy:worker_bundle",
     ],
     entry_point = "bundle-size.mjs",
     preserve_symlinks_main = False,

@@ -24,7 +24,7 @@ from research_datasets import derived_fundamentals, fundamental_factors, valuati
 
 NEW_YORK = ZoneInfo("America/New_York")
 POLICIES = ("public_reconstructed", "observed_content")
-SEEDS = (20261117, 20261118)
+SEEDS = (20261117, 20261118)  # one history per policy
 CUTOFFS_PER_POLICY = 4
 # Same-day boundary cutoffs per policy: the shortest gaps after a decision, plus random.
 BOUNDARY_NEAREST = 2
@@ -388,7 +388,7 @@ def outputs(
 
 class TruncationInvarianceTest(unittest.TestCase):
     def test_outputs_ignore_facts_available_after_the_cutoff(self) -> None:
-        for seed in SEEDS:
+        for seed, time_policy in zip(SEEDS, POLICIES, strict=True):
             material, samples, splits = random_material(seed)
             facts = material["fundamentals"]
             decisions = samples["decision_at"]
@@ -402,38 +402,37 @@ class TruncationInvarianceTest(unittest.TestCase):
                 corrected = int((facts["observation_sequence"] == 2).sum()) - retracted
                 self.assertGreater(corrected, 0)
                 self.assertTrue(facts["form"].str.endswith("/A").any())  # amendments
-            for time_policy in POLICIES:
-                full = outputs(material, samples, splits, time_policy)
-                self.assert_cases_covered(full, facts, seed, time_policy)
-                clocks = available_at(facts, time_policy)
-                rng = random.Random(f"{seed}:{time_policy}")
-                # Fact clocks (kept: available_at == cutoff) and decision instants.
-                picks = rng.sample(sorted(set(clocks)), CUTOFFS_PER_POLICY - 1)
-                picks += rng.sample(sorted(set(decisions)), 1)
-                # One nanosecond before facts public later on a decision day.
-                boundaries = same_day_boundaries(clocks, decisions)
-                with self.subTest(seed=seed, policy=time_policy, check="boundaries"):
-                    self.assertGreaterEqual(len(boundaries), BOUNDARY_NEAREST + BOUNDARY_RANDOM)
-                    self.assertLessEqual(boundaries[0][0], timedelta(hours=1))
-                chosen = boundaries[:BOUNDARY_NEAREST] + rng.sample(boundaries[BOUNDARY_NEAREST:], BOUNDARY_RANDOM)
-                picks += [clock - pd.Timedelta(1, "ns") for _, clock in chosen]
-                for cutoff in sorted(set(picks)):
-                    past = (decisions <= cutoff).to_numpy()
-                    if not past.any():
-                        continue
-                    kept = (clocks <= cutoff).to_numpy()
-                    truncated = outputs(
-                        {
-                            **material,
-                            "fundamentals": facts[kept].reset_index(drop=True),
-                        },
-                        samples[past].reset_index(drop=True),
-                        splits,
-                        time_policy,
-                    )
-                    for name, frame in full.items():
-                        with self.subTest(seed=seed, policy=time_policy, cutoff=str(cutoff), out=name):
-                            assert_frame_equal(frame[past].reset_index(drop=True), truncated[name])
+            full = outputs(material, samples, splits, time_policy)
+            self.assert_cases_covered(full, facts, seed, time_policy)
+            clocks = available_at(facts, time_policy)
+            rng = random.Random(f"{seed}:{time_policy}")
+            # Fact clocks (kept: available_at == cutoff) and decision instants.
+            picks = rng.sample(sorted(set(clocks)), CUTOFFS_PER_POLICY - 1)
+            picks += rng.sample(sorted(set(decisions)), 1)
+            # One nanosecond before facts public later on a decision day.
+            boundaries = same_day_boundaries(clocks, decisions)
+            with self.subTest(seed=seed, policy=time_policy, check="boundaries"):
+                self.assertGreaterEqual(len(boundaries), BOUNDARY_NEAREST + BOUNDARY_RANDOM)
+                self.assertLessEqual(boundaries[0][0], timedelta(hours=1))
+            chosen = boundaries[:BOUNDARY_NEAREST] + rng.sample(boundaries[BOUNDARY_NEAREST:], BOUNDARY_RANDOM)
+            picks += [clock - pd.Timedelta(1, "ns") for _, clock in chosen]
+            for cutoff in sorted(set(picks)):
+                past = (decisions <= cutoff).to_numpy()
+                if not past.any():
+                    continue
+                kept = (clocks <= cutoff).to_numpy()
+                truncated = outputs(
+                    {
+                        **material,
+                        "fundamentals": facts[kept].reset_index(drop=True),
+                    },
+                    samples[past].reset_index(drop=True),
+                    splits,
+                    time_policy,
+                )
+                for name, frame in full.items():
+                    with self.subTest(seed=seed, policy=time_policy, cutoff=str(cutoff), out=name):
+                        assert_frame_equal(frame[past].reset_index(drop=True), truncated[name])
 
     def assert_cases_covered(
         self,

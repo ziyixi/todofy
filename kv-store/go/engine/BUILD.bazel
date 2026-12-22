@@ -9,6 +9,7 @@ go_library(
         "blobs.go",
         "engine.go",
         "ops.go",
+        "snapshot_blobs.go",
         "sync_ops.go",
     ],
     importpath = "github.com/ziyixi/todofy/kv-store/go/engine",

@@ -3,7 +3,7 @@
  * independent lists joined by id — entries (tiles), workers and resources (what Cloudflare measures),
  * flows (ordered stages across entries) — so one Worker can serve several flows and one flow can span
  * several Workers. The UI never imports this file: it receives the public view from GetRegistry
- * (`GET /api/v1/registry`), so no hostname enters the UI bundle.
+ * (`GET /api/v1/registry`, registry-view.ts), so no hostname enters the UI bundle.
  *
  * Only public DNS names of the owner's zone may appear here; no address, email, token or account
  * identifier (test/registry.test.ts enforces it). The one exception is a D1 database UUID or DO
@@ -37,10 +37,6 @@ import {
   type Domain,
   type EntryGroup,
   type FlowGroup,
-  type Registry,
-  type RegistryEntry,
-  type Stage,
-  type TileMetricDef,
   type ViewId,
 } from './api-types.ts';
 import type {
@@ -416,6 +412,21 @@ const ENTRIES: readonly EntryDef[] = [
     app_only_signals: ['access_not_configured', 'maintenance_mode', 'ledger_stale', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
     order: 37,
   },
+  {
+    id: 'traces',
+    name: '请求追踪',
+    description: '每个请求经过哪些服务、每步多久、有没有出错；近两周随时可查，更早的按天归档一年',
+    domain: 'platform',
+    group: 'services',
+    icon: 'gauge',
+    accent: 'slate',
+    url: null,
+    access: false,
+    status: { type: 'ops_v1', binding: 'TRACES_OPS', guard: false },
+    tile_metric: null,
+    app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
+    order: 6,
+  },
   // END service-catalog entries
   {
     // Not a monorepo app: the self-hosted VPS and home server keep their backups in the account's R2
@@ -458,6 +469,7 @@ const WORKERS: readonly WorkerDef[] = [
   { script: 'storage', entry: 'storage', role: '共享文件存储' },
   { script: 'ui', entry: 'ui', role: '组件库' },
   { script: 'money', entry: 'money', role: '收账、对账与流向图' },
+  { script: 'traces', entry: 'traces', role: '请求追踪的接收与归档' },
   // END service-catalog workers
 ];
 
@@ -609,6 +621,15 @@ const RESOURCES: readonly ResourceDef[] = [
     match: RESOURCE_IDENTITIES['links-backup'] ?? null,
     todo: FIRST_DEPLOY_TODO,
   },
+  {
+    id: 'traces-state',
+    kind: 'do',
+    name: 'TracesState',
+    entry: 'traces',
+    script: 'traces',
+    match: RESOURCE_IDENTITIES['traces-state'] ?? null,
+    todo: FIRST_DEPLOY_TODO,
+  },
   { id: 'tasks-db', kind: 'd1', name: 'Tasks 任务库', entry: 'tasks', match: RESOURCE_IDENTITIES['tasks-db'] ?? null },
   // Tasks' scheduled work (GTD counts, the Sunday review, the daily backup).
   {
@@ -660,6 +681,9 @@ const RESOURCES: readonly ResourceDef[] = [
   { id: 'storage-backups', kind: 'r2', name: 'Storage 备份', entry: 'storage', match: 'storage-backups' },
   // MoneyState's own daily backups (money/wrangler.toml BACKUPS), created by "Infra apply" before money bound it.
   { id: 'money-backups', kind: 'r2', name: '钱的流向备份', entry: 'money', match: 'money-backups' },
+  // The archived days of traces and the daily backup of their index (traces/wrangler.toml BACKUPS), created by "Infra
+  // apply" before traces bound it.
+  { id: 'traces-backups', kind: 'r2', name: '请求追踪归档与备份', entry: 'traces', match: 'traces-backups' },
   // The self-hosted servers' backups (~790 MB on 2026-09-30), outside this repository.
   { id: 'vps-backup', kind: 'r2', name: 'VPS 备份', entry: 'self-hosted', match: 'vultr-backup' },
 ];
@@ -1036,109 +1060,4 @@ function statusCalls(registry: RegistryDef): number {
 
 function probeCount(registry: RegistryDef): number {
   return registry.entries.filter((entry) => entryProbe(entry) !== null).length;
-}
-
-// ---- the public view --------------------------------------------------------------------------------
-
-function hostOf(url: string | null): string | null {
-  return url === null ? null : new URL(url).hostname;
-}
-
-/** The resource name of the registry singleton (dashboard.ui.v1.Registry). */
-export const REGISTRY_NAME = 'registry';
-
-/**
- * Every object below is written field by field in the IDL's field order (proto/dashboard/ui/v1/registry.proto), not
- * spread from the definitions, so the serialized body is what the wire profile writes whatever order a definition's
- * keys were typed in (test/wire-conformance.test.ts); a key a stage leaves out stays out.
- */
-function tileMetricView(metric: TileMetricDef | null): TileMetricDef | null {
-  if (metric === null) return null;
-  return metric.kind === 'counter' ? { kind: metric.kind, name: metric.name } : { kind: metric.kind };
-}
-
-function stageView(stage: Stage): Stage {
-  return {
-    id: stage.id,
-    name: stage.name,
-    entry: stage.entry,
-    ...(stage.workers === undefined ? {} : { workers: stage.workers }),
-    signals: stage.signals,
-    ...(stage.hold_signals === undefined ? {} : { hold_signals: stage.hold_signals }),
-    ...(stage.counters === undefined ? {} : { counters: stage.counters }),
-    ...(stage.analytics === undefined ? {} : { analytics: stage.analytics }),
-    ...(stage.note === undefined ? {} : { note: stage.note }),
-  };
-}
-
-/** The body of GetRegistry; no binding names or probe URLs. */
-export function registryView(build: string, registry: RegistryDef = REGISTRY): Registry {
-  return {
-    name: REGISTRY_NAME,
-    build,
-    entry_groups: registry.entry_groups.map(({ id, name, order }): EntryGroup => ({ id, name, order })),
-    flow_groups: registry.flow_groups.map(({ id, name, order }): FlowGroup => ({ id, name, order })),
-    entries: registry.entries.map((entry): RegistryEntry => ({
-      id: entry.id,
-      name: entry.name,
-      description: entry.description,
-      group: entry.group,
-      icon: entry.icon,
-      accent: entry.accent,
-      url: entry.url,
-      access: entry.access,
-      tile_metric: tileMetricView(entry.tile_metric),
-      app_only_signals: entry.app_only_signals,
-      order: entry.order,
-      status_type: entry.status.type,
-      host: hostOf(entry.url),
-      scripts: registry.workers.filter((worker) => worker.entry === entry.id).map((worker) => worker.script),
-      domain: entry.domain,
-    })),
-    workers: registry.workers.map(({ script, entry, role }) => ({
-      script,
-      entry,
-      role,
-      flows: flowsOfScript(script, registry),
-    })),
-    resources: registry.resources.map(({ id, kind, name, entry, script }) =>
-      script === undefined ? { id, kind, name, entry } : { id, kind, name, entry, script },
-    ),
-    flows: registry.flows.map((flow) => ({
-      id: flow.id,
-      name: flow.name,
-      group: flow.group,
-      description: flow.description,
-      order: flow.order,
-      stages: flow.stages.map(stageView),
-      canary:
-        flow.canary === null
-          ? null
-          : {
-              id: flow.canary.id,
-              runner: flow.canary.runner,
-              stage_map: { delivery: flow.canary.stage_map.delivery, consumer: flow.canary.stage_map.consumer },
-              fresh_hours: flow.canary.fresh_hours,
-              scope_note: flow.canary.scope_note,
-            },
-    })),
-    domains: registry.domains.map(({ id, name }): Domain => ({ id, name })),
-  };
-}
-
-const serialized = new WeakMap<RegistryDef, Map<string, string>>();
-
-/** registryView serialized once per build per isolate (the handler only passes the string through). */
-export function registryBody(build: string, registry: RegistryDef = REGISTRY): string {
-  let builds = serialized.get(registry);
-  if (builds === undefined) {
-    builds = new Map();
-    serialized.set(registry, builds);
-  }
-  let body = builds.get(build);
-  if (body === undefined) {
-    body = JSON.stringify(registryView(build, registry));
-    builds.set(build, body);
-  }
-  return body;
 }

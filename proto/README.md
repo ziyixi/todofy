@@ -76,11 +76,11 @@ exception described [below](#internal-model-router-changes); other APIs retain n
    rules; a message's `any_match` groups may not change on an output, and an input-only message may drop one but not
    gain one: `PROFILE_RULE_SAME_MATCH`), and a closed enum may not gain a value or change its `closed` (rule 5). Formats
    compare by pattern, length and JSON Schema `format`, so renaming a format is compatible. Like buf, it skips the
-   directories `buf.yaml` lists under `breaking.ignore` (the runtimes' fixtures). `scripts/rules-selftest.sh`
-   proves the rules bite (76 cases, on `tasks/inbox/v1`, `watch/ui/v1`, `ops/v1`, `dashboard/ui/v1`, `todofy/report/v1`,
-   `mailhero/webhook/v1` and `prototest`, the retirement of a package, a file, an enum value, an allowed value, an rpc
-   with its request and a field among them; Bazel deals them over four shards), and
-   `test/python/test_profile_breaking.py` checks the directions on synthetic images.
+   directories `buf.yaml` lists under `breaking.ignore` (the runtimes' fixtures). `scripts/rules_selftest.py`
+   proves the rules bite: each case of `scripts/rules_selftest_cases.txt` edits a real `.proto` file and names the
+   findings it must cause (the retirement of a package, a file, an enum value, an allowed value, an rpc with its request
+   and a field among them), and a batch of cases shares one compiled module. `test/python/test_profile_breaking.py`
+   checks the directions on synthetic images.
 
    Reviewed output-rule corrections are recorded in `reviewed-rules.json` with their exact old/new values and
    rollout reason. The CLI permits only that one registered field rule when all other rules and field identity
@@ -237,7 +237,9 @@ The full `//proto/ts:pkg` is used only when a consumer needs the full package, i
 1. Create `<app>/<service>/v1/<name>.proto` with `package <app>.<service>.v1;` for a contract one app owns
    (`todofy.mail.v1`, `watch.ui.v1`), or `<contract>/v1/<name>.proto` with `package <contract>.v1;` for a
    contract several apps implement (`ops.v1`: every app's `Ops`), top-level and never under `common/` (which holds
-   what contracts share, not contracts). One directory per package; the directory must match the package. Mirror the JSON contract field for field: field numbers in the
+   what contracts share, not contracts). One directory per package; the directory must match the package. Its `BUILD.bazel`
+   is `api_package()`, and its one entry in [`bazel/packages.bzl`](bazel/packages.bzl) names its files, what it imports
+   and the languages it is generated for; every target and list follows from that entry. Mirror the JSON contract field for field: field numbers in the
    JSON Schema's property order (so field-number order reproduces today's key order), the v1 field names,
    every enum with its AIP-126 prefix and an `_UNSPECIFIED` zero value, `REQUIRED` where the schema
    requires a field. Only the kinds the profile supports: `string`, `bool`, 32-bit integers, `double`, enums
@@ -256,9 +258,8 @@ The full `//proto/ts:pkg` is used only when a consumer needs the full package, i
 4. Add the contract's fixtures to `test/` and `test/python/` (round trip byte for byte, a strict read refusing every
    invalid fixture, a lenient read tolerating what its consumers do), and a new kind of field or rule to
    `testdata/wire-profile-cases.json` first.
-5. In each consumer, add the workspace dependency and the package-scoped Bazel dependency. Declare imported
-   IDL packages in the new `proto_library` and add generated output targets in the language package. Tests and
-   release facades inherit those edges; no central application registry needs updating.
+5. In each consumer, add the workspace dependency and the package-scoped Bazel dependency. Tests and release facades
+   inherit those edges; no central application registry needs updating.
 
 ## Wire JSON profile
 
@@ -456,7 +457,7 @@ recommendation-v1, mail-received-v1 and every app's UI API follow the same patte
   a search box sends its text as one quoted literal (`quoteLiteral`). An API whose lists also restrict fields
   (`state = FAILED`, `receive_time >= "..."`) keeps a parser of that larger subset, held to the same corpus
   (`testdata/filter-cases.json`: the same literals and refusals, a comparison aside, and every quoted search read
-  back): Mail Hero's `mail-hero/cloudflare/src/native/api-filter.ts`. Its IDL lists each filter's fields, comparators
+  back): Mail Hero's `mail-hero/worker/src/api-filter.ts`. Its IDL lists each filter's fields, comparators
   and values; any other is `INVALID_ARGUMENT`.
 - Counts end in `_count` (AIP-141: `card_count`, `created_task_count`, `liked_last_week_count`).
 - An app's own backup (its daily job, second copy, newest verification and the restores into its store) is not part of
@@ -505,6 +506,10 @@ table and reads what the codec needs from each method's input and output (`prepa
 rules, field orders, enum names), so a Worker that constructs its transcoder at global scope reads the options during
 startup, and an unsupported binding (`custom`, `response_body`, a body on GET or DELETE, a non-message body field)
 fails the Worker's startup, which is its deploy, instead of a request.
+
+**Any other body** whose size the app does not decide (another service's answer, a stored or decompressed object, a
+machine request) is read with `readCapped` or `readPrefix` (`ts/read-capped.ts`): the bytes are counted as they arrive
+and the rest is cancelled. The app gives a null its own error and keeps no copy of the loop.
 
 **The client** (`ts/http-client.ts`, `createHttpClient(Service, send)`): one typed method per rpc
 (`client.getWatch({ name: 'watches/w1' })` resolves to a `Watch`), laid out by the rpc's primary binding;

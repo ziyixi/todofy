@@ -1,63 +1,12 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("//tools/bazel:cloudflare.bzl", "worker_artifact")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:worker.bzl", "worker_app")
 
 package(default_visibility = ["//visibility:private"])
 
-filegroup(
-    name = "release",
-    srcs = [
-        ":newsletter-console",
-        "//.github/actions:release-newsletter-console/action.yml",
-        "//newsletter-console/deploy:source_deploy_vars_mjs",
-    ],
-    tags = [
-        "artifact://newsletter-console:newsletter-console",
-        "recipe-canary:worker",
-        "recipe-user:worker",
-        "release:worker:newsletter-console",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-js_library(
-    name = "config",
-    srcs = [
-        "app.toml",
-        "wrangler.toml",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-test_suite(
-    name = "check",
-    tests = [
-        "//newsletter-console/deploy:check",
+worker_app(
+    canary = True,
+    checks = [
+        "//newsletter-console/faults:check",
         "//newsletter-console/web:check",
-        "//newsletter-console/worker:check",
     ],
-    visibility = ["//visibility:public"],
-)
-
-worker_artifact(
-    name = "newsletter-console",
-    srcs = [
-        ":config",
-        "//newsletter-console/web:bundle",
-        "//newsletter-console/worker:application_sources",
-        "//newsletter-console/worker:edge_auth_types_link",
-        "//newsletter-console/worker:ui_shell_types_link",
-        "//newsletter-console/worker:proto_types_link",
-        "//newsletter-console/worker/src:lib",
-    ],
-    bundle_visibility = ["//newsletter-console:__subpackages__"],
-    tool = "//newsletter-console/worker:wrangler",
-    visibility = ["//visibility:public"],
     web = "//newsletter-console/web:bundle",
 )
-
-source_audit_files(deps = [
-    "//newsletter-console/deploy:source_audit_files",
-    "//newsletter-console/web:source_audit_files",
-    "//newsletter-console/worker:source_audit_files",
-])

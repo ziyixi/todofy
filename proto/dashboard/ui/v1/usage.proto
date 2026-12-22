@@ -230,12 +230,12 @@ message UsageWindow {
     (common.wire.v1.field).format = "Timestamp"
   ];
   // The use expected on top of the usual over the whole window, in the line's unit; null: not stated (a window of
-  // every line, and the agent's and Duet's, which take no amount).
+  // every line, and the agent's and the assistant's, which take no amount).
   optional double expected_extra = 5 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).minimum = 0
   ];
-  // Who registered it: the owner on Home, or Home's operation `usage_window` for the agent or for Duet.
+  // Who registered it: the owner on Home, or Home's operation `usage_window` for the agent or for the assistant.
   string via = 6 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field) = {

@@ -7,8 +7,9 @@
  * for 64 keys and six operations hold. A restore of its backup, the restored store's own backup and a manifest cleanup
  * of 60 entries into the trash, each with every step, stay far below one Durable Object invocation's 30 s; an
  * application write into a tier-B namespace (the quota check and its total), a replacement (the replaced revision read
- * first) and the Ops status stay below Workers Free's 10 ms. The session runs in COLD_ISOLATES fresh isolates (measureInIsolates) and the bounds hold each
- * number's median across them. Synthetic data and a fake Dropbox only.
+ * first) and the Ops status stay below Workers Free's 10 ms. The session runs in COLD_ISOLATES fresh isolates
+ * (measureInIsolates), the cleanup in the last one only, and the bounds hold each number's median across them. Synthetic
+ * data and a fake Dropbox only.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -94,7 +95,7 @@ async function until(
   throw new Error('the Alarm did not get there');
 }
 
-async function session({ h, meter }: StorageIsolate): Promise<Measurement[]> {
+async function session({ h, meter }: StorageIsolate, index: number): Promise<Measurement[]> {
   const restore = await meter.measure(
     RESTORE,
     async () => {
@@ -107,11 +108,11 @@ async function session({ h, meter }: StorageIsolate): Promise<Measurement[]> {
   const backed = await meter.measure(BACKUP, () => until(h, (status) => status.state === 'succeeded'), 1);
   await h.connect();
   const key = (await h.client('home')).api_key;
-  let index = 0;
+  let creates = 0;
   const create = await meter.measure(
     'PUT create into a tier-B namespace',
     async () => {
-      const response = await h.machine('content?key=create-' + String(index++), key, {
+      const response = await h.machine('content?key=create-' + String(creates++), key, {
         method: 'PUT',
         body: new Uint8Array(64),
         headers: { 'content-length': '64', 'if-none-match': '*' },
@@ -147,6 +148,8 @@ async function session({ h, meter }: StorageIsolate): Promise<Measurement[]> {
     },
     RUNS,
   );
+  // One run of the cleanup, far below its bound, is enough: an isolate per run would mostly wait for its Alarm.
+  if (index < COLD_ISOLATES - 1) return [restore, backed, create, replace, status];
   // A cleanup of 60 entries: 60 parts and their manifest, published by the app that retires its own copy.
   const created = async (key: string, bytes: Uint8Array) => {
     const answer = await h.backupObjects('retiring', 'create', [key, bytes.byteLength, HASH(bytes)], bytes);

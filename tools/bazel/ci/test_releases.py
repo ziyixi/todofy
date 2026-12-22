@@ -1720,7 +1720,7 @@ class VerifiedPlanTests(unittest.TestCase):
         return written, called
 
     def test_tree_mode_writes_the_verified_plan_of_a_full_or_partial_decision(self):
-        document = plan(groups={"cpu": ["//a:cpu"], "node": ["//a:node"]}, main_always=["//a:cpu"])
+        document = plan(groups={"cpu": ["//a:cpu"], "node-1": ["//a:node"]}, main_always=["//a:cpu"])
         for env in (MAIN_PUSH, {**MAIN_PUSH, "CI_REUSE_MODE": "tree"}):
             for decision in (FULL, PARTIAL):
                 with self.subTest(mode=env.get("CI_REUSE_MODE"), scope=decision["scope"]):
@@ -1809,7 +1809,7 @@ class VerifiedPlanTests(unittest.TestCase):
 
 
 EMPTY_FULL_PLAN = plan(
-    groups={"node": ["//a:node_test"], "python": ["//a:python_test"]},
+    groups={"node-1": ["//a:node_test"], "python": ["//a:python_test"]},
     check_roots=["//a:check"],
     release_catalog=[release("tasks"), release("website", "website")],
     recipes=[],

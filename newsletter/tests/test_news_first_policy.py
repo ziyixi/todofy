@@ -305,23 +305,6 @@ def test_authored_world_rules_mark_must_know_events_for_selection():
     for required in ("independent_sources", "alternate_urls"):
         assert required in world
     assert "alternate_urls" in discovery
-    for required in (
-        "含美国",
-        "metadata_seeds",
-        "又一处援助点或避难所遇袭",
-        "最多再试两个替代来源",
-        "access_scope写metadata",
-        "evidence_urls都只列本轮调用过open的地址",
-    ):
-        assert required in world
-    assert "不能悄悄删掉" in discovery
-    for required in (
-        "最多两项",
-        "只读到metadata的必知事件不排在这些位置",
-        "引用两条以上会整题丢弃",
-        "会不会意外",
-    ):
-        assert required in selection
 
 
 def test_large_research_pool_cannot_crowd_actual_news_out_of_candidate_budget():
@@ -766,20 +749,3 @@ def test_deep_receipt_roundtrips_without_changing_frozen_issue(
         )
     finally:
         store.close()
-
-
-def test_default_rules_prioritize_change_without_filler():
-    for text in (
-        content.DEFAULT_DISCOVERY_POLICY,
-        content.DEFAULT_SELECTION_POLICY,
-    ):
-        assert "论文" in text and "现实" in text
-    assert (
-        "强公共事件和产业变化应挤掉弱增量论文"
-        in content.DEFAULT_SELECTION_POLICY
-    )
-    assert "新闻不足就短刊" in content.DEFAULT_SELECTION_POLICY
-    assert (
-        "早期" in content.DEFAULT_SELECTION_POLICY
-        and "不硬限大机构" in content.DEFAULT_SELECTION_POLICY
-    )

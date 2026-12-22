@@ -11,12 +11,14 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Find declared services / 查询服务声明 | [Service catalog](service-catalog.md) |
 | Build a service, or test one while its dependencies fail / 新建服务与故障测试 | [Service kit](service-kit.md), and [service plugins](service-plugins.md) for features several services share |
 | Change a Cloudflare owner API or cross-app contract / 修改接口 | [proto](../proto/README.md) and [contracts](../contracts/README.md); Newsletter's machine/control contracts stay in its app docs |
+| Let the assistant use an app / 给助理加一个应用的工具 | [An app's tools](../tools/assistant/README.md): a table in the app's own directory, no code |
 | Change auth behavior / 修改鉴权 | [edge-auth SPEC](../packages/edge-auth/SPEC.md) |
 | Check or release code / 检查与发布 | [CI/CD](ci-cd.md), then the application's runbook |
 | Change a model or a prompt / 换模型或改提示词 | [Exams](../tools/evals/README.md): sit the feature's exam before and after |
 | Keep documents current / 文档跟上代码 | [Doc upkeep](doc-upkeep.md): what the weekly run checks and fixes; [AGENTS](../AGENTS.md) indexes every agent's instructions |
 | Upgrade dependencies / 依赖升级 | [Dependency upgrades](dependency-upgrades.md): what Renovate merges, what the scheduled runs do; [workspace dependencies](dependencies.md): the locks |
 | Scheduled runs / 定时运行 | [Scheduled runs](scheduled-runs.md): the project's own runs, the record each keeps, how a missed one is started again, and the weekly upkeep. Its parts: [rules audit](rules-audit.md): rule drift no check holds yet, and up to two rule candidates a week for the owner; [CI health](ci-health.md): flaky and near-limit tests, slow jobs; [branch hygiene](branch-hygiene.md): stalled agent pull requests, finished branches and retired workflows |
+| Write a scheduled or long job / 写定时或长任务 | [Jobs](jobs.md): the declaration, the rules both platforms follow, what was compared, the order of the move |
 | Change Cloudflare resources / 修改云资源 | [infra](../infra/README.md) |
 | Recreate or recover the cloud / 重建与恢复 | [Rebuild](rebuild.md): current steps; [verification](rebuild-verification.md): tested scope and remaining exercises; [second backup copies](backup-second-copies.md): their layout and request estimate |
 | Understand older layouts / 查迁移背景 | [History](history.md), including dated old-client compatibility and archived handoffs |
@@ -56,6 +58,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Newsletter console | [README](../newsletter-console/README.md), [AGENTS](../newsletter-console/AGENTS.md) | Released with the Workers ([CI/CD](ci-cd.md)) |
 | Fleet | [README](../fleet/README.md), [AGENTS](../fleet/AGENTS.md) | Released with the Workers ([CI/CD](ci-cd.md)) |
 | Storage | [README](../storage/README.md), [AGENTS](../storage/AGENTS.md) | [Backup](../storage/docs/backup.md), [code backup](../storage/docs/code-backup.md), [restore drill](../storage/docs/restore-drill.md), [VPS backup](../storage/docs/vps-backup.md) |
+| Traces | [README](../traces/README.md), [AGENTS](../traces/AGENTS.md) | [Storage, archive and backup](../traces/docs/storage.md) |
 | Codex gateway | [README](../codex-gateway/README.md) | Released by [Flux](../platform/flux/README.md) |
 | KV store | [README](../kv-store/README.md) | Released by [Flux](../platform/flux/README.md); backups and their second copy through [Storage](../storage/README.md) |
 | Platform runtime | [README](../platform/README.md) | Status API and operations channel; [Flux](../platform/flux/README.md) releases every VPS service |

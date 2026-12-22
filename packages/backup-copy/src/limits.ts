@@ -21,7 +21,7 @@ export async function answered<T>(call: PromiseLike<T>): Promise<T> {
   try {
     return await Promise.race([call, late]);
   } finally {
-    clearTimeout(timer);
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 

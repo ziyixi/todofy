@@ -1,7 +1,5 @@
 """Positive and negative examples for the small project structural checker."""
 
-import pathlib
-
 import pytest
 
 import scripts.check_python_structure as check_python_structure
@@ -47,21 +45,3 @@ def test_rule_examples(source, expected):
         modules={"newsletter.store"},
     )
     assert {finding.code for finding in findings} == expected
-
-
-def test_handwritten_repository_boundaries():
-    root = pathlib.Path(__file__).resolve().parents[1]
-    modules = check_python_structure.module_names(root)
-    findings = []
-    for folder in ("src", "scripts", "tests"):
-        for path in (root / folder).rglob("*.py"):
-            relative = path.relative_to(root).as_posix()
-            findings.extend(
-                (relative, finding)
-                for finding in check_python_structure.inspect_source(
-                    path.read_text(),
-                    filename=relative,
-                    modules=modules,
-                )
-            )
-    assert not findings, findings

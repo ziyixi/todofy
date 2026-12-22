@@ -1,0 +1,27 @@
+[
+  {
+    "feature": "mailsort.classify",
+    "prompt_sha256": "ea12ec02341358f79c0742f15ed819cece4f2f6c0f8f0139c33b83ad68736bfe",
+    "model": "claude-haiku-5-5",
+    "effort": "low",
+    "passed": true,
+    "date": "2026-12-22",
+    "split": "all",
+    "transport": "subagent",
+    "questions": 644,
+    "unsure": 16,
+    "metrics": {
+      "score": 0.9068,
+      "exact": 0.8385,
+      "balanced": 0.9083,
+      "severe": 0.0078,
+      "unanswered": 0.0155,
+      "recall.P1": 1.0,
+      "recall.P2": 0.8607,
+      "recall.P3": 0.8525,
+      "recall.P4": 0.9202
+    },
+    "margin": 0.0225,
+    "cost_usd": 0
+  }
+]

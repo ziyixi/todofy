@@ -2,6 +2,6 @@
   // The Workers' shared flags: ../../tools/config/tsconfig.worker.json.
   "extends": "../../tools/config/tsconfig.worker.json",
   "include": ["src", "test", "vitest.config.ts", "vitest.runtime.config.ts"],
-  // test/runtime (Miniflare) and test/smoke (wrangler dev) run in Node: their own tsconfigs with Node types.
-  "exclude": ["test/runtime", "test/smoke"]
+  // test/runtime (Miniflare) runs in Node: its own tsconfig with Node types.
+  "exclude": ["test/runtime"]
 }

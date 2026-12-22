@@ -1,23 +1,21 @@
 /**
  * The error reasons of the owner API (proto/money/ui/v1/errors.proto, common/backup/v1 and common/errors/v1): each reason's
- * google.rpc.Code, its developer message and its user-facing copy. Shared by the Worker's front (http.ts) and
- * MoneyState's transcoder (api.ts). Exhaustive: a new ErrorReason fails the typecheck until it is mapped here.
+ * google.rpc.Code, its developer message and its user-facing copy. Shared by the Worker (index.ts) and MoneyState
+ * (state.ts). Exhaustive: a new ErrorReason fails the typecheck until it is mapped here.
  */
 import type { ErrorReason as BackupReason } from '@ziyixi/proto/common/backup/v1/errors_pb';
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
 import type { ErrorReason } from '@ziyixi/proto/money/ui/v1/errors_pb';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
-import { COMMON_REASONS, statusResponses, type ReasonEntry } from '@ziyixi/worker-kit/status';
-
-/** ErrorInfo.domain: the API's name (MoneyUiService's default_host). */
-export const API_DOMAIN = 'money.ziyixi.science';
+import { COMMON_REASONS, type ReasonEntry } from '@ziyixi/worker-kit/status';
+import { MAX_BODY_BYTES } from './limits.ts';
 
 export type Reason = Exclude<
   keyof typeof ErrorReason | keyof typeof BackupReason | keyof typeof CommonReason,
   'UNSPECIFIED'
 >;
 
-export const REASONS: Readonly<Record<Reason, ReasonEntry>> = {
+const REASONS: Readonly<Record<Reason, ReasonEntry>> = {
   ...COMMON_REASONS,
   DAY_OUTSIDE_RANGE: {
     code: Code.INVALID_ARGUMENT,
@@ -51,11 +49,11 @@ export const REASONS: Readonly<Record<Reason, ReasonEntry>> = {
   },
 };
 
+/** The owner API's options: its name (MoneyUiService's default_host), its bound and its reasons. */
+export const API = { domain: 'money.ziyixi.science', maxBodyBytes: MAX_BODY_BYTES, reasons: REASONS };
+
 /** An RpcError of `reason`. */
 export function moneyError(reason: Reason, message?: string): RpcError {
   const entry = REASONS[reason];
   return new RpcError(entry.code, reason, message ?? entry.message);
 }
-
-/** The LocalizedMessage of a reason, and the Status response for the Worker's own refusals (worker-kit). */
-export const { localize, errorResponse } = statusResponses(API_DOMAIN, REASONS);

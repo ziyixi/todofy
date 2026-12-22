@@ -40,7 +40,6 @@ import sys
 import tempfile
 import unittest
 import zlib
-from array import array
 from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
 
@@ -117,15 +116,46 @@ def kind_of(path: PurePosixPath) -> str:
 
 
 class Source:
-    __slots__ = ("kind", "lines", "owner", "path", "sampled")
+    __slots__ = ("kind", "owner", "path", "sampled", "text")
 
-    def __init__(self, path: PurePosixPath, owner: str, kind: str, lines: array, sampled: list[tuple[int, int]]):
-        self.path, self.owner, self.kind, self.lines, self.sampled = path, owner, kind, lines, sampled
+    def __init__(self, path: PurePosixPath, owner: str, kind: str, text: str, sampled: list[tuple[int, int]]):
+        self.path, self.owner, self.kind, self.text, self.sampled = path, owner, kind, text, sampled
+
+    def token_lines(self) -> list[int]:
+        """The line of each token. Only a file with a copied stretch needs them, so they are not kept."""
+        lines = []
+        line, last = 1, 0
+        for match in TOKEN.finditer(self.text):
+            line += self.text.count("\n", last, match.start())
+            last = match.start()
+            lines.append(line)
+        return lines
+
+
+class TokenNumbers(dict[str, int]):
+    def __missing__(self, word: str) -> int:
+        number = self[word] = zlib.crc32(word.encode("utf-8"))
+        return number
+
+
+def sampled_windows(tokens: list[int]) -> list[tuple[int, int]]:
+    """(first token, hash) of every sampled window of WINDOW tokens, by a hash that rolls over them."""
+    if len(tokens) < WINDOW:
+        return []
+    value = 0
+    for token in tokens[:WINDOW]:
+        value = (value * BASE + token) % MOD
+    sampled = [(0, value)] if value % SAMPLE == 0 else []
+    power = pow(BASE, WINDOW, MOD)
+    for start, (left, joined) in enumerate(zip(tokens, tokens[WINDOW:], strict=False), 1):
+        value = (value * BASE + joined - left * power) % MOD
+        if value % SAMPLE == 0:
+            sampled.append((start, value))
+    return sampled
 
 
 def read_sources(files: list[PurePosixPath], root: Path) -> list[Source]:
-    numbers: dict[str, int] = {}
-    power = pow(BASE, WINDOW, MOD)
+    numbers = TokenNumbers()
     sources = []
     for path in files:
         if path.suffix not in SUFFIXES or SKIP_DIRS.intersection(path.parts):
@@ -136,28 +166,8 @@ def read_sources(files: list[PurePosixPath], root: Path) -> list[Source]:
         text = (root / path).read_text(encoding="utf-8", errors="replace")
         comment = PY_COMMENT if path.suffix == ".py" else JS_COMMENT
         text = comment.sub(lambda m: "\n" * m.group(0).count("\n"), text)
-        tokens, lines = array("I"), array("I")
-        line, last = 1, 0
-        for match in TOKEN.finditer(text):
-            line += text.count("\n", last, match.start())
-            last = match.start()
-            word = match.group(0)
-            number = numbers.get(word)
-            if number is None:
-                number = numbers[word] = zlib.crc32(word.encode("utf-8"))
-            tokens.append(number)
-            lines.append(line)
-        if len(tokens) < WINDOW:
-            continue
-        sampled = []
-        value = 0
-        for i, token in enumerate(tokens):
-            value = (value * BASE + token) % MOD
-            if i >= WINDOW:
-                value = (value - tokens[i - WINDOW] * power) % MOD
-            if i >= WINDOW - 1 and value % SAMPLE == 0:
-                sampled.append((i - WINDOW + 1, value))
-        sources.append(Source(path, owner, kind_of(path), lines, sampled))
+        sampled = sampled_windows([numbers[word] for word in TOKEN.findall(text)])
+        sources.append(Source(path, owner, kind_of(path), text, sampled))
     return sources
 
 
@@ -187,11 +197,10 @@ def measure(
     for source in sources:
         marked: set[int] = set()
         with_partner: dict[str, set[int]] = defaultdict(set)
-        for start, value in source.sampled:
-            owners = partners.get(value)
-            if owners is None:
-                continue
-            span = set(source.lines[start : start + WINDOW])
+        copied = [(start, partners[value]) for start, value in source.sampled if value in partners]
+        lines = source.token_lines() if copied else []
+        for start, owners in copied:
+            span = set(lines[start : start + WINDOW])
             marked |= span
             for other in owners - {source.owner}:
                 with_partner[other] |= span

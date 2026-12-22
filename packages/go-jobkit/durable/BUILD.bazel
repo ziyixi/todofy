@@ -1,0 +1,34 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//packages/go-jobkit:__subpackages__"])
+
+# Runs an app.toml's [[jobs]] on the VPS: slots, step log, timeout, exclusion and run record. A target of its own, so
+# that only the services using it carry SQLite and the cron parser.
+go_library(
+    name = "durable",
+    srcs = [
+        "job.go",
+        "log.go",
+        "main.go",
+        "report.go",
+        "run.go",
+    ],
+    importpath = "github.com/ziyixi/todofy/packages/go-jobkit/durable",
+    visibility = ["//kv-store:__subpackages__"],
+    deps = [
+        "//packages/go-jobkit",
+        "@com_github_robfig_cron_v3//:cron",
+        "@org_modernc_sqlite//:sqlite",
+    ],
+)
+
+go_test(
+    name = "durable_test",
+    srcs = ["durable_test.go"],
+    embed = [":durable"],
+    pure = "on",
+    deps = ["//packages/go-jobkit"],
+)
+
+source_audit_files()

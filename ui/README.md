@@ -25,5 +25,6 @@ Access answers on `/`. Without a verifiable owner the Worker refuses every reque
 
 ## Checks
 
-`bazel test //ui:check` runs type checks, lint, unit tests, the bundle size guard and the Chromium check.
+`bazel test //ui:check` runs type checks, lint, the [tests with faults](faults/ui.fault.test.ts), the bundle size guard
+and the Chromium check.
 `bazel test //ui/web:ui_check` runs just the browser check at 1440 and 390.

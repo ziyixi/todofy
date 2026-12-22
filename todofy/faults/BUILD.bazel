@@ -1,0 +1,14 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//todofy:__subpackages__"])
+
+# The core (todofy-core), called as the gateway calls it.
+worker_faults(
+    d1 = "DB",
+    protos = [
+        "//proto/modelrouter/inference/v1:ts",
+        "//proto/todofy/ui/v1:ts",
+    ],
+    # The tests ask for their reports; one test lets the morning's own time come.
+    vars = {"REPORT_PRECOMPUTE_UTC": "off"},
+)

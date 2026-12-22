@@ -55,7 +55,7 @@ runs:
         worker: personal-mcp
         worker-directory: worker
         tools-directory: deploy
-        bundle-size: 'false'
+        bundle-size: 'true'
         d1: 'false'
         assets: 'false'
         production: 'true'

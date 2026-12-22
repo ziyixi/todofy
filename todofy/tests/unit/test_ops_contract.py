@@ -6,7 +6,7 @@ view), so the IDL's rules, the generator and the codec are checked against an im
 
 The schema before the move onto proto/, hand-written and frozen in legacy/, is what the dashboards deployed until then
 validate answers with: the generated schema must give its verdict on every fixture and on thousands of mutations of
-them (every field removed, or set to values of every kind), so the IDL kept every guarantee of the hand-written
+them (every kind of field removed, or set to values of every kind), so the IDL kept every guarantee of the hand-written
 contract, no more and no less (every app's golden answers pass the legacy schema too: each app's own golden test). The
 generated schema also stays inside the keyword subset of validate.mjs.
 """
@@ -166,6 +166,10 @@ MUTATIONS: tuple[object, ...] = (
 )
 
 
+# The members whose value picks a branch of a oneOf (their values are in the look of an object, below).
+DISCRIMINATORS = ("level", "state")
+
+
 def _paths(value: Any, path: tuple[Any, ...] = ()) -> Iterator[tuple[Any, ...]]:
     yield path
     children = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
@@ -173,10 +177,21 @@ def _paths(value: Any, path: tuple[Any, ...] = ()) -> Iterator[tuple[Any, ...]]:
         yield from _paths(child, (*path, key))
 
 
-def _mutants(value: Any) -> Iterator[Any]:
-    """`value`, every field (and list item) removed, every field set to each of MUTATIONS, and an extra field."""
+def _mutants(value: Any, seen: set[object]) -> Iterator[Any]:
+    """`value`, and each field (or list item) removed and set to each of MUTATIONS, and an extra field.
+
+    `seen` skips a field already mutated in another value that looks the same around it: the schemas have no rule that
+    reads more than an object's own keys and its discriminator, or a list's length, so its verdicts would repeat.
+    """
     yield value
     for path in list(_paths(value))[1:]:
+        parent = value
+        for key in path[:-1]:
+            parent = parent[key]
+        kind = (_look(parent), type(parent[path[-1]]), *(key if isinstance(key, str) else "*" for key in path))
+        if kind in seen:
+            continue
+        seen.add(kind)
         for replacement in (_REMOVE, *MUTATIONS):
             mutant = copy.deepcopy(value)
             parent = mutant
@@ -185,19 +200,40 @@ def _mutants(value: Any) -> Iterator[Any]:
             if replacement is _REMOVE:
                 del parent[path[-1]]
             else:
-                parent[path[-1]] = copy.deepcopy(replacement)
+                parent[path[-1]] = replacement
             yield mutant
     if isinstance(value, dict):
         yield {**value, "subject": "Your invoice"}
 
 
+def _look(parent: Any) -> object:
+    if isinstance(parent, list):
+        return len(parent)
+    return tuple(sorted((key, item if key in DISCRIMINATORS else None) for key, item in parent.items()))
+
+
 _REMOVE = object()
 
 
-@pytest.mark.parametrize(("name", "path"), VALID, ids=[f"{n}/{p.stem}" for n, p in VALID])
-def test_the_generated_schema_keeps_every_guarantee_of_the_hand_written_one(name, path):
-    """About 22,000 mutants of the valid fixtures (the invalid ones get the same verdict from both above)."""
-    generated, legacy = _validator(SCHEMA, name), _validator(LEGACY_GROWN, name)
-    value = json.loads(path.read_text())
-    differ = [m for m in _mutants(value) if generated.is_valid(m) != legacy.is_valid(m)]
-    assert differ == []
+def _inlined(schema: Any, defs: dict[str, Any]) -> Any:
+    """`schema` with every $ref replaced by what it names: jsonschema resolves each one again for every value."""
+    if isinstance(schema, list):
+        return [_inlined(item, defs) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    named = _inlined(defs[schema["$ref"].removeprefix("#/$defs/")], defs) if "$ref" in schema else {}
+    beside = {key: _inlined(value, defs) for key, value in schema.items() if key != "$ref"}
+    assert named.keys() & beside.keys() <= {"description"}
+    return named | beside
+
+
+@pytest.mark.parametrize("name", sorted({name for name, _ in VALID}))
+def test_the_generated_schema_keeps_every_guarantee_of_the_hand_written_one(name):
+    """About 10,000 mutants of the valid fixtures (the invalid ones get the same verdict from both above)."""
+    generated, legacy = (
+        jsonschema.Draft202012Validator(_inlined(schema["$defs"][name], schema["$defs"]))
+        for schema in (SCHEMA, LEGACY_GROWN)
+    )
+    seen: set[object] = set()
+    mutants = [m for n, path in VALID if n == name for m in _mutants(json.loads(path.read_text()), seen)]
+    assert [m for m in mutants if generated.is_valid(m) != legacy.is_valid(m)] == []

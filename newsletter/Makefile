@@ -3,13 +3,10 @@ BAZEL ?= bazel
 RUN := $(UV) run --locked --package personal-newsletter
 SOURCE_SHA ?= $(shell git rev-parse HEAD)
 
-.PHONY: setup lock-check test lint format typecheck check build smoke smoke-codex demo serve proto-check
+.PHONY: setup test lint format typecheck check build smoke smoke-codex demo serve proto-check
 
 setup:
 	$(UV) sync --locked --package personal-newsletter
-
-lock-check:
-	$(BAZEL) test //newsletter/tests:test_tooling
 
 test:
 	$(BAZEL) test //newsletter:tests

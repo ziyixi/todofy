@@ -22,16 +22,9 @@
  * keeps only the state, which stays unfinished for good: a scratch never serves, never backs itself up and never runs
  * the app's work, and the next drill starts over it. Logs carry keys, counts and codes only, never row content.
  */
+import { BACKUP_KEY, LATEST, timestamp, type BackupStorage } from './job.ts';
 import { type CheckedPart, MANIFEST, sha256Hex } from './verify.ts';
-import {
-  BACKUP_KEY,
-  LATEST,
-  rowLine,
-  timestamp,
-  type BackupStorage,
-  type SqlBackup,
-  type StoreTable,
-} from './write.ts';
+import { rowLine, type SqlBackup, type StoreTable } from './write.ts';
 
 /** A JSON object (not null, not an array) whose fields are still unchecked. */
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -211,8 +204,8 @@ function restoreProgress(state: RestoreState): { readonly loaded: number; readon
   return { loaded: Math.min(loaded, total), total };
 }
 
-/** A part's lines, checked against its SHA-256 and row count. */
-async function readPart(bucket: R2Bucket, part: CheckedPart): Promise<string[]> {
+/** A part's lines, checked against its SHA-256 and row count; an Error with a `code` otherwise. */
+export async function partLines(bucket: R2Bucket, part: CheckedPart): Promise<string[]> {
   const object = await bucket.get(part.key);
   if (!object) throw new RestoreFailure('part_missing');
   const data = new Uint8Array(await object.arrayBuffer());
@@ -520,7 +513,7 @@ async function loadParts(
       continue;
     }
     reads += 1;
-    const lines = await readPart(bucket, part);
+    const lines = await partLines(bucket, part);
     const next = { table: state.next.table, part: state.next.part + 1 };
     const loaded = { ...state.loaded, [table.name]: (state.loaded[table.name] ?? 0) + lines.length };
     storage.transactionSync(() => {

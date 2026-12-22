@@ -1,0 +1,10 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//storage:__subpackages__"])
+
+worker_faults(
+    data = ["//storage/worker/test:runtime_helpers"],
+    protos = ["//proto/storage/ui/v1:ts"],
+    vars = {"PUBLIC_HOST": "storage.example.com"},
+    web = "//storage/web:bundle",
+)

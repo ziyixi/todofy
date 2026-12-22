@@ -112,6 +112,26 @@ class Adapters(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaisesRegex(SystemExit, "exports no OTHER"):
                 adapter.app_code(root, [{"file": "reader.ts", "name": "OTHER"}])
 
+    def test_a_declared_feature_is_asked_as_the_application_asks_it(self):
+        feature = {
+            "parts": [
+                {"role": "system", "cache": True},
+                {"text": "Sort mail. "},
+                {"partial": "rules"},
+                {"role": "user"},
+                {"var": "mail"},
+            ],
+            "partials": {"rules": "Bills first."},
+            "output": {"type": "string"},
+        }
+        with mock.patch.object(adapter, "program", return_value=feature):
+            declared = adapter.Declared({"root": ".", "replace": {"rules": "Bills last."}}, "sort.prompt")
+            with self.assertRaisesRegex(SystemExit, "sort.prompt has no part base"):
+                adapter.Declared({"root": ".", "replace": {"base": ""}}, "sort.prompt")
+        request = declared.request("001", ["a"], {"mail": "A bill."}, 100)
+        self.assertEqual((request["system"], request["user"]), ("Sort mail. Bills last.", "A bill."))
+        self.assertIsNone(request["schema"])
+
     def test_a_fenced_reply_is_json_and_a_sentence_is_none(self):
         self.assertEqual(adapter.read_json('```json\n{"a": 1}\n```'), {"a": 1})
         self.assertIsNone(adapter.read_json("I cannot say."))

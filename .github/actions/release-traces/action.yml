@@ -1,0 +1,115 @@
+name: release-traces
+description: "Publish the checked trace store, verify its one public route and register it as the Workers' export destination."
+inputs:
+  cf-api-token:
+    description: 'Cloudflare deployment token'
+    required: false
+    default: ''
+  fleet-report-hmac-key:
+    description: "The Fleet report key, from which the exporters' token is derived"
+    required: false
+    default: ''
+  fleet-report-hmac-key-previous:
+    description: 'While the Fleet report key changes, the key being replaced, whose token stays accepted'
+    required: false
+    default: ''
+  required:
+    description: 'Whether the checked release is required'
+    required: false
+    default: ''
+outputs:
+  url:
+    description: 'Public URL'
+    value: ${{ steps.config.outputs.url }}
+runs:
+  using: composite
+  steps:
+    # Not worker-prepare: this Worker has no owner login, so there is no Access issuer to read, and its output is empty.
+    - name: Install the selected Node workspaces
+      if: inputs.required == 'true'
+      uses: ./.github/actions/setup-workspace
+      with:
+        root: .release-source
+        filters: 'traces-worker...'
+    - name: Read the host and the account from the committed config
+      id: config
+      if: inputs.required == 'true'
+      working-directory: .release-source/traces
+      shell: bash -e {0}
+      run: |
+        python3 - >> "$GITHUB_OUTPUT" <<'PY'
+        import tomllib
+        with open("wrangler.toml", "rb") as file:
+            config = tomllib.load(file)
+        print("url=https://" + config["vars"]["PUBLIC_HOST"])
+        print("host=" + config["vars"]["PUBLIC_HOST"])
+        print("account=" + config["account_id"])
+        PY
+    - name: Write the Worker secrets file
+      if: inputs.required == 'true'
+      working-directory: .release-source/traces/worker
+      env:
+        FLEET_REPORT_HMAC_KEY: ${{ inputs.fleet-report-hmac-key }}
+        FLEET_REPORT_HMAC_KEY_PREVIOUS: ${{ inputs.fleet-report-hmac-key-previous }}
+      shell: bash -e {0}
+      run: node ../deploy/deploy-vars.mjs secrets "$RUNNER_TEMP/traces-secrets.json"
+    - name: Deploy and verify the Worker
+      if: inputs.required == 'true'
+      uses: ./.github/actions/worker-deploy
+      with:
+        app: traces
+        worker: traces
+        worker-directory: worker
+        tools-directory: deploy
+        bundle-size: 'true'
+        d1: 'false'
+        assets: 'false'
+        production: 'true'
+        access-paths: ''
+        cf-api-token: ${{ inputs.cf-api-token }}
+        host: ${{ steps.config.outputs.host }}
+        access-issuer: ${{ steps.config.outputs.access_issuer }}
+    - name: Verify that exports need the token
+      if: inputs.required == 'true'
+      working-directory: .release-source/traces
+      env:
+        PUBLIC_HOST: ${{ steps.config.outputs.host }}
+      shell: bash -e {0}
+      run: |
+        # A host that is still settling after the deploy (no answer or a 5xx) is asked again 15 s later, at most nine
+        # times; any other answer than the Worker's own 401 fails at once.
+        waits=0
+        while :; do
+          code=$(curl -sS -o /dev/null --max-time 15 --proto '=https' -X POST -H 'content-type: application/json' \
+            --data '{}' -w '%{http_code}' "https://$PUBLIC_HOST/v1/traces") || true
+          case "$code" in
+            ''|000|5??) ;;
+            *) break ;;
+          esac
+          if [ "$waits" -ge 9 ]; then break; fi
+          waits=$((waits + 1))
+          echo "Trace store: ${code:-no answer}; asking again in 15 s (wait $waits of 9)."
+          sleep 15
+        done
+        if [ "$code" != 401 ]; then
+          echo "TRACES_INGEST_BOUNDARY_FAILED: ${code:-no answer}" >&2
+          exit 1
+        fi
+        echo "Trace store: 401 without the token."
+    # The account's Observability destination, which every Worker's [observability.traces] names. A deploy token without
+    # the permission is a warning, not a failed release (tools/cloud-config/trace-export.mjs).
+    - name: Register the export destination
+      if: inputs.required == 'true'
+      working-directory: .release-source
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ inputs.cf-api-token }}
+        FLEET_REPORT_HMAC_KEY: ${{ inputs.fleet-report-hmac-key }}
+        ACCOUNT_ID: ${{ steps.config.outputs.account }}
+        PUBLIC_HOST: ${{ steps.config.outputs.host }}
+      shell: bash -e {0}
+      run: node tools/cloud-config/trace-export.mjs register --account "$ACCOUNT_ID" --host "$PUBLIC_HOST"
+    - name: Remove the secrets file
+      if: always() && inputs.required == 'true'
+      working-directory: .release-source/traces
+      shell: bash -e {0}
+      run: rm -f "$RUNNER_TEMP/traces-secrets.json"

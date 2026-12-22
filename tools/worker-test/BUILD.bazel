@@ -9,6 +9,7 @@ exports_files(
         "jwt.mts",
         "owner-surface.mts",
         "worker-test.mts",
+        "wrangler-files.mts",
     ],
     visibility = ["//visibility:public"],
 )
@@ -19,6 +20,7 @@ js_library(
         "jwt.mts",
         "owner-surface.mts",
         "worker-test.mts",
+        "wrangler-files.mts",
     ],
     visibility = ["//visibility:public"],
 )
@@ -29,6 +31,7 @@ ts_project(
         "jwt.mts",
         "owner-surface.mts",
         "worker-test.mts",
+        "wrangler-files.mts",
     ],
     declaration = True,
     emit_declaration_only = True,
@@ -58,10 +61,12 @@ tsx.tsx_test(
         "--test",
         "tools/worker-test/test/jwt.test.mts",
         "tools/worker-test/test/worker-test.test.mts",
+        "tools/worker-test/test/wrangler-files.test.mts",
     ],
     data = [
         "test/jwt.test.mts",
         "test/worker-test.test.mts",
+        "test/wrangler-files.test.mts",
         ":lib",
     ],
 )

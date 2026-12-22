@@ -20,14 +20,14 @@ Second of the two steps the owner chose on 2026-12-22 (the first is
 - `docs/service-catalog.md` has the generated list of all 37 public stores with the declared totals.
 - Home compares the size it already reads for each public D1 database and R2 bucket with the generated
   `dashboard/worker/src/store-limits.ts` and warns above it, under the storage codes it already has (`d1_storage_high`,
-  `r2_storage_high`), so the ops policy is unchanged. The usage query also reads the previous UTC day's sizes, so they
-  no longer go blank after 00:00 UTC. No extra call.
+  `r2_storage_high`), so the ops policy is unchanged. No extra call. Early in a UTC day, before Cloudflare has a size for
+  it, Home keeps the last reading (`dashboard/worker/src/usage-carry.ts`).
 
 ## Limits
 
-- `max_gb` was chosen well above the sizes known on 2026-12-22 (all D1 databases together about 155 MB). The R2 and
-  Durable Object sizes were not readable that day, so those numbers are bounds, not measurements. The R2 bounds add up to
-  the account's included 10 GB, D1 and Durable Objects each stay under their included 5 GB.
+- `max_gb` was chosen before the R2 and Durable Object sizes could be read. The first live reading (2026-12-22) put one
+  bucket over its bound, Mail Hero's backups at 1.09 GB against 1; it now has 2, and Mail Hero's mail store (84 MB) 1, so
+  the two together have what they had. The account held 6.3 GB in R2 then, of the 10 GB it includes.
 
 ## Next
 

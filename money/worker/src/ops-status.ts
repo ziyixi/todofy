@@ -1,5 +1,5 @@
 /**
- * contracts/ops-v1 for money (proto/ops/v1/ops.proto): the status its `Ops` entrypoint (ops.ts) answers, written by
+ * contracts/ops-v1 for money (proto/ops/v1/ops.proto): the status its `Ops` entrypoint (index.ts) answers, written by
  * @ziyixi/ops-kit, which checks the contract's rules before a byte leaves. Kept free of `cloudflare:workers` so Node
  * tests import it.
  *

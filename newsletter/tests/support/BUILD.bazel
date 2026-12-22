@@ -224,16 +224,6 @@ py_library(
     ],
 )
 
-py_library(
-    name = "workflows",
-    srcs = ["workflows.py"],
-    imports = ["../.."],
-    deps = [
-        ":package",
-        "@python_deps//pyyaml",
-    ],
-)
-
 filegroup(
     name = "python_sources",
     srcs = glob(

@@ -18,7 +18,7 @@ invocation_logs = false
 enabled = false
 
 # The page (web/, built by //money/web:bundle). The Worker answers first, so that no file is served before the headers
-# and the login checks (worker/src/http.ts).
+# and the login checks (worker/src/index.ts).
 [assets]
 directory = "web/dist"
 binding = "ASSETS"

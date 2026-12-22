@@ -1,10 +1,11 @@
-import { mkdtemp, readFile, rm, readdir } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import {
+  applyMigrations,
   COMPATIBILITY_DATE,
   ownerMutationHeaders,
   readAtOnce,
@@ -190,20 +191,7 @@ export async function startHarness(
   // global D1Database the Worker's store functions take. It is the same workerd binding, so it is typed as one here.
   // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- the same class, declared twice
   const db: D1Database = await mf.getD1Database('DB', 'tasks');
-  const migrations = resolve(ROOT, '../migrations');
-  // wrangler's own record of the applied migrations, which the backup plan reads.
-  await db
-    .prepare(
-      'CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)',
-    )
-    .run();
-  for (const file of (await readdir(migrations)).filter((f) => f.endsWith('.sql')).sort()) {
-    const sql = (await readFile(join(migrations, file), 'utf8')).replace(/--[^\n]*/g, '');
-    // A seed INSERT starts its own line; the INSERTs in trigger bodies are indented and stay in their trigger.
-    for (const statement of sql.split(/;\s*(?=(?:ALTER|CREATE|DROP|PRAGMA)\b)|;\s*\n(?=INSERT\b)/i))
-      if (statement.trim()) await db.prepare(statement).run();
-    await db.prepare('INSERT INTO d1_migrations(name) VALUES(?)').bind(file).run();
-  }
+  await applyMigrations(db, resolve(ROOT, '../migrations'));
   const fetch = (path: string, init?: RequestInit) =>
     readAtOnce(
       mf.dispatchFetch(new URL(path, url).href, {

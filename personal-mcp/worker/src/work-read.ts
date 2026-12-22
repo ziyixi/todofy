@@ -41,7 +41,8 @@ function cursor(input: string, kind: string, selectors: unknown): z.infer<typeof
   if (!input) return null;
   try {
     const bytes = Uint8Array.from(atob(input), (character) => character.charCodeAt(0));
-    const parsed = tokenSchema.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown);
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
+    const parsed = tokenSchema.parse(JSON.parse(text) as unknown);
     if (parsed.kind === kind && parsed.selectors === canonicalInput(selectors)) return parsed;
   } catch {
     /* Invalid or reused selectors must not widen a query. */

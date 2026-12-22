@@ -24,6 +24,7 @@ GIT = {
     "GIT_CONFIG_NOSYSTEM": "1",
     "GIT_CONFIG_GLOBAL": os.devnull,
 }
+GATEWAY = b'main="src/index.ts"\n[assets]\ndirectory="../uiassets/dist"\n'
 
 
 def commit(source, message="synthetic"):
@@ -148,38 +149,35 @@ class WorkerArtifactTests(unittest.TestCase):
                     )
             self.assertFalse((root / "wrong").exists())
 
+    def staged(self, app, files, checkout):
+        """`files` staged over a checkout of the app that holds `checkout`; the app's directory, and a reader of it."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        source, artifact = self.bundle(Path(temporary.name), app, files)
+        for name, data in checkout.items():
+            file = source / app / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(data)
+        self.manifest(artifact, {"app": app, "tree": commit(source), "source_sha": "a" * 40})
+        stage(app, "a" * 40, artifact, source)
+        return source / app, lambda name: (source / app / name).read_bytes()
+
     def test_compiled_worker_and_text_modules_keep_exact_bytes(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            config = b'main="worker/src/index.ts"\n[assets]\ndirectory="web/dist"\n'
-            source, artifact = self.bundle(
-                root,
-                "mailsort",
-                {
-                    "wrangler.toml": config,
-                    "worker/index.js": b'import rules from "./rules.txt";\n',
-                    "worker/rules.txt": b"original prompt",
-                    "web/dist/index.html": b"compiled assets",
-                },
-            )
-            (source / "mailsort").mkdir(parents=True)
-            (source / "mailsort/wrangler.toml").write_bytes(config)
-            tree = commit(source)
-            self.manifest(artifact, {"app": "mailsort", "tree": tree, "source_sha": "a" * 40})
-            stage("mailsort", "a" * 40, artifact, source)
-            self.assertEqual(
-                (source / "mailsort/.compiled/worker/rules.txt").read_bytes(),
-                b"original prompt",
-            )
-            self.assertEqual(
-                (source / "mailsort/.compiled/worker/index.js").read_bytes(),
-                b'import rules from "./rules.txt";\n',
-            )
-            self.assertEqual(
-                (source / "mailsort/web/dist/index.html").read_bytes(),
-                b"compiled assets",
-            )
-            self.assertEqual((source / "mailsort/wrangler.toml").read_bytes(), config)
+        config = b'main="worker/src/index.ts"\n[assets]\ndirectory="web/dist"\n'
+        _, read = self.staged(
+            "mailsort",
+            {
+                "wrangler.toml": config,
+                "worker/index.js": b'import rules from "./rules.txt";\n',
+                "worker/rules.txt": b"original prompt",
+                "web/dist/index.html": b"compiled assets",
+            },
+            {"wrangler.toml": config},
+        )
+        self.assertEqual(read(".compiled/worker/rules.txt"), b"original prompt")
+        self.assertEqual(read(".compiled/worker/index.js"), b'import rules from "./rules.txt";\n')
+        self.assertEqual(read("web/dist/index.html"), b"compiled assets")
+        self.assertEqual(read("wrangler.toml"), config)
 
     def test_an_archive_of_the_same_tree_from_another_commit_is_the_same_release(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -245,75 +243,41 @@ class WorkerArtifactTests(unittest.TestCase):
             self.assertEqual((source / "tasks/.compiled/wrangler.toml").read_bytes(), config)
 
     def test_python_upload_uses_packaged_vendor_and_keeps_configuration(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            core = b'main="worker/todofy/runtime/entry.py"\nbase_dir="worker"\n'
-            gateway = b'main="src/index.ts"\n[assets]\ndirectory="../uiassets/dist"\n'
-            source, artifact = self.bundle(
-                root,
-                "todofy",
-                {
-                    "config/wrangler.toml": core,
-                    "config/gateway/wrangler.toml": gateway,
-                    "core/entry.py": b"compiled entry",
-                    "core/python_modules/sdk.py": b"pinned runtime",
-                    "gateway/index.js": b"compiled gateway",
-                    "assets/index.html": b"compiled assets",
-                },
-            )
-            for name, data in {
-                "wrangler.toml": core,
-                "gateway/wrangler.toml": gateway,
-                "worker/source.py": b"old source",
-            }.items():
-                file = source / "todofy" / name
-                file.parent.mkdir(parents=True, exist_ok=True)
-                file.write_bytes(data)
-            tree = commit(source)
-            self.manifest(artifact, {"app": "todofy", "tree": tree, "source_sha": "a" * 40})
-            stage("todofy", "a" * 40, artifact, source)
-            self.assertFalse((source / "todofy/worker/source.py").exists())
-            self.assertEqual(
-                (source / "todofy/python_modules/sdk.py").read_bytes(),
-                b"pinned runtime",
-            )
-            self.assertEqual(
-                (source / "todofy/uiassets/dist/index.html").read_bytes(),
-                b"compiled assets",
-            )
-            self.assertEqual((source / "todofy/wrangler.toml").read_bytes(), core)
+        core = b'main="worker/todofy/runtime/entry.py"\nbase_dir="worker"\n'
+        app, read = self.staged(
+            "todofy",
+            {
+                "config/wrangler.toml": core,
+                "config/gateway/wrangler.toml": GATEWAY,
+                "core/entry.py": b"compiled entry",
+                "core/python_modules/sdk.py": b"pinned runtime",
+                "gateway/index.js": b"compiled gateway",
+                "assets/index.html": b"compiled assets",
+            },
+            {"wrangler.toml": core, "gateway/wrangler.toml": GATEWAY, "worker/source.py": b"old source"},
+        )
+        self.assertFalse((app / "worker/source.py").exists())
+        self.assertEqual(read("python_modules/sdk.py"), b"pinned runtime")
+        self.assertEqual(read("uiassets/dist/index.html"), b"compiled assets")
+        self.assertEqual(read("wrangler.toml"), core)
 
     def test_compiled_todofy_core_upload_keeps_compiled_js_and_assets(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            core = b'main="worker/src/index.ts"\n'
-            gateway = b'main="src/index.ts"\n[assets]\ndirectory="../uiassets/dist"\n'
-            source, artifact = self.bundle(
-                root,
-                "todofy",
-                {
-                    "config/wrangler.toml": core,
-                    "config/gateway/wrangler.toml": gateway,
-                    "core/index.js": b"compiled ts core",
-                    "gateway/index.js": b"compiled gateway",
-                    "assets/index.html": b"compiled assets",
-                },
-            )
-            for name, data in {
-                "wrangler.toml": core,
-                "gateway/wrangler.toml": gateway,
-                "worker/src/index.ts": b"source ts core",
-            }.items():
-                file = source / "todofy" / name
-                file.parent.mkdir(parents=True, exist_ok=True)
-                file.write_bytes(data)
-            tree = commit(source)
-            self.manifest(artifact, {"app": "todofy", "tree": tree, "source_sha": "a" * 40})
-            stage("todofy", "a" * 40, artifact, source)
-            self.assertEqual((source / "todofy/.compiled/core/index.js").read_bytes(), b"compiled ts core")
-            self.assertEqual((source / "todofy/.compiled/gateway/index.js").read_bytes(), b"compiled gateway")
-            self.assertEqual((source / "todofy/uiassets/dist/index.html").read_bytes(), b"compiled assets")
-            self.assertEqual((source / "todofy/wrangler.toml").read_bytes(), core)
+        core = b'main="worker/src/index.ts"\n'
+        _, read = self.staged(
+            "todofy",
+            {
+                "config/wrangler.toml": core,
+                "config/gateway/wrangler.toml": GATEWAY,
+                "core/index.js": b"compiled ts core",
+                "gateway/index.js": b"compiled gateway",
+                "assets/index.html": b"compiled assets",
+            },
+            {"wrangler.toml": core, "gateway/wrangler.toml": GATEWAY, "worker/src/index.ts": b"source ts core"},
+        )
+        self.assertEqual(read(".compiled/core/index.js"), b"compiled ts core")
+        self.assertEqual(read(".compiled/gateway/index.js"), b"compiled gateway")
+        self.assertEqual(read("uiassets/dist/index.html"), b"compiled assets")
+        self.assertEqual(read("wrangler.toml"), core)
 
 
 if __name__ == "__main__":

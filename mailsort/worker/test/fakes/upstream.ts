@@ -1,10 +1,10 @@
 /**
- * The one fake behind every outbound request of the Worker in the workerd tests and the local smoke run: Google (the
+ * The one fake behind every outbound request of the Worker in the workerd tests and local development: Google (the
  * fake Gmail and token endpoint) and Model Router (the common inference API, for both providers). The Worker's
  * development fetch (env.ts upstreamFetch) sends each Google request to this loopback origin with the real Google URL in
  * `x-mailsort-original-url`; anything else is a 502 and is recorded as a stray request.
  */
-import type { ClassificationEmail as ClaudeEmail } from '../../src/classification-result.ts';
+import type { ClassificationEmail as ClaudeEmail } from '../../src/classification-model.ts';
 import { create } from '@ziyixi/proto/protobuf';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import {
@@ -76,7 +76,7 @@ export class FakeUpstream {
   /** Requests that were neither Google nor Model Router. */
   readonly strays: string[] = [];
   /**
-   * Reads the store's label paths (the workerd harness and the smoke run set it). Called when a label create or rename
+   * Reads the store's label paths (the workerd harness sets it). Called when a label create or rename
    * arrives, while the Worker waits for it: the independent table then checks the name against what the store
    * planned at that moment, not only its shape (../runtime/helpers.ts checkGoogleCalls).
    */

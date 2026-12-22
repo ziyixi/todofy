@@ -12,6 +12,7 @@ Standard library only.
 from __future__ import annotations
 
 import ast
+import functools
 import json
 import re
 import tomllib
@@ -55,14 +56,15 @@ def builds_name(path: str, text: str) -> bool:
     return any(NAME in (match[2] + match[4]).lower() for match in JS_PIECES.finditer(text))
 
 
-def builders() -> set[str]:
+@functools.cache
+def builders() -> frozenset[str]:
     found = set()
     for path in tracked_files():
         if path.endswith(CODE_SUFFIXES) and not path.startswith("private/"):
             source = REPO / path
             if source.is_file() and builds_name(path, source.read_text(errors="replace")):
                 found.add(path)
-    return found
+    return frozenset(found)
 
 
 class PrivateNameGuards(unittest.TestCase):

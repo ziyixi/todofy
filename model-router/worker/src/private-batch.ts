@@ -169,7 +169,16 @@ export async function createBatch(
   const started = Date.now();
   const monthSuffix = new Date(started).toISOString().slice(0, 7);
   const providerLabel = provider === 'openai' ? 'OpenAI' : 'Anthropic';
-  const record = running({ name: `requests/${id}`, model, app, provider: route.provider, started, batch: true });
+  const features = new Set(entries.map(({ request }) => request.feature));
+  const record = running({
+    name: `requests/${id}`,
+    model,
+    app,
+    provider: route.provider,
+    started,
+    batch: true,
+    feature: features.size === 1 ? (entries[0]?.request.feature ?? '') : '',
+  });
   // Later calls count the reservation from its admission until it is recorded, so two batches cannot both fit the same
   // room. It lapses after the submission and, for one that could not be registered, its cancellation.
   const claim = { provider, until: started + 2 * BATCH_CALL_MS, most: reservation, trace: record.trace };
@@ -358,6 +367,7 @@ function settledBatch({ id, app, row, results, usage, terminalStatus }: SettledB
     batch: true,
     callCount: row.entryCount,
     failedCallCount: failed,
+    feature: row.feature,
   });
 }
 

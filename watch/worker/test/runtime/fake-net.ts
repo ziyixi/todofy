@@ -94,7 +94,7 @@ interface Body {
 
 /**
  * The Node side of the fake network: answers the proxy's requests with `handler`, and hands each body out in slices.
- * `served` counts, per URL, the body bytes of its latest answer handed to the proxy so far (./fake-net.test.ts).
+ * `served` counts, per URL, the body bytes of its latest answer handed to the proxy so far (./etiquette.test.ts).
  */
 export class FakeNet {
   readonly served = new Map<string, number>();

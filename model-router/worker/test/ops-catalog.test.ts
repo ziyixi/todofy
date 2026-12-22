@@ -5,7 +5,7 @@
  * the Alarm steps it, the daily limit, the cleanup's kept copies, pruning and its bounds; the Alarm's manual step
  * (`manualStep`) with a scripted RouterEngine: failed steps and prunes, their spacing and limits, and the hand-off to the
  * daily job; and the error mapping of the Ops entrypoint. Every run it answers is read back strictly with the contract's rules
- * (proto/ops/catalog/v1/op_catalog.proto). test/runtime-ops-catalog.test.ts runs backup_now through the real entrypoint
+ * (proto/ops/catalog/v1/op_catalog.proto). test/runtime/ops-catalog.test.ts runs backup_now through the real entrypoint
  * and RouterEngine's Alarm in workerd; test/backup.test.ts the manual copy and its cleanup.
  */
 import { readFileSync } from 'node:fs';

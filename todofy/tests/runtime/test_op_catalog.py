@@ -9,28 +9,19 @@ tests/unit/test_op_catalog.py. Synthetic mail only.
 
 import time
 import uuid
-from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
 
-import pytest
 from ziyixi_proto.ops.catalog.v1 import op_catalog_pb as pb
 from ziyixi_proto.wire_json import from_wire
 
 from tests import core_constants as op_catalog
 from tests.fakes.model_router_fake import ModelRouterFake, error_reply, text_reply
-from tests.runtime.conftest import pipeline_vars
 from tests.runtime.harness import mail_event, wait_until
-from tests.runtime.ops_support import OpsStack, start_ops_stack
+from tests.runtime.ops_support import OpsStack
+from tests.runtime.owner_support import event_row, seed
 
-SOURCE = "mail-hero-personal"
 OP = op_catalog.RETRY_STUCK_EVENTS
-
-
-@pytest.fixture(scope="module")
-def stack(tmp_path_factory: pytest.TempPathFactory, gemini: ModelRouterFake) -> Iterator[OpsStack]:
-    process = start_ops_stack(tmp_path_factory.mktemp("op-catalog"), pipeline_vars(gemini))
-    yield next(process)
-    process.close()
 
 
 def run_input(run_id: str, **fields: Any) -> dict[str, Any]:
@@ -55,13 +46,9 @@ def op_run(stack: OpsStack, method: str, *args: Any) -> dict[str, Any]:
 def seed_stuck(stack: OpsStack, *, code: str = "summary_failed", age_days: int = 3) -> str:
     """A real mail whose automatic retries stopped after ``code``."""
     event_id, body = mail_event()
+    columns = {"payload": body.decode(), "last_error_code": code, "attempt_count": 12}
     created = int(time.time()) - age_days * 86_400
-    payload = body.decode().replace("'", "''")
-    stack.d1(
-        "INSERT INTO mail_events (source_id, event_id, payload_hash, payload, state, last_error_code, attempt_count,"
-        f" created_at, updated_at) VALUES ('{SOURCE}', '{event_id}', '{'0' * 64}', '{payload}', 'failed_summary',"
-        f" '{code}', 12, {created}, {created})"
-    )
+    seed(stack, "mail_events", [event_row(event_id, "failed_summary", created, **columns)])
     return event_id
 
 
@@ -86,7 +73,7 @@ def attention(stack: OpsStack) -> int:
     return int(answer["ok"]["counters"]["attention_events"])
 
 
-def test_refusals_and_reads_of_what_the_ledger_does_not_hold(stack: OpsStack, fresh_gemini: ModelRouterFake):
+def test_refusals_and_reads_of_what_the_ledger_does_not_hold(stack: OpsStack, gemini: ModelRouterFake):
     # First in the module: no mail is stuck yet.
     nothing = op_run(stack, "runOp", run_input(new_run_id()))
     assert (nothing["state"], nothing["code"], nothing["finished_at"] is not None) == ("refused", "nothing_stuck", True)
@@ -104,16 +91,16 @@ def test_refusals_and_reads_of_what_the_ledger_does_not_hold(stack: OpsStack, fr
         assert stack.ops("runOp", bad) == {"error": "invalid_input", "name": "Error"}
     assert stack.ops("getOpRun", 7) == {"error": "invalid_input", "name": "Error"}
     assert stack.ops("getOpRun", "BAD") == {"error": "invalid_input", "name": "Error"}
-    assert fresh_gemini.calls() == []
+    assert gemini.calls() == []
 
 
-def test_a_run_retries_the_stuck_mail_once_and_accounts_its_cost(stack: OpsStack, fresh_gemini: ModelRouterFake):
+def test_a_run_retries_the_stuck_mail_once_and_accounts_its_cost(stack: OpsStack, gemini: ModelRouterFake):
     assert "op_catalog" in stack.ops("status")["ok"]["capabilities"]
     first, second = seed_stuck(stack, age_days=5), seed_stuck(stack, code="llm_quota", age_days=4)
     review = seed_stuck(stack, code="mail_needs_review")
     before = attention(stack)
-    fresh_gemini.queue_generate(text_reply("合成摘要一", cost=120))
-    fresh_gemini.queue_generate(text_reply("合成摘要二", cost=80))
+    gemini.queue_generate(text_reply("合成摘要一", cost=120))
+    gemini.queue_generate(text_reply("合成摘要二", cost=80))
     run_id = new_run_id()
 
     accepted = op_run(stack, "runOp", run_input(run_id))
@@ -140,7 +127,7 @@ def test_a_run_retries_the_stuck_mail_once_and_accounts_its_cost(stack: OpsStack
             "dropped": 1,
         }
     assert row(stack, review)["version"] == 1
-    assert len(fresh_gemini.calls()) == 2
+    assert len(gemini.calls()) == 2
     assert attention(stack) == before - 2
     # The run ledger answers the same run for its run_id and input; another input is refused.
     assert op_run(stack, "runOp", run_input(run_id)) == done
@@ -149,10 +136,10 @@ def test_a_run_retries_the_stuck_mail_once_and_accounts_its_cost(stack: OpsStack
     assert op_run(stack, "getOpRun", run_id) == done
 
 
-def test_a_failed_attempt_returns_the_event_to_where_it_was(stack: OpsStack, fresh_gemini: ModelRouterFake):
+def test_a_failed_attempt_returns_the_event_to_where_it_was(stack: OpsStack, gemini: ModelRouterFake):
     event_id = seed_stuck(stack)
     for _ in range(2):  # the selected model and its fallback
-        fresh_gemini.queue_generate(error_reply(503))
+        gemini.queue_generate(error_reply(503))
     run_id = new_run_id()
 
     op_run(stack, "runOp", run_input(run_id))
@@ -169,12 +156,11 @@ def test_a_failed_attempt_returns_the_event_to_where_it_was(stack: OpsStack, fre
         "dropped": 0,
     }
     time.sleep(2)  # no automatic retry follows
-    assert row(stack, event_id)["version"] == 3 and len(fresh_gemini.calls()) == 2
+    assert row(stack, event_id)["version"] == 3 and len(gemini.calls()) == 2
 
 
-def test_pause_processing_holds_and_an_until_at_or_before_now_ends_it(stack: OpsStack, fresh_gemini: ModelRouterFake):
+def test_pause_processing_holds_and_an_until_at_or_before_now_ends_it(stack: OpsStack, gemini: ModelRouterFake):
     """pause_processing over the real binding: the hold, its signal, a retry it refuses, and the early end."""
-    from datetime import UTC, datetime
 
     def at(offset_s: int) -> str:
         return datetime.fromtimestamp(int(time.time()) + offset_s, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -200,7 +186,7 @@ def test_pause_processing_holds_and_an_until_at_or_before_now_ends_it(stack: Ops
     assert all(item["code"] != "op_paused" for item in stack.ops("status")["ok"]["signals"])
     assert op_run(stack, "getOpRun", run_id) == held, "the earlier run keeps the end it set"
     # Processing goes on: the stuck mail's run is accepted and completes.
-    fresh_gemini.queue_generate(text_reply("合成摘要", cost=5))
+    gemini.queue_generate(text_reply("合成摘要", cost=5))
     retry = new_run_id()
     op_run(stack, "runOp", run_input(retry))
     assert wait_run(stack, retry)["state"] == "succeeded"

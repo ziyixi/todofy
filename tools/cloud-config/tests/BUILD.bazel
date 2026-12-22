@@ -10,9 +10,13 @@ unittest_test(
     name = "test_cloud_config",
     srcs = ["test_cloud_config.py"],
     data = [
-        "//tools:repository_test_data",
+        "//config:files",
+        "//dashboard/worker/src:catalog_inputs",
+        "//infra:config",
+        "//tools:app_configs",
         "//tools/cloud-config:python_sources",
         "//tools/cloud-config/secrets:all_workers",
+        "//website/content:site.config.ts",
     ],
     env = {"BAZEL_COPY_WORKSPACE": "1"},
     imports = [
@@ -34,16 +38,8 @@ js_library(
         "deploy-vars-cases.mjs",
         "wrangler-config-cases.mjs",
     ],
-    # Only the deploy tests of the apps that share these cases.
-    visibility = [
-        "//dashboard/deploy:__pkg__",
-        "//fleet/deploy:__pkg__",
-        "//links/deploy:__pkg__",
-        "//mailsort/deploy:__pkg__",
-        "//newsletter-console/deploy:__pkg__",
-        "//recall/deploy:__pkg__",
-        "//watch/deploy:__pkg__",
-    ],
+    # `worker_deploy` gives them to every app's deploy tests.
+    visibility = ["//:__subpackages__"],
 )
 
 tsx.tsx_test(
@@ -83,11 +79,24 @@ tsx.tsx_test(
     ],
 )
 
+tsx.tsx_test(
+    name = "trace-export_test",
+    args = [
+        "--test",
+        "tools/cloud-config/tests/trace-export.test.mjs",
+    ],
+    data = [
+        "trace-export.test.mjs",
+        "//tools/cloud-config:trace-export",
+    ],
+)
+
 test_suite(
     name = "check",
     tests = [
         ":lint",
         ":test_cloud_config",
+        ":trace-export_test",
         ":worker-deploy_test",
         ":worker-secrets_test",
     ],
