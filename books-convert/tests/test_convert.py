@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 
 from books_convert.book import Converted, convert
-from books_convert.files import author_of, files
+from books_convert.files import author_of, files, title_of
+from books_convert.model import Block
 from books_convert.styles import strip
 from tests import books
 
@@ -88,6 +89,20 @@ class Facts(unittest.TestCase):
         ):
             book.author = said
             self.assertEqual(author_of(book), author, said)
+
+    def test_a_chapter_is_not_the_book(self) -> None:
+        book = Converted.__new__(Converted)
+        for heads, title in (
+            (["Chapter 1 The Lamp"], ""),
+            (["Contents", "1 Boats", "The Keeper's Book"], "The Keeper's Book"),
+            (["第一章 灯", "目录"], ""),
+            (["红楼梦", "第一回 甄士隐梦幻识通灵"], "红楼梦"),
+            (["1984", "Part One"], "1984"),
+            (["2001: A Space Odyssey"], "2001: A Space Odyssey"),
+        ):
+            book.title = "main.tex"
+            book.blocks = [Block("h", 1, 0, html=head, size=20 - at) for at, head in enumerate(heads)]
+            self.assertEqual(title_of(book), title, heads)
 
 
 if __name__ == "__main__":

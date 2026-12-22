@@ -36,6 +36,13 @@ _NO_TITLE = re.compile(
     r"^(untitled|microsoft word|document\d*|无标题|main|book|slide 1)\b|\.(docx?|pdf|tex|dvi|indd|qxd)$|^\W*$",
     re.IGNORECASE,
 )
+# Headings that open a part of a book, not the book.
+_INNER = re.compile(
+    r"^((chapter|part|section|appendix|lecture|unit)\s+(\d+|[a-z]|[ivxlc]+|one|two|three|four|five|six|seven)\b|"
+    r"\d{1,2}(\.\d+)*\.?\s+\S|[ivxlc]+\.\s|第.{1,6}[章节節回卷部篇讲講课課]|"
+    r"((table of )?contents|preface|foreword|introduction|abstract|目\s*[录錄次]|前\s*言|序\s*言?)$)",
+    re.IGNORECASE,
+)
 _NO_AUTHOR = re.compile(r"^(user|admin(istrator)?|owner|author|unknown|root|作者|佚名)$|^\S*[:@\\]\S*$", re.IGNORECASE)
 
 
@@ -103,11 +110,15 @@ def author_of(book: Converted) -> str:
 
 
 def title_of(book: Converted) -> str:
-    """The file's own title, or else the largest heading of its first pages; empty when neither says one."""
+    """The file's own title, or else the largest heading of its first pages that is not a chapter's.
+
+    Empty when neither says one: the shelf then keeps the name of the file.
+    """
     if book.title and not _NO_TITLE.search(book.title):
         return book.title[:200]
-    first = [b for b in book.blocks if b.kind == "h" and b.page <= 3]
-    return strip(max(first, key=lambda b: b.size).html)[:200] if first else ""
+    heads = [(b.size, strip(b.html).strip()) for b in book.blocks if b.kind == "h" and b.page <= 3]
+    first = [(size, text) for size, text in heads if text and not _INNER.search(text)]
+    return max(first, key=lambda head: head[0])[1][:200] if first else ""
 
 
 def manifest(book: Converted, pages: int, cover: tuple[int, int]) -> dict[str, object]:
