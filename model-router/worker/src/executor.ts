@@ -1,8 +1,8 @@
 /** Private VPS heartbeats stay within Router; every public call returns final JSON. */
-import { createHttpClient } from '@ziyixi/proto/http-client';
+import { createHttpClient, RpcStatusError } from '@ziyixi/proto/http-client';
 import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import type { Env } from './types.ts';
-import { unavailable, precondition } from './errors.ts';
+import { Code, precondition, RpcError, unavailable } from './errors.ts';
 
 export async function finalResponse(response: Response): Promise<Response> {
   if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream')) return response;
@@ -43,6 +43,16 @@ export async function finalResponse(response: Response): Promise<Response> {
   }
 }
 
+/**
+ * An edge's own error page (no gateway behind the tunnel, as while it is released) is not the executor's answer: the
+ * dependency is away, which callers may retry. The executor itself answers a Status, passed on as it is.
+ */
+function reached(response: Response): Response {
+  if (response.status >= 500 && !response.headers.get('content-type')?.includes('json'))
+    unavailable('MODEL_EXECUTOR_UNAVAILABLE', 'The model executor could not be reached.');
+  return response;
+}
+
 export function executorClient(env: Env, signal?: AbortSignal, fetcher: typeof fetch = fetch) {
   const origin = env.CODEX_EXECUTOR_ORIGIN;
   if (!origin || !env.CODEX_ACCESS_CLIENT_ID || !env.CODEX_ACCESS_CLIENT_SECRET)
@@ -62,6 +72,21 @@ export function executorClient(env: Env, signal?: AbortSignal, fetcher: typeof f
       },
       ...(call.body === undefined ? {} : { body: call.body }),
     }).catch(() => unavailable('MODEL_EXECUTOR_UNAVAILABLE', 'The model executor could not be reached.'));
-    return finalResponse(response);
+    return finalResponse(reached(response));
   });
+}
+
+/** A context call's answer, or the executor's own refusal under its code and reason instead of an internal error. */
+export async function relayed<T>(call: Promise<T>): Promise<T> {
+  try {
+    return await call;
+  } catch (error) {
+    if (!(error instanceof RpcStatusError)) throw error;
+    const { status, reason } = error.status;
+    throw new RpcError(
+      Code[status ?? 'UNAVAILABLE'],
+      reason || 'MODEL_EXECUTOR_REFUSED',
+      'The model executor refused the call.',
+    );
+  }
 }

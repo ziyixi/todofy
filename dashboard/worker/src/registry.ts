@@ -239,7 +239,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'MAILSORT', guard: false },
     tile_metric: { kind: 'counter', name: 'pending' },
-    app_only_signals: ['backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing', 'restore_drill_failed', 'restore_drill_stale'],
+    app_only_signals: ['backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing', 'restore_drill_failed', 'restore_drill_stale', 'gmail_auth_failed', 'gmail_not_configured', 'sync_stale', 'prompt_changed', 'claude_not_configured', 'claude_auth', 'claude_unavailable', 'claude_spend_limit', 'codex_not_configured', 'codex_auth', 'codex_unavailable', 'codex_quota'],
     order: 9,
   },
   {
@@ -253,7 +253,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'RECALL', guard: false },
     tile_metric: null,
-    app_only_signals: ['device_stale', 'restore_drill_failed', 'restore_drill_stale'],
+    app_only_signals: ['no_device', 'device_stale', 'archive_not_connected', 'archive_behind', 'no_captures', 'items_rejected', 'storage_high', 'upload_over_budget', 'reads_over_budget', 'restore_drill_failed', 'restore_drill_stale'],
     order: 10,
   },
   {
@@ -281,7 +281,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'PERSONAL_MCP', guard: true },
     tile_metric: { kind: 'counter', name: 'active_subscriptions' },
-    app_only_signals: ['backup_stale', 'backup_failed', 'backup_verify_failed', 'maintenance_mode', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing', 'restore_drill_failed', 'restore_drill_stale'],
+    app_only_signals: ['backup_stale', 'backup_failed', 'backup_verify_failed', 'maintenance_mode', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing', 'restore_drill_failed', 'restore_drill_stale', 'delivery_failed', 'source_unavailable', 'subscription_rejected'],
     order: 4,
   },
   {

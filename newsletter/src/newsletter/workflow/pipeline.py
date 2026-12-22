@@ -79,6 +79,7 @@ def freeze_workflow(
         ):
             raise ValueError("Invalid editorial policy")
         policy[name] = path.read_text(encoding="utf-8")
+    models = content_config.run_models(settings, configuration)
     editions = [
         {
             "issue_date": e["issue_date"],
@@ -116,9 +117,9 @@ def freeze_workflow(
             ),
             "started_at": datetime.datetime.now(datetime.UTC).isoformat(),
             "timeout_seconds": settings.workflow_timeout_seconds,
-            "model": settings.model,
-            "writing_model": settings.writing_model,
-            **({"efforts": dict(settings.efforts)} if settings.efforts else {}),
+            "model": models.model,
+            "writing_model": models.writing_model,
+            **({"efforts": dict(models.efforts)} if models.efforts else {}),
             **(
                 {
                     "batch": True,

@@ -93,6 +93,28 @@ def test_identical_digest_does_not_reinstall(
     install.assert_not_called()
 
 
+def test_an_active_commit_is_not_downloaded_again(
+    seeded: config_sync.ConfigSync,
+):
+    requests: list[httpx.Request] = []
+    seeded.source = source_for(bundle(), requests)
+    seeded.once()
+    requests.clear()
+    report = seeded.once()
+    assert report["error"] is None
+    assert report["active_revision"] == SHA
+    assert [request.url.path.rsplit("/", 1)[1] for request in requests] == [
+        "published"
+    ]
+    # Another active release (a pin that was lifted) is replaced again.
+    content_config.install_snapshot(
+        seeded.root, content_config.packaged_snapshot()
+    )
+    requests.clear()
+    assert seeded.once()["active_revision"] == SHA
+    assert len(requests) == 2
+
+
 @pytest.mark.parametrize(
     "status,code",
     [

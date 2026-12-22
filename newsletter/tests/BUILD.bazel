@@ -151,6 +151,28 @@ pytest_test(
 )
 
 pytest_test(
+    name = "test_config_values",
+    srcs = ["test_config_values.py"],
+    config = _TEST_CONFIG,
+    data = _TEST_DATA + [
+        "//newsletter:content_configuration_sources",
+        "//packages/model-router-client/src:caller-models.json",
+    ],
+    env = _TEST_ENV,
+    imports = _TEST_IMPORTS,
+    plugins = ["pytest_asyncio.plugin"],
+    deps = [
+        ":package",
+        "//newsletter/src/newsletter:content_config",
+        "//newsletter/src/newsletter:settings",
+        "//newsletter/tests/support:editor",
+        "//newsletter/tests/support:story_editor",
+        "//newsletter/tests/support:story_pipeline",
+        "@python_deps//pytest_asyncio",
+    ],
+)
+
+pytest_test(
     name = "test_configured_story_pipeline",
     srcs = ["test_configured_story_pipeline.py"],
     config = _TEST_CONFIG,
@@ -830,6 +852,7 @@ pytest_test(
         "//newsletter/src/newsletter:package",
         "//newsletter/src/newsletter:settings",
         "//newsletter/src/newsletter:worker",
+        "//newsletter/src/newsletter/collection:repository",
         "//newsletter/tests/support:editor",
         "//newsletter/tests/support:notion_content",
         "//newsletter/tests/support:story_editor",
@@ -980,6 +1003,7 @@ pytest_test(
     plugins = ["pytest_asyncio.plugin"],
     deps = [
         ":package",
+        "//newsletter/src/newsletter:content_config",
         "//newsletter/src/newsletter:drain",
         "//newsletter/src/newsletter:editor",
         "//newsletter/src/newsletter:errors",
@@ -1288,6 +1312,7 @@ pytest_test(
         "//newsletter/src/newsletter:contracts",
         "//newsletter/src/newsletter:drain",
         "//newsletter/src/newsletter:editor",
+        "//newsletter/src/newsletter:errors",
         "//newsletter/src/newsletter:package",
         "//newsletter/src/newsletter:settings",
         "//newsletter/src/newsletter/collection:instructions",
@@ -1300,6 +1325,7 @@ pytest_test(
         "//newsletter/src/newsletter/workflow:nodes",
         "//newsletter/src/newsletter/workflow:pipeline",
         "//newsletter/src/newsletter/workflow:publication",
+        "//newsletter/src/newsletter/workflow:repository",
         "//newsletter/src/newsletter/workflow:researcher",
         "//newsletter/src/newsletter/workflow:sources",
         "//newsletter/src/newsletter/workflow:state",
@@ -1920,6 +1946,7 @@ test_suite(
         ":test_charts",
         ":test_collection",
         ":test_config_sync",
+        ":test_config_values",
         ":test_configured_story_pipeline",
         ":test_console_access",
         ":test_console_contract",

@@ -468,8 +468,8 @@ _BATCH_LIFETIME_MARGIN = 300
 _BATCH_PATIENCE_LIMIT = _BATCH_LIFETIME_LIMIT - _BATCH_LIFETIME_MARGIN
 # Failed batch checks in a row after which the job reruns streamed.
 _BATCH_CHECK_FAILURES = 3
-# A failed batch check that ends the job: the caller itself was refused.
-_REFUSED_CHECKS = frozenset(
+# A failed batch check or opening that ends the job: the caller was refused.
+_REFUSED = frozenset(
     {
         "UNAUTHENTICATED",
         "PERMISSION_DENIED",
@@ -483,6 +483,10 @@ class _BatchTooSlowError(Exception):
     """A batch turn was still queued or running when its patience ran out."""
 
 
+class _NotOpenedError(Exception):
+    """The model service was away before the context's first turn."""
+
+
 class ModelEditor:
     """Research through one finite remote model context per execution.
 
@@ -494,6 +498,10 @@ class ModelEditor:
     checks in a row closes that context and the whole execution runs again in
     an ordinary streamed context, so a slow queue or a lost check costs time,
     never the edition, and never holds a release.
+
+    A context the model service could not open (its gateway or the Router is
+    being replaced) has run no turn, so a new one is tried every
+    ``open_retry_seconds`` for up to ``open_patience_seconds``.
     """
 
     def __init__(
@@ -508,6 +516,8 @@ class ModelEditor:
         batch_patience_seconds: float = 2700,
         batch_until: float | None = None,
         poll_seconds: float = 20,
+        open_patience_seconds: float = 150,
+        open_retry_seconds: float = 10,
     ) -> None:
         if (
             not model.strip()
@@ -518,6 +528,8 @@ class ModelEditor:
             or timeout_seconds <= 0
             or not 0 < batch_patience_seconds <= _BATCH_PATIENCE_LIMIT
             or poll_seconds <= 0
+            or open_patience_seconds < 0
+            or open_retry_seconds <= 0
         ):
             raise errors.EditorError("configuration")
         self.client = client
@@ -533,6 +545,8 @@ class ModelEditor:
         self.batch_patience_seconds = batch_patience_seconds
         self.batch_until = batch_until
         self.poll_seconds = poll_seconds
+        self.open_patience_seconds = open_patience_seconds
+        self.open_retry_seconds = open_retry_seconds
 
     def _batch_patience(self) -> float:
         """Seconds a new batch context may wait, or 0 when none should start."""
@@ -619,6 +633,47 @@ class ModelEditor:
         effort: str = "",
         batch_patience: float = 0,
     ) -> tuple[str, set[str], bool]:
+        """One context's turns, waiting out a model service that is away."""
+        loop = asyncio.get_running_loop()
+        give_up = loop.time() + self.open_patience_seconds
+        while True:
+            try:
+                return await self._converse(
+                    prompt,
+                    schema,
+                    instructions,
+                    usage,
+                    approval_sources,
+                    model=model,
+                    effort=effort,
+                    batch_patience=batch_patience,
+                )
+            except _NotOpenedError:
+                if loop.time() + self.open_retry_seconds > give_up:
+                    raise errors.EditorError("unavailable") from None
+            await asyncio.sleep(self.open_retry_seconds)
+
+    async def _open(self, request: models.CreateConversationRequest) -> None:
+        """Open a context; a refusal of the caller itself stays an error."""
+        try:
+            await self.client.create_conversation(request)
+        except models.ModelRouterError as error:
+            if error.code in _REFUSED:
+                raise
+            raise _NotOpenedError from None
+
+    async def _converse(
+        self,
+        prompt: str,
+        schema: types.Payload,
+        instructions: str,
+        usage: newsletter_usage.ModelUsage,
+        approval_sources: ApprovalSources | None = None,
+        *,
+        model: str,
+        effort: str = "",
+        batch_patience: float = 0,
+    ) -> tuple[str, set[str], bool]:
         name = f"conversations/{uuid.uuid4()}"
         drain.register_model_context(name)
         if batch_patience:
@@ -630,7 +685,7 @@ class ModelEditor:
             lifetime_ms = min(840000, max(1, int(lifetime * 1000)))
         try:
             async with asyncio.timeout(lifetime):
-                await self.client.create_conversation(
+                await self._open(
                     models.CreateConversationRequest(
                         name=name,
                         model=model,
@@ -768,7 +823,7 @@ class ModelEditor:
                 # A lost check (a slow answer, a restart) leaves the turn
                 # running: the next check reads it again. Checks that keep
                 # failing rerun the job streamed instead of losing it.
-                if error.code in _REFUSED_CHECKS:
+                if error.code in _REFUSED:
                     raise
                 failed_checks += 1
                 if failed_checks >= _BATCH_CHECK_FAILURES:
