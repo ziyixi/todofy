@@ -266,64 +266,41 @@ class Context(unittest.TestCase):
         ):
             self.assertIsNotNone(reconcile_policy.context_problem({**self.env(), key: value}))
 
-    def test_workflow_run_requires_original_ci_green_same_repo_and_sha(self):
-        with tempfile.TemporaryDirectory() as directory:
-            event = Path(directory) / "event.json"
-            run = {
-                "name": "CI and deploy",
-                "conclusion": "success",
-                "head_branch": "main",
-                "head_sha": "a" * 40,
-                "head_repository": {"full_name": "owner/cloud"},
-            }
-            env = {
-                **self.env(),
-                "GITHUB_EVENT_NAME": "workflow_run",
-                "GITHUB_EVENT_PATH": str(event),
-                "GITHUB_SHA": "a" * 40,
-                "GITHUB_REPOSITORY": "owner/cloud",
-            }
-            event.write_text(json.dumps({"workflow_run": run}))
-            self.assertIsNone(reconcile_policy.context_problem(env))
-            for key, value in (
-                ("name", "CI"),
-                ("conclusion", "failure"),
-                ("head_sha", "b" * 40),
-                ("head_repository", {"full_name": "fork/cloud"}),
-            ):
-                event.write_text(json.dumps({"workflow_run": {**run, key: value}}))
-                self.assertEqual(reconcile_policy.context_problem(env), "RECONCILE_SOURCE_UNVERIFIED")
-
-    def test_workflow_run_accepts_a_green_private_lane_run_on_the_same_main_commit(self):
-        with tempfile.TemporaryDirectory() as directory:
-            event = Path(directory) / "event.json"
-            run = {
-                "name": "Private lane",
-                "conclusion": "success",
-                "head_branch": "main",
-                "head_sha": "a" * 40,
-                "head_repository": {"full_name": "owner/cloud"},
-            }
-            env = {
-                **self.env(),
-                "GITHUB_EVENT_NAME": "workflow_run",
-                "GITHUB_EVENT_PATH": str(event),
-                "GITHUB_SHA": "c" * 40,
-                "INFRA_RECONCILE_SOURCE_SHA": "a" * 40,
-                "GITHUB_REPOSITORY": "owner/cloud",
-            }
-            event.write_text(json.dumps({"workflow_run": run}))
-            self.assertIsNone(reconcile_policy.context_problem(env))
-            for key, value in (
-                ("name", "Private lane shadow"),
-                ("conclusion", "failure"),
-                ("conclusion", "cancelled"),
-                ("head_branch", "other"),
-                ("head_sha", "b" * 40),
-                ("head_repository", {"full_name": "fork/cloud"}),
-            ):
-                event.write_text(json.dumps({"workflow_run": {**run, key: value}}))
-                self.assertEqual(reconcile_policy.context_problem(env), "RECONCILE_SOURCE_UNVERIFIED")
+    def test_workflow_run_requires_a_green_run_of_this_repository_and_sha(self):
+        """CI's run must be at this commit, a private lane run at the commit the workflow chose."""
+        for name, sha, other_name in (
+            ("CI and deploy", {"GITHUB_SHA": "a" * 40}, "CI"),
+            ("Private lane", {"GITHUB_SHA": "c" * 40, "INFRA_RECONCILE_SOURCE_SHA": "a" * 40}, "Private lane shadow"),
+        ):
+            with tempfile.TemporaryDirectory() as directory:
+                event = Path(directory) / "event.json"
+                run = {
+                    "name": name,
+                    "conclusion": "success",
+                    "head_branch": "main",
+                    "head_sha": "a" * 40,
+                    "head_repository": {"full_name": "owner/cloud"},
+                }
+                env = {
+                    **self.env(),
+                    **sha,
+                    "GITHUB_EVENT_NAME": "workflow_run",
+                    "GITHUB_EVENT_PATH": str(event),
+                    "GITHUB_REPOSITORY": "owner/cloud",
+                }
+                event.write_text(json.dumps({"workflow_run": run}))
+                self.assertIsNone(reconcile_policy.context_problem(env))
+                for key, value in (
+                    ("name", other_name),
+                    ("conclusion", "failure"),
+                    ("conclusion", "cancelled"),
+                    ("head_branch", "other"),
+                    ("head_sha", "b" * 40),
+                    ("head_repository", {"full_name": "fork/cloud"}),
+                ):
+                    with self.subTest(workflow=name, field=key, value=value):
+                        event.write_text(json.dumps({"workflow_run": {**run, key: value}}))
+                        self.assertEqual(reconcile_policy.context_problem(env), "RECONCILE_SOURCE_UNVERIFIED")
 
 
 if __name__ == "__main__":
