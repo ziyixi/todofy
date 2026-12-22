@@ -25,6 +25,7 @@ Area: mailsort, packages, tools
   batch sizes, spam). 358 synthetic answers and failures were handled alike.
 - One label differs: an outage reason that arrives with a contradicting code is now shown as unavailable, not as a bad
   request. Both versions wait and charge no mail.
+  When that code was 9, saving the settings used to end the wait at once; now the ordinary backoff ends it.
 - `//mailsort:check`, `//packages/ai-kit:check`, `//tools/ai:check` and `//.github/scripts/...` pass locally.
 
 ## After release
