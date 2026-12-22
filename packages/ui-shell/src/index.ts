@@ -18,4 +18,4 @@ export {
   type SuitePage,
   type SuiteTab,
 } from './suite.ts';
-export { mountSuiteBar, type SuiteBar, type SuiteBarOptions } from './suite-bar.ts';
+export { mountSuiteBar, showCurrent, type SuiteBar, type SuiteBarOptions } from './suite-bar.ts';
