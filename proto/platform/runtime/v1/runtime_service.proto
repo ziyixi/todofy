@@ -6,7 +6,6 @@ import "common/wire/v1/wire.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
-import "google/api/field_info.proto";
 import "google/api/resource.proto";
 import "platform/runtime/v1/runtime.proto";
 
