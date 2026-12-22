@@ -18,6 +18,7 @@ import { BackupRestore_State, BackupStatus_State } from '@ziyixi/proto/common/ba
 import { Watch_Fetcher, Watch_NotifyPolicy } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import type { Manifest } from '../../src/backup.ts';
 import { RESTORE_SEQUENCE_GAP } from '../../src/restore.ts';
+import { loadBucket, saveBucket, wranglerThroughFiles } from '../../../../tools/worker-test/wrangler-files.mts';
 import { page } from '../fake-sites.ts';
 import {
   DAY,
@@ -37,7 +38,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const TOOL = join(HERE, '../../../tools/backup-restore.ts');
 const WRANGLER = process.env.BAZEL_WRANGLER
   ? resolve(process.env.TEST_SRCDIR ?? '', process.env.TEST_WORKSPACE ?? '', process.env.BAZEL_WRANGLER)
-  : undefined;
+  : join(HERE, '../../node_modules/.bin/wrangler');
+const BUCKET = 'watch-backups';
 /** 2026-10-02T11:23:00Z: the daily slot after a day of checks. */
 const SLOT = T0 + DAY + 11 * HOUR + 23 * MINUTE;
 const SHOP = 'https://shop.example.com/kettle';
@@ -73,15 +75,16 @@ async function backupJobOpen(h: Harness): Promise<boolean> {
   return row !== undefined && (JSON.parse(row.value) as { job: unknown }).job !== null;
 }
 
+/** The owner's tool; the bucket's parts go through files beside the real wrangler (tools/worker-test/wrangler-files.mts). */
 const tool = (...args: string[]) =>
   spawnSync(
     process.execPath,
     [
       TOOL,
       ...args,
-      ...(WRANGLER && process.env.BAZEL_WRANGLER && ['download', 'upload', 'verify'].includes(args[0] ?? '')
-        ? ['--wrangler', WRANGLER]
-        : []),
+      ...(args[0] === 'verify'
+        ? []
+        : ['--wrangler', wranglerThroughFiles(join(work, `${args[0] ?? ''}-files`), WRANGLER)]),
     ],
     { encoding: 'utf8' },
   );
@@ -174,6 +177,7 @@ async function backUpADayOfStore() {
 /** The owner's machine restores the newest backup into a new namespace, whose next alarm backs it up again. */
 async function restoreIntoNewNamespace() {
   // The owner's machine: download the newest backup, check it, upload it into a new namespace's bucket.
+  await saveBucket(await a.mf.getR2Bucket('BACKUPS'), join(work, 'download-files'), BUCKET);
   const downloaded = tool('download', '--out', join(work, 'restore'), '--local', '--persist-to', a.persistTo);
   expect(downloaded.status, downloaded.stderr).toBe(0);
   expect(downloaded.stdout).toContain('backup backups/2026-10-02T112300Z/\n');
@@ -182,16 +186,7 @@ async function restoreIntoNewNamespace() {
   const verified = tool('verify', '--in', join(work, 'restore'));
   expect(verified.status, verified.stderr).toBe(0);
   const target = join(work, 'new-namespace');
-  const uploaded = tool(
-    'upload',
-    '--in',
-    join(work, 'restore'),
-    '--bucket',
-    'watch-backups',
-    '--local',
-    '--persist-to',
-    target,
-  );
+  const uploaded = tool('upload', '--in', join(work, 'restore'), '--bucket', BUCKET, '--local', '--persist-to', target);
   expect(uploaded.status, uploaded.stderr).toBe(0);
   const restoreTarget = await startHarness({
     evidence: true,
@@ -201,6 +196,7 @@ async function restoreIntoNewNamespace() {
     persistTo: target,
   });
   b = restoreTarget;
+  await loadBucket(await b.mf.getR2Bucket('BACKUPS'), join(work, 'upload-files'), BUCKET);
   b.sites.html(SHOP, shop(2));
   b.sites.html(ALERT, alert(2));
   b.browser.pages.set(SPA, spa);
