@@ -21,6 +21,8 @@ look of Tasks stays as it is.
 - Sort order is remembered per list; rows leave out the project or "Today" their page already says; Completed tasks show
   when they were done; the date field names more of what it accepts; the filter editor shows examples and a count; Goals
   and Plan have different icons on the web; phone drag handles are whole.
+- The Plan keyboard browser test failed now and then: dnd-kit ignores a key pressed before the last drag step is done. It
+  now waits for the lifted card to reach its place, and for the drag's mark to go (`planning-journeys.spec.ts`).
 - Shared cases: `tasks/parity/fixtures/list-rows.json`. Behaviour: `tasks/docs/design.md`.
 
 ## After release
