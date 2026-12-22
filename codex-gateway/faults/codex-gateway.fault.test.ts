@@ -128,7 +128,7 @@ serviceTest('a Codex that hangs costs its caller the time it asked for, and is g
   expect((await generate(service, 1500)).error).toMatchObject({ reason: 'MODEL_TIMEOUT' });
   expect(performance.now() - at).toBeLessThan(12_000);
   // The process that waited for the model has ended with the call.
-  expect(turn.calls[0]?.abandonedAfterMs).toBeDefined();
+  await turn.abandoned();
   onCall(turn).willByDefault(said(answered('fine')));
   expect(await generate(service)).toMatchObject({ output: 'fine' });
 });
