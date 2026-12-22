@@ -300,7 +300,12 @@ catch_up = "latest"            # latest: only the newest slot runs; each: every 
 timeout_minutes = 30           # ends one run
 give_up_hours = 12             # after this a slot is not tried again
 exclusive = "example-store"    # optional: the application's jobs that name the same thing never overlap
+once_per = "day"               # optional: the slot is the local day, whatever its time is moved to in between
 ```
+
+The work of a day has one time, and its CronJob looks every hour from then until it is given up, before midnight, in the
+job's own time zone. The Go package has no such slot yet, so only a job with
+[a program of its own](service-kit.md#releasing-to-the-vps) declares it: the Newsletter, which keeps its days itself.
 
 ## Platform capabilities
 

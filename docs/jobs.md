@@ -86,7 +86,8 @@ Four rules follow from how these fail today:
   scheduled time, so moving the daily mail from 06:00 to 07:00 after it went out would owe it again. Such a job declares
   `once_per = "day"` (or `"week"`, in its time zone), and its slot is that day.
 
-`Wait` and `once_per` are written when the first job needs them: the private applications' jobs and the daily mail.
+The daily mail declares `once_per = "day"`: its CronJob comes from that, and the engine, which already keeps one edition
+for each day, records the slot. The Go framework gets it, and `Wait`, with the first job there that needs them.
 
 A schedule that the owner changes in an application's own settings stays there; the declaration then says that it does,
 and the look reads it.
@@ -157,8 +158,8 @@ for its own sake. A job has moved when its own retries, locks and catch-up are d
 2. Every other scheduled job is declared where it is, without moving: its code takes the time from the declaration, and
    the catalog finds a clock trigger that no declaration names. That makes the page on Home complete.
 3. The other VPS backups and copies, and the private applications' jobs, in Go as they are ported, with `Wait`.
-4. The daily mail keeps its own engine, which already resumes; it only gives its slots (`once_per = "day"`) and its
-   record to the framework.
+4. The daily mail keeps its own engine, which already resumes. Its slots are declared (`once_per = "day"`) and its
+   CronJob is made from that; its record goes to the framework with Home's page of all jobs.
 5. Workers: the next job that has to be changed anyway becomes the first Workflow.
 6. Afterwards: a job may declare that releases wait for it; the framework then registers that in the platform's one
    register of such holds, and lets go by itself at the job's limit.

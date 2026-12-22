@@ -97,7 +97,12 @@ Python services keep their own code. They declare how they run and what they cal
 them, since a test only starts a program and speaks to it. A Worker's requests to a `mockHost` come to the mock by
 themselves; a program is told where it is in `SERVICE_HOSTS`, and a small start-up file of the tests puts it in place.
 [The Codex gateway's](../codex-gateway/faults/gateway.py) also puts a stand-in in the place of Codex, a program the
-gateway runs, so that a test can let it hang, die or refuse.
+gateway runs, so that a test can let it hang, die or refuse; [the Newsletter's](../newsletter/faults/engine.py) starts
+the engine, its administration commands and the daily job, which reaches the engine by its name in the cluster.
+
+A Python service has no build files of its own for its image either: `python_image`
+([`tools/bazel/images`](../tools/bazel/images/python_image.bzl)) makes it from the program, its entry point and what is
+special about it, such as fonts. Every image has the same base, user, layers, health check and `build-info.json`.
 
 ## Calling another service
 
@@ -113,7 +118,11 @@ deadline_ms = 120000                         # all attempts and the waits betwee
 attempts = 1
 ```
 
-The code gives the same limits to `outbound` ([worker-kit](../packages/worker-kit/README.md)) or gets them with
+An application of ours without a proto service at that address, as Todofy's older machine routes are, takes `host`, its
+name under the domain, in the place of `service`. A Python program states its own limits, and a test of its own holds
+them to the section ([the Newsletter's](../newsletter/tests/test_dependencies_declared.py)).
+
+A Worker's or Go program's code gives the same limits to `outbound` ([worker-kit](../packages/worker-kit/README.md)) or gets them with
 `declared.<Name>.Open(key)` in Go. Both follow the same rules: only a GET, a HEAD and what the caller says may run twice
 is asked again, after 429, 5xx or no answer; the wait doubles from 100 ms or is what `Retry-After` asks for; nothing
 outlives the deadline or the caller's own request. A binding that takes no signal (D1, R2, another Worker's entrypoint)
@@ -242,6 +251,27 @@ env = { NOTES_MODE = "daily" }
 after = ["fleet"]                            # releases that go out first
 secrets = { NOTES_KEY = "notes-settings" }   # the Kubernetes Secret with it; "notes-settings?" where it may be missing
 ```
+
+A service of more than one program says more ([the Newsletter's](../newsletter/app.toml) uses all of it):
+
+```toml
+[deployment]
+command = ["notes"]                          # another program than the image's own entry point
+stop = ["notes", "drain", "--timeout", "600"]  # runs in the container before the stop signal, inside stop_seconds
+start_seconds = 300                          # how long /healthz may take to answer for the first time
+secrets_from = ["notes-settings"]            # every value of a Kubernetes Secret
+data = { NOTES_DATA_DIR = "notes-data:/data", NOTES_RULES_DIR = "notes-rules:/rules:ro" }  # one of several volumes
+
+[deployment.programs.rules-sync]             # runs all the time beside the service, from the same image
+command = ["python", "-m", "notes.rules_sync"]
+cpu = ["20m", "250m"]
+memory = ["64Mi", "256Mi"]
+data = { NOTES_RULES_DIR = "notes-rules:/rules" }
+```
+
+A program takes `command`, `args`, `before`, `cpu`, `memory`, `data`, `env`, `secrets` and `secrets_from`, and has
+nothing of the service's that it does not name. One called as a job (`daily` for the job `notes-daily`) is what that job
+runs, once at each look; without one a job is the service's own `job` command with its data and settings.
 
 `python3 tools/service-catalog/catalog.py` writes `platform/k3s/<app>/` and `platform/flux/releases/<app>.yaml` from it:
 the Deployment, its Service, a CronJob for each `[[jobs]]`, the address of each service in `[[dependencies]]`, the probes,

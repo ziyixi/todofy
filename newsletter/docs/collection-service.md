@@ -77,8 +77,9 @@ Content-Type: application/json
 - 同一个 SQLite 数据目录只能由一个服务进程占用。不要启动多个 Uvicorn worker，也不要把真实数据放在云同步目录。
 - SQLite 是运行、内容和发送记录的权威来源；Notion 是在后台写入的异步副本（材料与简报），在 Notion 中的修改不会回写。Notion 暂时不可用不会阻塞新流程的邮件投递，旧刊期仍遵循其保存时的规则。
 - 启动前检查本地存储、依赖、proto、模板和中文绘图资源；真实模式还检查 Router 模型目录及已启用的 Notion、Todofy 连接。
-- 本地运行条件或授权配置错误会使启动失败。Notion、Todofy 的临时网络故障可以降级运行并记录诊断，详情见 [接入指南](live-acceptance.md)。
+- 本地运行条件或授权配置错误会使启动失败。Router、Notion、Todofy 暂时连不上可以照常启动并记录诊断：Router 不在时，
+  已经做好的刊期仍能寄出，要用模型的步骤到时再失败、按原规则重试。详情见 [接入指南](live-acceptance.md)。
 
 健康检查通过只说明服务可以接收任务，不证明后续模型额度充足、来源可读或邮件一定送达。需要实际调用模型检查输出格式时，使用另行授权的 [供应商兼容检查](provider-acceptance.md)，不把它当作普通启动步骤。
 
-当前 k3s 配置只提供集群内的 `http://newsletter:8080`，专用 daemon Tunnel 暴露部署和运行状态 API，数据面 K3s Tunnel 只暴露控制台只读路径 `/api/newsletter/v1/`（见[控制台](console.md)），都不代理采编接口；GitHub Actions 也没有采编或发信入口。配置中的定时路径是集群内 `newsletter-daily` CronJob；发布验证完成前保持暂停。
+当前 k3s 配置只提供集群内的 `http://newsletter:8080`，专用 daemon Tunnel 暴露部署和运行状态 API，数据面 K3s Tunnel 只暴露控制台只读路径 `/api/newsletter/v1/`（见[控制台](console.md)），都不代理采编接口；GitHub Actions 也没有采编或发信入口。定时路径是集群内的 `newsletter-daily` CronJob，由 [app.toml](../app.toml) 的 `[[jobs]]` 与 `[deployment]` 生成，和引擎、配置同步的清单在一起（[platform/k3s/newsletter](../../platform/k3s/newsletter/)），不手改。

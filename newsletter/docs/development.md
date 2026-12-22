@@ -59,6 +59,12 @@ make build
 - mypy 检查手写源码、脚本及 `tests/support/`，要求类型签名、容器类型参数，
   检查未类型化调用、返回 Any、无效 ignore、不可达分支及严格相等性。
 
+故障测试在 [`faults/`](../faults/newsletter.fault.test.ts)（写法见
+[服务框架](../../docs/service-kit.md#tests-with-faults)）：起的是真的引擎、管理命令和每日触发器，数据目录也是真的，只有
+Router、发信、Todofy、信源、Notion 和控制台登录公钥由测试回答，可以让它们不回话、答错或在等待时杀掉引擎。改启动、
+停机、投递或任何对外调用时，在这里加一条对应的故障。引擎等每个应用多久写在 `app.toml` 的 `[[dependencies]]`，
+`tests/test_dependencies_declared.py` 拿它和代码里的时限对照。
+
 供应商或后台隔离边界确需 `except Exception` 时保留具体理由与局部 `noqa`，
 不整文件豁免。使用 `diagnostics.record_failure` 记录安全 phase/异常类型/哈希ID，
 不输出异常正文、原始ID、供应商响应或私人数据。SQL 归各自 repository/journal；
