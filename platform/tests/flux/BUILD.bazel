@@ -17,7 +17,7 @@ unittest_test(
     env = {
         "BAZEL_COPY_WORKSPACE": "1",
         "BAZEL_TEST_BIN": "$(rootpath //tools/bazel/python:test_cli_bin)",
-        "PLATFORM_PROGRAM": "$(rlocationpath //platform/go/cmd/platform)",
+        "PLATFORM_PROGRAM": "$(rootpath //platform/go/cmd/platform)",
     },
     imports = ["."],
     modules = ["test_flux"],

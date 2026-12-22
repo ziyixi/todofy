@@ -177,7 +177,7 @@ class Flux(unittest.TestCase):
         self.assertEqual(len(policy["spec"]["validations"]), 3)
 
     def test_every_workload_of_the_platforms_image_names_a_command_the_program_has(self):
-        program = Path(os.environ["RUNFILES_DIR"]) / os.environ["PLATFORM_PROGRAM"]
+        program = ROOT.parent / os.environ["PLATFORM_PROGRAM"]
         answer = subprocess.run([str(program)], capture_output=True, text=True, check=False).stderr
         commands = set(answer.removeprefix("name one command: ").strip().split(", "))
         started = {}
