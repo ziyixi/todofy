@@ -31,6 +31,7 @@ import { iso, isoOrNull, DAY_MS } from '../time.ts';
 import type { ActivityRow } from './audit.ts';
 import {
   conditionRecovered,
+  fixOutlived,
   isCode,
   isId,
   isSource,
@@ -739,7 +740,8 @@ export function buildBrief(facts: BriefInput): Brief {
     fixes: {
       entries: fixes.slice(0, FIXES_MAX),
       omitted: Math.max(fixes.length - FIXES_MAX, 0),
-      waiting: input.items.filter((item) => item.state === 'approved_pending_fix').length,
+      waiting: input.items.filter((item) => item.state === 'approved_pending_fix' && !fixOutlived(item, security(item)))
+        .length,
       ...(nextRun === null ? {} : { next_run_at: nextRun }),
     },
     handed_off: {

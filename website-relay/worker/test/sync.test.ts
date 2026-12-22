@@ -116,6 +116,63 @@ describe('actual sync evidence', () => {
     observe({}, Response.json({ ...identity, contentHash: 'd'.repeat(64) }));
     expect((await getSyncStatus(env, now)).error_code).toBe('website_identity_mismatch');
   });
+  it('sees no mismatch while a release is on its way: its build may be live before it is recorded', async () => {
+    const changed = () => Response.json({ ...identity, contentHash: 'd'.repeat(64) });
+    observe({ runs: [run(13, { status: 'in_progress', conclusion: null }), run()] }, changed());
+    const status = await opsStatus(env, now);
+    expect(status).toMatchObject({ health: 'ok', signals: [] });
+    // A website that does not answer is one during a release too.
+    observe(
+      { runs: [run(13, { status: 'in_progress', conclusion: null }), run()] },
+      new Response(null, { status: 503 }),
+    );
+    expect((await getSyncStatus(env, now)).error_code).toBe('website_observation_failed');
+  });
+  it("names the cause, and keeps the token's faults apart from those that pass by themselves", async () => {
+    const wait = { status: 403, headers: { 'x-ratelimit-remaining': '0' } };
+    const cases: [string, ResponseInit, string, string][] = [
+      ['an unknown token', { status: 401 }, 'website_sync_provider_unavailable', 'github_permission_denied'],
+      ['a token that may too little', { status: 403 }, 'website_sync_provider_unavailable', 'github_permission_denied'],
+      ['a repository it cannot see', { status: 404 }, 'website_sync_provider_unavailable', 'github_permission_denied'],
+      ['the hourly limit', wait, 'website_sync_unobserved', 'github_rate_limited'],
+      [
+        'a short pause',
+        { status: 403, headers: { 'retry-after': '60' } },
+        'website_sync_unobserved',
+        'github_rate_limited',
+      ],
+      ['too many requests', { status: 429 }, 'website_sync_unobserved', 'github_rate_limited'],
+      ['its own failure', { status: 502 }, 'website_sync_unobserved', 'github_unavailable'],
+    ];
+    for (const [name, answer, code, cause] of cases) {
+      answering(() => new Response(null, answer));
+      const status = await opsStatus(env, now);
+      expect(status, name).toMatchObject({ health: 'down' });
+      expect(status.signals, name).toMatchObject([{ code, severity: 'warning', metrics: { [`reason_${cause}`]: 1 } }]);
+    }
+    const send = answering(() => new Response(null, { status: 500 }));
+    const { GITHUB_DISPATCH_TOKEN: _, ...bare } = env;
+    expect(await opsStatus(bare, now)).toMatchObject({
+      health: 'down',
+      signals: [{ code: 'website_sync_provider_unavailable', metrics: { reason_not_configured: 1 } }],
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+  it("keeps GitHub's evidence when only the website was not seen to serve the last release", async () => {
+    observe(
+      {
+        runs: [run(12, { conclusion: 'failure' })],
+        states: { 12: { state: 'failure', description: 'SYNC_PUBLISH_FAILED' } },
+      },
+      Response.json({ ...identity, contentHash: 'd'.repeat(64) }),
+    );
+    const status = await opsStatus(env, now);
+    expect(status.health).toBe('degraded');
+    expect(status.signals).toMatchObject([
+      { code: 'website_sync_failed', metrics: { run_id: 12 } },
+      { code: 'website_sync_unobserved', metrics: { reason_website_identity_mismatch: 1 } },
+    ]);
+  });
   it('warns after 26 hours and uses a stable incident time', async () => {
     observe({ checks: [check(12, { checked_at: '2026-10-02T10:18:00Z' })] });
     const status = await opsStatus(env, now);

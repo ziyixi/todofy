@@ -100,6 +100,8 @@ export const EDGES: readonly Edge[] = [
   { event: 'recovered', from: 'in_progress', to: 'closed', actor: 'system' },
   { event: 'recovered', from: 'needs_owner', to: 'closed', actor: 'system' },
   { event: 'recovered', from: 'fixed_pending_verify', to: 'closed', actor: 'system' },
+  // Its approval then goes unused: a fix for a problem that is gone would take the place of one that is not.
+  { event: 'recovered', from: 'approved_pending_fix', to: 'closed', actor: 'system' },
 ];
 
 /** Why a fix run found no change of its own is needed (`fix_explained`). */

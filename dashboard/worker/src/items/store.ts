@@ -331,14 +331,14 @@ export class ItemStore {
   }
 
   /**
-   * The open items Home may close as recovered: in new, in_progress, needs_owner or fixed_pending_verify, their
-   * condition recovered, and kept up by the projection (object '': an owner's question has no condition of its own and
-   * is never one of them, nor is Home's self-test item).
+   * The open items Home may close as recovered: in new, in_progress, needs_owner, approved_pending_fix or
+   * fixed_pending_verify, their condition recovered, and kept up by the projection (object '': an owner's question has
+   * no condition of its own and is never one of them, nor is Home's self-test item).
    */
   recoveredOpen(): Item[] {
     return this.readRows<ItemRow>(
-      `SELECT * FROM ops_items WHERE active = 0 AND object = ''
-      AND state IN ('new', 'in_progress', 'needs_owner', 'fixed_pending_verify') AND ${NOT_SELFTEST} ORDER BY number`,
+      `SELECT * FROM ops_items WHERE active = 0 AND object = '' AND ${NOT_SELFTEST}
+      AND state IN ('new', 'in_progress', 'needs_owner', 'approved_pending_fix', 'fixed_pending_verify') ORDER BY number`,
     ).map(fromRow);
   }
 

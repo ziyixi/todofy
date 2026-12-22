@@ -278,8 +278,18 @@ export function conditionRecovered(item: Pick<Item, 'active' | 'object'>): boole
 }
 
 /**
+ * Whether `item`'s approved fix is no longer wanted: its condition recovered before a fix run took it, so none is handed
+ * it any more and Home closes it like the others (../state-tick.ts recoveredClosable). Never a `security` item's: the
+ * owner approved closing a gap, and a signal that went quiet does not show that the gap is closed.
+ */
+export function fixOutlived(item: Pick<Item, 'state' | 'active' | 'object'>, security: boolean): boolean {
+  return item.state === 'approved_pending_fix' && conditionRecovered(item) && !security;
+}
+
+/**
  * Whether `item` only waits for Home to close it: its condition recovered and Home has a valid policy (`policy`), without
- * which it closes nothing (../state-tick.ts recoveredClosable); of the security class or not, Home closes it by itself.
+ * which it closes nothing (../state-tick.ts recoveredClosable); of the security class or not, Home closes it by itself
+ * (only a security item's approved fix still waits for its fix run: fixOutlived).
  * Nothing counts an item that awaits its close as waiting for the owner: GetOpsInbox lists it after the others
  * (../ops-home.ts), and the brief neither lists nor speaks for any recovered item (brief.ts).
  */

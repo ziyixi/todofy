@@ -904,6 +904,7 @@ const FLOWS: readonly FlowDef[] = [
           'website_sync_blocked',
           'website_sync_unconfirmed',
           'website_sync_provider_unavailable',
+          'website_sync_unobserved',
         ],
       },
       { id: 'serve', name: '网站可用', entry: 'website', signals: [] },

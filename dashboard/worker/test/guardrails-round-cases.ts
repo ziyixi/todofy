@@ -31,15 +31,18 @@ import {
 } from './guardrails-fixture.ts';
 import { at, type JsonObject } from './ops-policy-fixture.ts';
 import {
+  approval,
   approve,
   audited,
   BACKUP,
   code,
   conditions,
+  decide,
   end,
   fresh,
   handed,
   lockOf,
+  owned,
   params,
   planOf,
   policyOf,
@@ -269,6 +272,35 @@ export function roundCases(): void {
       const next = await lockOf(h, FIX + DAY);
       expect(code(await report(h, next, second, { result: 'merged' }, FIX + DAY + MINUTE))).toBe('ok');
       expect(params(h, 'fix_merged')).toEqual([{ commit: 'a'.repeat(40) }, {}]);
+    });
+
+    it("hands out no approved fix whose problem went away before a run took it, but a security item's still", async () => {
+      const h = await ready((value) => {
+        at(policyOf(value), 'owner_caps').approve_code_fix = 3;
+      });
+      const lease = await checkIn(h);
+      const gone = await raise(h, lease, 'synthetic_capacity', draft(), { object: 'fix-1' });
+      const still = await raise(h, lease, 'synthetic_capacity', draft(), { object: 'fix-2' });
+      const gap = await raise(h, lease, 'synthetic_gap', draft({ target: 'dashboard' }));
+      await end(h, lease, ROUND + 2 * MINUTE);
+      expect(code(await approve(h, gone, 1))).toBe('ok');
+      expect(code(await approve(h, still, 2))).toBe('ok');
+      // Only Home decides a security item, with the owner's passkey.
+      const proof = await h.proofs.issue({ ...approval(gap), kind: 'approve', item: gap.id });
+      const view = await owned(h, gap, 'home');
+      if (!view.ok) throw new Error(view.code);
+      expect(code(await decide(h, gap, 3, approval(gap), { via: 'home', proof, etag: view.etag }))).toBe('ok');
+      const recover = (item: Item) => {
+        h.store.storage.sql.exec("UPDATE ops_items SET active = 0, object = '' WHERE number = ?", item.number);
+      };
+      recover(gone);
+      // The day's one merge goes to the problem that is still there, although its approval is the newer one.
+      expect(await handed(h, FIX)).toEqual([[still.id], []]);
+      expect(fresh(h, gone.number).state).toBe('approved_pending_fix');
+      // The next day nothing else waits: the owner's fix of the gap is handed out although its signal went quiet.
+      h.store.storage.sql.exec("UPDATE ops_items SET state = 'closed' WHERE number = ?", still.number);
+      recover(gap);
+      expect(await handed(h, FIX + DAY)).toEqual([[gap.id], []]);
     });
 
     it('refuses a report without the lock, or once a newer handout took the item', async () => {
