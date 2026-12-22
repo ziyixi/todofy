@@ -3,7 +3,18 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MESSAGES } from '../src/http.ts';
 import worker from '../src/index.ts';
-import { bodyText, fakes, hooks, HOOKS_HOST, logged, NO_CONTENT, owner, OWNER_HOST, send, statusReason } from './helpers.ts';
+import {
+  bodyText,
+  fakes,
+  hooks,
+  HOOKS_HOST,
+  logged,
+  NO_CONTENT,
+  owner,
+  OWNER_HOST,
+  send,
+  statusReason,
+} from './helpers.ts';
 
 describe('host routing', () => {
   /** As in production: only a login lets the owner in. */

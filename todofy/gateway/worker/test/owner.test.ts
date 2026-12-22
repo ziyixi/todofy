@@ -235,18 +235,16 @@ describe('todofy.ui.v1 through the transcoder', () => {
     const { env, core: calls } = fakes({}, core);
     // The reminder and GTD lists retired on 2026-10-21 (proto/retired.json) and the owner API before todofy.ui.v1
     // (removed on 2026-12-11) are unknown paths too.
-    const retired = [
-      '/api/v1/dailyReminders',
-      '/api/v1/gtdDays',
-      '/api/v1/gtdReviews',
-      '/api/v1/overview',
-    ];
+    const retired = ['/api/v1/dailyReminders', '/api/v1/gtdDays', '/api/v1/gtdReviews', '/api/v1/overview'];
     for (const path of ['/api/summary', '/api/v1', '/api/v1/nope', '/api/v2/serviceStatus', '/api', ...retired]) {
       const response = await owner(env, path);
       expect(response.status, path).toBe(404);
       expect(await statusReason(response)).toBe('NOT_FOUND');
     }
-    const wrong = await owner(env, '/api/v1/serviceStatus', { method: 'DELETE', headers: { ...CSRF, 'content-type': 'application/json' } });
+    const wrong = await owner(env, '/api/v1/serviceStatus', {
+      method: 'DELETE',
+      headers: { ...CSRF, 'content-type': 'application/json' },
+    });
     expect(wrong.status).toBe(405);
     expect(wrong.headers.get('allow')).toBe('GET, HEAD, OPTIONS');
     expect(calls).toHaveLength(0);

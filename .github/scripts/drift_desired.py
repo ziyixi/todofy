@@ -11,10 +11,10 @@ workers.dev and preview URL flags, and the NAMES of the secrets each Worker must
 or a secret. Sources:
 
 - each Worker's committed production config (the same map as test_wrangler_configs.py PRODUCTION);
-- each app's deploy-vars wrapper (the `deploy-vars-inputs` header names its inputs; the wrapper's own
-  tables name the Worker vars it adds with --var and the Worker secrets it writes with --secrets-file, one
-  file per Worker for Todofy's two Workers): the wrapper is imported, never run, and its secrets function
-  gets synthetic placeholder inputs, so no real value is ever read;
+- each Worker's deploy-vars wrapper (the `deploy-vars-inputs` header names its inputs; the wrapper's own
+  tables name the Worker vars it adds with --var and the Worker secrets it writes with --secrets-file): the
+  wrapper is imported, never run, and its secrets function gets synthetic placeholder inputs, so no real
+  value is ever read;
 - each app manifest's manual_secrets, optional_secrets and owner_machine_secrets declarations, names only
   (owner-machine secrets, put by the owner with `wrangler secret put` and never in GitHub, are expected as
   optional manual secrets).
@@ -33,10 +33,9 @@ This file reads every app's folder, which is why it lives here and not in an app
 dashboard only reads its own generated copy. test_drift_desired.py fails until the committed JSON equals a
 fresh generation, so a changed config or wrapper must regenerate it in the same commit (which also
 redeploys the dashboard with the new desired state). Needs Python 3.11+ (tomllib) and Node.js (to import
-the JavaScript wrappers). Standard library only.
+the wrappers). Standard library only.
 """
 
-import importlib.util
 import json
 import os
 import re
@@ -61,37 +60,22 @@ from cloud_profile import load_profile, owner_machine_secrets, read_public, work
 
 ZONES = (load_profile(REPO)["zone"],)
 
-# Each deploy-vars wrapper: language, file, and which Worker gets its vars and its secrets (per mode for Todofy). The
-# one list of wrappers: test_wrangler_configs.py checks how CI calls each of them. A release unit of one Worker has its
-# wrapper beside that Worker's config, at `<config directory>/deploy/deploy-vars.mjs`, so a new app's wrapper is found
-# there; WRAPPER_EXCEPTIONS names the units whose wrapper is elsewhere or serves two Workers.
-WRAPPER_EXCEPTIONS = {
-    "todofy": {
-        "language": "py",
-        "file": "todofy/deploy/deploy_vars.py",
-        "vars": {"core": "todofy-core", "gateway": "todofy"},
-        "secrets": {"core": "todofy-core", "gateway": "todofy"},
-    },
-}
 
-
-def wrappers(catalog: Catalog) -> dict:
-    """Every Worker release unit's wrapper, in release-unit order; the static website, released by its own workflow,
-    has none."""
+def wrappers(catalog: Catalog) -> dict[str, dict[str, str]]:
+    """Worker script -> its release unit and its deploy-vars wrapper, beside the Worker's config at
+    `<config directory>/deploy/deploy-vars.mjs`: the one list of wrappers (test_wrangler_configs.py checks how CI calls
+    each of them). The static website, released by its own workflow, has none."""
     import ci_jobs  # here: ci_jobs imports catalog, which this module loads first
 
-    result = {}
-    for unit in ci_jobs.released_units(catalog):
-        if unit in WRAPPER_EXCEPTIONS:
-            result[unit] = WRAPPER_EXCEPTIONS[unit]
-            continue
-        workers = [worker for worker in catalog.workers if worker["app"] == unit]
-        if len(workers) != 1:
-            raise ValueError(f"release unit {unit} has {len(workers)} Workers: name its wrapper in WRAPPER_EXCEPTIONS")
-        script = workers[0]["script"]
-        wrapper = PurePosixPath(workers[0]["config"]).parent / "deploy/deploy-vars.mjs"
-        result[unit] = {"language": "js", "file": wrapper.as_posix(), "vars": script, "secrets": script}
-    return result
+    return {
+        worker["script"]: {
+            "app": unit,
+            "file": (PurePosixPath(worker["config"]).parent / "deploy/deploy-vars.mjs").as_posix(),
+        }
+        for unit in ci_jobs.released_units(catalog)
+        for worker in catalog.workers
+        if worker["app"] == unit
+    }
 
 
 WRAPPERS = wrappers(load_catalog(REPO))
@@ -208,7 +192,7 @@ def markers(path: str) -> dict[str, list[str]]:
     """The wrapper's `deploy-vars-inputs <mode>: NAMES` lines, by mode."""
     found: dict[str, list[str]] = {}
     text = (REPO / path).read_text()
-    for mode, names in re.findall(r"^(?:#|//) deploy-vars-inputs (\w+): (.+)$", text, re.MULTILINE):
+    for mode, names in re.findall(r"^// deploy-vars-inputs (\w+): (.+)$", text, re.MULTILINE):
         found.setdefault(mode, []).extend(names.split())
     if not found:
         raise GeneratorError(f"{path} has no deploy-vars-inputs header")
@@ -228,7 +212,7 @@ process.stdout.write(JSON.stringify({ vars, secrets }))
 def _js_wrapper(path: str, inputs: dict[str, str]) -> dict:
     node = shutil.which("node")
     if node is None:
-        raise GeneratorError("Node.js is needed to read the JavaScript deploy-vars wrappers")
+        raise GeneratorError("Node.js is needed to read the deploy-vars wrappers")
     env = {"PATH": os.environ.get("PATH", ""), "DRIFT_WRAPPER": str(REPO / path), "DRIFT_INPUTS": json.dumps(inputs)}
     result = subprocess.run(
         [node, "--input-type=module", "-e", JS_READER], capture_output=True, text=True, env=env, cwd=REPO, check=False
@@ -238,57 +222,20 @@ def _js_wrapper(path: str, inputs: dict[str, str]) -> dict:
     return json.loads(result.stdout)
 
 
-def _py_wrapper(path: str, inputs: dict[str, str]) -> tuple[dict[str, list[dict]], dict[str, list[str]]]:
-    spec = importlib.util.spec_from_file_location("drift_wrapper_" + Path(path).stem, REPO / path)
-    if spec is None or spec.loader is None:
-        raise GeneratorError(f"could not load {path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up while the class is created
-    try:
-        spec.loader.exec_module(module)
-        modes = {
-            mode: [{"name": item.name, "kind": item.kind, "optional": item.kind == "optional"} for item in items]
-            for mode, items in module.INJECTED.items()
-        }
-        secrets = {mode: list(module.generate_secrets(mode, inputs)) for mode in module.SECRETS}
-    finally:
-        sys.modules.pop(spec.name, None)
-    return modes, secrets
-
-
 def wrapper_bindings() -> tuple[dict[str, list[dict]], dict[str, list[str]]]:
     """Worker -> bindings added at deploy, and Worker -> the names of its personal values."""
     bindings: dict[str, list[dict]] = {}
     personal: dict[str, list[str]] = {}
-    for app, wrapper in WRAPPERS.items():
-        found = markers(wrapper["file"])
-        secret_modes = [mode for mode in found if mode == "secrets" or mode.startswith("secrets_")]
-        secret_inputs = [name for mode in secret_modes for name in found[mode]]
-        inputs = {name: _placeholder(name) for name in secret_inputs}
-        if wrapper["language"] == "js":
-            read = _js_wrapper(wrapper["file"], inputs)
-            modes = {"": read["vars"]}
-            secrets = {"": read["secrets"]}
-            targets = {"": wrapper["vars"]}
-            secret_targets = {"": wrapper["secrets"]}
-        else:
-            modes, secrets = _py_wrapper(wrapper["file"], inputs)
-            targets = wrapper["vars"]
-            secret_targets = wrapper["secrets"]
-            if set(modes) != set(targets) or set(secrets) != set(secret_targets):
-                raise GeneratorError(f"{app}: wrapper modes {sorted(modes)}/{sorted(secrets)} != {sorted(targets)}")
-        for mode, items in modes.items():
-            worker = targets[mode]
-            for item in items:
-                bindings.setdefault(worker, []).append(_binding(item["name"], "plain_text", "deploy", item["optional"]))
-                if item["kind"] in PERSONAL_KINDS:
-                    personal.setdefault(worker, []).append(item["name"])
-        for mode, names in secrets.items():
-            worker = secret_targets[mode]
-            for name in names:
-                bindings.setdefault(worker, []).append(
-                    _binding(name, "secret_text", "deploy", name in SECRET_SPECS[worker]["optional"])
-                )
+    for worker, wrapper in WRAPPERS.items():
+        inputs = {name: _placeholder(name) for name in markers(wrapper["file"]).get("secrets", [])}
+        read = _js_wrapper(wrapper["file"], inputs)
+        for item in read["vars"]:
+            bindings.setdefault(worker, []).append(_binding(item["name"], "plain_text", "deploy", item["optional"]))
+            if item["kind"] in PERSONAL_KINDS:
+                personal.setdefault(worker, []).append(item["name"])
+        for name in read["secrets"]:
+            optional = name in SECRET_SPECS[worker]["optional"]
+            bindings.setdefault(worker, []).append(_binding(name, "secret_text", "deploy", optional))
     return bindings, personal
 
 

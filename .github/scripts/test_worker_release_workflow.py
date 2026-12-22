@@ -516,16 +516,15 @@ with tempfile.TemporaryDirectory() as directory:
                 self.assertIn("RELEASE_SOURCE: ${{ steps.source.outputs.source_sha }}", preflight)
                 self.assertIn("--source-root .release-source", preflight)
                 self.assertLess(recipe.index(checkout), recipe.index(preflight))
-                if app == "todofy":
-                    self.assertIn('"$BUILD_SOURCE_SHA"', block)
-                elif app == "dashboard":
+                if app == "dashboard":
                     self.assertIn('.release-source/tools/deploy-probes/access.sh"', block)
                 else:
                     self.assertIn('.release-source/tools/deploy-probes/production.sh"', block)
 
     def test_static_asset_deploys_repeat_only_an_unopened_upload_session(self):
         """wrangler never retries opening the asset upload session; tools/cloud-release/assets-session-retry.sh
-        repeats a deploy that failed there, and only a deploy of a Worker with static assets opens one."""
+        repeats a deploy that failed there, and only a deploy of a Worker with static assets opens one. The step that
+        migrates D1 always goes through it, though Todofy's core has D1 and no assets."""
         helper = 'bash "$GITHUB_WORKSPACE/tools/cloud-release/assets-session-retry.sh" '
         wrapped = 0
         for app in APPS:
@@ -535,8 +534,8 @@ with tempfile.TemporaryDirectory() as directory:
                     deploy = re.search(r"(?<![\w-])wrangler deploy\b.*--config[ =](\S+)", line)
                     if not deploy or "--dry-run" in line:
                         continue
-                    config = ROOT / directory.removeprefix(".release-source/") / deploy.group(1)
-                    assets = bool(re.search(r"(?m)^\[assets\]", config.read_text()))
+                    config = (ROOT / directory.removeprefix(".release-source/") / deploy.group(1)).read_text()
+                    assets = bool(re.search(r"(?m)^\[(?:assets|\[d1_databases\])\]", config))
                     with self.subTest(app=app, config=deploy.group(1)):
                         self.assertEqual(line.strip().startswith(helper), assets)
                     wrapped += assets

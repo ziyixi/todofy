@@ -9,7 +9,8 @@
  * caller. Any other binding, or a write the access does not cover, is PERMISSION_DENIED before the body is read. Writes
  * answer MAINTENANCE while MAINTENANCE_MODE is on. Every other request is one TodofyCore.mail call (runtime/mail.ts)
  * with the rpc's name and the decoded request in wire JSON. TodofyCore writes each answer with the wire profile, so it
- * goes out as it came (PreEncoded); a core call that fails or does not answer in time is UNAVAILABLE. Todofy makes no task here: Tasks converts a mail itself and then marks it converted.
+ * goes out as it came (PreEncoded); a core call that fails or does not answer in time is UNAVAILABLE. Todofy makes no
+ * task here: Tasks converts a mail itself and then marks it converted.
  */
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { HttpTranscoder, PreEncoded, type ServiceHandlers, type ShapeOf } from '@ziyixi/proto/http-transcoder';

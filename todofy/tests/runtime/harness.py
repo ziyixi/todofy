@@ -10,7 +10,6 @@ each process takes its ports from its own range and persist directories come fro
 pytest's per-process ``tmp_path_factory``. See docs/dev-notes.md §1.
 """
 
-import base64
 import functools
 import hashlib
 import json
@@ -32,8 +31,6 @@ from urllib.parse import quote
 
 import httpx
 import pytest
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from ziyixi_proto.todofy.ui.v1 import mail_event_pb, status_pb
 from ziyixi_proto.wire_json import from_wire
 
@@ -48,16 +45,12 @@ GATEWAY_NAME = "todofy-test"  # the name in GATEWAY_CONFIG
 CORE_CONFIG = ROOT / "wrangler.test.toml"
 TABLES = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '_*' AND name NOT GLOB 'sqlite_*'"
 # Vars only the gateway reads; SHARED_VARS go to both Workers, everything else to the core.
-GATEWAY_VARS = re.compile(
-    r"TODOFY_HOOKS_HOSTS|ACCESS_\w+|MAIL_WEBHOOK_TOKEN_SHA256\w*|REPORT_BASIC_AUTH_SHA256"
-    r"|DEV_\w+|JWKS_REFRESH_COOLDOWN_MS"
-)
+GATEWAY_VARS = re.compile(r"TODOFY_HOOKS_HOSTS|ACCESS_\w+|MAIL_WEBHOOK_TOKEN_SHA256\w*|REPORT_BASIC_AUTH_SHA256")
 SHARED_VARS = {"MAINTENANCE_MODE", "BUILD_SHA"}
 PUBLIC_HOST = "localhost"
 HOOKS_HOST = "todofy-hooks.localhost"
 ORIGIN = f"http://{PUBLIC_HOST}"
 OWNER = "owner@example.com"
-AUDIENCE = "test-audience"
 WEBHOOK_TOKEN = "runtime-test-token"
 PREVIOUS_WEBHOOK_TOKEN = "runtime-test-token-previous"
 AUTH = {"authorization": f"Bearer {WEBHOOK_TOKEN}", "content-type": "application/json"}
@@ -115,10 +108,6 @@ def _ensure_synced() -> None:
         text=True,
         check=True,
     )
-
-
-def _b64url(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
 def _ensure_assets() -> None:
@@ -680,57 +669,6 @@ def filled(cls: type, wire: dict[str, Any]) -> dict[str, Any]:
         else:
             out[field.name] = _UNSET.get(field.kind, 0)
     return out
-
-
-class AccessIssuer:
-    """Loopback stand-in for <team>.cloudflareaccess.com: serves JWKS and signs tokens."""
-
-    def __init__(self) -> None:
-        self.server = FakeServer()
-        self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        self.jwks = [self._jwk(self.key, "test-key")]
-        self.server.default("GET", "/cdn-cgi/access/certs", Reply(200, {"keys": self.jwks}))
-
-    @staticmethod
-    def _jwk(key: rsa.RSAPrivateKey, kid: str) -> dict[str, str]:
-        numbers = key.public_key().public_numbers()
-        return {
-            "kty": "RSA",
-            "kid": kid,
-            "alg": "RS256",
-            "use": "sig",
-            "n": _b64url(numbers.n.to_bytes((numbers.n.bit_length() + 7) // 8, "big")),
-            "e": _b64url(numbers.e.to_bytes(3, "big")),
-        }
-
-    def rotate(self, kid: str) -> rsa.RSAPrivateKey:
-        """Publish a new current key ahead of the old one, as Access does on rotation; returns it."""
-        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        self.jwks = [self._jwk(key, kid), *self.jwks]
-        self.server.default("GET", "/cdn-cgi/access/certs", Reply(200, {"keys": self.jwks}))
-        return key
-
-    @property
-    def url(self) -> str:
-        return self.server.url
-
-    def token(
-        self, key: rsa.RSAPrivateKey | None = None, alg: str = "RS256", kid: str = "test-key", **overrides: Any
-    ) -> str:
-        now = int(time.time())
-        claims = {
-            "iss": self.url,
-            "aud": [AUDIENCE],
-            "email": OWNER,
-            "sub": "owner-id",
-            "iat": now,
-            "exp": now + 600,
-        } | overrides
-        header = _b64url(json.dumps({"alg": alg, "kid": kid, "typ": "JWT"}).encode())
-        payload = _b64url(json.dumps({k: v for k, v in claims.items() if v is not None}).encode())
-        signing_input = f"{header}.{payload}".encode()
-        signature = (key or self.key).sign(signing_input, padding.PKCS1v15(), hashes.SHA256())
-        return f"{header}.{payload}.{_b64url(signature)}"
 
 
 def error_code(response: httpx.Response) -> str:

@@ -11,7 +11,6 @@ ruff_test(
     paths = [
         "tests",
         "tools",
-        "deploy",
     ],
 )
 
@@ -23,7 +22,6 @@ ruff_test(
     paths = [
         "tests",
         "tools",
-        "deploy",
     ],
 )
 

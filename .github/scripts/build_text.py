@@ -29,6 +29,12 @@ def _bodies() -> dict[str, str]:
     return {name: textwrap.dedent(body) for name, body in macro.findall(MACROS.read_text(encoding="utf-8"))}
 
 
+def _directory(package: str) -> str:
+    """The directory of the Worker a package belongs to, as worker.bzl's `_app()` finds it: the app's, or that of its
+    second Worker (`todofy/gateway`)."""
+    return re.split(r"/(?:deploy|faults|worker)(?=/|$)", package)[0]
+
+
 def _declared(macro: str, app: str, call: str) -> str:
     """The macro's statements for this app, with the lists the call passes in the place of their parameters."""
     canary = re.search(r"^    canary = True,$", call, re.MULTILINE) is not None
@@ -36,6 +42,12 @@ def _declared(macro: str, app: str, call: str) -> str:
     lists = dict(re.findall(r"^\s*(?:worker_\w+\()?(\w+) = (\[[^\[\]]*\])", call, re.MULTILINE))
     body = _bodies()[macro].replace("native.", "").replace('_worker(app) + "', f'"//{app}/worker')
     body = body.replace(CANARY, '["recipe-canary:worker"]' if canary else "[]")
+    workers = [app, *re.findall(r'"//([^"]+)"', lists.get("parts", ""))]
+    body = re.sub(
+        r'\["//" \+ worker \+ "([^"]+)" for worker in workers\]',
+        lambda found: "[" + ", ".join(f'"//{worker}{found[1]}"' for worker in workers) + "]",
+        body,
+    )
     for parameter, value in lists.items():
         body = re.sub(rf"(?<=[=+] ){parameter}\b", value.replace("\\", r"\\"), body)
     body = body.replace('" + (worker_name or app)', f'{named[1] if named else app}"')
@@ -51,7 +63,7 @@ def build_text(package: str) -> str:
     calls = {found[1]: found[0] for found in CALL.finditer(text) if found[1] in _bodies()}
     # worker_app audits the sources of every part whose check it runs.
     checked = re.findall(r'"//([^:"]+):check"', text) if "worker_app" in calls else []
-    declared = [_declared(name, package.split("/")[0], call) for name, call in calls.items()]
+    declared = [_declared(name, _directory(package), call) for name, call in calls.items()]
     return "\n".join([text, *declared, *(f'"//{part}:source_audit_files"' for part in checked)])
 
 

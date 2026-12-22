@@ -251,15 +251,17 @@ class CompositeActions(unittest.TestCase):
         found = {}
         for path in sorted((ROOT / ".github/actions").glob("release-*/action.yml")):
             for step in workflow_data(path)["runs"]["steps"]:
+                unit = path.parent.name.removeprefix("release-")
                 if step.get("uses") == "./.github/actions/worker-prepare":
-                    self.assertEqual(step["with"]["app"], path.parent.name.removeprefix("release-"))
+                    self.assertEqual(step["with"]["app"].split("/")[0], unit)
                 if step.get("uses") != "./.github/actions/worker-deploy":
                     continue
                 values = step["with"]
                 app = values["app"]
                 found[app] = values
                 with self.subTest(app=app):
-                    self.assertEqual(path.parent.name, "release-" + app)
+                    # `todofy/gateway` is the second Worker of the app `todofy`, in a directory of its own.
+                    self.assertEqual(app.split("/")[0], unit)
                     for name in literal:
                         self.assertNotIn("${{", values[name])
                     for name in ("bundle-size", "d1", "assets", "production"):
@@ -278,20 +280,25 @@ class CompositeActions(unittest.TestCase):
                     self.assertEqual(values["host"], "${{ steps.config.outputs.host }}" if public else "")
                     issuer = "${{ steps.config.outputs.access_issuer }}" if public else ""
                     self.assertEqual(values["access-issuer"], issuer)
-        # Todofy's two Workers keep their own recipe.
+        manifests = [tomllib.loads(path.read_text()) for path in sorted(ROOT.glob("*/app.toml"))]
+        units = {
+            path.parent.name.removeprefix("release-")
+            for path in (ROOT / ".github/actions").glob("release-*/action.yml")
+        }
+        # Every Worker of every unit, Todofy's two among them.
         self.assertEqual(
-            set(found),
+            {values["worker"] for values in found.values()},
             {
-                path.parent.name.removeprefix("release-")
-                for path in (ROOT / ".github/actions").glob("release-*/action.yml")
-            }
-            - {"todofy"},
+                tomllib.loads((ROOT / worker["config"]).read_text())["name"]
+                for manifest in manifests
+                if manifest["id"] in units
+                for worker in manifest["workers"]
+            },
         )
         # Home is the one without a production-version step, Personal MCP the one with its own Access check, and an app
         # whose Access application "Infra apply" has not created yet (none declared, or no ACCESS_AUDIENCE recorded)
         # has none to check (ci_jobs.standard_action).
         self.assertEqual({app for app, values in found.items() if values["production"] != "true"}, {"dashboard"})
-        manifests = [tomllib.loads(path.read_text()) for path in sorted(ROOT.glob("*/app.toml"))]
         recorded = {
             values["worker"]
             for app, values in found.items()

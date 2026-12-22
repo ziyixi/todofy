@@ -83,7 +83,6 @@ UNDEPLOYED: dict[str, str] = {}
 TEST_CONFIGS = {
     "todofy/wrangler.test.toml",
     "todofy/gateway/wrangler.test.toml",
-    "todofy/gateway/wrangler.test-auth.toml",
     # mailsort's local development (no AI binding, no routes, no account).
     "mailsort/wrangler.test.toml",
     # recall's local development (no routes, no account).
@@ -91,16 +90,19 @@ TEST_CONFIGS = {
 }
 
 
-def _wrapper(spec: dict) -> tuple[str, str, list[str]]:
-    """The wrapper, how CI calls it, and its production Workers, from drift_desired.py's entry (per mode for Todofy)."""
-    if spec["language"] == "js":
-        return spec["file"], r"deploy-vars\.mjs (exec|secrets)\b", [spec["vars"]]
-    calls = "|".join(f"{verb} {mode}" for verb in ("exec", "secrets") for mode in spec["vars"])
-    return spec["file"], rf"deploy_vars\.py ({calls})\b", list(spec["vars"].values())
+# Each Worker's deploy-vars wrapper: drift_desired.py's one map.
+WRAPPERS = drift_desired.WRAPPERS
 
 
-# Each app with a deploy-vars wrapper: drift_desired.py's one map, read here as above.
-WRAPPERS = {app: _wrapper(spec) for app, spec in drift_desired.WRAPPERS.items()}
+def wrapper_calls(step: dict, line: str) -> list[tuple[str, str]]:
+    """The wrapper calls on a step's shell line: the wrapper's file, as the step's directory resolves it, and its mode."""
+    directory = REPO / step["working-directory"].strip("'\"")
+    return [
+        (os.path.relpath(os.path.normpath(directory / path), REPO), mode)
+        for path, mode in re.findall(r"(\S*deploy-vars\.mjs) (exec|secrets)\b", line)
+    ]
+
+
 # Worker vars that must never be committed: personal values (GitHub environment secrets) ...
 PERSONAL_VARS = {
     "RECEIVE_ADDRESS",
@@ -257,18 +259,11 @@ def tracked_files() -> list[str]:
         return [path.relative_to(REPO).as_posix() for path in REPO.rglob("*") if path.is_file()]
 
 
-def wrapper_mode(call: str) -> str:
-    """The `deploy-vars-inputs` mode of a wrapper call: "exec" / "secrets" (Mail Hero, dashboard, links, ...); "core" /
-    "gateway" for Todofy's `exec core` / `exec gateway`, and "secrets_core" / "secrets_gateway" for its `secrets`."""
-    words = call.split()
-    return words[-1] if words[0] == "exec" else "_".join(words)
-
-
 def markers(wrapper: str) -> dict[str, list[str]]:
     """The wrapper's `deploy-vars-inputs <mode>: NAMES` lines, by mode (a mode may take several lines)."""
     found: dict[str, list[str]] = {}
     for mode, names in re.findall(
-        r"^(?:#|//) deploy-vars-inputs (\w+): (.+)$", (REPO / wrapper).read_text(), re.MULTILINE
+        r"^// deploy-vars-inputs (\w+): (.+)$", (REPO / wrapper).read_text(), re.MULTILINE
     ):
         found.setdefault(mode, []).extend(names.split())
     return found
@@ -489,7 +484,6 @@ class Files(unittest.TestCase):
                 "newsletter-console",
                 "personal-mcp",
                 "tasks",
-                "todofy",
                 "todofy-core",
                 "watch",
             },
@@ -510,28 +504,26 @@ class Files(unittest.TestCase):
 
     def test_no_personal_value_switch_or_build_is_committed(self):
         """Personal values, switches and the build come from the deploy only; no address is ever committed."""
-        for app, (wrapper, _, workers) in WRAPPERS.items():
-            injected_sources = {name for names in markers(wrapper).values() for name in names}
-            self.assertTrue(injected_sources, app)
-            for worker in workers:
-                path = PRODUCTION[worker]
-                with self.subTest(path=path):
-                    names = set(load(path).get("vars", {}))
-                    self.assertFalse(names & PERSONAL_VARS)
-                    self.assertFalse(
-                        names
-                        & {
-                            "BUILD_SHA",
-                            "BUILD_TREE",
-                            "MAINTENANCE_MODE",
-                            "FORCE_SEND_PAUSED",
-                            "PROCESSING_PAUSED",
-                            "FORCE_PAUSE_TODOIST",
-                            "REMINDER_ENABLED",
-                            "CANARY_ENABLED",
-                        }
-                    )
-                    self.assertNotIn("@", uncommented(path))
+        for worker, wrapper in WRAPPERS.items():
+            self.assertTrue({name for names in markers(wrapper["file"]).values() for name in names}, worker)
+            path = PRODUCTION[worker]
+            with self.subTest(path=path):
+                names = set(load(path).get("vars", {}))
+                self.assertFalse(names & PERSONAL_VARS)
+                self.assertFalse(
+                    names
+                    & {
+                        "BUILD_SHA",
+                        "BUILD_TREE",
+                        "MAINTENANCE_MODE",
+                        "FORCE_SEND_PAUSED",
+                        "PROCESSING_PAUSED",
+                        "FORCE_PAUSE_TODOIST",
+                        "REMINDER_ENABLED",
+                        "CANARY_ENABLED",
+                    }
+                )
+                self.assertNotIn("@", uncommented(path))
 
     def test_dev_only_settings_never_reach_a_deploy(self):
         """DEV_* settings are local development and test switches (the loopback login bypass DEV_AUTH_BYPASS, the
@@ -545,7 +537,7 @@ class Files(unittest.TestCase):
         for job in DEPLOY_JOBS:
             with self.subTest(job=job):
                 self.assertEqual(dev.findall(jobs[job]), [])
-        for wrapper in [*(wrapper for wrapper, _, _ in WRAPPERS.values()), WRAPPER_CORE]:
+        for wrapper in [*(wrapper["file"] for wrapper in WRAPPERS.values()), WRAPPER_CORE]:
             with self.subTest(wrapper=wrapper):
                 self.assertEqual(dev.findall((REPO / wrapper).read_text()), [])
 
@@ -1190,7 +1182,7 @@ class Hosts(unittest.TestCase):
     def setUp(self):
         self.mail_hero = load(PRODUCTION["mail-hero"])["vars"]["PUBLIC_HOST"]
         gateway = load(PRODUCTION["todofy"])["vars"]
-        self.todofy = gateway["TODOFY_PUBLIC_HOST"]
+        self.todofy = gateway["PUBLIC_HOST"]
         self.hooks = gateway["TODOFY_HOOKS_HOSTS"].split(",")
         self.home = load(PRODUCTION["home"])
 
@@ -1346,29 +1338,30 @@ class Workflow(unittest.TestCase):
     def test_every_wrapper_call_sets_every_input(self):
         """A missing --var deletes that var: each wrapper receives each input through the job or step env, or from an
         earlier step of the job that appends it to $GITHUB_ENV (GITHUB_* come from Actions itself), and each app's
-        checks and deploy both call it."""
+        dry run and deploy both call it."""
         exported_pattern = re.compile(
             r"""^printf '([A-Z][A-Z0-9_]*)=%s\\n' "\$[a-z_]+" >> "\$GITHUB_ENV"$""", re.MULTILINE
         )
-        for app, (wrapper, pattern, _) in WRAPPERS.items():
-            inputs = markers(wrapper)
+        for worker, wrapper in WRAPPERS.items():
+            inputs = markers(wrapper["file"])
             calls = 0
-            for job_name, job in self.app_jobs(app).items():
+            for job_name, job in self.app_jobs(wrapper["app"]).items():
                 exported: set[str] = set()
                 for step in steps(job):
-                    for call in re.findall(pattern, step["run"]):
-                        mode = wrapper_mode(call)
-                        # A mode without inputs has no marker line (Todofy's `secrets core`).
+                    for file, mode in wrapper_calls(step, step["run"]):
+                        if file != wrapper["file"]:
+                            continue
+                        # A mode without inputs has no marker line (todofy-core's `secrets`).
                         needed = {name for name in inputs.get(mode, []) if not name.startswith("GITHUB_")}
                         calls += 1
-                        with self.subTest(job=job_name, step=step["name"], call=call):
+                        with self.subTest(job=job_name, step=step["name"], worker=worker, mode=mode):
                             self.assertLessEqual(needed, set(job_environment(job)) | set(step["env"]) | exported)
                     exported |= set(exported_pattern.findall(step["run"]))
-            self.assertGreaterEqual(calls, 2, app)
+            self.assertGreaterEqual(calls, 2, worker)
 
     def test_the_release_job_exports_the_selected_source_tree_before_any_wrapper_runs(self):
         """Tasks' wrapper needs BUILD_SOURCE_TREE; the recipe sets it right after checking out the selected source."""
-        self.assertIn("BUILD_SOURCE_TREE", markers(WRAPPERS["tasks"][0])["exec"])
+        self.assertIn("BUILD_SOURCE_TREE", markers(WRAPPERS["tasks"]["file"])["exec"])
         job = self.jobs["tasks-deploy"]
         names = [step["name"] for step in steps(job)]
         tree = names.index("Read the selected source's code tree")
@@ -1376,13 +1369,15 @@ class Workflow(unittest.TestCase):
         self.assertIn('''printf 'BUILD_SOURCE_TREE=%s\\n' "$tree" >> "$GITHUB_ENV"''', steps(job)[tree]["run"])
 
     def test_every_production_deploy_of_these_apps_runs_through_its_wrapper(self):
-        for app in WRAPPERS:
+        files = {wrapper["file"] for wrapper in WRAPPERS.values()}
+        for app in {wrapper["app"] for wrapper in WRAPPERS.values()}:
             for job_name, job in self.app_jobs(app).items():
                 for step in steps(job):
                     for line in step["run"].replace("\\\n", " ").splitlines():
                         if {"deploy", "versions upload"} & set(wrangler_commands(line)):
                             with self.subTest(job=job_name, line=line.strip()):
-                                self.assertRegex(line, r"deploy[-_]vars\.(mjs|py) exec( core| gateway)? -- ")
+                                self.assertRegex(line, r"deploy-vars\.mjs exec -- ")
+                                self.assertLessEqual({file for file, _ in wrapper_calls(step, line)}, files)
                                 self.assertNotRegex(line, r"--env\b|--keep-vars|--var\b|wrangler\.production")
 
     def test_the_deploy_detector_sees_every_spelling(self):
@@ -1490,33 +1485,26 @@ class Workflow(unittest.TestCase):
         Wrangler and the Cloudflare dashboard show a plain var's value. Every deploy (and dry-run) that runs `exec` of
         such a wrapper passes exactly the file that the same job's `secrets` call wrote for that Worker."""
         found = set()
-        written_pattern = re.compile(r"deploy[-_]vars\.(?:mjs|py) secrets(?: (core|gateway))? (\S+)")
-        exec_pattern = re.compile(
-            r"deploy[-_]vars\.(?:mjs|py) exec(?: (core|gateway))? -- .*\b(?:py)?wrangler deploy\b"
-        )
-        for app, (wrapper, _, _) in WRAPPERS.items():
-            inputs = markers(wrapper)
-            with self.subTest(app=app):
-                secret_modes = {mode for mode in inputs if mode == "secrets" or mode.startswith("secrets_")}
-                for mode, names in inputs.items():
-                    if mode not in secret_modes:
-                        self.assertFalse(PERSONAL_INPUTS & set(names), mode)
-                personal = PERSONAL_INPUTS & {name for mode in secret_modes for name in inputs[mode]}
+        for worker, wrapper in WRAPPERS.items():
+            inputs = markers(wrapper["file"])
+            with self.subTest(worker=worker):
+                self.assertFalse(PERSONAL_INPUTS & set(inputs["exec"]))
+                personal = PERSONAL_INPUTS & set(inputs.get("secrets", []))
                 found |= personal
                 if not personal:
                     continue
                 calls = 0
-                for job_name, job in self.app_jobs(app).items():
-                    written: dict[str, str] = {}
+                for job_name, job in self.app_jobs(wrapper["app"]).items():
+                    written = None
                     for step in steps(job):
                         for line in step["run"].replace("\\\n", " ").splitlines():
-                            if match := written_pattern.search(line):
-                                written[match.group(1) or ""] = match.group(2)
-                            if match := exec_pattern.search(line):
+                            modes = {mode for file, mode in wrapper_calls(step, line) if file == wrapper["file"]}
+                            if "secrets" in modes:
+                                [written] = re.findall(r"deploy-vars\.mjs secrets (\S+)", line)
+                            if "exec" in modes and re.search(r"\bwrangler deploy\b", line):
                                 calls += 1
-                                with self.subTest(job=job_name, step=step["name"], worker=match.group(1)):
-                                    files = re.findall(r"--secrets-file[ =](\S+)", line)
-                                    self.assertEqual(files, [written.get(match.group(1) or "")])
+                                with self.subTest(job=job_name, step=step["name"]):
+                                    self.assertEqual(re.findall(r"--secrets-file[ =](\S+)", line), [written])
                 self.assertGreaterEqual(calls, 2)
         self.assertEqual(found, PERSONAL_INPUTS)
 
@@ -1623,7 +1611,7 @@ class Workflow(unittest.TestCase):
         self.assertNotIn("LINKS_CSRF_SIGNING_KEY", read)
         self.assertEqual(read["CLOUDFLARE_API_TOKEN"], {"CF_DEPLOY_TOKEN"})
         self.assertEqual(
-            set(read), {*markers(WRAPPERS["links"][0])["secrets"], "LINKS_WORKER_SECRETS", "CLOUDFLARE_API_TOKEN"}
+            set(read), {*markers(WRAPPERS["links"]["file"])["secrets"], "LINKS_WORKER_SECRETS", "CLOUDFLARE_API_TOKEN"}
         )
         self.assertNotRegex(effective_ci(), r"secrets\.LINKS_ACCESS_OWNER")
         writers = [step["name"] for step in steps(self.jobs["links-deploy"]) if "LINKS_ACCESS_OWNER" in step["env"]]
@@ -1700,7 +1688,7 @@ class Workflow(unittest.TestCase):
         self.assertNotIn("WATCH_CSRF_SIGNING_KEY", read)
         self.assertEqual(read["CLOUDFLARE_API_TOKEN"], {"CF_DEPLOY_TOKEN"})
         self.assertEqual(
-            set(read), {*markers(WRAPPERS["watch"][0])["secrets"], "WATCH_WORKER_SECRETS", "CLOUDFLARE_API_TOKEN"}
+            set(read), {*markers(WRAPPERS["watch"]["file"])["secrets"], "WATCH_WORKER_SECRETS", "CLOUDFLARE_API_TOKEN"}
         )
         self.assertNotRegex(effective_ci(), r"secrets\.WATCH_ACCESS_OWNER")
         writers = [step["name"] for step in steps(self.jobs["watch-deploy"]) if "WATCH_ACCESS_OWNER" in step["env"]]
@@ -1805,8 +1793,8 @@ class Workflow(unittest.TestCase):
         is held to the core's lines."""
         rules = r"^(?:const ACCESS_EMAIL|const MAX_ALIASES|const MAX_LIST_CHARS) = .+$"
         dashboard, links, watch, console = (
-            re.findall(rules, wrapper_rules(WRAPPERS[app][0]), re.MULTILINE)
-            for app in ("dashboard", "links", "watch", "newsletter-console")
+            re.findall(rules, wrapper_rules(WRAPPERS[worker]["file"]), re.MULTILINE)
+            for worker in ("home", "links", "watch", "newsletter-console")
         )
         self.assertEqual(len(dashboard), 3)
         self.assertEqual(links, dashboard)
