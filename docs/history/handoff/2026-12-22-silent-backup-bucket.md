@@ -15,7 +15,7 @@ none. The shared backup test, with a bucket that hangs once, failed for Links, M
 - `@ziyixi/backup-kit` gives up a call of the bucket after 30 seconds at its four entries (the job, the check, the restore
   and its steps), and `@ziyixi/backup-copy` when it reads the bucket: every app with the plugin has the limit. An app that
   reads the bucket itself wraps it in `limitedBucket` (Model Router's drill).
-- The limits of Home, Tasks, Personal MCP and Watch for that bucket are deleted. Books and Traces keep theirs: their own
+- The limits of Home, Tasks, Personal MCP, Todofy and Watch for that bucket are deleted. Books and Traces keep theirs: their own
   code reads the bucket too.
 - `backup-copy` uses `limited` and `within` of `@ziyixi/worker-kit` instead of a second copy of them.
 - `backupFaults` lets the bucket fail once and then hang, in the place of failing twice, so the tests take no longer.
