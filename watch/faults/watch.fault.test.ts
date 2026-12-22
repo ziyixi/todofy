@@ -138,7 +138,7 @@ serviceTest('goes on checking while Storage never answers about the second copy'
 serviceTest('serves the page without the switcher while Home is silent', async ({ binding, start: startService }) => {
   expectCall(binding('SHELL')).willRepeatedly(blackhole());
   const service = await startService({ timeScale: 0.1 });
-  const answer = await service.fetch('/', { signal: AbortSignal.timeout(2000) });
+  const answer = await service.fetch('/', { signal: AbortSignal.timeout(5000) });
   expect(answer.status).toBe(200);
   expect(await answer.text()).toContain('<div id="app">');
 });

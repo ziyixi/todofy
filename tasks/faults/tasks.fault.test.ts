@@ -124,7 +124,7 @@ serviceTest('backs up while Todofy never counts its mail', async (context) => {
 serviceTest('serves the page without the switcher while Home is silent', async (context) => {
   expectCall(context.binding('SHELL')).willRepeatedly(blackhole());
   const service = await start(context, 0.1);
-  const answer = await service.fetch('/', { signal: AbortSignal.timeout(2000) });
+  const answer = await service.fetch('/', { signal: AbortSignal.timeout(5000) });
   expect(answer.status).toBe(200);
   expect(await answer.text()).toContain('<div id="root">');
 });

@@ -141,7 +141,7 @@ serviceTest('answers a short link in time while D1 hangs', async ({ binding, sta
   const service = await start({ timeScale: 0.1 });
   await makeLink(service, 'docs');
   expectCall(binding('DB'), { sql: /FROM links WHERE key/ }).willOnce(blackhole());
-  expect((await service.fetch('/docs', { signal: AbortSignal.timeout(2000) })).status).toBe(503);
+  expect((await service.fetch('/docs', { signal: AbortSignal.timeout(5000) })).status).toBe(503);
 });
 ```
 
@@ -171,9 +171,10 @@ A test speaks to a service with `fetch('/path')` or, typed, `client(NotesService
 login bypass. To test the login itself, `start({ host: 'https://notes.example.com', … })` sends every request to the
 Worker's public address, where the bypass does not hold. `service.restart()` starts the program again on the same data,
 `advanceClock(ms)` moves a Worker's clock with its alarms, those from before a restart too, and `maxFileBytes` fills a
-program's disk. `timeScale` shortens the service's own limits, so a test of a 5 s limit takes 0.5 s; it changes no
-answer. Use it only with a dependency that is silent: a 1.5 s limit at 0.02 is 30 ms, which a busy machine misses for
-one that answers.
+program's disk. `timeScale` shortens the service's own limits, so that a test of a silent dependency need not wait 25 s;
+it changes no answer. In a Worker it leaves the first second of every limit alone, because a busy machine misses 0.3 s
+for a dependency that does answer: at 0.02 a limit of 25 s ends after 1.5 s. The test itself waits 5 s for an answer. In
+a VPS program it shortens the declared limits as a whole.
 
 `service.client(Api)` calls the public address. `service.client(Api, { binding: { entrypoint: 'Inference', props } })`
 comes in over another Worker's service binding, with the `props` that binding carries, and `service.call({ entrypoint:
