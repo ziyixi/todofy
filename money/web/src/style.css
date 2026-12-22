@@ -110,7 +110,7 @@ body {
 
 /* ---- Windows ---- */
 
-.pc-detail > .pc-detail-columns:first-child > :first-child > h3 {
+.pc-detail > .pc-detail-columns:first-child h3 {
   margin-top: 0;
 }
 
@@ -142,6 +142,10 @@ body {
 }
 
 @media (max-width: 719px) {
+  .pc-detail > .pc-detail-columns:first-child > :not(:first-child) > h3 {
+    margin-top: 18px;
+  }
+
   .page {
     padding: 10px 12px 40px;
   }
