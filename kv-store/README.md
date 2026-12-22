@@ -8,9 +8,10 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
 - **Single SQLite WAL engine (`go/engine/`, pure-Go `modernc.org/sqlite`)**:
   - `kv_entries` (`WITHOUT ROWID`, keyed by `(namespace, key)`) stores values up to 64 KiB inline; larger payloads
     transparently spill to content-addressed files under `<data-dir>/blobs/<sha256[:2]>/<sha256>` with SHA-256
-    verification, per-namespace blob ownership (`kv_namespace_blobs`), and bounded local LRU eviction (never evicting
-    blobs not yet confirmed uploaded to `Storage`). Unreferenced staging blobs count toward namespace quota and expire
-    after 24 hours.
+    verification when they are stored and whenever they are read (a file that a power cut damaged counts as missing: it
+    is fetched or put again, never served or backed up), per-namespace blob ownership (`kv_namespace_blobs`), and bounded
+    local LRU eviction (never evicting blobs not yet confirmed uploaded to `Storage`). Unreferenced staging blobs count
+    toward namespace quota and expire after 24 hours.
   - Evicted blobs are transparently lazy-fetched from `Storage` (`objects/<sha256>`) on a worker thread (never blocking
     `/healthz`) with SHA-256 integrity checks.
   - Per-namespace `FTS5` virtual table (`kv_fts`) provides full-text search with strict server-side literal quoting to

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -173,5 +174,43 @@ func TestQuotasStagedBlobsAndOrphanGC(t *testing.T) {
 	mustNoErr(t, "stat orphan", err)
 	if st[0].Known {
 		t.Fatalf("expected orphan unknown after prune")
+	}
+}
+
+// A power cut can leave a value's file empty or cut short beside the row that names it.
+func TestADamagedBlobFileIsFetchedOrPutAgainInsteadOfServed(t *testing.T) {
+	eng, err := Open(filepath.Join(t.TempDir(), "data"), Options{})
+	mustNoErr(t, "open", err)
+	defer eng.Close()
+	blob := bytes.Repeat([]byte("D"), 4096)
+	sha := testSHA(blob)
+	remote := func(string) ([]byte, error) { return blob, nil }
+	for name, damaged := range map[string][]byte{"empty": {}, "cut short": blob[:1000]} {
+		for repair, again := range map[string]func() ([]byte, error){
+			"fetched": func() ([]byte, error) { return eng.GetBlob(sha, "alpha", remote) },
+			"put again": func() ([]byte, error) {
+				if _, err := eng.PutBlob(sha, blob, "alpha", false); err != nil {
+					return nil, err
+				}
+				return eng.GetBlob(sha, "alpha", nil)
+			},
+		} {
+			_, err = eng.PutBlob(sha, blob, "alpha", false)
+			mustNoErr(t, "put", err)
+			mustNoErr(t, "damage", os.WriteFile(eng.blobPath(sha), damaged, 0o600))
+			st, err := eng.StatBlobs([]string{sha}, "alpha")
+			if err != nil || st[0].PresentLocal {
+				t.Errorf("%s: a damaged file counts as present: %+v %v", name, st, err)
+			}
+			if repair == "fetched" {
+				served, err := eng.GetBlob(sha, "alpha", nil)
+				if err != nil || served != nil {
+					t.Errorf("%s: a damaged file was served as %d bytes: %v", name, len(served), err)
+				}
+			}
+			if whole, err := again(); err != nil || !bytes.Equal(whole, blob) {
+				t.Errorf("%s, %s: got %d of %d bytes: %v", name, repair, len(whole), len(blob), err)
+			}
+		}
 	}
 }

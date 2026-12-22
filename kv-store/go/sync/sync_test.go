@@ -3,6 +3,7 @@ package sync
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -330,6 +331,24 @@ func TestRollingCleanupGraceAndBoundedDrain(t *testing.T) {
 	count := copyAt(t, eng, storage, backupJob, 1_797_000_000+13*86_400)["cleanup_entries"].(float64)
 	if count <= 0 || count >= 200 {
 		t.Fatalf("expected second drain in (0,200), got %v", count)
+	}
+}
+
+// Storage keeps the first bytes it gets under a hash, so a damaged value stored once could never be restored.
+func TestADamagedValueIsNeverBackedUp(t *testing.T) {
+	_, storage := newSyncFixture(t)
+	eng, err := engine.Open(filepath.Join(t.TempDir(), "data"), engine.Options{})
+	mustOK(t, "open", err)
+	defer eng.Close()
+	value := bytes.Repeat([]byte("large value "), 8000)
+	sha := sha256Hex(value)
+	_, err = eng.PutBlob(sha, value, "alpha", false)
+	mustOK(t, "put", err)
+	mustOK(t, "damage", os.WriteFile(filepath.Join(eng.BlobsDir, sha[:2], sha), value[:100], 0o600))
+	_, _, err = uploadMissingBlobs(eng, storage, []string{sha}, map[string]bool{})
+	var refused *engine.KvError
+	if !errors.As(err, &refused) || refused.Reason != "KV_BACKUP_BLOB_UNAVAILABLE" {
+		t.Fatalf("a damaged value was backed up: %v", err)
 	}
 }
 
