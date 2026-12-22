@@ -167,6 +167,7 @@ describe('the daily job', () => {
       ['op_runs', ['run_id']],
       ['recent_failures', ['slot']],
       ['usage_daily', ['day', 'client_id', 'operation', 'outcome']],
+      ['write_days', ['day', 'namespace']],
     ]);
     expect(storeIsEmpty(store.storage.sql)).toBe(true);
     await runBackup(store.storage, undefined, SLOT);
@@ -207,6 +208,7 @@ describe('the daily job', () => {
       'cleanup_batches',
       'cleanup_entries',
       'namespace_days',
+      'write_days',
       'op_runs',
       'recent_failures',
       'namespaces',
@@ -261,7 +263,13 @@ describe('the daily job', () => {
     const failed = await step(store, bucket, SLOT);
     expect(failed.due).toBe(SLOT + ERROR_RETRY_MS);
     expect(failed.state?.job?.errors).toBe(1);
-    expect(doneTables(failed)).toEqual(['cleanup_batches', 'cleanup_entries', 'namespace_days', 'op_runs']);
+    expect(doneTables(failed)).toEqual([
+      'cleanup_batches',
+      'cleanup_entries',
+      'namespace_days',
+      'write_days',
+      'op_runs',
+    ]);
     const steps = await backupJob(store, bucket, SLOT + ERROR_RETRY_MS);
     expect(steps.at(-1)?.state?.status).toBe('ok');
     const rows = backupRows(bucket, json<Manifest>(bucket, `${PREFIX}${MANIFEST}`));

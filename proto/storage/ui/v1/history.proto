@@ -1,0 +1,101 @@
+// What Storage keeps by UTC day and by copy, for the console's charts. Counts, bytes, times and codes only.
+syntax = "proto3";
+
+package storage.ui.v1;
+
+import "common/wire/v1/wire.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "HistoryProto";
+option java_package = "science.ziyixi.storage.ui.v1";
+
+// One namespace on one UTC day: how large it was when the day began, and what was written into it.
+message NamespaceDay {
+  option (google.api.resource) = {
+    type: "storage.ziyixi.science/NamespaceDay"
+    pattern: "namespaces/{namespace}/days/{day}"
+    singular: "namespaceDay"
+    plural: "namespaceDays"
+  };
+
+  // namespaces/{namespace}/days/{day}, the UTC day as YYYY-MM-DD.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // Its bytes when the day's first requests came; absent on a day before these totals were kept.
+  optional double start_bytes = 2 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Objects written that day. Absent when nothing is known of the day's writes: before they were counted, unless a
+  // key's own counts or a copy still in Dropbox shows them.
+  optional int32 object_count = 3 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Their bytes; absent with object_count.
+  optional double written_bytes = 4 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Writes that did not go through, rate limits included. The caller sends such a write again.
+  int32 failure_count = 5 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // When the newest of those objects was written; absent when that is not known.
+  google.protobuf.Timestamp last_write_time = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One second copy of an app's backups that Storage holds, and its newest restore drill (docs/restore-drill.md).
+message BackupCopy {
+  // What the restore drills say of the copy.
+  enum DrillState {
+    // Never written.
+    DRILL_STATE_UNSPECIFIED = 0;
+    // No drill has ended yet, or the only ones could not run.
+    DRILL_STATE_WAITING = 1;
+    // The newest drill that ended restored the copy and found it whole.
+    DRILL_STATE_PASSED = 2;
+    // The newest drill found the copy wrong: failure_reason says how.
+    DRILL_STATE_FAILED = 3;
+    // The app drills its own copy; Storage does not see the result.
+    DRILL_STATE_ELSEWHERE = 4;
+  }
+
+  // The app whose backups these are, by its id; `storage` is Storage's own backup, which has no second copy.
+  string app = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The namespace that holds them; empty for Storage's own.
+  string namespace = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What the restore drills say of it.
+  DrillState drill_state = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the newest drill ended; absent before the first.
+  google.protobuf.Timestamp drill_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When a drill last passed; absent before the first.
+  google.protobuf.Timestamp last_pass_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The backup that drill restored, `backups/<job start>/`; empty when it is not known.
+  string proven_backup = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Why the newest drill did not pass, as a code; empty after a passed one.
+  string failure_reason = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Tables the newest drill loaded; 0 for a copy of files, which are only checked, and when it is not known.
+  int32 table_count = 8 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Their rows.
+  int32 row_count = 9 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Files the newest drill read and checked against their SHA-256.
+  int32 file_count = 10 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Their bytes.
+  double checked_bytes = 11 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+}

@@ -42,7 +42,7 @@ runs:
       uses: ./.github/actions/worker-prepare
       with:
         app: storage
-        filters: 'storage-worker...'
+        filters: 'storage-worker... storage-web...'
     - name: Write the owner identity secrets file
       if: inputs.required == 'true'
       working-directory: .release-source/storage/worker
@@ -64,7 +64,7 @@ runs:
         tools-directory: deploy
         bundle-size: 'true'
         d1: 'false'
-        assets: 'false'
+        assets: 'true'
         production: 'true'
         access-paths: / /api/v1/settings /api/dropbox/callback /api/storage/v1/other
         cf-api-token: ${{ inputs.cf-api-token }}

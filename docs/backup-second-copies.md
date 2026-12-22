@@ -223,7 +223,8 @@ Old copies leave every namespace that Storage's `BACKUP_ROLLING_RETENTION` lists
 (owner 2026-12-10 for Mail Hero, 2026-12-13 for the KV store, 2026-12-14 for every other copy): each app's second copy
 but the private application's, `kv-copies`, `vps-copies` and the code backup's `code-copies`. Each batch goes through the same
 [manifest cleanup](../storage/README.md#manifest-cleanup): every root and entry checked again, the entries moved into
-the namespace's trash and deleted after the 14-day grace period, restorable from Storage's console until then.
+the namespace's trash and deleted after the 14-day grace period; until then Home's operation `restore_trash` moves a
+batch back.
 
 Storage plans every copy in the shared `backups/<job start>/` layout itself (`storage/worker/src/copy-retention.ts`,
 registered in [backup-retention-v1](../contracts/backup-retention-v1/README.md) as `storage-copy`):
@@ -278,7 +279,7 @@ the entire cutoff day and the last snapshot verified by Storage (`mail-hero/clou
   reports `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`, `hold_days_left`) until 60 days after
   the hold began. Then it retires as before. Two manifest reads a day, only while a snapshot is to be retired.
 - Each kept snapshot restores from the copy as above. Retired files stay in the trash for the grace
-  period, and the owner can restore its batch from Storage's console.
+  period, and the owner can restore its batch from Home (`restore_trash`).
 - Left open: a key that reappears in a snapshot copied while Storage is still moving a batch that retires its object
   file (the copy finds the file there and does not create it again). Mail Hero's keys are new for each mail, and a
   batch moves within minutes, while the next copy waits for the next day's snapshot.

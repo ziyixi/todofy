@@ -37,6 +37,7 @@ packages:
   - "recall/extension"
   - "recall/web"
   - "recall/worker"
+  - "storage/web"
   - "storage/worker"
   - "tasks/web"
   - "tasks/worker"

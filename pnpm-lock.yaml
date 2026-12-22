@@ -1662,6 +1662,46 @@ importers:
         specifier: 'catalog:'
         version: 4.175.0(@types/node@26.6.12)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)))
 
+  storage/web:
+    dependencies:
+      '@ziyixi/owner-client':
+        specifier: workspace:*
+        version: link:../../packages/owner-client
+      '@ziyixi/proto':
+        specifier: workspace:*
+        version: link:../../proto/ts
+      '@ziyixi/ui-charts':
+        specifier: workspace:*
+        version: link:../../packages/ui-charts
+      '@ziyixi/ui-dom':
+        specifier: workspace:*
+        version: link:../../packages/ui-dom
+      '@ziyixi/ui-kit':
+        specifier: workspace:*
+        version: link:../../packages/ui-kit
+      '@ziyixi/ui-shell':
+        specifier: workspace:*
+        version: link:../../packages/ui-shell
+      '@ziyixi/ui-tokens':
+        specifier: workspace:*
+        version: link:../../packages/ui-tokens
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      jsdom:
+        specifier: 'catalog:'
+        version: 31.3.0(@noble/hashes@2.5.1)
+      typescript:
+        specifier: 'catalog:'
+        version: '@typescript/typescript6@6.0.2'
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16))
+
   storage/worker:
     dependencies:
       '@ziyixi/backup-kit':
@@ -1676,15 +1716,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
-      '@ziyixi/ui-kit':
-        specifier: workspace:*
-        version: link:../../packages/ui-kit
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
-      '@ziyixi/ui-tokens':
-        specifier: workspace:*
-        version: link:../../packages/ui-tokens
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'

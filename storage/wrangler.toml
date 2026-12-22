@@ -6,11 +6,13 @@ workers_dev = false
 preview_urls = false
 routes = [{ pattern = "storage.ziyixi.science", custom_domain = true }]
 
-# The owner console inlines the shared stylesheets (@ziyixi/ui-tokens, @ziyixi/ui-shell, @ziyixi/ui-kit) as text.
-[[rules]]
-type = "Text"
-globs = ["**/*.css"]
-fallthrough = false
+# The owner console's built page and files (web/). The Worker answers every request first: the owner check and the private
+# headers are its own (worker/src/http.ts).
+[assets]
+directory = "web/dist"
+binding = "ASSETS"
+run_worker_first = true
+not_found_handling = "single-page-application"
 
 [observability]
 enabled = true
@@ -39,7 +41,7 @@ bucket_name = "storage-backups"
 crons = []
 
 # Home's named entrypoint "ShellApps": the private apps' rows of the shared app switcher, which this Worker draws
-# into the switcher its page writes (src/ui.ts). Read-only: no props, and nothing of this app reaches Home.
+# into the switcher of the page it serves (worker/src/http.ts). Read-only: no props, and nothing of this app reaches Home.
 [[services]]
 binding = "SHELL"
 service = "home"

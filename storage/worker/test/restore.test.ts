@@ -189,6 +189,26 @@ describe('a restore', () => {
     expect(json(bucket, LATEST)).toEqual({ key: PREFIX });
   });
 
+  it('takes a refused upload in the daily history for no data, and a written object for data', async () => {
+    const { source, bucket } = await backedUp(200);
+    const target = stateStore();
+    // A second copy's upload before Dropbox is connected, and the day keepDay keeps of its empty namespace.
+    target.writes.failed('home-copies', SLOT);
+    target.database.exec("INSERT INTO namespace_days(day, namespace, bytes) VALUES ('2026-11-28', 'home-copies', 0)");
+    expect(await startRestore(target.storage, bucket.bucket, '', SLOT)).toEqual({ ok: true });
+    expect(dump(target.database)).toMatchObject({ write_days: [], namespace_days: [] });
+    await run(target, bucket, SLOT);
+    expect(data(target)).toEqual(data(source));
+
+    const written = stateStore();
+    written.writes.failed('home-copies', SLOT);
+    written.writes.wrote('home-copies', 1, 0, SLOT);
+    expect(await startRestore(written.storage, bucket.bucket, '', SLOT)).toEqual({
+      ok: false,
+      code: 'store_not_empty',
+    });
+  });
+
   it('refuses another backup while one is unfinished, stops at a bad part and resumes without duplicates', async () => {
     const { source, bucket, manifest } = await backedUp(5000);
     const target = stateStore();

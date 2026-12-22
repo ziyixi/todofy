@@ -19,7 +19,7 @@ object's next request, and one set later than a job already due is moved up. The
 app; "Infra apply" creates the bucket (`infra/storage.tf`).
 
 - **Every table, but no secret.** `cleanup_batches`, `cleanup_entries`, `clients`, `metadata`, `namespace_days`, `namespaces`,
-  `op_runs`, `recent_failures` and `usage_daily`, in primary-key order. A table added later is backed up without a change to the
+  `op_runs`, `recent_failures`, `usage_daily` and `write_days`, in primary-key order. A table added later is backed up without a change to the
   backup; it needs a primary key.
   `EXCLUDED_TABLES` in `backup.ts` names a table a backup must leave out (none today), and `SECRET_METADATA_KEYS` the
   metadata rows it leaves out: the Dropbox connection with its refresh token, a pending authorization and the
@@ -41,8 +41,8 @@ app; "Infra apply" creates the bucket (`infra/storage.tf`).
   a row fail the job, which starts again an hour later (three times), then at the next 06:13.
 - **Retention in code.** After each new backup the newest 30 complete backups stay; older ones, and every incomplete
   prefix older than the new one, are deleted, with one listing and a few deletes. A store without rows (a new object
-  waiting for its restore, which holds only its own cursor-signing key and perhaps refused operation runs, which are no
-  data) writes no backup, so `latest.json` keeps naming real data. There is no R2 lifecycle rule.
+  waiting for its restore, which holds only its own cursor-signing key and perhaps rows that are no data,
+  [below](#restore)) writes no backup, so `latest.json` keeps naming real data. There is no R2 lifecycle rule.
 - **Ops.** Storage's Ops entrypoint reports `backup_stale` (critical: no complete backup for 3 days, counted from the
   first job while there is none) and `backup_failed` (warning: the last job failed), with `backup_age_seconds` and the
   last backup's time. `GET /api/v1/backupStatus` (GetBackupStatus of the shared `common.backup.v1.BackupService`, which
@@ -57,8 +57,9 @@ and keep downloads outside the repository.
 A restore runs inside the object (`worker/src/restore.ts`, on the apps' shared `sqlRestore` in
 [`@ziyixi/backup-kit`](../../packages/backup-kit/README.md)), from its own bucket, and only into an empty StorageState:
 no row in any table a backup holds, its own cursor-signing key aside. An operation run Ops refused before the restore
-(Dropbox is not connected yet) is no data either: the restore's start deletes it. The owner starts it with one call;
-the Alarm then loads the backup in steps a second apart, each up to 4 MiB of rows from at most 20 parts. Every part is
+(Dropbox is not connected yet) is no data either, nor is what a refused upload leaves in the daily history: a day of
+failures alone and an empty namespace's zero. The restore's start deletes them. The owner starts it with one call; the
+Alarm then loads the backup in steps a second apart, each up to 4 MiB of rows from at most 20 parts. Every part is
 read, checked against the manifest's SHA-256 and row count, inserted, read back by primary key and compared, and the
 cursor moves, in one transaction: a failed step repeats the part without duplicates. Three failed steps in a row fail
 the restore; the same call resumes it.

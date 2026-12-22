@@ -1,0 +1,80 @@
+/** The trash: when what is in it leaves for good, and each cleanup batch. */
+import { chartBox, columns, monthDay, type State } from '@ziyixi/ui-charts';
+import { CleanupBatch_State as Batch, type CleanupBatch } from '@ziyixi/proto/storage/ui/v1/overview_pb';
+import type { Child } from '@ziyixi/ui-dom';
+import { bytes, DAY, ms, num, when } from '../format.ts';
+import { cleanupReason } from '../names.ts';
+import { heading, marked, note, rows, type Detail, type Page } from '../page.ts';
+import { inTrash } from '../standing.ts';
+
+const STATES: Readonly<Partial<Record<Batch, readonly [State, string]>>> = {
+  [Batch.RUNNING]: ['ok', '正在清理'],
+  [Batch.TRASHED]: ['ok', '在回收站'],
+  [Batch.RESTORING]: ['ok', '正在移回'],
+  [Batch.RESTORED]: ['idle', '已移回'],
+  [Batch.PURGING]: ['ok', '正在永久删除'],
+  [Batch.PURGED]: ['idle', '已永久删除'],
+  [Batch.FAILED]: ['warn', '没有执行'],
+  [Batch.HELD]: ['warn', '部分留在回收站'],
+};
+
+/** What a batch still waits for, or why it stopped. */
+function next(page: Page, batch: CleanupBatch): string {
+  if (batch.failureReason !== '') return cleanupReason(batch.failureReason);
+  if (batch.state !== Batch.TRASHED) return '';
+  const on = page.model.overview.quota?.namespaces.find((each) => each.name === `namespaces/${batch.namespace}`);
+  if (on?.cleanupEnabled !== true) return '清理已关闭，先不删';
+  return ms(batch.purgeTime) === 0 ? '' : `${when(ms(batch.purgeTime), page.model.now)} 永久删除`;
+}
+
+/** One batch as a line: how it stands, how much it holds and what comes next. */
+export function batchLine(page: Page, batch: CleanupBatch): readonly [Child, ...Child[]] {
+  const [state, word] = STATES[batch.state] ?? ['unknown', '还不知道'];
+  const more = next(page, batch);
+  return [
+    marked(state, `${word}，${num(batch.entryCount)} 个文件`),
+    bytes(batch.totalBytes),
+    ...(more === '' ? [] : [more]),
+  ];
+}
+
+export function trashDetail(page: Page): Detail {
+  const { overview, now } = page.model;
+  const waiting = inTrash(overview.cleanupBatches);
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const days = Array.from({ length: 15 }, (_, index) => new Date(midnight + index * DAY + DAY / 2));
+  const leaving = days.map((day) =>
+    waiting
+      .filter((batch) => new Date(ms(batch.purgeTime)).toDateString() === day.toDateString())
+      .reduce((sum, batch) => sum + batch.totalBytes, 0),
+  );
+  return {
+    title: '回收站',
+    body: [
+      waiting.length === 0
+        ? note('现在是空的。旧备份会先移到这里，14 天后才永久删除。')
+        : chartBox(
+            columns({
+              label: '接下来每天永久删除多少',
+              at: days.map((day) => monthDay(day.getTime())),
+              series: [{ name: '永久删除', values: leaving }],
+              format: bytes,
+              height: 170,
+              every: 2,
+            }),
+          ),
+      ...(waiting.length === 0 ? [] : [note('旧备份先在这里放 14 天。要移回来，到“总览”里操作。')]),
+      ...(overview.cleanupBatches.length === 0
+        ? []
+        : [
+            heading('最近的清理'),
+            rows(
+              overview.cleanupBatches.map((batch) => {
+                const [first, ...rest] = batchLine(page, batch);
+                return [page.name(batch.namespace), first, ...rest] as const;
+              }),
+            ),
+          ]),
+    ],
+  };
+}

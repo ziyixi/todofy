@@ -1,0 +1,2 @@
+# Vite output, served by the Worker as static assets (wrangler.toml [assets])
+web/dist/

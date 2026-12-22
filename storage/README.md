@@ -122,18 +122,36 @@ the same reason within a minute is written with the counters, so its time stays 
 
 ## Owner console and counters
 
-The console at `/` loads with one `GetOverview` call and never polls. It wears the shared frame: the shared tokens,
-shell and component-kit stylesheets (`@ziyixi/ui-tokens`, `@ziyixi/ui-shell`, `@ziyixi/ui-kit`) are inlined as text
-before its own rules (Wrangler's `Text` rule for `*.css`), its choices (a namespace's tier, the cleanup switch, a new
-key's access) are the kit's segmented control and switch (rule UI-KIT), and the bar is the 个人控制台 suite's, written by the server (`suiteBarHtml`, links built from
-`PUBLIC_HOST`'s zone), with 概览 · 密钥 · 活动 as the pages of its 存储 tab (备份, the fourth, is Home's). 概览 shows the status, today's requests against
-the account's Workers Paid inclusion of 1,000,000 Durable Objects requests a billing period (each request reaches the
-namespace's Durable Object; a full bar is a day's average share), writes and reads, a 14-day chart, namespace cards and the
-connection; 密钥 groups keys by namespace with their created and last-use times behind a collapsed create form; 活动
-lists recent failures, a 14-day table and today's operations. Counts are by UTC day, labelled 本 UTC 日; event times
-use the browser's time zone. Revoking a key and disconnecting Dropbox each ask for a second confirmation that takes
-focus on 取消 and closes on Escape. 概览 also shows the Dropbox space and, on the namespace cards, the newest object
-scan; 扫描对象 starts one.
+The console (`web/`, plain DOM on the shared charts, kit and shell packages, served as static assets behind the owner's
+login) loads with one `GetOverview` call and never polls; 刷新 reads it again. Its three pages are part of the
+个人控制台 suite's 存储 tab, whose fourth, 备份, is Home's:
+
+| Page | What it shows |
+| --- | --- |
+| 概览 | The facts, how each step stands (writes, second copies, scan, trash, restore drills), where the space goes, a cell for each copy and day, what was written each day, and how long the space lasts at the speed of the kept days |
+| 密钥 | Which key is used most, and every key by application; 新建密钥 |
+| 活动 | The requests of 14 days, the newest failures and today's operations |
+
+Everything opens one window over its page, its chart first, and a click inside changes that window. The part of the
+address after `#` says what it shows (`#app/<namespace>`, `#copy/<namespace>/<day>`, `#step/drills`, `#space`), so a
+link opens it. An application's window is the only one that reads more: `ListNamespaceDays`, its last 90 days. It also
+holds the application's two settings, what happens at a full quota and whether its old files may be cleaned; the quota
+and the Dropbox connection are in 额度和连接. Days are UTC days, and the notes say when one turns on the browser's
+clock; event times use the browser's time zone. Revoking a key and disconnecting Dropbox each ask first. A namespace is
+called by its application's name; a private application's comes from Home with the page (`withShellApps`), never from
+this repository.
+
+### Daily history
+
+`write_days` keeps, for each UTC day and namespace, the objects and bytes written, the writes that did not go through
+and the time of the newest one (`worker/src/write-days.ts`), whichever way they came: an application key, a derived
+backup key or [`BackupObjects`](#backupobjects). Each successful write request adds to its day's row, one row written;
+a repeated batch that created nothing is no write, and neither is a cleanup manifest Storage writes itself. Days before
+the counting began hold what the keys' own daily counts and the backup folders a
+[retention plan](#rolling-retention) lists still show; `first_counted_day` says from which day the record is whole, and
+the console draws the days before it apart. A day nothing is known of is absent, never zero. Together with the opening
+totals (`namespace_days`) and the restore drills' results they are the overview's `days` (28 of them) and `copies`.
+Both tables keep 365 days.
 
 The Durable Object counts each application request that presents a known key, by UTC day (when the quota resets), key,
 operation (`stat`, `list`, `get`, `head`, `put`, `batch_create`) and outcome:
@@ -160,18 +178,19 @@ A deploy or eviction loses at most those 30 seconds. Daily counts are kept 90 da
 also keeps every namespace's byte total as that day's opening one (`namespace_days`, 365 days). Each key's last use and the
 connection's last success and last successful write are written with the counts; a success counted before a reconnect
 is not carried over to the new connection. `GetOverview` answers the settings, keys, 14 days of counts, recent
-failures, the Dropbox space and the newest object scan in one call.
+failures, the Dropbox space, the newest object scan and the daily history in one call. The three derived keys have no
+row in `clients`: the counts name them `clients/vps-backup`, `clients/kv-backup` and `clients/code-backup`
+(`worker/src/fixed-clients.ts`).
 
 ## Dropbox space
 
-The space tile reads `users/get_space_usage` when the overview is read, at most once in ten minutes; the answer is
+The space comes from `users/get_space_usage`, read when the overview is read, at most once in ten minutes; the answer is
 cached in the Durable Object and a failed read keeps showing the earlier one with its time. After a failed read the
 next waits a minute, so a Dropbox outage does not hold every overview for the read's five-second timeout, which
 covers the answer's body as well as its headers. Dropbox reports only the whole account (a team account's team space),
-never the App folder. The meter turns amber at 85% and red at 95%, and from 90% the status asks for attention, since a
-full Dropbox refuses writes with 507.
+never the App folder. From 90% the console's first step warns, since a full Dropbox refuses writes with 507.
 
-A connection authorized without `account_info.read` gets 401 `missing_scope`. The tile then says the connection must
+A connection authorized without `account_info.read` gets 401 `missing_scope`. 额度和连接 then says the connection must
 be authorized again to show space; this is not a provider error and files keep working. [Dropbox enables
 `account_info.read` on every user-linked app](https://dropbox.tech/developers/customizing-scopes-in-oauth-flow) (this
 app's Permissions in the Dropbox App Console show it), but a connection authorized without asking for it does not
@@ -183,7 +202,7 @@ have it. So to show the space:
 
 ## Object scan
 
-Dropbox has no folder size, so the object scan (扫描对象, `StartObjectScan`, starts one at once) is a read-only, recursive
+Dropbox has no folder size, so the object scan (重新核对, `StartObjectScan`, starts one at once) is a read-only, recursive
 listing of `/namespaces` in the Durable Object's alarm. Each run lists at most 40 pages of about 1,000 entries, or one
 minute, and sets the next run a second later: with a token refresh, 41 of the 50 subrequests an invocation may make.
 Start it while applications are idle: it lists through the same Dropbox app they use and runs in the same Durable
@@ -305,11 +324,11 @@ none while an object scan runs:
    the trash, held, and is never deleted.
 5. After the grace period, while the namespace's cleanup is still switched on, each trashed entry is deleted at exactly
    its trashed revision, and its bytes leave the namespace's total. Switching cleanup off in the console pauses the
-   purge: the batch waits in the trash (the card says so), and the purge goes on once the next plan switches it on.
+   purge: the batch waits in the trash (its line says so), and the purge goes on once the next plan switches it on.
 
-Every batch, entry and outcome is recorded in StorageState (`cleanup_batches`, `cleanup_entries`) and shown on the
-namespace's card: running until the batch is in the trash, then trashed (entries, bytes, moved) or failed with its
-code. Every path stays under `/namespaces/<namespace>/`: Recall's archive and
+Every batch, entry and outcome is recorded in StorageState (`cleanup_batches`, `cleanup_entries`) and shown in the
+回收站 step and the application's window: running until the batch is in the trash, then trashed (entries, bytes) or
+failed with its reason. Every path stays under `/namespaces/<namespace>/`: Recall's archive and
 anything outside Storage's App folder are never touched.
 
 ### Rolling retention
@@ -404,6 +423,9 @@ From the repository root:
 bazel test //storage:check
 bazel build //storage
 ```
+
+`//storage` holds the Worker and the console it serves (`web/dist`, the `ASSETS` binding). `//storage/web:ui_check`
+draws its pages and some of its windows in a browser from the synthetic answers in `web/ui_check.json`.
 
 The checks use synthetic objects and a fake native Dropbox API. The workerd suite exercises a real SQLite Durable
 Object, its scan alarm and bounded content streams. Its retention contract test reads cases Lean builds; to run it with

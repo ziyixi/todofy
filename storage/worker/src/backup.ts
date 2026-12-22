@@ -64,9 +64,10 @@ export const BACKUP_FORMAT = 'storage-backup-v1';
 /**
  * StorageState's schema. Bump it with any table or column change (test/runtime/backup.test.ts pins the tables). 2: the
  * manifest cleanup's `cleanup_batches` and `cleanup_entries` and the namespaces' `cleanup` switch; a version 1 backup
- * restores into it. 3: the bytes per day, `namespace_days`; an older backup restores with it empty.
+ * restores into it. 3: the bytes per day, `namespace_days`. 4: the writes per day, `write_days`. An older backup restores
+ * with the later tables empty.
  */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 /** Complete backups kept, the new one included. */
 export const KEEP = BACKUP_KEEP;
 /** Row JSON a step reads before it stores its parts (at least one row per table it reaches). */
@@ -88,10 +89,16 @@ const ROW_FILTERS: Readonly<Record<string, string>> = {
 };
 /**
  * Rows a backup holds that are no data, by table, as SQL a row matches (never NULL): an operation run that was refused
- * (op-runs.ts), which Ops answers on a new object too. They do not make a store non-empty, and a restore deletes them
- * before it loads; a backup still holds them, so a manifest's row counts stay what they were.
+ * (op-runs.ts), which Ops answers on a new object too, and what a backup client's refused upload leaves in the daily
+ * history: a day of failures alone (write-days.ts) and its empty namespace's zero (quota.ts keepDay). They do not make a
+ * store non-empty, and a restore deletes them before it loads; a backup still holds them, so a manifest's row counts stay
+ * what they were.
  */
-const NO_DATA_ROWS: Readonly<Record<string, string>> = { op_runs: "outcome IS 'refused'" };
+const NO_DATA_ROWS: Readonly<Record<string, string>> = {
+  op_runs: "outcome IS 'refused'",
+  namespace_days: 'bytes = 0',
+  write_days: 'objects = 0',
+};
 
 /** A table of the store, with its primary key: a backup reads it in key order. */
 export type StoreTable = KitStoreTable & { key: string[] };

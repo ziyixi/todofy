@@ -12,19 +12,18 @@ js_library(name = "source_runtime_tsconfig_json", srcs = ["runtime/tsconfig.json
 js_library(name = "runtime_helpers", srcs = ["runtime/harness.ts", "runtime/tsconfig.json"], types = ["runtime/harness.ts"], deps = ["//tools/worker-test:lib"])
 js_library(name = "runtime_metadata", srcs = ["runtime/harness.ts"])
 js_library(name = "sqlite_helper", srcs = ["sqlite.ts"], deps = [
-    "//storage/worker/src:dropbox", "//storage/worker/src:env", "//storage/worker/src:owner", "//storage/worker/src:quota", "//storage/worker/src:scan",
-    "//storage/worker/src:store",
+    "//storage/worker/src:dropbox", "//storage/worker/src:env", "//storage/worker/src:fixed_clients", "//storage/worker/src:owner", "//storage/worker/src:quota", "//storage/worker/src:scan",
+    "//storage/worker/src:store", "//storage/worker/src:write_days",
 ])
 js_library(name = "retention_fakes", srcs = ["retention-fakes.ts"], deps = ["//proto/ts:rpc-status", "//storage/worker/src:copy_retention"])
 js_library(name = "backup_fixture", srcs = ["backup-fixture.ts"], deps = [
-    "//storage/worker/src:backup", "//storage/worker/src:cleanup", "//storage/worker/src:op_runs", "//storage/worker/src:quota", "//storage/worker/src:store",
+    "//storage/worker/src:backup", "//storage/worker/src:cleanup", "//storage/worker/src:fixed_clients", "//storage/worker/src:op_runs", "//storage/worker/src:quota",
+    "//storage/worker/src:store", "//storage/worker/src:write_days",
 ])
 workspace_link(name = "unit_backup_kit_link", src = "//packages/backup-kit:pkg", project = "storage/worker")
 workspace_link(name = "unit_edge_auth_link", src = "//packages/edge-auth:pkg", project = "storage/worker")
 workspace_link(name = "unit_ops_kit_link", src = "//packages/ops-kit:pkg", project = "storage/worker")
-workspace_link(name = "unit_ui_kit_link", src = "//packages/ui-kit:pkg", project = "storage/worker")
 workspace_link(name = "unit_ui_shell_link", src = "//packages/ui-shell:pkg", project = "storage/worker")
-workspace_link(name = "unit_ui_tokens_link", src = "//packages/ui-tokens:pkg", project = "storage/worker")
 proto_vitest_test(
     name = "unit_test",
     config = "//storage/worker:test_config",
@@ -32,11 +31,11 @@ proto_vitest_test(
         ":keys.test.ts", ":dropbox.test.ts", ":objects.test.ts", ":batch.test.ts", ":http.test.ts", ":usage.test.ts", ":scan.test.ts",
         ":backup.test.ts", ":restore.test.ts", ":quota.test.ts", ":ops.test.ts", ":cleanup.test.ts", ":backup-objects.test.ts", ":drill.test.ts",
         ":vps-backup.test.ts", ":vps-copy.test.ts", ":kv-backup.test.ts", ":kv-copy.test.ts", ":code-backup.test.ts", ":copy-retention.test.ts",
-        ":code-retention.test.ts",
+        ":code-retention.test.ts", ":write-days.test.ts", ":owner-history.test.ts",
     ],
     deps = ["//storage/worker/src:lib"],
     data = [
-        ":backup_fixture", ":retention_fakes", ":sqlite_helper", ":unit_backup_kit_link", ":unit_edge_auth_link", ":unit_ops_kit_link", ":unit_ui_kit_link", ":unit_ui_shell_link", ":unit_ui_tokens_link",
+        ":backup_fixture", ":retention_fakes", ":sqlite_helper", ":unit_backup_kit_link", ":unit_edge_auth_link", ":unit_ops_kit_link", ":unit_ui_shell_link",
         "//contracts/storage-objects-v1:js_fixtures", "//storage:config",
         "//storage/worker:node_modules/smol-toml", "//storage/worker:node_modules/vitest", "//storage/worker:package_json",
     ],
@@ -51,7 +50,7 @@ proto_vitest_test(
     tests = [":retention-contract.test.ts"],
     deps = ["//storage/worker/src:lib"],
     data = [
-        ":unit_backup_kit_link", ":unit_edge_auth_link", ":unit_ops_kit_link", ":unit_ui_kit_link", ":unit_ui_shell_link", ":unit_ui_tokens_link",
+        ":unit_backup_kit_link", ":unit_edge_auth_link", ":unit_ops_kit_link", ":unit_ui_shell_link",
         "//storage/worker:node_modules/vitest", "//storage/worker:package_json", "//tools/backup-contract:lib",
     ],
     project = "storage/worker",
@@ -67,7 +66,7 @@ workerd_vitest_test(
     ],
     project = "storage/worker",
     runner = vitest.vitest_test,
-    data = [":backup_fixture", "//contracts/storage-objects-v1:js_fixtures", "//storage/worker:backup_kit_types_link", "//storage/worker:ops_kit_types_link", "//storage/worker:ui_kit_types_link", "//storage/worker:ui_shell_types_link", "//storage/worker:ui_tokens_types_link"],
+    data = [":backup_fixture", "//contracts/storage-objects-v1:js_fixtures", "//storage/worker:backup_kit_types_link", "//storage/worker:ops_kit_types_link", "//storage/worker:ui_shell_types_link"],
     tags = ["workerd", "exclusive"],
 )
 workerd_vitest_test(
@@ -75,7 +74,7 @@ workerd_vitest_test(
     tests = [":runtime/cpu.test.ts"],
     project = "storage/worker",
     runner = vitest.vitest_test,
-    data = [":backup_fixture", "//storage/worker:backup_kit_types_link", "//storage/worker:ops_kit_types_link", "//storage/worker:ui_kit_types_link", "//storage/worker:ui_shell_types_link", "//storage/worker:ui_tokens_types_link", "//tools/workerd-cpu:lib"],
+    data = [":backup_fixture", "//storage/worker:backup_kit_types_link", "//storage/worker:ops_kit_types_link", "//storage/worker:ui_shell_types_link", "//tools/workerd-cpu:lib"],
     tags = ["cpu", "exclusive", "external", "workerd"],
 )
 test_suite(name = "check", tests = [":unit_test", ":retention_contract_test", ":runtime_test", ":runtime_cpu_test"])

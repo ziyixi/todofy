@@ -1,0 +1,33 @@
+{
+  "name": "storage-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The Storage owner console (Chinese, plain DOM, no framework), built into dist and served by the Worker \"storage\".",
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "predev": "node ../../proto/tools/ensure.mjs",
+    "dev": "vite",
+    "typecheck": "bazel test //storage/web:typecheck_tests",
+    "lint": "bazel test //storage/web:lint",
+    "test": "bazel test //storage/web:unit_tests",
+    "build": "bazel build //storage/web:bundle",
+    "check": "bazel test //storage:check"
+  },
+  "dependencies": {
+    "@ziyixi/owner-client": "workspace:*",
+    "@ziyixi/proto": "workspace:*",
+    "@ziyixi/ui-charts": "workspace:*",
+    "@ziyixi/ui-dom": "workspace:*",
+    "@ziyixi/ui-kit": "workspace:*",
+    "@ziyixi/ui-shell": "workspace:*",
+    "@ziyixi/ui-tokens": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "jsdom": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

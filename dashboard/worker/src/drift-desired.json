@@ -1343,6 +1343,11 @@
           "optional": true
         },
         {
+          "name": "ASSETS",
+          "type": "assets",
+          "source": "config"
+        },
+        {
           "name": "BACKUP_OBJECT_CALLERS",
           "type": "plain_text",
           "source": "config"
