@@ -233,8 +233,31 @@ export class Store {
       );
       for (const key of joinKeys(chunk))
         this.run('INSERT OR IGNORE INTO joins (key, trace_id, day) VALUES (?,?,?)', key, chunk.trace, day);
-      for (const request of requestsOf(chunk)) this.saveRequest(day, request);
+      this.saveRequests(day, chunk);
     }
+  }
+
+  /**
+   * The requests of a chunk. A service sends its spans every few seconds, so what a long step called has often arrived
+   * before the step itself, and a call that outlives its step arrives after it: both count as failed calls of the step.
+   */
+  private saveRequests(day: string, chunk: Chunk): void {
+    const [other] = this.all<{ failed: number }>(
+      `SELECT count(*) AS failed FROM chunks, json_each(chunks.spans) AS span
+       WHERE trace_id = ? AND chunk_id <> ? AND json_extract(span.value, '$.failed')`,
+      chunk.trace,
+      chunk.id,
+    );
+    const elsewhere = other?.failed ?? 0;
+    const failed = chunk.spans.filter((span) => span.failed).length;
+    if (failed > 0)
+      this.run(
+        'UPDATE requests SET errors = ? - failed WHERE day = ? AND trace_id = ?',
+        elsewhere + failed,
+        day,
+        chunk.trace,
+      );
+    for (const row of requestsOf(chunk)) this.saveRequest(day, { ...row, errors: row.errors + elsewhere });
   }
 
   private saveRequest(day: string, row: RequestRow): void {

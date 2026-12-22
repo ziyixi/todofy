@@ -23,7 +23,7 @@ export interface RequestRow {
   readonly name: string;
   readonly step: boolean;
   readonly failed: boolean;
-  /** The other failed spans of its trace in the same export. */
+  /** The other failed spans of its trace: here those of the same export, to which the store adds the trace's others. */
   readonly errors: number;
   readonly keys: readonly string[];
 }
