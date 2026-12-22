@@ -28,8 +28,9 @@ group = "apps"
 icon = "notebook-pen"
 accent = "violet"
 access = true
-# device_stale is pause_capture's expected signal too, so the registry places it here (recall is in no flow stage).
-app_only_signals = ["device_stale", "restore_drill_failed", "restore_drill_stale"]
+# Every code of ops-status.ts: recall is in no flow stage. device_stale is pause_capture's expected signal too.
+app_only_signals = ["no_device", "device_stale", "archive_not_connected", "archive_behind", "no_captures", "items_rejected",
+  "storage_high", "upload_over_budget", "reads_over_budget", "restore_drill_failed", "restore_drill_stale"]
 order = 10
 worker = "recall"
 url_path = "/"
