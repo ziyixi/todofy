@@ -8,6 +8,7 @@ import {
   HOUR,
   rangeOf,
   rangeSpan,
+  seriesColour,
   type HistoryBins,
   type RecordGroup,
   type RecordRow,
@@ -55,8 +56,6 @@ const CALLS: readonly Call[] = (() => {
   return made.sort((a, b) => b.at - a.at);
 })();
 
-const COLOURS = [1, 4, 3] as const;
-
 function binned(calls: readonly Call[], from: number, size: number, bins: number): HistoryBins {
   const at = Array.from({ length: bins }, (_, index) =>
     size === DAY ? (rangeSpan(`${bins - index}d`, NOW)?.[0] ?? 0) : from + index * size,
@@ -66,7 +65,7 @@ function binned(calls: readonly Call[], from: number, size: number, bins: number
   const series = CALLERS.map((name, index) => {
     const values = at.map(() => 0);
     for (const call of calls) if (call.who === name && call.at >= from && call.at < to) values[place(call.at)]! += 1;
-    return { name, values, colour: COLOURS[index] ?? 7 };
+    return { name, values, colour: seriesColour(index) };
   });
   return { at, to, series };
 }
@@ -163,7 +162,7 @@ export function ManyRecords() {
         <Board>
           <Panel
             title="每天多少次"
-            aside={<Legend items={CALLERS.map((name, index) => ({ name, colour: COLOURS[index] ?? 7 }))} />}
+            aside={<Legend items={CALLERS.map((name, index) => ({ name, colour: seriesColour(index) }))} />}
           >
             <div className="record-range">
               <RangeBar
