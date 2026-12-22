@@ -48,8 +48,8 @@
     },
     "personal-mcp": {
       "desired": "ca63493fe00928580c9f6f646a88f6ddfcfa6e92",
-      "observed": "bb9471a60ed279ec20578faf7392b8f134c6d92d",
-      "state": "due"
+      "observed": "ca63493fe00928580c9f6f646a88f6ddfcfa6e92",
+      "state": "converged"
     },
     "platform": {
       "desired": "5fb89f5b32894754fd9717ff4dd0837c4ad61ce7",
@@ -117,7 +117,7 @@
     "tree": "02a40b892801b07fa244d64cb8ae937dbe5bc3db"
   },
   "holds": [],
-  "run": 50987921966,
+  "run": 50990110908,
   "units": {
     "codex-gateway": {
       "images": {
