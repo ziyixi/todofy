@@ -3,17 +3,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type { Answers } from '../src/answers.ts';
 import type { OfflineOptions } from '../src/index.ts';
-import type { startQuick as StartQuick } from '../src/quick.ts';
+import type { askingAlways as AskingAlways, startQuick as StartQuick } from '../src/quick.ts';
 
 /** What startQuick was given to hold on to: the page's answers and the options of its shell. */
 const page = vi.hoisted<{ answers?: unknown; shell?: unknown }>(() => ({}));
-const tidy = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+const { keeping, renewLogin, tidy } = vi.hoisted(() => ({
+  keeping: vi.fn(() => 'kept'),
+  renewLogin: vi.fn(() => Promise.resolve()),
+  tidy: vi.fn(() => Promise.resolve()),
+}));
 
 vi.mock('../src/answers.ts', () => ({
   Answers: class {
     onFresh = (): void => undefined;
     whole = false;
     leave = vi.fn();
+    keeping = keeping;
+    renewLogin = renewLogin;
     tidy = tidy;
     constructor() {
       page.answers = this;
@@ -28,6 +34,7 @@ vi.mock('../src/index.ts', () => ({
 }));
 
 let startQuick: typeof StartQuick;
+let askingAlways: typeof AskingAlways;
 let scrollTo: MockInstance;
 const answers = (): Answers => page.answers as Answers;
 const shell = (): OfflineOptions => page.shell as OfflineOptions;
@@ -36,7 +43,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ now: Date.parse('2026-12-22T19:00:00Z') });
   scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   vi.resetModules();
-  ({ startQuick } = await import('../src/quick.ts'));
+  ({ askingAlways, startQuick } = await import('../src/quick.ts'));
 });
 
 afterEach(() => {
@@ -104,6 +111,12 @@ describe('a new release', () => {
     expect(answers().leave).toHaveBeenCalledTimes(2);
   });
 
+  it('is not missed for want of a login', () => {
+    startQuick({ base: '/_/' });
+    shell().onLookFailed?.();
+    expect(renewLogin).toHaveBeenCalledExactlyOnceWith('/_/sw.js');
+  });
+
   it('waits for the next open once the owner has touched it', () => {
     startQuick();
     window.dispatchEvent(new Event('pointerdown'));
@@ -119,6 +132,14 @@ describe('a new release', () => {
     shell().onUpdate?.();
     expect(answers().leave).not.toHaveBeenCalled();
   });
+});
+
+it('keeps nothing of an app whose answers are the owner’s own', () => {
+  const send = (): Promise<Response> => Promise.resolve(new Response());
+  expect(askingAlways(send)).toBe('kept');
+  const [asked, { never }] = keeping.mock.calls[0] as unknown as [unknown, { never: RegExp[] }];
+  expect(asked).toBe(send);
+  for (const path of ['/api/v1/mail', '/', '']) expect(never.some((pattern) => pattern.test(path))).toBe(true);
 });
 
 it('tidies up what is kept when the page has long been there', () => {

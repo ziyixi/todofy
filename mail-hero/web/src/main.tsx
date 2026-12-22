@@ -25,5 +25,5 @@ createRoot(document.getElementById('root')!).render(
     </QueryClientProvider>
   </StrictMode>,
 );
-// What it showed last stands until what came since is there.
-startQuick({ refresh: () => void queryClient.invalidateQueries() });
+// The page and its files alone: no mail is ever kept on the device (api/client.ts).
+startQuick();

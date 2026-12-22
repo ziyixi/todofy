@@ -1,7 +1,7 @@
 /** Same-origin owner API transport: Access cookies, JSON mutations and X-CSRF-Token: 1.
  * Each action keeps its request_id; authorization failures are returned without automatic replay.
  */
-import { keeping } from '@ziyixi/offline-shell/quick';
+import { askingAlways } from '@ziyixi/offline-shell/quick';
 import {
   createHttpClient,
   HttpEncodeError,
@@ -103,12 +103,10 @@ function withApiErrors<C extends object>(client: C): C {
 }
 
 /**
- * MailHeroUiService: `api.getMessage({ name: messageName(id) })` resolves to a Message. The pages open with the lists
- * and counts they showed last; a mail itself is never kept on the device.
+ * MailHeroUiService: `api.getMessage({ name: messageName(id) })` resolves to a Message. The page opens from the device,
+ * so a login that ran out is found and renewed here; no answer is ever kept there.
  */
-export const api = withApiErrors(
-  createHttpClient(MailHeroUiService, keeping(send, { never: [/\/(?:messages|deliveries)\/[^/?]/] })),
-);
+export const api = withApiErrors(createHttpClient(MailHeroUiService, askingAlways(send)));
 
 // ---- names, times, filters ---------------------------------------------------------------------------------------
 

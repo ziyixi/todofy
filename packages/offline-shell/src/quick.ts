@@ -38,6 +38,13 @@ export function keeping<C extends { readonly httpMethod: string; readonly url: s
   return answers.keeping(send, options);
 }
 
+/** The same for an app whose answers are the owner's own (answers.ts): none is kept, only the login is renewed. */
+export function askingAlways<C extends { readonly httpMethod: string; readonly url: string }>(
+  send: (call: C) => Promise<Response>,
+): (call: C) => Promise<Response> {
+  return answers.keeping(send, { never: [/^/] });
+}
+
 /** Whether the owner has a window open or a field in hand, which drawing the page anew would take away. */
 function inHand(): boolean {
   const { activeElement } = document;
@@ -117,6 +124,8 @@ export function startQuick({ refresh, redraw, base = '/' }: QuickOptions = {}): 
     onUpdate: () => {
       if (mayReload()) answers.leave(loginAddress());
     },
+    // A page without a read of its own would not learn that its login ran out, and stay on this release for good.
+    onLookFailed: () => void answers.renewLogin(`${base}sw.js`),
   });
   setTimeout(() => void answers.tidy().catch(() => undefined), TIDY_AFTER_MS);
 }

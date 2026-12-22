@@ -5,7 +5,8 @@ Opens an app's page from the device, without waiting for the network. There are 
 An app uses it in one of two ways:
 
 - **[It opens at once](#an-app-that-opens-at-once)** (`@ziyixi/offline-shell/quick`): every owner app. The page and its
-  files are on the device, what it showed last is there at once, and the network is asked behind it.
+  files are on the device. Where its content may be seen by whoever opens the browser, what it showed last is there at
+  once too, and the network is asked behind it.
 - **[It works without a network](#an-app-that-works-without-a-network)** (`@ziyixi/offline-shell`): 书架 and 练琴. The app
   keeps its own data (IndexedDB, for example) and offers a new version when it suits the owner.
 
@@ -15,13 +16,20 @@ An app uses it in one of two ways:
 2. Add `offlineShell({ waits: false })` to the plugins of vite.config.ts: a new version then takes over by itself.
    `base` may be a path (Links' `/_/`). `network` names the service's own paths that are never the page, `more` a plain
    script of the app that its worker runs besides (Tasks' notifications).
-3. Put `keeping` around the transport of every client of the page, and leave out what must never be on the device:
+3. Put one of these around the transport of every client of the page:
 
    ```ts
-   import { keeping } from '@ziyixi/offline-shell/quick';
+   import { askingAlways, keeping } from '@ziyixi/offline-shell/quick';
 
-   const api = createHttpClient(MailHeroUiService, keeping(send, { never: [/\/messages\/[^/?]/] }));
+   // Mail, money, tasks, what the owner read or watches: no answer is ever kept, only the login is renewed.
+   const api = createHttpClient(MailHeroUiService, askingAlways(send));
+   // States, counts and public text: opens with the answers it showed last, but for the addresses in `never`.
+   const api = createHttpClient(DashboardUiService, keeping(send, { never: [/\/passkeyStatus$/] }));
    ```
+
+   A kept answer shows before the service has checked the login. After a sign-out elsewhere, or on a computer that was
+   only borrowed, somebody else could see it for a moment, and without a network for as long as it is kept. That is why
+   the owner's own content is never kept.
 
 4. Call `startQuick` once, when the page has drawn itself, with what makes it read again:
 
@@ -38,14 +46,13 @@ What the page then does (`src/answers.ts`, `src/quick.ts`):
   once, when all of its reads are there, and never while a window is open or a field is in hand.
 - **Only what was read is kept,** as it came, in this browser's cache of this site: 7 days at most, 80 answers, none for
   the addresses in `never`. Any change the page sends drops all of it, and so does a new build, since it may read other
-  fields. A time in the address counts by its distance from now, so "the last 24 hours" is found again tomorrow.
-- **A login that ran out** is found by the page's own reads, since the page came from the device. It goes to renew it,
-  as a page load did before, unless something is typed, a window is open or nobody is looking. From the refusal until the
-  next login nothing kept is shown.
+  fields. A time in the address counts by its distance from now, so "the last 24 hours" is found again tomorrow; a whole
+  or half hour is where a day begins, and stays as it is.
+- **A login that ran out** is found by the page's own reads, since the page came from the device, or by its look for a
+  new release if it has none. It goes to renew it, as a page load did before, unless something is typed, a window is open
+  or nobody is looking. Everything kept is deleted first, since the next login may be another's; a 403 deletes it too.
 - **A new release** is looked for at each open. While the owner has not touched the page it loads itself again into it, at
   most once a minute; else the next open shows it.
-
-An app that must not keep answers uses `never: [/^/]`, for the login alone: Tasks and 浏览记录 do.
 
 ## An app that works without a network
 

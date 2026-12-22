@@ -220,10 +220,20 @@ describe('a newer version', () => {
   });
 
   it('is looked for at once when the app asks for that', async () => {
-    workers.registration.update.mockRejectedValue(new Error('no login'));
-    startOffline({ lookNow: true });
+    const onLookFailed = vi.fn();
+    startOffline({ lookNow: true, onLookFailed });
     await settle();
     expect(workers.registration.update).toHaveBeenCalledOnce();
+    expect(onLookFailed).not.toHaveBeenCalled();
+  });
+
+  it('is not found without a login, and the app is told', async () => {
+    workers.registration.update.mockRejectedValue(new Error('no login'));
+    const onLookFailed = vi.fn();
+    startOffline({ lookNow: true, onLookFailed });
+    startOffline({ lookNow: true });
+    await settle();
+    expect(onLookFailed).toHaveBeenCalledOnce();
   });
 
   it('is looked for when the page is shown again, at most once an hour and not without a network', async () => {

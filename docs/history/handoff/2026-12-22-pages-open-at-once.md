@@ -15,14 +15,17 @@ release, and then the page's own requests (250–1000 ms).
 - **Pages open from the device.** `packages/offline-shell` has a second way of use, `waits: false`: the page and its
   files are kept by a service worker, and a visit starts without the network. Fourteen apps use it; Books and Piano keep
   the first way, which waits before it takes a new version ([README](../../../packages/offline-shell/README.md)).
-- **The last answers show first.** `keeping` wraps an app's transport: a read answers from what the page showed last
-  time, asks again behind it, and the page changes only when the new answer differs. A mutation forgets what is kept.
-  Message bodies, single deliveries, model requests, mail events and key values are never kept; Recall and Tasks keep
-  no answer at all.
-- **Login stays as it was.** Every read still passes Access and the Worker's own check. What a page keeps is only in the
-  browser profile that was logged in, for a week at most and never past the next release. A read refused for want of a
-  login opens the login, and nothing kept is shown again before it.
-- **A new release arrives by itself.** The page looks for one when it opens and loads it if nothing was typed.
+- **Pages of states, counts and public text show their last answers first:** Home, Fleet, Links, model usage, Storage,
+  the Newsletter console. `keeping` wraps the transport: a read is answered with what the page showed last and asked
+  again behind it, and the page changes only when the new answer differs. A mutation drops what is kept.
+- **Mail, money, tasks, browsing and watched pages keep no answer** (`askingAlways`), only the page and its files. A
+  kept answer shows before the service has checked the login, so after a sign-out elsewhere, or on a borrowed computer,
+  somebody else could see it for a moment.
+- **Login stays as it was.** Every read still passes Access and the Worker's own check. What is kept is in this
+  browser's cache of this one site, for a week at most and never past the next release, and is deleted as soon as the
+  service refuses a read.
+- **A new release arrives by itself.** The page looks for one when it opens and loads it if it was not touched, else at
+  the next open. A login that ran out would hide the release from a page without reads, so the look finds that too.
 - **The first open is less serial.** A Worker asks Home for the switcher's rows while the page is read, not after.
 
 ## Decided
@@ -34,7 +37,8 @@ release, and then the page's own requests (250–1000 ms).
 ## Evidence
 
 - A simulated phone (4G, a four times slower processor) opening each app again: the first paint went from 1.1–1.4 s to
-  0.25–0.6 s and real content from 1.2–2.6 s to 0.3–1.15 s. The very first open stays as it was.
+  0.25–0.65 s. Real content went from 1.2–2.6 s to 0.3–1.15 s where the last answers show first, and to 0.9–1.35 s where
+  only the page is kept. The very first open stays as it was.
 - In Chromium with a live service worker: changed content replaces kept content without a blank moment, an expired
   login opens the login and comes back, and a new release ends on its own script.
 - Unit tests of the package, the `ui_check` of each page, and the browser tests of Tasks.

@@ -4,10 +4,13 @@
  * told to read again when what came is different. Every later read, and every read after a change, is the service's.
  *
  * What is kept is the answer as it came, never what the page made of it, and only this site's pages can read it. It goes
- * with the next change the page sends, after KEEP_MS, and with the next release: another build may read other fields.
- * Once the service has refused the login, nothing kept is shown until a login or an answer came.
+ * with the next change the page sends, after KEEP_MS, with the next release (another build may read other fields), and as
+ * soon as the service refuses a read: the login has run out, the owner signed out, or it is somebody else's.
+ *
+ * Until that first refusal, a page may show what is kept to whoever opens it. So an app keeps only what may be seen so:
+ * never a mail, money, a task, or what the owner read or watches (`never`, or askingAlways of quick.ts).
  */
-import { loginAddress, LOGIN_PARAMETER } from './index.ts';
+import { loginAddress } from './index.ts';
 
 /** The part of a call this file reads (`HttpCall` of @ziyixi/proto/http-client). */
 interface Call {
@@ -40,7 +43,6 @@ const LEAVING_MS = 15_000;
 
 const CAME = 'x-came-at';
 const FOR_BUILD = 'x-for-build';
-const REFUSED = 'app-login-refused';
 const ASKED = 'app-login-asked';
 
 /** The page's storage: without one it forgets, and nothing else changes. */
@@ -119,8 +121,6 @@ export class Answers {
   constructor() {
     // Read by a test without a page.
     if (typeof document === 'undefined') return;
-    // The network gives this page only to someone who is logged in.
-    if (new URL(location.href).searchParams.has(LOGIN_PARAMETER)) note(REFUSED, 0);
     document.addEventListener('input', () => (this.typed = true), { capture: true, passive: true });
     // Refused while nobody looked.
     document.addEventListener('visibilitychange', () => {
@@ -195,24 +195,23 @@ export class Answers {
   }
 
   private async change(send: () => Promise<Response>): Promise<Response> {
-    this.forget();
+    void this.forget();
     try {
       return await send();
     } finally {
-      this.forget();
+      void this.forget();
     }
   }
 
-  private forget(): void {
+  private async forget(): Promise<void> {
     this.changes += 1;
     this.came.clear();
     // Nor does a read from now on join one that was asked before it.
     this.coming.clear();
-    if ('caches' in globalThis) caches.delete(ANSWERS).catch(() => undefined);
+    if ('caches' in globalThis) await caches.delete(ANSWERS).catch(() => undefined);
   }
 
   private async keep(key: string, answer: Response): Promise<void> {
-    note(REFUSED, 0);
     if (!('caches' in globalThis)) return;
     const { changes } = this;
     const text = await answer.text();
@@ -225,7 +224,7 @@ export class Answers {
 
   /** The text kept for an address, if it may still be shown. */
   private async kept(key: string): Promise<string | undefined> {
-    if (!('caches' in globalThis) || noted(REFUSED) !== 0) return undefined;
+    if (!('caches' in globalThis)) return undefined;
     try {
       const answer = await caches.match(key, { cacheName: ANSWERS });
       return answer !== undefined && isCurrent(answer) ? await answer.text() : undefined;
@@ -248,6 +247,12 @@ export class Answers {
     for (const { request } of all.slice(KEEP_MOST)) await cache.delete(request);
   }
 
+  /** For a page that reads nothing by itself: goes to the login when only that stands in the way of `url`. */
+  async renewLogin(url: string): Promise<void> {
+    this.refused = await loginRanOut(url);
+    if (this.refused) this.login();
+  }
+
   /** `send`; when only the login stands in the way, the page goes to renew it, which needs no click while Access knows the owner. */
   private async withLogin(url: string, send: () => Promise<Response>): Promise<Response> {
     let answer: Response | undefined;
@@ -261,6 +266,8 @@ export class Answers {
     if ('caches' in globalThis) {
       const refused = answer === undefined ? await loginRanOut(url) : answer.status === 401;
       this.refused = refused;
+      // Before the page goes: whoever opens it next may be somebody else.
+      if (refused || answer?.status === 403) await this.forget();
       if (refused && this.login()) await new Promise((resolve) => setTimeout(resolve, LEAVING_MS));
     }
     if (answer === undefined) throw failure;
@@ -269,7 +276,6 @@ export class Answers {
 
   /** False when the page stays: it was at the login just now, or the owner is at work on it. */
   private login(): boolean {
-    note(REFUSED, Date.now());
     if (atWork(this.typed)) return false;
     // Reads that fail together leave together.
     if (Date.now() - noted(ASKED) < LOGIN_AGAIN_MS) return this.leaving;

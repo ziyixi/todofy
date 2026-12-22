@@ -8,4 +8,6 @@ import { startQuick } from '@ziyixi/offline-shell/quick';
 import { mountApp } from './app.ts';
 
 const root = document.getElementById('app');
-if (root !== null) void mountApp(root, undefined, (redraw) => startQuick({ redraw }));
+if (root !== null) void mountApp(root);
+// The page and its files alone: what a mail says is never kept on the device (api.ts).
+startQuick();

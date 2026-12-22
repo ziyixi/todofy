@@ -9,7 +9,7 @@ import { readDetail, type Status } from '@ziyixi/proto/rpc-status';
 import type { ErrorReason } from '@ziyixi/proto/watch/ui/v1/errors_pb';
 import { WatchSchema, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { WatchUiService } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
-import { keeping } from '@ziyixi/offline-shell/quick';
+import { askingAlways } from '@ziyixi/offline-shell/quick';
 import { ApiError, sameOriginSend, withApiErrors, type ErrorCopy } from '@ziyixi/owner-client';
 
 export { ApiError, errorMessage, newRequestId, withRetry } from '@ziyixi/owner-client';
@@ -38,8 +38,8 @@ export function conflictWatch(error: unknown): Watch | null {
   return error instanceof ApiError ? (error as ApiError<Watch>).detail : null;
 }
 
-/** The pages open with the answers they showed last. */
-const send = keeping(sameOriginSend());
+/** The page opens from the device, so a login that ran out is found and renewed here; no answer is ever kept there. */
+const send = askingAlways(sameOriginSend());
 
 /** WatchUiService: `api.getWatch({ name: 'watches/kettle' })` resolves to a Watch. */
 export const api = withApiErrors(createHttpClient(WatchUiService, send), COPY);

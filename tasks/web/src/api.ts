@@ -1,4 +1,4 @@
-import { keeping } from '@ziyixi/offline-shell/quick';
+import { askingAlways } from '@ziyixi/offline-shell/quick';
 import { createHttpClient, HttpResponseError, RpcStatusError, type HttpCall } from '@ziyixi/proto/http-client';
 import { TasksUiService, type Catalog as ApiCatalog } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import type { Task as ApiTask, Project, Section, Label, SavedFilter } from '@ziyixi/proto/tasks/ui/v1/task_pb';
@@ -56,7 +56,7 @@ async function ask(call: HttpCall): Promise<Response> {
   return response;
 }
 /** No answer is kept: the page opens from the device, so a login that ran out is found and renewed here. */
-export const send = keeping(ask, { never: [/^/] });
+export const send = askingAlways(ask);
 export const api = createHttpClient(TasksUiService, send);
 export function describeError(reason: unknown): string {
   if (isOutdated()) return 'Tasks was updated. Reload to continue.';

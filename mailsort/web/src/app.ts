@@ -66,15 +66,8 @@ function statusParts(status: ServiceStatus, now: number): HTMLElement[] {
   return [badge, gmail, ...(next === null ? [] : [next])];
 }
 
-/**
- * Mounts the UI into `root` and renders the current path; resolves when the first view has rendered. `mounted` gets
- * what draws the page anew, for when it opened with kept answers and other ones came.
- */
-export function mountApp(
-  root: HTMLElement,
-  host: Host = browserHost,
-  mounted?: (redraw: () => Promise<void>) => void,
-): Promise<void> {
+/** Mounts the UI into `root` and renders the current path; resolves when the first view has rendered. */
+export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<void> {
   const main = el('main', { id: 'view' });
   const line = el('p', { class: 'status-line' });
   // The 邮件 suite's bar; the status line at its right end.
@@ -131,6 +124,5 @@ export function mountApp(
   window.addEventListener('popstate', () => {
     void render();
   });
-  mounted?.(render);
   return render();
 }

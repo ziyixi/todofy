@@ -28,6 +28,8 @@ export interface OfflineOptions {
   readonly base?: string;
   /** Look for a newer version as soon as the page is there; the browser itself takes a few seconds longer. */
   readonly lookNow?: boolean;
+  /** That look failed: there is no network, or the login has run out and the page would stay as it is. */
+  readonly onLookFailed?: () => void;
 }
 
 export interface Offline {
@@ -142,7 +144,7 @@ export function startOffline(options: OfflineOptions = {}): Offline {
     workers.addEventListener('controllerchange', () => void compare());
     await workers.ready;
     options.onReady?.();
-    if (options.lookNow === true) own.update().catch(() => undefined);
+    if (options.lookNow === true) own.update().catch(() => options.onLookFailed?.());
     await compare();
   };
   start().catch(() => undefined);

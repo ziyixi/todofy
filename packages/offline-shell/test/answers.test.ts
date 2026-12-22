@@ -300,25 +300,42 @@ describe('a login that has run out', () => {
     expect(page.left).toEqual([`${location.origin}/notes?tab=2&login=1`]);
     // It does not say that anything failed: the page is about to go.
     expect(page.onFresh).not.toHaveBeenCalled();
-    // Back from there: the network gave the page, so it may show it again.
+    // Back from there, it may be somebody else's.
+    expect(kept.names()).toEqual([]);
     history.replaceState(null, '', '/notes?tab=2&login=1');
-    expect(await load().read()).toBe('old');
+    service.set(NOTES, 'new');
+    expect(await load().read()).toBe('new');
   });
 
-  it('shows nothing that was kept until a login or an answer came', async () => {
-    await load().read();
+  it.each([401, 403])('leaves nothing for whoever opens the page next, once the service said %i', async (refusal) => {
+    const other = `${NOTES}/7`;
+    service.set(other, 'another');
+    const first = load();
+    await Promise.all([first.read(), first.read(other)]);
     await settle();
-    service.set(NOTES, 401);
-    const page = load();
-    await page.read();
+    expect(kept.names()).toHaveLength(2);
+    service.set(NOTES, refusal);
+    const second = load();
+    await second.read();
     await settle();
-    expect(page.left).toHaveLength(1);
+    expect(kept.names()).toEqual([]);
+    // Another account's login would not help.
+    expect(second.left).toHaveLength(refusal === 401 ? 1 : 0);
     await settle(LOGIN_AGAIN_MS);
     service.set(NOTES, 'new');
     expect(await load().read()).toBe('new');
-    await settle();
-    service.set(NOTES, 'newer');
-    expect(await load().read()).toBe('new');
+  });
+
+  it('is found by a page that reads nothing by itself', async () => {
+    const page = load();
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('no network')));
+    await page.answers.renewLogin('/sw.js');
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('// there', { status: 200 })));
+    await page.answers.renewLogin('/sw.js');
+    expect(page.left).toEqual([]);
+    access();
+    await page.answers.renewLogin('/sw.js');
+    expect(page.left).toEqual([`${location.origin}/?login=1`]);
   });
 
   it('is not asked for twice in a minute, nor over what the owner is at', async () => {
