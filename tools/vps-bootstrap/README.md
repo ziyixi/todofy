@@ -13,7 +13,6 @@ bazel build //platform:bootstrap_bundle \
   --embed_label=<verified-full-source-sha> \
   --define=TODOFY_NEWSLETTER_IMAGE=ghcr.io/<owner>/<repository>-newsletter@sha256:<digest> \
   --define=TODOFY_PLATFORM_IMAGE=ghcr.io/<owner>/<repository>-platform@sha256:<digest> \
-  --define=TODOFY_CODEX_GATEWAY_IMAGE=ghcr.io/<owner>/<repository>-codex-gateway@sha256:<digest> \
   --define=TODOFY_BUNDLE_SEQUENCE=<the commit's place on main's first-parent chain>
 ```
 
