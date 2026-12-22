@@ -88,47 +88,10 @@ RUNNING_ADDRESS = "k3s.io/internal-ip"
 # Changing it is that Deployment's own rolling update; an equal value changes nothing.
 UPSTREAM_MARKER = "personal-cloud/upstream-dns"
 UPSTREAMS = " ".join(RESOLVERS)
-# Runs inside the daemon's own container: the same identity, DNS name, Service NAT and firewall
-# path as its normal client. It prints nothing and reads one control ConfigMap it may already read.
-PROBE = """
-import http.client, os, ssl, sys
-root = "/var/run/secrets/kubernetes.io/serviceaccount/"
-token = open(os.environ.get("KUBERNETES_TOKEN_FILE", root + "token")).read().strip()
-context = ssl.create_default_context(cafile=os.environ.get("KUBERNETES_CA_FILE", root + "ca.crt"))
-connection = http.client.HTTPSConnection("kubernetes.default.svc", 443, context=context, timeout=5)
-path = "/api/v1/namespaces/" + sys.argv[1] + "/configmaps/platform-release"
-connection.request("GET", path, headers={"Authorization": "Bearer " + token})
-sys.exit(connection.getresponse().status != 200)
-"""
-# The same container resolves one public name through CoreDNS: an absolute name, so only the
-# upstreams answer, never a search domain. It prints nothing.
-LOOKUP = """
-import socket, sys
-socket.getaddrinfo(sys.argv[1], 443, socket.AF_INET, socket.SOCK_STREAM)
-"""
-# Before any change, the same container asks each fixed resolver directly over UDP, the forwarded
-# Pod egress CoreDNS will use: a reply with the query's ID, from three tries, proves the path. Exit
-# 3 means one never replied; any other failure means the check could not run. It prints nothing.
-UPSTREAM_PROBE = r"""
-import os, socket, sys
-labels = sys.argv[1].rstrip(".").encode("ascii").split(b".")
-question = b"".join(bytes([len(label)]) + label for label in labels) + b"\0\0\1\0\1"
-for server in sys.argv[2:]:
-    for attempt in range(3):
-        ident = os.urandom(2)
-        try:
-            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
-                udp.settimeout(2)
-                udp.connect((server, 53))
-                udp.send(ident + b"\1\0\0\1\0\0\0\0\0\0" + question)
-                reply = udp.recv(512)
-        except OSError:
-            continue
-        if len(reply) >= 12 and reply[:2] == ident and reply[2] & 0x80:
-            break
-    else:
-        sys.exit(3)
-"""
+# The platform program checks the Pod network from the daemon's container (platform/go/reach): the same identity, DNS
+# name, Service NAT and firewall path as its normal client, and for the resolvers the forwarded Pod egress CoreDNS will
+# use. Its exit code is the answer; 3 means a fixed resolver never replied, any other failure that it could not ask.
+REACH = ("/opt/platform/platform", "reach")
 UPSTREAM_UNREACHABLE = 3
 
 
@@ -420,8 +383,8 @@ def upstream_dns(*, fixed: bool = True) -> bool:
     return current != desired
 
 
-def daemon_python(namespace: str, script: str, *arguments: str) -> int:
-    """Run a short stdlib script in the daemon's own container; returns its exit code, never output."""
+def daemon_reaches(namespace: str, *question: str) -> int:
+    """Ask the platform's program in the daemon's own container; returns its exit code, never output."""
     return cluster.kubectl(
         [
             "-n",
@@ -431,12 +394,8 @@ def daemon_python(namespace: str, script: str, *arguments: str) -> int:
             "-c",
             "platform-runtime",
             "--",
-            "python",
-            "-I",
-            "-B",
-            "-c",
-            script,
-            *arguments,
+            *REACH,
+            *question,
         ],
         check=False,
         timeout=30,
@@ -446,7 +405,7 @@ def daemon_python(namespace: str, script: str, *arguments: str) -> int:
 def in_cluster_read(namespace: str) -> None:
     """The daemon reaches https://kubernetes.default.svc from its own Pod, as in normal releases."""
     until(
-        lambda: daemon_python(namespace, PROBE, namespace) == 0,
+        lambda: daemon_reaches(namespace, "cluster", namespace) == 0,
         "NODE_ADDRESS_IN_CLUSTER_READ_FAILED",
     )
 
@@ -454,7 +413,7 @@ def in_cluster_read(namespace: str) -> None:
 def public_lookup(namespace: str, name: str) -> None:
     """The daemon's Pod resolves a public name it needs through CoreDNS and its upstreams."""
     until(
-        lambda: daemon_python(namespace, LOOKUP, name + ".") == 0,
+        lambda: daemon_reaches(namespace, "name", name + ".") == 0,
         "CLUSTER_DNS_LOOKUP_FAILED",
     )
 
@@ -466,7 +425,7 @@ def upstreams_reachable(namespace: str, name: str) -> bool:
     through the stale Node address this migration fixes; the lookup after the change still decides.
     """
     try:
-        code = daemon_python(namespace, UPSTREAM_PROBE, name + ".", *RESOLVERS)
+        code = daemon_reaches(namespace, "resolvers", name + ".", *RESOLVERS)
     except BootstrapError:
         return False
     require(code != UPSTREAM_UNREACHABLE, "CLUSTER_DNS_UPSTREAM_UNREACHABLE")
