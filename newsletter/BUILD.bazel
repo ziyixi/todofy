@@ -415,7 +415,7 @@ filegroup(
         "pyproject.toml",
         "//config:cloud.toml",
         "//config:resources.toml",
-    ] + glob(["content-config/**"]),
+    ],
     visibility = ["//tools:__pkg__"],
 )
 
@@ -488,6 +488,21 @@ container_image_test(
 filegroup(
     name = "content_configuration_sources",
     srcs = glob(["content-config/**"]),
+    visibility = ["//newsletter/tests:__pkg__"],
+)
+
+# Every test that reads content-config/ for its values. A change to those files alone runs only these on its branch
+# (tools/bazel/ci/settings_lane.py); any other change runs them with the rest of `check`.
+test_suite(
+    name = "settings_check",
+    tests = [
+        "//newsletter/tests:test_config_values",
+        "//newsletter/tests:test_content_config",
+        "//newsletter/tests:test_news_first_policy",
+        "//newsletter/tests:test_researcher",
+        "//newsletter/tests:test_researcher_nodes",
+        "//newsletter/tests:test_story_editor",
+    ],
 )
 
 alias(
