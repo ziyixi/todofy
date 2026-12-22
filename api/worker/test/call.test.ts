@@ -39,3 +39,8 @@ it.each([
   const settled = await call(name, new Promise(() => undefined));
   expect(settled).toEqual([{ call: 1, status: 503, durationMs: CALL_MS, answer }]);
 });
+
+it('gives up on an answer that stops halfway just the same', async () => {
+  const settled = await call('CreateWatch', Promise.resolve(new Response(new ReadableStream())));
+  expect(settled).toEqual([{ call: 1, status: 200, durationMs: CALL_MS, answer: 'again' }]);
+});
