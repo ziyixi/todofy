@@ -11,7 +11,7 @@ Follow root `AGENTS.md`. The console is a read-only owner view of Newsletter, no
   wrapper as exactly `ACCESS_OWNER`/`ACCESS_OWNER_ALIASES`; never let another of Home's values reach it. Upstream it
   sends only the assertion it has just verified (`cf-access-token`, read by edge-auth's own token rule), never follows
   a redirect, never parses or echoes Newsletter's answer, and never logs the assertion. Keep answers within
-  `MAX_ANSWER_BYTES`: each MiB costs up to about 1.5 ms of Free's 10 ms (`worker/test/runtime/cpu.test.ts`).
+  `MAX_ANSWER_BYTES`: each MiB costs up to about 1.5 ms of CPU (`worker/test/runtime/cpu.test.ts`).
 - Its `Ops` entrypoint (contracts/ops-v1) answers Home's service binding only, never a public route: `status()`
   reports the console's own availability from its configuration and static assets, reads nothing from Newsletter
   (the engine's status is Fleet's), writes nothing and refuses `setGuard`.
@@ -20,4 +20,4 @@ Follow root `AGENTS.md`. The console is a read-only owner view of Newsletter, no
 - Logs carry request IDs, method names, status classes and durations only: never a path value, query, body or token.
 - UI: Chinese text, the shared warm-paper tokens with their night scheme (`data-color-scheme="auto"`; no colours or
   `prefers-color-scheme` of its own), every state a shape and a word; restrained and simple.
-- Synthetic data only in tests; no production inputs. Workers Free; deploy only through the authorized main Actions release (the Deploy workflow).
+- Synthetic data only in tests; no production inputs. Deploy only through the authorized main Actions release (the Deploy workflow).

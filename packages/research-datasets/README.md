@@ -146,6 +146,13 @@ consecutive server training-bundle builds without changing `bundle.json` keys or
   rows in bounded-memory 2-way streaming chunks, producing output bit-for-bit identical to a cold rebuild. Any historical
   mutation, recipe/operator change, schema expansion, or corrupted prior shard falls back cleanly to a cold rebuild.
 
+Reuse index v3 records the inputs classified in `training_reuse.FAMILY_USES`. A v2 index requires a cold build.
+Time-stamped feature records use the reader's time policy and the last included decision, normally 06:00 New York on
+the next session, inclusive. Historical mappings and membership retain their effective dates. While loading prices
+the reader saves terminal settlements separately. Label checks include those settlements through their last possible
+exit, and a later settlement leaves an earlier checkpoint eligible. A changed input can still leave a shorter
+verified prefix available. The index version does not change the feature or label formulas.
+
 ### 2.11.1 Server-cached prospective tail & strict bundle reuse
 
 `build_server_training_bundle(..., prospective_next_session=...)` optionally pre-materializes the single final
