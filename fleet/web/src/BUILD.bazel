@@ -12,7 +12,10 @@ web_sources(
         "//proto/ts:protobuf-wkt",
         "//proto/ts:wire-json",
     ],
-    test_deps = ["//contracts:fleet-report-v1/fixtures/healthy.json_data"],
+    test_deps = [
+        "//:node_modules/smol-toml",  # ../vite.config.ts reads the Worker's variables with it
+        "//contracts:fleet-report-v1/fixtures/healthy.json_data",
+    ],
     vitest = vitest.vitest_test,
     deps = ["//fleet/worker/src:web_types"],
 )
