@@ -297,25 +297,31 @@ describe('migrations 0014 and 0015, which drop tables', () => {
   const run = (index: number): void => {
     db.exec(MIGRATIONS[index]?.sql ?? 'missing migration');
   };
-  const insertIntent = (state: string): void =>
+  const insertIntent = (state: string): void => {
     db.exec(
       'INSERT INTO task_intents (source, intent_id, payload_sha256, mode, tasks_total, state, created_at, updated_at)' +
         ` VALUES ('watch', 'i1', '${HASH}', 'subtasks', 1, '${state}', 1, 1)`,
     );
-  const insertTask = (state: string, taskId = 'NULL'): void =>
+  };
+  const insertTask = (state: string, taskId = 'NULL'): void => {
     db.exec(
       'INSERT INTO task_intent_tasks (source, intent_id, n, request_id, state, todoist_id, started_at, updated_at)' +
         ` VALUES ('watch', 'i1', 0, '${'0'.repeat(36)}', '${state}', ${taskId}, 1, 1)`,
     );
+  };
 
-  it.each<[string, () => void]>([
-    ['a summarized mail', () => insertEvent(db, 'e1', 'summarized')],
-    ['a mail with an unknown task', () => insertEvent(db, 'e1', 'todo_unknown')],
-    ['a pending intent', () => insertIntent('pending')],
-    ['an intent task with an unknown outcome', () => insertTask('unknown')],
-  ])('0014 drops nothing while %s waits, and applies once it is settled', (_name, insert) => {
-    insert();
-    expect(() => run(RETIRE)).toThrow(/CHECK constraint failed/);
+  it.each([
+    ['a summarized mail', 'mail', 'summarized'],
+    ['a mail with an unknown task', 'mail', 'todo_unknown'],
+    ['a pending intent', 'intent', 'pending'],
+    ['an intent task with an unknown outcome', 'task', 'unknown'],
+  ] as const)('0014 drops nothing while %s waits, and applies once it is settled', (_name, row, state) => {
+    if (row === 'mail') insertEvent(db, 'e1', state);
+    else if (row === 'intent') insertIntent(state);
+    else insertTask(state);
+    expect(() => {
+      run(RETIRE);
+    }).toThrow(/CHECK constraint failed/);
     expect(tables(db)).toEqual(expect.arrayContaining(DROPPED));
     db.exec(
       "UPDATE mail_events SET state = 'ignored'; UPDATE task_intents SET state = 'failed';" +

@@ -124,16 +124,32 @@ export async function forget(send) {
 /** A pool of runtimes for one test file. Starting one (workerd, then every migration) costs a second or more; giving a
  * used one back as new costs a few calls. `start(key)` answers `{ close, reset }` and whatever the tests use, where
  * `reset()` leaves no state of the last test: the object's storage, D1 and the buckets. `take(key)` answers an idle
- * runtime of that key or a new one, `give(key, runtime)` resets it for the next test. */
+ * runtime of that key or a new one, `give(key, runtime)` resets it for the next test. One that cannot be reset (a busy
+ * machine drops a connection now and then) is closed instead, so the next test starts its own. Whatever still runs at
+ * the end is closed, or the file would never end. */
 export function runtimePool(start) {
-  const idle = new Map();
+  const idle = new Map(),
+    running = new Set();
+  const close = async (runtime) => {
+    running.delete(runtime);
+    await runtime.close();
+  };
   after(async () => {
-    for (const runtime of [...idle.values()].flat()) await runtime.close();
+    for (const runtime of [...running]) await close(runtime);
   });
   return {
-    take: async (key) => idle.get(key)?.pop() ?? (await start(key)),
+    async take(key) {
+      const runtime = idle.get(key)?.pop() ?? (await start(key));
+      running.add(runtime);
+      return runtime;
+    },
     async give(key, runtime) {
-      await runtime.reset();
+      try {
+        await runtime.reset();
+      } catch (error) {
+        console.warn('a used runtime was closed, not reset:', error);
+        return close(runtime);
+      }
       idle.set(key, [...(idle.get(key) ?? []), runtime]);
     },
   };

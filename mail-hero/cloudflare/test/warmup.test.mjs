@@ -74,16 +74,17 @@ test('the warm-up runs without bindings, every call routed to its own method', (
 
 // A cold warm-up, as an isolate's startup runs it: in a fresh Node process that never imports api.ts (whose module
 // scope runs the warm-up itself), so no code it times was compiled before. The routes are built as the transcoder
-// builds them (http-rule.ts httpBindings, most specific first).
+// builds them (http-rule.ts httpBindings, most specific first). CPU time, as the platform counts a startup.
 const COLD_WARMUP = `
 import { httpBindings } from '@ziyixi/proto/http-rule'
 import { compareSpecificity } from '@ziyixi/proto/http-path'
 import { MailHeroUiService } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb'
 import { warmUp, WARMUP_ROUNDS } from ${JSON.stringify(new URL('../src/native/warmup.ts', import.meta.url).href)}
 const routes = httpBindings(MailHeroUiService).sort((a, b) => compareSpecificity(a.template, b.template))
-const start = performance.now()
+const start = process.threadCpuUsage()
 warmUp(routes, WARMUP_ROUNDS)
-console.log(JSON.stringify({ ms: performance.now() - start, rounds: WARMUP_ROUNDS }))
+const { user, system } = process.threadCpuUsage(start)
+console.log(JSON.stringify({ ms: (user + system) / 1000, rounds: WARMUP_ROUNDS }))
 `;
 
 test('a whole cold warm-up takes a small part of the startup budget', () => {

@@ -2,6 +2,7 @@
  * What the pipeline reads of a mail (../../docs/design.md §4.1-§4.3): the MIME walk, masking and minimizing, the
  * address and List-Id parsing, and DMARC alignment. Synthetic mails only (fakes/fixtures.ts).
  */
+import { threadCpuUsage } from 'node:process';
 import { describe, expect, it } from 'vitest';
 import { dmarcAligned, securitySender } from '../src/dmarc.ts';
 import { BODY_CHARS } from '../src/limits.ts';
@@ -50,23 +51,20 @@ describe('masking', () => {
 
   it('stays linear on hostile input', () => {
     const hostile = `${'a'.repeat(50_000)}@${'b.'.repeat(20_000)}`;
-    // The best of three: a busy machine slows one try, a quadratic pattern every one of them.
-    let best = Infinity;
-    for (let i = 0; i < 3 && best >= 1000; i++) {
-      const started = performance.now();
-      mask(hostile, BODY_CHARS);
-      mask('1'.repeat(100_000), BODY_CHARS);
-      mask(`https://${'x'.repeat(100_000)}`, BODY_CHARS);
-      mask('1 '.repeat(50_000), BODY_CHARS);
-      mask('a.'.repeat(50_000), BODY_CHARS);
-      mask(`${'ab.'.repeat(30_000)}/`, BODY_CHARS);
-      mask('１'.repeat(100_000), BODY_CHARS);
-      mask('a1'.repeat(50_000), BODY_CHARS);
-      mask('a1b2c3 '.repeat(15_000), BODY_CHARS);
-      mask('a1.'.repeat(30_000), BODY_CHARS);
-      best = Math.min(best, performance.now() - started);
-    }
-    expect(best).toBeLessThan(1000);
+    // This thread's CPU time, not the clock: a busy machine must not fail it.
+    const started = threadCpuUsage();
+    mask(hostile, BODY_CHARS);
+    mask('1'.repeat(100_000), BODY_CHARS);
+    mask(`https://${'x'.repeat(100_000)}`, BODY_CHARS);
+    mask('1 '.repeat(50_000), BODY_CHARS);
+    mask('a.'.repeat(50_000), BODY_CHARS);
+    mask(`${'ab.'.repeat(30_000)}/`, BODY_CHARS);
+    mask('１'.repeat(100_000), BODY_CHARS);
+    mask('a1'.repeat(50_000), BODY_CHARS);
+    mask('a1b2c3 '.repeat(15_000), BODY_CHARS);
+    mask('a1.'.repeat(30_000), BODY_CHARS);
+    const { user, system } = threadCpuUsage(started);
+    expect((user + system) / 1000).toBeLessThan(1000);
   });
 });
 
