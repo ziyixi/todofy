@@ -31,7 +31,8 @@ spec:
   # A changed artifact applies at once; between changes this is how often drift is put back.
   interval: 10m
   retryInterval: 1m
-  timeout: 5m
+  # The old Pod stays until its open conversations have ended.
+  timeout: 50m
   wait: true
   prune: true
   # Removing this Kustomization leaves the running service alone.

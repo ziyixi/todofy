@@ -2,11 +2,42 @@
 
 import os
 import pathlib
+import sys
 import tempfile
+import time
 
 import uvicorn
+from fastapi import FastAPI
 
 from codex_gateway.app import create_app
+from codex_gateway.modelrouter import ModelExecutor
+
+# A conversation lives only in this process, so a stop waits for the open ones. The Pod's grace period
+# (platform/k3s/codex-gateway/codex-gateway.yaml) covers this wait and one longest turn after it.
+DRAIN_SECONDS = 1800
+
+
+class Server(uvicorn.Server):
+    """After a stop signal it keeps serving, new conversations included, until none is open."""
+
+    def __init__(self, config: uvicorn.Config, executor: ModelExecutor) -> None:
+        super().__init__(config)
+        self.executor = executor
+        self.stop_at: float | None = None
+
+    async def on_tick(self, counter: int) -> bool:
+        if not await super().on_tick(counter):
+            return False
+        if self.stop_at is None:
+            self.stop_at = time.monotonic() + DRAIN_SECONDS
+        return self.force_exit or not self.executor.contexts or time.monotonic() >= self.stop_at
+
+
+def serve(app: FastAPI, executor: ModelExecutor) -> None:
+    server = Server(uvicorn.Config(app, host="0.0.0.0", port=8080, access_log=False), executor)
+    server.run()
+    if not server.started:
+        sys.exit(1)
 
 
 def main() -> None:
@@ -19,12 +50,8 @@ def main() -> None:
         (home / "auth.json").symlink_to(shared_auth)
         os.environ["CODEX_HOME"] = str(home)
         try:
-            uvicorn.run(
-                create_app(),
-                host="0.0.0.0",
-                port=8080,
-                access_log=False,
-            )
+            executor = ModelExecutor()
+            serve(create_app(model_executor=executor), executor)
         finally:
             os.environ["CODEX_HOME"] = shared_home
 

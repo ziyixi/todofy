@@ -834,7 +834,7 @@ jobs:
       && needs.record.outputs.codex_gateway_deploy == 'true'
       && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy != 'true') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 70
     environment: production
     permissions:
       contents: read # the release tools and the released commit's manifests

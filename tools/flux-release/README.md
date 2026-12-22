@@ -11,7 +11,8 @@ engine and the Platform runtime.
    The manifests' own `kustomization.yaml` puts them where they belong.
 2. The Flux CLI pushes that directory to the platform package as `release-<unit>-<commit>`, the workflow attests it, and
    only then the tag Flux reads, `release-<unit>`, moves to it.
-3. `observe.py` waits up to 20 minutes for the status API to report the new Pod, and writes the receipt
+3. `observe.py` waits up to 20 minutes for the status API to report the new Pod (50 for the Codex gateway, whose
+   old Pod first finishes its open conversations), and writes the receipt
    [`vps_record.py`](../cloud-release/vps_record.py) records.
 
 A release that does not get ready fails step 3; Flux keeps trying, the next Deploy run releases the commit again after

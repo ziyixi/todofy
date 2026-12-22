@@ -26,6 +26,9 @@ from ziyixi_proto.platform.runtime.v1 import runtime_service_pb as service
 ROOT = Path(os.environ.get("BUILD_WORKSPACE_DIRECTORY", Path(__file__).resolve().parents[2]))
 # Flux looks for a new artifact every minute; the rest is the Pod's own start, the KV store's restore included.
 TIMEOUT_SECONDS = 1200
+# The old gateway Pod first finishes its open conversations.
+DRAINING_SECONDS = 3000
+DRAINING = ("codex-gateway",)
 CREDENTIALS = ("PLATFORM_ACCESS_CLIENT_ID", "PLATFORM_ACCESS_CLIENT_SECRET", "PLATFORM_DEPLOY_TOKEN")
 
 
@@ -59,7 +62,13 @@ def main(argv: list[str] | None = None) -> int:
         transport = Transport(
             profile["vps"]["platform_runtime_host"], {name: os.environ.get(name, "") for name in CREDENTIALS}
         )
-        release = observe(Deployment(transport), source=arguments.source, digests=digests, artifact=arguments.artifact)
+        release = observe(
+            Deployment(transport),
+            source=arguments.source,
+            digests=digests,
+            artifact=arguments.artifact,
+            timeout=DRAINING_SECONDS if arguments.unit in DRAINING else TIMEOUT_SECONDS,
+        )
         write_evidence(arguments.evidence_file, release)
     except ReleaseFailure as error:
         print(json.dumps({"error_code": str(error)}))
