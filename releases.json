@@ -3,22 +3,22 @@
   "units": {
     "books": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51084494970",
-      "source": "d505c0255309efe3b9855aa93d455aba0f8e24f1",
-      "verified_at": "2026-12-22T14:47:47Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51086666441",
+      "source": "3d28a429ba0103fa137ff496fd3126838136b4f6",
+      "verified_at": "2026-12-22T14:52:15Z",
       "versions": {
-        "books": "0ae78587-52f7-43aa-96e6-5fcd8dc418db"
+        "books": "26037990-f244-43ca-89fa-ef12f615495a"
       }
     },
     "books-convert": {
       "images": {
-        "books-convert": "sha256:65953fa05a1c3950773e0a42f225ac41130dc0070b297af7d1697d19c436b33e"
+        "books-convert": "sha256:ee56b1708006b3672b25ec65a14a99e100a31dd38aa72f3079337849a348fd11"
       },
       "kind": "vps",
-      "release": "releases/fc3caf27-689d-49f3-9ffc-302725c95dd4",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51080642380",
-      "source": "a47fe52b85d97a847eb45b4199fdcf199c011c47",
-      "verified_at": "2026-12-22T14:37:31Z"
+      "release": "releases/0b7f57e9-defe-4d45-af09-759f37fef37d",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51086666441",
+      "source": "3d28a429ba0103fa137ff496fd3126838136b4f6",
+      "verified_at": "2026-12-22T14:53:30Z"
     },
     "codex-gateway": {
       "images": {
@@ -32,11 +32,11 @@
     },
     "dashboard": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51084494970",
-      "source": "d505c0255309efe3b9855aa93d455aba0f8e24f1",
-      "verified_at": "2026-12-22T14:50:08Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51086666441",
+      "source": "3d28a429ba0103fa137ff496fd3126838136b4f6",
+      "verified_at": "2026-12-22T14:53:23Z",
       "versions": {
-        "home": "44652884-001a-4ede-a41c-463de79e5b56"
+        "home": "b284e84e-7ce7-499e-a0bf-11b6f8225614"
       }
     },
     "fleet": {
@@ -50,13 +50,13 @@
     },
     "kv-store": {
       "images": {
-        "kv-store": "sha256:30a0313532836be6f59dd9dae43c6062ea383e59434a7ef359aedc9b34af198f"
+        "kv-store": "sha256:f81ea138d2e7b1e602adcf4da9f70eee18825492c3d90f7651bc101118de8900"
       },
       "kind": "vps",
-      "release": "releases/dabc5afd-d689-4bbc-bee0-79e57a4b7af0",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51080642380",
-      "source": "a47fe52b85d97a847eb45b4199fdcf199c011c47",
-      "verified_at": "2026-12-22T14:32:10Z"
+      "release": "releases/e28befdd-d9a9-43e7-86cc-c8cf9216b626",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51086666441",
+      "source": "3d28a429ba0103fa137ff496fd3126838136b4f6",
+      "verified_at": "2026-12-22T14:52:59Z"
     },
     "links": {
       "kind": "worker",
