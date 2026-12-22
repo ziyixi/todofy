@@ -14,8 +14,11 @@
  */
 import type { JsonValue } from '@bufbuild/protobuf';
 
-/** Longer tokens are refused before they are decoded. */
-export const MAX_TOKEN_CHARS = 1024;
+/**
+ * Longer tokens are refused before they are decoded. A list ordered by a text puts the last row's in its cursor: 500
+ * CJK characters, the longest Tasks title, take about 2100.
+ */
+export const MAX_TOKEN_CHARS = 4096;
 const VERSION = 1;
 const BASE64URL = /^[A-Za-z0-9_-]*$/;
 

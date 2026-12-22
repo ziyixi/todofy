@@ -2,7 +2,7 @@
 
 import datetime as dt
 
-from ziyixi_proto.fleet.telemetry.v1.host_report_pb import NewsletterConfigSync
+from ziyixi_proto.fleet.telemetry.v1.host_report_pb import NewsletterConfigSync, NewsletterDailyRun
 from ziyixi_proto.wire_json import from_wire, to_wire
 
 from personal_cloud.observer.transport import ObserverError
@@ -39,6 +39,21 @@ def configuration(value: object) -> dict | None:
         return to_wire(from_wire(NewsletterConfigSync, normalized, strict=True).message)
     except (OSError, ValueError, TypeError, OverflowError):
         return {"error": "CONFIG_STATUS_UNAVAILABLE"}
+
+
+def daily_run(status: int, value: object) -> dict | None:
+    """The newest scheduled run's end in the typed receipt's codes; anything else leaves it out."""
+    if status != 200 or not isinstance(value, dict) or set(value) != {"version", "run"} or value["version"] != 1:
+        return None
+    run = value["run"]
+    try:
+        if not isinstance(run, dict):
+            return None
+        # The engine writes an unknown code as "".
+        known = {key: item for key, item in run.items() if item != ""}
+        return to_wire(from_wire(NewsletterDailyRun, known, strict=True).message)
+    except (ValueError, TypeError, OverflowError):
+        return None
 
 
 def outcomes(value: dict) -> dict:

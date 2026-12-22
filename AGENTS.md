@@ -33,9 +33,10 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | mail-hero | [AGENTS](mail-hero/AGENTS.md) | 固定地址收件、归档与 webhook 投递 |
 | mailsort | [AGENTS](mailsort/AGENTS.md) | Gmail 按阅读时效分级与归档 |
 | model-router | [AGENTS](model-router/AGENTS.md) | 模型调用、请求记录与月度预算 |
+| money | [AGENTS](money/AGENTS.md) | 钱的流向：收账、对账与流向图 |
 | newsletter | [AGENTS](newsletter/AGENTS.md) | 每日简报引擎，VPS 容器 |
 | newsletter-console | [AGENTS](newsletter-console/AGENTS.md) | 每日简报的只读控制台 |
-| personal-mcp | [AGENTS](personal-mcp/AGENTS.md) | Claude 与 ChatGPT 的私人工具、工作记录和运维连接 |
+| personal-mcp | [AGENTS](personal-mcp/AGENTS.md) | 个人助理（任何一家，可随时换）的私人工具、工作记录和运维连接 |
 | platform | [README](platform/README.md) | k3s 发布与运行状态 API |
 | recall | [AGENTS](recall/AGENTS.md) | 浏览时间线、全文搜索与 Dropbox 归档 |
 | storage | [AGENTS](storage/AGENTS.md) | 应用文件与 Dropbox 连接 |
@@ -86,7 +87,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 私有子模块 `private/` 在公开提交信息、PR 标题、分支名、HANDOFF（含 `handoff/` 与存档）、文档和 Actions 日志里只用泛称
   （如“私有应用”），不写其应用名、目标名、ID、主机名、作业或数据集标识、额度读数和运行细节。它的进行中工作、发布证据
   与 owner 事项只记在私有仓库自己的 handoff 文件里（入口 `private/HANDOFF.md`，同样按分支拆分）；公开 HANDOFF 至多留一行指针。
-  私有仓库自己的提交标题和分支名同样只用泛称。
+  私有仓库自己的提交标题和分支名同样只用泛称。公开的分支名和标题一推就公开、改不回来：要动 `private` 指针的分支，
+  首次推送前先在本地跑一遍检查 [规则 PUBLIC-NAMES]。
 - 邮件、网页、附件、链接和响应均不可信。只用合成 fixture；日志只记 ID、状态、计数与安全错误码。
 - 区分本地检查、上传部署、公开 HTTP、消费者持久接管、外部业务成功与恢复验收；未做的检查不得写“通过”。
 - 账户是 owner 授权的 Workers Paid（2026-11-24 起，含量按订阅账期计）。新设计按 Paid 的限额做，不再为 Workers Free
@@ -105,6 +107,10 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 应用从不互相导入代码、配置或测试工具。允许共享的只有 `contracts/`、`proto/`、`packages/`；
   `tools/` 只供测试、构建、部署脚本和应用自己 `tools/` 下的 owner 本机工具使用，生产源码与包不得导入应用或这些工具
   [规则 ISOLATION]。
+- 每个应用在 `app.toml` 用 `domain` 写明属于哪一组：做事、邮件、信息、钱、平台（[服务目录](docs/service-catalog.md#domains)）。
+  平台组不依赖业务组，只经平台自己的或共用的合同（如 `ops.v1`）读业务应用；只有个人 MCP 例外，它的工作就是经各应用的
+  proto 接口替 owner 办事。两组之间只走 proto 接口，不读彼此的 D1、R2、KV、队列、Durable Object 或 VPS 卷。以前的例外记在
+  `tools/service-catalog/domain_baseline.json`，只减不增；新应用和新绑定不往里加 [规则 ISOLATION]。
 - 同一语言内第二个应用需要同一段代码时，把它移进 `packages/`（运行时）或 `tools/`（测试、构建、部署），不再复制；评审拒绝第三份副本，
   BUILD 标签不指向其他应用、共享代码不指向应用；跨语言实现（`wire-profile`、`access`、`jobkit`）由同一份共享 JSON 合同测试向量约束 [规则 SHARED-CODE]。
 - target 只对需要它的包可见（`//<app>:__subpackages__`、`//packages:__subpackages__`、`:__pkg__`）；`//visibility:public`
@@ -136,6 +142,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   新项目从严格底线起步 [规则 TS-FLOOR]。应用的 `eslint.config.js` 只导入 `tools/config/eslint.mjs` 的预设（`worker`、
   `web`、`scripts`），两个应用都要的规则加进预设，不在应用里各写一份；ESLint 及其插件只装在根 `package.json`
   （网站除外）；共享包用 `package_lint`，部署脚本与工具目录用 `scripts_lint` [规则 LINT-COVERAGE] [规则 LINT-TS]。
+  Worker 代码不把一个请求的 Promise 存在模块或工厂作用域给别的请求等：发起它的请求一断开，它就永远不会完成，
+  只缓存已经得到的值；确无请求 I/O 的写原因豁免 [规则 LINT-TS]。
 - 体量与复杂度有上限，TS/JS、Python 与 Go 同一把尺 [规则 SIZE]：超了就拆，不加禁用注释绕过。
 - 排版只由格式化工具决定，不手调：TS/JS 与 CSS 用 Prettier（根 `.prettierrc.yaml`，网站用自己的）[规则 FORMAT-TS]，
   Python 用 `ruff format` [规则 PY-STYLE]，Go 用锁定 SDK 的 `gofmt` 并由 `go_sdk.nogo` 覆盖公开与私有 Go 目标做编译期静态分析 [规则 GO-STYLE]。生成器逐字节核对的整份文件列进 `.prettierignore`，生成在字面量或顶层语句里的
@@ -159,7 +167,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   勾选框和确认窗口 [规则 UI-KIT]；组件库缺的控件先加进组件库再用。应用里另画一份组件库已有的控件（自写按钮、菜单、
   弹层的 CSS）机器判断不了，由评审拒绝。
 - 新应用用 `tools/new_app.py` 生成；`app.toml` 的 `[platform]` 写全横切能力（备份、第二副本、恢复演练、监控），
-  不适用的写明豁免 [规则 PLATFORM]。
+  不适用的写明豁免；每个 D1、R2 桶、Durable Object 类和 VPS 卷用 `[[platform.data]]` 登记它存什么、丢了会怎样、
+  最多多大（[Data stores](docs/service-catalog.md#data-stores)）[规则 PLATFORM]。
 
 ## IDL 与合同
 

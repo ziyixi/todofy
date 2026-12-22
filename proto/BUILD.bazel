@@ -300,6 +300,8 @@ source_audit_files(deps = [
     "//proto/mailsort/tiers/v1:source_audit_files",
     "//proto/mailsort/ui/v2:source_audit_files",
     "//proto/modelrouter/inference/v1:source_audit_files",
+    "//proto/money/feed/v1:source_audit_files",
+    "//proto/money/ui/v1:source_audit_files",
     "//proto/newsletter/ui/v1:source_audit_files",
     "//proto/notes/v1:source_audit_files",
     "//proto/ops/catalog/v1:source_audit_files",

@@ -6,6 +6,7 @@
     "mail-hero",
     "mailsort",
     "model-router",
+    "money",
     "newsletter-console",
     "personal-mcp",
     "recall",
@@ -23,7 +24,8 @@
     "2f8c5331-06ce-4347-8c0a-90fe51c82260",
     "6c13e4c3-e239-42fb-a7a4-96810fa8d7dc",
     "79388b2a-1d62-49ad-9536-fb4cacd6c777",
-    "79a1f345-1183-46c3-bc6a-651be106f90c"
+    "79a1f345-1183-46c3-bc6a-651be106f90c",
+    "943403a8-a9be-48ac-9c10-e0f3e93789fc"
   ],
   "do": [
     "17bc24e2ecee44f5887d3a82ba9578d5",
@@ -48,6 +50,7 @@
     "mailsort-backups",
     "model-router-backups",
     "model-router-request-bodies",
+    "money-backups",
     "personal-mcp-backups",
     "recall-store",
     "storage-backups",

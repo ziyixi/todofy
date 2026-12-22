@@ -195,7 +195,7 @@ def _is_heading(line: str) -> bool:
 def brief_of(text: str) -> str:
     for raw in text[:600].splitlines():
         line = raw.strip()
-        if not line or line.startswith("正文不完整：") or line.startswith(_BRIEF_HEADERS):
+        if not line or line.startswith(("正文不完整：", "正文较长：")) or line.startswith(_BRIEF_HEADERS):
             continue
         if _BRIEF_RULE.match(line) or _is_heading(line):
             continue

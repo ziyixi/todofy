@@ -3,11 +3,11 @@
  * an event of EDGES, from that edge's state, by that edge's actor. Anything else is refused with a code and changes
  * nothing. Moving to needs_owner takes a complete fix plan: never only a report. The agent works through `/ops`; the
  * owner through Duet's `/ops-owner` or Home's pages; Home itself (actor `system`, never a connection) opens a closed or
- * harmless item again when its condition changes, returns a shelved item when the shelving ends and closes an item whose
- * condition recovered and stayed away (project.ts: nobody has to close a problem that went away by itself). Pure:
- * `decide` answers the changes and the store writes them (store.ts). The bounds come from the ops policy (`context`):
- * without one, a harmless verdict, a shelving and an approval are refused (`policy_unavailable`); while it is a draft an
- * approval is decided only on Home's self-test items (`policy_draft`).
+ * harmless item again when its condition changes, returns a shelved item when the shelving ends (or its condition turns
+ * critical) and closes an item whose condition recovered and stayed away (project.ts: nobody has to close a problem
+ * that went away by itself). Pure: `decide` answers the changes and the store writes them (store.ts). The bounds come
+ * from the ops policy (`context`): without one, a harmless verdict, a shelving and an approval are refused
+ * (`policy_unavailable`); while it is a draft an approval is decided only on Home's self-test items (`policy_draft`).
  */
 import {
   checkNote,
@@ -48,7 +48,8 @@ export type ItemEvent =
   | { readonly kind: 'reject'; readonly note?: string }
   | { readonly kind: 'shelve'; readonly until: number }
   | { readonly kind: 'close'; readonly reason: string }
-  | { readonly kind: 'unshelve' }
+  /** `risen`: the shelved condition became critical, which ends the shelving before its time. */
+  | { readonly kind: 'unshelve'; readonly risen?: true }
   | { readonly kind: 'reopen' }
   | { readonly kind: 'recovered' };
 export type EventKind = ItemEvent['kind'];
@@ -239,8 +240,7 @@ export function decide(item: Item, event: ItemEvent, actor: Actor, now: number, 
       if (!validUntil(event.until, now, context.policy)) return refuse('invalid_input');
       return { ok: true, changes: { ...base, shelved_until: event.until } };
     case 'unshelve':
-      if (item.shelved_until !== null && item.shelved_until > now) return refuse('invalid_transition');
-      return { ok: true, changes: { ...base, shelved_until: null } };
+      return unshelve(item, event.risen === true, base);
     case 'reopen':
       return {
         ok: true,
@@ -252,6 +252,12 @@ export function decide(item: Item, event: ItemEvent, actor: Actor, now: number, 
     default:
       return planChanges(item, event, base, context);
   }
+}
+
+/** A shelving's end: at its time, or before it when the condition has `risen` to critical. */
+function unshelve(item: Item, risen: boolean, base: Moved): Decision {
+  if (!risen && item.shelved_until !== null && item.shelved_until > base.state_at) return refuse('invalid_transition');
+  return { ok: true, changes: { ...base, shelved_until: null } };
 }
 
 /** A harmless verdict: it holds as long as the cited rule says, and only the harmless rule that applies gives one. */

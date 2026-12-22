@@ -6,9 +6,9 @@
 // (-- api-linter: core::0142::time-field-type=disabled
 //     aip.dev/not-precedent: timestamps are strings, as in the ops-v1 answers these views embed. --)
 // (-- api-linter: core::0142::time-field-names=disabled
-//     aip.dev/not-precedent: the view JSON's names (fetched_at). --)
+//     aip.dev/not-precedent: the view JSON's names (fetched_at, measured_at). --)
 // (-- api-linter: core::0140::prepositions=disabled
-//     aip.dev/not-precedent: the view JSON's names (last_error_at). --)
+//     aip.dev/not-precedent: the view JSON's names (last_error_at, measured_at). --)
 // (-- api-linter: core::0216::state-field-output-only=disabled
 //     aip.dev/not-precedent: output messages, where REQUIRED means "always written"; OUTPUT_ONLY would let the
 //     wire profile omit a null. --)
@@ -142,6 +142,11 @@ message QuotaRow {
   ];
   // Cloudflare's documentation URL of the limit.
   string source = 12 [(google.api.field_behavior) = REQUIRED];
+  // Storage only: when `used` was read, set when the newest read had no storage data and the last reading is kept.
+  optional string measured_at = 13 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
 }
 
 // One contributor of a quota row, keyed as measured: a script name, a D1 database ID, a DO namespace ID, a

@@ -48,6 +48,7 @@ import { ATTENTION_SCHEMA, AttentionState, migrateAttentionSequence } from './at
 import { OPS_APPS } from './ops-client.ts';
 import type { WebsiteSyncRequestResult } from './api-types.ts';
 import { probeStatusDoc, type ProbeTarget } from './probe.ts';
+import { pushedPolicy, pushedState, SETTINGS_TTL_MS } from './settings.ts';
 import { REGISTRY, entryProbe, ownedDoNamespaces } from './registry.ts';
 import {
   homeCatalog,
@@ -217,8 +218,9 @@ export const USAGE_FORECAST_KEY = 'usage_forecast';
 /**
  * AIP-155: the answers of the owner's mutations by request_id (RunCanary, OverrideGuard, SwitchQuotaPlan), so a repeated request
  * (the UI retries a lost response with the same ID) answers the first response and changes nothing. Kept 24 hours,
- * at most REQUEST_LOG_MAX entries (a few hundred bytes each), in one `state` document. Only a success is kept: a
- * refused request changed nothing, so its repeat is decided again. Website dispatch receipts use a separate
+ * at most REQUEST_LOG_MAX entries (a few hundred bytes each; SwitchQuotaPlan's is only its plan, and its repeat answers
+ * the view as it is then), in one `state` document. Only a success is kept: a refused request changed nothing, so its
+ * repeat is decided again. Website dispatch receipts use a separate
  * permanent SQLite row, including uncertain answers, because an expired receipt must never re-dispatch.
  */
 export const REQUEST_LOG_KEY = 'request_log';
@@ -282,6 +284,13 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** While a view is built: documents already read (each key once per build). */
   protected readCache: Map<string, unknown> | null = null;
 
+  /**
+   * While a tick runs (holdingDocs): the documents it already read. It reads the same ones many times over (every app's
+   * status, the guard), and each read was a query and a parse. Every write through putDoc or deleteDoc drops its own,
+   * so a read after a write is a new one. A document read is shared: change a copy, never the document.
+   */
+  private heldDocs: Map<string, unknown> | null = null;
+
   protected readonly attentionState: AttentionState;
 
   /** The incident inbox (items/store.ts); no view reads it. */
@@ -299,7 +308,7 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** OpsAgentApi's and OpsReportApi's calls (ops-calls.ts) on the guardrails, the only writer of the inbox through them. */
   protected readonly calls: OpsCalls;
 
-  /** The ops policy as read from its secrets (ops-policy.ts), before the first serialized call null; its load once per instance. */
+  /** The ops policy in force, null before the first serialized call: the pushed row, else the release's (loadPolicy). */
   protected policyState: PolicyState | null = null;
 
   /** The fingerprints of the credentials Home holds for the offline copy (vault-copy.ts); fixed per instance. */
@@ -307,7 +316,10 @@ export abstract class HomeStore extends DurableObject<Env> {
 
   private policyBounds: InboxPolicy | null = null;
 
-  private policyLoad: Promise<void> | null = null;
+  /** The pushed row as last read (settings.ts), and when. */
+  private policyRow: string | null = null;
+
+  private policyReadAt = 0;
 
   /** The owner's passkeys (passkeys.ts): the registration window and the host are the deployment's, fixed per instance. */
   protected readonly passkeys: Passkeys;
@@ -660,28 +672,50 @@ export abstract class HomeStore extends DurableObject<Env> {
     return run;
   }
 
-  /**
-   * Reads the ops policy's secrets once per instance (a deploy changing them starts a new one), before the first
-   * serialized call: a refused policy logs only its fixed code, never a value.
-   */
-  private loadPolicy(): Promise<void> {
-    this.policyLoad ??= loadOpsPolicy(this.env, this.registry).then((state) => {
-      // With Home's self-test rules and operations, in memory only (guardrails/selftest.ts).
-      this.policyState = withSelftest(state);
-      this.policyBounds = inboxPolicy(this.policyState);
-      if (state.status === 'invalid')
-        console.log(JSON.stringify({ event: 'ops_policy', outcome: 'OPS_POLICY_INVALID' }));
+  /** `serialize`, with each document read once until it is written (`heldDocs`). */
+  protected holdingDocs<T>(fn: () => Promise<T>): Promise<T> {
+    return this.serialize(async () => {
+      this.heldDocs = new Map();
+      try {
+        return await fn();
+      } finally {
+        this.heldDocs = null;
+      }
     });
-    return this.policyLoad;
+  }
+
+  /**
+   * The ops policy, before a serialized call: the row the Settings workflow writes (settings.ts), read again after
+   * SETTINGS_TTL_MS, else the release's secrets, read once per instance (a deploy changing them starts a new one). A row
+   * that cannot be read or that this release refuses changes nothing: main may be ahead of the deployed Home, whose
+   * release then brings the same policy. A refusal logs only its fixed code, never a value.
+   */
+  private async loadPolicy(): Promise<void> {
+    const now = Date.now();
+    if (this.policyState !== null && now - this.policyReadAt < SETTINGS_TTL_MS) return;
+    this.policyReadAt = now;
+    const row = await pushedPolicy(this.env.DB);
+    if (this.policyState !== null && (row === null || row === this.policyRow)) return;
+    this.policyRow = row;
+    const pushed = row === null ? null : await pushedState(row, this.registry);
+    if (row !== null && pushed === null)
+      console.log(JSON.stringify({ event: 'ops_policy', outcome: 'OPS_POLICY_ROW_REFUSED' }));
+    if (pushed === null && this.policyState !== null) return;
+    const state = pushed ?? (await loadOpsPolicy(this.env, this.registry));
+    // With Home's self-test rules and operations, in memory only (guardrails/selftest.ts).
+    this.policyState = withSelftest(state);
+    this.policyBounds = inboxPolicy(this.policyState);
+    if (state.status === 'invalid') console.log(JSON.stringify({ event: 'ops_policy', outcome: 'OPS_POLICY_INVALID' }));
   }
 
   // The caller names the stored document's type (every key has one writer in this class).
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
   protected doc<T>(key: string): T | null {
-    if (this.readCache?.has(key) === true) return this.readCache.get(key) as T | null;
+    const read = this.readCache ?? this.heldDocs;
+    if (read?.has(key) === true) return read.get(key) as T | null;
     const row = this.rows<{ doc: string }>('SELECT doc FROM state WHERE key = ?', key)[0];
     const value = row === undefined ? null : (JSON.parse(row.doc) as T);
-    this.readCache?.set(key, value);
+    read?.set(key, value);
     return value;
   }
 
@@ -724,6 +758,7 @@ export abstract class HomeStore extends DurableObject<Env> {
   }
 
   protected putDoc(key: string, value: unknown, now: number): void {
+    this.heldDocs?.delete(key);
     this.ctx.storage.sql.exec(
       'INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at',
       key,
@@ -733,6 +768,7 @@ export abstract class HomeStore extends DurableObject<Env> {
   }
 
   protected deleteDoc(key: string): void {
+    this.heldDocs?.delete(key);
     this.ctx.storage.sql.exec('DELETE FROM state WHERE key = ?', key);
   }
 

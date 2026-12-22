@@ -105,7 +105,8 @@ writes it in base64 and splits that into parts of at most 4 KiB (Cloudflare caps
 parts are a single space), and the file
 is deleted with the catalogue. Generation fails with
 the generator's own fixed code; a policy Home would refuse fails the release with `OPS_POLICY_INVALID`. No workflow
-reads a GitHub secret for it, and no step prints a value. A Home without it runs with the agent off.
+reads a GitHub secret for it, and no step prints a value. A Home without it runs with the agent off. Between releases
+the [Settings](../../docs/ci-cd.md#settings) workflow writes the pinned policy into Home's D1, which Home prefers.
 
 Supplemental entries use `public_http` or `link_only`, owner-zone HTTPS links, and the existing groups. A public
 probe of an Access-protected service needs its own declared bypass path, a 2xx expectation and a content type.

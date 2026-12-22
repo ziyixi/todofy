@@ -34,7 +34,7 @@ import { asStr, errorName, nowMs } from './util.ts';
 
 export const SUMMARY = 'summary';
 export const RECOMMENDATION = 'recommendation';
-export const DEFAULT_PRECOMPUTE_UTC = '13:30';
+export const DEFAULT_PRECOMPUTE_UTC = '12:45';
 export const RETRY_DELAY = 10 * MINUTE;
 export const PRECOMPUTE_ATTEMPTS = 3;
 export const SERVABLE: ReadonlySet<string> = new Set([ReportStatus.OK, ReportStatus.EMPTY_WINDOW]);

@@ -172,6 +172,23 @@ describe('what a visit records of its page', () => {
     expect(visit?.url_truncated).toBeUndefined();
   });
 
+  it('no title for a page without one, which Chrome shows under its address', async () => {
+    const { browser, ctx } = await harness();
+    const tab = browser.open('https://www.files.example.com/raw/config.yml?token=synthetic42', {
+      title: 'files.example.com/raw/config.yml?token=synthetic42',
+    });
+    await reconcile(ctx, T0);
+    await reconcile(ctx, T0 + 5 * SECOND, { windowId: WINDOW_ID_NONE });
+    expect(await queuedVisits(ctx)).toMatchObject([
+      { url: 'https://www.files.example.com/raw/config.yml?token=[redacted]', title: '' },
+    ]);
+    // Its real title, once it has one, is the visit's.
+    browser.tab(tab.id).title = 'Synthetic config';
+    await reconcile(ctx, T0 + 6 * SECOND, { windowId: 1 });
+    await reconcile(ctx, T0 + 9 * SECOND, { windowId: WINDOW_ID_NONE });
+    expect(await queuedVisits(ctx)).toMatchObject([{ title: 'Synthetic config', revision: 2 }]);
+  });
+
   it('a URL longer than 8192 characters is cut and flagged, its page ID from the whole', async () => {
     const { browser, ctx } = await harness();
     const raw = `https://maps.example.com/?view=${'x'.repeat(9000)}`;

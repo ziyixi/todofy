@@ -377,6 +377,24 @@ test('stale writer reconciliation requires maintenance, operator quiescence, exa
     f.close();
   }
 });
+test('a write lease its request never released delays one snapshot, not every later one', async () => {
+  const f = fixture();
+  try {
+    const lost = await (await request(f, '/mutation/begin', {})).json();
+    const age = (minutes) =>
+      f.db.prepare('UPDATE mutation_leases SET created=? WHERE id=?').run(Date.now() - minutes * 60_000, lost.id);
+    age(14);
+    assert.equal((await (await request(f, '/backup/begin', {})).json()).state, 'draining', 'a writer may still run');
+    assert.equal((await (await request(f, '/backup/status')).json()).state, 'draining');
+    age(15);
+    assert.equal((await (await request(f, '/backup/status')).json()).state, 'ready');
+    assert.equal((await (await request(f, '/backup/writers')).json()).writers.length, 0);
+    // The request turned out to be alive after all: its release is still accepted.
+    assert.equal((await request(f, '/mutation/end', { id: lost.id })).status, 204);
+  } finally {
+    f.close();
+  }
+});
 test('backup control excludes completed intake history and released capacity tombstones', async () => {
   const f = fixture();
   try {

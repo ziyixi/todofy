@@ -29,12 +29,13 @@ import { Column, Columns, Empty, Pill, Section, Stats, Time, type StatItem } fro
 import { appBackup, homeBackup, NO_STATUS, NOT_REPORTED, type BackupState } from '../lib/backup';
 import { entryStates, metricLabel, metricValue, selfState, statusLine } from '../lib/entry-status';
 import { formatNumber, formatRelative } from '../lib/format';
+import { standing } from '../lib/overview';
 import { appGroups, entryOf, readIn, readsStatus, type Reg } from '../lib/registry';
 import { httpsUrl } from '../lib/url';
 import { routeHash } from '../router';
 
 /**
- * 应用 `#/apps` (DESIGN 4.10; docs/design.md "Home's pages"): every app as a card by launcher group, and one page per app
+ * 应用 `#/apps` (DESIGN 4.10; docs/design.md "Home's pages"): every app as a card by group, and one page per app
  * at `#/apps/<entry>`, which the strip's reminders and the items link to.
  */
 export function AppsView({
@@ -73,6 +74,15 @@ export function AppsView({
   );
 }
 
+/** How a group's apps stand; Home itself is judged from its own tick, on its page. */
+function standingOf(entries: readonly RegistryEntry[], home: HomeView | undefined): string {
+  const ids = new Set(entries.map((entry) => entry.id));
+  return standing(
+    entries.length,
+    home?.entries.filter((state) => ids.has(state.id)).map((state) => state.level),
+  );
+}
+
 interface AppsIndexProps {
   reg: Reg;
   home: HomeView | undefined;
@@ -88,9 +98,14 @@ function AppsIndex({ reg, home, failed, now }: AppsIndexProps) {
         <h1>应用</h1>
         <p className="small muted">每个应用一页：状态和要紧的数字，信号、备份、用量、操作和历史事项。</p>
       </div>
-      {appGroups(reg).map(({ group, entries }) => (
-        <Section key={group.id} id={`apps-${group.id}`} title={group.name}>
-          <AppGrid entries={entries} states={states} now={now} described label={group.name} />
+      {appGroups(reg).map(({ domain, entries }) => (
+        <Section
+          key={domain.id}
+          id={`apps-${domain.id}`}
+          title={domain.name}
+          aside={<span className="small muted">{standingOf(entries, home)}</span>}
+        >
+          <AppGrid entries={entries} states={states} now={now} described label={domain.name} />
         </Section>
       ))}
     </div>

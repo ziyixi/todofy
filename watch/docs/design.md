@@ -62,8 +62,8 @@ browser ──Access──▶ Worker "watch" (fetch)
 - `stability`: the confirmation fetch (HTML and picked blocks only: a minute later by default, or 15 to 120 minutes) or
   `skip_confirmation`.
 - `check_interval_minutes`, `fetcher` (HTTP or BROWSER), `notify_policy` (DIGEST, URGENT, or NONE; the UI saves a
-  new watch as NONE, so its changes stay in the change inbox and the assistant's morning brief unless the owner ticks
-  the Tasks digest or urgent),
+  new watch as NONE, so its changes stay in the change inbox and the assistant's morning brief unless the owner ticks the
+  Tasks digest or urgent),
   `request_locale` (the Accept-Language, default `zh-CN,zh;q=0.9,en;q=0.8`: the object runs in one place, so the
   page's language must not depend on it), `ai` (refused when enabled), `fetch_policy`, `shadow_mode`.
 

@@ -548,6 +548,48 @@ ts_proto_library(
 )
 
 ts_proto_library(
+    name = "money_feed_v1_ts",
+    outs = [
+        "money/feed/v1/ledger_feed_pb.ts",
+        "money/feed/v1/ledger_feed_wire.ts",
+    ],
+    proto_package = "money.feed.v1",
+    protos = ["//proto/money/feed/v1:proto"],
+    sources = ["money/feed/v1/ledger_feed.proto"],
+    deps = [
+        ":common_wire_v1_ts",
+        ":google_api_field_behavior_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
+    name = "money_ui_v1_ts",
+    outs = [
+        "money/ui/v1/errors_pb.ts",
+        "money/ui/v1/ledger_pb.ts",
+        "money/ui/v1/money_ui_service_pb.ts",
+    ],
+    proto_package = "money.ui.v1",
+    protos = ["//proto/money/ui/v1:proto"],
+    sources = [
+        "money/ui/v1/errors.proto",
+        "money/ui/v1/ledger.proto",
+        "money/ui/v1/money_ui_service.proto",
+    ],
+    deps = [
+        ":google_api_annotations_ts",
+        ":google_api_client_ts",
+        ":google_api_field_behavior_ts",
+        ":google_api_field_info_ts",
+        ":google_api_resource_ts",
+        ":money_feed_v1_ts",
+        ":node_modules/@bufbuild/protobuf",
+    ],
+)
+
+ts_proto_library(
     name = "newsletter_ui_v1_ts",
     outs = [
         "newsletter/ui/v1/backup_status_pb.ts",
@@ -1146,6 +1188,8 @@ js_library(
         ":mailsort_tiers_v1_ts",
         ":mailsort_ui_v2_ts",
         ":modelrouter_inference_v1_ts",
+        ":money_feed_v1_ts",
+        ":money_ui_v1_ts",
         ":newsletter_ui_v1_ts",
         ":notes_v1_ts",
         ":ops_catalog_v1_ts",

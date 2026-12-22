@@ -93,7 +93,7 @@ export interface Draft {
   skipConfirmation: boolean;
   interval: number;
   urgent: boolean;
-  /** Confirmed changes also go to Tasks' daily digest; off, they stay in the inbox and the assistant's morning brief. */
+  /** Confirmed changes also go to Tasks' daily digest; off, they stay in the change inbox and the morning brief. */
   digest: boolean;
   shadow: boolean;
   allowHttp: boolean;
@@ -566,7 +566,7 @@ function policyFields({ draft, box, onInput }: Controls): Child[] {
         )
       : null,
     check(box('urgent', '紧急提醒'), '每次确认的变化立即建一个 Tasks 任务'),
-    draft.urgent ? null : check(box('digest', '每日摘要进 Tasks'), '不勾时变化只在这里的变化列表和助理晨报里出现'),
+    draft.urgent ? null : check(box('digest', '每日摘要进 Tasks'), '不勾时变化只在这里的变化列表和助理的晨报里出现'),
     check(box('shadow', '影子模式（7 天）'), '把会被过滤的变化也显示出来，方便调整规则'),
     check(box('maskNumbers', '数字也遮盖'), '计数器、浏览量等数字只是噪声时'),
     check(box('disableDefaultMasks', '关闭默认遮盖'), '相对时间、时间戳、随机串也算变化'),

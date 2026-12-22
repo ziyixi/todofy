@@ -133,6 +133,20 @@ class ExportRestoreTests(unittest.TestCase):
         with self.assertRaisesRegex(export.BackupError, "target_exists"):
             restore.restore(self.out, PREFIX, target)
 
+    def test_restores_text_with_every_line_separator(self):
+        texts = [f"a{chr(code)}b" for code in (*range(1, 32), 0x7F, 0x85, 0x2028, 0x2029)]
+        database = sqlite3.connect(self.source)
+        with database:
+            database.executemany("INSERT INTO notes VALUES (?)", [(text,) for text in texts])
+        database.close()
+        self.export()
+        target = self.root / "restored"
+        target.mkdir()
+        self.assertEqual(restore.restore(self.out, PREFIX, target)["newsletter/notes"], len(texts))
+        database = sqlite3.connect(target / "newsletter.sqlite3")
+        self.addCleanup(database.close)
+        self.assertEqual([row[0] for row in database.execute("SELECT text FROM notes ORDER BY rowid")], texts)
+
     def test_splits_parts_by_size_and_refuses_a_changed_part(self):
         with patch.object(export, "PART_RAW_BYTES", 16):
             manifest = self.export()

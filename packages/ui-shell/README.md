@@ -26,14 +26,15 @@ import { hashRoute } from '@ziyixi/ui-shell'
   redrawing the links, so a tab chosen by keyboard keeps the focus. On a phone the tabs are a bar at the bottom.
 - **App switcher** (`mountAppSwitcher`, `AppSwitcher` in React; an app outside the suites mounts it in its own bar):
   the name of the current suite, or of the app itself, as a button. It opens one row for each suite and each app outside
-  them, by group (日常, 研究, 运维), with the current one marked; Enter, Space or the arrows open it, the arrows and
+  them, by the owner's groups (做事, 邮件, 信息, 钱, 平台: an app's `domain`), a line between two groups and a group's
+  name only spoken, with the current one marked; Enter, Space or the arrows open it, the arrows and
   Home/End move, Escape and Tab out close it. The component site is opened from 个人控制台 and has no row.
 - **Server-written switcher** (`switcherHtml`, also `@ziyixi/ui-shell/markup`, which needs no DOM): the same switcher
   as HTML inside a `<details>` element, for a page a Worker writes without a framework (Storage's bar, which passes the
   private rows as `extra`). It opens and closes without a script; the page's script adds Escape and an outside press. Links are built from the request's
   host. A test keeps its names, links and order equal to `mountAppSwitcher`'s.
 - **App list** (`src/apps.ts`): one name per app (the name Home uses), its group, icon and hue
-  (equal to its app.toml entry `icon` and `accent`) and its subdomain and owner path. A page builds the link from
+  (equal to its app.toml `domain` and its entry's `icon` and `accent`) and its subdomain and owner path. A page builds the link from
   its own zone (`appUrl(app, location)`, or the request URL on a server), so no absolute URL enters a bundle and the apps' same-origin dist checks still hold.
   `.github/scripts/test_ui_shell_apps.py` checks every line against app.toml and the Worker's Custom Domains, and
   that every Home app tile has a line. Rows carry the app's `[platform.switcher] order` and are listed by group, then

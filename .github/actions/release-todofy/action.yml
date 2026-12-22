@@ -152,7 +152,8 @@ runs:
       run: |
         host=$HOOKS_HOST
         for attempt in $(seq 1 5); do
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -u ci-probe:wrong "https://$host/api/summary")
+          # A request that timed out or was cut off prints 000 and is tried again like any other answer.
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -u ci-probe:wrong "https://$host/api/summary" || true)
           if [ "$code" = 401 ] || [ "$code" = 429 ]; then
             echo "todofy-core answered $code (attempt $attempt)."
             exit 0

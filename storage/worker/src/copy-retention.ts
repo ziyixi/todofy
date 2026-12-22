@@ -16,7 +16,9 @@
  *      rooted at the kept manifests) at `.storage-cleanup/rolling-<time>.json` and starts the manifest cleanup: every
  *      root and entry is checked again, moved into the namespace's trash and deleted after the 14-day grace period.
  *
- * Nothing here deletes or moves an object; the cleanup does, under its own checks. A plan cut at a bound is followed an
+ * Nothing here deletes or moves an object; the cleanup does, under its own checks. Dropbox keeps the folders whose files
+ * moved, and a listing counts them, so a plan then deletes the backup folders its listing showed without any file, by the
+ * same rule as step 3 and at most EMPTIED_PER_PLAN of them. A plan cut at a bound is followed an
  * hour later, a failed one tried again an hour later, and a drill that proves another backup makes the next plan due at
  * once. Logs carry namespaces, counts and codes only. Kept free of `cloudflare:workers`, so Node tests and the retention
  * contract test import it.
@@ -58,6 +60,8 @@ export const LIST_PAGE = 500;
 export const LIST_PAGES = 40;
 /** Most manifests a plan reads for their evidence (the staying backups: a month and a week of daily ones fit). */
 export const MAX_EVIDENCE_READS = 60;
+/** Emptied backup folders a plan deletes at most, one call each; the next plan takes the rest. */
+export const EMPTIED_PER_PLAN = 20;
 const BACKUPS = 'backups/';
 const EVIDENCE = 'evidence/';
 const FOLDER = /^backups\/(\d{4})-(\d{2})-(\d{2})T(\d{2})(\d{2})(\d{2})Z\/$/;
@@ -360,8 +364,16 @@ export function retentionDue(
   return due;
 }
 
-/** Every file under `dir` (`backups` or `evidence`) of the namespace, through LIST_PAGES pages at most. */
-export async function listFiles(dropbox: Pick<Dropbox, 'json'>, namespace: string, dir: string): Promise<ListedFile[]> {
+/**
+ * Every file under `dir` (`backups` or `evidence`) of the namespace, through LIST_PAGES pages at most; the backup
+ * folders the listing names, with files or without, go into `listed`.
+ */
+export async function listFiles(
+  dropbox: Pick<Dropbox, 'json'>,
+  namespace: string,
+  dir: string,
+  listed: string[] = [],
+): Promise<ListedFile[]> {
   let answer: Record<string, unknown>;
   try {
     answer = await dropbox.json('files/list_folder', {
@@ -378,6 +390,10 @@ export async function listFiles(dropbox: Pick<Dropbox, 'json'>, namespace: strin
   for (let page = 1; ; page += 1) {
     if (!Array.isArray(answer.entries)) throw new Error('PROVIDER_RESPONSE_INVALID');
     for (const entry of answer.entries as Record<string, unknown>[]) {
+      if (entry['.tag'] === 'folder' && typeof entry.path_display === 'string') {
+        const prefix = entry.path_display.slice(providerRoot(namespace).length + 1) + '/';
+        if (!Number.isNaN(folderTime(prefix))) listed.push(prefix);
+      }
       if (entry['.tag'] !== 'file') continue;
       const object = objectMetadata(entry, namespace);
       const modified = Date.parse(typeof entry.server_modified === 'string' ? entry.server_modified : '');
@@ -440,9 +456,20 @@ export async function startPlan(
   deps.start(namespace, id, now);
 }
 
+/** Deletes the `emptied` backup folders, the oldest first; one that fails is left to the next plan. */
+async function dropEmptied(deps: RetentionDeps, namespace: string, emptied: readonly string[]): Promise<void> {
+  try {
+    for (const prefix of emptied.slice(0, EMPTIED_PER_PLAN))
+      await deps.dropbox.json('files/delete_v2', { path: providerPath(namespace, prefix.slice(0, -1)) });
+  } catch (error) {
+    log({ namespace, emptied: 'failed', error: error instanceof RpcError ? error.reason : 'INTERNAL' });
+  }
+}
+
 /** One namespace's plan at `now`: lists, plans, writes the manifest and starts its cleanup. */
 async function planNamespace(deps: RetentionDeps, namespace: string, app: string, now: number): Promise<RetentionPlan> {
-  const backups = await listFiles(deps.dropbox, namespace, 'backups');
+  const listed: string[] = [];
+  const backups = await listFiles(deps.dropbox, namespace, 'backups', listed);
   const evidence = await listFiles(deps.dropbox, namespace, 'evidence');
   const proven = deps.proven(app);
   const byFolder = folders(backups);
@@ -454,6 +481,12 @@ async function planNamespace(deps: RetentionDeps, namespace: string, app: string
     hold === null && evidence.length > 0 ? await referencedEvidence(deps, namespace, stays) : new Set<string>();
   const plan = planRetention({ namespace, backups, evidence, referenced, proven, now });
   await startPlan(deps, namespace, plan, now);
+  if (hold === null) {
+    // Dropbox's paths are case-insensitive: a folder is empty only when no listed file lies in it in any spelling.
+    const held = new Set(backups.map((file) => file.key.toLowerCase().split('/', 2).join('/') + '/'));
+    const emptied = new Map(listed.filter((prefix) => !held.has(prefix.toLowerCase())).map((prefix) => [prefix, []]));
+    await dropEmptied(deps, namespace, retiring(emptied, kept, proven, now));
+  }
   return plan;
 }
 

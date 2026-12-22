@@ -447,6 +447,7 @@ py_library(
     deps = [
         ":drain",
         ":package",
+        ":trigger",
     ],
 )
 

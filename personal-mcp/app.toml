@@ -1,5 +1,6 @@
 version = 1
 id = "personal-mcp"
+domain = "platform"
 target = "cloudflare"
 # Compares the operations below with op-runs.ts, guard.ts and the Ops entrypoint's capabilities.
 operations_test = "personal-mcp/worker/test/ops.test.ts"
@@ -20,7 +21,7 @@ position = 31
 [[entries]]
 id = "personal-mcp"
 name = "个人 MCP"
-description = "ChatGPT 私有工具与事件订阅"
+description = "个人助理的工具、记录与事件订阅"
 group = "services"
 icon = "server"
 accent = "slate"
@@ -103,6 +104,20 @@ cost = { source_requests = 0, model_microusd = 0 }
 [platform]
 profile = "service"
 state = "stateful"
+
+[[platform.data]]
+name = "Personal MCP 工作与订阅"
+kind = "table"
+where = "do:SubscriptionStore"
+loss = "irreplaceable"
+max_gb = 0.5
+
+[[platform.data]]
+name = "Personal MCP 备份"
+kind = "files"
+where = "r2:BACKUPS"
+loss = "rebuildable"
+max_gb = 0.2
 
 [platform.backup]
 binding = "BACKUPS"

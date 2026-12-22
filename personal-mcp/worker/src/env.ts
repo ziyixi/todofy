@@ -3,6 +3,7 @@ import type { SubscriptionStore } from './store.ts';
 import type { ContentToolEnv } from './content.ts';
 import type { GraphToolEnv } from './graph.ts';
 import type { GraphReviewToolEnv } from './graph-review.ts';
+import type { LedgerToolEnv } from './ledger.ts';
 import type { NotesToolEnv } from './notes.ts';
 import type { OpsAgentToolEnv } from './ops-agent-tools.ts';
 import type { OpsOwnerToolEnv } from './ops-owner-tools.ts';
@@ -20,6 +21,7 @@ export interface Env
     NotesToolEnv,
     GraphToolEnv,
     GraphReviewToolEnv,
+    LedgerToolEnv,
     WatchToolEnv,
     OpsAgentToolEnv,
     OpsOwnerToolEnv {

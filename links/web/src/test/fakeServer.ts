@@ -170,6 +170,7 @@ export class FakeServer {
       deleteLink: (request) => {
         const base = this.current(request.name);
         if (base.deleteTime !== undefined) fail(Code.NOT_FOUND, 'NOT_FOUND', base);
+        if (request.etag !== '' && request.etag !== base.etag) fail(Code.ABORTED, 'ETAG_MISMATCH', base);
         return Promise.resolve(
           this.next(
             base,
@@ -181,6 +182,7 @@ export class FakeServer {
       undeleteLink: (request) => {
         const base = this.current(request.name);
         if (base.deleteTime === undefined) fail(Code.ALREADY_EXISTS, 'NOT_DELETED', base);
+        if (request.etag !== '' && request.etag !== base.etag) fail(Code.ABORTED, 'ETAG_MISMATCH', base);
         return Promise.resolve(this.next(base, { deleteTime: undefined, purgeTime: undefined }, false));
       },
       listLinkRevisions: (request) => {

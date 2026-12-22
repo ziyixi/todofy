@@ -5,6 +5,7 @@ import { registerCloudReads, registerContentTools, type ContentToolEnv } from '.
 import { registerAgentInboxTools, type AgentInboxStore } from './agent-inbox.ts';
 import { registerGraphTools, type GraphToolEnv } from './graph.ts';
 import { registerGraphReviewTools, type GraphReviewToolEnv } from './graph-review.ts';
+import { type LedgerToolEnv, registerLedgerTools } from './ledger.ts';
 import { registerNotesTools, type NotesToolEnv } from './notes.ts';
 import { SOURCE_NAMES } from './events.ts';
 import { registerWorkTools } from './work-tools.ts';
@@ -15,6 +16,8 @@ import { registerRunReportTools, type RunReportStore } from './run-reports.ts';
 import { registerActionNoticeTools, type ActionNoticeStore } from './private-actions.ts';
 import { registerDayBrief } from './day-brief.ts';
 import { type AssistantRecordStores, registerAssistantRecordTools } from './schedule-tools.ts';
+import { registerAssistantTools } from './assistant-tools.ts';
+import type { ConnectionHosts } from './connections.ts';
 
 export const TEST_EVENT_NAME = 'personal_cloud.test';
 export const TEST_EVENT_MESSAGE = 'Personal MCP connection test';
@@ -171,7 +174,9 @@ export function createServer(
     NotesToolEnv &
     GraphToolEnv &
     GraphReviewToolEnv &
-    WatchToolEnv & { EVENTS_FROZEN?: string },
+    LedgerToolEnv &
+    WatchToolEnv &
+    ConnectionHosts & { EVENTS_FROZEN?: string },
 ): McpServer {
   const capabilities = { tools: {}, events: {} };
   const server = new McpServer(
@@ -247,6 +252,8 @@ export function createServer(
   registerRunReportTools(server, api.runReports);
   registerAgentInboxTools(server, api.inbox, 'owner');
   registerAssistantRecordTools(server, api);
+  registerLedgerTools(server, env);
+  registerAssistantTools(server, api, env);
   registerDayBrief(server, env, api.actions, undefined, {
     newsletter: api.newsletter,
     reports: api.runReports,

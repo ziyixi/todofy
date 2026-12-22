@@ -111,6 +111,23 @@ the provider's 206, Content-Range and 416 semantics. An upstream 200 remains 200
 ETag carries the quoted Dropbox revision. Content hashes follow Dropbox's 4 MiB block-hash algorithm;
 they are not plain SHA256. An optional `X-Storage-Content-Hash` upload header asks Dropbox to verify that hash.
 
+### Write queue
+
+Dropbox locks the whole App folder for every commit and refuses commits made at the same time, so writes from
+different apps can refuse each other. Every write waits in one line (`worker/src/write-queue.ts`) and commits alone, in
+the order it came: `BackupObjects` creates, the three derived keys' batches, and Storage's own cleanup moves, deletes
+and plans. Only the commit waits (an upload, `finish_batch_v2`, a move, a delete); reads and a batch's upload
+sessions take no lock and do not.
+
+When Dropbox answers 429, that write gets the answer and the whole line waits its Retry-After, at most five minutes. A
+write that cannot start within 45 seconds is refused with the same retryable 429 (`UNAVAILABLE` to `BackupObjects`)
+before Dropbox sees its commit, so nothing of it is stored and the caller sends it again as after any rate limit. The
+line is in memory only: a release or an eviction ends the requests that wait in it, like any request in progress.
+
+An application key's writes do not wait: each goes to Dropbox at once, with the requests and answers it had before the
+queue, also while the line waits. A rate limit one of them meets makes the line wait. The log events
+`storage_writes_paused` and `storage_write_refused` carry seconds and the number of waiting writes only.
+
 Owner HTTP is `storage.ui.v1` under `/api/v1/`, behind edge-auth. Mutations require the exact Origin,
 `X-CSRF-Token: 1` and JSON. Newly created application keys are returned once; listings and replays return metadata.
 Settings include the Storage reason and time of the newest error Dropbox answered, never provider content.
@@ -321,10 +338,13 @@ none while an object scan runs:
 4. The batch stays in the trash for 14 days, its bytes still in the namespace's quota total. Until then Home's
    ops.catalog.v1 operation `restore_trash` (T2, target `<namespace>:<manifest id>`, refused with `owner_home_only`
    unless `via` is `owner_home`, the owner on Home's own page) moves it back; an entry whose key is taken again stays in
-   the trash, held, and is never deleted.
+   the trash, held, and is never deleted. The restore also switches the namespace's cleanup off, and there no plan
+   starts and no other batch is purged until the owner switches it on again in the console: the next daily plan would
+   retire the same objects (BackupObjects `retire` answers `CLEANUP_PAUSED`).
 5. After the grace period, while the namespace's cleanup is still switched on, each trashed entry is deleted at exactly
    its trashed revision, and its bytes leave the namespace's total. Switching cleanup off in the console pauses the
-   purge: the batch waits in the trash (its line says so), and the purge goes on once the next plan switches it on.
+   purge: the batch waits in the trash (its line says so), and the purge goes on once the next plan switches it on
+   (after a restore, once the owner does).
 
 Every batch, entry and outcome is recorded in StorageState (`cleanup_batches`, `cleanup_entries`) and shown in the
 回收站 step and the application's window: running until the batch is in the trash, then trashed (entries, bytes) or
@@ -348,7 +368,8 @@ the `proven_root_missing` guard for drilled copies, the trash, the grace period 
   they are 2 days old. Without a proven backup, or while it is gone from the copy, nothing leaves. Storage writes the
   plan as `.storage-cleanup/rolling-<time>.json` (the proven backup's manifest is a root) and starts its batch; a plan
   cut at the manifest's bounds goes on an hour later. BackupObjects `retire` is refused there
-  (`RETENTION_NOT_ALLOWED`).
+  (`RETENTION_NOT_ALLOWED`). Dropbox keeps the folders whose files moved, and a listing counts them, so each plan also
+  deletes up to 20 backup folders that its listing showed without any file and that it might retire.
 - **Storage's plan of the code backup** (`worker/src/code-retention.ts`), on the same job and schedule: a run's
   manifest names bundle parts in earlier run folders and the shared `assets/<sha256>`, so it keeps the newest 7
   complete runs and the run the newest drill marker (`drills/<year>/<job start>.json`) proved, reads the manifest of

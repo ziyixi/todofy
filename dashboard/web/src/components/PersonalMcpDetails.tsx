@@ -18,7 +18,7 @@ export function PersonalMcpDetails({ status, now }: { status: OpsStatus; now: Da
     );
   };
   return (
-    <Section id="mcp-connection" level={3} title="ChatGPT 连接与订阅">
+    <Section id="mcp-connection" level={3} title="助理的连接与订阅">
       <Facts>
         <Fact label="当前订阅">{count('active_subscriptions')}</Fact>
         <Fact label="最近工具调用">{observedAt('last_tool_at_ms')}</Fact>
@@ -31,10 +31,10 @@ export function PersonalMcpDetails({ status, now }: { status: OpsStatus; now: Da
         <Fact label="投递失败">{count('failed_deliveries')}</Fact>
       </Facts>
       {counters.active_subscriptions === 0 ? (
-        <p className="small muted">暂无订阅。可在 ChatGPT 对话中创建订阅。</p>
+        <p className="small muted">暂无订阅。可在和助理的对话里创建订阅。</p>
       ) : null}
       <p className="small muted">
-        工具调用时间只记录已认证的调用。回调已接收表示 ChatGPT 接管事件，后续处理结果请在对应对话查看。
+        工具调用时间只记录已认证的调用。回调已接收表示助理接管了事件，后续处理结果请在对应对话查看。
       </p>
     </Section>
   );

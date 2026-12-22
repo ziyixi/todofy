@@ -116,7 +116,7 @@ async function toMailItem(row: Record<string, unknown>, includeSummary = false):
     name: COLLECTION + eventId,
     id: eventId,
     title: subject.trim() ? subject : NO_SUBJECT,
-    brief: briefRaw || mailbox.briefOf(head),
+    brief: mailbox.storedBrief(briefRaw, head),
     receiveTime: timestampFromDate(new Date(Math.trunc(Number(row['received_at'])) * 1000)),
     hasSummary: Boolean(row['has_summary']),
     etag,

@@ -22,6 +22,7 @@ _SOURCES = [
     ":columns.ts",
     ":cursor.ts",
     ":flow.ts",
+    ":flow-motion.ts",
     ":grid.ts",
     ":index.ts",
     ":map.ts",

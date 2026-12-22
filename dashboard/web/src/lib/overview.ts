@@ -5,6 +5,7 @@
 import type { CellState, TimelineRun } from '@ziyixi/ui-charts';
 import { clock, count, monthDay } from '@ziyixi/ui-charts';
 import type { EntryHistory, MapLink, MapStop } from '@ziyixi/proto/dashboard/ui/v1/system_overview_wire';
+import type { Level } from '../../../worker/src/api-types.ts';
 import { formatBytesDecimal, formatClock, formatDayTime } from './format';
 
 export const DAYS_SHOWN = 14;
@@ -98,6 +99,20 @@ export function stateRuns(parts: readonly Stretch[]): TimelineRun[] {
     colour: STATE_COLOUR[state],
     tip: { title: TROUBLE_WORD[state], note: `${monthDay(from)} ${clock(from)} 到 ${monthDay(to)} ${clock(to)}` },
   }));
+}
+
+/** How several apps stand now, in one phrase: 15 个，都正常. `levels` undefined: not read yet. */
+export function standing(apps: number, levels: readonly Level[] | undefined): string {
+  if (levels === undefined) return `${String(apps)} 个`;
+  const broken = levels.filter((level) => level === 'critical').length;
+  const small = levels.filter((level) => level === 'warning').length;
+  const unknown = levels.filter((level) => level === 'unknown').length;
+  const words = [
+    ...(broken > 0 ? [`${String(broken)} 个中断`] : []),
+    ...(small > 0 ? [`${String(small)} 个有小问题`] : []),
+    ...(unknown > 0 ? [`${String(unknown)} 个未知`] : []),
+  ];
+  return `${String(apps)} 个，${words.length === 0 ? '都正常' : words.join('，')}`;
 }
 
 export type Period = 'day' | 'week';

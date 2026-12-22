@@ -787,7 +787,9 @@ def parse_discovery(
         if candidate["published_at"]:
             contracts.validate_issue_date(candidate["published_at"])
             if candidate["published_at"] > issue_date:
-                raise errors.EditorError("invalid_output")
+                # An outlet ahead of Los Angeles, or a coming journal issue.
+                # Only the date is unusable, not the direction's other finds.
+                candidate["published_at"] = ""
         if candidate["doi"] and not sources.normalize_doi(candidate["doi"]):
             raise errors.EditorError("invalid_output")
         candidate["doi"] = sources.normalize_doi(candidate["doi"])

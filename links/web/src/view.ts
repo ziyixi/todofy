@@ -263,7 +263,13 @@ class Launcher {
     });
   }
 
+  /** Says why an action failed. A stale etag's refusal carries the current link: the list shows it, so a retry works. */
   private showError(error: unknown): void {
+    const current = conflictLink(error);
+    if (error instanceof ApiError && error.reason === 'ETAG_MISMATCH' && current !== null) {
+      this.upsert(current);
+      this.render();
+    }
     this.showToast(errorMessage(error), undefined, 'danger');
   }
 
@@ -466,19 +472,12 @@ class Launcher {
   /** Undoes an edit with the etag of that edit: a change made since (another tab, the phone) is never reverted silently. */
   private async rollback(link: Link, updated: Link): Promise<void> {
     const undoId = newRequestId();
-    try {
-      this.upsert(
-        await withRetry(() =>
-          api.rollbackLink({ name: link.name, revisionId: link.revisionId, etag: updated.etag, requestId: undoId }),
-        ),
-      );
-    } catch (error) {
-      const current = conflictLink(error);
-      if (error instanceof ApiError && error.reason === 'ETAG_MISMATCH' && current !== null) this.upsert(current);
-      throw error;
-    } finally {
-      this.render();
-    }
+    this.upsert(
+      await withRetry(() =>
+        api.rollbackLink({ name: link.name, revisionId: link.revisionId, etag: updated.etag, requestId: undoId }),
+      ),
+    );
+    this.render();
   }
 
   private handleFormError(thrown: unknown, values: FormValues, error: HTMLElement): void {

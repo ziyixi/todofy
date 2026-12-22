@@ -310,6 +310,19 @@ js_test(
 )
 
 js_test(
+    name = "deletion-journal_test",
+    chdir = "mail-hero/cloudflare",
+    data = [
+        ":deletion-journal.test.mjs",
+        "//mail-hero/cloudflare:package_json",
+        "//mail-hero/cloudflare/src:native_deletion-journal",
+    ],
+    entry_point = ":deletion-journal.test.mjs",
+    node_options = ["--test"],
+    tags = ["unit"],
+)
+
+js_test(
     name = "native-api-v2_test",
     chdir = "mail-hero/cloudflare",
     data = [

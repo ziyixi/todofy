@@ -4,8 +4,8 @@ import TasksKit
 // feature: task.quick-edit
 // ui: lists/row.quick-edit
 /// A row swapped for an inline card (TaskQuickEdit): name, description, then date, deadline, priority, labels and
-/// project as compact kit controls, with Details opening the full panel. It reads the full task first; what the owner
-/// already typed stays.
+/// project as compact kit controls, with Details opening the full panel. It reads the full task once: only the name can
+/// be typed before the answer, and it stays. A row scrolled out of sight and back keeps its form.
 struct QuickEditCard: View {
     @Environment(AppModel.self) private var model
     let task: TaskItem
@@ -14,6 +14,8 @@ struct QuickEditCard: View {
     @State private var form: TaskForm
     @State private var saving = false
     @State private var error = ""
+    /// An open card may hold unsaved fields, so the update that relaunches the app waits for it.
+    @State private var unsaved = UnsavedText()
 
     init(task: TaskItem, close: @escaping () -> Void) {
         self.task = task
@@ -28,6 +30,7 @@ struct QuickEditCard: View {
                          autofocus: true) { Task { await save() } }
             KitTextField(prompt: original == nil ? "Loading description…" : "Description", text: $form.draft.description,
                          axis: .vertical, lines: 1...5, font: .system(size: 12.5), bare: true)
+                .disabled(original == nil)
             FlowLayout(spacing: 6, lineSpacing: 6) {
                 chip {
                     DateField(date: $form.draft.dueDate, clock: form.executable ? form.time : "", recurrence: $form.draft.recurrence,
@@ -38,14 +41,14 @@ struct QuickEditCard: View {
                 chip { DateField(date: $form.draft.deadline, deadline: true) }
                 chip { PriorityChips(priority: $form.draft.priority) }
                 chip { LabelsField(labelIds: $form.draft.labelIds) }
-                chip { ProjectSectionPicker(projectId: $form.draft.projectId, sectionId: $form.draft.sectionId, plain: true) }
+                chip { ProjectSectionPicker(draft: $form.draft, plain: true) }
             }
             .disabled(original == nil || saving)
             .padding(.top, 2)
             Rectangle().fill(Palette.line).frame(height: 1).padding(.top, 4)
             HStack(spacing: 8) {
                 Button {
-                    close()
+                    leave()
                     Task { await model.openTask(task.id) }
                 } label: {
                     HStack(spacing: 5) {
@@ -56,7 +59,7 @@ struct QuickEditCard: View {
                 .buttonStyle(.kit(.quiet, small: true))
                 .help("Open task details")
                 Spacer()
-                Button("Cancel", action: close)
+                Button("Cancel", action: leave)
                     .buttonStyle(.kit(.quiet, small: true))
                     .keyboardShortcut(.cancelAction)
                 Button(saving ? "Saving…" : "Save") { Task { await save() } }
@@ -72,11 +75,14 @@ struct QuickEditCard: View {
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.border))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 3)
         .task {
+            unsaved.held = true
+            // It runs again each time the row scrolls back into view.
+            guard original == nil else { return }
             do {
                 let full = try await model.api.getTask(.with { $0.name = task.name })
                 original = full
                 var fresh = TaskForm(task: full, defaults: TaskItem(), timeZone: model.timeZone)
-                // Fields typed while the read was in flight win over the fresh values.
+                // A name typed while the read was in flight wins over the fresh one.
                 if form.draft.title != task.title { fresh.draft.title = form.draft.title }
                 form = fresh
             } catch {
@@ -92,6 +98,11 @@ struct QuickEditCard: View {
             .background(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
     }
 
+    private func leave() {
+        unsaved.held = false
+        close()
+    }
+
     private func save() async {
         guard let original, !saving else { return }
         guard !form.draft.title.trimmingCharacters(in: .whitespaces).isEmpty else {
@@ -105,7 +116,7 @@ struct QuickEditCard: View {
             // Made Standalone here to keep a typed time, unless that time was taken out again.
             let planning = form.planning.changes(from: PlanningDraft(original))
             _ = try await model.saveTask(value, original: original, planning: value.dueDatetime.isEmpty || planning.paths.isEmpty ? nil : planning)
-            close()
+            leave()
         } catch {
             self.error = describeError(error)
             saving = false

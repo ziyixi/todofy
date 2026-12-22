@@ -118,7 +118,7 @@ class PrivateCatalogue(unittest.TestCase):
             f"with os.fdopen(fd, 'w') as handle: json.dump({catalogue!r}, handle)\n"
         )
         manifest = (
-            'target = "cloudflare"\n[platform]\nprofile = "owner-app"\nstate = "stateful"\n'
+            'domain = "money"\ntarget = "cloudflare"\n[platform]\nprofile = "owner-app"\nstate = "stateful"\n'
             '[platform.backup]\njob = "synthetic-snapshot"\n[platform.restore_drill]\nby = "self"\n'
             '[platform.switcher]\ngroup = "research"\norder = 1\n'
         )
@@ -145,6 +145,9 @@ class PrivateCatalogue(unittest.TestCase):
                     },
                 ],
             )
+            # Each entry takes its app's domain.
+            written = json.loads(output.read_text())["registry"]["entries"]
+            self.assertEqual([entry["domain"] for entry in written], ["money", "money"])
             # Both entries' code lives in the app's directory, as the parent sees it.
             self.assertEqual(
                 json.loads(output.read_text())["fix_roots"],
@@ -210,6 +213,11 @@ class PrivateCatalogue(unittest.TestCase):
         ).hexdigest()
         with tempfile.TemporaryDirectory() as directory:
             root = self.source(directory, script)
+            (root / "private/synthetic").mkdir()
+            (root / "private/synthetic/app.toml").write_text(
+                'domain = "info"\ntarget = "cloudflare"\n[platform]\nprofile = "service"\nstate = "stateless"\n',
+                encoding="utf-8",
+            )
             (root / "private/ci/obfuscation.py").write_text(obfuscation, encoding="utf-8")
             (root / "private/ci/obfuscation_salt.hex").write_text(salt_hex + "\n", encoding="utf-8")
             output = Path(directory) / "catalogue.json"

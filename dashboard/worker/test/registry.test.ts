@@ -39,7 +39,7 @@ function contractSignals(): Record<string, string[]> {
     return [...line.replace(/\([^)]*\)/g, '').matchAll(/`([a-z][a-z0-9_]*)`/g)].map((match) => match[1] as string);
   };
   const every = row('every app');
-  const copies = row('Tasks, Personal MCP, links, mailsort, watch, Todofy');
+  const copies = row('Tasks, Personal MCP, links, mailsort, watch, Money, Todofy');
   const drills = row('mailsort, Personal MCP, watch');
   const workloads = row('Newsletter, Codex gateway');
   return {
@@ -61,6 +61,7 @@ function contractSignals(): Record<string, string[]> {
     mailsort: [...row('mailsort'), ...copies, ...drills],
     recall: row('recall'),
     'personal-mcp': [...row('Personal MCP'), ...copies, ...drills],
+    money: [...row('Money'), ...copies],
   };
 }
 
@@ -256,13 +257,13 @@ describe('the registry', () => {
       status: { type: 'none' },
     });
     expect(REGISTRY.workers.filter((w) => w.entry === 'self-hosted')).toEqual([]);
-    // Only Storage may await its first deployment's namespace capture, except on a new account before `finalize`,
-    // where every namespace does and nothing else.
+    // Only an app before its first release awaits its namespace's capture (inventory.py FIRST_DEPLOY_PENDING), except on
+    // a new account before `finalize`, where every namespace does and nothing else.
     const namespaces = REGISTRY.resources.filter((r) => r.kind === 'do').map((r) => r.id);
     const fresh = namespaces.every((id) => !RESOURCE_IDENTITIES[id]);
-    const storagePending = RESOURCE_IDENTITIES['storage-state'] ? [] : ['storage-state'];
+    const pending = ['storage-state', 'money-state'].filter((id) => !RESOURCE_IDENTITIES[id]);
     const unmatched = REGISTRY.resources.filter((r) => r.match === null).map((r) => r.id);
-    expect(unmatched).toEqual(fresh ? namespaces : storagePending);
+    expect(unmatched).toEqual(fresh ? namespaces : pending);
     expect(entryOfScript('storage')).toBe('storage');
     expect(REGISTRY.resources.find((r) => r.id === 'storage-state')).toMatchObject({
       kind: 'do',

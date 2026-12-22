@@ -25,16 +25,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from catalog import (
     CAPABILITIES,
     STORAGE_JOB_COPIES,
-    SWITCHER_GROUPS,
     Catalog,
     CatalogError,
+    domain_of,
     load_catalog,
     platform_block,
     private_capability_reports,
     private_switcher_places,
     read_toml,
+    require,
     vault_checklist,
 )
+from stores import configured_stores
 
 # The capabilities each kind of app needs (docs/service-catalog.md "Platform capabilities"). A stateless app needs none
 # of the three data capabilities; an owner app has a page the switcher lists; a service may have one.
@@ -49,6 +51,10 @@ DRILL_EXCLUDED_LINE = re.compile(r"DRILL_EXCLUDED: ReadonlySet<string> = new Set
 DRILL_SIGNALS = ("restore_drill_failed", "restore_drill_stale")
 SWITCHER_LINE = re.compile(r"\{ id: '([a-z0-9-]+)', name: '[^']*', group: '([a-z]+)',")
 K3S_ROOT = "platform/k3s"
+# A volume claim a workload mounts, and an in-cluster address (`http://<service>[.<namespace>...]`), whose first label
+# is the Service's name (domains.py keeps the ones it knows).
+CLAIM_NAME = re.compile(r"\bclaimName:\s*['\"]?([a-z0-9-]+)")
+CLUSTER_URL = re.compile(r"\bhttp://([a-z][a-z0-9-]*)(?=[:/.\"'`\s]|$)", re.MULTILINE)
 # Fleet finds a VPS workload by its alias label, on the workload and on its Pods (the observer's discovery,
 # platform/src/personal_cloud/observer/discovery.py), and shows it under the app its part-of label names: an app.toml id
 # that declares [platform.vps]. The alias has the observer's shape (WORKLOAD_KEY in observer/metrics.py).
@@ -128,7 +134,7 @@ def drill_excluded(root: Path) -> frozenset[str]:
 
 
 def switcher_rows(root: Path) -> dict[str, str]:
-    """The switcher's apps (packages/ui-shell/src/apps.ts, one per line): entry id → group."""
+    """The switcher's apps (packages/ui-shell/src/apps.ts, one per line): entry id → group (its domain)."""
     source = (root / "packages/ui-shell/src/apps.ts").read_text(encoding="utf-8")
     return {match.group(1): match.group(2) for match in SWITCHER_LINE.finditer(source)}
 
@@ -139,9 +145,10 @@ def k3s_objects(root: Path) -> list[dict]:
 
 
 def manifest_objects(paths: list[Path]) -> list[dict]:
-    """Each object in these k3s manifests, as kind, name, the BACKUP_DATABASES it names, its labels (with those its
-    directory's kustomization.yaml adds) and, for a workload, its Pods' labels (a plain line reader: the manifests keep
-    `kind:` and the metadata name at fixed indents). The private repository reads its own with it."""
+    """Each object in these k3s manifests, as kind, name, the BACKUP_DATABASES it names, the volume claims it mounts,
+    the in-cluster hosts it calls, its labels (with those its directory's kustomization.yaml adds) and, for a workload,
+    its Pods' labels (a plain line reader: the manifests keep `kind:` and the metadata name at fixed indents). The
+    private repository reads its own with it."""
     objects = []
     for path in paths:
         added = kustomize_labels(path)
@@ -157,6 +164,8 @@ def manifest_objects(paths: list[Path]) -> list[dict]:
                     "kind": kind.group(1),
                     "name": name.group(1).strip("'\""),
                     "databases": [item.split("=", 1)[0] for item in databases.group(1).split(",")] if databases else [],
+                    "claims": sorted(set(CLAIM_NAME.findall(document))),
+                    "hosts": sorted(set(CLUSTER_URL.findall(document))),
                     "labels": {**added, **block_mapping(document, ("metadata", "labels"))},
                     "pod_labels": block_mapping(document, pods) if kind.group(1) in WORKLOAD_KINDS else {},
                 }
@@ -378,7 +387,7 @@ def declaration_findings(
                 "PLATFORM_CAPABILITY_MISSING",
                 app,
                 "vps",
-                f"在 {manifest} 写 [platform.vps] volumes = [...]（可以为空）",
+                f'在 {manifest} 给每个卷写 [[platform.data]] where = "volume:<卷名>"，没有卷就写 [platform.vps]',
             )
         )
     return findings
@@ -470,7 +479,7 @@ def ownership_findings(
                     "PLATFORM_UNOWNED",
                     "",
                     "vps",
-                    f"{where} 的卷 {volume} 要正好属于一个应用的 [platform.vps] volumes"
+                    f'{where} 的卷 {volume} 要正好由一个应用在 [[platform.data]] 里登记（where = "volume:{volume}"）'
                     f"（现在：{len(claimed.get(volume, []))} 个）",
                 )
             )
@@ -628,6 +637,60 @@ def undeclared_findings(app: str, platform: dict, configs: list[dict]) -> list[F
     return findings
 
 
+def data_findings(app: str, platform: dict, manifest: str, configs: list[dict], volumes: set[str]) -> list[Finding]:
+    """Each D1 database, R2 bucket, Durable Object class and volume claim of the app is declared exactly once in
+    `[[platform.data]]`, each declaration names one of them, and what nothing else holds has a backup."""
+    stores = platform["data"] or []
+    configured = configured_stores(configs, volumes)
+    named = [row["where"] for row in stores]
+    findings = [
+        Finding("PLATFORM_DATA_UNKNOWN", app, "data", f"{manifest} 登记了 {where}，但应用的配置里没有它：删掉或改对")
+        for where in named
+        if where not in configured
+    ]
+    places: dict[str, list[str]] = {}
+    for where, resource in configured.items():
+        places.setdefault(resource, []).append(where)
+    for resource, wheres in sorted(places.items()):
+        times = sum(where in named for where in wheres)
+        if times == 0:
+            findings.append(
+                Finding(
+                    "PLATFORM_DATA_MISSING",
+                    app,
+                    "data",
+                    f'在 {manifest} 写 [[platform.data]]：where = "{min(wheres)}"，以及 name、kind、loss、max_gb',
+                )
+            )
+        elif times > 1:
+            findings.append(Finding("PLATFORM_DATA_DUPLICATE", app, "data", f"{resource} 登记了 {times} 次：只留一条"))
+    if active(platform, "backup") is None:
+        findings.extend(
+            Finding(
+                "PLATFORM_DATA_UNPROTECTED",
+                app,
+                "data",
+                f"{row['where']} 写着 irreplaceable，应用却没有备份：声明 stateful 和 [platform.backup]，或改 loss",
+            )
+            for row in stores
+            if row["loss"] == "irreplaceable"
+        )
+    return findings
+
+
+def shared_store_findings(resources: dict[str, set[str]]) -> list[Finding]:
+    """No bucket or database belongs to two apps (`resources`: app → the resources its configuration names)."""
+    owners: dict[str, list[str]] = {}
+    for app, names in sorted(resources.items()):
+        for name in names:
+            owners.setdefault(name, []).append(app)
+    return [
+        Finding("PLATFORM_DATA_DUPLICATE", "", "data", f"{name} 同时属于 {'、'.join(apps)}：一份数据只归一个应用")
+        for name, apps in sorted(owners.items())
+        if len(apps) > 1
+    ]
+
+
 def credential_findings(catalog: Catalog, app: str, platform: dict) -> list[Finding]:
     """Each held credential the app also keeps as a Worker secret, which needs no second entry."""
     credentials = {
@@ -691,6 +754,7 @@ def check(catalog: Catalog) -> list[Finding]:
     objects = k3s_objects(root)
     cronjobs = {o["name"]: o for o in objects if o["kind"] == "CronJob"}
     volumes = {o["name"] for o in objects if o["kind"] == "PersistentVolumeClaim"}
+    resources: dict[str, set[str]] = {}
 
     for app in sorted(catalog.apps):
         platform = catalog.platform.get(app)
@@ -698,6 +762,10 @@ def check(catalog: Catalog) -> list[Finding]:
         if platform is None:
             continue
         configs = app_configs(catalog, app)
+        # The claims it names; job_findings and ownership_findings hold them to the k3s files.
+        claims = set((platform["vps"] or {"volumes": []})["volumes"])
+        findings.extend(data_findings(app, platform, f"{app}/app.toml", configs, claims))
+        resources[app] = set(configured_stores(configs, claims).values())
         entry_ids = {entry["id"] for entry in catalog.apps[app]["entries"]}
         findings.extend(job_findings(app, platform, cronjobs, volumes, K3S_ROOT))
         backup, copy = active(platform, "backup"), active(platform, "second_copy")
@@ -710,18 +778,19 @@ def check(catalog: Catalog) -> list[Finding]:
             findings.extend(
                 drill_evidence(catalog, app, backup=backup, copy=copy, drill=drill, configs=configs, excluded=excluded)
             )
-        if switcher is not None and not any(rows.get(entry) == switcher["group"] for entry in entry_ids):
+        if switcher is not None and not any(rows.get(entry) == catalog.apps[app]["domain"] for entry in entry_ids):
             findings.append(
                 Finding(
                     "PLATFORM_EVIDENCE_MISSING",
                     app,
                     "switcher",
-                    f"packages/ui-shell/src/apps.ts 要有 {app} 的条目，group 为 '{switcher['group']}'",
+                    f"packages/ui-shell/src/apps.ts 要有 {app} 的条目，group 为 '{catalog.apps[app]['domain']}'",
                 )
             )
         findings.extend(undeclared_findings(app, platform, configs))
         findings.extend(credential_findings(catalog, app, platform))
 
+    findings.extend(shared_store_findings(resources))
     findings.extend(unowned_findings(catalog, callers, rows))
     findings.extend(ownership_findings(cronjobs, volumes, catalog.platform, K3S_ROOT))
     findings.extend(workload_findings(objects, catalog.platform, K3S_ROOT))
@@ -871,9 +940,9 @@ def private_copy_evidence(app: str, copy: dict, configs: list[dict]) -> list[Fin
     ]
 
 
-def private_evidence(app: str, platform: dict, configs: list[dict], source: str) -> list[Finding]:
-    """A private app's evidence in its own Worker configs and sources, and what those configs hold that its
-    declaration does not."""
+def private_evidence(app: str, platform: dict, domain: object, configs: list[dict], source: str) -> list[Finding]:
+    """A private app's evidence in its own Worker configs and sources (its switcher row stands in its `domain`), and
+    what those configs hold that its declaration does not."""
     findings = []
     backup, copy = active(platform, "backup"), active(platform, "second_copy")
     drill, switcher = active(platform, "restore_drill"), active(platform, "switcher")
@@ -894,13 +963,15 @@ def private_evidence(app: str, platform: dict, configs: list[dict], source: str)
         findings.append(
             Finding("PLATFORM_EVIDENCE_MISSING", app, "restore_drill", "自己的演练要报 restore_drill_stale（或写 job）")
         )
-    if switcher is not None and not (SWITCHER_EXTRA.search(source) and f"group: '{switcher['group']}'" in source):
+    # `domain:` until the private pages' rows drop the older `group` they still carry beside it.
+    listed = re.search(rf"\b(?:group|domain): '{domain}'", source) is not None
+    if switcher is not None and not (SWITCHER_EXTRA.search(source) and listed):
         findings.append(
             Finding(
                 "PLATFORM_EVIDENCE_MISSING",
                 app,
                 "switcher",
-                f"页面要用 mountAppSwitcher 的 extra 把自己加进 '{switcher['group']}' 组",
+                f"页面要用 mountAppSwitcher 的 extra 把自己加进 '{domain}' 组",
             )
         )
     findings.extend(
@@ -935,7 +1006,8 @@ def private_check(root: Path, public: dict[str, dict | None], taken: frozenset[s
 
     everyone = {**public, **platforms}
     for app, platform in sorted(platforms.items()):
-        manifest = f"{next(p for p, a in homes.items() if a == app).relative_to(root)}/app.toml"
+        home = next(p for p, a in homes.items() if a == app)
+        manifest = f"{home.relative_to(root)}/app.toml"
         findings.extend(declaration_findings(app, platform, manifest, root / "handoff", everyone))
         if platform is None:
             continue
@@ -944,7 +1016,12 @@ def private_check(root: Path, public: dict[str, dict | None], taken: frozenset[s
         own_jobs = {o["name"]: o for o in objects[app] if o["kind"] == "CronJob"}
         own_volumes = {o["name"] for o in objects[app] if o["kind"] == "PersistentVolumeClaim"} | generated[app]
         findings.extend(job_findings(app, platform, own_jobs, own_volumes, "它的目录"))
-        findings.extend(private_evidence(app, platform, configs[app], sources[app]))
+        domain = read_toml(home / "app.toml").get("domain")
+        findings.extend(private_evidence(app, platform, domain, configs[app], sources[app]))
+        # An application that declares no store yet is not asked for them, so the private repository can add its
+        # declarations after this check is there.
+        if platform["data"] is not None:
+            findings.extend(data_findings(app, platform, manifest, configs[app], own_volumes))
     findings.extend(ownership_findings(cronjobs, volumes, platforms, "私有仓库"))
     return sorted(set(findings))
 
@@ -991,10 +1068,23 @@ def private_fix_roots(root: Path, entries: list[dict]) -> list[dict]:
     return sorted(rows, key=lambda row: row["entry"])
 
 
+def private_domains(root: Path, entries: list[dict]) -> dict[str, str]:
+    """The domain of each of the private checkout `root`'s catalogue entries: that of the one app that owns it (as
+    private_capabilities finds owners). An entry without one is refused; the message names nothing, since the
+    catalogue's errors reach a public log."""
+    apps = {path.parent.name: domain_of(read_toml(path), path.parent.name) for path in private_files(root, "app.toml")}
+    domains = {}
+    for entry in entries:
+        owners = [app for app in apps if entry["id"] == app or entry["id"].startswith(f"{app}-")]
+        require(len(owners) == 1, "private entry domain")
+        domains[entry["id"]] = apps[owners[0]]
+    return domains
+
+
 def private_switcher(root: Path, entries: list[dict]) -> list[dict]:
     """The private checkout `root`'s applications' places in the shared app switcher, for Home's private catalogue:
     each app's `[platform.switcher]` against its entries of the catalogue (as private_capabilities finds them), by
-    group and order."""
+    order. Its domain is its entry's (private_domains)."""
     apps = {
         path.parent.name: platform_block(read_toml(path), path.parent.name) for path in private_files(root, "app.toml")
     }
@@ -1005,7 +1095,7 @@ def private_switcher(root: Path, entries: list[dict]) -> list[dict]:
             block, [entry for entry in entries if entry["id"] == app or entry["id"].startswith(f"{app}-")]
         )
     ]
-    return sorted(places, key=lambda place: (SWITCHER_GROUPS.index(place["group"]), place["order"], place["entry"]))
+    return sorted(places, key=lambda place: (place["order"], place["entry"]))
 
 
 def main(argv: list[str] | None = None) -> int:

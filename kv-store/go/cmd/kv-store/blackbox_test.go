@@ -305,6 +305,13 @@ func TestBlackboxCLIServeSyncRestoreAndProbe(t *testing.T) {
 	if baseRes["status"] != "base_uploaded" {
 		t.Fatalf("snapshot-base: %+v", baseRes)
 	}
+	for _, job := range []string{"flush-delta", "snapshot-base"} {
+		early := exec.Command(bin, job, "--data-dir", dstDir)
+		early.Env = env
+		if out, err := early.CombinedOutput(); err == nil {
+			t.Fatalf("%s before the restore must fail, got %s", job, string(out))
+		}
+	}
 	restoreRes := runCLICommand(t, bin, env, "restore", "--data-dir", dstDir)
 	if restoreRes["status"] != "restored" || restoreRes["integrity"] != "ok" {
 		t.Fatalf("restore: %+v", restoreRes)

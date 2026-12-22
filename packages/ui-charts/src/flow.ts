@@ -2,10 +2,18 @@
  * Where an amount went: named stops in columns, ribbons as wide as the amount between them. Hovering a stop or a
  * ribbon lights the whole path through it; a click opens it.
  */
-import { max } from 'd3-array';
+import { max, min } from 'd3-array';
 import { sankey, type SankeyGraph, type SankeyLink, type SankeyNode } from 'd3-sankey';
 import { count } from './axis.ts';
 import type { Drawing, Frame } from './chart.ts';
+import {
+  moveFlow,
+  type FlowPlaces,
+  type MovingRibbon,
+  type MovingStop,
+  type RibbonPlace,
+  type StopPlace,
+} from './flow-motion.ts';
 import { draw, ink, textWidth, type Colour } from './svg.ts';
 import type { TipRow } from './tip.ts';
 
@@ -36,6 +44,8 @@ export interface FlowOptions {
   readonly height?: number;
   readonly unit?: string;
   readonly minWidth?: number;
+  /** Glides from the last painting and lets grains run along the ribbons (flow-motion.ts). */
+  readonly moving?: boolean;
   readonly pickStop?: (id: string) => void;
   readonly pickLink?: (from: string, to: string) => void;
 }
@@ -74,16 +84,25 @@ function arrange(options: FlowOptions, width: number, height: number): SankeyGra
   });
 }
 
+const keyOf = (link: Link) => `${link.from} ${link.to}`;
+
+function placeOf(link: Link): RibbonPlace {
+  return {
+    x0: (link.source as Node).x1 ?? 0,
+    y0: link.y0 ?? 0,
+    x1: (link.target as Node).x0 ?? 0,
+    y1: link.y1 ?? 0,
+    width: Math.max(THINNEST, link.width ?? 0),
+  };
+}
+
 /** A ribbon as a filled shape: a stroked curve this wide would kink where it bends. */
-function ribbon(link: Link): string {
-  const from = (link.source as Node).x1 ?? 0;
-  const to = (link.target as Node).x0 ?? 0;
-  const half = Math.max(THINNEST, link.width ?? 0) / 2;
-  const middle = (from + to) / 2;
-  const [y0, y1] = [link.y0 ?? 0, link.y1 ?? 0];
+function ribbon({ x0, y0, x1, y1, width }: RibbonPlace): string {
+  const half = width / 2;
+  const middle = (x0 + x1) / 2;
   return (
-    `M${from},${y0 - half}C${middle},${y0 - half} ${middle},${y1 - half} ${to},${y1 - half}` +
-    `V${y1 + half}C${middle},${y1 + half} ${middle},${y0 + half} ${from},${y0 + half}Z`
+    `M${x0},${y0 - half}C${middle},${y0 - half} ${middle},${y1 - half} ${x1},${y1 - half}` +
+    `V${y1 + half}C${middle},${y1 + half} ${middle},${y0 + half} ${x0},${y0 + half}Z`
   );
 }
 
@@ -107,11 +126,15 @@ function paint(options: FlowOptions, frame: Frame): void {
   const { nodes, links } = arrange(options, frame.width, height);
   const svg = frame.svg(height);
   const shapes = new Map<Link, SVGElement>();
+  const ribbons: MovingRibbon[] = [];
+  const stops: MovingStop[] = [];
+  let run: (keys: ReadonlySet<string> | null) => void = () => undefined;
   const light = (on: ReadonlySet<Link> | null) => {
     for (const [link, shape] of shapes) {
       if (on === null) delete shape.dataset.light;
       else shape.dataset.light = on.has(link) ? 'on' : 'off';
     }
+    run(on === null ? null : new Set([...on].map(keyOf)));
   };
   const amount = (value: number | undefined, text?: string) => `${text ?? count(value ?? 0)}${unit}`;
   /** Its place from the top among what shares its column, for the arrow keys. */
@@ -126,8 +149,10 @@ function paint(options: FlowOptions, frame: Frame): void {
     const source = link.source as Node;
     const target = link.target as Node;
     const colour = link.colour ?? target.colour ?? source.colour ?? 'neutral';
-    const shape = draw(svg, 'path', { d: ribbon(link), fill: ink(colour), class: 'pc-chart-ribbon' });
+    const place = placeOf(link);
+    const shape = draw(svg, 'path', { d: ribbon(place), fill: ink(colour), class: 'pc-chart-ribbon' });
     shapes.set(link, shape);
+    ribbons.push({ key: keyOf(link), place, fill: ink(colour), put: (at) => shape.setAttribute('d', ribbon(at)) });
     frame.marks.add(shape, {
       tip: { title: `${source.name} 到 ${target.name}`, rows: [{ name: '', value: amount(link.value, link.text) }] },
       at: [source.column + 0.5, next(source.column + 0.5)],
@@ -135,10 +160,14 @@ function paint(options: FlowOptions, frame: Frame): void {
       ...(pickLink === undefined ? {} : { pick: () => pickLink(link.from, link.to) }),
     });
   });
+  const grains = draw(svg, 'g', { class: 'pc-chart-grains', 'aria-hidden': 'true' });
   nodes.forEach((node) => {
     const [x, top, bottom] = [node.x0 ?? 0, node.y0 ?? 0, node.y1 ?? 0];
     const middle = (top + bottom) / 2;
-    const text = node.text ?? count(node.value ?? 0);
+    const amountText = node.text ?? count(node.value ?? 0);
+    // Where the next column is too near for both, the number is left to the tip.
+    const near = min(nodes, (other) => ((other.x0 ?? 0) > x ? other.x0 : undefined)) ?? Infinity;
+    const text = x + BAR + textWidth(`${node.name} ${amountText}`) + 12 > near ? '' : amountText;
     const group = draw(svg, 'g', { class: 'pc-chart-stop' });
     draw(group, 'rect', {
       class: 'pc-chart-hit',
@@ -147,7 +176,7 @@ function paint(options: FlowOptions, frame: Frame): void {
       width: BAR + textWidth(`${node.name} ${text}`) + 20,
       height: Math.max(24, bottom - top),
     });
-    draw(group, 'rect', {
+    const bar = draw(group, 'rect', {
       x,
       y: top,
       width: BAR,
@@ -157,8 +186,16 @@ function paint(options: FlowOptions, frame: Frame): void {
     });
     const label = draw(group, 'text', { x: x + BAR + 8, y: middle + 4, class: 'pc-chart-over' });
     // The space keeps "Contoso" and "5" two words, as in the mark's name.
-    draw(label, 'tspan', { class: 'pc-chart-strong' }, `${node.name} `);
-    draw(label, 'tspan', { dx: 3 }, text);
+    draw(label, 'tspan', { class: 'pc-chart-strong' }, text === '' ? node.name : `${node.name} `);
+    if (text !== '') draw(label, 'tspan', { dx: 3 }, text);
+    const put = (at: StopPlace) => {
+      bar.setAttribute('x', String(at.x));
+      bar.setAttribute('y', String(at.top));
+      bar.setAttribute('height', String(Math.max(2, at.height)));
+      label.setAttribute('x', String(at.x + BAR + 8));
+      label.setAttribute('y', String(at.top + at.height / 2 + 4));
+    };
+    stops.push({ key: node.id, place: { x, top, height: bottom - top }, put });
     frame.marks.add(group, {
       tip: { title: node.name, rows: [{ name: '', value: amount(node.value, node.text) }, ...(node.rows ?? [])] },
       at: [node.column, next(node.column)],
@@ -166,6 +203,9 @@ function paint(options: FlowOptions, frame: Frame): void {
       ...(pickStop === undefined ? {} : { pick: () => pickStop(node.id) }),
     });
   });
+  if (options.moving !== true) return;
+  const places = frame.keep<FlowPlaces>('flow', () => ({ ribbons: new Map(), stops: new Map() }));
+  run = moveFlow(svg, grains, { ribbons, stops }, places.value);
 }
 
 export function flow(options: FlowOptions): Drawing {

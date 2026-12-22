@@ -35,6 +35,7 @@ copied_source_files(
         "native/capacity.ts",
         "native/content-policy.ts",
         "native/coordinator.ts",
+        "native/deletion-journal.ts",
         "native/dependencies.ts",
         "native/index.ts",
         "native/ingest.ts",
@@ -199,6 +200,7 @@ js_library(
         ":native_backup-artifact-capacity",
         ":native_backup-retention",
         ":native_capacity",
+        ":native_deletion-journal",
         ":native_native-backup-artifacts",
         ":native_native-backup-format",
         ":native_security",
@@ -496,6 +498,11 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "native_deletion-journal",
+    srcs = [":native/deletion-journal.ts"],
+)
+
+ts_source_library(
     name = "native_backup-state",
     srcs = [":native/backup-state.ts"],
     deps = [
@@ -513,6 +520,7 @@ ts_source_library(
         ":module_group_9",
         ":native_backup-checksum",
         ":native_backup-state",
+        ":native_deletion-journal",
         ":native_native-backup-artifacts",
         ":native_native-backup-format",
         ":native_types",

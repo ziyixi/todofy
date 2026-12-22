@@ -783,7 +783,8 @@ def release_plan(
     api: Reader, repository: str, desired: dict, units: set[str], switches: Mapping[str, str] | None = None
 ) -> tuple[dict[str, str], list[str]]:
     """The Deploy jobs' inputs, per unit: `<unit>_deploy` (true when the controller is on, the unit is due or has no
-    verified release yet, and what it releases is still there), `<unit>_source` and `<unit>_run`.
+    verified release yet, and what it releases is still there; `failed` while its failed release waits for a retry,
+    which holds the units that wait for it; else false), `<unit>_source` and `<unit>_run`.
 
     A Worker releases its archive (`_run`, the run holding it; one that expired stays due and is reported), and Home
     also gets `dashboard_gitlink`, the private commit its source pins (the workflow leaves Home to the private lane
@@ -829,7 +830,7 @@ def release_plan(
                 go = True
                 if unit == HOME:
                     outputs[key + "_gitlink"] = private_gitlink(api, repository, tree)
-        outputs[key + "_deploy"] = "true" if go else "false"
+        outputs[key + "_deploy"] = "true" if go else "failed" if verdict.get("state") == "failed" else "false"
         outputs[key + "_source"] = source if go else ""
         outputs[key + "_run"] = str(run) if go and run is not None else ""
         if go:

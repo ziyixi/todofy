@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   assertEquivalentCanonical,
   assertFixtureDeploymentPolicy,
+  assertNoPrivateSourceMaterial,
   assertSegmentPayloadResponse,
   makeSegmentTreePath,
 } from "../support/deployment-contract";
@@ -95,5 +96,34 @@ describe("static-export segment payload contract", () => {
         responseUrl: "https://attacker.example/blog/__next._tree.txt",
       }),
     ).toThrow(/changed origin or route/);
+  });
+});
+
+describe("private source material in served pages", () => {
+  const check = (text: string, publishedContent?: string) => () =>
+    assertNoPrivateSourceMaterial("/blog/note", text, { secrets: ["token-1"], publishedContent });
+  const uuid = "123e4567-e89b-12d3-a456-426614174000";
+
+  it("accepts a public S3 link and a UUID the article itself shows", () => {
+    const link = '<a href="https://example-open-data.s3.amazonaws.com/index.html">data</a>';
+    expect(check(link, "")).not.toThrow();
+    expect(check(`<code>${uuid}</code>`, `{"text":"${uuid.toUpperCase()}"}`)).not.toThrow();
+  });
+
+  it("refuses Notion files, signed links, credentials and any other UUID", () => {
+    for (const url of [
+      "https://file.notion.so/f/picture.png",
+      "https://s3.us-west-2.amazonaws.com/secure.notion-static.com/picture.png",
+      "https://prod-files-secure.s3.us-west-2.amazonaws.com/picture.png",
+      "https://bucket.s3.amazonaws.com/file?X-Amz-Date=1&amp;X-Amz-Signature=abc",
+    ]) {
+      expect(check(`<a href="${url}">x</a>`, url), url).toThrow(/\/blog\/note contains/);
+    }
+    expect(check("token-1", "token-1")).toThrow(/credential/);
+    expect(check(`<p>${uuid}</p>`, "")).toThrow(/UUID/);
+  });
+
+  it("does not judge UUIDs of a recorded release, whose snapshot is gone", () => {
+    expect(check(`<p>${uuid}</p>`)).not.toThrow();
   });
 });

@@ -25,6 +25,7 @@ import {
   writeMode,
 } from './keys.ts';
 import type { ClientRow } from './store.ts';
+import type { Lane } from './write-queue.ts';
 
 export function objectMetadata(
   value: Record<string, unknown>,
@@ -248,7 +249,12 @@ async function replacedSize(dropbox: Dropbox, clientNamespace: string, key: stri
   return object.sizeBytes;
 }
 
-export async function writeContent(request: Request, client: ClientRow, dropbox: Dropbox): Promise<Written> {
+export async function writeContent(
+  request: Request,
+  client: ClientRow,
+  dropbox: Dropbox,
+  lane: Lane = 'queue',
+): Promise<Written> {
   if (!canWrite(client)) throw failure(Code.PERMISSION_DENIED, 'READ_ONLY');
   const key = contentKey(request);
   const mode = writeMode(request);
@@ -262,6 +268,7 @@ export async function writeContent(request: Request, client: ClientRow, dropbox:
     length: Number(rawLength),
     expectedHash: request.headers.get('x-storage-content-hash'),
     body: request.body,
+    lane,
   });
 }
 
@@ -273,6 +280,8 @@ export interface WriteInput {
   /** Dropbox's content hash the bytes must have; null to leave it unchecked. */
   readonly expectedHash: string | null;
   readonly body: ReadableStream<Uint8Array> | null;
+  /** Whether the write waits its turn (write-queue.ts), as every one does but an application key's. */
+  readonly lane?: Lane;
 }
 
 /** Streams one create-only or revision-matched write of exactly `length` bytes into the client's namespace. */
@@ -324,6 +333,7 @@ export async function writeObject(
         ...(expectedHash === null ? {} : { content_hash: expectedHash }),
       },
       stream.readable,
+      input.lane,
     );
     await pumping;
     const object = objectMetadata(result, client.namespace, key);

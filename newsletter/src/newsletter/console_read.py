@@ -111,17 +111,9 @@ _RUN_COLUMNS = (
     "LEFT JOIN collection_workflow_snapshots s ON s.run_id=c.id "
 )
 _RUN_ORDER = " ORDER BY issue_date DESC, c.rowid DESC"
-# Whether a run has one of its issue date's daily keys (trigger.daily_keys).
-_IS_SCHEDULED = (
-    "c.request_key IN ("
-    + ",".join(
-        f"'daily-'||json_extract(c.body,'$.issue_date')||'{suffix}'"
-        for suffix in trigger.DAILY_SUFFIXES
-    )
-    + ")"
-)
 _SCHEDULED_FIRST = (
-    f" ORDER BY {_IS_SCHEDULED} DESC, issue_date DESC, c.rowid DESC"
+    f" ORDER BY {monitoring_status.IS_SCHEDULED_SQL} DESC, "
+    "issue_date DESC, c.rowid DESC"
 )
 # A direction the latest run did not discover.
 _UNSEEN = (run_pb.RunNode_State.UNSPECIFIED, 0)
@@ -1456,7 +1448,7 @@ class ConsoleReader:
     def _scheduled(self, snap: Snapshot) -> list[_Run]:
         rows = self._run_rows(
             snap,
-            f"WHERE {_IS_SCHEDULED}",
+            f"WHERE {monitoring_status.IS_SCHEDULED_SQL}",
             [],
             limit=RECENT_RUNS,
         )

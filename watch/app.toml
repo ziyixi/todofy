@@ -1,6 +1,7 @@
 # Public metadata and relative host labels. Generated Wrangler configs own production bindings.
 version = 1
 id = "watch"
+domain = "info"
 target = "cloudflare"
 # Compares the operations below with op-runs.ts and the Ops entrypoint's capabilities.
 operations_test = "watch/worker/test/op-runs.test.ts"
@@ -92,6 +93,27 @@ expected_signals = [{ source = "watch", code = "op_paused" }]
 profile = "owner-app"
 state = "stateful"
 
+[[platform.data]]
+name = "Watch 监视与变化"
+kind = "table"
+where = "do:WatchState"
+loss = "irreplaceable"
+max_gb = 0.5
+
+[[platform.data]]
+name = "Watch 页面证据与截图"
+kind = "files"
+where = "r2:EVIDENCE_STORE"
+loss = "irreplaceable"
+max_gb = 0.5
+
+[[platform.data]]
+name = "Watch 备份"
+kind = "files"
+where = "r2:BACKUPS"
+loss = "rebuildable"
+max_gb = 0.3
+
 [platform.backup]
 binding = "BACKUPS"
 
@@ -102,5 +124,4 @@ namespace = "watch-copies"
 by = "self"                    # worker/src/restore.ts: its own restore, monthly, into the scratch object (docs/backup.md)
 
 [platform.switcher]
-group = "daily"
 order = 7

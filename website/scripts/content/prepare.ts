@@ -232,10 +232,12 @@ function buildRoutes(
   snapshot: ContentSnapshot,
   registry: ContentRegistry,
 ): ContentManifest["routes"] {
+  const redirectSources = new Set(snapshot.redirects.map((redirect) => redirect.from));
   const absentPostPaths = registry.posts
     .filter((post) => !post.published)
     .flatMap((post) => [post.currentSlug, ...post.historicalSlugs])
-    .map((slug) => `/blog/${slug}`);
+    .map((slug) => `/blog/${slug}`)
+    .filter((postPath) => !redirectSources.has(postPath));
   const routes: ContentManifest["routes"] = [
     { path: "/", expectedStatus: 200, kind: "page" },
     { path: "/blog", expectedStatus: 200, kind: "page" },

@@ -72,7 +72,7 @@ export interface PrivateCatalog {
    * The private apps' places in the shared app switcher, each naming its page entry (shell-rows.ts), which the parent's
    * .github/scripts/private_catalog.py adds from their app.toml `[platform.switcher]`.
    */
-  readonly switcher?: readonly { readonly entry: string; readonly group: string; readonly order: number }[];
+  readonly switcher?: readonly { readonly entry: string; readonly order: number }[];
   /**
    * Each entry's app directory as the parent sees it (`private/<dir>`), which the parent's
    * .github/scripts/private_catalog.py adds (completeness.py `private_fix_roots`): the root of a code change's scope that
@@ -178,12 +178,16 @@ function ownerHost(host: string): boolean {
   );
 }
 
-/** A registration's entry: an app of its own with a public probe or only a link, never one of the public ids. */
+/**
+ * A registration's entry: an app of its own with a public probe or only a link, never one of the public ids. Its
+ * `domain` is its app's, which the parent's .github/scripts/private_catalog.py adds (completeness.py `private_domains`).
+ */
 function checkEntry(entry: unknown): void {
   fields(entry, [
     'id',
     'name',
     'description',
+    'domain',
     'group',
     'icon',
     'accent',

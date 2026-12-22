@@ -11,6 +11,7 @@ py_library(
         "catalog.py",
         "ci_jobs.py",
         "rebuild_order.py",
+        "stores.py",
     ],
     imports = ["."],
     deps = ["//tools/cloud-config:cloud_profile"],
@@ -39,6 +40,18 @@ py_library(
     srcs = ["completeness.py"],
     imports = ["."],
     deps = [":catalog"],
+)
+
+# The rules between the five domains (docs/service-catalog.md "Domains").
+py_library(
+    name = "domains",
+    srcs = ["domains.py"],
+    data = ["domain_baseline.json"],
+    imports = ["."],
+    deps = [
+        ":catalog",
+        ":completeness",
+    ],
 )
 
 # The private app directories' splits for Home's private catalogue (.github/scripts/private_catalog.py), with Home's
