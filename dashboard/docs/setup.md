@@ -144,8 +144,8 @@ production gate and reconcile. A branch build does not publish. Current release/
 - The digest is never sent: its items appear on Home and reach the personal MCP. Reminder dismissal affects Home's
   pages and attention events, not producer health or business retries. [Digest](design.md#55-digest),
   [reminder control](design.md#8-reminder-control).
-- Cloudflare refresh may advance a multi-tick drift check. Compare completion time, progress and actual differences;
-  a usage refresh alone does not prove a new drift result. [Drift](design.md#7-configuration-drift).
+- Cloudflare refresh starts a drift check, which takes about a minute. Compare completion time, progress and actual
+  differences; a usage refresh alone does not prove a new drift result. [Drift](design.md#7-configuration-drift).
 
 Rollback, stopping a schedule or retiring the service follows the repository's authorized configuration/release
 process. Existing durable canary and website request identities must survive; reverting source does not

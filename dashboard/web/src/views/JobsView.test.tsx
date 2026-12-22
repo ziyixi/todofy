@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { DeclaredJob } from '@ziyixi/proto/dashboard/ui/v1/job_overview_wire';
-import { everyText, runsOf, standingOf, tookText } from '../lib/jobs';
+import { everyText, reasonText, runsOf, standingOf, tookText } from '../lib/jobs';
 import { healthy, NOW } from '../test/fixtures';
 import { freezeClock, PATHS, renderApp, serve } from '../test/harness';
 import { jobOverview, jobRun } from '../test/jobs-fixtures';
@@ -66,6 +66,13 @@ describe('a job in words', () => {
     expect(everyText(declared('store-backup'))).toBe('每天 11:35（Etc/UTC）');
     expect(everyText({ ...home, schedule: '0 6 * * 1' })).toBe('0 6 * * 1（Etc/UTC）');
     expect(everyText({ ...home, schedule: '0 9-17 * * *' })).toBe('0 9-17 * * *（Etc/UTC）');
+  });
+
+  it("puts a failure into words, and keeps a job's own code beside them", () => {
+    expect(reasonText('job_too_late')).toBe('过了时限还没做成');
+    expect(reasonText('storage_unavailable')).toBe('对方没有回应（storage_unavailable）');
+    expect(reasonText('model_unusable')).toBe('对方拒绝了调用（model_unusable）');
+    expect(reasonText('chain_broken')).toBe('chain_broken');
   });
 
   it('says how long in the unit that fits', () => {

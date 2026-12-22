@@ -15,15 +15,20 @@ import {
   attemptsExhausted,
   auditPath,
   cfGet,
+  awaitsComparison,
   compareDrift,
+  comparesAgain,
   completedDoc,
   countFindings,
+  DRIFT_CONTINUE_WITHIN_MS,
+  driftContinues,
   driftPlan,
   driftView,
   failedDoc,
   fetchAccount,
   fetchScript,
   newDriftRun,
+  outdated,
   parseAudit,
   parseSettings,
   runComplete,
@@ -459,6 +464,40 @@ describe('a run across ticks', () => {
       kind: 'abandon',
       run: running,
     });
+    // Midnight does not end a run whose steps still follow each other.
+    const late = newDriftRun(AT('23:59'), NO_DRIFT);
+    expect(driftPlan(AT('00:01') + 86_400_000, late, NO_DRIFT, true)).toEqual({ kind: 'continue', run: late });
+  });
+
+  it('tells a result compared with an older desired state, until the next comparison ends or fails', () => {
+    const run = { ...newDriftRun(AT('02:00'), NO_DRIFT, 'former'), account: LIVE_OK, pending: [] };
+    const former = completedDoc(NO_DRIFT, run, AT('02:01'), SMALL);
+    expect(former).toMatchObject({ desired_hash: 'former', compared_hash: 'former', continue_at: null });
+    expect([outdated(former, 'former'), awaitsComparison(former, 'former')]).toEqual([false, false]);
+    expect([outdated(former, 'released'), awaitsComparison(former, 'released')]).toEqual([true, true]);
+    const failed = failedDoc(former, run, { code: 'http_500', step: 'account' }, AT('02:30'), false);
+    expect([outdated(failed, 'released'), awaitsComparison(failed, 'released')]).toEqual([true, false]);
+    // Before the first result there is nothing to wait for; an older release's document names its own desired state.
+    expect(outdated(NO_DRIFT, 'released')).toBe(false);
+    const { compared_hash: _none, ...older } = former;
+    expect(storedDrift(older as DriftDoc).compared_hash).toBe('former');
+    expect(driftView(former, true, AT('02:05'), SMALL, 'released').outdated).toBe(true);
+    expect(driftView(former, true, AT('02:05'), SMALL, 'former')).not.toHaveProperty('outdated');
+  });
+
+  it('compares again while differences stand, but not on a day it gave up', () => {
+    const counts = { ...NO_DRIFT.counts, bindings: 1 };
+    expect(comparesAgain({ ...NO_DRIFT, counts })).toBe(true);
+    expect(comparesAgain({ ...NO_DRIFT, counts, last_error: 'http_500' })).toBe(false);
+    expect(comparesAgain({ ...NO_DRIFT, counts: { ...NO_DRIFT.counts, account_changes: 1 } })).toBe(false);
+  });
+
+  it('goes on in the Alarm only shortly after the step before', () => {
+    const at = AT('02:00');
+    const running = { ...NO_DRIFT, continue_at: at };
+    expect(driftContinues(running, at + 1000)).toBe(at);
+    expect(driftContinues(running, at + DRIFT_CONTINUE_WITHIN_MS + 1)).toBe(Infinity);
+    expect([driftContinues(NO_DRIFT, at), driftContinues(null, at)]).toEqual([Infinity, Infinity]);
   });
 
   it('counts a day as failed at most once: a recheck given up or left unfinished adds no failed day', () => {

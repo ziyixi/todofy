@@ -163,9 +163,9 @@ function dotted(ink: Ink, staff: Staff, x: number, side: 1 | -1, least: number):
 /**
  * Whether the dots of a repeat sign stand beside a barline, in every staff. Dots are small enough to be missed where the
  * paper lay bent under the scanner, or where a line is a point thicker on one side: so they are looked for a little
- * higher and lower too. Where one staff shows them well, those of the others may be worn, unless told to be `strict`.
+ * higher and lower too. Where one staff shows them well, those of the others may be worn.
  */
-function dots(ink: Ink, staves: readonly Staff[], edge: number, side: 1 | -1, strict: boolean): boolean {
+function dots(ink: Ink, staves: readonly Staff[], edge: number, side: 1 | -1): boolean {
   const shown = (least: number) => (staff: Staff) =>
     [0, -0.12, 0.12].some((bend) => {
       const moved = { ...staff, y0: staff.y0 + bend * staff.gap };
@@ -173,7 +173,7 @@ function dots(ink: Ink, staves: readonly Staff[], edge: number, side: 1 | -1, st
         if (dotted(ink, moved, edge + side * away * staff.gap, side, least)) return true;
       return false;
     });
-  return staves.some(shown(0.8)) && staves.every(shown(strict ? 0.8 : 0.5));
+  return staves.some(shown(0.8)) && staves.every(shown(0.5));
 }
 
 /** Where the barlines of one staff stand, a wide one once. */
@@ -268,51 +268,34 @@ function ended(ink: Ink, staves: readonly Staff[], right: number): boolean {
   return false;
 }
 
-export function cutsOf(ink: Ink, staves: readonly Staff[], box: Box, head: number | null): Cut[] {
+/** Where the clefs of a system end, and where the key does. */
+interface Signs {
+  readonly signs: number;
+  readonly end: number;
+}
+
+/** Where a repeat begins that stands before the first note: behind the clefs, the key or the time. */
+export function openingOf(ink: Ink, staves: readonly Staff[], box: Box, { signs, end }: Signs): number | undefined {
+  const right = end + 4 * (staves[0]?.gap ?? 1);
+  return linesOf(ink, staves, { ...box, left: signs, right }, end).find(({ to }) => dots(ink, staves, to, 1))?.from;
+}
+
+/** `head` is where the clefs and the key end. A repeat `opened` there begins the line's first bar and ends none. */
+export function cutsOf(ink: Ink, staves: readonly Staff[], box: Box, head: number, opened: boolean): Cut[] {
   const { left, right } = box;
   const gap = staves[0]?.gap ?? 1;
-  const lines = linesOf(ink, staves, box, head === null ? left + 9 * gap : head + 4 * gap);
-  // A repeat sign right behind the key signature opens the line's first bar; it does not end one. Clefs have dots too.
-  const early = (x: number): boolean => x < (head ?? left) + 2.5 * gap;
-  const cuts = lines
-    .filter(({ from }) => from > left + gap * 2.2)
+  const cuts = linesOf(ink, staves, box, head + 4 * gap)
+    .filter(({ from }) => from > head + gap * (opened ? 4.5 : 2.5))
     .map(({ from, to }) => ({
       x: (from + to) / 2,
-      opens: to < right - gap && dots(ink, staves, to, 1, early(to)),
-      closes: dots(ink, staves, from, -1, early(from)),
+      opens: to < right - gap && dots(ink, staves, to, 1),
+      closes: dots(ink, staves, from, -1),
     }));
-  const [first] = cuts;
-  const opened = first !== undefined && early(first.x);
-  if (opened) cuts.shift();
   const behind = right - (cuts.at(-1)?.x ?? right);
   // What stands behind the last barline without one of its own is the next line's key or time, not a bar.
   const next = cuts.length > 1 && behind > gap * 3 && behind < gap * 12 && !ended(ink, staves, right);
   const closes = next && cuts.pop()?.closes === true;
-  const all: Cut[] = [{ x: left, opens: opened && first.opens, closes: false }, ...cuts];
+  const all: Cut[] = [{ x: left, opens: opened, closes: false }, ...cuts];
   if (right - (all.at(-1)?.x ?? left) > gap * 3) all.push({ x: right, opens: false, closes });
   return all;
-}
-
-/**
- * Where the clefs and the key signature end: the first clear space after a clef's width, seen across all staves with
- * their lines left out. Null when notes follow so closely that there is none.
- */
-export function headOf({ on, w }: Ink, staves: readonly Staff[], left: number, right: number): number | null {
-  const gap = staves[0]?.gap ?? 1;
-  const inked = (x: number): boolean =>
-    staves.some((staff) => {
-      let hit = 0;
-      for (let space = -2; space < 6; space++) {
-        const from = Math.round(lineAt(staff, x, space) + gap * 0.22);
-        const to = Math.round(lineAt(staff, x, space + 1) - gap * 0.22);
-        for (let y = from; y <= to; y++) if (on[y * w + x] === 1) hit++;
-      }
-      return hit > gap * 0.12;
-    });
-  let quiet = 0;
-  for (let x = Math.round(left + gap * 2.4); x < Math.min(right, left + gap * 16); x++) {
-    quiet = inked(x) ? 0 : quiet + 1;
-    if (quiet >= gap * 0.95) return x - quiet * 0.35;
-  }
-  return null;
 }

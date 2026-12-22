@@ -17,6 +17,7 @@ import { BooksConvertService } from '@ziyixi/proto/books/convert/v1/books_conver
 import { BooksUiService } from '@ziyixi/proto/books/ui/v1/books_ui_service_pb';
 import { Book_State as State } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
+import { alarmLate } from '@ziyixi/worker-jobs';
 import { limited } from '@ziyixi/worker-kit/dependency';
 import { objectApi, ownerApi, type OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { backupHandlers, expectedPart, handlers, type ApiState } from './api.ts';
@@ -68,8 +69,8 @@ export class BooksState extends DurableObject<Env> {
     this.chores = new Chores(this.store, this.files, backups, this.transact);
     void ctx.blockConcurrencyWhile(async () => {
       this.store.migrate();
-      // The first Alarm, and one that was lost: a running object always has its next one set.
-      if ((await ctx.storage.getAlarm()) === null) await this.arm(Date.now());
+      // The first Alarm, one that was lost, and one set before a release that moved the next step forward.
+      if (await alarmLate(ctx.storage, this.due())) await this.arm(Date.now());
     });
   }
 
@@ -80,9 +81,14 @@ export class BooksState extends DurableObject<Env> {
     return this.backup.settling() ? Infinity : this.chores.due();
   }
 
+  /** When the next step is due; Infinity when none is. */
+  private due(): number {
+    return Math.min(this.backup.due(Date.now()), this.choresDue());
+  }
+
   /** Sets the Alarm for the next step, never before `notBefore`; none when nothing is due. */
   private async arm(notBefore: number): Promise<void> {
-    const due = Math.min(this.backup.due(Date.now()), this.choresDue());
+    const due = this.due();
     if (Number.isFinite(due)) await this.ctx.storage.setAlarm(Math.max(due, notBefore));
     else await this.ctx.storage.deleteAlarm();
   }

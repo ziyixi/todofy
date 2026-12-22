@@ -15,6 +15,7 @@ import type { StoreReport } from '@ziyixi/backup-kit/store';
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import { PianoUiService } from '@ziyixi/proto/piano/ui/v1/piano_ui_service_pb';
 import { Piece_State as State } from '@ziyixi/proto/piano/ui/v1/score_pb';
+import { alarmLate } from '@ziyixi/worker-jobs';
 import { limited } from '@ziyixi/worker-kit/dependency';
 import { partCount, type Answer, type Part } from '@ziyixi/worker-kit/file-parts';
 import { objectApi, ownerApi } from '@ziyixi/worker-kit/owner-service';
@@ -67,8 +68,8 @@ export class PianoState extends DurableObject<Env> {
     this.chores = new Chores(store, limited('bucket', env.BACKUPS, BUCKET_MS), this.api.transact);
     void ctx.blockConcurrencyWhile(async () => {
       store.migrate();
-      // The first Alarm, and one that was lost: a running object always has its next one set.
-      if ((await storage.getAlarm()) === null) await this.arm(Date.now());
+      // The first Alarm, one that was lost, and one set before a release that moved the next step forward.
+      if (await alarmLate(storage, this.due())) await this.arm(Date.now());
     });
   }
 
@@ -77,9 +78,14 @@ export class PianoState extends DurableObject<Env> {
     return this.api.backup.settling() ? Infinity : this.chores.due();
   }
 
+  /** When the next step is due; Infinity when none is. */
+  private due(): number {
+    return Math.min(this.api.backup.due(Date.now()), this.choresDue());
+  }
+
   /** Sets the Alarm for the next step, never before `earliest`; none when nothing is due. */
   private async arm(earliest: number): Promise<void> {
-    const due = Math.min(this.api.backup.due(Date.now()), this.choresDue());
+    const due = this.due();
     await (due === Infinity ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(Math.max(due, earliest)));
   }
 

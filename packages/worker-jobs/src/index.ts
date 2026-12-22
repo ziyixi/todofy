@@ -66,6 +66,15 @@ const KEPT_SLOTS = 40;
 /** What `common.jobs.v1.Job.recent_runs` holds at most. */
 export const REPORTED_SLOTS = 8;
 
+/**
+ * Whether an object that starts has to set its Alarm for `due`: it has none, or a later one. A release may add a job or
+ * move its time, and the Alarm the former code left knows nothing of it.
+ */
+export async function alarmLate(storage: { getAlarm(): Promise<number | null> }, due: number): Promise<boolean> {
+  const set = await storage.getAlarm();
+  return set === null || set > due;
+}
+
 /** The key of a job's slots, which an app that backs up its KV leaves out. */
 export const jobKey = ({ id }: Pick<Job, 'id'>): string => `job:${id}`;
 

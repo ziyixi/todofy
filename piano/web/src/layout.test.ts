@@ -99,6 +99,16 @@ it('shows a passage over the end of a page in rows of one size', () => {
   for (const row of pane) expect(widthOf(row)).toBeLessThanOrEqual(upright.width + 0.01);
 });
 
+it('parts no line of a passage further than its longest needs', () => {
+  // Three bars and two of the next line: with the first line in two rows the two stand in one that is as wide.
+  const [pane = []] = magnify(score, upright, [0, 4]).panes;
+  expect(pane.map(({ first, last }) => [first, last])).toEqual([
+    [0, 1],
+    [2, 2],
+    [3, 4],
+  ]);
+});
+
 it('finds the bar under a point, and the half it stands on', () => {
   const layout = arrange(score, upright, 2);
   layout.panes.forEach((pane, index) => {

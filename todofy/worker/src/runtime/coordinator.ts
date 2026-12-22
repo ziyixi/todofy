@@ -139,9 +139,6 @@ export class TodofyCore extends DurableObject<Env> {
       ...ops.DO_SCHEMA,
       ...opCatalog.DO_SCHEMA,
       ...notesArchive.DO_SCHEMA,
-      // The former backup's and second copy's state; the first job of this release starts at once.
-      'DROP TABLE IF EXISTS backup_state',
-      'DROP TABLE IF EXISTS second_copy_state',
     ]) {
       this.sql.exec(statement);
     }

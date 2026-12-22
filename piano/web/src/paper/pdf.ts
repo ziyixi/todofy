@@ -5,7 +5,7 @@
 import { GlobalWorkerOptions, getDocument, type PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import type { Word } from '../numbers.ts';
-import { matrixOf, type Names, type Source } from './source.ts';
+import { matrixOf, widthInFile, type Names, type Source } from './source.ts';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -34,10 +34,10 @@ export function namesIn(info: Readonly<Record<string, unknown>>): Names {
   return { title, composer: composer.length > 80 ? '' : composer };
 }
 
-/** The numbers of a page's text; some programs write every digit on its own. */
-async function wordsOf(page: PDFPageProxy): Promise<Word[]> {
+/** The numbers of a page's text, with the page turned by some quarters; some programs write every digit on its own. */
+async function wordsOf(page: PDFPageProxy, turn = 0): Promise<Word[]> {
   const { items } = await page.getTextContent();
-  const { width, transform } = page.getViewport({ scale: 1 });
+  const { width, transform } = page.getViewport({ scale: 1, rotation: (page.rotate + 90 * turn) % 360 });
   const [a = 1, b = 0, c = 0, d = -1, e = 0, f = 0] = transform;
   const words: (Word & { readonly end: number; readonly size: number })[] = [];
   for (const item of items) {
@@ -59,6 +59,8 @@ export async function pdf(file: ArrayBuffer): Promise<Source> {
   const task = getDocument({
     // The file is handed over to pdf.js's worker, so it gets a copy.
     data: new Uint8Array(file.slice(0)),
+    // The browser's own decoder of JPEGs ends WebKit's page (seen in 26.6). With pdf.js's every browser goes one way.
+    isImageDecoderSupported: false,
     wasmUrl: `${files}wasm/`,
     standardFontDataUrl: `${files}fonts/`,
     cMapUrl: `${files}cmaps/`,
@@ -89,8 +91,9 @@ export async function pdf(file: ArrayBuffer): Promise<Source> {
     draw: async (index, drawing) => {
       const page = await pageAt(index);
       const { width } = page.getViewport({ scale: 1 });
-      const transform = matrixOf(drawing, await ratio(index));
-      const viewport = page.getViewport({ scale: drawing.width / width });
+      const high = await ratio(index);
+      const transform = matrixOf(drawing, high);
+      const viewport = page.getViewport({ scale: widthInFile(drawing, high) / width });
       await page
         .render({ canvas: null, canvasContext: drawing.context, viewport, transform })
         .promise.catch((error: unknown) => {
@@ -99,7 +102,7 @@ export async function pdf(file: ArrayBuffer): Promise<Source> {
         });
       keepOnly(index);
     },
-    words: async (index) => wordsOf(await pageAt(index)),
+    words: async (index, turn) => wordsOf(await pageAt(index), turn),
     names: async () => namesIn((await book.getMetadata()).info as Record<string, unknown>),
     close: () => {
       closed = true;

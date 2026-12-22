@@ -12,7 +12,7 @@ Archived: 2026-12-21
 - Private administration takes a `manifests` choice for `k3s-plan` and `k3s-apply`. The private code allows the two
   directories by their exact paths.
 - Nothing releases through Flux yet. The stages after this one are in
-  [flux-vps-releases](../../../handoff/flux-vps-releases.md).
+  [flux-vps-releases](2026-12-22-flux-vps-releases.md).
 
 ## Evidence
 

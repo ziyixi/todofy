@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import pymupdf
 
 from books_convert.letters import key, plain
-from books_convert.model import Span
+from books_convert.model import Box, Span
 
 # Pages looked at for the type sizes; the running heads need them all.
 SAMPLE = 160
@@ -27,6 +27,8 @@ class Survey:
     heads: dict[int, set[int]] = field(default_factory=dict)
     # Printed page number minus the page's place in the file, where the book prints numbers.
     offset: int | None = None
+    # Level rules that stand at one place of many pages: left end, height and right end.
+    rules: list[tuple[float, float, float]] = field(default_factory=list)
     # Where the lines of a one-column page begin and end, for even and odd pages.
     edges: dict[int, tuple[float, float]] = field(default_factory=dict)
     pages: int = 0
@@ -171,11 +173,31 @@ def _running_heads(doc: pymupdf.Document, seen: Survey) -> None:
                 seen.heads.setdefault(i, set()).add(round(y))
 
 
+def _page_rules(doc: pymupdf.Document, seen: Survey) -> None:
+    """Find the level rules that belong to the page, as one under the running head. A table that stands at one place of
+    every page has more of them a row further on."""
+    pages = sampled(len(doc))
+    places: Counter[tuple[int, int, int]] = Counter()
+    for i in pages:
+        height = doc[i].rect.height
+        boxes = [box for kind, box, *_ in doc[i].get_bboxlog() if kind in ("fill-path", "stroke-path")]
+        level = [b for b in boxes if b[3] - b[1] < 3 and b[2] - b[0] > 5 * seen.body]
+        outer = [b for b in level if not height / 6 < b[1] < height * 5 / 6]
+        places.update({(round(b[0]), round((b[1] + b[3]) / 2), round(b[2])) for b in outer})
+    common = [place for place, n in places.items() if n >= max(5, 0.2 * len(pages))]
+    seen.rules = [
+        (left, y, right)
+        for left, y, right in common
+        if not any(4 < abs(y - o) < 4 * seen.pitch and left < r and x < right for x, o, r in common)
+    ]
+
+
 def survey(doc: pymupdf.Document) -> Survey:
     """Read the book once for its measures."""
     seen = Survey(pages=len(doc))
     _measure(doc, seen)
     _running_heads(doc, seen)
+    _page_rules(doc, seen)
     return seen
 
 
@@ -183,3 +205,11 @@ def is_furniture(seen: Survey, span: Span, page: int) -> bool:
     """Whether a run of text belongs to the page (its head, its number) and not to the book."""
     heads = seen.heads.get(page)
     return heads is not None and any(round(span.base) + d in heads for d in (-3, -2, -1, 0, 1))
+
+
+def is_page_rule(seen: Survey, box: Box) -> bool:
+    """Whether a level rule belongs to the page and not to a table on it."""
+    middle = (box[1] + box[3]) / 2
+    return any(
+        abs(box[0] - left) < 3 and abs(middle - y) < 2 and abs(box[2] - right) < 3 for left, y, right in seen.rules
+    )

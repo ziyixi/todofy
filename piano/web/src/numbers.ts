@@ -24,59 +24,107 @@ export function numbersAt({ left, head, staves }: SystemPlace, words: readonly W
     .map(Number);
 }
 
-interface Seen {
-  readonly system: number;
-  readonly number: number;
-}
-
 /** Whether one number can follow another with so many bars between them, some of which were not found or are halves. */
 const follows = (grown: number, bars: number): boolean =>
   grown > 0 && grown >= bars * 0.6 - 2 && grown <= bars * 1.4 + 2;
 
-/** The longest run of numbers that grow as the bars do. Over the first system a number is the page's, if any. */
-function believed(seen: readonly (readonly number[])[], firsts: readonly number[]): Seen[] {
-  const all = seen.flatMap((numbers, system) => (system === 0 ? [] : numbers.map((number) => ({ system, number }))));
-  const runs: Seen[][] = [];
-  for (const one of all) {
-    let best: Seen[] = [];
-    runs.forEach((run) => {
-      const last = run.at(-1);
-      if (last === undefined || last.system >= one.system || run.length <= best.length) return;
-      const bars = (firsts[one.system] ?? 0) - (firsts[last.system] ?? 0);
-      if (follows(one.number - last.number, bars)) best = run;
-    });
-    runs.push([...best, one]);
-  }
-  return runs.reduce((longest, run) => (run.length > longest.length ? run : longest), []);
+/** A number that is believed, and the way to it: the one before it, or the system that its count begins with. */
+interface Seen {
+  readonly system: number;
+  readonly number: number;
+  readonly before: Seen | undefined;
+  readonly begins?: number;
+  /** How many numbers the way has, less what its counts cost. */
+  readonly worth: number;
 }
 
-/** The number before the first one seen: a piece begins with 1, or with 0 for an upbeat; an excerpt with any other. */
-function beginning(first: Seen, bars: number): number {
-  const counted = first.number - bars;
-  return counted > 1 + bars * 0.4 ? counted : Math.min(1, Math.max(0, counted));
+/**
+ * What it costs to begin a count, in numbers. A single one can begin it when it fits to the bar and hardly a system
+ * before it is without its number, as in a book of pieces of two lines each; the worse the first one fits, the more
+ * others have to speak for it. A fingering or the number of a page begins none: the numbers after it would be lost.
+ */
+const costOf = (number: number, bars: number, without: number): number =>
+  0.8 + 0.1 * without + 0.6 * Math.max(0, number - bars - 1, bars - number);
+
+/**
+ * The most numbers that grow as the bars do. A file may hold several pieces or movements that each count from 1: such a
+ * count begins with any system from which its first number is as far as it says. Over the first system of the file a
+ * number is the page's, if any.
+ */
+function believed(seen: readonly (readonly number[])[], firsts: readonly number[]): Seen | undefined {
+  const between = (from: number, to: number): number => (firsts[to] ?? 0) - (firsts[from] ?? 0);
+  const all: Seen[] = [];
+  /** The best way that ends before each system. */
+  const best: (Seen | undefined)[] = [undefined];
+  seen.forEach((numbers, system) => {
+    const here = system === 0 ? [] : numbers;
+    for (const number of here) {
+      const bars = between(0, system);
+      const fits = number > bars || follows(number - 1, bars);
+      let way: Seen = { system, number, before: undefined, begins: 0, worth: fits ? 1 : -0.2 };
+      for (const before of all)
+        if (before.system < system && before.worth + 1 > way.worth)
+          if (follows(number - before.number, between(before.system, system)))
+            way = { system, number, before, worth: before.worth + 1 };
+      for (let begins = system - 1; begins > 0; begins--) {
+        const own = between(begins, system);
+        const before = best[begins];
+        const worth = (before?.worth ?? 0) + 1 - costOf(number, own, system - begins - 1);
+        if (follows(number, own) && worth > way.worth) way = { system, number, before, begins, worth };
+      }
+      all.push(way);
+    }
+    best.push(all.reduce<Seen | undefined>((most, one) => (one.worth > (most?.worth ?? 0) ? one : most), undefined));
+  });
+  return best.at(-1);
+}
+
+/**
+ * The number before the first one seen: a piece begins with 1, or with 0 for an upbeat; an excerpt with any other. A
+ * first bar as wide as the others is no upbeat: then a bar too many was found, as where a stem runs through both staves.
+ */
+function beginning({ number, begins }: Seen, bars: number, short: boolean): number {
+  const counted = number - bars;
+  return begins === 0 && counted > 1 + bars * 0.4 ? counted : Math.min(1, Math.max(short ? 0 : 1, counted));
 }
 
 /**
  * What the print calls every bar, less one; without numbers to go by, simply how many bars come before it. `seen` has
- * the numbers at the head of each system, `firsts` each system's first bar, `count` is how many bars there are.
+ * the numbers at the head of each system, `firsts` each system's first bar, `count` is how many bars there are, and
+ * `short` tells whether the first bar of a system is short enough for an upbeat.
  */
-export function counted(seen: readonly (readonly number[])[], firsts: readonly number[], count: number): number[] {
+export function counted(
+  seen: readonly (readonly number[])[],
+  firsts: readonly number[],
+  count: number,
+  short: (system: number) => boolean = () => true,
+): number[] {
   const plain = Array.from({ length: count }, (_, bar) => bar);
-  const run = believed(seen, firsts);
-  const [first] = run;
-  const others = firsts.length - 1;
-  if (first === undefined || run.length < Math.max(Math.min(2, others), others * 0.4)) return plain;
-  const before = firsts[first.system] ?? 0;
-  if (run.length === 1 && !follows(first.number - 1, before)) return plain;
-  const starts = [
-    { bar: 0, number: beginning(first, before) },
-    ...run.map(({ system, number }) => ({ bar: firsts[system] ?? 0, number })),
-  ];
+  const first = (system: number): number => firsts[system] ?? 0;
+  /** Where a number is known, and the first one that the bars after it cannot have. */
+  const known: { bar: number; number: number; end: number }[] = [];
+  let numbers = 0;
+  let counts = 0;
+  let end = Infinity;
+  for (let one = believed(seen, firsts); one !== undefined; one = one.before) {
+    const { system, number, begins } = one;
+    known.unshift({ bar: first(system), number, end });
+    numbers++;
+    end = number;
+    if (begins === undefined) continue;
+    const bars = first(system) - first(begins);
+    if (one.before === undefined && begins === 0 && numbers === 1 && !follows(number - 1, bars)) return plain;
+    known.unshift({ bar: first(begins), number: beginning(one, bars, short(begins)), end });
+    counts++;
+    end = Infinity;
+  }
+  const least = Math.max(Math.min(2, seen.length - 1), (seen.length - Math.max(1, counts)) * 0.4);
+  if (known.length === 0 || numbers < least) return plain;
+  if (known[0]?.bar !== 0) known.unshift({ bar: 0, number: 1, end: Infinity });
   let at = 0;
   return plain.map((bar) => {
-    while (starts[at + 1] !== undefined && (starts[at + 1]?.bar ?? 0) <= bar) at++;
-    const from = starts[at] ?? { bar: 0, number: 1 };
-    const next = starts[at + 1]?.number ?? Infinity;
-    return Math.min(from.number + bar - from.bar, next - 1) - 1;
+    while ((known[at + 1]?.bar ?? Infinity) <= bar) at++;
+    const from = known[at] ?? { bar: 0, number: 1, end: Infinity };
+    return Math.min(from.number + bar - from.bar, from.end - 1) - 1;
   });
 }

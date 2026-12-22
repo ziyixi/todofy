@@ -27,16 +27,7 @@ import { MailsortUiService } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_serv
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import { ownerResponse } from '@ziyixi/worker-kit/status';
-import {
-  BACKUP_KEY,
-  DRILL_KEY,
-  DRILL_OBJECT,
-  drillRecord,
-  drillTick,
-  dropTables,
-  RESTORE_KEY,
-  type DrillState,
-} from '@ziyixi/backup-kit';
+import { DRILL_OBJECT, drillRecord, drillTick, dropTables, type DrillState } from '@ziyixi/backup-kit';
 import { backupHost, type BackupHost } from '@ziyixi/backup-kit/host';
 import { backupHandlers, handlers, type ApiContext } from './api.ts';
 import { backupJob } from './backup.ts';
@@ -109,26 +100,12 @@ export class MailsortState extends DurableObject<Env> {
     });
     // The drill's scratch gets its tables when a drill starts (drillStart).
     if (this.isDrillScratch()) return;
-    this.forgetFormerBackups();
     // The sender hashes a migration to version 5 needs are computed first (hashing is asynchronous); the migration
     // itself is one transaction.
     void ctx.blockConcurrencyWhile(async () => {
       const hashes = await senderHashesToBackfill(this.store);
       this.store.migrate(this.transact, hashes);
     });
-  }
-
-  /**
-   * One time, until every store has run it: the former backup's state (it had `next_run`) goes with its restore's (it had
-   * `state`) and its drill's, so the first backup in this release's format and a drill of it follow at once.
-   */
-  private forgetFormerBackups(): void {
-    const { kv } = this.ctx.storage;
-    const former =
-      kv.get<{ next_run?: number }>(BACKUP_KEY)?.next_run !== undefined ||
-      kv.get<{ state?: string }>(RESTORE_KEY)?.state !== undefined;
-    if (!former) return;
-    for (const key of [BACKUP_KEY, RESTORE_KEY, DRILL_KEY]) kv.delete(key);
   }
 
   private manual(): boolean {

@@ -81,8 +81,11 @@ export interface DigestInput {
    * are items as an app's are (a failed probe is the entry's own item); absent in tests that predate it.
    */
   readonly probed?: Readonly<Record<string, AppHealthInput>>;
-  /** The drift check (design-v2.md §10): its last result; absent in tests that predate it. */
-  readonly drift?: { readonly configured: boolean; readonly doc: DriftDoc };
+  /**
+   * The drift check (design-v2.md §10): its last result, and whether its differences wait for a comparison with the
+   * current desired state (drift.ts awaitsComparison); absent in tests that predate it.
+   */
+  readonly drift?: { readonly configured: boolean; readonly doc: DriftDoc; readonly awaited?: boolean };
   /** HomeState's own backup, its second copy and its last verification (backup.ts); absent in tests that predate it. */
   readonly backup?: BackupReport;
   /** GitHub Actions on main (github-actions.ts): its last reads; absent in tests that predate it. */
@@ -161,7 +164,7 @@ export function candidates(input: DigestInput): Candidate[] {
   if (stale !== null) out.push(stale);
 
   // Configuration differences persist until the live account or committed state changes.
-  if (input.drift?.configured === true) driftCandidates(input.drift.doc, out);
+  if (input.drift?.configured === true) driftCandidates(input.drift, out);
 
   homeCandidates(input, out);
 
@@ -376,8 +379,8 @@ function exhaustionCandidate(forecast: ForecastDoc['forecasts'][number]): Candid
 }
 
 /** The drift conditions: configuration differences, and drift checks that keep failing. */
-function driftCandidates(doc: DriftDoc, out: Candidate[]): void {
-  const drift = configurationDrift(doc);
+function driftCandidates({ doc, awaited }: NonNullable<DigestInput['drift']>, out: Candidate[]): void {
+  const drift = awaited === true ? null : configurationDrift(doc);
   if (drift !== null) out.push(drift);
   if (doc.consecutive_failed_days >= DRIFT_UNAVAILABLE_AFTER_DAYS) {
     out.push({

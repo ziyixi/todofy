@@ -24,6 +24,28 @@ describe('a score', () => {
     expect(names(1)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
     expect(names(41)).toEqual([40, 41, 42, 43, 44, 45, 46, 47, 48]);
   });
+
+  it('calls an upbeat 0 that the owner had called 0 before the print was believed', () => {
+    const score = scoreOf([
+      { ...pageOf([0.2, 0.6]), numbers: [[], [3]] },
+      { ...pageOf([0.2]), numbers: [[6]] },
+    ]);
+    expect([0, 1, 2].map((bar) => numberOf(score, { first: 0 }, bar))).toEqual([0, 1, 2]);
+  });
+
+  it('takes no first bar for an upbeat that is as wide as the others: a bar too many was found', () => {
+    const page = { ...lineOf(4, [], []), numbers: [[]] };
+    const next = { ...lineOf(4, [], []), numbers: [[4]] };
+    const names = (pages: readonly SheetPage[]): number[] => {
+      const score = scoreOf(pages);
+      return score.bars.map((_, bar) => numberOf(score, { first: 1 }, bar));
+    };
+    expect(names([page, next])).toEqual([1, 2, 3, 3, 4, 5, 6, 7]);
+    const [system] = page.systems;
+    if (system === undefined) throw new Error('a page of one system was made');
+    const cuts = system.cuts.map((cut, k) => (k === 1 ? { ...cut, x: 0.25 } : cut));
+    expect(names([{ ...page, systems: [{ ...system, cuts }] }, next])).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  });
 });
 
 /** Bars by their repeat signs: `(` opens one, `)` closes one. */

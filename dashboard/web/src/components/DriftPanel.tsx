@@ -5,7 +5,7 @@
 import { DriftCategory, DriftCategorySchema } from '@ziyixi/proto/dashboard/ui/v1/cloudflare_view_pb';
 import { wireEnum } from '@ziyixi/proto/wire-json';
 import { DRIFT_UTC_HOUR, type Drift, type DriftFinding, type DriftState } from '../../../worker/src/api-types.ts';
-import { DRIFT_CATEGORY, DRIFT_STATUS, driftErrorLabel, driftFindingText } from '../lib/labels';
+import { DRIFT_CATEGORY, DRIFT_COMPARING, DRIFT_STATUS, driftErrorLabel, driftFindingText } from '../lib/labels';
 import { LevelMark } from './status';
 import { More, Notice, Time } from './ui';
 
@@ -16,18 +16,25 @@ const DRIFT_CATEGORIES = wireEnum(DriftCategorySchema, DriftCategory).names.filt
 
 /** The drift check's state and when it last completed, and why it is incomplete or failing, if it is. */
 function DriftChecks({ drift, state, total, now }: { drift: Drift; state: DriftState; total: number; now: Date }) {
-  const status = DRIFT_STATUS[state];
+  // A result from before Home's last release says nothing about today's configuration, unless comparing again fails.
+  const comparing = drift.outdated === true && !drift.last_error;
+  const status = comparing ? DRIFT_COMPARING : DRIFT_STATUS[state];
   return (
     <>
       <p className="drift-status">
-        <LevelMark level={status.level} word={state === 'drift' ? `${status.label}：${total} 处` : status.label} />
+        <LevelMark
+          level={status.level}
+          word={state === 'drift' && !comparing ? `${status.label}：${total} 处` : status.label}
+        />
         {drift.checked_at ? (
           <span className="small muted">
             {' '}
             · 上次完成检查 <Time iso={drift.checked_at} now={now} />
           </span>
         ) : null}
-        {drift.in_progress ? (
+        {comparing ? (
+          <span className="small muted"> · 首页换了版本，下方是换版本之前的结果</span>
+        ) : drift.in_progress ? (
           <span className="small muted"> · 配置核验进行中{drift.checked_at ? '，下方为上次完成的结果' : ''}</span>
         ) : null}
       </p>
@@ -148,7 +155,7 @@ function AccountChanges({
 
 /**
  * 配置漂移 (design-v2.md §10): the live account against the state generated from the committed
- * configs, once a day. Names, types and flags only; the Worker never sends a value.
+ * configs, once a day and again while they differ. Names, types and flags only; the Worker never sends a value.
  */
 export function DriftPanel({ drift, now }: { drift: Drift; now: Date }) {
   const count = (category: (typeof DRIFT_CATEGORIES)[number]): number => drift.counts[category] ?? 0;
@@ -179,12 +186,13 @@ export function DriftPanel({ drift, now }: { drift: Drift; now: Date }) {
       </div>
       <More>
         <p className="small muted">
-          每天 {String(DRIFT_UTC_HOUR).padStart(2, '0')}:00 UTC 起检查一次 {drift.desired_workers} 个 Worker：Worker
+          每天 {String(DRIFT_UTC_HOUR).padStart(2, '0')}:00 UTC 起检查一次 {drift.desired_workers} 个
+          Worker；首页换了版本或还有差异时，每半小时再比一次，一次约一分钟。比较的是 Worker
           列表、自定义域名、区域路由、定时触发、绑定与密钥名称、workers.dev
           与预览开关，以及个人值是否都是密钥。期望状态由各应用提交的 wrangler.toml
           与部署脚本生成；只比较名称、类型与开关，不读取、不显示任何值。账户操作历史来自审计日志，包含通过控制台、wrangler
           登录等方式进行的写操作，按来源和资源汇总，不含查询操作。具体操作者和地址请到 Cloudflare
-          的审计日志里查看。「刷新用量与配置」也会推进配置核验，完整检查可能需要多次刷新。
+          的审计日志里查看。「刷新用量与配置」会马上开始一次核验，约一分钟后有结果。
         </p>
       </More>
     </section>

@@ -1,14 +1,13 @@
-/** Takes a new piece in: draws each page once, sets a leaning scan upright and finds its systems and bars. */
+/** Takes a new piece in: draws each page once, sets one upright that leans or lies, and finds its systems and bars. */
 import { numbersAt } from '../numbers.ts';
 import type { PagePlace } from '../sheet/analyse.ts';
 import type { Grey } from '../sheet/ink.ts';
 import type { ReadAsk } from '../sheet/worker.ts';
 import { toneOf, type Tone } from './clean.ts';
-import { greyOf, type Source } from './source.ts';
+import { greyOf, type Pose, type Source } from './source.ts';
 
-export interface SheetPage extends PagePlace {
-  /** The slope the page was turned back by before its places were measured. */
-  readonly lean: number;
+/** Its places were measured when it was set upright. */
+export interface SheetPage extends PagePlace, Pose {
   readonly tone: Tone;
   /** The numbers the print has at the head of each system. */
   readonly numbers: readonly (readonly number[])[];
@@ -56,22 +55,51 @@ class Reading {
   }
 }
 
-/** `onPage` is waited for after each page. */
-export async function readPages(source: Source, onPage: (done: number) => Promise<void>): Promise<SheetPage[]> {
+/**
+ * How many clefs a page shows, and on how large a share of its staves. That tells how it lies: the staves of a page on
+ * its head are found as well, but hardly a clef.
+ */
+function clefsOf({ systems }: PagePlace): { readonly clefs: number; readonly share: number } {
+  const clefs = systems.flatMap((system) => system.clefs ?? []).filter(({ sign }) => sign !== null).length;
+  return { clefs, share: clefs / Math.max(1, systems.flatMap(({ staves }) => staves).length) };
+}
+
+/** Goes on behind the pages that are `known`. `onPage` gets all that are read and is waited for after each. */
+export async function readPages(
+  source: Source,
+  known: readonly SheetPage[],
+  onPage: (read: readonly SheetPage[]) => Promise<void>,
+): Promise<SheetPage[]> {
   const reading = new Reading();
-  const pages: SheetPage[] = [];
+  const pages = [...known];
   try {
-    for (let index = 0; index < source.count; index++) {
-      const grey = await greyOf(source, index, WIDTH, 0);
+    for (let index = pages.length; index < source.count; index++) {
+      const at = async (pose: Pose, width = WIDTH): Promise<PagePlace> =>
+        reading.place(await greyOf(source, index, width, pose));
+      const grey = await greyOf(source, index, WIDTH, { lean: 0 });
       const tone = toneOf(grey.data);
       let place = await reading.place(grey);
-      const lean = Math.abs(place.slope) > LEANS ? place.slope : 0;
-      if (lean !== 0) place = await reading.place(await greyOf(source, index, WIDTH, lean));
+      let pose: Pose = { lean: 0 };
+      let seen = clefsOf(place);
+      // A photograph or a scan may lie on its side. One that is blurred does not show all its clefs, so the way with the
+      // most of them counts. A page without music is left as it is.
+      for (const turn of [1, 3, 2]) {
+        if (seen.share > 1 / 2) break;
+        const turned = await at({ lean: 0, turn });
+        const there = clefsOf(turned);
+        if (there.clefs > seen.clefs && there.share > 1 / 3) [place, pose, seen] = [turned, { lean: 0, turn }, there];
+      }
+      if (Math.abs(place.slope) > LEANS) {
+        pose = { ...pose, lean: place.slope };
+        place = await at(pose);
+      }
+      // Two pages side by side are drawn twice as wide: the signs of each are then as large as those of a single one.
+      if (place.gutter !== undefined) place = await at(pose, 2 * WIDTH);
       // A scan's text was guessed by a program and leans with the page: it is not asked.
-      const words = lean === 0 ? await source.words(index) : [];
+      const words = pose.lean === 0 ? await source.words(index, pose.turn) : [];
       const numbers = place.systems.map((system) => numbersAt(system, words));
-      pages.push({ ...place, lean, tone, numbers });
-      await onPage(index + 1);
+      pages.push({ ...place, ...pose, tone, numbers });
+      await onPage([...pages]);
     }
   } finally {
     reading.close();

@@ -33,7 +33,7 @@ class AccountDrillWorkflow(unittest.TestCase):
         self.jobs = self.workflow["jobs"]
 
     def test_one_plan_job_one_job_per_planned_group_and_a_gate(self):
-        self.assertEqual(set(self.jobs), {"plan", "tests", "gate"})
+        self.assertEqual(set(self.jobs), {"plan", "tests", "gate", "browser-packages"})
         tests = self.jobs["tests"]
         self.assertEqual(tests["needs"], "plan")
         # An empty matrix is no work: the group jobs are skipped instead of failing on an empty matrix.
@@ -146,6 +146,21 @@ class AccountDrillWorkflow(unittest.TestCase):
         self.assertIn(
             "${{ matrix.cache }}", restores(self.jobs["tests"])["~/.cache/personal-cloud-bazel/actions"]["key"]
         )
+
+    def test_only_this_workflow_keeps_the_browser_packages_on_main_and_nothing_waits_for_it(self):
+        keep = self.jobs["browser-packages"]
+        self.assertEqual(keep["if"], "github.ref == 'refs/heads/main'")
+        self.assertEqual(keep["continue-on-error"], "true")
+        self.assertEqual(keep["strategy"]["matrix"], {"browsers": ["chromium", "chromium-webkit"]})
+        self.assertFalse([name for name, job in self.jobs.items() if "browser-packages" in job.get("needs", [])])
+        keepers = [
+            (path.name, name)
+            for path in sorted((ROOT / ".github/workflows").glob("*.yml"))
+            for name, job in workflow_data(path)["jobs"].items()
+            for item in job.get("steps", [])
+            if item.get("uses") == "./.github/actions/browser-packages" and item["with"]["keep"] != "false"
+        ]
+        self.assertEqual(keepers, [("account-drill.yml", "browser-packages")])
 
     def test_the_gate_passes_only_every_planned_group_or_no_work(self):
         gate = self.jobs["gate"]

@@ -32,14 +32,14 @@ export type Health = 'fresh' | 'busy' | 'offline' | 'signed-out' | 'refused';
 /** What came of looking at a piece's pages on this device. */
 export type Read = Pick<Piece, 'pages' | 'cover' | 'reading'>;
 
-/** Called after each page that was read. The next one waits for it, and it fails when something else goes first. */
-export type OnPage = (done: number, all: number) => Promise<void>;
+/** Hears the pages read so far after each. The next one waits for it, and it fails when something else goes first. */
+export type OnPage = (read: Piece['pages'], all: number) => Promise<void>;
 
 export interface SyncTools {
   readonly api: Api;
   readonly signedOut: () => Promise<boolean>;
-  /** Finds the systems and bars on a piece's pages. */
-  readonly read: (piece: Piece, files: readonly ArrayBuffer[], onPage: OnPage) => Promise<Read>;
+  /** Finds the systems and bars on a piece's pages, going on behind those that are `known`. */
+  readonly read: (piece: Piece, files: readonly ArrayBuffer[], known: Piece['pages'], onPage: OnPage) => Promise<Read>;
   /** The number of the present way to read pages: what was read in an older way is read again. */
   readonly reading: number;
 }
@@ -47,7 +47,7 @@ export interface SyncTools {
 /** Another piece goes first, or this one is not wanted any more. */
 class Later extends Error {}
 
-/** How often reading a piece may be broken off by the app's end before it is left alone. */
+/** How often reading one page may be broken off by the app's end before the piece is left alone. */
 const ATTEMPTS = 3;
 
 /** After a change of the owner: soon, but not once for each line they write. */
@@ -85,6 +85,8 @@ export class Sync {
   private goOn: () => void = () => undefined;
   /** The pieces that did not come onto this device in this visit, and why. They are tried again when they are asked for. */
   readonly spoiled = new Map<string, string>();
+  /** The pieces whose files did not come: not asked again before the next good round, or before the owner asks. */
+  private readonly tried = new Set<string>();
 
   constructor(store: Store, tools: SyncTools) {
     this.store = store;
@@ -121,7 +123,8 @@ export class Sync {
   ask(id: string): void {
     this.wanted = id;
     this.spoiled.delete(id);
-    this.store.ends(id);
+    this.tried.delete(id);
+    this.store.ends(this.countOf(id));
     void this.fill();
   }
 
@@ -164,10 +167,10 @@ export class Sync {
         await this.hear();
       } while (this.more);
       this.failed = 0;
+      this.tried.clear();
       this.store.heardAll(Date.now());
       this.say(this.trouble === '' ? 'fresh' : 'refused');
       this.wake(this.store.failing ? AGAIN : EVERY);
-      void this.fill();
     } catch (error) {
       const out = passing(error) && navigator.onLine && (await this.tools.signedOut());
       if (!passing(error) || (error instanceof ApiError && error.reason === 'RESTORE_RUNNING'))
@@ -175,6 +178,8 @@ export class Sync {
       this.say(out ? 'signed-out' : passing(error) ? 'offline' : 'refused');
       this.wake(this.more ? AT_ONCE : (RETRY[Math.min(this.failed++, RETRY.length - 1)] ?? EVERY));
     }
+    // Also without a network: reading the scores that are here needs none.
+    void this.fill();
   }
 
   // ---- There ------------------------------------------------------------------------------------------------------
@@ -331,9 +336,9 @@ export class Sync {
   }
 
   /** The next piece to bring here: the one that is asked for, else the one played last. */
-  private next(tried: ReadonlySet<string>): Piece | undefined {
+  private next(): Piece | undefined {
     const lacking = this.store.all.filter(
-      (piece) => !tried.has(piece.id) && !this.spoiled.has(piece.id) && this.lacks(piece),
+      (piece) => !this.tried.has(piece.id) && !this.spoiled.has(piece.id) && this.lacks(piece),
     );
     return lacking.find(({ id }) => id === this.wanted) ?? lacking[0];
   }
@@ -342,16 +347,14 @@ export class Sync {
   async fill(): Promise<void> {
     if (this.filling) return;
     this.filling = true;
-    const tried = new Set<string>();
+    this.tried.clear();
     try {
-      for (let piece = this.next(tried); piece !== undefined && !this.held; piece = this.next(tried)) {
+      for (let piece = this.next(); piece !== undefined && !this.held; piece = this.next()) {
         this.coming = piece.id;
         this.onChange();
-        await this.fillOne(piece, tried);
+        await this.fillOne(piece);
         this.progress = null;
       }
-    } catch {
-      // No network: the next round brings the rest.
     } finally {
       this.filling = false;
       this.coming = '';
@@ -360,46 +363,59 @@ export class Sync {
     }
   }
 
-  private async fillOne(piece: Piece, tried: Set<string>): Promise<void> {
-    const { id } = piece;
+  private async fillOne(piece: Piece): Promise<void> {
+    const { id, begun } = piece;
     const { store } = this;
+    const { reading } = this.tools;
     try {
       if (!store.hasFiles(id)) await store.keepFiles(id, await fetchFiles(id, piece.sizes));
-      if (store.begins(id) > ATTEMPTS) {
+      if (store.begins(this.countOf(id)) > ATTEMPTS) {
         this.spoil(piece, '读这份谱时应用总是停掉，点它再试一次。');
         return;
       }
       const files = (await store.files(id)) ?? [];
-      const read = await this.tools.read(piece, files, (done, all) => this.afterPage(id, done, all));
-      store.take(id, (now) => ({ ...now, ...read }));
+      const known = begun?.reading === reading ? begun.pages : [];
+      const read = await this.tools.read(piece, files, known, (pages, all) => this.afterPage(id, pages, all));
+      store.take(id, ({ begun: _, ...now }) => ({ ...now, ...read }));
     } catch (error) {
       if (error instanceof ApiError) {
-        if (passing(error)) throw error;
-        // Just deleted elsewhere, or the shelf is being restored: the next round looks again.
-        tried.add(id);
+        // Just deleted elsewhere, or the shelf is being restored: the next round looks again. Without a network it does
+        // so for every file that is missing, and what is here is read meanwhile.
+        for (const other of store.all)
+          if (other.id === id || (passing(error) && !store.hasFiles(other.id))) this.tried.add(other.id);
         return;
       }
       if (!(error instanceof Later))
         this.spoil(piece, error instanceof DiskError ? error.message : '这份谱没读出来，点它再试一次。');
     }
-    store.ends(id);
+    store.ends(this.countOf(id));
   }
 
-  private spoil({ id, title }: Piece, why: string): void {
-    this.spoiled.set(id, why);
-    this.trouble = `“${title}”没能放到这台设备上：${why}`;
+  private spoil(piece: Piece, why: string): void {
+    this.spoiled.set(piece.id, why);
+    // It opens as it was read before: nothing is missing, and there is nothing for the owner to do.
+    if (this.ready(piece)) return;
+    this.trouble = `“${piece.title}”没能放到这台设备上：${why}`;
     this.say('refused');
   }
 
-  private async afterPage(id: string, done: number, all: number): Promise<void> {
-    this.progress = { done, all };
+  /** What the ends in the middle of a page are counted by: a release that reads anew also tries anew. */
+  private countOf(id: string): string {
+    return `${id} ${String(this.tools.reading)}`;
+  }
+
+  /** A reading that is broken off goes on from here, and only an end in the middle of a page counts against it. */
+  private async afterPage(id: string, pages: Piece['pages'], all: number): Promise<void> {
+    this.progress = { done: pages.length, all };
+    this.store.ends(this.countOf(id));
+    this.store.take(id, (now) => ({ ...now, begun: { pages, reading: this.tools.reading } }));
     this.onChange();
     if (this.held)
       await new Promise<void>((resolve) => {
         this.goOn = resolve;
       });
-    const wanted = this.store.piece(this.wanted);
-    const first = wanted !== undefined && wanted.id !== id && wanted.gone === null && this.lacks(wanted);
-    if ((first && !this.spoiled.has(wanted.id)) || this.store.piece(id)?.gone !== null) throw new Later();
+    const first = this.wanted !== id && this.next()?.id === this.wanted;
+    if (first || this.store.piece(id)?.gone !== null) throw new Later();
+    this.store.begins(this.countOf(id));
   }
 }
