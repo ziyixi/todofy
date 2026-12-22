@@ -8,6 +8,7 @@ import {
   onCall,
   reply,
   serviceTest,
+  untilUtc,
   type RawReply,
   type RunningService,
   type ServiceTestContext,
@@ -96,7 +97,8 @@ serviceTest('goes on checking while the evidence bucket hangs', async (context) 
   fakeTaskInbox(context.mock);
   const service = await start(context, 0.05);
   await createWatch(service, 'news', uri);
-  await checked(service, 2000, 1);
+  // Past the daily backup, which would come between the two checks and wait for the bucket as well.
+  await checked(service, untilUtc('12:00'), 1);
   await checked(service, HOUR, 2);
 });
 
