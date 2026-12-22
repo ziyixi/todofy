@@ -15,12 +15,13 @@ from cloud_profile import (
     ProfileError,
     connection_vars,
     fail,
-    image_repositories,
+    image_repository,
     load_profile,
     load_resources,
     owner_machine_secrets,
     read_public,
     require,
+    vps_services,
     worker_secret_specs,
 )
 
@@ -289,10 +290,9 @@ def infrastructure_ids(text: str, resources: dict) -> str:
 def application_files(root: Path, profile: dict) -> dict[str, str]:
     """App-owned deployment modules and public release configuration."""
     outputs = {}
-    for app, image in image_repositories(profile).items():
-        path = root / app / "app.toml"
-        if path.is_file():
-            outputs[path.relative_to(root).as_posix()] = literal_field(path.read_text(), "image", image)
+    for app in vps_services(root):
+        text = (root / app / "app.toml").read_text()
+        outputs[f"{app}/app.toml"] = literal_field(text, "image", image_repository(profile, app))
     watch_path = root / "watch/worker/src"
     if watch_path.is_dir():
         outputs["watch/worker/src/deployment.ts"] = (

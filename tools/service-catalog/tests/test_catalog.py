@@ -1392,7 +1392,8 @@ class CiJobsTests(unittest.TestCase):
         self.assertIn("tasks", ci_jobs.standard_units(loaded))
 
     def test_the_registration_lists_name_each_app(self):
-        """The workspace, audit roots and tests' data list every app's directory; the rest of each file stays."""
+        """The workspace, audit roots and tests' data list every app's directory, and the Flux releases the VPS
+        services'; the rest of each file stays."""
         loaded = public()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1400,6 +1401,7 @@ class CiJobsTests(unittest.TestCase):
                 ("pnpm-workspace.yaml", "app-packages", "  #"),
                 ("BUILD.bazel", "app-roots", "#"),
                 ("tools/BUILD.bazel", "app-test-data", "#"),
+                ("tools/flux-release/BUILD.bazel", "released-services", "#"),
             ):
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).write_text(
@@ -1420,6 +1422,10 @@ class CiJobsTests(unittest.TestCase):
             '    "//platform:static_deployment_inputs",\n    "//recall:config",\n', outputs["tools/BUILD.bazel"]
         )
         self.assertTrue(outputs["tools/BUILD.bazel"].startswith("kept\n"))
+        self.assertIn(
+            '_RELEASED = [\n    "codex-gateway",\n    "kv-store",\n    "newsletter",\n    "platform",\n]\n',
+            outputs["tools/flux-release/BUILD.bazel"],
+        )
 
 
 if __name__ == "__main__":

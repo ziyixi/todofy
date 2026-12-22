@@ -21,6 +21,7 @@ USER = 10001
 REGISTRY = "oci://ghcr.io/{repository}-platform"
 HEADER = "# Generated from {app}/app.toml by tools/service-catalog/catalog.py; do not edit.\n"
 FIELDS = {"args", "before", "ports", "stop_seconds", "cpu", "memory", "tmp", "data", "env", "secrets", "writable_root"}
+FIELDS |= {"after"}  # read by vps_jobs.py: the releases that go first
 REQUIRED = {"ports", "stop_seconds", "cpu", "memory"}
 NAME = re.compile(r"[a-z][a-z0-9-]{0,62}")
 VARIABLE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
@@ -93,6 +94,7 @@ def deployment(manifest: dict, app: str) -> dict | None:
     _require(tmp is None or (isinstance(tmp, str) and SIZE.fullmatch(tmp) is not None), f"{where}.tmp")
     _require(type(raw.get("writable_root", False)) is bool, f"{where}.writable_root")
     return {
+        "after": _texts(raw.get("after", []), NAME, f"{where}.after"),
         "args": _texts(raw.get("args", []), ARGUMENT, f"{where}.args"),
         "before": _texts(raw.get("before", []), ARGUMENT, f"{where}.before"),
         "ports": ports,

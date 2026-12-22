@@ -541,12 +541,10 @@ class CompositeActions(unittest.TestCase):
 
     def test_image_publication_uses_the_checked_artifact_run(self):
         ci = workflow_data(ROOT / ".github/workflows/ci.yml")["jobs"]
-        for job_name, service in (
-            ("newsletter-image", "newsletter"),
-            ("platform-image", "platform"),
-            ("codex-gateway-image", "codex-gateway"),
-            ("kv-store-image", "kv-store"),
-        ):
+        services = sorted(path.parent.name for path in ROOT.glob("platform/k3s/*/release.properties"))
+        self.assertIn("newsletter", services)
+        for service in services:
+            job_name = f"{service}-image"
             job = ci[job_name]
             self.assertEqual(job["outputs"]["image"], "${{ steps.publish.outputs.image }}")
             publish = next(step for step in job["steps"] if step.get("id") == "publish")
@@ -557,12 +555,10 @@ class CompositeActions(unittest.TestCase):
                 publish["with"]["artifact-run-id"],
                 "${{ needs.changes.outputs.image_artifact_run_id || github.run_id }}",
             )
-            # The tested artifact of this service, published by the image tool's choice of the same name.
+            # The tested artifact of this service, published under the same name.
             block = expand_actions(jobs((ROOT / ".github/workflows/ci.yml").read_text())[job_name])
             self.assertIn(f"name: {service}-image-${{{{ github.sha }}}}", block)
             self.assertIn(f"IMAGE_SERVICE: {service}", block)
-        image = (ROOT / "tools/container-release/image.py").read_text()
-        self.assertIn('choices=("newsletter", "platform", "codex-gateway", "kv-store")', image)
 
     def test_worker_smokes_declare_the_built_ui_and_run_in_workerd_group(self):
         # The Worker's root package declares its smoke test through worker_package (tools/bazel/worker.bzl), itself or

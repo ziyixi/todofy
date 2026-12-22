@@ -9,15 +9,10 @@ from pathlib import Path
 from uuid import UUID
 
 from api import Api, ReleaseError
-from deployments import identity, record_success
+from deployments import VPS_UNITS, identity, record_success
 
-# The deployment each workload's release is recorded under.
-APPS = {
-    "codex-gateway": "codex-gateway",
-    "kv-store": "kv-store",
-    "newsletter": "newsletter",
-    "platform-runtime": "platform",
-}
+# The deployment each workload's release is recorded under: its app, but for the platform's.
+APPS = {"platform-runtime" if unit == "platform" else unit: unit for unit in VPS_UNITS}
 
 
 def receipt(path: Path) -> tuple[str, dict]:

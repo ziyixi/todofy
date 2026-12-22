@@ -223,12 +223,15 @@ memory = ["256Mi", "1Gi"]
 tmp = "64Mi"
 data = { NOTES_DATA_DIR = "/data/notes" }    # where the volume of [[platform.data]] is mounted
 env = { NOTES_MODE = "daily" }
+after = ["fleet"]                            # releases that go out first
 secrets = { NOTES_KEY = "notes-settings" }   # the Kubernetes Secret with it; "notes-settings?" where it may be missing
 ```
 
 `python3 tools/service-catalog/catalog.py` writes `platform/k3s/<app>/` and `platform/flux/releases/<app>.yaml` from it:
 the Deployment, its Service, a CronJob for each `[[jobs]]`, the address of each service in `[[dependencies]]`, the probes,
-and what Flux needs to take the release. A stale file fails `//.github/scripts:generated_config_test`. What every service
+and what Flux needs to take the release. It also writes the jobs that publish the image and release it
+([vps_jobs.py](../tools/service-catalog/vps_jobs.py)). No other file lists the VPS services: the release tools read which
+there are from each `app.toml` or from `platform/k3s/`. A stale file fails `//.github/scripts:generated_config_test`. What every service
 must have is not a field and cannot be left out: no root, no extra capabilities, no service account token, limits, and a
 read-only root file system unless `writable_root = true` says otherwise.
 

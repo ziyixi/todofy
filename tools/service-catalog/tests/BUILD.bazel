@@ -211,6 +211,27 @@ unittest_test(
     ],
 )
 
+unittest_test(
+    name = "test_vps_jobs",
+    srcs = ["test_vps_jobs.py"],
+    data = [
+        "//.github/workflows:ci.yml",
+        "//.github/workflows:deploy.yml",
+        "//config:profile_inputs",
+        "//tools:app_configs",
+    ],
+    env = {"BAZEL_COPY_WORKSPACE": "1"},
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_vps_jobs"],
+    deps = [
+        "//tools/service-catalog:catalog",
+        "@python_deps//pyyaml",
+    ],
+)
+
 test_suite(
     name = "check",
     tests = [
@@ -223,6 +244,7 @@ test_suite(
         ":test_rebuild_order",
         ":test_scheduled_jobs",
         ":test_service_check",
+        ":test_vps_jobs",
         ":test_vps_release",
     ],
 )

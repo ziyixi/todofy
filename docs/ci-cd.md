@@ -966,8 +966,11 @@ a placeholder) does not order. The plain Worker release jobs are generated from 
 ([ci_jobs.py](../tools/service-catalog/ci_jobs.py)) into `deploy.yml` (regions `controlled-deploys` and
 `controlled-outputs`), with the VPS releases no binding names (`ci_jobs.VPS_WAITS`). A new app's job appears when
 `catalog.py` runs. Home's job is generated too (`deploy.yml` region `home-deploy`): it waits for every unit it binds,
-each that releases in the run having to succeed first, and holds for a pending private release. The website and the
-VPS releases keep hand-written jobs (`ci_jobs.HAND_KEPT` says why for the website). The
+each that releases in the run having to succeed first, and holds for a pending private release. The website keeps a
+hand-written job (`ci_jobs.HAND_KEPT` says why). The VPS services' jobs come from their `app.toml`
+([vps_jobs.py](../tools/service-catalog/vps_jobs.py)): `<app>-image` in `ci.yml` publishes the tested image and
+`<app>-deploy` in `deploy.yml` releases it, after the releases `[deployment]` names in `after`; `vps_jobs.HAND_KEPT`
+says which deploy jobs are still hand-written, and why. The
 recipe's step that runs a unit's own release action is generated the same way (`worker-release.yml` regions
 `release-steps` and `release-url`), from the inputs that action declares; a unit without an action of its own gets the
 standard one, which `catalog.py` writes from the app's files

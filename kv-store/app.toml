@@ -36,6 +36,7 @@ attempts = 3
 # How it runs on the VPS (docs/service-kit.md "Releasing to the VPS"): its manifests and its Flux release are made from
 # this. `data` is where the volume of `[[platform.data]]` is mounted.
 [deployment]
+after = ["fleet"]
 args = ["serve"]
 before = ["restore"]
 ports = { http-public = 8080, http-internal = 8081 }

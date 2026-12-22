@@ -128,7 +128,9 @@ py_test(
 py_library(
     name = "metrics",
     srcs = ["metrics.py"],
+    data = ["//tools:app_configs"],
     imports = ["."],
+    deps = ["//tools/cloud-config:cloud_profile"],
 )
 
 # The workflow files are data so a job or step rename reselects the name contract; the planner is a dependency so

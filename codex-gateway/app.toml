@@ -36,6 +36,7 @@ guard = false
 # this. A stop waits for the open conversations (codex_gateway/__main__.py), then for one longest turn. Codex itself
 # writes outside its home, so the root file system stays writable.
 [deployment]
+after = ["fleet"]
 ports = { http = 8080 }
 stop_seconds = 2700
 cpu = ["100m", "2"]

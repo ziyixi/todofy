@@ -67,12 +67,10 @@ FOLD_MAX = 20  # green runs folded per record; the rest wait for the next one
 HOLD_HORIZON = timedelta(days=30)
 WHY_MAX = 200
 EXTENSION_SUFFIX = "-extension"
-# The deploy variables that let a VPS unit release (config/github-variables.toml); the workflow passes them by name.
+# The deploy variables that let a VPS unit release (config/github-variables.toml); the workflow passes them by name. The
+# KV store has one of its own for a rebuild: its volume comes first (docs/rebuild.md).
 VPS_SWITCHES = {
-    "newsletter": ("VPS_DEPLOY_ENABLED",),
-    "platform": ("VPS_DEPLOY_ENABLED",),
-    "codex-gateway": ("VPS_DEPLOY_ENABLED",),
-    "kv-store": ("VPS_DEPLOY_ENABLED", "KV_STORE_DEPLOY_ENABLED"),
+    unit: ("VPS_DEPLOY_ENABLED", *(("KV_STORE_DEPLOY_ENABLED",) if unit == "kv-store" else ())) for unit in VPS_UNITS
 }
 REGISTRY = "ghcr.io"
 # The manifest kinds a digest lookup accepts (an index or a single image, OCI or Docker).

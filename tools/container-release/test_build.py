@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -18,6 +19,24 @@ SHA = "a" * 40
 IMAGE_ID = "sha256:" + "c" * 64
 REPOSITORY = "ghcr.io/fixture/example-newsletter"
 PINNED = f"{REPOSITORY}@sha256:" + "e" * 64
+
+
+def tar(files):
+    """A tar archive's bytes."""
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w") as archive:
+        for name, content in files.items():
+            member = tarfile.TarInfo(name)
+            member.size = len(content)
+            archive.addfile(member, io.BytesIO(content))
+    return stream.getvalue()
+
+
+def image_archive(source):
+    """An image whose last layer holds what the service reads as its own commit."""
+    identity = json.dumps({"source_sha": source}).encode()
+    layers = {"base.tar": tar({}), "identity.tar": tar({"opt/newsletter/build-info.json": identity})}
+    return tar({"manifest.json": json.dumps([{"Layers": list(layers)}]).encode(), **layers})
 
 
 def docker_prints(*outputs):
@@ -42,15 +61,32 @@ class ImageBuildIdentityTests(unittest.TestCase):
             self.assertEqual(read.call_count, 1)
             run.assert_not_called()
 
-    def loaded(self, revision):
-        """Build commit a… while Docker loads an image of `revision`: the result or the error, and the commands run."""
+    def test_an_app_without_an_image_never_starts_tools(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "links").mkdir()
+            (root / "links/app.toml").write_text('target = "cloudflare"\n')
+            with (
+                patch.object(image_build, "ROOT", root),
+                patch.object(image_build.subprocess, "check_output") as run,
+            ):
+                for service in ("links", "unknown", "../links", ""):
+                    with self.subTest(service=service), self.assertRaisesRegex(ValueError, "A service"):
+                        image_build.build(service, SHA)
+                run.assert_not_called()
+
+    def loaded(self, revision, installed=SHA):
+        """Build commit a… while Docker loads an image of `revision` whose files name `installed`: the result or the
+        error, and the commands run."""
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
         (root / ".bazelversion").write_text("9.4.0\n")
         (root / "config").mkdir()
         (root / "config/cloud.toml").write_text('repository = "fixture/example"\n')
-        (root / "image.tar").write_bytes(b"archive-bytes")
+        (root / "newsletter").mkdir()
+        (root / "newsletter/app.toml").write_text('target = "vps"\n')
+        (root / "image.tar").write_bytes(image_archive(installed))
         image = {"id": IMAGE_ID, "revision": revision, "source": "https://github.com/fixture/example"}
         outputs = [SHA + "\n", "bazel 9.4.0\n", "image.tar\n", json.dumps(image)]
         with (
@@ -72,6 +108,11 @@ class ImageBuildIdentityTests(unittest.TestCase):
         tag = f"newsletter-ci:{SHA}"
         self.assertEqual(result, {"source_sha": SHA, "service": "newsletter", "image_id": IMAGE_ID, "tag": tag})
         self.assertEqual(commands[-1], ["docker", "tag", IMAGE_ID, tag])
+
+    def test_an_image_whose_files_name_another_commit_is_not_loaded(self):
+        result, commands = self.loaded(SHA, installed="b" * 40)
+        self.assertIn("installed identity does not match", result)
+        self.assertFalse([command for command in commands if command[:2] == ["docker", "load"]])
 
 
 class ImageReleaseTests(unittest.TestCase):
@@ -164,7 +205,9 @@ class ImageReleaseTests(unittest.TestCase):
                     patch.dict(os.environ, {}, clear=True),
                     self.assertRaisesRegex(ValueError, "Missing Actions output file"),
                 ):
-                    self.cli("publish", SHA, saved, "--github-output")
+                    self.cli("publish", SHA, saved, "--service", "platform", "--github-output")
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):  # no service named
+                    self.cli("publish", SHA, saved)
 
     def test_push_image_retries_transient_errors_with_exponential_backoff(self):
         target = "ghcr.io/fixture/example-platform:service-" + "a" * 40

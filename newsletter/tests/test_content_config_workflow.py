@@ -92,7 +92,7 @@ def api_fixture(
             return {
                 "jobs": [
                     {
-                        "name": "Newsletter image publish",
+                        "name": "newsletter image",
                         "conclusion": "skipped"
                         if int(path.split("/")[3]) in unpublished_ids
                         else "success",
@@ -1177,7 +1177,7 @@ def test_green_run_without_actual_image_publication_is_ineligible(
             return {
                 "jobs": [
                     {
-                        "name": "Newsletter image publish",
+                        "name": "newsletter image",
                         "conclusion": conclusion,
                     }
                 ]
@@ -1202,7 +1202,7 @@ def test_image_job_listing_is_paginated_and_requires_exact_job(release):
             return {
                 "jobs": [
                     {
-                        "name": "Newsletter image publish",
+                        "name": "newsletter image",
                         "conclusion": "success",
                     }
                 ]

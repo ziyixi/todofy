@@ -32,7 +32,7 @@ from cloud_profile import (  # noqa: E402
     ProfileError,
     connection_key,
     connection_vars,
-    image_repositories,
+    image_repository,
     load_profile,
     worker_secret_specs,
 )
@@ -710,12 +710,11 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
         profile = load_profile(root)
     except ProfileError as error:
         raise CatalogError(str(error)) from error
-    images = image_repositories(profile)
     manifests = sorted(root.glob("*/app.toml"))
     require(bool(manifests), "manifests")
     state = _Loading(root, profile, bootstrap)
     for manifest in manifests:
-        app, data = _manifest(manifest, images, bootstrap=bootstrap)
+        app, data = _manifest(manifest, profile, bootstrap=bootstrap)
         state.apps[app] = data
         state.platform[app] = platform_block(data, app)
         for raw in data.get("workers", []):
@@ -753,7 +752,7 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
     )
 
 
-def _manifest(manifest: Path, images: dict, *, bootstrap: bool) -> tuple[str, dict]:
+def _manifest(manifest: Path, profile: dict, *, bootstrap: bool) -> tuple[str, dict]:
     """One app.toml's own fields: its id is its directory, and its target decides its image or Workers."""
     require(not manifest.is_symlink() and not manifest.parent.is_symlink(), "manifest path")
     app = manifest.parent.name
@@ -768,9 +767,9 @@ def _manifest(manifest: Path, images: dict, *, bootstrap: bool) -> tuple[str, di
     if data["target"] == "vps":
         require(not data.get("workers") and not data.get("access"), f"{app}.vps resources")
         if bootstrap:
-            data = {**data, "image": images.get(app)}
+            data = {**data, "image": image_repository(profile, app)}
         else:
-            require(data.get("image") == images.get(app), f"{app}.image")
+            require(data.get("image") == image_repository(profile, app), f"{app}.image")
     else:
         require("image" not in data and bool(data.get("workers")), f"{app}.workers")
     require(isinstance(data["entries"], list) and bool(data["entries"]), f"{app}.entries")
@@ -1916,7 +1915,8 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     limits = replace_region(
         (catalog.root / limits_path).read_text(), "store-limits", store_limits_region(catalog), "  //"
     )
-    import ci_jobs  # here, not at the top: it imports this module
+    import ci_jobs  # here, not at the top: both import this module
+    import vps_jobs
 
     ci_path = ".github/workflows/ci.yml"
     ci = replace_region(
@@ -1925,6 +1925,8 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         ci_jobs.artifact_uploads_region(catalog),
         "      #",
     )
+    ci = replace_region(ci, "vps-image-outputs", vps_jobs.image_outputs_region(catalog), "      #")
+    ci = replace_region(ci, "vps-images", vps_jobs.images_region(catalog), "  #")
     deploy_path = ".github/workflows/deploy.yml"
     deploy = replace_region(
         (catalog.root / deploy_path).read_text(),
@@ -1934,6 +1936,8 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     )
     deploy = replace_region(deploy, "controlled-deploys", ci_jobs.controlled_jobs_region(catalog), "  #")
     deploy = replace_region(deploy, "home-deploy", ci_jobs.home_region(catalog), "  #")
+    deploy = replace_region(deploy, "vps-outputs", vps_jobs.outputs_region(catalog), "      #")
+    deploy = replace_region(deploy, "vps-deploys", vps_jobs.deploys_region(catalog), "  #")
     lane_path = ".github/workflows/private-deploy.yml"
     lane = replace_region(
         (catalog.root / lane_path).read_text(),
@@ -2004,11 +2008,12 @@ def generated_docs(catalog: Catalog) -> dict[str, str]:
 
 
 # The lists outside the apps' directories that name every app (docs/service-catalog.md "Generated outputs"): the pnpm
-# workspace's app packages, the audit roots and the catalog tests' data, each kept around its region by hand for the
-# members that are not apps. They are checked where the files are (a checkout, the audit staging of
-# //.github/scripts:generated_config_test), not in the catalog tests' runfiles, which hold no BUILD file and not every
-# package.json; test_dependency_workspaces and test_audit_sources still compare the whole lists with the tracked files.
-REGISTRATION_FILES = ("pnpm-workspace.yaml", "BUILD.bazel", "tools/BUILD.bazel")
+# workspace's app packages, the audit roots, the catalog tests' data and the services Flux releases, each kept around
+# its region by hand for the members that are not apps. They are checked where the files are (a checkout, the audit
+# staging of //.github/scripts:generated_config_test), not in the catalog tests' runfiles, which hold no BUILD file and
+# not every package.json; test_dependency_workspaces and test_audit_sources still compare the whole lists with the
+# tracked files.
+REGISTRATION_FILES = ("pnpm-workspace.yaml", "BUILD.bazel", "tools/BUILD.bazel", "tools/flux-release/BUILD.bazel")
 # An app's target in the catalog tests' data is its `config`, unless named here (the platform's holds no app.toml).
 TEST_DATA_TARGETS = {"platform": "static_deployment_inputs"}
 # Directories no package.json of an app's workspace is under.
@@ -2026,8 +2031,12 @@ def app_packages(catalog: Catalog) -> list[str]:
     return sorted(found)
 
 
+def on_vps(catalog: Catalog, app: str) -> bool:
+    return catalog.apps[app]["target"] == "vps"
+
+
 def registration_files(catalog: Catalog) -> dict[str, str]:
-    workspace, build, tools = REGISTRATION_FILES
+    workspace, build, tools, flux = REGISTRATION_FILES
     apps = sorted(catalog.apps)
     targets = [f"//{app}:{TEST_DATA_TARGETS.get(app, 'config')}" for app in apps]
     return {
@@ -2047,6 +2056,12 @@ def registration_files(catalog: Catalog) -> dict[str, str]:
             (catalog.root / tools).read_text(),
             "app-test-data",
             "APP_TEST_DATA = [\n" + "".join(f'    "{target}",\n' for target in targets) + "]",
+            "#",
+        ),
+        flux: replace_region(
+            (catalog.root / flux).read_text(),
+            "released-services",
+            "_RELEASED = [\n" + "".join(f'    "{app}",\n' for app in apps if on_vps(catalog, app)) + "]",
             "#",
         ),
     }

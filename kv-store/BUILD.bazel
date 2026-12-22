@@ -11,7 +11,7 @@ filegroup(
     name = "release",
     srcs = [
         ":kv-store",
-        "//.github/actions:build-kv-store/action.yml",
+        "//.github/actions:build-image/action.yml",
         "//.github/actions:publish-image/action.yml",
         "//tools/container-release:release_inputs",
         "//tools/flux-release:kv_store_deployment_inputs",

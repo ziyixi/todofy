@@ -63,7 +63,7 @@ LANE_JOB_READS = 6
 LANE_SOURCE = re.compile(r"Private lane source ([0-9a-f]{40})")
 LANE_SETTLED, LANE_DEFERRED, LANE_ADMIT = "Private lane settled", "Private lane deferred", "Admit the private release"
 LANE_FAILED = frozenset({"failure", "timed_out", "startup_failure"})
-# A CI release job: "<unit> deploy" or "<unit> deploy / <variant>", the unit in words ("KV store", "Model Router").
+# A release job: "<unit> deploy" or "<unit> deploy / <variant>", the unit by its ID or in words ("Dashboard").
 DEPLOY_JOB = re.compile(r"(?P<unit>[A-Za-z][A-Za-z -]*?) deploy(?: / .+)?")
 # Of a unit's jobs in one run (a reusable workflow's receipt-only and release variants), the one that says most.
 JOB_RANK = ("failure", "timed_out", "cancelled", "success", "skipped")

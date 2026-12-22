@@ -24,8 +24,8 @@ REPO = Path(__file__).absolute().parents[2]
 WORKFLOW = REPO / ".github" / "workflows" / "deploy-state.yml"
 DECLARED = REPO / "config" / "github-variables.toml"
 READ = re.compile(r"(?<![\w./-])vars\.([A-Za-z_]\w*)")
-# The VPS services Flux releases (tools/cloud-release/deployments.py VPS_UNITS).
-VPS_UNITS = ("codex-gateway", "kv-store", "newsletter", "platform")
+# The VPS services Flux releases, which tools/cloud-release/deployments.py reads from the same files.
+VPS_UNITS = tuple(sorted(path.parent.name for path in (REPO / "platform/k3s").glob("*/release.properties")))
 
 
 def declared() -> dict[str, dict]:
@@ -265,10 +265,7 @@ class DeployWorkflow(unittest.TestCase):
                 "read",
                 "observer-access",
                 "services-tunnel-secret",
-                "platform-deploy",
-                "newsletter-deploy",
-                "codex-gateway-deploy",
-                "kv-store-deploy",
+                *(f"{unit}-deploy" for unit in VPS_UNITS),
                 "website-deploy",
                 "private-deploy",
                 "failed-releases",

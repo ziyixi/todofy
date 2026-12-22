@@ -563,7 +563,9 @@ all in [`deploy.yml`](../.github/workflows/deploy.yml) (regions `controlled-depl
 [desired state](../tools/deploy-state/README.md#desired-state)); [`ci.yml`](../.github/workflows/ci.yml) only uploads
 each Worker's archive (region `worker-artifact-uploads`). Each release unit's job waits for the units it binds and the
 VPS releases of `ci_jobs.VPS_WAITS`, and Home's job (`deploy.yml` region `home-deploy`) waits for every unit it binds;
-the website's job, which `ci_jobs.HAND_KEPT` names, stays hand-written in `deploy.yml`. The reconcile's Worker
+the website's job, which `ci_jobs.HAND_KEPT` names, stays hand-written in `deploy.yml`. The VPS services' image and
+release jobs are generated the same way ([`vps_jobs.py`](../tools/service-catalog/vps_jobs.py); `ci.yml` regions
+`vps-image-outputs` and `vps-images`, `deploy.yml` regions `vps-outputs` and `vps-deploys`). The reconcile's Worker
 list (its comparison matrix and the `record_app` choices,
 [`personal-cloud-reconcile.yml`](../.github/workflows/personal-cloud-reconcile.yml) regions `reconcile-matrix` and
 `reconcile-record-options`) is every unit the shared release recipe publishes. That recipe's call of each unit's own
@@ -576,12 +578,13 @@ upper snake case, `cf-api-token` the deploy token, `required` the preflight's an
 literal inputs from the app's files (bundle-size check, D1, assets, `/` when a whole-host Access application gates it).
 Regenerating rewrites an action that starts with that line; remove the line to keep the action by hand.
 
-Three lists outside the apps' directories name every app, each around a region with its other members kept by hand:
+Four lists outside the apps' directories name the apps, each around a region with its other members kept by hand:
 the pnpm workspace's app packages ([`pnpm-workspace.yaml`](../pnpm-workspace.yaml) region `app-packages`: every
 directory under an app's own that holds a `package.json`), the repository audits' roots
-([`BUILD.bazel`](../BUILD.bazel) `APP_ROOTS`, region `app-roots`) and the catalog tests' data
+([`BUILD.bazel`](../BUILD.bazel) `APP_ROOTS`, region `app-roots`), the catalog tests' data
 ([`tools/BUILD.bazel`](../tools/BUILD.bazel) `APP_TEST_DATA`, region `app-test-data`: each app's `config`, or the
-target `catalog.TEST_DATA_TARGETS` names). They are checked where those files are, a checkout and the audit staging of
+target `catalog.TEST_DATA_TARGETS` names) and the VPS services Flux releases
+([`tools/flux-release/BUILD.bazel`](../tools/flux-release/BUILD.bazel), region `released-services`). They are checked where those files are, a checkout and the audit staging of
 `//.github/scripts:generated_config_test`; `test_dependency_workspaces` and `test_audit_sources` still compare the
 whole lists with the tracked files. After a new `package.json`, `pnpm install` writes its lock importer.
 

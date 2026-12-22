@@ -48,7 +48,7 @@ HAND_KEPT = {
 HOME = "dashboard"
 CANARY = "ui"
 WEBSITE = "website"
-# The VPS releases (deploy.yml's hand-written `<unit>-deploy` jobs) a Worker unit waits for, which no binding names:
+# The VPS releases (deploy.yml's `<unit>-deploy` jobs, vps_jobs.py) a Worker unit waits for, which no binding names:
 # Model Router calls the Codex gateway's new version, and Newsletter console reads its engine's.
 VPS_WAITS = {"model-router": ("codex-gateway",), "newsletter-console": ("newsletter",)}
 
