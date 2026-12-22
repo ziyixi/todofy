@@ -123,6 +123,12 @@ export function linkWidth(link: Pick<MapLink, 'last_day' | 'last_week'>, period:
   return value === null ? 2 : 2 + Math.log10(value + 1) * 2.6;
 }
 
+/** How busy a link is, 0 to 1, by the logarithm of a day's amount; 0 when nothing went along it or nothing counts it. */
+export function linkBusy(link: Pick<MapLink, 'last_day' | 'last_week'>, period: Period): number {
+  const value = period === 'day' ? link.last_day : link.last_week === null ? null : link.last_week / 7;
+  return value === null ? 0 : Math.min(1, Math.log10(value + 1) / 3.5);
+}
+
 /** What the month's cost comes to at the pace so far; null in its first two days, when the pace says little. */
 export function monthEnd(usd: number, readAt: string): number | null {
   const at = new Date(readAt);

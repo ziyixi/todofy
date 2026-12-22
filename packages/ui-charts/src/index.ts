@@ -16,6 +16,7 @@ export {
   type MatrixOptions,
   type MatrixRow,
 } from './grid.ts';
+export { systemMap, type MapOptions, type MapRoute, type MapStop } from './map.ts';
 export {
   board,
   chartBox,

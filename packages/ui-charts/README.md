@@ -23,6 +23,7 @@ drawing in `useMemo`: another value repaints. Zoom and focus survive a repaint.
 | `columns`  | amounts by day or hour, stacked by series, with a dashed limit    |
 | `timeline` | lines (from zero, or from their lowest) over lanes of runs on one time axis; reading line, zoom |
 | `flow`     | where an amount went, column to column (a Sankey diagram)         |
+| `systemMap` | the parts of a system, how each stands now, and what flows between them |
 | `matrix`   | one row per thing, one cell per day, by state                     |
 | `heat`     | weekday by hour, light to dark                                    |
 | `ring`     | parts of a total with its number in the middle and a row each     |
@@ -40,7 +41,9 @@ drawing in `useMemo`: another value repaints. Zoom and focus survive a repaint.
 - **Colour.** A series takes the slots of `SERIES_ORDER` (seven, checked for colour-blind readers in both schemes); an
   eighth part goes into 其他. Status colours (`ok`, `warn`, `danger`) never stand for a series, and a state also differs
   in shape and in words.
-- **Narrow pages.** Columns, grids and lines fit a phone; `flow` scrolls sideways under 540 px.
+- **Narrow pages.** Columns, grids and lines fit a phone; `flow` scrolls sideways under 540 px, `systemMap` under 720.
+- **Motion says something.** Only `systemMap` moves by itself: dots all travel at one speed, closer together where more
+  went along, and none on a line nothing counts, to a broken stop, or for a reader who asked for less motion.
 - Labels are measured by a rule of thumb (`textWidth`), so a chart needs no canvas and paints the same in a test. Without
   a layout engine it is 720 px wide.
 

@@ -271,97 +271,7 @@
   font-size: var(--text-s);
 }
 
-/* ---- 总览: the system map (components/SystemMap.ts) and its base row ------------------------------------------------ */
-
-.map-line {
-  fill: none;
-  stroke-opacity: 0.42;
-  transition: stroke-opacity var(--pc-motion-fast) ease-out;
-}
-
-.map-line[data-light='on'] {
-  stroke-opacity: 0.8;
-}
-
-.map-line[data-light='off'] {
-  stroke-opacity: 0.12;
-}
-
-.map-node,
-.map-base button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  box-sizing: border-box;
-  min-height: 0;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-m);
-  background: var(--surface);
-  color: var(--fg);
-  font: inherit;
-  text-align: start;
-}
-
-.map-node {
-  position: absolute;
-  height: 42px;
-}
-
-/* What comes from outside is not an app: its name stands on the ground, without a card. */
-.map-source {
-  justify-content: flex-end;
-  padding: 0 6px 0 0;
-  border-color: transparent;
-  background: none;
-  text-align: end;
-}
-
-button.map-node:hover {
-  border-color: var(--border-strong);
-  background: var(--surface-2);
-}
-
-button.map-source:hover {
-  border-color: transparent;
-  background: none;
-}
-
-.map-node:focus-visible {
-  outline: 2px solid var(--pc-focus);
-  outline-offset: 1px;
-}
-
-.map-words {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  line-height: 1.3;
-}
-
-.map-words > b,
-.map-words > small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.map-words > b {
-  font-size: var(--text-s);
-  font-weight: 600;
-}
-
-.map-words > small {
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.map-node > .pc-state,
-.map-base .pc-state {
-  margin: 0;
-}
+/* ---- 总览: the system map's base row ------------------------------------------------------------------------ */
 
 .map-base {
   display: grid;
@@ -375,17 +285,6 @@ button.map-source:hover {
 
 .map-base button {
   width: 100%;
-  height: 42px;
-}
-
-.map-base button:hover {
-  border-color: var(--border-strong);
-  background: var(--surface-2);
-}
-
-.map-base button:focus-visible {
-  outline: 2px solid var(--pc-focus);
-  outline-offset: 1px;
 }
 
 /* The four fullest allowances in 总览's small card. */

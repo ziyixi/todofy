@@ -418,9 +418,8 @@ for every word colour on the grounds it is written on and 3:1 for every status s
 button, tabs, list, notice, section and layout (two columns from 960 px, one on a phone in the same order), and the
 dialog and form field. 事项, 应用 and 备份 use only these. 总览, 用量 and 发布 are drawn with the shared charts
 ([`packages/ui-charts`](../../packages/ui-charts/README.md)): facts, steps, a board of panels and figures, each chart with
-a readout on hover and a window on click; the system map (`components/SystemMap.ts`) is Home's own, on the same frame.
-Their few rules and the older pages' (the strip, 流程, 用量's tables, 金丝雀) are in `styles/app.css`. External fonts,
-gradients and status-only colour meanings are avoided. Text is never scaled with a chart: a chart is laid out for its
+a readout on hover and a window on click. Their few rules and the older pages' (the strip, 流程, 用量's tables, 金丝雀)
+are in `styles/app.css`. External fonts, gradients and status-only colour meanings are avoided. Text is never scaled with a chart: a chart is laid out for its
 width, and its labels stay at the page's size. A key or code without a Chinese name is never shown inline, only under a
 folded 原始计数. `styles/layout.test.ts` pins these rules.
 
@@ -1325,9 +1324,10 @@ reads and rewrites that one row. The Alarm deletes days older than 90 days. `tes
 **总览** (`#/`, [`OverviewView.tsx`](../web/src/views/OverviewView.tsx)) is the whole system on one screen: the system map
 over the apps every other stands on, every app's last fourteen days, one cell a day, and four small cards, what the models
 cost this month and where the month will end, the Cloudflare allowances that lead, the releases of the last days and how
-old every backup is. It lists nothing to do. A click on a stop or a day opens one window: how much went through the stop by
-the hour or the day, how it stood, a picked day by the half hour, what was wrong with it, and the way to the app and its
-page here.
+old every backup is. Dots travel the map's lines, closer together where more went along in the period shown; a stop that
+is broken turns red, and its lines with it, and nothing moves on them. It lists nothing to do. A click on a stop or a day
+opens one window: how much went through the stop by the hour or the day, how it stood, a picked day by the half hour,
+what was wrong with it, and the way to the app and its page here.
 
 GetSystemOverview ([`system-overview.ts`](../worker/src/system-overview.ts)) answers it from what the ticks stored; it
 calls nothing and writes nothing.

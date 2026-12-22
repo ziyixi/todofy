@@ -23,6 +23,8 @@ _SOURCES = [
     ":flow.ts",
     ":grid.ts",
     ":index.ts",
+    ":map.ts",
+    ":map-dots.ts",
     ":marks.ts",
     ":page.ts",
     ":react.tsx",

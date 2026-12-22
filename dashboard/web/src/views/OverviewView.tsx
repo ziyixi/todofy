@@ -1,4 +1,4 @@
-import { columns, matrix, SERIES_ORDER, split, type State } from '@ziyixi/ui-charts';
+import { columns, matrix, SERIES_ORDER, split, systemMap, type MapStop as Stop, type State } from '@ziyixi/ui-charts';
 import { Board, Chart, Facts, Figure, Legend, Panel, StateMark } from '@ziyixi/ui-charts/react';
 import { Segmented } from '@ziyixi/ui-kit';
 import { useCallback, useMemo, useState } from 'react';
@@ -14,15 +14,16 @@ import {
 } from '../api/queries';
 import { EntryWindow, type Picked } from '../components/EntryWindow';
 import { EntryIcon } from '../components/status';
-import { systemMap, type MapNode } from '../components/SystemMap';
 import { Button, Notice } from '../components/ui';
 import { appBackup, homeBackup } from '../lib/backup';
+import { entryChip } from '../lib/entry-chip';
 import { formatPercent, formatRelative } from '../lib/format';
 import { LEVEL, QUOTA } from '../lib/labels';
 import {
   amount,
   dayCell,
   lastDays,
+  linkBusy,
   linkWidth,
   monthEnd,
   providerName,
@@ -68,37 +69,36 @@ interface MapPanelProps {
 function MapPanel({ reg, overview, home, at, onPick }: MapPanelProps) {
   const [period, setPeriod] = useState<Period>('day');
   const drawing = useMemo(() => {
-    const node = (stop: MapStop): MapNode => {
+    const node = (stop: MapStop): Stop => {
       const entry = entryOf(reg, stop.entry);
       const level = levelOf(home, stop.entry);
       const open = stop.entry !== null || stop.throughput !== null;
       return {
         id: stop.id,
-        title: stop.title,
+        name: stop.title,
         text: stopText(stop, period, at),
         column: stop.column,
         row: stop.row,
         ...(entry === undefined
           ? {}
-          : {
-              app: { icon: entry.icon, accent: entry.accent, state: LEVEL_STATE[level], word: LEVEL[level].word },
-            }),
+          : { state: LEVEL_STATE[level], word: LEVEL[level].word, picture: () => entryChip(entry) }),
         ...(open ? { pick: () => onPick({ title: stop.title, entry: stop.entry, stop, day: null }) } : {}),
       };
     };
     const unit = new Map(overview.stops.map((stop) => [stop.id, stop.throughput?.unit ?? '']));
     return systemMap({
       label: '整个系统：东西从哪来，经过哪些应用，变成什么',
-      nodes: overview.stops.map(node),
-      lines: overview.links.map((link) => {
+      stops: overview.stops.map(node),
+      routes: overview.links.map((link) => {
         const value = period === 'day' ? link.last_day : link.last_week;
         const word = unit.get(link.target) || unit.get(link.source) || '';
         return {
-          source: link.source,
-          target: link.target,
+          from: link.source,
+          to: link.target,
           via: link.via,
           width: linkWidth(link, period),
           text: value === null ? null : amount(value, word),
+          busy: linkBusy(link, period),
         };
       }),
     });
@@ -106,7 +106,7 @@ function MapPanel({ reg, overview, home, at, onPick }: MapPanelProps) {
   return (
     <Panel
       title="整个系统现在怎么转"
-      note="线越粗，经过的越多（取对数）；圆点是现在的状态"
+      note="线越粗、点越密，经过的越多（取对数）；断了的变红，点停下"
       span={8}
       aside={<Segmented<Period> label="时间范围" options={PERIODS} value={period} onChange={setPeriod} />}
     >
@@ -116,9 +116,14 @@ function MapPanel({ reg, overview, home, at, onPick }: MapPanelProps) {
           const entry = entryOf(reg, stop.entry);
           return (
             <li key={stop.id}>
-              <button type="button" onClick={() => onPick({ title: stop.title, entry: stop.entry, stop, day: null })}>
+              <button
+                type="button"
+                className="pc-map-stop"
+                data-state={LEVEL_STATE[levelOf(home, stop.entry)]}
+                onClick={() => onPick({ title: stop.title, entry: stop.entry, stop, day: null })}
+              >
                 {entry === undefined ? null : <EntryIcon icon={entry.icon} accent={entry.accent} small />}
-                <span className="map-words">
+                <span className="pc-map-words">
                   <b>{stop.title}</b> <small>{stopText(stop, period, at)}</small>
                 </span>
                 <StateMark state={LEVEL_STATE[levelOf(home, stop.entry)]} />

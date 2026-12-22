@@ -5,6 +5,7 @@ import {
   amount,
   dayCell,
   lastDays,
+  linkBusy,
   linkWidth,
   monthEnd,
   providerName,
@@ -97,6 +98,13 @@ describe('a stop’s words', () => {
     expect(wide(9)).toBeCloseTo(4.6);
     expect(wide(9_999)).toBeCloseTo(12.4);
     expect(linkWidth({ last_day: 5, last_week: null }, 'week')).toBe(2);
+  });
+
+  it('call a line busy by what a day brings, and still when nothing came or nothing counts it', () => {
+    const busy = (value: number | null) => linkBusy({ last_day: value, last_week: null }, 'day');
+    expect([busy(null), busy(0), busy(1_000_000)]).toEqual([0, 0, 1]);
+    expect(busy(9)).toBeCloseTo(1 / 3.5);
+    expect(linkBusy({ last_day: null, last_week: 63 }, 'week')).toBeCloseTo(1 / 3.5);
   });
 });
 
