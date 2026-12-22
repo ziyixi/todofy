@@ -1978,6 +1978,7 @@ test_suite(
         ":test_editor_provenance",
         ":test_email_design",
         ":test_email_templates",
+        ":test_figures",
         ":test_image_release",
         ":test_legacy_retirement",
         ":test_lifecycle",
