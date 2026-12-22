@@ -282,6 +282,8 @@ describe('Monthly spend limits and caller policies on the Router', () => {
     };
     const status = (await (await ops.fetch(origin)).json()) as Status;
     const roundUsd = (microusd: number) => Math.round(microusd / 10_000) / 100;
+    const used = (app: string, spent: number) =>
+      Math.floor((spent / callerBudget(testBudget, app, started).capMicrousd) * 100);
     expect(status.counters).toMatchObject({
       anthropic_estimated_month_usd: roundUsd(anthropic),
       openai_estimated_month_usd: roundUsd(openai),
@@ -295,7 +297,16 @@ describe('Monthly spend limits and caller policies on the Router', () => {
           metrics: { percent: Math.floor((anthropic / anthropicStop) * 100) },
         },
         { code: 'api_spend_limit', severity: 'warning', metrics: { openai_estimated_month_usd: roundUsd(openai) } },
-        { code: 'caller_spend_limit', severity: 'warning', metrics: { count: 3 } },
+        {
+          code: 'caller_spend_limit',
+          severity: 'warning',
+          metrics: {
+            count: 3,
+            caller_todofy: used('todofy', anthropic),
+            caller_private_jobs: used('private-jobs', jobsCap),
+            caller_console: used('console', consoleOpenAI),
+          },
+        },
         { code: 'provider_auth_failed', severity: 'critical', metrics: { anthropic_auth_failures: 3 } },
       ]),
     );
