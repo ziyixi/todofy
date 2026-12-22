@@ -45,6 +45,8 @@ worker_artifact(
     srcs = [
         ":config",
         "//money/worker:application_sources",
+        "//money/worker:backup_copy_types_link",
+        "//money/worker:backup_kit_types_link",
         "//money/worker:edge_auth_types_link",
         "//money/worker:ops_kit_types_link",
         "//money/worker:proto_types_link",
