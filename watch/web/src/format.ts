@@ -14,6 +14,7 @@ import {
 import { timestampMs, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
 import { ReadActivity_Method } from '@ziyixi/proto/watch/ui/v1/activity_pb';
 import { FailureReason, Watch_PauseReason, Watch_State, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import type { PreviewFetch } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 
 const FAILURES: Readonly<Record<number, string>> = {
   [FailureReason.HTTP_ERROR]: '网站返回错误',
@@ -25,7 +26,7 @@ const FAILURES: Readonly<Record<number, string>> = {
   [FailureReason.JS_QUOTA_EXHAUSTED]: '今日 JS 配额已用完',
   [FailureReason.ROBOTS_DISALLOWED]: 'robots.txt 不允许抓取',
   [FailureReason.RATE_LIMITED]: '网站要求放慢，稍后再试',
-  [FailureReason.TIMEOUT]: '超时（15 秒）',
+  [FailureReason.TIMEOUT]: '网页太慢，没等到它打开完',
   [FailureReason.NETWORK_ERROR]: '网络错误',
   [FailureReason.TOO_LARGE]: '页面超过 2 MB',
   [FailureReason.REDIRECT_REFUSED]: '跳转到了不允许的地址',
@@ -41,6 +42,13 @@ const FAILURES: Readonly<Record<number, string>> = {
 export function failureText(reason: FailureReason, httpStatus = 0): string {
   const text = FAILURES[reason] ?? '检查失败';
   return reason === FailureReason.HTTP_ERROR && httpStatus > 0 ? `${text}（HTTP ${String(httpStatus)}）` : text;
+}
+
+/** Why a page the owner opened has no answer: status 0 with RATE_LIMITED is a page not requested again yet. */
+export function openFailureText(reason: FailureReason, fetch: PreviewFetch | undefined): string {
+  if (reason === FailureReason.RATE_LIMITED && fetch?.httpStatus === 0)
+    return `要隔一会儿才能再打开这个网站，${when(fetch.nextFetchTime)} 以后可以`;
+  return failureText(reason, fetch?.httpStatus ?? 0);
 }
 
 export const SUPPRESSION: Readonly<Record<number, string>> = {

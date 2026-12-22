@@ -137,7 +137,7 @@ it('a step opens what is behind it: the pages that cannot be read, and from one 
   const [window] = dialogs();
   if (window === undefined) throw new Error('no window');
   expect(window.textContent).toContain('从 10/1 开始记录');
-  expect(window.textContent).toContain('超时（15 秒）');
+  expect(window.textContent).toContain('网页太慢，没等到它打开完');
   window.querySelector<HTMLButtonElement>('ul.pc-chart-rows button')?.click();
   expect(dialogs()).toHaveLength(1);
   expect(window.querySelector('h2')?.textContent).toBe('Watch rates');

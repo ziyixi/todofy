@@ -277,10 +277,11 @@ say for long, so a watch keeps what a reader would go by.
   anew 59 of 126 were found, 3 were read with a word more than before, and 64 were left to the owner.
 - **How it is read** (`block-read.ts`). The browser reads it first. When the page's own HTML shows the same text at its
   selector, plain requests read it from then on at the owner's interval; otherwise the browser does, every six hours at
-  most. A plain request cannot tell a redesign from a change, so the browser looks again before a change is confirmed,
-  within a day of any other difference, and every week. These looks take at most half of the day's browser time and
-  fall back to a plain read. A plain request that no longer reads the block hands it back to the browser a minute
-  later; a page that is gone, a challenge page or a rate limit is a failure as for any watch.
+  most (always so for a picture, and the page says so). A plain request cannot tell a redesign from a change, so the
+  browser looks again before a change is confirmed, within a day of any other difference, and every week. These looks
+  take at most half of the day's browser time and fall back to a plain read. A plain request that no longer reads the
+  block hands it back to the browser a minute later; a page that is gone, a challenge page or a rate limit is a failure
+  as for any watch.
 - **A redesign is small.** When the browser finds the block elsewhere with the text it had, the difference the plain
   request saw is suppressed (`FORMAT_ONLY`, "页面改版了，要盯的那一块没变").
 - **A date** (`extract/date.ts`) is the first calendar day of the text; without a year it is the nearest such day.
@@ -290,6 +291,9 @@ say for long, so a watch keeps what a reader would go by.
   another look a minute later. A picture that never comes out the same twice is `SELF_CHANGING`, and for a day every
   further difference is one more of the same. The compared pictures are the snapshots' reading evidence, so without it
   the check fails.
+- **How it is shown.** A text, number or date is written in the app's own type as it was last read; only a watched
+  picture shows a piece of the page. A new watch is named after the block's label, or after the page when the block has
+  none but its own first words, which are what may change.
 
 PreviewWatch runs stages 0 to 5 for given settings without storing anything but the etiquette rows and the fetch
 (below), and answers every stage: the fetch (status, type, charset and whether it came from a meta tag, redirects,

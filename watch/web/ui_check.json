@@ -286,6 +286,34 @@
         "block_found": true
       }
     },
+    "GET /api/v1/watches/flat/snapshots/s1": {
+      "status": 200,
+      "body": {
+        "name": "watches/flat/snapshots/s1",
+        "create_time": "2026-10-01T07:50:00Z",
+        "content_available": true,
+        "markdown": "3,750 元"
+      }
+    },
+    "GET /api/v1/watches/release/snapshots/s1": {
+      "status": 200,
+      "body": {
+        "name": "watches/release/snapshots/s1",
+        "create_time": "2026-10-01T07:50:00Z",
+        "content_available": true,
+        "markdown": "下载示例编辑器 4.2，2026 年 9 月 30 日发布"
+      }
+    },
+    "GET /api/v1/watches/board/snapshots/s1/image": {
+      "status": 200,
+      "body": {
+        "name": "watches/board/snapshots/s1/image",
+        "available": true,
+        "jpeg_base64": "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3D/KpKjuf+PaX/cP8qBPYLb/AI9ov9wfyqSo7b/j2i/3B/KpKAWxyvjhmCWSBjtJclc8Ejbg/qfzrkq9I1rThqenPbghZAQ0bHOAw/8ArZH4157c209pMYrmJ43HZh17ZHqOOtBw4iLUrkNdF4KZhqkyBjtMJJXPBIYYP6n86wIopJpBHDG8jnoqDJP4V3vhzSm0yybzsfaJiGfB+6B0X8OfzoFQi3O5r1S1G3luzbwozRx+ZvkdduRtGQMEH+LB6dqu0UHoHOpp99GpQwM4jFqiNvXLLFOzevUoQfzpdTsHe/uLgxrHGw3G5kZcR4T5SDkMMMB8pBHfOa6GigDmotPuJ7mC+ey3SXBWSXzCpCAseDyGBCYHGQ2MEYqPTdHu4TaCW3kRovJwVaILGFA3jOC3JDHjg7ucc11NFAHMXGhyvHcMtopmeO8YHcuTI0mYT164zg9s9q0NOs5oNWuZTbbI5N5MjMpLEtkYIOSMZ+8Mr0BIrXooA5qLRZ4LCyjgtlRxZhLpQwBkYNESpOecgSDPQZqzZaa41SK4ktBFbp5zRREqfJJ8rAwDjkq546ZrcooA5iz0OW3itiLRUljis+Qy5Dq5849eu3AJ7jjmltdOv1SdntChd7WQoGTDMkpZyOeeMcscmumopgFFFFIAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAqO5/49pf9w/yqSo7n/j2l/3D/KgT2C2/49ov9wfyqSo7b/j2i/3B/KpKAWwVHPBDcIEuIY5VByFdQwz681JRQMigtbe23fZ7eKLd97y0C5+uKloooDYKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACo7n/j2l/wBw/wAqkqO5/wCPaX/cP8qBPYjt54RbxgyxghBkFh6VJ9og/wCe0f8A30KKKCFJh9og/wCe0f8A30KPtEH/AD2j/wC+hRRQPmYfaIP+e0f/AH0KPtEH/PaP/voUUUBzMPtEH/PaP/voUfaIP+e0f/fQoooDmYfaIP8AntH/AN9Cj7RB/wA9o/8AvoUUUBzMPtEH/PaP/voUfaIP+e0f/fQoooDmYfaIP+e0f/fQo+0Qf89o/wDvoUUUBzMPtEH/AD2j/wC+hR9og/57R/8AfQoooDmYfaIP+e0f/fQo+0Qf89o/++hRRQHMw+0Qf89o/wDvoUfaIP8AntH/AN9CiigOZh9og/57R/8AfQo+0Qf89o/++hRRQHMw+0Qf89o/++hR9og/57R/99CiigOZh9og/wCe0f8A30KPtEH/AD2j/wC+hRRQHMw+0Qf89o/++hR9og/57R/99CiigOZh9og/57R/99Cj7RB/z2j/AO+hRRQHMw+0Qf8APaP/AL6FH2iD/ntH/wB9CiigOZh9og/57R/99Cj7RB/z2j/76FFFAczD7RB/z2j/AO+hR9og/wCe0f8A30KKKA5mH2iD/ntH/wB9Cj7RB/z2j/76FFFAczD7RB/z2j/76FH2iD/ntH/30KKKA5mH2iD/AJ7R/wDfQo+0Qf8APaP/AL6FFFAczD7RB/z2j/76FH2iD/ntH/30KKKA5mH2iD/ntH/30KPtEH/PaP8A76FFFAczD7RB/wA9o/8AvoUfaIP+e0f/AH0KKKA5mH2iD/ntH/30KPtEH/PaP/voUUUBzMPtEH/PaP8A76FH2iD/AJ7R/wDfQoooDmYfaIP+e0f/AH0KPtEH/PaP/voUUUBzMPtEH/PaP/voUfaIP+e0f/fQoooDmYfaIP8AntH/AN9Cj7RB/wA9o/8AvoUUUBzMPtEH/PaP/voUfaIP+e0f/fQoooDmYfaIP+e0f/fQo+0Qf89o/wDvoUUUBzMPtEH/AD2j/wC+hR9og/57R/8AfQoooDmYfaIP+e0f/fQo+0Qf89o/++hRRQHMw+0Qf89o/wDvoUfaIP8AntH/AN9CiigOZh9og/57R/8AfQqO4nhNvIBLGSUOAGHpRRQJyZ//2Q==",
+        "width": 560,
+        "height": 72
+      }
+    },
     "GET /api/v1/watches/flat/snapshots/s1/image": {
       "status": 200,
       "body": {
@@ -1819,6 +1847,88 @@
       "status": 200,
       "body": {
         "watches": [
+          {
+            "name": "watches/flat",
+            "display_name": "最低月租",
+            "uri": "https://flats.example.com/list",
+            "source": {
+              "block": {
+                "kind": "number",
+                "fingerprint": "{}",
+                "selector": "output",
+                "text": "3,900 元"
+              }
+            },
+            "trigger": {
+              "number": {
+                "direction": "down"
+              }
+            },
+            "check_interval_minutes": 60,
+            "notify_policy": "none",
+            "state": "active",
+            "health": {
+              "last_check_time": "2026-10-01T07:50:00Z",
+              "next_check_time": "2026-10-01T08:50:00Z"
+            },
+            "latest_snapshot": "watches/flat/snapshots/s1",
+            "create_time": "2026-09-01T08:00:00Z",
+            "update_time": "2026-09-01T08:00:00Z",
+            "etag": "etag-flat-1"
+          },
+          {
+            "name": "watches/release",
+            "display_name": "示例编辑器下载",
+            "uri": "https://downloads.example.com/editor",
+            "source": {
+              "block": {
+                "kind": "text",
+                "fingerprint": "{}",
+                "selector": "a",
+                "text": "下载示例编辑器 4.1"
+              }
+            },
+            "check_interval_minutes": 1440,
+            "notify_policy": "none",
+            "state": "active",
+            "health": {
+              "last_check_time": "2026-10-01T07:50:00Z",
+              "next_check_time": "2026-10-01T08:50:00Z"
+            },
+            "latest_snapshot": "watches/release/snapshots/s1",
+            "create_time": "2026-09-01T08:00:00Z",
+            "update_time": "2026-09-01T08:00:00Z",
+            "etag": "etag-release-1"
+          },
+          {
+            "name": "watches/board",
+            "display_name": "示例云状态",
+            "uri": "https://status.example.com/",
+            "source": {
+              "block": {
+                "kind": "picture",
+                "fingerprint": "{}",
+                "selector": "section",
+                "text": "All systems normal"
+              }
+            },
+            "trigger": {
+              "picture": {
+                "min_changed_percent": 5
+              }
+            },
+            "check_interval_minutes": 360,
+            "notify_policy": "none",
+            "state": "active",
+            "health": {
+              "last_check_time": "2026-10-01T07:50:00Z",
+              "next_check_time": "2026-10-01T08:50:00Z"
+            },
+            "latest_snapshot": "watches/board/snapshots/s1",
+            "create_time": "2026-09-01T08:00:00Z",
+            "update_time": "2026-09-01T08:00:00Z",
+            "etag": "etag-board-1"
+          },
           {
             "name": "watches/kettle",
             "display_name": "水壶价格",

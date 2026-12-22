@@ -1,10 +1,13 @@
+import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { FailureReason, Watch_PauseReason, Watch_State } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { PreviewFetchSchema } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import {
   changeText,
   failureText,
   healthGroup,
   hostOf,
+  openFailureText,
   relative,
   sharedUrl,
   values,
@@ -35,6 +38,12 @@ describe('format', () => {
   it('names failures as what failed, never as no change, and says what is wrong with a watch', () => {
     expect(failureText(FailureReason.HTTP_ERROR, 404)).toBe('网站返回错误（HTTP 404）');
     expect(failureText(FailureReason.JS_QUOTA_EXHAUSTED)).toBe('今日 JS 配额已用完');
+    const nextFetchTime = timestampFromMs(Date.parse('2026-10-01T14:15:00Z'));
+    const asked = (httpStatus: number) => create(PreviewFetchSchema, { httpStatus, nextFetchTime });
+    expect(openFailureText(FailureReason.RATE_LIMITED, asked(0))).toBe(
+      `要隔一会儿才能再打开这个网站，${when(nextFetchTime)} 以后可以`,
+    );
+    expect(openFailureText(FailureReason.RATE_LIMITED, asked(429))).toBe('网站要求放慢，稍后再试');
     expect(watchState({ state: Watch_State.PAUSED, pauseReason: Watch_PauseReason.BROKEN_TOO_LONG }).label).toBe(
       '失效太久，已暂停',
     );
