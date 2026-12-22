@@ -1,5 +1,8 @@
+import { render, screen } from '@testing-library/react';
+import { createElement } from 'react';
 import { afterEach, vi } from 'vitest';
 import { api, ApiError } from './api';
+import { Failure } from './components';
 import { generation, summary } from './test/fixtures';
 
 afterEach(() => {
@@ -56,6 +59,37 @@ test('an Access redirect or network failure has an actionable error and is never
   expect(outcome.message).toContain('无法连接 ModelRouter，或登录已过期');
   expect(outcome).toMatchObject({ reason: 'NETWORK_ERROR', status: 0 });
   expect(fetcher).toHaveBeenCalledOnce();
+});
+
+test('a refusal is told in the page’s words, and an expired login leads to loading the page again', async () => {
+  const refusal = (status: number, reason: string) =>
+    Response.json(
+      {
+        error: {
+          code: status,
+          message: 'Synthetic developer text.',
+          status: 'FAILED_PRECONDITION',
+          details: [
+            { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason, domain: 'modelrouter.inference.v1' },
+          ],
+        },
+      },
+      { status },
+    );
+  const told = async (status: number, reason: string) => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(refusal(status, reason)));
+    return (await api.getRequest('requests/synthetic').catch((failure: unknown) => failure)) as ApiError;
+  };
+  expect((await told(429, 'CALLER_SPEND_LIMIT')).message).toMatch(/^该调用方本月的预算已用完/);
+  expect((await told(400, 'INVALID_PARAMETER')).message).toBe('最大输出 token 要在 1 到 64000 之间。');
+  expect((await told(404, 'REQUEST_NOT_FOUND')).message).toMatch(/记录已经不在了/);
+  expect((await told(400, 'SYNTHETIC_REASON')).message).toBe('请求失败（SYNTHETIC_REASON）');
+  const expired = await told(401, 'OWNER_AUTH_REQUIRED');
+  expect(expired.message).toMatch(/登录已过期/);
+  render(createElement(Failure, { error: expired, retry: vi.fn() }));
+  expect(screen.getByRole('alert')).toHaveTextContent(/登录已过期/);
+  expect(screen.getByRole('button', { name: '刷新页面' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '重新读取' })).toBeNull();
 });
 
 test('the kept usage is asked for in the days of a time zone, the overview in UTC', async () => {
