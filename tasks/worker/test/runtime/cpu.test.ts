@@ -586,7 +586,7 @@ test(
                 name: 'warm-up',
                 modules: true,
                 script,
-                compatibilityDate: '2026-09-08',
+                compatibilityDate: '2026-12-16',
               },
             ],
           }),
