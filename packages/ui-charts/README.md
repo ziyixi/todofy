@@ -46,6 +46,12 @@ Requests, letters, deliveries, runs: whatever piles up is one page made of the s
 3. `Records` is one dense line for each: when, how it went, its name, what it was about, its kind, a small bar and up to
    four figures under each other, grouped by day. A line opens its `Detail`; one with its own page has an `href`.
 
+The counts per day come from a `:summarize` method beside the list (`proto/README.md`), under the list's own filter:
+`dayBins` turns its days into what `history` draws, `binTotals` adds up the chosen time, `hourBins` counts the hours of a
+short stretch from its records, and `dayGroups` puts a list into the groups of `Records`. In React, `DayHistory` is the
+panel with the first two and `DayRecords` a list of any length, the first rows and more when asked. The list itself takes the same
+time as a filter and comes in pages.
+
 One of many things (an app, a source) is chosen in a `Rail` beside its page (`.pc-railed`), not on a wall of tiles.
 
 ## Rules

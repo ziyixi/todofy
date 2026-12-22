@@ -1,6 +1,5 @@
 import { Navigate, type RouteObject } from 'react-router';
 import { Shell } from './components/Shell';
-import { AttentionPage } from './pages/AttentionPage';
 import { BudgetPage } from './pages/BudgetPage';
 import { DigestPage } from './pages/DigestPage';
 import { EventDetailPage } from './pages/EventDetailPage';
@@ -18,7 +17,8 @@ export const routes: RouteObject[] = [
     errorElement: <RouteError />,
     children: [
       { index: true, element: <Navigate to="/digest" replace /> },
-      { path: 'attention', element: <AttentionPage /> },
+      // 关注 is a choice of 事件; its old address leads there.
+      { path: 'attention', element: <Navigate to="/events?state=attention&range=all" replace /> },
       { path: 'events', element: <EventsPage /> },
       { path: 'events/:eventId', element: <EventDetailPage /> },
       { path: 'digest', element: <DigestPage /> },

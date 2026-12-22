@@ -197,6 +197,20 @@ message AttemptBucket {
   AttemptCounts counts = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
+// The deliveries made on one local day, by the state they are in now.
+message DeliveryDay {
+  // The day in the time zone asked for, YYYY-MM-DD.
+  string day = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // DELIVERED.
+  int32 delivered_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // PENDING, SENDING or RETRY_WAIT.
+  int32 waiting_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // FAILED.
+  int32 failed_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // CANCELLED.
+  int32 cancelled_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
 // How the delivery dashboard groups the attempts that ended: each result is one or two DeliveryAttempt.Outcome values.
 // An attempt still running (OUTCOME_UNSPECIFIED) or NOT_SENT has no result. AttemptCounts counts attempts by result,
 // and ListDeliveries' filter `attempt_result = <AttemptResult>` lists the deliveries with an attempt of one.

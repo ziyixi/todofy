@@ -446,6 +446,7 @@ export class TodofyCore extends DurableObject<Env> {
       version: row.version,
       crashes: row.crashes,
       subject: event !== null ? event.subject : cachedSubject,
+      brief: cached !== null ? optStr(cached['brief']) : null,
       from: event !== null && event.fromAddresses[0] !== undefined ? event.fromAddresses[0].address : null,
       summary: row.summary || cachedSummary || null,
       summary_model: row.summaryModel || cachedModel || null,

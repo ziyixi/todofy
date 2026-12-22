@@ -161,6 +161,20 @@ vitest_test(
 )
 
 vitest_test(
+    name = "field_filter_test",
+    config = "//proto:vitest_config",
+    data = [
+        "//proto/testdata:filter-cases.json_data",
+        "//proto/ts:field-filter",
+        "//proto/ts:filter",
+    ],
+    env = {},
+    project = "proto",
+    runner = vitest.vitest_test,
+    tests = [":field-filter.test.ts"],
+)
+
+vitest_test(
     name = "filter_test",
     config = "//proto:vitest_config",
     data = [
@@ -422,6 +436,16 @@ vitest_test(
 )
 
 vitest_test(
+    name = "time_zone_test",
+    config = "//proto:vitest_config",
+    data = ["//proto/ts:time-zone"],
+    env = {},
+    project = "proto",
+    runner = vitest.vitest_test,
+    tests = [":time-zone.test.ts"],
+)
+
+vitest_test(
     name = "platform_ops_test",
     config = "//proto:vitest_config",
     data = [
@@ -561,6 +585,7 @@ test_suite(
         ":cross_language_test",
         ":doubles_and_maps_test",
         ":ensure_test",
+        ":field_filter_test",
         ":field_mask_test",
         ":filter_test",
         ":http_cases_test",
@@ -576,6 +601,7 @@ test_suite(
         ":read_capped_test",
         ":recall_archive_test",
         ":rpc_status_test",
+        ":time_zone_test",
         ":wire_enum_test",
         ":wire_profile_cases_test",
         ":wire_rules_test",

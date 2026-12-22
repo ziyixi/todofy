@@ -111,7 +111,6 @@ export default function DeliveryPage() {
         <span>事件 / {id.slice(0, 8)}</span>
       </div>
       <PageHead
-        eyebrow="WEBHOOK · 事件详情"
         title="投递详情"
         description="同一事件重试始终使用相同的请求内容与事件 ID。"
         action={

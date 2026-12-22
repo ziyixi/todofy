@@ -56,6 +56,7 @@ import "google/api/field_behavior.proto";
 import "google/api/field_info.proto";
 import "google/api/resource.proto";
 import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
 import "modelrouter/inference/v1/inference.proto";
 import "todofy/report/v1/report.proto";
 import "todofy/ui/v1/history.proto";
@@ -92,6 +93,12 @@ service TodofyUiService {
   rpc ListMailEvents(ListMailEventsRequest) returns (ListMailEventsResponse) {
     option (google.api.http) = {get: "/api/v1/mailEvents"};
     option (google.api.method_signature) = "";
+  }
+
+  // How many events each local day received, by state (AIP-136): the chart over ListMailEvents, where the owner picks the
+  // days to look at.
+  rpc SummarizeMailEvents(SummarizeMailEventsRequest) returns (SummarizeMailEventsResponse) {
+    option (google.api.http) = {get: "/api/v1/mailEvents:summarize"};
   }
 
   // One event with its content preview, allowed actions and timeline. Replaces GET /api/v1/events/{event_id}.
@@ -257,11 +264,16 @@ message ListMailEventsRequest {
   int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
   // The previous page's `next_page_token`, with the same filter (others are INVALID_ARGUMENT).
   string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
-  // AIP-160, one restriction, which also picks the order (each is one of the ledger's indexed lists):
-  // `state = TODO_UNKNOWN` (a MailEvent.State name without its prefix, upper case) lists the events in that state,
-  // newest first; `attention = true` lists the events that need the owner (MailEvent.attention), oldest first, as
-  // the owner works through them. Spaces around `=` are optional. Empty lists every event, newest first. Anything
-  // else is INVALID_ARGUMENT. Canary events are never listed.
+  // AIP-160, a conjunction (whitespace or AND) of these restrictions, each at most once (anything else, a literal, OR,
+  // NOT, functions or parentheses is INVALID_ARGUMENT; at most 200 characters):
+  //
+  // - `state = COMPLETE` (a MailEvent.State name without its prefix, upper case) lists the events in that state, newest
+  //   first;
+  // - `attention = true` lists the events that need the owner (MailEvent.attention), oldest first, as the owner works
+  //   through them; not together with `state`;
+  // - `receive_time >= "<RFC 3339>"` and `receive_time < "<RFC 3339>"`, a quoted time with its zone (`Z` or an offset).
+  //
+  // Without `attention` the list is newest first. Canary events are never listed.
   string filter = 3 [(google.api.field_behavior) = OPTIONAL];
   // BASIC, the default (UNSPECIFIED). FULL is INVALID_ARGUMENT here: it would cost one detail read per event of the
   // page, beyond Workers Free's queries per request; GetMailEvent answers one event in full.
@@ -274,6 +286,21 @@ message ListMailEventsResponse {
   repeated MailEvent mail_events = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The next page's token; empty on the last page.
   string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of SummarizeMailEvents.
+message SummarizeMailEventsRequest {
+  // The IANA time zone of the days (`America/Los_Angeles`); empty means `UTC`. At most 64 characters of letters, digits
+  // and `_+-/`, a zone this Worker's Intl knows (INVALID_ARGUMENT otherwise).
+  string time_zone = 1 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of SummarizeMailEvents.
+message SummarizeMailEventsResponse {
+  // Where the days start: when the oldest event kept was received; at most 1000 days ago. Absent while there is none.
+  google.protobuf.Timestamp start_time = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The days that received an event, oldest first; a day that is not here received none.
+  repeated MailEventDay days = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of GetMailEvent.
