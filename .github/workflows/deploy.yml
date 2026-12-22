@@ -730,10 +730,11 @@ jobs:
 
   api-deploy:
     name: api deploy
-    needs: [record, todofy-deploy, links-deploy, watch-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, model-router-deploy, storage-deploy, ui-deploy, money-deploy]
+    needs: [record, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, model-router-deploy, storage-deploy, ui-deploy, money-deploy, books-deploy, piano-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
+      && (needs.mail-hero-deploy.result == 'success' || needs.record.outputs.mail_hero_deploy == 'false' || contains(needs.record.outputs.unreleased, '|mail-hero|'))
       && (needs.todofy-deploy.result == 'success' || needs.record.outputs.todofy_deploy == 'false' || contains(needs.record.outputs.unreleased, '|todofy|'))
       && (needs.links-deploy.result == 'success' || needs.record.outputs.links_deploy == 'false' || contains(needs.record.outputs.unreleased, '|links|'))
       && (needs.watch-deploy.result == 'success' || needs.record.outputs.watch_deploy == 'false' || contains(needs.record.outputs.unreleased, '|watch|'))
@@ -745,6 +746,8 @@ jobs:
       && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
       && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy == 'false' || contains(needs.record.outputs.unreleased, '|money|'))
+      && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|'))
+      && (needs.piano-deploy.result == 'success' || needs.record.outputs.piano_deploy == 'false' || contains(needs.record.outputs.unreleased, '|piano|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.api_deploy == 'true' }}
     permissions:

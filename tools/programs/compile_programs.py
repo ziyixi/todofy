@@ -43,15 +43,19 @@ from methods import (
 PLUGIN = "app.toml [plugins.programs]"
 PLUGIN_KEYS = CALLED_KEYS | {"personal"}
 EMPTY = ".google.protobuf.Empty"
+# Stands for the bytes of a file, as the body of a request or as the answer.
+FILE = ".common.file.v1.File"
 # A service a page's source imports.
 SERVICE_IMPORT = re.compile(r"import\s+(?!type\b)\{([^}]*)\}\s*from\s*'@ziyixi/proto/([a-z0-9_/]+)/\w+_pb'")
 SERVICE_NAME = re.compile(r"(?<![\w.])(?<!type )(\w+Service)\b")
 # An address of the app itself that a page's source asks for: one it hands to a request, and one that no route of a page
-# has (`href="/watches/x"` is a page, `/files/x` never is). A comment's `/api/v1/*` is no address.
+# has (`href="/watches/x"` is a page, `/files/x` never is).
 OWN_ADDRESS = re.compile(
     r"\b(?:fetch|assign|open|EventSource|WebSocket|sendBeacon)\(\s*(?P<q>['\"`])(?P<sent>/[^'\"`]*)(?P=q)"
-    r"|['\"`](?P<file>/(?:(?:_/)?api|attachments|download|files|originals|raw|upload)/[^'\"`*]*)['\"`]"
+    r"|['\"`](?P<file>/(?:(?:_/)?api|attachments|download|files|originals|raw|upload)/[^'\"`]*)['\"`]"
 )
+# A line of a comment, which names addresses in its own quotes.
+COMMENT = re.compile(r"^\s*(?:/?\*|//).*$", re.MULTILINE)
 EXPRESSION = re.compile(r"\$\{[^}]*\}")
 
 
@@ -70,7 +74,10 @@ class Definitions(gen_schema.Package):
         if key not in self.written:
             self.written[key] = {}  # A message that contains itself refers to its own name.
             comment = self.comments.get(name)
-            self.written[key] = {**({"description": comment} if comment else {}), **self.message(file, element)}
+            # The bytes of a file are the body beside the message (`takes_file`), never a field in JSON.
+            fields = [field for field in element.get("field", []) if field.get("typeName") != FILE]
+            message = self.message(file, {**element, "field": fields})
+            self.written[key] = {**({"description": comment} if comment else {}), **message}
         return {"$ref": f"#/$defs/{key}"}
 
     def described(self, message: str, field: dict[str, Any], schema: dict[str, Any]) -> dict[str, Any]:
@@ -90,6 +97,14 @@ def comments_of(file: dict[str, Any], service: int) -> dict[int, str]:
     }
 
 
+def takes_file(method: dict[str, Any], request: dict[str, Any], body: str, where: str) -> bool:
+    """Whether the request's body is a file. A file cannot be anywhere else in a request."""
+    files = [field["name"] for field in request.get("field", []) if field.get("typeName") == FILE]
+    if files and files != [body]:
+        raise MethodsError(f"{where}: the file of {method['name']} has to be its body")
+    return bool(files)
+
+
 def compiled_package(image: dict[str, Any], named: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """A package's methods, or those of them named after a `=`, and the schemas of what they take and answer."""
     package, _, listed = named.partition("=")
@@ -105,8 +120,8 @@ def compiled_package(image: dict[str, Any], named: str) -> tuple[list[dict[str, 
             request = definitions.types[request_name][1]
             binding = binding_of(method, request, full)
             effect = effect_of(method, binding["verb"], full)
-            empty = method["outputType"] == EMPTY
-            response = {} if empty else definitions.ref(definitions.names[method["outputType"]])
+            alone = method["outputType"] in (EMPTY, FILE)
+            response = {} if alone else definitions.ref(definitions.names[method["outputType"]])
             methods.append(
                 {
                     "method": f"{full}.{method['name']}",
@@ -117,6 +132,8 @@ def compiled_package(image: dict[str, Any], named: str) -> tuple[list[dict[str, 
                     **binding,
                     "request": definitions.ref(request_name)["$ref"].removeprefix("#/$defs/"),
                     "response": response.get("$ref", "").removeprefix("#/$defs/"),
+                    "takes_file": takes_file(method, request, binding["body"], full),
+                    "answers_file": method["outputType"] == FILE,
                 }
             )
     if not methods:
@@ -130,9 +147,10 @@ def compiled_package(image: dict[str, Any], named: str) -> tuple[list[dict[str, 
 def display_name(manifest: dict[str, Any]) -> str:
     """The app's name as Home shows it."""
     names = {entry["id"]: entry["name"] for entry in manifest.get("entries", [])}
-    if manifest["id"] not in names:
+    # The entry of the app's own name, or its only one (Home's is `home`).
+    if manifest["id"] not in names and len(names) != 1:
         raise MethodsError(f"app.toml: no [[entries]] named {manifest['id']}")
-    return names[manifest["id"]]
+    return names.get(manifest["id"], next(iter(names.values())))
 
 
 def compiled_table(manifest: dict[str, Any], packages: list[str], image: dict[str, Any]) -> dict[str, Any]:
@@ -184,9 +202,10 @@ def page_problems(table: dict[str, Any], sources: dict[str, str]) -> list[str]:
                 for service in SERVICE_NAME.findall(imported)
                 if f"{package}.{service}" not in known
             ]
-        for match in OWN_ADDRESS.finditer(source):
+        for match in OWN_ADDRESS.finditer(COMMENT.sub("", source)):
             sent = EXPRESSION.sub("x", match["sent"] or match["file"]).partition("?")[0]
-            if not any(address.fullmatch(sent) for address in addresses):
+            # `sendParts` adds the number of the part to the address it is given.
+            if not any(address.fullmatch(whole) for address in addresses for whole in (sent, f"{sent}/0")):
                 problems.append(f"{name}: sends a request to {sent}, which is no method of the app's protos")
     return problems
 

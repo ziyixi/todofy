@@ -39,8 +39,9 @@ screen, and when a later release finds the bars better.
 ## The API
 
 `piano.ui.v1`, for the owner behind Access; the comments in `proto/piano/ui/v1/` say what each call does and refuses.
-Files are no messages: the two paths above carry them, with the same login, Origin and CSRF checks
-(`packages/worker-kit/src/file-parts.ts`). A download has a strong `etag`, the SHA-256 over its parts' digests, and is not
+Files are no messages: the two paths above carry them (`piano_files_service.proto`), with the same login, Origin and CSRF
+checks (`packages/worker-kit/src/file-parts.ts`). The entry programs call reaches both over the entrypoint `PianoApi`
+([`programs/BUILD.bazel`](../programs/BUILD.bazel)), whose binding is the credential. A download has a strong `etag`, the SHA-256 over its parts' digests, and is not
 kept by the browser, because the page keeps it in its own storage.
 
 Everything else on the host is a file of the page, behind the login too. A path that names a file which is not there is

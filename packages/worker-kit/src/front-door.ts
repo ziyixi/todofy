@@ -77,6 +77,8 @@ export interface RouteContext<E> {
   readonly fail: (error: RpcError) => Routed;
   /** 405 METHOD_NOT_ALLOWED with the Allow header. */
   readonly methodNotAllowed: (allow: string) => Routed;
+  /** The request came over a binding, which is its credential (entrypoint.ts): there is no page it could be forged on. */
+  readonly bound?: true;
 }
 
 /** An owner path's context: the login passed. */

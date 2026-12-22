@@ -15,6 +15,11 @@
       "crons": [],
       "bindings": [
         {
+          "name": "ACCESS_AUDIENCE",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
           "name": "ACCESS_ISSUER",
           "type": "plain_text",
           "source": "config"
@@ -56,6 +61,16 @@
           "source": "deploy"
         },
         {
+          "name": "PROGRAMS_BOOKS",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "PROGRAMS_DASHBOARD",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "PROGRAMS_FLEET",
           "type": "service",
           "source": "config"
@@ -71,12 +86,22 @@
           "source": "config"
         },
         {
+          "name": "PROGRAMS_MAIL_HERO",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "PROGRAMS_MODEL_ROUTER",
           "type": "service",
           "source": "config"
         },
         {
           "name": "PROGRAMS_MONEY",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "PROGRAMS_PIANO",
           "type": "service",
           "source": "config"
         },

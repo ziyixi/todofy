@@ -4,7 +4,7 @@
  * holds the file in pieces it can take. The Worker moves the bytes between a request and the bucket; whether it may, the
  * app's object says in a call of its own (`PartAnswers`), so that no file passes through the object.
  *
- * - `putPart`: a part from the owner's page, checked, into the bucket;
+ * - `putPart`: a part from the owner's page, or from a program over a binding, checked, into the bucket;
  * - `pouredParts`: the parts one right after the other, as the body of one answer;
  * - `partKey`, `partCount` and `partBytes`: where a part is, how many there are and how long one is;
  * - `deleteUnder`: a step of deleting what lies under a prefix.
@@ -83,7 +83,7 @@ export async function putPart<E extends OwnerServiceEnv, Reason extends string>(
   { bucket, key, error, expect, keep }: PutPartOptions<Reason>,
 ): Promise<Routed> {
   const { request, fail } = context;
-  if (!(await fromOwnerPage(context))) return fail(error('CSRF_FAILED'));
+  if (context.bound !== true && !(await fromOwnerPage(context))) return fail(error('CSRF_FAILED'));
   const sha256 = request.headers.get(PART_SHA256_HEADER) ?? '';
   if (!SHA256.test(sha256)) return fail(error('BAD_REQUEST', `${PART_SHA256_HEADER} is not a SHA-256`));
   const expected = await expect();

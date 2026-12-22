@@ -36,7 +36,7 @@ every method its page calls can then be called by a program the owner gave a key
 5. `python3 tools/service-catalog/catalog.py`, which writes the entry's binding into `api/wrangler.toml`, then
    `python3 .github/scripts/drift_desired.py`, which tells Home to expect it.
 6. In the app's fault tests, the plugin's ready one: `programsFaults('WatchApi', WatchUiService, { read, change })` of
-   `@ziyixi/service-test/programs`.
+   `@ziyixi/service-test/programs`, and `programFilesFaults` for an app with files.
 
 It is open once the app and `api` are released, to nobody: the owner gives a program an app, or one method, on the page of
 程序入口. To close it again, remove the directory and the app's own lines, and run the two once more.
@@ -47,7 +47,7 @@ It is open once the app and `api` are released, to nobody: the owner gives a pro
 | --- | --- |
 | A method that changes something and has no effect | A key is given by what a method does |
 | A page that imports a service `programs_api` does not name | Whatever a person can do on the page a program can do too |
-| A page that asks one of its own addresses that is no method of a proto | The same. An upload or a download that is not a method has no way here yet; the app cannot join before it has one |
+| A page that asks one of its own addresses that is no method of a proto | The same. An upload or a download is a method too: a service of its own with [`common.file.v1.File`](../../proto/common/file/v1/file.proto) in the file's place, and the function that answers the page's request given to `apiEntrypoint` as `owner` ([Books](../../books/worker/src/index.ts)) |
 | A changing method when `access = "read"` | The entrypoint would refuse it after the owner gave it |
 
 ## How it runs

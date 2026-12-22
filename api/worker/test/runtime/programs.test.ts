@@ -124,6 +124,37 @@ describe('a call', () => {
       expect(await pause('number-3', { request_id: 'mine' })).toEqual({ request_id: 'mine' });
     }));
 
+  it('sends a file as it is, once for its number, when it says what the file is', () =>
+    withEntry(async (entry) => {
+      const { key } = await entry.program({ changeApps: ['piano'] });
+      const [sha256, other] = ['a'.repeat(64), 'b'.repeat(64)];
+      const send = (number: string, name?: string, content = 'the bytes') =>
+        entry.send(key, '/call/piano/upload/an-invented-piece/0', number, content, name);
+      expect(await reason(await send('number-1'))).toEqual([400, 'FILE_NOT_DESCRIBED']);
+      expect(await reason(await send('number-1', sha256, ''))).toEqual([400, 'FILE_NOT_DESCRIBED']);
+      expect(await entry.announce(key, '/call/piano/upload/an-invented-piece/0', sha256, 33 * 1024 * 1024)).toBe(413);
+      const first = await asked(await send('number-1', sha256));
+      expect(first).toMatchObject({ verb: 'PUT', path: '/upload/an-invented-piece/0', body: 'the bytes' });
+      expect(first.headers).toMatchObject({ 'x-part-sha256': sha256, 'content-length': '9' });
+      expect((await asked(await send('number-1', sha256))).calls).toBe(first.calls);
+      expect(await reason(await send('number-1', other))).toEqual([400, 'IDEMPOTENCY_KEY_REUSED']);
+    }));
+
+  it('gets a file as it is, under its own name and type', () =>
+    withEntry(async (entry) => {
+      const { key } = await entry.program({ readApps: ['piano'] });
+      const answer = await entry.call(key, '/call/piano/files/an-invented-piece');
+      expect([answer.headers.get('content-type'), answer.headers.get('content-disposition')]).toEqual([
+        'application/pdf',
+        'attachment; filename="a.pdf"',
+      ]);
+      expect(await answer.text()).toBe('an invented file');
+      expect(await reason(await entry.send(key, '/call/piano/upload/a/0', 'number-1', 'x', 'a'.repeat(64)))).toEqual([
+        403,
+        'NOT_GRANTED',
+      ]);
+    }));
+
   it('hears what the app refused, and repeats under its number what the app never did', () =>
     withEntry(async (entry) => {
       const { key } = await entry.program({ changeApps: ['watch'] });

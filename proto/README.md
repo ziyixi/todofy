@@ -375,6 +375,7 @@ mocks of their tests. Use these before writing another.
 | Settings pushed apart from a release: the version in use, and why the last one was refused | `common.settings.v1` |
 | Files of an application | `storage.objects.v1` |
 | What a method does, for whoever may call it | the option `common.effect.v1.effect` ([below](#what-a-method-does)) |
+| A method that takes or answers a file as it is, not a message | `common.file.v1.File` in the file's place |
 | The methods programs can call, as the build compiles them | `api.catalog.v1` |
 | Trace context and spans | OpenTelemetry's own OTLP and the W3C `traceparent` header, not a package here ([tracing](../packages/tracing/README.md)); what was traced: `traces.query.v1` |
 

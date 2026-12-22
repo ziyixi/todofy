@@ -27,6 +27,7 @@ proto_image(
     out = "test.image.json",
     protos = [
         "//proto/api/ui/v1:proto",
+        "//proto/books/ui/v1:proto",
         "//proto/common/backup/v1:proto",
         "//proto/watch/ui/v1:proto",
     ],

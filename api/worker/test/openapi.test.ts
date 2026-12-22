@@ -32,7 +32,9 @@ describe.each(CATALOG.apps.map((app) => [app.app, app] as const))('the document 
     for (const { path, operation } of operations) {
       const inPath = [...path.matchAll(/\{(\w+)\}/g)].map(([, name]) => name);
       expect(names(operation, 'path')).toEqual(inPath);
-      expect(names(operation, 'header')).toEqual(operation['x-effect'] === 'read' ? [] : ['Idempotency-Key']);
+      expect(names(operation, 'header').slice(0, 1)).toEqual(
+        operation['x-effect'] === 'read' ? [] : ['Idempotency-Key'],
+      );
       expect(names(operation, 'query')).not.toContain('request_id');
     }
   });
@@ -55,6 +57,15 @@ it('says what a call sends: in the address, as a query, as a body', () => {
   const pause = watch.paths['/api/v1/watches/{watches_id}:pause']?.post as Operation;
   expect(pause.requestBody?.content['application/json'].schema).not.toHaveProperty('properties.request_id');
   expect(pause.requestBody?.content['application/json'].schema).not.toHaveProperty('properties.name');
+});
+
+it('says that a file is sent and answered as it is', () => {
+  const { paths } = documentOf(appNamed('piano') as App);
+  const send = paths['/upload/{piece}/{part}']?.put as Operation;
+  expect(names(send, 'header')).toEqual(['Idempotency-Key', 'x-part-sha256']);
+  expect(names(send, 'query')).toEqual([]);
+  expect(Object.keys(send.requestBody?.content ?? {})).toEqual(['application/octet-stream']);
+  expect(paths['/files/{piece}']?.get).toMatchObject({ responses: { '200': { content: { '*/*': {} } } } });
 });
 
 it('sums a method up in its first sentence', () => {

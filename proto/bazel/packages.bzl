@@ -23,7 +23,10 @@ API_PACKAGES = {
     "assistant/records/v1": _api(files = ["records_service"], imports = ["common/wire/v1"], wire = True),
     "assistant/tools/v1": _api(files = ["tools"], imports = ["common/wire/v1"]),
     "books/convert/v1": _api(files = ["books_convert_service"], python = True),
-    "books/ui/v1": _api(files = ["books_ui_service", "errors", "library", "reading"]),
+    "books/ui/v1": _api(
+        files = ["books_files_service", "books_ui_service", "errors", "library", "reading"],
+        imports = ["common/effect/v1", "common/file/v1"],
+    ),
     "common/backup/v1": _api(
         files = ["backup", "backup_service", "errors"],
         imports = ["common/effect/v1", "common/wire/v1"],
@@ -31,6 +34,7 @@ API_PACKAGES = {
     ),
     "common/effect/v1": _api(files = ["effect"]),
     "common/errors/v1": _api(files = ["errors"], python = True),
+    "common/file/v1": _api(files = ["file"]),
     "common/jobs/v1": _api(
         files = ["jobs"],
         imports = ["common/operations/v1", "common/wire/v1"],
@@ -94,7 +98,18 @@ API_PACKAGES = {
     "kvstore/v1": _api(files = ["kvstore"], imports = ["common/wire/v1"], wire = True, python = True, go = True),
     "links/ui/v1": _api(files = ["errors", "link", "links_ui_service"], imports = ["common/effect/v1"]),
     "mailhero/intake/v1": _api(files = ["intake"], wire = True),
-    "mailhero/ui/v2": _api(files = ["delivery", "endpoint", "errors", "mail_hero_ui_service", "message", "settings"]),
+    "mailhero/ui/v2": _api(
+        files = [
+            "delivery",
+            "endpoint",
+            "errors",
+            "mail_hero_files_service",
+            "mail_hero_ui_service",
+            "message",
+            "settings",
+        ],
+        imports = ["common/effect/v1", "common/file/v1"],
+    ),
     "mailhero/webhook/v1": _api(files = ["mail_received"], imports = ["common/wire/v1"], python = True),
     "mailsort/tiers/v1": _api(files = ["tiers"], imports = ["common/wire/v1"], wire = True),
     "mailsort/ui/v2": _api(
@@ -141,7 +156,10 @@ API_PACKAGES = {
         wire = True,
         python = True,
     ),
-    "piano/ui/v1": _api(files = ["errors", "notes", "piano_ui_service", "score"]),
+    "piano/ui/v1": _api(
+        files = ["errors", "notes", "piano_files_service", "piano_ui_service", "score"],
+        imports = ["common/effect/v1", "common/file/v1"],
+    ),
     "platform/runtime/v1": _api(
         files = ["errors", "runtime", "runtime_service"],
         imports = ["common/wire/v1"],

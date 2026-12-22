@@ -7,6 +7,7 @@ import type { App, Method } from '@ziyixi/proto/api/catalog/v1/catalog_pb';
 import { Effect, EffectSchema } from '@ziyixi/proto/common/effect/v1/effect_pb';
 import { parseTemplate, type PathTemplate } from '@ziyixi/proto/http-path';
 import { wireEnum } from '@ziyixi/proto/wire-json';
+import { PART_SHA256_HEADER } from '@ziyixi/worker-kit/file-parts';
 import { summaryOf } from './directory.ts';
 
 type Json = Readonly<Record<string, unknown>>;
@@ -32,13 +33,19 @@ export function schemasOf({ app, schemas }: App): Schemas {
 const EFFECTS = wireEnum(EffectSchema, Effect);
 export const effectName = (effect: Effect): string | null => EFFECTS.name(effect);
 
-/** A template's path, each `*` as a parameter named after the literal before it: `watches/*` is `watches/{watches_id}`. */
-export function pathOf({ segments, verb }: PathTemplate): { readonly path: string; readonly parameters: string[] } {
+/**
+ * A template's path, with a parameter for each `*`: a field that is one segment by its own name (`{book}`), one in the
+ * middle of a name after the literal before it (`{name=watches/*}` is `watches/{watches_id}`).
+ */
+export function pathOf(template: PathTemplate): { readonly path: string; readonly parameters: string[] } {
+  const { segments, variables, verb } = template;
   const parameters: string[] = [];
   const parts = segments.map((segment, i) => {
     if (segment.kind === 'literal') return segment.value;
     const before = segments[i - 1];
-    const name = `${before?.kind === 'literal' ? before.value.replace(/\W/g, '_') : 'path'}_id`;
+    const alone = variables.find(({ start, end }) => start === i && end === i + 1);
+    const name =
+      alone?.fieldPath.join('_') ?? `${before?.kind === 'literal' ? before.value.replace(/\W/g, '_') : 'path'}_id`;
     parameters.push(name);
     return `{${name}}`;
   });
@@ -72,6 +79,14 @@ const NUMBER_PARAMETER: Json = {
   schema: { type: 'string', minLength: 8, maxLength: 128 },
 };
 
+const SHA256_PARAMETER: Json = {
+  name: PART_SHA256_HEADER,
+  in: 'header',
+  required: true,
+  description: 'The SHA-256 of the body, in lower-case hexadecimal digits.',
+  schema: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+};
+
 /** What a call of a method sends: the parameters in its address and headers, and its body. */
 export function inputOf(schemas: Schemas, method: Method): { readonly parameters: Json[]; readonly body?: Schema } {
   const template = parseTemplate(method.path);
@@ -91,15 +106,19 @@ export function inputOf(schemas: Schemas, method: Method): { readonly parameters
     ...path,
     ...(whole ? [] : queryOf(schemas, rest)),
     ...(method.effect === Effect.READ ? [] : [NUMBER_PARAMETER]),
+    ...(method.takesFile ? [SHA256_PARAMETER] : []),
   ];
-  if (method.body === '') return { parameters };
+  if (method.body === '' || method.takesFile) return { parameters };
   return { parameters, body: whole ? rest : (request.properties?.[method.body] ?? {}) };
 }
 
 const json = (schema: Schema): Json => ({ 'application/json': { schema } });
+/** Bytes as they are, which have no schema. */
+const FILE: Json = { 'application/octet-stream': {} };
 
 function operationOf(schemas: Schemas, method: Method): Json {
   const { parameters, body } = inputOf(schemas, method);
+  const sent = method.takesFile ? FILE : body === undefined ? undefined : json(body);
   const answer = method.response === '' ? { type: 'object' } : named(method.response);
   return {
     operationId: method.method.split('.').slice(-2).join('.'),
@@ -108,9 +127,11 @@ function operationOf(schemas: Schemas, method: Method): Json {
     'x-method': method.method,
     'x-effect': effectName(method.effect),
     parameters,
-    ...(body === undefined ? {} : { requestBody: { required: true, content: json(body) } }),
+    ...(sent === undefined ? {} : { requestBody: { required: true, content: sent } }),
     responses: {
-      '200': { description: 'The answer.', content: json(answer) },
+      '200': method.answersFile
+        ? { description: 'The file, under its own content type.', content: { '*/*': {} } }
+        : { description: 'The answer.', content: json(answer) },
       default: { description: 'A google.rpc.Status; branch on ErrorInfo.reason.', content: json({ type: 'object' }) },
     },
   };
