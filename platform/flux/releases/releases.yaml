@@ -1,0 +1,38 @@
+# The releases Flux converges. Deploy pushes each one's rendered manifests, image digests included, as an OCI artifact
+# in the platform package and attests it; Flux takes only an artifact that Deploy on main attested.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: kv-store
+  namespace: flux-system
+spec:
+  interval: 1m
+  url: oci://ghcr.io/ziyixi/todofy-platform
+  ref:
+    tag: release-kv-store
+  verify:
+    provider: cosign
+    matchOIDCIdentity:
+      - issuer: ^https://token\.actions\.githubusercontent\.com$
+        subject: ^https://github\.com/ziyixi/todofy/\.github/workflows/deploy\.yml@refs/heads/main$
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: kv-store
+  namespace: flux-system
+spec:
+  serviceAccountName: personal-cloud
+  sourceRef:
+    kind: OCIRepository
+    name: kv-store
+  path: ./
+  targetNamespace: personal-cloud
+  # A changed artifact applies at once; between changes this is how often drift is put back.
+  interval: 10m
+  retryInterval: 1m
+  timeout: 5m
+  wait: true
+  prune: true
+  # Removing this Kustomization leaves the running service alone.
+  deletionPolicy: Orphan
