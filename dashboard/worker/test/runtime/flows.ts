@@ -183,6 +183,7 @@ async function answerOf<T>(name: ViewId | 'registry', response: Response): Promi
 export async function startFlows(
   options: {
     bindings?: Record<string, string>;
+    policy?: string;
     usage?: SyntheticUsage;
     persist?: string;
     inspectorPort?: number;
@@ -204,6 +205,7 @@ export async function startFlows(
       PASSKEY_REGISTRATION_UNTIL: REGISTRATION_UNTIL,
       ...options.bindings,
     },
+    ...(options.policy === undefined ? {} : { policy: options.policy }),
     ...(options.persist === undefined ? {} : { persist: options.persist }),
     ...(options.inspectorPort === undefined ? {} : { inspectorPort: options.inspectorPort }),
     ...(options.backups === undefined ? {} : { backups: options.backups }),

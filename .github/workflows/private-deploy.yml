@@ -270,7 +270,7 @@ jobs:
           path: .lane/source
           persist-credentials: false
       # The lane's private commit R and Home's current one, each checked out under its own .lane source root; the
-      # catalogues and compiled policies are new 0600 runner files nothing prints. One generator, the run's source's,
+      # catalogues are new 0600 runner files nothing prints. One generator, the run's source's,
       # writes both catalogues, so their digests differ only by the private commits.
       - name: Generate the lane's Home inputs
         if: steps.plan.outputs.compare == 'true'
@@ -280,7 +280,6 @@ jobs:
           generator-root: .lane/source
           private-ssh-key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
           output-file: ${{ runner.temp }}/lane-r-catalog.json
-          ops-policy-file: ${{ runner.temp }}/lane-r-policy.json
           source: gitlink
           github-token: ''
           source-sha: ''
@@ -293,7 +292,6 @@ jobs:
           generator-root: .lane/source
           private-ssh-key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
           output-file: ${{ runner.temp }}/lane-h-catalog.json
-          ops-policy-file: ${{ runner.temp }}/lane-h-policy.json
           source: gitlink
           github-token: ''
           source-sha: ''
@@ -312,8 +310,7 @@ jobs:
         if: always()
         run: |
           rm -rf .lane
-          rm -f "$RUNNER_TEMP/lane-r-catalog.json" "$RUNNER_TEMP/lane-r-policy.json" \
-            "$RUNNER_TEMP/lane-h-catalog.json" "$RUNNER_TEMP/lane-h-policy.json"
+          rm -f "$RUNNER_TEMP/lane-r-catalog.json" "$RUNNER_TEMP/lane-h-catalog.json"
 
   home-artifact:
     name: Build Home artifact for the private lane

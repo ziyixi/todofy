@@ -1,5 +1,5 @@
 /**
- * Home's reader of OPS_POLICY (src/ops-policy.ts) on synthetic policies only (test/ops-policy-fixture.ts): the
+ * Home's reader of the ops policy (src/ops-policy.ts) on synthetic policies only (test/ops-policy-fixture.ts): the
  * generator's exact serialization and hash, the closed shapes and generic bounds, the size, the cross-check with the
  * registry, the effective switch values, and what the inbox and the brief take from it. Every refusal is the one fixed
  * code and carries no value.
@@ -14,20 +14,12 @@ import {
   briefPolicy,
   canonicalJson,
   crossCheck,
-  decodeOpsPolicy,
   effectiveAgentMode,
-  encodeOpsPolicy,
   effectiveCommandSwitch,
   inboxPolicy,
-  joinOpsPolicy,
-  loadOpsPolicy,
   loopOf,
-  OPS_POLICY_CHUNK_BYTES,
-  OPS_POLICY_CHUNK_NAMES,
-  OPS_POLICY_ENCODED_MAX_BYTES,
   OPS_POLICY_ERROR,
   OPS_POLICY_MAX_BYTES,
-  OPS_POLICY_UNUSED,
   parseOpsPolicy,
   POLICY_INVALID,
   POLICY_INVALID_CODE,
@@ -36,7 +28,6 @@ import {
   PROMPT_MAX,
   rulesFor,
   securityOf,
-  splitOpsPolicy,
   type AgentMode,
   type CommandSwitch,
   type OpsPolicy,
@@ -657,125 +648,6 @@ describe('what Home takes from it', () => {
       { source: 'dashboard', code: POLICY_INVALID_CODE, severity: 'critical', metrics: { missing: 0 } },
     ]);
     expect(policyConditions(draft)).toEqual([]);
-  });
-
-  it('loads the secrets into a state, once per value', async () => {
-    expect(await loadOpsPolicy({}, REGISTRY)).toBe(POLICY_MISSING);
-    expect(await loadOpsPolicy({ OPS_POLICY_00: '' }, REGISTRY)).toBe(POLICY_MISSING);
-    expect(await loadOpsPolicy({ OPS_POLICY_00: OPS_POLICY_UNUSED, OPS_POLICY_01: OPS_POLICY_UNUSED }, REGISTRY)).toBe(
-      POLICY_MISSING,
-    );
-    expect(await loadOpsPolicy({ OPS_POLICY_00: '{"synthetic":true}' }, REGISTRY)).toBe(POLICY_INVALID);
-    expect(await loadOpsPolicy({ OPS_POLICY_01: POLICY_RAW }, REGISTRY)).toBe(POLICY_INVALID);
-    const first = await loadOpsPolicy(splitOpsPolicy(POLICY_RAW), REGISTRY);
-    expect(first.status).toBe('draft');
-    expect(await loadOpsPolicy({ OPS_POLICY_00: POLICY_RAW }, REGISTRY)).toBe(first);
-    expect(
-      await loadOpsPolicy(splitOpsPolicy(POLICY_RAW), registryWith('mail-hero', 'backup_now', { tier: 'T2' })),
-    ).toBe(POLICY_INVALID);
-  });
-});
-
-describe('the secrets the policy is deployed as', () => {
-  it("stays below Cloudflare's per-variable bound and within the Worker's variables, all parts together the deployed bound", () => {
-    expect(OPS_POLICY_CHUNK_BYTES).toBeLessThan(5000);
-    expect(OPS_POLICY_CHUNK_NAMES).toHaveLength(24);
-    expect(new Set(OPS_POLICY_CHUNK_NAMES).size).toBe(24);
-    expect(OPS_POLICY_CHUNK_NAMES.every((name, index) => name === `OPS_POLICY_${String(index).padStart(2, '0')}`)).toBe(
-      true,
-    );
-    expect(OPS_POLICY_ENCODED_MAX_BYTES).toBe(OPS_POLICY_CHUNK_BYTES * OPS_POLICY_CHUNK_NAMES.length);
-    expect(OPS_POLICY_MAX_BYTES).toBeGreaterThan(OPS_POLICY_ENCODED_MAX_BYTES);
-  });
-
-  it('compresses the compiled text into base64 that expands to it again, about a quarter of its size', async () => {
-    const raw = await padded(20, 300);
-    const encoded = await encodeOpsPolicy(raw);
-    expect(encoded).toMatch(/^[A-Za-z0-9+/]+={0,2}$/);
-    expect(encoded.length).toBeLessThan(bytes(raw) / 2);
-    expect(await decodeOpsPolicy(encoded)).toBe(raw);
-    const text = `${POLICY_RAW}\u00e9\u5b57`;
-    expect(await decodeOpsPolicy(await encodeOpsPolicy(text))).toBe(text);
-    // The compiled text itself, as releases deployed it before they compressed it, is read as it is.
-    expect(await decodeOpsPolicy(POLICY_RAW)).toBe(POLICY_RAW);
-    await expect(encodeOpsPolicy('')).rejects.toThrow(OPS_POLICY_ERROR);
-    await expect(encodeOpsPolicy('x'.repeat(OPS_POLICY_MAX_BYTES + 1))).rejects.toThrow(OPS_POLICY_ERROR);
-  });
-
-  it('refuses a deployed text that is no base64 of gzip, too long, or that expands past the size bound', async () => {
-    const encoded = await encodeOpsPolicy(POLICY_RAW);
-    const latin = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes));
-    const gzip = async (data: Uint8Array): Promise<Uint8Array> =>
-      new Uint8Array(
-        await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(),
-      );
-    for (const text of [
-      '',
-      ' ',
-      'not base64!',
-      encoded.slice(0, -1),
-      `${encoded} `,
-      encoded.slice(0, 40),
-      latin(new TextEncoder().encode('synthetic text, not gzip')),
-      'A'.repeat(OPS_POLICY_ENCODED_MAX_BYTES + 4),
-      // Not UTF-8 once expanded.
-      latin(await gzip(new Uint8Array([0xff, 0xfe, 0x7b]))),
-      // Zeros past the size bound, which gzip shrinks to almost nothing.
-      latin(await gzip(new Uint8Array(OPS_POLICY_MAX_BYTES + 1))),
-    ])
-      await expect(decodeOpsPolicy(text)).rejects.toThrow(OPS_POLICY_ERROR);
-    expect(await decodeOpsPolicy(latin(await gzip(new Uint8Array(16))))).toBe('\u0000'.repeat(16));
-  });
-
-  it('splits a deployed text over one secret into parts of at most the part bound, in order, that join and load again', async () => {
-    const raw = await padded(20, 300);
-    expect(bytes(raw)).toBeGreaterThan(5120);
-    // The compiled text as earlier releases cut it, and compressed as releases cut it now.
-    for (const text of [raw, await encodeOpsPolicy(raw)]) {
-      const parts = splitOpsPolicy(text);
-      expect(Object.keys(parts)).toEqual([...OPS_POLICY_CHUNK_NAMES]);
-      const used = OPS_POLICY_CHUNK_NAMES.map((name) => parts[name]).filter((part) => part !== OPS_POLICY_UNUSED);
-      expect(used.length).toBe(Math.ceil(bytes(text) / OPS_POLICY_CHUNK_BYTES));
-      expect(used.every((part) => bytes(part) <= OPS_POLICY_CHUNK_BYTES)).toBe(true);
-      expect(used.slice(0, -1).every((part) => bytes(part) === OPS_POLICY_CHUNK_BYTES)).toBe(true);
-      expect(joinOpsPolicy(parts)).toBe(text);
-      expect((await loadOpsPolicy(parts, REGISTRY)).policy?.rules).toHaveLength(27);
-    }
-    // The largest text the deployed bound allows takes every part.
-    const largest = 'x'.repeat(OPS_POLICY_ENCODED_MAX_BYTES);
-    expect(Object.values(splitOpsPolicy(largest)).every((part) => part.length === OPS_POLICY_CHUNK_BYTES)).toBe(true);
-    expect(() => splitOpsPolicy(`${largest}x`)).toThrow(OPS_POLICY_ERROR);
-    expect(() => splitOpsPolicy('')).toThrow(OPS_POLICY_ERROR);
-  });
-
-  it('cuts at code points, never inside one, counting UTF-8 bytes', () => {
-    const text = `${'a'.repeat(OPS_POLICY_CHUNK_BYTES - 1)}\u00e9${'b'.repeat(10)}`;
-    const parts = splitOpsPolicy(text);
-    expect(parts.OPS_POLICY_00).toBe('a'.repeat(OPS_POLICY_CHUNK_BYTES - 1));
-    expect(parts.OPS_POLICY_01).toBe(`\u00e9${'b'.repeat(10)}`);
-    expect(joinOpsPolicy(parts)).toBe(text);
-  });
-
-  it('refuses a part after an unused one or over the part bound; a missing or stale part fails the policy itself', async () => {
-    const raw = await padded(20, 300);
-    const parts = splitOpsPolicy(raw);
-    expect(() => joinOpsPolicy({ ...parts, OPS_POLICY_01: OPS_POLICY_UNUSED })).toThrow(OPS_POLICY_ERROR);
-    expect(() => joinOpsPolicy({ ...parts, OPS_POLICY_01: '' })).toThrow(OPS_POLICY_ERROR);
-    expect(() => joinOpsPolicy({ OPS_POLICY_00: 'x'.repeat(OPS_POLICY_CHUNK_BYTES + 1) })).toThrow(OPS_POLICY_ERROR);
-    expect(() => joinOpsPolicy({ OPS_POLICY_00: '\u00e9'.repeat(OPS_POLICY_CHUNK_BYTES / 2 + 1) })).toThrow(
-      OPS_POLICY_ERROR,
-    );
-    expect(await loadOpsPolicy({ ...parts, OPS_POLICY_01: OPS_POLICY_UNUSED }, REGISTRY)).toBe(POLICY_INVALID);
-    // The last part dropped, a stale part left after it, two parts swapped.
-    const last = OPS_POLICY_CHUNK_NAMES.filter((name) => parts[name] !== OPS_POLICY_UNUSED).length - 1;
-    const lastName = OPS_POLICY_CHUNK_NAMES[last] ?? 'OPS_POLICY_00';
-    const nextName = OPS_POLICY_CHUNK_NAMES[last + 1] ?? 'OPS_POLICY_23';
-    for (const broken of [
-      { ...parts, [lastName]: OPS_POLICY_UNUSED },
-      { ...parts, [nextName]: 'synthetic-stale-part' },
-      { ...parts, OPS_POLICY_00: parts.OPS_POLICY_01, OPS_POLICY_01: parts.OPS_POLICY_00 },
-    ])
-      expect(await loadOpsPolicy(broken, REGISTRY)).toBe(POLICY_INVALID);
   });
 });
 

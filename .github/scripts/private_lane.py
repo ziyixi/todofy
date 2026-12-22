@@ -9,7 +9,7 @@ commit) whose own newest completed CI run on main succeeded, which must be the r
 the lane keeps releasing while main moves faster than CI and never puts an older pin back. The lane plans the release
 from the released parent, `admit` lets it go (the source still on main, CI green there and, when a release is needed,
 nothing at the private release lock), it releases, then redeploys Home from the source when Home is owed a deferred
-deploy, Home's private inputs (catalogue and compiled ops policy) differ from the released ones or the dispatch forces
+deploy, Home's private catalogue differs from the released one or the dispatch forces
 it, and `settle` checks that every step it needed did so. A dispatch on another ref is a rehearsal: the same logic for
 that ref's commit, releasing and deploying nothing.
 
@@ -147,11 +147,8 @@ RECONCILE_RESULTS = ("failure", "success", "ignore")
 IGNORED = ("newer_run", "not_proceeded", "superseded", "stopped", "ci_not_green", "running")
 STANDING = "standing"
 
-# The files the home job generates (relative to RUNNER_TEMP): the lane's (r) and Home's current (h) inputs.
-HOME_FILES = {
-    "r": ("lane-r-catalog.json", "lane-r-policy.json"),
-    "h": ("lane-h-catalog.json", "lane-h-policy.json"),
-}
+# The catalogues the home job generates (relative to RUNNER_TEMP): the lane's (r) and Home's current (h) one.
+HOME_FILES = {"r": "lane-r-catalog.json", "h": "lane-h-catalog.json"}
 
 
 class Refused(Exception):
@@ -635,15 +632,12 @@ def home_reason(force: bool, owed: bool, redeploy: bool | None) -> str:
     return "digest" if redeploy else "current"
 
 
-def digests(directory: str | Path, side: str) -> tuple[str, ...]:
-    """The SHA-256 of a side's generated catalogue and compiled policy (regular files only)."""
-    values = []
-    for name in HOME_FILES[side]:
-        path = Path(directory) / name
-        if path.is_symlink() or not path.is_file():
-            raise Refused(HOME_INVALID)
-        values.append(hashlib.sha256(path.read_bytes()).hexdigest())
-    return tuple(values)
+def digest(directory: str | Path, side: str) -> str:
+    """The SHA-256 of a side's generated catalogue (a regular file only)."""
+    path = Path(directory) / HOME_FILES[side]
+    if path.is_symlink() or not path.is_file():
+        raise Refused(HOME_INVALID)
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def home_compare(revision: str, before: str, force: bool, directory: str | Path, owed: bool = False) -> bool | None:
@@ -651,7 +645,7 @@ def home_compare(revision: str, before: str, force: bool, directory: str | Path,
     Home's current one."""
     compare, redeploy = home_plan(revision, before, force, owed)
     if compare:
-        redeploy = digests(directory, "r") != digests(directory, "h")
+        redeploy = digest(directory, "r") != digest(directory, "h")
     return redeploy
 
 

@@ -199,7 +199,6 @@ jobs:
           generator-root: .release-source
           private-ssh-key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
           output-file: ${{ runner.temp }}/private-catalog.json
-          ops-policy-file: ${{ runner.temp }}/ops-policy.json
           source: ${{ inputs.repair && 'gitlink' || 'released' }}
           github-token: ${{ github.token }}
           source-sha: ${{ steps.source.outputs.source_sha }}
@@ -287,7 +286,6 @@ jobs:
           dashboard-ops-fix-grant-key: ${{ secrets.DASHBOARD_OPS_FIX_GRANT_KEY }}
           dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
           private-catalog-file: ${{ runner.temp }}/private-catalog.json
-          ops-policy-file: ${{ runner.temp }}/ops-policy.json
       - name: Release links
         id: links
         if: inputs.app == 'links' && steps.preflight.outputs.required == 'true'
@@ -454,7 +452,7 @@ jobs:
         run: python3 tools/cloud-release/worker_rollback.py rollback --ledger "$RUNNER_TEMP/released-workers.tsv" --root .release-source
       - name: Remove the generated private registration
         if: always() && inputs.app == 'dashboard'
-        run: rm -f "$RUNNER_TEMP/private-catalog.json" "$RUNNER_TEMP/ops-policy.json"
+        run: rm -f "$RUNNER_TEMP/private-catalog.json"
 
   record:
     name: ${{ inputs.app }} receipt only

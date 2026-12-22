@@ -316,7 +316,7 @@ class CompositeActions(unittest.TestCase):
         wrangler = [index for index, run in enumerate(runs) if "wrangler " in run]
         self.assertLess(written, check)
         self.assertLess(check, wrangler[0])
-        # The last one names no file: it deletes the retired mail's secrets, which a deploy keeps, from what now runs.
+        # The last one names no file: it deletes the retired secrets, which a deploy keeps, from what now runs.
         *deploys, retired = wrangler
         for index in deploys:
             self.assertIn('--secrets-file "$RUNNER_TEMP/home-secrets.json"', runs[index])
@@ -329,30 +329,6 @@ class CompositeActions(unittest.TestCase):
         build = (ROOT / "dashboard/BUILD.bazel").read_text()
         self.assertIn('":private_catalog_cli",', build.split("worker_artifact(", 1)[1].split("\n)\n", 1)[0])
         self.assertIn('outs = ["tools/private-catalog.mjs"]', build)
-
-    def test_home_checks_the_ops_policy_it_deploys_before_the_deploy(self):
-        """A compiled ops policy Home's parser or registry refuses fails the release: the step runs the bundle the
-        archive carries on the secrets file, after the private registration it checks against is attached and before
-        wrangler."""
-        recipe = yaml.load(
-            "steps:\n" + release_jobs()["dashboard-deploy"].split("    steps:\n", 1)[1], Loader=yaml.BaseLoader
-        )["steps"]
-        runs = [step.get("run", "") for step in recipe]
-        catalogue = runs.index(
-            'node ../.compiled/tools/private-catalog.mjs "$RUNNER_TEMP/home-secrets.json" "$PRIVATE_CATALOG_FILE"'
-        )
-        policy = runs.index(
-            'node ../.compiled/tools/ops-policy.mjs "$RUNNER_TEMP/home-secrets.json" "$OPS_POLICY_FILE"'
-        )
-        wrangler = [index for index, run in enumerate(runs) if "wrangler " in run]
-        self.assertLess(catalogue, policy)
-        self.assertLess(policy, wrangler[0])
-        self.assertEqual(recipe[policy]["working-directory"], ".release-source/dashboard/worker")
-        self.assertEqual(recipe[policy]["env"], {"OPS_POLICY_FILE": "${{ runner.temp }}/ops-policy.json"})
-        self.assertEqual(recipe[policy]["if"], "steps.preflight.outputs.required == 'true'")
-        build = (ROOT / "dashboard/BUILD.bazel").read_text()
-        self.assertIn('":ops_policy_cli",', build.split("worker_artifact(", 1)[1].split("\n)\n", 1)[0])
-        self.assertIn('outs = ["tools/ops-policy.mjs"]', build)
 
     def test_each_worker_release_declares_every_action_it_runs(self):
         """A change to an action a release runs selects that release, or the shared recipe it names: each release-<app>

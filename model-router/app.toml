@@ -47,6 +47,9 @@ name = "Model Router"
 paths = [""]
 session = "24h"
 
+# The framework's plugins it uses (docs/service-plugins.md): the monthly budget (worker/src/settings.ts).
+[plugins.settings]
+
 # Whom it calls besides the providers, whose addresses are their own (worker/src/providers). The executor's attempt is the
 # longest time a caller may give a generation (worker/src/schema.ts budget); each call gets its own, and none is repeated.
 [[dependencies]]

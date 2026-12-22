@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""The service half of an app.toml: what a service depends on, the plugins it uses and the settings pushed apart from
-its code.
+"""The service half of an app.toml: what a service depends on and the plugins it uses.
 
 catalog.py validates these sections with the rest of the manifest, and the Bazel rules of tools/service-kit/defs.bzl
 compile them into the one JSON file the generated code and the fault tests read:
@@ -20,14 +19,13 @@ import re
 import tomllib
 from pathlib import Path
 
-SECTIONS = {"dependencies", "plugins", "settings"}
+SECTIONS = {"dependencies", "plugins"}
 # Service bindings catalog.py writes for `[plugins.assistant]` of other apps (tools/assistant/README.md).
 PLUGIN_BINDINGS = "ASSISTANT_"
 NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
 APP = re.compile(r"[a-z][a-z0-9-]{0,39}")
 SERVICE = re.compile(r"[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)*\.[A-Z][A-Za-z0-9]*")
 VARIABLE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
-SETTINGS_FILE = re.compile(r"[a-z0-9-]+(/[a-z0-9._-]+)+\.json")
 EXTERNAL = "external"
 # The longest a caller may be left waiting: a Durable Object's Alarm and a VPS job both end within 15 minutes.
 MAX_DEADLINE_MS = 15 * 60 * 1000
@@ -35,7 +33,6 @@ MAX_ATTEMPTS = 8
 
 DEPENDENCY_REQUIRED = {"id", "app", "via", "name", "attempt_ms", "deadline_ms", "attempts"}
 DEPENDENCY_FIELDS = DEPENDENCY_REQUIRED | {"service"}
-SETTING_REQUIRED = {"id", "file", "message", "max_age_s"}
 
 
 class SectionError(ValueError):
@@ -87,16 +84,6 @@ def _dependency(raw: object, where: str) -> dict:
     }
 
 
-def _setting(raw: object, where: str) -> dict:
-    item = _table(raw, SETTING_REQUIRED, SETTING_REQUIRED, where)
-    return {
-        "id": _match(NAME, item["id"], f"{where}.id"),
-        "file": _match(SETTINGS_FILE, item["file"], f"{where}.file"),
-        "message": _match(SERVICE, item["message"], f"{where}.message"),
-        "max_age_s": _whole(item["max_age_s"], 1, 86_400, f"{where}.max_age_s"),
-    }
-
-
 def _unique(items: list[dict], key: str, where: str) -> None:
     values = [item[key] for item in items]
     if len(set(values)) != len(values):
@@ -111,15 +98,14 @@ def _plugins(raw: object, where: str) -> dict[str, dict]:
 
 
 def service_sections(manifest: dict, app: str) -> dict:
-    """The validated `dependencies`, `settings` and `plugins` of a manifest, empty when it has none."""
-    result: dict = {"plugins": _plugins(manifest.get("plugins", {}), f"{app}.plugins")}
-    for section, read in (("dependencies", _dependency), ("settings", _setting)):
-        raw = manifest.get(section, [])
-        _require(isinstance(raw, list), f"{app}.{section}")
-        result[section] = [read(item, f"{app}.{section}[{index}]") for index, item in enumerate(raw)]
-        _unique(result[section], "id", f"{app}.{section}")
-    _unique(result["dependencies"], "name", f"{app}.dependencies")
-    return result
+    """The validated `dependencies` and `plugins` of a manifest, empty when it has none."""
+    where = f"{app}.dependencies"
+    raw = manifest.get("dependencies", [])
+    _require(isinstance(raw, list), where)
+    dependencies = [_dependency(item, f"{where}[{index}]") for index, item in enumerate(raw)]
+    for key in ("id", "name"):
+        _unique(dependencies, key, where)
+    return {"dependencies": dependencies, "plugins": _plugins(manifest.get("plugins", {}), f"{app}.plugins")}
 
 
 def check_dependencies(sections: dict[str, dict], configs: dict[str, list[dict]]) -> None:

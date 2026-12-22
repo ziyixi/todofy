@@ -84,6 +84,7 @@ copied_source_files(
         "platform-ops-key.ts",
         "probe.ts",
         "private-catalog.ts",
+        "refused-settings.ts",
         "registry.ts",
         "registry-operations.ts",
         "registry-check.ts",
@@ -894,7 +895,6 @@ ts_source_library(
         ":time",
         "//proto/dashboard/ops/v1:ts",
         "//proto/ops/v1:ts",
-        "//proto/ts:read-capped",
         "//proto/ts:wire-json",
     ],
 )
@@ -903,8 +903,11 @@ ts_source_library(
     name = "settings",
     srcs = [":settings.ts"],
     deps = [
+        ":guardrails/selftest",
+        ":items/project",
         ":ops-policy",
         ":registry-types",
+        "//packages/settings-kit:lib",
     ],
 )
 
@@ -955,6 +958,7 @@ ts_source_library(
         ":op-catalog-client.ts",
         ":op-queue.ts",
         ":ops-client.ts",
+        ":refused-settings.ts",
         ":state.ts",
         ":state-store.ts",
         ":state-overview.ts",
@@ -1022,6 +1026,7 @@ ts_source_library(
         "//packages/backup-copy:lib",
         "//packages/backup-kit:lib",
         "//proto/assistant/records/v1:ts",
+        "//proto/common/settings/v1:ts",
         "//proto/dashboard/mcp/v1:ts",
         "//proto/dashboard/ui/v1:ts",
         "//proto/ops/catalog/v1:ts",

@@ -5,6 +5,7 @@
  * expose exactly those methods).
  */
 import type { DescMessage } from '@ziyixi/proto/protobuf';
+import { SettingsService } from '@ziyixi/proto/common/settings/v1/settings_pb';
 import { WebsiteSyncService } from '@ziyixi/proto/website/sync/v1/sync_pb';
 import * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import * as ops from '@ziyixi/proto/ops/v1/ops_pb';
@@ -59,7 +60,7 @@ const SERVICES: { readonly [App in OpsApp]?: readonly { readonly method: object 
   recall: [ops.OpsService, catalog.OpCatalogService],
   tasks: [ops.OpsService, catalog.OpCatalogService],
   'personal-mcp': [ops.OpsService, catalog.OpCatalogService],
-  'model-router': [ops.OpsService, catalog.OpCatalogService],
+  'model-router': [ops.OpsService, catalog.OpCatalogService, SettingsService],
   links: [ops.OpsService, catalog.OpCatalogService],
   storage: [ops.OpsService, catalog.OpCatalogService],
   'newsletter-console': [ops.OpsService],
