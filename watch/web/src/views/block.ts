@@ -130,12 +130,13 @@ export function blockSettings(
   });
   const store = async () => {
     const text = (await latestText(stored)) ?? block.text;
-    const stuck = name.value.trim() === '' ? '起个名字' : missing(condition, text);
+    const before = conditionOf(kind, stored.trigger);
+    const stuck = name.value.trim() === '' ? '起个名字' : missing(condition, text, before);
     if (stuck !== null) {
       toast(`还差一步：${stuck}`, { tone: 'info' });
       return;
     }
-    const trigger = triggerOf(condition, text);
+    const trigger = triggerOf(condition, text, before);
     const init = {
       displayName: name.value.trim(),
       ...(trigger === undefined ? {} : { trigger }),

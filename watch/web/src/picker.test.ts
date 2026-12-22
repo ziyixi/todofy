@@ -12,7 +12,15 @@ import {
   WatchHealthSchema,
 } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { CapturePageResponseSchema, type CapturePageResponse } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
-import { conditionOf, conditionText, missing, triggerOf, WHENS, type Condition } from './picker/conditions.ts';
+import {
+  conditionOf,
+  conditionText,
+  missing,
+  numberIn,
+  triggerOf,
+  WHENS,
+  type Condition,
+} from './picker/conditions.ts';
 import {
   glassOf,
   hit,
@@ -160,6 +168,24 @@ describe('when to tell', () => {
     expect(at('4,200')).toMatchObject({ upperThreshold: 4200 });
     expect(at('4,200')?.lowerThreshold).toBeUndefined();
     expect(at('3500.5')).toMatchObject({ lowerThreshold: 3500.5 });
+  });
+
+  it('a number is read as the Worker reads it', () => {
+    const numbers = { '12,50 €': 12.5, '1,5': 1.5, '−3.5 %': -3.5, '¥1,299.00': 1299, '３，９００ yuan': 3900 };
+    for (const [words, value] of Object.entries(numbers)) expect(numberIn(words)).toBe(value);
+    expect(numberIn('soon')).toBeNull();
+    expect(told({ kind: 'number', when: 'reach', arg: '15' }, '12,50 €')?.number).toMatchObject({ upperThreshold: 15 });
+  });
+
+  it('a condition kept as it is stored stays out of the save, whatever the number is now', () => {
+    const stored = conditionOf('number', create(TriggerSchema, { number: { lowerThreshold: 3000 } }));
+    for (const now of ['2,800 yuan', '3,000 yuan'])
+      for (const arg of ['3000', '3,000']) {
+        expect(triggerOf({ ...stored, arg }, now, stored)).toBeUndefined();
+        expect(missing({ ...stored, arg }, now, stored)).toBeNull();
+      }
+    expect(triggerOf({ ...stored, arg: '2500' }, '2,800 yuan', stored)).toEqual({ number: { lowerThreshold: 2500 } });
+    expect(triggerOf({ kind: 'text', when: 'any', arg: '' }, '', conditionOf('picture', undefined))).toBeDefined();
   });
 
   it('says what is missing', () => {
@@ -351,7 +377,7 @@ describe('a watch of a picked block', () => {
     await until(() => window.location.pathname === '/watches/flat');
     const [saved] = server.mutations('/watches/flat');
     expect(new URLSearchParams(saved?.path.split('?')[1]).get('update_mask')).toBe(
-      'check_interval_minutes,display_name,source,trigger,etag',
+      'check_interval_minutes,display_name,source,etag',
     );
     expect(server.watches.get('watches/flat')).toMatchObject({
       displayName: 'My flat',
@@ -389,6 +415,25 @@ describe('a watch of a picked block', () => {
     expect(stored?.trigger?.number?.direction).toBe(1);
     expect(stored?.source?.block?.fingerprint).toBe('mark of old');
     expect(stored?.notifyPolicy).toBe(Watch_NotifyPolicy.DIGEST);
+  });
+
+  it('keeps waiting for a fall below its number when only its name is saved after the fall', async () => {
+    const trigger = { number: { lowerThreshold: 4000 } };
+    const server = new FakeServer([watch('flat', { ...FLAT, trigger })]);
+    const name = FLAT.latestSnapshot;
+    for (const markdown of ['3,900 yuan', '4,000 yuan']) {
+      server.snapshots.set(name, create(SnapshotSchema, { name, contentAvailable: true, markdown }));
+      const root = await mount(server, '/watches/flat');
+      const settings = root.querySelector('.more-settings') ?? root;
+      const input = settings.querySelector<HTMLInputElement>('input[maxlength="80"]');
+      if (input === null) throw new Error('no name');
+      input.value = `Rent at ${markdown}`;
+      button(settings, '保存设置').click();
+      await until(() => server.watches.get('watches/flat')?.displayName === input.value);
+      const kept = server.watches.get('watches/flat')?.trigger?.number;
+      expect(kept).toMatchObject({ lowerThreshold: 4000 });
+      expect(kept?.upperThreshold).toBeUndefined();
+    }
   });
 
   it('says what it reads now in words, and what it was picked as when there is no reading', async () => {

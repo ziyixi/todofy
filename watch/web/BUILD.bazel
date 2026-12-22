@@ -8,6 +8,7 @@ package(default_visibility = ["//watch:__subpackages__"])
 npm_link_all_packages(name = "node_modules")
 
 web_package(
+    deps = ["//watch/worker/src:web_types"],
     vite = vite.vite_binary,
 )
 
