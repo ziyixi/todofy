@@ -103,8 +103,9 @@ chosen provider. A switch does not start an unread batch, rewrite classified his
 
 The existing Alarm normally maintains Gmail every five minutes. `Settings.classification_interval_minutes` persists
 one of 5, 15, 30 or 60 minutes, with 15 as the default for both providers. A persisted `next_model_at` gates new model
-work. It drains pending work in batches of up to ten, one request per pass; an empty queue then begins the selected
-interval. The next interval uses the latest saved choice, including a save while a model request is in flight.
+work. It drains pending work in batches of up to ten, one request per pass; with nothing due the selected interval
+then begins, and a mail waiting for its own retry may bring the next turn forward but never puts it off, so mail that
+arrives meanwhile is graded at the interval. The next interval uses the latest saved choice, including a save while a model request is in flight.
 
 A future ordinary wait adjusts by the difference between the old and new intervals. Due backlog, pending retries,
 write-cap waits and selected-provider quota holds keep their schedules and `not_before` values. The first Alarm or
