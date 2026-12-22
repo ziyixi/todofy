@@ -133,11 +133,11 @@
     },
     "personal-mcp": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51180855474",
-      "source": "e50f7be254609a13577bd7d8ad76dd3972c880fe",
-      "verified_at": "2026-12-22T22:28:38Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51193206370",
+      "source": "a95dc8ad4e5a06c0656b1b4daa49c9fef7bff4ae",
+      "verified_at": "2026-12-22T23:05:11Z",
       "versions": {
-        "personal-mcp": "2d61ddba-879e-4459-9633-cb5816db1695"
+        "personal-mcp": "8b62eb7d-5127-404e-a8b5-d7cc38ae3786"
       }
     },
     "piano": {
@@ -169,6 +169,12 @@
       },
       "run": "https://github.com/ziyixi/todofy/actions/runs/51187627468",
       "source": "db7d8c31154ca2d29f751b3588940d100d75ab03",
+      "unverified": {
+        "created_at": "2026-12-22T23:03:34Z",
+        "run_id": 51193205915,
+        "source": "a95dc8ad4e5a06c0656b1b4daa49c9fef7bff4ae",
+        "state": "in_progress"
+      },
       "verified_at": "2026-12-22T22:58:28Z"
     },
     "recall": {
