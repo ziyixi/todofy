@@ -8,9 +8,10 @@ Check: owner: check one natural daily hand-over on the page
 
 ## Remaining
 
-1. The first real hand-over was accepted on 2026-12-22 and its totals agreed. It showed accounts of one name merged on
-   the page. Once the release that keeps their last digits is live, hand the last two weeks over once more and see the
-   accounts apart. Only then does the assistant's daily finance check get the step that calls the two tools.
+1. Two real hand-overs were accepted on 2026-12-22 and their totals agreed, the second with the accounts' last digits. The
+   assistant's daily cash check has the step that calls the two tools; see one natural daily run do it.
+2. The owner imports the finance app's export once, so that a year can be compared with the one before.
+
 The app is released and its storage namespace is recorded (`money-state` in `config/resources.toml`).
 
 ## After release

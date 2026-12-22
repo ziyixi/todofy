@@ -24,6 +24,49 @@ describe('accountUses', () => {
   });
 });
 
+describe('a ledger of two weeks', () => {
+  /** An account that only gets the pay and passes it on, two cards hardly used, and savings with some interest. */
+  const passing = [
+    row('2026-01-02', -400_000, 'income', 'Example Payroll', 'Main'),
+    row('2026-01-03', 60_000, 'transfer', 'Example Credit Crd Autopay', 'Main'),
+    row('2026-01-02', -60_000, 'transfer', 'Automatic Payment - Thank', 'Blue'),
+    row('2026-01-04', 30_000, 'transfer', 'Broker', 'Main'),
+    row('2026-01-03', -30_000, 'transfer', 'Payment', 'Green'),
+    row('2026-01-04', 2_000, 'spending', '超市', 'Green'),
+    row('2026-01-05', 1_500, 'spending', '超市', 'Example Card'),
+    row('2026-01-06', 100_000, 'transfer', 'Broker', 'Main'),
+    row('2026-01-05', -100_000, 'transfer', 'From Example Bank', 'Reserve'),
+    row('2026-01-07', -20, 'income', 'Interest Payment', 'Reserve'),
+    row('2026-01-07', 5_000, 'transfer', 'Broker', 'Main'),
+  ];
+
+  it('knows the everyday account by the cards it pays, and a card by being paid', () => {
+    expect(Object.fromEntries(accountUses(passing))).toEqual({
+      Main: 'daily',
+      Blue: 'card',
+      Green: 'card',
+      'Example Card': 'card',
+      Reserve: 'savings',
+    });
+  });
+
+  it('counts neither the pay passing through nor the cards as savings, but the interest', () => {
+    expect(placed(moves(passing))).toEqual([
+      ['Reserve', 100_020],
+      ['Broker', 5_000],
+    ]);
+  });
+
+  it('keeps a savings account one that has a fee now and then', () => {
+    const interest = Array.from({ length: 12 }, (_, month) =>
+      row(`2026-${String(month + 1).padStart(2, '0')}-28`, -100, 'income', 'Interest', 'Reserve'),
+    );
+    const fees = ['04', '05', '06'].map((month) => row(`2026-${month}-01`, 300, 'spending', 'Fee', 'Reserve'));
+    expect(accountUses([...interest, ...fees]).get('Reserve')).toBe('savings');
+    expect(placed(moves([...interest, ...fees]))).toEqual([['Reserve', 300]]);
+  });
+});
+
 describe('moves', () => {
   it('names the destination by its name when only one side is known', () => {
     expect(of(row('2026-01-10', 60_000, 'transfer', 'ACH Transfer to Example Brokerage #1234', 'Checking'))).toEqual([
@@ -73,6 +116,7 @@ describe('placeName', () => {
     const accounts = ['Reserve', 'Card'].map((account) => ({ account, bank: { name: account, ending: '' } }));
     expect(placeName('Transfer to reserve 9921', accounts)).toBe('Reserve');
     expect(placeName('ONLINE TRANSFER REF #IB0XYZ')).toBe(UNNAMED);
+    expect(placeName('Example Funds Svc Llc Moneyline X1y2z')).toBe('Example Funds');
   });
 
   it('tells accounts of one name apart by the last digits, and says the name alone without them', () => {
