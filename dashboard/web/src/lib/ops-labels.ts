@@ -359,3 +359,33 @@ export function undoLabel(undo: string, hours: number | null): string {
 export function itemIdOf(name: string): string {
   return name.replace(/^opsItems\//, '');
 }
+
+/**
+ * The failed CronJobs a `workload_job_failed` signal names in its metrics (contracts/fleet-report-v1): `job_<alias>`, or
+ * `job_<alias>_<reason>` with the exit code once the observer read why the last run ended.
+ */
+const JOB_REASONS: Readonly<Record<string, string>> = {
+  oom_killed: '超出内存上限被终止',
+  deadline_exceeded: '超过运行时限',
+  evicted: '被节点驱逐',
+  error: '出错退出',
+};
+const FAILED_JOB = /^job_(.+?)(?:_(oom_killed|deadline_exceeded|evicted|error))?$/;
+
+export interface FailedJob {
+  readonly metric: string;
+  /** The job's name on the cluster: its alias with hyphens again. */
+  readonly name: string;
+  /** Why its last run ended, with the exit code; null when the report did not say. */
+  readonly why: string | null;
+}
+
+export function failedJobs(code: string, metrics: Readonly<Record<string, number>>): FailedJob[] {
+  if (code !== 'workload_job_failed') return [];
+  return Object.entries(metrics).flatMap(([metric, value]) => {
+    const [, alias, reason] = FAILED_JOB.exec(metric) ?? [];
+    if (alias === undefined) return [];
+    const why = reason === undefined ? null : `${JOB_REASONS[reason] ?? reason}（退出码 ${String(value)}）`;
+    return [{ metric, name: alias.replaceAll('_', '-'), why }];
+  });
+}

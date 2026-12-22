@@ -597,14 +597,19 @@ and a rise to critical records when, as does the return of a critical condition 
 brief names it. A closed item opens again when its signature changed or its condition recovered in
 between; a harmless one when its signature changed or its verdict's validity ended; its attempts stay. A
 `workload_job_failed` that names a failed job the item's evidence did not (`jobJoined`) counts as such a change too: one
-item holds every failed job of an app, and a verdict on one job must not hide the next. A job that recovers, or whose
-failure only gives another reason, changes nothing, and a shelved item keeps the owner's time. An absent condition
-counts as recovered only by the strip's own rule, with the same present conditions, except a Newsletter batch
-(`newsletter_unknown`, `newsletter_side_effect_unknown`): the strip keeps a dismissed batch through a zero count, so its
-item recovers instead once a fresh status shows none of its own records left (for the side-effect batch, no delivery,
-packet or Notion record; interrupted activities and workflow attempts never warn, so they never hold it open). A shelved item returns to `needs_owner`
-when its shelving ends, or at once when its condition rises to critical: the owner set aside the lesser one. An item
-opened by a signal another item's operation declared as expected is linked to that item while the expectation holds.
+item holds every failed job of an app, and a verdict on one job must not hide the next. The evidence's `joined` time
+(新任务失败于) says when a job last joined the others; an item that opens again for one loses its plan, which was about the
+others, and the item's page names the jobs that fail now. A fix run's explanation only covers the jobs its handout
+named: when `joined` is later than the handout, the item opens again with the report (`reopenJoined`). Evidence without
+that time was written before 2026-12-22, when nothing told what a verdict on it had covered, so such an item opens once.
+A job that recovers, or whose failure only gives another reason, changes nothing.
+An absent condition counts as recovered only by the strip's own rule, with the same present conditions, except a
+Newsletter batch (`newsletter_unknown`, `newsletter_side_effect_unknown`): the strip keeps a dismissed batch through a
+zero count, so its item recovers instead once a fresh status shows none of its own records left (for the side-effect
+batch, no delivery, packet or Notion record; interrupted activities and workflow attempts never warn, so they never
+hold it open). A shelved item returns to `needs_owner` when its shelving ends, or at once when its condition rises to
+critical or another job joins its failed ones: the owner set aside something else. An item opened by a signal another
+item's operation declared as expected is linked to that item while the expectation holds.
 At capacity the oldest recovered item closed more than the policy's attempt window ago makes room, so a recurrence
 keeps its attempts; without one (or without a valid policy) a condition waits. A recovered condition's item records
 when (its evidence's `recovered` time, 恢复于). An item in `new`, `in_progress`, `needs_owner` or `fixed_pending_verify`
@@ -648,7 +653,7 @@ needs_owner ─approve (runtime operation)─▶ in_progress
                                                                 ─fix_explained (reason, until)─▶ harmless
             ─owner_done──────────────────▶ fixed_pending_verify
             ─reject (relayed note)───────▶ in_progress
-            ─shelve (until)──────────────▶ shelved ─(ends, or turns critical: Home)─▶ needs_owner
+            ─shelve (until)──────────────▶ shelved ─(ends, turns critical, or another job fails: Home)─▶ needs_owner
             ─close (reason)──────────────▶ closed
 closed, harmless ─reopen (Home: the projection above)─▶ new
 new, in_progress, needs_owner, fixed_pending_verify ─recovered (Home: away 6 h, after a full brief)─▶ closed
