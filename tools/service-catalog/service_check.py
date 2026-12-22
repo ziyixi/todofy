@@ -119,7 +119,9 @@ def bindings(config: dict, path: tuple[str, ...]) -> list[dict]:
 def span_export_problem(name: str, configs: list[dict]) -> str | None:
     """Why the spans of one of the app's Workers do not go to the account's destination `name`, and nowhere else."""
     wanted = {"enabled": True, "destinations": [name], "persist": False}
-    if configs and all(config.get("observability", {}).get("traces") == wanted for config in configs):
+    # The account has no destination yet, and Cloudflare refuses a Worker that names a missing one.
+    allowed = (wanted, {"enabled": False})
+    if configs and all(config.get("observability", {}).get("traces") in allowed for config in configs):
         return None
     return f'wrangler.toml 的 [observability.traces] 要写 enabled = true、destinations = ["{name}"]、persist = false'
 

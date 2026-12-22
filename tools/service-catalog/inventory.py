@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 # and clear the corresponding names here. CHECK_ONLY controls release readiness independently.
 # A new account needs no entry here: until bootstrap's `finalize` records its first namespaces, config/resources.toml
 # holds none, and every Worker that binds a Durable Object is pending (first_deploy_pending).
-FIRST_DEPLOY_PENDING: set[str] = {"traces"}
+FIRST_DEPLOY_PENDING: set[str] = set()
 OUTPUT = "dashboard/worker/src/account-inventory.json"
 BUCKET_NAME = re.compile(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]")
 SCRIPT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")

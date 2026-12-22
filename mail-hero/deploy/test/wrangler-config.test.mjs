@@ -24,11 +24,9 @@ test('the top level is the production Worker: no environments, no keep_vars, no 
   assert.equal('keep_vars' in config, false);
   assert.equal(config.workers_dev, false);
   assert.equal(config.preview_urls, false);
-  // `enabled` is the logs alone: they stay off, and the spans go to our own trace store and nowhere else.
-  assert.deepEqual(config.observability, {
-    enabled: false,
-    traces: { enabled: true, destinations: ['traces'], persist: false },
-  });
+  // `enabled` is the logs alone: they stay off, and the spans go nowhere until the account has our own store's
+  // destination.
+  assert.deepEqual(config.observability, { enabled: false, traces: { enabled: false } });
   assert.equal('limits' in config, false, 'Workers Free: no paid cpu_ms setting');
   assert.equal('triggers' in config, false, 'the Durable Object alarm schedules all work');
   assert.deepEqual(

@@ -107,6 +107,5 @@ enabled = false
 # The plugin `tracing`: the runtime's spans go to our own trace store (traces/README.md), which keeps names, times and
 # statuses and drops every URL. Cloudflare keeps no copy of them (persist).
 [observability.traces]
-enabled = true
-destinations = ["traces"]
-persist = false
+# Off until the account has that destination (handoff/trace-store-first-release.md).
+enabled = false

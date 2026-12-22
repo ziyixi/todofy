@@ -18,9 +18,8 @@ invocation_logs = false
 # The plugin `tracing`: the runtime's spans go to our own trace store (traces/README.md), which keeps names, times and
 # statuses and drops every URL. Cloudflare keeps no copy of them (persist).
 [observability.traces]
-enabled = true
-destinations = ["traces"]
-persist = false
+# Off until the account has that destination (handoff/trace-store-first-release.md).
+enabled = false
 
 # The page (web/, built by //money/web:bundle). The Worker answers first, so that no file is served before the headers
 # and the login checks (worker/src/index.ts).
