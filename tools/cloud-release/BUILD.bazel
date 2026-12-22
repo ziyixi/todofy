@@ -51,6 +51,14 @@ py_library(
     ],
 )
 
+# CI's Changes job runs it on a branch: a name a Worker no longer declares is listed as retired (docs/ci-cd.md).
+py_library(
+    name = "retired",
+    srcs = ["retired.py"],
+    imports = ["."],
+    deps = ["//tools/cloud-release:control"],
+)
+
 # A fresh account's stand-ins for the Workers a release binds that do not exist yet (docs/rebuild.md).
 py_library(
     name = "placeholders",

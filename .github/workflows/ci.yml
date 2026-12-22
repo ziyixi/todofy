@@ -178,6 +178,13 @@ jobs:
           BASE: ${{ steps.baseline.outputs.base }}
           BRANCH: ${{ github.ref_name }}
         run: python3 tools/handoff/merged.py --base "$BASE" --branch "$BRANCH"
+      # A renamed or removed binding or variable must be listed as retired in the same change, or that Worker's next
+      # release stops after the merge. Branch pushes only, as above.
+      - name: Check that names a Worker gave up are retired
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        env:
+          BASE: ${{ steps.baseline.outputs.base }}
+        run: python3 tools/cloud-release/retired.py --base "$BASE"
       # The settings lane: a branch push that changes only settings runs their own checks, in this job's last step, and
       # nothing below plans, compares, archives or caches (settings_lane.py). It uploads no plan, so main checks the
       # merge in full. `targets` is empty for every other run.

@@ -3031,6 +3031,12 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertNotIn("uses", step)
         self.assertNotIn("continue-on-error", step)
         self.assertTrue((ROOT / "tools/handoff/merged.py").is_file())
+        # The names a Worker gave up are compared with the same base, on the same pushes.
+        retired = changes["steps"][names.index("Check that names a Worker gave up are retired")]
+        self.assertEqual(retired["if"], step["if"])
+        self.assertEqual(retired["env"], {"BASE": "${{ steps.baseline.outputs.base }}"})
+        self.assertEqual(retired["run"].strip(), 'python3 tools/cloud-release/retired.py --base "$BASE"')
+        self.assertTrue((ROOT / "tools/cloud-release/retired.py").is_file())
         self.assertEqual(changes["permissions"], {"contents": "read", "actions": "read", "deployments": "read"})
         self.assertEqual(changes["steps"][0]["with"]["fetch-depth"], "0")
         self.assertEqual(

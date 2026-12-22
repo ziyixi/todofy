@@ -114,6 +114,25 @@ unittest_test(
 )
 
 unittest_test(
+    name = "test_retired_test",
+    srcs = ["test_retired.py"],
+    data = [
+        "//dashboard/worker/src:generated_reports",
+        "//tools:app_configs",
+    ],
+    env = {"BAZEL_COPY_WORKSPACE": "1"},
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_retired"],
+    deps = [
+        "//tools/cloud-release:control",
+        "//tools/cloud-release:retired",
+    ],
+)
+
+unittest_test(
     name = "test_worker_rollback_test",
     srcs = ["test_worker_rollback.py"],
     imports = [
@@ -164,6 +183,7 @@ test_suite(
         ":test_release_steps_test",
         ":test_release_test",
         ":test_release_unit_test",
+        ":test_retired_test",
         ":test_vps_record_test",
         ":test_worker_release_test",
         ":test_worker_rollback_test",

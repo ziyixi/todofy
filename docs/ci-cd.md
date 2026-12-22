@@ -164,6 +164,11 @@ handoff file that names a branch already merged into or deleted from `origin`, a
 that names another branch (deleting or archiving one is allowed). It reads only the fetched `origin/*` refs, with no
 token or extra permission, so another branch's state can fail a branch run but never a deploy.
 
+The same pushes run `tools/cloud-release/retired.py`: a release stops at a live binding or variable nobody declares, so a
+change that renames or removes one lists the old name for that Worker in `RETIRED_BINDINGS`
+(`tools/cloud-release/control.py`). The step compares every Worker's declared names with the base commit's and names each
+one left out. The entry goes in a later change, once every release of that Worker has dropped the name.
+
 The Changes job also holds the platform namespace's [workload admission policy](../platform/k3s/admission/README.md)
 to the workloads of the commit it compares with: `bazel run //platform/checks:admission_history -- "$BASE"` renders
 that commit's `platform/k3s` and fails when this commit's policy refuses one of its workloads, so a relaxation lands
