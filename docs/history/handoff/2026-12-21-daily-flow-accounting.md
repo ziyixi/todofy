@@ -1,4 +1,4 @@
-# Update the private component pin for daily accounting
+# Archive the checks for the private update already on main
 
 Branch: fix/portfolio-twr-flow-and-trade-impact
 Status: merged
@@ -7,8 +7,8 @@ Archived: 2026-12-21
 
 ## Work
 
-Validate the private update on this branch, then advance the pointer to the verified merge commit. Details remain in the private handoff.
+This branch pinned the private review and then its merge. A concurrent update in #937 carried it to main before this branch merged. The remaining change is this archive. Details stay in the private handoff.
 
 ## Evidence
 
-Local Bazel checks and the paired readiness gate passed. The pointer includes the reviewed merge and preserves prior main commits. Check final branch CI, main publication and reconciliation.
+Local Bazel checks and the paired readiness gate passed. Both reviewed pins passed branch CI. The current main pointer descends from both, and the reviewed implementation and tests match. Verify publication and reconciliation on main.
