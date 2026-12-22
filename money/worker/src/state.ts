@@ -15,6 +15,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import type * as wire from '@ziyixi/proto/money/feed/v1/ledger_feed_wire';
 import { MoneyUiService } from '@ziyixi/proto/money/ui/v1/money_ui_service_pb';
+import { alarmLate } from '@ziyixi/worker-jobs';
 import { objectApi, ownerApi } from '@ziyixi/worker-kit/owner-service';
 import { backupHandlers, handlers, type ApiState } from './api.ts';
 import { LedgerBackup, type BackupReport } from './backup.ts';
@@ -49,16 +50,21 @@ export class MoneyState extends DurableObject<Env> {
     this.backup = new LedgerBackup(ctx.storage, env.BACKUPS, env.BACKUP_COPIES);
     void ctx.blockConcurrencyWhile(async () => {
       this.store.migrate();
-      // The first Alarm, and one that was lost: a running object always has its next one set.
-      if ((await ctx.storage.getAlarm()) === null) await this.arm(Date.now());
+      // The first Alarm, one that was lost, and one set before a release that moved the next step forward.
+      if (await alarmLate(ctx.storage, this.due())) await this.arm(Date.now());
     });
   }
 
   private transact = <T>(fn: () => T): T => this.ctx.storage.transactionSync(fn);
 
+  /** When the backup's next step is due; Infinity when none is. */
+  private due(): number {
+    return this.backup.due(Date.now());
+  }
+
   /** Sets the Alarm for the backup's next step, never before `notBefore`; none when nothing is due. */
   private async arm(notBefore: number): Promise<void> {
-    const due = this.backup.due(Date.now());
+    const due = this.due();
     if (Number.isFinite(due)) await this.ctx.storage.setAlarm(Math.max(due, notBefore));
     else await this.ctx.storage.deleteAlarm();
   }

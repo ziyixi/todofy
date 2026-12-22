@@ -44,6 +44,8 @@ await this.ctx.storage.setAlarm(next);
   missed day means, and when the job is late.
 - **`owe`** adds one more slot now, for a run on demand; bring the Alarm forward after it.
 - **`due`** and **`slot`** read the record without a look: when to wake next, and how one slot went.
+- **`alarmLate`** says whether an object that starts has to set its Alarm for the next step: it has none, or one that a
+  former release set for later than the job now wants.
 - **`report`** is the job as [`common.jobs.v1`](../../proto/common/jobs/v1/jobs.proto) tells it.
 
 The job's slots are one value `job:<id>` in the object's storage. Losing it owes the newest slot once more. A Durable

@@ -89,8 +89,19 @@ const REASONS: Readonly<Record<string, string>> = {
   evicted: '被服务器挤掉了',
   sync_check_failed: '检查没有通过',
 };
-/** A failure in words; a code of the job's own as it is. */
-export const reasonText = (code: string): string => REASONS[code] ?? code;
+/** What the end of a job's own code says; its start names whom the job called. */
+const ENDINGS: readonly (readonly [ending: string, words: string])[] = [
+  ['_unavailable', '对方没有回应'],
+  ['_unreachable', '对方没有回应'],
+  ['_unusable', '对方拒绝了调用'],
+  ['_refused', '对方不收'],
+  ['_unreadable', '读不出来'],
+];
+/** A failure in words; a code of the job's own stays beside them, or as it is when nothing is known of it. */
+export function reasonText(code: string): string {
+  const words = ENDINGS.find(([ending]) => code.endsWith(ending))?.[1];
+  return REASONS[code] ?? (words === undefined ? code : `${words}（${code}）`);
+}
 
 const two = (value: number): string => String(value).padStart(2, '0');
 
