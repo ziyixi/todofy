@@ -20,6 +20,8 @@ import { HOME_ITEM_CODES } from '../src/item-codes.ts';
 
 const NOW = Date.parse('2026-09-29T14:00:00Z');
 
+type Breakdown = QuotaRow['breakdown'][number];
+
 function quota(id: QuotaRow['id'], percent: number): QuotaRow {
   return {
     id,
@@ -42,10 +44,50 @@ function perApp<T>(make: (app: OpsApp) => T): Record<OpsApp, T> {
   return Object.fromEntries(OPS_APPS.map((app) => [app, make(app)])) as Record<OpsApp, T>;
 }
 
+/** A fresh reading of the account's usage with `rows`. */
+const usage = (rows: QuotaRow[] = [], fields: Partial<DigestInput['usage']> = {}): DigestInput['usage'] => ({
+  configured: true,
+  fresh: true,
+  rows,
+  fetched_at: NOW,
+  consecutive_failures: 0,
+  last_http_status: 200,
+  ...fields,
+});
+
+/** An item raised now, a warning of Home's own by default. */
+const raised = (code: string, metrics: Record<string, number>, fields: Partial<OpsReportItem> = {}) => ({
+  source: 'dashboard',
+  code,
+  severity: 'warning',
+  since: '2026-09-29T14:00:00.000Z',
+  metrics,
+  ...fields,
+});
+
+/** The forecast of a line that runs out before its period ends. */
+const FORECAST = {
+  quota: 'do_requests' as const,
+  used: 700_000,
+  limit: 1_000_000,
+  period_end: '2026-10-23',
+  period_days_left: 24,
+  rate: 25_000,
+  rate_days: 7,
+  window_extra: 0,
+  days_left: 12,
+  runs_out: true,
+  remaining_at_period_end: -300_000,
+  window_ends_at: null,
+  remaining_after_window: null,
+  windows: 0,
+  period_days: 30,
+};
+
 function input(overrides: Partial<DigestInput> = {}): DigestInput {
   return {
     now: NOW,
-    usage: { configured: true, fresh: true, rows: [], fetched_at: NOW, consecutive_failures: 0, last_http_status: 200 },
+    usage: usage(),
     desired: { level: 'normal', reason: 'quota_normal', until: null, source: 'auto' },
     guardFailures: perApp(() => 0),
     latestFinished: null,
@@ -84,17 +126,14 @@ describe('digest items', () => {
     // 79.95 % and 94.95 % display as 80.0 and 95.0 but are below the thresholds.
     const edge = (id: QuotaRow['id'], used: number): QuotaRow => ({ ...quota(id, Math.round(used / 100) / 10), used });
     const list = items({
-      usage: { ...input().usage, rows: [edge('d1_rows_read', 79_950), edge('do_rows_written', 94_950)] },
+      usage: usage([edge('d1_rows_read', 79_950), edge('do_rows_written', 94_950)]),
     });
     expect(list.map((i) => [i.code, i.severity])).toEqual([['do_rows_written_high', 'warning']]);
   });
 
   it('reports quota rows at 80 % (warning) and 95 % (critical) with numeric metrics', () => {
     const list = items({
-      usage: {
-        ...input().usage,
-        rows: [quota('d1_rows_read', 81.5), quota('do_rows_written', 96), quota('workers_requests', 50)],
-      },
+      usage: usage([quota('d1_rows_read', 81.5), quota('do_rows_written', 96), quota('workers_requests', 50)]),
     });
     expect(list.map((i) => [i.source, i.code, i.severity])).toEqual([
       ['cloudflare', 'do_rows_written_high', 'critical'],
@@ -102,7 +141,7 @@ describe('digest items', () => {
     ]);
     expect(list[1]?.metrics).toEqual({ percent: 81.5, used: 81_500, limit: 100_000, projected_percent: 122.25 });
     // Stale usage: no quota items.
-    expect(items({ usage: { ...input().usage, fresh: false, rows: [quota('d1_rows_read', 99)] } })).toEqual([]);
+    expect(items({ usage: usage([quota('d1_rows_read', 99)], { fresh: false }) })).toEqual([]);
   });
 
   it('reports Workers AI neurons as ai_neurons_high at 80 % (warning) and 95 % (critical)', () => {
@@ -113,20 +152,19 @@ describe('digest items', () => {
       limit: 10_000,
       guard_trigger: false,
     });
-    const at = (percent: number) =>
-      items({ usage: { ...input().usage, rows: [ai(percent)] } }).map((i) => [i.source, i.code, i.severity]);
+    const at = (percent: number) => items({ usage: usage([ai(percent)]) }).map((i) => [i.source, i.code, i.severity]);
     expect(at(79.9)).toEqual([]);
     expect(at(80)).toEqual([['cloudflare', 'ai_neurons_high', 'warning']]);
     expect(at(94.9)).toEqual([['cloudflare', 'ai_neurons_high', 'warning']]);
     expect(at(95)).toEqual([['cloudflare', 'ai_neurons_high', 'critical']]);
-    expect(items({ usage: { ...input().usage, rows: [ai(97)] } })[0]?.metrics).toEqual({
+    expect(items({ usage: usage([ai(97)]) })[0]?.metrics).toEqual({
       percent: 97,
       used: 9700,
       limit: 10_000,
       projected_percent: 145.5,
     });
     // Not a guard trigger, so no guard_shed item comes with it (the desired guard stays normal).
-    expect(items({ usage: { ...input().usage, rows: [ai(99)] } }).map(itemKey)).toEqual(['cloudflare:ai_neurons_high']);
+    expect(items({ usage: usage([ai(99)]) }).map(itemKey)).toEqual(['cloudflare:ai_neurons_high']);
   });
 
   it('warns when any single Durable Object namespace exceeds 15 % of the daily duration allowance (1,950 GB-s)', () => {
@@ -138,56 +176,27 @@ describe('digest items', () => {
       breakdown,
     });
     // Exactly at 1,950 GB-s (15 %): no warning.
-    expect(
-      items({
-        usage: {
-          ...input().usage,
-          rows: [
-            doRow([
-              { name: 'ns-a', value: 1_950 },
-              { name: 'ns-b', value: 1_050 },
-            ]),
-          ],
-        },
-      }),
-    ).toEqual([]);
+    const [a, b] = [1_950, 1_050].map((value, n) => ({ name: `ns-${String(n)}`, value })) as [Breakdown, Breakdown];
+    expect(items({ usage: usage([doRow([a, b])]) })).toEqual([]);
     // Above 1,950 GB-s: warns even when account-wide DO duration is well below 80 %.
-    const high = items({
-      usage: {
-        ...input().usage,
-        rows: [
-          doRow(
-            [
-              { name: 'ns-a', value: 2_600 },
-              { name: 'ns-b', value: 2_000 },
-              { name: 'ns-c', value: 400 },
-            ],
-            5_000,
-          ),
-        ],
-      },
-    });
+    const above = [
+      { ...a, value: 2_600 },
+      { ...b, value: 2_000 },
+      { name: 'ns-2', value: 400 },
+    ];
+    const high = items({ usage: usage([doRow(above, 5_000)]) });
     expect(high).toEqual([
-      {
-        source: 'cloudflare',
-        code: 'do_namespace_duration_high',
-        severity: 'warning',
-        since: '2026-09-29T14:00:00.000Z',
-        metrics: { used: 2_600, percent: 20, limit: 1_950, namespaces: 2 },
-      },
+      raised(
+        'do_namespace_duration_high',
+        { used: 2_600, percent: 20, limit: 1_950, namespaces: 2 },
+        { source: 'cloudflare' },
+      ),
     ]);
   });
 
   it('reports the analytics token missing or failing for 2 h', () => {
-    expect(items({ usage: { ...input().usage, configured: false } }).map(itemKey)).toEqual([
-      'dashboard:usage_not_configured',
-    ]);
-    const failing = {
-      ...input().usage,
-      consecutive_failures: 5,
-      fetched_at: NOW - 2 * 3_600_000,
-      last_http_status: 401,
-    };
+    expect(items({ usage: usage([], { configured: false }) }).map(itemKey)).toEqual(['dashboard:usage_not_configured']);
+    const failing = usage([], { consecutive_failures: 5, fetched_at: NOW - 2 * 3_600_000, last_http_status: 401 });
     expect(items({ usage: failing })).toMatchObject([
       { code: 'usage_unavailable', metrics: { consecutive_failures: 5, http_status: 401 } },
     ]);
@@ -199,55 +208,27 @@ describe('digest items', () => {
 
   it('reports configuration drift by category counts, and a drift check failing two days in a row', () => {
     const counts = { ...NO_DRIFT.counts, personal: 4, bindings: 1, account_changes: 3 };
-    const drift = { ...NO_DRIFT, checked_at: NOW - 3_600_000, counts };
-    expect(candidates(input({ drift: { configured: true, doc: drift } }))).toEqual([
-      {
-        source: 'dashboard',
-        code: 'config_drift',
-        severity: 'warning',
-        metrics: { total: 5, bindings: 1, personal: 4 },
-      },
+    const checked = { ...NO_DRIFT, checked_at: NOW - 3_600_000, counts };
+    const drifted = (doc: typeof NO_DRIFT, configured = true) => candidates(input({ drift: { configured, doc } }));
+    const warning = { source: 'dashboard', severity: 'warning' };
+    expect(drifted(checked)).toEqual([
+      { ...warning, code: 'config_drift', metrics: { total: 5, bindings: 1, personal: 4 } },
     ]);
     // Nothing without findings, before the first check, or without the token (usage_not_configured covers that).
-    expect(candidates(input({ drift: { configured: true, doc: { ...drift, counts: NO_DRIFT.counts } } }))).toEqual([]);
-    expect(
-      candidates(
-        input({ drift: { configured: true, doc: { ...drift, counts: { ...NO_DRIFT.counts, account_changes: 3 } } } }),
-      ),
-    ).toEqual([]);
-    expect(candidates(input({ drift: { configured: true, doc: NO_DRIFT } }))).toEqual([]);
-    expect(candidates(input({ drift: { configured: false, doc: drift } }))).toEqual([]);
-    expect(
-      candidates(input({ drift: { configured: true, doc: { ...NO_DRIFT, consecutive_failed_days: 1 } } })),
-    ).toEqual([]);
-    expect(
-      candidates(input({ drift: { configured: true, doc: { ...NO_DRIFT, consecutive_failed_days: 2 } } })),
-    ).toEqual([
-      { source: 'dashboard', code: 'drift_unavailable', severity: 'warning', metrics: { consecutive_failed_days: 2 } },
+    expect(drifted({ ...checked, counts: NO_DRIFT.counts })).toEqual([]);
+    expect(drifted({ ...checked, counts: { ...NO_DRIFT.counts, account_changes: 3 } })).toEqual([]);
+    expect(drifted(NO_DRIFT)).toEqual([]);
+    expect(drifted(checked, false)).toEqual([]);
+    expect(drifted({ ...NO_DRIFT, consecutive_failed_days: 1 })).toEqual([]);
+    expect(drifted({ ...NO_DRIFT, consecutive_failed_days: 2 })).toEqual([
+      { ...warning, code: 'drift_unavailable', metrics: { consecutive_failed_days: 2 } },
     ]);
   });
 
   it("reports the usage history's anomaly of yesterday, and a line that runs out before its period ends on a fresh read only", () => {
-    const forecast = {
-      quota: 'do_requests' as const,
-      used: 700_000,
-      limit: 1_000_000,
-      period_end: '2026-10-23',
-      period_days_left: 24,
-      rate: 25_000,
-      rate_days: 7,
-      window_extra: 0,
-      days_left: 12,
-      runs_out: true,
-      remaining_at_period_end: -300_000,
-      window_ends_at: null,
-      remaining_after_window: null,
-      windows: 0,
-      period_days: 30,
-    };
     const usageHistory = {
       anomalies: [{ quota: 'workers_requests' as const, day: '2026-09-28', used: 9000, baseline: 2000, ratio: 4.5 }],
-      forecasts: [forecast, { ...forecast, quota: 'd1_rows_read' as const, runs_out: false, days_left: null }],
+      forecasts: [FORECAST, { ...FORECAST, quota: 'd1_rows_read' as const, runs_out: false, days_left: null }],
     };
     expect(items({ usageHistory }).map((item) => [item.source, item.code, item.severity, item.metrics])).toEqual([
       [
@@ -268,14 +249,7 @@ describe('digest items', () => {
       ],
       ['cloudflare', 'workers_requests_anomaly', 'warning', { used: 9000, baseline: 2000, ratio: 4.5 }],
     ]);
-    const stale = {
-      configured: true,
-      fresh: false,
-      rows: [],
-      fetched_at: NOW - 3 * 3_600_000,
-      consecutive_failures: 0,
-      last_http_status: 200,
-    };
+    const stale = usage([], { fresh: false, fetched_at: NOW - 3 * 3_600_000 });
     expect(items({ usageHistory, usage: stale }).map((item) => item.code)).toEqual(['workers_requests_anomaly']);
     expect(items({ usageHistory: null })).toEqual([]);
   });
@@ -297,42 +271,17 @@ describe('digest items', () => {
   it("reports Home's own backup: stale (critical) and a failed last job (warning), nothing without its bucket", () => {
     const day = 86_400_000;
     expect(items({ backup: null })).toEqual([]);
-    expect(
-      items({
-        backup: {
-          status: 'ok',
-          last_backup_at: NOW - day,
-          last_key: 'backups/2026-09-28T054700Z/',
-          since: NOW - 9 * day,
-          failed_jobs: 0,
-        },
-      }),
-    ).toEqual([]);
-    expect(
-      items({
-        backup: {
-          status: 'failed',
-          last_backup_at: NOW - 4 * day,
-          last_key: 'backups/2026-09-25T054700Z/',
-          since: NOW - 9 * day,
-          failed_jobs: 2,
-        },
-      }),
-    ).toEqual([
-      {
-        source: 'dashboard',
-        code: 'backup_stale',
-        severity: 'critical',
-        since: '2026-09-29T14:00:00.000Z',
-        metrics: { age_seconds: 4 * 86_400, has_backup: 1 },
-      },
-      {
-        source: 'dashboard',
-        code: 'backup_failed',
-        severity: 'warning',
-        since: '2026-09-29T14:00:00.000Z',
-        metrics: {},
-      },
+    const ok = {
+      status: 'ok' as const,
+      last_backup_at: NOW - day,
+      last_key: 'backups/2026-09-28T054700Z/',
+      since: NOW - 9 * day,
+      failed_jobs: 0,
+    };
+    expect(items({ backup: ok })).toEqual([]);
+    expect(items({ backup: { ...ok, status: 'failed', last_backup_at: NOW - 4 * day, failed_jobs: 2 } })).toEqual([
+      raised('backup_stale', { age_seconds: 4 * 86_400, has_backup: 1 }, { severity: 'critical' }),
+      raised('backup_failed', {}),
     ]);
   });
 
@@ -353,20 +302,8 @@ describe('digest items', () => {
     expect(
       items({ secondCopy: { ...copy, status: 'failed', code: 'caller_not_allowed', backup_at: NOW - 4 * day } }),
     ).toEqual([
-      {
-        source: 'dashboard',
-        code: 'second_copy_failed',
-        severity: 'warning',
-        since: '2026-09-29T14:00:00.000Z',
-        metrics: { caller_not_allowed: 1 },
-      },
-      {
-        source: 'dashboard',
-        code: 'second_copy_stale',
-        severity: 'warning',
-        since: '2026-09-29T14:00:00.000Z',
-        metrics: { age_seconds: 4 * 86_400, has_copy: 1 },
-      },
+      raised('second_copy_failed', { caller_not_allowed: 1 }),
+      raised('second_copy_stale', { age_seconds: 4 * 86_400, has_copy: 1 }),
     ]);
     // No copy three days after the copy found its binding.
     expect(
@@ -410,20 +347,8 @@ describe('digest items', () => {
     expect(
       items({ drill: { since: NOW - 40 * day, running: null, last: failed, last_passed_at: NOW - 36 * day } }),
     ).toEqual([
-      {
-        source: 'dashboard',
-        code: 'restore_drill_failed',
-        severity: 'warning',
-        since: '2026-09-29T14:00:00.000Z',
-        metrics: { part_missing: 1, age_hours: 3 },
-      },
-      {
-        source: 'dashboard',
-        code: 'restore_drill_stale',
-        severity: 'warning',
-        since: '2026-09-29T14:00:00.000Z',
-        metrics: { age_hours: 36 * 24, has_passed: 1 },
-      },
+      raised('restore_drill_failed', { part_missing: 1, age_hours: 3 }),
+      raised('restore_drill_stale', { age_hours: 36 * 24, has_passed: 1 }),
     ]);
     expect(
       items({ drill: { since: NOW - 36 * day, running: null, last: failed, last_passed_at: null } }).map((item) => [
@@ -450,13 +375,7 @@ describe('digest items', () => {
     expect(items({ vault: { copy: 'unset', home: [] } })).toEqual([]);
     // Without the copy's fingerprints (or unreadable ones): one warning of Home's.
     expect(items({ apps, vault: { copy: 'unset', home } })).toEqual([
-      {
-        source: 'dashboard',
-        code: 'vault_copy_unchecked',
-        severity: 'warning',
-        since: '2026-09-29T14:00:00.000Z',
-        metrics: { credentials_reported: 3, fingerprints_invalid: 0 },
-      },
+      raised('vault_copy_unchecked', { credentials_reported: 3, fingerprints_invalid: 0 }),
     ]);
     expect(items({ apps, vault: { copy: 'invalid', home } })[0]?.metrics).toEqual({
       credentials_reported: 3,
@@ -467,20 +386,8 @@ describe('digest items', () => {
       items({ apps, vault: { copy: new Set(['0123456789abcdef', 'fedcba9876543210', '00000000000000aa']), home } }),
     ).toEqual([]);
     expect(items({ apps, vault: { copy: new Set(['fedcba9876543210']), home } })).toEqual([
-      {
-        source: 'dashboard',
-        code: 'vault_copy_stale',
-        severity: 'warning',
-        since: '2026-09-29T14:00:00.000Z',
-        metrics: { credentials_unmatched: 1, credentials_reported: 1 },
-      },
-      {
-        source: 'todofy',
-        code: 'vault_copy_stale',
-        severity: 'warning',
-        since: '2026-09-29T14:00:00.000Z',
-        metrics: { credentials_unmatched: 1, credentials_reported: 2 },
-      },
+      raised('vault_copy_stale', { credentials_unmatched: 1, credentials_reported: 1 }),
+      raised('vault_copy_stale', { credentials_unmatched: 1, credentials_reported: 2 }, { source: 'todofy' }),
     ]);
     // A status older than an hour is not compared.
     const stale = { ...apps, todofy: { ...apps.todofy, status_at: NOW - 2 * 3_600_000 } };
@@ -497,13 +404,7 @@ describe('digest items', () => {
     };
     expect(items({ capabilityWatch: {} })).toEqual([]);
     expect(items({ capabilityWatch: watch })).toEqual([
-      {
-        source: 'todofy',
-        code: 'capability_unreported',
-        severity: 'warning',
-        since: '2026-09-29T14:00:00.000Z',
-        metrics: { second_copy_unreported_hours: 72 },
-      },
+      raised('capability_unreported', { second_copy_unreported_hours: 72 }, { source: 'todofy' }),
     ]);
     expect(items({ capabilityWatch: { 'todofy:second_copy': NOW - 71 * hour } })).toEqual([]);
     const stale = { ...input().apps, todofy: { ...input().apps.todofy, status_at: NOW - 2 * hour } };
@@ -521,13 +422,7 @@ describe('digest items', () => {
     // The public reports alone do not name it; the catalogue's do.
     expect(items({ probed, capabilityWatch })).toEqual([]);
     expect(items({ probed, capabilityWatch, capabilityReports })).toEqual([
-      {
-        source: 'private-demo',
-        code: 'capability_unreported',
-        severity: 'warning',
-        since: '2026-09-29T14:00:00.000Z',
-        metrics: { backup_unreported_hours: 30 },
-      },
+      raised('capability_unreported', { backup_unreported_hours: 30 }, { source: 'private-demo' }),
     ]);
   });
 
@@ -566,13 +461,7 @@ describe('digest items', () => {
       'canary_consumer_failed',
     );
     expect(items({ latestFinished: finish(run, 'skipped', 'start', 'canary_consumer_missing', NOW) })).toEqual([
-      {
-        source: 'dashboard',
-        code: 'canary_skipped',
-        severity: 'warning',
-        since: '2026-09-29T14:00:00.000Z',
-        metrics: { canary_consumer_missing: 1 },
-      },
+      raised('canary_skipped', { canary_consumer_missing: 1 }),
     ]);
     // contracts/ops-v1 "Daily canary" step 2: paused/unavailable is reported with its reason, never as a failure.
     for (const [stage, code] of [
@@ -583,13 +472,7 @@ describe('digest items', () => {
       ['consumer', 'processing_paused'],
     ] as const) {
       expect(items({ latestFinished: finish(run, 'skipped', stage, code, NOW) })).toEqual([
-        {
-          source: 'dashboard',
-          code: 'canary_skipped',
-          severity: 'warning',
-          since: '2026-09-29T14:00:00.000Z',
-          metrics: { [code]: 1 },
-        },
+        raised('canary_skipped', { [code]: 1 }),
       ]);
     }
     expect(items({ latestFinished: finish(run, 'ok', null, null, NOW) })).toEqual([]);
@@ -683,101 +566,46 @@ describe('digest items', () => {
   });
 
   it('evaluates do_namespace_duration_high against each row limit (Free vs Paid)', () => {
-    const baseRow = {
-      id: 'do_duration' as const,
-      unit: 'gb_seconds' as const,
+    const row: QuotaRow = {
+      ...quota('do_duration', 19.2),
+      unit: 'gb_seconds',
       used: 2_500,
-      percent: 19.2,
-      projected: null,
-      projected_percent: null,
-      guard_trigger: true,
-      truncated: false,
+      limit: 13_000,
       breakdown: [{ name: 'ns-a', value: 2_500 }],
-      source: 'https://developers.cloudflare.com/durable-objects/platform/pricing/',
     };
-    const freeRow = { ...baseRow, period: 'daily' as const, limit: 13_000 };
-    const paidRow = { ...baseRow, period: 'monthly' as const, limit: 400_000, percent: 0.6 };
-    const underFree = candidates(
-      input({
-        usage: {
-          configured: true,
-          fresh: true,
-          rows: [freeRow],
-          fetched_at: NOW,
-          consecutive_failures: 0,
-          last_http_status: 200,
-        },
-      }),
-    );
-    expect(underFree.find((item) => item.code === 'do_namespace_duration_high')).toMatchObject({
+    const found = (value: DigestInput['usage']) =>
+      candidates(input({ usage: value })).find((item) => item.code === 'do_namespace_duration_high');
+    expect(found(usage([row]))).toMatchObject({
       severity: 'warning',
       metrics: { used: 2_500, percent: 19.2, limit: 1_950, namespaces: 1 },
     });
-    const underPaid = candidates(
-      input({
-        usage: {
-          configured: true,
-          fresh: true,
-          plan: 'paid',
-          rows: [paidRow],
-          fetched_at: NOW,
-          consecutive_failures: 0,
-          last_http_status: 200,
-        },
-      }),
-    );
-    expect(underPaid.find((item) => item.code === 'do_namespace_duration_high')).toBeUndefined();
+    const paid: QuotaRow = { ...row, period: 'monthly', limit: 400_000, percent: 0.6 };
+    expect(found(usage([paid], { plan: 'paid' }))).toBeUndefined();
   });
 
   it('warns under Paid when a monthly quota projects to >= 100 % even while current usage is < 80 %', () => {
-    const projectedRow = {
-      id: 'workers_cpu_ms' as const,
-      period: 'monthly' as const,
-      unit: 'milliseconds' as const,
+    const row: QuotaRow = {
+      ...quota('workers_cpu_ms', 20),
+      period: 'monthly',
+      unit: 'milliseconds',
       used: 6_000_000,
       limit: 30_000_000,
-      percent: 20,
       projected: 36_000_000,
       projected_percent: 120,
       guard_trigger: false,
-      truncated: false,
-      breakdown: [],
-      source: 'https://developers.cloudflare.com/workers/platform/pricing/',
     };
-    const paid = candidates(
-      input({
-        usage: {
-          configured: true,
-          fresh: true,
-          plan: 'paid',
-          rows: [projectedRow],
-          fetched_at: NOW,
-          consecutive_failures: 0,
-          last_http_status: 200,
-        },
-      }),
-    );
-    expect(paid.find((item) => item.code === 'workers_cpu_ms_projected_high')).toEqual({
+    const found = (plan: 'paid' | 'free') =>
+      candidates(input({ usage: usage([row], { plan }) })).find(
+        (item) => item.code === 'workers_cpu_ms_projected_high',
+      );
+    expect(found('paid')).toEqual({
       source: 'cloudflare',
       code: 'workers_cpu_ms_projected_high',
       severity: 'warning',
       metrics: { percent: 20, used: 6_000_000, limit: 30_000_000, projected: 36_000_000, projected_percent: 120 },
     });
     // Under Free, monthly rows do not emit _projected_high.
-    const free = candidates(
-      input({
-        usage: {
-          configured: true,
-          fresh: true,
-          plan: 'free',
-          rows: [projectedRow],
-          fetched_at: NOW,
-          consecutive_failures: 0,
-          last_http_status: 200,
-        },
-      }),
-    );
-    expect(free.find((item) => item.code === 'workers_cpu_ms_projected_high')).toBeUndefined();
+    expect(found('free')).toBeUndefined();
   });
 
   it('leaves a line forecast today to its forecast, not to the straight-line projection, which knows no windows', () => {
@@ -791,35 +619,19 @@ describe('digest items', () => {
       projected_percent: 108,
       guard_trigger: false,
     };
-    const usage = {
-      configured: true,
-      fresh: true,
-      plan: 'paid' as const,
-      rows: [row],
-      fetched_at: NOW,
-      consecutive_failures: 0,
-      last_http_status: 200,
-    };
     // The forecast takes a window's expected extra out of the rate: the line lasts its period.
     const lasts = {
-      quota: 'do_requests' as const,
+      ...FORECAST,
       used: 540_000,
-      limit: 1_000_000,
       period_end: '2026-10-13',
       period_days_left: 15,
       rate: 30_000,
-      rate_days: 7,
-      window_extra: 0,
       days_left: null,
       runs_out: false,
       remaining_at_period_end: 10_000,
-      window_ends_at: null,
-      remaining_after_window: null,
-      windows: 0,
-      period_days: 30,
     };
     const codes = (usageHistory: NonNullable<DigestInput['usageHistory']> | null) =>
-      items({ usage, usageHistory }).map((item) => item.code);
+      items({ usage: usage([row], { plan: 'paid' }), usageHistory }).map((item) => item.code);
     expect(codes({ anomalies: [], forecasts: [lasts] })).toEqual([]);
     expect(codes({ anomalies: [], forecasts: [{ ...lasts, runs_out: true, days_left: 12 }] })).toEqual([
       'do_requests_exhaustion',
