@@ -31,10 +31,10 @@ with open(sys.argv[sys.argv.index("--github-output") + 1], "a") as output:
     output.write("run_mode=single\\ntest_count=2\\ntotal_test_count=9\\nrelease_required=false\\n")
 """
 # Commands whose output names private targets, files or resources: Bazel on the private repository's targets or on a
-# list of them, its planner, its drill and its release entry point.
+# list of them, its planner and its release entry point.
 PRIVATE_COMMAND = re.compile(
     r"\bbazel (?:build|test|run|query|cquery) [^\n]*(?:@private//|--target_pattern_file=\S*private-)"
-    r"|\bpython3 private/ci/(?:plan|rollback_drill|release)\.py"
+    r"|\bpython3 private/ci/(?:plan|release)\.py"
 )
 REDIRECTED = re.compile(r' > "\$\w+" 2>(?:&1| "\$\w+")')
 

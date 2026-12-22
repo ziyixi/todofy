@@ -1,0 +1,112 @@
+"""Flux's manifests (platform/flux) hold the access and the trust their README states. kubectl only renders them."""
+
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from shutil import copytree
+
+import yaml
+
+ROOT = Path(__file__).absolute().parents[2]
+SYSTEM = "flux-system"
+CONTROLLERS = {"source-controller", "kustomize-controller"}
+
+
+def rendered(name: str) -> list[dict]:
+    # kustomize refuses a file that a symlink (Bazel's runfiles) places outside its root.
+    with tempfile.TemporaryDirectory() as directory:
+        tree = copytree(ROOT / "flux" / name, Path(directory) / name)
+        result = subprocess.run(["kubectl", "kustomize", str(tree)], capture_output=True, text=True, check=True)
+    return [item for item in yaml.safe_load_all(result.stdout) if item]
+
+
+class Flux(unittest.TestCase):
+    controllers: list[dict]
+    releases: list[dict]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.controllers, cls.releases = rendered("controllers"), rendered("releases")
+
+    def of(self, kind: str) -> list[dict]:
+        return [item for item in [*self.controllers, *self.releases] if item["kind"] == kind]
+
+    def test_nothing_is_granted_cluster_wide(self):
+        self.assertEqual(self.of("ClusterRole") + self.of("ClusterRoleBinding"), [])
+        roles = {(item["metadata"]["namespace"], item["metadata"]["name"]): item for item in self.of("Role")}
+        held: dict[str, set[tuple[str, str]]] = {}
+        for binding in self.of("RoleBinding"):
+            self.assertEqual(binding["roleRef"]["kind"], "Role")
+            for subject in binding["subjects"]:
+                self.assertEqual((subject["kind"], subject["namespace"]), ("ServiceAccount", SYSTEM))
+                held.setdefault(subject["name"], set()).add(
+                    (binding["metadata"]["namespace"], binding["roleRef"]["name"])
+                )
+        # The controllers' own grants stay in their namespace; a release's stay in the one it is applied to.
+        for name in CONTROLLERS:
+            self.assertEqual({namespace for namespace, _ in held[name]}, {SYSTEM})
+        appliers = {item["spec"]["serviceAccountName"] for item in self.of("Kustomization")}
+        self.assertEqual(set(held) - CONTROLLERS, appliers)
+        for name in appliers:
+            self.assertNotIn(SYSTEM, {namespace for namespace, _ in held[name]})
+            for key in held[name]:
+                for rule in roles[key]["rules"]:
+                    self.assertNotIn("*", [*rule["apiGroups"], *rule["resources"], *rule["verbs"]])
+                    self.assertFalse(
+                        {"secrets", "serviceaccounts", "roles", "rolebindings", "pods/exec"} & set(rule["resources"])
+                    )
+        impersonated = [
+            rule for role in roles.values() for rule in role["rules"] if {"impersonate", "*"} & set(rule["verbs"])
+        ]
+        for rule in impersonated:
+            if rule["apiGroups"] == [""]:
+                self.assertEqual((rule["resources"], rule["verbs"]), (["serviceaccounts"], ["impersonate"]))
+                self.assertEqual(set(rule["resourceNames"]), appliers)
+            else:
+                self.assertTrue(all(group.endswith(".fluxcd.io") for group in rule["apiGroups"]))
+
+    def test_the_controllers_are_pinned_confined_and_shown_in_fleet(self):
+        deployments = {item["metadata"]["name"]: item for item in self.of("Deployment")}
+        self.assertEqual(set(deployments), CONTROLLERS)
+        for name, item in deployments.items():
+            pod = item["spec"]["template"]
+            (container,) = pod["spec"]["containers"]
+            self.assertRegex(container["image"], rf"^ghcr\.io/fluxcd/{name}:v[0-9.]+@sha256:[0-9a-f]{{64}}$")
+            self.assertIn("--watch-all-namespaces=false", container["args"])
+            alias = item["metadata"]["labels"]["fleet.ziyixi.science/workload"]
+            self.assertEqual(pod["metadata"]["labels"]["fleet.ziyixi.science/workload"], alias)
+            self.assertEqual(item["metadata"]["labels"]["app.kubernetes.io/part-of"], "platform")
+        (container,) = deployments["kustomize-controller"]["spec"]["template"]["spec"]["containers"]
+        for flag in ("--no-cross-namespace-refs=true", "--no-remote-bases=true", "--default-service-account=default"):
+            self.assertIn(flag, container["args"])
+
+    def test_every_release_takes_only_what_deploy_on_main_attested(self):
+        sources = {item["metadata"]["name"]: item["spec"] for item in self.of("OCIRepository")}
+        kustomizations = {item["metadata"]["name"]: item["spec"] for item in self.of("Kustomization")}
+        self.assertEqual(set(sources), set(kustomizations))
+        for name, source in sources.items():
+            with self.subTest(release=name):
+                self.assertNotIn("insecure", source)
+                self.assertEqual(source["ref"], {"tag": "release-" + name})
+                self.assertEqual(source["verify"]["provider"], "cosign")
+                (identity,) = source["verify"]["matchOIDCIdentity"]
+                self.assertTrue(re.search(identity["issuer"], "https://token.actions.githubusercontent.com"))
+                workflow = "https://github.com/ziyixi/todofy/.github/workflows/"
+                self.assertTrue(re.search(identity["subject"], workflow + "deploy.yml@refs/heads/main"))
+                for other in ("ci.yml@refs/heads/main", "deploy.yml@refs/heads/main2", "deploy.yml@refs/pull/1/merge"):
+                    self.assertIsNone(re.search(identity["subject"], workflow + other))
+                self.assertIsNone(re.search(identity["subject"], "https://evil.example/" + workflow + "deploy.yml"))
+                spec = kustomizations[name]
+                self.assertEqual(spec["sourceRef"], {"kind": "OCIRepository", "name": name})
+                self.assertEqual((spec["prune"], spec["deletionPolicy"], spec["wait"]), (True, "Orphan", True))
+
+    def test_the_vendored_install_is_the_two_controllers_alone(self):
+        text = (ROOT / "flux/controllers/gotk-components.yaml").read_text()
+        self.assertRegex(text, r"(?m)^# Flux Version: v\d+\.\d+\.\d+$")
+        self.assertIn("\n# Components: source-controller,kustomize-controller\n", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

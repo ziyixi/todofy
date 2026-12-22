@@ -167,6 +167,9 @@ gh workflow run ci.yml --ref main -R "$cloud_repo" -f app=platform
 KV store 单独发布，另由变量 `KV_STORE_DEPLOY_ENABLED` 控制（bootstrap 设为 false）：要启用时设为 true，再运行
 `-f app=kv-store`。已有集群先运行 Private administration 的 `k3s-enable-kv-store`，登记它的卷和工作负载。
 
+[Flux](../platform/flux/README.md) 也由 Private administration 装上：`k3s-apply` 依次应用 `platform/flux/controllers` 与
+`platform/flux/releases`，之后由它接管的服务自己取 Deploy 已发布的版本，不用再触发。
+
 安装器随 foundation 应用平台命名空间的[工作负载准入策略](../platform/k3s/admission/README.md#delivery)，重建的主机由此
 带上它；已安装的主机先由 Private administration 的 `host-arm` 操作、之后由 Deploy 的 Observer workload access job 在它发布的
 每个 VPS 发布（成对的平台发布，以及 Codex gateway、KV store 各自的发布）之前应用它（两者都由后续变更接入），主机上没有

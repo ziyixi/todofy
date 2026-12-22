@@ -638,7 +638,6 @@ jobs:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
     permissions:
       contents: read
-      packages: read # the storage rollback drill pulls a pinned private image
 
   # The public half first: the pinned private commit must pass with the merge base's public files before its private
   # pull request merges, since from then on every other branch checks it with main's (docs/ci-cd.md).
@@ -656,7 +655,6 @@ jobs:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
     permissions:
       contents: read
-      packages: read # private-check.yml's jobs declare it for the rollback drill, which the order run skips
 
   gate:
     name: CI gate
