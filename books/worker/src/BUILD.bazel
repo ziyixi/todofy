@@ -1,0 +1,19 @@
+load("//tools/service-kit:worker.bzl", "worker_sources")
+
+package(default_visibility = ["//books:__subpackages__"])
+
+worker_sources(
+    plugins = [
+        "//packages/backup-copy",
+        "//packages/backup-kit",
+        "//packages/edge-auth",
+        "//packages/ops-kit",
+        "//packages/worker-jobs",
+    ],
+    protos = [
+        "//proto/books/convert/v1:ts",
+        "//proto/books/ui/v1:ts",
+        "//proto/common/backup/v1:ts",
+        "//proto/ts:http-client",
+    ],
+)

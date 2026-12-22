@@ -1,0 +1,103 @@
+/**
+ * The shelf while the converter, R2, Storage, Home, Access or the machine fails: the production bundle and its Durable
+ * Object, over days of the Worker's own clock. The book is invented.
+ */
+import { Book_Failure, Book_State } from '@ziyixi/proto/books/ui/v1/library_pb';
+import { Mark_Color } from '@ziyixi/proto/books/ui/v1/reading_pb';
+import { blackhole, expect, expectCall, fail, reply, serviceTest } from '@ziyixi/service-test';
+import { backupFaults } from '@ziyixi/service-test/backup';
+import { loginFaults } from '@ziyixi/service-test/login';
+import { status, statusFaults } from '@ziyixi/service-test/status';
+import { fakeBackupCopies } from '@ziyixi/service-test/storage';
+import { addBook, BOOK, bookOf, bring, converter, finish, page, sendFile } from './support.ts';
+
+const MINUTE = 60_000;
+
+serviceTest('gives a book to the next converter when one falls silent, and keeps the silent one out', async (test) => {
+  fakeBackupCopies(test.binding('BACKUP_COPIES'));
+  const service = await test.start();
+  await addBook(service);
+  const lost = await converter(service).claimBook({});
+  expect(lost.bookId).toBe(BOOK);
+  expect((await converter(service).claimBook({})).bookId).toBe('');
+  await service.advanceClock(11 * MINUTE);
+  const next = await converter(service).claimBook({});
+  expect(next.bookId).toBe(BOOK);
+  expect(await bring(service, lost.lease, 'c000.json')).toBe(409);
+  await finish(service, next.lease);
+  expect(await bookOf(service)).toMatchObject({ state: Book_State.READY });
+});
+
+serviceTest('says a book cannot be converted after three converters died over it', async (test) => {
+  fakeBackupCopies(test.binding('BACKUP_COPIES'));
+  const service = await test.start();
+  await addBook(service);
+  for (const attempt of [1, 2, 3]) {
+    expect((await converter(service).claimBook({})).bookId, `attempt ${String(attempt)}`).toBe(BOOK);
+    await service.advanceClock(11 * MINUTE);
+  }
+  expect((await converter(service).claimBook({})).bookId).toBe('');
+  expect(await bookOf(service)).toMatchObject({ state: Book_State.FAILED, failure: Book_Failure.CONVERTER });
+});
+
+serviceTest('tells Home when no converter asks for a waiting book', async (test) => {
+  fakeBackupCopies(test.binding('BACKUP_COPIES'));
+  const service = await test.start();
+  await addBook(service);
+  await service.advanceClock(121 * MINUTE);
+  expect((await status(service)).signals.map(({ code }) => code)).toContain('conversion_stuck');
+});
+
+serviceTest('takes the same part and the same file again after R2 failed once', async ({ binding, start }) => {
+  fakeBackupCopies(binding('BACKUP_COPIES'));
+  expectCall(binding('BACKUPS'), { method: 'put', key: /originals/ }).willOnce(fail());
+  expectCall(binding('FILES'), { method: 'put', key: /c000\.json$/ }).willOnce(fail());
+  const service = await start();
+  await expect(addBook(service)).rejects.toThrow();
+  expect(await sendFile(service)).toBe(200);
+  await page(service).finishUpload({ name: `books/${BOOK}` });
+  const { lease } = await converter(service).claimBook({});
+  expect(await bring(service, lease, 'c000.json')).toBe(503);
+  await finish(service, lease);
+  expect((await bookOf(service))?.state).toBe(Book_State.READY);
+});
+
+serviceTest('keeps the books, the marks and a running conversion when the machine dies', async (test) => {
+  fakeBackupCopies(test.binding('BACKUP_COPIES'));
+  const service = await test.start();
+  await addBook(service);
+  await finish(service, (await converter(service).claimBook({})).lease);
+  const at = { startBlock: 'b0', endBlock: 'b0', endOffset: 2, quote: 'An', color: Mark_Color.AMBER };
+  await page(service).updateMark({ mark: { name: `books/${BOOK}/marks/m-00000001`, ...at }, allowMissing: true });
+  await page(service).convertBook({ name: `books/${BOOK}` });
+  const { lease } = await converter(service).claimBook({});
+  await service.kill();
+  await service.restart();
+  await finish(service, lease);
+  expect(await bookOf(service)).toMatchObject({ state: Book_State.READY, markCount: 1 });
+});
+
+serviceTest('opens the page while Home does not say which private apps there are', async ({ binding, start }) => {
+  expectCall(binding('SHELL')).willRepeatedly(blackhole());
+  const service = await start({ timeScale: 0.1 });
+  const answer = await service.fetch('/', { signal: AbortSignal.timeout(5000) });
+  expect(await answer.text()).toContain('<title>书架</title>');
+});
+
+serviceTest(
+  'refuses a change that does not come from its own page, and a converter without its token',
+  async (test) => {
+    const service = await test.start();
+    const init = { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } };
+    expect((await service.fetch(`/api/v1/books?book_id=${BOOK}`, { ...init })).status).toBe(403);
+    expect((await service.fetch('/api/convert/v1/books:claim', init)).status).toBe(401);
+  },
+);
+
+backupFaults({ fill: addBook });
+loginFaults('https://books.ziyixi.science/', ({ binding }) => {
+  expectCall(binding('SHELL')).willRepeatedly(reply([]));
+});
+statusFaults('books', [], ({ binding }) => {
+  fakeBackupCopies(binding('BACKUP_COPIES'));
+});

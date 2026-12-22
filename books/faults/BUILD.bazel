@@ -1,0 +1,15 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//books:__subpackages__"])
+
+worker_faults(
+    protos = [
+        "//proto/books/convert/v1:ts",
+        "//proto/books/ui/v1:ts",
+        "//proto/common/backup/v1:ts",
+    ],
+    # The SHA-256 of the converter's invented token in support.ts.
+    vars = {"CONVERT_TOKEN_SHA256": "a0af3d1510a992ee7f7966b9631e6e5f84c5d225815fcdd74439f3162cf1ea35"},
+    vps = True,
+    web = "//books/web:bundle",
+)

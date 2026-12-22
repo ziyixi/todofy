@@ -5,7 +5,7 @@
 //   - the light scheme;
 //   - no serious or critical axe violation (WCAG 2.1 A and AA rules);
 //   - no page-wide horizontal scroll;
-//   - the app switcher on the same pixels as in every other app;
+//   - the app switcher on the same pixels and in the same size as in every other app;
 //   - no page error, no console error and no request the page answers nowhere: every request goes to the app's
 //     origin, a bundle file or an API answer the config records.
 //
@@ -14,7 +14,8 @@
 //   origin   the URL origin the page loads from (a .test name: nothing leaves the page).
 //   now      the fixed clock (ISO time), so dates render the same on every run.
 //   pages    [{ "name", "path", "heading" }]: each view to check; `heading` is the text of its level-1 heading, which
-//            the check waits for (without it, the check waits for the network to settle).
+//            the check waits for (without it, the check waits for the network to settle). `"fullscreen": true` is a
+//            view that fills the window and has no app bar (a book's page in 书架).
 //   api      { "<METHOD> <path with query>": { "status", "body" } }: the answers, in the API's wire JSON.
 //   switcher "own" for an app whose switcher is not in the shared app bar (任务 has it in its side column).
 //   known    findings older than the check, as the check prints them ("<page> <view>: <what>"). They pass while they
@@ -41,10 +42,11 @@ const TYPES = {
   '.webmanifest': 'application/manifest+json',
   '.woff2': 'font/woff2',
 };
-// `switcher` is where the app's mark stands in the bar (packages/ui-shell/src/shell.css), from the window's corner.
+// `switcher` is where the app's mark stands in the bar (packages/ui-shell/src/shell.css), from the window's corner, and how
+// large the name beside it is: an app that sets its own size on the root makes every shared part smaller or larger.
 const VIEWS = [
-  { name: '1440', width: 1440, switcher: '23, 18' },
-  { name: '390', width: 390, switcher: '12, 14' },
+  { name: '1440', width: 1440, switcher: '23, 18 at 18px' },
+  { name: '390', width: 390, switcher: '12, 14 at 15px' },
 ];
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
@@ -151,15 +153,17 @@ async function inspect(page, label) {
 }
 
 /** Whether going to this app from another moves the switcher: where its mark stands, against where it stands everywhere. */
-async function switcherMoved(page, label, expected) {
-  if (config.switcher === 'own') return [];
+async function switcherMoved(page, label, expected, fullscreen) {
+  if (config.switcher === 'own' || fullscreen) return [];
   const stands = await page.evaluate(() => {
     const mark = globalThis.document.querySelector('.pc-appbar .pc-switcher .pc-chip')?.getBoundingClientRect();
-    return mark === undefined ? 'nowhere' : `${String(mark.x)}, ${String(mark.y)}`;
+    const name = globalThis.document.querySelector('.pc-appbar .pc-switcher-name');
+    if (mark === undefined || name === null) return 'nowhere';
+    return `${String(mark.x)}, ${String(mark.y)} at ${globalThis.getComputedStyle(name).fontSize}`;
   });
   return stands === expected
     ? []
-    : [{ key: `${label}: the app switcher is not where every app has it`, detail: `at ${stands}, not ${expected}` }];
+    : [{ key: `${label}: the app switcher is not where every app has it`, detail: `${stands}, not ${expected}` }];
 }
 
 for (const view of VIEWS) {
@@ -170,12 +174,13 @@ for (const view of VIEWS) {
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
     const problems = await serve(page);
     const findings = [];
-    for (const { name, path, heading } of config.pages) {
+    for (const { name, path, heading, fullscreen } of config.pages) {
       await page.goto(`${config.origin}${path}`);
       if (heading !== undefined) await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
       await page.waitForLoadState('networkidle');
       const label = `${name} ${view.name}`;
-      findings.push(...(await inspect(page, label)), ...(await switcherMoved(page, label, view.switcher)));
+      findings.push(...(await inspect(page, label)));
+      findings.push(...(await switcherMoved(page, label, view.switcher, fullscreen === true)));
       findings.push(...problems.splice(0).map((problem) => ({ key: `${label}: ${problem}`, detail: '' })));
       await page.screenshot({ path: join(SHOTS, `${name}-${view.name}.png`) });
     }

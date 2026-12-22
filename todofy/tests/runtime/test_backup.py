@@ -1,8 +1,8 @@
 """The daily D1 -> R2 backup on real workerd, D1, R2 and alarms, restored into a second local D1.
 
 The shared runtime-test config has no BACKUPS binding (a backup would pause the ledger
-under other scenarios), so this module starts its own server with the bucket and a
-one-statement query budget: the job then spans many alarm invocations and parts.
+under other scenarios), so this module starts its own server with the bucket. Its long texts
+make the job take several steps, a second apart, and more than one part.
 """
 
 import json
@@ -37,7 +37,8 @@ from tools.backup_restore import Wrangler, download
 
 BUCKET = "todofy-backups"
 TOOL = ROOT / "tools" / "backup_restore.py"
-EVENTS, TRANSITIONS, LEGACY_TEXTS = 30, 1100, 4
+EVENTS, TRANSITIONS, LONG_TEXTS = 30, 1100, 10
+LEGACY_TEXTS = 4 + LONG_TEXTS
 # Seeded prefixes: seven complete ones a month apart and an incomplete one, all older than the jobs' own.
 OLD_COMPLETE = [f"backups/2020-0{month}-05/" for month in range(1, 8)]
 OLD_INCOMPLETE = "backups/2020-01-12/"
@@ -48,7 +49,6 @@ def backup_worker(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Worker]:
     state = tmp_path_factory.mktemp("backup-worker")
     config = tomllib.loads(CORE_CONFIG.read_text())
     config["r2_buckets"] = [{"binding": "BACKUPS", "bucket_name": BUCKET}]
-    config["vars"]["BACKUP_QUERY_BUDGET"] = "1"
     generated = ROOT / f"wrangler.test-run-{uuid.uuid4().hex}.json"
     generated.write_text(json.dumps(config))
     worker = Worker([GATEWAY_CONFIG, generated.name], generated.name, state, {})
@@ -109,6 +109,10 @@ def seed(worker: Worker, now: int) -> None:
         "INSERT INTO legacy_mail_text (event_id, created_at, text) VALUES"
         " ('legacy:big', 1, replace(hex(zeroblob(50000)), '00', '旧文' || char(0) || 'x')),"
         " ('legacy:a', 2, 'a'), ('legacy:b', 3, 'b'), ('legacy:c', 4, 'c');"
+        # And ten of 1 MB, four of which fill a step.
+        f"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {LONG_TEXTS})"
+        " INSERT INTO legacy_mail_text (event_id, created_at, text)"
+        " SELECT 'legacy:long' || i, i, replace(hex(zeroblob(500000)), '00', char(96 + i) || 'x') FROM n;"
         "INSERT INTO model_settings (id, email_model, report_model, version) "
         "VALUES (1, 'gpt-6.1-sol', 'gemini-3.8-flash', 7)"
     )
@@ -149,10 +153,10 @@ def dump(flags: list[str]) -> dict[str, list[dict[str, Any]]]:
     return {table: entry["results"] for table, entry in zip(DUMP, results, strict=True)}
 
 
-def next_day_ten(now: datetime) -> str:
-    """After a backup: 10:00 UTC on the next day (the day's own slot is skipped)."""
-    at = (now + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
-    return at.strftime("%Y-%m-%dT%H:%M:%SZ")
+def next_ten(now: datetime) -> str:
+    """The next 10:00 UTC, when the declared job runs again."""
+    at = now.replace(hour=10, minute=0, second=0, microsecond=0)
+    return (at if at > now else at + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class ManifestCli(Wrangler):
@@ -195,16 +199,15 @@ def test_daily_backup_restores_into_an_empty_database(backup_worker: Worker, tmp
         "last_backup_row_count": rows,
         "last_failure_time": None,
         "last_error_code": None,
-        "next_backup_time": next_day_ten(today),
+        "next_backup_time": next_ten(today),
     }
     assert status["last_backup_size_bytes"] > 0
 
-    # Retention: today's and the six newest complete old ones stay (the newest seven); the oldest and the incomplete
-    # one go.
+    # Retention: every complete one stays (they are far fewer than 42), and the incomplete one goes.
     objects = worker.r2_objects(BUCKET)
     first = {key: etag for key, etag in objects.items() if key.startswith(prefix)}
-    kept = {old + name for old in OLD_COMPLETE[1:] for name in ("manifest.json", "events/00001.ndjson.gz")}
-    assert objects.keys() - first.keys() == kept
+    kept = {old + name for old in OLD_COMPLETE for name in ("manifest.json", "events/00001.ndjson.gz")}
+    assert objects.keys() - first.keys() == kept | {"latest.json"}
 
     # Download (checks every part), write SQL, load it into a second empty local D1, verify, compare.
     source = {table: worker.d1(query) for table, query in DUMP.items()}
@@ -218,7 +221,7 @@ def test_daily_backup_restores_into_an_empty_database(backup_worker: Worker, tmp
     assert f"PASS legacy_mail_text rows={LEGACY_TEXTS} parts=" in downloaded
     manifest = json.loads((out / "manifest.json").read_text())
     assert "tasks" not in manifest  # Tasks backs itself up (tasks/docs/backup.md)
-    assert len(manifest["tables"][1]["parts"]) >= 3  # one page (one statement) per invocation
+    assert len(manifest["tables"][8]["parts"]) >= 3  # the long texts, a part per step
     written = restore_tool("sql", "--in", str(out), "--out", str(out / "restore.sql"))
     assert written.returncode == 0, written.stdout + written.stderr
     # An empty database with every migration applied, as for every server (harness.py).
@@ -247,6 +250,4 @@ def test_daily_backup_restores_into_an_empty_database(backup_worker: Worker, tmp
     assert {key: etag for key, etag in objects.items() if key.startswith(prefix)} == first
     second = json.loads(worker.r2_get(BUCKET, again["last_backup_key"] + "manifest.json"))
     assert {table["name"]: table["rows"] for table in second["tables"]}["legacy_mail_text"] == LEGACY_TEXTS - 1
-    # Two of today's among the newest seven now, and the newest five old ones in five more ISO weeks: the oldest seeded
-    # one that was kept above goes, and the first of today's stays.
-    assert [old for old in OLD_COMPLETE if old + "manifest.json" in objects] == OLD_COMPLETE[2:]
+    assert [old for old in OLD_COMPLETE if old + "manifest.json" in objects] == OLD_COMPLETE

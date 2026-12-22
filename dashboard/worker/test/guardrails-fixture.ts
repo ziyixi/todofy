@@ -39,6 +39,7 @@ const declared = (
   title: '合成操作',
   description: '测试用的合成操作。',
   method: 'run_op',
+  effect_mode: null,
   per_utc_day: null,
   via: null,
   cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },

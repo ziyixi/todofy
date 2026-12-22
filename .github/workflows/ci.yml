@@ -100,6 +100,7 @@ jobs:
       # The Deploy workflow releases everything else from main's green runs (tools/deploy-state/README.md).
       dashboard_deploy: ${{ steps.releases.outputs.dashboard_deploy }}
       # BEGIN service-catalog vps-image-outputs
+      books_convert_deploy: ${{ steps.releases.outputs.books_convert_deploy }}
       codex_gateway_deploy: ${{ steps.releases.outputs.codex_gateway_deploy }}
       kv_store_deploy: ${{ steps.releases.outputs.kv_store_deploy }}
       newsletter_deploy: ${{ steps.releases.outputs.newsletter_deploy }}
@@ -455,6 +456,13 @@ jobs:
       # One upload per Worker the entry built, each named for the code tree the release recipe downloads.
       # BEGIN service-catalog worker-artifact-uploads
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.kind == 'worker' && contains(matrix.apps, 'books')
+        with:
+          name: worker-books-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/worker-artifacts/books
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.kind == 'worker' && contains(matrix.apps, 'dashboard')
         with:
           name: worker-dashboard-${{ needs.changes.outputs.tree }}
@@ -724,6 +732,40 @@ jobs:
           esac
 
   # BEGIN service-catalog vps-images
+  books-convert-image:
+    name: books-convert image
+    needs: [changes, gate]
+    if: >-
+      ${{ !cancelled()
+      && needs.changes.result == 'success'
+      && needs.gate.result == 'success'
+      && github.ref == 'refs/heads/main'
+      && needs.changes.outputs.books_convert_deploy == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # downloads the checked image artifact
+      packages: write # publishes the image to GHCR
+      attestations: write # publish-image records the pushed digest's provenance attestation
+      id-token: write # the attestation is signed with this job's OIDC token
+    environment: production
+    concurrency:
+      group: books-convert-image-production
+      cancel-in-progress: false
+    outputs:
+      image: ${{ steps.publish.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish the tested books-convert image
+        id: publish
+        uses: ./.github/actions/publish-image
+        with:
+          service: books-convert
+          artifact-run-id: ${{ needs.changes.outputs.image_artifact_run_id || github.run_id }}
+
   codex-gateway-image:
     name: codex-gateway image
     needs: [changes, gate]

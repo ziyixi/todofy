@@ -569,7 +569,7 @@ export abstract class GuardBase {
     this.mergedScopeEnv = deps.mergedScopeEnv;
     this.scopeFetch = deps.scopeFetch;
     this.leases = new Leases(deps.storage.sql, deps.readRows);
-    this.ledger = new Ledger(deps.storage.sql, deps.readRows);
+    this.ledger = new Ledger(deps.storage.sql, deps.readRows, deps.registry);
     this.tokens = new DecisionTokens(deps.storage.sql, deps.readRows);
     this.requests = new Requests(deps.storage.sql, deps.readRows);
     this.switches = new Switches(deps.docs);

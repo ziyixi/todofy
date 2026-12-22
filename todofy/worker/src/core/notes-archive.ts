@@ -1,7 +1,7 @@
 /**
  * The pure parts of the daily mail report's archive copy (runtime/notes-archive.ts sends it).
  */
-import { sha256Hex } from './backup.ts';
+import { sha256Hex } from '@ziyixi/backup-kit';
 
 export const FORMAT = 1;
 export const CHECK_S = 30 * 60;

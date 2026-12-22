@@ -29,9 +29,11 @@ REPO = (
 )
 sys.path.insert(0, str(REPO / "tools" / "cloud-config"))
 from cloud_profile import (  # noqa: E402
+    SHARED_PACKAGE,
     ProfileError,
     connection_key,
     connection_vars,
+    image_package,
     image_repository,
     load_profile,
     worker_secret_specs,
@@ -150,6 +152,7 @@ OPERATION_FIELDS = {
     "tier",
     "undo",
     "until_max_hours",
+    "effect_mode",
     "target",
     "per_utc_day",
     "via",
@@ -256,6 +259,11 @@ def operation(raw: object, app: str, entry: dict, field: str) -> dict:
     require((until is not None) == (op["undo"] == "expires"), f"{field} until_max_hours")
     if until is not None:
         bounded(until, 1, UNTIL_MAX_HOURS, f"{field} until_max_hours")
+    # The mode of the app's ops-v1 status that is true while the change holds: how Home sees that it was put back.
+    effect_mode = op.get("effect_mode")
+    if effect_mode is not None:
+        require(isinstance(effect_mode, str) and CODE.fullmatch(effect_mode) is not None, f"{field} effect_mode")
+        require(op["undo"] == "manual" and entry["status"]["type"] == "ops_v1", f"{field} effect_mode")
     target = op.get("target")
     if target is not None:
         require(isinstance(target, str) and CODE.fullmatch(target) is not None and target != "none", f"{field} target")
@@ -335,6 +343,7 @@ def operation(raw: object, app: str, entry: dict, field: str) -> dict:
         "tier": op["tier"],
         "undo": op["undo"],
         "until_max_hours": until,
+        "effect_mode": effect_mode,
         "target": target,
         "per_utc_day": per_day,
         "via": via,
@@ -768,9 +777,10 @@ def _manifest(manifest: Path, profile: dict, *, bootstrap: bool) -> tuple[str, d
     if data["target"] == "vps":
         require(not data.get("workers") and not data.get("access"), f"{app}.vps resources")
         if bootstrap:
-            data = {**data, "image": image_repository(profile, app)}
+            data = {**data, "image": image_repository(profile, image_package(manifest.parent.parent, app))}
         else:
-            require(data.get("image") == image_repository(profile, app), f"{app}.image")
+            packages = {image_repository(profile, app), image_repository(profile, SHARED_PACKAGE)}
+            require(data.get("image") in packages, f"{app}.image")
     else:
         require("image" not in data and bool(data.get("workers")), f"{app}.workers")
     require(isinstance(data["entries"], list) and bool(data["entries"]), f"{app}.entries")
@@ -1190,6 +1200,7 @@ def operations_region(catalog: Catalog) -> str:
         "tier",
         "undo",
         "until_max_hours",
+        "effect_mode",
         "target",
         "per_utc_day",
         "via",

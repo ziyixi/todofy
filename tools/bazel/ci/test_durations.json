@@ -81,7 +81,6 @@
     "//todofy/tests/runtime:core_test": 7,
     "//todofy/tests/runtime:own_server_test": 7,
     "//todofy/tests/runtime:stack_test": 7,
-    "//todofy/tools/legacy_migration:legacy_d1_roundtrip_test": 28,
     "//watch/web:ui_check": 21,
     "//watch/worker/page:browser_test": 23,
     "//watch/worker/test:runtime_cpu_test": 88,

@@ -20,6 +20,8 @@ def _api(files, imports = [], wire = False, python = False, go = False):
 API_PACKAGES = {
     "assistant/records/v1": _api(files = ["records_service"], imports = ["common/wire/v1"], wire = True),
     "assistant/tools/v1": _api(files = ["tools"], imports = ["common/wire/v1"]),
+    "books/convert/v1": _api(files = ["books_convert_service"], python = True),
+    "books/ui/v1": _api(files = ["books_ui_service", "errors", "library", "reading"]),
     "common/backup/v1": _api(files = ["backup", "backup_service", "errors"], imports = ["common/wire/v1"], wire = True),
     "common/errors/v1": _api(files = ["errors"], python = True),
     "common/jobs/v1": _api(files = ["jobs"], imports = ["common/operations/v1", "common/wire/v1"], wire = True),

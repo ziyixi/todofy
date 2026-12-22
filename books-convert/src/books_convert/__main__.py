@@ -1,0 +1,139 @@
+"""The service: asks the shelf for a book twice a minute, converts one at a time, and says that it is well.
+
+It keeps nothing: a book it had not finished when it ended waits on the shelf again (../../README.md). `identity` and
+`probe` are what the test of the finished image runs (tools/bazel/python/container_test.py).
+"""
+
+import contextlib
+import json
+import os
+import signal
+import sys
+import tempfile
+import threading
+import time
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from books_convert.limits import wait
+from books_convert.probe import probe
+from books_convert.shelf import Shelf, ShelfError, convert_token
+from books_convert.turn import turn
+
+POLL_SECONDS = wait(30)
+AWAY_SECONDS = wait(60)
+# The loop beats at least once a minute, also while it converts; a call sent again and again may take six.
+SILENT_SECONDS = 600
+# The image names the commit it was built from here (tools/bazel/images/image_identity.py).
+BUILD_INFO = Path("/opt/books-convert/build-info.json")
+
+
+class Pulse:
+    """When the loop last did something."""
+
+    def __init__(self) -> None:
+        self._at = time.monotonic()
+
+    def beat(self) -> None:
+        """The loop is alive."""
+        self._at = time.monotonic()
+
+    def alive(self) -> bool:
+        """Whether it was within SILENT_SECONDS."""
+        return time.monotonic() - self._at < SILENT_SECONDS
+
+
+def log(line: dict[str, object]) -> None:
+    """One line of the log: ids, counts and codes, never a book's words."""
+    print(json.dumps(line), flush=True)
+
+
+def _source_sha() -> str | None:
+    try:
+        value = json.loads(BUILD_INFO.read_text())
+    except (OSError, ValueError):
+        return None
+    return value.get("source_sha") if isinstance(value, dict) else None
+
+
+def health_server(pulse: Pulse, port: int) -> ThreadingHTTPServer:
+    """`/healthz`, as platform's status service reads it: which release runs, and whether the loop still does."""
+    about = {"service": "books-convert", "source_sha": _source_sha()}
+    about["release_request_id"] = os.environ.get("BOOKS_CONVERT_RELEASE_REQUEST_ID")
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            alive = pulse.alive()
+            body = json.dumps(about | {"status": "ok" if alive else "silent"}).encode()
+            status = HTTPStatus.OK if alive else HTTPStatus.SERVICE_UNAVAILABLE
+            if self.path != "/healthz":
+                body, status = b"{}", HTTPStatus.NOT_FOUND
+            self.send_response(status)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            """Probes are not logged."""
+
+    server = ThreadingHTTPServer(("", port), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def serve(shelf: Shelf, stop: threading.Event, pulse: Pulse) -> None:
+    """Take books until told to stop."""
+    away = ""
+    while not stop.is_set():
+        pulse.beat()
+        try:
+            book = shelf.claim()
+        except ShelfError as error:
+            if error.code != away:
+                log({"event": "shelf_away", "code": error.code})
+            away = error.code
+            stop.wait(AWAY_SECONDS)
+            continue
+        away = ""
+        if book is None:
+            stop.wait(POLL_SECONDS)
+            continue
+        with tempfile.TemporaryDirectory(prefix="book-") as folder:
+            try:
+                log(turn(shelf, book, Path(folder), stop=stop, beat=pulse.beat))
+            except ShelfError as error:
+                log({"event": "gave_up", "book": book.book_id, "code": error.code})
+
+
+def run() -> int:
+    """Serve until the Pod ends."""
+    keys = [os.environ.get(name, "") for name in ("FLEET_REPORT_HMAC_KEY", "FLEET_REPORT_HMAC_KEY_PREVIOUS")]
+    try:
+        tokens = [convert_token(key) for key in keys if key]
+    except ShelfError as error:
+        tokens = []
+        log({"event": "misconfigured", "code": error.code})
+    if not tokens:
+        return 1
+    stop, pulse = threading.Event(), Pulse()
+    for name in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(name, lambda *_: stop.set())
+    server = health_server(pulse, int(os.environ.get("PORT", "8080")))
+    with contextlib.closing(Shelf(os.environ["BOOKS_ORIGIN"], tokens)) as shelf:
+        serve(shelf, stop, pulse)
+    server.shutdown()
+    return 0
+
+
+def identity() -> int:
+    """Name the commit the image was built from."""
+    print(json.dumps({"source_sha": _source_sha()}))
+    return 0
+
+
+COMMANDS = {"serve": run, "identity": identity, "probe": probe}
+
+if __name__ == "__main__":
+    sys.exit(COMMANDS[sys.argv[1]]())

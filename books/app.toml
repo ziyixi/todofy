@@ -1,0 +1,125 @@
+version = 1
+id = "books"
+domain = "info"
+target = "cloudflare"
+
+# Made by tools/new_app.py. Every cross-cutting feature reads this file (docs/service-catalog.md): Home's tile and
+# status (the entry), the app switcher ([platform.switcher]), the release (the Worker), and the platform completeness
+# check ([platform]). Edit it here; `python3 tools/service-catalog/catalog.py` then rewrites what follows from it.
+[[workers]]
+config = "books/wrangler.toml"
+# The owner is Home's owner: the deploy takes ACCESS_OWNER and ACCESS_OWNER_ALIASES from Home's map and Home's identity
+# secrets, so the app has no GitHub secret of its own until it declares one (then drop identity_from).
+personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES"]
+manual_secrets = []
+optional_secrets = ["ACCESS_OWNER_ALIASES"]
+identity_from = "home"
+hosts = ["books"]
+entry = "books"
+role = "书架、翻页阅读与批注"
+position = 39
+
+[[entries]]
+id = "books"
+name = "书架"
+description = "把 PDF 变成好读的书：书架、翻页阅读、批注，各设备接着读"
+group = "apps"
+icon = "notebook-pen"
+accent = "amber"
+access = true
+url_path = "/"
+# Every code its Ops status reports (worker/src/ops-status.ts).
+app_only_signals = ["access_not_configured", "maintenance_mode", "conversion_stuck", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_missing", "second_copy_stale"]
+order = 38
+worker = "books"
+position = 40
+[entries.status]
+# The Ops entrypoint (worker/src/index.ts), which Home's binding reads: its configuration, how many books it holds and
+# how many wait for the converter, and the backup. Never a title, an author or a word of a book.
+type = "ops_v1"
+binding = "BOOKS"
+guard = false
+
+[[access]]
+key = "books"
+kind = "owner"
+worker = "books"
+name = "books"
+paths = [""]
+session = "24h"
+
+# The services it calls (docs/service-kit.md): how long it waits for each. Its fault tests (faults/) take them from here.
+[[dependencies]]
+id = "storage"
+app = "storage"
+via = "binding"
+name = "BACKUP_COPIES"
+attempt_ms = 120000
+deadline_ms = 120000
+attempts = 1
+
+[[dependencies]]
+id = "home"
+app = "dashboard"
+via = "binding"
+name = "SHELL"
+attempt_ms = 1500
+deadline_ms = 1500
+attempts = 1
+
+# The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.backup]
+[plugins.jobs]
+[plugins.login]
+[plugins.second_copy]
+[plugins.status]
+
+# What runs on a schedule (docs/jobs.md); worker/src/jobs.ts holds the same row. 07:29 UTC is clear of the other apps'
+# daily backups.
+[[jobs]]
+id = "books-backup"
+title = "书架备份"
+schedule = "29 7 * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"
+timeout_minutes = 120
+give_up_hours = 24
+
+# Its place on the platform (docs/service-catalog.md "Platform capabilities"). The owner's files exist nowhere else once
+# they are deleted from the device they came from, and marks and notes never do.
+[platform]
+profile = "owner-app"
+state = "stateful"
+
+[[platform.data]]
+name = "书架、阅读进度与批注"
+kind = "table"
+where = "do:BooksState"
+loss = "irreplaceable"
+max_gb = 1
+
+[[platform.data]]
+name = "原书文件与书架备份"
+kind = "files"
+where = "r2:BACKUPS"
+loss = "irreplaceable"
+max_gb = 20
+
+[[platform.data]]
+name = "转换后的书"
+kind = "files"
+where = "r2:FILES"
+loss = "rebuildable"
+max_gb = 10
+
+[platform.switcher]
+order = 8
+
+[platform.backup]
+binding = "BACKUPS"
+
+[platform.second_copy]
+namespace = "books-copies"
+
+[platform.restore_drill]
+by = "storage"

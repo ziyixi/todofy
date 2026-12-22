@@ -50,6 +50,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Watch | [Design](../watch/docs/design.md), [AGENTS](../watch/AGENTS.md) | [README](../watch/README.md) |
 | Mailsort | [Design](../mailsort/docs/design.md), [AGENTS](../mailsort/AGENTS.md) | [README](../mailsort/README.md), [verification](../mailsort/docs/verification.md) |
 | Recall | [Design](../recall/docs/design.md), [AGENTS](../recall/AGENTS.md) | [Mobile](../recall/docs/mobile.md), [verification](../recall/docs/verification.md) |
+| Books | [Design](../books/docs/design.md), [AGENTS](../books/AGENTS.md) | [README](../books/README.md), [backup](../books/docs/backup.md) |
 | Money | [Design](../money/docs/design.md), [AGENTS](../money/AGENTS.md) | [README](../money/README.md) |
 | Model Router | [Design](../model-router/docs/design.md), [AGENTS](../model-router/AGENTS.md) | [Deployment](../model-router/docs/deployment.md), [backup](../model-router/docs/backup.md), [verification](../model-router/docs/verification.md) |
 | Personal MCP | [README](../personal-mcp/README.md), [AGENTS](../personal-mcp/AGENTS.md) | [Connection](../personal-mcp/docs/connection.md), [changing the assistant](../personal-mcp/docs/assistant-switch.md), [verification](../personal-mcp/docs/verification.md) |

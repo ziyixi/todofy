@@ -14,7 +14,7 @@ import { answer } from '@ziyixi/service-test/ai';
 import { fakeBackupCopies, type FakeBackupCopies } from '@ziyixi/service-test/storage';
 import { mailSummary } from '../worker/ai/mail-summary.ts';
 
-const CORE = { binding: 'TodofyCore', object: 'inbox-v1' };
+export const CORE = { binding: 'TodofyCore', object: 'inbox-v1' };
 const SUBJECT = 'Synthetic water bill';
 const TEXT = 'The synthetic water bill of 42 is due on Friday.';
 export const SUMMARY = '水费账单 42 元，请在周五前缴纳。';
@@ -27,10 +27,14 @@ export interface Neighbours {
   readonly notes: BindingMock;
 }
 
-export function neighbours({ binding }: ServiceTestContext): Neighbours {
+export function notesWell({ binding }: ServiceTestContext): BindingMock {
   const notes = binding('NOTES_ARCHIVE');
   onCall(notes).willByDefault(reply({ document_id: '20261222000000-abcdefg', outcome: 'created' }));
-  return { copies: fakeBackupCopies(binding('BACKUP_COPIES')), notes };
+  return notes;
+}
+
+export function neighbours(context: ServiceTestContext): Neighbours {
+  return { copies: fakeBackupCopies(context.binding('BACKUP_COPIES')), notes: notesWell(context) };
 }
 
 /** The model answers every request. */
@@ -129,8 +133,8 @@ export async function report(service: RunningService, kind: 'summary' | 'recomme
 }
 
 /** A mail of last night that already has its summary. */
-export async function summaryOfLastNight(service: RunningService): Promise<void> {
-  const at = Math.floor(Date.now() / 1000) - 3600;
+export async function summaryOfLastNight(service: RunningService, morning = Date.now()): Promise<void> {
+  const at = Math.floor(morning / 1000) - 3600;
   await service.sql(
     'DB',
     "INSERT INTO summaries (event_id, created_at, subject, summary, model) VALUES (?, ?, ?, ?, 'synthetic')",

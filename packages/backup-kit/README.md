@@ -34,6 +34,29 @@ operation queue keeps the runs, so it names no `operations`: the host then keeps
 check with `startCheck`, `checkProgress` and `lastCheck`. `backupParts(report, now, severity)` gives the same counters
 and conditions with severities of the app's own.
 
+## A store that restores itself (`storeHost`)
+
+An app whose rows are in its Durable Object's own SQLite takes `storeHost` instead: `backupHost`, and before it the way
+back. Books and Traces use it.
+
+```ts
+import { storeHost, storeReport } from '@ziyixi/backup-kit/store';
+
+const job = sqlBackup({ ... });
+this.backup = storeHost(ctx.storage, { job, restore: sqlRestore(job), bucket: env.BACKUPS, copies: env.BACKUP_COPIES });
+```
+
+An empty store that has a backup is an object that lost its data. Its first Alarms fetch the newest second copy when the
+bucket is empty too, look for the newest backup and restore it, so nobody has to notice the loss first. While
+`settling()` the app refuses its calls and starts nothing that writes, or the restore would find the store in use.
+
+- A Storage that does not answer holds a new store back for `PULL_PATIENCE_MS` (an hour), one that does not know the app
+  not at all. A copy that was found is waited for however long it takes.
+- A backup that cannot be read, and a restore that failed, are tried again every `RESTORE_AGAIN_MS` (an hour), and until
+  then the status says `maintenance_mode`: `storeReport(report, now)` is `backupReport` with that condition.
+- `start(named, now)` is the owner's restore of a backup by name, and `status(now)` the owner's view of it all
+  (`common.backup.v1`).
+
 ## The daily backup
 
 The plugin `backup` ([service plugins](../../docs/service-plugins.md)). `src/job.ts` is the job, the same for every app:
@@ -42,7 +65,7 @@ retention, manual backups and what Ops hears. A source says what the rows are an
 
 | Source | Backs up | Used by |
 | --- | --- | --- |
-| `sqlBackup` (`src/write.ts`) | the object's own SQLite | Home, Mailsort, Money, Personal MCP, Storage, Traces, Watch |
+| `sqlBackup` (`src/write.ts`) | the object's own SQLite | Books, Home, Mailsort, Money, Personal MCP, Storage, Traces, Watch |
 | `d1Backup` (`src/d1.ts`) | a D1 database | Links, Model Router, Tasks |
 
 An app without the host calls four things: `runBackup` in its Alarm, `backupStatus` for its status and its next Alarm,
@@ -66,6 +89,8 @@ copies read old and new backups alike.
   [worker-jobs](../worker-jobs/README.md)): when a backup runs, is tried again and is given up;
 - `excludedTables`, which a backup leaves out and a restore does not fill (a manifest that lists one is refused, unless
   the restore names it in `retiredTables`: a table older backups still hold);
+- `evidence`, the files of the same bucket that rows name (Books' PDFs, Traces' days): the manifest lists them, and the
+  hosts' second copy holds them too;
 - `order`: `rowid` (Home, Personal MCP: each line starts with the rowid, read up to the max rowid the first step
   planned) or `key` (Mailsort, Money, Storage, Watch: read by primary key, for a WITHOUT ROWID table or rows a backup filters out);
 - `rowFilters` (by key), the rows a backup holds; `noDataRows`, rows that do not make a store non-empty;
@@ -106,7 +131,7 @@ ones of its age. `backupOps(facts, now, severity)` gives Ops' `backup_age_second
 ## Restoring (`sqlRestore`) and drills
 
 `src/restore.ts` restores a backup that `sqlBackup` wrote into an empty store of the same Durable Object class, from
-the app's own bucket. Home, Mailsort, Money, Personal MCP, Storage and Watch run it; `sqlRestore(backup, config)` binds it to the app's
+the app's own bucket. The apps on `sqlBackup` run it; `sqlRestore(backup, config)` binds it to the app's
 `sqlBackup` (its format, schema version, order, row filters, no-data rows and KV family). Each app keeps its own
 entry, the owner call that starts it, with its own answers and view, and the config adds what is the app's: `unbound`,
 the step's code without a bucket; `verify`, more checks after the row counts (Personal MCP's delivery totals);

@@ -138,6 +138,11 @@ export interface OperationDef {
   /** How a run is undone: harmless to repeat, ending by itself (within `until_max_hours`), or by hand. */
   readonly undo: 'idempotent' | 'expires' | 'manual';
   readonly until_max_hours: number | null;
+  /**
+   * For a change undone by hand: the mode of the entry's ops-v1 status that is true while it holds, so Home sees when
+   * anyone put it back; null: a run leaves nothing to put back once it ended.
+   */
+  readonly effect_mode: string | null;
   /** The kind of the app's own object a run acts on (its value is an ops.catalog.v1 `Target`); null: none. */
   readonly target: string | null;
   /** The app's own limit of runs per UTC day; null: it has none. */

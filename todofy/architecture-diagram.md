@@ -2,7 +2,7 @@
 
 Two Cloudflare Workers on the Workers Free plan: a thin TypeScript gateway (`todofy`) and a TypeScript
 Worker (`todofy-core`) that hosts one SQLite-backed Durable Object, plus one D1 database and a private R2
-bucket for its weekly backups. Mail Hero delivers each received mail as a `mail.received.v1` webhook; Todofy
+bucket for its daily backups. Mail Hero delivers each received mail as a `mail.received.v1` webhook; Todofy
 summarizes it through Model Router and keeps the summary for Tasks' Mail page, where the owner turns it into a task, and
 serves a daily summary and recommendation to the newsletter. It writes and reads no task and binds no other app:
 Tasks reads the mail and marks it converted through the gateway's private `Mail` entrypoint. The owner UI is a
@@ -24,7 +24,7 @@ flowchart LR
             Mail["Mail entrypoint<br/>(todofy.mail.v1, private bindings)"]
         end
         subgraph C["Worker todofy-core (TypeScript, no public routes)"]
-            DO["Durable Object TodofyCore (inbox-v1)<br/>single ledger writer, alarm loop, owner API,<br/>reports, weekly backup; budgets and schedule in DO SQLite"]
+            DO["Durable Object TodofyCore (inbox-v1)<br/>single ledger writer, alarm loop, owner API,<br/>reports, daily backup; budgets and schedule in DO SQLite"]
         end
         D1[("D1 todofy<br/>mail_events, event_transitions,<br/>summaries, daily_reports,<br/>owner_actions, legacy_mail_text")]
         R2[("R2 todofy-backups")]
@@ -43,7 +43,7 @@ flowchart LR
     Tasks -->|list, read, mark converted, delete| Mail --> DO
     MCP -->|list, read| Mail
     DO --> D1
-    DO -->|weekly backup| R2
+    DO -->|daily backup| R2
     DO -->|summary, reports| Router
 ```
 

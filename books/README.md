@@ -1,0 +1,29 @@
+# 书架
+
+The owner's PDFs as books: a shelf with folders, pages that turn instead of scroll, text laid out for the screen it is
+on, marks and notes, and the same place on every device. The reader draws its own pages; a PDF is only where the text
+comes from, and its original page is one press away.
+
+| Read | For |
+| --- | --- |
+| [docs/design.md](docs/design.md) | The way of a book, storage, limits, the converter's API and the reader |
+| [docs/backup.md](docs/backup.md) | Daily backup, second copy, drill and restore |
+| [AGENTS.md](AGENTS.md) | Rules for a change here |
+| [proto/books/ui/v1](../proto/books/ui/v1/books_ui_service.proto) | The owner API |
+| [proto/books/convert/v1](../proto/books/convert/v1/books_convert_service.proto) | The converter's API |
+| [app.toml](app.toml) | Its place in the catalog: Home tile, Access, platform capabilities |
+
+## Layout
+
+| Path | Holds |
+| --- | --- |
+| `worker/src/` | The Worker: `index.ts` (login, page, status), `machine.ts` (the converter's token), `files.ts` (files between requests and buckets), `state.ts` (the Durable Object), `api.ts` and `convert.ts` (the two APIs), `store.ts` (the tables), `chores.ts`, `backup.ts` |
+| `worker/test/` | Node tests of the rules, and `runtime/`: the built Worker and its object in workerd |
+| `faults/` | The running Worker while the converter, Storage, Home, Access, R2 or the machine fails ([service kit](../docs/service-kit.md)) |
+| `web/src/` | The page: `app.ts`, `reading.ts` (what this device read, kept until it is sent), `search.ts`, `settings.ts`, `upload.ts`; `shelf/`, `reader/` and `charts/` have a file a part |
+| `deploy/` | The deploy variables' guard and the bundle size check |
+
+## Checks
+
+`bazel test //books:check`. The page alone: `bazel test //books/web:check`, which also opens every view of
+`web/ui_check.json` (an invented shelf) in Chromium at 1440 and 390 px.

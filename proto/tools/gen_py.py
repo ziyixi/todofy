@@ -67,6 +67,7 @@ PYTHON_PACKAGES = {
     "newsletter.ui.v1": True,
     "storage.objects.v1": True,
     "kvstore.v1": True,
+    "books.convert.v1": True,
     "prototest.v1": False,
 }
 REQUIRED_OPTION = "[google.api.field_behavior]"

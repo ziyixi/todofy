@@ -1,7 +1,7 @@
 /**
  * Mail's domain rules (docs/mail-api.md): what the Mail entry answers about a mail Todofy keeps.
  */
-import { sha256Hex } from './backup.ts';
+import { sha256Hex } from '@ziyixi/backup-kit';
 import { isContentNotice } from './render.ts';
 
 export const BRIEF_SOURCE_CHARS = 600;

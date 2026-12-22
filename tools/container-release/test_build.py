@@ -198,9 +198,13 @@ class ImageReleaseTests(unittest.TestCase):
             with patch.object(image_release, "publish", return_value=receipt) as publish:
                 with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}):
                     self.cli("publish", SHA, saved, *options)
-                publish.assert_called_once()
+                publish.assert_called_once_with(SHA, saved, name, "service")
                 self.assertEqual(json.loads(receipt_file.read_text()), receipt)
                 self.assertEqual(output.read_text(), f"image={name}@{digest}\nname={name}\ndigest={digest}\n")
+                # books-convert keeps its images in the platform's package, under its own tags.
+                publish.reset_mock()
+                self.cli("publish", SHA, saved, "--service", "books-convert")
+                publish.assert_called_once_with(SHA, saved, name, "books-convert")
                 with (
                     patch.dict(os.environ, {}, clear=True),
                     self.assertRaisesRegex(ValueError, "Missing Actions output file"),

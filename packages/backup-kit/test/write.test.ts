@@ -257,6 +257,53 @@ it('splits a store larger than a step into parts, by rowid up to the planned max
   expect(table?.parts.map((part) => part.rows)).toEqual([4, 4, 1]);
 });
 
+it('goes on after the last primary key and the last KV key in the next step, and reads each once', async () => {
+  const { storage, db, values } = objectStorage(
+    'CREATE TABLE big (day TEXT, n INTEGER, pad TEXT, PRIMARY KEY (day, n)) WITHOUT ROWID;',
+  );
+  const pad = 'x'.repeat(1 << 20);
+  const rows = ['a', 'b', 'c'].flatMap((day) => [1, 2, 3].map((n): [string, number] => [day, n]));
+  // Stored out of order: the backup reads by key, and `n` starts over within each day.
+  for (const [day, n] of [...rows].reverse()) db.prepare('INSERT INTO big VALUES (?, ?, ?)').run(day, n, pad);
+  const keys = ['k1', 'k2', 'k3', 'k4', 'k5', 'k6'];
+  for (const key of [...keys].reverse()) values.set(key, pad);
+  const backup = sqlBackup({
+    format: 'keyed-backup-v1',
+    schemaVersion: 1,
+    clock,
+    excludedTables: [],
+    excluded: {},
+    order: 'key',
+    kvSkip: ['backup', jobKey(DAILY)],
+  });
+  const bucket = new Bucket();
+  await runJob(backup, storage, bucket);
+  interface Family {
+    rows: number;
+    parts: { key: string; rows: number }[];
+  }
+  const manifest = JSON.parse(bucket.text(PREFIX + MANIFEST)) as { tables: Family[]; kv: Family };
+  /** The first `columns` values of every line a family stored, in order. */
+  const stored = (family: Family | undefined, columns: number) =>
+    family?.parts.flatMap(({ key }) => bucket.lines(key)).map((line) => (line as unknown[]).slice(0, columns));
+  // A step reads four 1 MiB values: k1 to k4, then k5, k6 and two rows, then the rows left.
+  expect(manifest.kv.parts.map((part) => part.rows)).toEqual([4, 2]);
+  expect(stored(manifest.kv, 1)).toEqual(keys.map((key) => [key]));
+  expect(manifest.tables.map((table) => [table.rows, table.parts.map((part) => part.rows)])).toEqual([[9, [2, 4, 3]]]);
+  expect(stored(manifest.tables[0], 2)).toEqual(rows);
+});
+
+it('refuses to read a table without a primary key by key, instead of leaving it out', () => {
+  const { storage } = objectStorage('CREATE TABLE loose (n INTEGER); INSERT INTO loose VALUES (1);');
+  const config = { ...rowidConfig, excludedTables: [], noDataRows: {} };
+  expect(
+    sqlBackup(config)
+      .storeTables(storage.sql)
+      .map((table) => table.name),
+  ).toEqual(['loose']);
+  expect(() => sqlBackup({ ...config, order: 'key' }).storeTables(storage.sql)).toThrow('backup_table_key');
+});
+
 it('writes nothing for an empty store, and its no-data rows do not count', async () => {
   const { storage, db } = objectStorage(ROWID);
   db.exec("DELETE FROM items; INSERT INTO op_runs VALUES ('r', 'refused');");
@@ -380,6 +427,45 @@ it('runs a manual job without moving the schedule and reports its end in the ste
   expect(bucket.objects.get(`backups/2026-11-28T062300Z/${MANIFEST}`)?.meta?.customMetadata).toEqual({
     trigger: 'manual',
   });
+});
+
+it('leaves the failed scheduled jobs and the schedule as they were when a manual job fails', async () => {
+  const { storage } = objectStorage(ROWID);
+  const backup = sqlBackup(rowidConfig);
+  const bucket = new Bucket();
+  const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  bucket.failPuts = 3;
+  await runJob(backup, storage, bucket);
+  const failed = backup.backupStatus(storage, bucket.bucket);
+  expect(storage.kv.get<BackupState>(BACKUP_KEY)).toMatchObject({ failed_jobs: 1, job: null });
+  let now = NOW + 600_000;
+  backup.startManual(storage, 'run-1', now);
+  bucket.failPuts = 3;
+  const ended = vi.fn();
+  for (let step = 0; step < 10 && storage.kv.get<BackupState>(BACKUP_KEY)?.job; step++) {
+    await backup.runBackup(storage, bucket.bucket, now, ended);
+    now += BACKUP_ERROR_RETRY_MS;
+  }
+  expect(ended.mock.calls).toEqual([[{ runId: 'run-1', succeeded: false, code: 'storage_error', counters: {} }]]);
+  expect(storage.kv.get<BackupState>(BACKUP_KEY)).toMatchObject({ failed_jobs: 1, job: null });
+  expect(backup.backupStatus(storage, bucket.bucket).due).toBe(failed.due);
+  log.mockRestore();
+});
+
+it('deletes nothing when the listing of the backups does not end', async () => {
+  const bucket = new Bucket();
+  for (let n = 1; n <= 9; n++) await bucket.put(`backups/2026-11-0${String(n)}T052300Z/${MANIFEST}`, '{}');
+  const list = bucket.list.bind(bucket);
+  let pages = 0;
+  bucket.list = async (options) => ({ ...(await list(options)), truncated: ++pages < 10, cursor: String(pages) });
+  const before = bucket.objects.size;
+  await applyRetention(bucket.bucket, 'backups/2026-11-10T052300Z/', { keep: 20 });
+  expect([pages, bucket.objects.size]).toEqual([10, before]);
+  pages = -Infinity;
+  await expect(applyRetention(bucket.bucket, 'backups/2026-11-10T052300Z/', { keep: 2 })).rejects.toThrow(
+    'Too many objects under the backups',
+  );
+  expect(bucket.objects.size).toBe(before);
 });
 
 it('keeps the newest scheduled backups and the newest manual one, and deletes older incomplete prefixes', async () => {

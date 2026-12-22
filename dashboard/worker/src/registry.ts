@@ -115,7 +115,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'TODOFY', guard: true },
     tile_metric: { kind: 'counter', name: 'received_24h' },
-    app_only_signals: ['backup_stale', 'backup_failed', 'backup_disabled', 'backup_active', 'second_copy_failed', 'second_copy_stale'],
+    app_only_signals: ['backup_stale', 'backup_failed', 'backup_disabled', 'backup_active', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing'],
     order: 2,
   },
   {
@@ -428,6 +428,36 @@ const ENTRIES: readonly EntryDef[] = [
     app_only_signals: ['ingest_not_configured', 'ingest_silent', 'archive_late', 'maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
     order: 6,
   },
+  {
+    id: 'books',
+    name: '书架',
+    description: '把 PDF 变成好读的书：书架、翻页阅读、批注，各设备接着读',
+    domain: 'info',
+    group: 'apps',
+    icon: 'notebook-pen',
+    accent: 'amber',
+    url: 'https://books.ziyixi.science/',
+    access: true,
+    status: { type: 'ops_v1', binding: 'BOOKS', guard: false },
+    tile_metric: null,
+    app_only_signals: ['access_not_configured', 'maintenance_mode', 'conversion_stuck', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
+    order: 38,
+  },
+  {
+    id: 'books-convert',
+    name: '书架转换',
+    description: '把上传的 PDF 转成可以重新排版的书',
+    domain: 'info',
+    group: 'hidden',
+    icon: 'notebook-pen',
+    accent: 'slate',
+    url: null,
+    access: false,
+    status: { type: 'none', reason: 'via_fleet', note: '运行状态由服务器监控上报' },
+    tile_metric: null,
+    app_only_signals: [],
+    order: 7,
+  },
   // END service-catalog entries
   {
     // Not a monorepo app: the self-hosted VPS and home server keep their backups in the account's R2
@@ -471,6 +501,7 @@ const WORKERS: readonly WorkerDef[] = [
   { script: 'ui', entry: 'ui', role: '组件库' },
   { script: 'money', entry: 'money', role: '收账、对账与流向图' },
   { script: 'traces', entry: 'traces', role: '请求追踪的接收与归档' },
+  { script: 'books', entry: 'books', role: '书架、翻页阅读与批注' },
   // END service-catalog workers
 ];
 
@@ -549,6 +580,15 @@ const RESOURCES: readonly ResourceDef[] = [
     entry: 'money',
     script: 'money',
     match: RESOURCE_IDENTITIES['money-state'] ?? null,
+    todo: FIRST_DEPLOY_TODO,
+  },
+  {
+    id: 'books-state',
+    kind: 'do',
+    name: 'BooksState',
+    entry: 'books',
+    script: 'books',
+    match: RESOURCE_IDENTITIES['books-state'] ?? null,
     todo: FIRST_DEPLOY_TODO,
   },
   {
@@ -685,6 +725,10 @@ const RESOURCES: readonly ResourceDef[] = [
   // The archived days of traces and the daily backup of their index (traces/wrangler.toml BACKUPS), created by "Infra
   // apply" before traces bound it.
   { id: 'traces-backups', kind: 'r2', name: '请求追踪归档与备份', entry: 'traces', match: 'traces-backups' },
+  // The owner's PDFs with BooksState's daily backups, and the converted books, which can be made again (books/wrangler.toml
+  // BACKUPS and FILES), created by "Infra apply" before books bound them.
+  { id: 'books-backups', kind: 'r2', name: '书架原书与备份', entry: 'books', match: 'books-backups' },
+  { id: 'books-files', kind: 'r2', name: '书架转换后的书', entry: 'books', match: 'books-files' },
   // The self-hosted servers' backups (~790 MB on 2026-09-30), outside this repository.
   { id: 'vps-backup', kind: 'r2', name: 'VPS 备份', entry: 'self-hosted', match: 'vultr-backup' },
 ];

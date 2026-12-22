@@ -9,10 +9,13 @@ import re
 import subprocess
 import sys
 import time
-import tomllib
 from collections.abc import Callable
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cloud-config"))
+from cloud_profile import image_package, image_repository, image_tag, load_profile
+
+ROOT = Path(__file__).resolve().parents[2]
 IMAGE = "ghcr.io/ziyixi/todofy-newsletter"
 PUSH_MAX_ATTEMPTS = 4
 PUSH_INITIAL_BACKOFF_SECONDS = 2.0
@@ -147,14 +150,15 @@ def verify(sha: str, directory: Path) -> dict:
     return manifest
 
 
-def publish(sha: str, directory: Path, repository: str = IMAGE) -> dict:
+def publish(sha: str, directory: Path, repository: str = IMAGE, name: str = "service") -> dict:
+    """Push the tested image as `<name>-<commit>` and `<name>`."""
     manifest = verify(sha, directory)
     # There is no build in this job. Both the checked tar bytes and the loaded image ID must match.
     subprocess.run(["docker", "load", "--input", str(directory / "image.tar")], check=True)
     image_id = manifest["image_id"]
     if inspect(image_id) != image_id:
         raise ValueError("Loaded image differs from the tested image")
-    for tag in (f"service-{sha}", "service"):
+    for tag in (f"{name}-{sha}", name):
         target = f"{repository}:{tag}"
         subprocess.run(["docker", "tag", image_id, target], check=True)
         push_image(target)
@@ -162,7 +166,7 @@ def publish(sha: str, directory: Path, repository: str = IMAGE) -> dict:
     receipt = {
         "source_sha": sha,
         "tested_image_id": image_id,
-        "image": registry_digest(f"{repository}:service-{sha}", repository),
+        "image": registry_digest(f"{repository}:{name}-{sha}", repository),
     }
     print(json.dumps(receipt, sort_keys=True))
     return receipt
@@ -187,9 +191,9 @@ def main() -> None:
     else:
         if not re.fullmatch(r"[a-z][a-z0-9-]*", args.service or ""):
             parser.error("publish requires --service")
-        profile = tomllib.loads((Path(__file__).resolve().parents[2] / "config/cloud.toml").read_text())
-        repository = profile["repository"].lower()
-        receipt = publish(args.sha, args.directory, f"ghcr.io/{repository}-{args.service}")
+        package = image_package(ROOT, args.service)
+        repository = image_repository(load_profile(ROOT), package).lower()
+        receipt = publish(args.sha, args.directory, repository, image_tag(package, args.service))
         if args.receipt:
             args.receipt.write_text(json.dumps(receipt, sort_keys=True) + "\n")
         if args.github_output:

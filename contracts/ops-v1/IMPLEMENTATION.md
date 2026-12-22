@@ -317,8 +317,9 @@ ceiling (§1): `mode_off` stops the pipeline, and `mode_live` lets it write labe
 so only the owner starts it on Home: any other caller is refused `owner_home_only`, before any other refusal (as Storage
 refuses its cleanup), and it is refused `mode_limited` while the ceiling is below live. A target or an until is
 `invalid_argument`. Nothing ends them by itself: the owner's settings or the other operation change the mode back, and
-the status's `live`, `sorting_off` and `mode_limited` modes show the mode in force. The settings row is backed up and
-restored like every owner setting.
+the status's `live`, `sorting_off` and `mode_limited` modes show the mode in force: Home lists a `mode_off` as a change
+in effect until a status taken after it has `sorting_off` false (`effect_mode` in the declaration). The settings row is
+backed up and restored like every owner setting.
 
 Counters: `decided_today`, `applied_today`, `unsure_today`, `review_pending`, `pending`, `gmail_calls_today`,
 `last_sync_minutes` once known, `claude_spent_usd`, `claude_monthly_limit_usd`, `claude_input_tokens`,
@@ -512,7 +513,7 @@ nothing; the engine is Fleet's `VpsOps` for `newsletter`. No counters, capabilit
 `maintenance` is false and `setGuard` is refused with `invalid_input`. Home binds the entrypoint as `NEWSLETTER_CONSOLE`.
 The tests with faults (`newsletter-console/faults/`) cover it.
 
-## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Money, Traces, Todofy, Mail Hero)
+## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Money, Books, Traces, Todofy, Mail Hero)
 
 These apps copy their newest complete backup into their Dropbox namespace through Storage's `BackupObjects`
 (binding `BACKUP_COPIES`; `@ziyixi/backup-copy`, Todofy's core included;
@@ -533,11 +534,11 @@ one more, `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`
 `days_left`): its rolling retention holds snapshots of another lineage (a new account, or a coordinator that lost its
 state) for 60 days before retiring them. Without the binding nothing is reported. The two counters and every warning
 above but Mail Hero's `second_copy_retention_held` come from the package's `copyOps`; only the stale bound is the app's.
-Tasks, Personal MCP, Mailsort, Watch, Money and the links app take them through `copySignals`, which gives each warning as an
-ops-v1 signal of the app's own WARNING; Mail Hero and Todofy map `copyOps`' warnings to their signals themselves (Home,
+Tasks, Personal MCP, Mailsort, Watch, Money, Books, Todofy and the links app take them through `copySignals`, which gives
+each warning as an ops-v1 signal of the app's own WARNING; Mail Hero maps `copyOps`' warnings to its signals itself (Home,
 not one of these apps, maps them the same way to its own conditions, source `dashboard`). Each reads only its object's
-copy state (the key-value key `second_copy`, Mail Hero's also `second_copy_newest` and `second_copy_retention`;
-Todofy's the SQLite row `second_copy_state`) and the backup
+copy state (the key-value key `second_copy`, Mail Hero's also `second_copy_newest` and `second_copy_retention`) and the
+backup
 state the status already reads, no D1 and no R2; the links app's `status()` makes one more call to its backup object,
 which reads `state.json` once, and only with the binding. The copy runs from the app's own Alarm, never while a backup job or a restore runs, and never
 through an operation; a restore never reads it.
@@ -626,6 +627,15 @@ of the `MoneyState` object. An object that does not answer fails the call, which
 Counters are the backup's (`backup_age_seconds`) and the second copy's (§3l); no capabilities yet. `setGuard` is refused
 with `invalid_input`: only the backup runs in the background. Home binds the entrypoint as `MONEY`. No amount, merchant,
 account or count leaves the app.
+
+## Books
+
+Sources: `books/worker/src/index.ts`, `ops-status.ts` and `backup.ts`. `status()` reports whether an owner request can be
+verified (`access_not_configured`), whether the converter still takes the books that wait (`conversion_stuck`), an
+unfinished restore (`maintenance_mode`, and `modes.maintenance`) and the daily backup and its second copy, from one call
+of the `BooksState` object. Counters are the shelf's and the queue's length (`books`, `waiting_books`), the backup's and
+the second copy's (§3l); no capabilities yet, and `setGuard` is refused with `invalid_input`. Home binds the entrypoint as
+`BOOKS`. The converter on the VPS has no entrypoint: Fleet reports its workload.
 
 ## Checks and compatibility
 

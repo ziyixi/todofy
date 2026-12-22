@@ -21,7 +21,7 @@ export class HomeQueueProbe extends HomeState {
 
   /** Records ledger rows as the guardrails do. */
   probeRecord(rows) {
-    const ledger = new Ledger(this.ctx.storage.sql, (query, ...bindings) => this.#rows(query, ...bindings));
+    const ledger = new Ledger(this.ctx.storage.sql, (query, ...bindings) => this.#rows(query, ...bindings), REGISTRY);
     for (const row of rows) ledger.record(row);
   }
 

@@ -188,7 +188,7 @@ is required, in the private applications' `app.toml` too, and an app without one
 | --- | --- | --- |
 | `work` | 做事 | `tasks` |
 | `mail` | 邮件 | `mail-hero`, `mailsort`, `todofy` |
-| `info` | 信息 | `newsletter`, `newsletter-console`, `recall`, `watch` |
+| `info` | 信息 | `books`, `books-convert`, `newsletter`, `newsletter-console`, `recall`, `watch` |
 | `money` | 钱 | `money` |
 | `platform` | 平台 | `codex-gateway`, `dashboard`, `fleet`, `kv-store`, `links`, `model-router`, `personal-mcp`, `platform`, `storage`, `traces`, `ui`, `website`, `website-relay` |
 <!-- END service-catalog domain-table -->
@@ -255,6 +255,7 @@ expected_signals = [{ source = "example", code = "sync_active" }]
 | `method` | How Home reaches it: `run_op` over ops.catalog.v1 (`proto/ops/catalog/v1/op_catalog.proto`), `set_guard`, ops-v1's guard, `home`, Home's own code, or `platform_op`, the deployment daemon's signed method (`proto/platform/ops/v1/ops_command_service.proto`), which calls the VPS app's own route. `set_guard` is only the operation `shed`: T1, `expires` within the contract's 36 hours, no target, caller restriction or daily limit, on an `ops_v1` entry with `guard = true`; every such entry declares it. `home` is only on Home's own entry (status `self`), which no binding reaches. `platform_op` is only on a VPS app's entry whose status Fleet provides, its id one of the daemon's closed list (Home's registry check reads it from the IDL), without a target, until, daily limit or caller restriction, which the daemon has no part in |
 | `tier` | `T1` runs without an approval: it must undo itself (`idempotent` or `expires`) and be the agent's to run. `T2` needs the owner's approval. Security settings, permanent deletion, spending beyond a cap, outside messages and credentials (T3) never enter the catalog |
 | `undo` | `idempotent`: repeating it is harmless; `expires`: its effect ends by itself, at most `until_max_hours` (1 to 720, while the app still keeps the run) after the run; `manual`: undone by hand or by another operation |
+| `effect_mode` | Optional, only with `undo = "manual"` on an entry with an `ops_v1` status: the mode of that status which is true while the run's change holds (Mailsort's `sorting_off` for `mode_off`). Home lists the run as a change in effect until it reads that mode false, whoever put the change back. Without it a run leaves nothing to put back once it ended (a batch restored, a plan switched, an application set to how it normally runs) and is never listed |
 | `target` | Optional: the kind of the application's own object a run acts on, as a `Code` (Storage's `manifest`); the value Home sends is an ops.catalog.v1 `Target`. Absent: the operation takes none |
 | `per_utc_day` | Optional: the limit the application itself enforces (1 to 100); absent when it has none |
 | `via` | Optional: the callers the application accepts, from `RunOpInput.via` (`home`, `agent`, `owner_mcp`, `owner_home`), when it refuses the others. It mirrors the application's own refusal; absent: anyone |
@@ -370,6 +371,8 @@ profile or state does not need):
 <!-- BEGIN service-catalog platform-table -->
 | App | Profile | State | Backup | Second copy | Restore drill | Switcher place | VPS volume claims |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| `books` | owner-app | stateful | binding `BACKUPS` | `books-copies` | by storage | 8 | — |
+| `books-convert` | vps-service | stateless | — | — | — | — | — |
 | `codex-gateway` | vps-service | stateless | — | — | — | — | `newsletter-auth` |
 | `dashboard` | owner-app | stateful | binding `BACKUPS` | `home-copies` | by storage | 1 | — |
 | `fleet` | owner-app | stateless | — | — | — | 2 | — |
@@ -424,6 +427,9 @@ What every public app stores (generated from those declarations by `catalog.py`)
 <!-- BEGIN service-catalog data-table -->
 | App | Data | Store | If lost | At most |
 | --- | --- | --- | --- | --- |
+| `books` | 书架、阅读进度与批注 | Durable Object `BooksState` | irreplaceable | 1 GB |
+| `books` | 原书文件与书架备份 | R2 `books-backups` | irreplaceable | 20 GB |
+| `books` | 转换后的书 | R2 `books-files` | rebuildable | 10 GB |
 | `codex-gateway` | Codex 登录 | volume `newsletter-auth` | rebuildable | 1 GB |
 | `dashboard` | Home 巡检与运维状态 | Durable Object `HomeState` | irreplaceable | 0.5 GB |
 | `dashboard` | Home 运行时设置 | D1 `home` | rebuildable | 0.1 GB |
@@ -467,7 +473,7 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `watch` | Watch 页面证据与截图 | R2 `watch-evidence` | irreplaceable | 0.5 GB |
 | `watch` | Watch 备份 | R2 `watch-backups` | rebuildable | 0.3 GB |
 
-Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 6.7 GB in 14; R2 15.3 GB in 16; volume 63.0625 GB in 6.
+Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 7.7 GB in 15; R2 45.3 GB in 18; volume 63.0625 GB in 6.
 <!-- END service-catalog data-table -->
 
 ### Features only Cloudflare has

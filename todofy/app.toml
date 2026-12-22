@@ -33,7 +33,7 @@ group = "apps"
 icon = "list-checks"
 accent = "green"
 access = true
-app_only_signals = ["backup_stale", "backup_failed", "backup_disabled", "backup_active", "second_copy_failed", "second_copy_stale"]
+app_only_signals = ["backup_stale", "backup_failed", "backup_disabled", "backup_active", "second_copy_failed", "second_copy_stale", "second_copy_missing"]
 order = 2
 worker = "todofy"
 url_path = "/"
@@ -112,10 +112,23 @@ attempts = 1
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
 [plugins.ai]
+[plugins.backup]
+[plugins.jobs]
 [plugins.login]
 [plugins.second_copy]
 [plugins.status]
 [plugins.tracing]
+
+# The scheduled work and its clock (docs/jobs.md). While a backup runs the ledger takes no other write, so a try has half
+# an hour.
+[[jobs]]
+id = "todofy-backup"
+title = "邮件摘要备份"
+schedule = "0 10 * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"
+timeout_minutes = 30
+give_up_hours = 24
 
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations").
 [[operations]]

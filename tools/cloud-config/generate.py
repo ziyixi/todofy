@@ -15,6 +15,7 @@ from cloud_profile import (
     ProfileError,
     connection_vars,
     fail,
+    image_package,
     image_repository,
     load_profile,
     load_resources,
@@ -292,7 +293,7 @@ def application_files(root: Path, profile: dict) -> dict[str, str]:
     outputs = {}
     for app in vps_services(root):
         text = (root / app / "app.toml").read_text()
-        outputs[f"{app}/app.toml"] = literal_field(text, "image", image_repository(profile, app))
+        outputs[f"{app}/app.toml"] = literal_field(text, "image", image_repository(profile, image_package(root, app)))
     watch_path = root / "watch/worker/src"
     if watch_path.is_dir():
         outputs["watch/worker/src/deployment.ts"] = (

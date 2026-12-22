@@ -10,9 +10,9 @@ for a rebuild) names the Workers it built archives for: each should be released 
 the dispatch started (the VPS images it built count the same). A unit runs what it should when its receipt's commit
 (state.py) is that commit or a newer one; the private application should run the newest green commit, and runs the
 one the private lane last settled. Each VPS unit also records the image it should run: the one CI published for that
-commit (`ghcr.io/<repository>-<unit>:service-<commit>`), pinned by digest and kept only when its build provenance says
-main's CI built it from that commit, so a release (tools/flux-release) never runs an image another run pushed under
-that tag.
+commit (`ghcr.io/<repository>-<unit>:service-<commit>`, or `<unit>-<commit>` in the platform's package), pinned by
+digest and kept only when its build provenance says main's CI built it from that commit, so a release
+(tools/flux-release) never runs an image another run pushed under that tag.
 
 The fold starts from what production runs (the first record, or after a gap in the chain the units the gap could have
 changed: all of them), never from a guess. Output is fixed codes, counts, unit names and public commit IDs only:
@@ -49,6 +49,9 @@ import releases
 import state
 from api import Api, Reader, ReleaseError
 from deployments import VPS_UNITS
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cloud-config"))
+from cloud_profile import image_package, image_tag
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config" / "deploy.toml"
@@ -459,12 +462,13 @@ def attested(repository: str, image: str, source: str) -> bool:
 
 
 def registry_images(repository: str, verify: Callable[[str, str, str], bool] = attested) -> Images:
-    """The pinned image CI published for one VPS unit and commit: `ghcr.io/<repository>-<unit>@<digest>` of the tag
-    `service-<commit>`, only when its provenance checks out (else DEPLOY_IMAGE_UNVERIFIED)."""
+    """The pinned image CI published for one VPS unit and commit: `ghcr.io/<repository>-<package>@<digest>` of the tag
+    image.py gave it, only when its provenance checks out (else DEPLOY_IMAGE_UNVERIFIED)."""
 
     def find(unit: str, source: str) -> str:
-        name = f"{repository.lower()}-{unit}"
-        image = f"{REGISTRY}/{name}@{registry_digest(name, 'service-' + source)}"
+        package = image_package(ROOT, unit)
+        name = f"{repository.lower()}-{package}"
+        image = f"{REGISTRY}/{name}@{registry_digest(name, f'{image_tag(package, unit)}-{source}')}"
         if not verify(repository, image, source):
             raise DesiredError("DEPLOY_IMAGE_UNVERIFIED")
         return image
@@ -473,8 +477,9 @@ def registry_images(repository: str, verify: Callable[[str, str, str], bool] = a
 
 
 def pinned(value: object, unit: str) -> bool:
-    """Whether `value` names one pinned image of `unit`."""
-    return isinstance(value, str) and IMAGE.fullmatch(value) is not None and value.split("@")[0].endswith("-" + unit)
+    """Whether `value` names one pinned image in the package of `unit`'s images."""
+    package = image_package(ROOT, unit)
+    return isinstance(value, str) and IMAGE.fullmatch(value) is not None and value.split("@")[0].endswith("-" + package)
 
 
 def attach_images(desired: dict, find: Images) -> list[str]:
@@ -737,7 +742,10 @@ def release_plan(
 ) -> tuple[dict[str, str], list[str]]:
     """The Deploy jobs' inputs, per unit: `<unit>_deploy` (true when the controller is on, the unit is due or has no
     verified release yet, and what it releases is still there; `failed` while its failed release waits for a retry,
-    which holds the units that wait for it; else false), `<unit>_source` and `<unit>_run`.
+    which holds the units that wait for it; else false), `<unit>_source` and `<unit>_run`. `unreleased` names, as
+    `|<unit>|<unit>|`, the Workers without a verified release so far: they hold no unit that waits for them. The
+    account has no such Worker or a placeholder for it, and the waiting unit's release leaves a placeholder where one
+    is missing (cloud-release/placeholders.py), so an application whose first release fails holds back itself alone.
 
     A Worker releases its archive (`_run`, the run holding it; one that expired stays due and is reported), and Home
     also gets `dashboard_gitlink`, the private commit its source pins (the workflow leaves Home to the private lane
@@ -786,6 +794,12 @@ def release_plan(
         outputs[key + "_run"] = str(run) if go and run is not None else ""
         if go:
             events.append(f"DEPLOY_RELEASE {unit} source={source[:12]}" + (f" run={run}" if run is not None else ""))
+    first = [
+        unit
+        for unit, verdict in sorted(desired["convergence"].items())
+        if unit in units and kind_of(unit) == "worker" and verdict.get("observed") is None
+    ]
+    outputs["unreleased"] = f"|{'|'.join(first)}|" if first else ""
     outputs.setdefault(output_key(HOME) + "_gitlink", "")
     outputs.setdefault("platform_gitlink", "")
     return outputs, events

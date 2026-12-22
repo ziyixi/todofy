@@ -156,6 +156,23 @@ it('in rowid order reads the rows that were there when the job planned, and none
   expect(rows(1).map((row) => row[0])).toEqual(Array.from({ length: 2301 }, (_, n) => n + 1));
 });
 
+it('writes the tables into the manifest itself for an app without a section, a page of long rows at a time', async () => {
+  const { db, d1, control } = database(TABLES);
+  const { storage } = objectStorage('');
+  const bucket = new Bucket();
+  db.exec("INSERT INTO links VALUES ('a', 'x', 1), ('b', 'y', 1), ('c', 'z', 1)");
+  const links = { name: 'links', columns: ['key', 'target'], key: ['key'], pageRows: 2 };
+  const backup = d1Backup(d1, { format: 'sample-backup-v1', clock, tables: [links] });
+  await runJob(backup, storage, bucket, NOW);
+  // The migration, then pages of two, one and no rows.
+  expect(control.queries).toBe(4);
+  const text = bucket.text(PREFIX + MANIFEST);
+  const manifest = JSON.parse(text) as { tables: { rows: number }[] };
+  expect(Object.keys(manifest)).toEqual(['format', 'started_at', 'created_at', 'schema_version', 'tables']);
+  expect(manifest.tables[0]?.rows).toBe(3);
+  expect(manifestParts(text, PREFIX, backup.format, backup.families)).toHaveLength(1);
+});
+
 it('leaves out rows its filter excludes, and reads the files the rows name as one more family', async () => {
   const { db, d1 } = database(TABLES);
   const { storage } = objectStorage('');

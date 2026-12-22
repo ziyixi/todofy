@@ -153,9 +153,29 @@ export const PUBLIC_MAP: SystemMap = {
   ],
 };
 
+const collide = (a: MapStopDef, b: MapStopDef): boolean => a.column === b.column && Math.abs(a.row - b.row) < 1;
+
+/**
+ * The registration's part with every stop on a place of its own: the two parts are written apart, so a row it counted on
+ * may be a public app's by now. From the first such row on, its rows move under the public ones.
+ */
+function belowPublic(own: SystemMap): SystemMap {
+  const covering = own.stops.filter((stop) => PUBLIC_MAP.stops.some((other) => collide(stop, other)));
+  if (covering.length === 0) return own;
+  const from = Math.min(...covering.map((stop) => stop.row));
+  const down = Math.max(...PUBLIC_MAP.stops.map((stop) => stop.row)) + 1 - from;
+  const moved = (row: number): number => (row < from ? row : row + down);
+  return {
+    ...own,
+    stops: own.stops.map((stop) => ({ ...stop, row: moved(stop.row) })),
+    links: own.links.map((link) => (link.via === undefined ? link : { ...link, via: moved(link.via) })),
+  };
+}
+
 /** The whole map: the public part and the registration's. */
-export function joinMap(own: SystemMap | undefined): SystemMap {
-  if (own === undefined) return PUBLIC_MAP;
+export function joinMap(registered: SystemMap | undefined): SystemMap {
+  if (registered === undefined) return PUBLIC_MAP;
+  const own = belowPublic(registered);
   return {
     stops: [...PUBLIC_MAP.stops, ...own.stops].sort((a, b) => a.column - b.column || a.row - b.row),
     links: [...PUBLIC_MAP.links, ...own.links],
@@ -241,7 +261,7 @@ export function isMapPart(value: unknown, entries: ReadonlySet<unknown>): value 
   if (![value.stops, value.links, value.base].every((part) => Array.isArray(part))) return false;
   // Each member is checked below; nothing reads one before its check.
   const { stops, links, base } = value as unknown as SystemMap;
-  if (![...stops, ...base].every((stop) => isStop(stop, entries))) return false;
+  if (![...stops, ...base].every((stop) => isStop(stop, entries)) || !links.every(isRecord)) return false;
   const joined = joinMap({ stops, links, base });
   const ids = [...joined.stops, ...joined.base].map((stop) => stop.id);
   const known = new Set<unknown>(ids);

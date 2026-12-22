@@ -30,7 +30,7 @@
 
 ## 备份与运维
 
-- 每日备份复用现有 DO Alarm 和私有 BACKUP_STORE。最长30分钟一致性租约、有界分步复制、完整读回/引用校验与 durable commit 通过后，才登记成功并轮转7每日+4每周。
+- 每日备份复用现有 DO Alarm 和私有 BACKUP_STORE；时间、重试和运行记录归任务框架（`app.toml` 的 `[[jobs]]`），快照本身归 `native-backup-runner.ts`。最长30分钟一致性租约、有界分步复制、完整读回/引用校验与 durable commit 通过后，才登记成功并轮转7每日+4每周。
 - 新副本是普通 v2 文件，不新增加密、公钥或秘密；旧 v1 密文恢复保持兼容。`native-work/<id>/` 只是临时工作清单，不改变冻结恢复格式。Worker secrets 不导出。
 - 恢复到新空资源并保持隔离/停发，保留 event ID 和 payload，应用最新删除清单，再与消费者对账 unknown；不自动激活。具体文件合同由 `native-backup-format.ts` 和离线恢复器维护。
 - Ops 只经同账户 service binding，不新增公共路由。status 有界只读；shed 只推迟已登记的非关键维护，不能推迟收件、解析、投递、重试或备份。canary 带固定标记，不产生真实业务副作用。

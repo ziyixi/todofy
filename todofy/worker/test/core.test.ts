@@ -1,10 +1,9 @@
 /**
- * Unit tests for todofy-core TypeScript pure modules (contract, backup, carryover, mailbox,
+ * Unit tests for todofy-core TypeScript pure modules (contract, carryover, mailbox,
  * metrics, notes-archive, render, report-schema, ops, owner-ui).
  */
 import { describe, expect, it } from 'vitest';
 import { postponeDelay, retryDelay, summaryGivesUp } from '../src/core/backoff.ts';
-import { jobPrefix, manifest, nextRun, Part, partKey, retained } from '../src/core/backup.ts';
 import { carriedMails, pickCarried } from '../src/core/carryover.ts';
 import { ContractError, parseMailEvent } from '../src/core/contract.ts';
 import { briefOf, checkId, needsAction, nextPage, pageCursor, storedBrief } from '../src/core/mailbox.ts';
@@ -108,22 +107,7 @@ describe('backoff, vocab & op-catalog', () => {
   });
 });
 
-describe('backup, carryover, mailbox & metrics', () => {
-  it('compresses gzip part and builds manifest', async () => {
-    const part = new Part();
-    await part.add(['a', 1, null]);
-    const { data, sha256 } = await part.finish();
-    expect(data[0]).toBe(0x1f);
-    expect(data[1]).toBe(0x8b);
-    expect(sha256).toMatch(/^[0-9a-f]{64}$/);
-    const m = manifest({ startedAt: 1_790_000_000, finishedAt: 1_790_000_010, schemaVersion: '0015.sql', tables: [] });
-    expect(new TextDecoder().decode(m)).toContain('todofy-d1-backup-v1');
-    expect(jobPrefix(1_791_108_000)).toMatch(/^backups\/\d{4}-\d{2}-\d{2}T\d{6}Z\/$/);
-    expect(partKey('backups/x/', 'summaries', 1)).toBe('backups/x/summaries/00001.ndjson.gz');
-    expect(nextRun(Date.UTC(2026, 9, 4, 9, 0, 0) / 1000)).toBe(Date.UTC(2026, 9, 4, 10, 0, 0) / 1000);
-    expect(retained(['backups/2026-10-04T100000Z/']).size).toBe(1);
-  });
-
+describe('carryover, mailbox & metrics', () => {
   it('round-robins carryover and computes mailbox brief / needsAction', () => {
     const now = 1_791_000_000;
     const picked = pickCarried(
@@ -244,10 +228,7 @@ describe('notes-archive, report-schema, ops & owner-ui', () => {
       geminiReserved: 0,
       geminiBudget: 1_000_000,
       geminiCalls: 0,
-      backupBound: false,
-      backupActive: false,
-      backupStatus: 'disabled',
-      lastBackupAt: null,
+      backup: { backup: null, verify: null, copy: null },
       guard: NORMAL_GUARD,
       publicHost: 'todofy.ziyixi.science',
     });

@@ -1,5 +1,5 @@
 /** Shared clock, hashing and bounded stream helpers for todofy-core. */
-import { sha256Hex } from '../core/backup.ts';
+import { sha256Hex } from '@ziyixi/backup-kit';
 import { utf8Cut } from '../core/carryover.ts';
 
 export { sha256Hex };

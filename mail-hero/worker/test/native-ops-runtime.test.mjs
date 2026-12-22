@@ -144,8 +144,8 @@ test(
   { timeout: 120000 },
   async (t) => {
     const { db, ops, request, receive } = await runtime(t, { NATIVE_BACKUP_ENABLED: 'true' }, ['BACKUP_STORE']);
-    // Automatic backups are on (backup_now is refused otherwise); the daily snapshot is held a day ahead, so the one
-    // snapshot below is the operation's own.
+    // Automatic backups are on (backup_now is refused otherwise); the day's snapshot counts as taken, so the one below is
+    // the operation's own.
     const [control] = await request('/__probe/sql', {
       method: 'POST',
       body: JSON.stringify({ sql: 'SELECT value FROM native_backup_control WHERE id=1' }),
@@ -154,7 +154,13 @@ test(
       method: 'POST',
       body: JSON.stringify({
         sql: 'UPDATE native_backup_control SET value=? WHERE id=1',
-        values: [JSON.stringify({ ...JSON.parse(control.value), next_at: Date.now() + 86_400_000 })],
+        values: [
+          JSON.stringify({
+            ...JSON.parse(control.value),
+            phase: 'complete',
+            marker: { verified_at: new Date().toISOString() },
+          }),
+        ],
       }),
     });
     await receive();

@@ -1,0 +1,100 @@
+# Generated from books-convert/app.toml by tools/service-catalog/catalog.py; do not edit.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: books-convert
+  labels:
+    fleet.ziyixi.science/workload: books-convert
+    app.kubernetes.io/part-of: books-convert
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: books-convert
+  template:
+    metadata:
+      labels:
+        app: books-convert
+        fleet.ziyixi.science/workload: books-convert
+    spec:
+      terminationGracePeriodSeconds: 60
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        supplementalGroupsPolicy: Strict
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: books-convert
+          image: books-convert-release
+          imagePullPolicy: IfNotPresent
+          args:
+            - serve
+          env:
+            - name: TMPDIR
+              value: /tmp
+            - name: BOOKS_ORIGIN
+              value: https://books.ziyixi.science
+            - name: BOOKS_CONVERT_RELEASE_REQUEST_ID
+              value: pending
+            - name: FLEET_REPORT_HMAC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: fleet-observer-settings
+                  key: FLEET_REPORT_HMAC_KEY
+            - name: FLEET_REPORT_HMAC_KEY_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  name: fleet-observer-settings
+                  key: FLEET_REPORT_HMAC_KEY_PREVIOUS
+                  optional: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "128Mi"
+            limits:
+              cpu: "1"
+              memory: "1792Mi"
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 30
+            failureThreshold: 5
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: "3Gi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: books-convert
+spec:
+  selector:
+    app: books-convert
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

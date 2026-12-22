@@ -33,7 +33,7 @@ database_name = "todofy"
 database_id = "151c1306-3885-4679-9592-08887b30ae68"
 migrations_dir = "migrations"
 
-# Weekly D1 backups (runtime/backup.py). A private bucket the owner creates once, before the first
+# Daily D1 backups (worker/src/runtime/backup.ts). A private bucket the owner creates once, before the first
 # deploy that binds it: `npx wrangler r2 bucket create todofy-backups`. The runtime-test config
 # leaves it out, so only tests/runtime/test_backup.py runs backups.
 [[r2_buckets]]
@@ -60,8 +60,8 @@ service = "model-router"
 entrypoint = "Inference"
 props = { app = "todofy" }
 
-# The second copy of the newest backup (runtime/second_copy.py), into Storage's namespace that these props name
-# (Storage's BACKUP_OBJECT_CALLERS pairs them): create-only, no read of content, no delete.
+# The second copy of the newest backup (worker/src/runtime/backup.ts), into Storage's namespace that these props name
+# (Storage's BACKUP_OBJECT_CALLERS pairs them): create-only, no delete.
 [[services]]
 binding = "BACKUP_COPIES"
 service = "storage"

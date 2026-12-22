@@ -165,19 +165,25 @@ def controlled_outputs_region(catalog: Catalog) -> str:
     )
 
 
+def passes(other: str) -> str:
+    """When a unit goes on past one it waits for: that one released in this run, does not release, or is a Worker
+    without a verified release so far (desired.py `unreleased`), whose placeholder stands in for it."""
+    key = f"needs.record.outputs.{plan_key(other)}_deploy"
+    on_vps = any(other in waited for waited in VPS_WAITS.values())
+    first = "" if on_vps else f" || contains(needs.record.outputs.unreleased, '|{other}|')"
+    return f"(needs.{other}-deploy.result == 'success' || {key} == 'false'{first})"
+
+
 def deploy_job(catalog: Catalog, unit: str, after: list[str], *, name: str, extra: tuple[str, ...] = ()) -> str:
     """A unit's Deploy job: after each unit it waits for that releases in this run (one whose failed release waits for
-    a retry holds it too: the record answers `failed`, not `false`), forward only from the desired commit, whose CI on
-    main must have succeeded."""
+    a retry holds it too: the record answers `failed`, not `false`; an application's failed first release does not:
+    passes), forward only from the desired commit, whose CI on main must have succeeded."""
     needs = ", ".join(["record", *(f"{other}-deploy" for other in after)])
     key = plan_key(unit)
     conditions = [
         "!cancelled()",
         "needs.record.result == 'success'",
-        *(
-            f"(needs.{other}-deploy.result == 'success' || needs.record.outputs.{plan_key(other)}_deploy == 'false')"
-            for other in after
-        ),
+        *(passes(other) for other in after),
         "github.ref == 'refs/heads/main'",
         f"needs.record.outputs.{key}_deploy == 'true'",
         *extra,

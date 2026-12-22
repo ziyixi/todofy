@@ -1,0 +1,64 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:python_image.bzl", "python_service_image")
+
+package(default_visibility = ["//books-convert:__subpackages__"])
+
+python_service_image(
+    name = "books-convert",
+    application = "books-convert",  # Nothing calls it, so no audience is recorded and the image carries none.
+    caller = "service",
+    entrypoint = [
+        "python",
+        "-m",
+        "books_convert",
+    ],
+    library = "//books-convert/src/books_convert:library",
+    sources = [
+        "books-convert/src",
+        "proto/python/src",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":container_test",
+        "//books-convert/checks:ruff_check_test",
+        "//books-convert/checks:ruff_format_test",
+        "//books-convert/faults:check",
+        "//books-convert/tests",
+    ],
+    visibility = ["//:__pkg__"],
+)
+
+filegroup(
+    name = "config",
+    srcs = [
+        "app.toml",
+        "pyproject.toml",
+    ],
+    visibility = ["//tools:__pkg__"],
+)
+
+# The Ruff configuration (it extends tools/config/ruff.toml), for the checks under checks/.
+exports_files(["pyproject.toml"])
+
+filegroup(
+    name = "python_lint_inputs",
+    srcs = [
+        "pyproject.toml",
+        "//books-convert/faults:python_sources",
+        "//books-convert/src/books_convert:python_sources",
+        "//books-convert/tests:python_sources",
+    ],
+)
+
+source_audit_files(
+    patterns = ["*"],
+    deps = [
+        "//books-convert/checks:source_audit_files",
+        "//books-convert/faults:source_audit_files",
+        "//books-convert/src/books_convert:source_audit_files",
+        "//books-convert/tests:source_audit_files",
+    ],
+)

@@ -24,19 +24,22 @@ python_runtime_tree = rule(
     },
 )
 
-def _identity(ctx, extra, inputs):
+def _image_identity_impl(ctx):
     tree = ctx.actions.declare_directory(ctx.label.name)
     labels = ctx.actions.declare_file(ctx.label.name + ".labels")
     args = ctx.actions.args()
     args.add("--status", ctx.info_file)
-    for flag, value in extra.items():
-        args.add(flag, value)
+    args.add("--application", ctx.attr.application)
+    args.add("--build-info", ctx.attr.build_info)
+    args.add("--caller", ctx.attr.caller)
+    args.add("--profile", ctx.file._profile)
+    args.add("--resources", ctx.file._resources)
     args.add("--out", tree.path)
     args.add("--labels", labels)
     ctx.actions.run(
         executable = ctx.executable._tool,
         arguments = [args],
-        inputs = [ctx.info_file] + inputs,
+        inputs = [ctx.info_file, ctx.file._profile, ctx.file._resources],
         outputs = [tree, labels],
         mnemonic = "PythonImageIdentity",
     )
@@ -44,15 +47,6 @@ def _identity(ctx, extra, inputs):
         DefaultInfo(files = depset([tree])),
         OutputGroupInfo(labels = depset([labels])),
     ]
-
-def _image_identity_impl(ctx):
-    return _identity(ctx, {
-        "--application": ctx.attr.application,
-        "--build-info": ctx.attr.build_info,
-        "--caller": ctx.attr.caller,
-        "--profile": ctx.file._profile,
-        "--resources": ctx.file._resources,
-    }, [ctx.file._profile, ctx.file._resources])
 
 image_identity = rule(
     doc = "The image's `build-info.json`: its source commit, and the Access application whose callers its listener admits.",
@@ -64,15 +58,5 @@ image_identity = rule(
         "_profile": attr.label(default = Label("//config:cloud.toml"), allow_single_file = True),
         "_resources": attr.label(default = Label("//config:resources.toml"), allow_single_file = True),
         "_tool": attr.label(default = Label("//tools/bazel/images:image_identity"), executable = True, cfg = "exec"),
-    },
-)
-
-def _platform_image_identity_impl(ctx):
-    return _identity(ctx, {}, [])
-
-platform_image_identity = rule(
-    implementation = _platform_image_identity_impl,
-    attrs = {
-        "_tool": attr.label(default = Label("//tools/bazel/images:platform_identity"), executable = True, cfg = "exec"),
     },
 )

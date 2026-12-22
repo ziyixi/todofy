@@ -961,10 +961,15 @@ owner's passkey (§19). A command's run has no item for its signals to hang unde
 signals are not recorded: a shed's `dashboard` `guard_shed` opens or refreshes Home's own item, as an owner's shed set
 on Home does.
 
-**Brief's facts.** The changes in effect (timed runs not yet ended, by the app's own end once it gave one, manual
-ones, neither failed, refused, undone nor lost before they were sent; switches lowered through a connection or by
-Home's triggers) with their end and undo, the last round's result, whether one runs, whether the agent acts
-(`allow_t1`) and whether it is missing; no cap's, window's or lease's value.
+**Brief's facts.** The changes in effect (timed runs not yet ended, by the app's own end once it gave one, and those
+that stay until someone puts them back, neither failed, refused, undone nor lost before they were sent; switches lowered
+through a connection or by Home's triggers) with their end and undo, the last round's result, whether one runs, whether
+the agent acts (`allow_t1`) and whether it is missing; no cap's, window's or lease's value. A manual run is a change to
+put back only when its declaration names the status mode that shows it (`effect_mode`: Mailsort's `mode_off`,
+`sorting_off`). Each status Home reads settles it: one taken after the run ended whose mode is false marks the run
+undone, whether another operation or the owner in the app put it back, so it leaves Home's list and the brief at the
+app's next read; switched off again there, it is the owner's own change. Any other manual run (`mode_live`,
+`restore_trash`, `newsletter_notion_retry`, `switch_quota_plan`) leaves nothing to put back and is never listed.
 
 **The agent's view and the verification.** `/ops`'s ops_item_get lists the item's newest runs (four) with how the queue
 left them and their verdict (`guardrails/verify.ts`): a verification waits for the run to end and for Home to read the
@@ -1425,7 +1430,8 @@ calls nothing and writes nothing.
   item's from its opening to its last sight, every other one as ok. An entry's last twelve episodes come from the same items.
 - **The map** ([`system-map.ts`](../worker/src/system-map.ts)): stops in columns, from the owner's sources to what comes out,
   the links between them, and the base under them. The public apps' stops are in that file; a private app's come with the
-  private registration (`private-catalog.ts` `map`), checked against the entries it may name. A stop names the ops-v1
+  private registration (`private-catalog.ts` `map`), checked against the entries it may name; where one stands on a row a
+  public app has taken since, its rows move under the public ones. A stop names the ops-v1
   counter its amount is read from (`MapReading`): one that counts up over a UTC day, one that is the app's own last 24
   hours, or a gauge. A link carries what the stop it reaches counts unless it names its own reading, or none.
 - **The amounts**: the last 24 hours, the last seven days, up to thirty days and the last 24 hours by the hour. Today's part

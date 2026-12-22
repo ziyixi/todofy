@@ -266,7 +266,7 @@ step acts on it:
   empty. It does not query the catalog and recipes again (this tree has the BUILD files the branch run queried, and
   an empty plan releases nothing); `releases.py select` then selects nothing and reads nothing from GitHub.
 - Incremental branch plans. On a branch push the same baseline step outputs `verified_ancestor`: the nearest of the
-  push's first `INCREMENTAL_COMMITS` (4) first-parent ancestors that are not on `origin/main` whose code tree has a
+  push's first `INCREMENTAL_COMMITS` (12) first-parent ancestors that are not on `origin/main` whose code tree has a
   green branch run (`green_branch_runs`) with a push plan of that tree. It logs one line, `INCREMENTAL ancestor=<sha>
   run=<id>` or `INCREMENTAL none reason=<code>` (`NOT_BRANCH_PUSH`, `NO_BRANCH_ANCESTOR`, `NO_GREEN_ANCESTOR`,
   `LOOKUP_FAILED`). The plan step passes it as `plan.py --verified-ancestor <sha>` (scope `none`, no `--app`): Target Determinator compares that commit with this one too, and only the leaves affected since
@@ -277,7 +277,7 @@ step acts on it:
   `INCREMENTAL_FALLBACK` and keeps every affected leaf. A push that only merged `origin/main` or fixed one test so
   reruns only what that merge or fix touched, which keeps catching up with a moving `main` short.
 - Incremental private plans. Prepare private verification passes `--private-ancestor`, which outputs
-  `private_ancestor`: the nearest of the same four commits with a push run of this workflow whose private plan and every
+  `private_ancestor`: the nearest of the same twelve commits with a push run of this workflow whose private plan and every
   private shard passed and whose private check ended by itself (`private_tests_passed`). That run may be red, since the
   pin job fails until the pinned commit is on the private `main`. The log line is `PRIVATE_INCREMENTAL ancestor=<sha>
   run=<id>` or `none` with the reasons above. The private planner gets it as `--verified-ancestor` when the pinned one

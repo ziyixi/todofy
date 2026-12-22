@@ -9,6 +9,7 @@ filegroup(
     srcs = [
         "image.py",
         ":build",
+        "//tools/cloud-config:cloud_profile",
     ],
     visibility = ["//visibility:public"],
 )
@@ -23,6 +24,7 @@ py_library(
     name = "image",
     srcs = ["image.py"],
     imports = ["."],
+    deps = ["//tools/cloud-config:cloud_profile"],
 )
 
 unittest_test(

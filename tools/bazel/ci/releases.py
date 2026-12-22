@@ -62,7 +62,7 @@ SHADOW_PREFIX = "REUSE_SHADOW "
 # Incremental branch plans: a branch push's nearest first-parent ancestors (not on main) whose code tree has a green
 # branch run; plan.py then checks only the leaves affected both since the base and since that commit.
 INCREMENTAL_DEPTH = 20
-INCREMENTAL_COMMITS = 4
+INCREMENTAL_COMMITS = 12
 INCREMENTAL_PREFIX = "INCREMENTAL "
 PRIVATE_INCREMENTAL_PREFIX = "PRIVATE_INCREMENTAL "
 # Merged scope: a main push whose tree no green branch run has (main moved on before the merge) reads the pull

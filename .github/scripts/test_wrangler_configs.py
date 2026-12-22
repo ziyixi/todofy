@@ -448,6 +448,7 @@ class Files(unittest.TestCase):
                     self.assertEqual(flags, expected_flags)
         self.assertLessEqual(
             {
+                "books",
                 "fleet",
                 "home",
                 "mail-hero",
@@ -1717,7 +1718,7 @@ class Workflow(unittest.TestCase):
             with self.subTest(job=job_name):
                 self.assertIn("ui-deploy", needs(block))
                 self.assertIn(
-                    "(needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')",
+                    "(needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false'",
                     block,
                 )
 

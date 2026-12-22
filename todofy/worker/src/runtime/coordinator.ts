@@ -35,7 +35,7 @@ import * as views from '../core/sql/views.ts';
 import { allowedActions, Code, EventState, Reconcile } from '../core/vocab.ts';
 import { flag, integer, sourceId, type Env } from '../env.ts';
 import * as api from './api.ts';
-import * as backup from './backup.ts';
+import { ledgerBackup, type LedgerBackup } from './backup.ts';
 import { failed, NO_CONTENT, notFound, type CoreResult, type Result } from './http.ts';
 import * as ledger from './ledger.ts';
 import { handleMail, type MailAnswer } from './mail.ts';
@@ -48,7 +48,6 @@ import * as ops from './ops.ts';
 import { handleOwnerUi, type UiAnswer } from './owner-ui.ts';
 import * as reports from './reports.ts';
 import { tickRetention } from './retention.ts';
-import * as secondCopy from './second-copy.ts';
 import { asStr, errorName, nowMs, nowS, optStr, sha256Hex, sha256Text, utf8Prefix } from './util.ts';
 
 export const DEFAULT_TOKEN_BUDGET = 3_000_000;
@@ -121,6 +120,7 @@ function afterSeconds(seconds: number): number {
 
 export class TodofyCore extends DurableObject<Env> {
   readonly sql: SqlStorage;
+  readonly backup: LedgerBackup;
   running = false;
   woken = false;
 
@@ -129,15 +129,17 @@ export class TodofyCore extends DurableObject<Env> {
     this.sql = ctx.storage.sql;
     for (const statement of [
       ...DO_SCHEMA,
-      ...backup.DO_SCHEMA,
       ...metrics.DO_SCHEMA,
       ...ops.DO_SCHEMA,
       ...opCatalog.DO_SCHEMA,
-      ...secondCopy.DO_SCHEMA,
       ...notesArchive.DO_SCHEMA,
+      // The former backup's and second copy's state; the first job of this release starts at once.
+      'DROP TABLE IF EXISTS backup_state',
+      'DROP TABLE IF EXISTS second_copy_state',
     ]) {
       this.sql.exec(statement);
     }
+    this.backup = ledgerBackup(ctx.storage, env, (last) => ops.backupDeferUntil(this.sql, nowMs(), last));
   }
 
   // ---- RPC methods (the gateway's COORDINATOR binding) ----
@@ -155,7 +157,7 @@ export class TodofyCore extends DurableObject<Env> {
   }
 
   async mail(method: string, request: string): Promise<MailAnswer> {
-    return await handleMail({ env: this.env, sql: this.sql }, method, request);
+    return await handleMail({ env: this.env, backup: this.backup }, method, request);
   }
 
   async ingest(idempotencyKey: string | null, body: ReadableStream<Uint8Array> | null): Promise<CoreResult> {
@@ -223,7 +225,7 @@ export class TodofyCore extends DurableObject<Env> {
   async ops_canary_result(eventId: string): Promise<OpsAnswer<opsWire.CanaryResult>> {
     try {
       const checked = opsRules.parseEventId(eventId);
-      return { ok: await ops.opsCanary(this.env, this.sql, checked, nowS()) };
+      return { ok: await ops.opsCanary(this.env, this, checked, nowS()) };
     } catch (error) {
       return opsRefusal(error, 'canary_result_failed');
     }
@@ -671,10 +673,9 @@ export class TodofyCore extends DurableObject<Env> {
     await this.armWatchdog();
     this.settleInterruptedSummaries();
     await ledger.recoverInterrupted(env.DB, now, opCatalog.currentOpEvent(this.asOpCatalogCore()));
-    const mayStart = ops.backupDeferUntil(this.sql, now) === null;
-    const resumeAt = await backup.runBackup(env, this.sql, now, mayStart);
-    if (resumeAt !== null) {
-      await storage.setAlarm(resumeAt);
+    if (this.backup.jobDue() <= nowMs()) await this.backup.step();
+    if (this.backup.holdsLedger()) {
+      await storage.setAlarm(this.backup.jobDue());
       return;
     }
     let worked = false;
@@ -689,10 +690,10 @@ export class TodofyCore extends DurableObject<Env> {
   }
 
   private async runIdleBackgroundTasks(): Promise<void> {
-    if (secondCopy.secondCopyDueMs(this.env, this.sql) <= nowMs()) {
+    if (this.backup.due() <= nowMs()) {
       await this.armWatchdog();
       try {
-        await secondCopy.runSecondCopy(this.env, this.sql, nowMs());
+        await this.backup.step();
       } catch (error) {
         logFields({ second_copy: 'error', error: errorName(error) });
       }
@@ -940,11 +941,10 @@ export class TodofyCore extends DurableObject<Env> {
   private async nextAlarmMs(worked: boolean): Promise<number> {
     const soon = nowMs() + 1000;
     if (worked || this.woken) return soon;
-    const now = nowS();
     const ctrl = this.control();
     const times: number[] = [ctrl.next_report, ctrl.next_maintenance, metrics.nextFlush(this.sql)];
-    const backupAt = backup.nextBackupRun(this.env, this.sql);
-    if (backupAt !== null) times.push(Math.max(backupAt, ops.backupDeferUntil(this.sql, now) ?? 0));
+    const backupAt = this.backup.due();
+    if (Number.isFinite(backupAt)) times.push(Math.ceil(backupAt / 1000));
     const held = ops.readPause(this.sql, nowMs());
     if (held !== null) times.push(Math.ceil(held[0] / 1000));
     const waits = flag(this.env, 'PROCESSING_PAUSED') || held !== null;
@@ -952,8 +952,6 @@ export class TodofyCore extends DurableObject<Env> {
       const due = await ledger.nextWakeAt(this.env.DB);
       if (due !== null) times.push(due);
     }
-    const copyAt = secondCopy.secondCopyDueMs(this.env, this.sql);
-    if (Number.isFinite(copyAt)) times.push(Math.ceil(copyAt / 1000));
     const archiveAt = notesArchive.archiveDueS(this.env, this.sql);
     if (Number.isFinite(archiveAt)) times.push(Math.ceil(archiveAt));
     return Math.max(Math.min(...times) * 1000, soon);

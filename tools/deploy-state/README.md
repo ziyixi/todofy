@@ -113,7 +113,8 @@ every Deploy release reads what to run.
   Home unblinds via `PRIVATE_CATALOG`. Plaintext per-application records stay in the private repository's own
   `deploy-state` branch ([Admit, release and Home](../../docs/ci-cd.md#admit-release-and-home)).
 - **The VPS images.** Each VPS unit's entry also names the image its commit should run (`image`, by digest). CI
-  publishes it as `ghcr.io/ziyixi/todofy-<unit>:service-<commit>` with build provenance. The record reads the tag's manifest and
+  publishes it as `ghcr.io/ziyixi/todofy-<unit>:service-<commit>` with build provenance, or as `<unit>-<commit>` in the
+  platform's package ([why](../../docs/service-kit.md#releasing-to-the-vps)). The record reads the tag's manifest and
   digest from the registry (anonymously: the packages are public; `DEPLOY_IMAGE_MISSING`, `DEPLOY_IMAGE_UNREADABLE`),
   refuses the bootstrap bundle's image, which shares the platform package and that provenance (one uncompressed tar
   layer, which no service image has), and checks with `gh attestation verify` that the provenance names this
@@ -146,6 +147,8 @@ every Deploy release reads what to run.
   failure`); then it is due again (`DEPLOY_RELEASE_RETRY`). A newer desired commit or a successful release ends it.
   Until then its output is `<unit>_deploy=failed`, not `false`, so the units whose Deploy jobs wait for it stay `due`
   and are not released ahead of it, while every other unit goes on; a hold on the failed unit lets them go.
+  A Worker without a verified release so far holds nobody: it is named in the output `unreleased`, the units that bind it
+  go on, and the release of each leaves a placeholder for it (`tools/cloud-release/placeholders.py`) until its own succeeds.
   An archive older than 7 days is gone:
   `DEPLOY_ARTIFACT_MISSING <unit>`, and the unit waits for its next change or a CI dispatch. Home also needs
   `dashboard_gitlink` (the private commit its source pins): while that is not released (`private_source.py pending`,

@@ -851,6 +851,10 @@ zone_id = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
         self.assertEqual(
             tomllib.loads(outputs["newsletter/app.toml"])["image"], "ghcr.io/new-owner/new-cloud-newsletter"
         )
+        # A service that keeps its images in the platform's package still does.
+        self.assertEqual(
+            tomllib.loads(outputs["books-convert/app.toml"])["image"], "ghcr.io/new-owner/new-cloud-platform"
+        )
         for relative, text in outputs.items():
             if relative.endswith("wrangler.toml"):
                 self.assertEqual(tomllib.loads(text)["account_id"], "a" * 32)

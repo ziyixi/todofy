@@ -1,0 +1,91 @@
+# Design
+
+One Worker (`books.<zone>`) in front of one SQLite Durable Object (`BooksState`, "books-v1") and two private R2 buckets,
+and a converter on the VPS that asks it for work. The Worker checks every caller and moves files; the object decides.
+
+## The way of a book
+
+1. The page cuts a PDF into parts of 16 MiB and uploads each with its SHA-256 (`PUT /upload/{book}/{part}`). A book's ID
+   comes from the file's size and its two ends, so the same file added again is the same book, and an upload that broke
+   goes on with the missing parts.
+2. `FinishUpload` puts it in the queue (`jobs`). The converter claims the book that has waited longest, reads its parts,
+   and writes the converted files under a new revision (`files.ts`). Its lease ends ten minutes after its last call; the
+   book then goes to the next claim, and after three claims without a result it is shown as failed.
+3. `FinishBook` takes the revision only when `book.json`, `find.json`, `cover.webp` and as many files as were announced
+   are there. From then on the shelf opens the new revision; the one before stays a day for a device that has it open.
+4. The object reads `find.json` into the table the search over all books uses.
+
+A failed book says why in the owner's words: not a PDF, locked with a password, pictures only, too large, or the
+converter gave up. The file stays, and can be converted again.
+
+## Storage
+
+| Table | Holds | Backup |
+| --- | --- | --- |
+| `books` | A row a book: title, author, language, state, revision, sizes, times | yes |
+| `parts` | The parts of its own file, with their SHA-256 | yes |
+| `places` | The last place of each of the eight devices used last | yes |
+| `stretches` | Which letters of the book were read, as merged ranges | yes |
+| `marks` | Marks and notes, with the words they stand on | yes |
+| `reading_days` | Seconds and letters a day and book; stays when a book is deleted | yes |
+| `leftovers` | Files to delete and when | yes |
+| `meta` | The shelf's order and its version | yes |
+| `jobs` | What the converter works on | no: queued again |
+| `passages` | Every paragraph, for the search | no: read again from the converted files |
+
+| Bucket | Holds |
+| --- | --- |
+| `books-backups` | `evidence/originals/{book}/{part}`: the owner's files; `backups/`: the daily backup |
+| `books-files` | `{book}/{revision}/…`: the converted books, which can always be made again |
+
+Places in a book are a paragraph's ID and a letter offset, not a page number: pages depend on the screen. A mark also
+keeps its words, which find it again after another conversion.
+
+## Shelf
+
+An order of books and folders, kept as the page last sent it; a folder holds books only, and one left empty goes. What is
+read is always whole: a new book the order does not name stands first, and a deleted one keeps its place for when it comes
+back.
+
+## Converted files
+
+`book.json` (title, language, chapters, contents), a JSON file a chapter with one HTML string a block, `find.json` (the
+words of every block), `cover.webp`, `f/*.webp` (figures and formulas) and `p/*.webp` (the original pages). The page treats
+them as a stranger's: `web/src/clean.ts` parses them in a document that runs nothing and lets through only what is on its
+lists, and the content security policy allows no script or style but the page's own.
+
+## The two APIs
+
+- `books.ui.v1`, for the owner behind Access: the shelf, books, reading, marks and the search. The shelf's order has one
+  version; a change made on an older one is refused, and the page shows the newer order.
+- `books.convert.v1` under `/api/convert/v1`, for the converter. Access lets this one path through; every request carries
+  a token derived from the Fleet report key (`deploy/deploy-vars.mjs`), of which the Worker holds the SHA-256.
+
+## Chores
+
+The object's one Alarm takes a step at a time: a restore first, then the chores, then the backup and its copy. The chores
+read a new revision into the search, take a deleted book away for good after 30 days, and delete files nothing names any
+more: converted ones at once, the owner's own file 35 days later, when no kept backup names it.
+
+A new object does not know whether it lost its data. Until it has looked for a backup in its bucket and, through Storage,
+in Dropbox, every call answers `RESTORE_RUNNING`. A Storage that says nothing for an hour does not keep the shelf closed.
+
+## Limits
+
+`worker/src/limits.ts` has them all. The ones an owner may meet: 512 MB a file, 1000 books, 2000 marks a book, 500 matches
+counted a book, 100 characters a search.
+
+## The page
+
+Plain TypeScript with the shared kit and D3. A chapter is one long column box cut into pages by CSS columns; turning a page
+moves the box. The device keeps its type settings; paper, marks and places come from the service. What is read is sent five
+seconds after the last page turn, a mark at once, and what could not be sent waits in the browser's storage.
+
+## Signals
+
+| Code | Means |
+| --- | --- |
+| `access_not_configured` | No Access application yet: nobody can open the shelf |
+| `maintenance_mode` | A restore is unfinished |
+| `conversion_stuck` | A book has waited two hours for the converter |
+| `backup_*`, `second_copy_*` | The daily backup or its copy is late, failed or missing |

@@ -1,0 +1,41 @@
+{
+  "name": "books-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The reading app's page (Chinese, plain DOM and D3, no framework), built into dist and served by the Worker \"books\".",
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "predev": "node ../../proto/tools/ensure.mjs",
+    "dev": "vite",
+    "typecheck": "bazel test //books/web:typecheck_tests",
+    "lint": "bazel test //books/web:lint",
+    "test": "bazel test //books/web:unit_tests",
+    "build": "bazel build //books/web:bundle",
+    "check": "bazel test //books:check"
+  },
+  "dependencies": {
+    "@ziyixi/owner-client": "workspace:*",
+    "@ziyixi/proto": "workspace:*",
+    "@ziyixi/ui-charts": "workspace:*",
+    "@ziyixi/ui-dom": "workspace:*",
+    "@ziyixi/ui-kit": "workspace:*",
+    "@ziyixi/ui-shell": "workspace:*",
+    "@ziyixi/ui-tokens": "workspace:*",
+    "d3-array": "catalog:",
+    "d3-scale": "catalog:",
+    "d3-selection": "catalog:",
+    "d3-shape": "catalog:"
+  },
+  "devDependencies": {
+    "@types/d3-array": "catalog:",
+    "@types/d3-scale": "catalog:",
+    "@types/d3-selection": "catalog:",
+    "@types/d3-shape": "catalog:",
+    "@types/node": "catalog:",
+    "jsdom": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

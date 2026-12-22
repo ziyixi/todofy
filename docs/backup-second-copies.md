@@ -2,7 +2,7 @@
 
 A-tier state (data nothing can regenerate) gets a second copy outside R2: each app's newest backup, written through
 Storage's [`BackupObjects`](../storage/README.md#backupobjects) entrypoint into the app's own Dropbox namespace. Tasks,
-Personal MCP, the links app, Mailsort, Watch, Money, Traces, Todofy and Home copy theirs with the shared
+Personal MCP, the links app, Mailsort, Watch, Money, Books, Traces, Todofy and Home copy theirs with the shared
 [`@ziyixi/backup-copy`](../packages/backup-copy/README.md), calling BackupObjects over JS RPC. Mail Hero copies its snapshots with the
 shared library too. Every namespace but the private application's keeps only the newest seven backups and the one a
 restore drill proved: a [rolling retention](#rolling-retention) retires older ones with no approval per run (owner
@@ -27,6 +27,7 @@ What each stateful public app declares (generated from its `[platform]` by
 <!-- BEGIN service-catalog second-copy-table -->
 | App | Backup | Second copy | Restore drill |
 | --- | --- | --- | --- |
+| `books` | binding `BACKUPS` | `books-copies` | by storage |
 | `dashboard` | binding `BACKUPS` | `home-copies` | by storage |
 | `kv-store` | job `kv-store-backup` | by storage | by storage |
 | `links` | binding `BACKUPS` | `links-copies` | by storage |
@@ -105,7 +106,7 @@ reads, not Durable Objects requests. Only Mail Hero's copy lists, and only when 
 in its bucket to say which object files are there (below); besides, each app that pulls back lists its namespace's
 `backups/` once (next section). A copy reads an object's metadata (`stat`) after a
 create found the key there, before retrying the object a failed step stopped at, and in the first step of each TypeScript
-app's job (Todofy's copy does not yet): that step checks the last complete copy is still whole, its manifest and up to
+app's job: that step checks the last complete copy is still whole, its manifest and up to
 three of the objects it names (first, last and between) with their sizes, at most 4 `stat` calls and one R2 read of
 that copy's manifest a job; files gone or changed raise `second_copy_missing` (`copy_missing`) until a later check
 finds none. These requests are not in Storage's
@@ -144,8 +145,8 @@ The apps are released before Storage has a Dropbox connection (its own restore c
 [step by step](../storage/docs/backup.md#step-by-step)), so the check waits for it: one `list` an hour (24 Durable
 Objects requests a day and app) until it is answered, no copy before that, and `second_copy_failed` on Home names what
 it waits for (`storage_not_connected`, `storage_restoring`, `list_failed`). Within an hour of the connection the copies
-are back. Mail Hero (its snapshots keep their object files under `objects/`) and Todofy have no pull-back yet; download
-their copy by hand.
+are back. Mail Hero (its snapshots keep their object files under `objects/`) has no pull-back yet; download its
+copy by hand.
 
 ## Objects per daily backup, by app
 
@@ -159,7 +160,7 @@ manifest; an empty table writes no part.
 | Links | parts per table and step (`packages/backup-kit/src/d1.ts`) | `1 + P_links` | at most 4 while each of the 3 tables fits one step |
 | Mailsort | parts per table and step (`mailsort/worker/src/backup.ts`) | `1 + P_mailsort` | at most 24 while each of the 23 tables fits one step |
 | Watch | parts per table and step, and each evidence copy its manifest names (`watch/worker/src/backup.ts`) | `1 + P_watch + E_watch_new` | at most 18 for the 17 tables it holds, plus the evidence copies the last complete copy did not name (all `E_watch` in an object's first copy) |
-| Todofy | one part per table and Alarm invocation (`todofy/worker/src/runtime/backup.ts`) | `1 + P_todofy` | at most 11 while every one of the 10 tables fits one invocation |
+| Todofy | parts per table and step (`packages/backup-kit/src/d1.ts`) | `1 + P_todofy` | at most 11 while each of the 10 tables fits one step |
 | Mail Hero | a snapshot: five control files, the database pages, and one file per object of its mail store (`mail-hero/worker/src/native-backup-*.ts`) | `5 + P_mh_db + N_mh_new` created, of `5 + P_mh_db + N_mh_objects` | the object files the namespace does not hold yet: raw originals, parsed bodies, attachments and frozen payloads of the new mail |
 | Home | one part per table and step of 4 MiB of rows (`dashboard/worker/src/backup.ts`) | `1 + P_home` | at most 15 while each of the 14 tables it backs up fits one step |
 

@@ -177,7 +177,7 @@ export const BACKUP_STATUS: Record<BackupStateName, Label> = {
   failed: { label: '失败', tone: 'danger' },
 };
 
-const BACKUP_RETRY = '6 小时后自动重试；连续三次失败后等到次日 10:00（UTC）。';
+const BACKUP_RETRY = '一小时后自动重试；一天内都没成功就等次日 10:00（UTC）的备份。';
 export const BACKUP_ERRORS: Record<BackupErrorName, string> = {
   storage_error: `D1 或 R2 连续三次读写失败，这次备份已放弃。${BACKUP_RETRY}`,
   lease_expired: `30 分钟内没有完成，这次备份已放弃。${BACKUP_RETRY}`,

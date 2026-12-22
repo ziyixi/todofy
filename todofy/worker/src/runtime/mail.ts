@@ -48,7 +48,7 @@ import { NO_SUBJECT } from '../core/render.ts';
 import * as sql from '../core/sql/mailbox.ts';
 import { LATEST_REPORT_TIME } from '../core/sql/reports.ts';
 import { flag, sourceId, type Env } from '../env.ts';
-import { holdsLedger } from './backup.ts';
+import type { LedgerBackup } from './backup.ts';
 import { asStr, errorName, nowS } from './util.ts';
 
 export const DEFAULT_PAGE = 25;
@@ -69,7 +69,7 @@ export type MailAnswer = { readonly ok: string } | { readonly error: string; rea
 
 export interface MailCore {
   readonly env: Env;
-  readonly sql: SqlStorage;
+  readonly backup: LedgerBackup;
 }
 
 export class MailError extends Error {
@@ -406,7 +406,7 @@ export async function handleMail(core: MailCore, method: string, text: string): 
     }
     if (WRITES.has(method)) {
       if (flag(core.env, 'MAINTENANCE_MODE')) throw new MailError('MAINTENANCE');
-      if (holdsLedger(core.env, core.sql, nowS())) throw new MailError('UNAVAILABLE');
+      if (core.backup.holdsLedger()) throw new MailError('UNAVAILABLE');
     }
     const response = await entry.run(core, request);
     return { ok: JSON.stringify(toWire(entry.output, response)) };

@@ -7,6 +7,7 @@ import { UsageCount_Operation } from '@ziyixi/proto/storage/ui/v1/overview_pb';
 import type { ShellApp } from '@ziyixi/ui-shell';
 
 const APPS: Readonly<Record<string, string>> = {
+  books: '书架',
   code: '代码',
   'code-backup': '代码',
   home: '个人控制台',

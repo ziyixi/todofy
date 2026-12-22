@@ -656,6 +656,7 @@ class ReleasePlan(unittest.TestCase):
                 "dashboard_run": "51",
                 "dashboard_gitlink": S3,
                 "platform_gitlink": "",
+                "unreleased": "|dashboard|",
             },
         )
         self.assertEqual({outputs[key] for key in outputs if key.endswith("_image")}, {""})
@@ -673,7 +674,12 @@ class ReleasePlan(unittest.TestCase):
         outputs, events = desired.release_plan(FakeApi({}), REPO, self.desired("shadow"), self.UNITS)
         self.assertEqual(
             {key: value for key, value in outputs.items() if value},
-            {"tasks_deploy": "false", "todofy_deploy": "false", "dashboard_deploy": "false"},
+            {
+                "tasks_deploy": "false",
+                "todofy_deploy": "false",
+                "dashboard_deploy": "false",
+                "unreleased": "|dashboard|",
+            },
         )
         self.assertEqual(events, [])
 
@@ -783,6 +789,12 @@ class Images(unittest.TestCase):
             self.assertEqual(find("platform", S2), f"ghcr.io/owner/cloud-platform@{digest}")
             lookup.assert_called_once_with("owner/cloud-platform", "service-" + S2)
             self.assertEqual(checked, [("Owner/Cloud", f"ghcr.io/owner/cloud-platform@{digest}", S2)])
+            # A service whose app.toml names the platform's package has its own tags there.
+            lookup.reset_mock()
+            self.assertEqual(find("books-convert", S1), f"ghcr.io/owner/cloud-platform@{digest}")
+            lookup.assert_called_once_with("owner/cloud-platform", "books-convert-" + S1)
+            self.assertTrue(desired.pinned(f"ghcr.io/owner/cloud-platform@{digest}", "books-convert"))
+            self.assertFalse(desired.pinned(f"ghcr.io/owner/cloud-platform@{digest}", "newsletter"))
             refused = desired.registry_images("owner/cloud", lambda *_: False)
             with self.assertRaisesRegex(desired.DesiredError, "DEPLOY_IMAGE_UNVERIFIED"):
                 refused("platform", S2)

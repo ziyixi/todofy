@@ -247,6 +247,8 @@ const SIGNALS: Readonly<Record<string, string>> = {
   no_device: '尚无浏览器上传',
   // money
   ledger_stale: '超过两天没有收到新账',
+  // books
+  conversion_stuck: '有书等了两小时还没开始转换',
   // storage
   provider_not_connected: 'Dropbox 尚未连接',
   provider_connection_invalid: 'Dropbox 授权已失效',
