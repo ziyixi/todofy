@@ -23,7 +23,7 @@ func engine(changes map[string]any) map[string]any {
 		"version": 2, "worker_healthy": true, "drain_state": "active", "queued_count": 1, "inflight_count": 2, "unknown_count": 3,
 		"build_source_sha": strings.Repeat("a", 40), "release_request_id": "r1", "unknown_revision": 4,
 		"unknown_by_kind": map[string]int{
-			"delivery": 1, "interrupted_activities": 0, "notion_entities": 0, "notion_versions": 2, "packets": 0, "workflow_attempts": 0,
+			"delivery": 1, "interrupted_activities": 0, "packets": 0, "page_writes": 2, "workflow_attempts": 0,
 		},
 		"latest_delivery": map[string]string{"state": "provider_accepted", "time": "2026-12-01T10:00:00.123Z"},
 	}
@@ -49,7 +49,7 @@ func TestReadsBothVersionsOfTheStatus(t *testing.T) {
 		t.Fatalf("status %+v, %v", status, err)
 	}
 	outcomes, err := status.Outcomes()
-	if err != nil || outcomes.UnknownByKind["notion_versions"] != 2 || outcomes.UnknownRevision != 4 ||
+	if err != nil || outcomes.UnknownByKind["page_writes"] != 2 || outcomes.UnknownRevision != 4 ||
 		outcomes.DeliveryState != "provider_accepted" || outcomes.DeliveryTime.UnixMilli() != 1_796_119_200_123 {
 		t.Errorf("outcomes %+v, %v", outcomes, err)
 	}
@@ -87,12 +87,14 @@ func TestRefusesAStatusInAnotherForm(t *testing.T) {
 func TestOutcomesMustAddUp(t *testing.T) {
 	services := fakes.Serve(t, map[string]any{})
 	kinds := func(changes string) json.RawMessage {
-		return json.RawMessage(`{"delivery":1,"interrupted_activities":0,"notion_entities":0,"notion_versions":2,"packets":0` + changes + `}`)
+		return json.RawMessage(`{"delivery":1,"interrupted_activities":2,"packets":0` + changes + `}`)
 	}
 	for name, changes := range map[string]map[string]any{
 		"another sum":             {"unknown_count": 4},
 		"a kind less":             {"unknown_by_kind": kinds("")},
-		"a kind more":             {"unknown_by_kind": kinds(`,"workflow_attempts":0,"more":0`)},
+		"a kind without a code":   {"unknown_by_kind": kinds(`,"workflow_attempts":0,"A kind":0`)},
+		"too many kinds":          {"unknown_by_kind": kinds(`,"workflow_attempts":0,"a":0,"b":0,"c":0`)},
+		"a kind below zero":       {"unknown_by_kind": kinds(`,"workflow_attempts":1,"more":-1`)},
 		"a revision below zero":   {"unknown_revision": -1},
 		"another delivery state":  {"latest_delivery": map[string]string{"state": "lost", "time": "2026-12-01T10:00:00Z"}},
 		"a delivery without time": {"latest_delivery": map[string]string{"state": "unknown"}},

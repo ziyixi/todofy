@@ -373,7 +373,6 @@ output "platform_bootstrap" {
   value = {
     client_id     = cloudflare_zero_trust_access_service_token.platform_deploy.client_id
     client_secret = cloudflare_zero_trust_access_service_token.platform_deploy.client_secret
-    tunnel_id     = cloudflare_zero_trust_tunnel_cloudflared.platform.id
   }
 }
 

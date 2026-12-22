@@ -13,8 +13,6 @@ const NO_UNKNOWN = {
   interrupted_activities: 0,
   packets: 0,
   workflow_attempts: 0,
-  notion_entities: 0,
-  notion_versions: 0,
   delivery: 0,
 };
 /** A classified observer report with old unknown records, delivered 2 h before NOW unless changed. */
@@ -63,8 +61,6 @@ const classifiedReport = () => ({
       interrupted_activities: 2,
       packets: 1,
       workflow_attempts: 0,
-      notion_entities: 0,
-      notion_versions: 0,
       delivery: 1,
     },
     latest_delivery_state: 'provider_accepted',
@@ -410,7 +406,7 @@ describe('Newsletter process and release projection', () => {
       raised('newsletter_unknown', 'info', { unknown_count: 4, unknown_revision: 7 }),
     );
     expect(view.signals).toContainEqual(
-      raised('newsletter_side_effect_unknown', 'warning', { count: 2, delivery: 2, notion: 0, unknown_revision: 7 }),
+      raised('newsletter_side_effect_unknown', 'warning', { count: 2, delivery: 2, unknown_revision: 7 }),
     );
     expect(view.signals.map((item) => item.code)).not.toContain('newsletter_unavailable');
     expect(view.counters).toMatchObject({ unknown_interrupted_activities: 2, unknown_delivery: 1 });
@@ -461,27 +457,19 @@ describe('Newsletter process and release projection', () => {
     const { report } = historicalUnknown({
       delivery: 1,
       packets: 2,
-      notion_entities: 3,
-      notion_versions: 4,
       workflow_attempts: 5,
     });
     const view = newsletterStatus(report);
     expect(view.health).toBe('ok');
     expect(view.signals[0]).toEqual(
-      raised('newsletter_side_effect_unknown', 'warning', { count: 10, delivery: 3, notion: 7, unknown_revision: 7 }),
-    );
-  });
-  it('says how many of the unknown side effects are Notion writes alone', () => {
-    const { report } = historicalUnknown({ notion_entities: 2, notion_versions: 1, workflow_attempts: 4 });
-    expect(newsletterStatus(report).signals[0]).toEqual(
-      raised('newsletter_side_effect_unknown', 'warning', { count: 3, delivery: 0, notion: 3, unknown_revision: 7 }),
+      raised('newsletter_side_effect_unknown', 'warning', { count: 3, delivery: 3, unknown_revision: 7 }),
     );
   });
   it('treats every record of an unclassified legacy report as a possible side effect', () => {
     const report = structuredClone(fixture);
     report.newsletter.unknown_count = 2;
     expect(newsletterStatus(report).signals).toContainEqual(
-      raised('newsletter_side_effect_unknown', 'warning', { count: 2, delivery: 2, notion: 0 }),
+      raised('newsletter_side_effect_unknown', 'warning', { count: 2, delivery: 2 }),
     );
   });
   it('keeps the side-effect batch stable as the heartbeat ages and names a new batch by revision', () => {
@@ -496,7 +484,7 @@ describe('Newsletter process and release projection', () => {
     item.unknown_count = 33;
     const changed = newsletterStatus(report);
     expect(changed.signals).toContainEqual(
-      raised('newsletter_side_effect_unknown', 'warning', { count: 2, delivery: 2, notion: 0, unknown_revision: 8 }),
+      raised('newsletter_side_effect_unknown', 'warning', { count: 2, delivery: 2, unknown_revision: 8 }),
     );
     expect(changed.counters.unknown_count).toBe(33);
   });
@@ -624,13 +612,23 @@ describe('Newsletter outcome receipt boundary', () => {
     expect(read(fixture).newsletter.unknown_by_kind).toBeUndefined();
     expect(read(classifiedReport()).newsletter.unknown_revision).toBe(7);
   });
-  it('refuses inconsistent or unregistered category counts', () => {
+  it('takes a kind it does not know into the total, and warns of none', () => {
+    const report = classifiedReport();
+    const counts = { ...report.newsletter.unknown_by_kind, page_writes: 3 };
+    const newsletter = { ...report.newsletter, unknown_by_kind: counts, unknown_count: 7 };
+    const view = newsletterStatus({ ...report, newsletter });
+    expect(view.counters).toMatchObject({ unknown_count: 7, unknown_page_writes: 3 });
+    expect(view.signals).toContainEqual(
+      raised('newsletter_side_effect_unknown', 'warning', { count: 2, delivery: 2, unknown_revision: 7 }),
+    );
+  });
+  it('refuses inconsistent, incomplete or misnamed category counts', () => {
     const report = classifiedReport();
     for (const counts of [
       { ...report.newsletter.unknown_by_kind, delivery: 2 },
       { ...report.newsletter.unknown_by_kind, delivery: -1 },
       { ...report.newsletter.unknown_by_kind, delivery: true },
-      { ...report.newsletter.unknown_by_kind, unregistered: 0 },
+      { ...report.newsletter.unknown_by_kind, 'Not a kind': 0 },
       { ...report.newsletter.unknown_by_kind, delivery: undefined, unregistered: 1 },
       { delivery: 4 },
     ]) {

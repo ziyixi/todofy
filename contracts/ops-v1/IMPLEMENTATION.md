@@ -556,13 +556,13 @@ Replaying the same receipt never refreshes its receive time. Stale business coun
 counts remain unknown.
 
 The embedded `platform.runtime.v1` message keeps desired and verified physical release identities separate.
-A recent receipt or healthy process does not prove model execution, a Notion write or email delivery.
+A recent receipt or healthy process does not prove model execution or email delivery.
 The gateway's `/healthz` adds `login_state` from its own recent calls; the status daemon reports `invalid` as a degraded
 process, which Fleet shows as `codex_login_invalid` (warning) rather than `codex_gateway_unavailable`.
 Fleet reports heartbeat and available capacity counters; Newsletter adds fresh queue/in-flight/unknown counts.
 `last_backup_at` remains null unless an actual backup observation exists.
 
-Newsletter unknown records warn only for delivery/packet/Notion side effects. Interrupted activities alone remain
+Newsletter unknown records warn only for delivery and packet side effects. Interrupted activities alone remain
 informational. `unknown_revision` keys dismissal, so reducing a count does not reopen an incident. Delivery is
 independently overdue once 09:30 America/Los_Angeles passes with no accepted delivery on that calendar day (before
 09:30, on the previous day), or 2.5 hours while the latest send is unknown;

@@ -537,8 +537,6 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   unknown_interrupted_activities: counter('运行中断记录'),
   unknown_packets: counter('采编待核对'),
   unknown_workflow_attempts: counter('工作流待核对'),
-  unknown_notion_entities: counter('Notion 备份创建待核对'),
-  unknown_notion_versions: counter('Notion 备份更新待核对'),
   unknown_delivery: counter('邮件投递待核对'),
   // Mail Hero
   jobs_pending: counter('待处理任务'),
@@ -778,9 +776,8 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   budget: counter('预算'),
   // Tasks' review_overdue
   days: counter('已过', 'days'),
-  // Fleet's newsletter_side_effect_unknown splits its batch: records that may include a delivery, and Notion writes.
+  // Fleet's newsletter_side_effect_unknown: its records that may include a delivery.
   delivery: counter('投递相关'),
-  notion: counter('Notion 写入'),
   // Storage (its namespaces and quota)
   total_bytes: counter('总占用', 'bytes'),
   tier_a_bytes: counter('A 档占用', 'bytes'),

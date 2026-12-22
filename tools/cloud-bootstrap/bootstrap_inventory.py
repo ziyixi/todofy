@@ -47,8 +47,6 @@ PLATFORM_ADDRESSES = {
     "cloudflare_zero_trust_access_service_token.platform_deploy",
     "cloudflare_zero_trust_access_policy.platform_deploy",
     'cloudflare_zero_trust_access_application.platform_machine["runtime"]',
-    "cloudflare_zero_trust_tunnel_cloudflared.platform",
-    "cloudflare_zero_trust_tunnel_cloudflared_config.platform",
     'cloudflare_dns_record.platform["runtime"]',
     'cloudflare_dns_record.platform["k3s-api"]',
     "cloudflare_zero_trust_tunnel_cloudflared.platform_services",

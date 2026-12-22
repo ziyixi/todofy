@@ -186,7 +186,6 @@ describe('the registry', () => {
       ['report', 'Todofy 个人事项', 'todofy'],
       ['fetch', '采编与投递', 'newsletter'],
     ]);
-    expect(newsletter?.stages.some((s) => s.name.includes('Notion'))).toBe(false);
     expect(newsletter?.description).toContain('思源笔记里有存档');
   });
 

@@ -10,14 +10,9 @@ export const REPORT_PATH = '/api/internal/fleet/v1/receipt';
 export const REPORT_KEY_ID = 'primary';
 export const FRESH_MS = 10 * 60_000;
 export const MISSING_MS = 20 * 60_000;
-const UNKNOWN_CATEGORIES = [
-  'interrupted_activities',
-  'packets',
-  'workflow_attempts',
-  'notion_entities',
-  'notion_versions',
-  'delivery',
-];
+/** The kinds every engine counts; one that counts others names them alike. */
+const UNKNOWN_KINDS = ['interrupted_activities', 'packets', 'workflow_attempts', 'delivery'];
+const KIND = /^[a-z][a-z0-9_]{0,39}$/;
 
 function validNewsletter(report: Report['newsletter']): boolean {
   const counts = report.unknown_by_kind;
@@ -25,8 +20,8 @@ function validNewsletter(report: Report['newsletter']): boolean {
     if (
       !counts ||
       report.unknown_revision == null ||
-      Object.keys(counts).length !== UNKNOWN_CATEGORIES.length ||
-      UNKNOWN_CATEGORIES.some((key) => !Object.hasOwn(counts, key)) ||
+      UNKNOWN_KINDS.some((key) => !Object.hasOwn(counts, key)) ||
+      Object.keys(counts).some((key) => !KIND.test(key)) ||
       Object.values(counts).some((count) => !Number.isInteger(count) || count < 0) ||
       Object.values(counts).reduce((sum, count) => sum + count, 0) !== report.unknown_count
     )
