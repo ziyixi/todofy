@@ -21,12 +21,15 @@ POLICY_KEYS = {
     "fleet-receipt": "fleet_receipt",
     "recall-machine": "recall_machine",
     "storage-machine": "storage_machine",
+    "books-convert": "books_convert",
 }
 STANDALONE = {
     "model-router-inference": "cloudflare_zero_trust_access_application.model_router_inference",
     "fleet-receipt": "cloudflare_zero_trust_access_application.fleet_receipt",
     "mail-hero-backup": "cloudflare_zero_trust_access_application.mail_hero_backup",
+    "recall-machine": "cloudflare_zero_trust_access_application.recall_machine",
     "storage-machine": "cloudflare_zero_trust_access_application.storage_machine",
+    "books-convert": "cloudflare_zero_trust_access_application.books_convert",
 }
 PLATFORM_ADDRESSES = {
     "cloudflare_zero_trust_access_service_token.codex_gateway",
