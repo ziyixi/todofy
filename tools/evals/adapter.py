@@ -36,8 +36,9 @@ class Declared:
     """A feature declared in a .prompt file (packages/ai-kit): its requests, and the digest its scorecard is for."""
 
     def __init__(self, message: Message, declaration: str) -> None:
-        self.feature = program(["node", "tools/ai/compile.mjs", declaration], message["root"])
-        self.replace: dict[str, str] = message["replace"]
+        self.root: str = message["root"]
+        self.feature = program(["node", "tools/ai/compile.mjs", declaration], self.root)
+        self.replace: dict[str, str] = message.get("replace", {})
         if unknown := self.replace.keys() - self.feature["partials"].keys():
             raise SystemExit(f"{declaration} has no part {', '.join(sorted(unknown))} to replace")
 
@@ -53,6 +54,14 @@ class Declared:
             "schema": ai_kit.output_schema(self.feature, variables),
             "max_output_tokens": max_output_tokens,
         }
+
+    def read(self, texts: list[str], variables: Mapping[str, object]) -> list[Any]:
+        """The replies' values, None for one the application's kit would refuse: not in the declared format."""
+        values = [read_json(text) for text in texts]
+        schema = ai_kit.output_schema(self.feature, variables)
+        kit = {"file": "packages/ai-kit/src/feature.ts", "name": "matches"}
+        fits = app_code(self.root, [{**kit, "args": [schema, value]} for value in values])
+        return [value if fit else None for value, fit in zip(values, fits, strict=True)]
 
     def digest(self) -> str:
         return ai_kit.digest(self.feature, self.replace)

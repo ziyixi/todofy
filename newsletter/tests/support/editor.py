@@ -132,6 +132,7 @@ class FakeRouterState:
     prompts: list[newsletter_types.Payload] = dataclasses.field(
         default_factory=list
     )
+    features: list[str | None] = dataclasses.field(default_factory=list)
     schema: newsletter_types.Payload | None = None
     config: models.CreateConversationRequest | None = None
     conversation: models.CreateConversationRequest | None = None
@@ -171,6 +172,7 @@ class FakeRouterState:
         assert request.conversation == self.conversation.name
         self.prompt = json.loads(request.input)
         self.prompts.append(self.prompt)
+        self.features.append(request.feature)
         self.active = self.turns.pop(0) if self.turns else self.turn
         name = "requests/synthetic-" + str(len(self.prompts))
         if not self.conversation.batch:

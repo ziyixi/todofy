@@ -353,6 +353,23 @@ async def test_each_job_sends_its_own_effort(
     assert fake_router.config.effort == expected
 
 
+async def test_each_job_names_itself_to_the_router(tmp_path, fake_router):
+    adapter = editor.live_editor(tmp_path)
+    await run(adapter, tmp_path / "job")
+    for purpose in sorted(usage.PURPOSES):
+        with usage.purpose_scope(purpose):
+            await run(adapter, tmp_path / "job")
+    assert fake_router.features == [
+        "",
+        "newsletter.discovery",
+        "newsletter.repair-reviewer",
+        "newsletter.repair-writer",
+        "newsletter.reviewer",
+        "newsletter.selection",
+        "newsletter.writer",
+    ]
+
+
 @pytest.mark.parametrize(
     "efforts",
     [{"writer": "max"}, {"writer": "xhigh"}, {"unknown": "low"}],
@@ -384,6 +401,29 @@ async def test_strict_json_rejection(tmp_path, fake_router, raw):
         await run(editor.live_editor(tmp_path), tmp_path / "job")
     assert error.value.code == "invalid_output"
     assert fake_router.closed
+
+
+@pytest.mark.parametrize(
+    "failure,code",
+    [
+        ({"code": 3}, "configuration"),
+        ({"code": 4}, "timeout"),
+        ({"code": 8}, "rate_limit"),
+        ({"code": 8, "reason": "CALLER_SPEND_LIMIT"}, "configuration"),
+        ({"code": 9, "reason": "MODEL_REFUSED"}, "invalid_output"),
+        ({"code": 13, "reason": "MODEL_OUTPUT_LIMIT"}, "invalid_output"),
+        ({"code": 13, "reason": "MODEL_INTERNAL"}, "unavailable"),
+        ({"code": 14}, "unavailable"),
+        ({"code": 16}, "authentication"),
+    ],
+)
+async def test_model_error_categories_are_sanitized(
+    tmp_path, fake_router, failure, code
+):
+    fake_router.turn.failure = failure
+    with pytest.raises(newsletter_errors.EditorError) as error:
+        await run(editor.live_editor(tmp_path), tmp_path / "job")
+    assert error.value.code == code
 
 
 @pytest.mark.parametrize("code", ["UNAVAILABLE", "INTERNAL", "UNKNOWN"])
@@ -426,7 +466,7 @@ async def test_a_model_service_that_stays_away_is_unavailable(
     "status,code",
     [
         ("UNAUTHENTICATED", "authentication"),
-        ("PERMISSION_DENIED", "authentication"),
+        ("PERMISSION_DENIED", "configuration"),
         ("RESOURCE_EXHAUSTED", "rate_limit"),
         ("INVALID_ARGUMENT", "configuration"),
     ],

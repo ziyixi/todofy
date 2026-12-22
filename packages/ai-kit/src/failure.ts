@@ -61,6 +61,7 @@ const CODES: Readonly<Record<number, Meaning>> = {
   [Code.INVALID_ARGUMENT]: ['content', 'bad_input'],
   [Code.DEADLINE_EXCEEDED]: ['timeout', 'timeout'],
   [Code.PERMISSION_DENIED]: ['configuration', 'not_allowed'],
+  [Code.RESOURCE_EXHAUSTED]: ['infrastructure', 'rate_limit'],
   [Code.FAILED_PRECONDITION]: ['configuration', 'not_configured'],
   [Code.UNAUTHENTICATED]: ['configuration', 'auth'],
 };

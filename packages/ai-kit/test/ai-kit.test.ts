@@ -84,6 +84,7 @@ describe('a question', () => {
       allowFallback: false,
       outputSchemaJson: JSON.stringify(feature.output),
       input: '{"items":[{"id":"a"}] }',
+      feature: feature.name,
     });
     expect(requestFor(feature, { vars: VARS, model: 'gpt-6.2-sol', effort: 'high' })).toMatchObject({
       model: 'gpt-6.2-sol',

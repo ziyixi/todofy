@@ -132,6 +132,16 @@ class Adapters(unittest.TestCase):
         self.assertEqual((request["system"], request["user"]), ("Sort mail. Bills last.", "A bill."))
         self.assertIsNone(request["schema"])
 
+    def test_a_reply_out_of_the_declared_format_is_none(self):
+        feature = {"parts": [], "partials": {}, "output": {"type": "array", "maxItems": "top"}}
+        with mock.patch.object(adapter, "program", return_value=feature):
+            declared = adapter.Declared({"root": "."}, "pick.prompt")
+        with mock.patch.object(
+            adapter, "app_code", side_effect=lambda _, calls: [call["args"][1] == [1] for call in calls]
+        ) as kit:
+            self.assertEqual(declared.read(["[1]", "[1, 2]", "none"], {"top": 1}), [[1], None, None])
+        self.assertEqual(kit.call_args.args[1][0]["args"], [{"type": "array", "maxItems": 1}, [1]])
+
     def test_a_fenced_reply_is_json_and_a_sentence_is_none(self):
         self.assertEqual(adapter.read_json('```json\n{"a": 1}\n```'), {"a": 1})
         self.assertIsNone(adapter.read_json("I cannot say."))
