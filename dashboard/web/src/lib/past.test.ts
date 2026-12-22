@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NOW } from '../test/fixtures';
 import { appRecord, itemSummary } from '../test/ops-fixtures';
-import { backupRuns, byDay, dayIndex, handled, itemRun, operationRuns, releaseRun, troubledHours } from './past';
+import { backupRuns, dayIndex, handled, itemRun, operationRuns, releaseRun, troubledHours } from './past';
 import { lastDays } from './overview';
 
 // The tests' zone is Asia/Shanghai: NOW is 01:00 on 9-30 there.
@@ -114,10 +114,5 @@ describe('the days', () => {
         { from: 7 * HOUR, to: 8 * HOUR, state: 'danger' },
       ]),
     ).toBe(3);
-  });
-
-  it('hold their rows in the order given', () => {
-    const rows = ['2026-09-29T16:30:00Z', '2026-09-29T15:30:00Z', '2026-09-29T01:00:00Z'];
-    expect(byDay(rows, (row) => row).map(([, own]) => own.length)).toEqual([1, 2]);
   });
 });

@@ -1,4 +1,4 @@
-import type { Fact } from '@ziyixi/ui-charts';
+import { dayGroups, type Fact } from '@ziyixi/ui-charts';
 import { Records } from '@ziyixi/ui-charts/react';
 import { Info, KeyRound } from 'lucide-react';
 import { useState } from 'react';
@@ -28,7 +28,6 @@ import {
   type IncidentName,
   type SwitchName,
 } from '../lib/ops-labels';
-import { byDay } from '../lib/past';
 import { nameOf, sourceHash, type Reg } from '../lib/registry';
 import { routeHash } from '../router';
 import { ActionMessage, attempt, ConfirmAction } from './OpsActions';
@@ -281,18 +280,19 @@ export function ActivityRecords({ reg, activity }: { reg: Reg; activity: readonl
   return (
     <Records
       label="Agent 最近处理的"
-      groups={byDay(activity, (row) => row.at).map(([title, rows]) => ({
-        title,
-        note: `${String(rows.length)} 次`,
-        rows: rows.map((row, index) => ({
-          id: `${row.at}-${String(index)}`,
-          time: formatClock(row.at),
+      groups={dayGroups(
+        activity,
+        (row) => Date.parse(row.at),
+        (row, time) => ({
+          id: String(activity.indexOf(row)),
+          time,
           name: row.item === null ? 'Agent' : itemIdOf(row.item),
           text: [activityLabel(row), ...(row.app === null ? [] : [nameOf(reg, row.app)])].join('，'),
           ...(verified(row) === null ? {} : { kind: verified(row) ?? '' }),
           ...(row.item === null ? {} : { href: itemHash(row.item) }),
-        })),
-      }))}
+        }),
+        (rows) => `${String(rows.length)} 次`,
+      )}
     />
   );
 }

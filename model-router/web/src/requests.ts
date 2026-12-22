@@ -7,6 +7,7 @@ import {
   clock,
   count,
   DAY,
+  dayGroups,
   dayWords,
   history,
   HOUR,
@@ -225,22 +226,16 @@ export function recordGroups(
   records: readonly RequestRecord[],
   shown: readonly UsageBucket[],
   calls: Calls,
-): RecordGroup[] {
+): readonly RecordGroup[] {
   const { filters, naming, speeds } = calls;
   const slow = new Map(speeds.flatMap(({ app = '', slow_ms: ms }) => (ms ? [[app, ms] as const] : [])));
-  const days = new Map<string, RequestRecord[]>();
-  for (const record of records) {
-    const day = dayWords(Date.parse(record.started_at ?? ''));
-    days.set(day, [...(days.get(day) ?? []), record]);
-  }
-  return [...days].map(([title, own]) => {
-    const all = ended(addUp(shown.filter((bucket) => dayWords(at(bucket)) === title)), filters.state);
-    return {
-      title,
-      ...(all ? { note: `${count(all)} 次` } : {}),
-      rows: own.map((record) => rowOf(record, naming, slow)),
-    };
-  });
+  const started = (record: RequestRecord) => Date.parse(record.started_at ?? '');
+  const note = ([first]: readonly RequestRecord[]) => {
+    const day = first === undefined ? '' : dayWords(started(first));
+    const all = ended(addUp(shown.filter((bucket) => dayWords(at(bucket)) === day)), filters.state);
+    return all ? `${count(all)} 次` : '';
+  };
+  return dayGroups(records, started, (record) => rowOf(record, naming, slow), note);
 }
 
 /** One call beside its caller's last week; nothing to compare for a batch or an hour of calls. */

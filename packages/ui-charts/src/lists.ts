@@ -155,7 +155,7 @@ export function records(options: RecordsOptions): HTMLElement {
     box.append(head);
   }
   for (const group of options.groups) {
-    const note = group.note === undefined ? null : el('small', {}, group.note);
+    const note = group.note === undefined || group.note === '' ? null : el('small', {}, group.note);
     box.append(
       el(
         'section',

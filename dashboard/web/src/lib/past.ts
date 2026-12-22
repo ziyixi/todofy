@@ -2,7 +2,7 @@
  * What happened to the apps over two weeks, as 应用, 事项 and 备份 draw it on one time axis: how each stood, its releases,
  * its items, the operations run on it and its backups. Pure functions.
  */
-import { dayWords, type TimelineRun } from '@ziyixi/ui-charts';
+import type { TimelineRun } from '@ziyixi/ui-charts';
 import type { AppBackup, AppOperation, OpsItemSummary } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type { ReleaseHistory } from '@ziyixi/proto/dashboard/ui/v1/release_history_wire';
 import type { MapStop, SystemOverview, Throughput } from '@ziyixi/proto/dashboard/ui/v1/system_overview_wire';
@@ -150,14 +150,4 @@ export function backupRuns(at: string | null, extra: AppBackup | undefined, now:
     ...dot(copy, '第二副本', 4),
     ...dot(at, '完整备份', 1),
   ];
-}
-
-/** `rows`, in the order given, under the local day each is of. */
-export function byDay<T>(rows: readonly T[], time: (row: T) => string): [day: string, rows: T[]][] {
-  const days = new Map<string, T[]>();
-  for (const row of rows) {
-    const day = dayWords(Date.parse(time(row)));
-    days.set(day, [...(days.get(day) ?? []), row]);
-  }
-  return [...days];
 }

@@ -12,6 +12,7 @@ worker_sources(
     protos = [
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ts:http-client",
+        "//proto/ts:time-zone",
     ],
 )
 

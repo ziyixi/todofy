@@ -1,17 +1,20 @@
 /**
- * The days of a reader's time zone, for a query that adds calls up by day: where a stretch of days begins, and as SQL the
- * beginning of the day a call is on. Within the 90 days that are kept, clocks change a few times at most.
+ * The days of a reader's time zone, for a query that adds calls up by day: when a stretch of days begins, and as SQL
+ * the beginning of the day a call is on.
  */
+import {
+  localStart,
+  segmentAt,
+  segmentOffset,
+  segmentStart,
+  TimeZoneError,
+  zoneFormat,
+  zoneSegments,
+  type ZoneSegments,
+} from '@ziyixi/proto/time-zone';
 import { invalid } from './errors.ts';
 
-const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
-
-/** From `since` on, clocks are `ahead` of UTC, both in ms. */
-interface Stretch {
-  since: number;
-  ahead: number;
-}
+const DAY = 86_400_000;
 
 export interface LocalDays {
   /** When the first of the days began. */
@@ -20,45 +23,28 @@ export interface LocalDays {
   start: string;
 }
 
-function clockOf(zone: string): Intl.DateTimeFormat {
+function segmentsOf(zone: string, from: number, to: number): ZoneSegments {
   try {
-    return new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' });
-  } catch {
-    return invalid('INVALID_TIME_ZONE', 'Name a known IANA time zone.');
+    return zoneSegments(zoneFormat(zone), from, to);
+  } catch (error) {
+    if (error instanceof TimeZoneError) invalid('INVALID_TIME_ZONE', 'Name a known IANA time zone.');
+    throw error;
   }
-}
-
-/** `GMT-08:00` as ms; UTC itself reads `GMT`. */
-function aheadAt(clock: Intl.DateTimeFormat, ms: number): number {
-  const name = clock.formatToParts(ms).find(({ type }) => type === 'timeZoneName')?.value ?? '';
-  const [, sign, hours, minutes] = /^GMT([+-])(\d{2}):(\d{2})/.exec(name) ?? [];
-  if (sign === undefined) return 0;
-  return (sign === '-' ? -1 : 1) * (Number(hours) * HOUR + Number(minutes) * 60_000);
-}
-
-/** The offsets between the two moments, looked up by day and, on a day they change, by the hour. */
-function stretches(clock: Intl.DateTimeFormat, from: number, to: number): Stretch[] {
-  const found: Stretch[] = [{ since: from, ahead: aheadAt(clock, from) }];
-  for (let day = from; day < to; day += DAY) {
-    if (aheadAt(clock, day + DAY) === found.at(-1)?.ahead) continue;
-    for (let hour = Math.ceil(day / HOUR) * HOUR; hour <= day + DAY; hour += HOUR) {
-      const ahead = aheadAt(clock, hour);
-      if (ahead !== found.at(-1)?.ahead) found.push({ since: hour, ahead });
-    }
-  }
-  return found;
 }
 
 /** The last `days` days of `zone` (UTC when empty), the one `now` is on included. */
 export function localDays(zone: string, days: number, now: number): LocalDays {
-  const clock = clockOf(zone || 'UTC');
-  const today = Math.floor((now + aheadAt(clock, now)) / DAY);
-  const midnight = (today - days + 1) * DAY;
-  const from = midnight - aheadAt(clock, midnight - aheadAt(clock, midnight));
-  const [first, ...later] = stretches(clock, from, now);
-  const ahead = later.reduce(
-    (sql, each) => `CASE WHEN started_ms >= ${String(each.since)} THEN ${String(each.ahead)} ELSE ${sql} END`,
-    String(first?.ahead ?? 0),
+  const segments = segmentsOf(zone || 'UTC', now - (days + 1) * DAY, now);
+  const ahead = (index: number) => segmentOffset(segments, index) * 1000;
+  const last = segmentAt(segments, now);
+  const today = Math.floor((now + ahead(last)) / DAY);
+  const earlier = Array.from(
+    { length: last },
+    (_, index) => ` WHEN started_ms < ${String(segmentStart(segments, index + 1))} THEN ${String(ahead(index))}`,
   );
-  return { from, start: `((started_ms + (${ahead})) / ${String(DAY)}) * ${String(DAY)} - (${ahead})` };
+  const shift = earlier.length === 0 ? String(ahead(last)) : `CASE${earlier.join('')} ELSE ${String(ahead(last))} END`;
+  return {
+    from: localStart(segments, (today - days + 1) * DAY),
+    start: `((started_ms + (${shift})) / ${String(DAY)}) * ${String(DAY)} - (${shift})`,
+  };
 }
