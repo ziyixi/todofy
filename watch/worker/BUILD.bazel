@@ -13,6 +13,7 @@ worker_package(
         "backup-copy",
         "backup-kit",
         "edge-auth",
+        "notify-kit",
         "ops-kit",
         "ui-shell",
         "worker-kit",
