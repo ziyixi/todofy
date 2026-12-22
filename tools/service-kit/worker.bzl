@@ -77,7 +77,7 @@ def _worker_root(name, visibility, manifest = [], web = None, tools = [], parts 
         name = "config",
         srcs = manifest + ["wrangler.toml"] + migrations,
         data = [part + ":config" for part in parts],
-        visibility = visibility,
+        visibility = visibility + (["//tools:__pkg__"] if files_only else []),
     )
     native.filegroup(name = "migrations", srcs = migrations, visibility = own)
     if native.glob(["wrangler.test.toml"], allow_empty = True):
