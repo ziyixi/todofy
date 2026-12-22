@@ -123,14 +123,16 @@ class Adapters(unittest.TestCase):
             ],
             "partials": {"rules": "Bills first."},
             "output": {"type": "string"},
+            "maxOutputTokens": 700,
         }
         with mock.patch.object(adapter, "program", return_value=feature):
             declared = adapter.Declared({"root": ".", "replace": {"rules": "Bills last."}}, "sort.prompt")
             with self.assertRaisesRegex(SystemExit, "sort.prompt has no part base"):
                 adapter.Declared({"root": ".", "replace": {"base": ""}}, "sort.prompt")
-        request = declared.request("001", ["a"], {"mail": "A bill."}, 100)
+        request = declared.request("001", ["a"], {"mail": "A bill."})
         self.assertEqual((request["system"], request["user"]), ("Sort mail. Bills last.", "A bill."))
         self.assertIsNone(request["schema"])
+        self.assertEqual(request["max_output_tokens"], 700)
 
     def test_a_reply_out_of_the_declared_format_is_none(self):
         feature = {"parts": [], "partials": {}, "output": {"type": "array", "maxItems": "top"}}
@@ -254,6 +256,18 @@ class Runs(unittest.TestCase):
         self.assertEqual(code, 0, printed)
         self.assertIn("PASSED", printed)
 
+    def test_a_feature_without_an_effort_is_asked_with_the_routers(self):
+        self.program(
+            "claude", "print(json.dumps({'result': sys.argv[sys.argv.index('--effort') + 1], 'usage': {}}))"
+        )
+        asked = {"system": "Sort.", "user": "A bill."}
+        for model, effort, want in (
+            ("claude-haiku-5-5", "", "low"),
+            ("claude-sonnet-5-5", "", "medium"),
+            ("claude-haiku-5-5", "high", "high"),
+        ):
+            self.assertEqual(sitting.by_claude({**asked, "model": model, "effort": effort}).text, want)
+
     def test_the_paid_way_needs_yes_and_a_price(self):
         with mock.patch.object(run, "dollars", return_value=0.01):
             self.assertEqual(self.ask("--by", "api")[0], 2)
@@ -294,6 +308,43 @@ class Runs(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("RESOURCE_EXHAUSTED", printed)
         self.assertEqual(list((self.sit / "replies").iterdir()), [])
+
+    def test_a_question_the_model_refuses_counts_as_unanswered(self):
+        self.signed_in()
+        calls = self.home / "calls"
+        self.program(
+            "curl",
+            "asked = json.load(open(sys.argv[-1].removeprefix('@')))\n"
+            f"open({str(calls)!r}, 'a').write('x')\n"
+            f"good = {GOOD!r}\n"
+            "ids = [one['id'] for one in json.loads(asked['input'])]\n"
+            "usage = {'available': True, 'estimated_cost_microusd': 20000}\n"
+            "refused = {'usage': usage, 'error': {'code': 9, 'reason': 'MODEL_REFUSED'}}\n"
+            "print(json.dumps(refused if 'b1' in ids else {'output': json.dumps({i: good[i] for i in ids}),"
+            " 'usage': usage}))",
+        )
+        with mock.patch.object(run, "dollars", return_value=0.03):
+            code, printed = self.ask("--by", "api", "--yes")
+            self.assertEqual(code, 1, printed)
+            self.assertIn("request 001 has no answer: MODEL_REFUSED", printed)
+            self.assertIn("$0.04", printed)
+            card = json.loads((self.sit / "result.json").read_text())["card"]
+            self.assertEqual(card["metrics"]["unanswered"], 0.3333)
+            self.ask("--by", "api", "--yes")
+        self.assertEqual(calls.read_text(), "xx")
+
+    def test_a_failure_that_was_billed_counts_against_the_budget(self):
+        self.signed_in()
+        usage = {"available": True, "estimated_cost_microusd": 20000}
+        late = json.dumps({"usage": usage, "error": {"code": 4, "reason": "MODEL_TIMEOUT"}})
+        self.program("curl", f"print({late!r})")
+        with mock.patch.object(run, "dollars", return_value=0.02), mock.patch.dict(sitting.AT_ONCE, {"api": 1}):
+            for spent in (0.02, 0.04, 0.06):
+                code, printed = self.ask("--by", "api", "--yes")
+                self.assertEqual(code, 2)
+                self.assertIn("MODEL_TIMEOUT", printed)
+                self.assertAlmostEqual(sitting.Sitting(self.sit).cost(), spent)
+            self.assertIn("stopped: $0.06 spent of the $0.06 allowed", self.ask("--by", "api", "--yes")[1])
 
     def test_without_a_login_nothing_is_asked(self):
         self.program("cloudflared", "sys.exit('Unable to find token for provided application.')")
