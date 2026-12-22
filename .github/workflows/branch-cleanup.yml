@@ -4,10 +4,12 @@ name: Branch cleanup
 # pull request merged with its current commit, one whose every commit main already holds, and an agent's or
 # Renovate's branch whose pull request closed unmerged a week ago (the pull request page can restore it). Nothing with
 # commits of its own, an open pull request or a kept name is touched. Agent sessions cannot delete refs from their
-# sandbox, so the weekly branch hygiene run reads this run's summary and may dispatch it.
+# sandbox, so the weekly upkeep reads this run's summary and may dispatch it.
 on:
   schedule:
-    - cron: '17 23 * * 1'
+    # Early Monday (UTC): GitHub starts schedules up to nine hours late, and the weekly run reads this on Monday
+    # afternoon (Pacific).
+    - cron: '17 5 * * 1'
   workflow_dispatch:
     inputs:
       apply:
