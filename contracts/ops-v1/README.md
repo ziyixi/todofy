@@ -66,7 +66,7 @@ next to its unchanged default handlers:
 | Newsletter console | `newsletter-console` | `newsletter-console/worker/src/index.ts` | in the Worker: its own Access settings, Newsletter origin and static assets; reads nothing from Newsletter |
 | Money | `money` | `money/worker/src/index.ts` | in the Worker: its Access settings, and the `MoneyState` object's last hand-over time and backup facts |
 | Model Router | `model-router` | `model-router/worker/src/index.ts` | request aggregates and RouterEngine backup facts |
-| Website relay | `ziyixi-notion-publish` | `website/relay/src/index.ts` | website synchronization observation |
+| Website relay | `ziyixi-notion-publish` | `website-relay/worker/src/index.ts` | website synchronization observation |
 
 The dashboard binds them with service bindings:
 

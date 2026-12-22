@@ -122,10 +122,9 @@ on that host). A connection has no `paths`; the catalog refuses a `*_ACCESS_AUDI
 connection without both vars, and a host shared with another connection. Only the Workers in the catalog's
 `CONNECTION_WORKERS` have connections, because `infra/access.tf` renders them into that Worker's own map.
 
-An application's Workers release together under its ID. A Worker released on its own names its unit with
-`release = "<unit>"` (the website's relay is `website-relay`); the unit cannot be another application's ID. The
-release tools ([`deployments.py`](../tools/cloud-release/deployments.py)) read these units, and their Wrangler
-configs, from the manifests instead of keeping their own list.
+An application's Workers release together under its ID. The release tools
+([`deployments.py`](../tools/cloud-release/deployments.py)) read these units, and their Wrangler configs, from the
+manifests instead of keeping their own list.
 
 All fields are checked by [`catalog.py`](../tools/service-catalog/catalog.py); unknown fields fail at
 every level. There is no free-form configuration blob. Worker paths must be ordinary, non-symlinked
@@ -191,7 +190,7 @@ is required, in the private applications' `app.toml` too, and an app without one
 | `mail` | 邮件 | `mail-hero`, `mailsort`, `todofy` |
 | `info` | 信息 | `newsletter`, `newsletter-console`, `recall`, `watch` |
 | `money` | 钱 | `money` |
-| `platform` | 平台 | `codex-gateway`, `dashboard`, `fleet`, `kv-store`, `links`, `model-router`, `personal-mcp`, `platform`, `storage`, `traces`, `ui`, `website` |
+| `platform` | 平台 | `codex-gateway`, `dashboard`, `fleet`, `kv-store`, `links`, `model-router`, `personal-mcp`, `platform`, `storage`, `traces`, `ui`, `website`, `website-relay` |
 <!-- END service-catalog domain-table -->
 
 The owner's pages show the apps by these groups, in this order: the app switcher (a line between two groups), and in
@@ -387,6 +386,7 @@ profile or state does not need):
 | `ui` | owner-app | stateless | — | — | — | 5 | — |
 | `watch` | owner-app | stateful | binding `BACKUPS` | `watch-copies` | by self | 7 | — |
 | `website` | site | stateless | — | — | — | — | — |
+| `website-relay` | service | stateless | — | — | — | — | — |
 <!-- END service-catalog platform-table -->
 
 ### Data stores
@@ -535,8 +535,8 @@ Home compares them with the vault's own (`vault_copy_stale`, `vault_copy_uncheck
 `VAULT_CREDENTIALS` between `// BEGIN service-catalog vault-credentials` and its `END`, in the one source file of the app
 that reports them, holds the app's name and every vaulted Worker secret and `do_state` credential of its app.toml. Every
 public app with such credentials holds exactly one region, so a credential added to app.toml is reported or the check
-fails. `catalog.VAULT_REPORT_EXEMPT` names the apps that report none, each with its reason: the website, whose shared
-code is only proto/, so its relay's dispatch token stays unchecked.
+fails. `catalog.VAULT_REPORT_EXEMPT` names the apps that report none, each with its reason: the website relay, whose
+token the vault still files under the website.
 
 ## Generated outputs and consumers
 

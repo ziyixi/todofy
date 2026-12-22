@@ -14,14 +14,13 @@ SHA = re.compile(r"[0-9a-f]{40}")
 def release_units(root: Path = ROOT) -> dict[str, list[str]]:
     """Release unit -> its Wrangler configs, read from the app manifests that tools/service-catalog validates.
 
-    An application's Workers release together under its ID, its root config first; a Worker that declares
-    `release = "<unit>"` releases on its own.
+    An application's Workers release together under its ID, its root config first.
     """
     units: dict[str, list[str]] = {}
     for manifest in sorted(root.glob("*/app.toml")):
         app = tomllib.loads(manifest.read_text())
         for worker in app.get("workers", []):
-            units.setdefault(worker.get("release", app["id"]), []).append(worker["config"])
+            units.setdefault(app["id"], []).append(worker["config"])
     return {unit: sorted(paths, key=lambda path: (path.count("/"), path)) for unit, paths in units.items()}
 
 

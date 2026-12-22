@@ -43,17 +43,6 @@ MANUAL = {
     "ROUTE_OWNERSHIP_CONFLICT",
     "D1_AHEAD_OF_SOURCE",
 }
-RETIRED_WEBSITE_BINDINGS = {
-    "NOTION_TOKEN",
-    "NOTION_DATA_SOURCE_ID",
-    "NOTION_WEBHOOK_SECRET",
-    "NOTION_API_VERSION",
-    "AUTO_PUBLISH",
-    "QUIET_MINUTES",
-    "MAX_AUTO_RELEASES_PER_DAY",
-    "RECONCILE_UTC_HOUR",
-    "IGNORED_EDITOR_IDS",
-}
 # Exact non-secret bindings the owner retired; normal releases remove them, repairs still stop.
 # Remove each entry in a later change after a verified release has removed those bindings.
 # Todofy no longer writes Tasks through its TASKS service binding (2026-10-21).
@@ -469,14 +458,6 @@ def preflight(  # noqa: PLR0917
         for change in changes:
             if change["reason"] == "OPERATIONAL_SWITCH_CHANGED":
                 change["reason"] = "OPERATIONAL_RELEASE_UPDATE"
-            if (
-                app == "website-relay"
-                and change["reason"] == "BINDING_UNDECLARED"
-                and change["field"] in RETIRED_WEBSITE_BINDINGS
-                and "DAILY_SYNC_CRON" in configs[0].get("vars", {})
-            ):
-                # Explicit owner-approved retirement; other undeclared bindings still stop release/repair.
-                change["reason"] = "LEGACY_WEBSITE_BINDING_RETIRED"
             if change["reason"] == "BINDING_UNDECLARED" and change["field"] in RETIRED_BINDINGS.get(app, ()):
                 # Explicit owner-approved retirement; repair still cannot remove it.
                 change["reason"] = "RETIRED_BINDING"

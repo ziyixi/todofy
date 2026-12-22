@@ -1,9 +1,7 @@
 """Source groups of each Website package: copied sources for its tools and its audit groups.
 
-website_sources moved here from bazel.bzl so that its audit groups could change without reselecting the Website
-release: bazel.bzl also defines the browser and deployment-verifier rules that the release depends on, and Target
-Determinator reselects a rule's targets when its .bzl file changes. The copy left in bazel.bzl is unused;
-test_audit_sources.py refuses a BUILD file that loads it.
+Kept apart from bazel.bzl, whose browser and deployment-verifier rules the Website release depends on: Target
+Determinator reselects a rule's targets when its .bzl file changes, and the audit groups may change without a release.
 """
 
 load("//tools/bazel:js.bzl", "copied_source_files")

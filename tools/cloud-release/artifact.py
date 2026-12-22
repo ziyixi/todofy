@@ -116,7 +116,7 @@ def stage(app: str, sha: str, directory: Path, source: Path) -> None:
         (manifest == current and isinstance(built_from, str) and OBJECT_ID.fullmatch(built_from)) or manifest == legacy
     ):
         raise ValueError("Worker artifact identity or checksum mismatch")
-    root = source / ("website" if app == "website-relay" else app)
+    root = source / app
     destination = root / ".compiled"
     destination.mkdir(exist_ok=False)
     with tarfile.open(archive) as bundle:

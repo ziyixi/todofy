@@ -716,16 +716,16 @@ class ReleaseTest(unittest.TestCase):
                 "filegroup",
             ),
             (
-                "//website:release_relay",
-                ["release:worker:website-relay", "artifact://website:relay"],
+                "//website-relay:release",
+                ["release:worker:website-relay", "artifact://website-relay:website-relay"],
                 "filegroup",
             ),
         ]
         records = plan.release_metadata(self.metadata_xml(entries))
         self.assertEqual({record["kind"] for record in records.values()}, plan.RELEASE_KINDS)
         self.assertEqual(
-            records["//website:release_relay"],
-            {"app": "website-relay", "kind": "worker", "target": "//website:relay"},
+            records["//website-relay:release"],
+            {"app": "website-relay", "kind": "worker", "target": "//website-relay:website-relay"},
         )
 
     def test_missing_ambiguous_or_cross_app_tags_fail(self):

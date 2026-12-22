@@ -85,9 +85,8 @@ precedence. A supplied map must contain all required bindings after that merge.
 without a map and without that flag retain their previous behavior.
 
 Todofy's core uses `TODOFY_CORE_WORKER_SECRETS`; its gateway uses `TODOFY_WORKER_SECRETS`. Home uses
-`DASHBOARD_WORKER_SECRETS`, and the Website relay uses `WEBSITE_RELAY_WORKER_SECRETS`. The relay's
-`website/relay/deploy/deploy-vars.mjs` wrapper has the same `check`, `secrets <path>` and `exec --` commands; an older
-relay map may still hold the retired Notion inputs, which `worker-secrets.mjs` drops (`RETIRED`) and never uploads.
+`DASHBOARD_WORKER_SECRETS`, and the website relay uses `WEBSITE_RELAY_WORKER_SECRETS`, whose older
+maps may still hold the retired Notion inputs, which `worker-secrets.mjs` drops (`RETIRED`) and never uploads.
 Wrappers use `BUILD_SOURCE_SHA` when supplied, otherwise `GITHUB_SHA`, and require a full lowercase 40-hex SHA.
 Both the normal release and a repair can therefore report the exact source they built. A wrapper that also injects
 `BUILD_TREE` (Tasks) reads only `BUILD_SOURCE_TREE`, the selected source's code tree that `worker-release.yml` exports,

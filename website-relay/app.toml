@@ -1,0 +1,44 @@
+version = 1
+id = "website-relay"
+domain = "platform"
+target = "cloudflare"
+
+# Every cross-cutting feature reads this file (docs/service-catalog.md): Home's status (the entry), the release (the
+# Worker) and the platform completeness check ([platform]). Edit it here; `python3 tools/service-catalog/catalog.py`
+# then rewrites what follows from it.
+[[workers]]
+config = "website-relay/wrangler.toml"
+personal_secrets = []
+manual_secrets = ["GITHUB_DISPATCH_TOKEN"]
+optional_secrets = []
+hosts = []
+entry = "notion-publish"
+role = "发布 Worker"
+position = 9
+
+[[entries]]
+id = "notion-publish"
+name = "网站同步"
+description = "每日检查 Notion 内容并同步静态网站"
+group = "services"
+icon = "upload-cloud"
+accent = "slate"
+access = false
+app_only_signals = []
+order = 1
+worker = "ziyixi-notion-publish"
+position = 8
+[entries.status]
+# Complete content checks and verified publication receipts, via a private binding.
+type = "ops_v1"
+binding = "NOTION_PUBLISH"
+guard = false
+
+# The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.status]
+
+# Its place on the platform (docs/service-catalog.md "Platform capabilities"). It keeps nothing: what it reports is
+# GitHub's own record of the runs and releases.
+[platform]
+profile = "service"
+state = "stateless"

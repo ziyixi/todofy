@@ -1,0 +1,5 @@
+load("//tools/service-kit:worker.bzl", "worker_deploy")
+
+package(default_visibility = ["//website-relay:__subpackages__"])
+
+worker_deploy(worker_name = "ziyixi-notion-publish")

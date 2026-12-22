@@ -131,6 +131,7 @@ APP_ROOTS = [
     "//ui",
     "//watch",
     "//website",
+    "//website-relay",
 ]
 # END service-catalog app-roots
 

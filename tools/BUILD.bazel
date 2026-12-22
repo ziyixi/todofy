@@ -104,6 +104,7 @@ APP_TEST_DATA = [
     "//ui:config",
     "//watch:config",
     "//website:config",
+    "//website-relay:config",
 ]
 # END service-catalog app-test-data
 
@@ -119,13 +120,13 @@ filegroup(
 )
 
 # The package with each app's deploy-vars wrapper, which .github/scripts/drift_desired.py imports: <app>/deploy, so a new
-# app's joins by itself, or the directory its WRAPPER_EXCEPTIONS names. The VPS services have none.
+# app's joins by itself, or the directory its WRAPPER_EXCEPTIONS names. The VPS services and the static site have none.
 _WRAPPER_PACKAGES = {
     "//codex-gateway": [],
     "//kv-store": [],
     "//newsletter": [],
     "//platform": [],
-    "//website": ["//website/relay/deploy"],
+    "//website": [],
 }
 
 filegroup(
@@ -146,7 +147,6 @@ filegroup(
         "//infra:config",
         "//newsletter:python_sources",
         "//website/content:site.config.ts",
-        "//website/relay/deploy:retire-secrets.py",
     ] + APP_TEST_DATA,
 )
 

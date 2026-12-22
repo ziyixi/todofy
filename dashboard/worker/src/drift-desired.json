@@ -2005,7 +2005,7 @@
       "personal": []
     },
     "ziyixi-notion-publish": {
-      "config": "website/relay/wrangler.toml",
+      "config": "website-relay/wrangler.toml",
       "workers_dev": false,
       "preview_urls": false,
       "custom_domains": [],

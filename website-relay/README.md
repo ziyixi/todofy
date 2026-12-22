@@ -1,16 +1,19 @@
 # Website content sync
 
-`ziyixi-notion-publish` dispatches `website-release.yml` on `main` once a day at **10:17 UTC**.
+The Worker `ziyixi-notion-publish` dispatches `website-release.yml` on `main` once a day at **10:17 UTC**.
 The workflow reads the complete Notion content snapshot and publishes only when its release identity
 changes. Code pushes keep their normal publication path. There are no GitHub schedules or Notion
 buttons, and this Worker holds no Notion credentials.
 
 Home calls the same Worker through two private service bindings: `Ops` answers ops-v1 `status()` (the
-sync signals only) and `WebsiteSync` the sync contract below. The public HTTP entry returns
-404; `workers.dev` and preview URLs are disabled. Home authenticates the owner and checks Origin and
+sync signals only) and `WebsiteSync` the sync contract below. The public HTTP entry returns 404;
+`workers.dev` and preview URLs are disabled. Home authenticates the owner and checks Origin and
 CSRF before accepting an immediate sync. Different requests enter the release queue, including while
 another build runs. Home stores each request UUID before dispatch; a repeated or uncertain request
 only looks up its original run and never sends another dispatch.
+
+The relay is written on the [service kit](../docs/service-kit.md) with the plugin `status`. It keeps
+nothing: GitHub's runs and deployments are the record.
 
 ## Configuration
 
@@ -18,11 +21,11 @@ only looks up its original run and never sends another dispatch.
 `triggers.crons` and `DAILY_SYNC_CRON` both use `17 10 * * *`. If changing the daily time, update both.
 The only Worker secret is `GITHUB_DISPATCH_TOKEN`: a fine-grained GitHub token scoped to the target
 repository with **Actions: read and write** and **Deployments: read**. Set credentials through the
-[bootstrap inputs](../../tools/cloud-bootstrap/README.md); do not put them in committed configuration.
+[bootstrap inputs](../tools/cloud-bootstrap/README.md); do not put them in committed configuration.
 
 ## Status and requests
 
-The root [sync proto](../../proto/website/sync/v1/sync.proto) defines the internal contract:
+The root [sync proto](../proto/website/sync/v1/sync.proto) defines the internal contract:
 
 - `getSyncStatus`: last full check, current task, last verified publication and next daily tick.
 - `requestSync`: dispatch fixed release inputs; acceptance requires GitHub's actual run ID.
@@ -41,18 +44,12 @@ lookup reads 50 runs so an older request ID stays findable.
 
 ## Checks and release
 
-From the workspace root:
+`bazel test //website-relay:check` runs the types, lint, unit tests, deploy guard and bundle size, and the
+[fault tests](faults/website-relay.fault.test.ts): the built Worker while GitHub or the website is silent, fails or
+answers nonsense. A release GitHub may have taken is never asked for twice.
 
-```sh
-bazel test //website:check
-bazel build //website:relay
-```
-
-The relay archive contains `relay/wrangler.toml` and the compiled `worker/` modules. It has no site snapshot
-dependency. Actions publishes that checked archive through the deploy wrapper without rebuilding it.
-
-[Deploy](../../.github/workflows/deploy.yml) deploys the relay from its desired main commit before deploying Home.
-[Website release](../docs/release.md) retains the publication lock, identity verification and rollback.
+[Deploy](../.github/workflows/deploy.yml) deploys the relay from its desired main commit before Home.
+[Website release](../website/docs/release.md) retains the publication lock, identity verification and rollback.
 Manual Home acceptance and the next natural Cron invocation are separate production checks.
 
 References: [GitHub dispatch](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event),

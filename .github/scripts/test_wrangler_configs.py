@@ -1817,7 +1817,7 @@ class Workflow(unittest.TestCase):
         """Home's service bindings name other Workers' entrypoints (the apps' Ops, Fleet's projections, the relay's
         WebsiteSync), which must be live first: Dashboard deploy needs the deploy job of each bound Worker's release
         unit and goes on only after that job succeeded or did not run, so a release never binds a missing entrypoint."""
-        units = {worker["script"]: worker["release"] for worker in load_catalog(REPO).workers}
+        units = {worker["script"]: worker["app"] for worker in load_catalog(REPO).workers}
         source = source_jobs(release_source())
         ci = source_jobs(WORKFLOW.read_text())
         deploys = {}

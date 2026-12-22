@@ -928,7 +928,7 @@
    "outputs_source": "log",
    "files": [
     "tasks/worker/jobs.ts",
-    "website/relay/index.ts"
+    "website-relay/worker/src/index.ts"
    ],
    "files_truncated": false,
    "release_tops": [
@@ -1138,7 +1138,7 @@
    "outputs_source": "log",
    "files": [
     "tasks/worker/jobs.ts",
-    "website/relay/index.ts"
+    "website-relay/worker/src/index.ts"
    ],
    "files_truncated": false,
    "release_tops": null,

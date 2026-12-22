@@ -58,7 +58,6 @@ tsx.tsx_test(
         "//website:node_modules/vitest",
         "//website:node_modules/zod",
         "//website:prepare_empty",
-        "//website:relay_proto_link",
         "//website/content:data",
     ],
     env = {
@@ -84,7 +83,6 @@ copied_source_files(
     name = "check_sources",
     srcs = [
         "//website/content:files",
-        "//website/relay:files",
         "//website/scripts:files",
         "//website/src:files",
         "//website/tests:files",
@@ -114,7 +112,6 @@ eslint_test(
         "//website:node_modules/react",
         "//website:node_modules/typescript",
         "//website:package_metadata",
-        "//website:relay_proto_link",
         "//website:typescript_config",
         "//website/content:data",
     ],
@@ -125,7 +122,6 @@ eslint_test(
     sources = [
         "//website:lint_sources",
         "//website/content:lint_sources",
-        "//website/relay:lint_sources",
         "//website/scripts:lint_sources",
         "//website/src:lint_sources",
         "//website/tests:lint_sources",
@@ -156,19 +152,8 @@ tsx.tsx_test(
         "package.json",
         "playwright.config.ts",
         "prettier.config.mjs",
-        "relay/.gitignore",
-        "relay/README.md",
-        "relay/deploy/deploy-vars.mjs",
-        "relay/deploy/retire-secrets.py",
-        "relay/src/env.ts",
-        "relay/src/github.ts",
-        "relay/src/index.ts",
-        "relay/src/request.ts",
-        "relay/src/status.ts",
-        "relay/wrangler.toml",
         "scripts/bazel/build-fixture.ts",
         "scripts/bazel/build-prepared.ts",
-        "scripts/bazel/build-relay.ts",
         "scripts/bazel/build-site.ts",
         "scripts/bazel/format.ts",
         "scripts/bazel/local-export.ts",
@@ -285,7 +270,6 @@ tsx.tsx_test(
         "tests/unit/playwright-config.test.ts",
         "tests/unit/publication-state-route.test.ts",
         "tests/unit/publication-state.test.ts",
-        "tests/unit/relay-sync.test.ts",
         "tests/unit/release-content-sync.test.ts",
         "tests/unit/release-green-commit.test.ts",
         "tests/unit/release-hostname-guard.test.ts",
@@ -311,7 +295,6 @@ tsx.tsx_test(
 
 website_sources(
     application_excludes = [
-        "build-relay.ts",
         "build-fixture.ts",
         "format.ts",
         "typecheck.ts",
@@ -322,9 +305,4 @@ website_sources(
 js_library(
     name = "build-fixture_source",
     srcs = ["build-fixture.ts"],
-)
-
-js_library(
-    name = "build-relay_source",
-    srcs = ["build-relay.ts"],
 )

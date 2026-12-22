@@ -56,6 +56,7 @@ packages:
   - "watch/web"
   - "watch/worker"
   - "website"
+  - "website-relay/worker"
   # END service-catalog app-packages
 
 catalog:

@@ -1,0 +1,25 @@
+{
+  "name": "website-relay-worker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Worker \"ziyixi-notion-publish\": asks GitHub Actions to check and publish the website's content, once a day and when the owner asks.",
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "typecheck": "bazel test //website-relay/worker:typecheck_tests",
+    "lint": "bazel test //website-relay/worker:lint",
+    "test": "bazel test //website-relay/worker:unit_tests",
+    "check": "bazel test //website-relay:check"
+  },
+  "dependencies": {
+    "@ziyixi/ops-kit": "workspace:*",
+    "@ziyixi/proto": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

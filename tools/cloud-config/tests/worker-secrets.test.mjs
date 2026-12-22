@@ -24,7 +24,7 @@ const applications = {
   links: 'links',
   watch: 'watch',
   'mail-hero': 'mail-hero',
-  'website/relay': 'ziyixi-notion-publish',
+  'website-relay': 'ziyixi-notion-publish',
 };
 const privateValue = 'synthetic-private-value';
 class SettingError extends Error {
@@ -157,7 +157,7 @@ test('keyless owner maps drop only the exact retired CSRF binding and preserve s
 });
 
 test('the relay cutover strips exactly the three retired inputs and preserves its dispatch token', async () => {
-  const wrapper = await import('../../../website/relay/deploy/deploy-vars.mjs');
+  const wrapper = await import('../../../website-relay/deploy/deploy-vars.mjs');
   const legacy = {
     GITHUB_DISPATCH_TOKEN: privateValue,
     NOTION_TOKEN: 'synthetic-retired-token',
@@ -244,8 +244,8 @@ test('the relay wrapper uploads one complete map and propagates the deployed sou
   const path = join(directory, 'secrets.json');
   const output = join(directory, 'args.json');
   const stub = join(directory, 'stub.mjs');
-  const cli = file('../../../website/relay/deploy/deploy-vars.mjs');
-  const config = file('../../../website/relay/wrangler.toml');
+  const cli = file('../../../website-relay/deploy/deploy-vars.mjs');
+  const config = file('../../../website-relay/wrangler.toml');
   const retired = ['NOTION_TOKEN', 'NOTION_DATA_SOURCE_ID', 'NOTION_WEBHOOK_SECRET'];
   const legacy = { ...completeMap(worker), ...Object.fromEntries(retired.map((name) => [name, privateValue])) };
   const env = {

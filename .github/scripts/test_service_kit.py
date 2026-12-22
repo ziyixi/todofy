@@ -3,7 +3,7 @@
 This is the kit's part of rule PLATFORM of tools/rules/rules.toml. An app's own build checks what its app.toml declares
 (tools/service-catalog/service_check.py), but only an app whose root BUILD file calls `worker_app` has that check, so a
 new app must. OLD names the apps that still write their build by hand; a pull request that converts one removes its
-line, and nothing is added.
+line, and nothing is added. An app of FILES_ONLY has no Worker code to build: the test holds it to that.
 """
 
 import re
@@ -18,13 +18,19 @@ from catalog import load_catalog  # noqa: E402
 OLD = {
     "dashboard",
     "todofy",
-    "website",
 }
+# The website is a static Next.js export: its Worker serves files and has no `main`, so the kit has nothing to build,
+# to start or to fail there. Its release has its own workflow and browser checks (website/docs/release.md).
+FILES_ONLY = {"website"}
 
 
 class ServiceKit(unittest.TestCase):
     def test_every_new_worker_is_built_by_the_kit(self):
-        workers = {app for app, manifest in load_catalog(REPO).apps.items() if manifest["target"] == "cloudflare"}
+        catalog = load_catalog(REPO)
+        coded = {worker["app"] for worker in catalog.workers if "main" in catalog.configs[worker["script"]]}
+        workers = {app for app, manifest in catalog.apps.items() if manifest["target"] == "cloudflare"}
+        self.assertEqual(workers - coded, FILES_ONLY)
+        workers &= coded
         on_kit = {
             app
             for app in workers

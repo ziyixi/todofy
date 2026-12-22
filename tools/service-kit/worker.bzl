@@ -263,10 +263,11 @@ def worker_tests(vitest, data = {}, npm = [], alone = []):
     native.test_suite(name = "check", tests = unit_tests + runtime_tests)
     _export_sources(app)
 
-def worker_deploy(data = {}, deps = [], checks = [], steps = []):
+def worker_deploy(worker_name = None, data = {}, deps = [], checks = [], steps = []):
     """`<app>/deploy/`: the wrapper a release runs (deploy-vars.mjs), the tests of the configuration and the bundle guard.
 
     Args:
+      worker_name: the Worker's name in wrangler.toml, when it is not the app's.
       data: a test file's further inputs, by its path here.
       deps: what the wrapper imports beside the shared recipe.
       checks: the tests of what else is here (a program that is not JavaScript).
@@ -284,7 +285,7 @@ def worker_deploy(data = {}, deps = [], checks = [], steps = []):
         srcs = ["deploy-vars.mjs"],
         visibility = own + ["//tools/cloud-config:__pkg__", "//tools/cloud-config/tests:__pkg__"],
         data = steps,
-        deps = deps + ["//tools/cloud-config/secrets:" + app],
+        deps = deps + ["//tools/cloud-config/secrets:" + (worker_name or app)],
     )
     js_library(name = "source_bundle_size_mjs", srcs = ["bundle-size.mjs"], deps = ["//tools/bundle-size:library"])
     js_test(

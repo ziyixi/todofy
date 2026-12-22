@@ -85,7 +85,7 @@ def wrappers(catalog: Catalog) -> dict:
         if unit in WRAPPER_EXCEPTIONS:
             result[unit] = WRAPPER_EXCEPTIONS[unit]
             continue
-        workers = [worker for worker in catalog.workers if worker["release"] == unit]
+        workers = [worker for worker in catalog.workers if worker["app"] == unit]
         if len(workers) != 1:
             raise ValueError(f"release unit {unit} has {len(workers)} Workers: name its wrapper in WRAPPER_EXCEPTIONS")
         script = workers[0]["script"]

@@ -112,20 +112,6 @@ unittest_test(
 )
 
 unittest_test(
-    name = "test_website_retirement_test",
-    srcs = ["test_website_retirement.py"],
-    data = [
-        "//website/relay/deploy:retire-secrets.py",
-    ],
-    imports = [
-        ".",
-        "..",
-    ],
-    modules = ["test_website_retirement"],
-    deps = ["//tools/cloud-release:api"],
-)
-
-unittest_test(
     name = "test_artifact_test",
     srcs = ["test_artifact.py"],
     imports = [
@@ -150,7 +136,6 @@ test_suite(
         ":test_placeholders_test",
         ":test_release_test",
         ":test_vps_record_test",
-        ":test_website_retirement_test",
         ":test_worker_release_test",
         ":test_worker_rollback_test",
     ],

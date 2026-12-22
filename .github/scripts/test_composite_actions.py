@@ -88,7 +88,7 @@ class CompositeActions(unittest.TestCase):
                 "cancel-in-progress": "false",
             },
         )
-        self.assertEqual(job["timeout-minutes"], "${{ inputs.app == 'website-relay' && 10 || 15 }}")
+        self.assertEqual(job["timeout-minutes"], "15")
         self.assertEqual(job["environment"]["name"], "production")
         sequence = job["steps"]
         preflight = next(i for i, step in enumerate(sequence) if step.get("id") == "preflight")
@@ -273,16 +273,19 @@ class CompositeActions(unittest.TestCase):
                     self.assertEqual(values["d1"] == "true", bool(config.get("d1_databases")))
                     self.assertEqual(values["assets"] == "true", "assets" in config)
                     self.assertTrue(values["cf-api-token"].startswith("${{ inputs."))
-                    self.assertEqual(values["host"], "${{ steps.config.outputs.host }}")
-                    self.assertEqual(values["access-issuer"], "${{ steps.config.outputs.access_issuer }}")
-        # Todofy's two Workers and the website relay keep their own recipes.
+                    # A Worker other Workers call through a binding only has no host to probe.
+                    public = "PUBLIC_HOST" in config["vars"]
+                    self.assertEqual(values["host"], "${{ steps.config.outputs.host }}" if public else "")
+                    issuer = "${{ steps.config.outputs.access_issuer }}" if public else ""
+                    self.assertEqual(values["access-issuer"], issuer)
+        # Todofy's two Workers keep their own recipe.
         self.assertEqual(
             set(found),
             {
                 path.parent.name.removeprefix("release-")
                 for path in (ROOT / ".github/actions").glob("release-*/action.yml")
             }
-            - {"todofy", "website-relay"},
+            - {"todofy"},
         )
         # Home is the one without a production-version step, Personal MCP the one with its own Access check, and an app
         # whose Access application "Infra apply" has not created yet (none declared, or no ACCESS_AUDIENCE recorded)

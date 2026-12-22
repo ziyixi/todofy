@@ -57,7 +57,7 @@ def units(catalog: Catalog) -> list[str]:
     """Every Worker release unit, in the order of its first Worker's position."""
     seen: dict[str, None] = {}
     for worker in catalog.workers:
-        seen.setdefault(worker["release"], None)
+        seen.setdefault(worker["app"], None)
     return list(seen)
 
 
@@ -66,7 +66,7 @@ def predecessors(catalog: Catalog) -> dict[str, list[str]]:
     in the catalog (so a broken toolchain or release recipe fails on `ui-deploy` before rolling out to other Workers).
     A binding to Home does not order (Home binds every app and releases last), nor does a binding to a Worker
     rebuild_order deploys as a placeholder when it closes a cycle (the callee already waits for the caller)."""
-    unit_of = {worker["script"]: worker["release"] for worker in catalog.workers}
+    unit_of = {worker["script"]: worker["app"] for worker in catalog.workers}
     order = units(catalog)
     placeholders = set(plan(catalog).placeholders)
     graph: dict[str, set[str]] = {unit: set() for unit in order}
@@ -370,8 +370,8 @@ def action_text(catalog: Catalog, unit: str) -> str | None:
 
 def standard_action(catalog: Catalog, unit: str) -> str:
     """The standard release action of a unit with one Worker at `<app>/wrangler.toml`, `worker/` and
-    `deploy/deploy-vars.mjs`, whose owner is Home's (ACCESS_OWNER from Home's identity secrets) and whose Access
-    application, if any, gates the whole host. The release checks that Access answers once the Worker records the
+    `deploy/deploy-vars.mjs`, whose owner, if it has a login, is Home's (ACCESS_OWNER from Home's identity secrets) and
+    whose Access application, if any, gates the whole host. The release checks that Access answers once the Worker records the
     application's AUD (ACCESS_AUDIENCE in its wrangler.toml): before "Infra apply" creates the application there is
     nothing to answer, and the Worker refuses every owner request. worker-deploy's literal inputs come from the app's
     files, as .github/scripts/test_composite_actions.py checks for every action that calls it."""
@@ -381,22 +381,21 @@ def standard_action(catalog: Catalog, unit: str) -> str:
             f"release unit {unit}: {reason}, so it needs its own {action_path(unit)} (no first line GENERATED_ACTION)"
         )
 
-    workers = [worker for worker in catalog.workers if worker["release"] == unit]
-    if len(workers) != 1 or workers[0]["app"] != unit or workers[0]["config"] != f"{unit}/wrangler.toml":
+    workers = [worker for worker in catalog.workers if worker["app"] == unit]
+    if len(workers) != 1 or workers[0]["config"] != f"{unit}/wrangler.toml":
         raise refuse("the standard action releases one Worker whose config is <app>/wrangler.toml")
     script, app = workers[0]["script"], catalog.root / unit
     if not (app / "worker").is_dir() or not (app / "deploy/deploy-vars.mjs").is_file():
         raise refuse("the standard action runs worker/ and deploy/deploy-vars.mjs")
     spec = worker_secret_specs(catalog.root)[script]
-    if "ACCESS_OWNER" not in spec["required"]:
-        raise refuse("the standard action passes the owner's identity, and the Worker declares no ACCESS_OWNER")
     prefix = script.upper().replace("-", "_")
-    secrets_map = spec["github_secret"].lower().replace("_", "-")
-    environment = {
-        f"{prefix}_ACCESS_OWNER": "dashboard-access-owner",
-        f"{prefix}_ACCESS_OWNER_ALIASES": "dashboard-access-owner-aliases",
-        spec["github_secret"]: secrets_map,
-    }
+    environment = {spec["github_secret"]: spec["github_secret"].lower().replace("_", "-")}
+    if "ACCESS_OWNER" in spec["required"]:
+        environment = {
+            f"{prefix}_ACCESS_OWNER": "dashboard-access-owner",
+            f"{prefix}_ACCESS_OWNER_ALIASES": "dashboard-access-owner-aliases",
+            **environment,
+        }
     rules = [rule for rule in catalog.access if rule["kind"] == "owner" and rule["worker"] == script]
     if any(rule["paths"] != [""] for rule in rules):
         raise refuse("the standard action checks a whole-host Access application only")
@@ -407,7 +406,9 @@ def standard_action(catalog: Catalog, unit: str) -> str:
             packages.append(json.loads(manifest.read_text())["name"] + "...")
     config = catalog.configs[script]
     access = bool(rules) and "ACCESS_AUDIENCE" in config.get("vars", {})
+    host = "PUBLIC_HOST" in config.get("vars", {})
     flag = {True: "'true'", False: "'false'"}
+    none = "''"
     inputs = sorted({"cf-api-token", "required", *environment.values()})
     lines = [
         GENERATED_ACTION,
@@ -424,10 +425,11 @@ def standard_action(catalog: Catalog, unit: str) -> str:
                 "    default: ''",
             )
         ),
-        "outputs:",
-        "  url:",
-        '    description: "url"',
-        "    value: ${{ steps.config.outputs.url }}",
+        *(
+            ("outputs:", "  url:", '    description: "url"', "    value: ${{ steps.config.outputs.url }}")
+            if host
+            else ()
+        ),
         "runs:",
         "  using: composite",
         "  steps:",
@@ -457,10 +459,10 @@ def standard_action(catalog: Catalog, unit: str) -> str:
         f"        d1: {flag[bool(config.get('d1_databases'))]}",
         f"        assets: {flag['assets' in config]}",
         "        production: 'true'",
-        f"        access-paths: {'/' if access else chr(39) * 2}",
+        f"        access-paths: {'/' if access else none}",
         "        cf-api-token: ${{ inputs.cf-api-token }}",
-        "        host: ${{ steps.config.outputs.host }}",
-        "        access-issuer: ${{ steps.config.outputs.access_issuer }}",
+        f"        host: {'${{ steps.config.outputs.host }}' if host else none}",
+        f"        access-issuer: {'${{ steps.config.outputs.access_issuer }}' if host else none}",
         "    - name: Remove the secrets file",
         "      if: always() && inputs.required == 'true'",
         f"      working-directory: .release-source/{unit}",

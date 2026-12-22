@@ -232,8 +232,6 @@ def select(
             if requested not in names:
                 raise ValueError("The requested application has no release target")
             names = {requested}
-            if requested == "website":
-                names.add("website-relay")
         affected = [item for item in catalog if item["app"] in names]
     else:
         canaries = {(recipe["kind"], recipe["canary"]) for recipe in recipes}
