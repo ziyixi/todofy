@@ -76,11 +76,21 @@ export type SchedulerStatus =
       available: true;
       pending: number;
       failed: number;
+      /** Those of the last week: only these are worth a line on every page. */
+      failed_recent: number;
       oldest_at: string | null;
       next_alarm_at: string | null;
       capacity: Capacity | null;
     }
-  | { available: false; pending: null; failed: null; oldest_at: null; next_alarm_at: null; capacity?: undefined };
+  | {
+      available: false;
+      pending: null;
+      failed: null;
+      failed_recent?: undefined;
+      oldest_at: null;
+      next_alarm_at: null;
+      capacity?: undefined;
+    };
 const isCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
@@ -112,6 +122,7 @@ export async function schedulerStatus(env: Env): Promise<SchedulerStatus> {
       available: true,
       pending: value.pending,
       failed: value.failed,
+      failed_recent: isCount(value.failed_recent) ? value.failed_recent : value.failed,
       oldest_at: timestamp(value.oldest),
       next_alarm_at: timestamp(value.next_alarm),
       capacity: capacityOf(value.capacity),
@@ -380,8 +391,8 @@ function overviewWarnings(env: Env, settings: SettingsView, scheduler: Scheduler
   if (env.MAINTENANCE_MODE === 'true') warnings.push('维护模式：暂停新收件、内容修改和后台处理。');
   if (!scheduler.available) warnings.push('暂时无法读取后台调度状态，请检查 Durable Object。');
   else {
-    if (scheduler.failed > 0)
-      warnings.push(`后台有 ${scheduler.failed} 条失败记录，请检查收件原件是否成功保存及调度诊断。`);
+    if (scheduler.failed_recent > 0)
+      warnings.push(`后台最近一周有 ${scheduler.failed_recent} 条失败记录，请检查收件原件是否成功保存及调度诊断。`);
     if (scheduler.pending > 0 && !scheduler.next_alarm_at)
       warnings.push('后台仍有待办但没有已安排的 alarm，请检查调度器。');
   }

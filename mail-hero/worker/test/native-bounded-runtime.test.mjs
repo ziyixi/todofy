@@ -575,3 +575,18 @@ test(
     assert.deepEqual(await json('/__probe/sql', { sql: 'SELECT count(*) n FROM backup_table_cursors' }), [{ n: 0 }]);
   },
 );
+
+test('workerd status counts every job given up on, and apart those of the last week', { timeout: 90000 }, async (t) => {
+  const { json } = await runtime(t);
+  const day = 86400000;
+  for (const [id, days] of [
+    ['old', 60],
+    ['new', 2],
+  ])
+    await json('/__probe/sql', {
+      sql: "INSERT INTO jobs(id,payload,due,created,failed,error) VALUES(?,'{}',0,?,1,'synthetic')",
+      values: [`parse:raw/${id}.eml`, Date.now() - days * day],
+    });
+  const status = await json('/__test/coordinator/status');
+  assert.deepEqual([status.pending, status.failed, status.failed_recent], [0, 2, 1]);
+});
