@@ -809,6 +809,21 @@ describe('the Ops part', () => {
     ]);
   });
 
+  it('keeps a finding over a drill that could not run, until one passes', async () => {
+    const found: DrillResult = { ...passed(NOW - DAY), ok: false, reason: 'part_missing', backup: 'backups/old/' };
+    const state: DrillState = { since: NOW - DAY, job: null, apps: { demo: found } };
+    const unread = deps(fixture(), { failOpen: 3 });
+    unread.map.set(DRILL_KEY, state);
+    await run(unread.value);
+    expect(result(unread.state())).toMatchObject({ ok: false, reason: 'part_missing', backup: 'backups/old/' });
+    expect(drillOps(unread.state(), ['demo'], NOW).signals.map(({ code }) => code)).toEqual(['restore_drill_failed']);
+    const fixed = deps(fixture());
+    fixed.map.set(DRILL_KEY, unread.state());
+    await run(fixed.value, NOW + 2 * DAY);
+    expect(result(fixed.state())).toMatchObject({ ok: true, reason: null, backup: PREFIX });
+    expect(drillOps(fixed.state(), ['demo'], NOW + 2 * DAY).signals).toEqual([]);
+  });
+
   it("counts a later app's 35 days from its own first drill, not from Storage's", () => {
     const broken = { ...passed(NOW), ok: false, reason: 'provider_error' as const, ok_at: null };
     const at = (first: number): string[] =>

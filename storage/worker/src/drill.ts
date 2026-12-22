@@ -104,7 +104,10 @@ export type DrillReason =
   | 'integrity_failed'
   | 'provider_error'
   | 'scratch_error';
-/** Reasons that say the drill could not run, not that the backup is wrong: no restore_drill_failed, only a retry. */
+/**
+ * Reasons that say the drill could not run, not that the backup is wrong: no restore_drill_failed, only a retry, and a
+ * finding of the drill before it stays.
+ */
 export const INCONCLUSIVE: ReadonlySet<DrillReason> = new Set<DrillReason>(['provider_error', 'scratch_error']);
 
 export interface PlanTable {
@@ -555,6 +558,13 @@ async function checkPart(body: ReadableStream<Uint8Array>, part: PlanPart): Prom
   await source.checked();
 }
 
+/** The reason and backup a drill leaves: one that could not run takes back nothing an earlier one found. */
+function finding(previous: DrillResult | undefined, reason: DrillReason | null, backup: string | null) {
+  const ran = reason === null || !INCONCLUSIVE.has(reason);
+  if (ran || !previous?.reason || INCONCLUSIVE.has(previous.reason)) return { reason, backup };
+  return { reason: previous.reason, backup: previous.backup };
+}
+
 function finished(
   state: DrillState,
   job: DrillJob,
@@ -568,11 +578,10 @@ function finished(
   state.apps[job.app] = {
     at: now,
     ok: reason === null,
-    reason,
+    ...finding(previous, reason, backup),
     first_at: previous?.first_at ?? previous?.at ?? now,
     ok_at: reason === null ? now : (previous?.ok_at ?? null),
     ok_backup: okBackup,
-    backup,
     tables: job.tables.length,
     rows: job.tables.reduce((sum, table) => sum + table.rows, 0),
     parts: job.next,
@@ -850,7 +859,7 @@ function drilledApp(state: DrillState, app: string): Drilled {
 /**
  * The Ops status's part (ops-status.ts): `drill_<app>_age_hours` since each app's last passed drill (absent before
  * one), `restore_drill_passed_apps` and `restore_drill_failed_apps`, and two warnings, which name their apps and
- * reasons (namedMetrics): restore_drill_failed (an app's newest drill found its backup wrong) and restore_drill_stale
+ * reasons (namedMetrics): restore_drill_failed (the newest drill that ran found its backup wrong) and restore_drill_stale
  * (an app without a passed drill for DRILL_STALE_MS, or a new one still without a backup after FIRST_BACKUP_MS: before
  * that its drill only waits, and nothing is reported). Storage's own drill (`own`, null before its first; absent while
  * it does not run) counts as the app SELF.
