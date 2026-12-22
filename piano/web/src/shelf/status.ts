@@ -19,6 +19,8 @@ export interface Standing {
   readonly failing: boolean;
   /** Something is here, or was once: a new device must not say that all scores are on it. */
   readonly stocked: boolean;
+  /** Pieces on the shelf whose files are not on this device: they do not open without a network. */
+  readonly missing: number;
 }
 
 interface Words {
@@ -53,6 +55,14 @@ const WHEN: Readonly<Record<Health, string>> = {
 const waitWords = ({ waiting, health }: Standing): string =>
   waiting === 0 ? '' : `有 ${String(waiting)} 份谱的改动还没传到云端，${WHEN[health]}。`;
 
+/** Which scores can be played here without a network, and when the others can. */
+function hereWords({ health, missing, stocked }: Standing): string {
+  if (!stocked) return NOTHING_HERE;
+  if (missing === 0) return HERE;
+  const when = health === 'signed-out' ? '登录后' : health === 'offline' ? '连上网后' : '连着网打开练琴';
+  return `还有 ${String(missing)} 份谱没放到这台设备上，${when}会自己取；取好的没有网也能练。`;
+}
+
 /** What comes before the server: a device that does not keep things loses what never got there. */
 function keepWords({ failing, lasting }: Standing): Words | null {
   if (failing)
@@ -72,8 +82,9 @@ function keepWords({ failing, lasting }: Standing): Words | null {
 }
 
 export function statusWords(standing: Standing): Words {
-  const { health, online, waiting, stocked } = standing;
-  const here = stocked ? HERE : NOTHING_HERE;
+  const { health, online, waiting, missing } = standing;
+  const here = hereWords(standing);
+  const lacking = missing === 0 ? '' : here;
   const kept = keepWords(standing);
   if (kept !== null) return { ...kept, long: `${kept.long}${waitWords(standing)}` };
   if (health === 'signed-out')
@@ -89,9 +100,11 @@ export function statusWords(standing: Standing): Words {
       short: online ? '连不上云端' : '没有网络',
       long: `${here}${waitWords(standing)}`,
     };
-  if (health === 'refused') return { sign: 'cloud-off', short: '没同步完', long: waitWords(standing), urgent: true };
-  if (health === 'busy') return { sign: 'cloud', short: '正在同步', long: '正在和云端对一遍。' };
-  if (waiting > 0) return { sign: 'cloud-off', short: '还没传完', long: waitWords(standing) };
+  if (health === 'refused')
+    return { sign: 'cloud-off', short: '没同步完', long: `${waitWords(standing)}${lacking}`, urgent: true };
+  if (health === 'busy') return { sign: 'cloud', short: '正在同步', long: `正在和云端对一遍。${lacking}` };
+  if (waiting > 0) return { sign: 'cloud-off', short: '还没传完', long: `${waitWords(standing)}${lacking}` };
+  if (missing > 0) return { sign: 'cloud', short: `还差 ${String(missing)} 份谱`, long: lacking };
   return { sign: 'cloud', short: '已同步', long: '云端和这台设备上的一样，换一台设备打开就能接着练。' };
 }
 
@@ -116,6 +129,7 @@ export class Status {
       lasting: store.lasting,
       failing: store.failing,
       stocked: store.synced > 0 || store.every.length > 0,
+      missing: store.all.filter(({ id }) => !store.hasFiles(id)).length,
     });
   }
 

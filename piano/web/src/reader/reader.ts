@@ -2,7 +2,7 @@
 import { button, el, kitButton, toast } from '@ziyixi/ui-dom';
 import { stayAwake } from '../awake.ts';
 import { barNear, barsOf, spotOf } from '../anchor.ts';
-import { dayOf, newId, practiceOf, practised, type Colour, type Hands, type Passage, type Piece } from '../piece.ts';
+import { dayOf, newId, practiceOf, practised, WORTH, type Colour, type Hands, type Passage, type Piece } from '../piece.ts';
 import { numberOf, movementOf, scoreOf, type Score } from '../score.ts';
 import type { Source } from '../paper/source.ts';
 import { choice, closePanel, panelAt, retool, setting, stepper, tool } from './bars.ts';
@@ -22,6 +22,9 @@ export interface ReaderEvents {
   readonly close: () => void;
   /** True only the first time it is asked on this device. */
   readonly tellOnce: () => boolean;
+  /** Whether a pencil ever touched a score on this device, and that one does now. */
+  readonly pencil: () => boolean;
+  readonly wrote: () => void;
 }
 
 /** A passage and the bars it covers. */
@@ -31,15 +34,21 @@ interface Stretch {
   readonly to: number;
 }
 
+/** What is practised, from one turn to the next. */
+interface Practice {
+  /** The bars on the half that is being played. */
+  readonly half: readonly number[];
+  /** All that is played without a turn (Stage.still). */
+  readonly still: readonly number[] | null;
+}
+
 /**
- * Time on one half of the screen counts as practising for at most this many seconds: then nobody is there any more. A
- * passage is played over and over without a turn, so nothing but the beat shows that somebody still is.
+ * Time without a turn counts as practising for at most this many seconds: then nobody is there any more. What needs no
+ * turn is played over and over, so nothing but the beat shows that somebody still is.
  */
-const LONGEST = { play: 240, choose: 240, passage: 1800 };
+const LONGEST = { half: 240, still: 1800 };
 /** While the beat runs in a passage, its time is counted at a bar once this much has gathered, in milliseconds. */
 const GATHERED = 30_000;
-/** A passage practised for so many seconds is kept; a shorter one may have been chosen by mistake. */
-const WORTH = 30;
 /** A passage whose page would be narrower than this share of the screen is hard to read from the stool. */
 const SMALL = 0.7;
 /** How long the buttons of the beat stay before they make room, and what is said once, in milliseconds. */
@@ -106,7 +115,10 @@ export class Reader {
   /** Every how many rounds the speed goes up by how much; 0 leaves it. */
   private ladder = { rounds: 0, by: 4 };
   private since = performance.now();
-  private seen: readonly number[] = [];
+  private seen: Practice = { half: [], still: null };
+  /** What was practised since the piece was opened, until it is long enough to count; empty from then on. */
+  private visit: { readonly bars: readonly number[]; readonly seconds: number; readonly at: number }[] = [];
+  private counts = false;
   /** The speed as the buttons show it. */
   private speed: { readonly set: (bpm: number) => void } | null = null;
   private lingering = 0;
@@ -163,6 +175,7 @@ export class Reader {
         hold: (x, y) => this.held(x, y),
         choose: (x, y, phase) => this.choosing(x, y, phase),
         pen: (event, phase) => {
+          this.events.wrote();
           // The pencil is a finger too when bars are to be chosen.
           if (this.choosing(event.clientX, event.clientY, phase)) return;
           if (phase === 'down' && !this.quiet) this.makeRoom(event.clientY);
@@ -191,6 +204,7 @@ export class Reader {
       if (document.visibilityState !== 'hidden') {
         this.since = performance.now();
         // The iPad was locked with the piece open, and is taken up again on another day.
+        if (isPast(away)) this.arrive();
         if (this.mode === 'play' && this.coming.length === 0 && isPast(away))
           stage.lay(this.piece.parts, null, stage.bar, true);
       } else {
@@ -230,21 +244,34 @@ export class Reader {
 
   // ---- What was practised -----------------------------------------------------------------------------------------
 
+  /** Another visit begins: a look at a piece is not practice, so nothing counts before it is long enough. */
+  private arrive(): void {
+    this.visit = [];
+    this.counts = false;
+  }
+
   /** Counts the time since the last turn for the bars that were on the screen. */
-  private settle(): void {
+  private settle(turned = false): void {
     const now = performance.now();
-    const seconds = Math.min(LONGEST[this.mode], (now - this.since) / 1000);
+    const passed = (now - this.since) / 1000;
     this.since = now;
-    if (seconds < 2 || this.seen.length === 0) return;
-    const { seen } = this;
+    const { half, still } = this.seen;
+    // Whoever turns soon was on the half that is left now; without a turn, all that needs none was played.
+    const bars = still === null || (turned && passed <= LONGEST.half) ? half : still;
+    const seconds = Math.min(still === null ? LONGEST.half : LONGEST.still, passed);
+    if (seconds < 2 || bars.length === 0) return;
     const at = Date.now();
     if (seconds >= WORTH) this.keep({ at });
-    this.change((piece) => practised(piece, seen, seconds, at));
+    this.visit.push({ bars, seconds, at });
+    this.counts ||= this.visit.reduce((sum, each) => sum + each.seconds, 0) >= WORTH;
+    if (!this.counts) return;
+    const visit = this.visit.splice(0);
+    this.change((piece) => visit.reduce((now, each) => practised(now, each.bars, each.seconds, each.at), piece));
   }
 
   private turned(): void {
-    this.settle();
-    this.seen = this.stage.bars;
+    this.settle(true);
+    this.seen = { half: this.stage.bars, still: this.stage.still };
     if (this.mode === 'play') this.remember();
     this.keepClear();
     // Under a passage nothing turns but the iPad, and there they stay.
@@ -954,10 +981,11 @@ export class Reader {
     undo.disabled = !this.pen.canUndo;
     this.setFoot(
       'pen',
-      // Whoever has written on this score knows it, and the buttons take half the room without it.
-      ...(this.piece.strokes.length > 0
+      // Whoever has written here knows it, and the buttons take half the room without it. A line says nothing of that:
+      // it may come from the iPad, and be looked at where nothing writes.
+      ...(this.events.pencil()
         ? []
-        : [el('p', { class: 'say' }, '用 Apple Pencil 直接写，手指照样翻页，点中间按钮换一边')]),
+        : [el('p', { class: 'say' }, '只有 Apple Pencil 能写，手指和鼠标照样翻页，点中间按钮换一边')]),
       choice('笔', TOOLS, this.pen.tool, (next) => {
         this.pen.tool = next;
         if (next !== 'rubber') this.colour = next;
