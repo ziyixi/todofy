@@ -230,6 +230,54 @@ def test_validation_catches_accidentally_dropped_content(source, expression):
         email_templates.validate_template(source.replace(expression, ""))
 
 
+# The smallest layout that draws every story's own chart.
+_OWN_FIGURES = """<html><body><table><tr><td>{{ draft.title }}
+{% if personal %}{{ personal.title }}{{ personal.summary }}{{ personal.legend }}
+{% for row in personal.rows %}{{ row.lead }}{{ row.title }}{{ row.detail }}
+{% for chip in row.chips %}{{ chip.text }}{% endfor %}{% endfor %}{% endif %}
+{% for section in sections %}{{ section.group }}{{ section.heading }}
+{% for part in section.paragraphs %}{{ part.text }}{% endfor %}
+{% for limitation in section.limitations %}{{ limitation }}{% endfor %}
+{% if section.figure %}{{ section.figure.title }}
+{% for row in section.figure.rows %}{{ row.label }}
+{% if section.figure.kind == 'steps' %}
+{% for step in row.steps %}{{ step.text }}{% endfor %}{% endif %}{% endfor %}
+{{ section.figure.note }}{{ section.figure.unit }}
+{% for link in section.figure.sources %}{{ link.name }}{% endfor %}{% endif %}
+{% for link in section.sources %}{{ link.name }}{% endfor %}{% endfor %}
+{% if reading %}{{ reading.reason }}{% endif %}{{ usage_footer }}
+</td></tr></table></body></html>"""
+
+
+def test_a_layout_with_its_own_figures_needs_no_shared_chart_image():
+    email_templates.validate_template(_OWN_FIGURES)
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "{{ section.group }}",
+        "{{ section.figure.title }}",
+        "{{ section.figure.note }}",
+        "{{ section.figure.unit }}",
+        "{{ step.text }}",
+        "{{ link.name }}",
+        "{{ row.lead }}",
+        "{{ row.detail }}",
+        "{{ chip.text }}",
+        "{{ personal.legend }}",
+        "{{ reading.reason }}",
+        "{{ usage_footer }}",
+    ],
+)
+def test_a_layout_with_its_own_figures_must_show_all_of_them(expression):
+    assert expression in _OWN_FIGURES
+    with pytest.raises(
+        email_templates.TemplateValidationError, match="omits required"
+    ):
+        email_templates.validate_template(_OWN_FIGURES.replace(expression, ""))
+
+
 def test_unknown_nested_property_fails_strictly_and_errors_never_expose_content(
     source,
 ):

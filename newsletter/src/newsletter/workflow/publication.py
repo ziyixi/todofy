@@ -18,6 +18,7 @@ import urllib.parse as parse
 import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
 
 import newsletter.contracts as contracts
+import newsletter.figures as figures
 import newsletter.store as newsletter_store
 import newsletter.types as types
 import newsletter.workflow.components as components
@@ -489,13 +490,53 @@ def _section(content: types.Payload) -> types.Payload:
     }
 
 
+def _reading_order(choices: Sequence[types.Payload]) -> list[types.Payload]:
+    """Lead with the top story, then keep each subject's stories together.
+
+    Subjects follow their first story's priority, and so do the stories inside
+    one, so a reader meets each subject once.
+    """
+    kinds = list(
+        dict.fromkeys(choice["content"]["kind"] for choice in choices[1:])
+    )
+    return [
+        *choices[:1],
+        *sorted(
+            choices[1:],
+            key=lambda choice: kinds.index(choice["content"]["kind"]),
+        ),
+    ]
+
+
+def _figures(choices: Sequence[types.Payload]) -> list[types.Payload]:
+    """Bind approved charts to their own section, best stories first.
+
+    The edition's public draft holds one chart at most, so these travel beside
+    it in the frozen publication. One that does not draw leaves its story.
+    """
+    kept: dict[str, types.Payload] = {}
+    for choice in choices:
+        content = choice["content"]
+        if "chart" not in content or len(kept) == figures.MAX_FIGURES:
+            continue
+        try:
+            figures.layout(content["chart"])
+        except (figures.FigureError, ArithmeticError):
+            continue
+        kept[content["story_id"]] = content["chart"]
+    return [
+        {"section": index, "chart": copy.deepcopy(kept[story_id])}
+        for index, choice in enumerate(_reading_order(choices))
+        if (story_id := choice["content"]["story_id"]) in kept
+    ]
+
+
 def _draft(choices: Sequence[types.Payload], issue_date: str) -> types.Payload:
     # Topic identity is independent of publication depth: an AI brief is not
     # world news, and a world deep-dive is not automatically a research paper.
     # Each reviewed title/body/limitation stays together in its own section.
-    # Preserve priority order and the reviewed kind; never infer it from a
-    # title.
-    sections = [_section(item["content"]) for item in choices]
+    # Keep the reviewed kind; never infer it from a title.
+    sections = [_section(item["content"]) for item in _reading_order(choices)]
     draft: types.Payload = {
         "subject": f"每日简报 · {issue_date}",
         "title": "每日简报",
@@ -504,13 +545,13 @@ def _draft(choices: Sequence[types.Payload], issue_date: str) -> types.Payload:
         "limitations": "",
     }
     # An optional component can never veto its story. Only the first
-    # independently
-    # approved extra is displayed; every story body itself remains complete.
-    for name in components.OPTIONAL_COMPONENTS:
-        for choice in choices:
-            if name in choice["content"]:
-                draft[name] = copy.deepcopy(choice["content"][name])
-                break
+    # independently approved reading is displayed; charts go to _figures.
+    for choice in choices:
+        if "recommended_reading" in choice["content"]:
+            draft["recommended_reading"] = copy.deepcopy(
+                choice["content"]["recommended_reading"]
+            )
+            break
     return draft
 
 
@@ -705,6 +746,7 @@ def assemble(
             ],
         },
         "packets": packets,
+        "figures": _figures(choices),
         "coverage": summary,
         "notion_required": False,
     }

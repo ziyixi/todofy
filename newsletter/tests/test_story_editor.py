@@ -1,21 +1,18 @@
 """Local component failures never erase an independently approved story unit."""
 
 import asyncio
-import base64
 import copy
 import datetime
 import email.parser as parser
 import email.policy as email_policy
 import html
 import importlib.resources as resources
-import io
 import json
 import pathlib
 import re
 import uuid
 
 import httpx
-import PIL.Image as Image
 import pytest
 
 import newsletter.adapters as adapters
@@ -650,8 +647,8 @@ def test_story_schema_derives_fields_and_reading_sources():
 @pytest.mark.parametrize(
     "mode,repair,paragraph_limit",
     [
-        ("brief", False, 2),
-        ("brief", True, 2),
+        ("brief", False, 1),
+        ("brief", True, 1),
         ("deep", False, 8),
         ("deep", True, 8),
     ],
@@ -674,6 +671,81 @@ def test_writer_schema_matches_runtime_mode_and_signal_bounds(
         assert properties["signal"] == {"type": "null"}
 
 
+async def test_overlong_brief_is_repaired_and_never_cut(rig):
+    long, short = story_editor.story("虚" * 161), story_editor.story("虚" * 160)
+    rig.replies = [
+        story_editor.reply(
+            story_editor.writer(long, story_editor.story("事件存在。"))
+        ),
+        story_editor.reply(
+            story_editor.review(body="not_present", signal="approved")
+        ),
+        story_editor.reply(story_editor.writer(short)),
+        story_editor.reply(story_editor.review()),
+    ]
+    result = await rig.run()
+    assert result["content"] == short and result["reason"] == "repaired"
+    assert result["signal"] == story_editor.story("事件存在。")
+    repair = rig.calls[2]["prompt"]["repair_untrusted"]
+    assert repair["content"]["paragraphs"] == long["paragraphs"]
+    assert [issue["reason"] for issue in repair["issues"]] == [
+        "component_contract_invalid:brief_too_long"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "change", "code"),
+    [
+        ("虚构甲组 1 分，乙组 2 分。", {}, "figure_repeats_body"),
+        ("虚构两组相差一倍。", {"question": "长" * 61}, "figure_text_too_long"),
+        ("虚构两组相差一倍。", {"kind": "share", "points": 5}, "point_count"),
+    ],
+)
+async def test_a_chart_that_adds_nothing_leaves_only_its_story(
+    rig, text, change, code
+):
+    content = story_editor.story(text, chart=True)
+    if points := change.pop("points", 0):
+        content["chart"]["points"] = [content["chart"]["points"][0]] * points
+    content["chart"].update(change)
+    rig.replies = [
+        story_editor.reply(story_editor.writer(content)),
+        story_editor.reply(story_editor.review()),
+    ]
+    result = await rig.run()
+    assert result["content"] == story_editor.story(text)
+    (issue,) = result["issues"]
+    assert issue["component"] == "chart" and code in issue["reason"]
+    assert len(rig.calls) == 2
+
+
+async def test_steps_chart_is_published_without_any_number(rig):
+    content = story_editor.story(chart=True)
+    label = "虚构出口商：申请 → 新：先交议会 → 发证"
+    content["chart"].update(
+        kind="steps",
+        unit="步",
+        points=[{"label": label, "citations": ["packet/source"]}],
+    )
+    rig.replies = [
+        story_editor.reply(story_editor.writer(content)),
+        story_editor.reply(story_editor.review(chart="approved")),
+    ]
+    result = await rig.run()
+    assert result["content"]["chart"] == content["chart"]
+    publication.validate_result(result)
+
+
+async def test_deep_story_has_no_brief_length_bound(rig):
+    content = story_editor.story("虚" * 300)
+    rig.replies = [
+        story_editor.reply(story_editor.writer(content)),
+        story_editor.reply(story_editor.review()),
+    ]
+    result = await rig.run(mode="deep")
+    assert result["content"] == content
+
+
 async def test_mode_specific_schema_is_used_in_initial_and_repair_jobs(rig):
     rig.replies = [
         story_editor.reply(story_editor.writer(story_editor.story())),
@@ -688,7 +760,7 @@ async def test_mode_specific_schema_is_used_in_initial_and_repair_jobs(rig):
     )
     assert (
         first["content"]["anyOf"][0]["properties"]["paragraphs"]["maxItems"]
-        == 2
+        == 1
     )
     assert "anyOf" in first["signal"] and repair["signal"] == {"type": "null"}
 
@@ -1162,7 +1234,7 @@ def test_schema_text_and_chart_bounds_match_runtime_contract(rig):
     assert reading["supporting_citations"]["maxItems"] == 31
     assert "uniqueItems" not in reading["supporting_citations"]
     chart = props["chart"]["anyOf"][0]["properties"]
-    assert chart["points"]["maxItems"] == 32
+    assert chart["points"]["maxItems"] == 8
     assert all(
         chart[key]["maxLength"] == 1000
         for key in (
@@ -1486,13 +1558,10 @@ async def test_meaningful_same_source_chart_can_be_prepared_approved_in_brief(
         result["content"]["chart"] == content["chart"] and len(rig.calls) == 2
     )
     rules = rig.calls[0]["prompt"]["output_rules"]
-    assert "brief和deep都要检查" in rules and "2–6个同口径数据点" in rules
-    assert "需要看清什么差异、用什么参照、理解后意味着什么" in rules
-    assert "只有数值图确实比文字更能解释这个问题" in rules
-    assert "作者自设门槛、运行次数不自动具有图表价值" in rules
-    assert "缺少解释价值就chart=null" in rules
-    assert "若有就在本轮给chart" not in rules
-    assert "不能把同比与环比" in rules and "没有合适数据就null" in rules
+    assert "画出来比文字更快懂，而正文没有逐项写出" in rules
+    assert "没有就chart=null" in rules
+    assert "仅有数字不构成制图理由" in rules
+    assert "不能把同比与环比" in rules
     publication.validate_result(result)
 
 
@@ -1500,7 +1569,6 @@ async def test_meaningful_same_source_chart_can_be_prepared_approved_in_brief(
 async def test_chart_guidance_reaches_writer_and_independent_review(rig, mode):
     """Check prompt plumbing, not chart clarity from a simulated approval."""
     content = story_editor.story(chart=True)
-    content["chart"]["unit"] = "Cohen's d（离线虚构比较）"
     rig.replies = [
         story_editor.reply(story_editor.writer(content)),
         story_editor.reply(story_editor.review(chart="approved")),
@@ -1511,40 +1579,14 @@ async def test_chart_guidance_reaches_writer_and_independent_review(rig, mode):
         author["prompt"]["chart_guidance"]
         == newsletter_workflow_story_editor._CHART_GUIDANCE
     )
-    assert "独立图题" in newsletter_workflow_story_editor._CHART_GUIDANCE
-    assert (
-        "模型名、组名不能替代背景"
-        in newsletter_workflow_story_editor._CHART_GUIDANCE
-    )
-    assert (
-        "比较基线是谁必须在图内说清"
-        in newsletter_workflow_story_editor._CHART_GUIDANCE
-    )
-    assert "数据或实验时期" in newsletter_workflow_story_editor._CHART_GUIDANCE
-    assert (
-        "caption先说一个主要洞见"
-        in newsletter_workflow_story_editor._CHART_GUIDANCE
-    )
-    assert (
-        "零点及方向，不把它当百分比"
-        in newsletter_workflow_story_editor._CHART_GUIDANCE
-    )
-    assert (
-        "不自行加入“大/中/小效果”等统计阈值"
-        in newsletter_workflow_story_editor._CHART_GUIDANCE
-    )
-    assert (
-        "图片看不到时仍有意义"
-        in newsletter_workflow_story_editor._CHART_GUIDANCE
-    )
-    assert (
-        "limitations只留影响这张图结论的关键边界"
-        in newsletter_workflow_story_editor._CHART_GUIDANCE
-    )
-    assert (
-        "已有材料不足以支持自足比较就chart=null"
-        in newsletter_workflow_story_editor._CHART_GUIDANCE
-    )
+    for rule in (
+        "把正文说过的数字再画一遍就是重复，应给chart=null",
+        "陌生读者只看这张图也要知道说的是谁、在比什么",
+        "不把效应量当百分比，不自设统计阈值",
+        "图片看不到时仍有意义",
+        *(f"{kind}：" for kind in contracts.CHART_KINDS),
+    ):
+        assert rule in newsletter_workflow_story_editor._CHART_GUIDANCE
     review_rules = reviewer["prompt"]["chart_review_rules"]
     assert review_rules.startswith(
         newsletter_workflow_story_editor._CHART_GUIDANCE
@@ -1692,7 +1734,7 @@ async def test_reader_first_guidance_reaches_writer_without_new_review_gate(
         "properties"
     ]["paragraphs"]
     assert paragraphs["minItems"] == 1
-    assert paragraphs["maxItems"] == (2 if mode == "brief" else 8)
+    assert paragraphs["maxItems"] == (1 if mode == "brief" else 8)
     publication.validate_result(result)
 
 
@@ -2575,9 +2617,9 @@ def test_authored_email_preserves_context_and_optional_sections(
         for paragraph in draft["recommended_reading"]["reason"].split("\n\n"):
             assert paragraph in output
         assert output.index(draft["chart"]["limitations"]) < output.index(
-            "TODOFY / 与你有关"
+            footer
         )
-        assert output.index("来源与核对") < output.index("TODOFY / 与你有关")
+        assert output.index("来源与核对") < output.index(footer)
         assert output.index("TODOFY / 与你有关") < output.index(footer)
         assert output.rstrip().endswith(footer)
 
@@ -2703,6 +2745,7 @@ async def test_degraded_mail_keeps_topic_identity_and_chart_audit(
         built["packets"],
         publication_support.DAY,
         is_fixture=True,
+        figures=built["figures"],
         personal_digest=personal,
         usage=newsletter_usage.summarize_usage(
             tests_support_usage.record_one()
@@ -2727,16 +2770,6 @@ async def test_degraded_mail_keeps_topic_identity_and_chart_audit(
     assert "今日简讯" not in rendered["html"]
     assert "另有 1 个入选选题暂未刊出" in rendered["text"]
     for output in (rendered["html"], rendered["text"]):
-        assert output.index("TODOFY / 与你有关") > output.index(
-            sections[-1]["heading"]
-        )
-        assert output.index("TODOFY / 与你有关") > output.index(
-            "https://example.org/research/3"
-        )
-        if chart_status == "approved":
-            assert output.index("TODOFY / 与你有关") > output.index(
-                proposed_chart["question"]
-            )
         assert output.index(personal["items"][-1]["detail"]) < output.index(
             "MOCK · 用量"
         )
@@ -2772,28 +2805,15 @@ async def test_degraded_mail_keeps_topic_identity_and_chart_audit(
         if part.get_content_type() == "image/png"
     ]
     parsed = rendering.ParsedEmail(rendered["html"])
-    if chart_status == "approved":
-        assert built["draft"]["chart"] == proposed_chart
-        assert len(images) == len(parsed.images) == 1
-        assert parsed.images[0]["src"] == newsletter_rendering.CHART_CID
-        assert parsed.images[0]["alt"] == proposed_chart["alt_text"]
-        assert images[0]["Content-ID"] == "<newsletter-chart>"
-        png = base64.b64decode(rendered["chart_png"])
-        assert images[0].get_payload(decode=True) == png
-        image = Image.open(io.BytesIO(png))
-        assert image.format == "PNG" and image.width == 1280
-        assert (
-            newsletter_rendering.CHART_CID
-            not in newsletter_rendering.preview_html(rendered)
-        )
-        assert "data:image/png;base64," in newsletter_rendering.preview_html(
-            rendered
-        )
-    else:
-        assert "chart" not in built["draft"]
-        assert not images and not parsed.images and rendered["chart_png"] == ""
-        assert newsletter_rendering.CHART_CID not in rendered["html"]
-        assert "一图看懂" not in rendered["html"]
+    # A story's chart travels beside the draft and is drawn as table cells.
+    assert "chart" not in built["draft"]
+    assert not images and not parsed.images and rendered["chart_png"] == ""
+    assert "一图看懂" not in rendered["html"]
+    approved = chart_status == "approved"
+    assert built["figures"] == (
+        [{"section": 1, "chart": proposed_chart}] if approved else []
+    )
+    assert ("图：虚构两组如何不同？" in rendered["text"]) == approved
     assert await mail.send(edition, "reader-fixture") == sent
     assert artifact.read_bytes() == frozen_bytes
     assert len(list((tmp_path / "mail").glob("*.eml"))) == 1
