@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { setting } from '../device.ts';
 import { forgetFiles } from '../text.ts';
 import { lakeText } from '../test/library.ts';
 import { serve } from '../test/server.ts';
-import { sheetOf } from './sheet.ts';
+import type { Geometry } from './geometry.ts';
+import { lay, sheetOf } from './sheet.ts';
 
 async function text(...rows: string[]): Promise<HTMLElement> {
   forgetFiles();
@@ -35,5 +37,29 @@ describe('a chapter on its sheet', () => {
       'SECTION notes',
       'SPAN end',
     ]);
+  });
+
+  it('has paper under every page of the chapter, which pictures blend with', async () => {
+    forgetFiles();
+    serve({ [`GET /files/${lakeText.id}/2/c/0.json`]: ['<p id="b1">text</p>'] });
+    const leaf = await sheetOf(lakeText, 0);
+    const end = leaf.text.querySelector('.end');
+    const flat: Geometry = {
+      w: 400,
+      h: 700,
+      cols: 1,
+      side: 20,
+      top: 40,
+      upright: false,
+      columnW: 360,
+      textH: 600,
+      step: 400,
+    };
+    vi.spyOn(end as Element, 'getBoundingClientRect').mockReturnValue(new DOMRect(830, 1450, 1, 1));
+    const paper = (): string[] => ['--across', '--down'].map((side) => leaf.sheet.style.getPropertyValue(side));
+    lay(leaf, 'en', setting(), flat);
+    expect([leaf.pages, ...paper()]).toEqual([3, '3', '1']);
+    lay(leaf, 'zh', setting(), { ...flat, upright: true, step: 700 });
+    expect([leaf.pages, ...paper()]).toEqual([3, '1', '3']);
   });
 });
