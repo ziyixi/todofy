@@ -1,6 +1,9 @@
 """Which browsers' OS libraries a planned browser group installs."""
 
+import contextlib
+import io
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -12,7 +15,7 @@ import browser_host
 
 
 class BrowserHost(unittest.TestCase):
-    def install(self, targets: list[str], tagged: str, group: str = "browser-2") -> list[list[str]]:
+    def install(self, targets: list[str], tagged: str, group: str = "browser-2", *options: str) -> list[list[str]]:
         """The commands of one run, with Bazel's query answering `tagged`."""
         commands: list[list[str]] = []
 
@@ -24,7 +27,7 @@ class BrowserHost(unittest.TestCase):
             plan = Path(temporary) / "plan.json"
             plan.write_text(json.dumps({"groups": {"browser-2": targets, "node-1": ["//app:unit"]}}))
             with patch.object(subprocess, "run", side_effect=run):
-                browser_host.main(["--plan", str(plan), "--group", group])
+                browser_host.main(["--plan", str(plan), "--group", group, *options])
         return commands
 
     def test_a_group_without_a_webkit_test_installs_chromium_s_libraries_alone(self):
@@ -36,6 +39,20 @@ class BrowserHost(unittest.TestCase):
         _query, install = self.install(["//app:ui_check", "//ext:options_test"], "//ext:options_test\n")
         self.assertEqual(install[:3], ["bazel", "run", "//tools/bazel/browser:install_dependencies"])
         self.assertEqual([option.split("=")[0] for option in install[3:]], ["--repository_cache", "--disk_cache"])
+
+    def test_the_key_names_the_browsers_and_the_runner_image_and_installs_nothing(self):
+        for tagged, key in (
+            ("", "key=chromium-20261215.1"),
+            ("//ext:options_test\n", "key=chromium-webkit-20261215.1"),
+        ):
+            output = io.StringIO()
+            with (
+                self.subTest(tagged=tagged),
+                patch.dict(os.environ, {"ImageVersion": "20261215.1"}),
+                contextlib.redirect_stdout(output),
+            ):
+                self.assertEqual(len(self.install(["//app:ui_check"], tagged, "browser-2", "--key")), 1)
+                self.assertEqual(output.getvalue().strip(), key)
 
     def test_the_query_matches_the_whole_tag(self):
         pattern = re.search(r'"tags", "(.+?)", set', browser_host.webkit_query(["//app:t"]))
