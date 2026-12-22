@@ -25,3 +25,6 @@ application now (`unreleased` in `control.py`); its own first release still chec
 
 Run on the day's history without the list, it names exactly the three: `home HOME_BACKUPS`, `todofy TODOFY_PUBLIC_HOST` and
 `mail-hero NATIVE_BACKUP_AT_UTC`, each in the merge that brought it. With today's list every one of them passes.
+
+On the seventh merge of the day it found a fourth before the merge: `ziyixi-notion-publish DAILY_SYNC_CRON`, whose time the
+declared job now holds. It is listed too.

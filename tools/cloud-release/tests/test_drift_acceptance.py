@@ -873,6 +873,7 @@ class DriftAcceptance(unittest.TestCase):
                 "home": {"HOME_BACKUPS"},
                 "mail-hero": {"NATIVE_BACKUP_AT_UTC"},
                 "todofy": {"TODOFY_PUBLIC_HOST"},
+                "ziyixi-notion-publish": {"DAILY_SYNC_CRON"},
             },
         )
         declared = {}
@@ -889,6 +890,12 @@ class DriftAcceptance(unittest.TestCase):
             ("dashboard", "home", "BACKUPS", {"name": "HOME_BACKUPS", "type": "r2_bucket", "bucket_name": "old"}),
             ("todofy", "todofy", "PUBLIC_HOST", {"name": "TODOFY_PUBLIC_HOST", "type": "plain_text", "text": "old"}),
             ("mail-hero", "mail-hero", None, {"name": "NATIVE_BACKUP_AT_UTC", "type": "plain_text", "text": "old"}),
+            (
+                "website-relay",
+                "ziyixi-notion-publish",
+                None,
+                {"name": "DAILY_SYNC_CRON", "type": "plain_text", "text": "old"},
+            ),
         ):
             with self.subTest(script=script):
                 fixture = self.fixture(app)
