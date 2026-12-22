@@ -1,16 +1,16 @@
 {
   "ci": {
-    "conclusion": "failure",
+    "conclusion": "success",
     "deploy_jobs": {},
     "event": "push",
-    "finished_at": "2026-12-22T17:27:30Z",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/51121404471",
-    "source": "8fad11e372bcf5cb176803db1bbdb760f5459e61"
+    "finished_at": "2026-12-22T17:42:35Z",
+    "run": "https://github.com/ziyixi/todofy/actions/runs/51121928150",
+    "source": "e82887a36acbd729f7475c1cfd2ecc6a74ce7aaa"
   },
   "ci_pending": {
-    "run": "https://github.com/ziyixi/todofy/actions/runs/51121928150",
-    "source": "e82887a36acbd729f7475c1cfd2ecc6a74ce7aaa",
-    "started_at": "2026-12-22T17:22:35Z"
+    "run": "https://github.com/ziyixi/todofy/actions/runs/51125695532",
+    "source": "0e938c0578aaa85c4cbcbfa36e7d03fa2c139dc7",
+    "started_at": "2026-12-22T17:39:44Z"
   },
   "format": "deploy-state-v1",
   "infra_apply": {
@@ -29,11 +29,11 @@
   },
   "reconcile": {
     "comparison": "success",
-    "conclusion": "failure",
+    "conclusion": "success",
     "event": "workflow_dispatch",
-    "finished_at": "2026-12-22T17:37:58Z",
-    "infrastructure": "failure",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/51124778448",
+    "finished_at": "2026-12-22T17:40:53Z",
+    "infrastructure": "success",
+    "run": "https://github.com/ziyixi/todofy/actions/runs/51125523956",
     "source": "e82887a36acbd729f7475c1cfd2ecc6a74ce7aaa"
   }
 }
