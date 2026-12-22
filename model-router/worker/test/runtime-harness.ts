@@ -120,6 +120,10 @@ export async function startHarness({
   let generationFailureReason = '';
   let geminiDelayMs = 0;
   let executorDelayMs = 0;
+  /** While set, the OpenAI API answers nothing until it settles. */
+  let openaiHeld: Promise<void> | null = null;
+  /** Ends the callers' requests that carry x-synthetic-cut, as a client that stops waiting does. */
+  const cuts: (() => void)[] = [];
   /** Parses a synthetic upstream request's JSON object body (or records multipart upload metadata) and records the call. */
   async function recordCall(request: Request, url: URL): Promise<Record<string, unknown>> {
     const contentType = request.headers.get('content-type') ?? '';
@@ -503,7 +507,10 @@ export async function startHarness({
     const url = new URL(request.url);
     if (url.href === `${issuer}/cdn-cgi/access/certs`) return Response.json((await signingKeys).jwks);
     const data = await recordCall(request, url);
-    if (url.hostname === 'api.openai.com') return openai(url, request, data);
+    if (url.hostname === 'api.openai.com') {
+      await openaiHeld;
+      return openai(url, request, data);
+    }
     if (url.hostname === 'api.anthropic.com' && url.pathname.startsWith('/v1/messages/batches')) {
       const answer = claudeBatches(url, request, data);
       if (answer !== null) return answer;
@@ -568,8 +575,16 @@ export async function startHarness({
           name: `caller-${app}`,
           modules: true,
           compatibilityDate: '2026-09-08',
-          script: 'export default {fetch(request, env) {return env.MODEL.fetch(request)}}',
-          serviceBindings: { MODEL: { name: 'model-router', entrypoint: 'Inference', props: { app } } },
+          script: `export default {async fetch(request,env){if(!request.headers.has('x-synthetic-cut'))return env.MODEL.fetch(request);const caller=new AbortController();const cut=env.CUT.fetch('http://cut.test/').then(()=>caller.abort());try{return await env.MODEL.fetch(request,{signal:caller.signal})}catch{await cut;return new Response(null,{status:499})}}}`,
+          serviceBindings: {
+            MODEL: { name: 'model-router', entrypoint: 'Inference', props: { app } },
+            CUT: () =>
+              new Promise<Response>((resolve) => {
+                cuts.push(() => {
+                  resolve(new Response(null));
+                });
+              }),
+          },
         })),
       ],
     }),
@@ -657,6 +672,21 @@ export async function startHarness({
     },
     delayNextExecutor(ms: number) {
       executorDelayMs = ms;
+    },
+    /** Holds every OpenAI API answer until the returned function is called. */
+    holdOpenAI(): () => void {
+      let release = (): void => undefined;
+      openaiHeld = new Promise((resolve) => {
+        release = () => {
+          openaiHeld = null;
+          resolve();
+        };
+      });
+      return release;
+    },
+    /** Ends every request sent with the x-synthetic-cut header and not answered yet; its caller gets a 499. */
+    cutCallers(): void {
+      for (const cut of cuts.splice(0)) cut();
     },
     caller,
     async dispose() {

@@ -13,8 +13,20 @@ exports_files(
             "*.json",
         ],
         allow_empty = True,
+        exclude = ["caller-models.json"],
     ),
     visibility = ["//packages/model-router-client:__subpackages__"],
+)
+
+# Each caller's models: an application's check holds the models it is configured with to its own list, and the VPS
+# drill's Router stand-in lists Newsletter's.
+exports_files(
+    ["caller-models.json"],
+    visibility = [
+        "//newsletter/tests:__pkg__",
+        "//packages/model-router-client:__subpackages__",
+        "//tools/vps-bootstrap/drill:__subpackages__",
+    ],
 )
 
 js_library(

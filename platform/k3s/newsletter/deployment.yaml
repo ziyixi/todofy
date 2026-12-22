@@ -42,17 +42,7 @@ spec:
             - secretRef:
                 name: newsletter-settings
           env:
-            # Owner, 2026-12-12: every stage runs on the Codex subscription's Sol 6.2 through the VPS Codex gateway
-            # (the ChatGPT login, never an API key); the 2026-12-10 Claude batch setup is off.
-            - name: NEWSLETTER_MODEL
-              value: gpt-6.2-sol
-            - name: NEWSLETTER_WRITING_MODEL
-              value: gpt-6.2-sol
-            # Discovery stays at the model's own default (low); choosing, writing and review (and their repairs) think
-            # at medium. The first Sol 6.2 run (2026-12-12) lost most stories at high: writer turns often ran past
-            # their 5-minute story budget, one never answered in 14 minutes, while medium answered the same input in ~1 min.
-            - name: NEWSLETTER_EFFORTS
-              value: discovery=low,selection=medium,writer=medium,repair_writer=medium,reviewer=medium,repair_reviewer=medium
+            # The models and efforts are newsletter/content-config/models.yaml, which the config-sync pod installs.
             - name: NEWSLETTER_BATCH
               value: 'false'
             - name: NEWSLETTER_WORKFLOW_TIMEOUT_SECONDS
