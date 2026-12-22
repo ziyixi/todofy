@@ -110,7 +110,8 @@ struct TaskTreeRow: View {
     private func load(page: String) async {
         pending = true
         error = ""
-        defer { pending = false }
+        // A read that a newer one took over leaves everything to that one.
+        defer { if !Task.isCancelled { pending = false } }
         do {
             let value = try await model.api.listTasks(.with {
                 $0.parentId = task.id
@@ -119,6 +120,7 @@ struct TaskTreeRow: View {
                 $0.orderBy = context.orderBy
                 $0.includeCompleted = true
             })
+            guard !Task.isCancelled else { return }
             if page.isEmpty {
                 children = value.tasks
             } else {
@@ -128,6 +130,7 @@ struct TaskTreeRow: View {
             nextPage = value.nextPageToken
             loaded = true
         } catch {
+            guard !Task.isCancelled else { return }
             self.error = describeError(error)
         }
     }
@@ -290,9 +293,7 @@ struct TaskRowView: View {
             let position = position(at: location)
             guard let id = ids.first, id != task.id else { return false }
             Task {
-                guard let moving = peers.first(where: { $0.id == id }) ?? model.tasks.first(where: { $0.id == id }) else {
-                    return
-                }
+                guard let moving = await model.dragged(id, peers: peers) else { return }
                 await model.dropInList(moving, target: task, position: position, peers: peers)
             }
             return true

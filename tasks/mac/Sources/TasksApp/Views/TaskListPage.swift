@@ -53,8 +53,8 @@ struct TaskListPage: View {
                             .padding(.top, 4)
                             .dropDestination(for: String.self) { ids, _ in
                                 // feature: task.drag.detach
-                                guard let id = ids.first, let task = model.tasks.first(where: { $0.id == id }) else { return false }
-                                Task { await model.detach(task) }
+                                guard let id = ids.first else { return false }
+                                Task { if let task = await model.dragged(id) { await model.detach(task) } }
                                 return true
                             }
                         }
@@ -638,7 +638,8 @@ struct CompletedHistory: View {
         defer { loading = false }
         do {
             let value = try await model.api.listCompletions(.with { $0.pageSize = 50; $0.pageToken = page })
-            items += value.completions
+            // The first page is read again whenever the history scrolls back into view.
+            items = page.isEmpty ? value.completions : items + value.completions
             nextPage = value.nextPageToken
         } catch {
             self.error = describeError(error)

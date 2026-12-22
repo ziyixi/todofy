@@ -23,9 +23,9 @@ import { Button, KitProvider, Select, useKit } from '@ziyixi/ui-kit';
   its own language whichever provider sits above it.
 - **`@ziyixi/ui-kit/plain`** is the kit without React: where a panel floats (`place`), the kit's words in each
   language (`KIT_WORDS`), calendar days (`dayOf`, `monthDays`, `stepDay`, `dayWords`), list keys (`moveIndex`,
-  `typeahead`) and the icon strokes. The React components and `@ziyixi/ui-dom`'s builders both draw from it, so a
-  select or a date panel behaves and reads alike in the React and the framework-free interfaces. React is an optional
-  peer, so a plain-DOM app installs the kit without it.
+  `typeahead`), a press on a dialog's scrim (`onScrimPress`) and the icon strokes. The React components and
+  `@ziyixi/ui-dom`'s builders both draw from it, so a select or a date panel behaves and reads alike in the React and
+  the framework-free interfaces. React is an optional peer, so a plain-DOM app installs the kit without it.
 - **`withViewTransition(update, flush?)`** runs a page change inside the browser's view transition, and plainly where the
   browser has none or the reader prefers reduced motion. React apps pass `flushSync` as `flush`.
 - **`@ziyixi/ui-kit/testing`** (tests only): `chooseOption(user, trigger, option)` opens a `Select` and picks an

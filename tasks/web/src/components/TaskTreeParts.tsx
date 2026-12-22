@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { CalendarDays, Check, Circle, Plus, Timer, Trash2 } from 'lucide-react';
 import { Checkbox, Select } from '@ziyixi/ui-kit';
-import { api, describeError, type Task } from '../api';
+import { describeError, type Task } from '../api';
 import { dateLabel } from '../dates';
 import { minutesLabel } from '../ui-spec';
+import { writeChild, type ChildForm, type ChildKind } from '../useChildDraft';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
+import { useRetriedWrite } from '../useRetriedWrite';
 import { DeleteChoice } from './DeleteChoice';
 import { PlanTodayButton } from './PlanTodayButton';
-
-type ChildKind = 'task' | 'step';
 
 /** In selection mode a checkbox; otherwise the step's complete (or reopen) button. */
 function StepToggle({
@@ -243,13 +243,14 @@ export function TaskTreeAdd({
   const [kind, setKind] = useState<ChildKind>('task');
   const [minutes, setMinutes] = useState(30);
   const [busy, setBusy] = useState(false);
-  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const [added, setAdded] = useState(0);
+  const retried = useRetriedWrite<ChildForm, Task>();
   const input = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
   useEffect(() => {
     if (open && !busy) input.current?.focus();
-  }, [open, busy, requestId]);
+  }, [open, busy, added]);
   // Closing returns focus to "Add subtask", which renders only once the composer is gone.
   useEffect(() => {
     if (open || !returnFocus.current) return;
@@ -260,26 +261,17 @@ export function TaskTreeAdd({
     returnFocus.current = true;
     setOpen(false);
     setTitle('');
+    retried.forget();
   }
   async function add() {
     if (!title.trim() || busy) return;
     setBusy(true);
     try {
-      const child = await api.createTask({
-        requestId,
-        taskId: requestId,
-        task: {
-          title: title.trim(),
-          parentId: parent.id,
-          projectId: parent.projectId,
-          sectionId: parent.sectionId,
-          priority: 4,
-          kind,
-          durationMinutes: kind === 'step' ? minutes : 0,
-        },
-      });
+      const child = await retried.write({ title, kind, minutes }, undefined, (form, landed, requestId) =>
+        writeChild(parent, form, landed, requestId),
+      );
       setTitle('');
-      setRequestId(crypto.randomUUID());
+      setAdded((count) => count + 1);
       onAdded(child);
     } catch (reason) {
       onError(describeError(reason));
@@ -308,7 +300,7 @@ export function TaskTreeAdd({
           disabled={busy}
           onChange={(event) => setTitle(event.target.value)}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === 'Escape') {
               event.preventDefault();
               event.stopPropagation();

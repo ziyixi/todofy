@@ -49,6 +49,12 @@ public enum UndoPlan {
         }
     }
 
+    /// The tasks by ID. A selected task that is also in the list shown is given twice: the last one counts, as in the
+    /// web's Map (a dictionary of unique keys would stop the app).
+    public static func byId(_ tasks: [TaskItem]) -> [String: TaskItem] {
+        Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+    }
+
     /// Clearing a deadline also clears its start-ahead days, so restoring `deadline` brings `lead_days` back too.
     public static func restoreMaskPaths(_ paths: [String]) -> [String] {
         paths.contains("deadline") && !paths.contains("lead_days") ? paths + ["lead_days"] : paths

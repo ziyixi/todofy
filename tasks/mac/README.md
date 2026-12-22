@@ -49,9 +49,10 @@ First install, or a manual update: `curl -fsSL https://raw.githubusercontent.com
 The script waits for the running app and any install Sparkle started to exit, drops what Sparkle staged, and checks the
 copied version (retrying if something else replaced it). After that the app checks the feed hourly and updates itself:
 Sparkle downloads the update, and the app installs it and relaunches once nobody is using it (in the background, or
-ten minutes without input, and no task details open; `UpdateTiming`), since on its own Sparkle would wait for a quit
-that an app running from login to logout never does. The app also reports its version and build to Tasks at launch
-and every half hour (`UpdateMacApp`, `VersionReport`); Tasks compares them with the feed and raises Home's
+ten minutes without input; `UpdateTiming`) and nothing would be lost: no open task details, dialog or Quick edit, no
+unsaved weekly bet, new steps or kept draft, and no running break (`hasUnsavedWork`). On its own Sparkle would wait for
+a quit that an app running from login to logout never does. The app also reports its version and build to Tasks at
+launch and every half hour (`UpdateMacApp`, `VersionReport`); Tasks compares them with the feed and raises Home's
 `mac_app_behind` when the app has run six hours behind the newest release ([design](../docs/design.md)).
 
 ## Sign-in

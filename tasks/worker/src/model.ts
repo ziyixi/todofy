@@ -60,6 +60,10 @@ export interface TaskRow extends BaseRow {
   lead_days: number;
   planning_flags: string;
   key_result_id: string;
+  /** The date a moved repeating task's interval counts from; '' when it is the due date. Read by getTask only. */
+  recurrence_anchor?: string;
+  /** JSON [project, parent, section, place] of the list the task last left, or ''. Read by getTask only. */
+  left_place?: string;
   effective_key_result_id?: string;
   key_result_title?: string;
   completed: number;
