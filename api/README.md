@@ -1,23 +1,42 @@
 # 程序入口
 
-网页能做的，程序都能做：每个程序一把钥匙，只能用给过它的方法
+Whatever the owner can do on the pages of their apps, a program can do with an HTTPS request. Each program has a key of
+its own and can do only what the owner gave it. One Worker (`worker/`), one page for the owner (`web/`), no data and no
+rules of any app: [design](docs/design.md).
 
-Made by `python3 tools/new_app.py api`: one Worker (`worker/`) on `api.<zone>` that answers the owner's page
-behind Access and an `Ops` entrypoint Home reads. Its catalog entry, Home tile and status binding, app switcher row,
-Deploy release job and registrations all follow [app.toml](app.toml) (`python3
-tools/service-catalog/catalog.py` writes them; [docs/service-catalog.md](../docs/service-catalog.md)).
+| To | Read |
+| --- | --- |
+| Call an app from a program | below |
+| Open an app to programs | [`tools/programs`](../tools/programs/README.md) |
+| Change this app | [AGENTS.md](AGENTS.md), [design](docs/design.md) |
+| Bring the programs back | [backup](docs/backup.md) |
 
-## Before its first real use
+## Call an app
 
-1. Merge it: once its CI on `main` is green, Deploy releases the Worker. Without an Access application every owner
-   request is UNAVAILABLE, and Home shows `access_not_configured`.
-2. Add its Access application: an `[[access]]` rule in `app.toml` (kind `owner`, `paths = [""]`), then the steps of
-   [infra/README.md "Adding an app"](../infra/README.md#adding-an-app) (Infra apply, the recorded identities, the
-   committed `ACCESS_AUDIENCE`). That commit also raises `deploy/deploy-vars.mjs`'s guard to `'strict'`, and the
-   release then checks that Access answers on `/`.
-3. Once it holds data, declare its backup, second copy and restore drill in `[platform]`.
+1. On `https://api.ziyixi.science`, 新程序: a name, the apps it may read or change, and one by one the methods that
+   delete, spend, send or operate. The key is shown once. It does not expire; 停用 ends it at once, 换钥匙 replaces it.
+2. The address is the page's own, after `/call/<app>`:
+
+   ```sh
+   curl https://api.ziyixi.science/call/watch/api/v1/watches -H "Authorization: Bearer $KEY"
+
+   curl 'https://api.ziyixi.science/call/links/_/api/v1/links?link_id=example' -X POST \
+     -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" -H 'content-type: application/json' \
+     --data '{"target":"https://example.org/"}'
+   ```
+
+3. What there is to call, always as this key may use it: `/directory` lists the methods, `/openapi/<app>.json` describes
+   an app's as OpenAPI 3.1, for a client generator or an agent.
+
+| A program has to know | |
+| --- | --- |
+| A change needs `Idempotency-Key` | 8 to 128 printable characters, new for each change. After no answer, send the same call with the same key: it gets the first call's answer (`idempotency-replayed: true`) and nothing happens twice |
+| Errors | `google.rpc.Status`; branch on `details[].reason`: this app's in [`errors.proto`](../proto/api/ui/v1/errors.proto), else the called app's own |
+| `ANSWER_UNKNOWN` | The change may have been made and must not be sent twice: read the state first |
+| How often | 120 reads and 30 changes a minute for each program; 429 says in `Retry-After` when to go on |
+| What is kept | Each call's method, time, duration and status for 30 days, on the owner's page. Never what was sent or answered, except the answer to a change for one day, to give it again |
 
 ## Checks
 
-`bazel test //api:check`: the Worker's type checks and lint, its bundle size, and the running Worker while what it
-depends on fails (`faults/`).
+`bazel test //api:check`: types, lint, the Worker's unit tests and its runtime tests against made-up apps, the page's
+tests and its look at two widths, and the running Worker while an app, Storage or its own machine fails (`faults/`).

@@ -207,8 +207,9 @@ three rules between two domains (rule ISOLATION):
 1. No app reads another domain's storage: no shared D1, KV, R2, queue or Durable Object, and no mount of another
    app's volume.
 2. The platform domain does not depend on a business domain. It may call one only through a contract the platform
-   owns or every app shares, as Home reads every app through `ops.v1`. Personal MCP is the one exception
-   (`FRONT_DOORS`): calling every app is its job, and it does so only through their proto services.
+   owns or every app shares, as Home reads every app through `ops.v1`. Personal MCP, for the owner's assistant, and
+   [程序入口](../api/README.md), for programs, are the exceptions (`FRONT_DOORS`): calling every app is their job, and
+   they do so only through the apps' proto services.
 3. Everything one app offers another is a proto service: each entrypoint class names its service in `INTERFACES`.
 
 `python3 tools/service-catalog/domains.py` prints each new finding and `--edges` every call between two domains;
@@ -589,7 +590,9 @@ for its own page. Home's binding to each `ops_v1` entry's Ops
 entrypoint, that binding's `[[dependencies]]` in `dashboard/app.toml` (region `ops-dependencies`) and its `OpsApp` type
 follow the entries the same way (regions `ops-bindings` and `ops-apps`), and so does
 Personal MCP's binding to each app that [declares tools for the assistant](../tools/assistant/README.md) with
-`[plugins.assistant]` (`personal-mcp/wrangler.toml` region `assistant-bindings`). The plain
+`[plugins.assistant]` (`personal-mcp/wrangler.toml` region `assistant-bindings`), and 程序入口's to each app that
+[programs may call](../tools/programs/README.md) with `[plugins.programs]` (`api/wrangler.toml` region
+`programs-bindings`). The plain
 Worker release jobs follow the Workers and their bindings (from [`ci_jobs.py`](../tools/service-catalog/ci_jobs.py)),
 all in [`deploy.yml`](../.github/workflows/deploy.yml) (regions `controlled-deploys` and `controlled-outputs`,
 [desired state](../tools/deploy-state/README.md#desired-state)); [`ci.yml`](../.github/workflows/ci.yml) only uploads

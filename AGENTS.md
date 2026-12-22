@@ -28,7 +28,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 <!-- BEGIN service-catalog agent-index -->
 | 应用 | 先读 | 是什么 |
 | --- | --- | --- |
-| api | [README](api/README.md) | 网页能做的，程序都能做：每个程序一把钥匙，只能用给过它的方法 |
+| api | [AGENTS](api/AGENTS.md) | 网页能做的，程序都能做：每个程序一把钥匙，只能用给过它的方法 |
 | books | [AGENTS](books/AGENTS.md) | 书架：把 PDF 变成好读的书，翻页阅读与批注 |
 | books-convert | [README](books-convert/README.md) | 把上传的 PDF 转成可以重新排版的书 |
 | codex-gateway | [README](codex-gateway/README.md) | VPS 上的 Codex 结构化推理服务 |
@@ -118,8 +118,9 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   `tools/` 只供测试、构建、部署脚本和应用自己 `tools/` 下的 owner 本机工具使用，生产源码与包不得导入应用或这些工具
   [规则 ISOLATION]。
 - 每个应用在 `app.toml` 用 `domain` 写明属于哪一组：做事、邮件、信息、钱、平台（[服务目录](docs/service-catalog.md#domains)）。
-  平台组不依赖业务组，只经平台自己的或共用的合同（如 `ops.v1`）读业务应用；只有个人 MCP 例外，它的工作就是经各应用的
-  proto 接口替 owner 办事。两组之间只走 proto 接口，不读彼此的 D1、R2、KV、队列、Durable Object 或 VPS 卷。以前的例外记在
+  平台组不依赖业务组，只经平台自己的或共用的合同（如 `ops.v1`）读业务应用；只有两个入口例外，个人 MCP（给助理）
+  和程序入口（给程序），它们的工作就是经各应用的 proto 接口替 owner 办事。两组之间只走 proto 接口，不读彼此的
+  D1、R2、KV、队列、Durable Object 或 VPS 卷。以前的例外记在
   `tools/service-catalog/domain_baseline.json`，只减不增；新应用和新绑定不往里加 [规则 ISOLATION]。
 - 同一语言内第二个应用需要同一段代码时，把它移进 `packages/`（运行时）或 `tools/`（测试、构建、部署），不再复制；评审拒绝第三份副本，
   BUILD 标签不指向其他应用、共享代码不指向应用；跨语言实现（`wire-profile`、`access`、`jobkit`）由同一份共享 JSON 合同测试向量约束 [规则 SHARED-CODE]。

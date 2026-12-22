@@ -31,13 +31,48 @@
           "optional": true
         },
         {
+          "name": "API_STATE",
+          "type": "durable_object_namespace",
+          "source": "config"
+        },
+        {
+          "name": "ASSETS",
+          "type": "assets",
+          "source": "config"
+        },
+        {
+          "name": "BACKUPS",
+          "type": "r2_bucket",
+          "source": "config"
+        },
+        {
+          "name": "BACKUP_COPIES",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "BUILD_SHA",
           "type": "plain_text",
           "source": "deploy"
         },
         {
+          "name": "PROGRAMS_LINKS",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "PROGRAMS_WATCH",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "PUBLIC_HOST",
           "type": "plain_text",
+          "source": "config"
+        },
+        {
+          "name": "SHELL",
+          "type": "service",
           "source": "config"
         }
       ],

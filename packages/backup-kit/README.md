@@ -41,7 +41,7 @@ and conditions with severities of the app's own.
 ## A store that restores itself (`storeHost`)
 
 An app whose rows are in its Durable Object's own SQLite takes `storeHost` instead: `backupHost`, and before it the way
-back. Books, Piano and Traces use it.
+back. Books, Piano, Programs and Traces use it.
 
 ```ts
 import { storeHost, storeReport } from '@ziyixi/backup-kit/store';
@@ -70,7 +70,7 @@ retention, manual backups and what Ops hears. A source says what the rows are an
 
 | Source | Backs up | Used by |
 | --- | --- | --- |
-| `sqlBackup` (`src/write.ts`) | the object's own SQLite | Books, Home, Mailsort, Money, Personal MCP, Piano, Storage, Traces, Watch |
+| `sqlBackup` (`src/write.ts`) | the object's own SQLite | Books, Home, Mailsort, Money, Personal MCP, Piano, Programs, Storage, Traces, Watch |
 | `d1Backup` (`src/d1.ts`) | a D1 database | Links, Model Router, Tasks |
 
 An app without the host calls four things: `runBackup` in its Alarm, `backupStatus` for its status and its next Alarm,
