@@ -10,8 +10,8 @@ Archived: 2026-12-21
 - The two control hostnames (the runtime host with its operations path, and the Kubernetes API) point at the tunnel
   whose two connector Pods already serve the Codex gateway, the KV store and the Newsletter console. Each route keeps
   its own Access audience and reaches the in-cluster Service.
-- The host's older tunnel keeps running with no routes. Its connector, its upgrade bridge and its units go together with
-  the host agent ([flux-vps-releases](../../../handoff/flux-vps-releases.md)).
+- The host's older tunnel keeps running with no routes. Its connector, its upgrade bridge and its units go with
+  the removal ([flux-vps-releases](../../../handoff/flux-vps-releases.md)).
 - The reconcile's routine repair covers only the two DNS records now; Infra auto apply converges the routes.
 
 ## Order

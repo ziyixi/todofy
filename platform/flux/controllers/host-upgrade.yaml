@@ -1,0 +1,91 @@
+# Where K3s's upgrade runs (platform/k3s/platform/host-upgrade): the one namespace on this cluster whose Pods hold the
+# host. Flux may write Jobs there and nothing else, and the policy lets only K3s's own upgrade image run.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: host-upgrade
+  labels:
+    app.kubernetes.io/part-of: platform
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: host-upgrade
+  namespace: flux-system
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: flux-releases
+  namespace: host-upgrade
+rules:
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch, create, patch, delete]
+  # Read to tell how a Job went.
+  - apiGroups: ['']
+    resources: [pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: flux-releases
+  namespace: host-upgrade
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: flux-releases
+subjects:
+  - kind: ServiceAccount
+    name: host-upgrade
+    namespace: flux-system
+---
+# The Clean VPS drill holds these rules to a real API server (tools/vps-bootstrap/drill/k3s_upgrade.py).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: host-upgrade
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+      - apiGroups: [batch]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [jobs]
+  variables:
+    - name: spec
+      expression: "request.kind.kind == 'Job' ? dyn(object).spec.template.spec : dyn(object).spec"
+  validations:
+    - expression: >-
+        variables.spec.containers.size() == 1
+        && !has(variables.spec.initContainers)
+        && !has(variables.spec.ephemeralContainers)
+      message: 'HOST_UPGRADE_CONTAINERS: the upgrade is one container.'
+    - expression: >-
+        variables.spec.containers.all(container, container.image.matches(
+        '^docker[.]io/rancher/k3s-upgrade:v[0-9]+[.][0-9]+[.][0-9]+-k3s[0-9]+@sha256:[0-9a-f]{64}$'))
+      message: "HOST_UPGRADE_IMAGE: only K3s's own upgrade image, by digest, runs here."
+    - expression: >-
+        variables.spec.containers.all(container, !has(container.command) && !has(container.env)
+        && !has(container.envFrom) && !has(container.lifecycle) && has(container.args) && container.args == ['upgrade'])
+      message: "HOST_UPGRADE_COMMAND: the image runs its own `upgrade` and nothing else."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: host-upgrade
+spec:
+  policyName: host-upgrade
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: host-upgrade

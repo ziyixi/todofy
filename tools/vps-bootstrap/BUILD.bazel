@@ -14,19 +14,6 @@ py_library(
 )
 
 py_library(
-    name = "bundle_agent",
-    srcs = ["bundle_agent.py"],
-    imports = ["."],
-    deps = [
-        ":binaries",
-        ":cluster",
-        ":config",
-        ":node_address",
-        ":observer_policy",
-    ],
-)
-
-py_library(
     name = "cluster",
     srcs = ["cluster.py"],
     imports = ["."],
@@ -42,64 +29,6 @@ py_library(
     name = "config",
     srcs = ["config.py"],
     imports = ["."],
-)
-
-py_library(
-    name = "connector_health",
-    srcs = ["connector_health.py"],
-    imports = ["."],
-)
-
-py_library(
-    name = "converge",
-    srcs = ["converge.py"],
-    imports = ["."],
-    deps = [
-        ":binaries",
-        ":cluster",
-        ":config",
-        ":connector_health",
-        ":converge_agent",
-        ":converge_confirm",
-        ":converge_inputs",
-        ":host",
-        ":node_address",
-        ":observer_policy",
-        ":recover",
-        ":runner",
-    ],
-)
-
-py_library(
-    name = "converge_agent",
-    srcs = ["converge_agent.py"],
-    imports = ["."],
-    deps = [
-        ":binaries",
-        ":cluster",
-        ":config",
-        ":host",
-        ":runner",
-    ],
-)
-
-py_library(
-    name = "converge_confirm",
-    srcs = ["converge_confirm.py"],
-    imports = ["."],
-    deps = [":config"],
-)
-
-py_library(
-    name = "converge_inputs",
-    srcs = ["converge_inputs.py"],
-    imports = ["."],
-    deps = [
-        ":cluster",
-        ":config",
-        ":converge_agent",
-        ":host",
-    ],
 )
 
 py_library(
@@ -128,7 +57,6 @@ py_library(
     srcs = ["install.py"],
     imports = ["."],
     deps = [
-        ":binaries",
         ":cluster",
         ":config",
         ":firewall",
@@ -136,6 +64,16 @@ py_library(
         ":node_address",
         ":observer_policy",
         ":reader",
+    ],
+)
+
+py_library(
+    name = "k3s_files",
+    srcs = ["k3s_files.py"],
+    imports = ["."],
+    deps = [
+        ":firewall",
+        ":node_address",
     ],
 )
 
@@ -165,14 +103,16 @@ py_library(
 py_library(
     name = "prepare",
     srcs = ["prepare.py"],
+    data = [
+        "//platform:flux_manifests",
+        "//platform:manifests",
+    ],
     imports = ["."],
     deps = [
-        ":bundle_agent",
         ":config",
-        ":firewall",
-        ":node_address",
-        "//tools/vps-release:release_identity",
-        "//tools/vps-release:render",
+        ":k3s_files",
+        "//tools/cloud-config:cloud_profile",
+        "//tools/flux-release:manifests",
         "@python_deps//pyyaml",
     ],
 )
@@ -185,67 +125,6 @@ py_library(
         ":config",
         ":host",
         ":runner",
-    ],
-)
-
-py_library(
-    name = "recover",
-    srcs = ["recover.py"],
-    imports = ["."],
-    deps = [
-        ":binaries",
-        ":cluster",
-        ":config",
-        ":connector_health",
-        ":host",
-        ":node_address",
-        ":observer_policy",
-        ":runner",
-    ],
-)
-
-py_library(
-    name = "repair",
-    srcs = ["repair.py"],
-    imports = ["."],
-    deps = [
-        ":cluster",
-        ":config",
-        ":host",
-        ":reader",
-        ":repair_checks",
-        ":repair_kube",
-    ],
-)
-
-py_library(
-    name = "repair_checks",
-    srcs = ["repair_checks.py"],
-    imports = ["."],
-    deps = [
-        ":config",
-        ":host",
-    ],
-)
-
-py_library(
-    name = "repair_gate",
-    srcs = ["repair_gate.py"],
-    imports = ["."],
-    deps = [
-        "//newsletter/src/newsletter:drain",
-        "//newsletter/src/newsletter:ownership",
-    ],
-)
-
-py_library(
-    name = "repair_kube",
-    srcs = ["repair_kube.py"],
-    imports = ["."],
-    deps = [
-        ":cluster",
-        ":config",
-        ":repair_checks",
     ],
 )
 
@@ -272,18 +151,12 @@ filegroup(
 test_suite(
     name = "check",
     tests = [
-        "//tools/vps-bootstrap/connector-upgrade:check",
-        "//tools/vps-bootstrap/host-agent:check",
-        "//tools/vps-bootstrap/host-bundle:check",
         "//tools/vps-bootstrap/drill:check",
         "//tools/vps-bootstrap/tests:check",
     ],
 )
 
 source_audit_files(deps = [
-    "//tools/vps-bootstrap/connector-upgrade:source_audit_files",
-    "//tools/vps-bootstrap/host-agent:source_audit_files",
-    "//tools/vps-bootstrap/host-bundle:source_audit_files",
     "//tools/vps-bootstrap/drill:source_audit_files",
     "//tools/vps-bootstrap/tests:source_audit_files",
 ])

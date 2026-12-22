@@ -4,7 +4,7 @@ load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_python//python:packaging.bzl", "py_package")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
-load("//tools/bazel/images:images.bzl", "platform_image_identity", "platform_image_resources", "python_runtime_tree")
+load("//tools/bazel/images:images.bzl", "platform_image_identity", "python_runtime_tree")
 load("//tools/bazel/python:bootstrap_bundle.bzl", "bootstrap_bundle")
 load("//tools/bazel/python:container_test.bzl", "container_image_test")
 
@@ -26,6 +26,7 @@ filegroup(
         "//.github/actions:build-platform/action.yml",
         "//.github/actions:publish-image/action.yml",
         "//tools/container-release:release_inputs",
+        "//tools/flux-release:platform_deployment_inputs",
         # CI's Observer workload access job applies this role on a platform release, so a change to it alone selects
         # one (otherwise an RBAC-only change would never reach the cluster).
         "k3s/observer-discovery/kustomization.yaml",
@@ -41,6 +42,7 @@ filegroup(
 filegroup(
     name = "manifests",
     srcs = glob([
+        "k3s/**/*.json",
         "k3s/**/*.properties",
         "k3s/**/*.yaml",
         "versions.json",
@@ -50,8 +52,9 @@ filegroup(
         "//platform/tests/admission_policy:__pkg__",
         "//platform/tests/bootstrap:__pkg__",
         "//platform/tests/deployment:__pkg__",
+        "//platform/tests/flux:__pkg__",
         "//platform/tests/observer:__pkg__",
-        "//tools/vps-bootstrap/drill/tests:__pkg__",
+        "//tools/vps-bootstrap:__subpackages__",
     ],
 )
 
@@ -62,6 +65,7 @@ filegroup(
     visibility = [
         "//platform/tests/flux:__pkg__",
         "//tools/flux-release/tests:__pkg__",
+        "//tools/vps-bootstrap:__pkg__",
     ],
 )
 
@@ -69,12 +73,17 @@ filegroup(
 [
     filegroup(
         name = unit.replace("-", "_") + "_manifests",
-        srcs = glob(["k3s/%s/*" % unit]),
-        visibility = ["//tools/flux-release:__subpackages__"],
+        srcs = glob(["k3s/%s/**" % unit]),
+        visibility = [
+            "//platform/tests/flux:__pkg__",
+            "//tools/flux-release:__subpackages__",
+        ],
     )
     for unit in [
         "codex-gateway",
         "kv-store",
+        "newsletter",
+        "platform",
     ]
 ]
 
@@ -145,21 +154,6 @@ pkg_files(
     tags = ["manual"],
 )
 
-platform_image_resources(
-    name = "image_resources",
-    kubectl = "//tools/bazel/images:kubectl",
-    manifests = glob(["k3s/newsletter/*.yaml"]),
-    tags = ["manual"],
-)
-
-pkg_files(
-    name = "image_resource_file",
-    srcs = [":image_resources"],
-    prefix = "opt/personal-cloud/app/personal_cloud",
-    renames = {":image_resources": "resources.json"},
-    tags = ["manual"],
-)
-
 # The pinned host component versions, which the observer compares the host's k3s and connector with.
 pkg_files(
     name = "image_versions_file",
@@ -168,21 +162,11 @@ pkg_files(
     tags = ["manual"],
 )
 
-# The runtime's declared desired state, which the release daemon converges toward (src/personal_cloud/deployment/intent.py).
-pkg_files(
-    name = "image_intent_file",
-    srcs = ["intent.toml"],
-    prefix = "opt/personal-cloud/app/personal_cloud",
-    tags = ["manual"],
-)
-
 pkg_tar(
     name = "image_source_layer",
     srcs = [
-        ":image_intent_file",
         ":image_jobkit_files",
         ":image_proto_files",
-        ":image_resource_file",
         ":image_source_files",
         ":image_versions_file",
     ],
@@ -309,11 +293,9 @@ filegroup(
     srcs = [
         "apparmor/LICENSE",
         "apparmor/personal-cloud-systemd-observer-v1",
-        "intent.toml",
         "pyproject.toml",
         "versions.json",
         ":flux_manifests",
-        ":image_resources",
         ":manifests",
     ],
 )
@@ -360,23 +342,19 @@ filegroup(
 filegroup(
     name = "bootstrap_sources",
     srcs = [
+        ":flux_manifests",
         ":static_deployment_inputs",
         "//config:cloud.toml",
         "//newsletter/src/newsletter:bootstrap_settings",
         "//tools/cloud-config:python_sources",
+        "//tools/flux-release:bundle_sources",
         "//tools/vps-bootstrap:python_sources",
-        "//tools/vps-release:python_sources",
     ],
 )
 
 bootstrap_bundle(
     name = "bootstrap_bundle",
     srcs = ":bootstrap_sources",
-    connector_upgrade = "//tools/vps-bootstrap/connector-upgrade",
-    host_agent = "//tools/vps-bootstrap/host-agent",
-    host_agent_units = "//tools/vps-bootstrap/host-agent:units",
-    # The committed production policy (contracts/host-converge-v1); the drill swaps in its own after the build.
-    trust_policy = "//contracts:host-converge-v1/trust-policy-production.json",
 )
 
 filegroup(

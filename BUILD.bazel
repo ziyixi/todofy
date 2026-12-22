@@ -144,6 +144,7 @@ AUDIT_ROOTS = [
     "//packages/go-jobkit",
     "//packages/go-service",
     "//packages/model-router-client",
+    "//packages/notify-kit",
     "//packages/ops-kit",
     "//packages/owner-client",
     "//packages/planning-ui",

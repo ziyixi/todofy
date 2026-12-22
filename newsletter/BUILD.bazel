@@ -16,6 +16,7 @@ filegroup(
         "//.github/actions:build-newsletter/action.yml",
         "//.github/actions:publish-image/action.yml",
         "//tools/container-release:release_inputs",
+        "//tools/flux-release:newsletter_deployment_inputs",
     ],
     tags = [
         "artifact://newsletter:newsletter",

@@ -51,7 +51,7 @@ ruff_test(
         "//platform:python_lint_inputs",
         "//tools/platform-build:python_lint_inputs",
         "//tools/vps-bootstrap:python_sources",
-        "//tools/vps-release:python_sources",
+        "//tools/flux-release:python_sources",
     ],
     paths = [
         "platform/apparmor",
@@ -62,7 +62,7 @@ ruff_test(
         "platform/src",
         "platform/tests",
         "tools/platform-build",
-        "tools/vps-release",
+        "tools/flux-release",
         "tools/vps-bootstrap",
     ],
 )
@@ -76,7 +76,7 @@ ruff_test(
         "//platform:python_lint_inputs",
         "//tools/platform-build:python_lint_inputs",
         "//tools/vps-bootstrap:python_sources",
-        "//tools/vps-release:python_sources",
+        "//tools/flux-release:python_sources",
     ],
     paths = [
         "platform/apparmor",
@@ -87,7 +87,7 @@ ruff_test(
         "platform/src",
         "platform/tests",
         "tools/platform-build",
-        "tools/vps-release",
+        "tools/flux-release",
         "tools/vps-bootstrap",
     ],
 )

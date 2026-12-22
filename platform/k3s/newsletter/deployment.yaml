@@ -52,8 +52,6 @@ spec:
               value: /var/lib/newsletter
             - name: NEWSLETTER_CONTENT_CONFIG_DIR
               value: /var/lib/newsletter-config
-            - name: NEWSLETTER_BOOTSTRAP_DRAIN_KEY
-              value: bootstrap-pending
             - name: NEWSLETTER_RELEASE_REQUEST_ID
               value: pending
             - name: NEWSLETTER_CONSOLE_PORT

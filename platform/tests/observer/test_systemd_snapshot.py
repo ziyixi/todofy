@@ -51,17 +51,17 @@ class SnapshotTests(unittest.TestCase):
 
     def test_absent_optional_transport_remains_unknown(self):
         value = self.value()
-        del value["daemons"]["cloudflared_platform"]
+        value["configured_daemons"] = {name: value["daemons"][name] for name in ("k3s", "ssh")}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "snapshot.json"
             path.write_text(json.dumps(value))
             with patch.object(snapshot, "SNAPSHOT_PATH", path):
                 result = snapshot.read()
             self.assertEqual(result["k3s"], {"state": "active"})
-            self.assertEqual(result["cloudflared_platform"], {"state": "unknown"})
+            self.assertEqual(result["cloudflared"], {"state": "unknown"})
 
-    def test_fresh_host_observes_only_three_declared_daemons(self):
-        aliases = ["k3s", "ssh", "cloudflared_platform"]
+    def test_fresh_host_observes_only_its_declared_daemons(self):
+        aliases = ["k3s", "ssh"]
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.dict("os.environ", {"FLEET_EXPECTED_DAEMONS": json.dumps(aliases)}),
@@ -79,7 +79,7 @@ class SnapshotTests(unittest.TestCase):
             self.assertEqual(wire["daemons"]["cloudflared"], {"state": "unknown"})
 
     def test_legacy_snapshot_remains_readable_after_fresh_configuration(self):
-        aliases = ["k3s", "ssh", "cloudflared_platform"]
+        aliases = ["k3s", "ssh"]
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.dict("os.environ", {"FLEET_EXPECTED_DAEMONS": json.dumps(aliases)}),

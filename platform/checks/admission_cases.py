@@ -22,12 +22,9 @@ OTHER_SECCOMP = "personal-cloud-unlisted-v1.json"
 SYSTEM_BUS = "/run/dbus/system_bus_socket"
 LIBEXEC = "/usr/local/libexec/personal-cloud"
 K3S_DATA = "/var/lib/rancher/k3s"
-# The host connector's upgrade bridge (contracts/connector-upgrade-v1): the release daemon's request directory and
-# root's status directory.
+# The retired release daemon's directories on the host (RETIRING below): its requests to root and root's answers.
 CONNECTOR_REQUEST = "/var/lib/personal-cloud/connector-upgrade/request"
 CONNECTOR_STATUS = "/var/lib/personal-cloud/connector-upgrade/status"
-# Root's host agent (contracts/host-converge-v1): the release daemon mounts the directory whole, never a child, so a
-# directory kubelet creates is the one the host's converge would.
 HOST_CONVERGE = "/var/lib/personal-cloud/host-converge"
 # The cases a drill on a real node must see refused, besides the whole set (README of the drill).
 DRILL = (
@@ -46,7 +43,8 @@ DRILL = (
 )
 # Allowances the policy keeps that this commit's workloads no longer use but the main commit they replace still does
 # (README "The baseline"): a change that drops a use leaves its allowance here and in the policy, and a later change,
-# once main no longer uses it, removes it from both. By allowlist; empty today.
+# once main no longer uses it, removes it from both. By allowlist; today the host paths of the release daemon and of the
+# tunnel connector the host once ran.
 RETIRING: dict[str, frozenset[Any]] = {
     "service_accounts": frozenset(),
     "claims": frozenset(),
@@ -54,8 +52,20 @@ RETIRING: dict[str, frozenset[Any]] = {
     "apparmor_profiles": frozenset(),
     "seccomp_profiles": frozenset(),
     # (path, type), and (path, type) listed writable.
-    "host_paths": frozenset(),
-    "writable_host_paths": frozenset(),
+    "host_paths": frozenset(
+        {
+            ("/var/lib/personal-cloud/connector-upgrade/request", "DirectoryOrCreate"),
+            ("/var/lib/personal-cloud/connector-upgrade/status", "DirectoryOrCreate"),
+            ("/var/lib/personal-cloud/host-converge", "DirectoryOrCreate"),
+            (LIBEXEC, "Directory"),
+        }
+    ),
+    "writable_host_paths": frozenset(
+        {
+            ("/var/lib/personal-cloud/connector-upgrade/request", "DirectoryOrCreate"),
+            ("/var/lib/personal-cloud/host-converge", "DirectoryOrCreate"),
+        }
+    ),
 }
 
 Json = dict[str, Any]

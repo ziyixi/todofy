@@ -81,14 +81,19 @@ test('creates one task with its subtasks in the Inbox, and a replay answers the 
   expect(await create('watch', { ...request, title: 'Other input' })).toEqual({ error: 'invalid_input' });
   // The same request_id from another source is other input too.
   expect(await create('private-app', request)).toEqual({ error: 'invalid_input' });
-  // Private-app source is also admitted under its own namespace and receipt scope.
-  const privateCreated = await create('private-app', {
-    request_id: randomUUID(),
-    title: 'Synthetic private-app reminder',
-    description: 'Bounded reminder body',
-    subtasks: [{ title: 'Check diff' }],
+  // Any app that binds TaskInbox under its own name is a source, with its own receipts and count: Tasks lists none.
+  for (const source of ['private-app', 'example-app']) {
+    const other = await create(source, {
+      request_id: randomUUID(),
+      title: `Synthetic ${source} reminder`,
+      description: 'Bounded reminder body',
+      subtasks: [{ title: 'Check diff' }],
+    });
+    expect(other, source).toMatchObject({ replayed: false, subtask_ids: [expect.any(String)] });
+  }
+  expect(await harness.db.prepare("SELECT requests FROM task_inbox_days WHERE source='example-app'").first()).toEqual({
+    requests: 1,
   });
-  expect(privateCreated).toMatchObject({ replayed: false, subtask_ids: [expect.any(String)] });
 });
 
 test("stores each subtask's text exactly as given, in order", async () => {
@@ -108,12 +113,11 @@ test("stores each subtask's text exactly as given, in order", async () => {
   );
 });
 
-test('refuses a source no binding names and input the wire rules or Tasks reject, writing nothing', async () => {
+test('refuses a binding that names no app and input the wire rules or Tasks reject, writing nothing', async () => {
   const before = await harness.db.prepare('SELECT count(*) AS n FROM tasks').first();
   const valid = { request_id: randomUUID(), title: 'Synthetic' };
-  // 'home' named Home's retired digest; nothing binds it now.
-  for (const source of ['unknown', 'home'])
-    expect(await create(source, valid), source).toEqual({ error: 'invalid_input' });
+  for (const caller of ['malformed', 'unnamed'])
+    expect(await create(caller, valid), caller).toEqual({ error: 'invalid_input' });
   for (const body of [
     { ...valid, title: '   ' },
     { ...valid, title: 'x'.repeat(501) },

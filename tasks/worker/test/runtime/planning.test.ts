@@ -194,6 +194,37 @@ test('0013 numbers live siblings in the order they show, each change with a new 
   ]);
 });
 
+test("0014 keeps every inbox route and count, and takes any app's name but no other text", () => {
+  const directory = join(dirname(fileURLToPath(import.meta.url)), '../../../migrations/');
+  const files = readdirSync(directory)
+    .filter((name) => name.endsWith('.sql'))
+    .sort();
+  const db = new DatabaseSync(':memory:');
+  for (const file of files.filter((name) => name < '0014')) db.exec(readFileSync(`${directory}${file}`, 'utf8'));
+  db.exec(`INSERT INTO task_inbox_routes(source,project_id,updated_at) VALUES('home','p1',1),('review','p2',2),('private-app','p3',3);
+    INSERT INTO task_inbox_days(source,day,requests) VALUES('home','2030-01-01',2),('watch','2030-01-01',20),('watch','2030-01-02',1),('private-app','2030-01-02',7)`);
+  const rows = () => ({
+    routes: db.prepare('SELECT * FROM task_inbox_routes ORDER BY source').all(),
+    days: db.prepare('SELECT * FROM task_inbox_days ORDER BY source,day').all(),
+  });
+  const before = rows();
+  db.exec(readFileSync(`${directory}0014_task_inbox_any_app.sql`, 'utf8'));
+  expect(rows()).toEqual(before);
+  const count = db.prepare("INSERT INTO task_inbox_days(source,day,requests) VALUES(?,'2030-01-03',1)");
+  const route = db.prepare("INSERT INTO task_inbox_routes(source,project_id,updated_at) VALUES(?,'p4',4)");
+  for (const statement of [count, route]) {
+    statement.run('example-app');
+    for (const source of ['', 'Example', '1app', 'an app', 'app/x', 'x'.repeat(49)]) {
+      const write = () => {
+        statement.run(source);
+      };
+      expect(write, source).toThrow(/task_inbox_source/u);
+    }
+  }
+  const over = db.prepare("UPDATE task_inbox_days SET requests=21 WHERE source='example-app'");
+  expect(() => over.run()).toThrow(/task_inbox_daily_limit/u);
+});
+
 test('planning fields are written by mask under the etag, replay exactly and refuse a stale etag', async () => {
   const task = await make({ title: 'Synthetic planned outcome', deadline: '2099-01-10' });
   expect(task).toMatchObject({ stage: 'none', area: 'unassigned', board_stage: 'none', missing_lead: true });

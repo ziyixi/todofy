@@ -224,6 +224,7 @@ ts_source_library(
     srcs = [":store.ts"],
     deps = [
         ":limits",
+        "//packages/notify-kit:lib",
         "//packages/worker-kit:lib",
     ],
 )
@@ -431,6 +432,7 @@ ts_source_library(
         ":snapshot",
         ":store",
         "//packages/backup-kit:lib",
+        "//packages/notify-kit:lib",
     ],
 )
 
@@ -505,8 +507,8 @@ ts_source_library(
         ":limits",
         ":notify",
         ":store",
+        "//packages/notify-kit:lib",
         "//proto/tasks/inbox/v1:ts",
-        "//proto/ts:wire-json",
     ],
 )
 
@@ -542,6 +544,7 @@ ts_source_library(
         "//contracts:ops-v1/runtime",
         "//packages/backup-copy:lib",
         "//packages/backup-kit:lib",
+        "//packages/notify-kit:lib",
         "//packages/worker-kit:lib",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",

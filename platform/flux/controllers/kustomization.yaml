@@ -5,6 +5,7 @@ resources:
   # `flux install --export --components=source-controller,kustomize-controller`, unedited: every change is a patch below.
   - gotk-components.yaml
   - access.yaml
+  - host-upgrade.yaml
 images:
   - name: ghcr.io/fluxcd/source-controller
     newTag: v1.10.3

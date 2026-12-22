@@ -578,8 +578,8 @@ class DispatchTest(unittest.TestCase):
             ]
         ]
 
-    def roots_for(self, app, resume=False):
-        return plan.dispatch_check_roots(self.roots, plan.dispatch_releases(self.catalog, app), app, resume)
+    def roots_for(self, app):
+        return plan.dispatch_check_roots(self.roots, plan.dispatch_releases(self.catalog, app), app)
 
     def test_worker_dispatch_keeps_common_checks_and_only_that_application(self):
         self.assertEqual(set(self.roots_for("tasks")), {*self.common, "//tasks:check"})
@@ -597,19 +597,10 @@ class DispatchTest(unittest.TestCase):
         )
         self.assertEqual(self.roots_for("all"), self.roots)
 
-    def test_newsletter_and_platform_checks_follow_the_existing_image_pair(self):
-        for app in ("newsletter", "platform"):
+    def test_a_vps_dispatch_checks_only_its_own_application(self):
+        for app in ("newsletter", "platform", "codex-gateway"):
             with self.subTest(app=app):
-                self.assertEqual(
-                    set(self.roots_for(app)),
-                    {*self.common, "//newsletter:check", "//platform:check"},
-                )
-
-    def test_gateway_resume_checks_platform_source_without_a_container_scope(self):
-        roots = self.roots_for("codex-gateway", resume=True)
-        self.assertEqual(set(roots), {*self.common, "//codex-gateway:check", "//platform:check"})
-        self.assertIn('except attr("tags", "container",', plan.leaf_query(roots, True))
-        self.assertNotIn('"container"', plan.leaf_query(roots))
+                self.assertEqual(set(self.roots_for(app)), {*self.common, f"//{app}:check"})
 
     def test_unknown_application_and_missing_public_facade_fail(self):
         with self.assertRaisesRegex(ValueError, "no release target"):
@@ -617,9 +608,7 @@ class DispatchTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no public :check"):
             plan.dispatch_check_roots(self.common, plan.dispatch_releases(self.catalog, "tasks"), "tasks")
 
-    def test_resume_removes_images_before_the_single_td_call_but_keeps_the_catalog(
-        self,
-    ):
+    def test_a_dispatch_compares_its_own_checks_and_release_in_one_td_call_and_keeps_the_catalog(self):
         xml = '<query><rule name="//newsletter:source_test" class="py_test"/></query>'
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "plan.json"
@@ -633,7 +622,6 @@ class DispatchTest(unittest.TestCase):
                         "base",
                         "--app",
                         "newsletter",
-                        "--resume-vps-release",
                         "--release-input-query",
                         "--output",
                         str(output),
@@ -668,7 +656,7 @@ class DispatchTest(unittest.TestCase):
         self.assertNotIn("//tasks:check", queries[-1])
         affected.assert_called_once()
         candidates = affected.call_args.kwargs["candidates"]
-        self.assertEqual(candidates, {"//newsletter:source_test"})
+        self.assertEqual(candidates, {"//newsletter:source_test", "//newsletter:release"})
         self.assertEqual(result["groups"], {"python": ["//newsletter:source_test"]})
         self.assertEqual(len(result["release_catalog"]), len(self.catalog))
         self.assertEqual(result["releases"], [])
@@ -1707,7 +1695,6 @@ class VerifiedPlanTest(unittest.TestCase):
                     "--release-input-query",
                     "--app",
                     "platform",
-                    "--resume-vps-release",
                     "--verified-plan",
                     str(path),
                     "--verified-scope",

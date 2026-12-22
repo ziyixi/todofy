@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "todofy-personal-cloud"
 version = "0.1.0"
-description = "Bounded personal-cloud runtime observer and deployment daemon"
+description = "Bounded personal-cloud runtime observer, status API and operations channel"
 requires-python = ">=3.14"
 dependencies = [
   "ziyixi-proto",

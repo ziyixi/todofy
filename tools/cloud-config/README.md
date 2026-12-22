@@ -43,9 +43,9 @@ account/AUD/D1 placeholders; it writes no Worker or business source files. Norma
 strict and runs after bootstrap exports the real resource inventory, followed by the normal catalog
 renderer. No bootstrap catalog is used for deployment.
 
-The current VPS expects `k3s`, `ssh`, the existing SSH `cloudflared`, and `cloudflared_platform`. A fresh host
-normally declares `["k3s", "ssh", "cloudflared_platform"]`, so it does not report an absent legacy SSH tunnel.
-Only these four daemon aliases are accepted; k3s, SSH and the platform tunnel are required. The observer consumes
+The current VPS expects `k3s`, `ssh` and the existing SSH `cloudflared`. A fresh host normally declares
+`["k3s", "ssh"]`, so it does not report an absent SSH tunnel. Only these three daemon aliases are accepted; k3s and SSH
+are required. The observer consumes
 this list through its rendered configuration. `HOST_EPOCH` remains operator-managed; generation never resets
 observer sequence or provider state.
 

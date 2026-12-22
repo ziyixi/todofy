@@ -1,6 +1,8 @@
 # VPS runtime · VPS 运行层
 
-[Flux](flux/README.md) releases the Codex gateway and the KV store; the Newsletter engine and this runtime still go through our own daemon. GitHub Actions calls the daemon's typed HTTPS release API through Access and an independent bearer. The official Kubernetes SDK applies only the configured namespace resources; the durable SQLite ledger and physical observations own release progress.
+[Flux](flux/README.md) releases every service here, and K3s itself, from what Deploy published. This runtime reports what
+the cluster runs (`platform.runtime.v1`) and carries the owner's signed operations (`platform.ops.v1`); it changes no
+Kubernetes object.
 
 Build and check from the repository root:
 
@@ -13,69 +15,55 @@ bazel test //platform:check
 
 ```mermaid
 flowchart LR
-  GitHub[GitHub Actions] --> Access[Cloudflare Access / Tunnel]
-  Access --> API[FastAPI deployment daemon]
-  API --> Ledger[Persistent SQLite release ledger]
-  API --> K3s[k3s / containerd]
-  K3s --> Observer[Observer image / CronJob]
+  Deploy[GitHub Actions: Deploy] -->|attested artifact| Registry[GitHub packages]
+  Registry --> Flux[Flux in k3s]
+  Flux --> Services[Newsletter, Platform, Codex gateway, KV store]
+  Services --> Status[Status API]
+  Status -->|Access / Tunnel| Deploy
+  Services --> Observer[Observer CronJob]
   Observer --> Fleet[Cloudflare Fleet / Home]
 ```
 
-A paired runtime release closes Newsletter admission and suspends its trigger. Its durable drain must be frozen and
-free of active work before replacing the engine. Historical unknown outcomes remain unchanged and
-visible as degraded business health; they do not authorize a retry. The daemon upgrades itself first, then uses the new
-version's baked Kustomize resources. Checkpoints survive restart. Only physical Pod image IDs, observed
-Kubernetes generations and process-baked source SHA/request ID prove the running version. After those
-checks it resumes Newsletter and reports ready. A held or failed release continues by itself after the retry time in
-[intent.toml](intent.toml) ([Convergence](src/personal_cloud/deployment/README.md#convergence)), or at once through an
-explicit same-ID, current-etag resume; retrying CreateRelease alone never reopens admission or forces ambiguous
-deliveries.
+A release replaces a service's Pod. Newsletter finishes its running step first
+([stopping](../newsletter/docs/deployment-drain.md)), and historical unknown outcomes stay as they were. Only the
+running Pod's image digest and the commit and request its process was built and started with prove which release runs;
+Deploy waits for them before it records the release. Flux keeps trying a release that does not come up, and a revert on
+`main` goes back.
 
 | Directory | Responsibility |
 | --- | --- |
-| `src/personal_cloud/deployment/` | Typed API, durable release states, namespace operations, signed operations channel, the messenger to root's host agent ([Host converge](src/personal_cloud/deployment/README.md#host-converge)) |
+| `src/personal_cloud/deployment/` | The [signed operations channel](src/personal_cloud/deployment/README.md), its SQLite ledger and the read-only Kubernetes client |
 | `src/personal_cloud/status_daemon/` | Bounded actual runtime observations and adapters |
 | `src/personal_cloud/observer/` | Read-only observations and signed receipts from the observer image |
-| `src/personal_cloud/backup/` | The daily `platform-backup` CronJob: SQLite snapshots of Newsletter and the release ledger into Storage ([VPS backup](../storage/docs/vps-backup.md)), their offline restore, and `personal-cloud restore`, which the installer runs on a new disk |
-| `k3s/` | Standard Kustomize runtime, volumes, least-privilege bootstrap resources and the namespace's [workload admission policy](k3s/admission/README.md) |
-| `flux/` | [Flux](flux/README.md): its two controllers with the grants they hold, and the services it releases |
+| `src/personal_cloud/backup/` | The daily `platform-backup` CronJob: SQLite snapshots of Newsletter and the platform's ledger into Storage ([VPS backup](../storage/docs/vps-backup.md)), their offline restore, and `personal-cloud restore`, which the installer runs on a new disk |
+| `k3s/` | One Kustomize directory per service, the K3s upgrade ([k3s/platform/host-upgrade](k3s/platform/host-upgrade/k3s.yaml)), volumes, least-privilege bootstrap resources and the namespace's [workload admission policy](k3s/admission/README.md) |
+| `flux/` | [Flux](flux/README.md): its two controllers with the grants they hold, and what it releases |
 | `checks/` | The workload admission policy's Python mirror, its crafted cases and the check of the policy against the base commit's workloads (CI's Changes job) |
-| `systemd/` | Host boundary contract; unit templates are in `tools/vps-bootstrap/prepare.py` |
+| `systemd/` | Host boundary; the units an install writes are in `tools/vps-bootstrap/k3s_files.py` and `node_address.py` |
 | `versions.json` | Pinned k3s and manifest compiler versions/checksums |
-| `../tools/vps-release/` | Actions HTTP client; no host commands or runtime source imports |
-| `../tools/flux-release/` | What Deploy runs around a Flux release: fill in the commit, wait for the running Pod |
+| `../tools/flux-release/` | What Deploy runs around a Flux release: fill in the commit, wait for the running Pod, and the reconcile's comparison |
 | `../tools/vps-bootstrap/` | One-time privileged installer and public bundle preparation |
 
-Newsletter, the daemon, the Codex gateway and the [KV store](../kv-store/README.md) have separate images. They carry
-the release's source SHA and are promoted from the exact tested image tar; deployment uses registry digests. The daemon Deployment and observer
-CronJob use the same platform image. No application executable or Python dependencies are installed on
-the host. If k3s stops, Fleet marks observations stale or missing rather than guessing unit states.
+Newsletter, this runtime, the Codex gateway and the [KV store](../kv-store/README.md) have separate images and separate
+releases, each with a directory of its own under `k3s/`. The images carry their source SHA and are promoted from the exact
+tested image tar; releases name registry digests. The runtime, the observer, the backup job and the cluster's
+Tunnel connector are the platform's release. No application executable or Python dependency is installed on the host. If
+k3s stops, Fleet marks observations stale or missing rather than guessing unit states.
 
-The daemon is also the release side of root's host agent ([host-converge-v1](../contracts/host-converge-v1/README.md)):
-it stores the intent GitHub signed and, on an armed host with its releases settled, hands it with its bundle to root
-through a directory it owns, holding releases until root answers; `GetNodeStatus?view=host` reports the result. It
-mounts the host's host-converge directory whole, so the pod starts whether or not a converge laid it out.
-
-The Codex gateway and the KV store each have a directory of their own ([k3s/codex-gateway](k3s/codex-gateway/kustomization.yaml),
-[k3s/kv-store](k3s/kv-store/kustomization.yaml)), which Deploy pushes as an artifact and Flux applies
-([flux-release](../tools/flux-release/README.md)). The daemon only reports them.
-
-A gateway release does not change Newsletter admission or its daily trigger, and the gateway is the only Pod that mounts
+A gateway release does not touch Newsletter, and the gateway is the only Pod that mounts
 the existing Codex login volume.
-The data-plane K3s Tunnel (`platform/k3s/newsletter/services-tunnel.yaml`) routes its exact inference prefix through a
-separate path-scoped Access application. Gateway process health is separate from login, quota and actual inference results.
+The cluster's Tunnel (`k3s/platform/services-tunnel.yaml`) routes its exact inference prefix through a separate
+path-scoped Access application. Gateway process health is separate from login, quota and actual inference results.
 The KV store has its own volume (`kv-store-data`), path-scoped Access application and backup CronJobs.
 
-The owner separately authorizes the prepared one-time bootstrap. Initial engine admission stays frozen until the
-first verified API release. See [rebuild](../docs/rebuild.md) for configuration, secrets and recovery limits.
+The owner separately authorizes the one-time bootstrap. See [rebuild](../docs/rebuild.md) for configuration, secrets and
+recovery limits.
 Synthetic tests do not prove Codex login, external providers or a live new server.
 The legacy editorial config-sync process downloads validated content bundles; it does not reconcile
-infrastructure or choose executable releases. System installation and disaster recovery remain privileged.
+infrastructure or choose executable releases.
 
 The owner-authorized native Actions connection manages cluster-scoped Kubernetes resources and new application
-resources. Its short-lived CI identity is separate from the namespace-scoped runtime daemon and business Pods.
-Newsletter releases retain their drain and physical verification contracts. The private
-runbook owns the initial trust handoff and connection checks.
+resources, Flux's own install among them. Its short-lived CI identity is separate from Flux's and the business Pods'.
+The private runbook owns the initial trust handoff and connection checks.
 
-Normal main publication applies the canonical observer discovery grants before the VPS rollout. Fleet's
-consumer publishes first; the observer then reports labelled workloads across namespaces using read-only lists.
+Deploy applies the canonical observer discovery grants before a platform release. Fleet's consumer publishes first; the observer then reports labelled workloads across namespaces using read-only lists.

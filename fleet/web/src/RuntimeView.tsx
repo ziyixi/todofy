@@ -49,7 +49,7 @@ export function RuntimeView({ runtime }: { runtime: NodeStatus | null | undefine
         运行时：
         <Mark state={runtime.state} /> · 核验时间：{time(runtime.observed_at)}
       </p>
-      <ReconcileView plan={runtime.reconcile_plan} />
+      {runtime.reconcile_plan && <ReconcileView plan={runtime.reconcile_plan} />}
       {runtime.current_release && (
         <article aria-label="当前发布操作">
           <h3>当前发布操作</h3>
@@ -96,7 +96,7 @@ export function RuntimeView({ runtime }: { runtime: NodeStatus | null | undefine
         );
       })}
       {!runtime.workloads.length && <p>暂无已配置的 workload</p>}
-      <p className="muted">就绪要求目标提交、实际镜像、最新发布回执一致，并且后台进程已恢复。</p>
+      <p className="muted">就绪要求实际运行的提交和镜像与最新发布一致，并且后台进程已恢复。</p>
     </>
   );
 }
