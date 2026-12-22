@@ -43,7 +43,7 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Rules of the links app:
 - **The API is `links.ui.v1`** (`proto/links/ui/v1`, AIP-style, through the shared transcoder and client of
   `proto/ts`). Change the IDL there first (`npm run lint && npm run api-lint` in `proto/`), never hand-write a route
   under `/_/api/`.
-- **Auth** is `packages/edge-auth` (`src/auth.ts`, SPEC §5.4): Access on everything under `/_/`, exact Origin, a nonempty custom CSRF header and JSON media type on every mutation. Do not reimplement or copy auth code.
+- **Auth** is the plugin `login` (`packages/edge-auth`, `src/auth.ts`, SPEC §5.4): Access on everything under `/_/`, exact Origin, a nonempty custom CSRF header and JSON media type on every mutation. Do not reimplement or copy auth code.
 - **Style and checks.** English comments, small cohesive modules. Run `bazel test //links:check` and
   `bazel build //links`; package build/test/type/lint commands use those declared targets. Interactive dev keeps local
   bindings. Explicitly authorized recovery is described separately in the backup runbook.

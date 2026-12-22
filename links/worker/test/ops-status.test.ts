@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { validate } from '../../../contracts/ops-v1/validate.mjs';
-import { allowedOrigins, authenticate, checkCsrf } from '../src/auth.ts';
+import { login } from '../src/auth.ts';
 import { planBackup } from '../src/backup.ts';
 import { backupFacts, MANIFEST, runBackup, STATE } from '../src/backup-runner.ts';
 import type { Env } from '../src/env.ts';
@@ -84,7 +84,7 @@ test('before the first backup, without the bucket, and without the database', ()
 
 test('auth: missing Access config answers 503 ACCESS_NOT_CONFIGURED and non-bypass CSRF enforces the public origin', async () => {
   const unconfiguredEnv: Env = { ...unusedBindings(), PUBLIC_HOST: host };
-  expect(await authenticate(new Request('https://s.example.org/_/api/v1/links'), unconfiguredEnv)).toEqual({
+  expect(await login.authenticate(new Request('https://s.example.org/_/api/v1/links'), unconfiguredEnv)).toEqual({
     ok: false,
     failure: 'not_configured',
   });
@@ -92,25 +92,25 @@ test('auth: missing Access config answers 503 ACCESS_NOT_CONFIGURED and non-bypa
   expect(response.status).toBe(503);
   expect(await response.text()).toContain('ACCESS_NOT_CONFIGURED');
 
-  expect(allowedOrigins(unconfiguredEnv, new URL('http://127.0.0.1/_/api/v1/links'), false)).toEqual([
+  expect(login.allowedOrigins(unconfiguredEnv, new URL('http://127.0.0.1/_/api/v1/links'), false)).toEqual([
     'https://s.example.org',
   ]);
-  expect(allowedOrigins(unusedBindings(), new URL('https://s.example.org/_/api/v1/links'), false)).toEqual([]);
+  expect(login.allowedOrigins(unusedBindings(), new URL('https://s.example.org/_/api/v1/links'), false)).toEqual([]);
 
   const validCsrfRequest = new Request('https://s.example.org/_/api/v1/links', {
     method: 'POST',
     headers: { origin: 'https://s.example.org', 'x-csrf-token': '1', 'content-type': 'application/json' },
     body: '{}',
   });
-  expect(await checkCsrf(validCsrfRequest, unconfiguredEnv, false)).toBe('ok');
+  expect(await login.checkCsrf(validCsrfRequest, unconfiguredEnv, false)).toBe('ok');
 
   const loopbackOriginRequest = new Request('http://127.0.0.1/_/api/v1/links', {
     method: 'POST',
     headers: { origin: 'http://127.0.0.1', 'x-csrf-token': '1', 'content-type': 'application/json' },
     body: '{}',
   });
-  expect(await checkCsrf(loopbackOriginRequest, unconfiguredEnv, false)).toBe('failed');
-  expect(await checkCsrf(validCsrfRequest, unusedBindings(), false)).toBe('failed');
+  expect(await login.checkCsrf(loopbackOriginRequest, unconfiguredEnv, false)).toBe('failed');
+  expect(await login.checkCsrf(validCsrfRequest, unusedBindings(), false)).toBe('failed');
 
   const bypassEnv: Env = { ...unconfiguredEnv, DEV_AUTH_BYPASS: 'true', ACCESS_OWNER: 'owner@example.org' };
   const csrfGet = await handleRequest(new Request('http://127.0.0.1/_/api/csrf'), bypassEnv);

@@ -24,6 +24,19 @@ export const Ops = opsEntrypoint<Env>({
 });
 ```
 
+On the [service kit](../../docs/service-kit.md) this is the plugin `status`: `[plugins.status]` in app.toml and
+`"//packages/ops-kit"` in the build file's `plugins`. The release then does not build without the exported `Ops`, and one
+line in the app's fault tests asks for the status as Home does, while each thing it reads fails or is silent:
+
+```ts
+import { statusFaults } from '@ziyixi/service-test/status';
+
+statusFaults('example', ['DB', 'BACKUPS']); // the app, and the bindings its status reads
+```
+
+A status that reads several parts (its own work, the backup, the second copy) joins them with `joinParts(...)`; every
+plugin's part has the same shape, `{ counters, signals, lastBackupAt }`.
+
 ## What it holds
 
 - **Entrypoint** (`src/entrypoint.ts`, `@ziyixi/ops-kit/entrypoint`, apart because it imports `cloudflare:workers`):
@@ -55,12 +68,12 @@ export const Ops = opsEntrypoint<Env>({
 - **Status** (`src/status.ts`): ops-v1 `status()` and `setGuard()` for an app whose state lives in one SQLite object.
   `writeStatus(frame, read)` writes the store's modes, signals (in the contract's order, `bySeverity`, at most as many
   as it allows), counters and last backup, its health from the worst signal, and a down status with the frame's known
-  modes and `status_unavailable` when the read throws or breaks the contract; `statusTime`, `statusSignal` and `uiUrl`
-  are its pieces. The guard is three meta rows (`GUARD_KEYS`): `setGuardRows(meta, input, now, shed, write)` reads the
-  input strictly, and `ShedRules` (the jobs a shed defers and how far ahead its until may lie, contracts/ops-v1
-  `OPS_LIMITS.guardMaxAheadSeconds`, passed in by the app) is shed support; without it (`null`) a shed is
-  `invalid_input` and the guard always reads normal. `activeShed`, `guardInForce`, `guardAnswer` and `normalGuard` read
-  it.
+  modes and `status_unavailable` when the read throws or breaks the contract; `joinParts`, `statusTime`,
+  `statusSignal` and `uiUrl` are its pieces. The guard is three meta rows (`GUARD_KEYS`): `setGuardRows(meta, input,
+  now, shed, write)` reads the input strictly, and `ShedRules` (the jobs a shed defers and how far ahead its until may
+  lie, contracts/ops-v1 `OPS_LIMITS.guardMaxAheadSeconds`, passed in by the app) is shed support; without it (`null`)
+  a shed is `invalid_input` and the guard always reads normal. `activeShed`, `guardInForce`, `guardAnswer` and
+  `normalGuard` read it.
 
 - **Credentials** (`src/credentials.ts`): OpsStatus.credentials, the fingerprints of the credentials an app holds
   that its app.toml marks for the offline copy (`VAULT_CREDENTIALS`, generated into the app's status source by
@@ -86,8 +99,8 @@ passes (Mail Hero's `ops_runs` with its D1 read, Storage's `ref`, Links' and Mod
 and take the wire, refusal, pause and retention pieces from here. Each app's `OPERATION_TABLE` rows are generated
 from its app.toml `run_op` operations (`tools/service-catalog/catalog.py`, region `operation-table`).
 
-Mailsort, Watch and Recall declare their `Ops` with `opsEntrypoint` and write status with `writeStatus`. Personal MCP,
-Tasks, Storage, Links and Model Router still write the class and answer runOp and getOpRun with
+Mailsort, Watch, Recall and Links declare their `Ops` with `opsEntrypoint` and write status with `writeStatus`. Personal
+MCP, Tasks, Storage and Model Router still write the class and answer runOp and getOpRun with
 `answerRunOp`/`answerGetOpRun` (Mail Hero's coordinator and Todofy's core answer over HTTP and keep their own).
 Mailsort, Watch and Personal MCP build their backup_now (and Personal MCP's backup_verify) with `jobOpHost`; Mailsort's
 and Watch's objects answer runs as outcomes. Watch's guard sheds (`scheduled_checks`, `daily_sweep`), Mailsort's has no

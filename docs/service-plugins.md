@@ -25,6 +25,13 @@ app.toml name different plugins, or while something the plugin needs is missing;
 A generated catalog reads who uses a plugin without a list of apps: `PLUGIN_APPS` in `@plugin_apps//:apps.bzl` maps each
 plugin to the apps in this repository whose app.toml names it.
 
+| Plugin | Package | What an app gets |
+| --- | --- | --- |
+| `login` | [`packages/edge-auth`](../packages/edge-auth/README.md) | The owner's login and the checks before a change |
+| `status` | [`packages/ops-kit`](../packages/ops-kit/README.md) | Its entrypoint `Ops`: health, counters and operations for Home |
+| `notifications` | [`packages/notify-kit`](../packages/notify-kit/README.md) | Reminders for the owner, each one task in Tasks |
+| `second_copy` | [`packages/backup-copy`](../packages/backup-copy/README.md) | A second copy of its backup in Dropbox |
+
 ## Write one
 
 The proto comes first: write the plugin's interface, let its users read it, then write the code. An existing package

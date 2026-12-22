@@ -166,16 +166,19 @@ async function readState(bucket: R2Bucket): Promise<BackupState | null> {
 }
 
 /**
- * The facts Ops reports; null without the binding. A bucket that does not answer is a failed backup: no step can run
- * either, and a state that cannot be read could never turn stale.
+ * A bucket that does not answer is a failed backup: no step can run either, and a state that cannot be read could never
+ * turn stale.
  */
+export const UNREADABLE_BACKUP: BackupFacts = { status: 'failed', last_backup_at: null, since: null };
+
+/** The facts Ops reports; null without the binding. */
 export async function backupFacts(env: Env): Promise<BackupFacts | null> {
   if (!env.BACKUPS) return null;
   let state: BackupState | null;
   try {
     state = await readState(env.BACKUPS);
   } catch {
-    return { status: 'failed', last_backup_at: null, since: null };
+    return UNREADABLE_BACKUP;
   }
   if (!state) return { status: 'never', last_backup_at: null, since: null };
   // A job that started after a failed one does not hide it: only its success clears it.

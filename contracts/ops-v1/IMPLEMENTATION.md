@@ -498,7 +498,7 @@ Its run's end is recorded in the step that stores it, with its counters also whe
 
 Sources: `links/worker/src/ops.ts`, `ops-status.ts` and `ops-catalog.ts`. `status()` checks one D1 row and the
 backup's `state.json`, then arms the backup object's alarm. D1 failure is `status_unavailable`; bucket failure is
-`backup_failed`. Counters are `database_ready` and known `backup_age_seconds`. Backup stale means three days without
+`backup_failed`; a read without an answer for 4 seconds is a failed one, so Home (which waits 10) hears it. Counters are `database_ready` and known `backup_age_seconds`. Backup stale means three days without
 completion. There is no guard capability; `maintenance` is false. `ui_url` names the `/_/` launcher. No link key,
 target or inventory count is returned. Golden and real-binding backup tests protect the adapter.
 
