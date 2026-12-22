@@ -331,6 +331,10 @@
   margin-top: 14px;
 }
 
+.requests-side > .pc-panel {
+  grid-column: auto;
+}
+
 .requests > .pc-panel:first-child {
   grid-area: history;
 }
@@ -344,10 +348,6 @@
   grid-area: side;
   align-content: start;
   gap: 14px;
-}
-
-.requests-side > .pc-panel {
-  grid-column: auto;
 }
 
 /* What narrows the list stays in sight while the list is read. */
