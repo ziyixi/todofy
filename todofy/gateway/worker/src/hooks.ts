@@ -4,7 +4,7 @@
  * newsletter's archive copies, relayed to the notes application's ArchiveDocument (NEWSLETTER_ARCHIVE).
  */
 import { within } from '@ziyixi/worker-kit/dependency';
-import { answer, type ReportKind } from './coordinator.ts';
+import { answer, REPORT_MS, type ReportKind } from './coordinator.ts';
 import { base64DecodeStrict, matchesAny, sha256Hex, utf8 } from './crypto.ts';
 import { csv, flag, variable, type NewsletterNotes } from './env.ts';
 import { errorResponse, jsonResponse, mediaType, nowSeconds, partition, type Context } from './http.ts';
@@ -30,6 +30,15 @@ const NEWSLETTER_ARCHIVE_MS = 60_000;
 let lockedHour: string | null = null;
 
 export async function handleHooks(ctx: Context): Promise<Response> {
+  const response = await route(ctx);
+  // An answer given on the headers alone (401, 404, 413, 415, 503) leaves the upload unread: discard it rather than let
+  // it arrive for nothing. A body handed to the core is locked by then.
+  const { body } = ctx.request;
+  if (body !== null && !body.locked) await body.cancel();
+  return response;
+}
+
+async function route(ctx: Context): Promise<Response> {
   const { method } = ctx.request;
   const path = ctx.url.pathname;
   if (method === 'POST' && path === '/hooks/mail') return mail(ctx);
@@ -106,7 +115,7 @@ async function basicOk(header: string, digests: readonly string[]): Promise<bool
  * 401 until 20, then 429 without further writes.
  */
 async function report(ctx: Context, kind: ReportKind): Promise<Response> {
-  return basicGate(ctx, () => answer(ctx, (core) => core.newsletter(kind, ctx.url.search.slice(1))));
+  return basicGate(ctx, () => answer(ctx, (core) => core.newsletter(kind, ctx.url.search.slice(1)), REPORT_MS));
 }
 
 /** The newsletter's Basic credential (REPORT_BASIC_AUTH_SHA256), its failures counted as for the reports. */

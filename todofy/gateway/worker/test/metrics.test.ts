@@ -26,7 +26,7 @@ describe('route labels', () => {
     ['owner', '/api/v1/legacyTexts/legacy%3Aabc', '/api/v1/legacyTexts/{id}'],
     ['owner', '/api/v1/latestReports:recompute', '/api/v1/latestReports:recompute'],
     ['owner', '/api/v1/metricDays', '/api/v1/metricDays'],
-    // The owner API before todofy.ui.v1 and the static CSRF token, removed on 2026-12-11.
+    // The owner API before todofy.ui.v1, removed on 2026-12-11.
     ['owner', '/api/v1/events', '/api/other'],
     ['owner', '/api/csrf', '/api/other'],
     ['owner', '/api/v1/anything/else', '/api/other'],
@@ -70,7 +70,7 @@ describe('request data points', () => {
   });
 
   it('labels unknown hosts and methods without their names', async () => {
-    const { env, points } = withMetrics(fakes().env);
+    const { env, points } = withMetrics(fakes({ DEV_AUTH_BYPASS: undefined }).env);
     await send(env, 'http://elsewhere.example/whatever', { method: 'PROPFIND' });
     expect(points[0]?.blobs).toEqual(['unknown', 'OTHER', 'other', '4xx']);
   });

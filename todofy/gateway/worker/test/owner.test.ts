@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { DescMessage } from '@ziyixi/proto/protobuf';
 import { TodofyUiService } from '@ziyixi/proto/todofy/ui/v1/todofy_ui_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
-import { verifyCsrf } from '../src/csrf.ts';
 import { isPaged } from '../src/ui.ts';
 import {
   fakes,
@@ -16,9 +15,9 @@ import {
   type CoreReply,
   type StatusBody,
 } from './helpers.ts';
-import * as fixtures from './runtime/fixtures.ts';
+import * as fixtures from './fixtures.ts';
 
-const ORIGIN = 'http://todofy.localhost:8787';
+const ORIGIN = 'http://localhost:8787';
 const EVENT = '0b8f5a4e-3c1d-4c52-9f0e-2d7c8b6a5f41';
 const RECONCILE = `/api/v1/mailEvents/${EVENT}:reconcile`;
 const RECONCILE_BODY = JSON.stringify({
@@ -28,40 +27,20 @@ const RECONCILE_BODY = JSON.stringify({
 });
 const AT = '2026-09-28T08:00:00Z';
 
-function csrfHeaders(token: string, origin = ORIGIN): Record<string, string> {
-  return { origin, 'x-csrf-token': token };
-}
+const CSRF = { origin: ORIGIN, 'x-csrf-token': '1' };
 
-/** A reconcile with a valid CSRF pair (or the given headers). */
+/** A reconcile as the page sends it (or with other headers). */
 async function reconcile(
   env: Parameters<typeof owner>[0],
-  headers?: Record<string, string>,
+  headers: Record<string, string> = CSRF,
   body = RECONCILE_BODY,
 ): Promise<Response> {
   return owner(env, RECONCILE, {
     method: 'POST',
     body,
-    headers: { 'content-type': 'application/json', ...(headers ?? csrfHeaders('1')) },
+    headers: { 'content-type': 'application/json', ...headers },
   });
 }
-
-function expectPrivate(response: Response, cacheControl = 'no-store'): void {
-  for (const [name, value] of Object.entries(PRIVATE_HEADERS)) {
-    expect(response.headers.get(name), name).toBe(name === 'cache-control' ? cacheControl : value);
-  }
-}
-
-/** The owner host's headers, byte for byte (docs/gateway-contract.md §2.3). */
-const PRIVATE_HEADERS: Readonly<Record<string, string>> = {
-  'cache-control': 'no-store',
-  'x-content-type-options': 'nosniff',
-  'referrer-policy': 'no-referrer',
-  'x-frame-options': 'DENY',
-  'content-security-policy':
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-    "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; " +
-    "form-action 'self'; frame-ancestors 'none'",
-};
 
 const EVENT_DETAIL = {
   name: `mailEvents/${EVENT}`,
@@ -90,37 +69,15 @@ function request(call: CoreCall | undefined): unknown {
   return JSON.parse(String(call?.args[2]));
 }
 
-describe('private headers and assets', () => {
-  it('adds the private headers to assets, the SPA fallback and API answers', async () => {
-    const { env } = fakes({}, core);
-    for (const path of ['/', '/events/abc', '/assets/missing-chunk.js', '/favicon.svg', '/api/v1/serviceStatus']) {
+describe('the pages', () => {
+  it('come from the assets, with the private headers and the single-page fallback', async () => {
+    const { env, assets } = fakes();
+    for (const path of ['/', '/events/abc', '/favicon.svg']) {
       const response = await owner(env, path);
-      expect(response.status, path).toBe(200);
-      expectPrivate(response);
+      expect([response.status, response.headers.get('cache-control')], path).toEqual([200, 'no-store']);
+      expect(response.headers.get('content-security-policy'), path).toContain("default-src 'self'");
     }
-  });
-
-  it('lets the browser cache only a real hashed file under /assets/', async () => {
-    const { env } = fakes();
-    const hashed = await owner(env, '/assets/app-1a2b3c.js');
-    expect(hashed.headers.get('content-type')).toBe('text/javascript');
-    expectPrivate(hashed, 'private, max-age=31536000, immutable');
-
-    const fallback = await owner(env, '/assets/app-old.js');
-    expect(fallback.headers.get('content-type')).toBe('text/html');
-    expectPrivate(fallback);
-
-    const post = await owner(env, '/assets/app-1a2b3c.js', { method: 'POST', headers: csrfHeaders('1') });
-    expect(post.status).toBe(405);
-    expectPrivate(post);
-  });
-
-  it('keeps the private headers on gate errors', async () => {
-    const { env } = fakes({ DEV_AUTH_BYPASS: undefined });
-    const response = await owner(env, '/');
-    expect(response.status).toBe(503);
-    expect(await statusReason(response)).toBe('ACCESS_NOT_CONFIGURED');
-    expectPrivate(response);
+    expect(assets).toHaveLength(3);
   });
 });
 
@@ -128,7 +85,7 @@ describe('todofy.ui.v1 through the transcoder', () => {
   it('passes the verified owner, the rpc and the decoded request, and nothing else from the client', async () => {
     const { env, core: calls } = fakes({}, core);
     const response = await reconcile(env, {
-      ...csrfHeaders('1'),
+      ...CSRF,
       authorization: 'Bearer x',
       'cf-access-jwt-assertion': 'jwt',
       'x-todofy-owner': 'intruder@example.com',
@@ -222,7 +179,6 @@ describe('todofy.ui.v1 through the transcoder', () => {
       const body = await response.clone().json<StatusBody>();
       expect(body.error.status).toBe(code);
       expect(await statusReason(response)).toBe(answer.error === 'SOMETHING_NEW' ? 'INTERNAL' : answer.error);
-      expectPrivate(response);
       const event = body.error.details.find(
         (detail) => detail['@type'] === 'type.googleapis.com/todofy.ui.v1.MailEvent',
       );
@@ -256,7 +212,6 @@ describe('todofy.ui.v1 through the transcoder', () => {
     const response = await owner(env, `/api/v1/legacyTexts/${EVENT}`);
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('application/json; charset=utf-8');
-    expectPrivate(response);
     expect(await response.text()).toBe(text);
     expect(calls[0]?.args.slice(1)).toEqual(['GetLegacyText', JSON.stringify({ name: `legacyTexts/${EVENT}` }), null]);
   });
@@ -270,7 +225,6 @@ describe('todofy.ui.v1 through the transcoder', () => {
     );
     expect(down.status).toBe(503);
     expect(await statusReason(down)).toBe('UNAVAILABLE');
-    expectPrivate(down);
 
     const garbled = await owner(fakes({}, () => uiOk({ mail_events: 7 })).env, '/api/v1/mailEvents');
     expect(garbled.status).toBe(500);
@@ -279,21 +233,20 @@ describe('todofy.ui.v1 through the transcoder', () => {
 
   it('answers other API paths NOT_FOUND and a known path another method 405, without calling the core', async () => {
     const { env, core: calls } = fakes({}, core);
-    // The reminder and GTD lists retired on 2026-10-21 (proto/retired.json), the owner API before todofy.ui.v1 and
-    // the static CSRF token (both removed on 2026-12-11) are unknown paths too.
+    // The reminder and GTD lists retired on 2026-10-21 (proto/retired.json) and the owner API before todofy.ui.v1
+    // (removed on 2026-12-11) are unknown paths too.
     const retired = [
       '/api/v1/dailyReminders',
       '/api/v1/gtdDays',
       '/api/v1/gtdReviews',
       '/api/v1/overview',
-      '/api/csrf',
     ];
     for (const path of ['/api/summary', '/api/v1', '/api/v1/nope', '/api/v2/serviceStatus', '/api', ...retired]) {
       const response = await owner(env, path);
       expect(response.status, path).toBe(404);
       expect(await statusReason(response)).toBe('NOT_FOUND');
     }
-    const wrong = await owner(env, '/api/v1/serviceStatus', { method: 'DELETE', headers: csrfHeaders('1') });
+    const wrong = await owner(env, '/api/v1/serviceStatus', { method: 'DELETE', headers: { ...CSRF, 'content-type': 'application/json' } });
     expect(wrong.status).toBe(405);
     expect(wrong.headers.get('allow')).toBe('GET, HEAD, OPTIONS');
     expect(calls).toHaveLength(0);
@@ -301,13 +254,12 @@ describe('todofy.ui.v1 through the transcoder', () => {
 });
 
 describe('task links', () => {
-  it('redirects /task/<id> to the task in Tasks, with the private headers and without calling the core', async () => {
+  it('redirects /task/<id> to the task in Tasks, without calling the core', async () => {
     const { env, core: calls } = fakes({ TASKS_PUBLIC_URL: 'https://tasks.example.test/' });
     for (const id of ['6Jf8VQXxpwv56VQ7', 't0a1b2c3-d4_e5']) {
       const response = await owner(env, `/task/${id}`);
       expect(response.status, id).toBe(302);
       expect(response.headers.get('location')).toBe(`https://tasks.example.test/?task=${id}`);
-      expectPrivate(response);
     }
     expect(calls).toEqual([]);
   });
@@ -350,11 +302,10 @@ describe('GetIntegration', () => {
     );
     const response = await owner(env, '/api/v1/integration');
     expect(response.status).toBe(200);
-    expectPrivate(response);
     expect(await response.json()).toEqual({
       name: 'integration',
       build: 'test',
-      public_host: 'todofy.localhost',
+      public_host: 'localhost',
       hooks_hosts: ['todofy-hooks.localhost', 'daily.localhost'],
       webhook_path: '/hooks/mail',
       mail_source_id: 'mail-hero-personal',
@@ -374,51 +325,6 @@ describe('GetIntegration', () => {
   });
 });
 
-describe('same-origin JSON mutations', () => {
-  it('accepts any nonempty header, without a cookie or key, for the authenticated owner', async () => {
-    const { env, core: calls } = fakes({}, core);
-    for (const header of ['1', 'legacy.cached.header']) {
-      const response = await reconcile(env, csrfHeaders(header));
-      expect(response.status).toBe(200);
-      expect(response.headers.get('set-cookie')).toBeNull();
-    }
-    expect(calls.map((call) => call.args[0])).toEqual([OWNER, OWNER]);
-  });
-  it("accepts in production only the public host's https origin", async () => {
-    const { env } = fakes({ TODOFY_PUBLIC_HOST: 'Todofy.Example.com' });
-    const write = (origin: string) =>
-      new Request(`https://todofy.example.com${RECONCILE}`, {
-        method: 'POST',
-        body: RECONCILE_BODY,
-        headers: { ...csrfHeaders('1', origin), 'content-type': 'application/json' },
-      });
-    await expect(verifyCsrf(write('https://todofy.example.com'), env)).resolves.toBeUndefined();
-    for (const origin of ['http://todofy.example.com', 'https://todofy-hooks.example.com'])
-      await expect(verifyCsrf(write(origin), env), origin).rejects.toMatchObject({ reason: 'CSRF_FAILED' });
-  });
-  it('checks exact Origin, custom header and JSON media type before malformed JSON or core calls', async () => {
-    const { env, core: calls } = fakes({}, core);
-    const cases: Record<string, Record<string, string>> = {
-      missingOrigin: { 'x-csrf-token': '1' },
-      nullOrigin: csrfHeaders('1', 'null'),
-      foreignOrigin: csrfHeaders('1', 'https://foreign.example.test'),
-      uppercaseOrigin: csrfHeaders('1', 'HTTP://TODOFY.LOCALHOST:8787'),
-      missingHeader: { origin: ORIGIN },
-      emptyHeader: csrfHeaders(''),
-      tooLong: csrfHeaders('x'.repeat(1025)),
-      form: { ...csrfHeaders('1'), 'content-type': 'application/x-www-form-urlencoded' },
-      text: { ...csrfHeaders('1'), 'content-type': 'text/plain' },
-      missingType: { ...csrfHeaders('1'), 'content-type': '' },
-    };
-    for (const [name, headers] of Object.entries(cases)) {
-      const response = await reconcile(env, headers, 'not json');
-      expect(response.status, name).toBe(403);
-      expect(await statusReason(response), name).toBe('CSRF_FAILED');
-    }
-    expect(calls).toHaveLength(0);
-  });
-});
-
 describe('maintenance', () => {
   it('blocks writes after the CSRF check and keeps reads', async () => {
     const { env, core: calls } = fakes({ MAINTENANCE_MODE: 'true' }, core);
@@ -429,7 +335,6 @@ describe('maintenance', () => {
     expect(write.status).toBe(503);
     expect(await statusReason(write)).toBe('MAINTENANCE');
     expect(write.headers.get('retry-after')).toBe('300');
-    expectPrivate(write);
     expect(calls).toHaveLength(0);
 
     expect((await owner(env, '/api/v1/serviceStatus')).status).toBe(200);

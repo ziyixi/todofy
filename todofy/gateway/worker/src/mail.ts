@@ -6,19 +6,19 @@
  *
  * `props.access` grants `read` (the GET methods), `triage` (those and DismissMailItems, which keeps every summary) or
  * `read-write` (also MarkMailConverted and DeleteMailSummaries), the generic model of Tasks' TasksApi: it names no
- * caller. Any other binding, or a write the access does not cover, is PERMISSION_DENIED before the body is read. Writes answer MAINTENANCE while MAINTENANCE_MODE is on. Every other
- * request is one TodofyCore.mail call (runtime/mail.py) with the rpc's name and the decoded request in wire JSON.
- * TodofyCore writes each answer with the wire profile, so it goes out as it came (PreEncoded); a failed core call is
- * UNAVAILABLE. Todofy makes no task here: Tasks converts a mail itself and then marks it converted.
+ * caller. Any other binding, or a write the access does not cover, is PERMISSION_DENIED before the body is read. Writes
+ * answer MAINTENANCE while MAINTENANCE_MODE is on. Every other request is one TodofyCore.mail call (runtime/mail.ts)
+ * with the rpc's name and the decoded request in wire JSON. TodofyCore writes each answer with the wire profile, so it
+ * goes out as it came (PreEncoded); a core call that fails or does not answer in time is UNAVAILABLE. Todofy makes no task here: Tasks converts a mail itself and then marks it converted.
  */
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { HttpTranscoder, PreEncoded, type ServiceHandlers, type ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { MailService, type ErrorReason } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
 import { toWire } from '@ziyixi/proto/wire-json';
+import { newRequestId } from '@ziyixi/worker-kit';
 import { coordinator, type MailAnswer } from './coordinator.ts';
 import { flag, type Env } from './env.ts';
-import { newRequestId } from './http.ts';
 import { API_DOMAIN, MAINTENANCE_RETRY_AFTER_S } from './ui.ts';
 
 /** Requests are a few hundred bytes; 200 event IDs to delete are about 8 KiB. */
@@ -26,7 +26,7 @@ const MAX_BODY_BYTES = 32 * 1024;
 
 /**
  * An ErrorInfo reason TodofyCore answers: one of todofy.mail.v1.ErrorReason, or of the common reasons (CommonReason)
- * runtime/mail.py uses.
+ * runtime/mail.ts uses.
  */
 type Reason =
   Exclude<keyof typeof ErrorReason, 'UNSPECIFIED'> | 'BAD_REQUEST' | 'NOT_FOUND' | 'UNAVAILABLE' | 'INTERNAL';
@@ -81,7 +81,6 @@ function handlers(): ServiceHandlers<ShapeOf<typeof MailService>, Env> {
   return result as ServiceHandlers<ShapeOf<typeof MailService>, Env>;
 }
 
-/** Built at global scope, so that reading the descriptors' options happens at startup, outside any request's CPU. */
 const api = new HttpTranscoder(MailService, handlers(), {
   domain: API_DOMAIN,
   maxBodyBytes: MAX_BODY_BYTES,

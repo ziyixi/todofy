@@ -1,7 +1,7 @@
-import { STRICT_CSP, withPrivateHeaders as withHeaders } from '@ziyixi/edge-auth';
+/** The hooks hosts' answers: JSON, and the error envelope of api/machine-api-v1.openapi.yaml. */
 import type { Env } from './env.ts';
 
-/** One incoming request as the handlers see it. */
+/** One incoming request as the hooks' handlers see it. */
 export interface Context {
   readonly request: Request;
   readonly env: Env;
@@ -11,44 +11,22 @@ export interface Context {
 }
 
 /**
- * The error codes the gateway emits on its own, with the UI text from
- * `worker/todofy/core/api_errors.py` (a unit test keeps the two tables equal). The core sends the
- * message with each of its errors.
+ * The error codes the gateway emits on its own, with the UI text from `worker/src/core/api-errors.ts` (a unit test
+ * keeps the two tables equal). The core sends the message with each of its errors.
  */
 export const MESSAGES = {
   invalid_request: '请求参数无效',
   unauthorized: '未登录或凭据无效',
-  csrf_failed: '页面安全令牌已失效，请刷新后重试',
   not_found: '找不到该资源',
   payload_too_large: '请求体超过 1 MiB',
   unsupported_media_type: '只接受 application/json',
   rate_limited: '请求过于频繁，请稍后再试',
   maintenance: '服务维护中，请稍后再试',
   not_configured: '服务缺少必需的密钥配置',
-  access_not_configured: 'Cloudflare Access 配置不完整',
   unavailable: '依赖服务暂时不可用，请稍后再试',
 } as const;
 
 type ErrorCode = keyof typeof MESSAGES;
-
-/** A gate failure (Access, CSRF) that the owner handler turns into an error envelope. */
-export class HttpError extends Error {
-  readonly status: number;
-  readonly code: ErrorCode;
-
-  constructor(status: number, code: ErrorCode) {
-    super(code);
-    this.status = status;
-    this.code = code;
-  }
-}
-
-/** Hashed build output under /assets/ never changes, so the browser may keep it. */
-const IMMUTABLE = 'private, max-age=31536000, immutable';
-
-export function newRequestId(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
 
 /** JSON text that is already serialised (the core's bodies keep their bytes). */
 export function jsonText(text: string, status = 200): Response {
@@ -102,16 +80,6 @@ export function mediaType(headers: Headers): string {
 export function partition(text: string, separator: string): [string, string] {
   const index = text.indexOf(separator);
   return index < 0 ? [text, ''] : [text.slice(0, index), text.slice(index + separator.length)];
-}
-
-/**
- * Copy a (possibly immutable) response with the owner host's private headers. `asset` marks a
- * response from ASSETS for a path under /assets/: only a 200 that is not the SPA's index.html
- * fallback may be cached.
- */
-export function withPrivateHeaders(response: Response, asset = false): Response {
-  const cacheable = asset && response.status === 200 && mediaType(response.headers) !== 'text/html';
-  return withHeaders(response, cacheable ? { csp: STRICT_CSP, cacheControl: IMMUTABLE } : { csp: STRICT_CSP });
 }
 
 export function nowSeconds(): number {

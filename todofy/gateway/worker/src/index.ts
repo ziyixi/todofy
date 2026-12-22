@@ -1,16 +1,15 @@
 /**
- * Worker "todofy": the thin TypeScript gateway in front of todofy-core.
- *
- * On Workers Free a plain Worker invocation has 10 ms of CPU; this Worker only routes by Host,
- * checks credentials and serves assets, and hands everything that touches D1, mail payloads
- * or Gemini to the TodofyCore object (30 s per invocation). See docs/gateway-contract.md.
+ * Worker "todofy": the gateway in front of todofy-core. It answers two kinds of host and holds no data: the owner's page
+ * and API (owner.ts) and the hooks hosts, where other programs come with their own credential (hooks.ts). Everything
+ * that touches D1, mail payloads or a model is a call of the TodofyCore object (coordinator.ts). See
+ * docs/gateway-contract.md.
  */
+import { newRequestId } from '@ziyixi/worker-kit';
 import { coordinator } from './coordinator.ts';
 import { csv, variable, type Env } from './env.ts';
 import { handleHooks } from './hooks.ts';
-import { errorResponse, newRequestId, type Context } from './http.ts';
 import { declaredBytes, recordRequest, routeOf, type HostKind } from './metrics.ts';
-import { handleOwner } from './owner.ts';
+import { service } from './owner.ts';
 
 // The named entrypoints other Workers of the account bind; no public route serves any. Ops: ops-v1, for the
 // dashboard (contracts/ops-v1). Mail: todofy.mail.v1, for the access its binding's props grant (Tasks, the Personal
@@ -19,37 +18,27 @@ export { Ops } from './ops.ts';
 export { Mail } from './mail.ts';
 
 /** The public host is matched before the hooks hosts. */
-function hostKind(ctx: Context): HostKind {
-  const host = ctx.url.hostname.toLowerCase();
-  if (host === variable(ctx.env, 'TODOFY_PUBLIC_HOST').toLowerCase()) return 'owner';
-  if (csv(ctx.env, 'TODOFY_HOOKS_HOSTS').includes(host)) return 'hooks';
-  return 'unknown';
-}
-
-function route(ctx: Context, kind: HostKind): Promise<Response> {
-  if (kind === 'owner') return handleOwner(ctx);
-  if (kind === 'hooks') return handleHooks(ctx);
-  return Promise.resolve(errorResponse(ctx.requestId, 404, 'not_found'));
+function hostKind(env: Env, url: URL): HostKind {
+  if (url.hostname === variable(env, 'PUBLIC_HOST')) return 'owner';
+  return csv(env, 'TODOFY_HOOKS_HOSTS').includes(url.hostname) ? 'hooks' : 'unknown';
 }
 
 export default {
   async fetch(request, env): Promise<Response> {
     const started = Date.now();
-    const ctx: Context = { request, env, url: new URL(request.url), requestId: newRequestId() };
-    const kind = hostKind(ctx);
+    const url = new URL(request.url);
+    const kind = hostKind(env, url);
     let response: Response | undefined;
     try {
-      response = await route(ctx, kind);
-      // An answer given on the headers alone (401, 403, 404, 413, 415, 503) leaves the upload
-      // unread: discard it rather than let it arrive for nothing. `wrangler dev` even holds such an
-      // answer until the body is consumed. A body handed to the core or ASSETS is locked by then.
-      if (request.body !== null && !request.body.locked) await request.body.cancel();
+      response = await (kind === 'hooks'
+        ? handleHooks({ request, env, url, requestId: newRequestId() })
+        : service.fetch(request, env));
       return response;
     } finally {
       recordRequest(env, {
         kind,
         method: request.method,
-        route: routeOf(kind, ctx.url.pathname),
+        route: routeOf(kind, url.pathname),
         // An exception escapes as the runtime's 500.
         status: response?.status ?? 500,
         wallMs: Date.now() - started,

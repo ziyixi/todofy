@@ -3,7 +3,8 @@ import type { CoreResult, UiOk, UiRefusal } from '../src/coordinator.ts';
 import type { Env } from '../src/env.ts';
 import worker from '../src/index.ts';
 
-export const OWNER_HOST = 'todofy.localhost';
+/** Local development's host, where DEV_AUTH_BYPASS stands in for the login (edge-auth's owner-app preset). */
+export const OWNER_HOST = 'localhost';
 export const HOOKS_HOST = 'todofy-hooks.localhost';
 export const OWNER = 'owner@example.com';
 
@@ -104,7 +105,7 @@ export function fakes(vars: Vars = {}, reply: CoreReply = () => NO_CONTENT): Fak
   const core: CoreCall[] = [];
   const assets: Request[] = [];
   const env = {
-    TODOFY_PUBLIC_HOST: OWNER_HOST,
+    PUBLIC_HOST: OWNER_HOST,
     TODOFY_HOOKS_HOSTS: `${HOOKS_HOST},daily.localhost`,
     BUILD_SHA: 'test',
     ACCESS_OWNER: OWNER,

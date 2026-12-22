@@ -5,9 +5,9 @@ import { CanaryResultSchema, GuardStateSchema, OpsStatusSchema } from '@ziyixi/p
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import type { DescMessage } from '@ziyixi/proto/protobuf';
-import degraded from '../../../contracts/ops-v1/fixtures/OpsStatus/todofy-degraded.json';
-import shed from '../../../contracts/ops-v1/fixtures/GuardState/shed-todofy.json';
-import processing from '../../../contracts/ops-v1/fixtures/CanaryResult/processing-paused.json';
+import degraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/todofy-degraded.json';
+import shed from '../../../../contracts/ops-v1/fixtures/GuardState/shed-todofy.json';
+import processing from '../../../../contracts/ops-v1/fixtures/CanaryResult/processing-paused.json';
 import * as entrypoints from '../src/index.ts';
 import { Mail } from '../src/mail.ts';
 import { Ops } from '../src/ops.ts';

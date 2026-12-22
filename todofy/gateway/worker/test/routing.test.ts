@@ -3,50 +3,47 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MESSAGES } from '../src/http.ts';
 import worker from '../src/index.ts';
-import { bodyText, errorCode, fakes, hooks, logged, NO_CONTENT, owner, send } from './helpers.ts';
+import { bodyText, fakes, hooks, HOOKS_HOST, logged, NO_CONTENT, owner, OWNER_HOST, send, statusReason } from './helpers.ts';
 
 describe('host routing', () => {
-  it('answers an unknown host with 404 and never calls the core', async () => {
-    const { env, core, assets } = fakes();
-    const response = await send(env, 'http://elsewhere.example/health');
-    expect(response.status).toBe(404);
-    expect(await errorCode(response)).toBe('not_found');
-    expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(response.headers.get('content-security-policy')).toBeNull();
+  /** As in production: only a login lets the owner in. */
+  const production = { DEV_AUTH_BYPASS: undefined, PUBLIC_HOST: 'todofy.example.com' };
+
+  it('answers an unknown host with 404 and calls nothing', async () => {
+    const { env, core, assets } = fakes(production);
+    for (const url of ['https://elsewhere.example/health', 'https://elsewhere.example/api/summary']) {
+      const response = await send(env, url);
+      expect(response.status).toBe(404);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+    }
     expect(core).toHaveLength(0);
     expect(assets).toHaveLength(0);
   });
 
-  it('matches hosts case-insensitively and serves every hooks host', async () => {
-    const { env } = fakes({ TODOFY_HOOKS_HOSTS: ' Todofy-Hooks.localhost , DAILY.localhost ' });
+  it('serves every hooks host, and the owner host by its own name only', async () => {
+    const { env } = fakes({ ...production, TODOFY_HOOKS_HOSTS: ' Todofy-Hooks.localhost , DAILY.localhost ' });
     expect((await send(env, 'http://TODOFY-HOOKS.localhost/health')).status).toBe(200);
     expect((await send(env, 'http://daily.localhost/health')).status).toBe(200);
-    expect((await send(env, 'http://TODOFY.LOCALHOST/')).headers.get('content-type')).toBe('text/html');
+    const page = await send(env, 'https://TODOFY.example.com/');
+    expect([page.status, await statusReason(page)]).toEqual([503, 'ACCESS_NOT_CONFIGURED']);
   });
 
   it('checks the public host before the hooks hosts', async () => {
-    const { env } = fakes({ TODOFY_HOOKS_HOSTS: 'todofy.localhost' });
-    const response = await owner(env, '/health');
-    expect(response.headers.get('content-type')).toBe('text/html');
+    const { env } = fakes({ TODOFY_HOOKS_HOSTS: OWNER_HOST });
+    const response = await owner(env, '/api/summary');
+    expect(await statusReason(response)).toBe('NOT_FOUND');
   });
 
-  it('logs only the request ID, status and code of an error it emits', async () => {
+  it('logs only the request ID, status and code of an error it emits, each with an ID of its own', async () => {
     const { env } = fakes();
-    const response = await send(env, 'http://elsewhere.example/?secret=1', {
-      headers: { authorization: 'Bearer secret-token' },
-    });
-    const body = await response.json<{ error: { request_id: string } }>();
-    expect(logged()).toEqual([{ request_id: body.error.request_id, status: 404, code: 'not_found' }]);
-  });
-
-  it('gives every request its own ID', async () => {
-    const { env } = fakes();
-    const ids = new Set<string>();
-    for (let i = 0; i < 5; i++) {
-      const body = await (await send(env, 'http://elsewhere.example/')).json<{ error: { request_id: string } }>();
-      ids.add(body.error.request_id);
+    const ids = [];
+    for (const path of ['/?secret=1', '/elsewhere']) {
+      const response = await hooks(env, path, { headers: { authorization: 'Bearer secret-token' } });
+      const body = await response.json<{ error: { request_id: string } }>();
+      ids.push(body.error.request_id);
     }
-    expect(ids.size).toBe(5);
+    expect(new Set(ids).size).toBe(2);
+    expect(logged()).toEqual(ids.map((id) => ({ request_id: id, status: 404, code: 'not_found' })));
   });
 });
 
@@ -76,9 +73,9 @@ describe('unread uploads', () => {
   it('discards the body of a request answered on its headers alone', async () => {
     const { env, core } = fakes({ MAIL_WEBHOOK_TOKEN_SHA256: 'ab'.repeat(32) });
     const answers: [string, number][] = [
-      ['http://todofy-hooks.localhost/hooks/mail', 401],
-      ['http://elsewhere.example/', 404],
-      ['http://todofy.localhost/api/v1/mailEvents/x:reconcile', 403],
+      [`http://${HOOKS_HOST}/hooks/mail`, 401],
+      [`http://${HOOKS_HOST}/elsewhere`, 404],
+      [`http://${OWNER_HOST}/api/v1/mailEvents/x:reconcile`, 403],
     ];
     for (const [url, status] of answers) {
       const body = upload();
@@ -98,7 +95,7 @@ describe('unread uploads', () => {
       return NO_CONTENT;
     });
     const body = upload();
-    const request = body.request('http://todofy-hooks.localhost/hooks/mail', {
+    const request = body.request(`http://${HOOKS_HOST}/hooks/mail`, {
       authorization: `Bearer ${token}`,
       'content-type': 'application/json',
     });
@@ -163,7 +160,7 @@ describe('cron', () => {
 
 describe('error messages', () => {
   it('match the todofy-core ApiError table', () => {
-    const source = readFileSync(resolve(import.meta.dirname, '../../worker/src/core/api-errors.ts'), 'utf8');
+    const source = readFileSync(resolve(import.meta.dirname, '../../../worker/src/core/api-errors.ts'), 'utf8');
     const names = new Map([...source.matchAll(/^ {2}([A-Z_]+): '([a-z_]+)',$/gm)].map((m) => [m[1], m[2]]));
     const core = new Map(
       [...source.matchAll(/^ {2}\[ApiError\.([A-Z_]+)\]: '(.+)',$/gm)].map((m) => [names.get(m[1] ?? ''), m[2]]),
