@@ -294,14 +294,19 @@ the logs of the test attempts that failed during the step (`test_attempts/attemp
 `PRIVATE_TEST_NO_STATUS <hash> attempts=<n>`. A command killed before the deadline keeps its captured output and prints
 `PRIVATE_COMMAND_KILLED`, no attempt logs. A test step that passes keeps the failed attempts' logs of every test
 that passed only on a retry (`attempts.log`, `::notice::PRIVATE_RETRIED_ATTEMPT_LOGS_KEPT`), and the job seals and
-uploads them as a failing job does, so a flaky private test's first failure can be read. From Bazel's build event file, `tools/bazel/ci/private_test_summary.py`
-prints `PRIVATE_TEST_COUNTS targets= passed= flaky= failed= timeout= other= retried=` and one `PRIVATE_TEST_<STATUS>
-<hash> attempts=<n>` line for every test that did not pass or ran more than once, in the log and in the job summary's
-"Private tests" section. A hash is the first 10 hex digits of the SHA-256 of the label written
-`private//<package>:<name>`; map hashes on your own machine (the helper refuses to run in Actions):
+uploads them as a failing job does, so a flaky private test's first failure can be read. From Bazel's build event
+file, `tools/bazel/ci/private_test_summary.py` prints `PRIVATE_TEST_COUNTS targets= passed= flaky= failed= timeout=
+other= retried=` and one `PRIVATE_TEST_<STATUS> <hash> attempts=<n>` line for every test that did not pass or ran more
+than once, in the log and in the job summary's "Private tests" section; then, in the log, the ten slowest tests
+(`PRIVATE_TEST_SLOW`) and every test whose slowest attempt used 90% of its Bazel timeout (`PRIVATE_TEST_NEAR_TIMEOUT
+<hash> 92% 276/300 s`), which is to be made faster or sharded before it fails. A hash is the first 10 hex digits of an
+HMAC of the label written `private//<package>:<name>`, keyed with a salt file of the private repository; map hashes on
+your own machine with the same file (the helper refuses to run in Actions, and without `--salt-file` prints plain
+SHA-256 hashes, which match no log since 2026-12-20):
 
 ```sh
-bazel query 'tests(@private//:check)' | python3 tools/bazel/ci/private_test_summary.py --map
+bazel query 'tests(@private//:check)' | python3 tools/bazel/ci/private_test_summary.py --map \
+  --salt-file private/ci/obfuscation_salt.hex
 ```
 
 Production secrets, credentials and private deployment outputs remain protected.

@@ -23,9 +23,8 @@ import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import {
   fieldRules,
   formatMatches,
-  fromWire,
   fromWireArguments,
-  toWire,
+  conformWire,
   toWireArguments,
   wireEnum,
   WireJsonError,
@@ -118,7 +117,7 @@ export async function callOps<T, E extends string = never>(
 // buggy release cannot put free text, an address or an extra field into this object's storage or onto the page. The
 // consumer rules of the contract (README "Versioning") hold because an app may ship an additive change before this
 // Worker is redeployed:
-//   - unknown fields are ignored: the reader skips them and the kept value (`toWire` of what was read) has none;
+//   - unknown fields are ignored: the reader skips them and the kept value (`conformWire`) has none;
 //   - new codes of an open list (`reason`, `waiting_code`) and any `error_code` are kept as they are, if they are
 //     codes; the UI shows unknown codes generically;
 //   - a new value of an ops-v1 enum (a state, a severity, a health, a level) is refused as invalid_output: the
@@ -128,7 +127,7 @@ export async function callOps<T, E extends string = never>(
 /** The answer as the contract allows this consumer to keep it (wire JSON, in field order), or null. */
 export function conform<D extends DescMessage>(schema: D, value: unknown): WireOf<D> | null {
   try {
-    return toWire(schema, fromWire(schema, value).message, { lenient: true });
+    return conformWire(schema, value);
   } catch (error) {
     if (error instanceof WireJsonError) return null;
     throw error;

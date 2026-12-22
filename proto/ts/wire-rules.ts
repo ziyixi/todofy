@@ -316,6 +316,24 @@ export function isRuleless(desc: DescMessage): boolean {
   return value;
 }
 
+const ruled = new WeakMap<DescMessage, readonly DescField[]>();
+
+/**
+ * The fields of `desc` a rule can refuse, in field-number order: those with a rule of their own and those whose messages
+ * have one. A check does not read the others.
+ */
+export function ruledFields(desc: DescMessage): readonly DescField[] {
+  let fields = ruled.get(desc);
+  if (fields === undefined) {
+    fields = byNumber(desc).filter((field) => {
+      const target = messageOf(field);
+      return compiled(field) !== NONE || (target !== undefined && !isRuleless(target));
+    });
+    ruled.set(desc, fields);
+  }
+  return fields;
+}
+
 function join(path: string, name: string): string {
   return path === '' ? name : `${path}.${name}`;
 }
@@ -328,7 +346,7 @@ function checkMessage(r: ReflectMessage, path: string, context: Context): string
     const at = join(path, discriminator.name);
     if (!context.unrecognized.has(at)) variant = wireName(discriminator.enum, r.get(discriminator));
   }
-  for (const field of byNumber(r.desc)) {
+  for (const field of ruledFields(r.desc)) {
     const violation = checkField(r, field, join(path, field.name), variant, context);
     if (violation !== null) return violation;
   }

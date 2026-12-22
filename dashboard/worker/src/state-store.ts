@@ -271,6 +271,13 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** While a view is built: documents already read (each key once per build). */
   protected readCache: Map<string, unknown> | null = null;
 
+  /**
+   * While a tick runs (holdingDocs): the documents it already read. It reads the same ones many times over (every app's
+   * status, the guard), and each read was a query and a parse. Every write through putDoc or deleteDoc drops its own,
+   * so a read after a write is a new one. A document read is shared: change a copy, never the document.
+   */
+  private heldDocs: Map<string, unknown> | null = null;
+
   protected readonly attentionState: AttentionState;
 
   /** The incident inbox (items/store.ts); no view reads it. */
@@ -641,6 +648,18 @@ export abstract class HomeStore extends DurableObject<Env> {
     return run;
   }
 
+  /** `serialize`, with each document read once until it is written (`heldDocs`). */
+  protected holdingDocs<T>(fn: () => Promise<T>): Promise<T> {
+    return this.serialize(async () => {
+      this.heldDocs = new Map();
+      try {
+        return await fn();
+      } finally {
+        this.heldDocs = null;
+      }
+    });
+  }
+
   /**
    * Reads the ops policy's secrets once per instance (a deploy changing them starts a new one), before the first
    * serialized call: a refused policy logs only its fixed code, never a value.
@@ -659,10 +678,11 @@ export abstract class HomeStore extends DurableObject<Env> {
   // The caller names the stored document's type (every key has one writer in this class).
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
   protected doc<T>(key: string): T | null {
-    if (this.readCache?.has(key) === true) return this.readCache.get(key) as T | null;
+    const read = this.readCache ?? this.heldDocs;
+    if (read?.has(key) === true) return read.get(key) as T | null;
     const row = this.rows<{ doc: string }>('SELECT doc FROM state WHERE key = ?', key)[0];
     const value = row === undefined ? null : (JSON.parse(row.doc) as T);
-    this.readCache?.set(key, value);
+    read?.set(key, value);
     return value;
   }
 
@@ -687,6 +707,7 @@ export abstract class HomeStore extends DurableObject<Env> {
   }
 
   protected putDoc(key: string, value: unknown, now: number): void {
+    this.heldDocs?.delete(key);
     this.ctx.storage.sql.exec(
       'INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at',
       key,
@@ -696,6 +717,7 @@ export abstract class HomeStore extends DurableObject<Env> {
   }
 
   protected deleteDoc(key: string): void {
+    this.heldDocs?.delete(key);
     this.ctx.storage.sql.exec('DELETE FROM state WHERE key = ?', key);
   }
 

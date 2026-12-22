@@ -1633,16 +1633,17 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                     self.assertEqual((captured, left), (False, False))
 
     def test_public_workflows_and_tools_use_no_private_app_name(self):
+        # --no-index: this module's target stages these files without a Git index (BUILD.bazel, CI_TESTS).
         forbidden = "quan" + "t"
         result = subprocess.run(
-            ["git", "grep", "-i", "-w", forbidden, "--", ".github", "tools"],
+            ["git", "grep", "--no-index", "--exclude-standard", "-i", "-w", forbidden, "--", ".github", "tools"],
             cwd=ROOT,
             capture_output=True,
             text=True,
             check=False,
         )
         prefix_result = subprocess.run(
-            ["git", "grep", "-i", forbidden, "--", ".github", "tools"],
+            ["git", "grep", "--no-index", "--exclude-standard", "-i", forbidden, "--", ".github", "tools"],
             cwd=ROOT,
             capture_output=True,
             text=True,

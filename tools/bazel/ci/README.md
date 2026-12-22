@@ -142,8 +142,8 @@ checkout and the pinned Bazel/Target Determinator binaries are required. Graph f
 baseline or a commit predating `MODULE.bazel` explicitly selects all current candidates.
 
 `private_test_summary.py` turns the private test steps' Bazel build event file into counts and
-`PRIVATE_TEST_<STATUS> <hash>` lines for the public log and job summary; its `--map` mode maps hashes back to labels
-locally only ([CI/CD](../../../docs/ci-cd.md#private-checks)).
+`PRIVATE_TEST_<STATUS> <hash>` lines for the public log and job summary, and lists each test that used 90% of its
+Bazel timeout (`PRIVATE_TEST_NEAR_TIMEOUT`); its `--map --salt-file` mode maps hashes back to labels locally only ([CI/CD](../../../docs/ci-cd.md#private-checks)).
 
 `private_target_index.py` hands the private test shards positions in the private test list instead of names: `encode`
 indexes the planner's selection against `bazel query 'tests(@private//:check)'` (the list's order and digest keyed

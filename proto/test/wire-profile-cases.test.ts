@@ -10,7 +10,7 @@ import type { DescMessage } from '@bufbuild/protobuf';
 import { BookCardSchema, BookSchema } from '../ts/prototest/v1/prototest_pb.ts';
 import { LabelSchema, NoteSchema, ParcelSchema } from '../ts/prototest/v1/rules_pb.ts';
 import { TaskIntentRefSchema, TaskIntentResultSchema, TaskIntentSchema } from '../ts/prototest/v1/intent_pb.ts';
-import { fromWire, toWire, WireJsonError } from '../ts/wire-json.ts';
+import { conformWire, fromWire, toWire, WireJsonError } from '../ts/wire-json.ts';
 import { CASES_FILE } from './fixtures.ts';
 
 interface Case {
@@ -53,5 +53,24 @@ describe('wire profile edge cases shared with Python', () => {
     expect(read.unrecognized).toEqual(c.unrecognized);
     // A lenient read is passed on as read (WriteOptions.lenient).
     expect(JSON.stringify(toWire(schema, read.message, { lenient: !c.strict }))).toBe(JSON.stringify(c.wire));
+  });
+
+  test('conformWire answers every input as a lenient read and its write do', () => {
+    const outcome = (run: () => unknown): string => {
+      try {
+        return JSON.stringify(run());
+      } catch (error) {
+        if (error instanceof WireJsonError) return error.message;
+        throw error;
+      }
+    };
+    for (const c of cases) {
+      const schema: DescMessage = SCHEMAS[c.message];
+      const steps = outcome(() => toWire(schema, fromWire(schema, c.input).message, { lenient: true }));
+      expect(
+        outcome(() => conformWire(schema, c.input)),
+        c.name,
+      ).toBe(steps);
+    }
   });
 });

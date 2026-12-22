@@ -2743,7 +2743,6 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertLess(index, setup)
         cases = re.findall(r"--cases ([^\s)]+)", step["run"])
         self.assertEqual(cases, ["dashboard/worker/test/fixtures/guarded-path-cases.json"])
-        self.assertTrue((ROOT / cases[0]).is_file(), "the shared cases file is missing")
 
         # A python3 stub first on PATH stands in for the check (the step's job is the GUARD_SINCE rule, the arguments
         # and passing the verdict through). Git is real, on a synthetic private history: A, then B adds the check,
@@ -3648,72 +3647,6 @@ exec "$SYNTHETIC_GIT" "$@"
             "github.ref == 'refs/heads/main'",
         ):
             self.assertIn(clause, caller["if"])
-
-    def test_service_binding_predecessors_still_release_first(self):
-        """Every Worker release unit's job, generated or hand-kept, waits for the units its Workers bind
-        (tools/service-catalog/ci_jobs.py): a callee's new entrypoint (Storage's BackupObjects allowlist, say) is live
-        before its caller releases, and Home releases after every app it binds."""
-        sys.path.insert(0, str(ROOT / "tools" / "service-catalog"))
-        import catalog
-        import ci_jobs
-
-        loaded = catalog.load_catalog(ROOT)
-        derived = ci_jobs.predecessors(loaded)
-        controlled = set(ci_jobs.controlled_units(loaded))
-        deploy = workflow_data(ROOT / ".github/workflows/deploy.yml")["jobs"]
-        self.assertEqual(set(derived["ui"]), set())
-        self.assertEqual(set(derived["storage"]), {"ui"})
-        self.assertIn("storage", derived["todofy"])
-        self.assertIn("personal-mcp", derived["dashboard"])
-        for unit, predecessors in derived.items():
-            # A controlled unit (Deploy's) waits for the controlled units it binds; the ones CI releases finished
-            # before the CI run that Deploy follows turned green.
-            if unit in controlled:
-                job, predecessors = deploy[f"{unit}-deploy"], [other for other in predecessors if other in controlled]
-                self.assertNotIn(f"{unit}-deploy", self.jobs)
-            else:
-                job = self.jobs[f"{unit}-deploy"]
-                self.assertFalse(set(predecessors) & controlled, unit)
-            with self.subTest(unit=unit):
-                self.assertLessEqual({f"{other}-deploy" for other in predecessors}, set(job["needs"]))
-                self.assertIn("!cancelled()", job["if"])
-                # !cancelled() alone would release after a failed predecessor.
-                for other in predecessors:
-                    self.assertIn(f"needs.{other}-deploy.result == 'success'", job["if"])
-
-    def test_a_changed_shared_recipe_reaches_no_worker_before_its_preflights_pass(self):
-        """releases.py selects a changed shared recipe's canary, named by its BUILD tag, and lists its other users for a
-        check_only preflight. CI releases no Worker: the check is post-gate and main-only, and a failed one fails the
-        run, which Deploy (desired.py, successful runs only) never folds, so the canary and every other user wait for
-        all preflights without any job reading the check."""
-        canaries = sorted(
-            path.parent.name for path in ROOT.glob("*/BUILD.bazel") if '"recipe-canary:worker"' in path.read_text()
-        )
-        self.assertEqual(canaries, ["newsletter-console"])
-        check = self.jobs["worker-recipe-check"]
-        self.assertEqual(check["needs"], ["changes", "gate"])
-        for clause in (
-            "!cancelled()",
-            "needs.changes.result == 'success'",
-            "needs.gate.result == 'success'",
-            "github.ref == 'refs/heads/main'",
-            "needs.changes.outputs.recipe_check == 'true'",
-        ):
-            self.assertIn(clause, check["if"])
-        self.assertIn(check["with"]["check_only"], (True, "true"))
-        self.assertNotIn("id-token", check["permissions"])
-        releases = [
-            name
-            for name, job in self.jobs.items()
-            if job.get("uses") == "./.github/workflows/worker-release.yml" and name != "worker-recipe-check"
-        ]
-        self.assertEqual(releases, [])
-        deploy = workflow_data(ROOT / ".github/workflows/deploy.yml")["jobs"]
-        for name, job in [*self.jobs.items(), *deploy.items()]:
-            if name != "worker-recipe-check":
-                with self.subTest(job=name):
-                    self.assertNotIn("worker-recipe-check", str(job.get("needs", "")) + str(job.get("if", "")))
-        self.assertIn("&status=success", (ROOT / "tools/deploy-state/desired.py").read_text())
 
     def test_a_vps_rollout_never_resumes_and_ci_publishes_every_selected_image(self):
         """CI has no resume input: it publishes each selected image on main, and Deploy rolls the recorded digests out

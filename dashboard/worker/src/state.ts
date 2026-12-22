@@ -268,7 +268,7 @@ export class HomeState extends HomeTick {
    * nothing while a restore is unfinished.
    */
   tick(scheduledTime: number): Promise<{ ran: boolean }> {
-    return this.serialize(async () => {
+    return this.holdingDocs(async () => {
       const armed = await this.ctx.storage.getAlarm();
       if (armed === null || Math.min(this.queue.nextDue(), this.secondCopyDue(), this.drillDue(Date.now())) < armed)
         await this.scheduleAlarm();
