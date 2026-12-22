@@ -146,12 +146,23 @@
     },
     "private": {
       "kind": "private",
+      "private_units": {
+        "c034e5e1c379cbd6": {
+          "action": "released",
+          "desired": "52aaeccabd067fe0b81ba657a58e14a607b206e1",
+          "reason": "changed",
+          "run_id": "51095736707",
+          "source": "52aaeccabd067fe0b81ba657a58e14a607b206e1",
+          "verified_at": "2026-12-22T15:36:54Z"
+        }
+      },
       "private_workflows": {
         "3b683bd32d68e25a": {
           "at": "2026-12-22T04:03:52Z",
           "conclusion": "success"
         }
       },
+      "released_source": "ba8c7c9d6dc64fa8a7a773ba314049b872970fd0",
       "run": "https://github.com/ziyixi/todofy/actions/runs/51093433951",
       "source": "1acd7ae88de25a73c80e62626f0cd1af92616470",
       "unverified": {
