@@ -50,29 +50,29 @@
     },
     "mail-hero": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50803839636",
-      "source": "857996ad2c73be8aa3b404a7774c1cd45be12564",
-      "verified_at": "2026-12-21T12:49:31Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50943390085",
+      "source": "ba5820074f33ad0378fdce41981c8b14a4771282",
+      "verified_at": "2026-12-22T01:25:47Z",
       "versions": {
-        "mail-hero": "56b6827c-c06e-4437-8540-fa036b053ff2"
+        "mail-hero": "b7c31080-8c3f-4b12-a962-ad231fa5b33e"
       }
     },
     "mailsort": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50871028275",
-      "source": "4854c9dfdddfb2e683ed6d6547d3885cf5c9e1b2",
-      "verified_at": "2026-12-21T18:38:00Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50943390085",
+      "source": "ba5820074f33ad0378fdce41981c8b14a4771282",
+      "verified_at": "2026-12-22T01:29:57Z",
       "versions": {
-        "mailsort": "c3893347-ed99-4860-b5ea-341705864d94"
+        "mailsort": "ac72463b-6cc6-4789-9021-b0fffbcdde74"
       }
     },
     "model-router": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50934273343",
-      "source": "c4af4fc4477bf149cb32964e5ec36e3dfaf91966",
-      "verified_at": "2026-12-22T00:50:30Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50943390085",
+      "source": "ba5820074f33ad0378fdce41981c8b14a4771282",
+      "verified_at": "2026-12-22T01:28:57Z",
       "versions": {
-        "model-router": "7493ab69-4a89-40bb-ba22-6c390b1d376c"
+        "model-router": "0c5691a6-12fe-4011-9e35-b09633d6fd8b"
       }
     },
     "newsletter-console": {
@@ -86,23 +86,23 @@
     },
     "personal-mcp": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50730679214",
-      "source": "df8dcbf65bc598187a20df4eb72b44b0cb56c3b9",
-      "verified_at": "2026-12-21T05:22:34Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50943390085",
+      "source": "ba5820074f33ad0378fdce41981c8b14a4771282",
+      "verified_at": "2026-12-22T01:31:16Z",
       "versions": {
-        "personal-mcp": "52f530c1-0dcf-4ff2-840b-b1511098356e"
+        "personal-mcp": "533a9315-770e-40bd-ac35-609d8b4c1d97"
       }
     },
     "platform": {
       "images": {
-        "newsletter": "sha256:ff55ed657ca9bdfa841477a25525226375b8c9b3891f521ac77d881716948bb2",
-        "platform-runtime": "sha256:05bec96a075cf499e3d4d060fb27858260ae90bc420f010bb650eac8fceb6361"
+        "newsletter": "sha256:c8638cd0b62e90e4d22bc047f009b5db4c5e099232a3ca746e9c33e32e372eb7",
+        "platform-runtime": "sha256:252c7c3c0c4cce1b2386775018b6c2d7e6d265932be96793da93d45ecdc4a64b"
       },
       "kind": "vps",
-      "release": "releases/5d6bb697-6766-486e-8da7-2eda0276d28a",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50934273343",
-      "source": "c4af4fc4477bf149cb32964e5ec36e3dfaf91966",
-      "verified_at": "2026-12-22T00:59:17Z"
+      "release": "releases/def87023-fe70-40ee-9849-e7f0da649d1f",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50943390085",
+      "source": "ba5820074f33ad0378fdce41981c8b14a4771282",
+      "verified_at": "2026-12-22T01:33:47Z"
     },
     "private": {
       "kind": "private",
@@ -134,15 +134,21 @@
       },
       "run": "https://github.com/ziyixi/todofy/actions/runs/50934273148",
       "source": "c4af4fc4477bf149cb32964e5ec36e3dfaf91966",
+      "unverified": {
+        "created_at": "2026-12-22T01:18:49Z",
+        "run_id": 50943389958,
+        "source": "ba5820074f33ad0378fdce41981c8b14a4771282",
+        "state": "deferred"
+      },
       "verified_at": "2026-12-22T01:09:08Z"
     },
     "recall": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50871028275",
-      "source": "4854c9dfdddfb2e683ed6d6547d3885cf5c9e1b2",
-      "verified_at": "2026-12-21T18:37:54Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50943390085",
+      "source": "ba5820074f33ad0378fdce41981c8b14a4771282",
+      "verified_at": "2026-12-22T01:28:24Z",
       "versions": {
-        "recall": "acb3a983-15f8-4a4d-b5a1-245a408b98ad"
+        "recall": "c8f4c575-b53c-4f82-bf9c-9414b20200a1"
       }
     },
     "storage": {
