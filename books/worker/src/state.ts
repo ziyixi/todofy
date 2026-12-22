@@ -5,6 +5,7 @@
  * - `fetch(request)`: the owner API (api.ts), the converter's (convert.ts) and the backup's (common.backup.v1) through
  *   the shared transcoder;
  * - `expectPart`, `keepPart`, `original`, `leased`: whether a file may pass between a request and a bucket (files.ts);
+ * - `countReading`: what reading a scanned page cost (pages.ts);
  * - `report()`: what waits and the backup's facts, for the Ops status.
  *
  * Its one Alarm takes a step at a time: the restore of its own data first, then the shelf's chores (chores.ts) and the
@@ -126,6 +127,11 @@ export class BooksState extends DurableObject<Env> {
   leased(book: string, lease: string): number | null {
     const held = this.transact(() => leasedBook(this.store, lease, Date.now()));
     return held?.book.id === book ? held.job.revision : null;
+  }
+
+  /** Notes what reading a page of `book` took (pages.ts). */
+  countReading(book: string, pages: number, costMicrousd: number): void {
+    this.store.addReading({ book, pages, cost_microusd: costMicrousd });
   }
 
   report(): StateReport {

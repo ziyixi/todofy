@@ -1,5 +1,6 @@
 """One book from the shelf and back: fetch the file, convert it in a process of its own, hand over what it wrote."""
 
+import contextlib
 import json
 import queue
 import subprocess
@@ -20,6 +21,12 @@ from books_convert.shelf import LeaseLost, Shelf, ShelfError
 
 # A conversion that takes longer is stopped. The largest book measured, 3,251 pages, takes eight minutes.
 LONGEST_SECONDS = 45 * 60
+# Each page of a scanned book gives it as much more: a model takes some seconds for one, and several are read at once.
+PAGE_SECONDS = 30
+# The pages read at once, below what the Model Router lets the shelf ask at one time (its settings/budget.json).
+READERS = 6
+# How often a page is read before it stays a picture (attempts in books/worker/ai/read-page.prompt).
+READ_TRIES = 2
 # The lease is ten minutes; a call this often keeps it.
 REPORT_SECONDS = 60
 UPLOADS = 8
@@ -60,7 +67,7 @@ class Teller:
         self._report(self._percent)
 
 
-def _lines(stream: IO[str], into: "queue.Queue[dict[str, Any] | None]") -> None:
+def _lines(stream: IO[str], into: "queue.Queue[dict[str, Any] | Exception | None]") -> None:
     for line in stream:
         try:
             value = json.loads(line)
@@ -71,16 +78,57 @@ def _lines(stream: IO[str], into: "queue.Queue[dict[str, Any] | None]") -> None:
     into.put(None)
 
 
-def convert_apart(path: Path, folder: Path, teller: Teller, stop: threading.Event) -> None:
-    """Run books_convert.apart to its end, or stop it."""
+def read_page(shelf: Shelf, book: pb.ClaimBookResponse, page: Path) -> None:
+    """Have the picture of a scanned page read, and put what it says beside it: nothing for a page nobody can read."""
+    for _ in range(READ_TRIES):
+        try:
+            said = shelf.read(book, int(page.stem), page.read_bytes())
+        except ShelfError as error:
+            if error.code in ("READER_AWAY", "READING_LIMIT"):
+                raise Failed(Cause[error.code]) from None
+            if error.code != "PAGE_UNREADABLE":
+                raise
+        else:
+            page.with_suffix(".json").write_bytes(said)
+            break
+    page.unlink()
+
+
+def _no_reader(page: Path) -> None:
+    raise Failed(Cause.READER_AWAY, page.name)
+
+
+def convert_apart(
+    path: Path,
+    folder: Path,
+    teller: Teller,
+    stop: threading.Event,
+    read: Callable[[Path], None] = _no_reader,
+) -> None:
+    """Run books_convert.apart to its end, or stop it. `read` has the picture of a scanned page read."""
     command = [sys.executable, "-m", "books_convert.apart", str(path), str(folder)]
-    child = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    lines: queue.Queue[dict[str, Any] | None] = queue.Queue()
+    child = subprocess.Popen(
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
+    )
+    lines: queue.Queue[dict[str, Any] | Exception | None] = queue.Queue()
     assert child.stdout is not None
+    assert child.stdin is not None
+    answers, told = child.stdin, threading.Lock()
     reader = threading.Thread(target=_lines, args=(child.stdout, lines), daemon=True)
     reader.start()
     end = time.monotonic() + LONGEST_SECONDS
     refusal: dict[str, Any] | None = None
+    readers = ThreadPoolExecutor(READERS)
+
+    def have_read(page: Path) -> None:
+        try:
+            read(page)
+            with told:
+                answers.write(".")
+                answers.flush()
+        except Exception as error:  # noqa: BLE001 - whatever it is ends the conversion, in the thread that runs it
+            lines.put(error)
+
     try:
         while True:
             if stop.is_set():
@@ -94,16 +142,25 @@ def convert_apart(path: Path, folder: Path, teller: Teller, stop: threading.Even
                 continue
             if line is None:
                 break
+            if isinstance(line, Exception):
+                raise line
             if "cause" in line:
                 refusal = line
+            elif isinstance(line.get("page"), int):
+                end += PAGE_SECONDS
+                readers.submit(have_read, folder.with_name("pages") / f"{line['page']}.jpg")
             elif isinstance(line.get("percent"), int):
                 teller.tell(FETCHED + (CONVERTED - FETCHED) * line["percent"] // 100)
         code = child.wait(timeout=30)
     finally:
+        # A page still being read ends by itself; nobody waits for it.
+        readers.shutdown(wait=False, cancel_futures=True)
         child.kill()
         child.wait()
         reader.join()
         child.stdout.close()
+        with told, contextlib.suppress(OSError):
+            answers.close()
     if refusal is not None:
         cause = Cause.__members__.get(str(refusal["cause"]), Cause.CONVERTER)
         raise Failed(cause, str(refusal.get("at", ""))[:80])
@@ -168,7 +225,7 @@ def turn(
         with step("book.fetch", [book.book_id]):
             _fetch(shelf, book, folder / "file.pdf", teller)
         with step("book.convert", [book.book_id]):
-            convert_apart(folder / "file.pdf", out, teller, stop)
+            convert_apart(folder / "file.pdf", out, teller, stop, partial(read_page, shelf, book))
         with step("book.hand_over", [book.book_id]):
             count = _hand_over(shelf, book, out, teller=teller, stop=stop)
         facts = _facts(out, book.lease, count)

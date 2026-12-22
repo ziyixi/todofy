@@ -2,6 +2,7 @@
 
 import json
 import re
+import shutil
 import tempfile
 import threading
 import unittest
@@ -11,12 +12,28 @@ from unittest import mock
 
 import httpx
 from ziyixi_proto.books.convert.v1 import books_convert_service_pb as pb
+from ziyixi_proto.wire_json import to_wire
 
 from books_convert import turn as subject
 from books_convert.shelf import Shelf
-from tests import books
+from tests import books, scans
 
 PART = 4096
+
+
+def refused(status: int, reason: str) -> httpx.Response:
+    return httpx.Response(status, json={"error": {"details": [{"reason": reason}]}})
+
+
+def model(number: int) -> httpx.Response:
+    """What the shelf answers for a page of the scanned book."""
+    said = scans.reading(number)
+    return refused(409, "PAGE_UNREADABLE") if said is None else httpx.Response(200, json=to_wire(said))
+
+
+def model_until(last: int, status: int, reason: str) -> Callable[[int], httpx.Response]:
+    """The same model, away from page `last` on."""
+    return lambda number: model(number) if number < last else refused(status, reason)
 
 
 def not_a_pdf(path: Path) -> None:
@@ -30,11 +47,19 @@ class FakeShelf:
         self.file, self.lost_at = file, ""
         self.calls: list[tuple[str, dict]] = []
         self.files: dict[str, bytes] = {}
+        # What the model says of each page, or the reason it does not; an empty page by default.
+        self.says: Callable[[int], httpx.Response] = lambda _: httpx.Response(200, json={})
+        self.read: list[int] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path.removeprefix("/api/convert/v1/")
         if self.lost_at and self.lost_at in path:
             return httpx.Response(409, json={"error": {"details": [{"reason": "LEASE_LOST"}]}})
+        if page := re.search(r"pages/(\d+):read$", path):
+            assert request.headers["x-lease"] == "lease-1"
+            assert request.content.startswith(b"\xff\xd8\xff")
+            self.read.append(int(page[1]))
+            return self.says(int(page[1]))
         if part := re.search(r"parts/(\d+)$", path):
             at = int(part[1]) * PART
             return httpx.Response(200, content=self.file[at : at + PART])
@@ -57,12 +82,19 @@ class TurnTest(unittest.TestCase):
     def beat(self) -> None:
         self.beats += 1
 
-    def take(self, make: Callable[[Path], None], *, lost_at: str = "", missing: int = 0) -> tuple[FakeShelf, dict]:
+    def take(
+        self,
+        make: Callable[[Path], None],
+        *,
+        lost_at: str = "",
+        missing: int = 0,
+        says: Callable[[int], httpx.Response] | None = None,
+    ) -> tuple[FakeShelf, dict]:
         """Convert the file that `make` writes; the shelf's side and the line for the log."""
         source = self.folder / "source.pdf"
         make(source)
         fake = FakeShelf(source.read_bytes())
-        fake.lost_at = lost_at
+        fake.lost_at, fake.says = lost_at, says or fake.says
         size = len(fake.file)
         book = pb.ClaimBookResponse(
             book_id="b-0123456789", lease="lease-1", part_count=-(-size // PART), size_bytes=size + missing
@@ -94,9 +126,24 @@ class TurnTest(unittest.TestCase):
                 fake, line = self.take(make)
                 self.assertEqual(fake.said("books:fail"), [{"lease": "lease-1", "cause": cause}])
                 self.assertEqual((line["event"], line["cause"], fake.files), ("failed", cause.upper(), {}))
-                (self.folder / "work" / "file.pdf").unlink()
-                (self.folder / "work" / "book").rmdir()
-                (self.folder / "work").rmdir()
+                shutil.rmtree(self.folder / "work")
+
+    def test_a_scanned_book_is_read_page_by_page(self) -> None:
+        fake, line = self.take(scans.scan, says=model)
+        self.assertEqual((line["event"], line["pages"]), ("converted", 8))
+        self.assertEqual(sorted(fake.read), [*range(1, 9), 8], "a page nobody can read is asked for twice")
+        (facts,) = fake.said("books:finish")
+        self.assertEqual((facts["title"], facts["file_count"]), ("The Keeper's Book", len(fake.files)))
+        self.assertIn("The river at night", fake.files["find.json"].decode())
+        self.assertNotIn("Keeper", json.dumps(line), "the log holds no word of a book")
+
+    def test_a_book_waits_while_no_model_can_read(self) -> None:
+        for status, reason in ((503, "READER_AWAY"), (429, "READING_LIMIT")):
+            with self.subTest(reason):
+                fake, line = self.take(scans.scan, says=model_until(3, status, reason))
+                self.assertEqual(fake.said("books:fail"), [{"lease": "lease-1", "cause": reason.lower()}])
+                self.assertEqual((line["event"], line["cause"], fake.files), ("failed", reason, {}))
+                shutil.rmtree(self.folder / "work")
 
     def test_a_file_that_came_short_is_tried_again(self) -> None:
         fake, line = self.take(books.locked, missing=1)

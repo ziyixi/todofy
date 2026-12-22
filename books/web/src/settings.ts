@@ -8,7 +8,7 @@ import { api, backups, errorMessage } from './api.ts';
 import { possible, ROOM } from './kept.ts';
 import { at, idOf, type Library } from './shelf/library.ts';
 import { cover } from './shelf/tiles.ts';
-import { failureWords, sizeWords, stateWords } from './shelf/words.ts';
+import { costWords, failureWords, sizeWords, stateWords } from './shelf/words.ts';
 
 /** Books with a bar of their own; the rest are one bar. */
 const LARGEST = 7;
@@ -38,6 +38,9 @@ function room(books: readonly Book[]): HTMLElement {
     rows: [
       { name: '原来的 PDF', value: sizeWords(book.sizeBytes) },
       { name: '转成的书', value: sizeWords(book.convertedBytes) },
+      ...(book.readPageCount === 0
+        ? []
+        : [{ name: 'AI 认字', value: `${String(book.readPageCount)} 页，${costWords(book.readCostMicrousd)}` }]),
     ],
   }));
   const other = rest.reduce((sum, book) => sum + stored(book), 0);
@@ -66,6 +69,14 @@ function working(books: readonly Book[]): HTMLElement {
       el('li', {}, el('b', {}, book.title), el('span', { class: 'quiet' }, stateWords(book) || failureWords(book))),
     ),
   );
+}
+
+/** What reading the scanned books cost; a book with a text of its own asks no model. */
+function reading(books: readonly Book[]): HTMLElement | null {
+  const pages = books.reduce((sum, book) => sum + book.readPageCount, 0);
+  if (pages === 0) return null;
+  const cost = books.reduce((sum, book) => sum + book.readCostMicrousd, 0);
+  return el('p', { class: 'quiet' }, `扫描的书由 AI 认字，认过 ${String(pages)} 页，一共花了 ${costWords(cost)}。`);
 }
 
 /** The books on this device, and how to have the page there as an app. */
@@ -136,7 +147,7 @@ export class SettingsPage {
           'div',
           { class: 'settings-side' },
           panel({ title: '备份' }, this.backup, this.backupNote),
-          panel({ title: '把 PDF 转成书' }, working(shelved)),
+          panel({ title: '把 PDF 转成书' }, working(shelved), reading(all)),
         ),
         panel({ title: '没有网络也能读', ...keptNote, span: 5 }, here(this.library)),
         panel({ title: '删掉的书', note: '删掉 30 天后才会真的清掉', span: 7 }, this.bin(deleted)),

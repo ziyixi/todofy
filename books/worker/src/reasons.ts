@@ -33,6 +33,9 @@ const REASONS: Readonly<Record<Reason, ReasonEntry>> = {
   ),
   LEASE_LOST: entry(Code.ABORTED, 'the lease ended or the book is gone', '这本书已不归这次转换'),
   FILES_MISSING: entry(Code.FAILED_PRECONDITION, 'fewer files are here than were sent', '转换好的文件不全'),
+  PAGE_UNREADABLE: entry(Code.ABORTED, 'the model gave no usable reading of the page', '这一页没有认出来'),
+  READER_AWAY: entry(Code.UNAVAILABLE, 'no model can read pages just now', '现在没有模型能认字，过一会儿再试'),
+  READING_LIMIT: entry(Code.RESOURCE_EXHAUSTED, 'the money for reading pages is spent', '这个月认扫描书的额度用完了'),
   RESTORE_RUNNING: entry(
     Code.UNAVAILABLE,
     'a backup restore is running or did not finish',

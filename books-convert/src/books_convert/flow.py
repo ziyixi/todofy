@@ -12,9 +12,9 @@ from books_convert.shapes import is_caption
 from books_convert.styles import Joiner, escape, rich, strip
 from books_convert.survey import Survey
 
-_BULLET = "•◦▪‣▸▶►●○■□◾◼➢➤✓✔∙⁃"
+BULLETS = "•◦▪‣▸▶►●○■□◾◼➢➤✓✔∙⁃"
 _DASH = re.compile(r"^[–—\-*·]\s+\S")
-_MARK = re.compile(r"^(\(?(?:\d{1,3}|[a-zA-Z]|[ivx]{1,5})[.)]|\[\d{1,3}\])\s*(?=[^\s\d.])")
+MARK = re.compile(r"^(\(?(?:\d{1,3}|[a-zA-Z]|[ivx]{1,5})[.)]|\[\d{1,3}\])\s*(?=[^\s\d.])")
 _WORDS = re.compile(r"\b[^\W\d_]{3,}\b")
 _CHAPTER = re.compile(r"^(chapter|part|appendix)?\s*([\dA-Z]{1,3}|[IVXLC]+)([.\d]*)[.:]?\s+", re.IGNORECASE)
 # A footnote opens with its raised number or sign.
@@ -248,7 +248,7 @@ class Flow:
         )
         short = (line.x1 < self.col.x0 + 0.86 * room or centred) and len(line.text) < 90
         alone = after is None or after.share("bold") < 0.6 or after.base - line.base > 1.5 * self.seen.pitch
-        if not (bold and short and alone and gap > 1.2 * self.seen.pitch) or line.text[0] in _BULLET:
+        if not (bold and short and alone and gap > 1.2 * self.seen.pitch) or line.text[0] in BULLETS:
             return False
         placed = line.x0 - self.col.x0 < 3 * self.seen.body or centred
         return placed and not _END.search(line.text.rstrip(":"))
@@ -297,7 +297,7 @@ class Flow:
             self.out[-1].mark = strip(foot[0]).strip()
             return
         if line.y0 >= self.foot_y - 1 and (number := _FOOT_NUMBER.match(line.text)):
-            self._start("foot", line, self._after_mark(text, number[1] + number[2]))
+            self._start("foot", line, after_mark(text, number[1] + number[2]))
             self.out[-1].mark = number[1]
             return
         if mark := self._mark(line, prev, tight=tight):
@@ -382,7 +382,7 @@ class Flow:
     def _mark(self, line: Line, prev: Block | None, *, tight: bool) -> str:
         """The bullet or number that opens a list's item."""
         text = line.text
-        if text[0] in _BULLET:
+        if text[0] in BULLETS:
             return "•"
         inset = line.x0 > self.col.x0 + 0.6 * self.seen.body
         in_list = prev is not None and prev.kind == "li"
@@ -393,13 +393,13 @@ class Flow:
             and tight
             and full
             and line.x0 > self.text_x - 2
-            and text[0] not in _BULLET
+            and text[0] not in BULLETS
         ):
             # The line above runs to the edge and this one stands under its text: a number here belongs to the sentence.
             return ""
         if _DASH.match(text) and (inset or in_list or not tight):
             return "•"
-        m = _MARK.match(text)
+        m = MARK.match(text)
         if not m or len(text) <= len(m[0]):
             return ""
         first = next((s for s in line.spans if s.text.strip()), None)
@@ -423,7 +423,7 @@ class Flow:
         return any(n + 1 in _ordinals(mark) for m in earlier if not m.strip("().[]").isdigit() for n in _ordinals(m))
 
     def _item(self, line: Line, text: str, mark: str) -> None:
-        body = self._after_mark(text, mark)
+        body = after_mark(text, mark)
         self._start("li", line, body)
         block = self.out[-1]
         block.mark = "" if mark == "•" else mark
@@ -432,24 +432,24 @@ class Flow:
         self.text_x = ink[1].x0 if len(ink) > 1 and len(ink[0].text.strip()) <= len(mark) + 1 else line.x0
         self.item_x = self.text_x
 
-    @staticmethod
-    def _after_mark(text: str, mark: str) -> str:
-        """The item's HTML without its mark, wherever the tags stand."""
-        rest, skip = "", len(mark)
-        inside = False
-        for i, c in enumerate(text):
-            if c == "<":
-                inside = True
-            if inside:
-                rest += c
-                inside = c != ">"
-                continue
-            if skip:
-                skip -= 0 if c == " " else 1
-                continue
-            rest += text[i:].lstrip()
-            break
-        return re.sub(r"<(b|i|code|sup)></\1>\s*", "", rest).strip()
+
+def after_mark(text: str, mark: str) -> str:
+    """The item's HTML without its mark, wherever the tags stand."""
+    rest, skip = "", len(mark)
+    inside = False
+    for i, c in enumerate(text):
+        if c == "<":
+            inside = True
+        if inside:
+            rest += c
+            inside = c != ">"
+            continue
+        if skip:
+            skip -= 0 if c == " " else 1
+            continue
+        rest += text[i:].lstrip()
+        break
+    return re.sub(r"<(b|i|code|sup)></\1>\s*", "", rest).strip()
 
 
 def is_contents(lines: list[Line], outline: Outline) -> bool:

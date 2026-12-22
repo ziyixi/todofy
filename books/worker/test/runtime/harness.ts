@@ -54,8 +54,11 @@ export interface Harness {
   dispose(): Promise<void>;
 }
 
-/** `site` answers for the web: undefined for an address it does not have. */
-export async function startHarness(site: (url: string) => Response | undefined = () => undefined): Promise<Harness> {
+/** `site` answers for the web: undefined for an address it does not have. `router` answers for the Model Router. */
+export async function startHarness(
+  site: (url: string) => Response | undefined = () => undefined,
+  router: (request: Request) => Promise<Response> = () => Promise.resolve(new Response(null, { status: 503 })),
+): Promise<Harness> {
   const temp = await mkdtemp(join(tmpdir(), 'books-runtime-'));
   const { logs, handleStructuredLogs } = logCapture();
   const mf = new Miniflare(
@@ -78,6 +81,7 @@ export async function startHarness(site: (url: string) => Response | undefined =
               entrypoint: 'BackupObjects',
               props: { app: 'books', namespace: 'books-copies' },
             },
+            MODEL_ROUTER: router,
           },
           bindings: {
             PUBLIC_HOST: 'books.example.com',

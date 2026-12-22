@@ -90,7 +90,7 @@ message Book {
     FAILURE_NOT_A_PDF = 1;
     // The file opens only with a password.
     FAILURE_LOCKED = 2;
-    // The pages are pictures: they have no text to take out.
+    // The pages are pictures without words.
     FAILURE_PICTURES_ONLY = 3;
     // The file has too many pages, or more than the converter can hold.
     FAILURE_TOO_LARGE = 4;
@@ -98,6 +98,8 @@ message Book {
     FAILURE_CONVERTER = 5;
     // `source_uri` led to no file: nobody answered, or with a refusal.
     FAILURE_NOT_FETCHED = 6;
+    // The month's money for reading scanned pages is spent. The pages read so far are kept.
+    FAILURE_READING_LIMIT = 7;
   }
 
   // `books/{book}`: 8 to 40 characters of a-z, 0-9 and `-`.
@@ -154,6 +156,10 @@ message Book {
     (google.api.field_behavior) = OPTIONAL,
     (google.api.field_behavior) = IMMUTABLE
   ];
+  // How many of its pages a model read off their pictures, in all its conversions; 0 for a file that holds its text.
+  int32 read_page_count = 24 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What that cost, in millionths of a US dollar.
+  int32 read_cost_microusd = 25 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // A place in a book: the first letter of the page that was open.

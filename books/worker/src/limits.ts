@@ -55,8 +55,11 @@ export const STUCK_MS = 120 * MINUTE_MS;
 /** The largest converted file, and the most of them a book has. */
 export const CONVERTED_FILE_MAX_BYTES = 32 * 1024 * 1024;
 export const CONVERTED_FILES_MAX = 20_000;
-/** The converter's largest JSON request. */
+/** The converter's largest JSON request, and the largest picture of a scanned page. */
 export const CONVERT_BODY_BYTES = 64 * 1024;
+export const PAGE_PICTURE_BYTES = 1_500_000;
+/** A book whose scanned pages nobody could read just now waits this long before the converter gets it again. */
+export const READER_WAIT_MS = 10 * MINUTE_MS;
 
 /**
  * A file from a web address: how long one answer or its next bytes are waited for, how long the whole may take (the

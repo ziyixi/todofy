@@ -25,6 +25,9 @@ PREFIX = "/api/convert/v1/"
 INFO = b"todofy books convert v1"
 REPORT_KEY = re.compile(r"[0-9a-fA-F]{64}")
 WAITS = (wait(1), wait(3), wait(9), wait(27))
+_USUAL = httpx.Timeout(limit(60), connect=limit(10))
+# The shelf waits 110 seconds for the model that reads a page (books/app.toml).
+_READING = httpx.Timeout(limit(120), connect=limit(10))
 _ROUTES = {binding.request: (binding.path_template, binding.response) for binding in pb.HTTP_BINDINGS}
 
 
@@ -47,6 +50,11 @@ def convert_token(report_key: str) -> str:
     prk = hmac.new(b"\0" * 32, bytes.fromhex(report_key), hashlib.sha256).digest()
     okm = hmac.new(prk, INFO + b"\x01", hashlib.sha256).digest()
     return "bkc_" + base64.urlsafe_b64encode(okm).decode().rstrip("=")
+
+
+def _again(status: int, code: str) -> bool:
+    """Whether the same call may be answered in a moment."""
+    return status >= 500 or (status == 429 and code != "READING_LIMIT")
 
 
 def _reason(answer: httpx.Response) -> str:
@@ -75,7 +83,6 @@ class Shelf:
         self._http = httpx.Client(
             base_url=origin,
             transport=transport,
-            timeout=httpx.Timeout(limit(60), connect=limit(10)),
             # Cloudflare turns away the names that HTTP libraries give themselves.
             headers={"user-agent": "todofy-books-convert/1"},
         )
@@ -84,11 +91,14 @@ class Shelf:
         """Let go of the connections."""
         self._http.close()
 
-    def _once(self, method: str, path: str, headers: dict[str, str], body: bytes | None) -> httpx.Response:
+    def _once(
+        self, method: str, path: str, headers: dict[str, str], body: bytes | None, *, slow: bool
+    ) -> httpx.Response:
         for token in list(self._tokens):
             with call("books", alone=False) as attempt:
                 sent = {**headers, **attempt.headers, "authorization": f"Bearer {token}"}
-                answer = self._http.request(method, PREFIX + path, content=body, headers=sent)
+                timeout = _READING if slow else _USUAL
+                answer = self._http.request(method, PREFIX + path, content=body, headers=sent, timeout=timeout)
                 attempt.answered(answer.status_code)
             if answer.status_code != 401:
                 # The one that opened it goes first from now on.
@@ -97,12 +107,19 @@ class Shelf:
         raise ShelfError("UNAUTHORIZED")
 
     def _send(
-        self, method: str, path: str, *, headers: dict[str, str], body: bytes | None = None, tries: int = 5
+        self,
+        method: str,
+        path: str,
+        *,
+        headers: dict[str, str],
+        body: bytes | None = None,
+        tries: int = 5,
+        slow: bool = False,
     ) -> bytes:
         code = "UNREACHABLE"
         for pause in (*WAITS[: tries - 1], None):
             try:
-                answer = self._once(method, path, headers, body)
+                answer = self._once(method, path, headers, body, slow=slow)
             except httpx.TransportError:
                 code = "UNREACHABLE"
             else:
@@ -111,7 +128,7 @@ class Shelf:
                 code = _reason(answer)
                 if code == "LEASE_LOST":
                     raise LeaseLost(code)
-                if answer.status_code < 500 and answer.status_code != 429:
+                if not _again(answer.status_code, code):
                     raise ShelfError(code)
             if pause is not None:
                 self._sleep(pause)
@@ -148,6 +165,17 @@ class Shelf:
         """The owner's file, part by part."""
         for number in range(book.part_count):
             yield self._send("GET", f"books/{book.book_id}/parts/{number}", headers={"x-lease": book.lease})
+
+    def read(self, book: pb.ClaimBookResponse, page: int, picture: bytes) -> bytes:
+        """What a scanned page says, a PageReading as wire JSON. PAGE_UNREADABLE, READER_AWAY and READING_LIMIT say why
+        there is none."""
+        headers = {"x-lease": book.lease, "content-type": "image/jpeg"}
+        said = self._send("POST", f"books/{book.book_id}/pages/{page}:read", headers=headers, body=picture, slow=True)
+        try:
+            from_wire(pb.PageReading, httpx.Response(200, content=said).json())
+        except (ValueError, WireJsonError):
+            raise ShelfError("ANSWER_INVALID") from None
+        return said
 
     def put(self, book: pb.ClaimBookResponse, path: str, file: Path) -> None:
         """Hand over one converted file."""

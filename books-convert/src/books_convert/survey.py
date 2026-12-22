@@ -1,7 +1,6 @@
 """What holds for the whole book: its body type, code fonts, running heads and the numbers printed on its pages."""
 
 import re
-import statistics
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -34,7 +33,8 @@ class Survey:
     letters: int = 0
 
 
-def _sampled(total: int) -> list[int]:
+def sampled(total: int) -> list[int]:
+    """The pages looked at of a book of `total`, spread over all of it."""
     if total <= SAMPLE:
         return list(range(total))
     step = total / SAMPLE
@@ -57,7 +57,7 @@ def _measure(doc: pymupdf.Document, seen: Survey) -> None:
     widths: dict[str, dict[str, set[float]]] = defaultdict(lambda: defaultdict(set))
     gaps: Counter[tuple[float, float]] = Counter()
     ends: list[tuple[int, float, float, float]] = []
-    for i in _sampled(len(doc)):
+    for i in sampled(len(doc)):
         for block in doc[i].get_text("rawdict", flags=pymupdf.TEXT_MEDIABOX_CLIP)["blocks"]:
             above: tuple[float, float] | None = None
             for line in block.get("lines", []):
@@ -119,7 +119,7 @@ def _edge_lines(page: pymupdf.Page) -> Iterable[tuple[float, str]]:
         row.append(part)
 
 
-def _numbers(text: str) -> list[int]:
+def numbers_in(text: str) -> list[int]:
     """What may be the page number in a running head: a number at one of its ends."""
     ends = (re.match(r"^(\d{1,4})(?![\d.])", text), re.search(r"(?<![\d.])(\d{1,4})$", text))
     return [int(m[1]) for m in ends if m]
@@ -132,7 +132,7 @@ def _phrase(text: str) -> str:
 def _running_heads(doc: pymupdf.Document, seen: Survey) -> None:
     """Find the lines at the top and foot of each page that belong to the page: they carry its number or repeat."""
     pages = [sorted((y, text) for y, text in _edge_lines(page) if text) for page in doc]
-    votes = Counter(n - i for i, rows in enumerate(pages) for _, text in rows for n in _numbers(text))
+    votes = Counter(n - i for i, rows in enumerate(pages) for _, text in rows for n in numbers_in(text))
     if votes and votes.most_common(1)[0][1] >= max(3, 0.3 * len(doc)):
         seen.offset = votes.most_common(1)[0][0]
     # Where each phrase stands, on how many pages: a head keeps its height from page to page.
@@ -150,7 +150,7 @@ def _running_heads(doc: pymupdf.Document, seen: Survey) -> None:
         return not phrase and len(text) < 8 and times(y, text) >= lone
 
     def is_number(i: int, text: str) -> bool:
-        if seen.offset is not None and i + seen.offset in _numbers(text):
+        if seen.offset is not None and i + seen.offset in numbers_in(text):
             return True
         return _ROMAN.fullmatch(text) is not None and (seen.offset is None or i + seen.offset < 1)
 
@@ -183,9 +183,3 @@ def is_furniture(seen: Survey, span: Span, page: int) -> bool:
     """Whether a run of text belongs to the page (its head, its number) and not to the book."""
     heads = seen.heads.get(page)
     return heads is not None and any(round(span.base) + d in heads for d in (-3, -2, -1, 0, 1))
-
-
-def words_per_page(doc: pymupdf.Document) -> float:
-    """The middle page's count of letters, which tells a book with text from one of pictures."""
-    counts = [len(doc[i].get_text().strip()) for i in _sampled(len(doc))]
-    return statistics.median(counts) if counts else 0

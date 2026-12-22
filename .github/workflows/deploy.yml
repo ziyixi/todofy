@@ -668,10 +668,11 @@ jobs:
 
   books-deploy:
     name: books deploy
-    needs: [record, storage-deploy, ui-deploy]
+    needs: [record, model-router-deploy, storage-deploy, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
+      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy == 'false' || contains(needs.record.outputs.unreleased, '|model-router|'))
       && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
       && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && github.ref == 'refs/heads/main'

@@ -996,7 +996,7 @@ Every release unit, as generated:
 | `ui` | `ui-deploy`, generated | — |
 | `money` | `money-deploy`, generated | `storage`, `ui` |
 | `traces` | `traces-deploy`, generated | `storage`, `ui` |
-| `books` | `books-deploy`, generated | `storage`, `ui` |
+| `books` | `books-deploy`, generated | `model-router`, `storage`, `ui` |
 <!-- END service-catalog release-table -->
 Each VPS service releases by itself once its image is published; the KV store's release also needs the repository variable
 `KV_STORE_DEPLOY_ENABLED=true` beside `VPS_DEPLOY_ENABLED`. Website keeps its own content/publication lock.

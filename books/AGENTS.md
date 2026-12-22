@@ -16,7 +16,9 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Design: [`docs/design.md`
 - **The owner's file is the only thing that cannot be made again**, with the marks, notes and places. It lives in the
   backup bucket and in the second copy. Nothing deletes one before the owner deleted the book, 30 days passed, and no
   kept backup names it any more.
-- **The Worker calls nobody but Storage, Home's app list and the web address of a book's file.** An address and every
+- **Only a scanned page goes to a model**, through the Model Router and on a lease of its book; a book with a text of its
+  own never does. A reading is paid for once: keep it before answering, and count what it cost also when it is of no use.
+- **The Worker calls nobody but Storage, the Model Router, Home's app list and the web address of a book's file.** An address and every
   redirect of it pass one rule (`@ziyixi/worker-kit/public-url`): a public host, never one of the owner's own. No address
   is ever in a log. The converter asks for work with its own token; the Worker holds only the token's SHA-256.
 - **The assistant reads and never writes** (`assistant/`): its binding lets `GET` through only. A tool there is one method

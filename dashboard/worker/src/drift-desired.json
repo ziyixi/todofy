@@ -76,6 +76,11 @@
           "source": "config"
         },
         {
+          "name": "MODEL_ROUTER",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "PUBLIC_HOST",
           "type": "plain_text",
           "source": "config"

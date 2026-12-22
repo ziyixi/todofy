@@ -115,6 +115,12 @@ const SCHEMA_V2: readonly string[] = [
     tries INTEGER NOT NULL,
     due_at INTEGER
   ) WITHOUT ROWID`,
+  // What reading a scanned book's pages took so far (pages.ts), over all its conversions.
+  `CREATE TABLE IF NOT EXISTS readings (
+    book TEXT PRIMARY KEY,
+    pages INTEGER NOT NULL,
+    cost_microusd INTEGER NOT NULL
+  ) WITHOUT ROWID`,
 ];
 
 /** Tables no backup holds: what is under way, and what the converted files say again. */
@@ -162,6 +168,11 @@ export interface SourceRow extends Row {
   uri: string;
   tries: number;
   due_at: number | null;
+}
+export interface ReadingRow extends Row {
+  book: string;
+  pages: number;
+  cost_microusd: number;
 }
 export interface PlaceRow extends Row {
   book: string;
@@ -314,6 +325,22 @@ export class Store extends MeteredStore {
   addresses(): ReadonlyMap<string, string> {
     const rows = this.all<{ book: string; uri: string }>(`SELECT book, uri FROM sources`);
     return new Map(rows.map(({ book, uri }) => [book, uri]));
+  }
+
+  /** What a model read of each book's pages, and what it cost. */
+  readings(): ReadonlyMap<string, ReadingRow> {
+    return new Map(this.all<ReadingRow>(`SELECT * FROM readings`).map((row) => [row.book, row]));
+  }
+
+  addReading({ book, pages, cost_microusd }: ReadingRow): void {
+    this.run(
+      `INSERT INTO readings (book, pages, cost_microusd) VALUES (?, ?, ?)
+        ON CONFLICT (book) DO UPDATE SET pages = pages + excluded.pages,
+          cost_microusd = cost_microusd + excluded.cost_microusd`,
+      book,
+      pages,
+      cost_microusd,
+    );
   }
 
   /** The files the shelf still has to fetch, for books that are there. */
@@ -483,7 +510,7 @@ export class Store extends MeteredStore {
   /** Removes a book for good; the days it was read on stay in the owner's history. */
   purge(book: string): void {
     this.run(`DELETE FROM books WHERE id = ?`, book);
-    for (const table of ['parts', 'sources', 'places', 'stretches', 'marks', 'jobs', 'passages'])
+    for (const table of ['parts', 'sources', 'readings', 'places', 'stretches', 'marks', 'jobs', 'passages'])
       this.run(`DELETE FROM ${table} WHERE book = ?`, book);
   }
 }

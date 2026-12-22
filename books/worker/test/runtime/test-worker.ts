@@ -13,6 +13,7 @@ const TABLES = [
   'books',
   'parts',
   'sources',
+  'readings',
   'places',
   'stretches',
   'marks',

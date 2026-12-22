@@ -62,6 +62,14 @@ export async function bring(service: RunningService, lease: string, path: string
   return (await service.fetch(`/api/convert/v1/books/${BOOK}/files/${path}`, { method: 'PUT', headers, body })).status;
 }
 
+/** Sends the picture of the book's only page to be read. */
+export const sendPage = (service: RunningService, lease: string): Promise<Response> =>
+  service.fetch(`/api/convert/v1/books/${BOOK}/pages/1:read`, {
+    method: 'POST',
+    headers: { ...machine, 'x-lease': lease, 'content-type': 'image/jpeg' },
+    body: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]),
+  });
+
 /** Brings every file of the book and says it is done. */
 export async function finish(service: RunningService, lease: string): Promise<void> {
   for (const path of Object.keys(FILES)) expect(await bring(service, lease, path)).toBe(200);

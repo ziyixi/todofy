@@ -25,7 +25,7 @@ import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { arranged, type Item } from './arrangement.ts';
 import { MATCH_AROUND, MATCHES_SHOWN, PART_BYTES, PURGE_MS } from './limits.ts';
-import type { BookRow, JobRow, MarkRow, Passage, PlaceRow, Store } from './store.ts';
+import type { BookRow, JobRow, MarkRow, Passage, PlaceRow, ReadingRow, Store } from './store.ts';
 
 export const bookName = (id: string): string => `books/${id}`;
 
@@ -49,6 +49,7 @@ interface Around {
   readonly parts: readonly number[];
   readonly address?: string | undefined;
   readonly job?: JobRow | undefined;
+  readonly reading?: ReadingRow | undefined;
 }
 
 function progress(row: BookRow, { parts, job }: Around): number {
@@ -81,6 +82,8 @@ function bookMessage(row: BookRow, around: Around): Book {
     ...(around.place === undefined ? {} : { place: placeMessage(around.place) }),
     markCount: around.marks,
     sourceUri: around.address ?? '',
+    readPageCount: around.reading?.pages ?? 0,
+    readCostMicrousd: around.reading?.cost_microusd ?? 0,
     createTime: timestampFromMs(row.created_at),
     updateTime: timestampFromMs(row.updated_at),
     ...(row.deleted_at === null
@@ -95,6 +98,7 @@ export function oneBook(store: Store, row: BookRow): Book {
     place: store.places(row.id)[0],
     marks: store.marks(row.id).length,
     address: store.source(row.id)?.uri,
+    reading: store.readings().get(row.id),
     parts: row.state === State.UPLOADING ? store.parts(row.id).map(({ part }) => part) : [],
     job: store.jobs().find(({ book }) => book === row.id),
   });
@@ -123,11 +127,13 @@ export function shelfMessage(store: Store): Shelf {
   const jobs = new Map(store.jobs().map((job) => [job.book, job]));
   const marks = store.markCounts();
   const addresses = store.addresses();
+  const readings = store.readings();
   const message = (row: BookRow): Book =>
     bookMessage(row, {
       place: newest.get(row.id),
       marks: marks.get(row.id) ?? 0,
       address: addresses.get(row.id),
+      reading: readings.get(row.id),
       parts: parts.get(row.id)?.map(({ part }) => part) ?? [],
       job: jobs.get(row.id),
     });

@@ -103,10 +103,13 @@ describe('the page', () => {
       title: '旧书',
       delete_time: lake.create_time,
       purge_time: '2027-01-10T20:00:00Z',
+      read_page_count: 96,
+      read_cost_microusd: 91_000,
     };
     await open('#settings', '每天自动备份', { 'GET /api/v1/shelf': { ...shelf, books: [...shelf.books, gone] } });
     expect(document.querySelector('.bin b')?.textContent).toBe('旧书');
     expect(document.querySelector('.bin')?.textContent).toContain('放回书架');
+    expect(document.body.textContent).toContain('认过 96 页，一共花了 0.09 美元');
   });
 });
 

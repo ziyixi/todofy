@@ -4,7 +4,7 @@ import { LAKE, lake } from '../test/library.ts';
 import { refusal, serve, type Asked } from '../test/server.ts';
 import { addMenu, fileAddress, titleIn } from './add.ts';
 import { Library } from './library.ts';
-import { failureWords, stateWords } from './words.ts';
+import { costWords, failureWords, stateWords } from './words.ts';
 
 describe('what was typed as an address', () => {
   it.each([
@@ -112,5 +112,14 @@ it('says in words where such a book is', async () => {
     '正在下载 40%',
     '这个网址打开的不是 PDF',
     '这个网址没有给出文件',
+  ]);
+});
+
+it('says what reading the pictures of a book cost', () => {
+  expect([850, 9_999, 10_000, 312_400].map(costWords)).toEqual([
+    '不到 0.01 美元',
+    '不到 0.01 美元',
+    '0.01 美元',
+    '0.31 美元',
   ]);
 });
