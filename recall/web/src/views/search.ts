@@ -1,5 +1,5 @@
 /**
- * 查找 (`/search`, ../../docs/design.md §6.2, §8.5): what there is to search, one card with the box, the four filter
+ * 查找 (`/search`, ../../docs/design.md §6.2, §8): what there is to search, one card with the box, the four filter
  * chips and the sort, then the results and, beside them, when they were read and on which sites (found.ts).
  *
  * - The box takes words, "phrases" and operators; an operator followed by a space or Enter becomes its chip and

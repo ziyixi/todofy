@@ -1,5 +1,5 @@
 /**
- * The query's words marked in a title or a text (../../docs/design.md §6.3, §8.5, §8.6), by the rule the Worker's
+ * The query's words marked in a title or a text (../../docs/design.md §6.3, §8), by the rule the Worker's
  * snippets follow (worker/src/search.ts: splitTerms, highlightWords, folded): spaces separate terms and double quotes
  * make a phrase one term; a term that leaves nothing searchable (punctuation only, a lone CJK character: the shared
  * segmenter's `searchable`) is dropped; each kept term's words are found ignoring case and width (NFKC character by

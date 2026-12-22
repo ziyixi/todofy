@@ -1,4 +1,4 @@
-// Search and the timeline in workerd (../../../docs/design.md §6, §8.4): words, Chinese phrases, a lone CJK character,
+// Search and the timeline in workerd (../../../docs/design.md §6, §8): words, Chinese phrases, a lone CJK character,
 // every filter, both sorts, both read bounds reported, snippets, paging; the timeline's overlap scan and paging; the
 // sites; the index budget moving old texts out of the index; and an old week on a synthetic two-year store.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

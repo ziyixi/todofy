@@ -1,5 +1,5 @@
 /**
- * Local days. The API has no time zone (../../docs/design.md §8.1): the UI names a day of the browser's zone as
+ * Local days. The API has no time zone (../../docs/design.md §8): the UI names a day of the browser's zone as
  * `YYYY-MM-DD` (a day key, in the URL and the search's date operators) and turns it into the instants of its local
  * midnights. Built on the Date constructor, so a day of a daylight-saving change has its 23 or 25 hours.
  */

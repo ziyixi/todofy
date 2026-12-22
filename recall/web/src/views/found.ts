@@ -1,5 +1,5 @@
 /**
- * What 查找 shows of a search (../../docs/design.md §8.5): its results, each one link with its site's badge, title,
+ * What 查找 shows of a search (../../docs/design.md §8): its results, each one link with its site's badge, title,
  * address, snippet and how long it was read; and beside them when these pages were read and on which sites. A column or
  * a site is one click from narrowing the search to it. Page titles, addresses and texts stand only as text.
  */

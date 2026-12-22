@@ -1,5 +1,5 @@
 /**
- * The diary (`/day/<date>`, and today's under the charts of `/`, ../../docs/design.md §8.4): what the owner did on one
+ * The diary (`/day/<date>`, and today's under the charts of `/`, ../../docs/design.md §8): what the owner did on one
  * local day.
  *
  * - The day bar: ‹ · the date as a button opening the kit's date panel (from the first recorded day to today)

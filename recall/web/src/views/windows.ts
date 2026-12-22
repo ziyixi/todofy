@@ -1,5 +1,5 @@
 /**
- * What a click on 时间线's first screen opens (../../docs/design.md §8.4): one window, its chart first. An hour's sites
+ * What a click on 时间线's first screen opens (../../docs/design.md §8): one window, its chart first. An hour's sites
  * minute by minute, a day's 24 hours, a site's two weeks, each with the pages behind it. A pick inside a window changes
  * that window (`from`); a second one never opens. A page opens as itself (`/pages/<id>`), which closes the window.
  */

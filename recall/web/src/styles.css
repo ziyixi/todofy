@@ -1,5 +1,5 @@
 /*
- * The UI's design system (../docs/design.md §8.2) on the shared Personal Cloud tokens (@ziyixi/ui-tokens, imported
+ * The UI's design system (../docs/design.md §8) on the shared Personal Cloud tokens (@ziyixi/ui-tokens, imported
  * first in main.ts), under the names it shares with mailsort's UI: warm paper surfaces, one ink-blue accent (recall's
  * violet stays its identity in the app switcher and the icon), hairline borders and no shadow but the segmented
  * control's. Every component reads the names below, never a color of its own. No external font or image.

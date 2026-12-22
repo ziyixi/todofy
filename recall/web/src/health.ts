@@ -1,5 +1,5 @@
 /**
- * The service status in the header's words (../../docs/design.md §8.3): the latest connection, or the device that stopped
+ * The service status in the header's words (../../docs/design.md §8): the latest connection, or the device that stopped
  * connecting; the Dropbox backup, not connected or how far it fell behind; storage near its budget. Problems in the
  * warning color, as ops-v1 raises them (§9): a device counts while it was heard from in the last 30 days, so a retired
  * one stops warning. Phones do not warn merely for being closed. The backup is late once a change has waited a day,

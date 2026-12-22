@@ -1,5 +1,5 @@
 /**
- * The search's state (../../docs/design.md §6.2, §8.5): the words and the four filters, in the URL
+ * The search's state (../../docs/design.md §6.2, §8): the words and the four filters, in the URL
  * (`/search?q=…&site=…&exact=1&after=…&before=…&type=read&dwell=120&sort=recent`, so reload and back work), as the
  * filter chips name them, as typed operators (site:, after:, before:, type:, dwell:) and as the typed
  * SearchPagesRequest. The server never parses an operator: the UI turns each into its field.

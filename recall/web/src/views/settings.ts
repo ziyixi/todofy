@@ -1,5 +1,5 @@
 /**
- * 设置 (`/settings`, ../../docs/design.md §8.7): five cards and the build, in the owner's words (a code stays in a
+ * 设置 (`/settings`, ../../docs/design.md §8): five cards and the build, in the owner's words (a code stays in a
  * tooltip only).
  *
  * - 设备: each device's label, latest connection (desktop warning after 24 hours; mobile foreground-only note), version, outbox, its last
