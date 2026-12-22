@@ -36,13 +36,14 @@ The version is `VERSION` plus the commit count, which is also the build number S
 ## Release and install
 
 [`.github/workflows/tasks-mac.yml`](../../.github/workflows/tasks-mac.yml) builds and tests the app on macOS 26.
-A Linux job checks pushes that touch the pnpm catalog. If only the catalog and lockfile changed and the
-`@bufbuild/buf` pin stayed the same, or the branch only merged `main`'s changes to the app's inputs, no Mac runner is
-needed. Manual runs always build.
+A Linux job first compares the app's inputs with the newest release on `main`, or with the merge base on a branch. If
+none of them changed but the pnpm catalog, and its `@bufbuild/buf` pin stayed the same, or the branch only merged
+`main`'s changes to them, no Mac runner is needed; a build that failed is made again by the next push that starts the
+workflow. Manual runs always build.
 On `main` it signs the app with the release identity, publishes `Tasks-<version>.zip` as the GitHub
 Release `tasks-mac-v<version>` (never marked latest) and replaces `appcast.xml` on the release `tasks-mac-appcast`,
-Sparkle's update feed. The identity and Sparkle's key are repository secrets; without them the build is signed ad hoc
-and has no feed.
+Sparkle's update feed; re-running a run that failed in between brings the feed up to its release. The identity and
+Sparkle's key are repository secrets; without them the build is signed ad hoc and has no feed.
 
 First install, or a manual update: `curl -fsSL https://raw.githubusercontent.com/ziyixi/todofy/main/tasks/mac/scripts/install.sh | bash`.
 The script waits for the running app and any install Sparkle started to exit, drops what Sparkle staged, and checks the
