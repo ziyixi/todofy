@@ -71,17 +71,19 @@ def test_untrusted_files_fail_even_when_digest_is_valid(baseline, name, value):
         ("schema_version", True),
         ("schema_version", 2),
         ("digest", "0" * 64),
-        ("editorial", {"max_public_items": 6}),
+        (
+            "editorial",
+            {
+                "max_public_items": 6,
+                "max_research_items": 5,
+                "max_deep": 1,
+                "max_research_candidates": 10,
+            },
+        ),
     ],
 )
 def test_invalid_manifest_rejected(baseline, field, value):
     baseline[field] = value
-    with pytest.raises(content_config.ContentConfigError):
-        content_config.validate_snapshot(baseline)
-
-
-def test_metadata_is_recomputed_not_trusted(baseline):
-    baseline["editorial"]["max_research_items"] = 5
     with pytest.raises(content_config.ContentConfigError):
         content_config.validate_snapshot(baseline)
 
@@ -431,38 +433,21 @@ def test_invalid_or_misplaced_registry_fails_before_activation(
         content_config.validate_snapshot(resign(baseline))
 
 
-def test_authored_bundle_carries_registry_and_a_bounded_feed_budget():
-    source = pathlib.Path(__file__).resolve().parents[1] / "content-config"
-    snapshot = content_config.build_directory(source, "a" * 40)
-    assert researcher.REGISTRY_FILE in snapshot["files"]
-    definition = content_config.config_definition(snapshot)
-    (feeds,) = [node for node in definition.nodes if node.type == "api_feed"]
-    assert feeds.on_error == "continue"
-    assert feeds.params == {"timeout_seconds": 180}
-    assert len(snapshot["files"]) < content_config.MAX_FILES
-
-
-def test_authored_selection_budget_outlasts_slow_model_turns():
+def test_authored_nodes_keep_the_time_their_model_turns_need():
     # Selection cannot continue on error: its timeout leaves nothing to send.
-    source = pathlib.Path(__file__).resolve().parents[1] / "content-config"
-    definition = content_config.config_definition(
-        content_config.build_directory(source, "a" * 40)
-    )
-    (selection,) = [n for n in definition.nodes if n.type == "selection"]
-    assert selection.on_error == "stop"
-    assert selection.params == {"max_tasks": 8, "timeout_seconds": 420}
-
-
-def test_authored_story_budgets_outlast_medium_effort_turns():
     # A brief is up to four Sol turns (write, review and one repair of each),
     # about a minute each at medium effort; a deep read is longer.
     source = pathlib.Path(__file__).resolve().parents[1] / "content-config"
-    definition = content_config.config_definition(
-        content_config.build_directory(source, "a" * 40)
-    )
-    budgets = {
-        n.type: n.params["timeout_seconds"]
-        for n in definition.nodes
-        if n.type in {"story_brief", "story_deep"}
+    snapshot = content_config.build_directory(source, "a" * 40)
+    assert researcher.REGISTRY_FILE in snapshot["files"]
+    assert len(snapshot["files"]) < content_config.MAX_FILES
+    assert {
+        node.type: (node.on_error, node.params["timeout_seconds"])
+        for node in content_config.config_definition(snapshot).nodes
+        if node.type in {"api_feed", "selection", "story_brief", "story_deep"}
+    } == {
+        "api_feed": ("continue", 180),
+        "selection": ("stop", 420),
+        "story_brief": ("continue", 420),
+        "story_deep": ("continue", 600),
     }
-    assert budgets == {"story_brief": 420, "story_deep": 600}

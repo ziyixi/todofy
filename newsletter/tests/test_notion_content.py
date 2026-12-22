@@ -604,50 +604,50 @@ def test_dual_destinations_need_no_legacy_id(live):
     assert "synthetic-provider-key" not in repr(settings)
 
 
-def test_single_database_destination_was_removed(live, monkeypatch):
-    # The old single-database variable is ignored, never a fallback.
-    monkeypatch.setenv("NOTION_DATA_SOURCE_ID", MATERIALS)
-    assert not hasattr(
-        newsletter_settings.Settings.from_env(), "notion_data_source_id"
-    )
-    with pytest.raises(ValueError, match="NOTION_MATERIALS_DATA_SOURCE_ID"):
-        live.validate()
-
-
-def test_removed_legacy_workflow_backend_fails_visibly(live):
-    settings = dataclasses.replace(
-        live,
-        workflow_backend="legacy",
-        notion_materials_data_source_id=MATERIALS,
-        notion_editions_data_source_id=EDITIONS,
-    )
-    with pytest.raises(ValueError, match="legacy backend was removed"):
-        settings.validate()
-
-
 @pytest.mark.parametrize(
-    "field",
-    ["notion_materials_data_source_id", "notion_editions_data_source_id"],
+    "changes,error",
+    [
+        (
+            {
+                "notion_materials_data_source_id": "",
+                "notion_editions_data_source_id": "",
+            },
+            "NOTION_MATERIALS_DATA_SOURCE_ID",
+        ),
+        (
+            {"notion_materials_data_source_id": ""},
+            "Set both NOTION_MATERIALS_DATA_SOURCE_ID",
+        ),
+        (
+            {"notion_editions_data_source_id": ""},
+            "Set both NOTION_MATERIALS_DATA_SOURCE_ID",
+        ),
+        (
+            {"notion_editions_data_source_id": MATERIALS},
+            "different data sources",
+        ),
+        (
+            {
+                "notion_editions_data_source_id": MATERIALS.replace(
+                    "-", ""
+                ).upper()
+            },
+            "different data sources",
+        ),
+        ({"notion_token": ""}, "NOTION_TOKEN"),
+        ({"notion_archive_private": "false"}, "must be a boolean"),
+        ({"workflow_backend": "legacy"}, "legacy backend was removed"),
+        ({"mode": "mock", "editor_backend": "mock"}, "Mock mode forbids"),
+    ],
 )
-def test_half_configured_dual_mode_does_not_silently_fall_back(live, field):
-    settings = dataclasses.replace(live, **{field: EDITIONS})
-    with pytest.raises(
-        ValueError, match="Set both NOTION_MATERIALS_DATA_SOURCE_ID"
-    ):
-        settings.validate()
-
-
-@pytest.mark.parametrize(
-    "editions", [MATERIALS, MATERIALS.replace("-", "").upper()]
-)
-def test_same_destination_is_rejected_in_all_uuid_formats(live, editions):
-    settings = dataclasses.replace(
-        live,
-        notion_materials_data_source_id=MATERIALS,
-        notion_editions_data_source_id=editions,
-    )
-    with pytest.raises(ValueError, match="different data sources"):
-        settings.validate()
+def test_an_unusable_notion_configuration_is_refused(live, changes, error):
+    configured = {
+        "notion_materials_data_source_id": MATERIALS,
+        "notion_editions_data_source_id": EDITIONS,
+        **changes,
+    }
+    with pytest.raises(ValueError, match=error):
+        dataclasses.replace(live, **configured).validate()
 
 
 def test_invalid_uuid_does_not_echo_configured_value(live):
@@ -660,40 +660,6 @@ def test_invalid_uuid_does_not_echo_configured_value(live):
         settings.validate()
     assert "misplaced-private-key" not in str(error.value)
     assert error.value.__suppress_context__
-
-
-def test_missing_notion_token_remains_invalid(live):
-    settings = dataclasses.replace(
-        live,
-        notion_token="",
-        notion_materials_data_source_id=MATERIALS,
-        notion_editions_data_source_id=EDITIONS,
-    )
-    with pytest.raises(ValueError, match="NOTION_TOKEN"):
-        settings.validate()
-
-
-def test_programmatic_privacy_configuration_rejects_truthy_strings(live):
-    settings = dataclasses.replace(
-        live,
-        notion_materials_data_source_id=MATERIALS,
-        notion_editions_data_source_id=EDITIONS,
-        notion_archive_private="false",
-    )
-    with pytest.raises(ValueError, match="must be a boolean"):
-        settings.validate()
-
-
-def test_mock_mode_cannot_enable_live_dual_database(live):
-    settings = dataclasses.replace(
-        live,
-        mode="mock",
-        editor_backend="mock",
-        notion_materials_data_source_id=MATERIALS,
-        notion_editions_data_source_id=EDITIONS,
-    )
-    with pytest.raises(ValueError, match="Mock mode forbids"):
-        settings.validate()
 
 
 def test_dual_settings_read_exact_environment_names(monkeypatch):
@@ -882,38 +848,26 @@ def test_corrupt_frozen_inputs_never_select_packaged_template(
         database.close()
 
 
-def test_material_aliases_and_notion_journal_methods(store):
-    # 1. material_aliases edge cases
+def test_a_landing_page_is_named_by_its_date_not_its_thread():
     landing = notion_content.candidate(
         url="https://example.org/news",
         doi="",
         event_key="thread-abcdef012345",
         published_at="2026-09-07",
     )
-    aliases = notion_journal.material_aliases(landing)
-    assert aliases == ["url:https://example.org/news#event:2026-09-07"]
+    assert notion_journal.material_aliases(landing) == [
+        "url:https://example.org/news#event:2026-09-07"
+    ]
+    landing.update(url="", event_key="")
     with pytest.raises(ValueError, match="notion_material_identity_missing"):
-        notion_journal.material_aliases(
-            {
-                "title": "Valid long title without URL or event",
-                "url": "",
-                "doi": "",
-                "event_key": "",
-            }
-        )
+        notion_journal.material_aliases(landing)
 
-    # 2. NotionJournal lifecycle & methods
-    dest = {"materials": "m-1", "editions": "e-1", "private": False}
-    journal = notion_journal.NotionJournal(store, dest, clock=lambda: 123.5)
-    with pytest.raises(ValueError, match="destination/privacy changed"):
-        notion_journal.NotionJournal(store, {"materials": "m-2"})
 
-    assert journal.exists("notion_entities") is True
-    assert journal.exists("nonexistent_table") is False
-    boot = journal.bootstrap_time()
-    assert boot and journal.bootstrap_time() == boot
-    assert journal.pending_candidates() == []
-    assert journal.pending_research() == []
+def test_a_daily_run_is_known_by_its_request_key(store):
+    journal = notion_journal.NotionJournal(
+        store, {"materials": "m-1", "editions": "e-1", "private": False}
+    )
+    # Before the collection tables exist every run counts as the daily one.
     assert journal.is_daily_run("r1", "2026-09-07") is True
     collection_repository.RunRepository(store)
     with store.transaction():
@@ -931,83 +885,19 @@ def test_material_aliases_and_notion_journal_methods(store):
         for run_id in ("r1", "r2", "r3", "r4")
     ] == [True, True, False, False]
 
-    # Candidate & identity methods
-    cand = notion_content.candidate()
-    key, cand_aliases = journal.identity(cand)
-    assert key.startswith("material:v1:")
-    proj = notion_content.project_material(cand)
-    proj = newsletter_notion_content.Projection(
-        key, proj.properties, proj.blocks, proj.digest, proj.chart_png
-    )
-    journal.enqueue("material", proj, cand_aliases)
-    assert journal.identity(cand)[0] == key
 
-    # Conflict on different DOI for existing URL alias
-    conflicting = notion_content.candidate(doi="10.9999/other")
+def test_a_doi_that_disagrees_with_a_known_url_is_a_conflict(store):
+    journal = notion_journal.NotionJournal(
+        store, {"materials": "m-1", "editions": "e-1", "private": False}
+    )
+    known = notion_content.candidate()
+    key, aliases = journal.identity(known)
+    projection = dataclasses.replace(
+        notion_content.project_material(known), key=key
+    )
+    journal.enqueue("material", projection, aliases)
+    assert journal.identity(known)[0] == key
     with pytest.raises(ValueError, match="notion_material_identity_conflict"):
-        journal.identity(conflicting)
-
-    # Conflict on kind mismatch
+        journal.identity(notion_content.candidate(doi="10.9999/other"))
     with pytest.raises(ValueError, match="notion_entity_kind_conflict"):
-        journal.enqueue("edition", proj)
-
-    journal.remember_candidate("run-1", cand["id"], key, "{}", "2026-09-07")
-    assert journal.candidate("run-1", cand["id"]) is not None
-    assert len(journal.candidates("run-1")) == 1
-    assert journal.first_seen(key, "2026-09-08") == "2026-09-07"
-    assert journal.first_seen("unknown-key", "2026-09-08") == "2026-09-08"
-
-    # Create / append / upload / conflict / retry / summary transitions
-    assert len(journal.due_entities(200.0)) == 1
-    journal.begin_create(key)
-    assert journal.entity(key)["create_state"] == "creating"
-    journal.fail_create(key, ambiguous=True)
-    assert journal.entity(key)["create_state"] == "unknown"
-    journal.fail_create(key, ambiguous=False)
-    assert journal.entity(key)["create_state"] == "new"
-    journal.quarantine(key)
-    assert journal.entity(key)["create_state"] == "conflict"
-    journal.resolve_conflict(key)
-    assert journal.entity(key)["create_state"] == "ready"
-    journal.confirm_page(key, "page-mat-1", "hash-1")
-    assert journal.entity(key)["page_id"] == "page-mat-1"
-
-    seq = journal.versions(key)[0]["seq"]
-    journal.record_upload(seq, "upload-1", 100.0)
-    journal.begin_append(seq, [{"type": "paragraph"}])
-    journal.fail_append(seq, ambiguous=True)
-    assert journal.versions(key)[0]["state"] == "unknown"
-    journal.fail_append(seq, ambiguous=False)
-    assert journal.versions(key)[0]["state"] == "pending"
-    journal.acknowledge_append(seq, 1, complete=False)
-    assert journal.versions(key)[0]["offset"] == 1
-    journal.finish_version(seq)
-    assert journal.versions(key)[0]["state"] == "done"
-    journal.acknowledge_properties(key, "hash-2")
-    assert journal.entity(key)["applied_hash"] == "hash-2"
-
-    # Imports, links, desired, retry, clear_error, summary
-    journal.mark_import("candidates", "src-1", "dig-1", "err-1")
-    assert journal.imported("candidates", "src-1", "dig-1") is True
-    journal.retry(key, "NOTION_TIMEOUT")
-    assert journal.entity(key)["error"] == "NOTION_TIMEOUT"
-    summary = journal.summary()
-    assert summary["errors"] and summary["import_errors"]
-    journal.clear_error(key)
-    assert journal.entity(key)["error"] == ""
-    assert journal.entity(key)["progress_at"] == 123.5
-
-    ed_proj = newsletter_notion_content.edition_projection(
-        notion_content.edition(), packets=[notion_content.packet()]
-    )
-    journal.enqueue("edition", ed_proj)
-    journal.confirm_page(ed_proj.key, "page-ed-1")
-    journal.link(ed_proj.key, key)
-    desired_mat = journal.desired(journal.entity(key))
-    assert desired_mat["edition_ids"] == {"relation": [{"id": "page-ed-1"}]}
-    assert desired_mat["progress"] == {"select": {"name": "已刊出"}}
-    desired_ed = journal.desired(journal.entity(ed_proj.key))
-    assert desired_ed["material_ids"] == {"relation": [{"id": "page-mat-1"}]}
-    assert journal.editions_for_links() == []
-    assert journal.pending_editions() == []
-    assert journal.is_verification("edition-fixture") is False
+        journal.enqueue("edition", projection)

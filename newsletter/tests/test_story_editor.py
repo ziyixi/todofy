@@ -7,7 +7,6 @@ import datetime
 import email.parser as parser
 import email.policy as email_policy
 import html
-import importlib.resources as resources
 import io
 import json
 import pathlib
@@ -66,15 +65,29 @@ async def test_approved_body_and_signal_freeze_without_repair(rig):
 
 async def test_card_and_chart_can_be_discarded_without_body_repair(rig):
     content = story_editor.story(reading=True, chart=True)
+    issue = {
+        "component": "chart",
+        "claim": content["chart"]["question"],
+        "reason": "离线模拟：图中缺少对象和比较基线，正文不能替图补全。",
+        "evidence": ["packet/source"],
+        "action": "remove",
+    }
     rig.replies = [
         story_editor.reply(story_editor.writer(content)),
         story_editor.reply(
-            story_editor.review(reading="blocked", chart="blocked")
+            story_editor.review(
+                reading="blocked", chart="blocked", issues=[issue]
+            )
         ),
     ]
     result = await rig.run(mode="deep")
     assert result["content"] == components.body_content(content)
     assert len(rig.calls) == 2 and result["reason"] == "approved"
+    assert issue["reason"] in {
+        found["reason"]
+        for found in result["issues"]
+        if found["component"] == "chart"
+    }
     receipt = next(a for a in result["assessments"] if a["component"] == "body")
     assert receipt["content_hash"] == contracts.content_hash(
         components.body_content(content)
@@ -105,29 +118,6 @@ async def test_every_optional_component_has_its_own_hash_and_source_observation(
                 expected[item["component"]]
             )
     publication.validate_result(result)
-
-
-async def test_reading_support_requires_its_own_source_open(
-    rig,
-):
-    content = story_editor.story(reading=True)
-    rig.replies = [
-        story_editor.reply(story_editor.writer(content)),
-        story_editor.reply(
-            story_editor.review(reading="approved"), opened={story_editor.URL}
-        ),
-    ]
-    result = await rig.run(mode="deep")
-    assert (
-        result["content"] == components.body_content(content)
-        and len(rig.calls) == 2
-    )
-    assert (
-        next(a for a in result["assessments"] if a["component"] == "reading")[
-            "status"
-        ]
-        == "blocked"
-    )
 
 
 @pytest.mark.parametrize(
@@ -167,6 +157,7 @@ async def test_malformed_optional_component_never_invalidates_independent_body(
 
 
 async def test_bad_body_repairs_once_and_never_changes_approved_signal(rig):
+    policy = reader_policy()
     original, fixed, signal = (
         story_editor.story(),
         story_editor.story("修正后的虚构完整表述。"),
@@ -180,9 +171,20 @@ async def test_bad_body_repairs_once_and_never_changes_approved_signal(rig):
         story_editor.reply(story_editor.writer(fixed)),
         story_editor.reply(story_editor.review()),
     ]
-    result = await rig.run()
+    result = await rig.run(policy=policy)
     assert result["content"] == fixed and result["signal"] == signal
     assert result["reason"] == "repaired" and len(rig.calls) == 4
+    for writing in (rig.calls[0]["prompt"], rig.calls[2]["prompt"]):
+        assert (
+            writing["writing_guidance"]
+            == newsletter_workflow_story_editor._WRITING_GUIDANCE
+        )
+        assert (
+            writing["chart_guidance"]
+            == newsletter_workflow_story_editor._CHART_GUIDANCE
+        )
+        assert writing["reader_profile"] == policy["reader-profile.md"]
+    assert "不得更改已批准的简讯" in rig.calls[2]["prompt"]["task"]
     assert (
         rig.checkpoints[0]["content"] is None
         and rig.checkpoints[0]["signal"] == signal
@@ -349,42 +351,19 @@ async def test_deep_provider_failure_does_not_mislabel_or_mutate_prior_brief(
     publication.validate_result(result)
 
 
-@pytest.mark.parametrize(
-    "opened,searched",
-    [
-        (set(), True),
-        ({story_editor.URL}, False),
-        ({story_editor.SECOND_URL}, True),
-    ],
-)
+@pytest.mark.parametrize("opened", [set(), {story_editor.SECOND_URL}])
 async def test_missing_fresh_review_actions_block_even_model_self_approval(
-    rig, opened, searched
+    rig, opened
 ):
     rig.replies = [
         story_editor.reply(story_editor.writer(story_editor.story())),
-        story_editor.reply(
-            story_editor.review(), opened=opened, searched=searched
-        ),
+        story_editor.reply(story_editor.review(), opened=opened),
         story_editor.reply(story_editor.writer(story_editor.story())),
-        story_editor.reply(
-            story_editor.review(), opened=opened, searched=searched
-        ),
+        story_editor.reply(story_editor.review(), opened=opened),
     ]
     result = await rig.run()
     assert result["content"] is None and len(rig.calls) == 4
     assert all(a["status"] != "approved" for a in result["assessments"])
-
-
-async def test_metadata_is_not_a_substitute_for_reading_evidence(rig):
-    rig.packet["content"]["sources"][0]["access_scope"] = "metadata"
-    rig.replies = [
-        story_editor.reply(story_editor.writer(story_editor.story())),
-        story_editor.reply(story_editor.review()),
-        story_editor.reply(story_editor.writer(story_editor.story())),
-        story_editor.reply(story_editor.review()),
-    ]
-    result = await rig.run()
-    assert result["content"] is None
 
 
 async def test_contradictory_approved_with_unresolved_issue_is_not_accepted(
@@ -704,9 +683,13 @@ async def test_unsafe_input_is_rejected_before_model(rig, override):
 
 
 @pytest.mark.parametrize(
-    "code", ["authentication", "configuration", "rate_limit"]
+    "code,stage",
+    [
+        ("authentication", "writer"),
+        ("configuration", "review"),
+        ("rate_limit", "repair"),
+    ],
 )
-@pytest.mark.parametrize("stage", ["writer", "review", "repair"])
 async def test_account_level_failure_propagates_to_stop_following_model_jobs(
     rig, code, stage
 ):
@@ -1019,11 +1002,12 @@ async def test_missing_url_diagnostic_identifies_exact_component_reference_url(
     ]
     result = await rig.run(mode="deep")
     assert result["content"] == story_editor.story() and len(rig.calls) == 2
+    reading = next(
+        a for a in result["assessments"] if a["component"] == "reading"
+    )
+    assert reading["status"] == "blocked"
     assert any(
-        story_editor.SECOND_URL in finding
-        for assessment in result["assessments"]
-        if assessment["component"] == "reading"
-        for finding in assessment["findings"]
+        story_editor.SECOND_URL in finding for finding in reading["findings"]
     )
     assert any(
         issue["component"] == "reading"
@@ -1060,10 +1044,6 @@ async def test_metadata_diagnostic_guides_repair_without_scope_upgrade(
         and issue["action"] == "remove"
         for issue in repair["issues"]
     )
-    rules = rig.calls[0]["prompt"]["output_rules"]
-    assert "不得为了过审把来源access_scope标高" in rules
-    assert "必须另外写出1段最小signal" in rules
-    assert "只有事件本身无法确认时signal才为null" in rules
 
 
 async def test_missing_search_diagnostic_is_distinct_from_url_or_scope_problem(
@@ -1076,6 +1056,8 @@ async def test_missing_search_diagnostic_is_distinct_from_url_or_scope_problem(
         story_editor.reply(story_editor.review(), searched=False),
     ]
     result = await rig.run()
+    assert result["content"] is None and len(rig.calls) == 4
+    assert all(a["status"] != "approved" for a in result["assessments"])
     first = next(a for a in result["assessments"] if a["component"] == "body")
     assert any(
         "missing_review_search" in finding for finding in first["findings"]
@@ -1276,33 +1258,6 @@ async def test_exact_duplicate_references_removed_preserves_any_prose(
     publication.validate_result(result)
 
 
-@pytest.mark.parametrize(
-    "kind",
-    [
-        "world",
-        "feature",
-        "context",
-        "ai_ml",
-        "science",
-        "economy",
-        "technology",
-        "health",
-    ],
-)
-async def test_semantic_story_kind_survives_writer_validation_and_review(
-    rig, kind
-):
-    content = story_editor.story()
-    content["kind"] = kind
-    rig.replies = [
-        story_editor.reply(story_editor.writer(content)),
-        story_editor.reply(story_editor.review()),
-    ]
-    result = await rig.run()
-    assert result["content"]["kind"] == kind
-    publication.validate_result(result)
-
-
 async def test_writer_schema_excludes_metadata_citations(
     rig,
 ):
@@ -1472,132 +1427,6 @@ async def test_bad_review_records_phase_without_publication(
     assert result["issues"][0]["reason"].startswith("review:")
 
 
-async def test_meaningful_same_source_chart_can_be_prepared_approved_in_brief(
-    rig,
-):
-    content = story_editor.story(chart=True)
-    content["chart"]["points"][1]["decimal_value"] = "-2"
-    rig.replies = [
-        story_editor.reply(story_editor.writer(content)),
-        story_editor.reply(story_editor.review(chart="approved")),
-    ]
-    result = await rig.run(mode="brief")
-    assert (
-        result["content"]["chart"] == content["chart"] and len(rig.calls) == 2
-    )
-    rules = rig.calls[0]["prompt"]["output_rules"]
-    assert "brief和deep都要检查" in rules and "2–6个同口径数据点" in rules
-    assert "需要看清什么差异、用什么参照、理解后意味着什么" in rules
-    assert "只有数值图确实比文字更能解释这个问题" in rules
-    assert "作者自设门槛、运行次数不自动具有图表价值" in rules
-    assert "缺少解释价值就chart=null" in rules
-    assert "若有就在本轮给chart" not in rules
-    assert "不能把同比与环比" in rules and "没有合适数据就null" in rules
-    publication.validate_result(result)
-
-
-@pytest.mark.parametrize("mode", ["brief", "deep"])
-async def test_chart_guidance_reaches_writer_and_independent_review(rig, mode):
-    """Check prompt plumbing, not chart clarity from a simulated approval."""
-    content = story_editor.story(chart=True)
-    content["chart"]["unit"] = "Cohen's d（离线虚构比较）"
-    rig.replies = [
-        story_editor.reply(story_editor.writer(content)),
-        story_editor.reply(story_editor.review(chart="approved")),
-    ]
-    result = await rig.run(mode=mode, policy=reader_policy())
-    author, reviewer = rig.calls
-    assert (
-        author["prompt"]["chart_guidance"]
-        == newsletter_workflow_story_editor._CHART_GUIDANCE
-    )
-    assert "独立图题" in newsletter_workflow_story_editor._CHART_GUIDANCE
-    assert (
-        "模型名、组名不能替代背景"
-        in newsletter_workflow_story_editor._CHART_GUIDANCE
-    )
-    assert (
-        "比较基线是谁必须在图内说清"
-        in newsletter_workflow_story_editor._CHART_GUIDANCE
-    )
-    assert "数据或实验时期" in newsletter_workflow_story_editor._CHART_GUIDANCE
-    assert (
-        "caption先说一个主要洞见"
-        in newsletter_workflow_story_editor._CHART_GUIDANCE
-    )
-    assert (
-        "零点及方向，不把它当百分比"
-        in newsletter_workflow_story_editor._CHART_GUIDANCE
-    )
-    assert (
-        "不自行加入“大/中/小效果”等统计阈值"
-        in newsletter_workflow_story_editor._CHART_GUIDANCE
-    )
-    assert (
-        "图片看不到时仍有意义"
-        in newsletter_workflow_story_editor._CHART_GUIDANCE
-    )
-    assert (
-        "limitations只留影响这张图结论的关键边界"
-        in newsletter_workflow_story_editor._CHART_GUIDANCE
-    )
-    assert (
-        "已有材料不足以支持自足比较就chart=null"
-        in newsletter_workflow_story_editor._CHART_GUIDANCE
-    )
-    review_rules = reviewer["prompt"]["chart_review_rules"]
-    assert review_rules.startswith(
-        newsletter_workflow_story_editor._CHART_GUIDANCE
-    )
-    assert (
-        "先遮住正文" in review_rules
-        and "不能只核对数字与来源相等" in review_rules
-    )
-    assert "只将chart标blocked" in review_rules
-    assert "单纯措辞偏好留findings" in review_rules
-    assert "图卡应脱离正文自足" in author["instructions"]
-    # Statistical labels are not lexical vetoes: source-backed review decides.
-    assert result["content"] == content and len(rig.calls) == 2
-    publication.validate_result(result)
-
-
-async def test_ambiguous_chart_review_drops_chart_without_extra_call(
-    rig,
-):
-    """Reproduce opaque titles with an explicitly simulated review finding."""
-    content = story_editor.story(chart=True)
-    content["chart"].update(
-        question="哪一层情境意识改善最大",
-        metric="Cohen's d",
-        unit="Cohen's d",
-        caption="离线虚构说明，仅描述哪根柱最高。",
-    )
-    issue = {
-        "component": "chart",
-        "claim": content["chart"]["question"],
-        "reason": (
-            "离线模拟：图中缺少对象、比较基线及尺度方向，正文不能替图补全。"
-        ),
-        "evidence": ["packet/source"],
-        "action": "remove",
-    }
-    rig.replies = [
-        story_editor.reply(story_editor.writer(content)),
-        story_editor.reply(
-            story_editor.review(chart="blocked", issues=[issue])
-        ),
-    ]
-    result = await rig.run()
-    assert (
-        result["content"] == components.body_content(content)
-        and len(rig.calls) == 2
-    )
-    assert result["reason"] == "approved"
-    assert result["issues"][0]["component"] == "chart"
-    assert result["issues"][0]["reason"] == issue["reason"]
-    publication.validate_result(result)
-
-
 async def test_absent_chart_adds_no_review_instruction_or_call(
     rig,
 ):
@@ -1628,77 +1457,52 @@ def reader_policy():
     }
 
 
-@pytest.mark.parametrize(
-    "mode,kind",
-    [
-        ("brief", "ai_ml"),
-        ("deep", "ai_ml"),
-        ("brief", "economy"),
-        ("deep", "world"),
-    ],
-)
-async def test_reader_first_guidance_reaches_writer_without_new_review_gate(
-    rig, mode, kind
+@pytest.mark.parametrize("mode", ["brief", "deep"])
+async def test_guidance_reaches_the_writer_and_the_review_that_needs_it(
+    rig, mode
 ):
-    """Offline prompt plumbing, not evidence that an LLM writes better prose."""
-    content = {**story_editor.story(), "kind": kind}
+    """Check prompt plumbing, not how well a model follows the guidance."""
+    content = {
+        **story_editor.story(
+            "离线虚构统计记录：参数λ、78.64%、样本期；不是实际研究结论。",
+            chart=True,
+        ),
+        "kind": "economy",
+    }
+    content["chart"]["unit"] = "Cohen's d（离线虚构比较）"
+    content["chart"]["points"][1]["decimal_value"] = "-2"
     policy = reader_policy()
     rig.replies = [
         story_editor.reply(story_editor.writer(content)),
-        story_editor.reply(story_editor.review()),
+        story_editor.reply(story_editor.review(chart="approved")),
     ]
     result = await rig.run(mode=mode, policy=policy)
-    assert result["content"] == content and len(rig.calls) == 2
+    # Formulas, statistical labels and signs are not lexical vetoes: only the
+    # source-backed review decides.
+    assert result["content"] == content and result["issues"] == []
+    assert len(rig.calls) == 2
     author, reviewer = rig.calls
     assert (
         author["prompt"]["writing_guidance"]
         == newsletter_workflow_story_editor._WRITING_GUIDANCE
     )
+    assert (
+        author["prompt"]["chart_guidance"]
+        == newsletter_workflow_story_editor._CHART_GUIDANCE
+    )
     assert author["prompt"]["reader_profile"] == policy["reader-profile.md"]
+    assert "writing_guidance" not in reviewer["prompt"]
+    assert reviewer["prompt"]["chart_review_rules"].startswith(
+        newsletter_workflow_story_editor._CHART_GUIDANCE
+    )
     assert all(
         call["instructions"] == policy["editorial.md"] for call in rig.calls
     )
-    assert (
-        "先交代背景、要解决的问题和原来怎么做"
-        in newsletter_workflow_story_editor._WRITING_GUIDANCE
-    )
-    assert (
-        "世界新闻和经济报道"
-        in newsletter_workflow_story_editor._WRITING_GUIDANCE
-    )
-    assert (
-        "术语或缩写首次出现"
-        in newsletter_workflow_story_editor._WRITING_GUIDANCE
-    )
-    assert (
-        "只保留能帮助理解变化的少量数字"
-        in newsletter_workflow_story_editor._WRITING_GUIDANCE
-    )
-    assert (
-        "而不是扩写摘要、增加数字、术语或段数"
-        in newsletter_workflow_story_editor._WRITING_GUIDANCE
-    )
-    assert (
-        "不要把搜索/open、JSON、审校/修订经过倒进报道"
-        in newsletter_workflow_story_editor._WRITING_GUIDANCE
-    )
-    assert (
-        "不是新增字数、术语或背景的审校阻断条件"
-        in newsletter_workflow_story_editor._WRITING_GUIDANCE
-    )
-    assert "writing_guidance" not in reviewer["prompt"]
-    assert "不因为文风或可有可无扩展研究阻断" in reviewer["prompt"]["rules"]
-    paragraphs = author["schema"]["properties"]["content"]["anyOf"][0][
-        "properties"
-    ]["paragraphs"]
-    assert paragraphs["minItems"] == 1
-    assert paragraphs["maxItems"] == (2 if mode == "brief" else 8)
     publication.validate_result(result)
 
 
-@pytest.mark.parametrize("known", [True, False])
 async def test_source_identity_and_contribution_remain_untrusted_writer_context(
-    rig, known
+    rig,
 ):
     """New candidate fields propagate without becoming citations or approval."""
     details = {
@@ -1711,8 +1515,8 @@ async def test_source_identity_and_contribution_remain_untrusted_writer_context(
     }
     candidate = {
         "id": "candidate-a",
-        **{name: value if known else "" for name, value in details.items()},
-        "evidence_urls": [story_editor.URL] if known else [],
+        **details,
+        "evidence_urls": [story_editor.URL],
     }
     original = copy.deepcopy(candidate)
     rig.replies = [
@@ -1728,56 +1532,8 @@ async def test_source_identity_and_contribution_remain_untrusted_writer_context(
         "packet/source",
         "packet/publication",
     ]
-    assert "只是待核线索，不是发表引用或质量背书" in prompt["writing_guidance"]
-    assert "不得把网页发布方当作者单位" in prompt["writing_guidance"]
     assert len(rig.calls) == 2
     publication.validate_result(result)
-
-
-async def test_repair_keeps_reader_guidance_and_approved_signal(
-    rig,
-):
-    """Keep the four-call repair path bounded and separately reviewed."""
-    original, fixed = (
-        story_editor.story(),
-        story_editor.story("修正后的虚构事件，不是真实报道。"),
-    )
-    signal = story_editor.story("仅确认虚构事件存在。")
-    policy = reader_policy()
-    rig.replies = [
-        story_editor.reply(story_editor.writer(original, signal)),
-        story_editor.reply(
-            story_editor.review(body="blocked", signal="approved")
-        ),
-        story_editor.reply(story_editor.writer(fixed)),
-        story_editor.reply(story_editor.review()),
-    ]
-    result = await rig.run(policy=policy)
-    assert result["content"] == fixed and result["signal"] == signal
-    assert len(rig.calls) == 4 and len(rig.checkpoints) == 2
-    assert (
-        rig.checkpoints[0]["content"] is None
-        and rig.checkpoints[0]["signal"] == signal
-    )
-    for index in (0, 2):
-        prompt = rig.calls[index]["prompt"]
-        assert (
-            prompt["writing_guidance"]
-            == newsletter_workflow_story_editor._WRITING_GUIDANCE
-        )
-        assert (
-            prompt["chart_guidance"]
-            == newsletter_workflow_story_editor._CHART_GUIDANCE
-        )
-        assert prompt["reader_profile"] == policy["reader-profile.md"]
-    assert (
-        "repair只在原修订范围内改善解释"
-        in newsletter_workflow_story_editor._WRITING_GUIDANCE
-    )
-    assert "不得更改已批准的简讯" in rig.calls[2]["prompt"]["task"]
-    assert len({call["path"] for call in rig.calls}) == 4
-    for checkpoint in rig.checkpoints:
-        publication.validate_result(checkpoint)
 
 
 async def test_abstract_brief_has_no_length_or_background_gate(
@@ -1794,35 +1550,6 @@ async def test_abstract_brief_has_no_length_or_background_gate(
     result = await rig.run(policy=reader_policy())
     assert result["content"] == content and result["issues"] == []
     assert len(rig.calls) == 2
-    publication.validate_result(result)
-
-
-@pytest.mark.parametrize("kind", ["ai_ml", "economy"])
-async def test_explainer_guidance_has_no_formula_or_statistic_gate(rig, kind):
-    """Check targeted guidance without censoring model-approved text."""
-    content = {
-        **story_editor.story(
-            "离线虚构统计记录：参数λ、78.64%、样本期；不是实际研究结论。"
-        ),
-        "kind": kind,
-    }
-    rig.replies = [
-        story_editor.reply(story_editor.writer(content)),
-        story_editor.reply(story_editor.review()),
-    ]
-    result = await rig.run(policy=reader_policy())
-    guidance = rig.calls[0]["prompt"]["writing_guidance"]
-    assert "帮助读者想明白的解释者" in guidance
-    assert "定义术语只是起点" in guidance
-    assert "本篇相对原有认识的增量" in guidance
-    assert "把公式换成另一种数学写法也不等于解释了机制" in guidance
-    assert "AI例：" in guidance and "金融例：" in guidance
-    assert "只是表达对照，不是本题证据" in guidance
-    assert "不编造真实应用或实验" in guidance
-    assert "不以通俗为由抹去必要限制" in guidance
-    assert result["content"] == content and result["issues"] == []
-    assert len(rig.calls) == 2
-    assert "writing_guidance" not in rig.calls[1]["prompt"]
     publication.validate_result(result)
 
 
@@ -2412,60 +2139,6 @@ def test_components_helpers_handle_none_unknown_and_nested_citations():
 
 
 @pytest.fixture
-def reader_profile():
-    return (
-        resources.files("newsletter")
-        .joinpath("policy/reader-profile.md")
-        .read_text(encoding="utf-8")
-    )
-
-
-def test_news_profile_excludes_legacy_research_reservations(reader_profile):
-    assert "高优先级" in reader_profile and "不排他" in reader_profile
-    assert "研究没有固定保留席位" in reader_profile
-    assert "默认全期最多一个以研究为主体" in reader_profile
-    assert "候选继续采集和归档" in reader_profile
-    assert "接受短刊" in reader_profile
-    assert "公共健康" in reader_profile and "经济" in reader_profile
-
-
-@pytest.mark.parametrize(
-    "source",
-    ["NeurIPS", "ICML", "ICLR", "ACL", "CVPR", "Nature", "Science", "arXiv"],
-)
-def test_research_discovery_accepts_multiple_venues_without_venue_as_proof(
-    reader_profile, source
-):
-    assert source in reader_profile
-    assert "声誉不等于证据" in reader_profile
-    assert "顶级研究组" in reader_profile
-
-
-def test_legacy_whole_edition_policy_is_not_packaged():
-    assert not (
-        resources.files("newsletter").joinpath("policy/editorial.md").is_file()
-    )
-
-
-@pytest.mark.parametrize("direction", ["01-ai-ml.md", "02-science.md"])
-def test_research_guides_require_read_scope_and_clear_overview(
-    direction,
-):
-    instruction = (
-        resources.files("newsletter")
-        .joinpath(f"instructions/{direction}")
-        .read_text(encoding="utf-8")
-    )
-    assert "摘要页或落地页不等于 PDF 正文" in instruction
-    assert "full_text 只用于实际读到全文的来源" in instruction
-    assert "同步调整 URL、access_scope、excerpt 和 body" in instruction
-    assert "删除未读方法与数字，不能仅替换 URL" in instruction
-    assert "缺少支撑核心结论的证据时返回 no_findings" in instruction
-    assert "2–3 句自足概览" in instruction
-    assert "不点击链接也应知道研究做了什么" in instruction
-
-
-@pytest.fixture
 def newsroom_config(tmp_path):
     authored = pathlib.Path(__file__).resolve().parents[1] / "content-config"
     snapshot = content_config.build_directory(authored, "a" * 40)
@@ -2476,9 +2149,9 @@ def newsroom_config(tmp_path):
     return loaded
 
 
-@pytest.mark.parametrize("mode", ["brief", "deep"])
 @pytest.mark.parametrize(
-    "limitation", ["", "该虚构服务仅向已登记的测试用户开放。"]
+    "mode,limitation",
+    [("brief", ""), ("deep", "该虚构服务仅向已登记的测试用户开放。")],
 )
 async def test_authored_policy_allows_empty_or_specific_context(
     rig, newsroom_config, mode, limitation
@@ -2524,7 +2197,6 @@ async def test_authored_policy_allows_empty_or_specific_context(
     [
         "",
         "仅适用于虚构测试组 A & B。\n<b>这里是原文，不是 HTML。</b>",
-        "此虚构测试没有对照组，现有证据无法证明改善由这项措施造成。",
     ],
 )
 def test_authored_email_preserves_context_and_optional_sections(

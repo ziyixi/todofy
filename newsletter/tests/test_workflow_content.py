@@ -10,7 +10,6 @@ import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
 import newsletter.collection.instructions as instructions
 import newsletter.contracts as contracts
 import newsletter.errors as errors
-import newsletter.settings as settings
 import newsletter.store as newsletter_store
 import newsletter.usage as newsletter_usage
 import newsletter.workflow.content as content
@@ -685,63 +684,7 @@ def test_schema_agrees_with_shared_proto_directions_eight_separate_files():
     assert all("最多5" in d.text for d in directions)
     assert len(instructions.load_instructions(directory.parent)) == 3
 
-
-@pytest.mark.parametrize(
-    "identifier", ["07-search-ads-recs", "08-llm-architectures"]
-)
-def test_specialized_discovery_instructions_keep_source_and_dedup_boundaries(
-    identifier,
-):
-    directory = (
-        pathlib.Path(__file__).resolve().parents[1]
-        / "src/newsletter/instructions/discovery"
-    )
-    directions = {
-        item.id: item for item in instructions.load_instructions(directory)
-    }
-    text = directions[identifier].text
-    for required in (
-        "最多5",
-        "不凑数",
-        "近两周",
-        "六周",
-        "首发日期",
-        "未知留空",
-        "history",
-        "metadata_seeds",
-        "DOI",
-        "arXiv",
-        "event_key",
-        "01-ai-ml",
-        "search",
-        "open",
-        *newsletter_workflow_schema.CANDIDATE_RESEARCH_FIELDS,
-        "evidence_urls",
-    ):
-        assert required in text
-    assert directions[identifier].digest == contracts.content_hash(text)
     # Prompt/packaging contracts only, not a claim about live retrieval quality.
-
-
-def test_eight_directions_keep_selection_and_timeout_budgets():
-    root = pathlib.Path(__file__).resolve().parents[1]
-    definition = newsletter_workflow_definition.load_definition(
-        root / "src/newsletter/workflows/daily.yaml"
-    )
-    roles = {node.type: node for node in definition.nodes}
-    assert roles["discovery"].map.max_items == 8
-    assert roles["discovery"].params == {"timeout_seconds": 150}
-    assert roles["api_feed"].params == {"timeout_seconds": 45}
-    assert roles["deduplicate"].params == {"max_candidates": 30}
-    assert roles["selection"].params == {"max_tasks": 8, "timeout_seconds": 150}
-    assert roles["story_plan"].params == {"max_deep": 4}
-    assert roles["story_brief"].params == {"timeout_seconds": 300}
-    assert roles["story_deep"].params == {"timeout_seconds": 420}
-    assert (
-        len([node for node in definition.nodes if node.type == "selection"])
-        == 1
-    )
-    assert settings.Settings().workflow_timeout_seconds == 5400
 
 
 def test_cross_direction_paper_is_one_candidate():

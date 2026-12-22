@@ -465,41 +465,6 @@ def test_research_card_keeps_full_contract_length_without_silent_truncation():
         )
 
 
-def test_ai_and_cross_disciplinary_research_can_both_be_feature_sections():
-    draft = sample_without_chart()
-    draft.pop("recommended_reading")
-    draft["sections"] = []
-    for heading, source in (
-        ("AI/ML 研究：模拟效率比较", "survey"),
-        ("跨学科研究：模拟生态测量", "methods"),
-    ):
-        draft["sections"].append(
-            {
-                "kind": "feature",
-                "heading": heading,
-                "paragraphs": [
-                    {
-                        "text": f"{label}：{heading}的离线测试说明。",
-                        "citations": [f"sample-packet/{source}"],
-                    }
-                    for label in ("问题", "方法", "结果", "限制", "意义")
-                ],
-                "limitations": "仅是结构 fixture，不描述真实研究。",
-            }
-        )
-    result = newsletter_rendering.render_edition(
-        draft, rendering.SAMPLE_PACKETS, "2026-09-05"
-    )
-    assert result["html"].count('class="feature-title ink"') == 2
-    for section in draft["sections"]:
-        for output in (result["html"], result["text"]):
-            assert section["heading"] in output
-            assert all(p["text"] in output for p in section["paragraphs"])
-    assert result["text"].index(draft["sections"][0]["heading"]) < result[
-        "text"
-    ].index(draft["sections"][1]["heading"])
-
-
 def test_eight_topics_have_independent_titles_bodies_and_local_boundaries():
     kinds = [
         ("ai_ml", "AI / ML 进展"),

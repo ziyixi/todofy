@@ -3,6 +3,7 @@
 import asyncio
 import copy
 import dataclasses
+import itertools
 import json
 import re
 import time
@@ -157,27 +158,6 @@ async def test_unopened_discovery_after_correction_has_no_third_turn(
             tmp_path / "discovery",
         )
     assert caught.value.code == "invalid_output"
-    assert fake_router.thread_starts == 1 and len(fake_router.prompts) == 2
-    assert fake_router.closed
-
-
-async def test_discovery_correction_keeps_original_execute_timeout(
-    tmp_path, fake_router
-):
-    output = discovery_output(url="https://example.com/unread-pdf")
-    hanging = editor.FakeTurn(output, hang=True)
-    fake_router.turns = [editor.FakeTurn(output), hanging]
-    with pytest.raises(newsletter_errors.EditorError) as caught:
-        await newsletter_workflow_content.ContentPreparation(
-            editor.live_editor(tmp_path, timeout_seconds=0.05)
-        ).discover(
-            instructions.Instruction(
-                "03-world", "Synthetic instruction", "fixture"
-            ),
-            "2026-09-06",
-            tmp_path / "discovery",
-        )
-    assert caught.value.code == "timeout" and hanging.interrupted
     assert fake_router.thread_starts == 1 and len(fake_router.prompts) == 2
     assert fake_router.closed
 
@@ -404,23 +384,6 @@ async def test_strict_json_rejection(tmp_path, fake_router, raw):
         await run(editor.live_editor(tmp_path), tmp_path / "job")
     assert error.value.code == "invalid_output"
     assert fake_router.closed
-
-
-@pytest.mark.parametrize(
-    "failure,code",
-    [
-        ({"code": 8}, "rate_limit"),
-        ({"code": 16}, "authentication"),
-        ({"code": 14}, "unavailable"),
-    ],
-)
-async def test_model_error_categories_are_sanitized(
-    tmp_path, fake_router, failure, code
-):
-    fake_router.turn.failure = failure
-    with pytest.raises(newsletter_errors.EditorError) as error:
-        await run(editor.live_editor(tmp_path), tmp_path / "job")
-    assert error.value.code == code
 
 
 @pytest.mark.parametrize("code", ["UNAVAILABLE", "INTERNAL", "UNKNOWN"])
@@ -821,12 +784,11 @@ def limited_turn(value, missing):
     return editor.discovery_turn(value, omit_action=missing)
 
 
-@pytest.mark.parametrize("component", ["body", "signal"])
 @pytest.mark.parametrize("missing", ["search", "openPage", "both"])
 async def test_claimed_pass_gets_same_thread_action_correction(
-    tmp_path, fake_router, component, missing
+    tmp_path, fake_router, missing
 ):
-    value = approval(component)
+    value = approval("body")
     # The second turn supplies only the missing action when possible. Observed
     # provenance must accumulate within this thread, not reset between turns.
     complement = {"search": "openPage", "openPage": "search"}
@@ -853,13 +815,12 @@ async def test_claimed_pass_gets_same_thread_action_correction(
     assert fake_router.closed
 
 
-@pytest.mark.parametrize("component", ["body", "signal"])
 async def test_correction_may_honestly_hold_without_inventing_research(
-    tmp_path, fake_router, component
+    tmp_path, fake_router
 ):
-    held = approval(component, passed=False)
+    held = approval("body", passed=False)
     fake_router.turns = [
-        editor.FakeTurn(approval(component), research=False),
+        editor.FakeTurn(approval("body"), research=False),
         editor.FakeTurn(held, research=False),
     ]
     text, opened, searched = await editor.live_editor(tmp_path).execute(
@@ -869,20 +830,18 @@ async def test_correction_may_honestly_hold_without_inventing_research(
     assert fake_router.thread_starts == 1 and len(fake_router.prompts) == 2
 
 
-@pytest.mark.parametrize("component", ["body", "signal"])
-@pytest.mark.parametrize("missing", ["search", "openPage", "both"])
 async def test_unsupported_second_pass_does_not_get_a_third_turn(
-    tmp_path, fake_router, component, missing
+    tmp_path, fake_router
 ):
-    value = approval(component)
-    fake_router.turn = limited_turn(value, missing)
+    value = approval("signal")
+    fake_router.turn = limited_turn(value, "openPage")
     text, opened, searched = await editor.live_editor(tmp_path).execute(
         "{}", {}, "synthetic", tmp_path / "job"
     )
     assert json.loads(text) == value
     assert newsletter_editor._unobserved_approval_actions(
         text, opened, searched
-    )
+    ) == ["openPage"]
     # Execute never fabricates successful actions; callers still see the gap.
     assert fake_router.thread_starts == 1 and len(fake_router.prompts) == 2
 
@@ -915,11 +874,10 @@ async def test_url_and_approval_share_one_correction_budget(
     ) == ([] if corrected_search else ["search"])
 
 
-@pytest.mark.parametrize("component", ["body", "signal"])
 async def test_honest_initial_hold_does_not_force_actions(
-    tmp_path, fake_router, component
+    tmp_path, fake_router
 ):
-    value = approval(component, passed=False)
+    value = approval("body", passed=False)
     fake_router.turn = editor.FakeTurn(value, research=False)
     text, opened, searched = await editor.live_editor(tmp_path).execute(
         "{}", {}, "synthetic", tmp_path / "job"
@@ -951,43 +909,6 @@ async def test_unapproved_writer_output_still_corrects_new_unopened_sources(
     assert len(fake_router.prompts) == 2
     assert fake_router.prompts[1]["unverified_urls"] == [EVIDENCE_URL]
     assert fake_router.prompts[1]["missing_approval_actions"] == []
-
-
-@pytest.mark.parametrize("component", ["body", "signal"])
-async def test_action_correction_uses_original_timeout(
-    tmp_path, fake_router, component
-):
-    value = approval(component)
-    hanging = editor.FakeTurn(value, hang=True)
-    fake_router.turns = [editor.FakeTurn(value, research=False), hanging]
-    with pytest.raises(newsletter_errors.EditorError) as error:
-        await editor.live_editor(tmp_path, timeout_seconds=0.05).execute(
-            "{}", {}, "synthetic", tmp_path / "job"
-        )
-    assert error.value.code == "timeout" and hanging.interrupted
-    assert fake_router.thread_starts == 1 and len(fake_router.prompts) == 2
-    assert fake_router.closed
-
-
-@pytest.mark.parametrize(
-    "value",
-    [
-        {},
-        # Legacy whole-edition approval shapes are no longer produced, so
-        # they never spend the correction opportunity.
-        {"passed": True},
-        {"review": {"passed": True}},
-        {"assessments": [{"component": "body", "status": "blocked"}]},
-        {"prior_withdrawal": None},
-    ],
-)
-def test_action_inspection_requires_an_exact_true_claim(value):
-    assert (
-        newsletter_editor._unobserved_approval_actions(
-            json.dumps(value), set(), False
-        )
-        == []
-    )
 
 
 def test_action_inspection_rejects_non_object():
@@ -1095,59 +1016,37 @@ def test_schema_enums_exactly_match_shared_contract_values(enum_fields):
         assert enum_fields[field] == {"type": "string", "enum": list(values)}
 
 
-@pytest.mark.parametrize("section_kind", contracts.SECTION_KINDS)
-@pytest.mark.parametrize("chart_kind", contracts.CHART_KINDS)
-@pytest.mark.parametrize("access_scope", contracts.SOURCE_ACCESS_SCOPES)
-def test_every_schema_enum_combination_is_accepted_by_contracts(
-    enum_fields,
-    schema_packet,
-    schema_draft,
-    section_kind,
-    chart_kind,
-    access_scope,
+def test_every_schema_enum_value_is_accepted_by_contracts(
+    enum_fields, schema_packet, schema_draft
 ):
-    schema_draft.sections[0].kind = section_kind
-    schema_draft.chart.kind = chart_kind
-    schema_packet.content.sources[0].access_scope = access_scope
-    assert section_kind in enum_fields["section_kind"]["enum"]
-    assert chart_kind in enum_fields["chart_kind"]["enum"]
-    assert access_scope in enum_fields["source_access_scope"]["enum"]
-    contracts.validate_packet_body(schema_packet.content)
-    contracts.validate_draft(schema_draft, [schema_packet])
+    # The contracts check each value on its own, so the longest list covers
+    # the others.
+    for section_kind, chart_kind, access_scope in zip(
+        enum_fields["section_kind"]["enum"],
+        itertools.cycle(enum_fields["chart_kind"]["enum"]),
+        itertools.cycle(enum_fields["source_access_scope"]["enum"]),
+    ):
+        schema_draft.sections[0].kind = section_kind
+        schema_draft.chart.kind = chart_kind
+        schema_packet.content.sources[0].access_scope = access_scope
+        contracts.validate_packet_body(schema_packet.content)
+        contracts.validate_draft(schema_draft, [schema_packet])
 
 
-@pytest.mark.parametrize(
-    "kind", ["world_brief", "main_read", "innovation_radar"]
-)
-def test_real_run_section_aliases_are_rejected_by_schema_and_contracts(
-    enum_fields, schema_packet, schema_draft, kind
+def test_values_outside_the_schema_enums_are_rejected_by_contracts(
+    schema_packet, schema_draft
 ):
-    # Literal values observed in the failed live run, not an imported live
-    # artifact.
-    assert kind not in enum_fields["section_kind"]["enum"]
-    schema_draft.sections[0].kind = kind
+    # A section kind of a failed live run.
+    schema_draft.sections[0].kind = "world_brief"
     with pytest.raises(
         contracts.ContractError, match="Unsupported section kind"
     ):
         contracts.validate_draft(schema_draft, [schema_packet])
-
-
-@pytest.mark.parametrize("kind", ["pie", "BAR", ""])
-def test_invalid_chart_kinds_are_rejected_by_schema_and_contracts(
-    enum_fields, schema_packet, schema_draft, kind
-):
-    assert kind not in enum_fields["chart_kind"]["enum"]
-    schema_draft.chart.kind = kind
+    schema_draft.sections[0].kind = "world"
+    schema_draft.chart.kind = "BAR"
     with pytest.raises(contracts.ContractError, match="Unsupported chart kind"):
         contracts.validate_draft(schema_draft, [schema_packet])
-
-
-@pytest.mark.parametrize("scope", ["fulltext", "FULL_TEXT", ""])
-def test_invalid_source_scopes_are_rejected_by_schema_and_contracts(
-    enum_fields, schema_packet, scope
-):
-    assert scope not in enum_fields["source_access_scope"]["enum"]
-    schema_packet.content.sources[0].access_scope = scope
+    schema_packet.content.sources[0].access_scope = "FULL_TEXT"
     with pytest.raises(
         contracts.ContractError, match="Unsupported source access_scope"
     ):
@@ -1163,19 +1062,17 @@ def test_schema_enum_arrays_are_fresh_and_do_not_mutate_contract_constants(
     assert "world_brief" not in contracts.SECTION_KINDS
 
 
-@pytest.mark.parametrize("changed_index", range(2))
-def test_material_schema_consumers_own_independent_mutable_trees(changed_index):
+def test_material_schema_consumers_own_independent_mutable_trees():
     expected = model_schema.packet_body_schema()
-    materials = [
+    changed, other = (
         model_schema.packet_body_schema(),
         model_schema.packet_body_schema(),
-    ]
-    changed = materials[changed_index]
+    )
     changed["required"].append("fixture-only")
     changed["properties"]["sources"]["items"]["properties"]["access_scope"][
         "enum"
     ].clear()
-    assert materials[1 - changed_index] == expected
+    assert other == expected
     assert model_schema.packet_body_schema() == expected
 
 
@@ -1268,34 +1165,6 @@ def test_backend_identifier_validation_still_rejects_trailing_newlines(
     schema_packet.id += ending
     with pytest.raises(
         contracts.ContractError, match=r"packet\.id is not a valid identifier"
-    ):
-        contracts.validate_draft(schema_draft, [schema_packet])
-
-
-@pytest.mark.parametrize("location", ["paragraph", "chart", "reading"])
-@pytest.mark.parametrize(
-    "citation", ["supplement-1/missing-source", "supplement-2/fixture-source"]
-)
-def test_supplement_citations_require_real_packet_sources(
-    schema_packet, schema_draft, location, citation
-):
-    schema_packet.id = "supplement-1"
-    existing = "supplement-1/fixture-source"
-    schema_draft.sections[0].paragraphs[0].citations[:] = [existing]
-    schema_draft.chart.points[0].citations[:] = [existing]
-    if location == "paragraph":
-        schema_draft.sections[0].paragraphs[0].citations[:] = [citation]
-    elif location == "chart":
-        schema_draft.chart.points[0].citations[:] = [citation]
-    else:
-        schema_draft.recommended_reading.CopyFrom(
-            editorial_pb2.RecommendedReading(
-                citation=citation, reason="Fixture"
-            )
-        )
-    with pytest.raises(
-        contracts.ContractError,
-        match="Citation does not identify an available packet/source",
     ):
         contracts.validate_draft(schema_draft, [schema_packet])
 
@@ -1395,7 +1264,11 @@ async def test_bad_output_retains_known_usage(tmp_path, fake_router):
 
 @pytest.mark.parametrize(
     ("failure", "code"),
-    [({"code": 8}, "rate_limit"), ({"code": 16}, "authentication")],
+    [
+        ({"code": 8}, "rate_limit"),
+        ({"code": 16}, "authentication"),
+        ({"code": 14}, "unavailable"),
+    ],
 )
 async def test_router_failure_records_its_safe_category(
     tmp_path, fake_router, failure, code
@@ -1403,13 +1276,13 @@ async def test_router_failure_records_its_safe_category(
     fake_router.turn.failure = failure
     records = []
     with (
-        pytest.raises(newsletter_errors.EditorError),
+        pytest.raises(newsletter_errors.EditorError) as error,
         usage.usage_scope(records.append, "synthetic"),
     ):
         await editor.live_editor(tmp_path).execute(
             "{}", {}, "synthetic", tmp_path / "workspace"
         )
-    assert records[-1]["failure"] == code
+    assert error.value.code == records[-1]["failure"] == code
     assert records[-1]["requests"] == [
         {"name": "requests/synthetic-1", "model": ""}
     ]

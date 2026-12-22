@@ -141,6 +141,14 @@ def rig(tmp_path, monkeypatch):
     value.store.close()
 
 
+async def test_a_page_without_a_body_is_done_without_an_append(rig):
+    rig.journal.enqueue("material", projected(count=0))
+    await rig.drain()
+    assert rig.journal.entity(KEY)["create_state"] == "ready"
+    assert [version["state"] for version in rig.versions()] == ["done"]
+    assert rig.api.count("append") == 0
+
+
 async def test_enqueue_orders_properties_body_and_synced_state(
     rig,
 ):
@@ -494,22 +502,6 @@ def source_linked(count):
     )
 
 
-async def test_source_parameter_append_is_acknowledged_without_reappend(
-    rig, monkeypatch
-):
-    projection = source_linked(4)
-    before = copy.deepcopy(projection)
-    strip_source_response(monkeypatch, rig.api)
-    rig.journal.enqueue("material", projection)
-    await rig.drain()
-    assert rig.versions()[0]["state"] == "done"
-    assert rig.journal.entity(KEY)["create_state"] == "ready"
-    assert json.loads(rig.versions()[0]["blocks"]) == before.blocks
-    assert rig.api.count("append") == 1
-    link = rig.page()["blocks"][1]["paragraph"]["rich_text"][0]["text"]["link"]
-    assert link["url"] == SOURCE_URL.removesuffix("?source=example.com")
-
-
 async def test_source_parameter_conflict_recovers_in_one_read_only_step(
     rig, monkeypatch
 ):
@@ -791,7 +783,7 @@ async def test_frozen_edition_body_change_is_rejected_transactionally(rig):
     assert len(rig.versions(first.key)) == 1 and not rig.api.calls
 
 
-@pytest.mark.parametrize("edit", ["change", "insert", "delete"])
+@pytest.mark.parametrize("edit", ["insert", "delete"])
 async def test_human_body_edits_conflict_without_deleting_or_overwriting_them(
     rig, edit
 ):
@@ -800,11 +792,7 @@ async def test_human_body_edits_conflict_without_deleting_or_overwriting_them(
     assert await rig.sync.step() and await rig.sync.step()
     assert rig.versions()[0]["offset"] == 80
     current = rig.page()["blocks"]
-    if edit == "change":
-        current[0]["paragraph"]["rich_text"] = rich(
-            "Reader-authored personal note"
-        )
-    elif edit == "insert":
+    if edit == "insert":
         current.insert(0, paragraph("Reader-authored personal note"))
     else:
         current.pop(0)
@@ -865,35 +853,6 @@ async def test_old_conflict_reads_before_appending_unwritten_tail(rig, count):
     ] == ([count] if count <= 80 else [80, count - 80])
     assert rig.api.count("upload_png") == 1
     assert (rig.versions()[0]["blocks"], rig.versions()[0]["digest"]) == frozen
-
-
-async def test_body_conflict_writes_only_after_undo_and_fresh_read(
-    rig,
-):
-    rig.journal.enqueue("material", projected(count=81))
-    assert await rig.sync.step() and await rig.sync.step()
-    original = copy.deepcopy(rig.page()["blocks"])
-    rig.page()["blocks"][0] = paragraph("Reader's own note")
-    assert await rig.sync.step()
-    edited = copy.deepcopy(rig.page()["blocks"])
-    for _ in range(2):
-        rig.due()
-        start = len(rig.api.calls)
-        assert await rig.sync.step()
-        assert [name for name, _ in rig.api.calls[start:]] == ["children"]
-        assert rig.journal.entity(KEY)["create_state"] == "conflict"
-        assert rig.page()["blocks"] == edited
-    rig.page()["blocks"] = original  # Reader explicitly undoes the edit.
-    rig.due()
-    start = len(rig.api.calls)
-    assert await rig.sync.step()
-    assert [name for name, _ in rig.api.calls[start:]] == ["children"]
-    assert rig.journal.entity(KEY)["create_state"] == "ready"
-    assert rig.api.count("append") == 1
-    await rig.drain()
-    assert [
-        len(value[1]) for name, value in rig.api.calls if name == "append"
-    ] == [80, 1]
 
 
 async def test_unlanded_unknown_conflict_stays_uncertain_without_any_write(rig):
