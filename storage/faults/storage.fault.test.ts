@@ -10,6 +10,7 @@ import {
   onCall,
   reply,
   serviceTest,
+  waitFor,
   type RawReply,
   type RawRequest,
   type RunningService,
@@ -111,7 +112,8 @@ serviceTest('serves files while R2 refuses its own backup, says so, and backs up
   expectCall(test.binding('STORAGE_BACKUPS'), { method: 'put' }).willRepeatedly(callReal());
   await service.advanceClock(HOUR);
   await service.logged(/"backup".*"done"/u);
-  expect(await codes()).not.toContain('backup_failed');
+  // It logs that before it clears the old backups out and records the result.
+  await waitFor(async () => expect(await codes()).not.toContain('backup_failed'));
 });
 
 serviceTest('serves the page without the private apps while Home is silent', async ({ binding, start }) => {
