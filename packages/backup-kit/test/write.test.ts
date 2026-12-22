@@ -304,6 +304,16 @@ it('refuses to read a table without a primary key by key, instead of leaving it 
   expect(() => sqlBackup({ ...config, order: 'key' }).storeTables(storage.sql)).toThrow('backup_table_key');
 });
 
+it('looks into the tables for a manual job only when the caller asks whether the store is empty', () => {
+  const { storage } = objectStorage(ROWID);
+  const read = vi.spyOn(storage.sql, 'exec');
+  const facts = sqlBackup(rowidConfig).manualFacts(storage, new Bucket().bucket);
+  expect(facts).toMatchObject({ configured: true, active: false, lastComplete: null });
+  expect(read).not.toHaveBeenCalled();
+  expect(facts.empty).toBe(false);
+  expect(read).toHaveBeenCalled();
+});
+
 it('writes nothing for an empty store, and its no-data rows do not count', async () => {
   const { storage, db } = objectStorage(ROWID);
   db.exec("DELETE FROM items; INSERT INTO op_runs VALUES ('r', 'refused');");

@@ -41,7 +41,7 @@ and conditions with severities of the app's own.
 ## A store that restores itself (`storeHost`)
 
 An app whose rows are in its Durable Object's own SQLite takes `storeHost` instead: `backupHost`, and before it the way
-back. Books and Traces use it.
+back. Books, Piano and Traces use it.
 
 ```ts
 import { storeHost, storeReport } from '@ziyixi/backup-kit/store';
@@ -58,6 +58,7 @@ bucket is empty too, look for the newest backup and restore it, so nobody has to
   not at all. A copy that was found is waited for however long it takes.
 - A backup that cannot be read, and a restore that failed, are tried again every `RESTORE_AGAIN_MS` (an hour), and until
   then the status says `maintenance_mode`: `storeReport(report, now)` is `backupReport` with that condition.
+- `report(now)` carries the job's record too, which Home's page 后台任务 shows; without the time it leaves the record out.
 - `start(named, now)` is the owner's restore of a backup by name, and `status(now)` the owner's view of it all
   (`common.backup.v1`).
 
@@ -69,7 +70,7 @@ retention, manual backups and what Ops hears. A source says what the rows are an
 
 | Source | Backs up | Used by |
 | --- | --- | --- |
-| `sqlBackup` (`src/write.ts`) | the object's own SQLite | Books, Home, Mailsort, Money, Personal MCP, Storage, Traces, Watch |
+| `sqlBackup` (`src/write.ts`) | the object's own SQLite | Books, Home, Mailsort, Money, Personal MCP, Piano, Storage, Traces, Watch |
 | `d1Backup` (`src/d1.ts`) | a D1 database | Links, Model Router, Tasks |
 
 An app without the host calls four things: `runBackup` in its Alarm, `backupStatus` for its status and its next Alarm,
@@ -93,7 +94,7 @@ copies read old and new backups alike.
   [worker-jobs](../worker-jobs/README.md)): when a backup runs, is tried again and is given up;
 - `excludedTables`, which a backup leaves out and a restore does not fill (a manifest that lists one is refused, unless
   the restore names it in `retiredTables`: a table older backups still hold);
-- `evidence`, the files of the same bucket that rows name (Books' PDFs, Traces' days): the manifest lists them, and the
+- `evidence`, the files of the same bucket that rows name (Books' PDFs, Piano's scores, Traces' days): the manifest lists them, and the
   hosts' second copy holds them too;
 - `order`: `rowid` (Home, Personal MCP: each line starts with the rowid, read up to the max rowid the first step
   planned) or `key` (Mailsort, Money, Storage, Watch: read by primary key, for a WITHOUT ROWID table or rows a backup filters out);

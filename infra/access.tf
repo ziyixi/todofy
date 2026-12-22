@@ -62,6 +62,7 @@ locals {
     "money"              = { name = "money", domain = "money.ziyixi.science", more = [], session = "24h" }
     "newsletter-console" = { name = "Newsletter", domain = "news.ziyixi.science", more = ["platform-services.ziyixi.science/api/newsletter/v1/*"], session = "24h" }
     "personal-mcp"       = { name = "Personal MCP", domain = "mcp.ziyixi.science", more = [], session = "24h" }
+    "piano"              = { name = "piano", domain = "piano.ziyixi.science", more = [], session = "168h" }
     "recall"             = { name = "recall", domain = "recall.ziyixi.science", more = [], session = "24h" }
     "storage"            = { name = "Storage", domain = "storage.ziyixi.science", more = [], session = "24h" }
     "tasks"              = { name = "tasks", domain = "tasks.ziyixi.science", more = [], session = "168h" }

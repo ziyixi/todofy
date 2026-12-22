@@ -458,6 +458,21 @@ const ENTRIES: readonly EntryDef[] = [
     app_only_signals: [],
     order: 7,
   },
+  {
+    id: 'piano',
+    name: '练琴',
+    description: '看谱练琴：清晰的五线谱、边弹边翻页、难点循环、铅笔批注，断网也能用',
+    domain: 'info',
+    group: 'apps',
+    icon: 'music',
+    accent: 'violet',
+    url: 'https://piano.ziyixi.science/',
+    access: true,
+    status: { type: 'ops_v1', binding: 'PIANO', guard: false },
+    tile_metric: null,
+    app_only_signals: ['access_not_configured', 'maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
+    order: 39,
+  },
   // END service-catalog entries
   {
     // Not a monorepo app: the self-hosted VPS and home server keep their backups in the account's R2
@@ -502,6 +517,7 @@ const WORKERS: readonly WorkerDef[] = [
   { script: 'money', entry: 'money', role: '收账、对账与流向图' },
   { script: 'traces', entry: 'traces', role: '请求追踪的接收与归档' },
   { script: 'books', entry: 'books', role: '书架、翻页阅读与批注' },
+  { script: 'piano', entry: 'piano', role: '练琴' },
   // END service-catalog workers
 ];
 
@@ -589,6 +605,15 @@ const RESOURCES: readonly ResourceDef[] = [
     entry: 'books',
     script: 'books',
     match: RESOURCE_IDENTITIES['books-state'] ?? null,
+    todo: FIRST_DEPLOY_TODO,
+  },
+  {
+    id: 'piano-state',
+    kind: 'do',
+    name: 'PianoState',
+    entry: 'piano',
+    script: 'piano',
+    match: RESOURCE_IDENTITIES['piano-state'] ?? null,
     todo: FIRST_DEPLOY_TODO,
   },
   {
@@ -729,6 +754,9 @@ const RESOURCES: readonly ResourceDef[] = [
   // BACKUPS and FILES), created by "Infra apply" before books bound them.
   { id: 'books-backups', kind: 'r2', name: '书架原书与备份', entry: 'books', match: 'books-backups' },
   { id: 'books-files', kind: 'r2', name: '书架转换后的书', entry: 'books', match: 'books-files' },
+  // The owner's sheet music with PianoState's daily backups (piano/wrangler.toml BACKUPS), created by "Infra apply" before
+  // piano bound it.
+  { id: 'piano-backups', kind: 'r2', name: '练琴乐谱与备份', entry: 'piano', match: 'piano-backups' },
   // The self-hosted servers' backups (~790 MB on 2026-09-30), outside this repository.
   { id: 'vps-backup', kind: 'r2', name: 'VPS 备份', entry: 'self-hosted', match: 'vultr-backup' },
 ];

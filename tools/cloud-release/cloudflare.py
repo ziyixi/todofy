@@ -23,6 +23,7 @@ DO_KEYS = {
     "TaskJobs": "tasks-jobs",
     "LinksBackup": "links-backup",
     "BooksState": "books-state",
+    "PianoState": "piano-state",
     "MoneyState": "money-state",
     "TracesState": "traces-state",
 }

@@ -86,8 +86,8 @@ export interface BackupFacts {
 export interface ManualFacts {
   /** The bucket is bound: the deployment's only backup switch. */
   configured: boolean;
-  /** No row a backup would hold: a job would write nothing. */
-  empty: boolean;
+  /** No row a backup would hold: a job would write nothing. Read when asked for: it looks into every table. */
+  readonly empty: boolean;
   /** A job, scheduled or manual, is running. */
   active: boolean;
   /** When the last complete backup finished (ms), or null. */
@@ -507,7 +507,9 @@ export function backupJob<J extends JobBase>(source: BackupSource<J>): BackupJob
       const state = read(storage);
       return {
         configured: bucket !== undefined,
-        empty: source.empty(storage),
+        get empty() {
+          return source.empty(storage);
+        },
         active: !!state?.job,
         lastComplete: state?.last_backup_at ?? null,
       };

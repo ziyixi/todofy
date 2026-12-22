@@ -1,0 +1,20 @@
+load("@npm//piano/web:vitest/package_json.bzl", vitest = "bin")
+load("//tools/service-kit:web.bzl", "web_sources")
+
+package(default_visibility = ["//piano:__subpackages__"])
+
+web_sources(
+    protos = [
+        "//proto/common/backup/v1:ts",
+        "//proto/common/errors/v1:ts",
+        "//proto/piano/ui/v1:ts",
+        "//proto/ts:field-mask",
+        "//proto/ts:http-client",
+        "//proto/ts:http-transcoder",
+        "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
+        "//proto/ts:rpc-status",
+        "//proto/ts:wire-json",
+    ],
+    vitest = vitest.vitest_test,
+)

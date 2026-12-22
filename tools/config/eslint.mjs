@@ -24,9 +24,9 @@ function typed(dir) {
   return { languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: dir } } };
 }
 
-/** The config file itself is plain ESM outside every TypeScript project. */
+/** The config file itself, and a page's list for its build (tools/bundle-size), are plain ESM outside every project. */
 const configFiles = {
-  files: ['eslint.config.js', 'eslint.config.mjs'],
+  files: ['eslint.config.js', 'eslint.config.mjs', 'dist-rules.js'],
   extends: [tseslint.configs.disableTypeChecked],
 };
 

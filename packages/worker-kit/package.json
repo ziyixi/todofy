@@ -7,7 +7,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./dependency": "./src/dependency.ts",
+    "./file-parts": "./src/file-parts.ts",
     "./owner-service": "./src/owner-service.ts",
+    "./request": "./src/request.ts",
     "./status": "./src/status.ts",
     "./store": "./src/store.ts"
   },

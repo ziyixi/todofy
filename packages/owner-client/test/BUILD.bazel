@@ -28,7 +28,10 @@ vitest_test(
     project = "packages/owner-client",
     runner = vitest.vitest_test,
     tags = ["unit"],
-    tests = ["owner-client.test.ts"],
+    tests = [
+        "owner-client.test.ts",
+        "parts.test.ts",
+    ],
 )
 
 test_suite(

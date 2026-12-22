@@ -18,6 +18,7 @@ const APPS: Readonly<Record<string, string>> = {
   money: '钱的流向',
   newsletter: '每日简报',
   'personal-mcp': '个人 MCP',
+  piano: '练琴',
   'private-backup': '私有应用',
   recall: '浏览记录',
   storage: '存储自己',

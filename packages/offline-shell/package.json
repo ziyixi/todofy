@@ -1,0 +1,23 @@
+{
+  "name": "@ziyixi/offline-shell",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Lets an app's page start and work without a network: a service worker, the Vite plugin that builds it and the page's half.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./vite": "./src/vite.mjs"
+  },
+  "scripts": {
+    "typecheck": "bazel test //packages/offline-shell:typecheck_tests",
+    "test": "bazel test //packages/offline-shell:unit_tests",
+    "check": "bazel test //packages/offline-shell:check"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "jsdom": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}
