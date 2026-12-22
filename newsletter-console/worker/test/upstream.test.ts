@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PreEncoded } from '@ziyixi/proto/http-transcoder';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import {
+  FIRST_BUFFER_BYTES,
   forward,
   MAX_ANSWER_BYTES,
   UPSTREAM_TIMEOUT_MS,
@@ -132,6 +133,30 @@ describe('what is answered', () => {
     expect(new TextEncoder().encode(body).byteLength).toBeLessThanOrEqual(MAX_ANSWER_BYTES);
     const answer = await exchange(() => json(body)).result;
     expect(answered(answer)).toBe(body);
+  });
+
+  it('reads into a buffer that starts small and grows with the answer, from a byte stream or any other', async () => {
+    const small = (await exchange(() => json('{}')).result).body as Uint8Array;
+    expect(small.buffer.byteLength).toBe(FIRST_BUFFER_BYTES);
+    const step = 50_000;
+    for (const bytes of [FIRST_BUFFER_BYTES, FIRST_BUFFER_BYTES + 1, 5 * FIRST_BUFFER_BYTES + 7, MAX_ANSWER_BYTES]) {
+      const body = 'abcdefg'.repeat(Math.ceil(bytes / 7)).slice(0, bytes);
+      const chunked = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (let at = 0; at < bytes; at += step) {
+            controller.enqueue(new TextEncoder().encode(body.slice(at, at + step)));
+          }
+          controller.close();
+        },
+      });
+      // Node makes a string's body a byte stream; a stream without a type is not one.
+      for (const source of [body, chunked]) {
+        const response = new Response(source, { headers: { 'content-type': 'application/json' } });
+        expect(answered(await exchange(() => response).result) === body, `${String(bytes)} ${typeof source}`).toBe(
+          true,
+        );
+      }
+    }
   });
 
   it('maps 404 to NOT_FOUND and 400 to BAD_REQUEST, without the body', async () => {
