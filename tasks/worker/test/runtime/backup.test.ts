@@ -1,26 +1,20 @@
 /**
  * The daily backup (src/backup.ts) from the jobs object's own Alarm (src/jobs.ts) in workerd, on real D1 and R2: started
- * by Home's first status, every row of every table in it, and restored as ../../../docs/backup.md rehearses, with
- * ../../../tools/backup-restore.ts and wrangler into a new local D1, row for row. The job itself (steps, retries,
- * retention, manual ones, the second copy, the check) is packages/backup-kit's and tested there. Synthetic rows only.
+ * by Home's first status, every row of every table in it, and restored by an account with an empty database, row for row.
+ * The job itself (steps, retries, retention, manual ones, the second copy, the check) and the restore's steps are
+ * packages/backup-kit's and tested there. Synthetic rows only.
  */
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { readdir } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LATEST, MANIFEST } from '@ziyixi/backup-kit';
+import { type D1Table, LATEST, MANIFEST } from '@ziyixi/backup-kit';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { BACKUP_FORMAT, BACKUP_TABLES } from '../../src/backup.ts';
 import { startHarness, type Harness } from './harness.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const TOOL = join(HERE, '../../../tools/backup-restore.ts');
-const WRANGLER = process.env.BAZEL_WRANGLER
-  ? resolve(process.env.TEST_SRCDIR ?? '', process.env.TEST_WORKSPACE ?? '', process.env.BAZEL_WRANGLER)
-  : join(HERE, '../../node_modules/.bin/wrangler');
+const TASKS = BACKUP_TABLES.find(({ name }) => name === 'tasks') as D1Table;
 /** More tasks than one page holds. */
 const TASK_ROWS = 1600;
 
@@ -113,6 +107,7 @@ beforeAll(async () => {
       .prepare("INSERT INTO task_inbox_routes(source,project_id,updated_at) VALUES('home',?,4)")
       .bind(project.id),
     harness.db.prepare("INSERT INTO task_inbox_days(source,day,requests) VALUES('watch','2030-10-21',1)"),
+    harness.db.prepare("INSERT INTO reminder_settings VALUES('settings',1,15,0,7)"),
   ]);
   // Quotes, line breaks and CJK in every text a person writes, and places between two others with all their digits.
   await harness.db
@@ -123,6 +118,15 @@ beforeAll(async () => {
     )
     .bind(project.id, JSON.stringify([label.id]), JSON.stringify(Array.from({ length: TASK_ROWS }, (_, n) => n)))
     .run();
+  // Tasks as an edit while the backup ran leaves them: a project, a section, a parent and a label it does not hold.
+  await harness.db.batch([
+    harness.db.prepare('DROP TRIGGER task_references_insert'),
+    harness.db.prepare(
+      `INSERT INTO tasks(id,title,kind,project_id,section_id,parent_id,label_ids,created_at,updated_at) VALUES
+      ('adrift','Adrift','task','newer','newer','','["newer"]',5,5),
+      ('adrift-step','Adrift step','step','','','newer','[]',5,5)`,
+    ),
+  ]);
 });
 afterAll(async () => {
   await harness.dispose();
@@ -143,68 +147,76 @@ test('the column lists are every column of every table a restore needs', async (
 });
 
 /** Each table's rows as JSON, in key order. */
-const rowsOf = ({ columns, name, key }: (typeof BACKUP_TABLES)[number]) =>
-  `SELECT json_array(${columns.join(',')}) AS r FROM ${name} ORDER BY ${key.join(',')}`;
+const rowsOf = async (from: Harness, { columns, name, key }: D1Table) =>
+  (await from.db.prepare(`SELECT json_array(${columns.join(',')}) AS r FROM ${name} ORDER BY ${key.join(',')}`).all())
+    .results;
+const statusOf = async (from: Harness) =>
+  (await (await (await from.mf.getWorker('tasks-ops')).fetch('https://tasks-ops.internal/')).json()) as {
+    modes: { maintenance: boolean };
+    counters: Record<string, number>;
+    last_backup_at: string | null;
+  };
+const backedUp = (from: Harness) =>
+  expect.poll(async () => (await statusOf(from)).last_backup_at, { timeout: 30_000, interval: 250 }).not.toBeNull();
+const bucketOf = async (from: Harness) => (await from.mf.getR2Bucket('BACKUPS', 'tasks')) as unknown as R2Bucket;
 
-/** The restored database's file, as wrangler keeps a local D1. */
-async function restoredDatabase(directory: string): Promise<DatabaseSync> {
-  const files = (await readdir(directory, { recursive: true })).filter((name) => /[0-9a-f]{64}\.sqlite$/u.test(name));
-  expect(files).toHaveLength(1);
-  return new DatabaseSync(join(directory, files[0] ?? ''), { readOnly: true });
-}
+test("backs up from Home's first status, and a new account restores it row for row", async () => {
+  expect((await statusOf(harness)).last_backup_at).toBeNull();
+  await backedUp(harness);
+  expect((await statusOf(harness)).counters.backup_age_seconds).toBeLessThan(60);
 
-test("backs up from Home's first status, and the backup restores row for row", async () => {
-  const ops = await harness.mf.getWorker('tasks-ops');
-  const status = async () =>
-    (await (await ops.fetch('https://tasks-ops.internal/')).json()) as {
-      health: string;
-      counters: Record<string, number>;
-      last_backup_at: string | null;
-    };
-  expect((await status()).last_backup_at).toBeNull();
-  await expect.poll(async () => (await status()).last_backup_at, { timeout: 30_000, interval: 250 }).not.toBeNull();
-  expect((await status()).counters.backup_age_seconds).toBeLessThan(60);
-
-  const bucket = (await harness.mf.getR2Bucket('BACKUPS', 'tasks')) as unknown as R2Bucket;
+  const bucket = await bucketOf(harness);
   const { key } = JSON.parse((await (await bucket.get(LATEST))?.text()) ?? '') as { key: string };
   const manifest = JSON.parse((await (await bucket.get(key + MANIFEST))?.text()) ?? '') as Record<string, unknown>;
-  const newest = await harness.db.prepare('SELECT max(sequence) AS n FROM changes').first<number>('n');
+  const newest = (await harness.db.prepare('SELECT max(sequence) AS n FROM changes').first<number>('n')) ?? 0;
   const migrations = (await readdir(join(HERE, '../../../migrations'))).filter((name) => name.endsWith('.sql')).sort();
   expect(manifest).toMatchObject({
     format: BACKUP_FORMAT,
     tasks: { schema_version: migrations.at(-1), change_sequence: { start: newest, end: newest } },
   });
 
-  const work = await mkdtemp(join(tmpdir(), 'tasks-restore-'));
+  // Another account with the same bucket and a migrated, empty database.
+  const fresh = await startHarness({ backups: true });
   try {
-    const tool = (command: string, ...args: string[]) =>
-      execFileSync('node', [TOOL, command, ...args], { encoding: 'utf8' });
-    const wrangler = (...args: string[]) =>
-      execFileSync(WRANGLER, args, {
-        env: { ...process.env, CI: 'true', WRANGLER_SEND_METRICS: 'false' },
-        stdio: 'pipe',
-      });
-    const executable = process.env.BAZEL_WRANGLER ? ['--wrangler', WRANGLER] : [];
-    const restore = join(work, 'restore');
-    tool('download', '--out', restore, '--local', '--persist-to', harness.persistTo, ...executable);
-    const config = join(work, 'restore.toml');
-    tool('config', '--database-name', 'tasks-restore', '--database-id', randomUUID(), '--out', config);
-    const target = ['--local', '--persist-to', join(work, 'd1'), '--config', config];
-    wrangler('d1', 'migrations', 'apply', 'DB', ...target);
-    tool('sql', '--in', restore, '--out', join(work, 'restore.sql'));
-    wrangler('d1', 'execute', 'DB', ...target, '--file', join(work, 'restore.sql'));
-    const verified = tool('verify', '--in', restore, ...target, ...executable);
-    expect(verified.trim().split('\n').at(-1)).toBe('verify PASS');
+    const copy = await bucketOf(fresh);
+    for (const { key: name } of (await bucket.list()).objects)
+      await copy.put(name, (await (await bucket.get(name))?.arrayBuffer()) ?? '');
+    const catalog = () => fresh.fetch('/api/tasks/v1/catalog');
+    const refused = await catalog();
+    expect([refused.status, await refused.text()]).toEqual([503, expect.stringContaining('RESTORE_RUNNING')]);
+    const inbox = await fresh.mf.getWorker('tasks-inbox-watch');
+    const create = JSON.stringify({ request_id: randomUUID(), title: 'Too early' });
+    const early = await inbox.fetch('https://tasks-inbox.internal/', { method: 'POST', body: create });
+    expect(await early.json()).toEqual({ error: 'unavailable' });
+    await expect.poll(async () => (await catalog()).status, { timeout: 30_000, interval: 250 }).toBe(200);
 
-    const restored = await restoredDatabase(join(work, 'd1'));
     for (const table of BACKUP_TABLES) {
-      const { results } = await harness.db.prepare(rowsOf(table)).all();
-      expect(results.length, table.name).toBeGreaterThan(0);
-      expect(restored.prepare(rowsOf(table)).all(), table.name).toEqual(results);
+      const rows = await rowsOf(harness, table);
+      expect(rows.length, table.name).toBeGreaterThan(0);
+      if (table.name === 'tasks') continue;
+      expect(await rowsOf(fresh, table), table.name).toEqual(rows);
     }
-    restored.close();
+    // The task that named a project and a label the backup lacks is in the Inbox; the others are as they were.
+    const changed = new Set((await rowsOf(fresh, TASKS)).map(({ r }) => r));
+    const lost = (await rowsOf(harness, TASKS)).filter(({ r }) => !changed.has(r));
+    expect(lost.map(({ r }) => (JSON.parse(String(r)) as string[])[0])).toEqual(['adrift', 'adrift-step']);
+    const adrift =
+      "SELECT id,kind,project_id,section_id,parent_id,label_ids FROM tasks WHERE id LIKE 'adrift%' ORDER BY id";
+    expect((await fresh.db.prepare(adrift).all()).results).toEqual([
+      { id: 'adrift', kind: 'task', project_id: '', section_id: '', parent_id: '', label_ids: '[]' },
+      { id: 'adrift-step', kind: 'task', project_id: '', section_id: '', parent_id: '', label_ids: '[]' },
+    ]);
+    // What no backup holds: the labels' index, and a feed that goes on far past every cursor of the lost database.
+    const labels = 'SELECT count(*) AS n FROM task_labels';
+    expect(await fresh.db.prepare(labels).first('n')).toBe(TASK_ROWS + 1);
+    expect(await fresh.db.prepare('SELECT count(*) AS n FROM changes').first('n')).toBe(0);
+    await fresh.db.prepare("UPDATE tasks SET title='After' WHERE id='t0001'").run();
+    const page = await fresh.fetch(`/api/tasks/v1/changes?page_token=${String(newest + 7)}`);
+    expect(await page.json()).toMatchObject({ changes: [{ name: 'tasks/t0001' }] });
+    await backedUp(fresh);
+    expect((await statusOf(fresh)).modes).toEqual({ maintenance: false });
   } finally {
-    await rm(work, { recursive: true, force: true });
+    await fresh.dispose();
   }
 }, 120_000);
 

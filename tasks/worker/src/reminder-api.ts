@@ -19,18 +19,14 @@ import {
   type TestPushDeviceRequest,
   type UpdateReminderSettingsRequest,
 } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
-import type { Env } from './env.ts';
+import { jobsObject as jobs, type Env } from './env.ts';
 import { invalid, missing } from './errors.ts';
-import { JOBS_OBJECT } from './jobs.ts';
 import type { DeviceView, ReminderValues } from './reminders.ts';
 import { fromBase64url, pushService } from './web-push.ts';
 
 const SETTINGS = 'reminderSettings';
 const MASKABLE = ['timed', 'timed_lead_minutes', 'daily_summary', 'summary_hour'] as const;
 
-function jobs(env: Env) {
-  return env.JOBS.get(env.JOBS.idFromName(JOBS_OBJECT));
-}
 function settingsMessage(values: ReminderValues & { webPushKey: string }): ReminderSettings {
   return create(ReminderSettingsSchema, { name: SETTINGS, ...values });
 }
@@ -76,8 +72,8 @@ export async function updateReminderSettings(
     invalid('A reminder comes 0 to 1440 minutes before');
   if (paths.includes('summary_hour') && (!Number.isInteger(hour) || hour < 0 || hour > 23))
     invalid('The summary hour is 0 to 23');
-  // Only the masked fields go to the jobs object, which merges them with what it holds: a read here and a write
-  // there would let two requests at once each put back the other's field as it was.
+  // Only the masked fields are written: a read of all and a write of all would let two requests at once each put back
+  // the other's field as it was.
   const change: Partial<ReminderValues> = {
     ...(paths.includes('timed') ? { timed: resource.timed } : {}),
     ...(paths.includes('timed_lead_minutes') ? { timedLeadMinutes: lead } : {}),

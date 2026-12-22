@@ -11,6 +11,14 @@ export function conflict(): never {
 export function precondition(message: string): never {
   throw new RpcError(Code.FAILED_PRECONDITION, 'PRECONDITION_FAILED', message);
 }
+/** The database is empty and waits for its backup (gate.ts). */
+export function restoring(): never {
+  throw new RpcError(
+    Code.UNAVAILABLE,
+    'RESTORE_RUNNING',
+    'Tasks is being restored from its backup; open it again when that is done',
+  );
+}
 export async function storage<T>(action: () => Promise<T>): Promise<T> {
   try {
     return await action();

@@ -6,11 +6,12 @@
  * brings it forward to a backup step due sooner, so a lost Alarm comes back at the next tick and a newly bound bucket
  * gets its first backup then.
  *
- * The backup (@ziyixi/backup-kit `backupHost`; ../../docs/backup.md) is the daily job over backup.ts's tables, its second
- * copy into Dropbox, the check of the newest one, and the operations of ops.catalog.v1 that start them (op-runs.ts). Its
- * state and the run ledger are this object's, not D1's: no backup holds them and a restore leaves them alone.
+ * The backup (@ziyixi/backup-kit `d1StoreHost`; ../../docs/backup.md) is the daily job over backup.ts's tables, its second
+ * copy into Dropbox, the check of the newest one, the operations of ops.catalog.v1 that start them (op-runs.ts), and the
+ * restore of an empty database. Until that is over nothing here writes to D1, and gate.ts refuses the API. Its state and
+ * the run ledger are this object's, not D1's: no backup holds them and a restore leaves them alone.
  *
- * Reminders (reminders.ts) are this object's too: the push settings, the VAPID key pair, the devices and their progress.
+ * Reminders (reminders.ts) are this object's too: the VAPID key pair, the devices and their progress.
  * Each wake runs them after the jobs; a wake that pushed leaves the backup's step to the next wake, a second later. Task
  * mutations call remindersChanged(), which wakes the object at once when a device listens, so an edited time is read
  * again.
@@ -19,10 +20,12 @@
  * which a report reads at most hourly; the status reports an app that keeps running behind it.
  */
 import { DurableObject } from 'cloudflare:workers';
-import { backupHost, type BackupHost, type BackupReport } from '@ziyixi/backup-kit/host';
+import { d1StoreHost, type D1StoreHost } from '@ziyixi/backup-kit/d1-store';
+import type { StoreReport } from '@ziyixi/backup-kit/store';
 import type { OpRunOutcome } from '@ziyixi/ops-kit';
-import { tasksBackup } from './backup.ts';
+import { TASKS_BACKUP, TASKS_RESTORE } from './backup.ts';
 import {
+  changeSettings,
   deleteDevice,
   deviceView,
   readDevices,
@@ -32,7 +35,6 @@ import {
   saveDevice,
   testDevice,
   vapidKeys,
-  writeSettings,
   type DeviceRecord,
   type DeviceView,
   type ReminderValues,
@@ -43,22 +45,23 @@ import { feedDue, readFeed, recordReport, type MacAppReport, type MacAppState } 
 import { OPERATION_TABLE } from './op-runs.ts';
 import { RETRY_MS, runJobs } from './schedule.ts';
 
-export const JOBS_OBJECT = 'jobs-v1';
 const MAC_APP_KEY = 'mac_app';
 export interface JobsStatus {
   /** When the object first ran (ms). */
   since: number;
-  /** The backup, its second copy and its last check. */
-  report: BackupReport;
+  /** The backup, its second copy and its last check, and whether an empty database waits for its backup. */
+  report: StoreReport;
   /** The Mac app's last report and the update feed's newest release (mac-app.ts); null before a report. */
   mac_app: MacAppState | null;
 }
 export class TaskJobs extends DurableObject<Env> {
-  private readonly backup: BackupHost;
+  private readonly backup: D1StoreHost;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, withLimits(env));
-    this.backup = backupHost(ctx.storage, {
-      job: tasksBackup(this.env.DB),
+    this.backup = d1StoreHost(ctx.storage, {
+      db: this.env.DB,
+      backup: TASKS_BACKUP,
+      restore: TASKS_RESTORE,
       bucket: this.env.BACKUPS,
       copies: this.env.BACKUP_COPIES,
       operations: OPERATION_TABLE,
@@ -67,6 +70,8 @@ export class TaskJobs extends DurableObject<Env> {
 
   /** ops.catalog.v1 runOp(input): the ledger records or answers the run; a started one arms the Alarm at once. */
   async runOp(input: unknown): Promise<OpRunOutcome> {
+    // Whether the database has rows decides: an empty one is not backed up.
+    await this.backup.serves(Date.now()).catch(() => false);
     const run = this.backup.runOp(input, Date.now());
     if ('ok' in run && run.ok.finished_at === null) await this.wake();
     return run;
@@ -77,7 +82,25 @@ export class TaskJobs extends DurableObject<Env> {
     return this.backup.getOpRun(runId, Date.now());
   }
 
-  /** Arms the Alarm when none is set or a step of the backup is due sooner; Home's tick calls it through Ops.status(). */
+  /** Whether D1 may be read and written: not before an empty database has its backup back (gate.ts). */
+  async serves(): Promise<boolean> {
+    const open = await this.backup.serves(Date.now());
+    await this.armBackup();
+    return open;
+  }
+
+  /** Arms the Alarm when none is set or a step of the backup is due sooner. */
+  private async armBackup(): Promise<void> {
+    const now = Date.now();
+    const alarm = await this.ctx.storage.getAlarm();
+    if (alarm === null) await this.ctx.storage.setAlarm(now);
+    else {
+      const due = this.backup.due(now);
+      if (due < alarm) await this.ctx.storage.setAlarm(Math.max(due, now));
+    }
+  }
+
+  /** Home's tick calls it through Ops.status(), so a lost Alarm comes back. */
   async status(): Promise<JobsStatus> {
     const now = Date.now();
     let since = await this.ctx.storage.get<number>('since');
@@ -85,10 +108,8 @@ export class TaskJobs extends DurableObject<Env> {
       since = now;
       await this.ctx.storage.put('since', since);
     }
-    const due = this.backup.due();
-    const alarm = await this.ctx.storage.getAlarm();
-    if (alarm === null) await this.ctx.storage.setAlarm(now);
-    else if (due < alarm) await this.ctx.storage.setAlarm(Math.max(due, now));
+    // A database that does not answer is the status's own finding (ops.ts).
+    await this.serves().catch(() => this.armBackup());
     return {
       since,
       report: this.backup.report(now),
@@ -109,14 +130,13 @@ export class TaskJobs extends DurableObject<Env> {
   /** The reminder settings and the key a device subscribes with. */
   async reminderSettings(): Promise<ReminderValues & { webPushKey: string }> {
     const kv = this.ctx.storage.kv;
-    return { ...readSettings(kv), webPushKey: (await vapidKeys(kv)).publicKey };
+    const [settings, keys] = await Promise.all([readSettings(this.env.DB, kv), vapidKeys(kv)]);
+    return { ...settings, webPushKey: keys.publicKey };
   }
 
-  /** Applies only the named fields to the stored settings. Reading and writing happen here, with no await between
-   * them, so two requests that change different fields at once both keep their change. */
+  /** Applies only the named fields to the stored settings. */
   async updateReminderSettings(change: Partial<ReminderValues>): Promise<ReminderValues & { webPushKey: string }> {
-    const kv = this.ctx.storage.kv;
-    writeSettings(kv, { ...readSettings(kv), ...change });
+    await changeSettings(this.env.DB, this.ctx.storage.kv, change);
     await this.wake();
     return this.reminderSettings();
   }
@@ -164,6 +184,11 @@ export class TaskJobs extends DurableObject<Env> {
 
   override async alarm(): Promise<void> {
     const now = Date.now();
+    if (!(await this.backup.serves(now).catch(() => false))) {
+      await this.backup.step(now);
+      await this.sleepUntil(this.backup.due(now));
+      return;
+    }
     const settled = (work: Promise<number>) => work.catch(() => now + RETRY_MS);
     const jobs = await settled(runJobs(this.env, now));
     // Reminders read one D1 batch and push at most PUSH_BUDGET times; a wake that pushed ends here.
@@ -175,7 +200,7 @@ export class TaskJobs extends DurableObject<Env> {
       await this.sleepUntil(Math.min(jobs, reminders.next, now + 1000));
       return;
     }
-    const backup = await settled(this.backup.step(now).then(() => this.backup.due()));
+    const backup = await settled(this.backup.step(now).then(() => this.backup.due(now)));
     await this.sleepUntil(Math.min(jobs, reminders.next, backup));
   }
 }

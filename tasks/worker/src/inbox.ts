@@ -18,6 +18,7 @@ import { fromWire, prepareWire } from '@ziyixi/proto/wire-json';
 import { withLimits } from './dependencies.ts';
 import type { Env } from './env.ts';
 import { invalid } from './errors.ts';
+import { checkRestored } from './gate.ts';
 import { routedProject } from './inbox-routes.ts';
 import { commit, fingerprint, replay } from './receipts.ts';
 
@@ -114,7 +115,9 @@ export class TaskInbox extends WorkerEntrypoint<Env, InboxProps> implements wire
       throw new Error('invalid_input' satisfies wire.ErrorCode);
     }
     try {
-      return await createInboxTask(withLimits(this.env).DB, source, request, Date.now());
+      const env = withLimits(this.env);
+      await checkRestored(env);
+      return await createInboxTask(env.DB, source, request, Date.now());
     } catch (error) {
       throw refusal(error);
     }

@@ -6,11 +6,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import type { Env } from '../../src/env.ts';
 import {
+  changeSettings,
   readDevices,
+  readSettings,
   remindersChanged,
   runReminders,
   saveDevice,
-  writeSettings,
   DEFAULT_SETTINGS,
   type PushMessage,
   type ReminderKv,
@@ -130,6 +131,7 @@ beforeEach(async () => {
   ua = await subscriber();
   sent = [];
   answer = 201;
+  await harness.db.prepare('DELETE FROM reminder_settings').run();
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     sent.push({
       url,
@@ -168,10 +170,10 @@ test('a timed task is pushed at its time, once, with Today as the badge', async 
   const { db, metrics } = measuredReads(harness.db);
   // The first run only starts the clock: nothing before it is pushed.
   expect(await runReminders(env(db), kv, NOW)).toEqual({ next: Date.parse('2026-10-21T14:30:00Z'), pushes: 0 });
-  expect(metrics.statements).toBe(3);
+  expect(metrics.statements).toBe(4);
   // Not yet due: the cached time answers without D1.
   expect(await runReminders(env(db), kv, NOW + 10 * MINUTE)).toMatchObject({ pushes: 0 });
-  expect(metrics.statements).toBe(3);
+  expect(metrics.statements).toBe(4);
   const at = Date.parse('2026-10-21T14:30:00Z');
   expect(await runReminders(env(db), kv, at)).toEqual({ next: Date.parse('2026-10-21T15:00:00Z'), pushes: 1 });
   expect(sent).toHaveLength(1);
@@ -229,7 +231,7 @@ test('a task saved while a push is on its way is read again, not at the time cac
 
 test("the morning summary counts Today's tasks once, at the set hour", async () => {
   addDevice();
-  writeSettings(kv, { ...DEFAULT_SETTINGS, timed: false });
+  await changeSettings(harness.db, kv, { timed: false });
   expect(await runReminders(env(), kv, NOW)).toEqual({ next: Date.parse('2026-10-21T16:00:00Z'), pushes: 0 });
   const nine = Date.parse('2026-10-21T16:00:00Z');
   expect(await runReminders(env(), kv, nine)).toEqual({ next: Date.parse('2026-10-22T16:00:00Z'), pushes: 1 });
@@ -248,16 +250,25 @@ test("the morning summary counts Today's tasks once, at the set hour", async () 
   const late = new MemoryKv();
   kv = late;
   addDevice();
-  writeSettings(kv, { ...DEFAULT_SETTINGS, timed: false });
+  await changeSettings(harness.db, kv, { timed: false });
   expect(await runReminders(env(), kv, nine + 4 * HOUR)).toEqual({
     next: Date.parse('2026-10-22T16:00:00Z'),
     pushes: 0,
   });
 });
 
+test('the settings an older release left in the object move to D1 once', async () => {
+  kv.put('reminders.settings', { timed: false, summaryHour: 7 });
+  const [first] = await Promise.all([readSettings(harness.db, kv), readSettings(harness.db, kv)]);
+  expect(first).toEqual({ ...DEFAULT_SETTINGS, timed: false, summaryHour: 7 });
+  expect(kv.map.size).toBe(0);
+  await changeSettings(harness.db, kv, { timed: true });
+  expect(await readSettings(harness.db, kv)).toEqual({ ...DEFAULT_SETTINGS, summaryHour: 7 });
+});
+
 test('more due tasks than fit one wake go out as one push; a lead comes before the time', async () => {
   addDevice();
-  writeSettings(kv, { ...DEFAULT_SETTINGS, dailySummary: false, timedLeadMinutes: 15 });
+  await changeSettings(harness.db, kv, { dailySummary: false, timedLeadMinutes: 15 });
   const at = '2026-10-22T18:00:00.000Z';
   await harness.db.batch(
     Array.from({ length: 21 }, (_, index) => insert(`g${String(index).padStart(2, '0')}`, timed(at))),

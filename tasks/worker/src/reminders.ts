@@ -1,10 +1,11 @@
 /**
  * Reminders: Web Push (web-push.ts) to the devices that turned notifications on, sent from the jobs object's Alarm
  * (jobs.ts). Two kinds: a push for each open task with a time, the settings' lead before it, and a morning summary of
- * Today. The settings, the VAPID key pair Tasks makes for itself, the devices and the progress live in the object's
- * storage, not D1: none of them is task content a backup must keep. Without a device nothing reads D1. A wake that
- * has due work reads D1 once (one batch of three statements) and pushes to at most PUSH_BUDGET endpoints; more due tasks
- * than fit go out as one grouped push. Task mutations clear the cached next time (remindersChanged in jobs.ts), so an
+ * Today. The settings are a row of D1, which the backup holds. The VAPID key pair Tasks makes for itself, the devices
+ * and the progress live in the object's storage and in no backup: a device subscribes again, with the new key, the next
+ * time Tasks is opened on it. Without a device nothing reads D1. A wake that has due work reads D1 twice (the settings,
+ * then one batch of three statements) and pushes to at most PUSH_BUDGET endpoints; more due tasks than fit go out as one
+ * grouped push. Task mutations clear the cached next time (remindersChanged in jobs.ts), so an
  * edited time is pushed on time, also one saved while a wake is still pushing. A push service that no longer knows a
  * subscription (404, 410) deletes its device.
  */
@@ -26,21 +27,22 @@ const SUMMARY_LATE_MS = 3 * HOUR;
 const RETRY_MS = MINUTE;
 const TITLE_CHARS = 120;
 
-const SETTINGS_KEY = 'reminders.settings';
 const VAPID_KEY = 'reminders.vapid';
 const DEVICES_KEY = 'reminders.devices';
 const CURSOR_KEY = 'reminders.cursor';
 const SUMMARY_KEY = 'reminders.summary_day';
 const NEXT_KEY = 'reminders.next';
+/** The settings until 2026-12-22 (moveSettings). */
+const OLD_SETTINGS_KEY = 'reminders.settings';
 
 /** What each reminder key of the jobs object's storage holds. */
 export interface ReminderStore {
-  [SETTINGS_KEY]: Partial<ReminderValues>;
   [VAPID_KEY]: VapidKeys;
   [DEVICES_KEY]: DeviceRecord[];
   [CURSOR_KEY]: number;
   [SUMMARY_KEY]: string;
   [NEXT_KEY]: number;
+  [OLD_SETTINGS_KEY]: Partial<ReminderValues>;
 }
 /** The jobs object's synchronous storage (ctx.storage.kv), read and written only at the reminder keys. */
 export interface ReminderKv {
@@ -88,14 +90,56 @@ interface Send {
   topic?: string;
 }
 
-export function readSettings(kv: ReminderKv): ReminderValues {
-  return { ...DEFAULT_SETTINGS, ...kv.get(SETTINGS_KEY) };
+interface SettingsRow {
+  timed: number;
+  timed_lead_minutes: number;
+  daily_summary: number;
+  summary_hour: number;
 }
-export function writeSettings(kv: ReminderKv, values: ReminderValues): ReminderValues {
-  kv.put(SETTINGS_KEY, values);
+const INSERT_SETTINGS = `INSERT INTO reminder_settings(id,timed,timed_lead_minutes,daily_summary,summary_hour)
+  VALUES('settings',?1,?2,?3,?4) ON CONFLICT(id) DO`;
+/** What an object of an older release still holds becomes D1's row, once. Goes when the release after it is out. */
+async function moveSettings(db: D1Database, kv: ReminderKv): Promise<void> {
+  const old = kv.get(OLD_SETTINGS_KEY);
+  if (old === undefined) return;
+  await db
+    .prepare(`${INSERT_SETTINGS} NOTHING`)
+    .bind(...columnsOf({ ...DEFAULT_SETTINGS, ...old }))
+    .run();
+  kv.delete(OLD_SETTINGS_KEY);
+}
+export async function readSettings(db: D1Database, kv: ReminderKv): Promise<ReminderValues> {
+  await moveSettings(db, kv);
+  const row = await db
+    .prepare("SELECT timed,timed_lead_minutes,daily_summary,summary_hour FROM reminder_settings WHERE id='settings'")
+    .first<SettingsRow>();
+  if (!row) return DEFAULT_SETTINGS;
+  return {
+    timed: row.timed === 1,
+    timedLeadMinutes: row.timed_lead_minutes,
+    dailySummary: row.daily_summary === 1,
+    summaryHour: row.summary_hour,
+  };
+}
+/** Stores the named settings in one statement: two requests that change different ones at once both keep their change. */
+export async function changeSettings(db: D1Database, kv: ReminderKv, change: Partial<ReminderValues>): Promise<void> {
+  await moveSettings(db, kv);
+  await db
+    .prepare(
+      `${INSERT_SETTINGS} UPDATE SET timed=coalesce(?5,timed),
+      timed_lead_minutes=coalesce(?6,timed_lead_minutes),daily_summary=coalesce(?7,daily_summary),
+      summary_hour=coalesce(?8,summary_hour)`,
+    )
+    .bind(...columnsOf({ ...DEFAULT_SETTINGS, ...change }), ...columnsOf(change))
+    .run();
   kv.delete(NEXT_KEY);
-  return values;
 }
+const columnsOf = (values: Partial<ReminderValues>): (number | null)[] => [
+  values.timed === undefined ? null : Number(values.timed),
+  values.timedLeadMinutes ?? null,
+  values.dailySummary === undefined ? null : Number(values.dailySummary),
+  values.summaryHour ?? null,
+];
 /** The VAPID key pair, made the first time a caller needs it. */
 export async function vapidKeys(kv: ReminderKv): Promise<VapidKeys> {
   const stored = kv.get(VAPID_KEY);
@@ -321,13 +365,14 @@ export async function runReminders(env: Env, kv: ReminderKv, now: number): Promi
   if (!devices.length) return { next: Infinity, pushes: 0 };
   const cached = kv.get(NEXT_KEY);
   if (cached !== undefined && cached > now) return { next: cached, pushes: 0 };
-  const settings = readSettings(kv);
+  // A write while this wake reads or pushes deletes the key again (remindersChanged): what was read may be stale then.
+  kv.put(NEXT_KEY, now);
+  const settings = await readSettings(env.DB, kv).catch(() => undefined);
+  if (!settings) return { next: now + RETRY_MS, pushes: 0 };
   const zone = accountZone(env);
   const lead = settings.timedLeadMinutes * MINUTE;
   const from = Math.max(kv.get(CURSOR_KEY) ?? now, now - LATE_MS);
   const summary = summaryPlan(kv, settings, now, zone);
-  // A write while this wake reads or pushes deletes the key again (remindersChanged): what was read may be stale then.
-  kv.put(NEXT_KEY, now);
   let facts;
   try {
     facts = await readFacts(env.DB, { lead, from, now, zone });

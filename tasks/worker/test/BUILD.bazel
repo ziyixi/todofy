@@ -8,10 +8,6 @@ worker_tests(
     alone = ["runtime/lifecycle-contract.test.ts"],
     data = {
         "colors.test.ts": ["//tasks/shared:colors"],
-        "runtime/backup.test.ts": [
-            "//tasks/tools:backup_restore",
-            "//tasks/worker:wrangler",
-        ],
         "runtime/lifecycle-contract.test.ts": ["//contracts/task-lifecycle-v2:js_cases"],
     },
     npm = ["smol-toml"],

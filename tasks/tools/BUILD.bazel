@@ -5,16 +5,6 @@ load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 package(default_visibility = ["//tasks:__subpackages__"])
 
 js_library(
-    name = "backup_restore",
-    srcs = [
-        "backup-restore.ts",
-        "todoist-export.mjs",
-    ],
-    visibility = ["//tasks:__subpackages__"],
-    deps = ["//tools/backup-restore:lib"],
-)
-
-js_library(
     name = "todoist_export",
     srcs = ["todoist-export.mjs"],
 )
@@ -77,18 +67,6 @@ js_test(
     entry_point = "test/run-tsx.mjs",
     patch_node_fs = False,
     tags = ["workerd"],
-)
-
-js_test(
-    name = "backup_restore_test",
-    data = [
-        ":backup_restore",
-        "//tasks:config",
-    ],
-    entry_point = "test/backup-restore.test.mjs",
-    node_options = ["--test"],
-    patch_node_fs = False,
-    preserve_symlinks_main = False,
 )
 
 js_test(
