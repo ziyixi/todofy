@@ -4,12 +4,12 @@
   "lines": {
     "source": {
       "dashboard": 159,
-      "fleet": 86,
+      "fleet": 58,
       "links": 111,
       "mail-hero": 69,
-      "mailsort": 136,
+      "mailsort": 125,
       "model-router": 63,
-      "newsletter-console": 71,
+      "newsletter-console": 58,
       "packages/backup-kit": 9,
       "packages/owner-client": 6,
       "packages/worker-kit": 4,
@@ -19,26 +19,25 @@
       "storage": 47,
       "tasks": 95,
       "todofy": 79,
-      "watch": 138
+      "watch": 127
     },
     "test": {
       "dashboard": 286,
       "fleet": 42,
       "links": 351,
       "mail-hero": 5,
-      "mailsort": 568,
+      "mailsort": 349,
       "model-router": 150,
       "newsletter-console": 58,
-      "packages/backup-kit": 17,
       "packages/ops-kit": 13,
       "packages/owner-client": 13,
-      "personal-mcp": 148,
+      "personal-mcp": 114,
       "proto": 7,
       "recall": 225,
-      "storage": 292,
-      "tasks": 159,
+      "storage": 259,
+      "tasks": 136,
       "todofy": 9,
-      "watch": 500
+      "watch": 252
     }
   }
 }
