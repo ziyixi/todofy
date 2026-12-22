@@ -38,12 +38,13 @@ function* rowsOf(database: DatabaseSync): Generator<readonly [table: string, row
   }
 }
 
-function readObject(path: string, className: string, tables: Tables): void {
+/** Adds the rows of a SQLite file to `tables`, each table under the name `named` gives it, or left out. */
+export function readDatabase(path: string, named: (table: string) => string | undefined, tables: Tables): void {
   const database = new DatabaseSync(path, { readOnly: true });
   try {
     for (const [table, row] of rowsOf(database)) {
-      if (JOBS.test(table)) continue;
-      const name = `${className} ${table}`;
+      const name = named(table);
+      if (name === undefined) continue;
       const rows = tables.get(name) ?? [];
       rows.push(row);
       tables.set(name, rows);
@@ -61,7 +62,11 @@ export async function objectTables(folder: string, worker: string): Promise<Tabl
   for (const directory of classes)
     for (const file of await readdir(join(root, directory)))
       if (file.endsWith('.sqlite') && file !== 'metadata.sqlite')
-        readObject(join(root, directory, file), directory.slice(worker.length + 1), tables);
+        readDatabase(
+          join(root, directory, file),
+          (table) => (JOBS.test(table) ? undefined : `${directory.slice(worker.length + 1)} ${table}`),
+          tables,
+        );
   return tables;
 }
 

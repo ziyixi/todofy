@@ -20,7 +20,11 @@ and the app needed (in the account's time) and what was gone; `new-account.log` 
 ## Files
 
 - `src/drill.test.ts`: the phases and the comparison. `REBUILD_ONLY=money,links` (`--test_env`) looks at these apps only.
-- `src/cloud.ts`: the account; `src/dropbox.ts`: Dropbox; `src/state.ts`: what an account holds.
+- `src/cloud.ts`: the account; `src/outside.ts`: what is outside it and outlives it, `src/dropbox.ts` above all;
+  `src/state.ts`: what an account holds.
+- `defs.bzl`: `rebuild_drill`, the drill over a list of Workers and app files. The private repository runs it with the
+  account here (`:account`) and its own Workers and apps beside it, which import the drill as
+  `@ziyixi/service-test/rebuild-drill` (`testing/index.ts`).
 - `apps/<app>.ts`: one app (`AppRebuild` in `src/account.ts`): how its data gets in, the owner's step, what shows that it
   works, and what may be lost.
 

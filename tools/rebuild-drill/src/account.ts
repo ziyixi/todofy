@@ -3,6 +3,7 @@
  * it works. The rows themselves the drill compares by its own means (state.ts).
  */
 import type { Cloud } from './cloud.ts';
+import type { Service } from './outside.ts';
 import type { Tables } from './state.ts';
 
 export interface AppRebuild {
@@ -12,11 +13,14 @@ export interface AppRebuild {
   readonly namespace: string;
   /** Its bucket's binding, where its copy comes back to; `BACKUPS` when it says nothing. */
   readonly bucket?: string;
+  /** The services it talks to that are not in the account and outlive it, by origin. */
+  readonly outside?: Readonly<Record<string, Service>>;
   /** Puts data in the way the app gets it: through its own interfaces, every value invented. */
   readonly fill: (account: Cloud) => Promise<unknown>;
   /**
    * The owner's own step on the new account once `backup` (backups/<job start>/) is in the new bucket. The drill takes
-   * it once and never again, as a person following the runbook would. An app that restores itself has none.
+   * it once and never again, as a person following the runbook would. An app that restores itself has none. A part that
+   * is no Worker has no bucket to wait for: its step comes right after Dropbox is connected.
    */
   readonly restore?: (account: Cloud, backup: string) => Promise<unknown>;
   /** Whether the restore is over and the app serves again. */
@@ -32,7 +36,9 @@ export interface AppRebuild {
   readonly newest?: (keys: readonly string[]) => { readonly backup: string; readonly time: number } | undefined;
   /** For a part that is no Worker (a VPS service): what it holds now. Called before its machine is gone. */
   readonly tables?: (account: Cloud) => Promise<Tables>;
-  /** Such a part's machine and everything on it is gone. */
+  /** Such a part's new machine starts before Dropbox is connected, which must not leave it with an empty store. */
+  readonly arrive?: (account: Cloud) => Promise<unknown>;
+  /** The old account is over: such a part's machine and everything on it is gone. */
   readonly end?: () => Promise<unknown>;
 }
 

@@ -3,7 +3,7 @@
  * what is in Dropbox. docs/rebuild.md is the same order for a person. REBUILD_ONLY=money,links looks at these apps only.
  */
 import { readFileSync } from 'node:fs';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
@@ -11,7 +11,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { WorkerLaunch } from '../../service-kit/testing/src/worker.ts';
 import { newestBackup, type AppRebuild } from './account.ts';
 import { Cloud } from './cloud.ts';
-import { Dropbox } from './dropbox.ts';
+import { Dropbox, DROPBOX_ORIGINS } from './dropbox.ts';
+import { Outside } from './outside.ts';
 import { missing, objectTables, type Lost, type Tables } from './state.ts';
 
 const MINUTE = 60_000;
@@ -25,13 +26,15 @@ const OWNER_NEEDS = 3 * HOUR;
 const PATIENCE = 6 * HOUR;
 
 const only = (process.env['REBUILD_ONLY'] ?? '').split(',').filter((name) => name !== '');
-const launches = (process.env['REBUILD_LAUNCHES'] ?? '')
-  .split(' ')
-  .map((path) => (JSON.parse(readFileSync(path, 'utf8')) as { worker: WorkerLaunch }).worker);
-const FOLDER = resolve('tools/rebuild-drill/apps');
-const files = (await readdir(FOLDER)).filter((name) => name.endsWith('.ts')).sort();
+/** The files defs.bzl gives the drill: the Workers' launches, and the modules with the apps. */
+const files = (variable: string): string[] => (process.env[variable] ?? '').split(' ').filter((path) => path !== '');
+const workers = files('REBUILD_LAUNCHES').map(
+  (path) => (JSON.parse(readFileSync(path, 'utf8')) as { worker: WorkerLaunch }).worker,
+);
+// Storage first, whose address the VPS programs get.
+const launches = [...workers].sort((a, b) => Number(b.name === 'storage') - Number(a.name === 'storage'));
 const modules = await Promise.all(
-  files.map(async (name) => Object.values((await import(join(FOLDER, name))) as Record<string, AppRebuild>)),
+  files('REBUILD_APPS').map(async (path) => Object.values((await import(resolve(path))) as Record<string, AppRebuild>)),
 );
 const apps = modules.flat().filter(({ name }) => only.length === 0 || only.includes(name));
 
@@ -48,6 +51,7 @@ interface Note {
 }
 
 const dropbox = new Dropbox();
+const outside = new Outside();
 const before = new Map<string, Tables>();
 const after = new Map<string, Tables>();
 const notes = new Map<string, Note>(apps.map(({ name }) => [name, {}]));
@@ -84,7 +88,7 @@ const copyOf = ({ namespace, newest = newestBackup }: AppRebuild) => newest([...
 
 /** A day of the old account, then its end: only Dropbox is left. */
 async function oldAccount(): Promise<number> {
-  const account = new Cloud({ folder: join(root, 'old'), launches, hosts: dropbox.hosts });
+  const account = new Cloud({ folder: join(root, 'old'), launches, hosts: outside.hosts });
   old = account;
   await account.start();
   await connectDropbox(account);
@@ -112,12 +116,14 @@ async function oldAccount(): Promise<number> {
 /** One look at an app that is not back yet: its copy, the owner's step, whether it serves. */
 async function follow(app: AppRebuild, minutes: number): Promise<boolean> {
   const note = noteOf(app);
-  const { name, bucket = 'BACKUPS', restore } = app;
+  const { name, bucket = 'BACKUPS', restore, tables } = app;
   try {
     if (restore !== undefined && note.askedMinutes === undefined && note.copy !== undefined) {
-      const there = await fresh.files(name, bucket);
-      if (!there.some(({ key }) => key === `${note.copy ?? ''}manifest.json`)) return false;
-      note.pulledMinutes = minutes;
+      if (tables === undefined) {
+        const there = await fresh.files(name, bucket);
+        if (!there.some(({ key }) => key === `${note.copy ?? ''}manifest.json`)) return false;
+        note.pulledMinutes = minutes;
+      }
       note.askedMinutes = minutes;
       await restore(fresh, note.copy);
     }
@@ -132,9 +138,10 @@ async function follow(app: AppRebuild, minutes: number): Promise<boolean> {
 }
 
 async function newAccount(startsAt: number): Promise<void> {
-  fresh = new Cloud({ folder: join(root, 'new'), launches, hosts: dropbox.hosts, startsAt });
+  fresh = new Cloud({ folder: join(root, 'new'), launches, hosts: outside.hosts, startsAt });
   await fresh.start();
   await fresh.pass(OWNER_NEEDS);
+  for (const { arrive } of apps) await arrive?.(fresh);
   await connectDropbox(fresh);
   const connected = fresh.now;
   say('the new account runs, with Dropbox');
@@ -147,10 +154,22 @@ async function newAccount(startsAt: number): Promise<void> {
   await fresh.pass(2 * HOUR);
   const names = apps.filter((app) => !waiting.has(app)).map(({ name }) => name);
   say(`back: ${names.join(', ')}; not back: ${[...waiting].map(({ name }) => name).join(', ') || 'none'}`);
+  // Read now, so that using an app may change what came back.
+  await snapshot(fresh, after);
+  await fresh.start();
+}
+
+/** Opens every origin the apps may ask; Storage's Dropbox takes what no app's own service there knows. */
+async function openOutside(): Promise<void> {
+  const theirs = apps.flatMap(({ outside: services = {} }) => Object.entries(services));
+  for (const origin of new Set([...DROPBOX_ORIGINS, ...theirs.map(([name]) => name)])) {
+    const services = theirs.filter(([name]) => name === origin).map(([, service]) => service);
+    await outside.serve(origin, DROPBOX_ORIGINS.includes(origin) ? [...services, dropbox.service] : services);
+  }
 }
 
 beforeAll(async () => {
-  await dropbox.open();
+  await openOutside();
   root = await mkdtemp(join(tmpdir(), 'rebuild-'));
   const end = await oldAccount();
   await newAccount(end + HOUR);
@@ -158,9 +177,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await old?.stop();
-  await fresh.stop();
+  await (fresh as Cloud | undefined)?.stop();
   for (const { end } of apps) await end?.();
-  await dropbox.close();
+  await outside.close();
   await rm(root, { recursive: true, force: true });
 });
 
@@ -170,7 +189,6 @@ test.for(apps)('$name works on what came back', async (app) => {
 });
 
 test('every row is back, or the drill says why not', async () => {
-  await snapshot(fresh, after);
   const report = apps.map(({ name, lost = {} }) => {
     const had = before.get(name) ?? new Map<string, string[]>();
     const gone: Lost = missing(had, after.get(name) ?? new Map());

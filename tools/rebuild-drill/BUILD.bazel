@@ -1,10 +1,15 @@
-load("@npm//tools/bazel/js-deps:vitest/package_json.bzl", vitest = "bin")
 load("//tools/bazel:js.bzl", "ts_source_library")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "eslint_test")
 load("//tools/service-kit:defs.bzl", "typecheck_test")
+load(":defs.bzl", "rebuild_drill")
 
-# Every Worker of the account, as its own fault tests run it; Storage first, whose address the VPS programs get.
+# The private repository's drill has the same account and its own apps beside it.
+package(default_visibility = ["@private//rebuild:__pkg__"])
+
+exports_files(["vitest.config.mjs"])
+
+# Every Worker of the account, as its own fault tests run it.
 SERVICES = ["//%s/faults:service" % app for app in [
     "storage",
     "api",
@@ -28,9 +33,17 @@ SERVICES = ["//%s/faults:service" % app for app in [
     "website-relay",
 ]]
 
-SOURCES = glob([
-    "apps/*.ts",
+filegroup(
+    name = "account",
+    testonly = True,
+    srcs = SERVICES,
+)
+
+APPS = glob(["apps/*.ts"])
+
+SOURCES = APPS + glob([
     "src/*.ts",
+    "testing/*.ts",
 ])
 
 ts_source_library(
@@ -47,24 +60,10 @@ ts_source_library(
     ],
 )
 
-vitest.vitest_test(
+rebuild_drill(
     name = "drill",
-    testonly = True,
-    args = [
-        "run",
-        "--config",
-        "tools/rebuild-drill/vitest.config.mjs",
-    ],
-    data = [
-        "vitest.config.mjs",
-        ":lib",
-        "//tools/bazel/js-deps:node_modules/miniflare",
-        "//tools/bazel/js-deps:node_modules/vitest",
-        "//tools/service-kit/testing:vitest_config",
-    ] + SERVICES,
-    env = {"REBUILD_LAUNCHES": " ".join(["$(rootpath %s)" % service for service in SERVICES])},
-    size = "large",
-    tags = ["workerd"],
+    apps = APPS,
+    services = [":account"],
 )
 
 typecheck_test(
@@ -92,4 +91,5 @@ source_audit_files(patterns = [
     "*",
     "apps/**",
     "src/**",
+    "testing/**",
 ])
