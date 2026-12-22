@@ -601,8 +601,8 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
-      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy != 'true')
-      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.money_deploy == 'true' }}
     permissions:
