@@ -61,14 +61,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const REQUEST_WINDOW_MS = 30 * 86_400_000;
 const MAX_REQUESTS = 1000;
 type Lease = NonNullable<ReturnType<BackupState['current']>>;
-/** A copy the previous Worker recorded in native_backup_copies. */
-type CopyRow = {
-  path: string;
-  kind: NativeBackupFile['kind'];
-  bytes: number;
-  sha256: string;
-  object_key: string | null;
-};
 /** The snapshot coordinator's exports (backup-state.ts) as this runner reads them. */
 type SchemaExport = { tables: string[] };
 type TableExport = { next_offset: number | null };
@@ -214,11 +206,9 @@ export class NativeBackupRunner {
         JSON.stringify({ phase: 'idle', next_at: Date.now(), error: null }),
       );
     }
-    storage.sql.exec(`CREATE TABLE IF NOT EXISTS native_backup_copies(path TEXT PRIMARY KEY,kind TEXT NOT NULL,
-      bytes INTEGER NOT NULL,sha256 TEXT NOT NULL,object_key TEXT) WITHOUT ROWID`);
-    storage.sql.exec(
-      'CREATE TABLE IF NOT EXISTS native_backup_deletions(id TEXT NOT NULL,scope TEXT NOT NULL,deleted_at TEXT NOT NULL,PRIMARY KEY(id,scope)) WITHOUT ROWID',
-    );
+    // The lists of a running snapshot are in its checkpoint (native-work/); an older Worker kept them in these tables.
+    storage.sql.exec('DROP TABLE IF EXISTS native_backup_copies');
+    storage.sql.exec('DROP TABLE IF EXISTS native_backup_deletions');
     storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS native_backup_requests(id TEXT PRIMARY KEY,created INTEGER NOT NULL) WITHOUT ROWID',
     );
@@ -285,7 +275,6 @@ export class NativeBackupRunner {
         fail('native_backup_request_limit');
       this.storage.sql.exec('INSERT INTO native_backup_requests VALUES(?,?)', id, Date.now());
       if (!this.active(this.read())) {
-        this.clearCopies();
         this.save({ phase: 'begin', next_at: Date.now(), error: null, files: 0, bytes: 0 });
       }
     });
@@ -302,7 +291,6 @@ export class NativeBackupRunner {
   startManual(opRunID: string): void {
     const run = this.read();
     if (this.active(run) || (run.phase === 'failed' && run.manual_required)) fail('native_backup_busy');
-    this.clearCopies();
     this.save({
       phase: 'begin',
       next_at: Date.now(),
@@ -323,10 +311,6 @@ export class NativeBackupRunner {
     const run = this.read();
     if (run.op_run_id !== opRunID || !this.active(run)) return null;
     return run.phase === 'begin' ? 'queued' : 'running';
-  }
-  private clearCopies(): void {
-    this.storage.sql.exec('DELETE FROM native_backup_copies');
-    this.storage.sql.exec('DELETE FROM native_backup_deletions');
   }
   /** The run's backup ID while its lease is still ready for the native executor. */
   private ready(run: Run): string {
@@ -368,55 +352,18 @@ export class NativeBackupRunner {
     this.copiedFiles = new Map();
     this.deletions = [];
     this.progressDirty = false;
-    if (!run.id || ['commit', 'marker', 'prune', 'cleanup'].includes(run.phase)) return;
-    const progress =
-      run.work !== undefined ? await this.savedProgress(run.id, run.work) : this.legacyProgress(run, run.id);
+    // A snapshot without a checkpoint has nothing yet.
+    if (!run.id || run.work === undefined || ['commit', 'marker', 'prune', 'cleanup'].includes(run.phase)) return;
+    const progress = await this.savedProgress(run.id, run.work);
     this.objects = progress.objects;
     this.copiedFiles = new Map(progress.files.map((file) => [file.path, file]));
     this.deletions = progress.deletions;
-    this.progressDirty =
-      run.work === undefined && !!(progress.objects.length || progress.files.length || progress.deletions.length);
   }
   private async savedProgress(id: string, work: number): Promise<Progress> {
     this.spent.subrequests++;
     const saved = await this.store().get(this.workKey(id, work));
     if (!saved) fail('native_backup_checkpoint_missing');
     return JSON.parse(new TextDecoder().decode(await sourceBytes(saved.body))) as Progress;
-  }
-  /** Finish a snapshot already running on the previous Worker without changing its identity or format. */
-  private legacyProgress(run: Run, id: string): Progress {
-    const progress: Progress = {
-      objects: this.storage.sql
-        .exec<{ metadata: string }>('SELECT metadata FROM backup_objects WHERE backup_id=? ORDER BY key', id)
-        .toArray()
-        .map((row) => JSON.parse(row.metadata) as NativeBackupObject),
-      files: this.storage.sql
-        .exec<CopyRow>('SELECT * FROM native_backup_copies ORDER BY path')
-        .toArray()
-        .map((row) => ({
-          path: row.path,
-          kind: row.kind,
-          bytes: row.bytes,
-          sha256: row.sha256,
-          ...(row.object_key ? { object_key: row.object_key } : {}),
-        })),
-      deletions: this.storage.sql
-        .exec<Deletion>('SELECT id,scope,deleted_at FROM native_backup_deletions ORDER BY id,scope')
-        .toArray(),
-    };
-    if (run.phase === 'journal') {
-      // The old per-item SQL upserts could be ahead of its page cursor; re-read this small ledger once.
-      progress.deletions = [];
-      run.journal_done = false;
-    }
-    if (run.phase === 'inventory' && progress.objects.length) {
-      const lease = this.lease();
-      run.inventory_count = progress.objects.length;
-      run.inventory_bytes = progress.objects.reduce((sum, object) => sum + object.size, 0);
-      run.inventory_cursor = lease.object_cursor;
-      if (lease.objects_done) run.phase = 'copy';
-    }
-    return progress;
   }
   private async checkpoint(run: Run): Promise<void> {
     if (run.id && this.progressDirty) {
@@ -865,7 +812,6 @@ export class NativeBackupRunner {
       run.swept = true;
     }
     if (run.rotated && (await this.archiveStep(run))) {
-      this.clearCopies();
       run.phase = 'complete';
       run.error = null;
     }
@@ -889,7 +835,6 @@ export class NativeBackupRunner {
   }
   private async cleanupStep(run: Run): Promise<void> {
     if (!run.id || (await abandonNativeBackupStep(this.env, run.id, present(run.date, 'snapshot date')))) {
-      this.clearCopies();
       run.phase = 'failed';
     }
   }
@@ -956,7 +901,6 @@ export class NativeBackupRunner {
       const since = run.phase === 'complete' && !run.op_run_id && Date.parse(run.marker?.verified_at ?? '') >= slot.at;
       if (since) return outcome(run);
       if (slot.tries > SLOT_TRIES) return { failed: run.error ?? 'native_backup_failed' };
-      this.clearCopies();
       run = { phase: 'begin', next_at: Date.now(), error: null, files: 0, bytes: 0, slot: slot.at, try: slot.tries };
       this.save(run);
     }
