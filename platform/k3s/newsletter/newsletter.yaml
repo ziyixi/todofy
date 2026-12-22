@@ -52,6 +52,10 @@ spec:
               value: journal
             - name: NEWSLETTER_WORKFLOW_TIMEOUT_SECONDS
               value: "7200"
+            - name: NEWSLETTER_MODEL_ROUTER_URL
+              value: https://models.ziyixi.science
+            - name: TODO_API_BASE
+              value: https://daily.ziyixi.science
             - name: NEWSLETTER_RELEASE_REQUEST_ID
               value: pending
           securityContext:

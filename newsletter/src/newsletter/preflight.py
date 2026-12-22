@@ -1,7 +1,8 @@
 """Startup checks without generation, projection, or email sending.
 
 Only enabled providers are contacted. Core runtime and configuration failures
-stop startup; temporary Notion/Todofy outages are reported as degraded checks.
+stop startup; a temporary outage of the Model Router, Notion or Todofy is
+reported as a degraded check: what is ready is still sent and shown meanwhile.
 A successful read is not evidence of write permission, future model/tool
 availability, or email delivery. Provider responses and credentials never appear
 in the returned report or safe failure messages.
@@ -44,6 +45,8 @@ if TYPE_CHECKING:
 HTTP_TIMEOUT = 15.0
 MODEL_TIMEOUT = 45.0
 MAX_RESPONSE_BYTES = 512 * 1024
+# The Router's answers that end by themselves; any other is a setting to fix.
+_ROUTER_AWAY = {"UNAVAILABLE", "DEADLINE_EXCEEDED", "RESOURCE_EXHAUSTED"}
 logger = logging.getLogger(__name__)
 
 
@@ -183,6 +186,37 @@ async def _check_model_router(
     }
     if not {chosen.model, chosen.writing_model} <= available:
         raise PreflightError("MODEL_UNAVAILABLE")
+
+
+async def _check_model_router_availability(
+    settings: newsletter_settings.Settings,
+    client: models.ModelClient | None,
+    checks: list[str],
+    limitations: list[str],
+) -> None:
+    try:
+        await _check_model_router(settings, client)
+    except (models.ModelRouterError, TimeoutError) as exc:
+        if (
+            isinstance(exc, models.ModelRouterError)
+            and exc.code not in _ROUTER_AWAY
+        ):
+            raise
+        logger.warning(
+            "Model Router startup check degraded; an edition waits for it or "
+            "fails."
+        )
+        checks.append("model_router_temporarily_unavailable")
+        limitations.append(
+            "The Model Router is temporarily unavailable; its models were not "
+            "checked. A ready edition can still be sent."
+        )
+    else:
+        checks.append("model_router_capabilities")
+        limitations.append(
+            "Router catalog checks do not execute a model or "
+            "verify web-search tools."
+        )
 
 
 async def _get_json(
@@ -372,11 +406,8 @@ async def preflight(
         checks.append("proto_cjk_png")
         if settings.editor_backend == "codex":
             stage = "MODEL"
-            await _check_model_router(settings, model_router)
-            checks.append("model_router_capabilities")
-            limitations.append(
-                "Router catalog checks do not execute a model or "
-                "verify web-search tools."
+            await _check_model_router_availability(
+                settings, model_router, checks, limitations
             )
         if settings.notion_backend == "notion":
             stage = "NOTION"

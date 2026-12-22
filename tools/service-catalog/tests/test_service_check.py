@@ -164,6 +164,16 @@ class Sections(unittest.TestCase):
                 service_sections(tomllib.loads(MANIFEST.replace(old, new, 1)), "notes")
             self.assertNotIn("ecret-", str(caught.exception))
 
+    def test_an_app_over_http_names_its_proto_or_the_host_without_one(self):
+        over_http = MANIFEST.replace('via = "binding"', 'via = "http"')
+        proto = 'service = "modelrouter.inference.v1.ModelService"'
+        self.assertIn(proto, over_http)
+        named = service_sections(tomllib.loads(over_http.replace(proto, 'host = "daily"')), "notes")
+        self.assertEqual(named["dependencies"][0]["host"], "daily")
+        for wrong in (over_http.replace(proto, ""), MANIFEST.replace(proto, 'host = "daily"')):
+            with self.assertRaises(SectionError):
+                service_sections(tomllib.loads(wrong), "notes")
+
     def test_a_worker_declares_every_service_binding_or_none(self):
         router = {"dependencies": [], "plugins": {}}
         config = {"name": "notes", "services": [{"binding": "ROUTER", "service": "model-router"}]}

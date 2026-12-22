@@ -41,7 +41,7 @@ def router(monkeypatch):
     state = types.SimpleNamespace(
         requests=[],
         models=[chosen.model, chosen.writing_model],
-        fail=False,
+        fail="",
         hang=False,
     )
 
@@ -49,7 +49,7 @@ def router(monkeypatch):
         async def list_models(self):
             state.requests.append("models/list")
             if state.fail:
-                raise models.ModelRouterError("UNAVAILABLE")
+                raise models.ModelRouterError(state.fail)
             if state.hang:
                 await asyncio.Event().wait()
             return models.ListModelsResponse(
@@ -166,12 +166,24 @@ async def test_live_startup_needs_an_installed_configuration(
     assert state.requests == []
 
 
+async def test_a_router_that_is_away_does_not_stop_the_start(
+    live, router, monkeypatch
+):
+    client, state = router
+    for reason in ("fail", "hang"):
+        monkeypatch.setattr(preflight, "MODEL_TIMEOUT", 0.05)
+        monkeypatch.setattr(state, reason, "UNAVAILABLE")
+        report = await preflight.preflight(live, model_router=client)
+        assert "model_router_temporarily_unavailable" in report.checks
+        assert "model_router_capabilities" not in report.checks
+
+
 @pytest.mark.parametrize(
-    "failure", ["missing-model", "missing-writing-model", "unavailable"]
+    "failure", ["missing-model", "missing-writing-model", "refused"]
 )
 async def test_router_startup_failures_are_safe(live, router, failure):
     client, state = router
-    state.fail = failure == "unavailable"
+    state.fail = "UNAUTHENTICATED" if failure == "refused" else ""
     if failure == "missing-model":
         state.models = ["models/missing"]
     if failure == "missing-writing-model":

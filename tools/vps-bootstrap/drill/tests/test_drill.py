@@ -333,10 +333,15 @@ class DrillTests(unittest.TestCase):
                 backup[0]["spec"]["jobTemplate"]["spec"]["template"]["spec"],
             ),
         )
-        for before, after in pairs:
+        # Newsletter's Router and Todofy are those of its synthetic settings, never production's.
+        asked = {item["name"] for item in pairs[0][0]["containers"][0]["env"]}
+        self.assertLessEqual(clean_host.NEWSLETTER_ASKS, asked)
+        self.assertLessEqual(clean_host.NEWSLETTER_ASKS, set(prepare_drill.credentials()["newsletter_env"]))
+        for (before, after), dropped in zip(pairs, (clean_host.NEWSLETTER_ASKS, set()), strict=True):
             (container,) = after["containers"]
+            self.assertFalse(dropped & {item["name"] for item in container["env"]})
             self.assertIn({"name": "SSL_CERT_FILE", "value": clean_host.CA_MOUNT + "/ca.pem"}, container["env"])
-            self.assertEqual(len(container["env"]), len(before["containers"][0]["env"]) + 1)
+            self.assertEqual(len(container["env"]), len(before["containers"][0]["env"]) + 1 - len(dropped))
             self.assertIn(mount, container["volumeMounts"])
             self.assertIn(volume, after["volumes"])
             self.assertEqual(len(after["volumes"]), len(before.get("volumes", [])) + 1)
@@ -428,6 +433,7 @@ class DrillTests(unittest.TestCase):
         ]
         variables = [item for container in containers for item in container.get("env", [])]
         self.assertFalse([item["name"] for item in variables if fleet_host in item.get("value", "")])
+        self.assertFalse(clean_host.NEWSLETTER_ASKS & {item["name"] for item in variables})
         # Nothing reads the URL the install writes into the Fleet settings Secret.
         keys = [item.get("valueFrom", {}).get("secretKeyRef", {}).get("key") for item in variables]
         self.assertNotIn("FLEET_REPORT_URL", keys)

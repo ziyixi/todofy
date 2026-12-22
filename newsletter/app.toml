@@ -59,6 +59,29 @@ tier = "T2"
 undo = "manual"
 cost = { source_requests = 322, model_microusd = 0 }
 
+# The applications it asks (docs/service-kit.md), each with its longest limits (tests/test_dependencies_declared.py).
+[[dependencies]]
+id = "model_router"
+app = "model-router"
+service = "modelrouter.inference.v1.ModelService"
+via = "http"
+name = "NEWSLETTER_MODEL_ROUTER_URL"
+# One turn, and one model context with its one correction. Neither is asked again: a turn may have been paid for.
+attempt_ms = 855000
+deadline_ms = 900000
+attempts = 1
+
+[[dependencies]]
+id = "todofy"
+app = "todofy"
+# The reports, the owner's notes and their archive, on paths other systems use too (todofy/docs/gateway-contract.md).
+host = "daily"
+via = "http"
+name = "TODO_API_BASE"
+attempt_ms = 60000
+deadline_ms = 65000
+attempts = 1
+
 # How it runs on the VPS (docs/service-kit.md "Releasing to the VPS"): its manifests and its Flux release are made from
 # this. A stop closes admission and lets the running step finish, which takes up to 28 minutes; the next process reopens
 # it (docs/deployment-drain.md).

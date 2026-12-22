@@ -1871,7 +1871,10 @@ def vps_apps_region(catalog: Catalog) -> str:
 def _origin(catalog: Catalog, app: str, dependency: dict) -> str:
     """The address of a service another one on the VPS calls: its public host, or its name inside the cluster."""
     called = dependency["app"]
-    hosts = [worker["hosts"][0] for worker in catalog.workers if worker["app"] == called and worker["hosts"]]
+    hosts = [host for worker in catalog.workers if worker["app"] == called for host in worker["hosts"]]
+    if named := dependency.get("host"):
+        hosts = [host for host in hosts if host.split(".")[0] == named]
+        require(hosts, f"{app}.dependencies.{dependency['id']}.host")
     if hosts:
         return f"https://{hosts[0]}"
     deployment = catalog.apps.get(called, {}).get("deployment")
