@@ -21,36 +21,19 @@ class BootstrapBoundaries(unittest.TestCase):
             self.assertEqual(container["terminationMessagePath"], "/dev/termination-log")
             self.assertEqual(container["terminationMessagePolicy"], "File")
 
-    def test_controller_writes_only_supported_namespace_resources(self):
+    def test_the_status_daemon_only_reads_its_namespace(self):
         roles = {item["metadata"]["name"]: item for item in documents("rbac.yaml") if item["kind"] == "Role"}
         controller = roles["platform-controller"]
         self.assertEqual(controller["metadata"]["namespace"], "personal-cloud")
-        allowed = {
-            ("apps", "deployments"),
-            ("batch", "cronjobs"),
-            ("", "services"),
-            ("", "configmaps"),
-            ("", "pods"),
+        actual = {
+            (group, resource, tuple(rule["verbs"]))
+            for rule in controller["rules"]
+            for group in rule["apiGroups"]
+            for resource in rule["resources"]
         }
-        actual = set()
-        for rule in controller["rules"]:
-            self.assertNotIn("nonResourceURLs", rule)
-            for group in rule["apiGroups"]:
-                for resource in rule["resources"]:
-                    actual.add((group, resource))
-                    verbs = (
-                        {"get", "list"}
-                        if resource == "pods"
-                        else {
-                            "get",
-                            "list",
-                            "create",
-                            "patch",
-                            "update",
-                        }
-                    )
-                    self.assertEqual(set(rule["verbs"]), verbs)
-        self.assertEqual(actual, allowed)
+        self.assertFalse(any("nonResourceURLs" in rule for rule in controller["rules"]))
+        read = ("get", "list")
+        self.assertEqual(actual, {("apps", "deployments", read), ("", "configmaps", read), ("", "pods", read)})
         bindings = [item for item in documents("rbac.yaml") if item["kind"] in {"RoleBinding", "ClusterRoleBinding"}]
         controller_bindings = [
             item for item in bindings if any(subject["name"] == "platform-controller" for subject in item["subjects"])

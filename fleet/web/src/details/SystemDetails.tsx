@@ -4,11 +4,10 @@ import { count, matrix, monthDay, timeline } from '@ziyixi/ui-charts';
 import { Chart } from '@ziyixi/ui-charts/react';
 import { useGrid, useRuns } from '../data.ts';
 import { dailyTotals, trafficColumns } from '../drawings.ts';
-import { bytes, load, percent, rate, time } from '../format.ts';
+import { bytes, label, load, percent, rate, stateOf, time } from '../format.ts';
 import { dayCells, isFirst, lastDays } from '../lanes.ts';
 import { appTitle, changeWords, daemonName, daemonWords, isTunnel, jobKind, partTitle } from '../names.ts';
 import { DAY, moments, totalOf, type ServerApp } from '../server.ts';
-import { HostConvergeView } from './HostConvergeView.tsx';
 import { RuntimeView } from './RuntimeView.tsx';
 import { jobRow, Rows, serviceRow, type Row, type ServerData } from './shared.tsx';
 
@@ -83,7 +82,19 @@ export function HostDetail({ data }: { data: ServerData }) {
         </div>
       </div>
       <h3>主机组件</h3>
-      <HostConvergeView components={report.host_components} converge={report.host_converge} />
+      {report.host_components?.length ? (
+        <Rows
+          label="主机组件"
+          rows={report.host_components.map((item) => ({
+            key: item.component,
+            name: daemonName(item.component),
+            state: stateOf(item.state),
+            values: [item.state === 'current' ? '是最新的' : label(item.state)],
+          }))}
+        />
+      ) : (
+        <p className="muted">这次上报没有主机组件的版本。</p>
+      )}
     </>
   );
 }

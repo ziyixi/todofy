@@ -23,12 +23,10 @@ a diagnosis of the host. Optional fields remain unknown rather than guessed as z
 `GET /api/v1/nodeStatus`; observations older than sixty seconds are not forwarded as current evidence.
 The observer verifies node/workload aliases and unique, sorted configured workload keys. Desired release metadata
 and actual physical image/provenance remain distinct; an absent actual identity cannot prove deployment success.
-`current_release` came from the daemon that released the services before Flux; an observer released since sends none.
 `observer_source_sha` is the observer image's baked build identity,
 or null when unavailable; it does not come from an environment variable or the requested release.
 
-Exactly k3s/cloudflared/ssh aliases are required; cloudflared_platform is optional and expected only when explicitly
-configured. Kubernetes state, readiness, daemon state and Newsletter process/drain state are distinct. None proves
+Exactly the k3s/cloudflared/ssh aliases are required; `configured_daemons` names the ones the host has. Kubernetes state, readiness, daemon state and Newsletter process/drain state are distinct. None proves
 Codex, Notion or email success. `unknown_count` means provider outcomes need reconciliation, not a retry permission.
 Optional `newsletter.daily_run` is the newest run the schedule started: its `issue_date` and `state`, the `reason` a
 blocked or failed one ended with, and the error most of its failed steps ended with (`step_error`, `failed_steps` counts
@@ -76,15 +74,6 @@ Optional `host_components` (at most two) compares the host with the pins the obs
 or newer), `outdated` (older than the pin) or `unknown` (unreadable). An older observer also sends `cloudflared`, the
 host's former connector. Fleet warns `host_component_outdated` on its own
 status while any row is `outdated`; an image without pins sends no rows.
-
-Optional `host_converge` reported the retired host converge agent's state, read read-only from root's status directory
-([host-converge-v1](../host-converge-v1/README.md)): `armed` (`status/protocol`), `agent` (`status/status.json`, without
-`root_nonce`), `arm` (`status/arm.json`) and `arm_refusal` (`status/arm-refusal.json`, categories and public digests
-only). Fleet raises `host_converge_locked` (critical) on a lockout or host error (`lockout`, `HOST_REVIEW_REQUIRED`,
-`HOST_LOCK_INVALID`, `AGENT_CONFIG_INVALID`), `host_converge_failed` (warning) on a rollback or terminal/rejected answer,
-`host_converge_blocked` (warning, with `retry_streak`) when a retryable code repeats 3+ times, `host_arm_refused`
-(warning) when an arm refusal is unresolved by a newer arm, and `host_converge_in_progress` (info) during intermediate
-states. An unarmed host with no refusal emits no alert. `host_converge.json` is the synthetic fixture.
 
 Optional `metrics` carries numbers only: cumulative CPU milliseconds from `/proc/stat`, load averages,
 memory and swap bytes (available memory includes the ZFS ARC above `c_min`), statvfs of fixed filesystem roles

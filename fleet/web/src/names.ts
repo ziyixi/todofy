@@ -95,6 +95,7 @@ const DAEMON_STATES: Readonly<Record<string, string>> = {
 };
 export const daemonWords = (state: string): string => DAEMON_STATES[state] ?? state;
 
+/** `host_arm`, `host_converge`, `release` and `runtime` codes are only in rows recorded before Flux released the services. */
 const CHANGES: Readonly<Record<string, string>> = {
   cluster_degraded: '集群有问题',
   cluster_unavailable: '集群连不上',

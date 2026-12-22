@@ -85,7 +85,6 @@ describe('metadata report boundary', () => {
     const configured = {
       k3s: { state: 'active' },
       ssh: { state: 'active' },
-      cloudflared_platform: { state: 'active' },
     };
     const fresh = {
       ...fixture,
@@ -110,7 +109,6 @@ describe('metadata report boundary', () => {
     const configured = {
       k3s: { state: 'active' },
       ssh: { state: 'unknown' },
-      cloudflared_platform: { state: 'active' },
     };
     const report = read({
       ...fixture,
@@ -175,23 +173,6 @@ describe('metadata report boundary', () => {
   });
   it('keeps missing runtime evidence as unknown', () => {
     expect(reportCodes(read({ ...fixture, runtime: null }))).toContain('deployment_pending');
-  });
-  it('reports an explicitly held release even when the old process remains healthy', () => {
-    const report = {
-      ...fixture,
-      runtime: {
-        ...fixture.runtime,
-        current_release: {
-          name: 'releases/cfdd9a7b-3d46-4d2b-8983-6e99fb005a5a',
-          request_id: 'cfdd9a7b-3d46-4d2b-8983-6e99fb005a5a',
-          phase: 'held',
-          etag: 'v1',
-          update_time: '2026-10-03T00:00:00Z',
-          error_code: 'RECONCILIATION_REQUIRED',
-        },
-      },
-    };
-    expect(reportCodes(read(report))).toContain('release_held');
   });
   it('rejects duplicate runtime workload aliases', () => {
     const report = {
@@ -747,45 +728,6 @@ describe('Newsletter outcome receipt boundary', () => {
       const newsletter = Object.fromEntries(Object.entries(report.newsletter).filter(([key]) => key !== field));
       expect(() => read({ ...report, newsletter })).toThrow('invalid_report');
     }
-  });
-});
-
-describe('runtime reconcile observations', () => {
-  const plan = {
-    name: 'reconcilePlan',
-    base_release: 'releases/6b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e',
-    base_etag: 'version-1',
-    fingerprint: 'a'.repeat(64),
-    observed_at: '2026-10-03T00:00:00Z',
-    state: 'clean',
-    changes: [],
-  };
-  const reported = (change: object) => ({
-    ...fixture,
-    runtime: { ...fixture.runtime, reconcile_plan: { ...plan, ...change } },
-  });
-  it('keeps clean checks and intentional pauses free of drift alerts', () => {
-    expect(reportCodes(read(reported({})))).toEqual([]);
-    expect(reportCodes(read(reported({ state: 'manual_required', reason_code: 'BUSINESS_PAUSED' })))).toEqual([]);
-  });
-  it.each([
-    ['repairable', 'runtime_drift'],
-    ['unavailable', 'runtime_comparison_unavailable'],
-  ])('reports %s as %s', (state, code) => {
-    expect(reportCodes(read(reported({ state })))).toContain(code);
-  });
-  it('reports ownership conflicts and rejects old comparison times', () => {
-    expect(
-      reportCodes(
-        read(
-          reported({
-            state: 'manual_required',
-            changes: [{ resource_key: 'newsletter', action: 'conflict', reason_code: 'RUNTIME_OWNERSHIP_CONFLICT' }],
-          }),
-        ),
-      ),
-    ).toContain('runtime_repair_manual');
-    expect(() => read(reported({ observed_at: '2026-10-02T23:58:59Z' }))).toThrow('invalid_report');
   });
 });
 

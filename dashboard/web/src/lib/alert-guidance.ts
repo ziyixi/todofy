@@ -30,12 +30,6 @@ const RELEASE_UNVERIFIED = guide(
   '打开服务器对比目标和实际版本，再查看本次 GitHub Actions；长期未完成时处理对应发布错误。',
 );
 
-/** A release that failed or is held. */
-const RELEASE_STOPPED = guide(
-  '发布已经失败或暂停，正常升级尚未完成。',
-  '打开服务器查看发布请求和阶段，修复错误后继续原发布操作。',
-);
-
 /** No new complete backup. */
 const BACKUP_MISSING = guide(
   '没有新的完整成功备份记录，部署成功不能替代数据备份。',
@@ -122,14 +116,6 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
     'GitHub 同步记录当前不可读取，页面无法确认最新状态。',
     '查看 Actions 和发布凭据，恢复读取后刷新状态。',
   ),
-  runtime_drift: guide(
-    'VPS 的运行配置与已接受的发布有差异。',
-    '打开服务器查看具体资源；在 GitHub 的 Personal cloud reconcile 运行 repair，核对修复结果。',
-  ),
-  runtime_repair_manual: guide(
-    'VPS 配置有差异，但暂停状态或字段归属阻止自动修复。',
-    '打开服务器查看原因，处理对应配置或明确继续原发布；可以关闭本次提醒。',
-  ),
   ops_channel_invalid: guide(
     '部署守护进程启动时拒绝了运维通道的设置，运维通道已关闭；发布和状态接口照常工作。',
     '核对 platform-settings 里运维通道的设置（见部署 README 的启用说明），修正后重启 platform-runtime。',
@@ -146,29 +132,9 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
     '服务器上的 k3s 比仓库 platform/versions.json 钉住的版本旧。',
     '新版本合并后由集群里的 k3s 官方升级任务自动换上，发布流程会等它完成；一直没换上时，在 GitHub 查看最近一次发布里 k3s 那一步的结果。观察器下一轮报告会清掉这条提示。',
   ),
-  host_converge_locked: guide(
-    'VPS 主机收敛代理进入锁定或宿主配置无效状态，后续收敛请求都会被拒绝。',
-    '打开服务器页面查看宿主组件与收敛区域的锁定码，核查后再通过 Private administration 的 host-arm 恢复；无需登录 VPS。',
-  ),
-  host_converge_failed: guide(
-    'VPS 主机收敛最近一次执行回滚或被拒绝，主机组件未收敛到目标状态。',
-    '打开服务器页面查看宿主组件与收敛区域的状态码与详情，并检查 GitHub Actions 的 VPS host converge 日志。',
-  ),
-  host_converge_blocked: guide(
-    'VPS 主机收敛因可重试原因连续受阻至少 3 次。',
-    '打开服务器页面查看宿主组件与收敛区域的状态码与连续重试次数，并检查 GitHub Actions 的 VPS host converge 日志。',
-  ),
-  host_arm_refused: guide(
-    'Private administration 的 host-arm 启用检查被拒绝，主机收敛代理尚未到位。',
-    '打开服务器页面查看启用被拒的代码与文件类别，核查后修正基线或配置再重新派发 host-arm。',
-  ),
   workload_image_pull_failed: guide(
     '服务器上有带标签的服务或定时任务超过 10 分钟拉不到镜像（ErrImagePull 或 ImagePullBackOff），它们不会启动。',
     '打开服务器的工作负载表，按应用找到等待镜像的那一行，再按该应用的恢复手册重新发布一次。',
-  ),
-  runtime_comparison_unavailable: guide(
-    'daemon 没有完成配置检查，当前无法确认 VPS 与代码一致。',
-    '打开服务器核对 daemon、集群和 Tunnel；入口不可达时按重建手册恢复，再运行检查。',
   ),
   newsletter_side_effect_unknown: guide(
     '一些发信、采编或 Notion 备份写入记录缺少最终结果，邮件或 Notion 副本可能已经产生。计数可能重叠；它不等于失败邮件数。',
@@ -199,9 +165,6 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
   host_stale: HOST_UNSEEN,
   host_missing: HOST_UNSEEN,
   deployment_pending: RELEASE_UNVERIFIED,
-  release_in_progress: RELEASE_UNVERIFIED,
-  release_failed: RELEASE_STOPPED,
-  release_held: RELEASE_STOPPED,
   backup_stale: BACKUP_MISSING,
   backup_failed: BACKUP_MISSING,
   second_copy_failed: SECOND_COPY_LATE,

@@ -28,7 +28,22 @@
     {"enum": "watch.ui.v1.ErrorReason", "name": "ERROR_REASON_BACKUP_UNSUPPORTED", "number": 17, "since": "2026-12-10", "reason": "only RestoreBackup answered it; common.backup.v1.ErrorReason has it now"},
     {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_RESTORE_ACTIVE", "number": 17, "since": "2026-12-10", "reason": "common.backup.v1.ErrorReason.RESTORE_RUNNING answers a write during a restore now"},
     {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_RESTORE_TARGET_NOT_EMPTY", "number": 18, "since": "2026-12-10", "reason": "only StartBackupRestore answered it; common.backup.v1.ErrorReason.STORE_NOT_EMPTY replaced it"},
-    {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_BACKUP_NOT_RESTORABLE", "number": 19, "since": "2026-12-10", "reason": "only StartBackupRestore answered it; common.backup.v1.ErrorReason BACKUP_NOT_FOUND and BACKUP_UNSUPPORTED replaced it"}
+    {"enum": "mailsort.ui.v2.ErrorReason", "name": "ERROR_REASON_BACKUP_NOT_RESTORABLE", "number": 19, "since": "2026-12-10", "reason": "only StartBackupRestore answered it; common.backup.v1.ErrorReason BACKUP_NOT_FOUND and BACKUP_UNSUPPORTED replaced it"},
+    {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_RELEASE_CONFLICT", "number": 2, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
+    {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_RELEASE_HELD", "number": 3, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
+    {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_RELEASE_NOT_FOUND", "number": 4, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
+    {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_RESUME_CONFLICT", "number": 5, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
+    {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_ETAG_MISMATCH", "number": 6, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
+    {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_RELEASE_NOT_HELD", "number": 7, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
+    {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_RECONCILE_PLAN_CHANGED", "number": 8, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
+    {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_RECONCILE_MANUAL_REQUIRED", "number": 9, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
+    {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_RECONCILE_CONFLICT", "number": 10, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
+    {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_RELEASE_BASE_CHANGED", "number": 11, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
+    {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_HOST_INTENT_MISSING", "number": 12, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
+    {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_HOST_INTENT_STALE", "number": 13, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
+    {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_HOST_CONVERGE_IN_PROGRESS", "number": 14, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
+    {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_HOST_CONVERGE_DISABLED", "number": 15, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"},
+    {"enum": "platform.runtime.v1.ErrorReason", "name": "ERROR_REASON_HOST_CONVERGE_CONFLICT", "number": 16, "since": "2026-12-22", "reason": "only the retired release, reconcile and host converge methods answered it"}
   ],
   "fields": [
     {"field": "watch.ui.v1.WatchEvent.change", "number": 4, "since": "2026-10-27", "reason": "set only on the retired rule confirmations"},
@@ -43,7 +58,12 @@
     {"field": "watch.ui.v1.ServiceStatus.last_backup_time", "number": 17, "since": "2026-12-10", "reason": "ServiceStatus.backup (common.backup.v1.BackupStatus) replaced it; Watch's Worker and its UI moved together"},
     {"field": "watch.ui.v1.ServiceStatus.last_backup", "number": 18, "since": "2026-12-10", "reason": "ServiceStatus.backup (common.backup.v1.BackupStatus) replaced it; Watch's Worker and its UI moved together"},
     {"field": "watch.ui.v1.ServiceStatus.backup_failed", "number": 19, "since": "2026-12-10", "reason": "ServiceStatus.backup (common.backup.v1.BackupStatus) replaced it; Watch's Worker and its UI moved together"},
-    {"field": "watch.ui.v1.ServiceStatus.restore", "number": 20, "since": "2026-12-10", "reason": "ServiceStatus.backup (common.backup.v1.BackupStatus) replaced it; Watch's Worker and its UI moved together"}
+    {"field": "watch.ui.v1.ServiceStatus.restore", "number": 20, "since": "2026-12-10", "reason": "ServiceStatus.backup (common.backup.v1.BackupStatus) replaced it; Watch's Worker and its UI moved together"},
+    {"field": "platform.runtime.v1.NodeStatus.current_release", "number": 6, "since": "2026-12-22", "reason": "Flux releases the VPS workloads (platform/flux); the status daemon stopped serving it and nothing calls it"},
+    {"field": "platform.runtime.v1.NodeStatus.reconcile_plan", "number": 7, "since": "2026-12-22", "reason": "Flux compares and repairs the cluster itself; the status daemon and Fleet stopped writing and reading it"},
+    {"field": "platform.runtime.v1.NodeStatus.host", "number": 9, "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"},
+    {"field": "platform.runtime.v1.GetNodeStatusRequest.view", "number": 2, "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"},
+    {"field": "fleet.telemetry.v1.HostReport.host_converge", "number": 20, "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"}
   ],
   "allowed_values": [
     {"field": "dashboard.ui.v1.OverrideGuardRequest.app", "value": "lab", "since": "2026-10-05", "reason": "Home no longer binds that app"},
@@ -86,7 +106,14 @@
     {"service": "dashboard.ui.v1.DashboardUiService", "name": "RestoreBackup", "since": "2026-12-10", "reason": "common.backup.v1.BackupService (the shared backup methods, on the same paths) replaced it; Home's Worker and its UI moved together"},
     {"service": "watch.ui.v1.WatchUiService", "name": "RestoreBackup", "since": "2026-12-10", "reason": "common.backup.v1.BackupService.RestoreBackup (on /api/v1/backupStatus:restoreBackup) replaced it; Watch's Worker and its UI moved together"},
     {"service": "mailsort.ui.v2.MailsortUiService", "name": "GetBackupRestore", "since": "2026-12-10", "reason": "common.backup.v1.BackupService.GetBackupStatus (its restore) replaced it"},
-    {"service": "mailsort.ui.v2.MailsortUiService", "name": "StartBackupRestore", "since": "2026-12-10", "reason": "common.backup.v1.BackupService.RestoreBackup (on /api/v1/backupStatus:restoreBackup) replaced it"}
+    {"service": "mailsort.ui.v2.MailsortUiService", "name": "StartBackupRestore", "since": "2026-12-10", "reason": "common.backup.v1.BackupService.RestoreBackup (on /api/v1/backupStatus:restoreBackup) replaced it"},
+    {"service": "platform.runtime.v1.RuntimeService", "name": "CreateRelease", "since": "2026-12-22", "reason": "Flux releases the VPS workloads (platform/flux); the status daemon stopped serving it and nothing calls it"},
+    {"service": "platform.runtime.v1.RuntimeService", "name": "GetRelease", "since": "2026-12-22", "reason": "Flux releases the VPS workloads (platform/flux); the status daemon stopped serving it and nothing calls it"},
+    {"service": "platform.runtime.v1.RuntimeService", "name": "ResumeRelease", "since": "2026-12-22", "reason": "Flux releases the VPS workloads (platform/flux); the status daemon stopped serving it and nothing calls it"},
+    {"service": "platform.runtime.v1.RuntimeService", "name": "GetReconcilePlan", "since": "2026-12-22", "reason": "Flux releases the VPS workloads (platform/flux); the status daemon stopped serving it and nothing calls it"},
+    {"service": "platform.runtime.v1.RuntimeService", "name": "ReconcileRelease", "since": "2026-12-22", "reason": "Flux releases the VPS workloads (platform/flux); the status daemon stopped serving it and nothing calls it"},
+    {"service": "platform.runtime.v1.RuntimeService", "name": "SetHostIntent", "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"},
+    {"service": "platform.runtime.v1.RuntimeService", "name": "StartHostConverge", "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"}
   ],
   "messages": [
     {"message": "todofy.ui.v1.IssueExtensionConnectionRequest", "since": "2026-10-18", "reason": "used only by a retired PlusService method"},
@@ -170,6 +197,26 @@
     {"message": "watch.ui.v1.BackupRestore.TableCount", "since": "2026-12-10", "reason": "used only by the retired BackupRestore; common.backup.v1 holds the shape"},
     {"message": "watch.ui.v1.RestoreBackupRequest", "since": "2026-12-10", "reason": "the input of the retired WatchUiService.RestoreBackup"},
     {"message": "mailsort.ui.v2.GetBackupRestoreRequest", "since": "2026-12-10", "reason": "the input of the retired MailsortUiService.GetBackupRestore"},
-    {"message": "mailsort.ui.v2.StartBackupRestoreRequest", "since": "2026-12-10", "reason": "the input of the retired MailsortUiService.StartBackupRestore"}
+    {"message": "mailsort.ui.v2.StartBackupRestoreRequest", "since": "2026-12-10", "reason": "the input of the retired MailsortUiService.StartBackupRestore"},
+    {"message": "platform.runtime.v1.Release", "since": "2026-12-22", "reason": "Flux releases the VPS workloads (platform/flux); the status daemon stopped serving it and nothing calls it"},
+    {"message": "platform.runtime.v1.ReconcilePlan", "since": "2026-12-22", "reason": "Flux releases the VPS workloads (platform/flux); the status daemon stopped serving it and nothing calls it"},
+    {"message": "platform.runtime.v1.ReconcileChange", "since": "2026-12-22", "reason": "Flux releases the VPS workloads (platform/flux); the status daemon stopped serving it and nothing calls it"},
+    {"message": "platform.runtime.v1.ReleaseSummary", "since": "2026-12-22", "reason": "Flux releases the VPS workloads (platform/flux); the status daemon stopped serving it and nothing calls it"},
+    {"message": "platform.runtime.v1.HostStatus", "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"},
+    {"message": "platform.runtime.v1.HostIntent", "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"},
+    {"message": "platform.runtime.v1.HostConverge", "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"},
+    {"message": "platform.runtime.v1.HostAgentStatus", "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"},
+    {"message": "platform.runtime.v1.HostUpgradeHelperStatus", "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"},
+    {"message": "platform.runtime.v1.CreateReleaseRequest", "since": "2026-12-22", "reason": "the input of the retired RuntimeService.CreateRelease"},
+    {"message": "platform.runtime.v1.GetReleaseRequest", "since": "2026-12-22", "reason": "the input of the retired RuntimeService.GetRelease"},
+    {"message": "platform.runtime.v1.ResumeReleaseRequest", "since": "2026-12-22", "reason": "the input of the retired RuntimeService.ResumeRelease"},
+    {"message": "platform.runtime.v1.GetReconcilePlanRequest", "since": "2026-12-22", "reason": "the input of the retired RuntimeService.GetReconcilePlan"},
+    {"message": "platform.runtime.v1.ReconcileReleaseRequest", "since": "2026-12-22", "reason": "the input of the retired RuntimeService.ReconcileRelease"},
+    {"message": "platform.runtime.v1.SetHostIntentRequest", "since": "2026-12-22", "reason": "the input of the retired RuntimeService.SetHostIntent"},
+    {"message": "platform.runtime.v1.StartHostConvergeRequest", "since": "2026-12-22", "reason": "the input of the retired RuntimeService.StartHostConverge"},
+    {"message": "fleet.telemetry.v1.HostConvergeObservation", "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"},
+    {"message": "fleet.telemetry.v1.HostArmStatus", "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"},
+    {"message": "fleet.telemetry.v1.HostArmRefusal", "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"},
+    {"message": "fleet.telemetry.v1.HostArmRefusalItem", "since": "2026-12-22", "reason": "K3s's own upgrade Job replaced the host converge agent; nothing writes or reads it"}
   ]
 }

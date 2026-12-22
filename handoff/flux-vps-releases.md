@@ -4,7 +4,7 @@ Branch: none
 Status: follow-up
 Updated: 2026-12-22
 Area: platform
-Check: file-absent: contracts/host-converge-v1/README.md
+Check: file-absent: infra/platform_host_tunnel.tf
 
 The owner decided on 2026-12-21 that Flux takes over the VPS releases from our own release daemon. How it works is in
 [platform/flux](../platform/flux/README.md), what Deploy publishes in [flux-release](../tools/flux-release/README.md).
@@ -29,10 +29,13 @@ The owner decided on 2026-12-21 that Flux takes over the VPS releases from our o
    moves first, the gateway once that has worked, then Newsletter and Platform while Newsletter is idle: the old daemon
    may apply its last release again until Flux has replaced it.
 2. **K3s.** The first Job finds the host at its version and changes nothing; the next version is the first real one.
-3. **Removal**, once no installed observer or daemon uses them: the release and host converge messages and their
-   contract, Fleet's host converge view and `cloudflared_platform` codes, the host's own tunnel in `infra/`,
-   `cloudflared` in `platform/versions.json`, Newsletter's drain HTTP interface and its key, the daemon's host port and
-   write verbs, and the retired host paths in the admission policy.
+3. **The host's leftovers.** An older host still runs its former connector and holds the units and files of its former
+   host agent. Stop and remove them there first (Cloudflare refuses to delete a tunnel that is connected), then retire the
+   tunnel and its configuration (`infra/platform_host_tunnel.tf`) as
+   [Retiring an app](../infra/README.md#retiring-an-app) describes, and drop `connector_token` and `tunnel_id` from the
+   `platform_bootstrap` export.
+4. **The admission policy's retiring port.** `18765` leaves `hostPorts` and `RETIRING` once the platform's release without
+   it is live.
 
 ## Rules to keep
 

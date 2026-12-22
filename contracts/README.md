@@ -17,7 +17,6 @@ IDL and codecs live in [proto](../proto/README.md); shared authentication lives 
 | [backup-retention-v1](backup-retention-v1/README.md) | Every backup cleanup → the copies its application keeps; a Lean gate over every app.toml | Platform |
 | [model-budget-v1](model-budget-v1/README.md) | Model Router admission → every caller's monthly bound | Model Router |
 | [private-name-v1](private-name-v1/README.md) | Public-text scanners and log masks → the public repository and Actions logs | Platform |
-| [host-converge-v1](host-converge-v1/README.md) | Retired; the host report's old fields only | Platform |
 | [mail-events-v1](mail-events-v1/README.md) | Todofy's mail event ledger → the owner's retry and dismiss actions | Todofy |
 | [task-lifecycle-v2](task-lifecycle-v2/README.md) | The Tasks Worker's complete, reopen, delete, undelete and edit → the web app's Undo | Tasks |
 | [mailsort-lifecycle-v1](mailsort-lifecycle-v1/README.md) | Mailsort's pass, Gmail feedback, review answers and undo → one mail's labels and verdict | Mailsort |
