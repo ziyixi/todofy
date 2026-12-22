@@ -21,7 +21,6 @@ unittest_test(
         "//platform/checks:admission",
         "//platform/checks:admission_history_library",
         "//tools/vps-bootstrap:cluster",
-        "//tools/vps-bootstrap:repair",
         "@python_deps//pyyaml",
     ],
 )

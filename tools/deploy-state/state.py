@@ -33,14 +33,12 @@ from typing import Protocol
 
 import history
 from api import Api, Reader, ReleaseError, http_status
-from deployments import release_units
+from deployments import VPS_UNITS, release_units
 
 ROOT = Path(__file__).resolve().parents[2]
 DECLARED = ROOT / "config" / "github-variables.toml"
 BRANCH = "deploy-state"
 FORMAT = "deploy-state-v1"
-# The VPS receipts tools/cloud-release/vps_record.py writes, beside the Cloudflare release units of the app manifests.
-VPS_UNITS = ("platform", "codex-gateway", "kv-store")
 # The assets-only website has no Worker script: website-release.yml writes its own receipt (task website-release).
 WEBSITE = "website"
 RECEIPTS = 10  # receipts read per unit, newest first
@@ -67,7 +65,6 @@ LANE_SETTLED, LANE_DEFERRED, LANE_ADMIT = "Private lane settled", "Private lane 
 LANE_FAILED = frozenset({"failure", "timed_out", "startup_failure"})
 # A CI release job: "<unit> deploy" or "<unit> deploy / <variant>", the unit in words ("KV store", "Model Router").
 DEPLOY_JOB = re.compile(r"(?P<unit>[A-Za-z][A-Za-z -]*?) deploy(?: / .+)?")
-JOB_UNITS = {"vps": "platform"}  # the job names that are not their unit's own
 # Of a unit's jobs in one run (a reusable workflow's receipt-only and release variants), the one that says most.
 JOB_RANK = ("failure", "timed_out", "cancelled", "success", "skipped")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -84,14 +81,13 @@ PRIVATE_UNITS_MAX = 16
 PRIVATE_WORKFLOWS_MAX = 16
 PRIVATE_DURATION_MAX = 86400
 ENV_PREFIX = "DEPLOY_STATE_VAR_"
-# The files the Deploy workflow writes (desired.py, rollout.py); a record of what runs carries them over unchanged.
-ROLLOUT_FILE = "rollout.json"
-DESIRED_FILES = frozenset({"desired.json", ROLLOUT_FILE})
+# The file the Deploy workflow writes (desired.py); a record of what runs carries it over unchanged.
+DESIRED_FILES = frozenset({"desired.json"})
 # A setting in a new format waits for the release that reads it (docs/ci-cd.md, Settings): when the version that a
 # setting's reader runs changes, the workflow that publishes the setting runs again. Each names that version's path in
 # releases.json.
 SETTINGS_WORKFLOWS = {
-    "content-config.yml": ("platform", "images", "newsletter"),
+    "content-config.yml": ("newsletter", "images", "newsletter"),
     "settings.yml": ("model-router", "source"),
 }
 README = """# deploy-state
@@ -103,8 +99,6 @@ change of either side; nothing else writes here and nothing is built from here.
 
 - `desired.json` (Deploy): the commit each release unit should run, folded from main's green CI runs and the holds,
   and per unit whether production runs it (`converged`, `due`, `held`, `unknown`, `untracked`).
-- `rollout.json` (Deploy): the newest VPS release of each VPS unit that Deploy authorized, signed with the deploy
-  credential; the VPS release daemon reads it and releases what it has not released yet.
 - `releases.json`: each release unit's running source commit and when it was verified, from the release receipts;
   for `private`, the parent commit the private lane last settled.
 - `history.json`: the releases of the last two weeks by the `main` commit they were built from: when it was merged and
@@ -483,7 +477,6 @@ def deploy_jobs(api: Reader, repository: str, run: dict, known: set[str]) -> dic
         if match is None or conclusion not in JOB_RANK:
             continue
         unit = match["unit"].lower().replace(" ", "-")
-        unit = JOB_UNITS.get(unit, unit)
         current = found.get(unit)
         if unit in known and (current is None or JOB_RANK.index(conclusion) < JOB_RANK.index(current)):
             found[unit] = conclusion

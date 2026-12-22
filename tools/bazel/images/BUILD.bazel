@@ -82,11 +82,4 @@ py_binary(
     legacy_create_init = False,
 )
 
-py_binary(
-    name = "platform_resources",
-    srcs = ["platform_resources.py"],
-    legacy_create_init = False,
-    deps = ["@python_deps//pyyaml"],
-)
-
 source_audit_files()

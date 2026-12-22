@@ -22,50 +22,49 @@ class EvidenceTests(unittest.TestCase):
             with patch.dict(os.environ, {"GITHUB_REPOSITORY": "example/cloud"}):
                 return receipt(path)
 
-    def value(self):
+    def value(self, workload="platform-runtime", **target):
         return {
             "source_sha": SHA,
             "release": "releases/" + UUID,
-            "etag": "version-2",
+            "etag": "sha256:" + "e" * 64,
             "phase": "ready",
             "targets": [
                 {
-                    "workload_key": key,
+                    "workload_key": workload,
                     "image_digest": "sha256:" + "b" * 64,
                     "source_sha": SHA,
                     "request_id": UUID,
+                    **target,
                 }
-                for key in ("newsletter", "platform-runtime")
             ],
         }
 
-    def test_current_release_receipt_preserves_exact_verified_identity(self):
-        value = self.value()
-        self.assertEqual(self.read(value), value)
-
-    def test_gateway_only_and_combined_repair_preserve_independent_source_identity(self):
-        value = self.value()
-        gateway = {**value["targets"][0], "workload_key": "codex-gateway", "source_sha": "c" * 40}
-        combined = {**value, "targets": [*value["targets"], gateway]}
-        self.assertEqual(self.read(combined), combined)
-        single = {**value, "source_sha": "c" * 40, "targets": [gateway]}
-        self.assertEqual(self.read(single), single)
+    def test_each_workloads_receipt_names_its_own_deployment(self):
+        for workload, app in (
+            ("platform-runtime", "platform"),
+            ("newsletter", "newsletter"),
+            ("codex-gateway", "codex-gateway"),
+            ("kv-store", "kv-store"),
+        ):
+            value = self.value(workload)
+            self.assertEqual(self.read(value), (app, value))
 
     def test_held_partial_or_private_receipts_are_not_recorded(self):
-        for change in ({"phase": "held"}, {"targets": []}, {"token": "synthetic"}):
+        both = self.value()["targets"] + self.value("newsletter")["targets"]
+        for change in ({"phase": "held"}, {"targets": []}, {"targets": both}, {"token": "synthetic"}, {"etag": "3"}):
             with self.subTest(change=change), self.assertRaises(ReleaseError):
                 self.read({**self.value(), **change})
 
-    def test_mixed_sources_and_mutable_tags_are_rejected(self):
+    def test_another_source_request_workload_or_a_mutable_tag_is_refused(self):
         for change in (
             {"source_sha": "c" * 40},
             {"image_digest": "latest"},
             {"request_id": "unknown"},
+            {"request_id": UUID.replace("6b1c", "7b1c")},
+            {"workload_key": "website"},
         ):
-            value = self.value()
-            value["targets"][0].update(change)
             with self.subTest(change=change), self.assertRaises(ValueError):
-                self.read(value)
+                self.read(self.value(**change))
 
 
 if __name__ == "__main__":

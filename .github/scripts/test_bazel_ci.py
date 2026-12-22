@@ -1167,7 +1167,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
             "artifact_run_url",
         ):
             self.assertEqual(outputs[key], f"${{{{ steps.releases.outputs.{key} }}}}")
-        for name in ("newsletter-deploy", "platform-image", "codex-gateway-image"):
+        for name in ("newsletter-image", "platform-image", "codex-gateway-image"):
             with self.subTest(job=name):
                 job = str(self.jobs[name])
                 self.assertIn("needs.changes.outputs.image_artifact_run_id || github.run_id", job)
@@ -3549,7 +3549,7 @@ exec "$SYNTHETIC_GIT" "$@"
 
     # The image publishers mint an OIDC token only for their provenance attestation: its job_workflow_ref names
     # ci.yml, which the cluster's identity rules (the reusable private publisher's own ref) never accept.
-    IMAGE_PUBLISHERS = ("newsletter-deploy", "platform-image", "codex-gateway-image", "kv-store-image")
+    IMAGE_PUBLISHERS = ("newsletter-image", "platform-image", "codex-gateway-image", "kv-store-image")
 
     def test_cluster_identity_is_available_only_in_the_protected_private_publisher(
         self,
@@ -3581,20 +3581,6 @@ exec "$SYNTHETIC_GIT" "$@"
                 )
                 self.assertNotIn("uses", job)
                 self.assertNotIn("secrets.", json.dumps(job), "an image publisher reads a secret")
-            elif name == "vps-bundle-publish":
-                # Its token signs the bundle image's provenance only; the artifact is this run's own (no actions: read).
-                self.assertEqual(
-                    job["permissions"],
-                    {"contents": "read", "packages": "write", "attestations": "write", "id-token": "write"},
-                )
-                self.assertNotIn("uses", job)
-                self.assertNotIn("secrets.", json.dumps(job), "the bundle publisher reads a secret")
-            elif name == "vps-host":
-                # The host converge intent's token (test_vps_host_workflow.py): its job_workflow_ref is vps-host.yml,
-                # which no cluster identity rule accepts, and its audience names one intent.
-                self.assertEqual(job["permissions"], {"contents": "read", "id-token": "write"})
-                self.assertEqual(job["uses"], "./.github/workflows/vps-host.yml")
-                self.assertNotIn("secrets", job)
             else:
                 self.assertNotIn("id-token", job.get("permissions", {}), name)
                 self.assertNotIn("attestations", job.get("permissions", {}), name)
@@ -3638,125 +3624,6 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertTrue({"notes-infra-plan", "notes-infra-apply", "notes-release"} <= set(choices))
         self.assertTrue({"graph-infra-plan", "graph-infra-apply", "graph-release"} <= set(choices))
         self.assertEqual(operations["jobs"]["operate"]["permissions"]["id-token"], "write")
-
-    def test_the_bundle_publisher_pushes_the_checked_tar_and_attests_its_digest(self):
-        """VPS bundle publish runs on main after the bundle build, from this run's checked tar artifact (only the bytes
-        whose digest and size the bundle job answered), without Bazel or a build cache, and attests the digest it
-        pushed before the registry logout, as publish-image does. Deploy's host converge job acts on the image, so a
-        failure fails the run."""
-        job = self.jobs["vps-bundle-publish"]
-        self.assertEqual(job["needs"], ["gate", "vps-bootstrap-bundle"])
-        self.assertNotIn("continue-on-error", job)
-        # Its `image` output only once the provenance is attested: VPS host waits on that, not on the job's result.
-        self.assertEqual(
-            job["outputs"], {"image": "${{ steps.attest.outcome == 'success' && steps.publish.outputs.image || '' }}"}
-        )
-        self.assertEqual(
-            self.jobs["vps-bootstrap-bundle"]["outputs"],
-            {
-                "bundle_sha256": "${{ steps.package.outputs.bundle-sha256 }}",
-                "bundle_bytes": "${{ steps.package.outputs.bundle-bytes }}",
-            },
-        )
-        package = self.jobs["vps-bootstrap-bundle"]["steps"][1]
-        self.assertEqual((package["id"], package["uses"]), ("package", "./.github/actions/package-vps"))
-        # Only when the bundle job answered the packed tar's digest and size.
-        for clause in (
-            "!cancelled()",
-            "needs.gate.result == 'success'",
-            "needs.vps-bootstrap-bundle.result == 'success'",
-            "needs.vps-bootstrap-bundle.outputs.bundle_sha256 != ''",
-            "github.ref == 'refs/heads/main'",
-        ):
-            self.assertIn(clause, job["if"])
-        self.assertEqual(job["environment"], "production")
-        self.assertEqual(job["concurrency"], {"group": "vps-bundle-production", "cancel-in-progress": "false"})
-        steps = job["steps"]
-        names = [step.get("name") or step.get("uses", "").split("@")[0] for step in steps]
-        self.assertEqual(
-            names,
-            [
-                "actions/checkout",
-                "actions/download-artifact",
-                "Log in for the attestation",
-                "Publish the checked bundle tar",
-                "actions/attest-build-provenance",
-                "Log out",
-            ],
-        )
-        for step in steps:
-            if "uses" in step:
-                self.assertRegex(step["uses"], r"^actions/[a-z-]+@[0-9a-f]{40}$")
-        self.assertEqual(
-            steps[1]["with"], {"name": "vps-bundle-${{ github.sha }}", "path": "${{ runner.temp }}/vps-bundle"}
-        )
-        self.assertEqual(
-            steps[3]["run"],
-            'python3 tools/vps-bootstrap/host-bundle/bundle_image.py push --tar "$RUNNER_TEMP/vps-bundle/bundle.tar" '
-            '--sha "$GITHUB_SHA" --bundle-sha256 "$BUNDLE_SHA256" --bundle-bytes "$BUNDLE_BYTES" '
-            '--github-output "$GITHUB_OUTPUT"',
-        )
-        self.assertEqual(
-            steps[3]["env"],
-            {
-                "GH_TOKEN": "${{ github.token }}",
-                "BUNDLE_SHA256": "${{ needs.vps-bootstrap-bundle.outputs.bundle_sha256 }}",
-                "BUNDLE_BYTES": "${{ needs.vps-bootstrap-bundle.outputs.bundle_bytes }}",
-            },
-        )
-        self.assertEqual(steps[4]["id"], "attest")
-        self.assertEqual(
-            steps[4]["with"],
-            {
-                "subject-name": "${{ steps.publish.outputs.name }}",
-                "subject-digest": "${{ steps.publish.outputs.digest }}",
-                "push-to-registry": "true",
-            },
-        )
-        self.assertEqual(steps[5]["if"], "always()")
-        text = json.dumps(job)
-        for word in ("bazel", "setup-bazel", "cache"):
-            self.assertNotIn(word, text)
-        image = (ROOT / "tools/vps-bootstrap/host-bundle/bundle_image.py").read_text()
-        self.assertIn('for key in ("name", "digest", "image")', image)
-        caller = self.jobs["vps-host"]
-        self.assertEqual(caller["needs"], ["gate", "vps-bootstrap-bundle", "vps-bundle-publish"])
-        for clause in (
-            "!cancelled()",
-            "needs.gate.result == 'success'",
-            "needs.vps-bundle-publish.result == 'success'",
-            "needs.vps-bundle-publish.outputs.image != ''",
-            "github.ref == 'refs/heads/main'",
-        ):
-            self.assertIn(clause, caller["if"])
-
-    def test_a_vps_rollout_never_resumes_and_ci_publishes_every_selected_image(self):
-        """CI has no resume input: it publishes each selected image on main, and Deploy rolls the recorded digests out
-        as new releases (the daemon itself continues a held one), so every caller of deploy-vps passes resume false."""
-        self.assertNotIn("resume_vps_release", str(self.workflow["on"]))
-        for name in ("newsletter-deploy", "platform-image", "codex-gateway-image", "kv-store-image"):
-            with self.subTest(job=name):
-                self.assertNotIn("resume", self.jobs[name]["if"])
-        callers = [
-            (path.name, name, step["with"])
-            for path in sorted((ROOT / ".github/workflows").glob("*.yml"))
-            for name, job in workflow_data(path).get("jobs", {}).items()
-            for step in job.get("steps", [])
-            if step.get("uses") == "./.github/actions/deploy-vps"
-        ]
-        self.assertEqual(
-            {(workflow, name) for workflow, name, _ in callers},
-            {
-                ("deploy.yml", "platform-deploy"),
-            },
-        )
-        for _workflow, name, given in callers:
-            with self.subTest(caller=name):
-                self.assertEqual(given["resume-release"], "false")
-        source = (ROOT / ".github/actions/deploy-vps/action.yml").read_text()
-        # Every new release names the deployed source it replaces.
-        self.assertEqual(source.count("--expect-current)"), 1)
-        self.assertNotIn("--resume --expect-current", source)
 
     def test_artifact_producers_have_no_production_permissions(self):
         for name in ("changes", "checks", "artifacts", "gate"):

@@ -17,7 +17,7 @@ spec:
   # an earlier hour here needs an earlier time there.
   schedule: 0 6-20 * * *
   timeZone: America/Los_Angeles
-  suspend: true
+  suspend: false
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 600
   successfulJobsHistoryLimit: 1

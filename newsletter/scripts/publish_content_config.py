@@ -327,7 +327,7 @@ def repository_json(api: GitHub, name: str, ref: str) -> Any:
 def running_image(api: GitHub) -> str:
     """The digest of the image the server runs; empty before its first one."""
     value = repository_json(api, LEDGER_FILE, LEDGER_BRANCH)
-    for key in ("units", "platform", "images", "newsletter"):
+    for key in ("units", "newsletter", "images", "newsletter"):
         if value is None:
             return ""
         if not isinstance(value, dict):

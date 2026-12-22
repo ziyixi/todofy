@@ -1,0 +1,44 @@
+# K3s's own upgrade image, run once per version: its `upgrade` replaces /usr/local/bin/k3s when the image holds a newer
+# build, then stops K3s, which systemd starts again; running containers stay up. A host that already runs this build is
+# left alone, and an older build is refused. The version is the one in platform/versions.json, at most one minor ahead of
+# the one the host runs.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: k3s
+  annotations:
+    # A Job's Pod template cannot change: Flux replaces the Job when the version does.
+    kustomize.toolkit.fluxcd.io/force: enabled
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app: host-upgrade-k3s
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # The upgrade finds K3s's process, reads its command line, writes its binary and signals it.
+      hostPID: true
+      containers:
+        - name: upgrade
+          image: docker.io/rancher/k3s-upgrade:v1.37.4-k3s1@sha256:a7c80f64b48fe9286df409b908b9fda5e321781f50bf6d03c0b4b203efb2a1f0
+          imagePullPolicy: IfNotPresent
+          args: [upgrade]
+          securityContext:
+            privileged: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: host
+              mountPath: /host
+      volumes:
+        - name: host
+          hostPath:
+            path: /
+            type: Directory

@@ -17,17 +17,97 @@ filegroup(
     visibility = ["//kv-store:__pkg__"],
 )
 
-# .github/actions/deploy-flux runs prepare_release.py with the runner's own Python, tools/cloud-release and
-# tools/vps-release on PYTHONPATH; Bazel only tests it.
+filegroup(
+    name = "newsletter_deployment_inputs",
+    srcs = ["//platform:newsletter_manifests"],
+    visibility = ["//newsletter:__pkg__"],
+)
+
+filegroup(
+    name = "platform_deployment_inputs",
+    srcs = ["//platform:platform_manifests"],
+    visibility = ["//platform:__pkg__"],
+)
+
+# .github/actions/deploy-flux runs prepare_release.py with the runner's own Python, tools/cloud-release on
+# PYTHONPATH; Bazel only tests it.
 py_library(
     name = "prepare_release",
     srcs = ["prepare_release.py"],
-    data = ["//config:cloud.toml"],
     imports = ["."],
     deps = [
+        ":manifests",
+        ":release_identity",
         "//tools/cloud-release:api",
         "//tools/cloud-release:control",
-        "//tools/vps-release:release_identity",
+    ],
+)
+
+# The bootstrap bundle renders with it too (tools/vps-bootstrap/prepare.py).
+py_library(
+    name = "manifests",
+    srcs = ["manifests.py"],
+    imports = ["."],
+    visibility = [
+        "//tools/flux-release:__subpackages__",
+        "//tools/vps-bootstrap:__subpackages__",
+    ],
+    deps = [
+        ":release_identity",
+        "@python_deps//pyyaml",
+    ],
+)
+
+py_library(
+    name = "release_identity",
+    srcs = ["release_identity.py"],
+    data = ["//config:cloud.toml"],
+    imports = ["."],
+    visibility = [
+        "//tools/flux-release:__subpackages__",
+        "//tools/vps-bootstrap:__subpackages__",
+    ],
+    deps = ["//tools/cloud-config:cloud_profile"],
+)
+
+filegroup(
+    name = "bundle_sources",
+    srcs = [
+        "manifests.py",
+        "release_identity.py",
+    ],
+    visibility = ["//platform:__pkg__"],
+)
+
+py_library(
+    name = "transport",
+    srcs = ["transport.py"],
+    imports = ["."],
+    deps = [
+        "//proto:python_runtime",
+        "//proto/common/errors/v1:python",
+        "//proto/platform/runtime/v1:python",
+        "@python_deps//httpx",
+    ],
+)
+
+py_library(
+    name = "status",
+    srcs = ["status.py"],
+    imports = ["."],
+    deps = [
+        ":transport",
+        "//proto/platform/runtime/v1:python",
+    ],
+)
+
+py_library(
+    name = "evidence",
+    srcs = ["evidence.py"],
+    imports = ["."],
+    deps = [
+        ":transport",
+        "//proto/platform/runtime/v1:python",
     ],
 )
 
@@ -43,11 +123,23 @@ py_library(
     srcs = ["observe.py"],
     imports = ["."],
     deps = [
+        ":evidence",
+        ":release_identity",
+        ":status",
+        ":transport",
         "//proto/platform/runtime/v1:python",
-        "//tools/vps-release:deploy",
-        "//tools/vps-release:evidence",
-        "//tools/vps-release:release_identity",
-        "//tools/vps-release:transport",
+    ],
+)
+
+py_library(
+    name = "compare",
+    srcs = ["compare.py"],
+    imports = ["."],
+    deps = [
+        ":release_identity",
+        ":status",
+        ":transport",
+        "//tools/cloud-config:cloud_profile",
     ],
 )
 
@@ -59,10 +151,27 @@ py_binary(
     deps = [":observe"],
 )
 
+py_binary(
+    name = "compare_cli",
+    srcs = ["compare.py"],
+    legacy_create_init = False,
+    main = "compare.py",
+    deps = [":compare"],
+)
+
 test_suite(
     name = "check",
     tests = ["//tools/flux-release/tests:check"],
     visibility = ["//tools:__pkg__"],
+)
+
+filegroup(
+    name = "python_sources",
+    srcs = glob(["*.py"]) + ["//tools/flux-release/tests:python_sources"],
+    visibility = [
+        "//platform/checks:__pkg__",
+        "//tools:__pkg__",
+    ],
 )
 
 source_audit_files(

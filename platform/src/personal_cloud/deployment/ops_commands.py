@@ -1,7 +1,6 @@
-"""Signed, whitelisted operations on the VPS applications (platform.ops.v1), beside the release API.
+"""Signed, whitelisted operations on the VPS applications (platform.ops.v1), beside the runtime API.
 
-Isolated from release progress: its own bearer, its own two tables in the daemon's SQLite ledger and its
-own worker thread. It never reads or changes a release, admission or Kubernetes object. Each operation
+Its own bearer, SQLite file and worker thread. It never reads or changes a Kubernetes object. Each operation
 calls one fixed internal route of the application with that application's operations credential; the
 application decides what to change and answers counts only.
 """
@@ -168,7 +167,7 @@ class NewsletterOps:
 
 
 class Ledger:
-    """ops_nonces and ops_receipts in the daemon's existing SQLite ledger, pruned by age on each write."""
+    """ops_nonces and ops_receipts in the daemon's SQLite file, pruned by age on each write."""
 
     def __init__(self, store: Store, *, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
         self.store, self.clock = store, clock
@@ -486,34 +485,28 @@ class OpsCommands:
 
 
 def create_ops(environ: Mapping[str, str] = os.environ) -> OpsCommands | None:
-    """Enabled only when PLATFORM_OPS_TOKEN is set; then every operations setting must be valid."""
+    """Enabled only when PLATFORM_OPS_TOKEN is set; then every operations setting must be valid. The ledger's file is
+    there either way: the daily backup copies it, and refuses to pass over a database that is missing."""
+    state_dir = Path(environ.get("PLATFORM_STATE_DIR", "/var/lib/personal-cloud"))
+    if not state_dir.is_absolute():
+        raise ValueError("invalid_state_directory")
+    ledger = Ledger(Store(state_dir / "releases.sqlite3"))
     token = environ.get("PLATFORM_OPS_TOKEN", "")
     if not token:
         return None
     newsletter_token = environ.get("NEWSLETTER_OPS_TOKEN", "")
-    others = {
-        environ.get(name, "")
-        for name in (
-            "PLATFORM_DEPLOY_TOKEN",
-            "NEWSLETTER_SEND_TOKEN",
-            "NEWSLETTER_MONITOR_TOKEN",
-        )
-    } - {""}
     if (
         any(
             not 24 <= len(value) <= 512 or any(character.isspace() for character in value)
             for value in (token, newsletter_token)
         )
         or token == newsletter_token
-        or {token, newsletter_token} & others
+        or environ.get("NEWSLETTER_MONITOR_TOKEN", "") in {token, newsletter_token}
     ):
         raise ValueError("invalid_operations_credentials")
     keys = public_keys(environ.get("PLATFORM_OPS_PUBLIC_KEYS", ""))
-    state_dir = Path(environ.get("PLATFORM_STATE_DIR", "/var/lib/personal-cloud"))
-    if not state_dir.is_absolute():
-        raise ValueError("invalid_state_directory")
     ops = OpsCommands(
-        Ledger(Store(state_dir / "releases.sqlite3")),
+        ledger,
         keys,
         token,
         NewsletterOps(newsletter_token),

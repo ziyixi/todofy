@@ -35,7 +35,7 @@ flowchart TB
     Storage["Storage（Dropbox 隔离存储 · 第二副本 · 演练）"]
   end
 
-  subgraph VPS["VPS k3s 层（无 SSH 类型化发布）"]
+  subgraph VPS["VPS k3s 层（无 SSH，Flux 发布）"]
     Platform["Platform Daemon + Observer + Backup"]
     Newsletter["Newsletter 引擎（每日简报）"]
     Codex["Codex Gateway（订阅制结构化推理）"]
@@ -86,7 +86,7 @@ flowchart TB
 
 - **严格服务隔离**：应用之间禁止互相导入代码或读写彼此的 D1/R2；共享代码只允许放在 `proto/`、`contracts/`、`packages/`（运行时）与 `tools/`（构建、测试与部署）。
 - **单一模型与存储出口**：供应商 API 密钥只保存在 `model-router`（月度预算由 Lean 契约证明不超支）；各应用备份的第二副本与月度恢复演练统一经 `storage` 隔离落地。
-- **零信任与无 SSH 发布**：所有 owner 页面由 Cloudflare Access + `@ziyixi/edge-auth` 保护；VPS 通过受限类型化守护进程 `platform` 接收固定镜像 digest 发布，GitHub Actions 不持有 SSH 密钥或集群管理员静态凭据。
+- **零信任与无 SSH 发布**：所有 owner 页面由 Cloudflare Access + `@ziyixi/edge-auth` 保护；VPS 上的 Flux 只取本仓库 `main` 签过名、镜像 digest 固定的版本，GitHub Actions 不持有 SSH 密钥或集群管理员静态凭据。
 - **机器验证优先**：跨服务不变量用 Lean 4 形式化证明并导出测试用例，仓库规范全部登记在 [tools/rules/rules.toml](tools/rules/rules.toml) 由 CI 自动守卫。
 
 ---
@@ -132,7 +132,7 @@ flowchart TB
 | 平台 | [links](links/README.md) | 短链接 | s.ziyixi.science 短链接与启动器 | Cloudflare |
 | 平台 | [model-router](model-router/README.md) | 模型路由 | 模型调用、请求记录与试运行 | Cloudflare |
 | 平台 | [personal-mcp](personal-mcp/README.md) | 个人 MCP | 个人助理的工具、记录与事件订阅 | Cloudflare |
-| 平台 | [platform](platform/README.md) | 平台运行时 | k3s 发布与运行状态 API；由 Fleet 展示状态 | VPS（k3s） |
+| 平台 | [platform](platform/README.md) | 平台运行时 | 运行状态 API 与运维通道；由 Fleet 展示状态 | VPS（k3s） |
 | 平台 | [storage](storage/README.md) | 存储 | 应用文件与 Dropbox 连接 | Cloudflare |
 | 平台 | [ui](ui/README.md) | 组件库 | 统一的设计语言：令牌、组件和用法示例 | Cloudflare |
 | 平台 | [website](website/README.md) | 个人网站 | ziyixi.science，内容来自 Notion | Cloudflare |

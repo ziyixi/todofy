@@ -54,7 +54,7 @@ export function RuntimeView({ runtime }: { runtime: NodeStatus | null | undefine
           ...runtime.workloads.map(workloadRow),
         ]}
       />
-      <ReconcileView plan={runtime.reconcile_plan} />
+      {runtime.reconcile_plan && <ReconcileView plan={runtime.reconcile_plan} />}
     </>
   );
 }

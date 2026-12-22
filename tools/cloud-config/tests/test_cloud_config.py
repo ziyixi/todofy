@@ -31,7 +31,7 @@ k3s_api_host = "k3s-api.example.test"
 namespace = "personal-cloud"
 state_root = "/srv/personal-cloud"
 observer_node_key = "vps"
-expected_daemons = ["k3s", "ssh", "cloudflared_platform"]
+expected_daemons = ["k3s", "ssh"]
 """
 RESOURCE = """version = 1
 account_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -486,16 +486,15 @@ SAFETY_BUDGET = "10"
 
     def test_expected_daemons_are_exact_and_fresh_hosts_need_no_legacy_connector(self):
         root = self.fixture()
-        self.assertEqual(
-            cloud_profile.load_profile(root)["vps"]["expected_daemons"], ["k3s", "ssh", "cloudflared_platform"]
-        )
+        self.assertEqual(cloud_profile.load_profile(root)["vps"]["expected_daemons"], ["k3s", "ssh"])
         for daemons in (
-            '["k3s", "ssh"]',
+            '["k3s"]',
+            '["k3s", "cloudflared"]',
             '["k3s", "ssh", "unknown"]',
-            '["k3s", "ssh", "cloudflared_platform", "ssh"]',
-            '["k3s", "ssh", "cloudflared_platform", "secret-unit"]',
+            '["k3s", "ssh", "ssh"]',
+            '["k3s", "ssh", "cloudflared_platform"]',
         ):
-            (root / "config/cloud.toml").write_text(CLOUD.replace('["k3s", "ssh", "cloudflared_platform"]', daemons))
+            (root / "config/cloud.toml").write_text(CLOUD.replace('["k3s", "ssh"]', daemons))
             with self.subTest(daemons=daemons), self.assertRaises(cloud_profile.ProfileError):
                 cloud_profile.load_profile(root)
 

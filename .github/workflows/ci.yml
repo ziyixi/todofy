@@ -1,5 +1,5 @@
 # Bazel selects affected checks and declared release inputs. Actions publishes the checked artifacts: Worker archives,
-# the VPS images, the bootstrap bundle image (its host intent signed by VPS host, vps-host.yml) and the Recall extension.
+# the VPS images, the installer of a new VPS and the Recall extension.
 # It releases nothing: the Deploy workflow (deploy.yml) releases every unit from main's green runs, and the Private lane
 # the private application. The name stays for the workflows that follow it.
 name: CI and deploy
@@ -102,7 +102,7 @@ jobs:
       kv_store_deploy: ${{ steps.releases.outputs.kv_store_deploy }}
       dashboard_deploy: ${{ steps.releases.outputs.dashboard_deploy }}
       newsletter_deploy: ${{ steps.releases.outputs.newsletter_deploy }}
-      platform_publish: ${{ steps.releases.outputs.platform_publish }}
+      platform_deploy: ${{ steps.releases.outputs.platform_deploy }}
       recall_extension_publish: ${{ steps.releases.outputs.recall_extension_publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -721,7 +721,7 @@ jobs:
             *) exit 1 ;;
           esac
 
-  newsletter-deploy:
+  newsletter-image:
     name: Newsletter image publish
     outputs:
       image: ${{ steps.publish.outputs.image }}
@@ -763,7 +763,7 @@ jobs:
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
       && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.platform_publish == 'true' }}
+      && needs.changes.outputs.platform_deploy == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -857,115 +857,28 @@ jobs:
           service: kv-store
           artifact-run-id: ${{ needs.changes.outputs.image_artifact_run_id || github.run_id }}
 
+  # The installer of a new VPS for this commit (tools/vps-bootstrap/README.md), when the run published both of the
+  # images it carries: every dispatch of `all` does.
   vps-bootstrap-bundle:
     name: VPS bootstrap bundle
-    needs: [changes, newsletter-deploy, platform-image, gate]
+    needs: [changes, newsletter-image, platform-image, gate]
     if: >-
       ${{ !cancelled() && needs.gate.result == 'success'
       && needs.changes.result == 'success'
       && github.ref == 'refs/heads/main'
-      && needs.newsletter-deploy.result == 'success' && needs.platform-image.result == 'success' }}
+      && needs.newsletter-image.result == 'success' && needs.platform-image.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
-    # The packed tar's digest and size: the publisher and the signer take only these bytes from the artifact.
-    outputs:
-      bundle_sha256: ${{ steps.package.outputs.bundle-sha256 }}
-      bundle_bytes: ${{ steps.package.outputs.bundle-bytes }}
     steps:
-      # The full history: package-vps counts the commit's place on main's first-parent chain for the bundle.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - name: Run package-vps steps
-        id: package
-        uses: ./.github/actions/package-vps
+      - uses: ./.github/actions/package-vps
         with:
-          newsletter-image: ${{ needs.newsletter-deploy.outputs.image }}
+          newsletter-image: ${{ needs.newsletter-image.outputs.image }}
           platform-image: ${{ needs.platform-image.outputs.image }}
-
-  # The bundle tar package-vps packed, published without Bazel or Docker as the one uncompressed layer of the tag
-  # vps-bundle-<sha> in the public platform package (entrypoint: the host agent it carries), with build provenance for
-  # its digest. Deploy's host converge job pulls it by digest and checks that attestation (contracts/host-converge-v1
-  # "Bundle"; the read-back below pulls it too), so a failure here fails the run, and Deploy folds only successful
-  # runs. Its `image` output is set only once the provenance is attested. Ten minutes: the push gives up after its
-  # own eight (bundle_image.py PUSH_DEADLINE_SECONDS), so it ends with a code. The run ends, and Deploy can fold it,
-  # only after this job and VPS host's two (12 and 7 minutes): at most 29 minutes later (docs/ci-cd.md).
-  vps-bundle-publish:
-    name: VPS bundle publish
-    needs: [gate, vps-bootstrap-bundle]
-    if: >-
-      ${{ !cancelled() && needs.gate.result == 'success' && needs.vps-bootstrap-bundle.result == 'success'
-      && needs.vps-bootstrap-bundle.outputs.bundle_sha256 != ''
-      && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read # checks out this commit for the publish script
-      packages: write # pushes the vps-bundle-<sha> tag to the platform package
-      attestations: write # records the pushed digest's provenance attestation
-      id-token: write # the attestation is signed with this job's OIDC token
-    environment: production
-    concurrency:
-      group: vps-bundle-production
-      cancel-in-progress: false
-    outputs:
-      image: ${{ steps.attest.outcome == 'success' && steps.publish.outputs.image || '' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: vps-bundle-${{ github.sha }}
-          path: ${{ runner.temp }}/vps-bundle
-      - name: Log in for the attestation
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      # The tar must be the bytes the bundle job packed (its outputs), not just any artifact of that name.
-      - name: Publish the checked bundle tar
-        id: publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUNDLE_SHA256: ${{ needs.vps-bootstrap-bundle.outputs.bundle_sha256 }}
-          BUNDLE_BYTES: ${{ needs.vps-bootstrap-bundle.outputs.bundle_bytes }}
-        run: >-
-          python3 tools/vps-bootstrap/host-bundle/bundle_image.py push --tar "$RUNNER_TEMP/vps-bundle/bundle.tar"
-          --sha "$GITHUB_SHA" --bundle-sha256 "$BUNDLE_SHA256" --bundle-bytes "$BUNDLE_BYTES"
-          --github-output "$GITHUB_OUTPUT"
-      # Build provenance for the pushed digest, pushed beside it in the registry, as publish-image does for images.
-      - id: attest
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ${{ steps.publish.outputs.name }}
-          subject-digest: ${{ steps.publish.outputs.digest }}
-          push-to-registry: true
-      - name: Log out
-        if: always()
-        run: docker logout ghcr.io
-
-  # Signs this commit's host converge intent and reads it back with the published bundle's own host agent
-  # (vps-host.yml), only once the bundle image was published and attested (its `image` output). The bundle job's digest
-  # and size go along, so the signer signs only those bytes. Nothing reaches a host from this run: Deploy's host
-  # converge job takes the signed intent from the artifact the intent job uploads. A signing failure fails the run;
-  # the read-back is report-only.
-  vps-host:
-    name: VPS host
-    needs: [gate, vps-bootstrap-bundle, vps-bundle-publish]
-    if: >-
-      ${{ !cancelled() && needs.gate.result == 'success' && needs.vps-bundle-publish.result == 'success'
-      && needs.vps-bundle-publish.outputs.image != ''
-      && github.ref == 'refs/heads/main' }}
-    permissions:
-      contents: read # the called jobs check out this commit
-      id-token: write # the intent job asks for the OIDC token that signs the intent
-    uses: ./.github/workflows/vps-host.yml
-    with:
-      bundle_sha256: ${{ needs.vps-bootstrap-bundle.outputs.bundle_sha256 }}
-      bundle_bytes: ${{ needs.vps-bootstrap-bundle.outputs.bundle_bytes }}
 
   # A changed shared Worker recipe really releases only its canary, newsletter-console. Every other user of the recipe
   # that is not releasing runs the recipe's read-only check_only preflight against its live configuration here, so the

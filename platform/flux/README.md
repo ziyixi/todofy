@@ -2,16 +2,17 @@
 
 [Flux](https://fluxcd.io) (source-controller and kustomize-controller, nothing else) converges the cluster on what
 Deploy published. Deploy pushes one service's Kustomize directory, its image digest filled in, as an OCI artifact in the
-platform package and attests it ([flux-release](../../tools/flux-release/README.md)); Flux reads the artifact's tag every minute, takes only one that Deploy on `main`
-attested, applies it and puts drift back every 10 minutes. It deletes an object only when the release that drops it
-marks it for deletion ([flux-release](../../tools/flux-release/README.md), step 2), and removing a service's
-`Kustomization` leaves the service running. Nothing outside calls into the cluster for a release. The Codex gateway and
-the KV store are released this way; the release daemon still releases the Newsletter engine and the Platform runtime.
+platform package and attests it ([flux-release](../../tools/flux-release/README.md)). Flux reads the artifact's tag
+every minute, takes only one that Deploy on `main` attested, applies it and puts drift back every 10 minutes. It deletes
+an object only when the release that drops it marks it for deletion
+([flux-release](../../tools/flux-release/README.md), step 2), and removing a service's `Kustomization` leaves the
+service running. Nothing outside calls into the cluster for a release. Each service has its own `Kustomization`, so one
+that is suspended or stuck holds no other.
 
 | Directory | Contents |
 | --- | --- |
 | [`controllers/`](controllers/kustomization.yaml) | The two controllers from `flux install --export` ([gotk-components.yaml](controllers/gotk-components.yaml), never edited by hand), the patches on it, and [access.yaml](controllers/access.yaml), every grant they hold |
-| [`releases/`](releases/releases.yaml) | One `OCIRepository` (where a service's artifact is and who must have attested it) and one `Kustomization` (as whom and where it is applied) for each service Flux releases |
+| [`releases/`](releases/releases.yaml) | One `OCIRepository` (where a service's artifact is and who must have attested it) and one `Kustomization` (as whom and where it is applied) for each service, and the [K3s upgrade](#k3s) |
 
 ## Access
 
@@ -20,9 +21,9 @@ grant: both watch `flux-system` alone, and kustomize-controller applies a releas
 `Kustomization` names (`flux-impersonation`), which holds the few kinds its own namespace needs. Adding a service in
 another namespace adds its ServiceAccount, Role and binding to `access.yaml`.
 
-An artifact counts only with a Sigstore attestation of
-`.github/workflows/deploy.yml` on `main`, the one `actions/attest-build-provenance` pushes beside it. Another
-workflow's attestation, another branch's or none leaves the running release as it is.
+An artifact counts only with a Sigstore attestation of `.github/workflows/deploy.yml` on `main`, the one
+`actions/attest-build-provenance` pushes beside it. Another workflow's attestation, another branch's or none leaves the
+running release as it is.
 
 ## A failed release
 
@@ -32,6 +33,25 @@ replaces a stuck one at once. To go back, revert the commit.
 
 `kubectl -n flux-system get ocirepositories,kustomizations` says what Flux last took and applied. Fleet lists both
 controllers under the platform (`flux-source`, `flux-kustomize`).
+
+## K3s
+
+The host's K3s is upgraded by K3s's own upgrade image, [`rancher/k3s-upgrade`](https://github.com/k3s-io/k3s-upgrade),
+run once per version by the Job in
+[`platform/k3s/platform/host-upgrade`](../k3s/platform/host-upgrade/k3s.yaml): it replaces the binary and restarts
+K3s, while running containers stay up; the API server is away for under a minute. A host that already runs the version
+is left alone, and an older version is refused. The Job travels in the platform's release and has its own
+`Kustomization` (`k3s`), so an upgrade that fails holds nothing else.
+
+This is the one workload that holds the host as root, so it has a namespace of its own. The ServiceAccount Flux applies
+it as may write Jobs there and nothing else, and [the namespace's policy](controllers/host-upgrade.yaml) admits only
+K3s's upgrade image, by digest, running its own `upgrade`.
+
+To move K3s, change the version in [`versions.json`](../versions.json) (its binary's checksum is the install's) and the
+Job's image tag and digest together, one minor at a time; `//platform/tests/flux` refuses one without the other. Before
+the change merges, the [Clean VPS drill](../../tools/vps-bootstrap/drill/README.md#k3s-upgrade) installs the version
+before it on a throwaway machine and lets the Job move that machine. There is no automatic way back: a version that
+turns out bad is replaced by the next patch.
 
 ## Installing and changing it
 

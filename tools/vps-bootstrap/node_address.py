@@ -148,7 +148,7 @@ def event(phase: str, status: str) -> None:
 
 
 def k3s_files() -> tuple[tuple[str, Path, int], ...]:
-    """Bundle file, installed path and mode, as cluster.start and recover write them."""
+    """Bundle file, installed path and mode, as cluster.start writes them."""
     return (
         ("k3s.service", SYSTEMD / "k3s.service", 0o644),
         ("k3s-config.yaml", K3S / "config.yaml", 0o600),
@@ -234,12 +234,12 @@ def ready() -> bool:
     return state is not None and state["kind"] == "dummy" and state["up"] and state["addresses"] == [ADDRESS + "/32"]
 
 
-def preflight(bundle: str | Path, *, restore: bool = False) -> None:
+def preflight(bundle: str | Path) -> None:
     """No writes: the interface is ours or absent, and no other network contains the address."""
     require(not ETCD.exists(), "NODE_ADDRESS_ETCD_UNSUPPORTED")
     for destination, content in own_files(bundle):
         destination = host.real_path(destination)
-        if destination.exists() and not restore:
+        if destination.exists():
             require(
                 destination.is_file() and destination.read_bytes() == content,
                 "NODE_ADDRESS_FILE_CONFLICT",
@@ -262,13 +262,13 @@ def preflight(bundle: str | Path, *, restore: bool = False) -> None:
                 require(fixed not in network, "NODE_ADDRESS_CONFLICT")
 
 
-def install(bundle: str | Path, *, restore: bool = False) -> None:
+def install(bundle: str | Path) -> None:
     """Write the unit and resolver list, then create-or-keep the address before K3s needs either."""
     if not host.real_path(K3S).exists():
         # A fresh host; cluster.start keeps this same root-only directory.
         host.directory(K3S, mode=0o700)
     for destination, content in own_files(bundle):
-        host.write_file(destination, content, mode=0o644, replace=restore)
+        host.write_file(destination, content, mode=0o644)
     command(["systemctl", "daemon-reload"])
     command(["systemctl", "enable", UNIT], timeout=30)
     command(["systemctl", "start", UNIT], timeout=30)

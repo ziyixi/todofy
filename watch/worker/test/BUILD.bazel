@@ -231,6 +231,7 @@ proto_vitest_test(
         "//tools/backup-contract:lib",
         "//watch/worker:backup_copy_types_link",
         "//watch/worker:backup_kit_types_link",
+        "//watch/worker:notify_kit_types_link",
         "//watch/worker:ops_kit_types_link",
         "//watch/worker:worker_kit_types_link",
         "//watch/worker:node_modules/vitest",
@@ -258,6 +259,7 @@ proto_vitest_test(
         ":sqlite",
         "//watch/worker:backup_copy_types_link",
         "//watch/worker:backup_kit_types_link",
+        "//watch/worker:notify_kit_types_link",
         "//watch/worker:ops_kit_types_link",
         "//watch/worker:worker_kit_types_link",
         "//watch/worker:node_modules/smol-toml",
@@ -286,6 +288,7 @@ proto_vitest_test(
     data = [
         "//watch/worker:backup_copy_types_link",
         "//watch/worker:backup_kit_types_link",
+        "//watch/worker:notify_kit_types_link",
         "//watch/worker:ops_kit_types_link",
         "//watch/worker:worker_kit_types_link",
         "//watch/worker:node_modules/vitest",
@@ -314,6 +317,7 @@ proto_vitest_test(
         "//contracts:ops-v1/ops-v1.schema.json_data",
         "//watch/worker:backup_copy_types_link",
         "//watch/worker:backup_kit_types_link",
+        "//watch/worker:notify_kit_types_link",
         "//watch/worker:ops_kit_types_link",
         "//watch/worker:worker_kit_types_link",
         "//watch/worker:node_modules/vitest",
@@ -336,6 +340,7 @@ proto_vitest_test(
     data = [
         "//watch/worker:backup_copy_types_link",
         "//watch/worker:backup_kit_types_link",
+        "//watch/worker:notify_kit_types_link",
         "//watch/worker:ops_kit_types_link",
         "//watch/worker:worker_kit_types_link",
         "//watch/worker:node_modules/vitest",
@@ -379,6 +384,7 @@ proto_vitest_test(
         ":sqlite",
         "//watch/worker:backup_copy_types_link",
         "//watch/worker:backup_kit_types_link",
+        "//watch/worker:notify_kit_types_link",
         "//watch/worker:ops_kit_types_link",
         "//watch/worker:worker_kit_types_link",
         "//watch/worker:node_modules/vitest",
@@ -400,6 +406,7 @@ proto_vitest_test(
     data = [
         "//watch/worker:backup_copy_types_link",
         "//watch/worker:backup_kit_types_link",
+        "//watch/worker:notify_kit_types_link",
         "//watch/worker:ops_kit_types_link",
         "//watch/worker:node_modules/vitest",
         "//watch/worker:package_json",
@@ -409,8 +416,6 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":tasks.test.ts"],
     deps = [
-        "//proto/tasks/inbox/v1:ts",
-        "//proto/ts:wire-json",
         "//watch/worker/src:config",
         "//watch/worker/src:limits",
         "//watch/worker/src:tasks",
@@ -443,6 +448,7 @@ js_library(
     name = "runtime_helpers",
     # The harness bundles src/index.ts, which imports the shared kits: their links must be in every runtime test's inputs.
     data = [
+        "//watch/worker:notify_kit_types_link",
         "//watch/worker:ui_shell_types_link",
         "//watch/worker:worker_kit_types_link",
     ],

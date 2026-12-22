@@ -143,8 +143,8 @@ const BY_CODE: Readonly<Record<string, AlertGuidance>> = {
     '打开服务器的工作负载表，按应用找到失败的任务；下一次成功运行后提醒自动消失。',
   ),
   host_component_outdated: guide(
-    '服务器上的 k3s 或平台 connector 比仓库 platform/versions.json 钉住的版本旧（connector 不是钉住的那个构建）。',
-    'k3s 落后时，在 owner 的 VPS bootstrap 会话里用当前接受发布的 bundle 运行一次收敛（tools/vps-bootstrap 的 converge.py）；connector 落后时，已收敛到升级桥的主机由下一次 VPS 发布换上，没换上（被拒或回滚）或还没收敛到升级桥时同样运行收敛。Fleet 不自动升级；观察器下一轮报告会清掉这条提示。',
+    '服务器上的 k3s 比仓库 platform/versions.json 钉住的版本旧。',
+    '新版本合并后由集群里的 k3s 官方升级任务自动换上，发布流程会等它完成；一直没换上时，在 GitHub 查看最近一次发布里 k3s 那一步的结果。观察器下一轮报告会清掉这条提示。',
   ),
   host_converge_locked: guide(
     'VPS 主机收敛代理进入锁定或宿主配置无效状态，后续收敛请求都会被拒绝。',

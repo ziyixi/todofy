@@ -46,6 +46,7 @@ from ops_bindings import (
     PRIVATE_SOURCE,
     PublicSurface,
     home_only_findings,
+    inbox_source_findings,
     ops_entrypoint_findings,
     private_configs,
     private_findings,
@@ -636,6 +637,28 @@ class Files(unittest.TestCase):
             [f"{mcp} HOME_REPORT: OpsReportApi is bound only privately"],
         )
 
+    def test_an_app_creates_tasks_only_under_its_own_name(self):
+        """Tasks' TaskInbox takes its caller from the binding's props and keeps no list of callers: every config that
+        binds it names its own Worker, so a new app is a source with nothing but its own binding."""
+        configs = {path: load(path) for path in [*PRODUCTION.values(), *UNDEPLOYED.values(), *sorted(TEST_CONFIGS)]}
+        self.assertEqual(inbox_source_findings(configs), [])
+        inbox = {"binding": "TASKS", "service": "tasks", "entrypoint": "TaskInbox", "props": {"source": "example"}}
+        self.assertEqual(inbox_source_findings({"e/wrangler.toml": {"name": "example", "services": [inbox]}}), [])
+        for props in ({"source": "watch"}, {"source": "private-app"}, {"source": "example", "day": 1}, {}, None):
+            with self.subTest(props=props):
+                self.assertEqual(
+                    inbox_source_findings(
+                        {"e/wrangler.toml": {"name": "example", "services": [{**inbox, "props": props}]}}
+                    ),
+                    ["e/wrangler.toml TASKS: props must be exactly source, its own Worker's name"],
+                )
+        self.assertEqual(
+            inbox_source_findings(
+                {"e/wrangler.toml": {"name": "example", "services": [{**inbox, "service": "tasks-copy"}]}}
+            ),
+            ["e/wrangler.toml TASKS: not Tasks'"],
+        )
+
     def test_only_home_binds_its_durable_object_and_the_apps_ops_entrypoints(self):
         """HomeState's RPC takes the role and the clock as arguments, and an app's Ops entrypoint runs a catalog
         operation for its caller (dashboard/docs/design.md section 16): no config but Home's binds HomeState, any class
@@ -907,7 +930,8 @@ class Files(unittest.TestCase):
             sorted(re.findall(r"^  \[(PRIVATE_\w+_APP)\]:", callers_block, re.MULTILINE)), sorted(constants)
         )
         inbox = (REPO / "tasks/worker/src/inbox.ts").read_text()
-        self.assertIn(f"'{PRIVATE_SOURCE}'", re.search(r"const SOURCES = \[([^\]]*)\]", inbox).group(1))
+        # Tasks lists no callers: a source is any Worker's name.
+        self.assertRegex(PRIVATE_SOURCE, re.search(r"const SOURCE = /(.*)/u;", inbox).group(1))
         bridge = (REPO / "personal-mcp/worker/src/private-actions.ts").read_text()
         self.assertIn(f"PRIVATE_ACTION_SOURCES = ['{PRIVATE_SOURCE}'] as const", bridge)
 
@@ -1832,8 +1856,8 @@ class Workflow(unittest.TestCase):
         self.assertIn('PUBLIC_HOST="$NEWSLETTER_HOST" bash', runs)
         self.assertIn('access.sh" /api/newsletter/v1/overview', runs)
         self.assertNotIn("--remote", runs)
-        # The console reads its engine: it waits for the VPS release (deploy.yml `platform-deploy`).
-        self.assertIn("platform-deploy", needs(job))
+        # The console reads its engine: it waits for the engine's release (deploy.yml `newsletter-deploy`).
+        self.assertIn("newsletter-deploy", needs(job))
         self.assertIn("newsletter-console-deploy", source_jobs(DEPLOY_WORKFLOW.read_text()))
         self.assertIn("dashboard-deploy", source_jobs(DEPLOY_WORKFLOW.read_text()))
 

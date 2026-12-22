@@ -229,20 +229,10 @@ export const DIGEST_UTC_HOUR = 14;
  * on a normal day. An urgent change past that waits for the digest, which is sent before any urgent task (tasks.ts).
  */
 export const INTENTS_PER_DAY = 10;
-/** Calls one alarm makes to Tasks (each a service binding call). */
-export const INTENT_SENDS_PER_ALARM = 3;
-/** A call that failed is tried again after this, doubling up to the maximum. */
-export const INTENT_RETRY_BASE_MS = 5 * MINUTE;
-export const INTENT_RETRY_MAX_MS = 6 * HOUR;
-/** A task still not created this long after it was frozen is given up (counted in ops-v1). */
-export const INTENT_GIVE_UP_MS = 7 * DAY;
 /** A task's title, and each subtask's, in code points (TaskInbox allows 500 UTF-16 code units). */
 export const TASK_TITLE_MAX = 200;
 /** Subtasks of the digest's task (TaskInbox's maximum). */
 export const SUBTASKS_MAX = 30;
-/** Rows of the sink (their IDs, states and codes; the request is cleared once it is settled) are kept this long. */
-export const INTENTS_KEPT_MS = 30 * DAY;
-
 /** Frozen evidence around changed lines, per side. */
 export const CONTEXT_LINES_MAX = 40;
 export const CONTEXT_JSON_MAX = 8 * 1024;

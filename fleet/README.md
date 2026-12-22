@@ -25,8 +25,7 @@ Home 复用 Fleet `VpsOps.status()`（props 为 newsletter）的信号与数值�
 没有 owner mutation，因此没有 CSRF token 或管理动作。未来增加写操作必须先加入 Origin/CSRF 鉴权。
 
 Fresh ≤10分钟，stale ≤20分钟，之后 missing；k3s 或节点失联也会停止 observer，不能确定故障原因。固定 scope 为 k3s/cloudflared/ssh 和 Newsletter。
-`cloudflared_platform` 仅在 `FLEET_EXPECT_PLATFORM_TUNNEL=true` 时监督。只有真实部署 daemon 的当前 ACK 和 SHA、image、request ID
-匹配，且 Newsletter worker 健康、gate active 时，部署才就绪。Pod ready 不替代 provider 业务成功。
+只有平台服务当前读到的 SHA、image、request ID 匹配，且 Newsletter worker 健康、gate active 时，部署才就绪。Pod ready 不替代 provider 业务成功。
 
 ## Build and check
 
@@ -107,16 +106,9 @@ observer 读到上次运行为何结束时名字带上原因、值是退出码�
 清单不完整为 `workload_inventory_incomplete`（提示）。由 Fleet 提供 Home 状态的 VPS 应用（Newsletter、Codex 推理，
 由 app.toml 生成）各自承担自己工作负载的提醒和计数 `workloads`、`workloads_unready`、`jobs_failed`；其余（平台、KV 存储、私有应用、
 未归属）算在服务器（Fleet）自己的状态上。
-部署守护进程启动时拒绝了运维通道（platform.ops.v1）的设置时，它关闭该通道、照常提供发布和状态接口，运行时快照带
+平台服务启动时拒绝了运维通道（platform.ops.v1）的设置时，它关闭该通道、照常提供状态接口，运行时快照带
 `ops_channel: invalid`，服务器（Fleet）的状态因此出现 `ops_channel_invalid`（警告），设置修正并重启后消失。
-主机上的 k3s 或平台 connector 比 observer 镜像里的 `platform/versions.json` 旧时（observer 只报每个组件的
-`current`/`outdated`/`unknown`），服务器（Fleet）的状态出现 `host_component_outdated`（警告）。k3s 只经 GitHub 驱动的
-[宿主组件收敛](../docs/rebuild.md#宿主组件收敛)更新（每次平台发布后 Deploy 经部署守护进程交给 root 的主机 agent）；
-connector 在主机收敛到升级桥之后随下一次 VPS 发布由主机上 root 的升级助手换上，之前同样只经收敛。更新后下一轮报告即消失，
-Fleet 从不自动升级。
-“主机”这一步的细节窗口另显示 observer 只读取得的主机 agent 状态（是否已启用、最近一次收敛的状态与错误码、启用被拒的原因类别），
-服务器（Fleet）的状态据此出现 `host_converge_locked`（严重：锁定或主机错误，需要 `host-arm` 修复或 owner 审查）、
-`host_converge_failed`（警告：回滚或被拒）、`host_converge_blocked`（警告：可重试的错误码连续三次以上，带 `retry_streak`）、
-`host_arm_refused`（警告：启用被拒且之后没有成功启用）和 `host_converge_in_progress`（提示：收敛进行中）；未启用且没有被拒的主机
-不提醒。判定规则见 [fleet-report-v1](../contracts/fleet-report-v1/README.md) 与 `worker/src/host-converge.ts`。
+主机上的 k3s 比 observer 镜像里的 `platform/versions.json` 旧时（observer 只报 `current`/`outdated`/`unknown`），服务器（Fleet）的
+状态出现 `host_component_outdated`（警告）。k3s 由[官方升级镜像](../platform/flux/README.md#k3s)随平台发布升级，升级后下一轮报告即消失，
+Fleet 从不自动升级。旧 observer 报告里的主机 agent 状态（`host_converge_*`、`host_arm_refused`）仍能显示，新的 observer 不再发送。
 Fleet 接收端先于新 observer 发布，旧报告继续有效。合同见 [fleet-report-v1](../contracts/fleet-report-v1/README.md)。

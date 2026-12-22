@@ -216,8 +216,10 @@ function releaseStep({ runtime }: HostReport): Omit<Step, 'pick' | 'href'> {
   if (phase !== 'ready') return step('发布', '正在发布', 'idle');
   const plan = runtime.reconcile_plan;
   const settled = runtime.workloads.every((item) => item.release.state === 'ready');
-  if (plan?.state === 'clean' && settled) return step('发布', '和代码一致');
-  if (!plan || plan.state === 'unavailable') return step('发布', settled ? '版本都对' : '还没完成', 'unknown');
+  // Flux compares the cluster with the code itself; only an observer from before it reports a plan.
+  if (!plan) return settled ? step('发布', '版本都对') : step('发布', '还没完成', 'warn');
+  if (plan.state === 'clean' && settled) return step('发布', '和代码一致');
+  if (plan.state === 'unavailable') return step('发布', settled ? '版本都对' : '还没完成', 'unknown');
   return step('发布', settled ? '运行配置有差异' : '还没完成', 'warn');
 }
 

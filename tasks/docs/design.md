@@ -18,8 +18,9 @@ Applications do not import each other's source or databases. `packages/planning-
 Tasks; `packages/task-dates` supplies the date parser used by the Tasks Worker and import tools. A `read`
 binding may only read Tasks; a `read-write` one may also write; an `mcp` one may call only the methods Personal MCP's
 tools use (`worker/src/binding-access.ts`, kept equal to those calls by a CI test); other bindings are rejected.
-Watch creates its tasks through `TaskInbox`, whose binding names the source; it accepts only the sources a binding
-names (`watch` and a private application's `private-app`).
+An app creates tasks through `TaskInbox` (the reminders of `packages/notify-kit`; Watch today): it binds it under its
+own Worker's name, or `private-app` for a private application. Tasks lists no callers, so a new one changes nothing
+here; `.github/scripts/ops_bindings.py` holds every config to its own name.
 Todofy does not bind Tasks.
 
 Tasks is the only task source; no consumer reads or writes Todoist. Existing task IDs and planning internal

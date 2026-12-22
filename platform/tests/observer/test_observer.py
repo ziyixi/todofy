@@ -287,29 +287,16 @@ class ObserverTests(unittest.TestCase):
             patch.object(
                 collector,
                 "systemd_snapshot",
-                return_value={
-                    name: {"state": "active"} for name in ("k3s", "cloudflared", "ssh", "cloudflared_platform")
-                },
+                return_value={name: {"state": "active"} for name in ("k3s", "cloudflared", "ssh")},
             ),
         ):
             base = json.loads(collector.observe({}, 1))
             self.assertEqual(set(base["daemons"]), {"k3s", "cloudflared", "ssh"})
-            enabled = json.loads(collector.observe({"FLEET_EXPECT_PLATFORM_TUNNEL": "true"}, 1))
-            self.assertIn("cloudflared_platform", enabled["daemons"])
 
-            aliases = ["k3s", "ssh", "cloudflared_platform"]
-            fresh = json.loads(
-                collector.observe(
-                    {
-                        "FLEET_EXPECTED_DAEMONS": json.dumps(aliases),
-                        "FLEET_EXPECT_PLATFORM_TUNNEL": "true",
-                    },
-                    1,
-                )
-            )
+            aliases = ["k3s", "ssh"]
+            fresh = json.loads(collector.observe({"FLEET_EXPECTED_DAEMONS": json.dumps(aliases)}, 1))
             self.assertEqual(set(fresh["configured_daemons"]), set(aliases))
             self.assertEqual(fresh["daemons"]["cloudflared"], {"state": "unknown"})
-            self.assertEqual(fresh["configured_daemons"]["cloudflared_platform"], {"state": "active"})
 
 
 if __name__ == "__main__":

@@ -47,6 +47,14 @@ async function asset(request: Request): Promise<Response> {
     }
   }
 }
+/** TaskInbox's callers by name, with their bindings' props: three apps, and two configs that name no app. */
+const INBOX_CALLERS = {
+  watch: { source: 'watch' },
+  'private-app': { source: 'private-app' },
+  'example-app': { source: 'example-app' },
+  malformed: { source: 'Not an app' },
+  unnamed: {},
+};
 /**
  * The fake BackupObjects Worker, imported only when a test binds it: the dev server and the tools' tests run this
  * harness under plain Node, which neither links the package nor strips types under node_modules.
@@ -167,12 +175,12 @@ export async function startHarness(
             ]
           : []),
         // TaskInbox's callers: POST a CreateInboxTaskRequest, get its answer or {error: <ErrorCode>}.
-        ...['home', 'watch', 'private-app', 'unknown'].map((source) => ({
-          name: `tasks-inbox-${source}`,
+        ...Object.entries(INBOX_CALLERS).map(([caller, props]) => ({
+          name: `tasks-inbox-${caller}`,
           modules: true,
           compatibilityDate: COMPATIBILITY_DATE,
           script: `export default {async fetch(request,env){try{return Response.json(await env.INBOX.createInboxTask(await request.json()));}catch(error){return Response.json({error:error.message},{status:400});}}}`,
-          serviceBindings: { INBOX: { name: 'tasks', entrypoint: 'TaskInbox', props: { source } } },
+          serviceBindings: { INBOX: { name: 'tasks', entrypoint: 'TaskInbox', props } },
         })),
       ],
     }),

@@ -35,35 +35,8 @@ py_library(
     deps = [
         ":state",
         "//tools/bazel/ci:planner",
-    ],
-)
-
-# The VPS releases Deploy authorizes (rollout.json), signed for the release daemon: deploy.yml's vps-authorize and
-# <unit>-rollout jobs run rollout.py the same way, with tools/cloud-release and tools/vps-release on PYTHONPATH too.
-py_library(
-    name = "rollout",
-    srcs = ["rollout.py"],
-    data = ["//config:cloud.toml"],
-    imports = ["."],
-    deps = [
-        ":desired",
-        ":state",
-        "//tools/cloud-release:control",
-        "//tools/vps-release:release_identity",
-    ],
-)
-
-# The host intent main's CI signed for the platform release's commit, found and checked again before Deploy's host
-# converge job hands it on: deploy.yml's host-converge job runs host_input.py the same way as desired.py, with
-# tools/vps-bootstrap/host-bundle on PYTHONPATH too (bundle_tar renders the canonical intent).
-py_library(
-    name = "host_input",
-    srcs = ["host_input.py"],
-    imports = ["."],
-    deps = [
-        ":desired",
-        ":state",
-        "//tools/vps-bootstrap/host-bundle:bundle_tar",
+        "//tools/cloud-release:api",
+        "//tools/cloud-release:deployments",
     ],
 )
 

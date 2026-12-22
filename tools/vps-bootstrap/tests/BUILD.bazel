@@ -43,7 +43,6 @@ unittest_test(
     ],
     modules = ["test_bootstrap"],
     deps = [
-        "//platform/src/personal_cloud/deployment:resources",
         "//platform/src/personal_cloud/status_daemon:config",
         "//proto/platform/runtime/v1:python",
         "//tools/vps-bootstrap:binaries",
@@ -56,172 +55,6 @@ unittest_test(
         "//tools/vps-bootstrap:observer_policy",
         "//tools/vps-bootstrap:prepare",
         "@python_deps//pyyaml",
-    ],
-)
-
-unittest_test(
-    name = "test_bundle_agent",
-    srcs = ["test_bundle_agent.py"],
-    data = [
-        "//config:cloud.toml",
-        "//contracts:host-converge-v1/fixtures/arm-baseline.json",
-        "//contracts:host-converge-v1/fixtures/policy-drill-test.json",
-        "//contracts:host-converge-v1/fixtures/policy-production-test.json",
-        "//contracts:host-converge-v1/fixtures/sequence.json",
-        "//contracts:host-converge-v1/trust-policy-production.json",
-        "//tools:repository_test_data",
-        "//tools/bazel/python:test_cli_bin",
-        "//tools/vps-bootstrap:python_sources",
-        "//tools/vps-bootstrap/host-agent:units",
-    ],
-    env = {
-        "BAZEL_COPY_WORKSPACE": "1",
-        "BAZEL_TEST_BIN": "$(rootpath //tools/bazel/python:test_cli_bin)",
-    },
-    imports = [
-        ".",
-        "..",
-    ],
-    modules = ["test_bundle_agent"],
-    deps = [
-        "//tools/vps-bootstrap:binaries",
-        "//tools/vps-bootstrap:bundle_agent",
-        "//tools/vps-bootstrap:cluster",
-        "//tools/vps-bootstrap:config",
-        "//tools/vps-bootstrap:node_address",
-        "//tools/vps-bootstrap:observer_policy",
-        "//tools/vps-bootstrap:prepare",
-    ],
-)
-
-# The synthetic host, its systemd and K3s, that test_converge_agent and test_converge_v2 build on.
-py_library(
-    name = "test_converge_module",
-    srcs = ["test_converge.py"],
-    imports = ["."],
-    deps = [
-        "//tools/vps-bootstrap:binaries",
-        "//tools/vps-bootstrap:bundle_agent",
-        "//tools/vps-bootstrap:cluster",
-        "//tools/vps-bootstrap:config",
-        "//tools/vps-bootstrap:connector_health",
-        "//tools/vps-bootstrap:converge",
-        "//tools/vps-bootstrap:converge_agent",
-        "//tools/vps-bootstrap:host",
-        "//tools/vps-bootstrap:node_address",
-        "//tools/vps-bootstrap:observer_policy",
-        "//tools/vps-bootstrap:prepare",
-        "//tools/vps-bootstrap:recover",
-        "//tools/vps-bootstrap:runner",
-    ],
-)
-
-unittest_test(
-    name = "test_converge",
-    srcs = ["test_converge.py"],
-    data = [
-        "//contracts:host-converge-v1/fixtures/armed.json",
-        "//contracts:host-converge-v1/fixtures/installed.json",
-        "//contracts:host-converge-v1/fixtures/intent.json",
-        "//contracts:host-converge-v1/fixtures/intent-cases.json",
-        "//tools:repository_test_data",
-        "//tools/bazel/python:test_cli_bin",
-        "//tools/vps-bootstrap:python_sources",
-        "//tools/vps-bootstrap/host-agent:units",
-    ],
-    env = {
-        "BAZEL_COPY_WORKSPACE": "1",
-        "BAZEL_TEST_BIN": "$(rootpath //tools/bazel/python:test_cli_bin)",
-    },
-    imports = [
-        ".",
-        "..",
-    ],
-    modules = ["test_converge"],
-    deps = [
-        "//tools/vps-bootstrap:binaries",
-        "//tools/vps-bootstrap:bundle_agent",
-        "//tools/vps-bootstrap:cluster",
-        "//tools/vps-bootstrap:config",
-        "//tools/vps-bootstrap:connector_health",
-        "//tools/vps-bootstrap:converge",
-        "//tools/vps-bootstrap:converge_agent",
-        "//tools/vps-bootstrap:host",
-        "//tools/vps-bootstrap:node_address",
-        "//tools/vps-bootstrap:observer_policy",
-        "//tools/vps-bootstrap:prepare",
-        "//tools/vps-bootstrap:recover",
-        "//tools/vps-bootstrap:runner",
-    ],
-)
-
-unittest_test(
-    name = "test_converge_agent",
-    srcs = ["test_converge_agent.py"],
-    data = [
-        "//contracts:host-converge-v1/fixtures/armed.json",
-        "//contracts:host-converge-v1/fixtures/installed.json",
-        "//contracts:host-converge-v1/fixtures/intent.json",
-        "//contracts:host-converge-v1/fixtures/intent-cases.json",
-        "//tools:repository_test_data",
-        "//tools/bazel/python:test_cli_bin",
-        "//tools/vps-bootstrap:python_sources",
-        "//tools/vps-bootstrap/host-agent:units",
-    ],
-    env = {
-        "BAZEL_COPY_WORKSPACE": "1",
-        "BAZEL_TEST_BIN": "$(rootpath //tools/bazel/python:test_cli_bin)",
-    },
-    imports = [
-        ".",
-        "..",
-    ],
-    modules = ["test_converge_agent"],
-    deps = [
-        ":test_converge_module",
-        "//tools/vps-bootstrap:binaries",
-        "//tools/vps-bootstrap:bundle_agent",
-        "//tools/vps-bootstrap:cluster",
-        "//tools/vps-bootstrap:config",
-        "//tools/vps-bootstrap:converge",
-        "//tools/vps-bootstrap:converge_agent",
-        "//tools/vps-bootstrap:observer_policy",
-        "//tools/vps-bootstrap:recover",
-    ],
-)
-
-unittest_test(
-    name = "test_converge_v2",
-    srcs = ["test_converge_v2.py"],
-    data = [
-        "//contracts:host-converge-v1/fixtures/armed.json",
-        "//contracts:host-converge-v1/fixtures/converge-results.json",
-        "//contracts:host-converge-v1/fixtures/installed.json",
-        "//contracts:host-converge-v1/fixtures/intent.json",
-        "//contracts:host-converge-v1/fixtures/intent-cases.json",
-        "//tools:repository_test_data",
-        "//tools/bazel/python:test_cli_bin",
-        "//tools/vps-bootstrap:python_sources",
-        "//tools/vps-bootstrap/host-agent:units",
-    ],
-    env = {
-        "BAZEL_COPY_WORKSPACE": "1",
-        "BAZEL_TEST_BIN": "$(rootpath //tools/bazel/python:test_cli_bin)",
-    },
-    imports = [
-        ".",
-        "..",
-    ],
-    modules = ["test_converge_v2"],
-    deps = [
-        ":test_converge_module",
-        "//tools/vps-bootstrap:config",
-        "//tools/vps-bootstrap:converge",
-        "//tools/vps-bootstrap:converge_agent",
-        "//tools/vps-bootstrap:converge_confirm",
-        "//tools/vps-bootstrap:converge_inputs",
-        "//tools/vps-bootstrap:host",
-        "//tools/vps-bootstrap:recover",
     ],
 )
 
@@ -248,7 +81,6 @@ unittest_test(
         "//tools/vps-bootstrap:host",
         "//tools/vps-bootstrap:node_address",
         "//tools/vps-bootstrap:prepare",
-        "//tools/vps-bootstrap:recover",
     ],
 )
 
@@ -288,104 +120,14 @@ unittest_test(
     ],
 )
 
-unittest_test(
-    name = "test_recover",
-    srcs = ["test_recover.py"],
-    data = [
-        "//tools:repository_test_data",
-        "//tools/bazel/python:test_cli_bin",
-        "//tools/vps-bootstrap:python_sources",
-    ],
-    env = {
-        "BAZEL_COPY_WORKSPACE": "1",
-        "BAZEL_TEST_BIN": "$(rootpath //tools/bazel/python:test_cli_bin)",
-    },
-    imports = [
-        ".",
-        "..",
-    ],
-    modules = ["test_recover"],
-    deps = [
-        "//platform/src/personal_cloud/deployment:store",
-        "//tools/vps-bootstrap:config",
-        "//tools/vps-bootstrap:prepare",
-        "//tools/vps-bootstrap:recover",
-    ],
-)
-
-unittest_test(
-    name = "test_repair",
-    srcs = ["test_repair.py"],
-    data = [
-        "//tools:repository_test_data",
-        "//tools/vps-bootstrap:python_sources",
-    ],
-    imports = [
-        ".",
-        "..",
-    ],
-    modules = ["test_repair"],
-    deps = [
-        "//tools/vps-bootstrap:config",
-        "//tools/vps-bootstrap:install",
-        "//tools/vps-bootstrap:reader",
-        "//tools/vps-bootstrap:repair",
-        "//tools/vps-bootstrap:repair_checks",
-        "//tools/vps-bootstrap:repair_kube",
-    ],
-)
-
-unittest_test(
-    name = "test_repair_gate",
-    srcs = ["test_repair_gate.py"],
-    data = [
-        "//tools:repository_test_data",
-        "//tools/vps-bootstrap:python_sources",
-    ],
-    imports = [
-        ".",
-        "..",
-    ],
-    modules = ["test_repair_gate"],
-    deps = ["//tools/vps-bootstrap:repair_gate"],
-)
-
-unittest_test(
-    name = "test_connector_health",
-    srcs = ["test_connector_health.py"],
-    data = [
-        "//contracts:connector-upgrade-v1/fixtures/committed.json",
-        "//contracts:connector-upgrade-v1/fixtures/health-cases.json",
-        "//contracts:connector-upgrade-v1/fixtures/history-cases.json",
-        "//contracts:connector-upgrade-v1/fixtures/protocol",
-    ],
-    imports = [
-        ".",
-        "..",
-    ],
-    modules = ["test_connector_health"],
-    deps = [
-        "//tools/vps-bootstrap:cluster",
-        "//tools/vps-bootstrap:connector_health",
-    ],
-)
-
 test_suite(
     name = "check",
     tests = [
         ":test_binaries",
         ":test_bootstrap",
-        ":test_bundle_agent",
-        ":test_connector_health",
-        ":test_converge",
-        ":test_converge_agent",
-        ":test_converge_v2",
         ":test_node_address",
         ":test_observer_policy",
         ":test_reader",
-        ":test_recover",
-        ":test_repair",
-        ":test_repair_gate",
     ],
 )
 

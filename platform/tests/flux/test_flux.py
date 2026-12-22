@@ -1,8 +1,10 @@
 """Flux's manifests (platform/flux) hold the access and the trust their README states. kubectl only renders them."""
 
+import json
 import re
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from shutil import copytree
@@ -85,7 +87,14 @@ class Flux(unittest.TestCase):
     def test_every_release_takes_only_what_deploy_on_main_attested(self):
         sources = {item["metadata"]["name"]: item["spec"] for item in self.of("OCIRepository")}
         kustomizations = {item["metadata"]["name"]: item["spec"] for item in self.of("Kustomization")}
-        self.assertEqual(set(sources), set(kustomizations))
+        # K3s's version travels with the platform's release, applied by the one identity that may write its Job.
+        self.assertEqual(set(kustomizations), {*sources, "k3s"})
+        k3s = kustomizations["k3s"]
+        self.assertEqual(k3s["sourceRef"], {"kind": "OCIRepository", "name": "platform"})
+        self.assertEqual((k3s["path"], k3s["targetNamespace"]), ("./host-upgrade", "host-upgrade"))
+        self.assertEqual(
+            {name for name, spec in kustomizations.items() if spec["serviceAccountName"] == "host-upgrade"}, {"k3s"}
+        )
         for name, source in sources.items():
             with self.subTest(release=name):
                 self.assertNotIn("insecure", source)
@@ -101,6 +110,40 @@ class Flux(unittest.TestCase):
                 spec = kustomizations[name]
                 self.assertEqual(spec["sourceRef"], {"kind": "OCIRepository", "name": name})
                 self.assertEqual((spec["prune"], spec["deletionPolicy"], spec["wait"]), (True, "Orphan", True))
+
+    def test_the_manifests_name_the_profile_s_repository_and_hosts(self):
+        # tools/cloud-config/generate.py does not write them, so a move (docs/rebuild.md) is told each file it left.
+        profile = tomllib.loads((ROOT.parent / "config/cloud.toml").read_text())
+        owned = {
+            r"ghcr\.io/([^/\s]+/[^/\s]+?)-(?:codex-gateway|kv-store|newsletter|platform)\b": profile["repository"],
+            r"github\\\.com/([^/\s]+/[^/\s]+)/": profile["repository"],
+            r'"repository": "([^"]+)"': profile["repository"],
+            r"NEWSLETTER_CONFIG_REPOSITORY\n\s+value: (\S+)": profile["repository"],
+            r"https://storage\.(\S+)": profile["zone"],
+        }
+        found: dict[str, set[str]] = {pattern: set() for pattern in owned}
+        for directory in ("flux/releases", "k3s"):
+            for path in sorted((ROOT / directory).rglob("*")):
+                if path.suffix not in {".json", ".properties", ".yaml"}:
+                    continue
+                for pattern, expected in owned.items():
+                    names = set(re.findall(pattern, path.read_text()))
+                    self.assertLessEqual(names, {expected}, path.relative_to(ROOT))
+                    found[pattern] |= names
+        self.assertEqual(found, {pattern: {expected} for pattern, expected in owned.items()})
+
+    def test_the_upgrade_job_runs_the_pinned_k3s_version(self):
+        job = yaml.safe_load((ROOT / "k3s/platform/host-upgrade/k3s.yaml").read_text())
+        (container,) = job["spec"]["template"]["spec"]["containers"]
+        version = json.loads((ROOT / "versions.json").read_text())["k3s"]["version"]
+        self.assertRegex(
+            container["image"],
+            rf"^docker\.io/rancher/k3s-upgrade:{re.escape(version.replace('+', '-'))}@sha256:[0-9a-f]{{64}}$",
+        )
+        # Its Pod reaches the host, so its namespace admits nothing but that image's own command (host-upgrade.yaml).
+        (policy,) = self.of("ValidatingAdmissionPolicy")
+        self.assertEqual(policy["spec"]["failurePolicy"], "Fail")
+        self.assertEqual(len(policy["spec"]["validations"]), 3)
 
     def test_the_vendored_install_is_the_two_controllers_alone(self):
         text = (ROOT / "flux/controllers/gotk-components.yaml").read_text()
