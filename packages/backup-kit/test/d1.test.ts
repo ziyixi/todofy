@@ -156,20 +156,88 @@ it('in rowid order reads the rows that were there when the job planned, and none
   expect(rows(1).map((row) => row[0])).toEqual(Array.from({ length: 2301 }, (_, n) => n + 1));
 });
 
+it('goes on in the next step with a part of its own, in either order, after a table without rows', async () => {
+  for (const order of ['key', 'rowid'] as const) {
+    const { db, d1 } = database(
+      'CREATE TABLE empty(id TEXT PRIMARY KEY); CREATE TABLE notes(id INTEGER PRIMARY KEY, note TEXT);',
+    );
+    // Ten rows of 1 MiB: a step ends with the fourth.
+    const insert = db.prepare('INSERT INTO notes(note) VALUES (?)');
+    for (let n = 0; n < 10; n++) insert.run('x'.repeat(1_048_576));
+    const { storage } = objectStorage('');
+    const bucket = new Bucket();
+    const tables = [
+      { name: 'empty', columns: ['id'], key: ['id'] },
+      { name: 'notes', columns: ['id', 'note'], key: ['id'] },
+    ];
+    await runJob(d1Backup(d1, { format: 'sample-backup-v1', clock, tables, order }), storage, bucket, NOW);
+    const manifest = JSON.parse(bucket.text(PREFIX + MANIFEST)) as { tables: { rows: number; parts: BackupPart[] }[] };
+    expect(manifest.tables[1]?.parts.map(({ key, rows }) => [key, rows])).toEqual([
+      [`${PREFIX}notes/00001.ndjson.gz`, 4],
+      [`${PREFIX}notes/00002.ndjson.gz`, 4],
+      [`${PREFIX}notes/00003.ndjson.gz`, 2],
+    ]);
+    const rows = (manifest.tables[1]?.parts ?? []).flatMap((part) => bucket.lines(part.key) as unknown[][]);
+    expect(rows.map(([id]) => id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  }
+});
+
+it('plans every table at one moment, so no row names one the backup lacks', async () => {
+  const { db, d1 } = database(
+    'CREATE TABLE lists(id TEXT PRIMARY KEY); CREATE TABLE items(id INTEGER PRIMARY KEY, list TEXT);',
+  );
+  // Between two reads that are not one batch, someone adds a list and an item in it.
+  let batched = false;
+  let added = 0;
+  const live = (statement: D1PreparedStatement): D1PreparedStatement =>
+    ({
+      bind: (...values: unknown[]) => live(statement.bind(...values)),
+      first: () => statement.first(),
+      async all() {
+        const answer = await statement.all();
+        if (!batched)
+          db.exec(`INSERT INTO lists VALUES ('l${++added}'); INSERT INTO items(list) VALUES ('l${added}');`);
+        return answer;
+      },
+    }) as unknown as D1PreparedStatement;
+  const busy = {
+    prepare: (query: string) => live(d1.prepare(query)),
+    async batch(statements: D1PreparedStatement[]) {
+      batched = true;
+      const answers = await d1.batch(statements);
+      batched = false;
+      return answers;
+    },
+  } as unknown as D1Database;
+  db.exec("INSERT INTO lists VALUES ('l0'); INSERT INTO items(list) VALUES ('l0')");
+  const { storage } = objectStorage('');
+  const bucket = new Bucket();
+  const tables = [
+    { name: 'lists', columns: ['id'], key: ['id'] },
+    { name: 'items', columns: ['id', 'list'], key: ['id'] },
+  ];
+  await runJob(d1Backup(busy, { format: 'sample-backup-v1', clock, tables, order: 'rowid' }), storage, bucket, NOW);
+  expect(added).toBeGreaterThan(0);
+  expect(bucket.lines(`${PREFIX}lists/00001.ndjson.gz`)).toEqual([['l0']]);
+  expect(bucket.lines(`${PREFIX}items/00001.ndjson.gz`)).toEqual([[1, 'l0']]);
+});
+
 it('writes the tables into the manifest itself for an app without a section, a page of long rows at a time', async () => {
   const { db, d1, control } = database(TABLES);
   const { storage } = objectStorage('');
   const bucket = new Bucket();
   db.exec("INSERT INTO links VALUES ('a', 'x', 1), ('b', 'y', 1), ('c', 'z', 1)");
+  // 600,000 bytes each: one alone fills a page.
+  for (const key of ['d', 'e']) db.prepare('INSERT INTO links VALUES (?, ?, 1)').run(key, '汉'.repeat(200_000));
   const links = { name: 'links', columns: ['key', 'target'], key: ['key'], pageRows: 2 };
   const backup = d1Backup(d1, { format: 'sample-backup-v1', clock, tables: [links] });
   await runJob(backup, storage, bucket, NOW);
-  // The migration, then pages of two, one and no rows.
-  expect(control.queries).toBe(4);
+  // The migration, then pages of two rows, of one before a long one, of each long one, and of none.
+  expect(control.queries).toBe(6);
   const text = bucket.text(PREFIX + MANIFEST);
   const manifest = JSON.parse(text) as { tables: { rows: number }[] };
   expect(Object.keys(manifest)).toEqual(['format', 'started_at', 'created_at', 'schema_version', 'tables']);
-  expect(manifest.tables[0]?.rows).toBe(3);
+  expect(manifest.tables[0]?.rows).toBe(5);
   expect(manifestParts(text, PREFIX, backup.format, backup.families)).toHaveLength(1);
 });
 
@@ -177,13 +245,16 @@ it('leaves out rows its filter excludes, and reads the files the rows name as on
   const { db, d1 } = database(TABLES);
   const { storage } = objectStorage('');
   const bucket = new Bucket();
-  db.exec("INSERT INTO links VALUES ('a', 'x', 1), ('b', 'open', 1), ('c', 'y', 1)");
+  db.exec("INSERT INTO links VALUES ('a', 'x', 2), ('b', 'open', 1), ('c', 'y', 1)");
   const reads: unknown[] = [];
   const backup = d1Backup(d1, {
     format: 'sample-backup-v1',
     section: 'sample',
     clock,
-    tables: [{ name: 'links', columns: ['key', 'target'], key: ['key'], where: "target<>'open'" }],
+    // An OR in the filter opens nothing the cursor passed.
+    tables: [
+      { name: 'links', columns: ['key', 'target'], key: ['key'], where: "revision>1 OR target<>'open'", pageRows: 2 },
+    ],
     files: {
       name: 'texts',
       read: (last, started) => {
