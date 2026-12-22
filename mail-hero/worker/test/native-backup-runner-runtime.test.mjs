@@ -7,22 +7,74 @@ import { tmpdir } from 'node:os';
 import { ROOT } from './runtime-harness.mjs';
 import { advance, harness, hash, seed } from './native-backup-runner-harness.mjs';
 import { canonicalJSON } from '../src/backup.ts';
-import { nextNativeBackupAt } from '../src/native-backup-runner.ts';
 import { injectedVars } from '../../deploy/deploy-vars.mjs';
 
 const root = ROOT;
 const python = process.env.MAILHERO_TEST_PYTHON ? resolve(root, '../..', process.env.MAILHERO_TEST_PYTHON) : 'python3';
-test('daily UTC schedule rolls forward without a timer or local-time dependence', () => {
-  assert.equal(
-    new Date(nextNativeBackupAt(Date.parse('2026-10-03T04:16:59Z'))).toISOString(),
-    '2026-10-03T04:17:00.000Z',
-  );
-  assert.equal(
-    new Date(nextNativeBackupAt(Date.parse('2026-10-03T04:17:00Z'))).toISOString(),
-    '2026-10-04T04:17:00.000Z',
-  );
-  assert.throws(() => nextNativeBackupAt(Date.now(), '25:00'), /schedule_invalid/);
-});
+/** Ticks until the running snapshot has failed, and answers the state then. */
+async function untilFailed(h) {
+  for (let index = 0; index < 20; index++) {
+    const state = await h.call('/test/tick');
+    if (state.native.phase === 'failed') return state;
+  }
+  return assert.fail('the snapshot did not fail');
+}
+
+test(
+  "the day's snapshot is recorded with its counts, survives an unsaved checkpoint and is taken once",
+  { timeout: 120000 },
+  async () => {
+    const h = await harness();
+    try {
+      await seed(h);
+      await h.call('/test/fault', 'checkpoint');
+      const complete = await advance(h, (value) => value.native.phase === 'complete');
+      const [slot, ...others] = await h.call('/test/slots');
+      const marker = await (
+        await (await h.bucket('BACKUP_STORE')).get(`verified-v2/${complete.backup_id}.json`)
+      ).json();
+      assert.deepEqual(others, []);
+      assert.equal(new Date(slot.at).toISOString().slice(11), '04:17:00.000Z');
+      assert.deepEqual(
+        [slot.state, slot.tries, slot.counts],
+        ['done', 1, { files: marker.object_count, bytes: marker.size_bytes }],
+      );
+      assert.ok(Date.parse(complete.native.next_at) > Date.now(), 'the next one is due tomorrow');
+      assert.equal((await h.call('/test/tick')).backup_id, complete.backup_id);
+    } finally {
+      await h.close();
+    }
+  },
+);
+
+test(
+  'a snapshot that fails twice waits for the next day, and one the owner requests then counts as its own',
+  { timeout: 120000 },
+  async () => {
+    const h = await harness();
+    try {
+      await seed(h);
+      const failed = [];
+      for (let index = 0; index < 2; index++) {
+        await advance(h, (value) => value.state === 'ready');
+        await h.call('/test/expire', {});
+        failed.push((await untilFailed(h)).native.backup_id);
+      }
+      assert.notEqual(failed[0], failed[1]);
+      const waiting = await h.call('/test/tick');
+      assert.deepEqual([waiting.native.phase, waiting.native.backup_id], ['failed', failed[1]], 'nothing pauses again');
+      let [slot] = await h.call('/test/slots');
+      assert.deepEqual([slot.state, slot.code], ['failed', 'native_backup_lease_expired']);
+      await h.call('/backup/native/run', { version: 2, request_id: crypto.randomUUID() });
+      const complete = await advance(h, (value) => value.native.phase === 'complete');
+      assert.equal((await h.call('/test/tick')).backup_id, complete.backup_id);
+      [slot] = await h.call('/test/slots');
+      assert.equal(slot.state, 'done');
+    } finally {
+      await h.close();
+    }
+  },
+);
 
 test(
   'native DO Alarm snapshot: writer drain, post-cut intake, restart, whole files and finish/marker failure boundary',
@@ -120,7 +172,7 @@ test(
       assert.ok(!copies.has('credential-key.gpg'));
       assert.ok(manifest.files.every((file) => !file.path.endsWith('.gpg')));
       assert.ok(await (await h.bucket('MAIL_STORE')).get(postKey));
-      assert.ok(Date.parse(state.native.next_at) > Date.now());
+      assert.equal(state.native.next_at, null, 'automatic snapshots were turned off meanwhile');
     } finally {
       await h.close();
     }
@@ -841,18 +893,12 @@ test(
     const h = await harness();
     try {
       await seed(h);
-      const scheduled = (await h.call('/backup/native/status')).next_at;
       const queued = await h.call('/ops/runs', backupNow());
       assert.equal(queued.state, 'queued');
       assert.deepEqual(await h.call(`/ops/run?run_id=${queued.run_id}`), queued);
       await h.call('/test/tick');
       assert.equal((await h.call(`/ops/run?run_id=${queued.run_id}`)).state, 'running', 'the snapshot holds its lease');
       const complete = await advance(h, (value) => value.native.phase === 'complete');
-      assert.equal(
-        complete.native.next_at,
-        scheduled,
-        'the daily schedule stays where it was (here passed: the scheduled snapshot runs next)',
-      );
       const done = await h.call(`/ops/run?run_id=${queued.run_id}`);
       const bucket = await h.bucket('BACKUP_STORE'),
         index = await bucket.get(`verified-v2/${complete.backup_id}.json`),
@@ -873,6 +919,8 @@ test(
       assert.deepEqual(await h.call('/ops/runs', backupNow()), done, 'the same run after its end');
       assert.equal((await h.call('/ops/runs', backupNow('op-2026-11-28-00000002'))).code, 'daily_cap');
       assert.equal((await h.call('/backup/native/status')).phase, 'complete', 'a refused run starts nothing');
+      const next = await h.call('/test/tick');
+      assert.notEqual(next.native.phase, 'complete', "it does not take the place of the day's scheduled snapshot");
     } finally {
       await h.close();
     }
@@ -920,19 +968,12 @@ test(
     const h = await harness();
     try {
       await seed(h);
-      const scheduled = (await h.call('/backup/native/status')).next_at;
       const queued = await h.call('/ops/runs', backupNow());
       await advance(h, (value) => value.state === 'ready');
       await h.call('/test/expire', {});
-      let state;
-      for (let index = 0; index < 20; index++) {
-        state = await h.call('/test/tick');
-        if (state.native.phase === 'failed') break;
-      }
-      assert.deepEqual(
-        [state.native.phase, state.native.manual_required, state.native.next_at],
-        ['failed', false, scheduled],
-      );
+      const state = await untilFailed(h);
+      assert.equal(state.native.manual_required, false);
+      assert.ok(Date.parse(state.native.next_at) <= Date.now(), 'the scheduled snapshot is due as before');
       const failed = await h.call(`/ops/run?run_id=${queued.run_id}`);
       assert.deepEqual([failed.state, failed.code], ['failed', 'native_backup_lease_expired']);
     } finally {

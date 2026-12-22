@@ -15,12 +15,14 @@
 代码和公开配置由同一 `BUILD_SHA` 对应的 Git 提交保留；Worker secrets 不导出到快照。
 恢复新账户时按[秘密清单](../../docs/rebuild.md)单独恢复原密钥和凭据。
 
-## 只需三个设置
+## 时间与两个设置
+
+每天的时间写在 `app.toml` 的 `[[jobs]]`（`mail-hero-backup`，每日 `04:17` UTC），由任务框架（[docs/jobs.md](../../docs/jobs.md)）
+决定何时运行、补跑和放弃，并记录每次的结果。
 
 | 设置 | 来源 | 默认 |
 | --- | --- | --- |
 | `MAIL_HERO_NATIVE_BACKUP_ENABLED` | GitHub production variable，随正常 Actions 发布 | `true` |
-| `NATIVE_BACKUP_AT_UTC` | `wrangler.toml` | 每日 `04:17` UTC |
 | `NATIVE_BACKUP_MAX_BYTES` | `wrangler.toml` | 单次全部副本5GiB |
 
 既有 `BACKUP_STORE` binding 继续使用。无需新增 secret 或付费产品。
@@ -57,7 +59,8 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
 
 历史长租约故障与工作清单优化见[写入验收](backup-write-verification.md)。合成2,500对象回归约束分步预算、崩溃续做和原租约，实际自然快照耗时仍单独观察。
 
-临时故障在原租约内重试，超时释放业务暂停；完整重跑最多进入下一日周期。
+临时故障在原租约内重试，超时释放业务暂停；整份失败后隔一小时再试一次，仍失败就等第二天，因为每份快照都会暂停解析和投递。
+owner 在当天计划时间之后请求并完成的快照算作当天那一份，不再重复做。
 缺文件/坏配置/超容量等结构错误暂停自动整批重跑，显示安全错误码，等待明确重试。
 只有完整复制成功才更新 `last_backup_at`；Home 的过旧告警据此恢复，不能用部署成功替代。
 

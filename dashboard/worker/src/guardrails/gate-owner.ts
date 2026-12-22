@@ -45,7 +45,6 @@ import { HOUR_MS, MINUTE_MS } from '../time.ts';
 import { commandCapHit, ownerCapHit, type OwnerClass } from './caps.ts';
 import { cappedUntil, parseCommand, type OwnerCommand } from './command.ts';
 import { fingerprintHolds, hoursOf, optionOf } from './fingerprint.ts';
-import { inEffect } from './ledger.ts';
 import {
   appOfSource,
   HOME_APP,
@@ -518,7 +517,7 @@ export abstract class GuardOwner extends GuardRound {
   ): Outcome<{ applied: string; run_id: string }> {
     const call: AuditCall = { ref, item: null, op: 'undo', now };
     const change = this.ledger.get(changeId);
-    if (change === null || !inEffect(change, now)) return this.refuse(call, 'change_not_found');
+    if (change === null || !this.ledger.holds(change, now)) return this.refuse(call, 'change_not_found');
     // A change made on Home is undone on Home.
     if (change.via === 'home' && ref.via !== 'home') {
       this.forbidden('mcp_command', now);

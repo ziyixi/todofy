@@ -24,7 +24,9 @@ function fixture(options = {}) {
       ledger_retention_days: 180,
       ...options.settings,
     };
+  const kept = new Map();
   const storage = {
+    kv: { get: (key) => kept.get(key), put: (key, value) => kept.set(key, value) },
     sql: {
       exec(sql, ...values) {
         const query = db.prepare(sql),

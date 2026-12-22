@@ -57,6 +57,7 @@ const operation = (id: string, method: OperationDef['method'], tier: 'T1' | 'T2'
   tier,
   undo: tier === 'T1' ? 'idempotent' : 'manual',
   until_max_hours: null,
+  effect_mode: null,
   target: null,
   per_utc_day: null,
   via: null,

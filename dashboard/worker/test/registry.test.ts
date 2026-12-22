@@ -43,8 +43,7 @@ function contractSignals(): Record<string, string[]> {
   const workloads = row('Newsletter, Codex gateway');
   return {
     'mail-hero': [...every, ...row('Mail Hero')],
-    // The shared row excepts Todofy from this one.
-    todofy: [...every, ...row('Todofy'), ...copies.filter((code) => code !== 'second_copy_missing')],
+    todofy: [...every, ...row('Todofy'), ...copies],
     watch: [...every, ...row('watch'), ...copies, ...drills],
     fleet: row('Fleet'),
     newsletter: [...row('Newsletter'), ...workloads],
@@ -692,6 +691,7 @@ describe('validateRegistry', () => {
       tier: 'T1',
       undo: 'idempotent',
       until_max_hours: null,
+      effect_mode: null,
       target: null,
       per_utc_day: null,
       via: null,
@@ -702,6 +702,8 @@ describe('validateRegistry', () => {
       ],
     };
     expect(problems({ ...r, operations: [...r.operations, base] })).toEqual([]);
+    const byHand = { ...base, tier: 'T2', undo: 'manual', effect_mode: 'synthetic_off' } as const;
+    expect(problems({ ...r, operations: [...r.operations, byHand] })).toEqual([]);
     // An entry whose Ops entrypoint a later release binds may already declare one (Home reaches none yet).
     expect(
       problems({ ...r, operations: [...r.operations, { ...base, entry: 'newsletter-console', expected_signals: [] }] }),
@@ -714,6 +716,19 @@ describe('validateRegistry', () => {
       [{ undo: 'expires' }, 'operation mail-hero:synthetic_run: until_max_hours exactly when it expires'],
       [{ undo: 'expires', until_max_hours: 721 }, 'operation mail-hero:synthetic_run: until_max_hours'],
       [{ undo: 'manual' }, 'operation mail-hero:synthetic_run: a T1 operation undoes itself'],
+      // A mode names how Home sees a change put back: only one undone by hand has it, on an entry with an ops-v1 status.
+      [
+        { effect_mode: 'synthetic_off' },
+        "operation mail-hero:synthetic_run: effect_mode is a mode of the entry's ops-v1 status, for a change undone by hand",
+      ],
+      [
+        { tier: 'T2', undo: 'manual', effect_mode: 'Synthetic-Off' },
+        "operation mail-hero:synthetic_run: effect_mode is a mode of the entry's ops-v1 status, for a change undone by hand",
+      ],
+      [
+        { entry: 'home', method: 'home', tier: 'T2', undo: 'manual', effect_mode: 'synthetic_off' },
+        "operation home:synthetic_run: effect_mode is a mode of the entry's ops-v1 status, for a change undone by hand",
+      ],
       [{ target: 'none' }, 'operation mail-hero:synthetic_run: target kind'],
       [{ per_utc_day: 0 }, 'operation mail-hero:synthetic_run: per_utc_day'],
       [{ via: ['owner_home', 'owner_home'] }, 'operation mail-hero:synthetic_run: via'],

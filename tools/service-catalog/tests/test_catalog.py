@@ -924,6 +924,7 @@ guard = false
                     "tier": "T1",
                     "undo": "idempotent",
                     "until_max_hours": None,
+                    "effect_mode": None,
                     "target": None,
                     "per_utc_day": None,
                     "via": None,
@@ -982,6 +983,9 @@ guard = false
             "until zero": op.replace('"idempotent"', '"expires"') + "until_max_hours = 0\n",
             "until beyond a kept run": op.replace('"idempotent"', '"expires"') + "until_max_hours = 721\n",
             "until bool": op.replace('"idempotent"', '"expires"') + "until_max_hours = true\n",
+            "effect mode of a run that undoes itself": op + 'effect_mode = "demo_off"\n',
+            "effect mode without a status": op.replace('"T1"', '"T2"').replace('"idempotent"', '"manual"')
+            + 'effect_mode = "demo_off"\n',
             "target none": op + 'target = "none"\n',
             "target text": op + 'target = "a folder"\n',
             "per day zero": op + "per_utc_day = 0\n",
@@ -1018,6 +1022,14 @@ guard = false
         for name, operations in mutations.items():
             with self.subTest(name), self.assertRaises(catalog.CatalogError):
                 catalog.load_catalog(self.operations_fixture(operations))
+
+    def test_a_change_undone_by_hand_names_the_status_mode_that_shows_it(self):
+        op = self.OPERATION.replace('"T1"', '"T2"').replace('"idempotent"', '"manual"')
+        named = self.guarded(op + 'effect_mode = "demo_off"\n', "false", self.TEST).operations
+        self.assertEqual([(row["undo"], row["effect_mode"]) for row in named], [("manual", "demo_off")])
+        for change in (op + 'effect_mode = "Demo-Off"\n', self.OPERATION + 'effect_mode = "demo_off"\n'):
+            with self.subTest(change=change), self.assertRaisesRegex(catalog.CatalogError, "effect_mode"):
+                self.guarded(change, "false", self.TEST)
 
     def test_an_operation_run_names_the_apps_own_test(self):
         for test in (
@@ -1230,10 +1242,15 @@ class CiJobsTests(unittest.TestCase):
         job = ci_jobs.deploy_job(public(), "tasks", ["storage"], name="tasks deploy")
         self.assertIn("needs: [record, storage-deploy]", job)
         self.assertIn(
-            "(needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')", job
+            "(needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false'"
+            " || contains(needs.record.outputs.unreleased, '|storage|'))",
+            job,
         )
         self.assertIn("needs.record.outputs.tasks_deploy == 'true' }}", job)
         self.assertNotIn("worker-recipe-check", job)
+        # A VPS service has no placeholder: its first release holds the Worker that waits for it.
+        router = ci_jobs.deploy_job(public(), "model-router", ["codex-gateway"], name="model-router deploy")
+        self.assertNotIn("unreleased", router)
 
     def test_a_release_job_passes_only_its_units_secrets_and_explains_its_permissions(self):
         """zizmor's secrets-inherit and undocumented-permissions: a job names each secret its unit's release reads (the

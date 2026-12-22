@@ -742,7 +742,10 @@ def release_plan(
 ) -> tuple[dict[str, str], list[str]]:
     """The Deploy jobs' inputs, per unit: `<unit>_deploy` (true when the controller is on, the unit is due or has no
     verified release yet, and what it releases is still there; `failed` while its failed release waits for a retry,
-    which holds the units that wait for it; else false), `<unit>_source` and `<unit>_run`.
+    which holds the units that wait for it; else false), `<unit>_source` and `<unit>_run`. `unreleased` names, as
+    `|<unit>|<unit>|`, the Workers without a verified release so far: they hold no unit that waits for them. The
+    account has no such Worker or a placeholder for it, and the waiting unit's release leaves a placeholder where one
+    is missing (cloud-release/placeholders.py), so an application whose first release fails holds back itself alone.
 
     A Worker releases its archive (`_run`, the run holding it; one that expired stays due and is reported), and Home
     also gets `dashboard_gitlink`, the private commit its source pins (the workflow leaves Home to the private lane
@@ -791,6 +794,12 @@ def release_plan(
         outputs[key + "_run"] = str(run) if go and run is not None else ""
         if go:
             events.append(f"DEPLOY_RELEASE {unit} source={source[:12]}" + (f" run={run}" if run is not None else ""))
+    first = [
+        unit
+        for unit, verdict in sorted(desired["convergence"].items())
+        if unit in units and kind_of(unit) == "worker" and verdict.get("observed") is None
+    ]
+    outputs["unreleased"] = f"|{'|'.join(first)}|" if first else ""
     outputs.setdefault(output_key(HOME) + "_gitlink", "")
     outputs.setdefault("platform_gitlink", "")
     return outputs, events

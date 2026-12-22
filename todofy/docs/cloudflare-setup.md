@@ -34,37 +34,26 @@ and storage boundaries are in the [gateway contract](gateway-contract.md).
 
 ## 7. Backups and restore
 
-The coordinator backs D1 up to the private bucket `todofy-backups` every day at 10:00 UTC, and once
-right after its first deploy or whenever the object lost its state (`worker/src/runtime/backup.ts`;
-the owner UI's health page shows the last one). Each job writes every table, `legacy_mail_text`
-included, under its own prefix named after the second it started: `backups/<job start>/<table>/<n>.ndjson.gz`
-plus `manifest.json`, written last (tables, columns, row counts, SHA-256 per part, schema version from
-`d1_migrations`); a prefix without a manifest is incomplete. A job never deletes or rewrites another
-backup, so a job that fails cannot cost a complete one. After each new backup, the 7 newest complete ones
-and the newest of each of the last 6 ISO weeks are kept (about a dozen, as far back as the six weekly
-copies reached before the backup ran daily), and the other complete ones and every older incomplete prefix
-are deleted. A backup that finished early in the day is not repeated at 10:00 the same
-day. A slot the weekly releases stored, up to a week ahead, counts as the day's 10:00 (the next day's after a
-backup that completed that day), so the first daily backup comes on the day of the release that made it daily. While a backup runs (a few minutes, 30 at most) mail processing waits and owner writes answer 503;
-webhooks are still accepted. Since the backup runs daily, that pause comes once a day around 10:00 UTC.
-A day's failed job is tried again 6 hours later, twice, then at the next day's 10:00; `backup_stale` is
-raised after 3 days without a complete backup, and an ops guard (`shed`) holds a new backup back for at most
-36 hours since the last complete one.
+The core backs D1 up to the private bucket `todofy-backups` every day at 10:00 UTC: the declared job `todofy-backup`
+(`app.toml`; [docs/jobs.md](../../docs/jobs.md)) on the apps' shared backup host
+([packages/backup-kit](../../packages/backup-kit/README.md)). `worker/src/runtime/backup.ts` holds what is Todofy's:
+the tables, how long a backup holds the ledger still, and when the guard puts it off. The owner UI's health page shows
+the last one. A backup is `backups/<job start>/<table>/<n>.ndjson.gz` plus `manifest.json`, written last (tables,
+columns, row counts, SHA-256 per part, schema version from `d1_migrations`); a prefix without a manifest is incomplete.
+Every table is in it, `legacy_mail_text` included. The newest 42 complete backups are kept, six weeks of them.
+
+While a backup runs (a few minutes; a try ends after 30) mail processing waits and owner writes answer 503; webhooks
+are still accepted. After three failed steps in a row, or when its time is up, the job is tried again an hour later, for
+24 hours; `backup_stale` is raised after 3 days without a complete backup. An ops guard (`shed`) holds a new backup back
+for at most 36 hours since the last complete one. An object that lost its state backs up at once.
 
 The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
-`todofy`, `todofy-copies`), which the core calls over JS RPC (`worker/src/runtime/second-copy.ts`, with the
-shared `@ziyixi/backup-copy`), so a loss of the account's R2 leaves a copy
-elsewhere ([second copies](../../docs/backup-second-copies.md)). After a backup completes, the alarm copies it a second
-apart in invocations that run no summary or run step, never while a backup job holds the ledger: each step at most 10
-parts or 32 MiB, table by table and the manifest last, each under its key in `todofy-backups` (a part that fits one
-4 MiB block is read once, a larger one twice, the second read pinned to the first's ETag). Storage is create-only: a
-key already there with the same content is taken as copied, one with other content ends the copy `copy_conflict` and
-is never overwritten. A failed step is tried again a minute later from the part it stopped at, reading its metadata
-first; three in a row end the copy `storage_error`, and a copy that ended failed is tried again from there an hour
-later, three times for a backup. With a complete copy, the ops status reports `second_copy_at_ms` and
-`second_copy_backup_at_ms`, and the warnings `second_copy_failed` (its code counted) and `second_copy_stale` (no copy
-of a backup from the last three days). Without the binding nothing is copied or reported. Its state is the object's
-SQLite row `second_copy_state`, which no backup holds. Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and the newest one a drill proved, and retires older ones into the namespace's trash for 14 days. To restore from it, download the
+`todofy`, `todofy-copies`), so a loss of the account's R2 leaves a copy elsewhere: the shared host copies it part by part,
+the manifest last, in alarm invocations that run no summary or run step, never while a backup holds the ledger
+([second copies](../../docs/backup-second-copies.md)). The state of the backup and of its copy is in the object's
+key-value store, which no backup holds. Storage's
+[rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and the newest
+one a drill proved, and retires older ones into the namespace's trash for 14 days. To restore from it, download the
 namespace's `backups/<job start>/` into a bucket and restore as below.
 
 Before Tasks backed itself up, each backup also held the Tasks app's D1 (`backups/<job start>/tasks/` and the

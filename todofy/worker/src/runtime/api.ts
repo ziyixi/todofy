@@ -9,7 +9,7 @@ import { ACTIVE_STATES } from '../core/sql/index.ts';
 import * as views from '../core/sql/views.ts';
 import { ALWAYS_ATTENTION_STATES, ATTENTION_AGE_SECONDS, EventState, TERMINAL_STATES } from '../core/vocab.ts';
 import { flag, sourceId, variable, type Env } from '../env.ts';
-import { backupOverview } from './backup.ts';
+import type { LedgerBackup } from './backup.ts';
 import { asStr, nowMs } from './util.ts';
 
 export const MAX_INTEGER = 2 ** 52;
@@ -46,7 +46,7 @@ export function eventSummary(row: Record<string, unknown>, now: number): EventSu
 }
 
 export interface ApiCoordinatorView {
-  readonly sql: SqlStorage;
+  readonly backup: LedgerBackup;
   budgets(): Promise<{
     readonly next_alarm_at: string | null;
     readonly gemini: {
@@ -96,7 +96,7 @@ export async function overviewData(env: Env, coordinator: ApiCoordinatorView): P
     oldest_due_at:
       oldestDueRaw === null || oldestDueRaw === undefined ? null : timestamp(Math.trunc(Number(oldestDueRaw))),
     gemini: { ...budgets.gemini, held_summaries: Math.trunc(Number(held?.results[0]?.['n'] ?? 0)) },
-    backup: backupOverview(env, coordinator.sql, now),
+    backup: coordinator.backup.overview(),
   };
 }
 

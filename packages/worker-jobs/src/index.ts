@@ -173,7 +173,8 @@ export class ScheduledJob {
     this.store = store;
   }
 
-  private slots(): readonly Slot[] {
+  /** The slots kept, oldest first, as the last look left them. */
+  slots(): readonly Slot[] {
     return (this.store.get(jobKey(this.job)) ?? []) as readonly Slot[];
   }
 

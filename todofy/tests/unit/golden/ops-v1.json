@@ -29,7 +29,7 @@
       "carryover_open": 9,
       "backup_age_seconds": 104400
     },
-    "last_backup_at": "2026-09-28T10:00:00Z",
+    "last_backup_at": "2026-09-28T10:00:00.000Z",
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",
@@ -121,7 +121,7 @@
       "carryover_open": 9,
       "backup_age_seconds": 792000
     },
-    "last_backup_at": "2026-09-20T11:00:00Z",
+    "last_backup_at": "2026-09-20T11:00:00.000Z",
     "ui_url": "https://todofy.example.com/",
     "capabilities": [
       "canary_consumer",

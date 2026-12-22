@@ -4,22 +4,12 @@
     {
       "id": "backup-kit",
       "place": "bucket",
-      "apps": ["books", "dashboard", "links", "mailsort", "money", "personal-mcp", "storage", "tasks", "traces", "watch"],
+      "apps": ["books", "dashboard", "links", "mailsort", "money", "personal-mcp", "storage", "tasks", "todofy", "traces", "watch"],
       "source": "packages/backup-kit/src/job.ts",
       "function": "applyRetention",
       "keep": 30,
       "pins_proven": true,
       "test": "packages/backup-kit/test/retention-contract.test.ts"
-    },
-    {
-      "id": "todofy",
-      "place": "bucket",
-      "apps": ["todofy"],
-      "source": "todofy/worker/src/core/backup.ts",
-      "function": "expiredPrefixes",
-      "keep": 7,
-      "pins_proven": false,
-      "test": "todofy/worker/test/retention-contract.test.ts"
     },
     {
       "id": "backup-kit-expiring",
@@ -129,10 +119,6 @@
     {
       "path": "packages/backup-kit/src/files.ts",
       "cleanup": "backup-kit"
-    },
-    {
-      "path": "todofy/worker/src/runtime/backup.ts",
-      "cleanup": "todofy"
     }
   ],
   "other_deleters": [

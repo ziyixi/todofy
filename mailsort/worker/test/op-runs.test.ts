@@ -101,6 +101,7 @@ describe('the operations mailsort/app.toml declares', () => {
     readonly tier: string;
     readonly undo: string;
     readonly until_max_hours?: number;
+    readonly effect_mode?: string;
     readonly target?: string;
     readonly per_utc_day?: number;
     readonly via?: readonly string[];
@@ -137,6 +138,10 @@ describe('the operations mailsort/app.toml declares', () => {
       // No signal of its own: the modes of the status say which mode is in force.
       expect(op.expected_signals, op.id).toBeUndefined();
     }
+    // The mode by which Home sees that the owner or mode_live put mode_off back; live is how the app normally runs.
+    expect(
+      manifest.operations.flatMap((op) => (op.effect_mode === undefined ? [] : [[op.id, op.effect_mode]])),
+    ).toEqual([['mode_off', 'sorting_off']]);
     const costs = Object.fromEntries(manifest.operations.map((op) => [op.id, op.cost]));
     // The backup reads the object and writes its own bucket: no outside source, no model.
     expect(costs.backup_now).toEqual({ source_requests: 0, model_microusd: 0 });

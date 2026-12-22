@@ -85,7 +85,6 @@ async function harness({ copies = true } = {}) {
       WEBHOOK_ALLOWED_HOSTS: 'consumer.example.invalid',
       FORCE_SEND_PAUSED: 'true',
       NATIVE_BACKUP_ENABLED: 'false',
-      NATIVE_BACKUP_AT_UTC: '04:17',
     },
     ...(copies
       ? { serviceBindings: { BACKUP_COPIES: { name: 'storage', entrypoint: 'BackupObjects', props: PROPS } } }

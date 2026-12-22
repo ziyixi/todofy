@@ -33,23 +33,21 @@ def main() -> None:
     parser.add_argument("--service", required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    application = "personal-cloud/platform" if args.service == "platform" else args.service
-    venv = args.out / "opt" / application / ".venv"
+    account = args.service
+    venv = args.out / "opt" / account / ".venv"
     venv.mkdir(parents=True)
     (venv / "pyvenv.cfg").write_text("home = /usr/local/bin\ninclude-system-site-packages = false\nversion = 3.14.11\n")
-    if args.service != "platform":
-        accounts = base_accounts(args.base)
-        account = args.service
-        additions = {
-            "etc/passwd": f"{account}:x:10001:10001::/home/{account}:/bin/sh\n",
-            "etc/group": f"{account}:x:10001:\n",
-        }
-        for name, addition in additions.items():
-            if any(line.split(":")[2] == "10001" for line in accounts[name].splitlines()):
-                raise ValueError("Base already owns the application account ID")
-            output = args.out / name
-            output.parent.mkdir(parents=True, exist_ok=True)
-            output.write_text(accounts[name].rstrip("\n") + "\n" + addition)
+    accounts = base_accounts(args.base)
+    additions = {
+        "etc/passwd": f"{account}:x:10001:10001::/home/{account}:/bin/sh\n",
+        "etc/group": f"{account}:x:10001:\n",
+    }
+    for name, addition in additions.items():
+        if any(line.split(":")[2] == "10001" for line in accounts[name].splitlines()):
+            raise ValueError("Base already owns the application account ID")
+        output = args.out / name
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(accounts[name].rstrip("\n") + "\n" + addition)
 
 
 if __name__ == "__main__":

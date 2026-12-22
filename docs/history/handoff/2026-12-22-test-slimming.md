@@ -20,6 +20,11 @@ conditions and constants were mutated one at a time, and what the old tests caug
 - The workflow tests compare no workflow with its retired versions any more (the single-path conditions, the old plan
   step, the retired jobs and variables), and a table of rows is gone where a product over every value covers it. Some
   1,300 changed or deleted lines of five workflows are caught as before.
+- Checks of restore, backup and sign-in that could be removed without a failing test now have one: a part key that
+  leaves the download directory, a failed `wrangler`, a backup that goes on in a later step by key, a manual backup's
+  failure count, a listing that does not end, and the limits of the signing-key cache.
+- `todofy/tools/legacy_migration`, the import of the retired Go service's data (done on 2026-09-30), is removed with its
+  tests. The imported rows, their backups and `mail_reminders` stay.
 - No production code changed.
 
 ## Evidence

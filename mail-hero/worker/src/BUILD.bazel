@@ -14,6 +14,7 @@ worker_sources(
         "//packages/edge-auth",
         "//packages/ops-kit",
         "//packages/tracing",
+        "//packages/worker-jobs",
     ],
     protos = [
         "//proto/mailhero/intake/v1:ts",

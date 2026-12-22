@@ -137,10 +137,22 @@ deadline_ms = 3000
 attempts = 1
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.jobs]
 [plugins.login]
 [plugins.second_copy]
 [plugins.status]
 [plugins.tracing]
+
+# The scheduled work and its clock (docs/jobs.md). The snapshot's own lease ends after half an hour; the rest of a try is
+# the wait for a manual one's lease, the rotation and the clean-up after a failure.
+[[jobs]]
+id = "mail-hero-backup"
+title = "收件快照备份"
+schedule = "17 4 * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"
+timeout_minutes = 120
+give_up_hours = 24
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
 # needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.

@@ -779,6 +779,52 @@ describe("Home's own operations", () => {
     expect(await changes()).toEqual([]);
   });
 
+  it("a change undone by hand is in effect until the app's own status shows it put back", async () => {
+    const { h: flows, home } = await start();
+    const sorting = async (off: boolean, at: number) => {
+      await flows.answer('mailsort', 'status', {
+        value: await status('mailsort', {
+          capabilities: ['op_catalog'],
+          modes: { maintenance: false, sorting_off: off, live: !off },
+          generated_at: new Date(at).toISOString(),
+        }),
+      });
+      await flows.tick(at);
+      return ((await (await flows.fetch('/api/v1/opsInbox')).json()) as { changes: { op: string }[] }).changes.map(
+        (change) => change.op,
+      );
+    };
+    const run = row({
+      app: 'mailsort',
+      op: 'mode_off',
+      tier: 'T2',
+      undo: 'manual',
+      via: 'ops_owner',
+      lease_id: null,
+      request_id: 'r-off',
+      rule_id: null,
+      at: T + 10 * MIN,
+    });
+    expect(await sorting(false, T + 10 * MIN)).toEqual([]);
+    await home.probeRecord([run]);
+    await flows.answer('mailsort', 'runOp', {
+      value: opRun(String(run.run_id), 'succeeded', {
+        op: 'mode_off',
+        started_at: new Date(T + 10 * MIN).toISOString(),
+        finished_at: new Date(T + 10 * MIN).toISOString(),
+        counters: { changed: 1 },
+      }),
+    });
+    await home.probeAlarm(T + 10 * MIN);
+    expect(await runs(home)).toMatchObject([{ state: 'succeeded', code: null }]);
+    expect(await sorting(true, T + 20 * MIN)).toEqual(['mode_off']);
+    // The owner turns sorting on again in the app's own settings: Home reads it and lists the change no more.
+    expect(await sorting(false, T + 30 * MIN)).toEqual([]);
+    expect(await home.probeSelect('SELECT undone_at FROM ops_runs WHERE run_id = ?', run.run_id)).toEqual([
+      { undone_at: T + 30 * MIN },
+    ]);
+  });
+
   it("switch_quota_plan: the owner's on Home switches the plan; any other caller is refused before anything runs", async () => {
     const { home } = await start();
     await home.probeRecord([

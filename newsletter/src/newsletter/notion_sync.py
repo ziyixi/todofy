@@ -422,7 +422,7 @@ class NotionSync:
     # A hard limit on one operations call from its arrival, the wait for the
     # consumer's step included: a read still running then is stopped, counted
     # unavailable, and the counts so far are answered. The deployment daemon
-    # waits 180 s for the answer (platform deployment/ops_commands.py); keep
+    # waits 180 s for the answer (platform/app.toml newsletter_ops); keep
     # this below that, so its receipt carries these counts.
     OPS_DEADLINE_SECONDS = OPS_BUDGET_SECONDS + 30.0
     # The forced retry still leaves a younger write unknown: a timed-out write

@@ -2113,13 +2113,16 @@ class VerifiedAncestorTests(unittest.TestCase):
                 found, _ = self.find(**arguments)
                 self.assertEqual(found, expected)
 
-    def test_only_the_nearest_four_ancestors_are_read(self):
-        fifth = "c" + "5" * 39
-        found, listed = self.find(
-            green={fifth}, documents={"artifact-c5": plan(tree=fifth, check_roots=[], release_catalog=[], recipes=[])}
-        )
-        self.assertEqual(found, ("", "NO_GREEN_ANCESTOR"))
-        self.assertEqual(listed.call_count, releases.INCREMENTAL_COMMITS)
+    def test_only_the_nearest_ancestors_are_read(self):
+        limit = releases.INCREMENTAL_COMMITS
+        commits = [f"{index:040x}" for index in range(1, limit + 2)]
+        for index, expected in ((limit - 1, (commits[limit - 1], "run=c0")), (limit, ("", "NO_GREEN_ANCESTOR"))):
+            tree = "c" + commits[index][1:]
+            document = plan(tree=tree, check_roots=[], release_catalog=[], recipes=[])
+            found, listed = self.find(green={tree}, documents={"artifact-c0": document}, commits=commits)
+            with self.subTest(ancestor=index + 1):
+                self.assertEqual(found, expected)
+                self.assertEqual(listed.call_count, limit)
 
 
 class PrivateAncestorTests(unittest.TestCase):
