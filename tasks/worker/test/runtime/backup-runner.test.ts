@@ -40,6 +40,7 @@ import {
   type BackupStore,
 } from '../../src/backup-runner.ts';
 import type { Env } from '../../src/env.ts';
+import { saveBucket, wranglerThroughFiles } from '../../../../tools/worker-test/wrangler-files.mts';
 import { measuredReads, startHarness, type Harness } from './harness.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -562,10 +563,17 @@ test("the jobs object runs the first backup from Home's status, Ops reports it, 
   // with the migrations applied, and verify the row counts.
   const work = await mkdtemp(join(tmpdir(), 'tasks-restore-'));
   try {
+    // The backup's parts come through files beside the real wrangler (tools/worker-test/wrangler-files.mts).
+    await saveBucket(bucket, join(work, 'files'), 'tasks-backups');
+    const executables: Record<string, string> = {
+      download: wranglerThroughFiles(join(work, 'files'), WRANGLER),
+      verify: WRANGLER,
+    };
     const tool = (command: string, ...args: string[]) => {
-      const executable =
-        process.env.BAZEL_WRANGLER && ['download', 'verify'].includes(command) ? ['--wrangler', WRANGLER] : [];
-      return spawnSync('node', [TOOL, command, ...args, ...executable], { encoding: 'utf8' });
+      const executable = executables[command];
+      return spawnSync('node', [TOOL, command, ...args, ...(executable ? ['--wrangler', executable] : [])], {
+        encoding: 'utf8',
+      });
     };
     const wrangler = (...args: string[]) =>
       execFileSync(WRANGLER, args, {

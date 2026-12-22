@@ -21,10 +21,8 @@ import {
   type SyncBackupStore,
 } from '../src/backup-runner.ts';
 import {
-  checkPart,
   CONTINUE_MS,
   manifestParts,
-  MAX_PARTS,
   PARTS_PER_STEP,
   runVerify,
   verifyHost,
@@ -42,11 +40,10 @@ const NOW = Date.parse('2026-11-28T12:00:00Z');
 const HOUR = 3_600_000;
 const PREFIX = 'backups/2026-11-28T100000Z/';
 
-/** An R2 bucket in memory: get and put, a chosen number of failing gets, every key read and every body read whole. */
+/** An R2 bucket in memory: get and put, a chosen number of failing gets and every key read. */
 class Bucket {
   readonly objects = new Map<string, Uint8Array>();
   readonly reads: string[] = [];
-  readonly buffered: string[] = [];
   failures = 0;
   get(key: string) {
     this.reads.push(key);
@@ -60,10 +57,7 @@ class Bucket {
     return Promise.resolve({
       size: copy.byteLength,
       body: new Blob([copy]).stream(),
-      arrayBuffer: () => {
-        this.buffered.push(key);
-        return Promise.resolve(copy.buffer);
-      },
+      arrayBuffer: () => Promise.resolve(copy.buffer),
       text: () => Promise.resolve(new TextDecoder().decode(copy)),
     });
   }
@@ -190,36 +184,17 @@ async function finish(env: Env, kv: Kv, now: number): Promise<number> {
 }
 
 describe('the manifest', () => {
-  it('lists every part in order, and names what is wrong with a manifest it cannot check', () => {
-    const bucket = new Bucket();
-    const manifest = backup(bucket);
+  // What makes a table or a part wrong is packages/backup-kit's verify.test.ts.
+  it('lists every part in order, and takes no manifest of another format or prefix, or without its Tasks section', () => {
+    const manifest = backup(new Bucket());
     const parts = manifestParts(JSON.stringify(manifest), PREFIX);
     expect(Array.isArray(parts) && parts.map((item) => item.key)).toEqual(
       manifest.tasks.tables.flatMap((table) => table.parts.map((item) => item.key)),
     );
-    const broken = (change: (copy: typeof manifest) => void) => {
-      const copy = structuredClone(manifest);
-      change(copy);
-      return manifestParts(JSON.stringify(copy), PREFIX);
-    };
     expect(manifestParts('{', PREFIX)).toBe('manifest_invalid');
-    expect(manifestParts('null', PREFIX)).toBe('manifest_invalid');
-    expect(broken((copy) => (copy.format = 'tasks-d1-backup-v0'))).toBe('manifest_invalid');
-    const elsewhere = 'backups/2026-01-01T000000Z/t0/00001.ndjson.gz';
-    expect(broken((copy) => (at(at(copy.tasks.tables, 0).parts, 0).key = elsewhere))).toBe('manifest_invalid');
-    expect(broken((copy) => (at(copy.tasks.tables, 1).rows += 1))).toBe('manifest_invalid');
-    expect(broken((copy) => (at(copy.tasks.tables, 1).bytes -= 1))).toBe('manifest_invalid');
-    expect(broken((copy) => (at(at(copy.tasks.tables, 0).parts, 1).sha256 = 'ABC'))).toBe('manifest_invalid');
-    expect(broken((copy) => (at(at(copy.tasks.tables, 0).parts, 1).rows = -1))).toBe('manifest_invalid');
-    // More parts than a verification reads.
-    const many = Array.from({ length: MAX_PARTS + 1 }, (_, index) => ({
-      key: `${PREFIX}t/${String(index)}`,
-      rows: 1,
-      bytes: 1,
-      sha256: '0'.repeat(64),
-    }));
-    const tables = [{ rows: many.length, bytes: many.length, parts: many }];
-    expect(manifestParts(JSON.stringify({ format: BACKUP_FORMAT, tasks: { tables } }), PREFIX)).toBe('too_many_parts');
+    for (const change of [{ format: 'tasks-d1-backup-v0' }, { tasks: null }])
+      expect(manifestParts(JSON.stringify({ ...manifest, ...change }), PREFIX)).toBe('manifest_invalid');
+    expect(manifestParts(JSON.stringify(manifest), 'backups/2026-01-01T000000Z/')).toBe('manifest_invalid');
   });
 });
 
@@ -298,19 +273,6 @@ describe('a verification', () => {
         },
       ],
     });
-  });
-
-  it("never reads a stored part whose size is not the manifest's into memory", async () => {
-    const bucket = new Bucket();
-    const entry = at(at(backup(bucket, 1, 1).tasks.tables, 0).parts, 0);
-    bucket.put(entry.key, new Uint8Array(entry.bytes + 4096));
-    expect(await checkPart(bucket as unknown as R2Bucket, entry)).toBe('sha256_mismatch');
-    expect(bucket.buffered).toEqual([]);
-    // A part of the manifest's size is read and hashed.
-    expect(await checkPart(bucket as unknown as R2Bucket, { ...entry, bytes: entry.bytes + 4096 })).toBe(
-      'sha256_mismatch',
-    );
-    expect(bucket.buffered).toEqual([entry.key]);
   });
 
   it('fails without its manifest, retries a failed read and ends storage_error after three in a row', async () => {
