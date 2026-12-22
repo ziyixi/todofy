@@ -3,8 +3,11 @@
   "convergence": {
     "books": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
+      "failed_at": "2026-12-22T13:27:00Z",
+      "failures": 1,
       "observed": null,
-      "state": "unknown"
+      "retry_at": "2026-12-22T14:17:00Z",
+      "state": "failed"
     },
     "books-convert": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
@@ -23,28 +26,31 @@
     },
     "fleet": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "observed": "5da6e2715d14be1992547abfbd7db166ec9ae135",
-      "state": "due"
+      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
+      "state": "converged"
     },
     "kv-store": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "observed": "f08614a658701aaa9afb78f56d77a2f99783f233",
-      "state": "due"
+      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
+      "state": "converged"
     },
     "links": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "observed": "5da6e2715d14be1992547abfbd7db166ec9ae135",
-      "state": "due"
+      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
+      "state": "converged"
     },
     "mail-hero": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
+      "failed_at": "2026-12-22T13:27:00Z",
+      "failures": 1,
       "observed": "5da6e2715d14be1992547abfbd7db166ec9ae135",
-      "state": "due"
+      "retry_at": "2026-12-22T14:17:00Z",
+      "state": "failed"
     },
     "mailsort": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "observed": "5da6e2715d14be1992547abfbd7db166ec9ae135",
-      "state": "due"
+      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
+      "state": "converged"
     },
     "model-router": {
       "desired": "deb64fc6448dae196c50cf94e99acc1b2d56a02a",
@@ -53,8 +59,8 @@
     },
     "money": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "observed": "5da6e2715d14be1992547abfbd7db166ec9ae135",
-      "state": "due"
+      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
+      "state": "converged"
     },
     "newsletter": {
       "desired": "f08614a658701aaa9afb78f56d77a2f99783f233",
@@ -68,13 +74,13 @@
     },
     "personal-mcp": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "observed": "5da6e2715d14be1992547abfbd7db166ec9ae135",
-      "state": "due"
+      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
+      "state": "converged"
     },
     "platform": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "observed": "42146c912f73539b3708b064ab940fa9b0918913",
-      "state": "due"
+      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
+      "state": "converged"
     },
     "private": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
@@ -83,8 +89,8 @@
     },
     "recall": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "observed": "5da6e2715d14be1992547abfbd7db166ec9ae135",
-      "state": "due"
+      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
+      "state": "converged"
     },
     "recall-extension": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
@@ -93,13 +99,13 @@
     },
     "storage": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "observed": "5da6e2715d14be1992547abfbd7db166ec9ae135",
-      "state": "due"
+      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
+      "state": "converged"
     },
     "tasks": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "observed": "5da6e2715d14be1992547abfbd7db166ec9ae135",
-      "state": "due"
+      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
+      "state": "converged"
     },
     "todofy": {
       "desired": "deb64fc6448dae196c50cf94e99acc1b2d56a02a",
@@ -108,18 +114,18 @@
     },
     "traces": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "observed": "5da6e2715d14be1992547abfbd7db166ec9ae135",
-      "state": "due"
+      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
+      "state": "converged"
     },
     "ui": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "observed": "5da6e2715d14be1992547abfbd7db166ec9ae135",
-      "state": "due"
+      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
+      "state": "converged"
     },
     "watch": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "observed": "5da6e2715d14be1992547abfbd7db166ec9ae135",
-      "state": "due"
+      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
+      "state": "converged"
     },
     "website": {
       "desired": "5da6e2715d14be1992547abfbd7db166ec9ae135",
@@ -128,12 +134,25 @@
     },
     "website-relay": {
       "desired": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
-      "observed": "5da6e2715d14be1992547abfbd7db166ec9ae135",
-      "state": "due"
+      "observed": "bb2995dccaad52ca8645a2a8ece7d686e1e64344",
+      "state": "converged"
     }
   },
   "dispatch": 50744431773,
-  "failures": {},
+  "failures": {
+    "books": {
+      "at": "2026-12-22T13:27:00Z",
+      "count": 1,
+      "run": 51069251350,
+      "source": "bb2995dccaad52ca8645a2a8ece7d686e1e64344"
+    },
+    "mail-hero": {
+      "at": "2026-12-22T13:27:00Z",
+      "count": 1,
+      "run": 51069251350,
+      "source": "bb2995dccaad52ca8645a2a8ece7d686e1e64344"
+    }
+  },
   "format": "deploy-desired-v1",
   "green": {
     "id": 51067425301,
@@ -168,7 +187,7 @@
       "why": "The issue of December 22 is written while it runs; its next release follows once that issue is checked"
     }
   ],
-  "run": 51069251350,
+  "run": 51070722385,
   "units": {
     "books": {
       "kind": "worker",
