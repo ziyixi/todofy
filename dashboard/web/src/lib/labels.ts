@@ -602,6 +602,9 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   copy_conflict: counter('同名对象内容不同'),
   part_mismatch: counter('分片与清单不符'),
   too_many_objects: counter('对象过多'),
+  storage_not_connected: counter('Storage 未连接 Dropbox'),
+  storage_restoring: counter('Storage 正在恢复'),
+  list_failed: counter('读不到已有的副本'),
   has_copy: counter('有副本（1 是）'),
   // restore_drill_failed's metric: the code the newest restore drill ended with (@ziyixi/backup-kit drill.ts; part_missing
   // and storage_error above); restore_drill_stale's has_passed; both's age_hours
@@ -862,6 +865,10 @@ const COPY_FAILURES: Readonly<Record<string, string>> = {
   manifest_missing: '备份清单缺失',
   manifest_invalid: '备份清单无效',
   too_many_objects: '对象过多',
+  // What a new account's app waits for before it can fetch its old copy back.
+  storage_not_connected: 'Storage 还没有连接 Dropbox',
+  storage_restoring: 'Storage 正在恢复自己的备份',
+  list_failed: '读不到 Dropbox 里已有的副本',
 };
 
 export function copyFailureLabel(code: string): string {

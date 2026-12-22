@@ -41,8 +41,8 @@ app; "Infra apply" creates the bucket (`infra/storage.tf`).
   a row fail the job, which starts again an hour later (three times), then at the next 06:13.
 - **Retention in code.** After each new backup the newest 30 complete backups stay; older ones, and every incomplete
   prefix older than the new one, are deleted, with one listing and a few deletes. A store without rows (a new object
-  waiting for its restore, which holds only its own cursor-signing key and perhaps refused operation runs, which are no
-  data) writes no backup, so `latest.json` keeps naming real data. There is no R2 lifecycle rule.
+  waiting for its restore, which holds only its own cursor-signing key and perhaps rows that are no data,
+  [below](#restore)) writes no backup, so `latest.json` keeps naming real data. There is no R2 lifecycle rule.
 - **Ops.** Storage's Ops entrypoint reports `backup_stale` (critical: no complete backup for 3 days, counted from the
   first job while there is none) and `backup_failed` (warning: the last job failed), with `backup_age_seconds` and the
   last backup's time. `GET /api/v1/backupStatus` (GetBackupStatus of the shared `common.backup.v1.BackupService`, which
@@ -56,8 +56,10 @@ and keep downloads outside the repository.
 
 A restore runs inside the object (`worker/src/restore.ts`, on the apps' shared `sqlRestore` in
 [`@ziyixi/backup-kit`](../../packages/backup-kit/README.md)), from its own bucket, and only into an empty StorageState:
-no row in any table a backup holds, its own cursor-signing key aside. An operation run Ops refused before the restore
-(Dropbox is not connected yet) is no data either: the restore's start deletes it. The owner starts it with one call;
+no row in any table a backup holds, its own cursor-signing key aside. What others leave in the new object before the
+restore, while Dropbox is not connected yet, is no data either, and the restore's start deletes it: an operation run Ops
+refused, the counts and recent failures of a backup client's failed calls, and the empty tier-A namespace row an
+upload's start makes. The owner starts it with one call;
 the Alarm then loads the backup in steps a second apart, each up to 4 MiB of rows from at most 20 parts. Every part is
 read, checked against the manifest's SHA-256 and row count, inserted, read back by primary key and compared, and the
 cursor moves, in one transaction: a failed step repeats the part without duplicates. Three failed steps in a row fail
@@ -87,8 +89,9 @@ format, schema version, table, primary key or column this release does not have)
    - **New account** (after a disaster): the rebuild's release creates the Worker and its namespace; "Infra apply"
      creates the bucket. Copy the backup's objects into it, the parts first and `manifest.json` and `latest.json` last.
 
-   Do not connect Dropbox before step 2: the connection's App key is a row a backup holds, so a connected store is not
-   empty. A `STORE_NOT_EMPTY` answer means that happened first: choose another name and release again.
+   Do not connect Dropbox, create a key or change a namespace before step 2: the connection's App key is a row a backup
+   holds, so a connected store is not empty. A `STORE_NOT_EMPTY` answer means that happened first: choose another name
+   and release again. The apps' second copies and the VPS jobs may call meanwhile: they are refused, and leave no data.
 2. Right after that release, start the restore:
    ```sh
    cloudflared access login https://storage.ziyixi.science
@@ -108,8 +111,10 @@ format, schema version, table, primary key or column this release does not have)
 ### After a restore
 
 - **Dropbox.** The backup holds no connection: applications get `NOT_CONFIGURED` until the owner connects again in
-  step 4. Their keys work as before: the backup holds every key's hash. Reconnecting forgets the restored scan, as any
-  new connection does; the namespace totals and tiers stay until the next scan sets the totals again.
+  step 4. Their keys work as before: the backup holds every key's hash. On a new account the apps'
+  [pull-back](../../docs/backup-second-copies.md#pull-back-on-a-new-account) tries again every hour until then.
+  Reconnecting forgets the restored scan, as any new connection does; the namespace totals and tiers stay until the next
+  scan sets the totals again.
 - **Continuations.** A new object signs list continuations with a new key, so a continuation from before the restore
   is refused with `CURSOR_INVALID`: list again from the first page. Continuations expire after 24 hours anyway.
 - **Cleanup batches.** A manifest cleanup that was running when the backup was taken goes on from its next step once
