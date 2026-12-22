@@ -25,6 +25,7 @@ unittest_test(
     deps = [
         "//tools/cloud-release:api",
         "//tools/flux-release:prepare_release",
+        "//tools/flux-release:removals",
         "//tools/vps-release:release_identity",
         "@python_deps//pyyaml",
     ],
@@ -48,11 +49,23 @@ unittest_test(
     ],
 )
 
+unittest_test(
+    name = "test_removals",
+    srcs = ["test_removals.py"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_removals"],
+    deps = ["//tools/flux-release:removals"],
+)
+
 test_suite(
     name = "check",
     tests = [
         ":test_observe",
         ":test_prepare_release",
+        ":test_removals",
     ],
 )
 

@@ -31,6 +31,13 @@ py_library(
     ],
 )
 
+# Run by the same action, before the release goes out; standard library only.
+py_library(
+    name = "removals",
+    srcs = ["removals.py"],
+    imports = ["."],
+)
+
 py_library(
     name = "observe",
     srcs = ["observe.py"],
