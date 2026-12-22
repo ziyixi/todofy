@@ -331,9 +331,9 @@ The dashboard's parameters are also the owner-app preset (`src/owner-app.ts`): `
 policy from the app's own `ACCESS_*` and `DEV_AUTH_BYPASS` variables, `ownerAppOrigins(publicHost, url, bypassed)` the
 Origin list, and `createOwnerAppAuth(publicHost)` both checks with one verifier per isolate, plus `configured(env)`:
 whether the settings can verify an owner at all, for the app's Ops status, answered without a network call. The
-dashboard, the links app, the watch app, Tasks, Mailsort, Recall, Fleet, the Newsletter console and the component gallery
-use it. An adapter whose values differ (Mail Hero, Todofy, Personal MCP) keeps its own policy, Storage and Model Router
-still write the same values by hand, and every adapter keeps its own error mapping (Mailsort, Watch and Recall map
+dashboard, the links app, the watch app, Tasks, Mailsort, Recall, Fleet, Model Router, the Newsletter console and the
+component gallery use it. An adapter whose values differ (Mail Hero, Todofy, Personal MCP) keeps its own policy, Storage
+still writes the same values by hand, and every adapter keeps its own error mapping (Mailsort, Watch and Recall map
 failures through the shared owner-app front door, `packages/worker-kit`, into their own reason tables, and answer them
 with its Status response built from those tables).
 
