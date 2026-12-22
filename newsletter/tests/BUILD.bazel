@@ -4,659 +4,113 @@ load("//tools/bazel/python:tests.bzl", "pytest_test")
 
 package(default_visibility = ["//newsletter:__subpackages__"])
 
-_TEST_CONFIG = "//newsletter:pyproject.toml"
+py_library(
+    name = "support",
+    testonly = True,
+    srcs = ["__init__.py"] + glob(["support/**/*.py"]),
+    imports = [".."],
+    deps = [
+        "//newsletter/src/newsletter:library",
+        "//packages/py-access:testing",
+        "@python_deps//pytest",
+    ],
+)
 
-_TEST_IMPORTS = [
-    "..",
-    "../src",
-    ".",
-]
-
-_TEST_DATA = [
-    "conftest.py",
-    ":fixtures",
-    "//tools/bazel/python:noto_cjk_font",
-]
-
-_TEST_ENV = {
-    "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
-    "NEWSLETTER_CHART_FONT": "$(rootpath //tools/bazel/python:noto_cjk_font)",
+# Tests of files outside the engine, each group with those files. Every other test file here is `engine_test`'s.
+_READERS = {
+    # The rules content-config/ must meet: //newsletter:settings_check runs only this for a commit that changes those
+    # files.
+    "authored_config_test": {
+        "data": [
+            "//newsletter:content_configuration_sources",
+            "//packages/model-router-client/src:caller-models.json",
+        ],
+        "srcs": [
+            "test_config_values.py",
+            "test_content_config.py",
+            "test_edition_layout.py",
+            "test_news_first_policy.py",
+            "test_prompt_examples.py",
+            "test_researcher.py",
+            "test_researcher_nodes.py",
+            "test_story_editor.py",
+        ],
+    },
+    # How an image and a configuration are published.
+    "release_test": {
+        "data": [
+            "//.github/workflows:ci.yml",
+            "//.github/workflows:content-config.yml",
+            "//:uv.lock",
+            "//newsletter:.gitignore",
+        ],
+        "srcs": [
+            "test_content_config_workflow.py",
+            "test_image_release.py",
+        ],
+    },
 }
 
-py_library(
-    name = "package",
-    srcs = ["__init__.py"],
-    imports = [".."],
-)
-
-# The rules content-config/ must meet: //newsletter:settings_check runs only this for a commit that changes those
-# files.
-_AUTHORED_CONFIG_FILES = [
-    "test_config_values.py",
-    "test_content_config.py",
-    "test_edition_layout.py",
-    "test_news_first_policy.py",
-    "test_prompt_examples.py",
-    "test_researcher.py",
-    "test_researcher_nodes.py",
-    "test_story_editor.py",
-]
-
-pytest_test(
-    name = "authored_config_test",
-    srcs = _AUTHORED_CONFIG_FILES,
-    args = ["$(rootpath %s)" % name for name in _AUTHORED_CONFIG_FILES],
-    config = _TEST_CONFIG,
-    data = _TEST_DATA + [
-        "//newsletter:content_configuration_sources",
-        "//packages/model-router-client/src:caller-models.json",
-    ],
-    env = _TEST_ENV | {
-        "BAZEL_COPY_WORKSPACE": "1",
+_TESTS = _READERS | {
+    "engine_test": {
+        "data": [
+            "//contracts:newsletter-ui-v1/fixtures",
+            "//newsletter:app.toml",
+        ],
+        "shards": 8,
+        "srcs": glob(
+            ["test_*.py"],
+            exclude = [file for group in _READERS.values() for file in group["srcs"]],
+        ),
     },
-    imports = _TEST_IMPORTS,
-    plugins = ["pytest_asyncio.plugin"],
-    deps = [
-        ":package",
-        "//newsletter/src/newsletter/collection:instructions",
-        "//newsletter/src/newsletter/collection:repository",
-        "//newsletter/src/newsletter/workflow:components",
-        "//newsletter/src/newsletter/workflow:content",
-        "//newsletter/src/newsletter/workflow:definition",
-        "//newsletter/src/newsletter/workflow:engine",
-        "//newsletter/src/newsletter/workflow:feed_excerpts",
-        "//newsletter/src/newsletter/workflow:nodes",
-        "//newsletter/src/newsletter/workflow:pipeline",
-        "//newsletter/src/newsletter/workflow:prompt_examples",
-        "//newsletter/src/newsletter/workflow:publication",
-        "//newsletter/src/newsletter/workflow:repository",
-        "//newsletter/src/newsletter/workflow:researcher",
-        "//newsletter/src/newsletter/workflow:review",
-        "//newsletter/src/newsletter/workflow:schema",
-        "//newsletter/src/newsletter/workflow:sources",
-        "//newsletter/src/newsletter/workflow:state",
-        "//newsletter/src/newsletter/workflow:story_nodes",
-        "//newsletter/src/newsletter:adapters",
-        "//newsletter/src/newsletter:config_cli",
-        "//newsletter/src/newsletter:content_config",
-        "//newsletter/src/newsletter:contracts",
-        "//newsletter/src/newsletter:drain",
-        "//newsletter/src/newsletter:editor",
-        "//newsletter/src/newsletter:errors",
-        "//newsletter/src/newsletter:package",
-        "//newsletter/src/newsletter:settings",
-        "//newsletter/src/newsletter:todofy",
-        "//newsletter/src/newsletter:usage",
-        "//newsletter/tests/support:content",
-        "//newsletter/tests/support:editor",
-        "//newsletter/tests/support:news_first_policy",
-        "//newsletter/tests/support:publication",
-        "//newsletter/tests/support:rendering",
-        "//newsletter/tests/support:researcher",
-        "//newsletter/tests/support:story_editor",
-        "//newsletter/tests/support:story_pipeline",
-        "//newsletter/tests/support:usage",
-        "//newsletter/tests/support:workflow_content",
-        "@python_deps//httpx",
-        "@python_deps//pillow",
-        "@python_deps//pytest_asyncio",
-        "@python_deps//ziyixi_protos",
-    ],
-)
+}
 
-# Each edition stage, its saved state and exactly-once publication.
-_WORKFLOW_FILES = [
-    "test_legacy_retirement.py",
-    "test_prompt_evaluation.py",
-    "test_publication.py",
-    "test_sql_boundaries.py",
-    "test_story_pipeline.py",
-    "test_story_recipe.py",
-    "test_workflow_content.py",
-    "test_workflow_engine.py",
-    "test_workflow_state.py",
+[
+    pytest_test(
+        name = name,
+        srcs = group["srcs"],
+        args = ["$(rootpath %s)" % file for file in group["srcs"]],
+        config = "//newsletter:pyproject.toml",
+        data = group["data"] + glob(["fixtures/**"]) + [
+            "conftest.py",
+            "//tools/bazel/python:noto_cjk_font",
+        ],
+        env = {
+            "BAZEL_CHILD_PYTHON": "1",
+            "BAZEL_COPY_WORKSPACE": "1",
+            "NEWSLETTER_CHART_FONT": "$(rootpath //tools/bazel/python:noto_cjk_font)",
+            "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+        },
+        imports = [
+            "..",
+            "../src",
+            ".",
+        ],
+        plugins = ["pytest_asyncio.plugin"],
+        shard_count = group.get("shards"),
+        deps = [
+            ":support",
+            "//newsletter/scripts:library",
+            "@python_deps//pyjwt",
+            "@python_deps//pytest_asyncio",
+        ],
+    )
+    for name, group in _TESTS.items()
 ]
-
-pytest_test(
-    name = "workflow_test",
-    srcs = _WORKFLOW_FILES,
-    args = ["$(rootpath %s)" % name for name in _WORKFLOW_FILES],
-    config = _TEST_CONFIG,
-    data = _TEST_DATA,
-    env = _TEST_ENV | {
-        "BAZEL_COPY_WORKSPACE": "1",
-    },
-    imports = _TEST_IMPORTS,
-    plugins = ["pytest_asyncio.plugin"],
-    deps = [
-        ":package",
-        "//newsletter/scripts:evaluate_prompts_library",
-        "//newsletter/src/newsletter/collection:instructions",
-        "//newsletter/src/newsletter/collection:pipeline",
-        "//newsletter/src/newsletter/collection:repository",
-        "//newsletter/src/newsletter/workflow:components",
-        "//newsletter/src/newsletter/workflow:content",
-        "//newsletter/src/newsletter/workflow:definition",
-        "//newsletter/src/newsletter/workflow:engine",
-        "//newsletter/src/newsletter/workflow:nodes",
-        "//newsletter/src/newsletter/workflow:pipeline",
-        "//newsletter/src/newsletter/workflow:publication",
-        "//newsletter/src/newsletter/workflow:repository",
-        "//newsletter/src/newsletter/workflow:schema",
-        "//newsletter/src/newsletter/workflow:sources",
-        "//newsletter/src/newsletter/workflow:state",
-        "//newsletter/src/newsletter/workflow:story_nodes",
-        "//newsletter/src/newsletter/workflow:story_recipe",
-        "//newsletter/src/newsletter/workflow:story_replay_repository",
-        "//newsletter/src/newsletter/workflow:threads",
-        "//newsletter/src/newsletter:adapters",
-        "//newsletter/src/newsletter:contracts",
-        "//newsletter/src/newsletter:drain",
-        "//newsletter/src/newsletter:editor",
-        "//newsletter/src/newsletter:errors",
-        "//newsletter/src/newsletter:monitoring_status",
-        "//newsletter/src/newsletter:package",
-        "//newsletter/src/newsletter:settings",
-        "//newsletter/src/newsletter:todofy",
-        "//newsletter/src/newsletter:types",
-        "//newsletter/src/newsletter:usage",
-        "//newsletter/src/newsletter:worker",
-        "//newsletter/tests/support:content",
-        "//newsletter/tests/support:editor",
-        "//newsletter/tests/support:publication",
-        "//newsletter/tests/support:publication_delivery",
-        "//newsletter/tests/support:story_editor",
-        "//newsletter/tests/support:story_pipeline",
-        "//newsletter/tests/support:usage",
-        "//newsletter/tests/support:workflow_content",
-        "//newsletter/tests/support:workflow_state",
-        "@python_deps//httpx",
-        "@python_deps//pytest_asyncio",
-        "@python_deps//ziyixi_protos",
-    ],
-)
-
-# Charts, e-mail and the usage footer.
-_RENDERING_FILES = [
-    "test_charts.py",
-    "test_email_design.py",
-    "test_email_templates.py",
-    "test_figures.py",
-    "test_reminders.py",
-    "test_rendering.py",
-    "test_usage.py",
-    "test_usage_rendering.py",
-]
-
-pytest_test(
-    name = "rendering_test",
-    srcs = _RENDERING_FILES,
-    args = ["$(rootpath %s)" % name for name in _RENDERING_FILES],
-    config = _TEST_CONFIG,
-    data = _TEST_DATA,
-    env = _TEST_ENV,
-    imports = _TEST_IMPORTS,
-    plugins = ["pytest_asyncio.plugin"],
-    deps = [
-        ":package",
-        "//newsletter/src/newsletter/workflow:definition",
-        "//newsletter/src/newsletter/workflow:repository",
-        "//newsletter/src/newsletter:adapters",
-        "//newsletter/src/newsletter:charts",
-        "//newsletter/src/newsletter:contracts",
-        "//newsletter/src/newsletter:drain",
-        "//newsletter/src/newsletter:editor",
-        "//newsletter/src/newsletter:email_templates",
-        "//newsletter/src/newsletter:errors",
-        "//newsletter/src/newsletter:figures",
-        "//newsletter/src/newsletter:package",
-        "//newsletter/src/newsletter:reminders",
-        "//newsletter/src/newsletter:rendering",
-        "//newsletter/src/newsletter:todofy",
-        "//newsletter/src/newsletter:usage",
-        "//newsletter/src/newsletter:worker",
-        "//newsletter/tests/support:charts",
-        "//newsletter/tests/support:content",
-        "//newsletter/tests/support:editor",
-        "//newsletter/tests/support:publication_delivery",
-        "//newsletter/tests/support:rendering",
-        "//newsletter/tests/support:story_editor",
-        "//newsletter/tests/support:story_pipeline",
-        "//newsletter/tests/support:usage",
-        "//packages/model-router-client/python/src/model_router_client:package",
-        "@python_deps//jinja2",
-        "@python_deps//pillow",
-        "@python_deps//pytest_asyncio",
-        "@python_deps//pyyaml",
-    ],
-)
-
-# Settings, wire contracts, the clients of other services and the model editor.
-_MODEL_FILES = [
-    "test_adapters.py",
-    "test_config_sync.py",
-    "test_contracts.py",
-    "test_editor.py",
-    "test_editor_provenance.py",
-    "test_model_io.py",
-    "test_model_router.py",
-    "test_preflight.py",
-    "test_proto_dependency.py",
-    "test_schema_compat.py",
-    "test_schema_smoke.py",
-    "test_settings_numeric_errors.py",
-    "test_todofy.py",
-    "test_trigger.py",
-]
-
-pytest_test(
-    name = "model_test",
-    srcs = _MODEL_FILES,
-    args = ["$(rootpath %s)" % name for name in _MODEL_FILES],
-    config = _TEST_CONFIG,
-    data = _TEST_DATA,
-    env = _TEST_ENV,
-    imports = _TEST_IMPORTS,
-    plugins = ["pytest_asyncio.plugin"],
-    deps = [
-        ":package",
-        "//newsletter/src/newsletter/collection:instructions",
-        "//newsletter/src/newsletter/workflow:content",
-        "//newsletter/src/newsletter/workflow:schema",
-        "//newsletter/src/newsletter:adapters",
-        "//newsletter/src/newsletter:config_sync",
-        "//newsletter/src/newsletter:content_config",
-        "//newsletter/src/newsletter:contracts",
-        "//newsletter/src/newsletter:drain",
-        "//newsletter/src/newsletter:editor",
-        "//newsletter/src/newsletter:errors",
-        "//newsletter/src/newsletter:model_client",
-        "//newsletter/src/newsletter:model_io",
-        "//newsletter/src/newsletter:model_schema",
-        "//newsletter/src/newsletter:notion_api",
-        "//newsletter/src/newsletter:package",
-        "//newsletter/src/newsletter:personal",
-        "//newsletter/src/newsletter:preflight",
-        "//newsletter/src/newsletter:schema_smoke",
-        "//newsletter/src/newsletter:settings",
-        "//newsletter/src/newsletter:todofy",
-        "//newsletter/src/newsletter:trigger",
-        "//newsletter/src/newsletter:usage",
-        "//newsletter/tests/support:content",
-        "//newsletter/tests/support:editor",
-        "//newsletter/tests/support:story_editor",
-        "//newsletter/tests/support:story_pipeline",
-        "//newsletter/tests/support:usage",
-        "//packages/model-router-client/python/src/model_router_client:package",
-        "@python_deps//httpx",
-        "@python_deps//pytest_asyncio",
-        "@python_deps//ziyixi_protos",
-    ],
-)
-
-# What the engine reads from and writes to Notion.
-_NOTION_FILES = [
-    "test_notes_archive.py",
-    "test_notion_api.py",
-    "test_notion_content.py",
-    "test_notion_intake.py",
-    "test_notion_sync.py",
-    "test_op_catalog_declared.py",
-]
-
-pytest_test(
-    name = "notion_test",
-    srcs = _NOTION_FILES,
-    args = ["$(rootpath %s)" % name for name in _NOTION_FILES],
-    config = _TEST_CONFIG,
-    data = _TEST_DATA + [
-        "//newsletter:app.toml",
-    ],
-    env = _TEST_ENV | {
-        "BAZEL_COPY_WORKSPACE": "1",
-    },
-    imports = _TEST_IMPORTS,
-    plugins = ["pytest_asyncio.plugin"],
-    deps = [
-        ":package",
-        "//newsletter/src/newsletter/collection:instructions",
-        "//newsletter/src/newsletter/collection:repository",
-        "//newsletter/src/newsletter/workflow:definition",
-        "//newsletter/src/newsletter/workflow:engine",
-        "//newsletter/src/newsletter/workflow:pipeline",
-        "//newsletter/src/newsletter/workflow:repository",
-        "//newsletter/src/newsletter/workflow:researcher",
-        "//newsletter/src/newsletter/workflow:sources",
-        "//newsletter/src/newsletter/workflow:story_nodes",
-        "//newsletter/src/newsletter:adapters",
-        "//newsletter/src/newsletter:contracts",
-        "//newsletter/src/newsletter:diagnostics",
-        "//newsletter/src/newsletter:drain",
-        "//newsletter/src/newsletter:editor",
-        "//newsletter/src/newsletter:files",
-        "//newsletter/src/newsletter:lifecycle",
-        "//newsletter/src/newsletter:notes_archive",
-        "//newsletter/src/newsletter:notion_api",
-        "//newsletter/src/newsletter:notion_cli",
-        "//newsletter/src/newsletter:notion_content",
-        "//newsletter/src/newsletter:notion_intake",
-        "//newsletter/src/newsletter:notion_journal",
-        "//newsletter/src/newsletter:notion_sync",
-        "//newsletter/src/newsletter:ops_api",
-        "//newsletter/src/newsletter:package",
-        "//newsletter/src/newsletter:preflight",
-        "//newsletter/src/newsletter:settings",
-        "//newsletter/src/newsletter:worker",
-        "//newsletter/tests/support:content",
-        "//newsletter/tests/support:editor",
-        "//newsletter/tests/support:notion_content",
-        "//newsletter/tests/support:researcher",
-        "//newsletter/tests/support:story_editor",
-        "//newsletter/tests/support:story_pipeline",
-        "//newsletter/tests/support:workflow_content",
-        "@python_deps//fastapi",
-        "@python_deps//httpx",
-        "@python_deps//pytest_asyncio",
-        "@python_deps//ziyixi_protos",
-    ],
-)
-
-# The read-only console interface without the HTTP server.
-_CONSOLE_FILES = [
-    "test_console_access.py",
-    "test_console_contract.py",
-    "test_console_read.py",
-    "test_console_views.py",
-]
-
-pytest_test(
-    name = "console_test",
-    srcs = _CONSOLE_FILES,
-    args = ["$(rootpath %s)" % name for name in _CONSOLE_FILES],
-    config = _TEST_CONFIG,
-    data = _TEST_DATA,
-    env = _TEST_ENV | {
-        "BAZEL_CHILD_PYTHON": "1",
-    },
-    imports = _TEST_IMPORTS,
-    plugins = ["pytest_asyncio.plugin"],
-    deps = [
-        ":package",
-        "//newsletter/scripts:console_fixtures",
-        "//newsletter/src/newsletter:console_access",
-        "//newsletter/src/newsletter:console_api",
-        "//newsletter/src/newsletter:console_read",
-        "//newsletter/src/newsletter:console_views",
-        "//newsletter/src/newsletter:drain",
-        "//newsletter/src/newsletter:monitoring_status",
-        "//newsletter/src/newsletter:notion_journal",
-        "//newsletter/src/newsletter:package",
-        "//newsletter/src/newsletter:settings",
-        "//newsletter/tests/support:console_auth",
-        "//newsletter/tests/support:console_world",
-        "//newsletter/tests/support:editor",
-        "//newsletter/tests/support:story_editor",
-        "//newsletter/tests/support:story_pipeline",
-        "//packages/py-access:library",
-        "//proto/newsletter/ui/v1:python",
-        "//proto:python_runtime",
-        "@python_deps//fastapi",
-        "@python_deps//pyjwt",
-        "@python_deps//pytest_asyncio",
-    ],
-)
-
-# The HTTP service, its lifecycle and its operator commands.
-_SERVICE_FILES = [
-    "test_admin.py",
-    "test_console_listener.py",
-    "test_lifecycle.py",
-    "test_maintenance_safety.py",
-    "test_module_boundaries.py",
-    "test_monitoring_api.py",
-    "test_ops_api.py",
-    "test_service.py",
-]
-
-pytest_test(
-    name = "service_test",
-    srcs = _SERVICE_FILES,
-    args = ["$(rootpath %s)" % name for name in _SERVICE_FILES],
-    config = _TEST_CONFIG,
-    data = _TEST_DATA,
-    env = _TEST_ENV | {
-        "BAZEL_CHILD_PYTHON": "1",
-        "BAZEL_COPY_WORKSPACE": "1",
-    },
-    imports = _TEST_IMPORTS,
-    plugins = ["pytest_asyncio.plugin"],
-    deps = [
-        ":package",
-        "//newsletter/scripts:check_python_structure",
-        "//newsletter/src/newsletter/collection:repository",
-        "//newsletter/src/newsletter/workflow:definition",
-        "//newsletter/src/newsletter/workflow:engine",
-        "//newsletter/src/newsletter/workflow:repository",
-        "//newsletter/src/newsletter:adapters",
-        "//newsletter/src/newsletter:admin",
-        "//newsletter/src/newsletter:app",
-        "//newsletter/src/newsletter:charts",
-        "//newsletter/src/newsletter:cli",
-        "//newsletter/src/newsletter:config_sync",
-        "//newsletter/src/newsletter:console_access",
-        "//newsletter/src/newsletter:console_views",
-        "//newsletter/src/newsletter:content_config",
-        "//newsletter/src/newsletter:contracts",
-        "//newsletter/src/newsletter:delivery",
-        "//newsletter/src/newsletter:deployment_api",
-        "//newsletter/src/newsletter:drain",
-        "//newsletter/src/newsletter:editor",
-        "//newsletter/src/newsletter:errors",
-        "//newsletter/src/newsletter:lifecycle",
-        "//newsletter/src/newsletter:model_io",
-        "//newsletter/src/newsletter:model_schema",
-        "//newsletter/src/newsletter:monitoring_api",
-        "//newsletter/src/newsletter:monitoring_status",
-        "//newsletter/src/newsletter:notion_content",
-        "//newsletter/src/newsletter:notion_journal",
-        "//newsletter/src/newsletter:notion_sync",
-        "//newsletter/src/newsletter:ops_api",
-        "//newsletter/src/newsletter:ownership",
-        "//newsletter/src/newsletter:package",
-        "//newsletter/src/newsletter:preflight",
-        "//newsletter/src/newsletter:rendering",
-        "//newsletter/src/newsletter:settings",
-        "//newsletter/src/newsletter:worker",
-        "//newsletter/tests/support:console_auth",
-        "//newsletter/tests/support:content",
-        "//newsletter/tests/support:editor",
-        "//newsletter/tests/support:notion_content",
-        "//newsletter/tests/support:story_editor",
-        "//newsletter/tests/support:story_pipeline",
-        "//newsletter/tests/support:workflow_state",
-        "@python_deps//fastapi",
-        "@python_deps//httpx",
-        "@python_deps//pytest_asyncio",
-        "@python_deps//ziyixi_protos",
-    ],
-)
-
-# Whole editions from collection to e-mail with synthetic providers.
-_EDITION_FILES = [
-    "test_collection.py",
-    "test_configured_story_pipeline.py",
-    "test_reader_notes.py",
-    "test_story_replay.py",
-    "test_todofy_integration.py",
-    "test_verification_send.py",
-]
-
-pytest_test(
-    name = "edition_test",
-    srcs = _EDITION_FILES,
-    args = ["$(rootpath %s)" % name for name in _EDITION_FILES],
-    config = _TEST_CONFIG,
-    data = _TEST_DATA,
-    env = _TEST_ENV | {
-        "BAZEL_COPY_WORKSPACE": "1",
-    },
-    imports = _TEST_IMPORTS,
-    plugins = ["pytest_asyncio.plugin"],
-    deps = [
-        ":package",
-        "//newsletter/src/newsletter/collection:collector",
-        "//newsletter/src/newsletter/collection:instructions",
-        "//newsletter/src/newsletter/collection:pipeline",
-        "//newsletter/src/newsletter/collection:repository",
-        "//newsletter/src/newsletter/workflow:content",
-        "//newsletter/src/newsletter/workflow:engine",
-        "//newsletter/src/newsletter/workflow:feed_excerpts",
-        "//newsletter/src/newsletter/workflow:nodes",
-        "//newsletter/src/newsletter/workflow:pipeline",
-        "//newsletter/src/newsletter/workflow:researcher",
-        "//newsletter/src/newsletter/workflow:state",
-        "//newsletter/src/newsletter/workflow:story_replay",
-        "//newsletter/src/newsletter:adapters",
-        "//newsletter/src/newsletter:admin",
-        "//newsletter/src/newsletter:app",
-        "//newsletter/src/newsletter:content_config",
-        "//newsletter/src/newsletter:contracts",
-        "//newsletter/src/newsletter:delivery",
-        "//newsletter/src/newsletter:drain",
-        "//newsletter/src/newsletter:editor",
-        "//newsletter/src/newsletter:errors",
-        "//newsletter/src/newsletter:package",
-        "//newsletter/src/newsletter:preflight",
-        "//newsletter/src/newsletter:reader_notes",
-        "//newsletter/src/newsletter:rendering",
-        "//newsletter/src/newsletter:settings",
-        "//newsletter/src/newsletter:todofy",
-        "//newsletter/src/newsletter:worker",
-        "//newsletter/tests/support:content",
-        "//newsletter/tests/support:editor",
-        "//newsletter/tests/support:news_first_policy",
-        "//newsletter/tests/support:publication",
-        "//newsletter/tests/support:story_editor",
-        "//newsletter/tests/support:story_pipeline",
-        "//newsletter/tests/support:usage",
-        "//newsletter/tests/support:workflow_content",
-        "@python_deps//fastapi",
-        "@python_deps//httpx",
-        "@python_deps//pytest_asyncio",
-        "@python_deps//pyyaml",
-        "@python_deps//ziyixi_protos",
-    ],
-)
-
-# Repository tools that build, check and publish.
-_RELEASE_FILES = [
-    "test_content_config_workflow.py",
-    "test_image_release.py",
-    "test_python_structure.py",
-]
-
-pytest_test(
-    name = "release_test",
-    srcs = _RELEASE_FILES,
-    args = ["$(rootpath %s)" % name for name in _RELEASE_FILES],
-    config = _TEST_CONFIG,
-    data = _TEST_DATA + [
-        "//.github/workflows:ci.yml",
-        "//.github/workflows:content-config.yml",
-        "//:uv.lock",
-        "//newsletter:.gitignore",
-        "//newsletter:BUILD.bazel",
-        "//newsletter:container-healthcheck.json",
-    ],
-    env = _TEST_ENV,
-    imports = _TEST_IMPORTS,
-    plugins = ["pytest_asyncio.plugin"],
-    deps = [
-        ":package",
-        "//newsletter/scripts:check_python_structure",
-        "//newsletter/scripts:publish_content_config",
-        "//newsletter/scripts:smoke_codex_startup",
-        "//newsletter/scripts:smoke_image",
-        "//newsletter/scripts:smoke_image_probe",
-        "//newsletter/src/newsletter:config_cli",
-        "//newsletter/tests/support:editor",
-        "//newsletter/tests/support:story_editor",
-        "//newsletter/tests/support:story_pipeline",
-        "@python_deps//pytest_asyncio",
-        "@python_deps//pyyaml",
-    ],
-)
-
-pytest_test(
-    name = "test_deployment_drain",
-    srcs = ["test_deployment_drain.py"],
-    config = _TEST_CONFIG,
-    data = _TEST_DATA,
-    env = {
-        "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
-        "NEWSLETTER_CHART_FONT": "$(rootpath //tools/bazel/python:noto_cjk_font)",
-        "BAZEL_COPY_WORKSPACE": "1",  # The instructions must be real files, not links.
-    },
-    imports = _TEST_IMPORTS,
-    plugins = ["pytest_asyncio.plugin"],
-    deps = [
-        ":package",
-        "//newsletter/src/newsletter:adapters",
-        "//newsletter/src/newsletter:app",
-        "//newsletter/src/newsletter:delivery",
-        "//newsletter/src/newsletter:deployment_client",
-        "//newsletter/src/newsletter:drain",
-        "//newsletter/src/newsletter:editor",
-        "//newsletter/src/newsletter:notion_journal",
-        "//newsletter/src/newsletter:notion_sync",
-        "//newsletter/src/newsletter:ownership",
-        "//newsletter/src/newsletter:package",
-        "//newsletter/src/newsletter:settings",
-        "//newsletter/src/newsletter:worker",
-        "//newsletter/tests/support:editor",
-        "//newsletter/tests/support:story_editor",
-        "//newsletter/tests/support:story_pipeline",
-        "@python_deps//fastapi",
-        "@python_deps//pytest_asyncio",
-    ],
-)
 
 test_suite(
     name = "tests",
-    tests = [
-        ":authored_config_test",
-        ":console_test",
-        ":edition_test",
-        ":model_test",
-        ":notion_test",
-        ":release_test",
-        ":rendering_test",
-        ":service_test",
-        ":test_deployment_drain",
-        ":workflow_test",
-    ],
-)
-
-filegroup(
-    name = "fixtures",
-    srcs = glob(
-        ["fixtures/**"],
-        allow_empty = True,
-    ),
+    tests = [":" + name for name in _TESTS],
 )
 
 filegroup(
     name = "python_sources",
-    srcs = glob(
-        ["**/*.py"],
-        allow_empty = True,
-    ) + ["//newsletter/tests/support:python_sources"],
+    srcs = glob(["**/*.py"]),
     visibility = ["//newsletter:__pkg__"],
 )
 
 source_audit_files(
     patterns = ["**"],
-    deps = ["//newsletter/tests/support:source_audit_files"],
 )
 
 exports_files(

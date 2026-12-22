@@ -84,7 +84,7 @@ def check_console_policy(audience: str | None) -> None:
     """The baked Access policy is the recorded console AUD, or absent."""
     verifier = console_access.load_policy()
     if audience is None:
-        assert not console_access.POLICY_FILE.exists() and verifier is None
+        assert verifier is None
     else:
         assert verifier is not None and verifier.audience == audience
 

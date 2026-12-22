@@ -6,15 +6,16 @@ import pathlib
 import re
 import uuid
 
+# What the image build wrote (tools/bazel/images/image_identity.py).
+BUILD_INFO = pathlib.Path("/opt/newsletter/build-info.json")
+
 
 def build_sha() -> str | None:
     """A missing development build has no production provenance."""
     try:
-        with pathlib.Path("/opt/newsletter/build-info.json").open(
-            "rb"
-        ) as stream:
-            body = stream.read(257)
-        if len(body) > 256:
+        with BUILD_INFO.open("rb") as stream:
+            body = stream.read(1025)
+        if len(body) > 1024:
             return None
         value = json.loads(body)
     except (OSError, ValueError):

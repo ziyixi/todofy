@@ -34,6 +34,7 @@ test_suite(
         "//tools/backup-contract:check",
         "//tools/bazel/browser:install_dependencies_test",
         "//tools/bazel/go:check",
+        "//tools/bazel/images:test_image_identity",
         "//tools/bazel/lean:test_lean_tools",
         "//tools/branch-cleanup:check",
         "//tools/cloud-bootstrap:check",

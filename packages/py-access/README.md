@@ -26,7 +26,7 @@ in.
 ## Users
 
 - Codex gateway: `service`, from its baked `build-info.json`; the image puts `ziyixi_access` beside its sources.
-- Newsletter console listener: `identity`, from `/opt/newsletter/console-access.json`; the image installs the wheel.
+- Newsletter console listener: `identity`, from its `/opt/newsletter/build-info.json`; the image installs the wheel.
 
 Their tests sign with the synthetic issuer in `ziyixi_access_testing` (`testing/`, `//packages/py-access:testing`; typed, so mypy follows it).
 

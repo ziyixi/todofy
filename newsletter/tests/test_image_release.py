@@ -1,6 +1,5 @@
 """Image-publication boundaries using fake Docker and synthetic files."""
 
-import ast
 import importlib.util as util
 import io
 import json
@@ -14,7 +13,6 @@ import pytest
 
 ROOT = pathlib.Path(__file__).absolute().parents[1]
 IMAGE_ID = "sha256:" + "a" * 64
-HEALTHCHECK = json.loads((ROOT / "container-healthcheck.json").read_text())
 
 
 @pytest.fixture
@@ -42,10 +40,8 @@ def test_probe_reads_json_each_with_read_only_snapshot(probe, tmp_path):
 
 
 def test_probe_check_console_policy_and_check_http(
-    probe, tmp_path, monkeypatch
+    probe, monkeypatch, tmp_path
 ):
-    missing_policy = tmp_path / "missing-policy.json"
-    monkeypatch.setattr(probe.console_access, "POLICY_FILE", missing_policy)
     monkeypatch.setattr(probe.console_access, "load_policy", lambda: None)
     probe.check_console_policy(None)
 
@@ -244,7 +240,6 @@ def source_root(tmp_path):
         + "c" * 64
         + '"\n'
     )
-    (root / "container-healthcheck.json").write_text(json.dumps(HEALTHCHECK))
     (tmp_path / ".python-version").write_text("3.14.11\n")
     return root
 
@@ -259,7 +254,6 @@ def docker(smoke, monkeypatch):
             "os": "linux",
             "architecture": "amd64",
             "user": "newsletter",
-            "healthcheck": HEALTHCHECK,
         },
     )
 
@@ -326,7 +320,6 @@ def test_smoke_uses_fixed_inspected_id_without_mounts_network_or_credentials(
         ("user", ""),
         ("user", "root"),
         ("user", "0:0"),
-        ("healthcheck", None),
     ],
 )
 def test_wrong_image_metadata_is_rejected_before_container_start(
@@ -335,10 +328,7 @@ def test_wrong_image_metadata_is_rejected_before_container_start(
     docker.metadata[field] = value
     with pytest.raises(
         ValueError,
-        match=(
-            r"fixed image ID|architecture does not match|nonroot user"
-            r"|HTTP HEALTHCHECK"
-        ),
+        match=(r"fixed image ID|architecture does not match|nonroot user"),
     ):
         smoke.verify("fixture", "linux/amd64", root=source_root)
     assert len(docker.calls) == 1
@@ -426,26 +416,6 @@ def test_source_audit_rejects_unknown_package_files(smoke, source_root, name):
     (source_root / "src/newsletter" / name).write_text("Synthetic extra file\n")
     with pytest.raises(ValueError, match="Unexpected package file"):
         smoke.source_hashes(source_root)
-
-
-def test_healthcheck_probes_the_port_the_image_serves():
-    # The container test compares the image with the healthcheck file; neither
-    # says that the default command listens where that healthcheck looks.
-    tree = ast.parse((ROOT / "BUILD.bazel").read_text())
-    image = next(
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "oci_image"
-    )
-    command = next(
-        ast.literal_eval(keyword.value)
-        for keyword in image.keywords
-        if keyword.arg == "cmd"
-    )
-    port = command[command.index("--port") + 1]
-    assert f"http://127.0.0.1:{port}/healthz" in HEALTHCHECK["Test"][1]
 
 
 def test_git_ignore_protects_variants_but_keeps_blank_templates(tmp_path):

@@ -1,73 +1,15 @@
-load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
-load("@rules_pkg//pkg:mappings.bzl", "REMOVE_BASE_DIRECTORY", "pkg_attributes", "pkg_files", "pkg_mkdirs", "strip_prefix")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
-load("@rules_python//python:pip.bzl", "whl_filegroup")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
-load("//tools/bazel/images:images.bzl", "newsletter_healthcheck", "newsletter_image_identity", "python_runtime_tree")
-load("//tools/bazel/python:container_test.bzl", "container_image_test")
+load("//tools/service-kit:python_image.bzl", "python_service_image")
 
 package(default_visibility = ["//newsletter:__subpackages__"])
 
-filegroup(
-    name = "release",
-    srcs = [
-        ":newsletter",
-        "//.github/actions:build-image/action.yml",
-        "//.github/actions:publish-image/action.yml",
-        "//tools/container-release:release_inputs",
-        "//tools/flux-release:newsletter_deployment_inputs",
-    ],
-    tags = [
-        "artifact://newsletter:newsletter",
-        "release:image:newsletter",
-    ],
-    visibility = ["//:__pkg__"],
-)
-
-filegroup(
-    name = "build_test_data",
-    srcs = glob(
-        [
-            "content-config/**",
-            "BUILD.bazel",
-            "container-healthcheck.json",
-            ".gitignore",
-            "Makefile",
-            "MANIFEST.in",
-        ],
-        allow_empty = True,
-    ) + [
-        "//newsletter/checks:BUILD.bazel",
-        "//newsletter/scripts:BUILD.bazel",
-        "//newsletter/src/newsletter:BUILD.bazel",
-        "//newsletter/src/newsletter/collection:BUILD.bazel",
-        "//newsletter/src/newsletter/workflow:BUILD.bazel",
-        "//newsletter/tests:BUILD.bazel",
-        "//newsletter/tests/support:BUILD.bazel",
-    ],
-)
-
-py_package(
-    name = "image_dependencies",
-    packages = ["site-packages"],
-    tags = ["manual"],
-    deps = ["//newsletter/src/newsletter:library"],
-)
-
-pkg_files(
-    name = "image_dependency_files",
-    srcs = [":image_dependencies"],
-    prefix = "opt/newsletter/.venv/lib/python3.14/site-packages",
-    strip_prefix = strip_prefix.from_root("site-packages"),
-    tags = ["manual"],
-)
-
-pkg_tar(
-    name = "image_dependency_layer",
-    srcs = [":image_dependency_files"],
-    tags = ["manual"],
-)
+_CONSOLE_SCRIPTS = {
+    "newsletter": "newsletter.cli:main",
+    "newsletter-trigger": "newsletter.trigger:main",
+}
 
 py_package(
     name = "wheel_files",
@@ -79,10 +21,7 @@ py_package(
 py_wheel(
     name = "wheel",
     distribution = "personal-newsletter",
-    entry_points = {"console_scripts": [
-        "newsletter = newsletter.cli:main",
-        "newsletter-trigger = newsletter.trigger:main",
-    ]},
+    entry_points = {"console_scripts": [name + " = " + target for name, target in _CONSOLE_SCRIPTS.items()]},
     python_requires = ">=3.14",
     requires = [
         "fastapi",
@@ -106,196 +45,16 @@ py_wheel(
     deps = [":wheel_files"],
 )
 
-whl_filegroup(
-    name = "image_source",
-    tags = ["manual"],
-    whl = ":wheel",
-)
-
-pkg_files(
-    name = "image_source_files",
-    srcs = [":image_source"],
-    prefix = "opt/newsletter/.venv/lib/python3.14/site-packages",
-    renames = {":image_source": REMOVE_BASE_DIRECTORY},
-    tags = ["manual"],
-)
-
-whl_filegroup(
-    name = "image_client",
-    tags = ["manual"],
-    whl = "//packages/model-router-client/python:wheel",
-)
-
-pkg_files(
-    name = "image_client_files",
-    srcs = [":image_client"],
-    prefix = "opt/newsletter/.venv/lib/python3.14/site-packages",
-    renames = {":image_client": REMOVE_BASE_DIRECTORY},
-    tags = ["manual"],
-)
-
-whl_filegroup(
-    name = "image_proto",
-    tags = ["manual"],
-    whl = "//proto:python_wheel",
-)
-
-pkg_files(
-    name = "image_proto_files",
-    srcs = [":image_proto"],
-    prefix = "opt/newsletter/.venv/lib/python3.14/site-packages",
-    renames = {":image_proto": REMOVE_BASE_DIRECTORY},
-    tags = ["manual"],
-)
-
-pkg_files(
-    name = "image_public_config",
-    srcs = [
-        "//config:cloud.toml",
-        "//config:resources.toml",
-    ],
-    prefix = "opt/newsletter/public-build-config",
-    strip_prefix = strip_prefix.from_root("config"),
-    tags = ["manual"],
-)
-
-pkg_tar(
-    name = "image_source_layer",
-    srcs = [
-        ":image_public_config",
-        ":image_source_files",
-    ],
-    tags = ["manual"],
-)
-
-pkg_tar(
-    name = "image_proto_layer",
-    srcs = [":image_proto_files"],
-    tags = ["manual"],
-)
-
-# ziyixi_access (packages/py-access): the console listener's Access check.
-whl_filegroup(
-    name = "image_access",
-    tags = ["manual"],
-    whl = "//packages/py-access:wheel",
-)
-
-pkg_files(
-    name = "image_access_files",
-    srcs = [":image_access"],
-    prefix = "opt/newsletter/.venv/lib/python3.14/site-packages",
-    renames = {":image_access": REMOVE_BASE_DIRECTORY},
-    tags = ["manual"],
-)
-
-pkg_tar(
-    name = "image_client_layer",
-    srcs = [":image_client_files"],
-    tags = ["manual"],
-)
-
-# Its own layer: two unpacked wheels mapped onto the same site-packages directory in one pkg_tar keep only one of them.
-pkg_tar(
-    name = "image_access_layer",
-    srcs = [":image_access_files"],
-    tags = ["manual"],
-)
-
 pkg_tar(
     name = "image_font_layer",
     tags = ["manual"],
     deps = ["@newsletter_fonts//:data.tar.xz"],
 )
 
-python_runtime_tree(
-    name = "image_runtime",
-    base = "@python_base_linux_amd64",
-    service = "newsletter",
-    tags = ["manual"],
-)
-
-pkg_files(
-    name = "image_runtime_files",
-    srcs = [":image_runtime"],
-    renames = {":image_runtime": REMOVE_BASE_DIRECTORY},
-    tags = ["manual"],
-)
-
-pkg_files(
-    name = "image_entrypoints",
-    srcs = [
-        "//tools/bazel/images:newsletter-entrypoint",
-        "//tools/bazel/images:newsletter-trigger-entrypoint",
-    ],
-    attributes = pkg_attributes(mode = "0755"),
-    prefix = "opt/newsletter/.venv/bin",
-    renames = {
-        "//tools/bazel/images:newsletter-entrypoint": "newsletter",
-        "//tools/bazel/images:newsletter-trigger-entrypoint": "newsletter-trigger",
-    },
-    tags = ["manual"],
-)
-
-pkg_mkdirs(
-    name = "image_directories",
-    attributes = pkg_attributes(
-        gid = 10001,
-        mode = "0755",
-        uid = 10001,
-    ),
-    dirs = [
-        "home/newsletter",
-        "var/lib/newsletter",
-    ],
-    tags = ["manual"],
-)
-
-pkg_tar(
-    name = "image_runtime_layer",
-    srcs = [
-        ":image_directories",
-        ":image_entrypoints",
-        ":image_runtime_files",
-    ],
-    symlinks = {
-        "opt/newsletter/.venv/bin/python": "/usr/local/bin/python3.14",
-        "opt/newsletter/.venv/bin/python3": "python",
-        "opt/newsletter/.venv/bin/python3.14": "python",
-    },
-    tags = ["manual"],
-)
-
-newsletter_image_identity(
-    name = "image_identity",
-    profile = "//config:cloud.toml",
-    resources = "//config:resources.toml",
-    tags = ["manual"],
-)
-
-pkg_files(
-    name = "image_identity_files",
-    srcs = [":image_identity"],
-    renames = {":image_identity": REMOVE_BASE_DIRECTORY},
-    tags = ["manual"],
-)
-
-pkg_tar(
-    name = "image_identity_layer",
-    srcs = [":image_identity_files"],
-    tags = ["manual"],
-)
-
-filegroup(
-    name = "image_labels",
-    srcs = [":image_identity"],
-    output_group = "labels",
-    tags = ["manual"],
-)
-
-oci_image(
-    name = "image_raw",
-    base = "@python_base_linux_amd64",
+python_service_image(
+    name = "newsletter",
+    application = "newsletter-console",
+    caller = "identity",
     cmd = [
         "serve",
         "--host",
@@ -303,74 +62,35 @@ oci_image(
         "--port",
         "8080",
     ],
+    console_scripts = _CONSOLE_SCRIPTS,
+    directories = ["var/lib/newsletter"],
     entrypoint = ["newsletter"],
     env = {
-        "PYTHONUNBUFFERED": "1",
-        "PYTHONDONTWRITEBYTECODE": "1",
-        "PATH": "/opt/newsletter/.venv/bin:$PATH",
         "NEWSLETTER_DATA_DIR": "/var/lib/newsletter",
         "NEWSLETTER_CHART_FONT": "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
     },
-    exposed_ports = [
+    layers = [":image_font_layer"],
+    library = "//newsletter/src/newsletter:library",
+    ports = [
         "8080",
         "8081",
     ],
-    labels = ":image_labels",
-    tags = ["manual"],
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:x86_64",
+    probe_sources = [
+        ":content_configuration_sources",
+        ":wheel_files",
+        "//:.python-version",
+        "//config:resources.toml",
+        "//newsletter/scripts:publish_content_config.py",
+        "//newsletter/scripts:smoke_codex_startup.py",
+        "//newsletter/scripts:smoke_image.py",
+        "//newsletter/scripts:smoke_image_probe.py",
     ],
-    tars = [
-        ":image_runtime_layer",
-        ":image_font_layer",
-        ":image_dependency_layer",
-        ":image_proto_layer",
-        ":image_client_layer",
-        ":image_access_layer",
-        ":image_source_layer",
-        ":image_identity_layer",
-    ],
-    user = "newsletter",
-    workdir = "/opt/newsletter",
-)
-
-newsletter_healthcheck(
-    name = "image",
-    base = ":image_raw",
-    config = "container-healthcheck.json",
-    tags = ["manual"],
-    target_compatible_with = [
-        "@platforms//os:linux",
-        "@platforms//cpu:x86_64",
-    ],
-)
-
-filegroup(
-    name = "image.digest",
-    srcs = [":image"],
-    output_group = "digest",
-    tags = ["manual"],
-)
-
-oci_load(
-    name = "image_load",
-    image = ":image",
-    repo_tags = ["todofy-newsletter:bazel"],
-    tags = ["manual"],
-)
-
-filegroup(
-    name = "image_tar",
-    srcs = [":image_load"],
-    output_group = "tarball",
-    tags = ["manual"],
-)
-
-alias(
-    name = "newsletter",
-    actual = ":image_tar",
-    tags = ["manual"],
+    wheels = {
+        "access": "//packages/py-access:wheel",
+        "client": "//packages/model-router-client/python:wheel",
+        "own": ":wheel",
+        "proto": "//proto:python_wheel",
+    },
 )
 
 test_suite(
@@ -402,7 +122,6 @@ filegroup(
     srcs = [
         "MANIFEST.in",
         "app.toml",
-        "container-healthcheck.json",
         "pyproject.toml",
         "//config:cloud.toml",
         "//config:resources.toml",
@@ -453,27 +172,6 @@ pkg_tar(
     srcs = [":source_distribution_files"],
     extension = "tar.gz",
     package_dir = "personal_newsletter-0.1.0",
-)
-
-filegroup(
-    name = "container_probe_inputs",
-    srcs = [
-        "container-healthcheck.json",
-        ":content_configuration_sources",
-        ":wheel_files",
-        "//:.python-version",
-        "//config:resources.toml",
-        "//newsletter/scripts:publish_content_config.py",
-        "//newsletter/scripts:smoke_codex_startup.py",
-        "//newsletter/scripts:smoke_image.py",
-        "//newsletter/scripts:smoke_image_probe.py",
-    ],
-)
-
-container_image_test(
-    name = "container_test",
-    service = "newsletter",
-    sources = ":container_probe_inputs",
 )
 
 filegroup(
