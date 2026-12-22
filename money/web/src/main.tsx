@@ -3,12 +3,21 @@ import '@ziyixi/ui-shell/shell.css';
 import '@ziyixi/ui-kit/kit.css';
 import '@ziyixi/ui-charts/charts.css';
 import './style.css';
-import { openPage } from '@ziyixi/query-kit';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { KitProvider } from '@ziyixi/ui-kit';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 
-openPage(
-  <KitProvider>
-    <App />
-  </KitProvider>,
+const root = document.getElementById('root');
+if (root === null) throw new Error('index.html has no #root');
+const client = new QueryClient({ defaultOptions: { queries: { retry: 1 } } });
+createRoot(root).render(
+  <StrictMode>
+    <QueryClientProvider client={client}>
+      <KitProvider>
+        <App />
+      </KitProvider>
+    </QueryClientProvider>
+  </StrictMode>,
 );
