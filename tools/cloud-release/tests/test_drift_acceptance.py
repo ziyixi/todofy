@@ -28,6 +28,8 @@ TREE = "c" * 40
 # The private commit Home's receipt records (control.PRIVATE_SOURCE_APP).
 PRIVATE = "e" * 40
 VERSION = "a1234567-1234-4234-8234-123456789abc"
+# Names two Workers gave up in some change; control.RETIRED_BINDINGS holds real ones only until their release.
+RETIRED = {"home": {"OLD_BACKUPS"}, "watch": {"OLD_HOST"}}
 
 
 class ProviderFixture:
@@ -847,14 +849,15 @@ class DriftAcceptance(unittest.TestCase):
                 self.assertEqual(self.refused(fixture), [{"script": "watch", **change}])
                 self.assertEqual(fixture.values, before)
 
+    @patch.dict(control.RETIRED_BINDINGS, RETIRED)
     def test_a_retirement_does_not_allow_other_names_scripts_or_repairs(self):
         for app, script, repair, name, kind in (
             ("website-relay", "ziyixi-notion-publish", False, "NOTION_TOKEN", "secret_text"),
-            ("dashboard", "home", False, "HOME_BACKUPS_EXTRA", "r2_bucket"),
-            ("dashboard", "home", False, "home_backups", "r2_bucket"),
-            ("dashboard", "home", True, "HOME_BACKUPS", "r2_bucket"),
-            ("watch", "watch", False, "HOME_BACKUPS", "r2_bucket"),
-            ("todofy", "todofy", False, "NATIVE_BACKUP_AT_UTC", "plain_text"),
+            ("dashboard", "home", False, "OLD_BACKUPS_EXTRA", "r2_bucket"),
+            ("dashboard", "home", False, "old_backups", "r2_bucket"),
+            ("dashboard", "home", True, "OLD_BACKUPS", "r2_bucket"),
+            ("watch", "watch", False, "OLD_BACKUPS", "r2_bucket"),
+            ("todofy", "todofy", False, "OLD_HOST", "plain_text"),
             ("dashboard", "home", False, "RETIRED_API_KEY", "secret_text"),
         ):
             with self.subTest(script=script, repair=repair, name=name):
@@ -866,16 +869,6 @@ class DriftAcceptance(unittest.TestCase):
                 )
 
     def test_a_retired_binding_is_one_its_worker_no_longer_declares(self):
-        # Only these exact retirements may pass a normal release.
-        self.assertEqual(
-            control.RETIRED_BINDINGS,
-            {
-                "home": {"HOME_BACKUPS"},
-                "mail-hero": {"NATIVE_BACKUP_AT_UTC"},
-                "todofy": {"TODOFY_PUBLIC_HOST"},
-                "ziyixi-notion-publish": {"DAILY_SYNC_CRON"},
-            },
-        )
         declared = {}
         for app in control.WORKERS:
             _, _, _, desired = release_inputs(ROOT, app)
@@ -884,18 +877,12 @@ class DriftAcceptance(unittest.TestCase):
             with self.subTest(script=script):
                 self.assertFalse(names & declared[script])
 
+    @patch.dict(control.RETIRED_BINDINGS, RETIRED)
     def test_a_normal_release_moves_a_worker_to_the_new_name_of_a_binding(self):
         """The live version before the rename: each Worker has the old name and lacks the new one, if there is one."""
         for app, script, new, old in (
-            ("dashboard", "home", "BACKUPS", {"name": "HOME_BACKUPS", "type": "r2_bucket", "bucket_name": "old"}),
-            ("todofy", "todofy", "PUBLIC_HOST", {"name": "TODOFY_PUBLIC_HOST", "type": "plain_text", "text": "old"}),
-            ("mail-hero", "mail-hero", None, {"name": "NATIVE_BACKUP_AT_UTC", "type": "plain_text", "text": "old"}),
-            (
-                "website-relay",
-                "ziyixi-notion-publish",
-                None,
-                {"name": "DAILY_SYNC_CRON", "type": "plain_text", "text": "old"},
-            ),
+            ("dashboard", "home", "BACKUPS", {"name": "OLD_BACKUPS", "type": "r2_bucket", "bucket_name": "old"}),
+            ("watch", "watch", None, {"name": "OLD_HOST", "type": "plain_text", "text": "old"}),
         ):
             with self.subTest(script=script):
                 fixture = self.fixture(app)
