@@ -544,6 +544,11 @@ button.pc-step:hover {
   min-width: 0;
 }
 
+/* A link to the page behind the panel. */
+.pc-panel-head > a {
+  font-size: var(--pc-text-s);
+}
+
 .pc-panel-title {
   margin: 0;
   color: var(--pc-fg);

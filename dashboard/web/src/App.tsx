@@ -16,8 +16,8 @@ import { BackupsView } from './views/BackupsView';
 import { ReleasesView } from './views/ReleasesView';
 import { CloudflareView } from './views/CloudflareView';
 import { FlowsView } from './views/FlowsView';
-import { HomeView } from './views/HomeView';
 import { ItemsView } from './views/ItemsView';
+import { OverviewView } from './views/OverviewView';
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.requestId ? `${error.message}（请求 ${error.requestId}）` : error.message;
@@ -38,13 +38,13 @@ export function App() {
   const tab = route.view;
   const page = tab === 'apps' && route.app !== undefined ? route.app : null;
   // The list of apps reads the home view (every entry's level and number); one app's page the ops view (its status),
-  // and the home and Cloudflare views for its number and its usage.
+  // and the home and Cloudflare views for its number and its usage; 总览 all three, for its small cards.
   const shellView = tab === 'apps' && page === null ? 'home' : TAB_VIEW[tab];
   const home = useView('home', shellView === 'home' || page !== null);
   const flows = useView('flows', shellView === 'flows');
-  const cloudflare = useView('cloudflare', shellView === 'cloudflare' || page !== null);
-  const ops = useView('ops', shellView === 'ops');
-  const inbox = useOpsInbox(tab === 'home' || tab === 'items');
+  const cloudflare = useView('cloudflare', shellView === 'cloudflare' || page !== null || tab === 'home');
+  const ops = useView('ops', shellView === 'ops' || tab === 'home');
+  const inbox = useOpsInbox(tab === 'items');
   const views = { home, flows, cloudflare, ops };
   const active = views[shellView];
   // The strip never says 全部正常 over what the inbox has for the owner; an item that
@@ -113,6 +113,12 @@ export function App() {
   );
 }
 
+/**
+ * The tabs under the attention strip. 总览, 用量 and 发布 show trouble as the colour and shape of the part it is in: a
+ * list of it above their charts would say it twice.
+ */
+const STRIP: ReadonlySet<Route['view']> = new Set<Route['view']>(['items', 'apps', 'flows', 'backups']);
+
 /** The view queries of the tabs. */
 interface ViewQueries {
   home: ReturnType<typeof useView<'home'>>;
@@ -142,8 +148,8 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
   const shell: ShellFields | undefined = active.data;
   return (
     <>
-      {shell ? (
-        <AttentionStrip key={tab} reg={registry} shell={shell} now={now} owner={owner} full={tab === 'home'} />
+      {shell && STRIP.has(tab) ? (
+        <AttentionStrip key={tab} reg={registry} shell={shell} now={now} owner={owner} full={tab === 'items'} />
       ) : null}
       {active.isError && active.data ? (
         <Notice tone="warn" alert>
@@ -160,14 +166,19 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
         </div>
       ) : null}
       {tab === 'home' ? (
-        <HomeView registry={registry} home={home.data} failed={home.isError && !home.data} inbox={inbox} now={now} />
+        <OverviewView
+          reg={registry}
+          around={{ home: home.data, cloudflare: cloudflare.data, ops: ops.data }}
+          now={now}
+        />
       ) : tab === 'items' ? (
-        <ItemsView registry={registry} item={route.item} state={route.state} inbox={inbox.data} now={now} />
+        <ItemsView registry={registry} item={route.item} state={route.state} inbox={inbox} now={now} />
       ) : tab === 'apps' ? (
         <AppsView
           registry={registry}
           app={page}
           home={home.data}
+          homeFailed={home.isError}
           ops={ops.data}
           cloudflare={cloudflare.data}
           now={now}

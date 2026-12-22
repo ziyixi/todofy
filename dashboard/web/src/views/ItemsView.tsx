@@ -1,10 +1,19 @@
 import { DateField, Segmented, dayOf, shiftDay } from '@ziyixi/ui-kit';
 import { ChevronLeft, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
-import type { OpsInbox, OpsItem, OpsPlanOption } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type { OpsItem, OpsPlanOption } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { api, toApiError, type ItemState } from '../api/client';
-import { useOpsItem, useOpsItems } from '../api/queries';
-import { ItemCard, timelineAt } from '../components/OpsCards';
+import { useOpsItem, useOpsItems, type useOpsInbox } from '../api/queries';
+import {
+  ActivityTimeline,
+  ChangesLine,
+  ItemCard,
+  NeedsOwner,
+  OpsStatusLine,
+  PasskeyActivityLine,
+  SwitchesCard,
+  timelineAt,
+} from '../components/OpsCards';
 import { attempt, ConfirmAction } from '../components/OpsActions';
 import {
   Button,
@@ -43,9 +52,13 @@ import {
 import { nameOf, sourceHash, type Reg } from '../lib/registry';
 import { routeHash } from '../router';
 
+type InboxQuery = ReturnType<typeof useOpsInbox>;
+
 /**
- * 事项 `#/items` (docs/design.md "Home's pages"; DESIGN 4.3, 4.10): the inbox's items as cards, narrowed by state; one
- * item in full at `#/items/M-17` with the owner's decisions. Everything an agent wrote is plain text, marked once as the
+ * 事项 `#/items` (docs/design.md "Home's pages"; DESIGN 4.3, 4.10): how the agent stands, what waits for the owner when
+ * something does, and the inbox's items as cards, narrowed by state; beside them the two switches and what the agent did
+ * lately. One item in full at
+ * `#/items/M-17` with the owner's decisions. Everything an agent wrote is plain text, marked once as the
  * agent's; every refusal is its closed code as a sentence. The owner's passkeys are on Home's own page (应用 › 个人控制台).
  */
 export function ItemsView({
@@ -58,17 +71,66 @@ export function ItemsView({
   registry: Reg;
   item: string | undefined;
   state: string | undefined;
-  /** The inbox (the app shell reads it): its counts by state label the filters. */
-  inbox: OpsInbox | undefined;
+  /** The inbox's query (the app shell's, which also asks what waits for the owner). */
+  inbox: InboxQuery;
   now: Date;
 }) {
+  if (item !== undefined)
+    return (
+      <div className="view">
+        <ItemDetail reg={registry} id={item} now={now} />
+      </div>
+    );
+  const data = inbox.data;
+  const waits =
+    data !== undefined && data.needs_owner.length + data.incidents.length + data.needs_owner_omitted > 0;
   return (
     <div className="view">
-      {item === undefined ? (
-        <ItemList reg={registry} state={(state ?? null) as ItemState | null} counts={inbox?.states ?? {}} now={now} />
-      ) : (
-        <ItemDetail reg={registry} id={item} now={now} />
-      )}
+      <h1 className="visually-hidden">事项</h1>
+      <Standing reg={registry} inbox={inbox} now={now} />
+      <Columns>
+        <Column>
+          {waits ? <NeedsOwner reg={registry} inbox={data} now={now} /> : null}
+          <ItemList
+            reg={registry}
+            state={(state ?? null) as ItemState | null}
+            counts={data?.states ?? {}}
+            now={now}
+          />
+        </Column>
+        <Column>
+          {data === undefined ? null : (
+            <>
+              <SwitchesCard switches={data.switches} />
+              <ActivityTimeline reg={registry} activity={data.activity} now={now} />
+            </>
+          )}
+        </Column>
+      </Columns>
+    </div>
+  );
+}
+
+/** The lines above the list: the agent's health, the changes in effect and the passkeys' last use. */
+function Standing({ reg, inbox, now }: { reg: Reg; inbox: InboxQuery; now: Date }) {
+  const data = inbox.data;
+  if (data === undefined) {
+    return inbox.isError ? (
+      <div className="load-error">
+        <Notice tone="danger" alert>
+          无法读取事项：{toApiError(inbox.error).message}
+        </Notice>
+        <Button onClick={() => void inbox.refetch()}>重试</Button>
+      </div>
+    ) : (
+      <div className="skeleton-block" aria-hidden="true" />
+    );
+  }
+  return (
+    <div className="stack">
+      <OpsStatusLine inbox={data} now={now} />
+      <ChangesLine reg={reg} changes={data.changes} switches={data.switches} now={now} />
+      <PasskeyActivityLine reg={reg} activity={data.passkey_activity ?? []} now={now} />
     </div>
   );
 }
@@ -94,10 +156,8 @@ function ItemList({
   return (
     <>
       <div className="view-head">
-        <h1>事项</h1>
-        <p className="small muted">
-          每条告警是一条有状态、有证据、有处置记录的事项。Agent 处理能处理的；需要你的，带修复方案转到这里和首页。
-        </p>
+        <h2>全部事项</h2>
+        <p className="small muted">每条告警是一条有状态、有证据、有处置记录的事项，Agent 处理能处理的。</p>
       </div>
       <Filters
         label="按状态筛选"

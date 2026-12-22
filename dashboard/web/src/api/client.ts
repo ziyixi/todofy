@@ -74,8 +74,12 @@ import type {
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type { ErrorReason } from '@ziyixi/proto/dashboard/ui/v1/errors_pb';
 import { FlowsViewSchema } from '@ziyixi/proto/dashboard/ui/v1/flows_view_pb';
+import { ReleaseHistorySchema } from '@ziyixi/proto/dashboard/ui/v1/release_history_pb';
+import type { ReleaseHistory } from '@ziyixi/proto/dashboard/ui/v1/release_history_wire';
 import { ReleasesViewSchema } from '@ziyixi/proto/dashboard/ui/v1/releases_view_pb';
 import type { ReleasesView } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
+import { SystemOverviewSchema } from '@ziyixi/proto/dashboard/ui/v1/system_overview_pb';
+import type { SystemOverview } from '@ziyixi/proto/dashboard/ui/v1/system_overview_wire';
 import { HomeViewSchema } from '@ziyixi/proto/dashboard/ui/v1/home_view_pb';
 import { OpsViewSchema } from '@ziyixi/proto/dashboard/ui/v1/ops_view_pb';
 import { RegistrySchema } from '@ziyixi/proto/dashboard/ui/v1/registry_pb';
@@ -373,6 +377,10 @@ export const api = {
   /** What production runs next to what main asks for (docs/design.md §4.4): 发布 shows it. */
   releasesView: (): Promise<ReleasesView> =>
     wire(ReleasesViewSchema, () => client.getReleasesView({ name: 'releasesView' })),
+  releaseHistory: (): Promise<ReleaseHistory> =>
+    wire(ReleaseHistorySchema, () => client.getReleaseHistory({ name: 'releaseHistory' })),
+  systemOverview: (): Promise<SystemOverview> =>
+    wire(SystemOverviewSchema, () => client.getSystemOverview({ name: 'systemOverview' })),
 
   // The usage history (docs/design.md §20).
   usageHistory: (quota: QuotaResource, days: number): Promise<UsageHistory> =>

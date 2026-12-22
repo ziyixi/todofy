@@ -3,7 +3,7 @@
  * follows the pointer through both, a run opens its detail, and the axis zooms (the buttons, a pinch, ctrl + wheel) and
  * drags once zoomed.
  */
-import { bisectCenter, max } from 'd3-array';
+import { bisectCenter, max, min } from 'd3-array';
 import { scaleLinear, scaleTime, type ScaleLinear, type ScaleTime } from 'd3-scale';
 import { select } from 'd3-selection';
 import { area, line } from 'd3-shape';
@@ -28,6 +28,8 @@ export interface TimelineLines {
   readonly series: readonly TimelineSeries[];
   readonly height?: number;
   readonly max?: number;
+  /** Where the value axis starts: at 0 (default), or by the lowest value (a net value, a difference that goes below 0). */
+  readonly start?: 'zero' | 'lowest';
   readonly format?: (value: number) => string;
   /** Opens a moment. */
   readonly pick?: (index: number) => void;
@@ -110,12 +112,17 @@ function endValue(series: TimelineSeries, lines: TimelineLines): string {
 
 /** The value scale of the lines, and what they read in the tip. */
 function valueScale(lines: TimelineLines, plotBottom: number): ScaleLinear<number, number> {
-  const top = lines.max ?? max(lines.series, (each) => max(each.values, (value) => value ?? 0)) ?? 1;
-  const scale = scaleLinear([0, top || 1], [plotBottom, PLOT_TOP]);
+  const values = lines.series.flatMap((each) => each.values.filter((value) => value !== null));
+  const low = lines.start === 'lowest' ? (min(values) ?? 0) : 0;
+  const top = lines.max ?? max(values) ?? 1;
+  const scale = scaleLinear([low, top === low ? low + 1 : top], [plotBottom, PLOT_TOP]);
   return lines.max === undefined ? scale.nice(3) : scale;
 }
 
-function paintLines(body: SVGElement, lines: TimelineLines, x: Axis, y: (value: number) => number): void {
+function paintLines(body: SVGElement, lines: TimelineLines, x: Axis, y: ScaleLinear<number, number>): void {
+  const [low = 0, high = 0] = y.domain();
+  // The ground under a line reaches 0, or the edge of an axis that does not hold it.
+  const ground0 = y(Math.min(Math.max(0, low), high));
   const at = (index: number) => x(lines.at[index] ?? 0);
   lines.series.forEach((series, place) => {
     const colour = ink(series.colour ?? seriesColour(place));
@@ -124,7 +131,7 @@ function paintLines(body: SVGElement, lines: TimelineLines, x: Axis, y: (value: 
       const ground = area<number | null>()
         .defined(known)
         .x((_, index) => at(index))
-        .y0(y(0))
+        .y0(ground0)
         .y1((value) => y(value ?? 0));
       draw(body, 'path', { d: ground(series.values) ?? '', fill: colour, class: 'pc-chart-ground' });
     }
@@ -223,12 +230,19 @@ function tickText(options: TimelineOptions, x: Axis): (value: number) => string 
   return (to ?? 0).valueOf() - (from ?? 0).valueOf() > 3 * DAY ? monthDay : moment;
 }
 
+/** The moments the axis names: fewer when their labels would touch, since a time scale rounds the wanted number up. */
+function timeTicks(x: Axis, text: (value: number) => string, width: number): number[] {
+  for (let wanted = Math.min(12, Math.max(2, Math.floor(width / 72))); ; wanted -= 1) {
+    const ticks = x.ticks(wanted).map((tick) => tick.valueOf());
+    const widest = max(ticks, (tick) => textWidth(text(tick), 11)) ?? 0;
+    if (wanted <= 1 || ticks.length * (widest + 12) <= width) return ticks;
+  }
+}
+
 function timeLines(svg: SVGElement, options: TimelineOptions, x: Axis, place: Layout): void {
   const text = tickText(options, x);
-  const room = Math.max(2, Math.floor((place.right - place.left) / 72));
   let last = '';
-  for (const tick of x.ticks(Math.min(12, room))) {
-    const value = tick.valueOf();
+  for (const value of timeTicks(x, text, place.right - place.left)) {
     const label = text(value);
     if (label === last) continue;
     last = label;

@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { NOW } from '../test/fixtures';
+import { levels, STARTS_AT, systemOverview } from '../test/overview-fixtures';
+import { amount, dayCell, lastDays, linkWidth, monthEnd, providerName, stateRuns, stopText, stretches, within } from './overview';
+
+// The tests' zone is Asia/Shanghai: NOW is 01:00 on 9-30 there.
+const local = (text: string): number => new Date(text).getTime();
+
+describe('the owner’s days', () => {
+  it('are the browser’s calendar days, oldest first, and today ends now', () => {
+    const days = lastDays(NOW);
+    expect(days).toHaveLength(14);
+    expect(days[0]).toEqual({
+      from: local('2026-09-17T00:00:00'),
+      to: local('2026-09-18T00:00:00'),
+      label: '9/17',
+    });
+    expect(days.at(-1)).toEqual({ from: local('2026-09-30T00:00:00'), to: NOW.getTime(), label: '9/30' });
+    expect(lastDays(NOW, 1)).toHaveLength(1);
+  });
+
+  it('show an entry’s worst state and how long it lasted', () => {
+    const [entry] = systemOverview().entries;
+    const all = stretches(entry ?? { levels: '' }, STARTS_AT);
+    const days = lastDays(NOW);
+    const day = days.find((each) => each.label === '9/28') ?? days[0]!;
+    expect(dayCell(all, day)).toEqual({ state: 'danger', text: '中断约 1 小时，小问题约 半小时' });
+    expect(dayCell(all, days[0]!)).toEqual({ state: 'ok', text: '正常' });
+  });
+
+  it('call a day without a record unknown, never fine, and count what is held as fine', () => {
+    const days = lastDays(NOW);
+    expect(dayCell(stretches({ levels: '-'.repeat(700) }, STARTS_AT), days[3]!)).toEqual({
+      state: 'unknown',
+      text: '没有记录',
+    });
+    expect(dayCell(stretches({ levels: 'u'.repeat(700) }, STARTS_AT), days[3]!)).toEqual({
+      state: 'unknown',
+      text: '状态读不到',
+    });
+    expect(dayCell(stretches({ levels: 'h'.repeat(700) }, STARTS_AT), days[3]!).state).toBe('ok');
+  });
+});
+
+describe('an entry’s levels as stretches', () => {
+  it('join the half hours that stood the same, and keep a gap a gap', () => {
+    const all = stretches({ levels: 'oo-oww' }, STARTS_AT);
+    const at = (index: number) => Date.parse(STARTS_AT) + index * 1_800_000;
+    expect(all).toEqual([
+      { state: 'ok', from: at(0), to: at(2) },
+      { state: 'ok', from: at(3), to: at(4) },
+      { state: 'warn', from: at(4), to: at(6) },
+    ]);
+    expect(within(all, { from: at(1), to: at(5) })).toEqual([
+      { state: 'ok', from: at(1), to: at(2) },
+      { state: 'ok', from: at(3), to: at(4) },
+      { state: 'warn', from: at(4), to: at(5) },
+    ]);
+  });
+
+  it('are drawn with their state and times', () => {
+    const all = stretches({ levels: levels([['2026-09-28T01:00:00.000Z', 'cc']]) }, STARTS_AT);
+    expect(stateRuns(all)[1]).toMatchObject({
+      colour: 'danger',
+      tip: { title: '中断', note: '9/28 09:00 到 9/28 10:00' },
+    });
+  });
+});
+
+describe('a stop’s words', () => {
+  const [mailbox, inbox, report] = systemOverview().stops;
+
+  it('say how much went through it, when it last worked, or nothing known', () => {
+    expect(stopText(inbox!, 'day', NOW)).toBe('37 封');
+    expect(stopText(inbox!, 'week', NOW)).toBe('222 封');
+    expect(stopText(report!, 'day', NOW)).toBe('今天 00:10');
+    expect(stopText({ ...report!, last_at: '2026-09-28T02:00:00.000Z' }, 'day', NOW)).toBe('9月28日 10:00');
+    expect(stopText(mailbox!, 'day', NOW)).toBe('');
+    expect(amount(1_300_000_000, '字节')).toBe('1.3 GB');
+  });
+
+  it('make a line wider by the logarithm of what went along it', () => {
+    const wide = (value: number | null) => linkWidth({ last_day: value, last_week: null }, 'day');
+    expect(wide(null)).toBe(2);
+    expect(wide(0)).toBe(2);
+    expect(wide(9)).toBeCloseTo(4.6);
+    expect(wide(9_999)).toBeCloseTo(12.4);
+    expect(linkWidth({ last_day: 5, last_week: null }, 'week')).toBe(2);
+  });
+});
+
+describe('the month’s model cost', () => {
+  it('goes on at the pace so far, and says nothing in its first two days', () => {
+    expect(monthEnd(58, '2026-09-29T16:30:00.000Z')).toBeCloseTo((58 * 30) / (28 + 16.5 / 24), 5);
+    expect(monthEnd(3, '2026-10-02T12:00:00.000Z')).toBeNull();
+  });
+
+  it('names the providers it knows', () => {
+    expect(providerName('anthropic')).toBe('Claude');
+    expect(providerName('constructor')).toBe('constructor');
+  });
+});

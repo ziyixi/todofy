@@ -1,27 +1,44 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import type { ReleasesView as ReleasesData } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
 import { healthy } from '../test/fixtures';
 import { freezeClock, renderApp, serve, PATHS } from '../test/harness';
 import { MAIN, desiredView, releasesView, sha } from '../test/releases-fixtures';
-import { changes, compareText, pipeline } from '../lib/releases';
+import { compareText, pipeline } from '../lib/releases';
 
 describe('发布', () => {
-  it('shows what production runs next to main, the units that need a look first, read-only', async () => {
+  it('says how much runs what is asked for, then the newest commit on its way, read-only', async () => {
     freezeClock();
     const calls = serve(healthy());
     renderApp('#/releases');
     expect(await screen.findByRole('heading', { level: 1, name: '发布' })).toBeInTheDocument();
-    const summary = await screen
-      .findByRole('list', { name: '发布概况' })
-      .catch(() => screen.getByLabelText('发布概况'));
-    expect(within(summary).getByText('卡住').nextElementSibling).toHaveTextContent('1');
-    expect(within(summary).getByText('收敛中').nextElementSibling).toHaveTextContent('1');
-    expect(within(summary).getByText('一致').nextElementSibling).toHaveTextContent('3');
-    // Infrastructure drift and one drifted switch.
-    expect(within(summary).getByText('漂移').nextElementSibling).toHaveTextContent('2');
-    expect(summary).toHaveTextContent('基础设施和代码不一致；开关 1 项不一致');
+    await screen.findByRole('region', { name: '谁在什么时候上线' });
+    const facts = document.querySelector('.pc-facts');
+    expect(facts).toHaveTextContent('版本 3 / 5 最新，1 个正在发布，1 个没发成功');
+    expect(facts).toHaveTextContent('今天上线 2 次');
+    expect(facts).toHaveTextContent('从合并到上线 通常 26 分钟');
+    expect(facts).toHaveTextContent('云资源 和代码不一致');
+    expect(facts).toHaveTextContent('开关 1 项和代码不一致');
+    const steps = within(screen.getByRole('list', { name: '最新一次提交走到哪了' })).getAllByRole('listitem');
+    expect(steps.map((step) => step.textContent)).toEqual([
+      expect.stringContaining('合并main 8e438df') as string,
+      expect.stringContaining('检查全部通过') as string,
+      expect.stringContaining('发布2 / 3 已发布') as string,
+      expect.stringContaining('核对云资源和代码不一致') as string,
+      expect.stringContaining('记账记下实际在跑的') as string,
+    ]);
+    // What is behind converges by itself: the page only reads.
+    expect(calls.filter((call) => (call.init?.method ?? 'GET') !== 'GET')).toHaveLength(0);
+    expect(calls.filter((call) => call.path === PATHS.releases)).toHaveLength(1);
+  });
 
-    const table = screen.getByRole('table', { name: '每个应用线上在跑的版本' });
+  it('lists every unit with what it runs, and the switches in their own part', async () => {
+    freezeClock();
+    serve(healthy());
+    renderApp('#/releases');
+    const details = await screen.findByRole('region', { name: '明细' });
+    const table = within(details).getByRole('table', { name: '每个应用线上在跑的版本' });
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows[0]).toHaveTextContent('main 8e438df 的发布没有成功');
     expect(rows[0]).toHaveTextContent('卡住');
@@ -34,18 +51,60 @@ describe('发布', () => {
     );
 
     // The switches, drifted first with the value the file declares; a key shows no value.
-    const switches = screen.getByRole('table', { name: 'Actions 开关和代码的比较' });
+    await userEvent.setup().click(within(details).getByRole('button', { name: '开关' }));
+    const switches = within(details).getByRole('table', { name: 'Actions 开关和代码的比较' });
     expect(within(switches).getAllByRole('row')[1]).toHaveTextContent('和代码不一致（代码是 false）');
     expect(within(switches).getByText('只记摘要')).toBeInTheDocument();
+    expect(within(details).queryByRole('table', { name: '每个应用线上在跑的版本' })).toBeNull();
+  });
 
-    // Nothing to press: no button on the page's own content.
-    const main = document.getElementById('main') as HTMLElement;
-    expect(
-      within(main)
-        .queryAllByRole('button')
-        .filter((button) => button.closest('.view')),
-    ).toHaveLength(0);
-    await waitFor(() => expect(calls.filter((call) => call.path === PATHS.releases)).toHaveLength(1));
+  it('opens a release: its commit, the units it changed, then one of them, in the same window', async () => {
+    freezeClock();
+    serve(healthy());
+    renderApp('#/releases');
+    const lanes = await screen.findByRole('group', { name: '每个应用在最近 14 天什么时候上线' });
+    const user = userEvent.setup();
+    // More than one try is told apart.
+    const again = within(lanes).getByRole('button', { name: /第 2 次才成功$/ });
+    expect(again).toHaveAccessibleName(/^网页监视，/);
+    await user.click(again);
+    const commit = await screen.findByRole('dialog', { name: '提交 2c71a09' });
+    expect(commit).toHaveTextContent('9月28日 17:00 合并，上线了 1 个应用。');
+    expect(within(commit).getByRole('link', { name: '在 GitHub 看这次提交' })).toHaveAttribute(
+      'href',
+      `https://github.com/example-owner/example-repo/commit/${sha(0x2c71a09)}`,
+    );
+    const way = within(commit).getByRole('group', { name: '提交 2c71a09 从合并到上线' });
+    await user.click(within(way).getByRole('button', { name: /^网页监视/ }));
+    const unit = await screen.findByRole('dialog', { name: '网页监视' });
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(unit).toHaveTextContent('main 8e438df 的发布没有成功');
+    expect(within(unit).getByRole('link', { name: '信号、操作和备份' })).toHaveAttribute('href', '#/apps/watch');
+    await user.click(within(unit).getByRole('button', { name: '2c71a09' }));
+    expect(await screen.findByRole('dialog', { name: '提交 2c71a09' })).toBeInTheDocument();
+  });
+
+  it('opens a day from how long its commits took, and says so for a day without any', async () => {
+    freezeClock();
+    serve(healthy());
+    renderApp('#/releases');
+    const days = await screen.findByRole('group', { name: '每天的提交从合并到第一个应用上线用了多久，取中位' });
+    const user = userEvent.setup();
+    await user.click(within(days).getByRole('button', { name: /^9\/28/ }));
+    const window_ = await screen.findByRole('dialog', { name: '9/28 的上线' });
+    expect(within(window_).getByRole('button', { name: /^2c71a09，40 分钟/ })).toBeInTheDocument();
+    await user.click(within(window_).getByRole('button', { name: '关闭' }));
+    await user.click(within(days).getByRole('button', { name: /^9\/25/ }));
+    expect(await screen.findByRole('dialog', { name: '9/25 的上线' })).toHaveTextContent('这一天没有上线。');
+  });
+
+  it('keeps the versions when the history cannot be read', async () => {
+    freezeClock();
+    serve({ ...healthy(), releaseHistory: null });
+    renderApp('#/releases');
+    expect(await screen.findByText(/^读不到上线的历史：/)).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: '每个应用线上在跑的版本' })).toBeInTheDocument();
+    expect(document.querySelector('.pc-facts')).toHaveTextContent('今天上线 —');
   });
 
   it('says why the ledger is behind, and what it shows when the branch is missing', async () => {
@@ -68,19 +127,22 @@ describe('发布', () => {
 });
 
 describe("发布's words", () => {
-  it('walks the newest commit from main to the ledger', () => {
+  const words = (view: ReleasesData) => pipeline(view).map((step) => `${step.name}:${step.state}:${step.text}`);
+
+  it('walks the newest commit from its merge to the ledger', () => {
     const view = releasesView();
-    expect(pipeline(view).map((step) => `${step.title}:${step.state}:${step.label}`)).toEqual([
-      '代码:done:main 8e438df',
-      '测试:done:CI 通过',
-      '发布:failed:2 / 3 已发布',
-      '对账:failed:和代码不一致',
-      '记账:done:deploy-state',
+    expect(words(view)).toEqual([
+      '合并:ok:main 8e438df',
+      '检查:ok:全部通过',
+      '发布:danger:2 / 3 已发布',
+      '核对:warn:云资源和代码不一致',
+      '记账:ok:记下实际在跑的',
     ]);
+    expect(pipeline(view)[0]?.href).toBe(`https://github.com/example-owner/example-repo/commit/${MAIN}`);
     const running = releasesView({
       ci_pending: { source: sha(1), started_at: '2026-09-29T16:50:00Z', run_id: '4400' },
     });
-    expect(pipeline(running).map((step) => step.state)).toEqual(['done', 'running', 'waiting', 'waiting', 'done']);
+    expect(pipeline(running).map((step) => step.state)).toEqual(['ok', 'idle', 'idle', 'idle', 'ok']);
   });
 
   it('compares a unit with main in one line', () => {
@@ -103,37 +165,18 @@ describe("发布's words", () => {
       private: '和 main 一样',
       tasks: '和期望一样',
     });
-    expect(pipeline(view).map((step) => `${step.title}:${step.state}:${step.label}`)).toEqual([
-      '代码:done:main 8e438df',
-      '测试:done:CI 通过',
-      '发布:failed:2 / 5 已收敛',
-      '对账:failed:和代码不一致',
-      '记账:done:deploy-state',
+    expect(words(view)).toEqual([
+      '合并:ok:main 8e438df',
+      '检查:ok:全部通过',
+      '发布:danger:2 / 5 到位',
+      '核对:warn:云资源和代码不一致',
+      '记账:ok:记下实际在跑的',
     ]);
-    expect(pipeline(view)[0]?.detail).toBe('期望状态取到 8e438df');
-    const calm = desiredView({
-      units: [],
-      desired: { controller: true, source: MAIN, run_id: '4100', converged: 5, units: 5 },
-    });
-    expect(pipeline(calm)[2]).toMatchObject({ state: 'done', label: '5 / 5 已收敛' });
-    const due = desiredView({
-      units: [],
-      desired: { controller: true, source: MAIN, run_id: '4100', converged: 4, units: 5 },
-    });
-    expect(pipeline(due)[2]?.state).toBe('running');
-    const off = desiredView({
-      units: [],
-      desired: { controller: false, source: MAIN, run_id: '4100', converged: 4, units: 5 },
-    });
-    expect(pipeline(off)[2]).toMatchObject({ state: 'waiting', detail: 'Deploy 控制器关着，只记期望' });
-  });
-
-  it("lists the newest changes by time, a run's units together", () => {
-    const registry = healthy().registry;
-    const listed = changes(registry, releasesView());
-    expect(listed[0]?.text).toBe('对账：基础设施和代码不一致');
-    expect(listed[1]?.text).toBe(`邮件 › 收件发布到 ${MAIN.slice(0, 7)}`);
-    expect(listed.map((change) => change.key)).toContain('manual');
+    const release = (converged: number, controller = true) =>
+      words(desiredView({ units: [], desired: { controller, source: MAIN, run_id: '4100', converged, units: 5 } }))[2];
+    expect(release(5)).toBe('发布:ok:5 / 5 到位');
+    expect(release(4)).toBe('发布:idle:4 / 5 到位，正在发布');
+    expect(release(4, false)).toBe('发布:idle:4 / 5 到位，发布关着');
   });
 
   it('renders unblinded private units with deferred badges, attribution, and private workflows', async () => {
@@ -186,10 +229,12 @@ describe("发布's words", () => {
     });
     serve({ ...healthy(), releases: view });
     renderApp('#/releases');
-    expect((await screen.findAllByText('暂缓')).length).toBeGreaterThanOrEqual(2);
+    expect(await screen.findByText('暂缓')).toBeInTheDocument();
+    expect(document.querySelector('.pc-facts')).toHaveTextContent('1 个暂缓');
     expect(screen.getByText(/周更静默窗口内暂缓/)).toBeInTheDocument();
     expect(screen.getByText(/耗时 42s · 闭包变更/)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: '私有工作流' })).toBeInTheDocument();
-    expect(screen.getByText('private_demo_cleanup')).toBeInTheDocument();
+    const details = screen.getByRole('region', { name: '明细' });
+    await userEvent.setup().click(within(details).getByRole('button', { name: '私有工作流' }));
+    expect(within(details).getByRole('table', { name: '私有仓库定时工作流状态' })).toHaveTextContent('private_demo_cleanup');
   });
 });

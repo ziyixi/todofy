@@ -12,6 +12,7 @@ import type {
   RunConclusion,
   UnitRelease,
 } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
+import type { State, Step } from '@ziyixi/ui-charts';
 import type { Tone } from './labels';
 import { entryOf, type Reg } from './registry';
 import { httpsUrl } from './url';
@@ -170,128 +171,59 @@ export function compareText(unit: UnitRelease, ci: CiRun | null): string {
   return 'main 后来的提交没有改到它';
 }
 
-export type StepState = 'done' | 'running' | 'failed' | 'waiting';
+const waiting = (name: string, text: string): Step => ({ name, text, state: 'idle' });
 
-export interface Step {
-  readonly title: string;
-  readonly label: string;
-  readonly detail: string;
-  readonly state: StepState;
-}
-
-function testStep(view: ReleasesView): Step {
-  if (view.ci_pending !== null)
-    return { title: '测试', label: 'CI 正在跑', detail: '分支 CI 与 main 的剩余检查', state: 'running' };
-  if (view.ci === null) return { title: '测试', label: '没有记录', detail: '账本还没有 CI 运行', state: 'waiting' };
+function checkStep(view: ReleasesView): Step {
+  if (view.ci_pending !== null) return waiting('检查', '正在跑');
+  if (view.ci === null) return waiting('检查', '没有记录');
   return view.ci.conclusion === 'success'
-    ? { title: '测试', label: 'CI 通过', detail: 'CI gate', state: 'done' }
-    : { title: '测试', label: 'CI 没有通过', detail: '修复运行会接手', state: 'failed' };
+    ? { name: '检查', text: '全部通过', state: 'ok' }
+    : { name: '检查', text: '没有通过，修复运行会接手', state: 'danger' };
 }
 
 function releaseStep(view: ReleasesView): Step {
   const desired = view.desired ?? null;
   if (desired !== null) {
-    const stuck = view.units.some((unit) => unit.state === 'stuck');
-    const converged = desired.converged === desired.units;
-    return {
-      title: '发布',
-      label: `${String(desired.converged)} / ${String(desired.units)} 已收敛`,
-      detail: desired.controller ? 'Deploy 按期望状态发布，落后就重试' : 'Deploy 控制器关着，只记期望',
-      state: stuck ? 'failed' : converged ? 'done' : desired.controller ? 'running' : 'waiting',
-    };
+    const text = `${String(desired.converged)} / ${String(desired.units)} 到位`;
+    if (view.units.some((unit) => unit.state === 'stuck')) return { name: '发布', text, state: 'danger' };
+    if (desired.converged === desired.units) return { name: '发布', text, state: 'ok' };
+    return waiting('发布', desired.controller ? `${text}，正在发布` : `${text}，发布关着`);
   }
   const ci = view.ci;
-  if (view.ci_pending !== null || ci === null)
-    return { title: '发布', label: '等测试', detail: '受影响的应用', state: 'waiting' };
-  if (ci.selected === 0) return { title: '发布', label: '没有要发布的', detail: '这次没改到任何应用', state: 'done' };
+  if (view.ci_pending !== null || ci === null) return waiting('发布', '等检查');
+  if (ci.selected === 0) return { name: '发布', text: '这次没有要发布的', state: 'ok' };
   return {
-    title: '发布',
-    label: `${String(ci.released)} / ${String(ci.selected)} 已发布`,
-    detail: '发布后当场核验',
-    state: ci.released === ci.selected ? 'done' : 'failed',
+    name: '发布',
+    text: `${String(ci.released)} / ${String(ci.selected)} 已发布`,
+    state: ci.released === ci.selected ? 'ok' : 'danger',
   };
 }
 
 function reconcileStep(view: ReleasesView): Step {
   const head = view.ci_pending?.source ?? view.ci?.source ?? null;
   const reconcile = view.infra.reconcile;
-  if (head === null || reconcile === null || reconcile.source !== head)
-    return { title: '对账', label: '等发布完成', detail: 'VPS、资源登记、漂移', state: 'waiting' };
-  const state = INFRA_STATE[view.infra.state];
-  return {
-    title: '对账',
-    label: state.label,
-    detail: 'VPS、资源登记、漂移',
-    state: view.infra.state === 'in_sync' ? 'done' : view.infra.state === 'drift' ? 'failed' : 'waiting',
-  };
+  if (head === null || reconcile === null || reconcile.source !== head) return waiting('核对', '等发布完成');
+  const { state } = view.infra;
+  const stands: State = state === 'in_sync' ? 'ok' : state === 'drift' ? 'warn' : 'unknown';
+  return { name: '核对', text: `云资源${INFRA_STATE[state].label}`, state: stands };
 }
 
-/** The newest commit's way: main, CI, the releases, the reconcile, the ledger. */
+/** The newest commit's way: its merge, the checks, the releases, the comparison with the cloud, the ledger. */
 export function pipeline(view: ReleasesView): Step[] {
   const head = view.ci_pending?.source ?? view.ci?.source ?? null;
-  const desired = view.desired?.source ?? null;
+  const repository = view.ledger.repository_url;
+  const href = head === null || repository === null ? null : commitUrl(repository, head);
+  const merged: Step =
+    head === null ? waiting('合并', '还没有记录') : { name: '合并', text: `main ${shortSha(head)}`, state: 'ok' };
   return [
-    {
-      title: '代码',
-      label: head === null ? '还没有记录' : `main ${shortSha(head)}`,
-      detail: desired === null ? '期望状态' : `期望状态取到 ${shortSha(desired)}`,
-      state: head === null ? 'waiting' : 'done',
-    },
-    testStep(view),
+    { ...merged, ...(href === null ? {} : { href }) },
+    checkStep(view),
     releaseStep(view),
     reconcileStep(view),
-    {
-      title: '记账',
-      label: 'deploy-state',
-      detail: '写下实际在跑的',
-      state: view.ledger.status === 'ok' ? 'done' : 'waiting',
-    },
+    view.ledger.status === 'ok'
+      ? { name: '记账', text: '记下实际在跑的', state: 'ok' }
+      : waiting('记账', '等下一次读取'),
   ];
-}
-
-export interface Change {
-  readonly key: string;
-  readonly at: string;
-  readonly text: string;
-  readonly tone: Tone;
-}
-
-/** The newest changes by time: releases (units verified in one run together), the reconcile and the applies. */
-export function changes(reg: Reg, view: ReleasesView, limit = 8): Change[] {
-  const groups = new Map<string, { at: string; units: string[]; source: string }>();
-  for (const unit of view.units) {
-    if (unit.verified_at === null || unit.source === null) continue;
-    const key = `${unit.run_id ?? unit.verified_at}:${unit.source}`;
-    const group = groups.get(key) ?? { at: unit.verified_at, units: [], source: unit.source };
-    group.units.push(unitName(reg, unit.unit));
-    if (unit.verified_at > group.at) group.at = unit.verified_at;
-    groups.set(key, group);
-  }
-  const listed: Change[] = [...groups.entries()].map(([key, group]) => {
-    const names =
-      group.units.length > 3
-        ? `${group.units.slice(0, 3).join('、')} 等 ${String(group.units.length)} 个`
-        : group.units.join('、');
-    return { key, at: group.at, text: `${names}发布到 ${shortSha(group.source)}`, tone: 'ok' };
-  });
-  const { reconcile, infra_apply: manual, infra_auto_apply: auto } = view.infra;
-  if (reconcile?.finished_at)
-    listed.push({
-      key: 'reconcile',
-      at: reconcile.finished_at,
-      text: `对账：基础设施${INFRA_STATE[view.infra.state].label}`,
-      tone: INFRA_STATE[view.infra.state].tone,
-    });
-  if (auto?.finished_at)
-    listed.push({
-      key: 'auto',
-      at: auto.finished_at,
-      text: auto.conclusion === 'success' ? '自动应用了基础设施的变化' : '基础设施自动应用没有成功',
-      tone: auto.conclusion === 'success' ? 'ok' : 'warn',
-    });
-  if (manual?.finished_at)
-    listed.push({ key: 'manual', at: manual.finished_at, text: 'Infra apply 应用了基础设施的变化', tone: 'ok' });
-  return listed.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).slice(0, limit);
 }
 
 /** The counts of 发布's summary. */

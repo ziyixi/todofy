@@ -51,6 +51,11 @@ describe('columns', () => {
     expect(host.querySelector('.pc-chart-paper')?.getAttribute('aria-label')).toBe('每天多少封');
   });
 
+  it('never names half of a whole thing on its axis', () => {
+    const { host } = paint(columns({ label: '次数', at, series: [{ name: '次', values: [0, 1, 0] }] }));
+    expect([...host.querySelectorAll('text[text-anchor="end"]')].map((text) => text.textContent)).toEqual(['0', '1']);
+  });
+
   it('opens a day, by a click or by Enter, and dims the days around the open one', () => {
     const pick = vi.fn();
     const { host } = paint(
@@ -153,6 +158,24 @@ describe('timeline', () => {
     expect(reader?.getAttribute('aria-valuetext')).toBe('25，负载 50%，在跑 采集');
     press(reader, 'ArrowDown');
     expect(document.activeElement?.getAttribute('aria-label')).toBe('采集，20 分');
+  });
+
+  it('starts its value axis at 0, or by the lowest value for one that does not stand on 0', () => {
+    const lines = { at: [0, 100], series: [{ name: '净值', values: [98, 104] }] };
+    const axis = (host: Element) => [...host.querySelectorAll('text[text-anchor="end"]')].map((text) => text.textContent);
+    expect(axis(paint(timeline({ ...options, lines })).host)[0]).toBe('0');
+    const low = axis(paint(timeline({ ...options, lines: { ...lines, start: 'lowest' } })).host);
+    expect(low[0]).toBe('98');
+    const below = { at: [0, 100], start: 'lowest' as const, series: [{ name: '差', values: [-4, 2] }] };
+    expect(axis(paint(timeline({ ...options, lines: below })).host)).toContain('0');
+  });
+
+  it('names fewer moments when their labels would touch', () => {
+    const from = Date.parse('2026-12-20T12:00:00Z');
+    const { host } = paint(
+      timeline({ label: '一次上线', from, to: from + 17 * 60_000, lanes: [{ name: '检查', runs: [] }] }),
+    );
+    expect(host.querySelectorAll('text[text-anchor="middle"]').length).toBeLessThanOrEqual(5);
   });
 
   it('zooms with its buttons, keeps the zoom through an update, and leaves out runs outside the window', () => {
