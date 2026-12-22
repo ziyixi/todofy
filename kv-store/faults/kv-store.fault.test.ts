@@ -45,7 +45,8 @@ serviceTest('answers UNAVAILABLE in time while Storage is silent', async ({ mock
   const answer = await read({ signal: AbortSignal.timeout(5000) });
   expect(answer.status).toBe(503);
   expect(await answer.text()).toContain('STORAGE_UNAVAILABLE');
-  expect(performance.now() - at).toBeLessThan(limits('storage').deadline_ms * 0.02 + 1000);
+  // The first second of a limit stays, the rest is shortened.
+  expect(performance.now() - at).toBeLessThan(1000 + limits('storage').deadline_ms * 0.02 + 1000);
 });
 
 serviceTest('answers UNAVAILABLE at once while Storage is down', async ({ start, takeDown }) => {

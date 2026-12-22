@@ -14,6 +14,8 @@ import {
   type RunningService,
 } from '@ziyixi/service-test';
 import {
+  becomes,
+  CORE,
   deliver,
   mailArrives,
   MINUTE,
@@ -33,13 +35,18 @@ const STORED = /INSERT INTO summaries/u;
 /** D1 does the work and its answer never comes: whoever waits cannot tell it from a write that was lost. */
 const unheard = blackhole({ after: callReal() });
 const UNCONFIRMED = /"summary":"unconfirmed"/u;
+/** The model has answered, and D1 did not say that it has the summary. */
+const UNSTORED = /"summary":"unstored"/u;
+/** What D1 says when it is not the statement's fault. */
+const LOST = 'D1_ERROR: Network connection lost.';
+/** How often the core tries to store a summary that D1 does not reject: about an hour. */
+const TRIES = 10;
 /** The core waits 30 s for D1, here 2.5 s. */
 const HURRY = { timeScale: 0.05 };
 
-async function asked(database: BindingMock, sql: RegExp): Promise<void> {
-  await waitFor(() => expect(database.calls.some(({ input }) => sql.test(input.sql ?? ''))).toBe(true), {
-    timeout: 10_000,
-  });
+async function asked(database: BindingMock, sql: RegExp, times = 1): Promise<void> {
+  const calls = () => database.calls.filter(({ input }) => sql.test(input.sql ?? '')).length;
+  await waitFor(() => expect(calls()).toBeGreaterThanOrEqual(times), { timeout: 10_000 });
 }
 
 /** Mail 1 was summed up once: one summary, one end, and no step that counts as a crash. */
@@ -93,9 +100,9 @@ serviceTest('takes a mail once although D1 kept it and never said so', async (co
   expect(generate.calls).toHaveLength(1);
 });
 
-for (const [what, sql] of [
-  ['began', MOVED],
-  ['stored', STORED],
+for (const [what, sql, noted] of [
+  ['began', MOVED, UNCONFIRMED],
+  ['stored', STORED, UNSTORED],
 ] as const)
   serviceTest(`sums up a mail once although D1 never said that it ${what} the summary`, async (context) => {
     const generate = modelWell(context);
@@ -103,7 +110,7 @@ for (const [what, sql] of [
     const service = await context.start(HURRY);
     expectCall(context.binding('DB'), { sql }).willOnce(unheard);
     await mailArrives(service);
-    await service.logged(UNCONFIRMED);
+    await service.logged(noted);
     await pass(service, undefined, 10 * MINUTE);
     await onlyOnce(service);
     // Began: the model was asked after the retry. Stored: the summary was there, and the model is not asked again.
@@ -111,40 +118,163 @@ for (const [what, sql] of [
   });
 
 serviceTest('ends with one summary although D1 stores the first one late', async (context) => {
-  modelWell(context);
+  const generate = modelWell(context);
   neighbours(context);
   const service = await context.start(HURRY);
   expectCall(context.binding('DB'), { sql: STORED }).willOnce(delay(3500, callReal()));
   await mailArrives(service);
-  await service.logged(UNCONFIRMED);
+  await service.logged(UNSTORED);
   await pass(service, undefined, 10 * MINUTE);
   await onlyOnce(service);
+  expect(generate.calls).toHaveLength(1);
 });
 
 serviceTest('gives up on no mail although D1 stays silent five times', async (context) => {
-  modelWell(context);
+  const generate = modelWell(context);
   neighbours(context);
   const service = await context.start(HURRY);
   const storing = expectCall(context.binding('DB'), { sql: STORED });
   for (let silent = 1; silent <= 5; silent++) storing.willOnce(blackhole());
   await mailArrives(service);
   for (let silent = 1; silent <= 5; silent++) {
-    await service.logged(UNCONFIRMED, silent);
+    await service.logged(UNSTORED, silent);
     await pass(service, undefined, 10 * MINUTE);
   }
   await onlyOnce(service);
+  expect(generate.calls).toHaveLength(1);
 });
 
-serviceTest('sums up a mail although D1 failed to store the answer', async (context) => {
-  modelWell(context);
+serviceTest('stores a summary that D1 failed to store five times, and pays for it once', async (context) => {
+  const generate = modelWell(context);
   neighbours(context);
   const service = await context.start();
-  expectCall(context.binding('DB'), { sql: STORED }).willOnce(fail('D1_ERROR: synthetic outage'));
+  const database = context.binding('DB');
+  const storing = expectCall(database, { sql: STORED });
+  for (let failed = 1; failed <= 5; failed++) storing.willOnce(fail(LOST));
   await mailArrives(service);
-  await asked(context.binding('DB'), STORED);
-  await pass(service, undefined, 10 * MINUTE);
-  await summedUp(service);
+  for (let failed = 1; failed <= 5; failed++) {
+    await asked(database, STORED, failed);
+    await pass(service, undefined, 10 * MINUTE);
+  }
+  await onlyOnce(service);
+  expect(generate.calls).toHaveLength(1);
 });
+
+serviceTest('counts no attempt when D1 stores the start of a summary and says it failed', async (context) => {
+  const generate = modelWell(context);
+  neighbours(context);
+  const service = await context.start();
+  // The start, and then its taking back, four times.
+  const database = context.binding('DB');
+  const moving = expectCall(database, { sql: MOVED });
+  for (let failed = 1; failed <= 4; failed++) moving.willOnce(fail(LOST, { after: callReal() })).willOnce(callReal());
+  moving.willRepeatedly(callReal());
+  await mailArrives(service);
+  for (let failed = 1; failed <= 4; failed++) {
+    await asked(database, MOVED, 2 * failed - 1);
+    await pass(service, undefined, 10 * MINUTE);
+  }
+  await onlyOnce(service);
+  expect(generate.calls).toHaveLength(1);
+});
+
+serviceTest('counts no attempt when D1 fails to say which model to ask', async (context) => {
+  const generate = modelWell(context);
+  neighbours(context);
+  const service = await context.start();
+  const reading = /FROM model_settings/u;
+  const database = context.binding('DB');
+  const settings = expectCall(database, { sql: reading });
+  for (let failed = 1; failed <= 4; failed++) settings.willOnce(fail(LOST));
+  settings.willRepeatedly(callReal());
+  await mailArrives(service);
+  for (let failed = 1; failed <= 4; failed++) {
+    await asked(database, reading, failed);
+    await pass(service, undefined, 10 * MINUTE);
+  }
+  await onlyOnce(service);
+  expect(generate.calls).toHaveLength(1);
+});
+
+serviceTest('an operation counts the summary that D1 stored at the second try', async (context) => {
+  const generate = modelWell(context);
+  neighbours(context);
+  const service = await context.start({ env: { PROCESSING_PAUSED: 'true' } });
+  await mailArrives(service);
+  await service.sql('DB', "UPDATE mail_events SET state = 'failed_summary', last_error_code = 'summary_failed'");
+  await service.restart({});
+  expectCall(context.binding('DB'), { sql: STORED }).willOnce(fail(LOST));
+  const runId = '0b9f6c1e-6d0f-4a52-9c1e-2f4f0a6d7e11';
+  const run = { run_id: runId, op: 'retry_stuck_events', target: null, until: null, reason: 'synthetic', via: 'agent' };
+  expect(await service.call(CORE, 'ops_run_op', JSON.stringify(run))).toMatchObject({ ok: { state: 'queued' } });
+  await service.logged(UNSTORED);
+  await pass(service, undefined, 10 * MINUTE);
+  await onlyOnce(service);
+  await waitFor(async () => {
+    const seen = await service.call(CORE, 'ops_get_op_run', runId);
+    expect(seen).toMatchObject({ ok: { state: 'succeeded', counters: { events: 1, completed: 1 } } });
+  });
+  expect(generate.calls).toHaveLength(1);
+});
+
+serviceTest('stores the summary it was about to store when it died', async (context) => {
+  const generate = modelWell(context);
+  neighbours(context);
+  const service = await context.start();
+  expectCall(context.binding('DB'), { sql: STORED }).willOnce(crash());
+  await mailArrives(service);
+  await service.crashed();
+  await service.restart();
+  await pass(service, undefined, 10 * MINUTE);
+  await onlyOnce(service);
+  expect(generate.calls).toHaveLength(1);
+});
+
+serviceTest('keeps a summary through an outage of D1 that is longer than its patience', async (context) => {
+  const generate = modelWell(context);
+  neighbours(context);
+  const service = await context.start();
+  const database = context.binding('DB');
+  // The summary is begun; from then on no write arrives.
+  expectCall(database, { sql: MOVED }).willOnce(callReal()).willRepeatedly(fail(LOST));
+  await mailArrives(service);
+  for (let failed = 1; failed <= TRIES + 3; failed++) {
+    await asked(database, STORED, failed);
+    await pass(service, undefined, 10 * MINUTE);
+  }
+  expectCall(database, { sql: MOVED }).willRepeatedly(callReal());
+  await pass(service, undefined, 10 * MINUTE);
+  await onlyOnce(service);
+  expect(generate.calls).toHaveLength(1);
+});
+
+for (const [what, message, tries] of [
+  ['rejects', 'D1_ERROR: string or blob too big: SQLITE_TOOBIG', 3],
+  ['never manages to store', LOST, TRIES],
+] as const)
+  serviceTest(`stops at a summary that D1 ${what}, shows it and goes on with the next mail`, async (context) => {
+    const generate = modelWell(context);
+    neighbours(context);
+    const service = await context.start();
+    const database = context.binding('DB');
+    const storing = expectCall(database, { sql: STORED });
+    for (let failed = 1; failed <= tries; failed++) storing.willOnce(fail(message));
+    await mailArrives(service);
+    await asked(database, STORED);
+    // The next mail waits: whatever keeps D1 from storing the first summary may cost the second one as well.
+    expect(await deliver(service, 2)).toBe(204);
+    for (let failed = 2; failed <= tries; failed++) {
+      await pass(service, undefined, 10 * MINUTE);
+      await asked(database, STORED, failed);
+    }
+    await becomes(service, { state: 'failed_summary', error_code: 'processing_interrupted_limit' });
+    await becomes(service, { state: 'complete' }, 2);
+    // One question for each mail, and none for the tries in between.
+    expect(generate.calls).toHaveLength(2);
+    const status = (await service.call(CORE, 'ops_status')) as { ok: { signals: { code: string }[] } };
+    expect(status.ok.signals.map(({ code }) => code)).toContain('attention');
+    expect(service.output).not.toMatch(/water|水费/u);
+  });
 
 serviceTest('goes on with the mail while the notes application is silent', async (context) => {
   modelWell(context);

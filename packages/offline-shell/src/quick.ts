@@ -29,7 +29,10 @@ export interface QuickOptions {
    * answers, and not only shows what may be days old.
    */
   readonly queries?: Queries;
-  /** The same for a page that draws itself anew: called once all of its reads are there, and resolves when it is drawn. */
+  /**
+   * The same for a page that draws itself anew: called once all of its reads are there. It shows the old content until
+   * the new is there, and draws an open window anew in place.
+   */
   readonly redraw?: (failed: boolean) => Promise<void>;
   /** The page's path when it is not `/`: Vite's `base`. */
   readonly base?: string;
@@ -52,32 +55,15 @@ export function askingAlways<C extends { readonly httpMethod: string; readonly u
   return answers.keeping(send, { only: [] });
 }
 
-/** Whether the owner has a window open or a field in hand, which drawing the page anew would take away. */
+/** Whether the owner has a field in hand, or words of theirs in an open window, which drawing the page anew would take away. */
 function inHand(): boolean {
   const { activeElement } = document;
   return (
-    windowOpen() ||
+    (answers.typed && windowOpen()) ||
     activeElement instanceof HTMLInputElement ||
     activeElement instanceof HTMLTextAreaElement ||
     activeElement instanceof HTMLSelectElement
   );
-}
-
-/** Draws the page anew without a blank moment in between, where the browser can hold the old picture meanwhile. */
-async function drawAnew(draw: () => Promise<void>): Promise<void> {
-  const { scrollX, scrollY } = window;
-  const drawn = async (): Promise<void> => {
-    await draw();
-    window.scrollTo(scrollX, scrollY);
-  };
-  if (!('startViewTransition' in document)) {
-    await drawn();
-    return;
-  }
-  const change = document.startViewTransition(drawn);
-  // Only the held picture is wanted, not the fade.
-  change.ready.catch(() => undefined);
-  await change.updateCallbackDone.finally(() => change.skipTransition());
 }
 
 function redrawing(draw: (failed: boolean) => Promise<void>): (failed: boolean) => void {
@@ -91,7 +77,7 @@ function redrawing(draw: (failed: boolean) => Promise<void>): (failed: boolean) 
     }
     const failed = one;
     one = false;
-    drawAnew(() => draw(failed)).catch(() => undefined);
+    draw(failed).catch(() => undefined);
   };
   return (failed) => {
     one ||= failed;

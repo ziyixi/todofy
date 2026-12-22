@@ -31,14 +31,15 @@ An app uses it in one of two ways:
    A kept answer shows before the service has checked the login. After a sign-out elsewhere, or on a computer that was
    only borrowed, somebody else could see it for a moment, and without a network for as long as it is kept. So name only
    states, counts and public text, by reading what the answer holds: never a mail, money, a holding, a task, a private
-   link, or what the owner wrote, read or watches, and never what an editor starts from. A new read is not kept until
-   somebody names it.
+   link, or what the owner wrote, read or watches, and never what an editor starts from. The names given to things of a
+   service, such as a key's or a plan's, may be in such a list; a note may not. A new read is not kept until somebody
+   names it.
 
 4. Call `startQuick` once, when the page has drawn itself, with what makes it read again:
 
    ```ts
    startQuick({ queries: client }); // TanStack Query
-   startQuick({ redraw: (failed) => render(failed) }); // a page that draws itself anew; resolves when it is drawn
+   startQuick({ redraw: (failed) => render(failed) }); // a page that draws itself anew, an open window in place
    startQuick(); // no answers are kept
    ```
 
@@ -46,9 +47,9 @@ What the page then does (`src/answers.ts`, `src/quick.ts`):
 
 - **The first read of an address in a page load is answered with the kept answer** while the service is asked. When what
   came differs, the page reads again and is given what just came. A page that draws itself anew does so once, when all of
-  its reads are there, and never while a window is open or a field is in hand.
-- **A read that failed does not leave the kept answer standing** as if it were current: the page starts from nothing and
-  says what is wrong, as it does without kept answers.
+  its reads are there, and never while a field is in hand or an open window holds typed words.
+- **A read that failed does not leave the kept answer standing** as if it were current: once the other reads are there,
+  the page starts from nothing and says what is wrong, as it does without kept answers.
 - **What is kept is the answer as it came,** in this browser's cache of this site: 7 days at most, 80 answers. Any change
   the page sends drops all of it, and so does a new build, since it may read other fields. A time in the address counts
   by its distance from now, so "the last 24 hours" is found again tomorrow, but only when the page opens and not when its

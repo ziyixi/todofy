@@ -93,7 +93,7 @@ function openaiInput({ input, pictures }: GenerateRequest): unknown {
   const images = pictures.map(({ mimeType, dataBase64 }) => ({
     type: 'input_image',
     image_url: `data:${mimeType};base64,${dataBase64}`,
-    // The most a picture may count for is pictures.ts PICTURE_TOKENS_MAX, which holds for this detail only.
+    // The most a picture may count for is pictures.ts PICTURE_TOKENS_MAX, whose OpenAI figure holds for this detail only.
     detail: 'high',
   }));
   return [{ role: 'user', content: [{ type: 'input_text', text: input }, ...images] }];

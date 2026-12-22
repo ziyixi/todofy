@@ -79,6 +79,8 @@ export type AnyAction = Action<unknown, unknown>;
 type AnyMock = MockMethod<unknown, unknown>;
 
 const BODY_LIMIT = 64 * 1024 * 1024;
+/** The header with the id a Worker's shim gave the call (../shim/shim.js); a VPS program's call has none. */
+const CALL_ID = 'service-test-call';
 const utf8 = new TextEncoder();
 export const bytesOf = (body: string | Uint8Array): Uint8Array => (typeof body === 'string' ? utf8.encode(body) : body);
 
@@ -271,10 +273,13 @@ export class HttpFake {
 
   async #serve(message: IncomingMessage, response: ServerResponse): Promise<void> {
     const at = performance.now();
+    const headers = headersOf(message);
+    const id = headers.get(CALL_ID) ?? '';
+    headers.delete(CALL_ID);
     const incoming: Incoming = {
       method: message.method ?? 'GET',
       url: new URL(message.url ?? '/', this.#origin),
-      headers: headersOf(message),
+      headers,
       body: await readBody(message).catch(() => new Uint8Array(0)),
       at,
     };
@@ -286,7 +291,7 @@ export class HttpFake {
         call.abandonedAfterMs = performance.now() - at;
         this.#host.mocks.arrived();
       });
-    await this.#carryOut(action, answer, response);
+    await this.#carryOut(action, answer, { response, id });
   }
 
   /** What a request over HTTP gets. */
@@ -322,20 +327,25 @@ export class HttpFake {
   async #carryOut(
     action: AnyAction,
     answer: Answer | undefined,
-    response: ServerResponse,
+    caller: { readonly response: ServerResponse; readonly id: string },
     cut?: number,
   ): Promise<void> {
+    const { response, id } = caller;
+    const { held } = this.#host.mocks;
     switch (action.do) {
       case 'blackhole': // Like a crash's: `decide` has already done what `after` asks for.
+        held.add(id);
         return;
       case 'reset':
         response.socket?.resetAndDestroy();
         return;
       case 'delay':
+        held.add(id);
         await new Promise((resolve) => setTimeout(resolve, action.ms));
-        return this.#carryOut(action.then, answer, response, cut);
+        held.delete(id);
+        return this.#carryOut(action.then, answer, caller, cut);
       case 'cut':
-        return this.#carryOut(action.then, answer, response, action.bytes);
+        return this.#carryOut(action.then, answer, caller, action.bytes);
       case 'crash': // `decide` has already done what `after` asks for; the service never hears of it.
         return this.#host.crash();
       case 'http':

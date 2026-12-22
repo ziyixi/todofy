@@ -14,7 +14,7 @@ export type Action<I = never, O = never> =
   | { readonly do: 'reply'; readonly value: Reply<I, O> }
   | { readonly do: 'error'; readonly code: CodeName; readonly reason: string; readonly message: string }
   | { readonly do: 'http'; readonly status: number; readonly body: string | Uint8Array; readonly headers: HeaderMap }
-  | { readonly do: 'fail'; readonly message: string }
+  | { readonly do: 'fail'; readonly message: string; readonly then?: Action<I, O> }
   | { readonly do: 'act'; readonly decide: OfInput<I, Action<I, O>> }
   | { readonly do: 'blackhole'; readonly then?: Action<I, O> }
   | { readonly do: 'reset' }
@@ -75,9 +75,14 @@ export function cutAfter<I, O>(bytes: number, then: Action<I, O>): Action<I, O> 
   return { do: 'cut', bytes, then };
 }
 
-/** The call of a platform binding (D1, R2, KV, another Worker) rejects with this error. */
-export function fail(message = 'synthetic failure'): Action {
-  return { do: 'fail', message };
+/**
+ * The call of a platform binding (D1, R2, KV, another Worker) rejects with this error. With `after`, the dependency did
+ * what that reply does all the same: a write that was stored before the connection was lost.
+ */
+export function fail(message?: string): Action;
+export function fail<I, O>(message: string, options: { readonly after: Action<I, O> }): Action<I, O>;
+export function fail(message = 'synthetic failure', options?: { readonly after: Action }): Action {
+  return options === undefined ? { do: 'fail', message } : { do: 'fail', message, then: options.after };
 }
 
 /** Hands the call to the real thing behind the mock: the local D1 or R2, or the fake Worker the test registered. */

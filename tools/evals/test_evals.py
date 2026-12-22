@@ -169,13 +169,16 @@ class Runs(unittest.TestCase):
             (self.sit / "replies" / f"{one['id']}.txt").write_text(text)
 
     def program(self, name, body):
-        """A stand-in for claude or cloudflared, first on the PATH."""
+        """A stand-in for claude, cloudflared or curl, first on the PATH."""
         path = self.home / "bin" / name
         path.parent.mkdir(exist_ok=True)
         path.write_text(f"#!/usr/bin/env python3\nimport json, os, sys\n{body}\n")
         path.chmod(path.stat().st_mode | stat.S_IXUSR)
         changed = {"PATH": f"{path.parent}:{os.environ['PATH']}", "ANTHROPIC_API_KEY": "made-up"}
         self.enterContext(mock.patch.dict(os.environ, changed))
+
+    def signed_in(self):
+        self.program("cloudflared", "assert sys.argv[1:3] == ['access', 'token']\nprint('made.up.login')")
 
     def test_without_by_it_only_estimates(self):
         with mock.patch.object(run, "dollars", return_value=0.01):
@@ -259,10 +262,13 @@ class Runs(unittest.TestCase):
         self.assertFalse(self.sit.exists())
 
     def test_the_paid_way_stops_at_the_budget_and_goes_on(self):
+        self.signed_in()
         self.program(
-            "cloudflared",
-            "asked = json.load(sys.stdin)\n"
-            "assert asked['instructions'][0]['cache'] and 'x-csrf-token: 1' in sys.argv\n"
+            "curl",
+            "assert sys.stdin.read() == 'cookie: CF_Authorization=made.up.login\\n'\n"
+            "assert 'x-csrf-token: 1' in sys.argv and not any('made.up' in one for one in sys.argv)\n"
+            "asked = json.load(open(sys.argv[-1].removeprefix('@')))\n"
+            "assert asked['instructions'][0]['cache']\n"
             f"good = {GOOD!r}\n"
             "output = json.dumps({one['id']: good[one['id']] for one in json.loads(asked['input'])})\n"
             "print(json.dumps({'output': output, 'usage': {'estimated_cost_microusd': 20000}}))",
@@ -281,12 +287,21 @@ class Runs(unittest.TestCase):
         self.assertIn("$0.04", printed)
 
     def test_a_refusal_is_said_and_nothing_is_kept(self):
-        self.program("cloudflared", "print(json.dumps({'error': {'status': 'RESOURCE_EXHAUSTED'}}))")
+        self.signed_in()
+        self.program("curl", "print(json.dumps({'error': {'status': 'RESOURCE_EXHAUSTED'}}))")
         with mock.patch.object(run, "dollars", return_value=0.01):
             code, printed = self.ask("--by", "api", "--yes")
         self.assertEqual(code, 2)
         self.assertIn("RESOURCE_EXHAUSTED", printed)
         self.assertEqual(list((self.sit / "replies").iterdir()), [])
+
+    def test_without_a_login_nothing_is_asked(self):
+        self.program("cloudflared", "sys.exit('Unable to find token for provided application.')")
+        self.program("curl", "raise AssertionError('asked')")
+        with mock.patch.object(run, "dollars", return_value=0.01):
+            code, printed = self.ask("--by", "api", "--yes")
+        self.assertEqual(code, 2)
+        self.assertIn("not signed in to the Model Router: run `cloudflared access login https://", printed)
 
     def test_compare_says_when_a_difference_is_only_luck(self):
         for name, answers in (("one", GOOD), ("two", {"b1": "later", "b2": "never"})):

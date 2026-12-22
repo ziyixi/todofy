@@ -17,6 +17,15 @@ async function confirm(answer: string): Promise<void> {
   await settled();
 }
 
+/** Mounts the page at its address, and gives what draws it anew. */
+async function mounted(): Promise<(failed: boolean) => Promise<void>> {
+  const root = document.createElement('div');
+  document.body.replaceChildren(root);
+  let redraw: (failed: boolean) => Promise<void> = () => Promise.reject(new Error('not mounted'));
+  await mountApp(root, (given) => (redraw = given));
+  return redraw;
+}
+
 describe('the pages', () => {
   it('fills the first page from one read and starts at the facts', async () => {
     const { calls } = await open();
@@ -44,19 +53,42 @@ describe('the pages', () => {
     expect(document.querySelector('.updated')?.textContent).toMatch(/^更新于 \d+\/\d+ 12:00$/);
   });
 
-  it('takes away what it kept once the service fails, and says so', async () => {
-    const server = new FakeServer();
-    const root = document.createElement('div');
-    document.body.replaceChildren(root);
-    let redraw: (failed: boolean) => Promise<void> = () => Promise.reject(new Error('not mounted'));
-    await mountApp(root, (given) => (redraw = given));
+  it('takes away what it kept once the service fails, and says so, also in an open window', async () => {
+    // Answers the page through fetch.
+    new FakeServer();
+    window.location.hash = 'app/tasks-copies';
+    const redraw = await mounted();
     expect(main()).toContain('空间用在哪');
-    expect(server.calls).toHaveLength(1);
+    expect(title()).toBe('任务');
     vi.stubGlobal('fetch', () => Promise.reject(new TypeError('no network')));
     await redraw(true);
     expect(main()).toContain('读不到存储的状态');
     expect(main()).not.toContain('空间用在哪');
     expect(document.querySelector('.updated')?.textContent).toBe('');
+    expect(title()).toBe('读不到存储的状态');
+    expect(inside().textContent).not.toContain('每天写入');
+  });
+
+  it('draws an open window anew in place, but not a form', async () => {
+    const server = new FakeServer();
+    const redraw = await mounted();
+    window.location.hash = 'new-key';
+    window.dispatchEvent(new Event('hashchange'));
+    const field = inside().querySelector('input');
+    await redraw(false);
+    expect(inside().querySelector('input')).toBe(field);
+    window.location.hash = 'app/tasks-copies';
+    window.dispatchEvent(new Event('hashchange'));
+    await settled();
+    const [drawn, asked] = [inside().querySelector('.pc-detail-rows'), server.calls.length];
+    await redraw(false);
+    await settled();
+    expect(title()).toBe('任务');
+    expect(inside().querySelector('.pc-detail-rows')).not.toBe(drawn);
+    expect(server.calls.slice(asked).map((call) => call.path)).toEqual([
+      '/api/v1/overview',
+      '/api/v1/namespaces/tasks-copies/days?page_size=90',
+    ]);
   });
 
   it('follows the address to the keys and the activity, and marks the tab', async () => {

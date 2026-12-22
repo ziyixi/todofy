@@ -142,6 +142,11 @@ class Ink:
         ends = (runs[0][0], runs[-1][1]) if runs else (0, self._dark.width)
         return self._around([_Line(top, low, *ends)])
 
+    def dark(self, box: Box) -> int:
+        """How many dark pixels a part of the page has."""
+        spot = self._spot(box)
+        return self._dark.crop(spot).histogram()[255] if spot else 0
+
     def seen(self, box: Box) -> tuple[int, int]:
         """The rows of a box."""
         return round(box[1] * self._zoom), round(box[3] * self._zoom)

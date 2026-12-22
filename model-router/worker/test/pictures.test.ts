@@ -22,10 +22,11 @@ const refusal = (value: GenerateRequest): string => {
 };
 
 describe('the pictures of a request', () => {
-  it('are JPEG, PNG and WebP files, for an OpenAI API model', () => {
-    expect(refusal(request([jpeg, png, webp]))).toBe('');
-    expect(refusal(request([], 'claude-haiku-5-5'))).toBe('');
-    for (const model of ['claude-haiku-5-5', 'gemini-3.8-flash', 'gpt-6.2-sol'])
+  it('are JPEG, PNG and WebP files, for a Claude or an OpenAI API model', () => {
+    for (const model of ['openai/gpt-6-luna', 'claude-haiku-5-5', 'claude-sonnet-5-5'])
+      expect(refusal(request([jpeg, png, webp], model)), model).toBe('');
+    expect(refusal(request([], 'gemini-3.8-flash'))).toBe('');
+    for (const model of ['gemini-3.8-flash', 'gpt-6.2-sol'])
       expect(refusal(request([jpeg], model)), model).toBe('PARAMETER_UNSUPPORTED');
     expect(refusal(request([jpeg], '', 'conversations/synthetic'))).toBe('INVALID_MODEL_REQUEST');
   });
@@ -53,6 +54,8 @@ describe('the pictures of a request', () => {
   it('count at their most, and leave a record without their files', () => {
     const asked = request([jpeg, png]);
     expect(pictureTokens(asked)).toBe(6000);
+    expect(pictureTokens(request([jpeg, png], 'claude-haiku-5-5'))).toBe(9568);
+    expect(pictureTokens(request([], 'gemini-3.8-flash'))).toBe(0);
     expect(withoutFiles(asked).pictures.map(({ mimeType, dataBase64 }) => [mimeType, dataBase64])).toEqual([
       ['image/jpeg', ''],
       ['image/png', ''],

@@ -51,13 +51,14 @@ API 的实际响应模型记在 `reported_model`，请求索引保留目录 ID�
 Todofy 和 Mailsort 在各自设置页读取 Router 的目录，保存模型和推理强度，后续调用立即使用保存值。
 未配置的选项不可新选；当前选择暂不可用时仍显示出来并说明原因。新增 provider 不切换既有默认值。
 每个调用方只能用自己名单里的模型（`catalog.ts` 的 `callerModels`），目录也只列这些：两个应用 binding 是除
-GPT-6 Astra 之外的文本模型，书架只有 OpenAI API 的三个，Newsletter 机器凭据是 Codex 与 Claude 文本模型，私有调用方是各自的表；新加的路由要写进
+GPT-6 Astra 之外的文本模型，书架是 OpenAI API 的三个和 Claude 的 Haiku 与 Sonnet，Newsletter 机器凭据是 Codex 与 Claude 文本模型，私有调用方是各自的表；新加的路由要写进
 名单才对它们可用。除 owner 控制台外，调用方不能要 `xhigh`/`max` 推理强度（目录里也不列），显式的 `max_output_tokens`
 不能超过 32000；违反时答 `PERMISSION_DENIED`（`MODEL_NOT_ALLOWED`），什么都不登记。
 Newsletter 的短会话可用 Codex 或 Claude（见下节）；其他 provider 没有会话实现。
 
 一次独立生成可以带图片（`GenerateRequest.pictures`，`worker/src/pictures.ts`）：至多四张、base64 合计 2 MiB，只收 JPEG、PNG、WebP，
-只发给 OpenAI API 的模型，会话和批次里都不收。图片固定用 `detail: high`，每张至多折合 3,000 个输入 token，预留额度按这个数算。
+只发给 Claude 和 OpenAI API 的模型，会话和批次里都不收。Claude 先看图片再读文字，每张至多折合 4,784 个输入 token；OpenAI 的图片
+固定用 `detail: high`，每张至多折合 3,000 个。预留额度按这两个数算。
 请求记录只留图片的类型，不留文件。
 
 OpenAI API 共享一枚 Router secret。

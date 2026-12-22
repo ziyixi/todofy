@@ -49,6 +49,7 @@ The local login bypass holds on the loopback only, so open <http://localhost:878
 | `worker/src/core/` | Host-testable pure TypeScript rules, vocabulary, validation and SQL definitions |
 | `worker/src/runtime/coordinator.ts` | The only ledger writer; alarms, budgets, summary work and periodic ticks |
 | `worker/src/runtime/ledger.ts` | Frozen events, compare-and-set transitions and owner request receipts |
+| `worker/src/runtime/ending.ts` | A paid summary on its way into the ledger: kept in the object's storage until D1 has it |
 | `worker/src/runtime/model.ts`, `model-settings.ts` | Provider-neutral Router calls and separate saved mail/report selections |
 | `worker/src/runtime/reports.ts`, `retention.ts` | Bounded reports/precompute and retention |
 | `worker/src/runtime/owner-ui.ts`, `mail.ts` | Current owner/private Mail methods |

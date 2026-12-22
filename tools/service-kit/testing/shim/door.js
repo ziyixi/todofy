@@ -4,7 +4,7 @@
  * request header, and what leaves the Worker goes to the test over a WebSocket the test opened (../src/self-hosted.ts).
  */
 import { DurableObject } from 'cloudflare:workers';
-import { test } from './service-test-shim.js';
+import { CALL_ID, calling, test } from './service-test-shim.js';
 
 const HEADER = 'service-test-door';
 const LOST = 'Network connection lost.';
@@ -16,12 +16,12 @@ globalThis.fetch = async (input, init) => {
   const request = new Request(input, init);
   const { signal } = request;
   const id = crypto.randomUUID();
-  const headers = [...request.headers, [HEADER, id]];
+  const headers = [...request.headers, [HEADER, id], [CALL_ID, id]];
   const body = request.body === null ? null : await request.arrayBuffer();
   const gone = () => test.fetch('http://test/gone', { method: 'POST', body: id });
   signal.throwIfAborted();
-  const answer = test.fetch(request.url, { method: request.method, headers, body, redirect: 'manual', signal });
-  return answer.catch(async (error) => {
+  const sent = { method: request.method, headers, body, redirect: 'manual', signal };
+  return calling(id, () => test.fetch(request.url, sent)).catch(async (error) => {
     if (signal.aborted) await gone();
     throw error;
   });

@@ -44,7 +44,7 @@ const { output, usage, model } = await ask(env.MODEL_ROUTER, classify, {
 `vars` and `output` are typed by the declaration. `output: {format: text}` gives a string; a list's `maxItems` may name
 the integer input that holds it. `timeoutMs` is what is left of the caller's own time, when that is less than declared.
 `accept` is for what a format cannot say.
-`pictures` are what the model sees after the prompt: up to four, for an OpenAI API model, 1.5 MB together. `replace`, `model` and `effort` carry the owner's saved choices. `requestFor`
+`pictures` are what the model sees with the prompt: up to four, for a Claude or an OpenAI API model, 1.5 MB together. `replace`, `model` and `effort` carry the owner's saved choices. `requestFor`
 and `readAnswer` are the two halves, for a batch. `listModels` is what a settings page offers. No call waits longer than
 the model may take and ten seconds: a Router that says nothing is an outage. Each request carries the feature's name, so
 the model page shows what the feature costs.

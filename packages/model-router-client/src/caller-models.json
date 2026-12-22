@@ -44,7 +44,13 @@
     "embed": []
   },
   "books": {
-    "generate": ["openai/gpt-6-luna", "openai/gpt-6.1-terra", "openai/gpt-6.2-sol"],
+    "generate": [
+      "openai/gpt-6-luna",
+      "openai/gpt-6.1-terra",
+      "openai/gpt-6.2-sol",
+      "claude-sonnet-5-5",
+      "claude-haiku-5-5"
+    ],
     "embed": []
   },
   "newsletter": {

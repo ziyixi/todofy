@@ -101,6 +101,17 @@ class Cuts(unittest.TestCase):
                     self.assertTrue(abs(y0 - top) < 5 and abs(y1 - low) < 5, (y0, y1))
                     self.assertGreater(x0, 140)
 
+    def test_a_fraction_is_cut_whole_where_the_model_saw_half_of_it(self) -> None:
+        text = scans.block(Kind.TEXT, " ".join([LINE] * 3))
+        first = scans.block(Kind.FORMULA, "y = a + b + c + d")
+        for top, low in ((SECOND - 15, SECOND - 5), (SECOND - 1, SECOND + 8)):
+            half = scans.block(Kind.FORMULA, "(x + 1)/(x - 1)", box=[380, round(top / 0.595), 480, round(low / 0.595)])
+            read = pb.PageReading(blocks=[text, first, half, text])
+            shown = convert_scan(self.page.parent, lambda _, read=read: read)
+            with self.subTest(top=top):
+                _, y0, _, y1 = shown.pictures[-1].box
+                self.assertTrue(abs(y0 - SECOND + 15) < 5 and abs(y1 - SECOND - 8) < 5, (y0, y1))
+
     def test_lines_that_touch_are_two_rows_and_formulas_side_by_side_too(self) -> None:
         rows = Ink(beside()).rows()
         self.assertEqual(len(rows), 9)

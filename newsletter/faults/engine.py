@@ -78,6 +78,11 @@ def install_configuration(root: pathlib.Path) -> None:
         )
 
 
+def _limit(seconds: float, scale: float) -> float:
+    """A shorter limit. Its first second stays, for a host that does answer."""
+    return min(seconds, 1) + max(0, seconds - 1) * scale
+
+
 def _answered_by(
     hosts: dict[str, str], scale: float
 ) -> Callable[..., Awaitable[httpx.Response]]:
@@ -96,7 +101,7 @@ def _answered_by(
             scheme="http", host=address.host, port=address.port
         )
         request.extensions["timeout"] = {
-            part: limit and limit * scale
+            part: limit and _limit(limit, scale)
             for part, limit in request.extensions["timeout"].items()
         }
         return await send(transport, request)
@@ -143,7 +148,9 @@ def in_the_test(hosts: dict[str, str], scale: float) -> Iterator[None]:
             console_access, "load_policy", lambda: _verifier(hosts)
         ),
         mock.patch.object(
-            asyncio, "timeout", lambda delay: timeout(delay and delay * scale)
+            asyncio,
+            "timeout",
+            lambda delay: timeout(delay and _limit(delay, scale)),
         ),
         mock.patch.object(asyncio, "sleep", lambda delay: sleep(delay * scale)),
         mock.patch.object(time, "sleep", lambda delay: pause(delay * scale)),
