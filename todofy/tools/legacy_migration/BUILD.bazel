@@ -96,7 +96,7 @@ todofy_runtime_test(
         ".",
         "../..",
     ],
-    source = "test_roundtrip_d1.py",
+    sources = ["test_roundtrip_d1.py"],
     tags = [
         "exclusive",
         "workerd",

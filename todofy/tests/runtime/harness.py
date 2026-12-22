@@ -28,6 +28,7 @@ from collections.abc import Callable, Collection, Generator, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -43,11 +44,13 @@ WRANGLER = Path(os.environ.get("BAZEL_WRANGLER", ROOT / "node_modules" / ".bin" 
 PROTO_ENSURE = ROOT.parent / "proto" / "tools" / "ensure.mjs"
 STARTUP_TIMEOUT_S = 120
 GATEWAY_CONFIG = "gateway/wrangler.test.toml"
+GATEWAY_NAME = "todofy-test"  # the name in GATEWAY_CONFIG
 GATEWAY_AUTH_CONFIG = "gateway/wrangler.test-auth.toml"
 CORE_CONFIG = ROOT / "wrangler.test.toml"
+TABLES = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '_*' AND name NOT GLOB 'sqlite_*'"
 # Vars only the gateway reads; SHARED_VARS go to both Workers, everything else to the core.
 GATEWAY_VARS = re.compile(
-    r"TODOFY_HOOKS_HOSTS|ACCESS_\w+|CSRF_SIGNING_KEY|MAIL_WEBHOOK_TOKEN_SHA256\w*|REPORT_BASIC_AUTH_SHA256"
+    r"TODOFY_HOOKS_HOSTS|ACCESS_\w+|MAIL_WEBHOOK_TOKEN_SHA256\w*|REPORT_BASIC_AUTH_SHA256"
     r"|DEV_\w+|JWKS_REFRESH_COOLDOWN_MS"
 )
 SHARED_VARS = {"MAINTENANCE_MODE", "BUILD_SHA", "TODOFY_PUBLIC_HOST"}
@@ -61,7 +64,6 @@ PREVIOUS_WEBHOOK_TOKEN = "runtime-test-token-previous"
 AUTH = {"authorization": f"Bearer {WEBHOOK_TOKEN}", "content-type": "application/json"}
 REPORT_USER = "newsletter"
 REPORT_PASSWORD = "runtime-report-password"
-CSRF_SIGNING_KEY = "3d" * 32
 
 
 def sha256_hex(data: str | bytes) -> str:
@@ -215,6 +217,7 @@ class Worker:
         self.base_url = ""
         self._process: subprocess.Popen[bytes] | None = None
         self.hooks = self.owner = httpx.Client()  # host-bound clients replace it in start()
+        self._object_rows: dict[str, list[dict[str, Any]]] = {}
         self.answered_at = 0.0  # monotonic time of the server's last answer to this harness; 0: none yet
 
     def client(self, host: str) -> httpx.Client:
@@ -252,6 +255,8 @@ class Worker:
         ]
         for name, value in self.variables.items():
             command += ["--var", f"{name}:{value}"]
+        # A killed server leaves its entry behind, and the Local Explorer would ask it first (trigger_cron).
+        shutil.rmtree(self.persist_to / "registry", ignore_errors=True)
         log_path = self.persist_to / "dev.log"
         with log_path.open("a") as log:
             self._process = subprocess.Popen(
@@ -327,8 +332,21 @@ class Worker:
         self.answered_at = time.monotonic()
         return status
 
-    def trigger_cron(self, cron: str = "*/10 * * * *") -> httpx.Response:
-        return httpx.get(f"{self.base_url}/cdn-cgi/local/scheduled", params={"cron": cron}, timeout=30)
+    def trigger_cron(self) -> None:
+        """Run the gateway's cron once, by name: a test-only Worker may be in front of it."""
+        answer = self._explorer(
+            "POST", "/local/scheduled", params={"worker": GATEWAY_NAME}, json={"cron": "*/10 * * * *"}
+        ).json()
+        assert answer["result"]["outcome"] == "ok", answer
+
+    def _explorer(self, method: str, path: str, **request: Any) -> httpx.Response:
+        """One request to wrangler dev's Local Explorer, which reaches the server's own D1, R2 and object."""
+        self.refresh_proxy()  # a write wrangler's proxy would not resend (PROXY_IDLE_S)
+        # Not self.hooks or self.owner: miniflare answers /cdn-cgi/ requests for their Host headers with 403.
+        response = httpx.request(method, f"{self.base_url}/cdn-cgi/local/explorer/api{path}", timeout=30, **request)
+        self.answered_at = time.monotonic()
+        assert response.status_code == 200, f"{method} {path} failed: {response.text[-2000:]}"
+        return response
 
     def d1(self, sql: str) -> list[dict[str, Any]]:
         """The rows of the last statement in ``sql``, run by this server's own D1 (wrangler dev's Local Explorer),
@@ -340,18 +358,46 @@ class Worker:
         as "internal error"). docs/dev-notes.md §3.
         """
         database, _ = _d1_database(self.d1_config)
-        self.refresh_proxy()  # a POST wrangler's proxy would not resend (PROXY_IDLE_S)
-        # Not self.hooks or self.owner: miniflare answers /cdn-cgi/ requests for their Host headers with 403.
-        response = httpx.post(
-            f"{self.base_url}/cdn-cgi/local/explorer/api/d1/database/{database['database_id']}/raw",
-            json={"sql": sql},
-            timeout=30,
+        path = f"/d1/database/{database['database_id']}/raw"
+        return _rows(self._explorer("POST", path, json={"sql": sql}).json()["result"][-1]["results"])
+
+    def object_sql(self, *queries: str) -> list[list[dict[str, Any]]]:
+        """The rows of each query, run by the live coordinator in its own SQLite storage."""
+        body = {"durable_object_name": "inbox-v1", "queries": [{"sql": query} for query in queries]}
+        path = "/workers/durable_objects/namespaces/todofy-core-TodofyCore/query"
+        return [_rows(result) for result in self._explorer("POST", path, json=body).json()["result"]]
+
+    def r2_put(self, bucket: str, key: str, body: bytes) -> None:
+        self._explorer("PUT", f"/r2/buckets/{bucket}/objects/{quote(key, safe='')}", content=body)
+
+    def r2_get(self, bucket: str, key: str) -> bytes:
+        return self._explorer("GET", f"/r2/buckets/{bucket}/objects/{quote(key, safe='')}").content
+
+    def r2_objects(self, bucket: str) -> dict[str, str]:
+        """The etag (content hash) of every object, by key."""
+        page = self._explorer("GET", f"/r2/buckets/{bucket}/objects", params={"per_page": 1000}).json()
+        assert page["result_info"]["is_truncated"] == "false", page["result_info"]
+        return {item["key"]: item["etag"] for item in page["result"]}
+
+    def snapshot(self) -> None:
+        """Remember the new object's own rows, for ``reset``."""
+        tables = [row["name"] for row in self.object_sql(TABLES)[0]]
+        rows = self.object_sql(*(f"SELECT * FROM {table}" for table in tables))
+        self._object_rows = dict(zip(tables, rows, strict=True))
+
+    def reset(self) -> None:
+        """Back to the state of a new server without starting one: no row in D1, the object's own rows as they were
+        at ``snapshot``. A summary still running ends first, so nothing of the last test is written afterwards."""
+        self.d1("UPDATE mail_events SET state = 'ignored', payload = NULL WHERE state = 'pending'")
+        busy = "SELECT count(*) AS n FROM mail_events WHERE state = 'summarizing'"
+        wait_until(lambda: self.d1(busy) == [{"n": 0}] or None, 30, "the running summary's end")
+        for row in self.d1(TABLES):
+            if row["name"] != "d1_migrations":
+                self.d1(f"DELETE FROM {row['name']}")
+        self.object_sql(
+            *(f"DELETE FROM {table}" for table in self._object_rows),
+            *(insert(table, rows) for table, rows in self._object_rows.items() if rows),
         )
-        self.answered_at = time.monotonic()
-        assert response.status_code == 200, f"D1 query failed: {response.text[-2000:]}"
-        [result] = response.json()["result"]
-        columns = result["results"]["columns"]
-        return [dict(zip(columns, row, strict=True)) for row in result["results"]["rows"]]
 
     # Mail Hero side.
 
@@ -433,6 +479,27 @@ class Worker:
         self, path: str, params: dict[str, str] | None = None, auth: tuple[str, str] | None = None
     ) -> httpx.Response:
         return self.hooks.get(path, params=params, auth=auth or (REPORT_USER, REPORT_PASSWORD))
+
+
+def sql_literal(value: Any) -> str:
+    if value is None:
+        return "NULL"
+    if isinstance(value, bool):
+        return str(int(value))
+    if isinstance(value, int):
+        return str(value)
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def insert(table: str, rows: list[dict[str, Any]]) -> str:
+    """One multi-row INSERT for Worker.d1."""
+    columns = list(rows[0])
+    values = ", ".join("(" + ", ".join(sql_literal(row[column]) for column in columns) + ")" for row in rows)
+    return f"INSERT INTO {table} ({', '.join(columns)}) VALUES {values}"
+
+
+def _rows(result: dict[str, Any]) -> list[dict[str, Any]]:
+    return [dict(zip(result["columns"], row, strict=True)) for row in result["rows"]]
 
 
 def _d1_database(config: str) -> tuple[dict[str, Any], Path]:
@@ -521,30 +588,21 @@ def start_gateway(
     state: Path,
     variables: dict[str, str],
     config: str = GATEWAY_CONFIG,
-    core: bool = True,
-    front: str | None = None,
 ) -> Generator[Worker]:
-    """The gateway (``config``, the primary) with todofy-core in one process; ``core=False`` starts the gateway
-    alone, so every Durable Object call fails. ``front`` is a test-only Worker config started as the primary
-    before the gateway (it binds the gateway's entrypoints by the gateway config's name); then ``--var`` reaches
-    only it, and the gateway runs on its config's own vars.
+    """The gateway (``config``, the primary) with todofy-core in one process.
 
     Gateway vars stay ``--var``; core vars are written with the core test config into a
     ``wrangler.test-run-<uuid>.json`` at the app root, removed when the Worker stops for good.
     """
     shared = {name: value for name, value in variables.items() if name in SHARED_VARS}
     gateway = {name: value for name, value in variables.items() if GATEWAY_VARS.fullmatch(name)} | shared
-    if not core:
-        yield from _run(Worker([config], str(CORE_CONFIG), state, gateway))
-        return
     core_config = tomllib.loads(CORE_CONFIG.read_text())
     bridge = attach_model_router(core_config, state, variables)
     core_config["vars"] |= {name: value for name, value in variables.items() if name not in gateway} | shared
     generated = ROOT / f"wrangler.test-run-{uuid.uuid4().hex}.json"
     generated.write_text(json.dumps(core_config))
     try:
-        configs = [*([front] if front else []), config, generated.name, str(bridge)]
-        yield from _run(Worker(configs, generated.name, state, gateway))
+        yield from _run(Worker([config, generated.name, str(bridge)], generated.name, state, gateway))
     finally:
         generated.unlink(missing_ok=True)
 

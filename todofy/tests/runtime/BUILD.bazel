@@ -75,7 +75,11 @@ filegroup(
 
 test_suite(
     name = "runtime_tests",
-    tests = [":" + source.removesuffix(".py") for source in glob(["test_*.py"])],
+    tests = [
+        ":core_test",
+        ":own_server_test",
+        ":stack_test",
+    ],
 )
 
 filegroup(
@@ -104,13 +108,63 @@ test_suite(
     tests = [":runtime_tests"],
 )
 
-[todofy_runtime_test(
-    name = source.removesuffix(".py"),
+# Starting a server costs seconds and CI runs one workerd target at a time, so the files share targets by the servers they
+# use (conftest.py). A new file joins `core_test` by itself.
+_STACK_TESTS = [
+    "test_gateway_boundary.py",
+    "test_mail_entry.py",
+    "test_op_catalog.py",
+    "test_ops.py",
+    "test_owner_actions.py",
+    "test_owner_api.py",
+    "test_owner_auth.py",
+    "test_scenarios_switches.py",
+]
+
+# Each starts a server of its own, with its own variables or bindings.
+_OWN_SERVER_TESTS = [
+    "test_backup.py",
+    "test_clients_model.py",
+    "test_reports_newsletter.py",
+    "test_scenarios_crash.py",
+    "test_scenarios_limits.py",
+    "test_scenarios_reports.py",
+    "test_second_copy.py",
+]
+
+todofy_runtime_test(
+    name = "core_test",
     size = "large",
-    data = _RUNTIME_DATA + (glob(["test_*.py"]) if source.endswith("test_scenarios_coverage.py") else []),
+    data = _RUNTIME_DATA,
     env = _RUNTIME_ENV,
     imports = _RUNTIME_IMPORTS,
-    source = source,
+    sources = glob(
+        ["test_*.py"],
+        exclude = _STACK_TESTS + _OWN_SERVER_TESTS,
+    ),
     tags = _RUNTIME_TAGS,
     deps = _RUNTIME_DEPS,
-) for source in glob(["test_*.py"])]
+)
+
+todofy_runtime_test(
+    name = "stack_test",
+    size = "large",
+    data = _RUNTIME_DATA,
+    env = _RUNTIME_ENV,
+    imports = _RUNTIME_IMPORTS,
+    sources = _STACK_TESTS,
+    tags = _RUNTIME_TAGS,
+    deps = _RUNTIME_DEPS,
+)
+
+todofy_runtime_test(
+    name = "own_server_test",
+    size = "large",
+    data = _RUNTIME_DATA,
+    env = _RUNTIME_ENV,
+    imports = _RUNTIME_IMPORTS,
+    processes = 2,
+    sources = _OWN_SERVER_TESTS,
+    tags = _RUNTIME_TAGS,
+    deps = _RUNTIME_DEPS,
+)

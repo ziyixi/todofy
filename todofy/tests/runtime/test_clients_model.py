@@ -11,6 +11,9 @@ from tests.fakes.server import Reply
 from tests.runtime.clients_probe import start_probe
 from tests.runtime.harness import Worker
 
+CAP = 16 << 10
+CHUNK = 4096
+
 
 @pytest.fixture(scope="module")
 def upstream() -> Iterator[ModelRouterFake]:
@@ -107,19 +110,6 @@ def test_no_time_left_does_not_invoke_the_router(probe: Worker, fake: ModelRoute
     assert fake.calls() == []
 
 
-@pytest.fixture(scope="module")
-def unreachable(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Worker]:
-    """The probe whose Router bridge has no origin to reach (the harness's closed default port)."""
-    yield from start_probe(tmp_path_factory.mktemp("clients-model-unreachable"), {})
-
-
-def test_an_unreachable_router_is_a_failed_call_the_ledger_retries_never_an_error(unreachable: Worker):
-    result = generate(unreachable, fallback_models=["gemini-3.8-flash"])
-    # A transient failure on both models, as for a 5xx: summary_failed keeps the mail in its automatic retries.
-    assert (result["ok"], result["code"], result["attempts"]) == (False, "summary_failed", 2)
-    assert not result["usage_available"]
-
-
 def test_an_answer_cut_off_mid_body_is_a_failed_call_the_ledger_retries_never_an_error(
     probe: Worker, fake: ModelRouterFake
 ):
@@ -137,3 +127,30 @@ def test_hanging_binding_is_cancelled_at_the_step_deadline(probe: Worker, fake: 
     result = generate(probe, budget_ms=1500)
     assert not result["ok"] and 1450 <= result["elapsed_ms"] < 4000
     assert fake.wait_for(lambda: fake.disconnects, timeout_s=5) == [GENERATE_PATH]
+
+
+@pytest.mark.parametrize(
+    ("chunks", "read"),
+    [
+        # 3.2 MiB: the fifth 4 KiB piece crosses 16 KiB, and the reader cancels the stream and reads nothing after it.
+        (800, {"size": None, "pulled": CAP // CHUNK + 1, "cancelled": True}),
+        (CAP // CHUNK, {"size": CAP, "pulled": CAP // CHUNK, "cancelled": False}),
+    ],
+)
+def test_a_body_is_read_at_most_to_its_cap(probe: Worker, chunks: int, read: dict) -> None:
+    """``readCapped`` on a stream of its own: whether an unfinished upload reaches the object at all is up to
+    wrangler's local proxy, which passes chunks on only in large pieces."""
+    response = probe.hooks.post("/read-capped", json={"chunk": CHUNK, "chunks": chunks, "limit": CAP})
+    assert response.status_code == 200, response.text
+    assert {key: value for key, value in response.json().items() if key != "elapsed_ms"} == read
+
+
+# Keep last: nothing listens on the Router's port afterwards.
+def test_an_unreachable_router_is_a_failed_call_the_ledger_retries_never_an_error(
+    probe: Worker, fake: ModelRouterFake
+) -> None:
+    fake.close()
+    result = generate(probe, fallback_models=["gemini-3.8-flash"])
+    # A transient failure on both models, as for a 5xx: summary_failed keeps the mail in its automatic retries.
+    assert (result["ok"], result["code"], result["attempts"]) == (False, "summary_failed", 2)
+    assert not result["usage_available"]

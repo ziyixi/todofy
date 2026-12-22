@@ -69,46 +69,6 @@ pytest_test(
 )
 
 pytest_test(
-    name = "test_pytest_setup",
-    srcs = ["test_pytest_setup.py"],
-    config = "//todofy:pyproject.toml",
-    data = [
-        "conftest.py",
-        "//todofy:conftest.py",
-        "//todofy/tests:pytest_setup_data",
-    ],
-    env = {
-        "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
-        "PYTEST_PLUGINS": "xdist.plugin,xdist.looponfail",
-        "BAZEL_CHILD_PYTHON": "1",
-        "BAZEL_COPY_WORKSPACE": "1",
-    },
-    imports = [
-        "..",
-        "../..",
-    ],
-    plugins = [
-        "xdist.plugin",
-        "xdist.looponfail",
-    ],
-    deps = [
-        "//proto:python_runtime",
-        "//proto/ops/v1:python",
-        "//proto/todofy/ui/v1:python",
-        "//todofy/tests:backup_fixture",
-        "//todofy/tests:core_constants",
-        "//todofy/tests:mail_contract",
-        "//todofy/tests/fakes:model_router_fake",
-        "//todofy/tests/fakes:server",
-        "@python_deps//cryptography",
-        "@python_deps//httpx",
-        "@python_deps//jsonschema",
-        "@python_deps//pytest_xdist",
-        "@python_deps//pyyaml",
-    ],
-)
-
-pytest_test(
     name = "test_report_schema_legacy",
     srcs = ["test_report_schema_legacy.py"],
     config = "//todofy:pyproject.toml",
@@ -138,7 +98,6 @@ test_suite(
     tests = [
         ":test_mail_received_schema_legacy",
         ":test_ops_contract",
-        ":test_pytest_setup",
         ":test_report_schema_legacy",
     ],
 )

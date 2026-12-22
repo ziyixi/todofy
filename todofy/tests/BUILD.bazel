@@ -27,16 +27,6 @@ py_library(
     imports = [".."],
 )
 
-filegroup(
-    name = "pytest_setup_data",
-    srcs = [
-        "//todofy/tests/runtime:python_sources",
-        "//todofy/tests/unit:test_ops_contract.py",
-        "//todofy/tests/unit:unit_fixtures",
-        "//contracts:fixtures",
-    ],
-)
-
 test_suite(
     name = "host_python_tests",
     tests = [
