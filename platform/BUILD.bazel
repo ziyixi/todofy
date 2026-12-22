@@ -14,7 +14,6 @@ package(default_visibility = ["//platform:__subpackages__"])
 exports_files(
     [
         "k3s/observer-discovery/rbac.yaml",
-        "k3s/platform/host-upgrade/k3s.yaml",
         "versions.json",
     ],
     visibility = ["//visibility:public"],
