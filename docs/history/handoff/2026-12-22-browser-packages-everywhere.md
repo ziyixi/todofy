@@ -15,7 +15,8 @@ its key named the week and the runner image, and `main` seldom has a browser gro
 ## Done
 
 - One composite action, `.github/actions/browser-packages`, restores and installs the packages for CI's browser groups, the
-  new-account drill and the private checks. It never saves; ci.yml on `main` alone does.
+  new-account drill and the private checks. It never saves; ci.yml and the drill do, on `main`. Every drill has browser
+  groups, so the cache fills soon after a change of the runner image or of Playwright.
 - A set kept on another runner image is used too. The set lists the libraries Playwright asked for, and it counts as
   installed only when each of them is there afterwards. Otherwise the step downloads as before.
 - Installing a kept set starts no Bazel.
@@ -25,4 +26,4 @@ test could have written. Its 39 last runs took 27 seconds at the median and 44 a
 
 ## Check after the merge
 
-The first browser group on `main` logs `BROWSER_PACKAGES downloaded=N` and saves; later jobs log `installed=N`.
+The first browser group on `main`, usually the drill's, logs `BROWSER_PACKAGES downloaded=N` and saves; later jobs log `installed=N`.

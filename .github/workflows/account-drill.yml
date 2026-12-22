@@ -160,11 +160,18 @@ jobs:
         run: python3 tools/bazel/ci/browser_host.py --plan "$RUNNER_TEMP/account-drill/plan.json" --group "$BAZEL_GROUP" >> "$GITHUB_OUTPUT"
       - name: Prepare the isolated browser environment
         if: matrix.cache == 'browser'
+        id: browser-packages
         timeout-minutes: 10
         uses: ./.github/actions/browser-packages
         with:
           browsers: ${{ steps.browsers.outputs.browsers }}
           disk-cache: ~/.cache/personal-cloud-bazel/actions
+      # Ubuntu's packages, not the rebuild's outputs. Every drill has browser groups, which CI on main seldom has.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.browser-packages.outputs.cache-hit != 'true' && matrix.cache == 'browser'
+        with:
+          path: ~/.cache/browser-packages
+          key: ${{ steps.browser-packages.outputs.cache-primary-key }}
       - name: Run this group's tests
         env:
           BAZEL_GROUP: ${{ matrix.group }}

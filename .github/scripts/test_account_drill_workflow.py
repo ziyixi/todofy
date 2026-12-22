@@ -125,10 +125,25 @@ class AccountDrillWorkflow(unittest.TestCase):
         )
         self.assertEqual(names[-1], "Run this group's tests")
 
-    def test_group_jobs_restore_mains_cache_of_their_own_family_and_nothing_saves(self):
+    def test_group_jobs_restore_mains_cache_of_their_own_family_and_save_no_output(self):
         """The same keys as CI's check groups, so each job starts from main's entry for its family; the synthetic
-        rebuild's outputs are never written back."""
-        self.assertNotIn("actions/cache/save", WORKFLOW.read_text())
+        rebuild's outputs are never written back. Only the browsers' Ubuntu packages are, on main."""
+        [save] = [
+            item
+            for job in self.jobs.values()
+            for item in job["steps"]
+            if item.get("uses", "").startswith("actions/cache/save@")
+        ]
+        self.assertEqual(
+            save["with"],
+            {
+                "path": "~/.cache/browser-packages",
+                "key": "${{ steps.browser-packages.outputs.cache-primary-key }}",
+            },
+        )
+        self.assertTrue(save["if"].startswith("github.ref == 'refs/heads/main' && "))
+        names = [item.get("name", item.get("uses", "").split("@")[0]) for item in self.jobs["tests"]["steps"]]
+        self.assertLess(names.index("actions/cache/save"), names.index("Run this group's tests"))
         checks = workflow_data(ROOT / ".github/workflows/ci.yml")["jobs"]["checks"]
 
         def restores(job):
