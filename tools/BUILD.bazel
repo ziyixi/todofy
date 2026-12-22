@@ -37,6 +37,9 @@ filegroup(
 test_suite(
     name = "check",
     tests = [
+        "//tools/ai:check",
+        "//tools/ai/testing:check",
+        "//tools/assistant:check",
         "//tools/backup-contract:check",
         "//tools/bazel/browser:install_dependencies_test",
         "//tools/bazel/go:check",
@@ -60,11 +63,15 @@ test_suite(
         "//tools/handoff:check",
         "//tools/hpke-tool:check",
         "//tools/infra-plan-summary:check",
+        "//tools/backup/testing:check",
+        "//tools/login/testing:check",
         "//tools/new-app:check",
+        "//tools/notify/testing:check",
         "//tools/scheduled-runs:check",
         "//tools/service-catalog:check",
         "//tools/service-kit:check",
         "//tools/settings:check",
+        "//tools/status/testing:check",
         "//tools/storage/testing:check",
         "//tools/ui-check:lint",
         "//tools/vps-bootstrap:check",
@@ -93,6 +100,7 @@ APP_TEST_DATA = [
     "//storage:config",
     "//tasks:config",
     "//todofy:config",
+    "//traces:config",
     "//ui:config",
     "//watch:config",
     "//website:config",
@@ -103,7 +111,31 @@ APP_TEST_DATA = [
 filegroup(
     name = "app_configs",
     srcs = APP_TEST_DATA,
-    visibility = ["//contracts:__subpackages__"],
+    visibility = [
+        "//contracts:__subpackages__",
+        "//infra/tests:__pkg__",
+        "//tools:__subpackages__",
+    ],
+)
+
+# The package with each app's deploy-vars wrapper, which .github/scripts/drift_desired.py imports: <app>/deploy, so a new
+# app's joins by itself, or the directory its WRAPPER_EXCEPTIONS names. The VPS services have none.
+_WRAPPER_PACKAGES = {
+    "//codex-gateway": [],
+    "//kv-store": [],
+    "//newsletter": [],
+    "//platform": [],
+    "//website": ["//website/relay/deploy"],
+}
+
+filegroup(
+    name = "deploy_wrappers",
+    srcs = [
+        package + ":source_audit_files"
+        for app in [target.split(":")[0] for target in APP_TEST_DATA]
+        for package in _WRAPPER_PACKAGES.get(app, [app + "/deploy"])
+    ],
+    visibility = ["//tools/new-app:__pkg__"],
 )
 
 filegroup(
@@ -124,6 +156,9 @@ source_audit_files(
         "deploy-probes/**",
     ],
     deps = [
+        "//tools/ai:source_audit_files",
+        "//tools/ai/testing:source_audit_files",
+        "//tools/assistant:source_audit_files",
         "//tools/backup-contract:source_audit_files",
         "//tools/backup-restore:source_audit_files",
         "//tools/bazel:source_audit_files",
@@ -154,13 +189,17 @@ source_audit_files(
         "//tools/handoff:source_audit_files",
         "//tools/hpke-tool:source_audit_files",
         "//tools/infra-plan-summary:source_audit_files",
+        "//tools/backup/testing:source_audit_files",
+        "//tools/login/testing:source_audit_files",
         "//tools/new-app:source_audit_files",
+        "//tools/notify/testing:source_audit_files",
         "//tools/platform-build:source_audit_files",
         "//tools/rules:source_audit_files",
         "//tools/scheduled-runs:source_audit_files",
         "//tools/service-catalog:source_audit_files",
         "//tools/service-kit:source_audit_files",
         "//tools/settings:source_audit_files",
+        "//tools/status/testing:source_audit_files",
         "//tools/storage/testing:source_audit_files",
         "//tools/ui-check:source_audit_files",
         "//tools/vps-bootstrap:source_audit_files",

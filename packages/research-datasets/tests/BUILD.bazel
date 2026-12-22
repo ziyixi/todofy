@@ -4,69 +4,102 @@ load("//tools/bazel/python:tests.bzl", "unittest_test")
 
 package(default_visibility = ["//packages/research-datasets:__subpackages__"])
 
+# The readers and the features, facts, events and labels they return.
 unittest_test(
-    name = "test_regressions",
-    size = "small",
-    srcs = ["test_regressions.py", "test_sdk.py"],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_regressions"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-    ],
-)
-
-unittest_test(
-    name = "test_sdk",
-    size = "small",
-    srcs = ["test_sdk.py"],
-    imports = [
-        ".",
-        "..",
-        "../src",
-    ],
-    modules = ["tests.test_sdk"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-    ],
-)
-
-unittest_test(
-    name = "test_events",
-    size = "small",
-    # One run took up to 58 s of its 60 s on a loaded runner, most of it the reference comparison of the two time
-    # policies; two shards run those side by side (tools/bazel/python/unittest_main.py deals the cases).
-    shard_count = 2,
+    name = "reader_test",
+    size = "medium",
     srcs = [
         "reference.py",
+        "suite.py",
+        "test_candidates.py",
+        "test_clocks.py",
         "test_events.py",
+        "test_extra_features.py",
+        "test_fundamental_features.py",
+        "test_fundamental_ratios.py",
+        "test_fundamentals_derived.py",
+        "test_industry.py",
+        "test_labels.py",
+        "test_ml_models.py",
+        "test_ml_pipeline.py",
+        "test_prepare.py",
+        "test_regressions.py",
+        "test_release_features.py",
         "test_sdk.py",
+        "test_sdk_v26.py",
+        "test_sec_clock.py",
+        "test_sec_events.py",
+        "test_stores_and_materialize.py",
+        "test_valuation.py",
+    ],
+    args = [
+        "tests.test_candidates",
+        "tests.test_clocks",
+        "tests.test_events",
+        "tests.test_extra_features",
+        "tests.test_fundamental_features",
+        "tests.test_fundamental_ratios",
+        "tests.test_fundamentals_derived",
+        "tests.test_industry",
+        "tests.test_labels",
+        "tests.test_ml_models",
+        "tests.test_ml_pipeline",
+        "tests.test_prepare",
+        "tests.test_regressions",
+        "tests.test_release_features",
+        "tests.test_sdk",
+        "tests.test_sec_clock",
+        "tests.test_sec_events",
+        "tests.test_valuation",
     ],
     imports = [".", "..", "../src"],
-    modules = ["tests.test_events"],
+    modules = ["tests.suite"],
+    shard_count = 3,
     deps = [
         "//packages/research-datasets/src/research_datasets:library",
         "@python_deps//numpy",
         "@python_deps//pandas",
         "@python_deps//pyarrow",
+        "@python_deps//pyyaml",
     ],
 )
 
+# Materialized training sets, server bundles and the views models train on.
 unittest_test(
-    name = "test_clocks",
-    size = "small",
-    srcs = ["test_clocks.py"],
+    name = "training_test",
+    size = "medium",
+    srcs = [
+        "suite.py",
+        "test_extra_features.py",
+        "test_fundamentals_truncation.py",
+        "test_sdk.py",
+        "test_sdk_v26.py",
+        "test_sdk_v27.py",
+        "test_sdk_v28.py",
+        "test_sdk_v29.py",
+        "test_sdk_v29_features.py",
+        "test_stores_and_materialize.py",
+        "training_contract.py",
+    ],
+    args = [
+        "tests.test_fundamentals_truncation",
+        "tests.test_sdk_v26",
+        "tests.test_sdk_v27",
+        "tests.test_sdk_v28",
+        "tests.test_sdk_v29",
+        "tests.test_sdk_v29_features",
+        "tests.test_stores_and_materialize",
+    ],
+    data = ["training_contract_v2_8_4.json"],
     imports = [".", "..", "../src"],
-    modules = ["tests.test_clocks"],
+    modules = ["tests.suite"],
+    shard_count = 3,
     deps = [
         "//packages/research-datasets/src/research_datasets:library",
         "@python_deps//numpy",
         "@python_deps//pandas",
+        "@python_deps//pyarrow",
+        "@python_deps//pyyaml",
     ],
 )
 
@@ -87,220 +120,11 @@ unittest_test(
     ],
 )
 
-unittest_test(
-    name = "test_labels",
-    size = "small",
-    srcs = [
-        "reference.py",
-        "test_labels.py",
-        "test_sdk.py",
-    ],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_labels"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-    ],
-)
-
-unittest_test(
-    name = "test_candidates",
-    size = "small",
-    srcs = [
-        "reference.py",
-        "test_candidates.py",
-        "test_labels.py",
-        "test_sdk.py",
-    ],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_candidates"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-    ],
-)
-
-unittest_test(
-    name = "test_prepare",
-    size = "small",
-    srcs = [
-        "reference.py",
-        "test_events.py",
-        "test_prepare.py",
-        "test_sdk.py",
-    ],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_prepare"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-    ],
-)
-
-unittest_test(
-    name = "test_fundamental_features",
-    size = "small",
-    srcs = [
-        "reference.py",
-        "test_fundamental_features.py",
-    ],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_fundamental_features"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-    ],
-)
-
-unittest_test(
-    name = "test_fundamental_ratios",
-    # About 20 s locally (320 reference runs); medium keeps headroom on shared runners.
-    size = "medium",
-    srcs = [
-        "reference.py",
-        "test_fundamental_features.py",
-        "test_fundamental_ratios.py",
-    ],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_fundamental_ratios"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-    ],
-)
-
-unittest_test(
-    name = "test_fundamentals_derived",
-    size = "small",
-    srcs = [
-        "test_fundamentals_derived.py",
-        "test_sdk.py",
-    ],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_fundamentals_derived"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-    ],
-)
-
-unittest_test(
-    name = "test_valuation",
-    size = "small",
-    srcs = [
-        "test_valuation.py",
-    ],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_valuation"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-    ],
-)
-
-unittest_test(
-    name = "test_fundamentals_truncation",
-    # About 12 s locally (20 derived-and-valuation reads); medium keeps headroom.
-    size = "medium",
-    srcs = ["test_fundamentals_truncation.py"],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_fundamentals_truncation"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-    ],
-)
-
-unittest_test(
-    name = "test_industry",
-    size = "small",
-    srcs = [
-        "test_industry.py",
-        "test_sdk.py",
-    ],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_industry"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-    ],
-)
-
-unittest_test(
-    name = "test_sec_events",
-    size = "small",
-    srcs = [
-        "test_sdk.py",
-        "test_sec_events.py",
-    ],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_sec_events"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-    ],
-)
-
-unittest_test(
-    name = "test_extra_features",
-    size = "small",
-    srcs = [
-        "test_extra_features.py",
-        "test_sdk.py",
-    ],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_extra_features"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-    ],
-)
-
 py_binary(
     name = "bench_fundamentals",
     srcs = ["bench_fundamentals.py"],
     imports = [".", "..", "../src"],
     legacy_create_init = 0,
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-    ],
-)
-
-unittest_test(
-    name = "test_release_features",
-    size = "small",
-    srcs = [
-        "test_fundamentals_derived.py",
-        "test_release_features.py",
-        "test_sdk.py",
-    ],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_release_features"],
     deps = [
         "//packages/research-datasets/src/research_datasets:library",
         "@python_deps//numpy",
@@ -323,167 +147,6 @@ unittest_test(
         "@python_deps//numpy",
         "@python_deps//pandas",
         "@python_deps//pyarrow",
-    ],
-)
-
-unittest_test(
-    name = "test_stores_and_materialize",
-    size = "medium",
-    srcs = [
-        "test_sdk.py",
-        "test_stores_and_materialize.py",
-    ],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_stores_and_materialize"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-        "@python_deps//pyyaml",
-    ],
-)
-
-unittest_test(
-    name = "test_sdk_v26",
-    size = "medium",
-    srcs = [
-        "test_sdk.py",
-        "test_sdk_v26.py",
-        "test_stores_and_materialize.py",
-    ],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_sdk_v26"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-        "@python_deps//pyyaml",
-    ],
-)
-
-unittest_test(
-    name = "test_sdk_v27",
-    size = "medium",
-    srcs = [
-        "test_sdk.py",
-        "test_sdk_v26.py",
-        "test_sdk_v27.py",
-        "test_stores_and_materialize.py",
-    ],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_sdk_v27"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-        "@python_deps//pyyaml",
-    ],
-)
-
-unittest_test(
-    name = "test_ml_models",
-    size = "small",
-    srcs = ["test_ml_models.py"],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_ml_models"],
-    deps = ["//packages/research-datasets/src/research_datasets:library"],
-)
-
-unittest_test(
-    name = "test_ml_pipeline",
-    size = "small",
-    srcs = ["test_ml_pipeline.py"],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_ml_pipeline"],
-    deps = ["//packages/research-datasets/src/research_datasets:library"],
-)
-
-unittest_test(
-    name = "test_sec_clock",
-    size = "small",
-    srcs = [
-        "test_sdk.py",
-        "test_sdk_v26.py",
-        "test_sec_clock.py",
-        "test_stores_and_materialize.py",
-    ],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_sec_clock"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-        "@python_deps//pyyaml",
-    ],
-)
-
-unittest_test(
-    name = "test_sdk_v28",
-    size = "medium",
-    srcs = [
-        "test_sdk.py",
-        "test_sdk_v26.py",
-        "test_sdk_v27.py",
-        "test_sdk_v28.py",
-        "test_stores_and_materialize.py",
-    ],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_sdk_v28"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-        "@python_deps//pyyaml",
-    ],
-)
-
-unittest_test(
-    name = "test_sdk_v29",
-    size = "medium",
-    srcs = [
-        "test_sdk.py",
-        "test_sdk_v26.py",
-        "test_sdk_v27.py",
-        "test_sdk_v29.py",
-        "test_stores_and_materialize.py",
-        "training_contract.py",
-    ],
-    data = ["training_contract_v2_8_4.json"],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_sdk_v29"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-        "@python_deps//pyyaml",
-    ],
-)
-
-unittest_test(
-    name = "test_sdk_v29_features",
-    size = "medium",
-    srcs = [
-        "test_extra_features.py",
-        "test_sdk.py",
-        "test_sdk_v26.py",
-        "test_sdk_v27.py",
-        "test_sdk_v29_features.py",
-        "test_stores_and_materialize.py",
-    ],
-    imports = [".", "..", "../src"],
-    modules = ["tests.test_sdk_v29_features"],
-    deps = [
-        "//packages/research-datasets/src/research_datasets:library",
-        "@python_deps//numpy",
-        "@python_deps//pandas",
-        "@python_deps//pyarrow",
-        "@python_deps//pyyaml",
     ],
 )
 
@@ -512,34 +175,11 @@ unittest_test(
 test_suite(
     name = "tests",
     tests = [
-        ":test_candidates",
+        ":reader_test",
         ":test_clock_contract",
-        ":test_clocks",
-        ":test_events",
-        ":test_extra_features",
-        ":test_fundamental_features",
-        ":test_fundamental_ratios",
-        ":test_fundamentals_derived",
-        ":test_fundamentals_truncation",
-        ":test_industry",
-        ":test_labels",
-        ":test_ml_models",
-        ":test_ml_pipeline",
-        ":test_prepare",
-        ":test_regressions",
-        ":test_release_features",
         ":test_release_v4",
-        ":test_sdk",
-        ":test_sdk_v26",
-        ":test_sdk_v27",
-        ":test_sdk_v28",
-        ":test_sdk_v29",
-        ":test_sdk_v29_features",
-        ":test_sec_clock",
-        ":test_sec_events",
-        ":test_stores_and_materialize",
         ":test_training_reuse",
-        ":test_valuation",
+        ":training_test",
     ],
 )
 

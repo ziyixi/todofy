@@ -2,7 +2,7 @@
 # the gateway's test configs; the harness adds per-test core vars. Never deploy this file.
 name = "todofy-core"
 main = "worker/src/index.ts"
-compatibility_date = "2026-09-08"
+compatibility_date = "2026-12-16"
 workers_dev = false
 preview_urls = false
 
@@ -38,7 +38,7 @@ service = "storage"
 entrypoint = "BackupObjects"
 props = { app = "todofy", namespace = "todofy-copies" }
 
-# Unconnected in the runtime tests: a report's copy fails and backs off (tests/unit/test_notes_archive.py has its rules).
+# Unconnected in the runtime tests: a report's copy fails and backs off (worker/test/core.test.ts has its rules).
 [[services]]
 binding = "NOTES_ARCHIVE"
 service = "notes"
@@ -52,6 +52,5 @@ BUILD_SHA = "test"
 MODEL_TIMEOUT_MS = "1500"
 BACKOFF_BASE_MS = "200"
 WATCHDOG_MS = "2000"
-GEMINI_MODELS = "model-a,model-b"
 # No daily report precompute, whatever the time of day the suite runs (scenarios opt in with "00:00").
 REPORT_PRECOMPUTE_UTC = "off"

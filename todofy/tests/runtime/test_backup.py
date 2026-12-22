@@ -8,6 +8,7 @@ one-statement query budget: the job then spans many alarm invocations and parts.
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -23,15 +24,16 @@ import pytest
 from tests import backup_fixture as sql
 from tests.runtime.harness import (
     CORE_CONFIG,
-    CSRF_SIGNING_KEY,
     GATEWAY_CONFIG,
     ROOT,
     WRANGLER,
     Worker,
+    _migrated_template,
     _run,
     reason,
     wait_until,
 )
+from tools.backup_restore import Wrangler, download
 
 BUCKET = "todofy-backups"
 TOOL = ROOT / "tools" / "backup_restore.py"
@@ -49,7 +51,7 @@ def backup_worker(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Worker]:
     config["vars"]["BACKUP_QUERY_BUDGET"] = "1"
     generated = ROOT / f"wrangler.test-run-{uuid.uuid4().hex}.json"
     generated.write_text(json.dumps(config))
-    worker = Worker([GATEWAY_CONFIG, generated.name], generated.name, state, {"CSRF_SIGNING_KEY": CSRF_SIGNING_KEY})
+    worker = Worker([GATEWAY_CONFIG, generated.name], generated.name, state, {})
     try:
         yield from _run(worker)
     finally:
@@ -68,20 +70,8 @@ def wrangler(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def local(worker: Worker, persist_to: Path | None = None) -> list[str]:
-    return ["--local", "--persist-to", str(persist_to or worker.persist_to)]
-
-
-def r2_put(worker: Worker, key: str, path: Path) -> None:
-    put = wrangler("r2", "object", "put", f"{BUCKET}/{key}", "--file", str(path), *local(worker))
-    assert put.returncode == 0, put.stderr[-2000:]
-
-
-def r2_exists(worker: Worker, key: str, tmp_path: Path) -> bool:
-    got = wrangler("r2", "object", "get", f"{BUCKET}/{key}", "--file", str(tmp_path / "probe"), *local(worker))
-    # Only "not found" reads as absent: any other failure must not pass a retention check.
-    assert got.returncode == 0 or "The specified key does not exist." in got.stderr, got.stderr[-2000:]
-    return got.returncode == 0
+def local(worker: Worker) -> list[str]:
+    return ["--local", "--persist-to", str(worker.persist_to)]
 
 
 def restore_tool(*args: str) -> subprocess.CompletedProcess[str]:
@@ -124,13 +114,11 @@ def seed(worker: Worker, now: int) -> None:
     )
 
 
-def seed_old_backups(worker: Worker, tmp_path: Path) -> None:
-    marker = tmp_path / "marker.json"
-    marker.write_text("{}")
+def seed_old_backups(worker: Worker) -> None:
     for prefix in OLD_COMPLETE:
-        r2_put(worker, prefix + "manifest.json", marker)
-        r2_put(worker, prefix + "events/00001.ndjson.gz", marker)
-    r2_put(worker, OLD_INCOMPLETE + "events/00001.ndjson.gz", marker)
+        worker.r2_put(BUCKET, prefix + "manifest.json", b"{}")
+        worker.r2_put(BUCKET, prefix + "events/00001.ndjson.gz", b"{}")
+    worker.r2_put(BUCKET, OLD_INCOMPLETE + "events/00001.ndjson.gz", b"{}")
 
 
 def backup_status(worker: Worker) -> dict[str, Any]:
@@ -147,27 +135,18 @@ def wait_for_backup(worker: Worker) -> dict[str, Any]:
     return status
 
 
-def dump(worker: Worker, persist_to: Path) -> dict[str, list[dict[str, Any]]]:
+DUMP = {
+    table.name: f"SELECT {', '.join(table.columns)} FROM {table.name} ORDER BY {', '.join(table.key)};"
+    for table in sql.TABLES.values()
+}
+
+
+def dump(flags: list[str]) -> dict[str, list[dict[str, Any]]]:
     """Every backed-up table in key order, read with one `d1 execute` (one result per statement)."""
-    tables = list(sql.TABLES.values())
-    statements = [
-        f"SELECT {', '.join(table.columns)} FROM {table.name} ORDER BY {', '.join(table.key)};" for table in tables
-    ]
-    result = wrangler(
-        "d1",
-        "execute",
-        "DB",
-        *local(worker, persist_to),
-        "--config",
-        worker.d1_config,
-        "--json",
-        "--command",
-        " ".join(statements),
-    )
+    result = wrangler("d1", "execute", "DB", *flags, "--json", "--command", " ".join(DUMP.values()))
     assert result.returncode == 0, result.stderr[-2000:]
     results = json.loads(result.stdout)
-    assert len(results) == len(tables), [entry.get("meta") for entry in results]
-    return {table.name: entry["results"] for table, entry in zip(tables, results, strict=True)}
+    return {table: entry["results"] for table, entry in zip(DUMP, results, strict=True)}
 
 
 def next_day_ten(now: datetime) -> str:
@@ -176,25 +155,30 @@ def next_day_ten(now: datetime) -> str:
     return at.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def download(worker: Worker, prefix: str, out: Path) -> str:
-    result = restore_tool(
-        "download", "--backup", prefix, "--out", str(out), *local(worker), "--wrangler", str(WRANGLER)
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    return result.stdout
+class ManifestCli(Wrangler):
+    """The tool's own `wrangler r2 object get` for the manifest. The parts, which differ only in their key, come from
+    ``parts``, read from the running server: every CLI call starts a Miniflare of its own."""
+
+    def __init__(self, worker: Worker, parts: dict[str, bytes]) -> None:
+        super().__init__(str(WRANGLER), local(worker))
+        self._parts = parts
+
+    def get(self, bucket: str, key: str, path: Path) -> None:
+        if key in self._parts:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(self._parts[key])
+        else:
+            super().get(bucket, key, path)
 
 
-@pytest.mark.reaches("UNAVAILABLE")
 def test_daily_backup_restores_into_an_empty_database(backup_worker: Worker, tmp_path: Path) -> None:
     worker, now = backup_worker, int(time.time())
     today = datetime.now(UTC)
-    # The object has not run yet (the harness waits on the gateway's /health only), so the server has not
-    # opened the bucket and wrangler may write it.
     seed(worker, now)
-    seed_old_backups(worker, tmp_path)
+    seed_old_backups(worker)
 
     # The first alarm finds the backup due (new object storage) and holds owner writes while it runs.
-    assert worker.trigger_cron().status_code == 200
+    worker.trigger_cron()
     wait_until(lambda: backup_status(worker)["state"] == "running" or None, 30, "backup start")
     held = worker.post_owner("/api/v1/latestReports:recompute", {"kind": "summary", "request_id": str(uuid.uuid4())})
     assert (held.status_code, reason(held)) == (503, "UNAVAILABLE")
@@ -215,37 +199,37 @@ def test_daily_backup_restores_into_an_empty_database(backup_worker: Worker, tmp
     }
     assert status["last_backup_size_bytes"] > 0
 
-    # wrangler reads the bucket and D1 below as a second process on the server's SQLite files, which would race
-    # the server (Worker.d1), so only while it is stopped.
-    worker.stop()
     # Retention: today's and the six newest complete old ones stay (the newest seven); the oldest and the incomplete
     # one go.
-    for kept in OLD_COMPLETE[1:]:
-        assert r2_exists(worker, kept + "manifest.json", tmp_path), kept
-    assert not r2_exists(worker, OLD_COMPLETE[0] + "manifest.json", tmp_path)
-    assert not r2_exists(worker, OLD_INCOMPLETE + "events/00001.ndjson.gz", tmp_path)
+    objects = worker.r2_objects(BUCKET)
+    first = {key: etag for key, etag in objects.items() if key.startswith(prefix)}
+    kept = {old + name for old in OLD_COMPLETE[1:] for name in ("manifest.json", "events/00001.ndjson.gz")}
+    assert objects.keys() - first.keys() == kept
 
     # Download (checks every part), write SQL, load it into a second empty local D1, verify, compare.
+    source = {table: worker.d1(query) for table, query in DUMP.items()}
+    parts = {key: worker.r2_get(BUCKET, key) for key in first if not key.endswith("/manifest.json")}
+    # wrangler reads the bucket as a second process on the server's SQLite files, which would race the server
+    # (Worker.d1), so only while it is stopped.
+    worker.stop()
     out, target = tmp_path / "restore", tmp_path / "target"
-    downloaded = download(worker, prefix, out)
+    downloaded = "\n".join(download(ManifestCli(worker, parts), BUCKET, prefix, out, legacy_text=True))
     assert "PASS event_transitions rows=1100 parts=" in downloaded
     assert f"PASS legacy_mail_text rows={LEGACY_TEXTS} parts=" in downloaded
     manifest = json.loads((out / "manifest.json").read_text())
     assert "tasks" not in manifest  # Tasks backs itself up (tasks/docs/backup.md)
-    parts = manifest["tables"][1]["parts"]
-    assert len(parts) >= 3  # one page (one statement) per invocation
+    assert len(manifest["tables"][1]["parts"]) >= 3  # one page (one statement) per invocation
     written = restore_tool("sql", "--in", str(out), "--out", str(out / "restore.sql"))
     assert written.returncode == 0, written.stdout + written.stderr
-    target_flags = [*local(worker, target), "--config", worker.d1_config]
-    applied = wrangler("d1", "migrations", "apply", "DB", *target_flags)
-    assert applied.returncode == 0, applied.stderr[-2000:]
+    # An empty database with every migration applied, as for every server (harness.py).
+    shutil.copytree(_migrated_template(worker.d1_config, worker.persist_to.parent), target)
+    target_flags = ["--local", "--persist-to", str(target), "--config", worker.d1_config]
     loaded = wrangler("d1", "execute", "DB", *target_flags, "--file", str(out / "restore.sql"))
     assert loaded.returncode == 0, loaded.stderr[-2000:]
     verified = restore_tool("verify", "--in", str(out), *target_flags, "--wrangler", str(WRANGLER))
     assert verified.returncode == 0, verified.stdout + verified.stderr
     assert verified.stdout.splitlines()[-1] == "verify PASS"
-    source = dump(worker, worker.persist_to)
-    assert dump(worker, target) == source
+    assert dump(target_flags) == source
     assert source["model_settings"][0]["email_model"] == "gpt-6.1-sol"
     assert source["model_settings"][0]["version"] == 7
     assert len(source["legacy_mail_text"]) == LEGACY_TEXTS
@@ -253,22 +237,16 @@ def test_daily_backup_restores_into_an_empty_database(backup_worker: Worker, tmp
     # A second job on the same day (here: the object lost its state) writes a new prefix and leaves
     # the complete one alone, byte for byte. It copies the legacy text afresh, so a row that retention
     # deleted is in no newer backup.
-    first_manifest = (out / "manifest.json").read_bytes()
-    worker.start()
-    worker.d1("DELETE FROM legacy_mail_text WHERE event_id = 'legacy:a'")
     worker.crash_and_restart(lose_object_storage=True)
-    assert worker.trigger_cron().status_code == 200
+    worker.d1("DELETE FROM legacy_mail_text WHERE event_id = 'legacy:a'")
+    worker.trigger_cron()
     again = wait_for_backup(worker)
     assert again["last_backup_key"] > prefix
     assert again["last_backup_row_count"] == rows - 1
-    worker.stop()
-    assert f"PASS legacy_mail_text rows={LEGACY_TEXTS} " in download(worker, prefix, tmp_path / "first")
-    assert (tmp_path / "first" / "manifest.json").read_bytes() == first_manifest
-    assert f"PASS legacy_mail_text rows={LEGACY_TEXTS - 1} " in download(
-        worker, again["last_backup_key"], tmp_path / "second"
-    )
+    objects = worker.r2_objects(BUCKET)
+    assert {key: etag for key, etag in objects.items() if key.startswith(prefix)} == first
+    second = json.loads(worker.r2_get(BUCKET, again["last_backup_key"] + "manifest.json"))
+    assert {table["name"]: table["rows"] for table in second["tables"]}["legacy_mail_text"] == LEGACY_TEXTS - 1
     # Two of today's among the newest seven now, and the newest five old ones in five more ISO weeks: the oldest seeded
     # one that was kept above goes, and the first of today's stays.
-    assert not r2_exists(worker, OLD_COMPLETE[1] + "manifest.json", tmp_path)
-    for kept in OLD_COMPLETE[2:]:
-        assert r2_exists(worker, kept + "manifest.json", tmp_path), kept
+    assert [old for old in OLD_COMPLETE if old + "manifest.json" in objects] == OLD_COMPLETE[2:]

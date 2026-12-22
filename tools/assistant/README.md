@@ -1,0 +1,79 @@
+# An app's tools for the owner's assistant
+
+The plugin `assistant` of the [service kit](../../docs/service-plugins.md). An app says in a table which methods of its
+own API the owner's assistant may call. The build checks the table against the app's proto and Personal MCP serves the
+result, to whichever assistant is connected ([Changing the assistant](../../personal-mcp/docs/assistant-switch.md)). No
+code is written for it, on either side.
+
+## Give an app its tools
+
+1. `<app>/assistant/BUILD.bazel`:
+
+   ```starlark
+   load("//tools/assistant:defs.bzl", "assistant_tools")
+
+   assistant_tools(proto = "//proto/watch/ui/v1")
+   ```
+
+2. `<app>/assistant/tools.toml`, below.
+3. `<app>/assistant/guide.md`, only when using the tools well takes more than their descriptions say: one or more `## `
+   sections, in Chinese like the rest of the skill. The build adds them to the skill the assistant keeps.
+4. In `<app>/app.toml`, which entrypoint the tools call and with what access; the entrypoint checks `props.access`:
+
+   ```toml
+   [plugins.assistant]
+   entrypoint = "WatchApi"
+   access = "read-write"   # "read" when no tool changes anything
+   ```
+
+   and in `<app>/worker/src/BUILD.bazel`, `plugins = ["//<app>/assistant"]`, which brings in the table's own check. An
+   app that is not on the kit's build files yet names `//<app>/assistant:assistant_check` in its `:check` instead.
+
+5. `python3 tools/service-catalog/catalog.py`, which writes Personal MCP's binding to the app into its `wrangler.toml`,
+   then `python3 .github/scripts/drift_desired.py`, which tells Home to expect it.
+
+To take the tools away again, remove the directory and the app's own lines, and run the two once more.
+
+## The table
+
+```toml
+service = "watch.ui.v1.WatchUiService"   # whose methods the tools call
+
+[[tools]]
+name = "watch_update"                    # unique over all apps, the app's name first
+title = "Update watch"
+method = "UpdateWatch"
+description = "When to use it, and what its answer means."
+fields = ["watch.name", "watch.etag", "watch.intent", "request_id"]
+required = ["watch.etag", "request_id"]
+```
+
+| Key | Meaning |
+| --- | --- |
+| `fields` | The fields of the request the assistant may give, dotted into a message. Every other field is refused before the app is asked. A message named whole is open with all it has, also what it gets later |
+| `required` | Fields it has to give although the proto calls them optional |
+| `destroys = true` | The call deletes or replaces something for good. A `DELETE` must say so |
+| `untrusted = true` | The answer holds text the owner did not write: a page, a mail. The description then says it is data |
+
+The proto says the rest, so the table cannot say it differently:
+
+| What | From |
+| --- | --- |
+| How the call is sent | `google.api.http` |
+| Reads or writes | `GET`, or `idempotency_level = NO_SIDE_EFFECTS`, reads |
+| May be sent again unchanged | A read, `idempotency_level = IDEMPOTENT`, or a `request_id` in the request |
+| The arguments' types and descriptions | The request's fields and their comments |
+| What an update changes | The fields a call gives: the field mask is filled from them and is not an argument |
+
+## What stays written by hand
+
+A tool that does more than one call of one app is code in `personal-mcp/worker/src`: a watch that is linked to a work
+record (`watch.ts`), the day's brief over several apps (`day-brief.ts`), a picture. If a tool only needs the app's answer
+cut to size, give the app a method that answers that, and declare it.
+
+## How it runs
+
+`defs.bzl` compiles each table to a `ToolTable` (`proto/assistant/tools/v1`), and joins all apps that have the plugin
+into the `Catalog` Personal MCP is built with: the tables, and the skill with every app's guide and its version. So a
+change of a table is live when Personal MCP is released, which the same merge does. `declared-tools.ts` serves the
+catalog. An app that does not answer fails its own tools with `<APP>_UNAVAILABLE` and no other.

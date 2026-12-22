@@ -1,10 +1,10 @@
 /**
- * One mail's lifecycle against contracts/mailsort-lifecycle-v1 (built by Lean, so Bazel passes the path): the first
- * pass, then the owner's Gmail changes, review answers and skips, undos, repeated requests, mode changes and passes,
- * with every answer and the mail after it (decision, ledger, review item, Gmail labels and Inbox) as the contract says.
+ * One mail's lifecycle against contracts/mailsort-lifecycle-v1 (built by Lean): the first pass, then the owner's Gmail
+ * changes, review answers and skips, undos, repeated requests, mode changes and passes, with every answer and the mail
+ * after it (decision, ledger, review item, Gmail labels and Inbox) as the contract says.
  */
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { Mode } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { MAILS } from '../fakes/fixtures.ts';
@@ -36,12 +36,9 @@ interface Case {
   after: { answer: string; mail: ModelMail }[];
 }
 
-const CASES_PATH = process.env.MAILSORT_LIFECYCLE_CASES;
-const contract = CASES_PATH
-  ? (JSON.parse(
-      readFileSync(resolve(process.env.TEST_SRCDIR ?? '', process.env.TEST_WORKSPACE ?? '', CASES_PATH), 'utf8'),
-    ) as { contract: string; cases: Case[] })
-  : undefined;
+const contract = JSON.parse(
+  readFileSync(join(import.meta.dirname, '../../../../contracts/mailsort-lifecycle-v1/cases.json'), 'utf8'),
+) as { contract: string; cases: Case[] };
 const LABELS: Label[] = ['p1', 'p2', 'p3', 'p4'];
 
 let h: Harness;
@@ -214,11 +211,11 @@ async function play(c: Case, index: number): Promise<void> {
 }
 
 test('the contract exports cases', () => {
-  expect(contract?.contract).toBe('mailsort-lifecycle-v1');
-  expect(contract?.cases.length).toBeGreaterThan(0);
+  expect(contract.contract).toBe('mailsort-lifecycle-v1');
+  expect(contract.cases.length).toBeGreaterThan(0);
 });
 
-for (const [index, c] of (contract?.cases ?? []).entries())
+for (const [index, c] of contract.cases.entries())
   test(`case ${String(index)}: ${c.mode} ${c.label}${c.fails ? ' (first write fails)' : ''} ${c.events
     .map((event) => event.event)
     .join(', ')}`, async () => {

@@ -150,6 +150,9 @@ jobs:
       todofy_deploy: ${{ steps.record.outputs.todofy_deploy }}
       todofy_source: ${{ steps.record.outputs.todofy_source }}
       todofy_run: ${{ steps.record.outputs.todofy_run }}
+      traces_deploy: ${{ steps.record.outputs.traces_deploy }}
+      traces_source: ${{ steps.record.outputs.traces_source }}
+      traces_run: ${{ steps.record.outputs.traces_run }}
       ui_deploy: ${{ steps.record.outputs.ui_deploy }}
       ui_source: ${{ steps.record.outputs.ui_source }}
       ui_run: ${{ steps.record.outputs.ui_run }}
@@ -623,12 +626,38 @@ jobs:
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
       DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
       DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
+
+  traces-deploy:
+    name: traces deploy
+    needs: [record, storage-deploy, ui-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')
+      && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.traces_deploy == 'true' }}
+    permissions:
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: traces
+      source_sha: ${{ needs.record.outputs.traces_source }}
+      artifact_run_id: ${{ needs.record.outputs.traces_run }}
+      forward_only: true
+      require_ci_success: true
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      FLEET_REPORT_HMAC_KEY: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
+      FLEET_REPORT_HMAC_KEY_PREVIOUS: ${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}
   # END service-catalog controlled-deploys
 
   # BEGIN service-catalog home-deploy
   dashboard-deploy:
     name: Dashboard deploy
-    needs: [record, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy, ui-deploy, money-deploy]
+    needs: [record, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy, ui-deploy, money-deploy, traces-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
@@ -647,6 +676,7 @@ jobs:
       && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false')
       && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false')
       && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy == 'false')
+      && (needs.traces-deploy.result == 'success' || needs.record.outputs.traces_deploy == 'false')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.dashboard_deploy == 'true'
       && needs.record.outputs.dashboard_private_pending == 'false' }}
@@ -665,8 +695,6 @@ jobs:
       CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
       DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
       DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
-      DASHBOARD_ALERT_MAIL_API_KEY: ${{ secrets.DASHBOARD_ALERT_MAIL_API_KEY }}
-      DASHBOARD_ALERT_MAIL_FROM: ${{ secrets.DASHBOARD_ALERT_MAIL_FROM }}
       DASHBOARD_CF_ANALYTICS_TOKEN: ${{ secrets.DASHBOARD_CF_ANALYTICS_TOKEN }}
       DASHBOARD_GITHUB_ACTIONS_TOKEN: ${{ secrets.DASHBOARD_GITHUB_ACTIONS_TOKEN }}
       DASHBOARD_OPS_FIX_GRANT_KEY: ${{ secrets.DASHBOARD_OPS_FIX_GRANT_KEY }}

@@ -112,12 +112,31 @@ function largestParsed() {
   });
 }
 
+const MESSAGE_COLUMNS =
+  'id,origin,received_at,last_received_at,envelope_from,envelope_recipient,raw_key,size_bytes,receive_mode,parse_state,parsed_key,parsed_size_bytes,content_bytes,subject,from_text,search_text,has_attachment'.split(
+    ',',
+  );
+const DELIVERY_COLUMNS =
+  'event_id,message_id,endpoint_revision_id,generation,payload_key,payload_sha256,state,next_attempt_at,created_at,attempt_count'.split(
+    ',',
+  );
+const ATTEMPT_COLUMNS = 'id,event_id,attempt_no,started_at,finished_at,outcome,http_status,duration_ms'.split(',');
+
+/** Inserts `rows` (arrays, a value per column) in one statement: each prepare, bind and run is a call to workerd. */
+const insertRows = (db, table, columns, rows) =>
+  db
+    .prepare(
+      `INSERT INTO ${table}(${columns.join(',')}) SELECT ${columns.map((_, i) => `value->>${i}`).join(',')} FROM json_each(?)`,
+    )
+    .bind(JSON.stringify(rows))
+    .run();
+
 /** A fresh isolate pair with the data above, and `get`/`mutate` through the Worker with a real Access JWT. */
 function start(script, outbound, keys) {
   const common = {
     modules: true,
     script,
-    compatibilityDate: '2026-09-07',
+    compatibilityDate: '2026-12-16',
     d1Databases: { DB: 'owner-cpu' },
     r2Buckets: ['MAIL_STORE'],
     bindings: ENV,
@@ -171,7 +190,11 @@ function start(script, outbound, keys) {
         .bind(revisionID, endpointID, crypto.randomUUID(), stamp)
         .run();
       const ids = [],
-        events = [];
+        events = [],
+        messages = [],
+        searches = [],
+        deliveries = [],
+        objects = [];
       for (let n = 0; n < MESSAGES; n++) {
         const id = crypto.randomUUID(),
           received = new Date(time - n * 60_000).toISOString(),
@@ -192,68 +215,62 @@ function start(script, outbound, keys) {
               needs_review: false,
               warnings: [],
             });
-        await bucket.put(key, content);
-        await bucket.put(`raw/${id}.eml`, large ? 'x'.repeat(MIB) : 'Subject: synthetic\r\n\r\nbody');
+        objects.push([key, content]);
+        objects.push([`raw/${id}.eml`, large ? 'x'.repeat(MIB) : 'Subject: synthetic\r\n\r\nbody']);
         // The largest record's last attachment (the lookup reads past every other one), stored at the per-attachment cap.
-        if (large) await bucket.put(LAST_ATTACHMENT_KEY, 'a'.repeat(2 * MIB));
-        await db
-          .prepare(
-            `INSERT INTO messages(id,origin,received_at,last_received_at,envelope_from,envelope_recipient,raw_key,size_bytes,receive_mode,parse_state,parsed_key,parsed_size_bytes,content_bytes,subject,from_text,search_text,has_attachment)
-        VALUES(?,'cloudflare',?,?,'sender@example.org','inbox@mail.example.org',?,1000,'archive','ready',?,?,?,?,'Synthetic sender',?,?)`,
-          )
-          .bind(
-            id,
-            received,
-            received,
-            `raw/${id}.eml`,
-            key,
-            content.length,
-            content.length,
-            `Synthetic subject ${n}`,
-            'synthetic body '.repeat(50),
-            large ? 1 : 0,
-          )
-          .run();
-        await db
-          .prepare('INSERT INTO message_search(message_id,chunk_no,body) VALUES(?,0,?)')
-          .bind(id, 'synthetic body '.repeat(1000))
-          .run();
+        if (large) objects.push([LAST_ATTACHMENT_KEY, 'a'.repeat(2 * MIB)]);
+        messages.push([
+          id,
+          'cloudflare',
+          received,
+          received,
+          'sender@example.org',
+          'inbox@mail.example.org',
+          `raw/${id}.eml`,
+          1000,
+          'archive',
+          'ready',
+          key,
+          content.length,
+          content.length,
+          `Synthetic subject ${n}`,
+          'Synthetic sender',
+          'synthetic body '.repeat(50),
+          large ? 1 : 0,
+        ]);
+        searches.push([id, 0, 'synthetic body '.repeat(1000)]);
         const eventID = crypto.randomUUID(),
           payloadKey = `payload/${eventID}.json`;
-        await bucket.put(
+        objects.push([
           payloadKey,
           JSON.stringify({ type: 'mail.received.v1', text: large ? 'y'.repeat(MIB - 1000) : 'short' }),
-        );
-        await db
-          .prepare(
-            `INSERT INTO deliveries(event_id,message_id,endpoint_revision_id,generation,payload_key,payload_sha256,state,next_attempt_at,created_at,attempt_count)
-        VALUES(?,?,?,1,?,'synthetic','retry_wait',?,?,?)`,
-          )
-          .bind(eventID, id, revisionID, payloadKey, stamp, received, large ? 48 : 1)
-          .run();
+        ]);
+        deliveries.push([
+          eventID,
+          id,
+          revisionID,
+          1,
+          payloadKey,
+          'synthetic',
+          'retry_wait',
+          stamp,
+          received,
+          large ? 48 : 1,
+        ]);
         ids.push(id);
         events.push(eventID);
       }
+      await Promise.all(objects.map(([key, content]) => bucket.put(key, content)));
+      await insertRows(db, 'messages', MESSAGE_COLUMNS, messages);
+      await insertRows(db, 'message_search', ['message_id', 'chunk_no', 'body'], searches);
+      await insertRows(db, 'deliveries', DELIVERY_COLUMNS, deliveries);
       const outcomes = ['delivered', 'retryable', 'rejected', 'failed', 'interrupted'];
-      const statements = [];
-      for (let i = 0; i < 2000; i++) {
+      const attempts = Array.from({ length: 2000 }, (_, i) => {
         const finished = new Date(time - (i % 168) * 3_600_000 - i * 1000).toISOString();
-        statements.push(
-          db
-            .prepare(
-              'INSERT INTO delivery_attempts(id,event_id,attempt_no,started_at,finished_at,outcome,http_status,duration_ms) VALUES(?,?,?,?,?,?,500,10)',
-            )
-            .bind(
-              crypto.randomUUID(),
-              events[i % MESSAGES],
-              Math.floor(i / MESSAGES) + 1,
-              finished,
-              finished,
-              outcomes[i % 5],
-            ),
-        );
-      }
-      for (let i = 0; i < statements.length; i += 100) await db.batch(statements.slice(i, i + 100));
+        const [event, attempt] = [events[i % MESSAGES], Math.floor(i / MESSAGES) + 1];
+        return [crypto.randomUUID(), event, attempt, finished, finished, outcomes[i % 5], 500, 10];
+      });
+      await insertRows(db, 'delivery_attempts', ATTEMPT_COLUMNS, attempts);
       const headers = { 'Cf-Access-Jwt-Assertion': jwt };
       const get = async (path) => {
         const response = await mf.dispatchFetch(`${ORIGIN}${path}`, { headers });

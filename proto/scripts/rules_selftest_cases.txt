@@ -1,0 +1,541 @@
+# The cases of rules_selftest.py: an edit of one .proto file and what //proto:breaking (or, in the last batch, the lint)
+# must say about it. "=== <breaking|lint>" starts a batch, whose edits go into one copy of the module: put a case into a
+# batch whose other cases leave its element alone.
+#
+#   case <name>              what the edit does
+#   file <path>              the file (or the package directory) it edits
+#   " ", "-", "+" lines      the edit, as in a diff: the first place that reads so; "@@" before a second one
+#   delete                   or: the path is deleted
+#   retires <kind> <entry>   the case's own entry of retired.json
+#   finds <start>            a finding it must cause, "*" for any text; a compatible change has none
+
+=== breaking
+
+# buf breaking (FILE) finds these; the wire profile adds what buf does not know.
+case renumber a field
+file tasks/inbox/v1/task_inbox.proto
+-  bool replayed = 3 [(google.api.field_behavior) = REQUIRED];
++  bool replayed = 11 [(google.api.field_behavior) = REQUIRED];
+finds FIELD_NO_DELETE 3 replayed CreateInboxTaskResponse
+finds PROFILE_FIELD_NEW_NOT_REQUIRED tasks.inbox.v1.CreateInboxTaskResponse.replayed (11)
+
+case remove a field
+file tasks/inbox/v1/task_inbox.proto
+-  // At most 16,000 UTF-16 code units.
+-  string description = 2 [(google.api.field_behavior) = OPTIONAL];
+finds FIELD_NO_DELETE 2 description InboxSubtask
+
+case rename a field
+file tasks/inbox/v1/task_inbox.proto
+-  string task_id = 1 [(google.api.field_behavior) = REQUIRED];
++  string id = 1 [(google.api.field_behavior) = REQUIRED];
+finds FIELD_SAME_NAME 1 CreateInboxTaskResponse task_id id
+finds FIELD_SAME_JSON_NAME 1 id CreateInboxTaskResponse
+
+case rename an enum value
+file tasks/inbox/v1/task_inbox.proto
+-  ERROR_CODE_DAILY_LIMIT = 2;
++  ERROR_CODE_DAILY_QUOTA = 2;
+finds ENUM_VALUE_SAME_NAME 2 ErrorCode ERROR_CODE_DAILY_LIMIT
+
+case add an enum value
+file tasks/inbox/v1/task_inbox.proto
+   ERROR_CODE_UNAVAILABLE = 3;
++  // A quota ran out.
++  ERROR_CODE_QUOTA_EXHAUSTED = 4;
+
+case raise an input's max_items (it accepts more)
+file tasks/inbox/v1/task_inbox.proto
+-    (common.wire.v1.field).max_items = 30
++    (common.wire.v1.field).max_items = 40
+
+# The HTTP APIs: buf alone passes every one of these, though old clients break.
+case move an rpc to another path
+file watch/ui/v1/watch_ui_service.proto
+-    option (google.api.http) = {get: "/api/v1/{name=watches/*}"};
++    option (google.api.http) = {get: "/api/v2/{name=watches/*}"};
+finds PROFILE_HTTP_BINDING_KEPT watch.ui.v1.WatchUiService.GetWatch:
+
+case rename a custom verb
+file watch/ui/v1/watch_ui_service.proto
+-      post: "/api/v1/{name=watches/*}:pause"
++      post: "/api/v1/{name=watches/*}:hold"
+finds PROFILE_HTTP_BINDING_KEPT watch.ui.v1.WatchUiService.PauseWatch:
+
+case change a verb (PATCH -> PUT)
+file watch/ui/v1/watch_ui_service.proto
+-      patch: "/api/v1/{watch.name=watches/*}"
++      put: "/api/v1/{watch.name=watches/*}"
+finds PROFILE_HTTP_BINDING_KEPT watch.ui.v1.WatchUiService.UpdateWatch:
+
+case change a body (watch -> *)
+file watch/ui/v1/watch_ui_service.proto
+-      body: "watch"
++      body: "*"
+finds PROFILE_HTTP_BINDING_KEPT watch.ui.v1.WatchUiService.CreateWatch:
+
+case drop an rpc's HTTP binding
+file watch/ui/v1/watch_ui_service.proto
+-    option (google.api.http) = {get: "/api/v1/{name=serviceStatus}"};
+finds PROFILE_HTTP_BINDING_KEPT watch.ui.v1.WatchUiService.GetServiceStatus:
+
+case make an input field OUTPUT_ONLY
+file watch/ui/v1/watch_ui_service.proto
+   string request_id = 2 [
++    (google.api.field_behavior) = OUTPUT_ONLY,
+finds PROFILE_INPUT_NOT_OUTPUT_ONLY watch.ui.v1.CheckWatchRequest.request_id (2)
+
+case add a format to an existing field
+file watch/ui/v1/watch_ui_service.proto
+-  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
++  string page_token = 2 [(google.api.field_info).format = UUID4, (google.api.field_behavior) = OPTIONAL];
+finds PROFILE_FIELD_SAME_FORMAT watch.ui.v1.ListWatchesRequest.page_token (2)
+
+case change a resource pattern
+file watch/ui/v1/watch.proto
+-    pattern: "watches/{watch}"
++    pattern: "monitors/{watch}"
+finds PROFILE_RESOURCE_SAME watch.ui.v1.Watch: a resource pattern was removed or changed
+
+case change a binding of the test fixtures (prototest is ignored, as by buf)
+file prototest/v1/prototest.proto
+-    option (google.api.http) = {get: "/v1/{parent=shelves/*}/books"};
++    option (google.api.http) = {get: "/v2/{parent=shelves/*}/books"};
+
+# The wire profile's REQUIRED and presence, order and argument form: buf passes most, though the bytes or calls change.
+case drop REQUIRED from an optional field (null would be omitted)
+file ops/v1/ops.proto
+   optional string until = 3 [
+-    (google.api.field_behavior) = REQUIRED,
+finds PROFILE_FIELD_SAME_REQUIRED ops.v1.GuardState.until (3): lost
+
+case drop optional (empty instead of null)
+file ops/v1/ops.proto
+-  optional string set_at = 4 [
++  string set_at = 4 [
+finds FIELD_SAME_CARDINALITY 4 set_at GuardState
+finds PROFILE_FIELD_SAME_PRESENCE ops.v1.GuardState.set_at (4): lost explicit presence
+
+case drop a map's keep_order (every producer's bytes would be reordered)
+file ops/v1/ops.proto
+       max_items: 32
+-      keep_order: true
+finds PROFILE_FIELD_SAME_ORDER ops.v1.OpsStatus.counters (8)
+
+case take an rpc's request as one object (drop positional)
+file ops/v1/ops.proto
+   rpc CanaryDelivery(CanaryDeliveryRequest) returns (.ops.v1.CanaryDelivery) {
+-    option (common.wire.v1.method).positional = true;
+finds PROFILE_METHOD_SAME_ARGUMENTS ops.v1.CanaryProducerService.CanaryDelivery
+
+# The value rules and closed enums of common/wire/v1, which both codecs check on every read. An output's rule may not
+# change either way; an input's may loosen (the apps deploy before the dashboard), never tighten.
+case change a closed allowed value (every older reader refuses it)
+file ops/v1/ops.proto
+-    (common.wire.v1.field).allowed = "ops-v1"
++    (common.wire.v1.field).allowed = "ops-v2"
+finds PROFILE_RULE_SAME ops.v1.OpsStatus.version (1): changed (allowed)
+
+case close an open list with a format
+file ops/v1/ops.proto
+     ]
+-    open: true
+finds PROFILE_RULE_SAME ops.v1.CanaryResult.waiting_code (2): changed (open)
+
+case close a union's open list
+file ops/v1/ops.proto
+-    open: true
+finds PROFILE_RULE_SAME ops.v1.StartCanaryResult.reason (3): changed (open)
+
+case drop non_null (a newer producer may write null)
+file ops/v1/ops.proto
+   State state = 1 [
+-    (google.api.field_behavior) = REQUIRED,
+-    (common.wire.v1.field).non_null = true
++    (google.api.field_behavior) = REQUIRED
+finds PROFILE_RULE_SAME ops.v1.CanaryDelivery.state (1): changed (non_null)
+
+case give an input's field an allowed list (it refuses older values)
+file ops/v1/ops.proto
+-    (common.wire.v1.field).format = "RunId"
++    (common.wire.v1.field) = {format: "RunId", allowed: "canary-1"}
+finds PROFILE_RULE_NOT_TIGHTER ops.v1.StartCanaryInput.run_id (1)
+
+case add a value to a closed enum
+file ops/v1/ops.proto
+   HEALTH_DOWN = 3;
++  // Partly down.
++  HEALTH_PARTIAL = 4;
+finds PROFILE_ENUM_CLOSED ops.v1.Health: a closed enum gained a value
+
+case drop a union case's empty
+file todofy/report/v1/report.proto
+-        rules: {empty: true}
+finds PROFILE_RULE_SAME todofy.report.v1.RecommendationReport.tasks (1): changed (max_items when empty_window
+
+case widen a text format
+file todofy/report/v1/report.proto
+-  max_length: 200
++  max_length: 300
+finds PROFILE_RULE_SAME todofy.report.v1.RecommendedTask.title (2): changed (format)
+
+case add a value to another package's closed enum
+file todofy/report/v1/report.proto
+   REPORT_STATUS_STALE = 4;
++  // Part of a report.
++  REPORT_STATUS_PARTIAL = 5;
+finds PROFILE_ENUM_CLOSED todofy.report.v1.ReportStatus: a closed enum gained a value
+
+case stop writing an empty list (frozen bytes and payload hashes change)
+file mailhero/webhook/v1/mail_received.proto
+-  repeated string warnings = 12 [(common.wire.v1.field).write_empty = true];
++  repeated string warnings = 12;
+finds PROFILE_FIELD_SAME_EMPTY mailhero.webhook.v1.Mail.warnings (12)
+
+case drop present_when (a consumer would take a truncated text without its size)
+file mailhero/webhook/v1/mail_received.proto
+-    present_when: "text_truncated"
+finds PROFILE_RULE_SAME mailhero.webhook.v1.Mail.original_text_bytes (9): changed (present_when)
+
+case drop any_match (a blank subject and text would pass)
+file mailhero/webhook/v1/mail_received.proto
+-    any_match: {
+-      fields: [
+-        "subject",
+-        "text"
+-      ]
+-      format: "Visible"
+-    }
+finds PROFILE_RULE_SAME_MATCH mailhero.webhook.v1.Mail:
+
+case add an optional field to an output (consumers skip what they do not know)
+file mailhero/webhook/v1/mail_received.proto
+ message Mail {
++  // A newer flag.
++  optional bool newer_flag = 16;
++
+
+=== breaking
+
+case remove a field but reserve its number and name
+file tasks/inbox/v1/task_inbox.proto
+-  // At most 16,000 UTF-16 code units.
+-  string description = 2 [(google.api.field_behavior) = OPTIONAL];
++  reserved 2;
++  reserved "description";
+finds FIELD_NO_DELETE 2 description InboxSubtask
+
+case change a field's type
+file tasks/inbox/v1/task_inbox.proto
+-  bool replayed = 3 [(google.api.field_behavior) = REQUIRED];
++  int32 replayed = 3 [(google.api.field_behavior) = REQUIRED];
+finds FIELD_SAME_TYPE 3 replayed CreateInboxTaskResponse bool int32
+
+case drop REQUIRED from a plain field (its empty value would be omitted)
+file tasks/inbox/v1/task_inbox.proto
+-  string task_id = 1 [(google.api.field_behavior) = REQUIRED];
++  string task_id = 1;
+finds PROFILE_FIELD_SAME_REQUIRED tasks.inbox.v1.CreateInboxTaskResponse.task_id (1): lost
+
+case lower an input's max_items (it refuses older requests)
+file tasks/inbox/v1/task_inbox.proto
+-    (common.wire.v1.field).max_items = 30
++    (common.wire.v1.field).max_items = 10
+finds PROFILE_RULE_NOT_TIGHTER tasks.inbox.v1.CreateInboxTaskRequest.subtasks (4)
+
+case remove an unlisted enum value and reserve it
+file tasks/inbox/v1/task_inbox.proto
+ enum ErrorCode {
++  reserved 2;
++  reserved "ERROR_CODE_DAILY_LIMIT";
+@@
+-  // The source created 20 tasks this UTC day. Retry the same request on the next one.
+-  ERROR_CODE_DAILY_LIMIT = 2;
+finds ENUM_VALUE_NO_DELETE 2 ErrorCode
+
+case add an additional binding
+file watch/ui/v1/watch_ui_service.proto
+-    option (google.api.http) = {get: "/api/v1/{name=watches/*}"};
++    option (google.api.http) = {get: "/api/v1/{name=watches/*}", additional_bindings: {get: "/api/v1/w/{name=watches/*}"}};
+
+case change a resource type
+file watch/ui/v1/watch.proto
+-    type: "watch.ziyixi.science/Watch"
++    type: "watch.ziyixi.science/Monitor"
+finds PROFILE_RESOURCE_SAME watch.ui.v1.Watch: the resource type changed
+
+case delete an unlisted rpc with its request
+file watch/ui/v1/watch_ui_service.proto
+-  }
+-
+-  // Marks a confirmed change as read: it leaves the inbox (AIP-216). Acknowledging an acknowledged change
+-  // answers it unchanged; a pending or suppressed one is FAILED_PRECONDITION (BAD_REQUEST).
+-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+-  rpc AcknowledgeChange(AcknowledgeChangeRequest) returns (Change) {
+-    option (google.api.http) = {
+-      post: "/api/v1/{name=watches/*/changes/*}:acknowledge"
+-      body: "*"
+-    };
+-    option (google.api.method_signature) = "name";
+@@
+-message AcknowledgeChangeRequest {
+-  // watches/{watch}/changes/{change}.
+-  string name = 1 [
+-    (google.api.field_behavior) = REQUIRED,
+-    (google.api.resource_reference).type = "watch.ziyixi.science/Change"
+-  ];
+-  // The idempotency key (AIP-155); see WatchUiService.
+-  string request_id = 2 [
+-    (google.api.field_info).format = UUID4,
+-    (google.api.field_behavior) = OPTIONAL
+-  ];
+-}
+finds RPC_NO_DELETE AcknowledgeChange WatchUiService
+finds MESSAGE_NO_DELETE AcknowledgeChangeRequest
+
+case widen a format (older readers refuse a newer app's longer code)
+file ops/v1/ops.proto
+-  pattern: "[a-z][a-z0-9_]{0,47}"
++  pattern: "[a-z][a-z0-9_]{0,63}"
+finds PROFILE_RULE_SAME ops.v1.Signal.code (1): changed (format)
+finds PROFILE_RULE_SAME ops.v1.* changed (*format)
+finds PROFILE_RULE_NOT_TIGHTER ops.v1.SetGuardInput.reason (2)
+
+case open a closed enum
+file ops/v1/ops.proto
+-  option (common.wire.v1.closed) = true;
+finds PROFILE_ENUM_CLOSED ops.v1.Health: lost (common.wire.v1.closed)
+
+case remove an unlisted allowed value of an input
+file dashboard/ui/v1/dashboard_ui_service.proto
+-      "watch",
+finds PROFILE_RULE_NOT_TIGHTER dashboard.ui.v1.OverrideGuardRequest.app
+
+case delete a package that retired.json does not list
+file links/ui/v1
+delete
+retires packages {"path": "gone/ui/v1/", "package": "gone.ui.v1"}
+finds FILE_NO_DELETE links/ui/v1/links_ui_service.proto
+finds FILE_NO_DELETE links/ui/v1/
+
+=== breaking
+
+case add REQUIRED to a field (older requests omit it)
+file tasks/inbox/v1/task_inbox.proto
+-  string description = 2 [(google.api.field_behavior) = OPTIONAL];
++  string description = 2 [(google.api.field_behavior) = REQUIRED];
+finds PROFILE_FIELD_SAME_REQUIRED tasks.inbox.v1.InboxSubtask.description (2): gained
+
+case add an optional field
+file tasks/inbox/v1/task_inbox.proto
+   bool replayed = 3 [(google.api.field_behavior) = REQUIRED];
++  // An optional hint code.
++  optional string hint_code = 4;
+
+case remove a listed enum value and reserve its number and name
+file tasks/inbox/v1/task_inbox.proto
+ enum ErrorCode {
++  reserved 3;
++  reserved "ERROR_CODE_UNAVAILABLE";
+@@
+-  // Tasks' storage failed. Retry with the same request_id.
+-  ERROR_CODE_UNAVAILABLE = 3;
+retires enum_values {"enum": "tasks.inbox.v1.ErrorCode", "name": "ERROR_CODE_UNAVAILABLE", "number": 3}
+
+case move the old path to an additional binding
+file watch/ui/v1/watch_ui_service.proto
+-    option (google.api.http) = {get: "/api/v1/{name=watches/*}"};
++    option (google.api.http) = {get: "/api/v2/{name=watches/*}", additional_bindings: {get: "/api/v1/{name=watches/*}"}};
+
+case delete a listed rpc with its request
+file watch/ui/v1/watch_ui_service.proto
+-  }
+-
+-  // Marks a confirmed change as read: it leaves the inbox (AIP-216). Acknowledging an acknowledged change
+-  // answers it unchanged; a pending or suppressed one is FAILED_PRECONDITION (BAD_REQUEST).
+-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+-  rpc AcknowledgeChange(AcknowledgeChangeRequest) returns (Change) {
+-    option (google.api.http) = {
+-      post: "/api/v1/{name=watches/*/changes/*}:acknowledge"
+-      body: "*"
+-    };
+-    option (google.api.method_signature) = "name";
+@@
+-message AcknowledgeChangeRequest {
+-  // watches/{watch}/changes/{change}.
+-  string name = 1 [
+-    (google.api.field_behavior) = REQUIRED,
+-    (google.api.resource_reference).type = "watch.ziyixi.science/Change"
+-  ];
+-  // The idempotency key (AIP-155); see WatchUiService.
+-  string request_id = 2 [
+-    (google.api.field_info).format = UUID4,
+-    (google.api.field_behavior) = OPTIONAL
+-  ];
+-}
+retires methods {"service": "watch.ui.v1.WatchUiService", "name": "AcknowledgeChange"}
+retires messages {"message": "watch.ui.v1.AcknowledgeChangeRequest"}
+
+case narrow a format (a newer reader refuses an older app's code)
+file ops/v1/ops.proto
+-  pattern: "[a-z][a-z0-9_]{0,47}"
++  pattern: "[a-z][a-z0-9_]{0,29}"
+finds PROFILE_RULE_SAME ops.v1.Signal.code (1): changed (format)
+finds PROFILE_RULE_SAME ops.v1.* changed (*format)
+finds PROFILE_RULE_NOT_TIGHTER ops.v1.SetGuardInput.reason (2)
+
+case remove a listed allowed value of an input
+file dashboard/ui/v1/dashboard_ui_service.proto
+-      "watch",
+retires allowed_values {"field": "dashboard.ui.v1.OverrideGuardRequest.app", "value": "watch"}
+
+case delete a package that retired.json lists
+file links/ui/v1
+delete
+retires packages {"path": "links/ui/v1/", "package": "links.ui.v1"}
+
+case delete a file that retired.json lists
+file storage/ui/v1/storage_ui_service.proto
+delete
+retires files {"path": "storage/ui/v1/storage_ui_service.proto"}
+
+=== breaking
+
+case remove a listed field and reserve its number and name
+file tasks/inbox/v1/task_inbox.proto
+-  // At most 16,000 UTF-16 code units.
+-  string description = 2 [(google.api.field_behavior) = OPTIONAL];
++  reserved 2;
++  reserved "description";
+retires fields {"field": "tasks.inbox.v1.InboxSubtask.description", "number": 2}
+
+case add a REQUIRED field to an existing message
+file tasks/inbox/v1/task_inbox.proto
+   bool replayed = 3 [(google.api.field_behavior) = REQUIRED];
++  // A required hint code.
++  string hint_code = 4 [(google.api.field_behavior) = REQUIRED];
+finds PROFILE_FIELD_NEW_NOT_REQUIRED tasks.inbox.v1.CreateInboxTaskResponse.hint_code (4)
+
+case remove a listed enum value without reserving it
+file tasks/inbox/v1/task_inbox.proto
+-  // Tasks' storage failed. Retry with the same request_id.
+-  ERROR_CODE_UNAVAILABLE = 3;
+retires enum_values {"enum": "tasks.inbox.v1.ErrorCode", "name": "ERROR_CODE_UNAVAILABLE", "number": 3}
+finds RETIRED_ENUM_VALUE_NOT_RESERVED tasks.inbox.v1.ErrorCode.ERROR_CODE_UNAVAILABLE (3)
+finds ENUM_VALUE_NO_DELETE 3 ErrorCode
+
+case change a method_signature
+file watch/ui/v1/watch_ui_service.proto
+     option (google.api.http) = {get: "/api/v1/{name=watches/*}"};
+-    option (google.api.method_signature) = "name";
++    option (google.api.method_signature) = "name,etag";
+finds PROFILE_METHOD_SIGNATURE_KEPT watch.ui.v1.WatchUiService.GetWatch: the method_signature 'name' is gone
+
+case list an rpc and its request as retired but keep them
+file watch/ui/v1/watch_ui_service.proto
+retires methods {"service": "watch.ui.v1.WatchUiService", "name": "AcknowledgeChange"}
+retires messages {"message": "watch.ui.v1.AcknowledgeChangeRequest"}
+finds RETIRED_METHOD_BACK watch.ui.v1.WatchUiService.AcknowledgeChange
+finds RETIRED_MESSAGE_BACK watch.ui.v1.AcknowledgeChangeRequest
+
+case lower an output's max_items
+file ops/v1/ops.proto
+-      max_items: 32
++      max_items: 16
+finds PROFILE_RULE_SAME ops.v1.OpsStatus.counters (8): changed (max_items)
+
+case add a code to an open list
+file ops/v1/ops.proto
+-      "retry_wait"
++      "retry_wait",
++      "next"
+
+case add a code to a union case's open list
+file ops/v1/ops.proto
+-          "endpoint_blocked"
++          "endpoint_blocked",
++          "consumer_paused"
+
+case drop an input's format (it accepts more)
+file ops/v1/ops.proto
+-    (google.api.field_behavior) = REQUIRED,
+-    (common.wire.v1.field).format = "RunId"
++    (google.api.field_behavior) = REQUIRED
+
+case list a package as retired but keep it
+file fleet/ui/v1
+retires packages {"path": "fleet/ui/v1/", "package": "fleet.ui.v1"}
+finds RETIRED_PACKAGE_BACK fleet.ui.v1: fleet/ui/v1/
+
+case delete a file that retired.json does not list
+file storage/ui/v1/storage_ui_service.proto
+delete
+finds FILE_NO_DELETE storage/ui/v1/storage_ui_service.proto
+
+=== breaking
+
+case remove a listed field without reserving it
+file tasks/inbox/v1/task_inbox.proto
+-  // At most 16,000 UTF-16 code units.
+-  string description = 2 [(google.api.field_behavior) = OPTIONAL];
+retires fields {"field": "tasks.inbox.v1.InboxSubtask.description", "number": 2}
+finds RETIRED_FIELD_NOT_RESERVED tasks.inbox.v1.InboxSubtask.description (2)
+finds FIELD_NO_DELETE 2 description InboxSubtask
+
+case list a field as retired but keep it
+file tasks/inbox/v1/task_inbox.proto
+retires fields {"field": "tasks.inbox.v1.CreateInboxTaskResponse.task_id", "number": 1}
+finds RETIRED_FIELD_BACK tasks.inbox.v1.CreateInboxTaskResponse.task_id (1)
+finds RETIRED_FIELD_NOT_RESERVED tasks.inbox.v1.CreateInboxTaskResponse.task_id (1)
+
+case reuse a listed enum value's number
+file tasks/inbox/v1/task_inbox.proto
+-  ERROR_CODE_UNAVAILABLE = 3;
++  ERROR_CODE_NEXT = 3;
+retires enum_values {"enum": "tasks.inbox.v1.ErrorCode", "name": "ERROR_CODE_UNAVAILABLE", "number": 3}
+finds RETIRED_ENUM_VALUE_BACK tasks.inbox.v1.ErrorCode.ERROR_CODE_UNAVAILABLE (3): the head has ERROR_CODE_NEXT
+finds RETIRED_ENUM_VALUE_NOT_RESERVED tasks.inbox.v1.ErrorCode.ERROR_CODE_UNAVAILABLE (3)
+finds ENUM_VALUE_SAME_NAME 3 ErrorCode
+
+case drop an open list whose every code matches the field's format
+file ops/v1/ops.proto
+-    allowed: [
+-      "maintenance",
+-      "processing_paused",
+-      "backup_active",
+-      "retry_wait"
+-    ]
+-    open: true
+
+case list a file as retired but keep it and a file that imports it
+file watch/ui/v1/change.proto
+retires files {"path": "watch/ui/v1/change.proto"}
+finds RETIRED_FILE_BACK watch/ui/v1/change.proto
+finds RETIRED_FILE_IMPORTED watch/ui/v1/watch_ui_service.proto imports the retired watch/ui/v1/change.proto
+
+=== lint
+
+case a zero value without _UNSPECIFIED
+file tasks/inbox/v1/task_inbox.proto
+-  ERROR_CODE_UNSPECIFIED = 0;
++  ERROR_CODE_NONE = 0;
+finds ENUM_ZERO_VALUE_SUFFIX
+
+case an enum value without its prefix
+file tasks/inbox/v1/task_inbox.proto
+-  ERROR_CODE_DAILY_LIMIT = 2;
++  DAILY_LIMIT = 2;
+finds ENUM_VALUE_PREFIX
+
+case a lowerCamelCase field
+file tasks/inbox/v1/task_inbox.proto
+-  string request_id = 1 [
++  string requestId = 1 [
+finds FIELD_LOWER_SNAKE_CASE
+
+case an undocumented field
+file tasks/inbox/v1/task_inbox.proto
+-  // The task's ID.
+finds COMMENT_FIELD

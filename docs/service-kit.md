@@ -64,7 +64,8 @@ The code gives the same limits to `outbound` ([worker-kit](../packages/worker-ki
 `declared.<Name>.Open(key)` in Go. Both follow the same rules: only a GET, a HEAD and what the caller says may run twice
 is asked again, after 429, 5xx or no answer; the wait doubles from 100 ms or is what `Retry-After` asks for; nothing
 outlives the deadline or the caller's own request. A binding that takes no signal (D1, R2, another Worker's entrypoint)
-is called through `within`.
+is called through `within`; `limited` puts the same limit on every call of a binding, which whatever an alarm waits
+for needs.
 
 `tools/service-catalog/catalog.py --check` compares the section with `wrangler.toml`: a Worker that declares one
 dependency declares every service binding.
@@ -122,6 +123,8 @@ and `maxFileBytes` fills a program's disk. `timeScale` shortens the service's ow
 `service.client(Api)` calls the public address. `service.client(Api, { binding: { entrypoint: 'Inference', props } })`
 comes in over another Worker's service binding, with the `props` that binding carries, and
 `service.call({ entrypoint: 'Ops' }, 'status')` calls one method of an entrypoint.
+`service.call({ binding: 'TodofyCore', object: 'inbox-v1' }, 'wake')` calls one of a Durable Object; one that only
+another Worker binds goes by its class name. `streamed(text)` as an argument arrives as a stream.
 
 What it does not reach: calls through `import { env } from 'cloudflare:workers'`, calls to a Durable Object's own
 storage, and the time a database function reads for itself.

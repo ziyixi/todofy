@@ -16,6 +16,7 @@ import { create } from '@ziyixi/proto/protobuf';
 import type { Timestamp } from '@ziyixi/proto/protobuf/wkt';
 import { timestampDate } from '@ziyixi/proto/protobuf/wkt';
 import { MailService } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
+import { within } from '@ziyixi/worker-kit/dependency';
 
 /** The bindings (../../wrangler.toml); a deployment or a test without one has no such count. */
 export interface Neighbours {
@@ -29,11 +30,11 @@ export interface NeighbourCounts {
   readonly digest?: MailDigest;
 }
 
-/** How long a neighbour may take before the answer goes out without it. */
+/** How long a neighbour may take before the answer goes out without it (app.toml `[[dependencies]]`). */
 const NEIGHBOUR_MS = 3_000;
 
-const soon = <T>(answer: Promise<T>): Promise<T | undefined> =>
-  Promise.race([answer.catch(() => undefined), scheduler.wait(NEIGHBOUR_MS).then(() => undefined)]);
+const soon = <T>(name: string, answer: Promise<T>): Promise<T | undefined> =>
+  within(name, NEIGHBOUR_MS, answer).catch(() => undefined);
 
 async function intakeSince(binding: MailIntakeService | undefined, start: Timestamp): Promise<MailIntake> {
   if (binding === undefined) throw new Error('unbound');
@@ -67,8 +68,8 @@ async function digestSince(binding: Neighbours['MAIL'], startTime: Timestamp): P
 
 export async function neighbourCounts(env: Neighbours, dayStart: Timestamp): Promise<NeighbourCounts> {
   const [intake, digest] = await Promise.all([
-    soon(intakeSince(env.INTAKE, dayStart)),
-    soon(digestSince(env.MAIL, dayStart)),
+    soon('mail_hero', intakeSince(env.INTAKE, dayStart)),
+    soon('todofy', digestSince(env.MAIL, dayStart)),
   ]);
   return { ...(intake === undefined ? {} : { intake }), ...(digest === undefined ? {} : { digest }) };
 }

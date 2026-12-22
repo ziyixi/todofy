@@ -1,7 +1,7 @@
 # Watch
 
 私人网页、Feed 和 JSON 监视。一个 SQLite DO 调度检查，保存有界文字/链接/元数据及可选截图。Watch 保持确定性
-规则和基线，Dots 读取证据后判断是否有意义；服务器不调用模型替你判断。
+规则和基线，助理读取证据后判断是否有意义；服务器不调用模型替你判断。
 
 ```sh
 bazel test //watch:check
@@ -29,13 +29,14 @@ HTTP 是默认抓取方式；浏览器模式保存渲染内容与截图，使用
 运行页（原健康页）说明 robots、退避、人机验证、配额或失败原因。所有跳转沿用同一 URL/抓取政策，不绕过验证。详见
 [规则](AGENTS.md)和[设计](docs/design.md)。
 
-## Dots 与通知
+## 助理与通知
 
-私有 WatchApi 按 binding 的 read/read-write 权限开放。Dot 指派的 Watch 可选择 `notify_policy=NONE`：仍记录
-变化/健康事件，但不创建 Tasks 通知。Intent 和判断关联在 Work；不据此自动改变抓取基线或学习忽略规则。
+私有 WatchApi 按 binding 的 read/read-write 权限开放。助理能用的方法和字段写在 [`assistant/tools.toml`](assistant/tools.toml)，
+用法写在旁边的 `guide.md`（[做法](../tools/assistant/README.md)）；要同时动工作记录的几个工具仍在 Personal MCP。
+助理指派的 Watch 可选择 `notify_policy=NONE`：仍记录变化/健康事件，但不创建 Tasks 通知。Intent 和判断关联在 Work；不据此自动改变抓取基线或学习忽略规则。
 
 普通通知只含 owner 命名、触发类型/次数和 Watch 链接，不带页面正文、截图或监视 URL。摘要/紧急通知沿用原有
-TaskInbox 日额度和冻结 request ID。确认回调、形成任务与 Dot 完成工作是不同事实。
+TaskInbox 日额度和冻结 request ID。确认回调、形成任务与助理完成工作是不同事实。
 
 ## 维护
 
@@ -45,7 +46,8 @@ Worker 只做鉴权和对象调用；DO/私有 R2 保存状态与证据，定时
 Home 的 `pause_checks`（T2）到期前暂停全部定时检查和待确认变化的复查，owner 的立即检查、通知和备份照常；它不改任何
 监视，到期或提前结束后 owner 暂停的监视保持暂停。
 
-构建、类型、单元、真实 workerd/CPU 和 smoke 由 Bazel 检查，测试只访问合成页面。交互开发保持 local-only
+构建、类型、单元和真实 workerd/CPU 由 Bazel 检查，`faults/` 另让正式产物在 Tasks、证据桶、Storage、Home 或某个网站一直
+不回话时继续检查别的监视（[写法](../docs/service-kit.md#tests-with-faults)）；测试只访问合成页面。交互开发保持 local-only
 绑定和原假站点；生产只走 main Actions（分支通过 `CI gate` 后按[合并绿色分支](../docs/ci-cd.md#merging-a-green-branch)合入），在 Tasks 就绪后上传已检查的完整产物并核对对账。
 
 停用/删除是单独的业务和数据决定：先暂停抓取/通知，保留恢复需要的数据与清单，再按明确计划处理资源。普通

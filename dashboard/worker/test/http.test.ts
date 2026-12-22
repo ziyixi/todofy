@@ -118,6 +118,9 @@ const ATTENTION_ITEM: AttentionItem = {
   target: { view: 'ops', entry: 'newsletter' },
 };
 
+/** A run of the website's sync workflow. */
+const RUN_42 = { run_id: '42', run_url: 'https://github.com/ziyixi/website/actions/runs/42' };
+
 /** Worker handlers receive requests with incoming cf properties; tests have none. */
 const incoming = (...args: ConstructorParameters<typeof Request>): Request<unknown, IncomingRequestCfProperties> =>
   new Request(...args) as unknown as Request<unknown, IncomingRequestCfProperties>;
@@ -169,67 +172,50 @@ interface HomeCalls {
 
 function makeEnv(
   overrides: Partial<Env> = {},
-  answers: {
-    startCanary?: unknown;
-    guard?: unknown;
-    websiteSync?: unknown;
-    dismissAttention?: unknown;
-    restoreAttention?: unknown;
-    restoreBackup?: unknown;
-    view?: () => unknown;
-  } = {},
+  /** What the object answers instead, by method; an Error is its failure. */
+  answers: Partial<
+    Record<
+      'startCanary' | 'guard' | 'websiteSync' | 'dismissAttention' | 'restoreAttention' | 'restoreBackup' | 'view',
+      unknown
+    >
+  > = {},
 ) {
   const calls: HomeCalls = { views: [], startCanary: [], guard: [], at: [] };
+  const answer = (method: keyof typeof answers, usual: unknown): Promise<unknown> => {
+    const given = answers[method];
+    return given instanceof Error ? Promise.reject(given) : Promise.resolve(given ?? usual);
+  };
+  const attention = (method: 'dismissAttention' | 'restoreAttention', item: object) =>
+    vi.fn((_name: string, _etag: string, _requestId: string, at: number | null) => {
+      calls.at.push(at);
+      return answer(method, { ok: true, item: { ...ATTENTION_ITEM, ...item } });
+    });
   const stub = {
     startCanary(at: number | null, requestId: string | null) {
       calls.startCanary.push(requestId);
       calls.at.push(at);
-      return Promise.resolve(answers.startCanary ?? { ok: true, run: RUN });
+      return answer('startCanary', { ok: true, run: RUN });
     },
     setGuardOverride(app: string, level: 'normal' | 'shed', at: number | null, requestId: string | null) {
       calls.guard.push(`${app}:${level}:${String(requestId)}`);
       calls.at.push(at);
-      return Promise.resolve(answers.guard ?? { ok: true, guard: guardOf(level) });
+      return answer('guard', { ok: true, guard: guardOf(level) });
     },
     requestWebsiteSync: vi.fn((requestId: string, at: number | null) => {
       calls.at.push(at);
-      if (typeof answers.websiteSync === 'function') return Promise.resolve((answers.websiteSync as () => unknown)());
-      return Promise.resolve(
-        answers.websiteSync ?? {
-          ok: true,
-          request: {
-            request_id: requestId,
-            state: 'accepted',
-            run_id: '123',
-            run_url: 'https://github.com/ziyixi/website/actions/runs/123',
-          },
-        },
-      );
+      return answer('websiteSync', { ok: true, request: { request_id: requestId, state: 'accepted', ...RUN_42 } });
     }),
-    dismissAttention: vi.fn((_name: string, _etag: string, _requestId: string, at: number | null) => {
-      calls.at.push(at);
-      if (typeof answers.dismissAttention === 'function')
-        return Promise.resolve((answers.dismissAttention as () => unknown)());
-      return Promise.resolve(
-        answers.dismissAttention ?? { ok: true, item: { ...ATTENTION_ITEM, dismissed_at: '2026-09-29T16:00:00Z' } },
-      );
-    }),
-    restoreAttention: vi.fn((_name: string, _etag: string, _requestId: string, at: number | null) => {
-      calls.at.push(at);
-      if (typeof answers.restoreAttention === 'function')
-        return Promise.resolve((answers.restoreAttention as () => unknown)());
-      return Promise.resolve(answers.restoreAttention ?? { ok: true, item: ATTENTION_ITEM });
-    }),
+    dismissAttention: attention('dismissAttention', { dismissed_at: '2026-09-29T16:00:00Z' }),
+    restoreAttention: attention('restoreAttention', {}),
     backupStatus: vi.fn((at: number | null) => {
       calls.at.push(at);
       return BACKUP_STATUS;
     }),
     backupOverview: vi.fn((at: number | null) => {
       calls.at.push(at);
-      if (answers.view) answers.view();
-      return BACKUP_OVERVIEW;
+      return answer('view', BACKUP_OVERVIEW);
     }),
-    restoreBackup: vi.fn(() => Promise.resolve(answers.restoreBackup ?? { ok: true, status: BACKUP_STATUS })),
+    restoreBackup: vi.fn(() => answer('restoreBackup', { ok: true, status: BACKUP_STATUS })),
     platformOpsKey: vi.fn(() => Promise.resolve(PLATFORM_OPS_KEY)),
     rotatePlatformOpsKey: vi.fn<(proof: string | undefined, requestId: string, at: number | null) => Promise<unknown>>(
       () => Promise.resolve({ ok: false, code: 'passkey_required' }),
@@ -238,10 +224,7 @@ function makeEnv(
     view: vi.fn((view: string, refresh: boolean, ifNoneMatch: string | null, at: number | null) => {
       calls.views.push(`${view}:${String(refresh)}`);
       calls.at.push(at);
-      if (answers.view) return Promise.resolve(answers.view());
-      return Promise.resolve(
-        ifNoneMatch === '"7"' ? { etag: '"7"', body: null } : { etag: '"7"', body: JSON.stringify({ view, refresh }) },
-      );
+      return answer('view', { etag: '"7"', body: ifNoneMatch === '"7"' ? null : JSON.stringify({ view, refresh }) });
     }),
   };
   const assets: string[] = [];
@@ -249,8 +232,8 @@ function makeEnv(
     HOME: { idFromName: (name: string) => name, get: () => stub },
     ASSETS: {
       fetch: (request: Request) => {
-        assets.push(new URL(request.url).pathname);
         const path = new URL(request.url).pathname;
+        assets.push(path);
         return Promise.resolve(
           path.startsWith('/assets/')
             ? new Response('console.log(1)', { headers: { 'content-type': 'text/javascript' } })
@@ -296,6 +279,12 @@ async function reasonOf(response: Response): Promise<string> {
   return reason;
 }
 
+/** Refused with `status`, for `reason`. */
+async function expectRefused(response: Response, status: number, reason: string, label?: string): Promise<void> {
+  expect(response.status, label).toBe(status);
+  expect(await reasonOf(response), label).toBe(reason);
+}
+
 function expectPrivate(response: Response, cache = 'no-store'): void {
   expect(response.headers.get('cache-control')).toBe(cache);
   expect(response.headers.get('x-content-type-options')).toBe('nosniff');
@@ -305,23 +294,14 @@ function expectPrivate(response: Response, cache = 'no-store'): void {
   expect(response.headers.get('content-security-policy')).toContain("connect-src 'self'");
 }
 
-async function mutate(
-  env: Env,
-  path: string,
-  body: unknown,
-  options: { origin?: string; csrf?: { token: string; cookie: string } | null; headers?: Record<string, string> } = {},
-): Promise<Response> {
-  const pair = options.csrf === undefined ? { token: '1', cookie: '' } : options.csrf;
-  const headers: Record<string, string> = {
-    'content-type': 'application/json',
-    origin: options.origin ?? ORIGIN,
-    ...options.headers,
-  };
-  if (pair !== null) {
-    headers['x-csrf-token'] = pair.token;
-    headers.cookie = pair.cookie;
-  }
-  return call(env, path, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
+const ELSEWHERE = { origin: 'https://elsewhere.example.com' };
+async function mutate(env: Env, path: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> {
+  const sent = { 'content-type': 'application/json', origin: ORIGIN, 'x-csrf-token': '1', ...headers };
+  return call(env, path, {
+    method: 'POST',
+    headers: sent,
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
 }
 
 describe('/health', () => {
@@ -363,8 +343,7 @@ describe('Access', () => {
     for (const jwt of cases) {
       for (const path of [PATHS.home, PATHS.registry, '/api/v1/nothing']) {
         const response = await call(env, path, { jwt });
-        expect(response.status, path).toBe(401);
-        expect(await reasonOf(response)).toBe('UNAUTHORIZED');
+        await expectRefused(response, 401, 'UNAUTHORIZED', path);
         expectPrivate(response);
       }
     }
@@ -394,12 +373,14 @@ describe('Access', () => {
     expectPrivate(again);
     expect(assets).toEqual([]);
     // The UI's own API calls keep the JSON answer, and so does a client that sends no Fetch Metadata.
-    const api = await call(env, PATHS.home, {
-      jwt: expired,
-      headers: { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' },
-    });
-    expect(api.status).toBe(401);
-    expect(await reasonOf(api)).toBe('UNAUTHORIZED');
+    await expectRefused(
+      await call(env, PATHS.home, {
+        jwt: expired,
+        headers: { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' },
+      }),
+      401,
+      'UNAUTHORIZED',
+    );
     expect((await call(env, '/', { jwt: null })).status).toBe(401);
   });
 
@@ -424,17 +405,14 @@ describe('Access', () => {
 
   it('fails closed on bad configuration and unreachable keys', async () => {
     const bad = makeEnv({ ACCESS_AUDIENCE: '' });
-    const response = await call(bad.env, PATHS.home);
-    expect(response.status).toBe(503);
-    expect(await reasonOf(response)).toBe('ACCESS_NOT_CONFIGURED');
+    await expectRefused(await call(bad.env, PATHS.home), 503, 'ACCESS_NOT_CONFIGURED');
     const noOwner = makeEnv({ ACCESS_OWNER: undefined } as unknown as Partial<Env>);
     expect(await reasonOf(await call(noOwner.env, '/'))).toBe('ACCESS_NOT_CONFIGURED');
     const other = makeEnv({ ACCESS_ISSUER: 'https://unreachable.cloudflareaccess.com' });
     const keys = await call(other.env, PATHS.home, {
       jwt: await issuer.sign(accessClaims('https://unreachable.cloudflareaccess.com', AUDIENCE, 'owner@example.com')),
     });
-    expect(keys.status).toBe(503);
-    expect(await reasonOf(keys)).toBe('UNAVAILABLE');
+    await expectRefused(keys, 503, 'UNAVAILABLE');
   });
 
   it('allows the dev bypass only on loopback http without cf-ray, and refuses it elsewhere', async () => {
@@ -446,9 +424,7 @@ describe('Access', () => {
       env,
     );
     expect(viaEdge.status).toBe(503);
-    const production = await call(env, PATHS.home);
-    expect(production.status).toBe(503);
-    expect(await reasonOf(production)).toBe('ACCESS_NOT_CONFIGURED');
+    await expectRefused(await call(env, PATHS.home), 503, 'ACCESS_NOT_CONFIGURED');
   });
 
   it('pins the request time to DEV_NOW only for requests the loopback dev bypass signed in', async () => {
@@ -506,18 +482,21 @@ describe('CSRF and mutations', () => {
 
   it('refuses missing or foreign Origin, missing header and non-JSON before body parsing or object calls', async () => {
     const { env, calls } = makeEnv();
-    const invalidHeaders = [
-      { 'x-csrf-token': '1', 'content-type': 'application/json' },
-      { origin: 'null', 'x-csrf-token': '1', 'content-type': 'application/json' },
-      { origin: 'https://evil.example.com', 'x-csrf-token': '1', 'content-type': 'application/json' },
-      { origin: 'http://home.example.com', 'x-csrf-token': '1', 'content-type': 'application/json' },
+    const json = { 'x-csrf-token': '1', 'content-type': 'application/json' };
+    const invalidHeaders: Record<string, string>[] = [
+      json,
+      { ...json, origin: 'null' },
+      { ...json, origin: 'https://evil.example.com' },
+      { ...json, origin: 'http://home.example.com' },
       { origin: ORIGIN, 'content-type': 'application/json' },
-      { origin: ORIGIN, 'x-csrf-token': '1', 'content-type': 'text/plain' },
+      { ...json, origin: ORIGIN, 'content-type': 'text/plain' },
     ];
     for (const headers of invalidHeaders) {
-      const response = await call(env, PATHS.canary, { method: 'POST', headers, body: 'malformed json' });
-      expect(response.status).toBe(403);
-      expect(await reasonOf(response)).toBe('CSRF_FAILED');
+      await expectRefused(
+        await call(env, PATHS.canary, { method: 'POST', headers, body: 'malformed json' }),
+        403,
+        'CSRF_FAILED',
+      );
     }
     const unauthenticated = await call(env, PATHS.canary, { method: 'POST', jwt: null, body: 'malformed json' });
     expect(unauthenticated.status).toBe(401);
@@ -532,7 +511,7 @@ describe('CSRF and mutations', () => {
       env,
       PATHS.guard,
       { level: 'normal', app: 'mail-hero' },
-      { csrf: { token: 'cached.opaque', cookie: '' } },
+      { 'x-csrf-token': 'cached.opaque' },
     );
     expect(response.status).toBe(200);
     expect(calls.guard).toEqual(['mail-hero:normal:null']);
@@ -568,9 +547,7 @@ describe('CSRF and mutations', () => {
       JSON.stringify({ level: 'shed', app: 'mail-hero', request_id: 'not-a-uuid' }),
       JSON.stringify({ level: 'shed', pad: 'x'.repeat(2000) }),
     ]) {
-      const response = await mutate(env, PATHS.guard, body);
-      expect(response.status, body).toBe(400);
-      expect(await reasonOf(response)).toBe('BAD_REQUEST');
+      await expectRefused(await mutate(env, PATHS.guard, body), 400, 'BAD_REQUEST', body);
     }
     for (const body of ['', '[]', { run_id: 'mine' }, { canary_id: 'mail-todofy' }, { request_id: 7 }]) {
       expect(await reasonOf(await mutate(env, PATHS.canary, body))).toBe('BAD_REQUEST');
@@ -590,16 +567,11 @@ describe('CSRF and mutations', () => {
       [{ ok: false, code: 'request_id_reused' }, 400, 'BAD_REQUEST'],
     ] as const) {
       const { env } = makeEnv({}, { startCanary: answer });
-      const response = await mutate(env, PATHS.canary, {});
-      expect(response.status).toBe(status);
-      expect(await reasonOf(response)).toBe(reason);
+      await expectRefused(await mutate(env, PATHS.canary, {}), status, reason);
     }
-    const reused = await mutate(makeEnv({}, { guard: { ok: false, code: 'request_id_reused' } }).env, PATHS.guard, {
-      level: 'shed',
-      app: 'mail-hero',
-      request_id: REQUEST_ID,
-    });
-    expect(await reasonOf(reused)).toBe('BAD_REQUEST');
+    const { env: reused } = makeEnv({}, { guard: { ok: false, code: 'request_id_reused' } });
+    const shed = { level: 'shed', app: 'mail-hero' };
+    await expectRefused(await mutate(reused, PATHS.guard, shed), 400, 'BAD_REQUEST');
     // The switch names the variable that turns it back on.
     const disabled = await mutate(
       makeEnv({}, { startCanary: { ok: false, code: 'canary_disabled' } }).env,
@@ -609,21 +581,13 @@ describe('CSRF and mutations', () => {
     expect(parseStatus(400, await disabled.json())?.localizedMessage?.message).toBe(
       '金丝雀已关闭（DASHBOARD_CANARY_ENABLED=false）',
     );
-    const { env, stub, calls } = makeEnv();
-    const unknown = await mutate(env, '/api/v1/canaries/other:run', {});
-    expect(unknown.status).toBe(404);
-    expect(await reasonOf(unknown)).toBe('NOT_FOUND');
+    const { env, calls } = makeEnv();
+    await expectRefused(await mutate(env, '/api/v1/canaries/other:run', {}), 404, 'NOT_FOUND');
     expect(calls.startCanary).toEqual([]);
-    stub.startCanary = () => Promise.reject(new Error('object reset'));
-    stub.setGuardOverride = () => Promise.reject(new Error('object reset'));
-    for (const [path, body] of [
-      [PATHS.canary, {}],
-      [PATHS.guard, { level: 'shed', app: 'mail-hero' }],
-    ] as const) {
-      const response = await mutate(env, path, body);
-      expect(response.status).toBe(503);
-      expect(await reasonOf(response)).toBe('UNAVAILABLE');
-    }
+    const reset = new Error('object reset');
+    const failing = makeEnv({}, { startCanary: reset, guard: reset }).env;
+    await expectRefused(await mutate(failing, PATHS.canary, {}), 503, 'UNAVAILABLE');
+    await expectRefused(await mutate(failing, PATHS.guard, shed), 503, 'UNAVAILABLE');
   });
 
   it('answers INTERNAL, never the object’s answer, when HomeState answers what the IDL refuses', async () => {
@@ -637,7 +601,6 @@ describe('CSRF and mutations', () => {
 
   it('reads at most 2 KiB of a chunked body (no Content-Length) and never buffers the rest', async () => {
     const { env, calls } = makeEnv();
-    const pair = { token: '1', cookie: '' };
     let pulled = 0;
     let cancelled = false;
     // An endless upload: 64 KiB chunks until cancelled.
@@ -653,20 +616,14 @@ describe('CSRF and mutations', () => {
     const headers = {
       'cf-access-jwt-assertion': await token(),
       origin: ORIGIN,
-      'x-csrf-token': pair.token,
-      cookie: pair.cookie,
+      'x-csrf-token': '1',
       'content-type': 'application/json',
     };
-    const request = incoming(`https://${HOST}${PATHS.guard}`, {
-      method: 'POST',
-      headers,
-      body: endless,
-      duplex: 'half',
-    } as RequestInit);
+    const chunked = (body: ReadableStream) =>
+      incoming(`https://${HOST}${PATHS.guard}`, { method: 'POST', headers, body, duplex: 'half' } as RequestInit);
+    const request = chunked(endless);
     expect(request.headers.get('content-length')).toBeNull();
-    const response = await worker.fetch(request, env);
-    expect(response.status).toBe(400);
-    expect(await reasonOf(response)).toBe('BAD_REQUEST');
+    await expectRefused(await worker.fetch(request, env), 400, 'BAD_REQUEST');
     expect(cancelled).toBe(true);
     expect(pulled).toBeLessThanOrEqual(3);
     expect(calls.guard).toEqual([]);
@@ -674,30 +631,16 @@ describe('CSRF and mutations', () => {
     // A small chunked body is read normally.
     const small = new ReadableStream<Uint8Array>({
       start(controller) {
-        controller.enqueue(new TextEncoder().encode('{"level":'));
-        controller.enqueue(new TextEncoder().encode('"shed","app":"mail-hero"}'));
+        for (const part of ['{"level":', '"shed","app":"mail-hero"}'])
+          controller.enqueue(new TextEncoder().encode(part));
         controller.close();
       },
     });
-    const ok = await worker.fetch(
-      incoming(`https://${HOST}${PATHS.guard}`, {
-        method: 'POST',
-        headers,
-        body: small,
-        duplex: 'half',
-      } as RequestInit),
-      env,
-    );
-    expect(ok.status).toBe(200);
+    expect((await worker.fetch(chunked(small), env)).status).toBe(200);
     expect(calls.guard).toEqual(['mail-hero:shed:null']);
     // A declared length above the limit or a malformed one is refused before reading.
     for (const length of ['2049', 'abc', '-1']) {
-      const refused = await mutate(
-        env,
-        PATHS.guard,
-        { level: 'shed', app: 'mail-hero' },
-        { csrf: pair, headers: { 'content-length': length } },
-      );
+      const refused = await mutate(env, PATHS.guard, { level: 'shed', app: 'mail-hero' }, { 'content-length': length });
       expect(refused.status, length).toBe(400);
     }
     expect(calls.guard).toEqual(['mail-hero:shed:null']);
@@ -710,9 +653,7 @@ describe('routing', () => {
     await call(env, PATHS.home);
     expect((await mutate(env, PATHS.refreshHome, {})).status).toBe(200);
     // The old query parameter is an unknown query parameter of GetHomeView now.
-    const query = await call(env, `${PATHS.home}?refresh=1`);
-    expect(query.status).toBe(400);
-    expect(await reasonOf(query)).toBe('BAD_REQUEST');
+    await expectRefused(await call(env, `${PATHS.home}?refresh=1`), 400, 'BAD_REQUEST');
     expect((await mutate(env, PATHS.refreshCloudflare, {})).status).toBe(200);
     expect(calls.views).toEqual(['home:false', 'home:true', 'cloudflare:true']);
   });
@@ -726,9 +667,7 @@ describe('routing', () => {
       '/api/v1/canaries',
       '/api/v1/flowsView:refresh',
     ]) {
-      const missing = await call(env, path);
-      expect(missing.status, path).toBe(404);
-      expect(await reasonOf(missing)).toBe('NOT_FOUND');
+      await expectRefused(await call(env, path), 404, 'NOT_FOUND', path);
     }
     const wrong = await call(env, PATHS.canary);
     expect(wrong.status).toBe(405);
@@ -741,14 +680,7 @@ describe('routing', () => {
   });
 
   it('turns a failing Durable Object into UNAVAILABLE without its message', async () => {
-    const { env } = makeEnv(
-      {},
-      {
-        view: () => {
-          throw new Error('storage exploded with detail');
-        },
-      },
-    );
+    const { env } = makeEnv({}, { view: new Error('storage exploded with detail') });
     const response = await call(env, PATHS.home);
     expect(response.status).toBe(503);
     const text = await response.text();
@@ -783,8 +715,7 @@ describe('the retired paths', () => {
       ['/api', 'GET'],
     ] as const) {
       const response = await call(env, path, { method });
-      expect(response.status, path).toBe(404);
-      expect(await reasonOf(response), path).toBe('NOT_FOUND');
+      await expectRefused(response, 404, 'NOT_FOUND', path);
       expectPrivate(response);
     }
     expect((await call(env, '/api/v2/home', { jwt: null })).status).toBe(401);
@@ -840,7 +771,7 @@ describe('DashboardUiService', () => {
     expect(cached.headers.get('etag')).toBe('"7"');
     expectPrivate(cached);
     expect(await cached.text()).toBe('');
-    const refreshed = await mutate(env, PATHS.refreshHome, {}, { headers: { 'if-none-match': '"7"' } });
+    const refreshed = await mutate(env, PATHS.refreshHome, {}, { 'if-none-match': '"7"' });
     expect(refreshed.status).toBe(200);
   });
 
@@ -859,22 +790,18 @@ describe('DashboardUiService', () => {
     expectWire(RequestWebsiteSyncResponseSchema, await syncOk.text());
     expect(stub.requestWebsiteSync).toHaveBeenCalledWith(REQUEST_ID, null);
 
-    const syncReused = makeEnv({}, { websiteSync: { ok: false, code: 'request_id_reused' } });
-    expect(await reasonOf(await mutate(syncReused.env, PATHS.websiteSync, { request_id: REQUEST_ID }))).toBe(
-      'BAD_REQUEST',
-    );
-
-    const syncDown = makeEnv(
-      {},
-      {
-        websiteSync: () => {
-          throw new Error('do down');
-        },
-      },
-    );
-    expect(await reasonOf(await mutate(syncDown.env, PATHS.websiteSync, { request_id: REQUEST_ID }))).toBe(
-      'UNAVAILABLE',
-    );
+    const failures = (method: 'websiteSync' | 'dismissAttention' | 'restoreAttention') =>
+      [
+        [{ ok: false, code: 'request_id_reused' }, 400, 'BAD_REQUEST'],
+        ...(method === 'websiteSync' ? [] : [[{ ok: false, code: 'attention_changed' }, 409, 'ATTENTION_CHANGED']]),
+        [new Error('do down'), 503, 'UNAVAILABLE'],
+      ] as [unknown, number, string][];
+    for (const [answer, code, reason] of failures('websiteSync'))
+      await expectRefused(
+        await mutate(makeEnv({}, { websiteSync: answer }).env, PATHS.websiteSync, { request_id: REQUEST_ID }),
+        code,
+        reason,
+      );
 
     const body = { etag: ATTENTION_ITEM.etag, request_id: REQUEST_ID };
     const dismissed = await mutate(env, PATHS.dismissAttention, body);
@@ -884,44 +811,9 @@ describe('DashboardUiService', () => {
     expect(restored.status).toBe(200);
     expectWire(AttentionItemSchema, await restored.text());
 
-    for (const path of [PATHS.dismissAttention, PATHS.restoreAttention] as const) {
-      const reused = makeEnv(
-        {},
-        {
-          dismissAttention: { ok: false, code: 'request_id_reused' },
-          restoreAttention: { ok: false, code: 'request_id_reused' },
-        },
-      );
-      const r1 = await mutate(reused.env, path, body);
-      expect(r1.status).toBe(400);
-      expect(await reasonOf(r1)).toBe('BAD_REQUEST');
-
-      const changed = makeEnv(
-        {},
-        {
-          dismissAttention: { ok: false, code: 'attention_changed' },
-          restoreAttention: { ok: false, code: 'attention_changed' },
-        },
-      );
-      const r2 = await mutate(changed.env, path, body);
-      expect(r2.status).toBe(409);
-      expect(await reasonOf(r2)).toBe('ATTENTION_CHANGED');
-
-      const down = makeEnv(
-        {},
-        {
-          dismissAttention: () => {
-            throw new Error('do down');
-          },
-          restoreAttention: () => {
-            throw new Error('do down');
-          },
-        },
-      );
-      const r3 = await mutate(down.env, path, body);
-      expect(r3.status).toBe(503);
-      expect(await reasonOf(r3)).toBe('UNAVAILABLE');
-    }
+    for (const method of ['dismissAttention', 'restoreAttention'] as const)
+      for (const [answer, code, reason] of failures(method))
+        await expectRefused(await mutate(makeEnv({}, { [method]: answer }).env, PATHS[method], body), code, reason);
   });
 });
 
@@ -937,7 +829,7 @@ describe('HomeState backup', () => {
     expect(JSON.parse(expectWire(BackupStatusSchema, await started.text()))).toEqual(BACKUP_STATUS);
     expect(stub.restoreBackup).toHaveBeenCalledWith('');
     // A write like every other: Origin and the custom header first.
-    const forged = await mutate(env, PATHS.restoreBackup, { backup: '' }, { origin: 'https://elsewhere.example.com' });
+    const forged = await mutate(env, PATHS.restoreBackup, { backup: '' }, ELSEWHERE);
     expect(await reasonOf(forged)).toBe('CSRF_FAILED');
     expect(stub.restoreBackup).toHaveBeenCalledTimes(1);
     for (const [code, httpStatus, reason] of [
@@ -947,24 +839,18 @@ describe('HomeState backup', () => {
       ['store_not_empty', 400, 'STORE_NOT_EMPTY'],
       ['restore_running', 400, 'RESTORE_RUNNING'],
     ] as const) {
-      const refused = await mutate(makeEnv({}, { restoreBackup: { ok: false, code } }).env, PATHS.restoreBackup, {
-        backup: 'backups/2026-11-28T054700Z/',
-      });
-      expect(refused.status, code).toBe(httpStatus);
-      expect(await reasonOf(refused)).toBe(reason);
+      await expectRefused(
+        await mutate(makeEnv({}, { restoreBackup: { ok: false, code } }).env, PATHS.restoreBackup, {
+          backup: 'backups/2026-11-28T054700Z/',
+        }),
+        httpStatus,
+        reason,
+        code,
+      );
     }
     // While a restore is unfinished HomeState refuses the views and the writes: RESTORE_RUNNING, never UNAVAILABLE.
-    const restoring = makeEnv(
-      {},
-      {
-        view: () => {
-          throw new Error(RESTORE_RUNNING);
-        },
-      },
-    );
-    const view = await call(restoring.env, PATHS.home);
-    expect(view.status).toBe(400);
-    expect(await reasonOf(view)).toBe('RESTORE_RUNNING');
+    const restoring = makeEnv({}, { view: new Error(RESTORE_RUNNING) });
+    await expectRefused(await call(restoring.env, PATHS.home), 400, 'RESTORE_RUNNING');
   });
 
   it('serves GetBackupOverview as a read, private and as dashboard.ui.v1 says; RESTORE_RUNNING while a restore is unfinished', async () => {
@@ -976,17 +862,8 @@ describe('HomeState backup', () => {
     expect(stub.backupOverview).toHaveBeenCalledTimes(1);
     // Another name is not this singleton.
     expect((await call(env, '/api/v1/backupOverviews')).status).toBe(404);
-    const restoring = makeEnv(
-      {},
-      {
-        view: () => {
-          throw new Error(RESTORE_RUNNING);
-        },
-      },
-    );
-    const refused = await call(restoring.env, PATHS.backupOverview);
-    expect(refused.status).toBe(400);
-    expect(await reasonOf(refused)).toBe('RESTORE_RUNNING');
+    const restoring = makeEnv({}, { view: new Error(RESTORE_RUNNING) });
+    await expectRefused(await call(restoring.env, PATHS.backupOverview), 400, 'RESTORE_RUNNING');
   });
 });
 
@@ -998,12 +875,7 @@ describe('the VPS operations signing key', () => {
     expectPrivate(key);
     expect(JSON.parse(expectWire(PlatformOpsKeySchema, await key.text()))).toEqual(PLATFORM_OPS_KEY);
     // A write like every other: Origin and the custom header first, then its request id, then HomeState.
-    const forged = await mutate(
-      env,
-      PATHS.rotatePlatformOpsKey,
-      { request_id: REQUEST_ID },
-      { origin: 'https://elsewhere.example.com' },
-    );
+    const forged = await mutate(env, PATHS.rotatePlatformOpsKey, { request_id: REQUEST_ID }, ELSEWHERE);
     expect(await reasonOf(forged)).toBe('CSRF_FAILED');
     expect(await reasonOf(await mutate(env, PATHS.rotatePlatformOpsKey, {}))).toBe('BAD_REQUEST');
     expect(stub.rotatePlatformOpsKey).not.toHaveBeenCalled();
@@ -1029,16 +901,9 @@ describe('website-sync client', () => {
     const emptyEnv = {} as unknown as Env;
     expect(await callWebsiteRequest(emptyEnv, REQUEST_ID, false)).toEqual({ ok: false, code: 'unavailable' });
     expect(await callWebsiteSyncStatus(emptyEnv)).toEqual({ ok: false, code: 'unavailable' });
-    expect(unconfirmedWebsiteRequest(REQUEST_ID)).toEqual({
-      request_id: REQUEST_ID,
-      state: 'unconfirmed',
-      error_code: 'dispatch_unconfirmed',
-    });
-    expect(unconfirmedWebsiteRequest(REQUEST_ID, 'timeout')).toEqual({
-      request_id: REQUEST_ID,
-      state: 'unconfirmed',
-      error_code: 'timeout',
-    });
+    const unconfirmed = { request_id: REQUEST_ID, state: 'unconfirmed' };
+    expect(unconfirmedWebsiteRequest(REQUEST_ID)).toEqual({ ...unconfirmed, error_code: 'dispatch_unconfirmed' });
+    expect(unconfirmedWebsiteRequest(REQUEST_ID, 'timeout')).toEqual({ ...unconfirmed, error_code: 'timeout' });
 
     const requestSync = vi.fn();
     const getSyncRequest = vi.fn();
@@ -1049,8 +914,7 @@ describe('website-sync client', () => {
     const accepted = {
       request_id: REQUEST_ID,
       state: 'accepted' as const,
-      run_id: '42',
-      run_url: 'https://github.com/ziyixi/website/actions/runs/42',
+      ...RUN_42,
     };
     requestSync.mockResolvedValueOnce(accepted);
     expect(await callWebsiteRequest(syncEnv, REQUEST_ID, false)).toEqual({ ok: true, value: accepted });
@@ -1066,14 +930,9 @@ describe('website-sync client', () => {
     // Accepted without run_id or run_url returns null from conform callback -> invalid_output.
     for (const invalidAccepted of [
       { request_id: REQUEST_ID, state: 'accepted' },
-      { request_id: REQUEST_ID, state: 'accepted', run_id: '42' },
-      { request_id: REQUEST_ID, state: 'accepted', run_url: 'https://github.com/ziyixi/website/actions/runs/42' },
-      {
-        request_id: '11111111-2222-4333-8444-555555555555',
-        state: 'accepted',
-        run_id: '42',
-        run_url: 'https://github.com/ziyixi/website/actions/runs/42',
-      },
+      { ...accepted, run_url: undefined },
+      { ...accepted, run_id: undefined },
+      { ...accepted, request_id: '11111111-2222-4333-8444-555555555555' },
     ]) {
       requestSync.mockResolvedValueOnce(invalidAccepted);
       expect(await callWebsiteRequest(syncEnv, REQUEST_ID, false)).toEqual({ ok: false, code: 'invalid_output' });

@@ -42,10 +42,11 @@ def test_local_d1_round_trip(tmp_path: Path) -> None:
     assert applied.returncode == 0, applied.stderr
     files = sorted(path.name for path in out.glob("*.sql"))
     assert files == ["01-ledger.sql", "02-reminders.sql", "03-summaries.sql", "04-legacy-text.sql"]
-    # Twice: the second pass must change nothing.
-    for name in files + files:
-        executed = run(str(WRANGLER), "d1", "execute", "DB", *local, "--file", str(out / name))
-        assert executed.returncode == 0, f"{name}: {executed.stderr[-2000:]}"
+    # Every file twice, in one run (each run starts a workerd): the second pass must change nothing.
+    twice = out / "twice.sql"
+    twice.write_text("\n".join((out / name).read_text() for name in files + files))
+    executed = run(str(WRANGLER), "d1", "execute", "DB", *local, "--file", str(twice))
+    assert executed.returncode == 0, executed.stderr[-2000:]
     verified = run(
         sys.executable,
         str(HERE / "verify_d1.py"),

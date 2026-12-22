@@ -15,10 +15,17 @@ workspace_link(
     project = "packages/notify-kit",
 )
 
+workspace_link(
+    name = "worker_kit_test_link",
+    src = "//packages/worker-kit:pkg",
+    project = "packages/notify-kit",
+)
+
 [vitest_test(
     name = test.replace(".test.ts", "_test"),
     data = [
         ":proto_test_link",
+        ":worker_kit_test_link",
         "//packages/notify-kit:package_metadata",
         "//packages/notify-kit/src:lib",
     ],

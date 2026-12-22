@@ -28,9 +28,9 @@ Read the root AGENTS, this app's README and docs/connection.md.
   dates, commitments, completion and deletion need owner instructions. Queue moves preserve dates and deadlines.
 - Assistant-facing rules (when to register Work, resumption, checkpoints and reports, schedules, Watch reviews, the
   coordination inbox, the operations brief, cleanup) have one source: the skill plus the tool descriptions. Change
-  them there; other docs point to them. The skill is one file for every assistant,
-  `plugin/skills/personal-cloud/SKILL.md`, which `assistant_setup` also serves: after a change write the version its
-  test names, call the reader 「助理」 and never a client's name, and mark what only one client can do as the client's
+  them there; other docs point to them. The skill is one text for every assistant, which `assistant_setup` serves:
+  `plugin/skills/personal-cloud/SKILL.md` and each app's own `assistant/guide.md`; the build joins them and writes the
+  version. Call the reader 「助理」 and never a client's name, and mark what only one client can do as the client's
   native feature. The assistant's scheduled full and light brief reads are the owner's authorized exception
   to not polling.
 - Work memory belongs in the existing SQLite DO, with only `active`, `waiting`, `done`, `cancelled`. Business facts
@@ -43,6 +43,8 @@ Read the root AGENTS, this app's README and docs/connection.md.
   current Watch etag and a current source read confirms a stop, beyond a frozen mutation receipt. Watch evidence and
   health reach linked open Works as reports from the private feed; an expired cursor becomes one gap report per Work.
   The assistant's judgment never alters a Watch baseline or creates permanent ignore rules.
+- A tool that is one call of one app is declared by that app and not written here
+  ([tools/assistant](../tools/assistant/README.md)); one that links a Work, joins apps or returns a picture is code here.
 - The assistant is replaceable ([docs/assistant-switch.md](docs/assistant-switch.md)): keep every text it works from
   here, use nothing only one vendor has unless the work is still done without it, and take who calls from
   `assistantOf(ctx)`, never from an argument. A task's text may name accounts: never print or commit one. Only the

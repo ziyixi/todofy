@@ -1,4 +1,5 @@
 import type { GenerateRequest } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
+import { readCapped } from '@ziyixi/proto/read-capped';
 import type { ProviderContext, ProviderResult } from '../types.ts';
 import { secretFor } from '../catalog.ts';
 import { record } from './usage.ts';
@@ -159,28 +160,9 @@ export function deadlineSignal(context: ProviderContext, capMs = 840_000): { sig
 
 /** Cap responses before decoding; provider error bodies are never retained or logged. */
 export async function readText(response: Response, maxBytes = 4 * 1024 * 1024): Promise<string> {
-  const reader = response.body?.getReader() as ReadableStreamDefaultReader<Uint8Array> | undefined;
-  if (reader === undefined) throw new Error('provider_empty_response');
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (let part = await reader.read(); !part.done; part = await reader.read()) {
-      size += part.value.byteLength;
-      if (size > maxBytes) throw new Error('provider_response_too_large');
-      chunks.push(part.value);
-    }
-  } catch (error) {
-    await reader.cancel().catch(() => undefined);
-    throw error;
-  } finally {
-    reader.releaseLock();
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+  if (response.body === null) throw new Error('provider_empty_response');
+  const bytes = await readCapped(response.body, maxBytes);
+  if (bytes === null) throw new Error('provider_response_too_large');
   return new TextDecoder().decode(bytes);
 }
 

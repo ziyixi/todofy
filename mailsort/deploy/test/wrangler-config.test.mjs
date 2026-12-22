@@ -1,6 +1,6 @@
 // The committed production config ../../wrangler.toml, read with the pinned wrangler's own raw-config reader
 // (worker/node_modules): the shape the Worker "mailsort" needs, nothing personal or injected, its one Custom Domain, one
-// SQLite Durable Object, its private backup bucket, a bundled prompt and its authenticated Model Router binding; no direct
+// SQLite Durable Object, its private backup bucket and its authenticated Model Router binding; no direct
 // model connection. The cases every app checks the same way are tools/cloud-config/tests/wrangler-config-cases.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,7 +27,6 @@ const KEYS = [
   'workers_dev',
   'preview_urls',
   'routes',
-  'rules',
   'observability',
   'assets',
   'durable_objects',
@@ -42,7 +41,7 @@ observabilityCase(config);
 // Every request reaches the Worker first (Access, private headers).
 entryCase({ APP, config });
 
-test('one SQLite Durable Object, its backup bucket, bundled prompt, and its Model Router, BackupObjects, mail app and switcher bindings', () => {
+test('one SQLite Durable Object, its backup bucket, and its Model Router, BackupObjects, mail app and switcher bindings', () => {
   assert.deepEqual(config.durable_objects, { bindings: [{ name: 'MAILSORT', class_name: 'MailsortState' }] });
   assert.deepEqual(config.migrations, [{ tag: 'v1', new_sqlite_classes: ['MailsortState'] }]);
   assert.deepEqual(config.r2_buckets, [{ binding: 'BACKUPS', bucket_name: 'mailsort-backups' }]);
@@ -62,7 +61,6 @@ test('one SQLite Durable Object, its backup bucket, bundled prompt, and its Mode
     { binding: 'MAIL', service: 'todofy', entrypoint: 'Mail', props: { access: 'read' } },
     { binding: 'SHELL', service: 'home', entrypoint: 'ShellApps' },
   ]);
-  assert.deepEqual(config.rules, [{ type: 'Text', globs: ['**/*.txt'], fallthrough: false }]);
   for (const key of ['d1_databases', 'kv_namespaces', 'queues', 'browser']) assert.equal(config[key], undefined, key);
 });
 

@@ -33,16 +33,8 @@ const COUNTED = {
 };
 
 describe('neighbourCounts', () => {
-  let elapse: () => void = () => undefined;
-  beforeEach(() => {
-    const late = new Promise<void>((resolve) => {
-      elapse = resolve;
-    });
-    vi.stubGlobal('scheduler', { wait: () => late });
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
 
   it('asks both for the caller’s day', async () => {
     const MAIL = mail(Response.json(COUNTED));
@@ -61,8 +53,7 @@ describe('neighbourCounts', () => {
     const refused = await neighbourCounts({ INTAKE: failing, MAIL: mail(new Response('', { status: 503 })) }, MIDNIGHT);
     expect(refused).toEqual({});
     const silent = neighbourCounts({ INTAKE, MAIL: mail(new Promise(() => undefined)) }, MIDNIGHT);
-    await new Promise((resolve) => setTimeout(resolve));
-    elapse();
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(Object.keys(await silent)).toEqual(['intake']);
   });
 });

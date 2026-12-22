@@ -1,7 +1,7 @@
 /**
- * The `ops_brief` payload (docs/design.md §11): what Duet reads, a full report or a light check, built from the inbox,
- * a window of the audit and facts its caller collects. Pure and read-only: the read itself records only its time
- * (store.ts briefRead). Its `speak` says whether Duet says anything at all:
+ * The `ops_brief` payload (docs/design.md §11): what the assistant reads, a full report or a light check, built from
+ * the inbox, a window of the audit and facts its caller collects. Pure and read-only: the read itself records only its
+ * time (store.ts briefRead). Its `speak` says whether the assistant says anything at all:
  *
  * - light: `critical` for the reasons the policy's light list names (an item that opened or became critical in the
  *   window and is still open and critical, not one an operation's expected signal opened, is `new_critical`); else
@@ -14,17 +14,18 @@
  * speaks for none of them.
  *
  * The thresholds, the speak lists and the security class are the ops policy's (BriefPolicy, ../ops-policy.ts
- * briefPolicy); the public code holds none of them. The brief is the owner's own read through Duet, so it lists every
- * item in full, the security class's too (by its rule, or by its code's name when no rule covers it: Access,
- * credentials, tokens, auth gaps), each marked `security` (only Home decides one), and every write in the window on
- * them. Each item waiting for the owner says since when and who takes it now (handlerOf: the next fix run, with its
- * time, or only the owner), and each fix-run entry its item's state now, so a read states who handles what instead of
- * passing on a plan's advice. An item set aside because a scheduled loop of the owner's project takes it (its harmless
- * rule names the loop, ../ops-policy.ts loopOf: the link graph's daily review, say) is listed apart (`handed_off`), with
- * the loop and since and until when: information the owner reads, never a reason to speak. It carries no secret: no
- * rule ids, leases, margins of the guardrails or exact grant times, only codes, ids and numbers. Its JSON is bounded to BRIEF_MAX_BYTES: the caller's facts are kept only in their closed formats (codes, ids,
- * finite numbers; anything else is left out), and the oldest activity, then the last changes, then the least urgent
- * items needing the owner give way, counted, until it fits.
+ * briefPolicy); the public code holds none of them. The brief is the owner's own read through the assistant, so it
+ * lists every item in full, the security class's too (by its rule, or by its code's name when no rule covers it:
+ * Access, credentials, tokens, auth gaps), each marked `security` (only Home decides one), and every write in the
+ * window on them. Each item waiting for the owner says since when and who takes it now (handlerOf: the next fix run,
+ * with its time, or only the owner), and each fix-run entry its item's state now, so a read states who handles what
+ * instead of passing on a plan's advice. An item set aside because a scheduled loop of the owner's project takes it
+ * (its harmless rule names the loop, ../ops-policy.ts loopOf: the link graph's daily review, say) is listed apart
+ * (`handed_off`), with the loop and since and until when: information the owner reads, never a reason to speak. It
+ * carries no secret: no rule ids, leases, margins of the guardrails or exact grant times, only codes, ids and numbers.
+ * Its JSON is bounded to BRIEF_MAX_BYTES: the caller's facts are kept only in their closed formats (codes, ids, finite
+ * numbers; anything else is left out), and the oldest activity, then the last changes, then the least urgent items
+ * needing the owner give way, counted, until it fits.
  */
 import { iso, isoOrNull, DAY_MS } from '../time.ts';
 import type { ActivityRow } from './audit.ts';

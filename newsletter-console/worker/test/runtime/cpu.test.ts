@@ -62,7 +62,7 @@ const WORST = rendering(MAX_ANSWER_BYTES, 120_000);
 /**
  * The isolate's first request, in reference milliseconds: the Access keys fetched and imported, then a verification
  * and the transcoder's first run (measured 3.8-4.5). GitHub runners read 4.0-6.3 in the week to 2026-12-21, while every
- * read allocated and cleared a buffer of the cap's size: about 0.8 of them (upstream.ts's FIRST_BUFFER_BYTES).
+ * read allocated and cleared a buffer of the cap's size: about 0.8 of them (proto/ts/read-capped.ts's FIRST_BYTES).
  */
 const COLD_BOUND_MS = 0.6 * FREE_CPU_MS;
 /** Small reads retain half the Free budget; one first-run sample varies more than a warm median on shared runners. */

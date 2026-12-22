@@ -1,0 +1,44 @@
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
+load("//proto/bazel:codegen.bzl", "proto_image")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+py_library(
+    name = "compile_tools_lib",
+    srcs = ["compile_tools.py"],
+    imports = ["."],
+    deps = ["//proto/tools:schema_generator"],
+)
+
+# The rules of defs.bzl run it for each app that has a table.
+py_binary(
+    name = "compile_tools",
+    srcs = ["compile_tools.py"],
+    legacy_create_init = False,
+    deps = [":compile_tools_lib"],
+)
+
+proto_image(
+    name = "test_image",
+    testonly = True,
+    out = "test.image.json",
+    protos = ["//proto/watch/ui/v1:proto"],
+    sources = [],
+)
+
+unittest_test(
+    name = "compile_tools_test",
+    srcs = ["test_compile_tools.py"],
+    data = [":test.image.json"],
+    imports = ["."],
+    modules = ["test_compile_tools"],
+    deps = [":compile_tools_lib"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":compile_tools_test"],
+    visibility = ["//tools:__pkg__"],
+)
+
+source_audit_files()

@@ -90,6 +90,9 @@ test('an application opens in one window whose picks change it, and closing leav
     `#/${detail.costliest?.[0]?.generation?.name ?? ''}`,
   );
   expect(app.getByText('模型调用未在限定时间内完成')).toBeInTheDocument();
+  expect(app.getByRole('heading', { name: '用来做什么' })).toBeInTheDocument();
+  expect(app.getByText('写一封邮件的摘要')).toBeInTheDocument();
+  expect(app.getByText('没写用途')).toBeInTheDocument();
   await user.click(app.getByRole('button', { name: /Opus 5\.5/ }));
   expect(await screen.findByRole('dialog', { name: 'Opus 5.5' })).toBeInTheDocument();
   expect(screen.getAllByRole('dialog')).toHaveLength(1);

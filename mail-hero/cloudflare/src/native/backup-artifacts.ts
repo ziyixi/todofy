@@ -1,3 +1,4 @@
+import { readCapped } from '@ziyixi/proto/read-capped';
 import type { Env } from './types.ts';
 import { backupStatus } from './backup.ts';
 import { HttpError } from './security.ts';
@@ -25,26 +26,8 @@ function isObject(value: unknown): value is Input {
 }
 const matches = (pattern: RegExp, value: unknown): value is string => typeof value === 'string' && pattern.test(value);
 async function body(request: Request): Promise<Input> {
-  const reader = request.body?.getReader();
-  if (!reader) return fail(400, 'invalid_backup_request');
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  for (;;) {
-    const next = await reader.read();
-    if (next.done) break;
-    length += next.value.byteLength;
-    if (length > 64 * 1024) {
-      await reader.cancel();
-      return fail(413, 'backup_request_too_large');
-    }
-    chunks.push(next.value);
-  }
-  const bytes = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+  if (request.body === null) return fail(400, 'invalid_backup_request');
+  const bytes = (await readCapped(request.body, 64 * 1024)) ?? fail(413, 'backup_request_too_large');
   try {
     const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
     if (!isObject(value)) return fail(400, 'invalid_backup_request');

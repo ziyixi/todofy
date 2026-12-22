@@ -62,7 +62,9 @@ keeps it), so the last two stay stated, not checked:
   caller stops waiting runs on for up to 20 seconds and records its actual cost if the provider answers in that time;
   else it is recorded once at its reserved amount, an estimate that is never evidence of a breach. A call the runtime
   ended before that is booked the same way by the isolate's next private request, a minute after the call's deadline;
-  its cost is lost only when the isolate ends first.
+  its cost is lost only when the isolate ends first. A private call that ran out of time or was answered without usage
+  while its caller waited is recorded at its reserved amount too; another failure of unknown usage, like an unavailable
+  provider's, counts at that amount in its isolate only.
 - The bill is at most the Router's estimate (Router estimates ran about 25% above the Console bill in December 2026).
 
 A recorded breach shows in the Router's ops-v1 status, so Home sees it: counters `budget_calls_over_bound_month` and

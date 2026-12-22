@@ -1,50 +1,5 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
-load("//tools/bazel/lint:defs.bzl", "scripts_lint")
+load("//tools/service-kit:worker.bzl", "worker_deploy")
 
 package(default_visibility = ["//tasks:__subpackages__"])
 
-# The shared recipe code (//tools/cloud-config:worker-deploy) is not a dependency: it belongs to
-# //tools/cloud-release:worker_recipe, which this release names by its recipe-user:worker tag. Tests that load
-# this wrapper list it as data.
-js_library(
-    name = "deploy_vars",
-    srcs = ["deploy-vars.mjs"],
-    deps = [
-        "//tools/cloud-config/secrets:tasks",
-    ],
-)
-
-js_test(
-    name = "deploy_vars_test",
-    data = [
-        ":deploy_vars",
-        "//tasks:public_config",
-        "//tools/cloud-config:worker-deploy",
-    ],
-    entry_point = "test/deploy-vars.test.mjs",
-    node_options = ["--test"],
-    patch_node_fs = False,
-    preserve_symlinks_main = False,
-)
-
-js_test(
-    name = "bundle_size_test",
-    args = ["$(rootpath //tasks:worker_bundle)"],
-    data = [
-        "//tasks:worker_bundle",
-        "//tools/bundle-size:library",
-    ],
-    entry_point = "bundle-size.mjs",
-    patch_node_fs = False,
-    preserve_symlinks_main = False,
-)
-
-test_suite(name = "check")
-
-source_audit_files(patterns = [
-    "*",
-    "test/**",
-])
-
-scripts_lint()
+worker_deploy()

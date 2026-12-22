@@ -8,7 +8,7 @@
  * synthetic.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,7 +41,17 @@ const SECOND = 1000;
 const TOOL = join(HERE, '../../../tools/backup-restore.ts');
 const WRANGLER = process.env.BAZEL_WRANGLER
   ? resolve(process.env.TEST_SRCDIR ?? '', process.env.TEST_WORKSPACE ?? '', process.env.BAZEL_WRANGLER)
-  : undefined;
+  : join(HERE, '../../node_modules/.bin/wrangler');
+/** `r2 object get <bucket>/<key> --file <path> ...`: a copy of `<objects>/<key>` if it is there, else wrangler's. */
+const WRANGLER_OR_COPY = `
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+const [objects, wrangler, ...args] = process.argv.slice(2);
+const path = join(objects, args[3].slice(args[3].indexOf('/') + 1));
+if (existsSync(path)) copyFileSync(path, args[5]);
+else process.exitCode = spawnSync(wrangler, args, { stdio: 'inherit' }).status ?? 1;
+`;
 /** The first backup's clock: the object has no backup state, so its job starts at once. */
 const AT = T0 + 2 * DAY_MS;
 const mail = (i: number): SyntheticMail => ({ ...MAILS.bankEn, id: `abc${i.toString(16).padStart(13, '0')}` });
@@ -358,24 +368,26 @@ describe('a populated store backs itself up and restores into an empty one', () 
   });
 
   it('tools/backup-restore.ts downloads it with wrangler, checks every part and loads it into SQLite', async () => {
+    const work = await mkdtemp(join(tmpdir(), 'mailsort-restore-'));
+    // Each wrangler takes a second or two: it reads latest.json, the manifest and one table; the stand-in the rest.
+    const objects = join(work, 'objects');
+    const bucket = await source.mf.getR2Bucket('BACKUPS');
+    for (const { key } of (await manifestOf(source, prefix)).tables.flatMap((table) => table.parts)) {
+      if (key.startsWith(`${prefix}meta/`)) continue;
+      await mkdir(dirname(join(objects, key)), { recursive: true });
+      await writeFile(join(objects, key), new Uint8Array((await (await bucket.get(key))?.arrayBuffer()) ?? []));
+    }
+    const command = join(work, 'wrangler.mjs');
+    await writeFile(command, WRANGLER_OR_COPY);
     // Read before the tool runs: spawnSync blocks this process for tens of seconds, and the next request on a
     // connection to workerd that idled through it fails (EPIPE, seen with workerd 1.20261207).
     const names = await tables(source);
-    const work = await mkdtemp(join(tmpdir(), 'mailsort-restore-'));
     try {
-      const tool = (...args: string[]) =>
-        spawnSync(
-          process.execPath,
-          [
-            TOOL,
-            ...args,
-            ...(WRANGLER && process.env.BAZEL_WRANGLER && ['download', 'upload', 'verify'].includes(args[0] ?? '')
-              ? ['--wrangler', WRANGLER]
-              : []),
-          ],
-          { encoding: 'utf8' },
-        );
-      const downloaded = tool('download', '--out', join(work, 'restore'), '--local', '--persist-to', source.persistTo);
+      const tool = (...args: string[]) => spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8' });
+      const downloaded = tool(
+        ...['download', '--out', join(work, 'restore'), '--local', '--persist-to', source.persistTo],
+        ...['--wrangler', [process.execPath, command, objects, WRANGLER].join(' ')],
+      );
       expect(downloaded.status, downloaded.stderr).toBe(0);
       expect(downloaded.stdout).toContain(`backup ${prefix}\n`);
       expect(downloaded.stdout).toMatch(/\nPASS flow rows=40\d{3} parts=\d+\n/);

@@ -26,8 +26,11 @@ go_test(
 
 test_suite(
     name = "check",
-    tests = [":go_jobkit_test"],
+    tests = [
+        ":go_jobkit_test",
+        "//packages/go-jobkit/durable:durable_test",
+    ],
     visibility = ["//visibility:public"],
 )
 
-source_audit_files()
+source_audit_files(deps = ["//packages/go-jobkit/durable:source_audit_files"])

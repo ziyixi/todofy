@@ -4,6 +4,7 @@ load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "package_lint")
+load("//tools/service-kit:plugin.bzl", "service_plugin")
 
 package(default_visibility = ["//packages/edge-auth:__subpackages__"])
 
@@ -29,10 +30,31 @@ npm_package(
     visibility = ["//visibility:public"],
 )
 
-alias(
+# The plugin `login`: `plugins = ["//packages/edge-auth"]` (docs/service-plugins.md).
+service_plugin(
     name = "edge-auth",
-    actual = "//packages/edge-auth/src:lib",
+    code = "//packages/edge-auth/src:lib",
+    fakes = "//tools/login/testing",
+    needs = {
+        "plugin": "login",
+        "access": "owner",
+        "resources": [
+            {
+                "kind": "var",
+                "name": "ACCESS_ISSUER",
+            },
+            {
+                "kind": "var",
+                "name": "ACCESS_AUDIENCE",
+            },
+            {
+                "kind": "secret",
+                "name": "ACCESS_OWNER",
+            },
+        ],
+    },
     visibility = ["//visibility:public"],
+    without_proto = "who asks stays inside the service that was asked; on the wire there is only Access's own login",
 )
 
 alias(

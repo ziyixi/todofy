@@ -1,9 +1,9 @@
 """Fixtures for the black-box runtime tests; the machinery lives in harness.py.
 
-Each scenario module gets its own fakes and its own Worker (a fresh D1, Durable
-Object and Tasks D1), because the object is one serial executor with global state:
-a hanging upstream or a spent token budget would otherwise leak into the next
-module.
+Starting a server takes seconds, so a server is started once per pytest process for each configuration several modules
+use (``worker``, ``stack``, ``paused_stack``, ``maintenance_stack``, ``auth_worker``). Each module still begins with
+an empty D1 and the object's first state: ``Worker.reset`` runs after every module that used such a server. A module
+that needs other variables, or leaves something behind that a reset cannot undo, starts its own with ``launch``.
 """
 
 from collections.abc import Callable, Generator, Iterator
@@ -12,9 +12,7 @@ import pytest
 
 from tests.fakes.model_router_fake import ModelRouterFake
 from tests.runtime.harness import (
-    CSRF_SIGNING_KEY,
     GATEWAY_AUTH_CONFIG,
-    GATEWAY_CONFIG,
     PREVIOUS_WEBHOOK_TOKEN,
     REPORT_PASSWORD,
     REPORT_USER,
@@ -24,15 +22,9 @@ from tests.runtime.harness import (
     sha256_hex,
     start_gateway,
 )
+from tests.runtime.ops_support import OpsStack, start_ops_stack
 
 Launch = Callable[..., Worker]
-
-
-def pytest_configure(config: pytest.Config) -> None:
-    config.addinivalue_line(
-        "markers", "reaches(*codes): ledger codes and API errors a scenario drives the Worker to (coverage map)"
-    )
-    # pytest-xdist may only hand out whole files (--dist loadfile): the rootdir conftest.py refuses the rest.
 
 
 def pipeline_vars(gemini: ModelRouterFake) -> dict[str, str]:
@@ -42,53 +34,77 @@ def pipeline_vars(gemini: ModelRouterFake) -> dict[str, str]:
         "MAIL_WEBHOOK_TOKEN_SHA256": sha256_hex(WEBHOOK_TOKEN),
         "MAIL_WEBHOOK_TOKEN_SHA256_PREVIOUS": sha256_hex(PREVIOUS_WEBHOOK_TOKEN),
         "REPORT_BASIC_AUTH_SHA256": sha256_hex(f"{REPORT_USER}:{REPORT_PASSWORD}"),
-        "CSRF_SIGNING_KEY": CSRF_SIGNING_KEY,
     }
 
 
-@pytest.fixture(scope="module")
-def gemini() -> Iterator[ModelRouterFake]:
+@pytest.fixture(scope="session")
+def shared_gemini() -> Iterator[ModelRouterFake]:
+    """One fake for every server: a reset server calls no model."""
     server = ModelRouterFake()
     yield server
     server.close()
 
 
-@pytest.fixture(scope="module")
-def launch(tmp_path_factory: pytest.TempPathFactory, gemini: ModelRouterFake) -> Iterator[Launch]:
-    """Start the gateway, core and Tasks wired to this module's fakes; ``NAME=None`` drops a var, others
-    override."""
-    running: list[Generator[Worker]] = []
-
-    def start(config: str = GATEWAY_CONFIG, **overrides: str | None) -> Worker:
-        variables = {name: value for name, value in (pipeline_vars(gemini) | overrides).items() if value is not None}
-        process = start_gateway(tmp_path_factory.mktemp("worker"), variables, config)
-        running.append(process)
-        return next(process)
-
-    yield start
-    for process in running:
-        process.close()
-
-
-@pytest.fixture(scope="module")
-def worker(launch: Launch) -> Worker:
-    return launch()
-
-
 @pytest.fixture
-def fresh_gemini(gemini: ModelRouterFake) -> ModelRouterFake:
-    gemini.reset()
-    return gemini
+def gemini(shared_gemini: ModelRouterFake) -> ModelRouterFake:
+    shared_gemini.reset()
+    return shared_gemini
 
 
-@pytest.fixture
-def throwaway_worker(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Worker]:
-    """For requests answered before their body is read: wrangler's local proxy then
-    may drop the next POST on the same server (not a production behaviour)."""
-    yield from start_gateway(
-        tmp_path_factory.mktemp("throwaway-worker"),
-        {"MAIL_WEBHOOK_TOKEN_SHA256": sha256_hex(WEBHOOK_TOKEN), "CSRF_SIGNING_KEY": CSRF_SIGNING_KEY},
-    )
+def _shared[W: Worker](process: Generator[W]) -> Iterator[W]:
+    server = next(process)
+    server.snapshot()
+    yield server
+    process.close()
+
+
+def _reset_after[W: Worker](server: W) -> Iterator[W]:
+    yield server
+    server.reset()
+
+
+@pytest.fixture(scope="session")
+def _worker(tmp_path_factory: pytest.TempPathFactory, shared_gemini: ModelRouterFake) -> Iterator[Worker]:
+    yield from _shared(start_gateway(tmp_path_factory.mktemp("worker"), pipeline_vars(shared_gemini)))
+
+
+@pytest.fixture(scope="module")
+def worker(_worker: Worker) -> Iterator[Worker]:
+    """The gateway and the core, fully configured."""
+    yield from _reset_after(_worker)
+
+
+@pytest.fixture(scope="session")
+def _stack(tmp_path_factory: pytest.TempPathFactory, shared_gemini: ModelRouterFake) -> Iterator[OpsStack]:
+    yield from _shared(start_ops_stack(tmp_path_factory.mktemp("stack"), pipeline_vars(shared_gemini)))
+
+
+@pytest.fixture(scope="module")
+def stack(_stack: OpsStack) -> Iterator[OpsStack]:
+    """``worker`` behind the Worker that binds the Ops and Mail entrypoints and the object (ops_support.py)."""
+    yield from _reset_after(_stack)
+
+
+@pytest.fixture(scope="session")
+def _paused_stack(tmp_path_factory: pytest.TempPathFactory, shared_gemini: ModelRouterFake) -> Iterator[OpsStack]:
+    variables = pipeline_vars(shared_gemini) | {"PROCESSING_PAUSED": "true"}
+    yield from _shared(start_ops_stack(tmp_path_factory.mktemp("paused"), variables))
+
+
+@pytest.fixture(scope="module")
+def paused_stack(_paused_stack: OpsStack) -> Iterator[OpsStack]:
+    yield from _reset_after(_paused_stack)
+
+
+@pytest.fixture(scope="session")
+def _maintenance_stack(tmp_path_factory: pytest.TempPathFactory, shared_gemini: ModelRouterFake) -> Iterator[OpsStack]:
+    variables = pipeline_vars(shared_gemini) | {"MAINTENANCE_MODE": "true"}
+    yield from _shared(start_ops_stack(tmp_path_factory.mktemp("maintenance"), variables))
+
+
+@pytest.fixture(scope="module")
+def maintenance_stack(_maintenance_stack: OpsStack) -> Iterator[OpsStack]:
+    yield from _reset_after(_maintenance_stack)
 
 
 @pytest.fixture(scope="session")
@@ -100,9 +116,20 @@ def access() -> Iterator[AccessIssuer]:
 
 @pytest.fixture(scope="session")
 def auth_worker(tmp_path_factory: pytest.TempPathFactory, access: AccessIssuer) -> Iterator[Worker]:
-    # No webhook digest on purpose: this instance also proves the 503 not_configured path.
-    yield from start_gateway(
-        tmp_path_factory.mktemp("auth-worker"),
-        {"ACCESS_ISSUER": access.url, "CSRF_SIGNING_KEY": CSRF_SIGNING_KEY},
-        GATEWAY_AUTH_CONFIG,
-    )
+    """Real Access checks. No webhook or report digest on purpose: it also proves the 503 not_configured path."""
+    yield from start_gateway(tmp_path_factory.mktemp("auth-worker"), {"ACCESS_ISSUER": access.url}, GATEWAY_AUTH_CONFIG)
+
+
+@pytest.fixture(scope="module")
+def launch(tmp_path_factory: pytest.TempPathFactory, shared_gemini: ModelRouterFake) -> Iterator[Launch]:
+    """Start the gateway and core wired to the fake for this module; variables override ``pipeline_vars``."""
+    running: list[Generator[Worker]] = []
+
+    def start(**overrides: str) -> Worker:
+        process = start_gateway(tmp_path_factory.mktemp("worker"), pipeline_vars(shared_gemini) | overrides)
+        running.append(process)
+        return next(process)
+
+    yield start
+    for process in running:
+        process.close()

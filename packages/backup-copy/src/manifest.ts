@@ -3,7 +3,7 @@
  * its families (tables, the KV keys) name, in order, or the parts its backup-kit verification already read. A copy
  * needs only each part's key and size; the app's verification checks the rest.
  */
-import type { SourceObject } from './copy.ts';
+import type { CopySource, SourceObject } from './copy.ts';
 
 /** A JSON object (an app reads its own manifest's sections with it too). */
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -50,4 +50,40 @@ export function partObjects(
 ): SourceObject[] | string {
   if (typeof parts === 'string') return parts === 'too_many_parts' ? 'too_many_objects' : parts;
   return parts.map((part) => ({ key: part.key, bytes: part.bytes }));
+}
+
+/** Where the bucket and the namespace hold the files that many backups name. */
+const EVIDENCE_ROOT = 'evidence/';
+
+/**
+ * The files a manifest names under `evidence/` (`evidence: {root, objects: [{key, bytes}]}`, each key under the root),
+ * shared with other backups and copied once; none in a manifest without them, null when the section is malformed.
+ */
+function evidenceObjects(manifest: Record<string, unknown>): SourceObject[] | null {
+  const section = manifest.evidence;
+  if (section === undefined) return [];
+  if (!isRecord(section) || section.root !== EVIDENCE_ROOT || !Array.isArray(section.objects)) return null;
+  const objects: SourceObject[] = [];
+  for (const object of section.objects as unknown[]) {
+    if (!isRecord(object) || typeof object.key !== 'string' || !isCount(object.bytes)) return null;
+    objects.push({ key: EVIDENCE_ROOT + object.key, bytes: object.bytes, shared: true });
+  }
+  return objects;
+}
+
+/** A complete backup's objects before its manifest: its tables' parts, then its evidence files; or what is wrong. */
+export function evidenceSource(format: string): Required<Pick<CopySource, 'objects' | 'shared'>> {
+  return {
+    objects(text, prefix) {
+      const manifest = manifestJson(text, format);
+      const parts = familyParts(manifest?.tables, prefix);
+      if (manifest === null || typeof parts === 'string') return 'manifest_invalid';
+      const files = evidenceObjects(manifest);
+      return files === null ? 'manifest_invalid' : [...parts, ...files];
+    },
+    shared(text) {
+      const manifest = manifestJson(text, format);
+      return new Set((manifest === null ? null : evidenceObjects(manifest))?.map(({ key }) => key) ?? []);
+    },
+  };
 }

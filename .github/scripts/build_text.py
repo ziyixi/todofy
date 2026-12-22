@@ -24,8 +24,11 @@ def _bodies() -> dict[str, str]:
     return {name: textwrap.dedent(body) for name, body in macro.findall(MACROS.read_text(encoding="utf-8"))}
 
 
-def _declared(macro: str, app: str) -> str:
+def _declared(macro: str, app: str, lists: dict[str, str]) -> str:
+    """The macro's statements for this app, with the lists the call passes in the place of their parameters."""
     body = _bodies()[macro].replace("native.", "").replace('_worker(app) + "', f'"//{app}/worker')
+    for parameter, value in lists.items():
+        body = re.sub(rf"(?<=[=+] ){parameter}\b", value, body)
     return body.replace('" + app + "', app).replace('" + app', f'{app}"').replace("= app,", f'= "{app}",')
 
 
@@ -38,5 +41,6 @@ def build_text(package: str) -> str:
     calls = [name for name in CALL.findall(text) if name in _bodies()]
     # worker_app audits the sources of every part whose check it runs.
     checked = re.findall(r'"//([^:"]+):check"', text) if "worker_app" in calls else []
-    declared = [_declared(name, package.split("/")[0]) for name in calls]
+    lists = dict(re.findall(r"^\s*(?:worker_\w+\()?(\w+) = (\[[^\[\]]*\])", text, re.MULTILINE)) if calls else {}
+    declared = [_declared(name, package.split("/")[0], lists) for name in calls]
     return "\n".join([text, *declared, *(f'"//{part}:source_audit_files"' for part in checked)])

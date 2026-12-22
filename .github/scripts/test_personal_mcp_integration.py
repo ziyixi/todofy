@@ -9,10 +9,7 @@ ROOT = Path(__file__).absolute().parents[2]
 
 
 class PersonalMcpIntegration(unittest.TestCase):
-    def test_private_mcp_has_an_independent_bazel_release(self):
-        build = (ROOT / "personal-mcp/BUILD.bazel").read_text()
-        self.assertIn('"release:worker:personal-mcp"', build)
-        self.assertIn('"artifact://personal-mcp:personal-mcp"', build)
+    def test_home_reads_the_app(self):
         home = tomllib.loads((ROOT / "dashboard/wrangler.toml").read_text())
         self.assertTrue(any(item["service"] == "personal-mcp" for item in home["services"]))
 
@@ -32,8 +29,9 @@ class PersonalMcpIntegration(unittest.TestCase):
                 {"tag": "v1", "new_sqlite_classes": ["SubscriptionStore"]},
             ],
         )
+        # Beside these, one generated binding to each app that declares tools for the assistant (tools/service-catalog).
         self.assertEqual(
-            config["services"],
+            [service for service in config["services"] if not service["binding"].startswith("ASSISTANT_")],
             [
                 # Tasks' method set for the tools (test_tasks_mcp_access_names_every_call_the_tools_make).
                 {"binding": "TASKS", "service": "tasks", "entrypoint": "TasksApi", "props": {"access": "mcp"}},

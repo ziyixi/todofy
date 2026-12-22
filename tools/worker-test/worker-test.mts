@@ -12,7 +12,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /** The compatibility date of the harnesses' Workers and their fixture Workers. */
-export const COMPATIBILITY_DATE = '2026-09-08';
+export const COMPATIBILITY_DATE = '2026-12-16';
 
 /** esbuild's `build` (its options typed by esbuild itself), as much of its result as bundling a Worker reads. */
 export type Build = (options: never) => Promise<{ readonly outputFiles?: readonly { readonly text: string }[] }>;
@@ -141,7 +141,14 @@ export async function migrationStatements(dir: string): Promise<string[]> {
       .split('\n')
       .map((line) => line.replace(/--.*$/, ''))
       .join('\n');
-    for (const statement of text.split(/;\s*(?:\n|$)/)) if (statement.trim() !== '') statements.push(statement.trim());
+    let trigger = '';
+    for (const part of text.split(/;\s*(?:\n|$)/)) {
+      const statement = trigger + part.trim();
+      // A trigger's body holds statements of its own; the trigger ends at the line `END;`.
+      const open = /^CREATE TRIGGER\b/i.test(statement) && part.trim() !== 'END';
+      trigger = open ? `${statement};\n` : '';
+      if (!open && statement !== '') statements.push(statement);
+    }
   }
   return statements;
 }

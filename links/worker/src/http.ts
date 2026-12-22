@@ -21,13 +21,13 @@
  * the request ID, status and reason only; the short-link half logs nothing at all (never a key, a path or a target).
  */
 import { withShellApps } from '@ziyixi/ui-shell/inject';
-import { STRICT_CSP, accessRelogin, withPrivateHeaders } from '@ziyixi/edge-auth';
+import { STRICT_CSP, accessRelogin, withPrivateHeaders, type OwnerAuthentication } from '@ziyixi/edge-auth';
 import { HttpTranscoder, type RouteInfo } from '@ziyixi/proto/http-transcoder';
 import { LinksUiService } from '@ziyixi/proto/links/ui/v1/links_ui_service_pb';
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import { within } from '@ziyixi/worker-kit/dependency';
 import { handlers, isReason, linksError, REASONS, type ApiContext } from './api.ts';
-import { authenticate, checkCsrf, isOwner } from './auth.ts';
+import { isOwner, login } from './auth.ts';
 import type { Env } from './env.ts';
 import { parseShortPath, type ShortPath } from './keys.ts';
 import { MAX_BODY_BYTES, RESOLVE_MS, REST_MAX } from './limits.ts';
@@ -54,7 +54,7 @@ export function newRequestId(): string {
 /** The transcoder's authorize hook: a mutation needs an exact Origin, a custom header and JSON media type. */
 async function authorize(request: Request, route: RouteInfo, ctx: Context): Promise<void> {
   if (route.safe) return;
-  const result = await checkCsrf(request, ctx.env, ctx.bypassed);
+  const result = await login.checkCsrf(request, ctx.env, ctx.bypassed);
   if (result === 'failed') throw linksError('CSRF_FAILED');
 }
 
@@ -136,7 +136,7 @@ interface Routed {
   readonly reason?: string | undefined;
 }
 
-type AccessRefusal = Extract<Awaited<ReturnType<typeof authenticate>>, { readonly ok: false }>;
+type AccessRefusal = Extract<OwnerAuthentication, { readonly ok: false }>;
 
 /** The answer to a request the Access check refused. */
 function refusedAccess(
@@ -160,7 +160,7 @@ async function owned(base: { request: Request; env: Env; url: URL; requestId: st
     response: api.errorResponse(error, base.requestId, head),
     reason: error.reason,
   });
-  const auth = await authenticate(request, base.env);
+  const auth = await login.authenticate(request, base.env);
   if (!auth.ok) return refusedAccess(request, auth, base.requestId, fail);
   const ctx: Context = { ...base, now: Date.now(), owner: auth.owner, bypassed: auth.bypassed };
   try {

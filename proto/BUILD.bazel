@@ -280,6 +280,7 @@ alias(
 
 source_audit_files(deps = [
     "//proto/assistant/records/v1:source_audit_files",
+    "//proto/assistant/tools/v1:source_audit_files",
     "//proto/bazel:source_audit_files",
     "//proto/common/backup/v1:source_audit_files",
     "//proto/common/errors/v1:source_audit_files",
@@ -333,6 +334,7 @@ source_audit_files(deps = [
     "//proto/tools/api-linter:source_audit_files",
     "//proto/tools/api-linter/googleapis:source_audit_files",
     "//proto/ts:source_audit_files",
+    "//proto/traces/query/v1:source_audit_files",
     "//proto/watch/ui/v1:source_audit_files",
     "//proto/website/sync/v1:source_audit_files",
 ])

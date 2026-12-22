@@ -45,10 +45,6 @@ on:
         required: false
       DASHBOARD_ACCESS_OWNER_ALIASES:
         required: false
-      DASHBOARD_ALERT_MAIL_API_KEY:
-        required: false
-      DASHBOARD_ALERT_MAIL_FROM:
-        required: false
       DASHBOARD_CF_ANALYTICS_TOKEN:
         required: false
       DASHBOARD_GITHUB_ACTIONS_TOKEN:
@@ -121,7 +117,7 @@ jobs:
     environment:
       name: production
       # BEGIN service-catalog release-url
-      url: ${{ steps.mail_hero.outputs.url || steps.todofy.outputs.url || steps.dashboard.outputs.url || steps.links.outputs.url || steps.watch.outputs.url || steps.fleet.outputs.url || steps.mailsort.outputs.url || steps.recall.outputs.url || steps.tasks.outputs.url || steps.personal_mcp.outputs.url || steps.model_router.outputs.url || steps.newsletter_console.outputs.url || steps.storage.outputs.url || steps.ui.outputs.url || steps.money.outputs.url }}
+      url: ${{ steps.mail_hero.outputs.url || steps.todofy.outputs.url || steps.dashboard.outputs.url || steps.links.outputs.url || steps.watch.outputs.url || steps.fleet.outputs.url || steps.mailsort.outputs.url || steps.recall.outputs.url || steps.tasks.outputs.url || steps.personal_mcp.outputs.url || steps.model_router.outputs.url || steps.newsletter_console.outputs.url || steps.storage.outputs.url || steps.ui.outputs.url || steps.money.outputs.url || steps.traces.outputs.url }}
       # END service-catalog release-url
     concurrency:
       group: ${{ inputs.app }}-production
@@ -226,7 +222,6 @@ jobs:
           RELEASE_SOURCE: ${{ steps.source.outputs.source_sha }}
         run: |
           case "$RELEASE_APP" in
-            recall) target=//recall:worker_artifact ;;
             website-relay) target=//website:relay ;;
             *) target="//$RELEASE_APP" ;;
           esac
@@ -290,8 +285,6 @@ jobs:
           dashboard-cf-analytics-token: ${{ secrets.DASHBOARD_CF_ANALYTICS_TOKEN }}
           dashboard-github-actions-token: ${{ secrets.DASHBOARD_GITHUB_ACTIONS_TOKEN }}
           dashboard-ops-fix-grant-key: ${{ secrets.DASHBOARD_OPS_FIX_GRANT_KEY }}
-          dashboard-alert-mail-api-key: ${{ secrets.DASHBOARD_ALERT_MAIL_API_KEY }}
-          dashboard-alert-mail-from: ${{ secrets.DASHBOARD_ALERT_MAIL_FROM }}
           dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
           private-catalog-file: ${{ runner.temp }}/private-catalog.json
           ops-policy-file: ${{ runner.temp }}/ops-policy.json
@@ -423,6 +416,15 @@ jobs:
           dashboard-access-owner: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
           dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
           dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
+      - name: Release traces
+        id: traces
+        if: inputs.app == 'traces' && steps.preflight.outputs.required == 'true'
+        uses: ./.github/actions/release-traces
+        with:
+          required: ${{ steps.preflight.outputs.required }}
+          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
+          fleet-report-hmac-key: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
+          fleet-report-hmac-key-previous: ${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}
       # END service-catalog release-steps
       - name: Require Model Router owner connections before releasing callers
         if: inputs.app == 'model-router' && steps.source.outputs.superseded != 'true'

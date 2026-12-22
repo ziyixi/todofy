@@ -1,0 +1,11 @@
+{
+  // These tests start the Worker from Node through Miniflare: Node's types come first here, with the Workers types
+  // that the imported source files (bindings, Durable Object storage) name.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024"],
+    "types": ["node", "@cloudflare/workers-types"]
+  },
+  "include": ["."],
+  "exclude": []
+}

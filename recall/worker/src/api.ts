@@ -14,6 +14,7 @@ import { encodePageToken } from '@ziyixi/proto/page-token';
 import { cursorOf } from '@ziyixi/worker-kit/status';
 import { create, type DescMessage, type MessageShape } from '@ziyixi/proto/protobuf';
 import { EmptySchema, timestampMs, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
+import { readCapped } from '@ziyixi/proto/read-capped';
 import { SearchResultSchema, TextSegmentSchema } from '@ziyixi/proto/recall/ui/v1/page_pb';
 import {
   ConnectDropboxBackupResponseSchema,
@@ -44,7 +45,7 @@ import type { DayBlob } from './archive.ts';
 import { DOCUMENT_MAX_BYTES } from '../../shared/url.ts';
 import { base64Of } from './screenshot.ts';
 import { APP_KEY, backupMessage, startConnect } from './backup.ts';
-import { blobKey, readBounded, readText, sha256Hex } from './blobs.ts';
+import { blobKey, readText, sha256Hex } from './blobs.ts';
 import { DropboxError, pkceChallenge, randomText, type DropboxEndpoints } from './dropbox.ts';
 import {
   ACTIVITY_DEFAULT_MS,
@@ -272,13 +273,8 @@ async function readContent(ctx: ApiContext, blob: DayBlob, archived: boolean): P
     throw new DropboxError('r2_unavailable');
   }
   if (object === null) return ctx.readArchive(blob);
-  let bytes: Uint8Array;
-  try {
-    bytes = await readBounded(object.body, blob.size);
-  } catch {
-    throw new DropboxError('blob_corrupt');
-  }
-  if (bytes.length !== blob.size || (await sha256Hex(bytes)) !== blob.sha256) throw new DropboxError('blob_corrupt');
+  const bytes = await readCapped(object.body, blob.size).catch(() => null);
+  if (bytes?.length !== blob.size || (await sha256Hex(bytes)) !== blob.sha256) throw new DropboxError('blob_corrupt');
   return bytes;
 }
 
@@ -508,11 +504,11 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
         { path: row.blob_path, sha256: row.sha256, size: row.stored_bytes },
         row.archived_ms !== null,
       );
-      const plain = await readBounded(
+      const plain = await readCapped(
         new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip')),
         DOCUMENT_MAX_BYTES,
       );
-      if (plain.length !== row.text_bytes || (await sha256Hex(plain)) !== row.text_sha256)
+      if (plain?.length !== row.text_bytes || (await sha256Hex(plain)) !== row.text_sha256)
         throw new DropboxError('blob_corrupt');
       text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(plain);
     } catch (failure) {

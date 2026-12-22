@@ -220,6 +220,16 @@ vitest_test(
 )
 
 vitest_test(
+    name = "read_capped_test",
+    config = "//proto:vitest_config",
+    data = ["//proto/ts:read-capped"],
+    env = {},
+    project = "proto",
+    runner = vitest.vitest_test,
+    tests = [":read-capped.test.ts"],
+)
+
+vitest_test(
     name = "http_transcoder_test",
     config = "//proto:vitest_config",
     data = [
@@ -563,6 +573,7 @@ test_suite(
         ":page_token_test",
         ":platform_ops_test",
         ":platform_runtime_test",
+        ":read_capped_test",
         ":recall_archive_test",
         ":rpc_status_test",
         ":wire_enum_test",

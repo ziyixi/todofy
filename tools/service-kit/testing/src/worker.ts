@@ -48,6 +48,9 @@ export interface ServiceBinding {
   readonly props?: Readonly<Record<string, unknown>>;
 }
 
+/** An argument of `service.call` that the method gets as a stream, as it gets a request's body. */
+export const streamed = (text: string): { readonly serviceTestStream: string } => ({ serviceTestStream: text });
+
 const SHIM = new URL('../shim/', import.meta.url);
 const DRIVER = 'service-test-driver';
 const OUTBOUND = 'service-test-outbound';
@@ -85,9 +88,9 @@ export function bindingKinds(options: WranglerOptions): Record<string, BindingKi
   };
 }
 
-/** The names the bundle exports: Wrangler's esbuild ends an ES module with one export list. */
+/** The names the bundle exports: Wrangler's esbuild ends an ES module with one export list; only licenses follow it. */
 function exportsOf(source: string): string[] {
-  const list = /export \{([^{}]*)\};?\s*(?:\/\/# sourceMappingURL=.*\s*)?$/u.exec(source)?.[1];
+  const list = [...source.matchAll(/^export \{([^{}]*)\};?$/gmu)].at(-1)?.[1];
   if (list === undefined) throw new Error('the bundle has no export list');
   return list
     .split(',')
@@ -178,6 +181,15 @@ export class WorkerService {
 
   url(path: string): string {
     return `${this.#url}${path}`;
+  }
+
+  /** A request by its path, or by a full address: the Worker then sees that one, with its host and https. */
+  fetch(address: string, init: RequestInit): Promise<Response> {
+    if (address.startsWith('/')) return fetch(this.url(address), init);
+    const { pathname, search } = new URL(address);
+    const headers = new Headers(init.headers);
+    headers.set('mf-original-url', address);
+    return fetch(this.url(`${pathname}${search}`), { ...init, headers });
   }
 
   get alive(): boolean {

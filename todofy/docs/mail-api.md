@@ -45,7 +45,7 @@ decided on the event page. The imported archive is never pending.
 
 ## Mail that needs no action
 
-The summary prompt (`worker/src/core/prompts.ts`) ends the first line with `无需操作。` when the mail asks nothing
+The summary prompt (`worker/ai/mail-summary.prompt`) ends the first line with `无需操作。` when the mail asks nothing
 of the owner: a receipt, a confirmation, a notice, a promotion or a newsletter. A mail needs no action exactly when
 its stored brief (`summaries.brief`, the first line) ends with one of the phrases `core/mailbox.NO_ACTION`
 (`无需操作`, `无需处理`, `仅供阅读`, `No action needed` and a few more), after any trailing full stop, exclamation

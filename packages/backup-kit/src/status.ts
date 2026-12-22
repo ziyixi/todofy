@@ -9,7 +9,7 @@
  */
 import type { RestoreRefusal, RestoreState } from './restore.ts';
 import type { VerifiedBackup } from './verify.ts';
-import type { BackupFacts } from './write.ts';
+import type { BackupFacts } from './job.ts';
 
 /** common.backup.v1.BackupTableCount: one table's rows, in the manifest and in the store. */
 export interface TableCountView {

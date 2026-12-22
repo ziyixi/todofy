@@ -6,6 +6,7 @@ load("//proto/bazel:ts_package.bzl", "proto_package")
 load("//tools/bazel:js.bzl", "workspace_package_link")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "package_lint")
+load("//tools/service-kit:plugin.bzl", "service_plugin")
 
 package(default_visibility = ["//packages/ops-kit:__subpackages__"])
 
@@ -40,9 +41,16 @@ workspace_package_link(
     runtime_dependencies = ["@bufbuild/protobuf"],
 )
 
-alias(
+# The plugin `status`: `plugins = ["//packages/ops-kit"]` (docs/service-plugins.md).
+service_plugin(
     name = "ops-kit",
-    actual = "//packages/ops-kit/src:lib",
+    code = "//packages/ops-kit/src:lib",
+    fakes = "//tools/status/testing",
+    needs = {
+        "plugin": "status",
+        "exports": ["Ops"],
+    },
+    proto = "//proto/ops/v1",
     visibility = ["//visibility:public"],
 )
 

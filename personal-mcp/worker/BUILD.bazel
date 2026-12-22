@@ -1,55 +1,18 @@
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//personal-mcp/worker:wrangler/package_json.bzl", wrangler = "bin")
-load("//tools/bazel:worker.bzl", "worker_package")
+load("//tools/service-kit:worker.bzl", "worker_code")
 
 package(default_visibility = ["//personal-mcp:__subpackages__"])
 
 npm_link_all_packages(name = "node_modules")
 
-# The Worker's tsconfig.json includes test/runtime, so one type check covers the unit and runtime tests.
-worker_package(
-    app = "personal-mcp",
-    deps = [
-        "//:node_modules/@cloudflare/workers-types",
-        "//personal-mcp/plugin:skill",
-        "//personal-mcp/worker/test:runtime_helpers",
-    ],
-    kits = [
-        "backup-copy",
-        "backup-kit",
-        "edge-auth",
-        "ops-kit",
-    ],
+worker_code(
     npm = [
         "@modelcontextprotocol/server",
         "croner",
-        "esbuild",
-        "miniflare",
         "standardwebhooks",
         "zod",
     ],
-    protos = [
-        "//proto/assistant/records/v1:ts",
-        "//proto/common/wire/v1:ts",
-        "//proto/dashboard/mcp/v1:ts",
-        "//proto/dashboard/ops/v1:ts",
-        "//proto/graph/query/v1:ts",
-        "//proto/graph/review/v1:ts",
-        "//proto/notes/v1:ts",
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ops/v1:ts",
-        "//proto/recall/ui/v1:ts",
-        "//proto/tasks/ui/v1:ts",
-        "//proto/todofy/mail/v1:ts",
-        "//proto/ts:google_api_field_behavior_ts",
-        "//proto/ts:http-client",
-        "//proto/ts:protobuf",
-        "//proto/ts:wire-json",
-        "//proto/watch/ui/v1:ts",
-    ],
-    resolve_json_module = False,
-    runtime_types = False,
     types_npm = ["smol-toml"],
-    types_srcs = [":proto_types_package_wire_types"],
     wrangler = wrangler.wrangler_binary,
 )

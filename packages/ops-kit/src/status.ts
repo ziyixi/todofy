@@ -42,18 +42,27 @@ export function statusSignal(
   });
 }
 
+/** A signal as a part of the app gives it: `statusSignal`'s, or the plain fields of one. */
+export interface SignalFacts {
+  readonly code: string;
+  readonly severity: Severity;
+  readonly metrics?: Readonly<Record<string, number>>;
+  /** An ops-v1 timestamp: since when it holds. */
+  readonly since?: string | undefined;
+}
+
 function rank(severity: Severity): number {
   return severity === Severity.CRITICAL ? 0 : severity === Severity.WARNING ? 1 : 2;
 }
 /** The contract's order of signals: critical first, then warning, then info, each by code. */
-export function bySeverity(a: Signal, b: Signal): number {
+export function bySeverity(a: SignalFacts, b: SignalFacts): number {
   return rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
 }
 
-/** The owner UI's URL, `https://<host>/`, when it keeps the contract's `HttpsUrl` format; else none. */
-export function uiUrl(host: string | null): string | undefined {
+/** The owner UI's URL, `https://<host>/` or its `path` there, when it keeps the contract's `HttpsUrl` format; else none. */
+export function uiUrl(host: string | null, path = '/'): string | undefined {
   if (host === null) return undefined;
-  const url = `https://${host}/`;
+  const url = `https://${host}${path}`;
   return formatMatches(file_ops_v1_ops, 'HttpsUrl', url) ? url : undefined;
 }
 
@@ -65,6 +74,10 @@ export interface StatusFrame {
   readonly now: number;
   /** The owner UI's host, or null. */
   readonly host: string | null;
+  /** Where the owner UI lies on that host; `/` without one. */
+  readonly uiPath?: string;
+  /** Writes generated_at with its milliseconds, for an app whose answers always had them; ops-v1 allows both. */
+  readonly milliseconds?: boolean;
   /** What this release supports: facts of the version, so a status the store could not answer names them too. */
   readonly capabilities: readonly string[];
   /**
@@ -80,23 +93,45 @@ export interface StatusRead {
   /** The guard in force; normal without one. */
   readonly guard?: GuardState;
   /** Its signals in any order: the status writes them in the contract's order, at most as many as it allows. */
-  readonly signals: readonly Signal[];
+  readonly signals: readonly SignalFacts[];
+  /** Which warnings and critical signals say the app itself is not well; every one of them without this. */
+  readonly degrades?: (signal: SignalFacts) => boolean;
+  /** The app refuses every request now (its maintenance mode): its health is down, whatever its signals say. */
+  readonly down?: boolean;
   readonly counters: Readonly<Record<string, number>>;
   /** When the last complete backup finished, an ops-v1 timestamp; none or null before one. */
-  readonly lastBackupAt?: string | null;
+  readonly lastBackupAt?: string | null | undefined;
+}
+
+/** What one part of the app says of itself (its backup, the second copy, its own work): all of it may be empty. */
+export type StatusPart = Partial<Pick<StatusRead, 'signals' | 'counters' | 'lastBackupAt'>>;
+
+/** One read from the app's parts, their counters in the parts' order; the last part that names a backup says when. */
+export function joinParts(...parts: readonly StatusPart[]): Pick<StatusRead, 'signals' | 'counters' | 'lastBackupAt'> {
+  return {
+    signals: parts.flatMap(({ signals }) => signals ?? []),
+    counters: Object.assign({}, ...parts.map(({ counters }) => counters ?? {})) as Record<string, number>,
+    lastBackupAt: parts.findLast(({ lastBackupAt }) => lastBackupAt != null)?.lastBackupAt,
+  };
+}
+
+function healthOf({ down, degrades, signals }: StatusRead): Health {
+  if (down === true) return Health.DOWN;
+  const unwell = signals.some((signal) => signal.severity !== Severity.INFO && (degrades?.(signal) ?? true));
+  return unwell ? Health.DEGRADED : Health.OK;
 }
 
 /**
  * status() in wire JSON: what `read` reads from the store, its health degraded when a signal is a warning or
- * critical (info leaves it ok). When `read` throws, or its answer breaks the contract, the status is down with
- * `status_unavailable` (critical), the known modes and a normal guard.
+ * critical (info leaves it ok), down when the app says so itself. When `read` throws, or its answer breaks the
+ * contract, the status is down with `status_unavailable` (critical), the known modes and a normal guard.
  */
 export function writeStatus(frame: StatusFrame, read: () => StatusRead): wire.OpsStatus {
-  const url = uiUrl(frame.host);
+  const url = uiUrl(frame.host, frame.uiPath);
   const base = {
     version: 'ops-v1',
     app: frame.app,
-    generatedAt: statusTime(frame.now),
+    generatedAt: frame.milliseconds === true ? new Date(frame.now).toISOString() : statusTime(frame.now),
     ...(url === undefined ? {} : { uiUrl: url }),
     capabilities: [...frame.capabilities],
   };
@@ -107,10 +142,19 @@ export function writeStatus(frame: StatusFrame, read: () => StatusRead): wire.Op
       OpsStatusSchema,
       create(OpsStatusSchema, {
         ...base,
-        health: signals.some((s) => s.severity !== Severity.INFO) ? Health.DEGRADED : Health.OK,
+        health: healthOf(found),
         modes: { ...found.modes },
         guard: found.guard ?? { level: GuardLevel.NORMAL },
-        signals: signals.slice(0, fieldRules(OpsStatusSchema.field.signals).maxItems),
+        signals: signals
+          .slice(0, fieldRules(OpsStatusSchema.field.signals).maxItems)
+          .map(({ code, severity, metrics, since }) =>
+            create(SignalSchema, {
+              code,
+              severity,
+              metrics: { ...metrics },
+              ...(since === undefined ? {} : { since }),
+            }),
+          ),
         counters: { ...found.counters },
         ...(found.lastBackupAt == null ? {} : { lastBackupAt: found.lastBackupAt }),
       }),

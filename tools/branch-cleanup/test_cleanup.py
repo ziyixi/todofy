@@ -135,43 +135,23 @@ class Decide(unittest.TestCase):
         self.assertFalse(any("5" * 40 in path for _, path in fake.calls))
 
     def test_deletes_automated_codex_prefixes_but_keeps_manual_codex_branches(self):
+        automated = [
+            "codex/ci-health-2026-12-10",
+            "codex/deps-vitest",
+            "codex/docs-2026-12-10",
+            "codex/ops-fix-m17",
+            "codex/review-2026-12-10",
+            "codex/rules-2026-12-10",
+            "codex/security-2026-12-10",
+        ]
+        shas = {name: f"{index:040d}" for index, name in enumerate([*automated, "codex/manual-feature"], 1)}
         fake = Fake(
-            branches=[
-                branch("main", MAIN_SHA),
-                branch("codex/ops-fix-m17", "a" * 40),
-                branch("codex/docs-2026-12-10", "b" * 40),
-                branch("codex/deps-vitest", "c" * 40),
-                branch("codex/rules-2026-12-10", "d" * 40),
-                branch("codex/ci-health-2026-12-10", "e" * 40),
-                branch("codex/review-2026-12-10", "f" * 40),
-                branch("codex/security-2026-12-10", "1" * 40),
-                branch("codex/manual-feature", "2" * 40),
-            ],
-            pulls=[
-                pull("codex/ops-fix-m17", "a" * 40, closed=at(8)),
-                pull("codex/docs-2026-12-10", "b" * 40, closed=at(8)),
-                pull("codex/deps-vitest", "c" * 40, closed=at(8)),
-                pull("codex/rules-2026-12-10", "d" * 40, closed=at(8)),
-                pull("codex/ci-health-2026-12-10", "e" * 40, closed=at(8)),
-                pull("codex/review-2026-12-10", "f" * 40, closed=at(8)),
-                pull("codex/security-2026-12-10", "1" * 40, closed=at(8)),
-                pull("codex/manual-feature", "2" * 40, closed=at(30)),
-            ],
+            branches=[branch("main", MAIN_SHA), *(branch(name, sha) for name, sha in shas.items())],
+            pulls=[pull(name, sha, closed=at(8 if name in automated else 30)) for name, sha in shas.items()],
         )
         code, out = run(fake)
         self.assertEqual(code, 0)
-        self.assertEqual(
-            sorted(fake.deleted),
-            [
-                "codex/ci-health-2026-12-10",
-                "codex/deps-vitest",
-                "codex/docs-2026-12-10",
-                "codex/ops-fix-m17",
-                "codex/review-2026-12-10",
-                "codex/rules-2026-12-10",
-                "codex/security-2026-12-10",
-            ],
-        )
+        self.assertEqual(sorted(fake.deleted), automated)
         self.assertIn("| `codex/manual-feature` | keep | unmerged_work |", out)
 
     def test_deletes_a_branch_a_merged_pull_request_took(self):

@@ -8,7 +8,7 @@ the scripts the publisher consumes. See the root [CI/CD guide](../../docs/ci-cd.
 bazel build //todofy
 bazel test //todofy:check
 bazel test //todofy/tests/runtime:runtime_tests --local_test_jobs=1
-bazel test //todofy/tests/runtime:test_routing
+bazel test //todofy/tests/runtime:core_test
 ```
 
 ## Checks
@@ -17,9 +17,9 @@ Host tests cover the core, model fakes, contracts, migrations, production config
 and UI keep their real typechecks, unit tests, runtime/CPU checks and bundle-size checks. Shared contract fixtures
 retain their exact wire bytes and legacy validation verdicts.
 
-Each workerd scenario file has a separate Bazel target. It starts the original gateway/core/Tasks harness with
-real local D1, Durable Objects, alarms, cron, assets and synthetic upstreams. The pinned Node, workerd and compiled UI
-are declared inputs. There is no runtime `uv`/pnpm generation or live credential.
+The workerd scenario files run in three Bazel targets, grouped by the servers they share: each target starts the
+original gateway/core harness with real local D1, Durable Objects, alarms, cron, assets and synthetic upstreams. The
+pinned Node, workerd and compiled UI are declared inputs. There is no runtime `uv`/pnpm generation or live credential.
 
 CI groups workerd tests serially and retains each test's native JUnit output. Collection/runtime skips fail these
 runtime targets; a successful collect-only or warm-up is not a test pass. The former custom shard planner, duration
