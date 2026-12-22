@@ -2,8 +2,9 @@ name: Settings
 
 # Settings that an app reads at run time live in its settings/ directory, apart from its code. When one changes on main
 # this writes it where the app reads it, without main's CI and without a release: branch CI ran the app's settings_check
-# on it, and the writer refuses what the app itself would refuse. Every hour it compares again, so a failed write, a
-# restored database or a new account catches up. Today: Model Router's monthly budget, into its D1.
+# on it, and the writer refuses what the app itself would refuse. A new format waits: the release that production runs
+# has to read the value too, so the writer also asks that release's own reader. Every hour it compares again, so a value
+# that waited, a failed write, a restored database or a new account catches up. Today: Model Router's monthly budget, into its D1.
 on:
   push:
     branches: [main]
@@ -46,7 +47,19 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
+      # deploy-state records the commit that production runs (tools/deploy-state/README.md). Its reader is one module
+      # that imports nothing; an empty file, from a commit before it existed, reads no budget.
+      - name: Read the budget reader that production runs
+        run: |
+          mkdir -p "$RUNNER_TEMP/running"
+          git fetch --quiet --depth=1 origin deploy-state
+          source="$(git show FETCH_HEAD:releases.json | jq -r '.units["model-router"].source // empty')"
+          if [ -n "$source" ]; then
+            git fetch --quiet --depth=1 origin "$source"
+            git show "$source:model-router/worker/src/budget.ts" > "$RUNNER_TEMP/running/budget.ts" || true
+            echo "RUNNING_READER=$RUNNER_TEMP/running/budget.ts" >> "$GITHUB_ENV"
+          fi
       - name: Write the monthly budget
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
-        run: node model-router/tools/push-settings.ts --revision "$(git rev-parse HEAD)"
+        run: node model-router/tools/push-settings.ts --revision "$(git rev-parse HEAD)" --reader "${RUNNING_READER:-}"

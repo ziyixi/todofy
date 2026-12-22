@@ -47,7 +47,7 @@
       "file": "content-config.yml",
       "code": "actions_content_config_failed",
       "name": "content_config",
-      "overdue_hours": 0,
+      "overdue_hours": 30,
       "event": ""
     },
     {

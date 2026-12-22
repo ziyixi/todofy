@@ -3,14 +3,17 @@
  * Writes model-router/settings/ into the Router's D1 (`settings`, migration 0010), where the Worker reads it within
  * SETTINGS_TTL_MS; no release follows. The Settings workflow runs it on main:
  *
- *   CLOUDFLARE_API_TOKEN=... node model-router/tools/push-settings.ts --revision <commit>
+ *   CLOUDFLARE_API_TOKEN=... node model-router/tools/push-settings.ts --revision <commit> [--reader <budget.ts>]
  *
  * The body is first read by the Worker's own reader (budget.ts parseBudget), so a budget the Worker would refuse is
- * never written, then compared with the row, written when they differ, and read back. Output names the setting and what
- * happened, never an amount or the provider's text.
+ * never written, then compared with the row, written when they differ, and read back. `--reader` is the same module at
+ * the commit production runs: a budget that it refuses waits for the release that reads it, since an isolate that starts
+ * without a readable budget refuses every call. Output names the setting and what happened, never an amount or the
+ * provider's text.
  */
 import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { parseBudget } from '../worker/src/budget.ts';
 
@@ -42,10 +45,22 @@ export function budgetSetting(text: string, revision: string): Setting {
   }
 }
 
-/** Brings one row to its setting: `waiting` while the table does not exist yet. */
+/** Whether the reader module of the release that runs now accepts the body; one that cannot be loaded reads nothing. */
+export async function readable(setting: Setting, reader: string): Promise<boolean> {
+  try {
+    const running = (await import(pathToFileURL(resolve(reader)).href)) as { parseBudget: typeof parseBudget };
+    running.parseBudget(JSON.parse(setting.body));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Brings one row to its setting: `waiting` while the table does not exist yet, or production cannot read the setting. */
 export async function push(
   query: Query,
   setting: Setting,
+  reader = '',
   now = Date.now(),
 ): Promise<'waiting' | 'unchanged' | 'written'> {
   const read = async () => {
@@ -55,6 +70,7 @@ export async function push(
   const current = await read();
   if (current === MISSING_TABLE) return 'waiting';
   if (current === setting.body) return 'unchanged';
+  if (reader !== '' && !(await readable(setting, reader))) return 'waiting';
   await query(WRITE, [setting.name, setting.body, setting.revision, String(now)]);
   if ((await read()) !== setting.body) throw new SettingsError('SETTINGS_READ_BACK_DIFFERS');
   return 'written';
@@ -93,13 +109,15 @@ export function d1Query(config: string, token: string, fetcher: typeof fetch = f
 }
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: { revision: { type: 'string' } } });
+  const { values } = parseArgs({ options: { revision: { type: 'string' }, reader: { type: 'string' } } });
   const token = process.env.CLOUDFLARE_API_TOKEN;
   if (!token) throw new SettingsError('SETTINGS_CREDENTIAL_MISSING');
   const setting = budgetSetting(readFileSync(resolve(APP, 'settings/budget.json'), 'utf8'), values.revision ?? '');
-  const outcome = await push(d1Query(readFileSync(resolve(APP, 'wrangler.toml'), 'utf8'), token), setting);
+  const query = d1Query(readFileSync(resolve(APP, 'wrangler.toml'), 'utf8'), token);
+  const outcome = await push(query, setting, values.reader);
   console.log(`SETTINGS_PUSH ${setting.name} ${outcome} ${setting.revision}`);
-  if (outcome === 'waiting') console.log('::notice::The release that creates the settings table has not run yet.');
+  if (outcome === 'waiting')
+    console.log('::notice::The release that reads this setting is not live yet; an hourly run looks again.');
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary) appendFileSync(summary, `Model Router \`${setting.name}\`: ${outcome}\n`);
 }

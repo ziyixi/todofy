@@ -394,7 +394,6 @@ def test_only_successful_main_push_service_ci_is_eligible(release, bad):
         ("push", "refs/tags/main"),
         ("pull_request", "refs/heads/main"),
         ("pull_request_target", "refs/heads/main"),
-        ("schedule", "refs/heads/main"),
     ],
 )
 def test_only_main_or_manual_runs_can_plan_publication(
@@ -717,6 +716,154 @@ def test_wrong_architecture_or_mutable_image_stops_before_container(
     assert len(calls) == 1
 
 
+def test_a_configuration_the_running_engine_refuses_waits_for_its_release(
+    release, tmp_path, monkeypatch, capsys
+):
+    """The tested image reads the bundle; the server's older one decides."""
+    source = tmp_path / "source"
+    source.mkdir()
+    decisions = tmp_path / "decisions"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(decisions))
+    running = "sha256:" + "5" * 64
+    reference = f"ghcr.io/ziyixi/todofy-newsletter@{running}"
+    older = "sha256:" + "6" * 64
+
+    def attempt(name, *, stderr="", returncode=1, digest=running):
+        calls = []
+
+        def run(arguments, **options):
+            calls.append(arguments)
+            if arguments[1:3] == ["image", "inspect"]:
+                image = older if arguments[-1] == reference else IMAGE
+                return types.SimpleNamespace(
+                    stdout=json.dumps(
+                        {"id": image, "os": "linux", "architecture": "amd64"}
+                    )
+                )
+            if "build" in arguments:
+                bundle = tmp_path / name / "bundle.json"
+                bundle.write_text(json.dumps({"revision": NEW}))
+            if older in arguments and stderr:
+                raise subprocess.CalledProcessError(
+                    returncode, arguments, stderr=stderr
+                )
+            return types.SimpleNamespace(stdout="")
+
+        monkeypatch.setattr(release.subprocess, "run", run)
+        monkeypatch.setattr(
+            release.sys,
+            "argv",
+            [
+                "publish_content_config.py",
+                "validate",
+                f"--image=ghcr.io/ziyixi/todofy-newsletter:service-{OLD}",
+                f"--engine-sha={OLD}",
+                f"--revision={NEW}",
+                f"--source={source}",
+                f"--output={tmp_path / name}",
+                f"--running={digest}",
+                "--pull",
+            ],
+        )
+        decisions.write_text("")
+        return release.main(), decisions.read_text(), calls
+
+    code, decided, calls = attempt("accepted")
+    assert (code, decided) == (0, "validated=true\n")
+    assert [item[-1] for item in calls if item[1] == "pull"][-1] == reference
+    last = [item for item in calls if item[1] == "run"][-1]
+    assert older in last and last[-3:] == [
+        "validate",
+        "--bundle",
+        "/out/bundle.json",
+    ]
+    code, decided, _ = attempt("refused", stderr="CONTENT_CONFIG_INVALID\n")
+    assert (code, decided) == (0, "validated=false\n")
+    assert "::notice::" in capsys.readouterr().out
+    # A container that fails for any other reason proves nothing.
+    for number, failure in enumerate(
+        (
+            {"stderr": SECRET},
+            {"stderr": "CONTENT_CONFIG_INVALID", "returncode": 125},
+        )
+    ):
+        code, decided, _ = attempt(f"failed-{number}", **failure)
+        assert (code, decided) == (1, "")
+    # A new account has no server yet.
+    code, decided, calls = attempt("first", digest="")
+    assert (code, decided) == (0, "validated=true\n")
+    assert not any(reference in item for item in calls)
+    assert attempt("mutable", digest="latest")[:2] == (1, "")
+    assert SECRET not in "".join(capsys.readouterr())
+
+
+@pytest.mark.parametrize(
+    "ledger,expected",
+    [
+        ({"units": {"platform": {"images": {"newsletter": IMAGE}}}}, IMAGE),
+        ({"units": {"platform": {"images": {}}}}, ""),
+        ({"units": {}}, ""),
+        (None, ""),
+    ],
+)
+def test_the_running_image_comes_from_the_release_ledger(
+    release, ledger, expected
+):
+    request = mock.Mock(return_value=ledger and encoded(ledger))
+    api = types.SimpleNamespace(request=request)
+    assert release.running_image(api) == expected
+    request.assert_called_once_with(
+        "GET", "/contents/releases.json?ref=deploy-state", missing=True
+    )
+
+
+@pytest.mark.parametrize(
+    "ledger",
+    [
+        [],
+        {"units": {"platform": "synthetic"}},
+        {"units": {"platform": {"images": {"newsletter": "service:latest"}}}},
+    ],
+)
+def test_a_ledger_that_names_no_digest_stops_the_publication(release, ledger):
+    api = types.SimpleNamespace(request=mock.Mock(return_value=encoded(ledger)))
+    with pytest.raises(release.ReleaseError):
+        release.running_image(api)
+
+
+def test_the_hourly_run_ends_when_the_published_files_are_mains(
+    release, tmp_path, monkeypatch
+):
+    (tmp_path / "policy").mkdir()
+    (tmp_path / "policy/editorial.md").write_text("synthetic policy")
+    (tmp_path / "models.yaml").write_text("synthetic: models")
+    monkeypatch.setattr(release, "SOURCE", tmp_path)
+    files = {
+        "policy/editorial.md": "synthetic policy",
+        "models.yaml": "synthetic: models",
+    }
+
+    def hourly(published):
+        api = api_fixture()
+        original = api.request.side_effect
+
+        def request(method, path, value=None, **kwargs):
+            if path == "/contents/bundle.json?ref=published":
+                return published and encoded({**BUNDLE, "files": published})
+            return original(method, path, value, **kwargs)
+
+        api.request.side_effect = request
+        return release.plan(api, "schedule", {}), api.calls
+
+    assert hourly(files) == ({"ready": "false", "reason": "up_to_date"}, [])
+    for older in (
+        None,
+        {**files, "models.yaml": "older"},
+        {"models.yaml": "synthetic: models"},
+    ):
+        assert hourly(older)[0]["ready"] == "true"
+
+
 def test_validation_timeout_cleans_only_its_unique_container(
     release, monkeypatch
 ):
@@ -983,8 +1130,13 @@ def test_workflow_permissions_and_event_isolation_are_least_privilege():
     assert config["jobs"]["publish"]["permissions"] == {"contents": "write"}
     # Branch CI checked the configuration before it reached main, so only a
     # main commit that changes it, a successful main CI (after an engine
-    # change) or a manual run reaches publication.
-    assert set(config["on"]) == {"push", "workflow_run", "workflow_dispatch"}
+    # change), the hourly retry on main or a manual run reaches publication.
+    assert set(config["on"]) == {
+        "push",
+        "workflow_run",
+        "schedule",
+        "workflow_dispatch",
+    }
     assert config["on"]["push"] == {
         "branches": ["main"],
         "paths": ["newsletter/content-config/**"],

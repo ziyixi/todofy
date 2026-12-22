@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { budgetSetting, d1Query, MISSING_TABLE, push } from '../push-settings.ts';
 
@@ -26,9 +29,9 @@ function database(body) {
 test('writes a changed budget once, with its commit, and leaves an equal one alone', async () => {
   const setting = budgetSetting(text, revision);
   const { state, query } = database('{}');
-  assert.equal(await push(query, setting, 5), 'written');
+  assert.equal(await push(query, setting, '', 5), 'written');
   assert.deepEqual(state.writes, [['budget', JSON.stringify(budget), revision, '5']]);
-  assert.equal(await push(query, setting, 6), 'unchanged');
+  assert.equal(await push(query, setting, '', 6), 'unchanged');
   assert.equal(state.writes.length, 1);
   const empty = database(undefined);
   assert.equal(await push(empty.query, setting), 'written');
@@ -41,6 +44,26 @@ test('waits for the release that creates the table, and fails when the row does 
     push(() => Promise.resolve([{ body: 'other' }]), setting),
     /SETTINGS_READ_BACK_DIFFERS/,
   );
+});
+
+test('a budget that the running release cannot read waits, and one already there needs no reader', async (t) => {
+  const setting = budgetSetting(text, revision);
+  const directory = mkdtempSync(join(tmpdir(), 'running-reader-'));
+  t.after(() => rmSync(directory, { recursive: true }));
+  const reader = (name, body) => {
+    const path = join(directory, name);
+    writeFileSync(path, body);
+    return path;
+  };
+  const accepts = reader('accepts.mjs', 'export const parseBudget = (value) => value.total_usd;');
+  const older = reader('older.mjs', "export function parseBudget() { throw new Error('unknown shape'); }");
+  for (const running of [older, reader('empty.mjs', ''), join(directory, 'missing.mjs')]) {
+    const { state, query } = database('{}');
+    assert.equal(await push(query, setting, running), 'waiting');
+    assert.equal(state.writes.length, 0);
+  }
+  assert.equal(await push(database('{}').query, setting, accepts), 'written');
+  assert.equal(await push(database(setting.body).query, setting, older), 'unchanged');
 });
 
 test("refuses what the Worker's reader refuses, and a revision that is no commit", () => {
