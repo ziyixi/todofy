@@ -14,6 +14,15 @@ from unittest.mock import patch
 import build as image_build
 import image as image_release
 
+SHA = "a" * 40
+IMAGE_ID = "sha256:" + "c" * 64
+REPOSITORY = "ghcr.io/fixture/example-newsletter"
+PINNED = f"{REPOSITORY}@sha256:" + "e" * 64
+
+
+def docker_prints(*outputs):
+    return patch.object(image_release.subprocess, "check_output", side_effect=[f"{output}\n" for output in outputs])
+
 
 class ImageBuildIdentityTests(unittest.TestCase):
     def test_synthetic_zero_and_malformed_sha_never_start_tools(self):
@@ -33,307 +42,129 @@ class ImageBuildIdentityTests(unittest.TestCase):
             self.assertEqual(read.call_count, 1)
             run.assert_not_called()
 
-    def test_a_loaded_image_with_another_revision_is_never_promoted(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            (root / ".bazelversion").write_text("9.4.0\n")
-            (root / "config").mkdir()
-            (root / "config/cloud.toml").write_text('repository = "fixture/example"\n')
-            (root / "image.tar").touch()
-            loaded = {
-                "id": "sha256:" + "c" * 64,
-                "revision": "b" * 40,
-                "source": "https://github.com/fixture/example",
-            }
-            with (
-                patch.object(image_build, "ROOT", root),
-                patch.object(
-                    image_build.subprocess,
-                    "check_output",
-                    side_effect=[
-                        "a" * 40 + "\n",
-                        "bazel 9.4.0\n",
-                        "image.tar\n",
-                        json.dumps(loaded),
-                    ],
-                ),
-                patch.object(image_build.subprocess, "run") as run,
-            ):
-                with self.assertRaisesRegex(ValueError, "identity does not match"):
-                    image_build.build("newsletter", "a" * 40)
-                self.assertFalse(any(call.args[0][:2] == ["docker", "tag"] for call in run.call_args_list))
+    def loaded(self, revision):
+        """Build commit a… while Docker loads an image of `revision`: the result or the error, and the commands run."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        (root / ".bazelversion").write_text("9.4.0\n")
+        (root / "config").mkdir()
+        (root / "config/cloud.toml").write_text('repository = "fixture/example"\n')
+        (root / "image.tar").write_bytes(b"archive-bytes")
+        image = {"id": IMAGE_ID, "revision": revision, "source": "https://github.com/fixture/example"}
+        outputs = [SHA + "\n", "bazel 9.4.0\n", "image.tar\n", json.dumps(image)]
+        with (
+            patch.object(image_build, "ROOT", root),
+            patch.object(image_build.subprocess, "check_output", side_effect=outputs),
+            patch.object(image_build.subprocess, "run") as run,
+        ):
+            try:
+                result = image_build.build("newsletter", SHA)
+            except ValueError as error:
+                result = str(error)
+        return result, [call.args[0] for call in run.call_args_list]
 
-    def test_matching_checkout_and_loaded_image_tags_and_returns_identity(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            (root / ".bazelversion").write_text("9.4.0\n")
-            (root / "config").mkdir()
-            (root / "config/cloud.toml").write_text('repository = "fixture/example"\n')
-            (root / "image.tar").write_bytes(b"archive-bytes")
-            sha = "a" * 40
-            image_id = "sha256:" + "c" * 64
-            loaded = {
-                "id": image_id,
-                "revision": sha,
-                "source": "https://github.com/fixture/example",
-            }
-            with (
-                patch.object(image_build, "ROOT", root),
-                patch.object(
-                    image_build.subprocess,
-                    "check_output",
-                    side_effect=[
-                        sha + "\n",
-                        "bazel 9.4.0\n",
-                        "image.tar\n",
-                        json.dumps(loaded),
-                    ],
-                ),
-                patch.object(image_build.subprocess, "run") as run,
-            ):
-                result = image_build.build("newsletter", sha)
-            self.assertEqual(
-                result,
-                {
-                    "source_sha": sha,
-                    "service": "newsletter",
-                    "image_id": image_id,
-                    "tag": f"newsletter-ci:{sha}",
-                },
-            )
-            self.assertEqual(
-                run.call_args_list[-1].args[0],
-                ["docker", "tag", image_id, f"newsletter-ci:{sha}"],
-            )
+    def test_only_a_loaded_image_of_the_checkout_is_tagged(self):
+        result, commands = self.loaded("b" * 40)
+        self.assertIn("identity does not match", result)
+        self.assertFalse([command for command in commands if command[:2] == ["docker", "tag"]])
+        result, commands = self.loaded(SHA)
+        tag = f"newsletter-ci:{SHA}"
+        self.assertEqual(result, {"source_sha": SHA, "service": "newsletter", "image_id": IMAGE_ID, "tag": tag})
+        self.assertEqual(commands[-1], ["docker", "tag", IMAGE_ID, tag])
 
 
 class ImageReleaseTests(unittest.TestCase):
     def test_inspect_and_registry_digest_validate_docker_outputs(self):
-        image_id = "sha256:" + "d" * 64
-        with patch.object(image_release.subprocess, "check_output", return_value=image_id + "\n"):
-            self.assertEqual(image_release.inspect("newsletter:ci"), image_id)
-        with (
-            patch.object(image_release.subprocess, "check_output", return_value="not-a-digest\n"),
-            self.assertRaisesRegex(ValueError, "Invalid tested image ID"),
-        ):
-            image_release.inspect("newsletter:ci")
-
-        repo = "ghcr.io/fixture/example-newsletter"
-        pinned = f"{repo}@sha256:" + "e" * 64
-        with patch.object(
-            image_release.subprocess,
-            "check_output",
-            return_value=json.dumps([pinned, "other/repo@sha256:" + "f" * 64]),
-        ):
-            self.assertEqual(image_release.registry_digest(f"{repo}:service", repo), pinned)
-        for bad_list in ([], [pinned, f"{repo}@sha256:" + "1" * 64]):
+        with docker_prints(IMAGE_ID, "not-a-digest"):
+            self.assertEqual(image_release.inspect("newsletter:ci"), IMAGE_ID)
+            with self.assertRaisesRegex(ValueError, "Invalid tested image ID"):
+                image_release.inspect("newsletter:ci")
+        with docker_prints(json.dumps([PINNED, "other/repo@sha256:" + "f" * 64])):
+            self.assertEqual(image_release.registry_digest(f"{REPOSITORY}:service", REPOSITORY), PINNED)
+        for digests in ([], [PINNED, f"{REPOSITORY}@sha256:" + "1" * 64]):
             with (
-                self.subTest(digests=bad_list),
-                patch.object(
-                    image_release.subprocess,
-                    "check_output",
-                    return_value=json.dumps(bad_list),
-                ),
+                self.subTest(digests=digests),
+                docker_prints(json.dumps(digests)),
                 self.assertRaisesRegex(ValueError, "Published registry digest is unavailable or ambiguous"),
             ):
-                image_release.registry_digest(f"{repo}:service", repo)
+                image_release.registry_digest(f"{REPOSITORY}:service", REPOSITORY)
 
     def test_save_verify_and_publish_enforce_manifest_and_checksum_integrity(self):
-        sha = "a" * 40
-        image_id = "sha256:" + "b" * 64
-        repo = "ghcr.io/fixture/example-newsletter"
-        pinned = f"{repo}@sha256:" + "c" * 64
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            artifact_dir = root / "artifact"
+            saved = root / "artifact"
 
-            def fake_docker_run(cmd, check=False):
-                if cmd[:3] == ["docker", "save", "--output"]:
-                    Path(cmd[3]).write_bytes(b"tested-tar-stream")
+            def docker(command, check=False):
+                if command[:3] == ["docker", "save", "--output"]:
+                    Path(command[3]).write_bytes(b"tested-tar-stream")
+
+            with docker_prints(IMAGE_ID), patch.object(image_release.subprocess, "run", side_effect=docker):
+                image_release.save("newsletter-ci:" + SHA, SHA, saved)
+            manifest = image_release.verify(SHA, saved)
+            self.assertEqual((manifest["sha"], manifest["image_id"]), (SHA, IMAGE_ID))
 
             with (
-                patch.object(
-                    image_release.subprocess,
-                    "check_output",
-                    return_value=image_id + "\n",
-                ),
-                patch.object(image_release.subprocess, "run", side_effect=fake_docker_run),
-            ):
-                image_release.save("newsletter-ci:" + sha, sha, artifact_dir)
-
-            manifest = image_release.verify(sha, artifact_dir)
-            self.assertEqual(manifest["sha"], sha)
-            self.assertEqual(manifest["image_id"], image_id)
-
-            with self.assertRaisesRegex(ValueError, "identity or checksum mismatch"):
-                image_release.verify("f" * 40, artifact_dir)
-
-            (artifact_dir / "image.tar").write_bytes(b"tampered-tar-stream")
-            with self.assertRaisesRegex(ValueError, "identity or checksum mismatch"):
-                image_release.verify(sha, artifact_dir)
-
-            (artifact_dir / "image.tar").write_bytes(b"tested-tar-stream")
-            with (
-                patch.object(
-                    image_release.subprocess,
-                    "check_output",
-                    side_effect=[image_id + "\n", json.dumps([pinned])],
-                ),
+                docker_prints(IMAGE_ID, json.dumps([PINNED])),
                 patch.object(image_release.subprocess, "run") as run,
                 redirect_stdout(io.StringIO()),
             ):
-                receipt = image_release.publish(sha, artifact_dir, repo)
-            self.assertEqual(
-                receipt,
-                {
-                    "source_sha": sha,
-                    "tested_image_id": image_id,
-                    "image": pinned,
-                },
-            )
+                receipt = image_release.publish(SHA, saved, REPOSITORY)
+            self.assertEqual(receipt, {"source_sha": SHA, "tested_image_id": IMAGE_ID, "image": PINNED})
             self.assertEqual(len(run.call_args_list), 5)
-
             with (
-                patch.object(
-                    image_release.subprocess,
-                    "check_output",
-                    return_value="sha256:" + "9" * 64 + "\n",
-                ),
+                docker_prints("sha256:" + "9" * 64),
                 patch.object(image_release.subprocess, "run"),
                 self.assertRaisesRegex(ValueError, "Loaded image differs from the tested image"),
             ):
-                image_release.publish(sha, artifact_dir, repo)
+                image_release.publish(SHA, saved, REPOSITORY)
 
-            oversized = root / "oversized"
+            oversized, symlink = root / "oversized", root / "symlink-dir"
             oversized.mkdir()
             (oversized / "image.tar").write_bytes(b"x")
             (oversized / "manifest.json").write_text(" " * 2049)
-            with self.assertRaisesRegex(ValueError, "Invalid release manifest"):
-                image_release.verify(sha, oversized)
+            symlink.symlink_to(saved)
+            for sha, directory, error in (
+                ("f" * 40, saved, "identity or checksum mismatch"),
+                (SHA, oversized, "Invalid release manifest"),
+                (SHA, symlink, "missing or unsafe"),
+            ):
+                with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                    image_release.verify(sha, directory)
+            (saved / "image.tar").write_bytes(b"tampered-tar-stream")
+            with self.assertRaisesRegex(ValueError, "identity or checksum mismatch"):
+                image_release.verify(SHA, saved)
 
-            symlink_dir = root / "symlink-dir"
-            symlink_dir.symlink_to(artifact_dir)
-            with self.assertRaisesRegex(ValueError, "missing or unsafe"):
-                image_release.verify(sha, symlink_dir)
+    @staticmethod
+    def cli(command, sha, directory, *options):
+        with patch.object(sys, "argv", ["image.py", command, "--sha", sha, "--directory", str(directory), *options]):
+            image_release.main()
 
     def test_main_save_and_publish_cli_branches(self):
-        sha = "a" * 40
-        image_id = "sha256:" + "b" * 64
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            artifact_dir = root / "saved"
-            receipt_file = root / "receipt.json"
-            gh_out = root / "github_output.txt"
+            saved, receipt_file, output = root / "saved", root / "receipt.json", root / "github_output.txt"
+            for sha in ("bad-sha", SHA):  # a commit that is none; no image to save
+                with self.subTest(sha=sha), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    self.cli("save", sha, saved)
+            with patch.object(image_release, "save") as save:
+                self.cli("save", SHA, saved, "--image", "newsletter-ci:" + SHA)
+            save.assert_called_once_with("newsletter-ci:" + SHA, SHA, saved)
 
-            with (
-                patch.object(
-                    sys,
-                    "argv",
-                    [
-                        "image.py",
-                        "save",
-                        "--sha",
-                        "bad-sha",
-                        "--directory",
-                        str(artifact_dir),
-                    ],
-                ),
-                redirect_stderr(io.StringIO()),
-                self.assertRaises(SystemExit),
-            ):
-                image_release.main()
-
-            with (
-                patch.object(
-                    sys,
-                    "argv",
-                    [
-                        "image.py",
-                        "save",
-                        "--sha",
-                        sha,
-                        "--directory",
-                        str(artifact_dir),
-                    ],
-                ),
-                redirect_stderr(io.StringIO()),
-                self.assertRaises(SystemExit),
-            ):
-                image_release.main()
-
-            with (
-                patch.object(
-                    sys,
-                    "argv",
-                    [
-                        "image.py",
-                        "save",
-                        "--sha",
-                        sha,
-                        "--directory",
-                        str(artifact_dir),
-                        "--image",
-                        "newsletter-ci:" + sha,
-                    ],
-                ),
-                patch.object(image_release, "save") as mock_save,
-            ):
-                image_release.main()
-                mock_save.assert_called_once_with("newsletter-ci:" + sha, sha, artifact_dir)
-
-            fake_receipt = {
-                "source_sha": sha,
-                "tested_image_id": image_id,
-                "image": "ghcr.io/ziyixi/todofy-platform@sha256:" + "e" * 64,
-            }
-            with (
-                patch.object(
-                    sys,
-                    "argv",
-                    [
-                        "image.py",
-                        "publish",
-                        "--sha",
-                        sha,
-                        "--directory",
-                        str(artifact_dir),
-                        "--service",
-                        "platform",
-                        "--receipt",
-                        str(receipt_file),
-                        "--github-output",
-                    ],
-                ),
-                patch.object(image_release, "publish", return_value=fake_receipt) as mock_publish,
-                patch.dict(os.environ, {"GITHUB_OUTPUT": str(gh_out)}, clear=False),
-            ):
-                image_release.main()
-                mock_publish.assert_called_once()
-                self.assertEqual(json.loads(receipt_file.read_text()), fake_receipt)
-                self.assertEqual(
-                    gh_out.read_text(),
-                    f"image={fake_receipt['image']}\nname=ghcr.io/ziyixi/todofy-platform\ndigest=sha256:{'e' * 64}\n",
-                )
-
-            with (
-                patch.object(
-                    sys,
-                    "argv",
-                    [
-                        "image.py",
-                        "publish",
-                        "--sha",
-                        sha,
-                        "--directory",
-                        str(artifact_dir),
-                        "--github-output",
-                    ],
-                ),
-                patch.object(image_release, "publish", return_value=fake_receipt),
-                patch.dict(os.environ, {}, clear=True),
-                self.assertRaisesRegex(ValueError, "Missing Actions output file"),
-            ):
-                image_release.main()
+            name, digest = "ghcr.io/ziyixi/todofy-platform", "sha256:" + "e" * 64
+            receipt = {"source_sha": SHA, "tested_image_id": IMAGE_ID, "image": f"{name}@{digest}"}
+            options = ("--service", "platform", "--receipt", str(receipt_file), "--github-output")
+            with patch.object(image_release, "publish", return_value=receipt) as publish:
+                with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}):
+                    self.cli("publish", SHA, saved, *options)
+                publish.assert_called_once()
+                self.assertEqual(json.loads(receipt_file.read_text()), receipt)
+                self.assertEqual(output.read_text(), f"image={name}@{digest}\nname={name}\ndigest={digest}\n")
+                with (
+                    patch.dict(os.environ, {}, clear=True),
+                    self.assertRaisesRegex(ValueError, "Missing Actions output file"),
+                ):
+                    self.cli("publish", SHA, saved, "--github-output")
 
     def test_push_image_retries_transient_errors_with_exponential_backoff(self):
         target = "ghcr.io/fixture/example-platform:service-" + "a" * 40
