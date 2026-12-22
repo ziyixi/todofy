@@ -76,7 +76,12 @@ export interface RequestRow {
   body_key: string;
   content_expire_ms: number;
   generation_json: string;
+  /** A private batch's entries, which its record did not say itself before call_count. */
+  entries?: number | null;
 }
+/** Request rows as `record` reads them. */
+const ROWS =
+  'SELECT requests.*, (SELECT entry_count FROM batches WHERE batches.id = requests.id) AS entries FROM requests';
 interface RequestBody {
   request?: unknown;
   // Bodies written before the invocation API was simplified remain readable for their original lifetime.
@@ -110,6 +115,7 @@ export function record(row: RequestRow): RequestRecord {
     const value = fromWire(RequestRecordSchema, raw).message;
     return {
       ...value,
+      callCount: value.callCount || (row.entries ?? 0),
       // Where nothing is ever kept, there is no time at which it goes.
       contentExpireTime: value.contentAvailable || keepsContent(row.app) ? value.contentExpireTime : undefined,
       provider:
@@ -163,14 +169,15 @@ let privateCallCount = 0;
 /** Adds one private call's usage to its hourly rollup bucket, creating the bucket on its first call since a flush. */
 function addToRollup(stored: RequestRecord, generation: Generation, completedMs: number, now: number): void {
   const hourMs = Math.floor(millis(stored.startedAt) / HOUR_MS) * HOUR_MS;
-  const bucketKey = `${stored.app}:${hourMs}:${generation.model}:${stored.state}:${stored.feature}`;
+  const reason = generation.error?.reason ?? '';
+  const bucketKey = `${stored.app}:${hourMs}:${generation.model}:${stored.state}:${stored.feature}:${reason}`;
   const usage = generation.usage;
   const last: RequestRecord = { ...stored, generation: { ...generation, output: '' } };
   let entry = privateRollups.get(bucketKey);
   if (!entry) {
     entry = {
       // private-app keeps its earlier row ID; every other private caller's carries its app.
-      id: `private-rollup-${stored.app === 'private-app' ? '' : `${stored.app}-`}${hourMs}-${generation.model.replaceAll('/', '_')}-${stored.state}${stored.feature && `-${stored.feature}`}`,
+      id: `private-rollup-${stored.app === 'private-app' ? '' : `${stored.app}-`}${hourMs}-${generation.model.replaceAll('/', '_')}-${stored.state}${stored.feature && `-${stored.feature}`}${reason && `-${reason}`}`,
       app: stored.app,
       model: generation.model,
       state: stored.state,
@@ -643,7 +650,7 @@ export class Store {
     return result.meta.changes > 0;
   }
   async detail(id: string): Promise<RequestRecord> {
-    const row = await this.env.DB.prepare('SELECT * FROM requests WHERE id = ?').bind(id).first<RequestRow>();
+    const row = await this.env.DB.prepare(`${ROWS} WHERE id = ?`).bind(id).first<RequestRow>();
     if (!row) throw new RpcError(Code.NOT_FOUND, 'REQUEST_NOT_FOUND', 'Request metadata is no longer available.');
     const value = record(row);
     const object =
@@ -703,7 +710,7 @@ export class Store {
       values.push(cursor.time, cursor.time, cursor.id);
     }
     const result = await this.env.DB.prepare(
-      `SELECT * FROM requests WHERE ${where.join(' AND ')} ORDER BY started_ms DESC,id DESC LIMIT ?`,
+      `${ROWS} WHERE ${where.join(' AND ')} ORDER BY started_ms DESC,id DESC LIMIT ?`,
     )
       .bind(...values, size + 1)
       .all<RequestRow>();
