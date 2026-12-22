@@ -113,7 +113,6 @@ class FleetTelemetry(unittest.TestCase):
     def test_new_report_observes_configured_daemons_and_keeps_unconfigured_legacy_alias_unknown(self):
         report = self.fixture()
         report["configured_daemons"] = {name: report["daemons"][name] for name in ("k3s", "ssh")}
-        report["configured_daemons"]["cloudflared_platform"] = {"state": "active"}
         report["daemons"] = {**report["configured_daemons"], "cloudflared": {"state": "unknown"}}
         self.assertEqual(to_wire(from_wire(HostReport, report, strict=True).message), report)
 

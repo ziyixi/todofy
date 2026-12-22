@@ -33,12 +33,12 @@ option (common.wire.v1.formats) = {
 };
 option (common.wire.v1.formats) = {
   name: "DaemonAlias"
-  pattern: "(k3s|cloudflared|ssh|cloudflared_platform)"
+  pattern: "(k3s|cloudflared|ssh)"
   description: "Explicit host daemon allowlist."
 };
 option (common.wire.v1.formats) = {
   name: "HostComponentName"
-  pattern: "(k3s|cloudflared)"
+  pattern: "k3s"
   description: "A host component whose version the repository pins (platform/versions.json)."
 };
 option (common.wire.v1.formats) = {
@@ -446,7 +446,7 @@ message WorkloadUsage {
 }
 // One pinned host component's state against the pin; never a path, a version list or file contents.
 message HostComponent {
-  // k3s: the node's kubelet version. cloudflared was the host's own connector, which is gone.
+  // k3s: the node's kubelet version.
   string component = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "HostComponentName"
