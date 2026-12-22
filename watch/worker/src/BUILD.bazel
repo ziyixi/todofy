@@ -18,7 +18,11 @@ copied_source_files(
         "api.ts",
         "auth.ts",
         "backup.ts",
+        "block-read.ts",
+        "block-source.ts",
+        "browser-page.ts",
         "browser.ts",
+        "capture.ts",
         "config.ts",
         "content.ts",
         "deployment.ts",
@@ -26,9 +30,10 @@ copied_source_files(
         "env.ts",
         "etiquette.ts",
         "evaluate-reads.ts",
-        "evidence.ts",
         "evidence-extract.ts",
+        "evidence.ts",
         "extract/charset.ts",
+        "extract/date.ts",
         "extract/entities.ts",
         "extract/feed.ts",
         "extract/html.ts",
@@ -52,8 +57,11 @@ copied_source_files(
         "notify.ts",
         "obtain.ts",
         "op-runs.ts",
-        "ops.ts",
         "ops-status.ts",
+        "ops.ts",
+        "owner-fetch.ts",
+        "page-types.ts",
+        "picture-read.ts",
         "pipeline.ts",
         "preview.ts",
         "reads.ts",
@@ -69,6 +77,7 @@ copied_source_files(
         "state.ts",
         "store.ts",
         "tasks.ts",
+        "text.d.ts",
         "triggers.ts",
         "url-policy.ts",
     ],
@@ -77,6 +86,11 @@ copied_source_files(
 copied_source_files(
     name = "web_limits_types_srcs",
     srcs = ["limits.ts"],
+)
+
+copied_source_files(
+    name = "page_types_srcs",
+    srcs = ["page-types.ts"],
 )
 
 copied_source_files(
@@ -104,6 +118,12 @@ ts_source_library(
     srcs = [":limits.ts"],
 )
 
+# What the Worker and the program it runs inside a rendered page (../page) say to each other: types only.
+ts_source_library(
+    name = "page-types",
+    srcs = [":page-types.ts"],
+)
+
 ts_source_library(
     name = "extract_jsonpath",
     srcs = [":extract/jsonpath.ts"],
@@ -128,11 +148,28 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "block-source",
+    srcs = [":block-source.ts"],
+    deps = [
+        ":limits",
+        ":page-types",
+    ],
+)
+
+ts_source_library(
+    name = "extract_date",
+    srcs = [":extract/date.ts"],
+)
+
+ts_source_library(
     name = "config",
     srcs = [":config.ts"],
     deps = [
+        ":block-source",
+        ":extract_date",
         ":extract_jsonpath",
         ":limits",
+        ":page-types",
         ":url-policy",
         "//proto/ts:protobuf",
         "//proto/ts:wire-json",
@@ -295,6 +332,7 @@ ts_source_library(
     srcs = [":content.ts"],
     deps = [
         ":config",
+        ":extract_date",
         ":extract_index",
         ":extract_number",
         ":normalize",
@@ -343,11 +381,25 @@ ts_source_library(
 )
 
 ts_source_library(
-    name = "browser",
-    srcs = [":browser.ts"],
+    name = "browser-page",
+    srcs = [":browser-page.ts"],
     deps = [
         ":config",
         ":evidence-extract",
+        ":limits",
+        ":page-types",
+        "//watch/worker:node_modules/@cloudflare/puppeteer",
+    ],
+)
+
+ts_source_library(
+    name = "browser",
+    srcs = [":browser.ts"],
+    deps = [
+        ":browser-page",
+        ":config",
+        ":evidence-extract",
+        ":extract_charset",
         ":fetcher",
         ":limits",
         ":url-policy",
@@ -390,6 +442,7 @@ ts_source_library(
     srcs = [":obtain.ts"],
     deps = [
         ":browser",
+        ":browser-page",
         ":config",
         ":etiquette",
         ":evidence-extract",
@@ -435,12 +488,25 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "owner-fetch",
+    srcs = [":owner-fetch.ts"],
+    deps = [
+        ":config",
+        ":etiquette",
+        ":limits",
+        ":obtain",
+        "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
+        "//proto/watch/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "preview",
     srcs = [":preview.ts"],
     deps = [
         ":config",
         ":content",
-        ":etiquette",
         ":evaluate-reads",
         ":extract_index",
         ":extract_number",
@@ -448,6 +514,7 @@ ts_source_library(
         ":model",
         ":normalize",
         ":obtain",
+        ":owner-fetch",
         ":snapshot",
         ":store",
         ":triggers",
@@ -503,12 +570,53 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "block-read",
+    srcs = [":block-read.ts"],
+    deps = [
+        ":block-source",
+        ":config",
+        ":content",
+        ":etiquette",
+        ":extract_html",
+        ":extract_index",
+        ":health",
+        ":limits",
+        ":obtain",
+        ":store",
+    ],
+)
+
+ts_source_library(
+    name = "capture",
+    srcs = [":capture.ts"],
+    deps = [
+        ":block-read",
+        ":block-source",
+        ":browser-page",
+        ":config",
+        ":extract_charset",
+        ":limits",
+        ":model",
+        ":obtain",
+        ":owner-fetch",
+        ":page-types",
+        ":preview",
+        ":snapshot",
+        ":store",
+        "//proto/ts:protobuf",
+        "//proto/watch/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "api",
     srcs = [":api.ts"],
     deps = [
         ":activity",
         ":backup",
+        ":block-read",
         ":browser",
+        ":capture",
         ":config",
         ":etiquette",
         ":evidence",
@@ -543,6 +651,7 @@ ts_source_library(
     srcs = [":record.ts"],
     deps = [
         ":activity",
+        ":block-read",
         ":config",
         ":content",
         ":etiquette",
@@ -583,10 +692,26 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "picture-read",
+    srcs = [":picture-read.ts"],
+    deps = [
+        ":browser-page",
+        ":config",
+        ":evidence",
+        ":limits",
+        ":obtain",
+        ":snapshot",
+        ":store",
+        ":triggers",
+    ],
+)
+
+ts_source_library(
     name = "pipeline",
     srcs = [":pipeline.ts"],
     deps = [
         ":activity",
+        ":block-read",
         ":config",
         ":content",
         ":etiquette",
@@ -597,6 +722,7 @@ ts_source_library(
         ":judged-check",
         ":limits",
         ":obtain",
+        ":picture-read",
         ":reads",
         ":record",
         ":snapshot",
@@ -631,6 +757,7 @@ ts_source_library(
         ":api",
         ":backup",
         ":browser",
+        ":capture",
         ":etiquette",
         ":evidence",
         ":extract_html",
@@ -641,6 +768,7 @@ ts_source_library(
         ":notify",
         ":obtain",
         ":op-runs",
+        ":owner-fetch",
         ":pipeline",
         ":preview",
         ":reasons",
@@ -660,6 +788,7 @@ ts_source_library(
         "//proto/ts:rpc-status",
         "//proto/ts:wire-json",
         "//proto/watch/ui/v1:ts",
+        "//watch/worker/page:program",
     ],
 )
 
@@ -740,13 +869,22 @@ ts_source_library(
     ],
 )
 
+ts_source_library(
+    name = "text_d",
+    srcs = [":text.d.ts"],
+)
+
 js_library(
     name = "lib",
     deps = [
         ":api",
         ":auth",
         ":backup",
+        ":block-read",
+        ":block-source",
         ":browser",
+        ":browser-page",
+        ":capture",
         ":config",
         ":content",
         ":deployment",
@@ -755,6 +893,7 @@ js_library(
         ":evidence",
         ":evidence-extract",
         ":extract_charset",
+        ":extract_date",
         ":extract_entities",
         ":extract_feed",
         ":extract_html",
@@ -778,6 +917,8 @@ js_library(
         ":obtain",
         ":op-runs",
         ":ops",
+        ":owner-fetch",
+        ":picture-read",
         ":pipeline",
         ":preview",
         ":reasons",
@@ -788,6 +929,7 @@ js_library(
         ":snapshot",
         ":store",
         ":tasks",
+        ":text_d",
         ":triggers",
         ":url-policy",
     ],
@@ -807,4 +949,9 @@ js_library(
 source_audit_files(
     exclude = SOURCE_AUDIT_EXCLUDES,
     patterns = ["**"],
+)
+
+copied_source_files(
+    name = "text_declarations",
+    srcs = ["text.d.ts"],
 )

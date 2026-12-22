@@ -21,9 +21,291 @@
     {
       "name": "new",
       "path": "/new"
-    }
+    },
+    { "name": "pick", "path": "/new?watch=flat" },
+    { "name": "whole", "path": "/new/whole" },
+    { "name": "block", "path": "/watches/flat" }
   ],
   "api": {
+    "GET /api/v1/watches/flat": {
+      "status": 200,
+      "body": {
+        "name": "watches/flat",
+        "display_name": "最低月租",
+        "uri": "https://flats.example.com/list",
+        "source": {
+          "block": {
+            "kind": "number",
+            "fingerprint": "{}",
+            "selector": "body > div:nth-of-type(2) > div:nth-of-type(2) > output:nth-of-type(1)",
+            "text": "3,900 元"
+          }
+        },
+        "trigger": { "number": { "direction": "down" } },
+        "check_interval_minutes": 60,
+        "notify_policy": "none",
+        "state": "active",
+        "health": { "last_check_time": "2026-10-01T07:50:00Z", "next_check_time": "2026-10-01T08:50:00Z" },
+        "latest_snapshot": "watches/flat/snapshots/s1",
+        "create_time": "2026-09-01T08:00:00Z",
+        "update_time": "2026-09-01T08:00:00Z",
+        "etag": "etag-flat-1"
+      }
+    },
+    "POST /api/v1/watches:capture": {
+      "status": 200,
+      "body": {
+        "fetch": {
+          "http_status": 200,
+          "mime_type": "text/html",
+          "final_uri": "https://flats.example.com/list",
+          "robots_allowed": true,
+          "fetch_time": "2026-10-01T07:59:00Z",
+          "next_fetch_time": "2026-10-01T08:14:00Z"
+        },
+        "title": "半山公寓",
+        "jpeg_base64": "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YuzmdYj6/wCj6QDFsmHbMM0pkyY5xVjTSO//AEc77DnxZ75Nky1pv99bPogMmw7J8NW1r23sl5/NLLkjNb8YyRgvWl9yONo1j6PqvMUrv78Vje56cQY+y/Ef/cYv8v8A0cMdc1fxfHGe9b33J41j6cX1XncrN96axvd2unEHoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQE09epp69VATT16mnr1UBNPXqaevVQAAAAAAAAAAAAAAAAHD4n/B+58T/g/dwGasd/if8AB+58T/g/dwCkd/if8H7nxP8Ag/dwCkd/if8AB+58T/g/dwCkd/if8H7nxP8Ag/dwCkd/if8AB+7rjtv0i2mmrG1YP5VVwdAFQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABhAZUAAAAAAAAa8H8qrI14P5VVw17AVActotWuOYtmjFvcItroy/2f/wBSn/PUG8ZcWSK47VxZ67Rk74ibR5cmXZNoyzn2ma4q2ne41i/LkD6gwUm3x1Jz2mcsx+XHTjFI5yz5Ml8ea29baN6Ms201nd3NQfXHyMGXaZ2qaxO7bLMW3ZjXSr64Aw02jaJ2+mLJWtKWrNorHGXraL7XFrzjjHTFSuu9f+8DYOOyZpz7NTLaNJt3x/Vi23NhttGOd/fxxWYmKZIjj9PqD6Y+Rgy4I2zFakzjpGu9N8sT9OH1fWrat6xatotE90xIKAAAAAAAAAAAAAAAAAAAAAAMu05b4t7cvxik23dzX93P4jLF5i19KxWLa9lPuDcM+TLkxzMW03axE7+5M69+vc8Y82TdjS+/rxiZxWBrHnHM2x1taN20xEzHKXoAHDas87PSk1pvza0ViNdOMg7jlhyZb69rijHy0vvauWXarxmtjw4e1mka246aA1DLl2q1b0x48M3yWrvbszppDz8dFsOK2PHNr5ZmIprp3d/EGwcdm2jt6Wma7l62mtq666S4589e1mK7ZTFpwmsxE8QbBhptFYyRNtupev1ruxGrcAAAAAAAAAAAAAAAAADhmyWx2j88RFu6Ozm0/sDuMvbZZjHNL0mL33eOOY079fr5Lny2xxWJy0i2nH6ag0j5+Lar3rFr5q11nXhMd2vo05880pjnHpbftprpM/SZ+noDuMEbRnjtN2d+0f3eytw4dzfHcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADCAyoAAAAAAAA14P5VWRrwfyqrhr2AqOW0Wx48U5MsRNa8eMPm4r4Jw5ck5cdc+XjHDXd5Q+tatbRpaImOUwRWte6Ij0gGHDn7XYrZMGKO3iN2YiIjSWfZ9kpjvm389sU00rN4tprrD6tcdK3tatYi1v4p5ud9kwXtNr4otMzrOvMGTBWLXiux61xxOuTNPfbyhmpO/t2WK5b0mbW3ZpGv1j9n2YiKxERGkR9ISmOmOJilYrE8Z0jQHxNz+9O0R2vbbv+Plr3vt0ruUis2m2kd898vPw+LTTs66b29/V0B82+a0/iGPPGz59ytJrP9nLztd8mbaNzJhzzs9fpSn8UvqAOeC8XxRNcdscd0VtGkw4bRsNM0V3N3HNZ14Uji1gPmWxTi2jDTtceTevpavZVjg+lWsVjSsRER9IeI2fFGacu5HaT/e+roAAAAAAAAAAAAAAAAAAAAAADJtFbXz2x0j+PHuzPKNXHLiyVxXyWvMRNNzdt3zH0/q+huxvb2ka92qWpS+m9WLaTrGsa6A4bVNLaVtevDjMTeKs+O9b3i9skRatpiLdrHdq+hNYnviOhuV/THQCJi0RMTrE/WFO4AZdurW2Ks2w2y1i0TMVnjHm1APnYJnZ42nNTFeuDhNaTGk+c6PG0Yv7fNkvhyXjLWJpuxM6TEPp3rW9ZraNYnvhQfOrXLs+XDmyUvf8Asdy27GsxPe8Y8GXBj2bLbHaZpa03rXjMavqAMuw0tHbZL1mvaXm0RPfo8bTfHmzYcOPS14yRa2nHSI5trzWlazM1rETPGdI7wYMWbHgptNrRE27edK8NZ4w+i52wYrX37YqTb9U1jV0AAAAAAAAAAAAAAAAAcsuO9747UtWNyZnjGv0dQGSaTj7GtrRNpzTbh570pt0ZbYcmlorjiszOnfaeXo1TSs3i81jejhFtOK2rFo0tETE/SQfLpeYy49LT/HX+95/80te02xzkx1vaIisze3HTSNJj/dpmsW74ifrxSa1tPGsT6wDD2c48Ns06RvTrFba66a8I72+sRWsRH0S1K303qxbSdY1jXR6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABhAZUAAAAAAAAa8H8qrI14P5VVw17AVAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQE085NPOVATTzk085UBNPOTTzlQAAAAAAAAAAAAAAAAHL4inKx8RTlZmEqxp+IpysfEU5WZgpGn4inKx8RTlZmCkafiKcrHxFOVmYKRp+IpysfEU5WZgpGn4inKzpS0XrEx9WJrwfyqg9gKgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADCAy0AAAAAAAANeD+VVka8H8qq4mvYCoDxk35pMY7RW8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ecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFATjzjocecdFAAAAAAAAAAAAAAAAAeO2x/q/Y7bH+r9mQSrGvtsf6v2O2x/q/ZkCka+2x/q/Y7bH+r9mQKRr7bH+r9jtsf6v2ZApGvtsf6v2O2x/q/ZkCka+2x/q/Z6rMWjWO5ia8H8qoPYCoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwgMtAAAAAAAADXg/lVZGvB/KquJr2AqAzbdkviw1tS2kzeIeb5tpttd8OHsoikRP54n6g1jFTactb56bRbFXs6xMWrE6cXjNtW0Y9mrv0tGTWPz10msxr/uD6AxbLtN8mfLS2PJpvaRrEaV9SNt3s192JtjiNKxEcbTrxmPKAbRh2Xas+XZ6WjDbJb+9aZisf05ttZmaRNq7s/WNddAUYvmVNN/ssnZa6b+nBtAHzrbVk+Iy0nacWKKW0iLV73bYs98uTNW2SuSKaaWrGmoNYAAAAAAAAAAAAAAAAAAAAAAAA55MtqTERiyX/5dP95ePiLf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dVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVATjyjqceUdVAAAAAAAAAAAAAAAAAee0p+qvU7Sn6q9WMSrGztKfqr1O0p+qvVjCkbO0p+qvU7Sn6q9WMKRs7Sn6q9TtKfqr1YwpGztKfqr1O0p+qvVjCkbO0p+qvV6iYmNYnWGFrwfyqg9gKgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADCAy0AAAAAAAANeD+VVka8H8qq4mvYCoDzltuYrWjTWImY1Zce3b2LHM47XyWrraMca6fuDYM2DbK55jdxZa1n+9aODhf8AEL12W1649bxMxrEa1jjpx4g+gMOHb5y5r1jDeaRppuxGsa8+L1te2WwzFa47678RMzSdJjyBsGKu3TO0ZKTiyzWIjSIxzvf1bQBkj8RwTPCMk8dNYo1gDH8Tntmy0x0xaUtp+a2j3sufJlyZaZK1icen8M666g0gAAAAAAAAAAAAAAAAAAAAAAAAADnbLStprM8dO6I1ea7TSa6zFq+U1kHYStotWLROsTGsSoAAA80yUvruXrbSdJ0nXQtkpSYi961m06RrOmoPQ8ZMtMUa5L1rHnOhbJStN+16xT9UzwB7Epet6xalotWe6Ylyy5+yvFeyy34a60rrAOw4Y9o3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",
+        "width": 1280,
+        "height": 700,
+        "blocks": [
+          {
+            "width": 1280,
+            "height": 66,
+            "source": {
+              "kind": "text",
+              "fingerprint": "{}",
+              "selector": "body > div:nth-of-type(1)",
+              "text": "半山公寓"
+            },
+            "title": "半山公寓"
+          },
+          {
+            "top": 66,
+            "width": 1280,
+            "height": 127,
+            "source": {
+              "kind": "text",
+              "fingerprint": "{}",
+              "selector": "body > div:nth-of-type(2)",
+              "text": "空房 2 套 最低月租 3,900 元 下次开放看房 2027年1月10日"
+            },
+            "title": "空房"
+          },
+          {
+            "left": 64,
+            "top": 96,
+            "width": 51,
+            "height": 67,
+            "parent": 1,
+            "source": {
+              "kind": "number",
+              "fingerprint": "{}",
+              "selector": "body > div:nth-of-type(2) > div:nth-of-type(1)",
+              "text": "空房 2 套"
+            },
+            "title": "空房"
+          },
+          {
+            "left": 64,
+            "top": 124,
+            "width": 51,
+            "height": 31,
+            "parent": 2,
+            "source": {
+              "kind": "number",
+              "fingerprint": "{}",
+              "selector": "body > div:nth-of-type(2) > div:nth-of-type(1) > output:nth-of-type(1)",
+              "text": "2 套"
+            },
+            "title": "空房"
+          },
+          {
+            "left": 165,
+            "top": 96,
+            "width": 106,
+            "height": 67,
+            "parent": 1,
+            "source": {
+              "kind": "number",
+              "fingerprint": "{}",
+              "selector": "body > div:nth-of-type(2) > div:nth-of-type(2)",
+              "text": "最低月租 3,900 元"
+            },
+            "title": "最低月租"
+          },
+          {
+            "left": 165,
+            "top": 124,
+            "width": 106,
+            "height": 31,
+            "parent": 4,
+            "source": {
+              "kind": "number",
+              "fingerprint": "{}",
+              "selector": "body > div:nth-of-type(2) > div:nth-of-type(2) > output:nth-of-type(1)",
+              "text": "3,900 元"
+            },
+            "title": "最低月租"
+          },
+          {
+            "left": 321,
+            "top": 96,
+            "width": 193,
+            "height": 67,
+            "parent": 1,
+            "source": {
+              "kind": "text",
+              "fingerprint": "{}",
+              "selector": "body > div:nth-of-type(2) > div:nth-of-type(3)",
+              "text": "下次开放看房 2027年1月10日"
+            },
+            "title": "下次开放看房"
+          },
+          {
+            "left": 321,
+            "top": 124,
+            "width": 193,
+            "height": 31,
+            "parent": 6,
+            "source": {
+              "kind": "date",
+              "fingerprint": "{}",
+              "selector": "body > div:nth-of-type(2) > div:nth-of-type(3) > output:nth-of-type(1)",
+              "text": "2027年1月10日"
+            },
+            "title": "下次开放看房"
+          },
+          {
+            "top": 193,
+            "width": 1280,
+            "height": 388,
+            "source": {
+              "kind": "text",
+              "fingerprint": "{}",
+              "selector": "body > div:nth-of-type(3)",
+              "text": "云杉路 12 号 两室 5,600 元 可看房 云杉路 30 号 一室 3,900 元 已租 旧港街 8 号 三室 8,200 元 可看房 灯塔巷 5 号 一室 4,100 元 装修中"
+            },
+            "title": "云杉路 12 号"
+          },
+          {
+            "left": 64,
+            "top": 193,
+            "width": 1152,
+            "height": 97,
+            "parent": 8,
+            "source": {
+              "kind": "text",
+              "fingerprint": "{}",
+              "selector": "body > div:nth-of-type(3) > article:nth-of-type(1)",
+              "text": "云杉路 12 号 两室 5,600 元 可看房"
+            },
+            "title": "云杉路 12 号"
+          },
+          {
+            "left": 64,
+            "top": 212,
+            "width": 90,
+            "height": 60,
+            "parent": 9,
+            "source": {
+              "kind": "picture",
+              "fingerprint": "{}",
+              "selector": "body > div:nth-of-type(3) > article:nth-of-type(1) > svg:nth-of-type(1)"
+            },
+            "title": "云杉路 12 号"
+          },
+          {
+            "left": 180,
+            "top": 227,
+            "width": 260,
+            "height": 29,
+            "parent": 9,
+            "source": {
+              "kind": "number",
+              "fingerprint": "{}",
+              "selector": "body > div:nth-of-type(3) > article:nth-of-type(1) > h3:nth-of-type(1)",
+              "text": "云杉路 12 号"
+            },
+            "title": "两室"
+          },
+          {
+            "left": 524,
+            "top": 229,
+            "width": 180,
+            "height": 26,
+            "parent": 9,
+            "source": {
+              "kind": "number",
+              "fingerprint": "{}",
+              "selector": "body > div:nth-of-type(3) > article:nth-of-type(1) > span:nth-of-type(2)",
+              "text": "5,600 元"
+            },
+            "title": "云杉路 12 号"
+          },
+          {
+            "left": 730,
+            "top": 229,
+            "width": 48,
+            "height": 26,
+            "parent": 9,
+            "source": {
+              "kind": "text",
+              "fingerprint": "{}",
+              "selector": "body > div:nth-of-type(3) > article:nth-of-type(1) > span:nth-of-type(3)",
+              "text": "可看房"
+            },
+            "title": "云杉路 12 号"
+          }
+        ],
+        "likely_blocks": [3, 5, 7],
+        "found_blocks": [5],
+        "block_found": true
+      }
+    },
+    "GET /api/v1/watches/flat/snapshots/s1/image": {
+      "status": 200,
+      "body": {
+        "name": "watches/flat/snapshots/s1/image",
+        "available": true,
+        "jpeg_base64": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAA7AIYDASIAAhEBAxEB/8QAGgABAAIDAQAAAAAAAAAAAAAAAAQFAgMGAf/EADYQAAEDAwMCAgcFCQAAAAAAAAEAAgMEBRESITEGE0FRFiJxgZGh0RQyQmGxFSMzVZLB0uHw/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AOzWL2lzSA4tJHI8FkiCE63xlw0veG6S0jVkkHGeePd5rZ9lAp3QCRxZw3O+keSkoghmhY573OfIdTicZ2wfD4jOedlnHS6e2HSOeI8kZ8Sc7/NSUQaTETUCUuJw0tDccZx9FhLRsk7gDjG2RgYQwAbb/wCSkog0R05ZMZO9I4kAEEN8OOB+a3oiAiIgIvEQeovF6gIiICxc4NaSTgDcnyWSxc0OBDhkHkFBzh6mqaiWQW63vnij5fvuPcFY2W8x3aJ5awxSR41sJzjPBBWq6VE1qiaLZbg8PyXmNmzTtuQOf9KJ0jFTthnkiqBNPIR3GgY0coOhe8Rsc95Aa0ZJ8gudPU9RMZH0NufNBGfWeSfpsru4ROqLfUwxn15InNb7SMLl7JeIrVSS0dXTy94SEhobkuyBt8kHRW27Q3GhNS3MYbnuB34SBlVJ6nqZRJNSW2SWljJzISePht81U2cvZab03GP3bQ4eXIPyyr7ppjT02AQPW15+JCCwpbpBVW01wOmJrSX55aRyFTelFU9jqiG2PdStO7yT+uNlVUEjx0rc2jOBIz5kZV9bI2+iGnGxgkz79SC2oquOupY6iE5Y8ZHmFvXP9GPc60yA5w2YgfAFW9wom19I6B8j4w4g6mHBCCtm6fklmfILnVs1uLtIdsM+HKw9G5P5tWf1H6qtvtqbbYqd0FVVu7kgY4OkzgY8MBK21tp7zR0cdXVmOcZcTJv48bIOitludb2yB1TLUayDmQ5x7FPVLD07BBURTNq6txjcHYe8EHHuV0OEBERAWuZrnxPax5Y5zSA4fhPmtiIOVprnebcZIauhmq3avUe0HHyHC39N2+rhqKquq4+06f7sZ53OePBdGvEFJYrjXXAVkdWxsUsWkNBYWkEg8g+wKELteafuxVFtkmnye3IxhwPgN/ir2hoGUffcHufJO8ve93JP0UtBQWWyvhtFRDVerLVg68H7oxt/cqvpprraaKa3fs6SVzi7tyMBIGfYN/PldgvMIKC3WN0fT81HOdM1Rlzt/unbH6BVsc91o7W+1G2yucQ5jZWgkaTzwPz8/JdjhMIK6w291ttrIZP4hJe/BzglTpZo4Wl8sjWMHLnHAWeFHraKCvgMNSzWwnP5hBztbUjqC7U1LSevTwO1ySY293/clSLuQ3qe1uccDB3PCvKWjp6OHtU0TY2eIHj7fNabjbKW5Ma2qYXaDlpBwQgiXO6S09woKeldG8zvw8EZwMjy96uFU0nT1BR1LJ4WvL2can5CtkBERAREQEREDCIiAiIgIiICIiAiIgIiICIiD//Z",
+        "width": 134,
+        "height": 59
+      }
+    },
+    "GET /api/v1/watches/flat/changes?page_size=50": {
+      "status": 200,
+      "body": {
+        "changes": [
+          {
+            "name": "watches/flat/changes/c1",
+            "state": "confirmed",
+            "trigger_kind": "picture",
+            "summary": "画面变了约 18%",
+            "detect_time": "2026-10-01T06:50:00Z",
+            "watch_display_name": "最低月租",
+            "before_snapshot": "watches/flat/snapshots/s0",
+            "after_snapshot": "watches/flat/snapshots/s1"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/watches/flat/changes/c1": {
+      "status": 200,
+      "body": {
+        "name": "watches/flat/changes/c1",
+        "state": "confirmed",
+        "trigger_kind": "picture",
+        "summary": "画面变了约 18%",
+        "detect_time": "2026-10-01T06:50:00Z",
+        "watch_display_name": "最低月租",
+        "before_snapshot": "watches/flat/snapshots/s0",
+        "after_snapshot": "watches/flat/snapshots/s1"
+      }
+    },
+    "GET /api/v1/watches/flat/snapshots/s0/image": {
+      "status": 200,
+      "body": { "name": "watches/flat/snapshots/s0/image", "available": false, "error": "expired" }
+    },
     "GET /api/v1/watches/-/changes?page_size=20&filter=state%20%3D%20NEW": {
       "status": 200,
       "body": {

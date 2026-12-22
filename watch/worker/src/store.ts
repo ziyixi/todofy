@@ -43,8 +43,10 @@ import {
  * Bump with every schema change; `migrate` runs the steps above the stored version. 8: the hourly counts `check_hours`
  * and `watch_hours` (activity.ts). 9: the reads a judged page is compared with (`watches.reads`, reads.ts), its one early
  * reread (`watches.reread`), and a small change's reason and repeats (`changes.small_reason`, `changes.repeats`).
+ * 10: where a watched block is now and how it is read (`blocks`, block-read.ts), CapturePage's recent pictures
+ * (`captures`), and the URL's request before the last one (`url_fetches.prev_at`).
  */
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 const SCHEMA_V1 = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -221,6 +223,21 @@ const SCHEMA_V9 = {
   changes: { small_reason: 'TEXT', repeats: 'INTEGER NOT NULL DEFAULT 0' },
 };
 
+const SCHEMA_V10 = [
+  // A block watch's block as last found, good while `read_hash` is the watch's: its selector and fingerprint (page-types.ts,
+  // JSON); `via`: how it is read; `look_at`: from then on the browser looks for it again (block-read.ts).
+  `CREATE TABLE IF NOT EXISTS blocks (
+    watch_id TEXT PRIMARY KEY,
+    read_hash TEXT NOT NULL,
+    selector TEXT NOT NULL,
+    print TEXT NOT NULL,
+    via TEXT NOT NULL CHECK (via IN ('http', 'browser')),
+    look_at INTEGER NOT NULL
+  )`,
+  // CapturePage's recent pictures (capture.ts): a few rows of minutes; the blocks gzipped.
+  `CREATE TABLE IF NOT EXISTS captures (key TEXT PRIMARY KEY, at INTEGER NOT NULL, meta TEXT NOT NULL, blocks BLOB, jpeg BLOB)`,
+];
+
 export interface WatchEventRow extends Record<string, SqlStorageValue> {
   id: number;
   kind: 'change_confirmed' | 'watch_broken' | 'watch_paused';
@@ -325,6 +342,16 @@ export interface SnapshotRow {
   evidence_ref?: string;
 }
 
+/** How a watched block is read: see `blocks` in the schema. */
+export interface BlockRow {
+  watch_id: string;
+  read_hash: string;
+  selector: string;
+  print: string;
+  via: 'http' | 'browser';
+  look_at: number;
+}
+
 export interface HostRow {
   host: string;
   next_at: number;
@@ -397,6 +424,10 @@ export class Store extends MeteredStore {
       this.sql.exec(
         `UPDATE watches SET raw_sha = NULL, raw_check_hash = NULL, http_etag = NULL, http_last_modified = NULL`,
       );
+    }
+    if (version < 10) {
+      for (const statement of SCHEMA_V10) this.sql.exec(statement);
+      this.addColumns('url_fetches', { prev_at: 'INTEGER' });
     }
     if (version < SCHEMA_VERSION)
       this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)`, String(SCHEMA_VERSION));
@@ -528,6 +559,30 @@ export class Store extends MeteredStore {
     this.run(`DELETE FROM changes WHERE watch_id = ?`, id);
     this.run(`DELETE FROM notifications WHERE watch_id = ?`, id);
     this.run(`DELETE FROM watch_hours WHERE watch_id = ?`, id);
+    this.run(`DELETE FROM blocks WHERE watch_id = ?`, id);
+  }
+
+  // ---- blocks --------------------------------------------------------------------------------------------------------
+
+  /** Where a block watch's block is, or undefined when what is read changed since it was found. */
+  block({ id, read_hash: readHash }: Pick<WatchRow, 'id' | 'read_hash'>): BlockRow | undefined {
+    return this.one<BlockRow & Record<string, SqlStorageValue>>(
+      `SELECT * FROM blocks WHERE watch_id = ? AND read_hash = ?`,
+      id,
+      readHash,
+    );
+  }
+
+  putBlock(row: BlockRow): void {
+    this.run(
+      `INSERT OR REPLACE INTO blocks (watch_id, read_hash, selector, print, via, look_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      row.watch_id,
+      row.read_hash,
+      row.selector,
+      row.print,
+      row.via,
+      row.look_at,
+    );
   }
 
   // ---- snapshots ---------------------------------------------------------------------------------------------------
@@ -689,9 +744,23 @@ export class Store extends MeteredStore {
     );
   }
 
+  /**
+   * When `url` may be requested again at the soonest, whoever asks: `spacing` after its last request, and always
+   * URL_MIN_SPACING_MS after the one before it, so that no two early rereads follow each other. Null: at once.
+   */
+  urlNextAt(url: string, now: number, spacing: number): number | null {
+    const row = this.one<{ at: number; prev_at: number | null }>(
+      `SELECT at, prev_at FROM url_fetches WHERE url = ? AND at > ?`,
+      url,
+      now - URL_MIN_SPACING_MS,
+    );
+    return row === undefined ? null : Math.max(row.at + spacing, (row.prev_at ?? 0) + URL_MIN_SPACING_MS);
+  }
+
   putUrlFetch(url: string, at: number): void {
     this.run(
-      `INSERT INTO url_fetches (url, at) VALUES (?, ?) ON CONFLICT (url) DO UPDATE SET at = max(at, excluded.at)`,
+      `INSERT INTO url_fetches (url, at) VALUES (?, ?)
+       ON CONFLICT (url) DO UPDATE SET prev_at = min(at, excluded.at), at = max(at, excluded.at)`,
       url,
       at,
     );
@@ -793,6 +862,7 @@ export class Store extends MeteredStore {
     deleted += this.run(`DELETE FROM requests WHERE at <= ?`, now - REQUEST_ID_TTL_MS);
     deleted += this.run(`DELETE FROM robots WHERE expires_at <= ?`, now);
     deleted += this.run(`DELETE FROM previews WHERE at <= ?`, now - PREVIEW_CACHE_MS);
+    deleted += this.run(`DELETE FROM captures WHERE at <= ?`, now - PREVIEW_CACHE_MS);
     deleted += this.run(`DELETE FROM url_fetches WHERE at <= ?`, now - URL_MIN_SPACING_MS);
     deleted += this.run(`DELETE FROM ledger WHERE day < ?`, new Date(now - 8 * DAY).toISOString().slice(0, 10));
     const expired =

@@ -11,7 +11,7 @@
     "test": "bazel test //watch/worker:unit_tests",
     "test:runtime": "bazel test //watch/worker:runtime_tests --nocache_test_results",
     "predev": "node ../../proto/tools/ensure.mjs",
-    "dev": "bazel build //watch/web:bundle && wrangler dev --assets ../../bazel-bin/watch/web/dist --config ../wrangler.toml --ip 127.0.0.1 --port 8791 --local-upstream 127.0.0.1:8791",
+    "dev": "node page/build.mjs page/page.txt && bazel build //watch/web:bundle && wrangler dev --assets ../../bazel-bin/watch/web/dist --config ../wrangler.toml --ip 127.0.0.1 --port 8791 --local-upstream 127.0.0.1:8791",
     "check": "bazel test //watch:check"
   },
   "dependencies": {
@@ -26,9 +26,11 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",
+    "@medv/finder": "catalog:",
     "@types/node": "catalog:",
     "esbuild": "catalog:",
     "miniflare": "catalog:",
+    "pixelmatch": "catalog:",
     "smol-toml": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",

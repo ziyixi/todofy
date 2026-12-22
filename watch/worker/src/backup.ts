@@ -94,6 +94,7 @@ const MAX_LIST_PAGES = 10;
 export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
   previews:
     "PreviewWatch's 15-minute store of a page fetched for the block picker: a cache of the site, never read after 15 minutes",
+  captures: "CapturePage's 15-minute store of a page's picture and blocks: a cache of the site, as `previews`",
   backup_evidence:
     "the backup's own record of the evidence it copied into watch-backups; a restore rebuilds it from the manifest",
 };

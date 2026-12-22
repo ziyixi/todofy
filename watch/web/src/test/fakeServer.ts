@@ -31,11 +31,14 @@ import {
 } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import {
+  CapturePageResponseSchema,
   ListChangesResponseSchema,
   ListWatchesResponseSchema,
   PreviewWatchResponseSchema,
   ServiceStatusSchema,
   WatchUiService,
+  type CapturePageRequest,
+  type CapturePageResponse,
   type PreviewWatchResponse,
   type ServiceStatus,
 } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
@@ -102,6 +105,8 @@ export class FakeServer {
   activity: Activity | null = create(ActivitySchema, { name: 'activity', recordStartTime: timestampFromMs(NOW) });
   /** What PreviewWatch answers (a function of the request's watch). */
   preview: (watch: Watch) => PreviewWatchResponse = () => create(PreviewWatchResponseSchema, {});
+  /** What CapturePage answers. */
+  capture: (request: CapturePageRequest) => CapturePageResponse = () => create(CapturePageResponseSchema, {});
   /** The next request whose path (before the query) ends with this is handled, and its response lost. */
   loseNextResponse: string | null = null;
   private readonly created = new Map<string, Watch>();
@@ -216,6 +221,7 @@ export class FakeServer {
       checkWatch: (request) => Promise.resolve(clone(WatchSchema, server.existing(request.name))),
       previewWatch: (request) =>
         Promise.resolve(server.preview(request.watch ?? fail(Code.INVALID_ARGUMENT, 'BAD_REQUEST'))),
+      capturePage: (request) => Promise.resolve(server.capture(request)),
       getChange: (request) =>
         Promise.resolve(server.changes.find((item) => item.name === request.name) ?? fail(Code.NOT_FOUND, 'NOT_FOUND')),
       listChanges: (request) => {

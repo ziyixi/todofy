@@ -3,7 +3,8 @@
  * changes, a pending confirmation, the site's backoff, shadow mode), its actions (check now, pause or resume, delete),
  * its settings (saved with SAVE_MASK and the etag: only what the form edits is written, and an edit made elsewhere
  * meanwhile is refused and the latest is loaded; what is typed and not saved stays while another button is used), its ignored lines with 取消忽略, and its changes, with the
- * suppressed ones and their "忽略这一行" (or 取消忽略 for a line already ignored).
+ * suppressed ones and their "忽略这一行" (or 取消忽略 for a line already ignored). A watch of a picked block shows its
+ * picture and 重新选, and has its own short settings (block.ts).
  */
 import { Change_State } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { Watch_State, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
@@ -13,6 +14,7 @@ import { failureText, relative, watchState, when } from '../format.ts';
 import { currentEvidence } from '../evidence.ts';
 import { draftOf, sameSettings, SAVE_MASK, settingsForm, watchOf } from '../settings.ts';
 import type { ViewContext } from '../app.ts';
+import { blockOf, blockPicture, blockSettings, blockText, pickAgain } from './block.ts';
 import { changeCard, listPages, setIgnored } from './changes.ts';
 import { lastCheck } from './watches.ts';
 
@@ -36,8 +38,10 @@ function failureFact(health: Watch['health']): readonly [string, string] | null 
 /** The watch's facts: its URL, the last and next check, the failures in a row, backoff, masked changes, shadow mode. */
 function healthFacts(watch: Watch, now: number): (readonly [string, string])[] {
   const health = watch.health;
+  const block = blockOf(watch);
   const facts: (readonly [string, string])[] = [
     ['网址', watch.uri],
+    ...(block === null ? [] : [['盯的是', blockText(block)] as const]),
     ['上次检查', lastCheck(watch, now)],
     [
       '下次检查',
@@ -103,6 +107,7 @@ function watchActions(
           done: '已暂停',
           reload,
         }),
+    blockOf(watch) === null ? null : pickAgain(ctx, watch),
     kitButton(
       '删除',
       () => {
@@ -251,6 +256,7 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
       watch.health?.pendingConfirmation === true
         ? el('p', { class: 'hint' }, '有一个变化，约 1 分钟后再打开一次确认。')
         : null,
+      blockOf(watch) === null ? null : blockPicture(watch),
       watchActions(ctx, watch, { name, reload: () => void load() }),
     );
   };
@@ -262,7 +268,13 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
       const watch = await api.getWatch({ name });
       ignoredLines = watch.normalize?.ignoredLines ?? [];
       renderHead(watch);
-      if (saved || section?.take(watch) !== true) section = renderSettings(settings, watch, { name, reload: load });
+      if (saved || section?.take(watch) !== true) {
+        const block = blockOf(watch);
+        section =
+          block === null
+            ? renderSettings(settings, watch, { name, reload: load })
+            : blockSettings(settings, [watch, block], load);
+      }
       evidence.replaceChildren(currentEvidence(watch.latestSnapshot));
       await loadChanges();
     } catch (error) {

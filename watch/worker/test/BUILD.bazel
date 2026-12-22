@@ -35,6 +35,7 @@ copied_source_files(
     name = "types_srcs",
     srcs = [
         "activity.test.ts",
+        "blocks.test.ts",
         "config.test.ts",
         "fake-sites.ts",
         "fetch.test.ts",
@@ -48,6 +49,7 @@ copied_source_files(
         "sqlite.ts",
         "store.test.ts",
         "stubs/browser-state.ts",
+        "stubs/fake-page.ts",
         "stubs/evidence-probe.ts",
         "stubs/tasks-stub.ts",
         "tasks.test.ts",
@@ -111,6 +113,30 @@ proto_vitest_test(
         "//watch/worker/src:activity",
         "//watch/worker/src:limits",
         "//watch/worker/src:store",
+    ],
+)
+
+proto_vitest_test(
+    name = "blocks_test",
+    config = "//watch/worker:test_config",
+    data = [
+        "//watch/worker:backup_copy_types_link",
+        "//watch/worker:backup_kit_types_link",
+        "//watch/worker:ops_kit_types_link",
+        "//watch/worker:worker_kit_types_link",
+        "//watch/worker:node_modules/vitest",
+        "//watch/worker:package_json",
+    ],
+    project = "watch/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":blocks.test.ts"],
+    deps = [
+        "//watch/worker/src:block-source",
+        "//watch/worker/src:capture",
+        "//watch/worker/src:extract_date",
+        "//watch/worker/src:limits",
+        "//watch/worker/src:page-types",
     ],
 )
 
@@ -483,6 +509,21 @@ workerd_vitest_test(
     runner = vitest.vitest_test,
     tests = [":runtime/backup.test.ts"],
     deps = COMMON_TEST_DEPS,
+)
+
+workerd_vitest_test(
+    name = "runtime_block_test",
+    data = [
+        ":fake-sites.ts",
+        ":test_support",
+        "//watch/worker:backup_copy_types_link",
+        "//watch/worker:backup_kit_types_link",
+        "//watch/worker:ops_kit_types_link",
+    ],
+    project = "watch/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/block.test.ts"],
+    deps = COMMON_TEST_DEPS_2,
 )
 
 workerd_vitest_test(

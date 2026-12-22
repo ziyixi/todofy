@@ -6,7 +6,7 @@
  * What a real change shows is the diff of the notified state against the newest read, only its real lines; a small one
  * keeps the whole diff, so the owner can see what was left out. Pure and deterministic.
  */
-import type { TriggerConfig, WatchConfig } from './config.ts';
+import type { ReadConfig, TriggerConfig } from './config.ts';
 import type { Content } from './content.ts';
 import { diffLines, type DiffResult } from './diff.ts';
 import { isValue, judge, notLoaded, Reader, type SmallReason, type Verdict } from './real-change.ts';
@@ -15,13 +15,13 @@ import { compared, counts, type Evaluation, type Reason } from './triggers.ts';
 type JudgedTrigger = Extract<TriggerConfig, { kind: 'any_change' | 'new_item' }>;
 
 /** The trigger of a watch whose texts are judged, or null for the others. */
-function judgedTrigger(config: Pick<WatchConfig, 'source' | 'trigger'>): JudgedTrigger | null {
+function judgedTrigger(config: Pick<ReadConfig, 'source' | 'trigger'>): JudgedTrigger | null {
   const { source, trigger } = config;
   return source.kind === 'html' && (trigger.kind === 'any_change' || trigger.kind === 'new_item') ? trigger : null;
 }
 
 /** Whether a watch's changes are judged by what they say (a page's text, watched for any change or new items). */
-export function isJudged(config: Pick<WatchConfig, 'source' | 'trigger'>): boolean {
+export function isJudged(config: Pick<ReadConfig, 'source' | 'trigger'>): boolean {
   return judgedTrigger(config) !== null;
 }
 
@@ -40,6 +40,17 @@ function realPart(diff: DiffResult, verdict: Extract<Verdict, { kind: 'real' }>,
   return { added: of('added'), removed: of('removed'), ops, approximate: diff.approximate };
 }
 
+/** The longest text shown as one value, in characters. */
+const VALUE_MAX = 80;
+
+/** The two texts as values (`3,900 元`, then `3,700 元`), when each is one short line. */
+function asValues(told: Content, newest: Content): Pick<Evaluation, 'previous' | 'current'> | null {
+  const [previous, ...before] = told.lines;
+  const [current, ...after] = newest.lines;
+  if (previous === undefined || current === undefined || before.length > 0 || after.length > 0) return null;
+  return previous.length > VALUE_MAX || current.length > VALUE_MAX ? null : { previous, current };
+}
+
 export interface Judged extends Evaluation {
   /** Small, real (and then `fired` when it reaches the trigger's floor), or two reads too far apart to say. */
   readonly verdict: Verdict['kind'];
@@ -50,7 +61,7 @@ export interface Judged extends Evaluation {
  * notified state first). An unclear one fires as it stands, should nothing clearer come.
  */
 export function evaluateReads(
-  config: Pick<WatchConfig, 'source' | 'trigger' | 'normalize'>,
+  config: Pick<ReadConfig, 'source' | 'trigger' | 'normalize'>,
   before: readonly Content[],
   now: readonly Content[],
 ): Judged {
@@ -62,7 +73,8 @@ export function evaluateReads(
   const verdict = judge(before.map(read), now.map(read), trigger.kind === 'new_item');
   const whole = diffLines(told.lines, newest.lines);
   const diff = verdict.kind === 'real' ? realPart(whole, verdict, reader) : whole;
-  const base = { ...compared(trigger.kind, told, newest, diff), verdict: verdict.kind };
+  const values = asValues(told, newest);
+  const base = { ...compared(trigger.kind, told, newest, diff), ...values, verdict: verdict.kind };
   // The owner has just told Watch to ignore the lines that differed.
   if (whole.ops.length === 0) return { ...base, fired: false, reason: 'BELOW_THRESHOLD', summary: counts(0, 0) };
   if (verdict.kind === 'small')
@@ -81,7 +93,7 @@ export function evaluateReads(
   return {
     ...base,
     ...outcome(changed >= trigger.minLines && share >= trigger.minPercent, 'BELOW_THRESHOLD'),
-    summary: counts(added, removed),
+    summary: values === null ? counts(added, removed) : '内容变了',
   };
 }
 
@@ -90,7 +102,7 @@ function outcome(fired: boolean, reason: Reason): Pick<Evaluation, 'fired' | 're
 }
 
 /** Whether `read` only holds a loading page's placeholders, where the notified state had a text. */
-export function stillLoading(config: Pick<WatchConfig, 'normalize'>, told: Content, read: Content): boolean {
+export function stillLoading(config: Pick<ReadConfig, 'normalize'>, told: Content, read: Content): boolean {
   const reader = new Reader(config.normalize.defaultMasks);
   return notLoaded(reader.read(told.lines), reader.read(read.lines));
 }
@@ -100,7 +112,7 @@ export function stillLoading(config: Pick<WatchConfig, 'normalize'>, told: Conte
  * Nothing that was in one of them only was told, so it must count neither as known nor as gone later. A text that is
  * one value stays as read, and so does one the reads share nothing of.
  */
-export function agreedText(config: Pick<WatchConfig, 'normalize'>, older: Content, newer: Content): Content {
+export function agreedText(config: Pick<ReadConfig, 'normalize'>, older: Content, newer: Content): Content {
   // The older read's snapshot kept its first lines only: what it did not have cannot be told.
   if (older.cut === true) return newer;
   const reader = new Reader(config.normalize.defaultMasks);

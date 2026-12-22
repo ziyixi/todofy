@@ -7,13 +7,14 @@
  *
  * For a screen reader each line says 新增 or 删除 in words (the +/− glyph is hidden), and each line's button names it.
  */
-import { Change_State, DiffLine_Kind, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
+import { Change_State, Change_TriggerKind, DiffLine_Kind, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import type { ListChangesResponse } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
 import { el, emptyState, kitButton, kitLink, toast } from '@ziyixi/ui-dom';
 import { changeEvidence } from '../evidence.ts';
 import { CHANGE_STATES, relative, SUPPRESSION, TRIGGERS, values, watchIdOf } from '../format.ts';
 import type { ViewContext } from '../app.ts';
+import { changePictures } from './block.ts';
 
 /** Lines a card shows before "展开". */
 export const LINES_SHOWN = 8;
@@ -193,7 +194,7 @@ export function changeCard(ctx: ViewContext, change: Change, options: CardOption
     title === null ? null : summary,
     el('div', { class: 'chips' }, ...badges),
     valueText === '' ? null : el('p', { class: 'values' }, valueText),
-    lines,
+    change.triggerKind === Change_TriggerKind.PICTURE ? changePictures(change) : lines,
     change.diffTruncated ? el('p', { class: 'hint' }, '变化行太多，只保留了前 200 行。') : null,
     changeEvidence(change),
     actions.childElementCount > 0 ? actions : null,

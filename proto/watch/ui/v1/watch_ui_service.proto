@@ -180,6 +180,19 @@ service WatchUiService {
     };
   }
 
+  // Opens a page in the cloud browser (or reuses its capture of the last 15 minutes) and answers its picture with
+  // every block on it, for the owner to pick one. Nothing of the page runs in the UI. Stores what PreviewWatch does,
+  // and the capture for 15 minutes; the browser's daily ledger applies. A URL that answers no HTML has no blocks: its
+  // answer is stored for a PreviewWatch as a feed or JSON source.
+  // (-- api-linter: core::0136::http-uri-suffix=disabled
+  //     aip.dev/not-precedent: a custom method on the collection, `watches:capture`, like `watches:preview`. --)
+  rpc CapturePage(CapturePageRequest) returns (CapturePageResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/watches:capture"
+      body: "*"
+    };
+  }
+
   // A change (AIP-131).
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
@@ -471,6 +484,70 @@ message PreviewTrigger {
   string previous_value = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The previewed value.
   string current_value = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of CapturePage.
+message CapturePageRequest {
+  // The page, by Watch.uri's rules.
+  string uri = 1 [(google.api.field_behavior) = REQUIRED];
+  // As Watch.fetch_policy.
+  FetchPolicy fetch_policy = 2 [(google.api.field_behavior) = OPTIONAL];
+  // As Watch.request_locale.
+  string request_locale = 3 [(google.api.field_behavior) = OPTIONAL];
+  // An existing watch of a block of this page: the answer says where that block is now (`found_blocks`).
+  string watch = 4 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.resource_reference).type = "watch.ziyixi.science/Watch"
+  ];
+  // Open the page again rather than reuse its capture, by PreviewWatchRequest.refresh's rules.
+  bool refresh = 5 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of CapturePage.
+message CapturePageResponse {
+  // The fetch.
+  PreviewFetch fetch = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Why there is no picture; unset when there is one.
+  FailureReason failure = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The page's title.
+  string title = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The page as a JPEG, at most 10,000 CSS pixels of it from the top.
+  // (-- api-linter: core::0140::base64=disabled
+  //     aip.dev/not-precedent: the wire profile exposes image transport as a string, like SnapshotImage. --)
+  string jpeg_base64 = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The width in CSS pixels of the part the picture shows, which the blocks' places are in.
+  int32 width = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its height in CSS pixels.
+  int32 height = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The blocks in document order (at most 1,000), each after the one around it.
+  repeated PageBlock blocks = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The blocks an owner most likely came for (numbers and dates with a name, near the top), as indexes in `blocks`.
+  repeated int32 likely_blocks = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The page is longer, or has more blocks.
+  bool truncated = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // `watch`'s block, as indexes in `blocks`: one when `block_found`, else the ones most like it.
+  repeated int32 found_blocks = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // `watch`'s block was surely found.
+  bool block_found = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A block of a captured page.
+message PageBlock {
+  // Its place on the picture, in CSS pixels from the top left corner.
+  int32 left = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // See `left`.
+  int32 top = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // See `left`.
+  int32 width = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // See `left`.
+  int32 height = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The index of the block around it; unset: none.
+  optional int32 parent = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The source of a watch of this block: its kind, text and what finds it again.
+  BlockSource source = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // A name for a watch of this block, from the texts beside it: at most 24 letters, digits and spaces, for the owner
+  // to see and change. Empty: there is none.
+  string title = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of GetChange.

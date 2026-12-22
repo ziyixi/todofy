@@ -28,6 +28,12 @@ export const NUMBER_LABEL_MAX = 100;
 export const LOCALE_MAX = 100;
 export const AI_INTENT_MAX = 200;
 export const JSON_PATH_STEPS_MAX = 16;
+/** A BlockSource: its fingerprint, its selector and the text it had when it was picked, in characters. */
+export const BLOCK_PRINT_MAX = 4000;
+export const BLOCK_SELECTOR_MAX = 1000;
+export const BLOCK_TEXT_MAX = 300;
+/** The name CapturePage proposes for a watch of a block, in characters. */
+export const BLOCK_TITLE_MAX = 24;
 export const DEFAULT_LOCALE = 'zh-CN,zh;q=0.9,en;q=0.8';
 
 /** check_interval_minutes: default and range, for HTTP and for the browser (whose daily seconds are scarce). */
@@ -42,6 +48,8 @@ export const JITTER = 0.1;
 export const MIN_CHANGED_LINES_MAX = 1000;
 export const MIN_NEW_ITEMS_MAX = 100;
 export const CHANGE_PERCENT_MAX = 10_000;
+/** PictureTrigger's share of the picture when the owner sets none, in percent. */
+export const PICTURE_PERCENT_DEFAULT = 1;
 
 /**
  * Stability: how long after a page differs it is read again, in minutes. The default is the one read sooner than
@@ -171,6 +179,20 @@ export const BROWSER_DAILY_MS = 480 * SECOND;
 export const BROWSER_RESERVE_MS = 15 * SECOND;
 /** Workers Free Browser Sessions allow one new browser every 20 seconds. */
 export const BROWSER_SPACING_MS = 20 * SECOND;
+/** A render that finds one block, or that lists a page's blocks, may take this much longer than a plain one. */
+export const BLOCK_EXTRA_MS = 10 * SECOND;
+export const CAPTURE_EXTRA_MS = 15 * SECOND;
+/**
+ * A block that a plain request reads is looked up in the browser again this long after the last time, sooner once its
+ * text has changed since; one that only the browser reads is tried by a plain request again after as long.
+ */
+export const BLOCK_LOOKUP_MS = 7 * DAY;
+export const BLOCK_CHANGED_LOOKUP_MS = DAY;
+/** CapturePage: the pixels of a page from its top, its blocks, and its JPEG (a row of the store holds 2 MB). */
+export const CAPTURE_HEIGHT_MAX = 10_000;
+export const CAPTURE_BLOCKS_MAX = 1000;
+export const CAPTURE_IMAGE_MAX = 1_600_000;
+export const CAPTURE_LIKELY_MAX = 6;
 
 // ---- the owner API -----------------------------------------------------------------------------------------------
 

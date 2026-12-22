@@ -23,6 +23,7 @@ interface Stored {
   readonly k: readonly string[] | null;
   readonly n: string | null;
   readonly a: string | null;
+  readonly d?: string;
   readonly t?: boolean;
   readonly c?: boolean;
 }
@@ -54,6 +55,7 @@ export async function encodeSnapshot(
       k: keysAreLines ? null : content.keys.slice(0, cut ? lines : content.keys.length),
       n: content.number,
       a: content.availability,
+      ...(content.date === undefined ? {} : { d: content.date }),
       t: content.truncated === true || cut,
       ...(cut ? { c: true } : {}),
     };
@@ -72,6 +74,7 @@ export async function decodeSnapshot(body: ArrayBuffer | Uint8Array): Promise<Co
     keys: stored.k ?? stored.l,
     number: stored.n,
     availability: stored.a,
+    ...(stored.d === undefined ? {} : { date: stored.d }),
     truncated: stored.t ?? true,
     ...(stored.c === true ? { cut: true } : {}),
     ...(stored.v === FORMAT ? {} : { legacy: true }),

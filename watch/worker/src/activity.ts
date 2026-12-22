@@ -15,7 +15,7 @@ import {
   type Activity,
   type ActiveHour,
 } from '@ziyixi/proto/watch/ui/v1/activity_pb';
-import type { WatchConfig } from './config.ts';
+import type { ReadConfig } from './config.ts';
 import { ACTIVITY_SHOWN_MS, BROKEN_AFTER_FAILURES, HOUR } from './limits.ts';
 import type { ChangeStateName, Store } from './store.ts';
 
@@ -30,7 +30,7 @@ const METHODS: readonly (readonly [ReadMethod, ReadActivity_Method])[] = [
 const hourOf = (at: number): number => Math.floor(at / HOUR);
 
 /** How a watch's page is read: in a browser, or by a request for JSON or for anything else. */
-export function readMethod(config: Pick<WatchConfig, 'fetcher' | 'source'>): ReadMethod {
+export function readMethod(config: Pick<ReadConfig, 'fetcher' | 'source'>): ReadMethod {
   if (config.fetcher === 'browser') return 'browser';
   return config.source.kind === 'json' ? 'api' : 'http';
 }

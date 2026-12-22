@@ -52,12 +52,14 @@ browser ──Access──▶ Worker "watch" (fetch)
   account's `workers.dev` subdomain). The fragment is dropped.
 - `source`, one of: `html` (visible text, optional include and exclude selectors in HTMLRewriter's subset, link
   addresses, landmarks), `feed`, `json` (a JSONPath subset: `$`, `.name`, `['name']`, `[n]`, `[*]`), `embedded`
-  (`json_ld`, or `next_data` with a path). The wire profile has no oneofs: the Worker refuses two kinds.
+  (`json_ld`, or `next_data` with a path), `block` (one block of a page the owner picked on its picture, as a text, a
+  number, a date or a picture: §5 "A picked block"). The wire profile has no oneofs: the Worker refuses two kinds.
 - `normalize`: `ignored_lines` (the drawer's "忽略这一行": exact lines dropped from both sides of every comparison),
   `disable_default_masks`, `mask_numbers`.
 - `trigger`, one of: `any_change` (floors of lines and share), `text_appears`, `text_disappears`, `new_item`, `number`
-  (thresholds, a share of change, a label), `availability` (JSON-LD only).
-- `stability`: the confirmation fetch (HTML only: a minute later by default, or 15 to 120 minutes) or
+  (thresholds, a direction, a share of change, a label), `availability` (JSON-LD only), `date` (earlier than before, or
+  earlier than a given day), `picture` (the share of a picture block that looks different: its only trigger).
+- `stability`: the confirmation fetch (HTML and picked blocks only: a minute later by default, or 15 to 120 minutes) or
   `skip_confirmation`.
 - `check_interval_minutes`, `fetcher` (HTTP or BROWSER), `notify_policy` (DIGEST, URGENT, or NONE; the UI saves a
   new watch as NONE, so its changes stay in the change inbox and the assistant's morning brief unless the owner ticks
@@ -100,9 +102,12 @@ Tiers, cheapest first:
    screenshot is a viewport, not the full page. The session closes after capture, including failure. Text remains
    available when only the screenshot fails, with an explicit source error code. A rendered page whose text is too
    short fails `TOO_SHORT` like any page; its screenshot is still saved as evidence.
-   The app retains its 480-second daily ledger under the account's shared allowance. Budget exhaustion is
+   The app retains its 480-second daily ledger under the account's shared allowance; a session is charged the time it
+   reports or the time it took, whichever is longer. Budget exhaustion is
    `JS_QUOTA_EXHAUSTED`, never no change. The existing browser slot spaces new sessions at least 20 seconds
    apart, including manual previews. Browser checks retain their existing six-hour minimum interval.
+   For a picked block the same page also runs our own small program in an isolated world (`worker/page/`), which finds
+   the block and answers its text or picture; a capture (§5) runs it to list every block.
 
 Etiquette (`worker/src/etiquette.ts`, `obtain.ts`, `fetcher.ts`, `scheduler.ts`):
 
@@ -123,13 +128,14 @@ Etiquette (`worker/src/etiquette.ts`, `obtain.ts`, `fetcher.ts`, `scheduler.ts`)
   overlap however the clock moves. A 429 or 503 backs the host off for its `Retry-After` (capped at 7 days) or 15
   minutes doubling to a day. A watch whose host, or a redirect's host, is not ready is deferred to the moment it is;
   that is never a failure.
-- The same URL is never fetched twice within 15 minutes, by a check (an owner's check included) or a preview
-  (`url_fetches`), with one exception: a page that differs, or a watch's first text, is read once more a minute
+- The same URL is never fetched twice within 15 minutes, by a check (an owner's check included), a preview or a
+  capture (`url_fetches`), with one exception: a page that differs, or a watch's first text, is read once more a minute
   later (`REREAD_SPACING_MS`), because only two reads close together tell what moves by itself (§5). The permission
   is one column (`watches.reread`), cleared as the request is made, so a URL is asked at most twice in 15 minutes and
   a second read that fails waits the 15 minutes like any other. It still passes robots.txt, the host's spacing and
-  its backoff. A watch saved after its preview is first checked 15 minutes after the preview's fetch. A request is recorded on its watch as soon as it is made (`last_fetch_at`), also when the owner edits the
-  watch meanwhile or the check fails later.
+  its backoff. A watch saved after its preview is first checked 15 minutes after the preview's fetch (a picked block a
+  minute after its capture, as that early reread). A request is recorded on its watch as soon as it is made
+  (`last_fetch_at`), also when the owner edits the watch meanwhile or the check fails later.
 - Every check is stamped with the time it starts (`deps.now()`), not the alarm's: a pass may last minutes, and the
   host's spacing, the URL's 15 minutes and the confirmation fetch count from the real request.
 - Every check is moved by up to ±10 % of its interval (deterministic per watch and slot, so tests need no seed).
@@ -141,8 +147,8 @@ Etiquette (`worker/src/etiquette.ts`, `obtain.ts`, `fetcher.ts`, `scheduler.ts`)
   its redirects, 6 for robots.txt files; so three concurrent checks never overrun the 50 subrequests of an
   invocation), at most 24 MiB of bodies (the parse is what costs CPU), at most 8 minutes of wall time, three hosts at
   a time. What is left stays due for the next alarm a second later.
-- PreviewWatch obeys the same rules: it answers a URL fetched within 15 minutes from its stored fetch (with the time
-  it may fetch again), waits for the host's spacing (at most 30 s, once) and never fetches a host that is backing off.
+- PreviewWatch and CapturePage obey the same rules (`owner-fetch.ts`): each answers a URL fetched within 15 minutes
+  from its stored fetch (with the time it may fetch again), waits for the host's spacing (at most 30 s, once) and never fetches a host that is backing off.
 
 ## 5. The noise pipeline
 
@@ -154,7 +160,7 @@ Deterministic, in order (`worker/src/pipeline.ts`); D is a default, W a per-watc
    shows only placeholders ("Loading…") where the notified state had text, a
    content type that does not fit the source, an include selector that matched nothing, a page too short to be the
    page, mojibake, robots.txt, rate limiting, a timeout, a network error, too large, a refused redirect, a parse
-   error, a missing trigger value, the JS quota and an unexpected error of the check after its fetch
+   error, a missing trigger value, a picked block that is not surely found (`BLOCK_LOST`), the JS quota and an unexpected error of the check after its fetch
    (`INTERNAL_ERROR`) are all failures, never "no change". Three in a row make the
    watch BROKEN and put one `watch_broken` event in the outbox (always DIGEST: a broken page is never urgent); 14
    days of failures pause it (`BROKEN_TOO_LONG`, one `watch_paused` event). A success makes it ACTIVE again.
@@ -217,7 +223,7 @@ the regular interval and never within 15 minutes of its request, so a determinis
 ### Real changes and small ones
 
 Pages change all the time without saying anything new: counters, rotating recommendations, a reworded button, a new
-layout. For an HTML source watched for any change or new items, stages 4 to 6 therefore judge what the page says
+layout. For an HTML source or a picked block watched for any change or new items, stages 4 to 6 therefore judge what the page says
 (`judged-check.ts`, `real-change.ts`, `sense.ts`), never its code, against every read since the last report:
 
 - **What moves by itself is small** (`SELF_CHANGING`). A difference is read again a minute later. A line counts only
@@ -244,6 +250,45 @@ A notified state stored before 2026-12-22 (long lines cut at 2,000 characters, l
 keys) is compared as far as it reaches. Where the new reading says more than the old one could, it is stored again
 once without a change (`snapshot.ts` `isOutdated`), so the release itself reports nothing.
 
+### A picked block
+
+The owner opens a page in 添加, sees its picture and picks a block of it. Which block that is, the page's code cannot
+say for long, so a watch keeps what a reader would go by.
+
+- **CapturePage** (`capture.ts`) renders the page in the browser (tier 3, the etiquette of §4) and answers one JPEG of
+  at most 10,000 CSS pixels from the top, the place, text, kind and source of at most 1,000 blocks, and the few the
+  owner most likely came for: named numbers and dates near the top, the largest print first. No HTML of the page leaves
+  the Worker. With a `watch` it also says where that watch's block is now, to pick it again. An address that answers a
+  feed or JSON is handed to PreviewWatch without another request. The capture is kept 15 minutes (`captures`), and a
+  watch made from it takes its first read a minute after it: that read is the capture's second look.
+- **The fingerprint** (`worker/page/fingerprint.ts`, at most 4,000 characters of JSON) holds the texts beside the block,
+  its own text and its shape without digits, the heading above it, its tag, id and classes as far as no build made them
+  up, and how large and where it is. A capture's block also has a `title` of at most 24 letters: its own name, the
+  words beside it or the heading above it, offered as the watch's name.
+- **Finding a block again** (`worker/page/match.ts`) trusts the old selector first, if what stands there still fits;
+  else it scores every block of the page and takes the best only when it is good enough and clearly better than the
+  second. Otherwise the check fails `BLOCK_LOST`: never another block's text, never "no change". After each find the
+  stored selector and fingerprint follow the page (`blocks`), so many small redesigns do not add up; the owner's
+  settings stay. Measured on seven synthetic pages with 137 blocks: over six kinds of small redesign (new class names,
+  another order, more wrappers, other tags, a banner above, only new values) 773 of 822 were found, none wrongly, and
+  the other 49 were left to the owner; of 87 blocks taken out none was mistaken for another. When the whole page was made
+  anew 59 of 126 were found, 3 were read with a word more than before, and 64 were left to the owner.
+- **How it is read** (`block-read.ts`). The browser reads it first. When the page's own HTML shows the same text at its
+  selector, plain requests read it from then on at the owner's interval; otherwise the browser does, every six hours at
+  most. A plain request cannot tell a redesign from a change, so the browser looks again before a change is confirmed,
+  within a day of any other difference, and every week. These looks take at most half of the day's browser time and
+  fall back to a plain read. A plain request that no longer reads the block hands it back to the browser a minute
+  later; a page that is gone, a challenge page or a rate limit is a failure as for any watch.
+- **A redesign is small.** When the browser finds the block elsewhere with the text it had, the difference the plain
+  request saw is suppressed (`FORMAT_ONLY`, "页面改版了，要盯的那一块没变").
+- **A date** (`extract/date.ts`) is the first calendar day of the text; without a year it is the nearest such day.
+- **A picture** (`picture-read.ts`, `worker/page/picture.ts`) is two shots of the block a second apart, compared in the
+  page with the notified picture (pixelmatch): what differs between the two shots moves by itself and is left out. A
+  share under the trigger's floor (1 % by default) is the same picture. Otherwise it is confirmed like a text, by
+  another look a minute later. A picture that never comes out the same twice is `SELF_CHANGING`, and for a day every
+  further difference is one more of the same. The compared pictures are the snapshots' reading evidence, so without it
+  the check fails.
+
 PreviewWatch runs stages 0 to 5 for given settings without storing anything but the etiquette rows and the fetch
 (below), and answers every stage: the fetch (status, type, charset and whether it came from a meta tag, redirects,
 markdown, robots.txt, whether it was the stored fetch and when the URL may be fetched again), the failure, the page's
@@ -262,7 +307,7 @@ not memory.
 `worker/src/store.ts`, on `@ziyixi/worker-kit/store`'s `MeteredStore` (the row meter, meta and the AIP-155 request
 log); regular history is pruned, while an undelivered outbox row stays until Tasks accepts it.
 The schema includes the delivery inbox, immutable change context, private evidence indexes and
-`backup_evidence` ([backup.md](backup.md): every table but `previews` and that record is backed up). After an alarm the watches whose checks may have added rows are pruned
+`backup_evidence` ([backup.md](backup.md): every table but `previews`, `captures` and that record is backed up). After an alarm the watches whose checks may have added rows are pruned
 (`pruneWatches`, through the `(watch_id, state, id)` index: only that watch's rows are read); the global tables at
 most once an hour and every watch once per UTC day (`pruneGlobal`).
 
@@ -275,7 +320,9 @@ most once an hour and every watch once per UTC day (`pruneGlobal`).
 | `ledger` | per UTC day: external requests, browser milliseconds, the browser's exhausted flag | 8 days |
 | `requests` | AIP-155 request IDs with their first response | 24 hours |
 | `previews` | PreviewWatch's stored fetches | 4 rows, 15 minutes |
-| `url_fetches` | when each URL was last requested (a check or a preview) | 15 minutes |
+| `captures` | CapturePage's stored pages: the picture and the gzipped blocks, at most 1.9 MB a row | 4 rows, 15 minutes |
+| `blocks` | where a watched block was last found (selector, fingerprint), whether plain requests or the browser read it, and when the browser looks again | one row per watch |
+| `url_fetches` | when each URL was last requested (a check, a preview or a capture), and the time before | 15 minutes |
 | `notifications` | ordinary outbox and evidence feed | settled history: 30 days, at most 500 rows; undelivered Tasks notifications retained until handoff |
 | `evidence_snapshots` | private R2 capture addresses and hashes | 20 recent captures per watch, plus current rule references |
 | `evidence_deletions` | private object keys awaiting cleanup | drained in batches of 20 by the existing Alarm |
@@ -400,7 +447,7 @@ completeness marker is also treated as incomplete. These fields describe evidenc
   `/health` (liveness, the build, no data). Mutations require exact allowed Origin, a bounded nonempty `X-CSRF-Token` header
   (current clients send `1`) and JSON media type, checked before reading the body. No CSRF signing key or cookie is used.
 - `/api/v1/*`: WatchUiService through the shared transcoder (AIP-131/132/133/134/135, `:pause`, `:resume`,
-  `:check`, `watches:preview`, `watches/-/changes?filter=state = NEW`, `:acknowledge`, `serviceStatus`), AIP-154
+  `:check`, `watches:preview`, `watches:capture`, `watches/-/changes?filter=state = NEW`, `:acknowledge`, `serviceStatus`), AIP-154
   etags (a mask names `etag` for the shared client to send it), AIP-155 request IDs (one transaction with the
   mutation; a repeat answers the first response, another rpc or resource is BAD_REQUEST), AIP-158 page tokens and
   the AIP-160 subsets. Errors are google.rpc.Status bodies with Chinese LocalizedMessages; storage is the object's
@@ -453,13 +500,31 @@ the page's action on the right.
   ignored lines, each with 取消忽略; the watch's own suppressed changes offer 取消忽略 on a line still ignored.
 - `/status` (运行): the health view: the scheduler, the request count, the browser ledger, the checks a day by read method, and the watches
   grouped as broken, blocked, robots.txt, rate limited, JS quota and failing.
-- `/new` and `/new#u=<encoded url>`: the add flow. The fragment carries the URL from the phone's share sheet or a
-  bookmarklet and never reaches a server; the page fills the box with it, shows its host and removes the fragment from
-  the address bar and history, and fetches nothing until the owner taps 预览 (the watch host is public in this
-  repository: a link anyone sends must not make the Worker request a URL, a beacon, by being opened). Then the owner
-  taps blocks to build include ("只看这些") or exclude ("排除这些") selectors (a landmark block says it does not count
-  unless picked), sees the lines that will be compared, adjusts the settings and saves (a POST with CSRF; a create
-  whose response was lost is repeated with the same request_id and answers the watch the first one made).
+- `/new` and `/new#u=<encoded url>`: the add flow, picking on the page's picture (`src/picker/`, `src/views/add.ts`). The
+  fragment carries the URL from the phone's share sheet or a bookmarklet and never reaches a server; the page fills the
+  box with it, shows its host and removes the fragment from the address bar and history, and fetches nothing until the
+  owner taps 打开网页 (the watch host is public in this repository: a link anyone sends must not make the Worker request
+  a URL, a beacon, by being opened). Then CapturePage's picture stands there with a piece of glass on it.
+  - The glass (`glass.ts`, `geometry.ts`) goes to the smallest block under the pointer and names it. It is the same
+    picture drawn larger, no filter, so it works in every browser and costs one layout-free frame: 1,000 blocks on a
+    10,000-pixel page stay at 60 frames a second. The real pointer is never hidden. It stays while the pointer crosses
+    the gaps between lines, and is at least as large as a finger. With reduced motion it jumps instead of gliding.
+  - A click picks the block, a finger's first tap aims and its 盯它 button picks. 大一点 and 小一点 move between a block
+    and the ones around and in it. Each picked block is one watch, with its own name and condition (`conditions.ts`):
+    any change, larger or smaller or past a value for a number, earlier for a date, a share for a picture. 这一页里像是会变的
+    offers the likely blocks before anything is picked.
+  - Saving is one POST with CSRF per block; one whose answer was lost is repeated with the same request_id and answers
+    the watch the first one made.
+- `/new?watch=<id>`: the same page to pick a watch's block again after `BLOCK_LOST` or a change of mind (重新选). It opens
+  with the block where the page has it now, or with the likeliest ones, and saves only the source, the condition and
+  what was edited; the history stays.
+- `/new/whole`, `/new/whole#u=…`: watching a whole page, a feed or a JSON address, linked from `/new` and offered there
+  when a page cannot be pictured. The owner taps 预览, then taps blocks to build include ("只看这些") or exclude ("排除这些")
+  selectors (a landmark block says it does not count unless picked), sees the lines that will be compared, adjusts the
+  settings and saves.
+- A watch of a picked block shows its last picture in the list, on its page and in its window, and its own short settings
+  (name, condition, interval, whether to make a task) instead of the form of whole pages, which could not show its source.
+  A changed picture is shown as the two pictures, before and after (`views/block.ts`).
 - Screen readers: the preview is not a live region (it is rebuilt on every tap); a status line says how many lines
   will be compared and how many blocks are picked. Diff lines say 新增/删除 in words with the glyph hidden, and each
   line's button names its line.

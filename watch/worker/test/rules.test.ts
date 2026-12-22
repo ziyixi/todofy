@@ -543,7 +543,8 @@ import { selectorOf, supportedSelector, type Frame } from '../src/extract/html.t
 import { storedConfig } from '../src/pipeline.ts';
 import { confirmWindowMs, decideAsSeen, type CheckDeps } from '../src/record.ts';
 import { errorCode, laneOf } from '../src/scheduler.ts';
-import type { ChangeRow, WatchRow } from '../src/store.ts';
+import type { ReadConfig } from '../src/config.ts';
+import type { ChangeRow, Store, WatchRow } from '../src/store.ts';
 
 function frameOf(tag: string, id = '', parent: Frame | null = null, nthOfType = 1): Frame {
   return {
@@ -644,21 +645,31 @@ describe('scheduler, pipeline, and backup cell helpers', () => {
     expect(errorCode('raw string')).toBe('error');
 
     const baseRow = { id: 'w1', host: 'news.example.com' } as WatchRow;
+    // Only a picked block's lane asks the store.
+    const store = null as unknown as Store;
     expect(
-      laneOf({ ...baseRow, settings: JSON.stringify({ display_name: 'News', uri: 'https://news.example.com/' }) }),
+      laneOf(
+        store,
+        { ...baseRow, settings: JSON.stringify({ display_name: 'News', uri: 'https://news.example.com/' }) },
+        T,
+      ),
     ).toBe('news.example.com');
     expect(
-      laneOf({
-        ...baseRow,
-        settings: JSON.stringify({
-          display_name: 'SPA',
-          uri: 'https://news.example.com/',
-          fetcher: 'browser',
-          check_interval_minutes: 360,
-        }),
-      }),
+      laneOf(
+        store,
+        {
+          ...baseRow,
+          settings: JSON.stringify({
+            display_name: 'SPA',
+            uri: 'https://news.example.com/',
+            fetcher: 'browser',
+            check_interval_minutes: 360,
+          }),
+        },
+        T,
+      ),
     ).toBe(':browser');
-    expect(laneOf({ ...baseRow, settings: '{invalid-json' })).toBe('news.example.com');
+    expect(laneOf(store, { ...baseRow, settings: '{invalid-json' }, T)).toBe('news.example.com');
   });
 
   it('computes confirmWindowMs and settles pending changes with decideAsSeen in record.ts', () => {
@@ -668,7 +679,7 @@ describe('scheduler, pipeline, and backup cell helpers', () => {
         uri: 'https://shop.example.com/',
         stability: { confirm_delay_minutes: 20 },
       }),
-    });
+    }) as ReadConfig;
     expect(confirmWindowMs(cfg)).toBe(4 * 20 * MINUTE + 15 * MINUTE);
 
     const defaultCfg = storedConfig({
@@ -677,7 +688,7 @@ describe('scheduler, pipeline, and backup cell helpers', () => {
         uri: 'https://shop.example.com/',
         stability: { skip_confirmation: true },
       }),
-    });
+    }) as ReadConfig;
     expect(confirmWindowMs(defaultCfg)).toBe(4 * 15 * MINUTE + 15 * MINUTE);
 
     const calls: { change?: unknown; watch?: unknown; enqueue?: unknown; count?: unknown } = {};

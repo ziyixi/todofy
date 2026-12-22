@@ -30,6 +30,7 @@ const FAILURES: Readonly<Record<number, string>> = {
   [FailureReason.REDIRECT_REFUSED]: '跳转到了不允许的地址',
   [FailureReason.PARSE_ERROR]: '无法解析内容',
   [FailureReason.VALUE_MISSING]: '找不到要监视的数值',
+  [FailureReason.BLOCK_LOST]: '页面改版了，找不到要盯的那一块，请重新选',
   [FailureReason.BROWSER_UNAVAILABLE]: '浏览器抓取尚未开放',
   [FailureReason.EVIDENCE_UNAVAILABLE]: '页面证据暂时无法保存，稍后会再检查',
   [FailureReason.INTERNAL_ERROR]: '检查出错（会逐渐拉长间隔重试）',
@@ -57,6 +58,8 @@ export const TRIGGERS: Readonly<Record<number, string>> = {
   [Change_TriggerKind.NEW_ITEM]: '新条目',
   [Change_TriggerKind.NUMBER]: '数值',
   [Change_TriggerKind.AVAILABILITY]: '供货状态',
+  [Change_TriggerKind.DATE]: '日期',
+  [Change_TriggerKind.PICTURE]: '画面',
 };
 
 export const CHANGE_STATES: Readonly<Record<number, string>> = {

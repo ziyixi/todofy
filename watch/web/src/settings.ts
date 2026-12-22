@@ -56,7 +56,15 @@ export const SAVE_MASK: readonly string[] = [
 ];
 
 export type SourceKind = 'html' | 'feed' | 'json' | 'embedded';
-export type TriggerKind = 'any_change' | 'text_appears' | 'text_disappears' | 'new_item' | 'number' | 'availability';
+export type TriggerKind =
+  | 'any_change'
+  | 'text_appears'
+  | 'text_disappears'
+  | 'new_item'
+  | 'number'
+  | 'availability'
+  /** Set elsewhere: shown, and kept as it is. */
+  | 'date';
 
 export interface Draft {
   name: string;
@@ -144,6 +152,7 @@ const TRIGGER_KINDS = [
   ['newItem', 'new_item'],
   ['number', 'number'],
   ['availability', 'availability'],
+  ['date', 'date'],
 ] as const;
 
 /** The draft's HTML source fields. */
@@ -227,6 +236,8 @@ const number = (text: string): number | undefined =>
 
 /** The source a Draft writes; a source of the stored kind keeps its other fields. */
 function sourceOf(draft: Draft, stored: Source): Source {
+  // A picked block has its own settings (views/block.ts): this form knows nothing of it.
+  if (stored.block !== undefined) return stored;
   const source = create(WatchSourceSchema);
   if (draft.source === 'feed') source.feed = stored.feed ?? create(FeedSourceSchema);
   else if (draft.source === 'json')
@@ -260,6 +271,7 @@ function numberOf(draft: Draft, stored: Trigger['number']) {
 
 /** The trigger a Draft writes; a trigger of the stored kind keeps its other fields. */
 function triggerOf(draft: Draft, stored: Trigger): Trigger {
+  if (draft.trigger === 'date') return stored;
   const trigger = create(TriggerSchema);
   if (draft.trigger === 'text_appears')
     trigger.textAppears = Object.assign(stored.textAppears ?? create(TextTriggerSchema), { text: draft.text.trim() });
@@ -439,6 +451,7 @@ function kindSelects({ draft, changed }: Controls) {
       ['new_item', '出现新条目'],
       ['number', '数值越过阈值或变动'],
       ['availability', '供货状态变化'],
+      ...(draft.base?.trigger?.date === undefined ? [] : [['date', '日期（按原来的条件）'] as const]),
     ],
     changed,
   );

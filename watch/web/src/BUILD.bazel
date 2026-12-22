@@ -25,6 +25,7 @@ COMMON_TEST_DEPS = [
     "//watch/web:node_modules/@ziyixi/ui-dom",
     ":src__evidence",
     ":src__format",
+    ":src__picker",
     ":src__settings",
     "//proto/ts:field-mask",
     "//proto/ts:http-transcoder",
@@ -68,14 +69,24 @@ copied_source_files(
         "main.ts",
         "overview.test.ts",
         "owner-flows.test.ts",
+        "picker.test.ts",
+        "picker/conditions.ts",
+        "picker/crop.ts",
+        "picker/fields.ts",
+        "picker/geometry.ts",
+        "picker/glass.ts",
+        "picker/panel.ts",
+        "picker/picks.ts",
         "settings.ts",
         "views/add.ts",
+        "views/block.ts",
         "views/changes.ts",
         "views/detail.ts",
         "views/health.ts",
         "views/inbox.ts",
         "views/overview.ts",
         "views/watches.ts",
+        "views/whole.ts",
         "views/windows.ts",
         "watch-page.test.ts",
     ] + ["//watch/web/src/test:typecheck_project_srcs"],
@@ -153,16 +164,37 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "src__picker",
+    srcs = [
+        ":picker/conditions.ts",
+        ":picker/crop.ts",
+        ":picker/fields.ts",
+        ":picker/geometry.ts",
+        ":picker/glass.ts",
+        ":picker/panel.ts",
+        ":picker/picks.ts",
+    ],
+    deps = [
+        "//watch/web:node_modules/@ziyixi/ui-charts",
+        "//watch/web:node_modules/@ziyixi/ui-dom",
+        "//proto/ts:protobuf",
+        "//proto/watch/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "src__app",
     srcs = [
         ":app.ts",
         ":views/add.ts",
+        ":views/block.ts",
         ":views/changes.ts",
         ":views/detail.ts",
         ":views/health.ts",
         ":views/inbox.ts",
         ":views/overview.ts",
         ":views/watches.ts",
+        ":views/whole.ts",
         ":views/windows.ts",
     ],
     deps = [
@@ -172,8 +204,10 @@ ts_source_library(
         "//watch/web:node_modules/@ziyixi/ui-dom",
         ":src__evidence",
         ":src__format",
+        ":src__picker",
         ":src__settings",
         "//proto/ts:filter",
+        "//proto/ts:protobuf",
         "//proto/watch/ui/v1:ts",
         "//watch/web:node_modules/@ziyixi/ui-shell",
     ],
@@ -183,6 +217,7 @@ js_library(
     name = "src__main",
     srcs = [
         ":main.ts",
+        ":picker/picker.css",
         ":styles.css",
     ],
     types = [":main.ts"],
@@ -205,6 +240,7 @@ js_library(
         ":src__evidence",
         ":src__format",
         ":src__main",
+        ":src__picker",
         ":src__settings",
     ],
 )
@@ -293,6 +329,17 @@ proto_vitest_test(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [":owner-flows.test.ts"],
+    deps = COMMON_TEST_DEPS,
+)
+
+proto_vitest_test(
+    name = "src__picker_test",
+    config = "//watch/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "watch/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":picker.test.ts"],
     deps = COMMON_TEST_DEPS,
 )
 

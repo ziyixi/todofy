@@ -86,6 +86,10 @@ message Change {
     TRIGGER_KIND_NUMBER = 5;
     // AvailabilityTrigger.
     TRIGGER_KIND_AVAILABILITY = 6;
+    // DateTrigger.
+    TRIGGER_KIND_DATE = 7;
+    // PictureTrigger: no diff lines; the two snapshots' images show the change.
+    TRIGGER_KIND_PICTURE = 8;
   }
 
   // watches/{watch}/changes/{change}: {change} is 16 characters of `a-z0-9`, ordered by creation.
@@ -112,10 +116,11 @@ message Change {
   bool diff_truncated = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
   // A typed trigger's change whose page went back within the confirmation window (Stability).
   bool reverted = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // NumberTrigger or AvailabilityTrigger: the value the trigger compared with, as text (the previous check's;
-  // the notified one for NumberTrigger.change_percent); empty when there was none.
+  // NumberTrigger, DateTrigger or AvailabilityTrigger: the value the trigger compared with, as text (the previous
+  // check's; the notified one for NumberTrigger.change_percent); empty when there was none. AnyChangeTrigger: the
+  // notified text of a page, when what is watched is one short line.
   string previous_value = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // NumberTrigger or AvailabilityTrigger: the new value, as text.
+  // NumberTrigger, DateTrigger, AvailabilityTrigger or AnyChangeTrigger: the new value, as text.
   string current_value = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The check that found the difference.
   google.protobuf.Timestamp detect_time = 15 [(google.api.field_behavior) = OUTPUT_ONLY];

@@ -4,7 +4,8 @@
  * synchronous writes, called inside their transactions.
  */
 import { countDecision, countFailure } from './activity.ts';
-import type { WatchConfig } from './config.ts';
+import { rereadsInBrowser } from './block-read.ts';
+import type { ReadConfig } from './config.ts';
 import { contentSha, viewOf, type Content } from './content.ts';
 import { confirmAt, nextCheckAt, nextUtcMidnight } from './etiquette.ts';
 import { isJudged } from './evaluate-reads.ts';
@@ -50,7 +51,7 @@ export interface Scheduling {
 export interface Checked {
   readonly deps: CheckDeps;
   readonly row: WatchRow;
-  readonly config: WatchConfig;
+  readonly config: ReadConfig;
   readonly at: Scheduling;
   readonly status: number;
 }
@@ -63,6 +64,8 @@ export interface TextRead extends Checked {
   readonly sha: string;
   /** The watch fields every later outcome writes: the text seen, and the response's validators. */
   readonly seen: Partial<WatchRow>;
+  /** What plain requests read before was not the watched block as the browser finds it now (block-read.ts). */
+  readonly misread: boolean;
 }
 
 /** A check's text against the notified state, both as compared (without the owner's ignored lines). */
@@ -82,7 +85,7 @@ export interface NextRead {
 }
 
 /** How long after its detection a pending change is decided at the confirmation pace. */
-export function confirmWindowMs(config: WatchConfig): number {
+export function confirmWindowMs(config: ReadConfig): number {
   const delay = (config.confirmDelayMinutes ?? CONFIRM_DELAY.defaultMinutes) * MINUTE;
   return CONFIRM_WINDOW_DELAYS * Math.max(delay, URL_MIN_SPACING_MS) + URL_MIN_SPACING_MS;
 }
@@ -128,6 +131,42 @@ export function confirmRead(c: Checked, again = false): NextRead | null {
   return { at: confirmAt(c.row.id, c.at.fetchedAt ?? c.at.now, minutes), reread: minutes < spacing };
 }
 
+/** What a change is suppressed with when the browser shows that the watched block itself did not change, or is gone. */
+export const MISREAD_SUMMARY = '页面改版了，要盯的那一块没变';
+const LOST_SUMMARY = '页面改版了，找不到要盯的那一块';
+
+/** The outcome of a check that failed; a block may only have to be read in another way (block-read.ts). */
+export function failCheck(c: Checked, failure: FailureCode, retryAfter: number | null = null): CheckOutcome {
+  if (rereadsInBrowser(c, failure)) return 'deferred';
+  applyFailure(c, failure, retryAfter);
+  return 'failed';
+}
+
+/**
+ * Drops a pending change whose block is not on the page any more: what was read in its place is not known to be the
+ * block's. The notified state stays and the text seen is forgotten, so the block found again is compared anew.
+ */
+function dropLost(c: Checked, pending: ChangeRow): void {
+  const seen = { seen_sha: null, raw_sha: null, last_success_at: c.row.last_success_at };
+  suppressIn(c, pending, seen, { ...reasonFields('FORMAT_ONLY'), summary: LOST_SUMMARY });
+}
+
+/** When a watch whose check failed is checked again; `windowOpen`: it has a pending change to confirm in time. */
+function retryAt(c: Checked, failure: FailureCode, retryAfter: number | null, windowOpen: boolean): number {
+  const { row, config, at } = c;
+  const lastFetch = at.fetchedAt ?? row.last_fetch_at;
+  const spaced = (lastFetch ?? 0) + URL_MIN_SPACING_MS;
+  let next = nextCheckAt(row.id, at.now, config.intervalMinutes, lastFetch);
+  // Within its window a pending change is retried at its confirmation pace, not the regular one.
+  if (windowOpen && config.confirmDelayMinutes !== null)
+    next = Math.min(next, Math.max(at.now + config.confirmDelayMinutes * MINUTE, spaced));
+  // A bug must not become a fetch loop: the delay doubles with every failure in a row, up to the regular interval.
+  if (failure === 'INTERNAL_ERROR')
+    next = Math.min(next, Math.max(at.now + ALARM_ERROR_RETRY_MS * 2 ** Math.min(row.failures, 8), spaced));
+  if (retryAfter !== null) next = Math.max(next, at.now + retryAfter);
+  return failure === 'JS_QUOTA_EXHAUSTED' ? Math.max(next, nextUtcMidnight(at.now)) : next;
+}
+
 /** Applies a failed check: counts, BROKEN, the auto-pause, the next try, and a pending change past its window. */
 export function applyFailure(c: Checked, failure: FailureCode, retryAfter: number | null): void {
   const { deps, row, config, at } = c;
@@ -144,22 +183,12 @@ export function applyFailure(c: Checked, failure: FailureCode, retryAfter: numbe
     state = 'broken';
     events.push('watch_broken');
   }
-  const lastFetch = at.fetchedAt ?? row.last_fetch_at;
-  const spaced = (lastFetch ?? 0) + URL_MIN_SPACING_MS;
   const pending = row.pending_change === null ? undefined : deps.store.change(row.id, row.pending_change);
-  const windowOpen = pending !== undefined && at.now <= pending.detect_time + confirmWindowMs(config);
-  let next: number | null = state === 'paused' ? null : nextCheckAt(row.id, at.now, config.intervalMinutes, lastFetch);
-  if (next !== null && windowOpen && config.confirmDelayMinutes !== null) {
-    // Within its window a pending change is retried at its confirmation pace, not the regular one.
-    next = Math.min(next, Math.max(at.now + config.confirmDelayMinutes * MINUTE, spaced));
-  }
-  if (next !== null && failure === 'INTERNAL_ERROR') {
-    // A bug must not become a fetch loop: the delay doubles with every failure in a row, up to the regular interval.
-    next = Math.min(next, Math.max(at.now + ALARM_ERROR_RETRY_MS * 2 ** Math.min(row.failures, 8), spaced));
-  }
-  if (next !== null && retryAfter !== null) next = Math.max(next, at.now + retryAfter);
-  if (next !== null && failure === 'JS_QUOTA_EXHAUSTED') next = Math.max(next, nextUtcMidnight(at.now));
+  const lost = failure === 'BLOCK_LOST';
+  const windowOpen = !lost && pending !== undefined && at.now <= pending.detect_time + confirmWindowMs(config);
+  const next = state === 'paused' ? null : retryAt(c, failure, retryAfter, windowOpen);
   deps.transact(() => {
+    if (lost && pending !== undefined) dropLost(c, pending);
     deps.store.updateWatch(row.id, {
       state,
       pause_reason: pauseReason,
@@ -178,7 +207,7 @@ export function applyFailure(c: Checked, failure: FailureCode, retryAfter: numbe
     for (const kind of events)
       deps.store.enqueue(kind, row.id, null, config.notify === 'none' ? 'none' : 'digest', at.now);
     // Past its window the change is decided as it was seen: the page showed it, and nothing refuted it.
-    if (pending !== undefined && !windowOpen) decideAsSeen(c, pending, NOTE_UNCONFIRMED);
+    if (pending !== undefined && !windowOpen && !lost) decideAsSeen(c, pending, NOTE_UNCONFIRMED);
   });
 }
 
@@ -186,7 +215,7 @@ export function applyFailure(c: Checked, failure: FailureCode, retryAfter: numbe
  * How a confirmed change is told: as the owner chose, but a page of any change or new items that reports for a third
  * time within a day waits for the daily digest instead of interrupting again.
  */
-function policyOf({ deps, row, config, at }: Omit<Checked, 'status'>): WatchConfig['notify'] {
+function policyOf({ deps, row, config, at }: Omit<Checked, 'status'>): ReadConfig['notify'] {
   if (config.notify !== 'urgent' || !isJudged(config)) return config.notify;
   return deps.store.toldSince(row.id, changeIdAt(at.now - DAY), URGENT_PER_DAY) < URGENT_PER_DAY ? 'urgent' : 'digest';
 }

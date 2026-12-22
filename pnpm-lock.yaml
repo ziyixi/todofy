@@ -48,6 +48,9 @@ catalogs:
     '@eslint/js':
       specifier: 10.0.1
       version: 10.0.1
+    '@medv/finder':
+      specifier: 4.0.2
+      version: 4.0.2
     '@modelcontextprotocol/server':
       specifier: 2.6.0
       version: 2.6.0
@@ -186,6 +189,9 @@ catalogs:
     photoswipe:
       specifier: 5.4.4
       version: 5.4.4
+    pixelmatch:
+      specifier: 8.0.0
+      version: 8.0.0
     postal-mime:
       specifier: 4.2.1
       version: 4.2.1
@@ -1569,6 +1575,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-charts':
+        specifier: workspace:*
+        version: link:../../packages/ui-charts
       '@ziyixi/ui-dom':
         specifier: workspace:*
         version: link:../../packages/ui-dom
@@ -2143,6 +2152,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-charts':
+        specifier: workspace:*
+        version: link:../../packages/ui-charts
       '@ziyixi/ui-dom':
         specifier: workspace:*
         version: link:../../packages/ui-dom
@@ -2202,6 +2214,9 @@ importers:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
         version: 5.20261210.1
+      '@medv/finder':
+        specifier: 'catalog:'
+        version: 4.0.2
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
@@ -2211,6 +2226,9 @@ importers:
       miniflare:
         specifier: 'catalog:'
         version: 5.20261210.1(@types/node@26.6.12)
+      pixelmatch:
+        specifier: 'catalog:'
+        version: 8.0.0
       smol-toml:
         specifier: 'catalog:'
         version: 1.9.1
@@ -3226,6 +3244,9 @@ packages:
 
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
+
+  '@medv/finder@4.0.2':
+    resolution: {integrity: sha512-RraNY9SCcx4KZV0Dh6BEW6XEW2swkqYca74pkFFRw6hHItSHiy+O/xMnpbofjYbzXj0tSpBGthUF1hHTsr3vIQ==}
 
   '@modelcontextprotocol/core@2.6.0':
     resolution: {integrity: sha512-FQ6rdYfD52Nn+wQCUYi+QpHNvFfiBobEcWyUYsWCo4gbmwHoaDwaTTjRQccRW7d4MtfQgdG1JlNlkGh5OzR5bA==}
@@ -5572,6 +5593,10 @@ packages:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
 
+  pixelmatch@8.0.0:
+    resolution: {integrity: sha512-cIqOLfh5k52us715qf3B3+kTOxZv+WDv77HN7xokLScYQGYQHi4m/ynoDIPpvF2LvCyUJGyvzY64i0QCXtzu1g==}
+    hasBin: true
+
   playwright-core@1.66.1:
     resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
     engines: {node: '>=20'}
@@ -5581,6 +5606,10 @@ packages:
     resolution: {integrity: sha512-dc9JMi1mUPTn0lNKkxLZQBFbFV3pU2xJjjCKx6mNi20ipII36WjWGsf+Yh/J7HrL5dxl4QtR3G892K/FLabMPw==}
     engines: {node: '>=20'}
     hasBin: true
+
+  pngjs@7.0.0:
+    resolution: {integrity: sha512-LKWqWJRhstyYo9pGvgor/ivk2w94eSjE3RGVuzLGlr3NmD8bf7RcYGze1mNdEHRP6TRP6rMuDHk5t44hnTRyow==}
+    engines: {node: '>=14.19.0'}
 
   possible-typed-array-names@1.1.0:
     resolution: {integrity: sha512-/+5VFTchJDoVj3bhoqi6UeymcD00DAwb1nJwamzPvHEszJ4FpF6SNNbUbOS8yI56qHzdV8eK0qEfOSiodkTdxg==}
@@ -7030,6 +7059,8 @@ snapshots:
       keyv: 5.6.0
 
   '@keyv/serialize@1.1.1': {}
+
+  '@medv/finder@4.0.2': {}
 
   '@modelcontextprotocol/core@2.6.0':
     dependencies:
@@ -9590,11 +9621,17 @@ snapshots:
 
   picomatch@4.0.7: {}
 
+  pixelmatch@8.0.0:
+    dependencies:
+      pngjs: 7.0.0
+
   playwright-core@1.66.1: {}
 
   playwright@1.66.1:
     dependencies:
       playwright-core: 1.66.1
+
+  pngjs@7.0.0: {}
 
   possible-typed-array-names@1.1.0: {}
 

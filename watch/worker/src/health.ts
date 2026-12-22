@@ -25,7 +25,9 @@ export type FailureCode =
   | 'PARSE_ERROR'
   | 'VALUE_MISSING'
   | 'BROWSER_UNAVAILABLE'
-  | 'INTERNAL_ERROR';
+  | 'INTERNAL_ERROR'
+  | 'EVIDENCE_UNAVAILABLE'
+  | 'BLOCK_LOST';
 
 /**
  * Text that only bot challenges and block pages carry, whatever their status (Cloudflare, PerimeterX, DataDome). The

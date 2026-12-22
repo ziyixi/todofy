@@ -7,6 +7,7 @@
  * - The other triggers are edges between the previous check's text and this one: they fire when their condition
  *   becomes true, never again while it stays true, and again after it was false in between (a restock after a
  *   sell-out). NumberTrigger.change_percent is the exception: a share of the notified value.
+ * - PictureTrigger's difference was measured as the picture was read (picture-read.ts), with its own floor.
  *
  * Pure and deterministic. A change's summary is one Chinese line made from counts and the trigger kind, never from
  * the page (its values travel in previous_value and current_value, its lines in the diff).
@@ -29,6 +30,13 @@ export type SuppressionCode = 'BELOW_THRESHOLD' | 'TRIGGER_NOT_MET' | 'FLICKER';
 /** Why a change was dropped: by the trigger, or as a small one (a judged page, evaluate-reads.ts). */
 export type Reason = SuppressionCode | SmallReason;
 
+/** What a trigger on one value says: whether it fired, in words, and the value before and now. */
+interface Verdict {
+  readonly fired: boolean;
+  readonly summary: string;
+  readonly values: { readonly previous: string; readonly current: string };
+}
+
 export interface Evaluation {
   readonly beforeContext: readonly string[];
   readonly afterContext: readonly string[];
@@ -40,7 +48,7 @@ export interface Evaluation {
   readonly added: number;
   readonly removed: number;
   readonly diff: DiffResult;
-  /** NumberTrigger or AvailabilityTrigger: the notified and the new value ('' when none). */
+  /** The number, the date or the availability: the value compared with and the new one ('' when none). */
   readonly previous: string;
   readonly current: string;
   readonly summary: string;
@@ -170,22 +178,46 @@ export function compared(kind: TriggerKind, before: Content, after: Content, dif
   };
 }
 
-/** Whether `value` crossed a bound since the `before` value, or moved the trigger's percentage from `notified`. */
+interface NumberMoves {
+  /** It reached the upper bound, or the lower one. */
+  readonly rose: boolean;
+  readonly fell: boolean;
+  /** It moved the trigger's percentage from the notified value. */
+  readonly moved: boolean;
+  /** It moved the trigger's way at all, since the previous check. */
+  readonly went: boolean;
+}
+
+/** What `value` did since the `before` value (the previous check's) and the `notified` one. */
 function numberMoves(
   trigger: Extract<TriggerConfig, { kind: 'number' }>,
   value: number,
   before: number | null,
   notified: number | null,
-): { rose: boolean; fell: boolean; moved: boolean } {
+): NumberMoves {
+  const { upper, lower, changePercent, direction } = trigger;
+  const right = (from: number) => direction === undefined || (direction === 'up' ? value > from : value < from);
   return {
-    rose: trigger.upper !== null && value >= trigger.upper && (before === null || before < trigger.upper),
-    fell: trigger.lower !== null && value <= trigger.lower && (before === null || before > trigger.lower),
+    rose: upper !== null && value >= upper && (before === null || before < upper),
+    fell: lower !== null && value <= lower && (before === null || before > lower),
     moved:
-      trigger.changePercent > 0 &&
+      changePercent > 0 &&
       notified !== null &&
       notified !== 0 &&
-      (Math.abs(value - notified) * 100) / Math.abs(notified) >= trigger.changePercent,
+      right(notified) &&
+      (Math.abs(value - notified) * 100) / Math.abs(notified) >= changePercent,
+    went: direction !== undefined && changePercent === 0 && before !== null && right(before),
   };
+}
+
+function numberSummary(
+  trigger: Extract<TriggerConfig, { kind: 'number' }>,
+  { rose, fell, moved, went }: NumberMoves,
+): string | null {
+  if (rose) return '数值升到上限以上';
+  if (fell) return '数值降到下限以下';
+  if (went) return trigger.direction === 'up' ? '数值变大了' : '数值变小了';
+  return moved ? `数值变动超过 ${String(trigger.changePercent)}%` : null;
 }
 
 /** The number trigger on `current`: its verdict, summary (`unchanged` when nothing moved) and compared values. */
@@ -195,24 +227,51 @@ function numberVerdict(
   previous: Content,
   current: Content,
   unchanged: string,
-): { fired: boolean; summary: string; values: { previous: string; current: string } } {
+): Verdict {
   if (current.number === null)
     return { fired: false, summary: '没有读到数值', values: { previous: previous.number ?? '', current: '' } };
   const value = Number(current.number);
   const before = previous.number === null ? null : Number(previous.number);
   const notified = baseline.number === null ? null : Number(baseline.number);
-  const { rose, fell, moved } = numberMoves(trigger, value, before, notified);
-  const compared = rose || fell || !moved ? previous.number : baseline.number;
-  const summary = rose
-    ? '数值升到上限以上'
-    : fell
-      ? '数值降到下限以下'
-      : moved
-        ? `数值变动超过 ${String(trigger.changePercent)}%`
-        : before !== value
-          ? '数值有变化，未达条件'
-          : unchanged;
-  return { fired: rose || fell || moved, summary, values: { previous: compared ?? '', current: current.number } };
+  const moves = numberMoves(trigger, value, before, notified);
+  const summary = numberSummary(trigger, moves);
+  const sincePrevious = moves.rose || moves.fell || moves.went || !moves.moved;
+  return {
+    fired: summary !== null,
+    summary: summary ?? (before !== value ? '数值有变化，未达条件' : unchanged),
+    values: { previous: (sincePrevious ? previous.number : baseline.number) ?? '', current: current.number },
+  };
+}
+
+/** The date trigger on the previous check's day and this one's (YYYY-MM-DD, so text order is time order). */
+function dateVerdict(
+  trigger: Extract<TriggerConfig, { kind: 'date' }>,
+  previous: Content,
+  current: Content,
+  unchanged: string,
+): Verdict {
+  const [before, day] = [previous.date, current.date];
+  const values = { previous: before ?? '', current: day ?? '' };
+  if (day === undefined) return { fired: false, summary: '没有读到日期', values };
+  const passed = trigger.before !== null && day < trigger.before && (before === undefined || before >= trigger.before);
+  if (passed) return { fired: true, summary: `日期早于 ${trigger.before} 了`, values };
+  if (trigger.earlier && before !== undefined && day < before) return { fired: true, summary: '日期提前了', values };
+  return { fired: false, summary: before === day ? unchanged : '日期有变化，未达条件', values };
+}
+
+const NO_DIFF: DiffResult = { added: [], removed: [], ops: [], approximate: false };
+
+/** A watched picture against the notified one: its lines are only marks of the pictures (picture-read.ts). */
+function evaluatePicture(baseline: Content, current: Content): Evaluation {
+  const same = sameLines(baseline.lines, current.lines);
+  const share = current.changed === undefined ? '' : `（约 ${String(Math.max(1, Math.round(current.changed)))}%）`;
+  const none = { ...baseline, lines: [] };
+  return {
+    ...compared('picture', none, none, NO_DIFF),
+    fired: !same,
+    reason: same ? 'BELOW_THRESHOLD' : null,
+    summary: same ? '画面没有变化' : `画面变了${share}`,
+  };
 }
 
 /**
@@ -224,8 +283,25 @@ function shownFrom(trigger: TriggerConfig, baseline: Content, previous: Content,
   return edge && sameLines(baseline.lines, current.lines) ? previous : baseline;
 }
 
+function availabilityVerdict(
+  { onlyWhenAvailable }: Extract<TriggerConfig, { kind: 'availability' }>,
+  previous: Content,
+  current: Content,
+  unchanged: string,
+): Verdict {
+  const before = previous.availability ?? '';
+  const now = current.availability ?? '';
+  const values = { previous: before, current: now };
+  if (before === now) return { fired: false, summary: unchanged, values };
+  const available = AVAILABLE.has(now);
+  if (onlyWhenAvailable && !(available && !AVAILABLE.has(before)))
+    return { fired: false, summary: '供货状态变了，未达条件', values };
+  return { fired: true, summary: available ? '可以购买了' : '供货状态变了', values };
+}
+
 /** The trigger on `current`, against the notified `baseline` and the `previous` check's text. */
 export function evaluate(trigger: TriggerConfig, baseline: Content, previous: Content, current: Content): Evaluation {
+  if (trigger.kind === 'picture') return evaluatePicture(baseline, current);
   const before = shownFrom(trigger, baseline, previous, current);
   const diff = diffLines(before.lines, current.lines);
   const added = diff.added.length;
@@ -276,19 +352,13 @@ export function evaluate(trigger: TriggerConfig, baseline: Content, previous: Co
       const verdict = numberVerdict(trigger, baseline, previous, current, counts(added, removed));
       return result(verdict.fired, 'TRIGGER_NOT_MET', verdict.summary, verdict.values);
     }
+    case 'date': {
+      const verdict = dateVerdict(trigger, previous, current, counts(added, removed));
+      return result(verdict.fired, 'TRIGGER_NOT_MET', verdict.summary, verdict.values);
+    }
     case 'availability': {
-      const before = previous.availability ?? '';
-      const now = current.availability ?? '';
-      const changed = before !== now;
-      const fired = trigger.onlyWhenAvailable ? AVAILABLE.has(now) && !AVAILABLE.has(before) : changed;
-      const summary = fired
-        ? AVAILABLE.has(now)
-          ? '可以购买了'
-          : '供货状态变了'
-        : changed
-          ? '供货状态变了，未达条件'
-          : counts(added, removed);
-      return result(fired, 'TRIGGER_NOT_MET', summary, { previous: before, current: now });
+      const verdict = availabilityVerdict(trigger, previous, current, counts(added, removed));
+      return result(verdict.fired, 'TRIGGER_NOT_MET', verdict.summary, verdict.values);
     }
   }
 }

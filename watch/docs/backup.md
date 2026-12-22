@@ -12,6 +12,7 @@ Every table of the object's SQLite, all rows, and every evidence object its read
 | Table | Holds |
 | --- | --- |
 | `watches`, `snapshots`, `changes` | the settings and scheduler state (the reads a page is compared with included), the normalized texts (BLOBs, at most 512 KiB each), every change kept |
+| `blocks` | where each watched block was last found and how it is read |
 | `notifications`, `intents` | the outbox and event feed, the task requests to Tasks with their state |
 | `evidence_snapshots`, `evidence_deletions` | the evidence index, and the keys queued for deletion in `watch-evidence` |
 | `hosts`, `robots`, `ledger`, `url_fetches`, `requests` | the etiquette per host (backoff included), robots.txt verdicts, the daily request and browser ledger, the URLs' 15 minutes, the AIP-155 request log |
@@ -24,6 +25,7 @@ Not backed up, by design (`EXCLUDED_TABLES` in `worker/src/backup.ts`, also list
 
 - `previews`: PreviewWatch's 15-minute store of a page fetched for the block picker, a cache of the site that is never
   read after 15 minutes.
+- `captures`: CapturePage's 15-minute store of a page's picture and blocks, a cache like `previews`.
 - `backup_evidence`: the backup's own record of the evidence it copied; a restore rebuilds it from the manifest.
 - The `meta` rows `backup`, `restore` and `schema_version`: the store's own bookkeeping of a backup, a restore and its
   schema (the manifest records the schema version).

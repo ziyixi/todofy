@@ -32,9 +32,9 @@ import {
   WAKE_MS,
 } from './limits.ts';
 import { REQUESTS_PER_CHECK, type Budget } from './obtain.ts';
-import { recordInternalError, runCheck, storedConfig } from './pipeline.ts';
+import { planOf, recordInternalError, runCheck } from './pipeline.ts';
 import type { CheckDeps, CheckOutcome } from './record.ts';
-import type { WatchRow } from './store.ts';
+import type { Store, WatchRow } from './store.ts';
 import { activeShed, SHED_CHECK_SPACING_MS } from './ops-status.ts';
 import { activePause } from './op-runs.ts';
 
@@ -65,9 +65,9 @@ export interface AlarmResult {
 }
 
 /** The lane of a watch: its host, or the browser for browser watches (one render at a time). */
-export function laneOf(row: WatchRow): string {
+export function laneOf(store: Store, row: WatchRow, now: number): string {
   try {
-    return storedConfig(row).fetcher === 'browser' ? ':browser' : row.host;
+    return planOf(store, row, now).fetcher === 'browser' ? ':browser' : row.host;
   } catch {
     return row.host;
   }
@@ -86,7 +86,7 @@ export async function runAlarm(deps: AlarmDeps, now: number): Promise<AlarmResul
   const due = deps.store.dueWatches(now, ALARM_DUE_MAX, stretch, paused !== null);
   const lanes = new Map<string, WatchRow[]>();
   for (const row of due) {
-    const lane = laneOf(row);
+    const lane = laneOf(deps.store, row, now);
     lanes.set(lane, [...(lanes.get(lane) ?? []), row]);
   }
   const outcomes: Partial<Record<CheckOutcome | 'error', number>> = {};

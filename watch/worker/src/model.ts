@@ -53,6 +53,8 @@ const TRIGGER_KIND: Readonly<Record<string, Change_TriggerKind>> = {
   new_item: Change_TriggerKind.NEW_ITEM,
   number: Change_TriggerKind.NUMBER,
   availability: Change_TriggerKind.AVAILABILITY,
+  date: Change_TriggerKind.DATE,
+  picture: Change_TriggerKind.PICTURE,
 };
 
 const SUPPRESSION: Readonly<Record<string, Change_SuppressionReason>> = {

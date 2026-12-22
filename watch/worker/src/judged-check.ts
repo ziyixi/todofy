@@ -10,19 +10,20 @@
  * - A small difference is remembered, and the same text goes on being judged until it fills the memory: what stays is
  *   real in the end.
  */
-import type { WatchConfig } from './config.ts';
+import type { ReadConfig } from './config.ts';
 import { contentSha, viewOf, type Content } from './content.ts';
 import { agreedText, evaluateReads, isJudged, stillLoading } from './evaluate-reads.ts';
 import { CONFIRM_ATTEMPTS_MAX, LEARNING_MS } from './limits.ts';
 import { isSettling, readsOf, withReads } from './reads.ts';
 import {
-  applyFailure,
   confirmIn,
   confirmRead,
   confirmWindowMs,
   draftOf,
   evaluationFields,
+  failCheck,
   insertText,
+  MISREAD_SUMMARY,
   reasonFields,
   recordDifference,
   successFields,
@@ -57,7 +58,7 @@ async function loadReads(k: Compared, ids: readonly number[]): Promise<Content[]
 }
 
 /** What the two reads of a report agree on, to be stored: null when that is the newer read itself. */
-async function agreedDraft(config: WatchConfig, older: Content, newer: Content): Promise<Draft | null> {
+async function agreedDraft(config: ReadConfig, older: Content, newer: Content): Promise<Draft | null> {
   const agreed = agreedText(config, older, newer);
   return agreed === newer ? null : draftOf(agreed, await contentSha(agreed, config.trigger));
 }
@@ -110,10 +111,7 @@ export async function checkJudged(k: Compared, masked: number): Promise<CheckOut
     });
     return 'unchanged';
   }
-  if (stillLoading(config, k.baseline, k.view)) {
-    applyFailure(k, 'TOO_SHORT', null);
-    return 'failed';
-  }
+  if (stillLoading(config, k.baseline, k.view)) return failCheck(k, 'TOO_SHORT');
   const evaluation = evaluateReads(config, await loadReads(k, ids), [k.view]);
   const remembered = evaluation.verdict === 'small';
   if (again && !evaluation.fired) {
@@ -137,6 +135,10 @@ function wentBack(k: Compared, pending: ChangeRow, candidate: SnapshotRow): void
     seen_snapshot_id: k.baselineRow.id,
     reads: withReads(readsOf(k.row), candidate.id, k.baselineRow.id),
   };
+  if (k.misread) {
+    suppressIn(k, pending, seen, { ...reasonFields('FORMAT_ONLY'), summary: MISREAD_SUMMARY });
+    return;
+  }
   // It stayed longer than the window (its confirmation could not be fetched): it happened, and it went back.
   if (k.at.now > pending.detect_time + confirmWindowMs(k.config))
     confirmIn(k, pending, null, seen, { reverted: 1, summary: LATE_REVERT_SUMMARY });
@@ -162,10 +164,7 @@ export async function confirmJudged(k: Compared, pending: ChangeRow, candidate: 
     });
     return 'changed';
   }
-  if (stillLoading(config, k.baseline, k.view)) {
-    applyFailure(k, 'TOO_SHORT', null);
-    return 'failed';
-  }
+  if (stillLoading(config, k.baseline, k.view)) return failCheck(k, 'TOO_SHORT');
   const ids = readsOf(row);
   const evaluation = evaluateReads(config, await loadReads(k, ids), [first, k.view]);
   const draft = same ? null : await draftOf(k.content, k.sha);

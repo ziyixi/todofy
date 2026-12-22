@@ -1,158 +1,220 @@
 /**
- * Adding a watch (`/new`), phone first. The URL comes from the box or from the page's fragment (`/new#u=<encoded url>`,
- * the phone's share sheet or a bookmarklet: a fragment never reaches a server). A URL from the fragment only fills the
- * box, with its host shown, and the fragment leaves the address bar and history: nothing is fetched until the owner
- * taps "预览" (a link anyone can send must not make the Worker request a URL by being opened). "预览" asks PreviewWatch
- * for every stage of the pipeline: the fetch, the health gate, and the page's blocks. Tapping a block adds its
- * selector to the include list ("只看这些") or the exclude list ("排除这些"), and the preview runs again from the Worker's
- * stored fetch, so the owner sees the normalized lines that will be compared before saving. A landmark block (a nav,
- * the page's header or footer) says that it does not count unless picked. "保存" creates the watch once the owner has
- * typed its name: the name goes into the owner's tasks in Tasks, so it is never derived from the URL (a shared link's
- * host is text the owner did not write, and a name copied from the URL would put the watched site into a task).
+ * Picking what to watch on a page (`/new`, ../../../docs/design.md §9): the Worker opens the page in a browser and
+ * answers a picture of it and the place of every block (CapturePage), the glass goes over the picture, and each block
+ * that is clicked becomes a watch of its own. Nothing of the page itself is loaded here.
  *
- * The preview area is not a live region (it is rebuilt on every tap); a short status line says what changed.
+ * `/new#u=<encoded url>` (the phone's share sheet, a bookmarklet) only fills the box, with its host shown, and leaves
+ * the address bar: a link anyone can send must not make the Worker open a page. `/new?watch=<id>` picks the block of an
+ * existing watch again; it opens that watch's own page at once, which the Worker visits anyway.
  */
-import { toJsonString } from '@ziyixi/proto/protobuf';
-import { FailureReason, WatchSchema } from '@ziyixi/proto/watch/ui/v1/watch_pb';
-import type { PreviewBlock, PreviewWatchResponse } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
-import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
-import { button, el, fill, kitButton, segmented, textField, toast, type Child } from '@ziyixi/ui-dom';
-import { failureText, hostOf, sharedUrl, watchIdOf, when } from '../format.ts';
-import { emptyDraft, settingsForm, watchOf, type Draft } from '../settings.ts';
+import { create, toJsonString } from '@ziyixi/proto/protobuf';
+import { FailureReason, WatchSchema, type FetchPolicy, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import type { CapturePageResponse } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
+import { checkbox, el, fill, kitButton, kitLink, textField, toast } from '@ziyixi/ui-dom';
+import { api, conflictWatch, errorMessage, newRequestId, withRetry } from '../api.ts';
 import type { ViewContext } from '../app.ts';
+import { failureText, hostOf, ms, sharedUrl, watchIdOf, when } from '../format.ts';
+import { fly } from '../picker/crop.ts';
+import type { Routine } from '../picker/fields.ts';
+import { blockAt, shotOf, type Shot } from '../picker/geometry.ts';
+import { Glass, howToPick } from '../picker/glass.ts';
+import { PickPanel } from '../picker/panel.ts';
+import {
+  FIRST_ROUTINE,
+  maskOf,
+  pickInit,
+  pickOf,
+  routineInit,
+  routineOf,
+  storedPick,
+  type Pick,
+} from '../picker/picks.ts';
 
-/** Lines the preview shows. */
-const PREVIEW_LINES = 60;
-/** The name a preview sends while the owner has typed none (Watch requires one; a preview saves nothing). */
-const PREVIEW_NAME = '新监视';
+/** Opening a page usually takes less. */
+const SLOW_MS = 20_000;
+/** More pixels of the page than a page usually has: the picture ends there. */
+const CUT = '网页很长，只拍了上面这一段';
 
-type PreviewResult = Awaited<ReturnType<typeof api.previewWatch>>;
-
-/** The preview's summary line of the fetch. */
-function fetchLine(preview: PreviewWatchResponse): string {
-  const fetch = preview.fetch;
-  if (fetch === undefined) return '';
-  const parts = [fetch.httpStatus === 0 ? '无应答' : `HTTP ${String(fetch.httpStatus)}`];
-  if (fetch.mimeType !== '') parts.push(fetch.mimeType);
-  if (fetch.charset !== '') parts.push(fetch.metaCharset ? `${fetch.charset}（来自 meta）` : fetch.charset);
-  if (fetch.redirectCount > 0) parts.push(`跳转 ${String(fetch.redirectCount)} 次`);
-  if (fetch.markdown) parts.push('网站返回了 Markdown（无法按区块选择）');
-  if (fetch.cached) parts.push(`使用 ${when(fetch.fetchTime)} 的抓取，${when(fetch.nextFetchTime)} 后可重新抓取`);
-  if (!fetch.robotsAllowed) parts.push('robots.txt 不允许');
-  return parts.join(' · ');
+/** The page a watch is picked on. */
+interface Page {
+  readonly uri: string;
+  readonly allowHttp: boolean;
+  /** The watch whose block is picked again. */
+  readonly watch: Watch | null;
 }
 
-type PickMode = 'include' | 'exclude';
+/** Why there is no picture, and what can be done instead. */
+function refusal(ctx: ViewContext, { uri }: Page, answer: CapturePageResponse): HTMLElement {
+  const data = answer.failure === FailureReason.WRONG_CONTENT_TYPE;
+  const why = data ? '这个网址不是网页，是一份数据' : failureText(answer.failure, answer.fetch?.httpStatus ?? 0);
+  return el(
+    'div',
+    { class: 'pick-refusal' },
+    el('p', { class: 'warn' }, why),
+    kitButton(data ? '当成数据来盯' : '改成盯整页文字', () => ctx.go(wholePath(uri)), { size: 's' }),
+  );
+}
 
-/** Adds the block's selector to the mode's list (and takes it off the other), or takes it off when it is there. */
-function toggleSelector(draft: Draft, mode: PickMode, selector: string): void {
-  const list = mode === 'include' ? draft.include : draft.exclude;
-  const other = mode === 'include' ? draft.exclude : draft.include;
-  const at = list.indexOf(selector);
-  if (at >= 0) list.splice(at, 1);
-  else {
-    list.push(selector);
-    const elsewhere = other.indexOf(selector);
-    if (elsewhere >= 0) other.splice(elsewhere, 1);
+const wholePath = (uri: string) => (uri === '' ? '/new/whole' : `/new/whole#u=${encodeURIComponent(uri)}`);
+
+/** Creates a watch of each pick, one after another; answers the ones made and the ones left, with the first error. */
+class Creator {
+  /** A create whose answer was lost is repeated with its ID; with anything changed it is another request. */
+  private readonly sent = new Map<string, string>();
+
+  async run(watches: readonly Watch[]): Promise<{ readonly names: string[]; readonly error: unknown }> {
+    const names: string[] = [];
+    for (const watch of watches) {
+      const body = toJsonString(WatchSchema, watch);
+      const requestId = this.sent.get(body) ?? newRequestId();
+      this.sent.set(body, requestId);
+      try {
+        const { name } = await withRetry(() => api.createWatch({ watch, requestId }));
+        names.push(name);
+      } catch (error) {
+        return { names, error };
+      }
+    }
+    return { names, error: null };
   }
 }
 
-/** A page block as a button that picks it, marked counted or dropped, landmark, included or excluded. */
-function blockButton(block: PreviewBlock, draft: Draft, toggle: (block: PreviewBlock) => void): HTMLButtonElement {
-  const included = draft.include.includes(block.selector);
-  const excluded = draft.exclude.includes(block.selector);
-  const classes = [
-    'block',
-    block.counted ? 'counted' : 'dropped',
-    block.landmark ? 'landmark' : '',
-    included ? 'included' : '',
-    excluded ? 'excluded' : '',
-  ].filter((name) => name !== '');
-  const node = button('', () => toggle(block), {
-    class: classes.join(' '),
-    title: block.selector,
-    'aria-pressed': String(included || excluded),
-  });
-  fill(
-    node,
-    el('span', { class: 'tag' }, `<${block.tag}>`),
-    block.landmark
-      ? el('span', { class: 'note' }, block.counted ? '导航/页眉区，已选入' : '导航/页眉区，默认不计入')
-      : null,
-    el('span', { class: 'text' }, block.text),
-  );
-  return node;
+/** The picture with the glass on it and the panel beside it. */
+class Picker {
+  readonly stage = el('div', { class: 'pick-view', tabindex: '0', role: 'group', 'aria-label': '网页的画面' });
+  readonly side = el('div', { class: 'pick-side' });
+  private readonly ctx: ViewContext;
+  private readonly page: Page;
+  private readonly creator = new Creator();
+
+  constructor(ctx: ViewContext, page: Page) {
+    this.ctx = ctx;
+    this.page = page;
+  }
+
+  show(shot: Shot): void {
+    const { watch, uri } = this.page;
+    let panel: PickPanel | null = null;
+    const glass = new Glass(shot, `${shot.title === '' ? hostOf(uri) : shot.title}的画面`, (index, from) => {
+      const look = panel?.pick(index)?.querySelector('.pick-look') ?? null;
+      if (look !== null) fly(shot, blockAt(shot, index), [from, look]);
+    });
+    fill(this.stage, glass.element);
+    const [found] = shot.found;
+    const known = watch !== null && shot.sure && found !== undefined;
+    panel = new PickPanel({
+      shot,
+      single: watch !== null,
+      picks: known ? [storedPick(shot, watch, found)] : [],
+      routine: watch === null ? FIRST_ROUTINE : routineOf(watch),
+      hints:
+        watch === null
+          ? { title: '这一页里像是会变的', blocks: shot.likely }
+          : { title: '可能是这几块，点一下就接上', blocks: shot.found },
+      saveLabel: (count) => (watch !== null ? '就盯这一块' : count > 1 ? `开始盯这 ${String(count)} 块` : '开始盯'),
+      pickOf: (index) => (watch === null ? pickOf(shot, index) : storedPick(shot, watch, index)),
+      onPicks: (pins) => glass.pins(pins),
+      onShow: (index) => glass.show(index),
+      onSave: (picks, routine) => {
+        if (panel === null) return;
+        panel.busy(true);
+        const saved =
+          watch === null ? this.create(shot, panel, [picks, routine]) : this.update(watch, shot, [picks, routine]);
+        void saved.finally(() => panel?.busy(false));
+      },
+      say: (message) => toast(message, { tone: 'info' }),
+    });
+    fill(this.side, panel.element);
+    if (known) glass.show(found);
+  }
+
+  private async create(
+    shot: Shot,
+    panel: PickPanel,
+    [picks, routine]: readonly [readonly Pick[], Routine],
+  ): Promise<void> {
+    const { uri, allowHttp } = this.page;
+    const watches = picks.map((pick) =>
+      create(WatchSchema, { uri, fetchPolicy: { allowHttp }, ...routineInit(routine), ...pickInit(shot, pick) }),
+    );
+    const { names, error } = await this.creator.run(watches);
+    const [first] = names;
+    if (error !== null) {
+      panel.keep(picks.slice(names.length));
+      toast(`${names.length > 0 ? `已存下 ${String(names.length)} 块，` : ''}${errorMessage(error)}`, {
+        tone: 'danger',
+      });
+      return;
+    }
+    toast('开始盯了');
+    this.ctx.go(first !== undefined && names.length === 1 ? `/watches/${watchIdOf(first)}` : '/watches');
+  }
+
+  private async update(watch: Watch, shot: Shot, [picks, routine]: readonly [readonly Pick[], Routine]): Promise<void> {
+    const [pick] = picks;
+    if (pick === undefined) return;
+    const init = { ...routineInit(routine), ...pickInit(shot, pick) };
+    const requestId = newRequestId();
+    const next = create(WatchSchema, { name: watch.name, etag: watch.etag, ...init });
+    try {
+      await withRetry(() => api.updateWatch({ watch: next, updateMask: { paths: maskOf(init) }, requestId }));
+      toast('接上了');
+      this.ctx.go(`/watches/${watchIdOf(watch.name)}`);
+    } catch (error) {
+      toast(errorMessage(error), { tone: 'danger' });
+      if (conflictWatch(error) !== null) this.ctx.go(`/new?watch=${watchIdOf(watch.name)}`);
+    }
+  }
 }
 
-/** The preview's sections: the fetch, the health gate, the values read, the blocks, the items and the lines. */
-function previewChildren(
-  preview: PreviewResult,
-  draft: Draft,
-  picks: readonly HTMLElement[],
-  blocks: readonly HTMLElement[],
-): Child[] {
-  const failed = preview.failure !== FailureReason.UNSPECIFIED;
-  const selected = [
-    ...draft.include.map((selector) => `只看 ${selector}`),
-    ...draft.exclude.map((selector) => `排除 ${selector}`),
-  ];
-  return [
-    el('p', { class: 'muted' }, fetchLine(preview)),
-    failed
-      ? el('p', { class: 'warn' }, `健康检查未通过：${failureText(preview.failure, preview.fetch?.httpStatus ?? 0)}`)
-      : null,
-    preview.numberValue !== '' ? el('p', {}, `读到的数值：${preview.numberValue}`) : null,
-    preview.availability !== '' ? el('p', {}, `供货状态：${preview.availability}`) : null,
-    blocks.length > 0 ? el('h2', {}, '页面区块（点按选择）') : null,
-    blocks.length > 0 ? el('div', { class: 'row' }, ...picks) : null,
-    selected.length > 0 ? el('ul', { class: 'selected' }, ...selected.map((text) => el('li', {}, text))) : null,
-    blocks.length > 0 ? el('div', { class: 'blocks' }, ...blocks) : null,
-    preview.items.length > 0 ? el('h2', {}, `条目（${String(preview.items.length)}）`) : null,
-    preview.items.length > 0
-      ? el('ul', { class: 'lines' }, ...preview.items.slice(0, PREVIEW_LINES).map((item) => el('li', {}, item.text)))
-      : null,
-    el(
-      'h2',
-      {},
-      `将比较的内容（${String(preview.normalizedLines.length)} 行${preview.linesTruncated ? '，已截断' : ''}）`,
-    ),
-    el(
-      'ul',
-      { class: 'lines normalized' },
-      ...preview.normalizedLines.slice(0, PREVIEW_LINES).map((line) => el('li', {}, line)),
-    ),
-    preview.maskedTokenCount > 0
-      ? el('p', { class: 'hint' }, `已遮盖 ${String(preview.maskedTokenCount)} 处相对时间、时间戳或随机串`)
-      : null,
-  ];
+const policyOf = ({ watch, allowHttp }: Page): Partial<FetchPolicy> =>
+  watch?.fetchPolicy === undefined ? { allowHttp } : { ...watch.fetchPolicy };
+
+/** Opens a page and shows it to pick from in `body`. */
+async function openPage(ctx: ViewContext, body: HTMLElement, page: Page, refresh = false): Promise<void> {
+  const said = el('p', { class: 'status', role: 'status' }, '正在云端打开网页，一般要十几秒…');
+  const slow = setTimeout(() => {
+    said.textContent = '这个网页比较慢，还在等它显示完…';
+  }, SLOW_MS);
+  fill(body, el('div', { class: 'pick-wait' }, said));
+  try {
+    const { allowHttp = false, ignoreRobots = false } = policyOf(page);
+    const answer = await api.capturePage({
+      uri: page.uri,
+      fetchPolicy: { allowHttp, ignoreRobots },
+      requestLocale: page.watch?.requestLocale ?? '',
+      watch: page.watch?.name ?? '',
+      refresh,
+    });
+    if (!body.isConnected) return;
+    if (answer.failure !== FailureReason.UNSPECIFIED) {
+      fill(body, refusal(ctx, page, answer));
+      return;
+    }
+    const next = answer.fetch?.nextFetchTime;
+    const again = kitLink('重新拍', () => {
+      if ((ms(next) ?? 0) <= ctx.host.now()) void openPage(ctx, body, page, true);
+      else toast(`同一个网页 15 分钟内只开一次，${when(next)} 后可以重新拍`, { tone: 'info' });
+    });
+    const picker = new Picker(ctx, page);
+    const about = [answer.title, answer.truncated ? CUT : '', `拍于 ${when(answer.fetch?.fetchTime)}`];
+    const bar = el(
+      'p',
+      { class: 'pick-about' },
+      el('span', {}, about.filter((text) => text !== '').join(' · ')),
+      again,
+    );
+    fill(body, el('div', { class: 'pick' }, el('section', { class: 'pick-stage' }, bar, picker.stage), picker.side));
+    picker.show(shotOf(answer));
+  } catch (error) {
+    fill(body, el('p', { class: 'warn' }, errorMessage(error)));
+  } finally {
+    clearTimeout(slow);
+  }
 }
 
-/** The status line after a preview: the failed gate, or how many lines it compares and blocks are picked. */
-function previewStatus(preview: PreviewResult, draft: Draft): string {
-  if (preview.failure !== FailureReason.UNSPECIFIED)
-    return `健康检查未通过：${failureText(preview.failure, preview.fetch?.httpStatus ?? 0)}`;
-  return `将比较 ${String(preview.normalizedLines.length)} 行，已选 ${String(draft.include.length + draft.exclude.length)} 个区块`;
-}
-
-function sharedNoteOf(shared: string): HTMLElement | null {
-  if (shared === '') return null;
-  return el(
-    'p',
-    { class: 'hint shared' },
-    '分享来的网址，来自 ',
-    el('strong', {}, hostOf(shared)),
-    '。点“预览”才会抓取。',
-  );
-}
-
-export function renderAdd(ctx: ViewContext): Promise<void> {
-  const shared = sharedUrl(window.location.hash);
-  // The URL is in the form now: it leaves the address bar and the history entry.
-  if (window.location.hash !== '') window.history.replaceState(null, '', '/new');
-  const draft: Draft = emptyDraft(shared);
-  let pickMode: PickMode = 'include';
-  let last: PreviewResult | null = null;
-
+/** The address box: opening the page is always a press of its button. */
+function addressForm(ctx: ViewContext, shared: string, body: HTMLElement): HTMLElement {
   const uri = el('input', {
     type: 'url',
     inputmode: 'url',
@@ -162,110 +224,67 @@ export function renderAdd(ctx: ViewContext): Promise<void> {
     spellcheck: 'false',
     autocomplete: 'off',
   });
-  uri.value = draft.uri;
-  const warning = el('p', { class: 'warn', hidden: true }, 'http 网址不加密：在设置里勾选“允许 http”后才能保存。');
-  const previewButton = kitButton('预览', () => void runPreview(false), { kind: 'primary' });
-  const refreshButton = kitButton('重新抓取', () => void runPreview(true), { size: 's', hidden: true });
-  const result = el('section', { class: 'preview', 'aria-label': '预览' });
-  const status = el('p', { class: 'visually-hidden', role: 'status', 'aria-live': 'polite' });
-  const sharedNote = sharedNoteOf(shared);
-  const save = kitButton('保存', () => void doSave(), { kind: 'primary', disabled: true });
-  const form = settingsForm(draft, () => {
-    // A change of what is read shows in the next preview; a change of the rest needs none.
-    save.disabled = last === null;
+  uri.value = shared;
+  let allowHttp = false;
+  const plain = checkbox({
+    checked: false,
+    text: '这个网址不加密，照样打开',
+    onChange: (checked) => {
+      allowHttp = checked;
+    },
   });
-  const modes: readonly (readonly [PickMode, string])[] = [
-    ['include', '只看这些'],
-    ['exclude', '排除这些'],
-  ];
-  const picks = segmented('点选的块', modes, pickMode, (mode) => {
-    pickMode = mode;
-    picks.querySelectorAll('button').forEach((option, index) => {
-      option.setAttribute('aria-pressed', String(modes[index]?.[0] === mode));
+  const typed = () => {
+    plain.hidden = !uri.value.trim().startsWith('http:');
+  };
+  uri.addEventListener('input', typed);
+  typed();
+  const open = kitButton('打开网页', () => undefined, { kind: 'primary' });
+  open.type = 'submit';
+  const form = el('form', { class: 'pick-address' }, textField(uri), open, plain);
+  form.noValidate = true;
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const address = uri.value.trim();
+    if (address === '') {
+      toast('先填网址', { tone: 'info' });
+      return;
+    }
+    open.disabled = true;
+    void openPage(ctx, body, { uri: address, allowHttp, watch: null }).finally(() => {
+      open.disabled = false;
     });
   });
+  const whole = kitLink('盯整页、订阅或数据接口', () => ctx.go(wholePath(uri.value.trim())));
+  form.append(whole);
+  return form;
+}
 
-  uri.addEventListener('input', () => {
-    draft.uri = uri.value.trim();
-    warning.hidden = !draft.uri.startsWith('http:');
-  });
-  warning.hidden = !draft.uri.startsWith('http:');
-
-  const toggleBlock = (block: PreviewBlock) => {
-    toggleSelector(draft, pickMode, block.selector);
-    void runPreview(false);
-  };
-
-  const renderResult = (preview: PreviewResult) => {
-    const blocks = preview.blocks.map((block) => blockButton(block, draft, toggleBlock));
-    fill(result, ...previewChildren(preview, draft, [picks], blocks));
-    status.textContent = previewStatus(preview, draft);
-  };
-
-  const runPreview = async (refresh: boolean) => {
-    if (draft.uri === '') {
-      toast('先输入网址', { tone: 'info' });
-      return;
-    }
-    previewButton.disabled = true;
-    result.replaceChildren(
-      el(
-        'p',
-        { class: 'status' },
-        refresh ? '重新抓取中…（同一网址 15 分钟内只抓一次，同一网站两次抓取至少间隔 30 秒）' : '抓取中…',
-      ),
-    );
+export async function renderAdd(ctx: ViewContext): Promise<void> {
+  const again = new URLSearchParams(window.location.search).get('watch');
+  const shared = sharedUrl(window.location.hash);
+  // The URL is in the box now: it leaves the address bar and the history entry.
+  if (window.location.hash !== '') window.history.replaceState(null, '', '/new');
+  const body = el('div', { class: 'pick-body' });
+  if (again !== null) {
+    ctx.main.replaceChildren(el('h1', { class: 'visually-hidden' }, '重新选要盯的那一块'), body);
     try {
-      // The preview needs a display name (a required field of Watch): a neutral one until the owner types theirs; the
-      // form keeps it empty, so saving still asks for it.
-      last = await api.previewWatch({
-        watch: watchOf({ ...draft, displayName: draft.displayName.trim() === '' ? PREVIEW_NAME : draft.displayName }),
-        refresh,
-      });
-      renderResult(last);
-      refreshButton.hidden = false;
-      save.disabled = false;
-      form.sync();
+      const watch = await api.getWatch({ name: `watches/${again}` });
+      await openPage(ctx, body, { uri: watch.uri, allowHttp: false, watch });
     } catch (error) {
-      result.replaceChildren(el('p', { class: 'warn' }, errorMessage(error)));
-    } finally {
-      previewButton.disabled = false;
+      fill(body, el('p', { class: 'warn' }, errorMessage(error)));
     }
-  };
-
-  // A create whose answer was lost is repeated with its ID; with anything changed it is another request.
-  let sent = { requestId: '', watch: '' };
-  const doSave = async () => {
-    if (draft.displayName.trim() === '') {
-      toast('先填写名称（会出现在 Tasks 任务里，不要填网址）', { tone: 'info' });
-      form.element.querySelector<HTMLInputElement>('input[name="displayName"]')?.focus();
-      return;
-    }
-    save.disabled = true;
-    const watch = watchOf(draft);
-    const body = toJsonString(WatchSchema, watch);
-    if (body !== sent.watch) sent = { requestId: newRequestId(), watch: body };
-    const { requestId } = sent;
-    try {
-      const created = await withRetry(() => api.createWatch({ watch, requestId }));
-      toast('已添加（同一网址 15 分钟内不会重复抓取）');
-      ctx.go(`/watches/${watchIdOf(created.name)}`);
-    } catch (error) {
-      toast(errorMessage(error), { tone: 'danger' });
-      save.disabled = false;
-    }
-  };
-
-  ctx.main.replaceChildren(
-    el('h1', {}, '添加监视'),
-    el('div', { class: 'row' }, textField(uri), previewButton),
-    ...(sharedNote === null ? [] : [sharedNote]),
-    warning,
-    refreshButton,
-    status,
-    result,
-    el('details', { class: 'more-settings', open: true }, el('summary', {}, '设置'), form.element),
-    el('div', { class: 'actions sticky' }, save),
+    return;
+  }
+  fill(
+    body,
+    el(
+      'div',
+      { class: 'pick-wait' },
+      shared === ''
+        ? null
+        : el('p', { class: 'shared' }, '分享来的网址，来自 ', el('strong', {}, hostOf(shared)), '。'),
+      el('p', { class: 'status' }, `先打开网页。${howToPick()}`),
+    ),
   );
-  return Promise.resolve();
+  ctx.main.replaceChildren(el('h1', { class: 'visually-hidden' }, '添加监视'), addressForm(ctx, shared, body), body);
 }

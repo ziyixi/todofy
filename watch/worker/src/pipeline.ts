@@ -35,7 +35,8 @@
  * code); the rule check goes on. Nothing else here logs: the alarm logs counts.
  */
 import { countCheck, readMethod } from './activity.ts';
-import { readConfig, settingsWatch, sha256Hex, type WatchConfig } from './config.ts';
+import { keepFound, lookSoon, readPlan } from './block-read.ts';
+import { readConfig, readsPicture, settingsWatch, sha256Hex, type ReadConfig, type WatchConfig } from './config.ts';
 import { buildContent, contentSha, sameContent, viewOf, type Content } from './content.ts';
 import { earliestFetch } from './etiquette.ts';
 import { isJudged } from './evaluate-reads.ts';
@@ -44,7 +45,14 @@ import { extractCapture, structuredCapture } from './evidence-extract.ts';
 import { extract, type Extraction } from './extract/index.ts';
 import { checkJudged, confirmJudged, learningRead } from './judged-check.ts';
 import { ALARM_ERROR_RETRY_MS, CONFIRM_ATTEMPTS_MAX, REREAD_SPACING_MS, URL_MIN_SPACING_MS } from './limits.ts';
-import { browserNextAt, obtain, type Budget, type Obtained } from './obtain.ts';
+import { browserNextAt, failing, obtain, type Budget, type Obtained } from './obtain.ts';
+import {
+  changedPercent,
+  knownPictures,
+  pictureAnswer,
+  SELF_CHANGING_PICTURE,
+  unlessSelfChanging,
+} from './picture-read.ts';
 import { isSettling } from './reads.ts';
 import {
   applyFailure,
@@ -54,7 +62,9 @@ import {
   decideAsSeen,
   draftOf,
   evaluationFields,
+  failCheck,
   insertText,
+  MISREAD_SUMMARY,
   reasonFields,
   recordDifference,
   successFields,
@@ -68,7 +78,7 @@ import {
   type TextRead,
 } from './record.ts';
 import { alignKeys, alike, decodeSnapshot, encodeSnapshot, isOutdated } from './snapshot.ts';
-import type { ChangeRow, SnapshotRow, WatchRow } from './store.ts';
+import type { ChangeRow, SnapshotRow, Store, WatchRow } from './store.ts';
 import {
   evaluate,
   LATE_REVERT_SUMMARY,
@@ -85,6 +95,11 @@ export function storedConfig(row: Pick<WatchRow, 'settings'>): WatchConfig {
   return config;
 }
 
+/** The settings of a check of `row` at `now` (block-read.ts). */
+export function planOf(store: Store, row: WatchRow, now: number): ReadConfig {
+  return readPlan(store, row, storedConfig(row), now);
+}
+
 type Answered = Extract<Obtained, { kind: 'answer' | 'not_modified' }>;
 
 /**
@@ -95,9 +110,9 @@ type Answered = Extract<Obtained, { kind: 'answer' | 'not_modified' }>;
 export function recordInternalError(deps: CheckDeps, id: string, now: number): void {
   const row = deps.store.watch(id);
   if (row === undefined) return;
-  let config: WatchConfig;
+  let config: ReadConfig;
   try {
-    config = storedConfig(row);
+    config = planOf(deps.store, row, now);
   } catch {
     deps.store.updateWatch(id, {
       next_check_at: Math.max(now + ALARM_ERROR_RETRY_MS, (row.last_fetch_at ?? 0) + URL_MIN_SPACING_MS),
@@ -118,18 +133,32 @@ function shadowOn(row: WatchRow, now: number): boolean {
   return row.shadow_end !== null && row.shadow_end > now;
 }
 
+/** The page's answer; for a picture, compared with the pictures known. */
+async function obtainFor(
+  deps: CheckDeps,
+  row: WatchRow,
+  config: ReadConfig,
+  budget: Budget,
+  conditional: Parameters<typeof obtain>[3],
+): Promise<Obtained> {
+  if (config.block === undefined || !readsPicture(config)) return obtain(deps, config, budget, conditional);
+  const known = await knownPictures(deps, row);
+  if (known === null) return failing(config.uri)('EVIDENCE_UNAVAILABLE');
+  const block = { ...config.block, pictures: known.map((picture) => picture.jpeg) };
+  return pictureAnswer(await obtain(deps, { ...config, block }, budget, null), config, known);
+}
+
 /** One check of the watch `id`, started at `now`. */
 export async function runCheck(deps: CheckDeps, id: string, now: number, budget: Budget): Promise<CheckOutcome> {
   const row = deps.store.watch(id);
   if (row === undefined) return 'missing';
-  const config = storedConfig(row);
+  const config = planOf(deps.store, row, now);
 
   // Etiquette: the host's spacing and backoff, the page's own 15 minutes (a preview's fetch too; a minute for the one
   // reread of a page that differs), the browser's spacing.
   const spacing = row.reread === 1 ? REREAD_SPACING_MS : URL_MIN_SPACING_MS;
   let earliest = earliestFetch(now, deps.store.host(row.host), row.last_fetch_at, spacing);
-  const urlFetched = deps.store.urlFetchedAt(config.uri, now);
-  if (urlFetched !== null) earliest = Math.max(earliest, urlFetched + spacing);
+  earliest = Math.max(earliest, deps.store.urlNextAt(config.uri, now, spacing) ?? 0);
   if (config.fetcher === 'browser') earliest = Math.max(earliest, browserNextAt(deps.store));
   if (earliest > now) {
     deps.store.updateWatch(id, { next_check_at: earliest });
@@ -144,7 +173,7 @@ export async function runCheck(deps: CheckDeps, id: string, now: number, budget:
     (!deps.evidenceStore || latestEvidence(deps.store, id) !== '')
       ? { etag: row.http_etag, lastModified: row.http_last_modified }
       : null;
-  const obtained = await obtain(deps, config, budget, conditional);
+  const obtained = await obtainFor(deps, row, config, budget, conditional);
 
   // The request counts for the URL's 15 minutes at once, whatever follows (an error below, the owner's edit meanwhile).
   const current = deps.store.watch(id);
@@ -181,10 +210,11 @@ async function settle(
 ): Promise<CheckOutcome> {
   const { now, fetchedAt } = c.at;
   const answerMs = obtained.kind === 'failed' || fetchedAt === null ? null : c.deps.now() - fetchedAt;
-  let outcome: CheckOutcome = 'failed';
-  if (obtained.kind === 'failed') applyFailure(c, obtained.failure, obtained.retryAfter);
-  else outcome = await readAnswer(c, obtained, sameSettings);
-  if (outcome !== 'stale')
+  const outcome =
+    obtained.kind === 'failed'
+      ? failCheck(c, obtained.failure, obtained.retryAfter)
+      : await readAnswer(c, obtained, sameSettings);
+  if (outcome !== 'stale' && outcome !== 'deferred')
     countCheck(c.deps.store, { method: readMethod(c.config), now, failed: outcome === 'failed', answerMs });
   return outcome;
 }
@@ -199,7 +229,9 @@ async function captureEvidence(
   obtained: Answered,
 ): Promise<{ row: WatchRow; capture: EvidencePair | null; structured: Extraction | null } | null> {
   const { deps, config, row } = c;
-  if (obtained.kind !== 'answer' || !deps.evidenceStore) return { row, capture: null, structured: null };
+  // A picture seen before has its evidence already.
+  if (obtained.kind !== 'answer' || !deps.evidenceStore || (readsPicture(config) && !obtained.evidence))
+    return { row, capture: null, structured: null };
   let capture: EvidencePair | null = null;
   let structured: Extraction | null = null;
   if (config.source.kind !== 'html' && !obtained.evidence) {
@@ -222,8 +254,12 @@ async function captureEvidence(
             finalUrl: obtained.finalUrl,
             source: config.source,
           }));
-    capture = await saveEvidence(deps.store, deps.evidenceStore, row, c.at.now, document);
-    if (!capture) return null;
+    // A plain request that does not find the block shows nothing of it (block-read.ts).
+    const missed = config.block !== undefined && document.errors.includes('SELECTOR_MISS');
+    if (!missed) {
+      capture = await saveEvidence(deps.store, deps.evidenceStore, row, c.at.now, document);
+      if (!capture) return null;
+    }
   } catch {
     console.warn(JSON.stringify({ event: 'evidence_capture', watch: row.id, error_code: 'EVIDENCE_UNAVAILABLE' }));
   }
@@ -273,16 +309,45 @@ async function readText(
       url: obtained.finalUrl,
       blocks: false,
     }));
-  if (!extraction.ok) {
-    applyFailure(c, extraction.failure, null);
-    return 'failed';
-  }
-  const built = buildContent(extraction.page, config.normalize, config.trigger);
-  if (!built.ok) {
-    applyFailure(c, built.failure, null);
-    return 'failed';
-  }
-  return { content: built.content, sha: await contentSha(built.content, config.trigger) };
+  if (!extraction.ok) return failCheck(c, extraction.failure);
+  const built = buildContent(extraction.page, config.normalize, config.trigger, c.at.now);
+  if (!built.ok) return failCheck(c, built.failure);
+  const changed = changedPercent(config, obtained);
+  const content = changed === undefined ? built.content : { ...built.content, changed };
+  return { content, sha: await contentSha(content, config.trigger) };
+}
+
+/** What the text read says about the watched block: `misread` as record.ts has it. */
+async function readOfBlock(c: Checked, obtained: Answered, content: Content, sha: string): Promise<boolean> {
+  const { deps, row, config, at } = c;
+  if (config.block === undefined) return false;
+  if (obtained.kind === 'answer' && obtained.block !== undefined)
+    return keepFound(deps.store, row, config, obtained.block, { content, now: at.now });
+  if (sha !== row.seen_sha) lookSoon(deps.store, row, at.now);
+  return false;
+}
+
+/** Whether the same bytes need no reading: the text they gave is the notified one, under the same settings. */
+function isSettled(c: Checked): boolean {
+  const { row } = c;
+  return (
+    row.pending_change === null &&
+    row.seen_check_hash === row.check_hash &&
+    row.baseline_id !== null &&
+    row.baseline_read_hash === row.read_hash &&
+    !keepsJudging(c)
+  );
+}
+
+/** What the next request of this page is conditional on. */
+function validatorsOf(obtained: Answered, rawSha: string | null, { check_hash: raw_check_hash }: WatchRow) {
+  if (obtained.kind !== 'answer') return {};
+  return {
+    http_etag: obtained.etag,
+    http_last_modified: obtained.lastModified,
+    raw_sha: rawSha,
+    raw_check_hash,
+  };
 }
 
 /** Stages 1 to 3 of a check whose page answered: reading evidence, the short-circuit, the text read. */
@@ -291,28 +356,16 @@ async function readAnswer(c: Checked, obtained: Answered, sameSettings: boolean)
   if (evidence === null) return 'stale';
   const current = evidence.row;
   const k: Checked = { ...c, row: current };
+  if (readsPicture(c.config) && obtained.kind === 'answer' && obtained.evidence && evidence.capture === null)
+    return failCheck(k, 'EVIDENCE_UNAVAILABLE');
 
-  // Stage 1: the short-circuit.
+  // Stage 1: the short-circuit. A block the browser found is always read: where it is now is kept.
   const rawSha = obtained.kind === 'answer' ? await sha256Hex(obtained.body) : null;
-  const sameBytes = obtained.kind === 'not_modified' || (rawSha === current.raw_sha && sameSettings);
-  const validators =
-    obtained.kind === 'answer'
-      ? {
-          http_etag: obtained.etag,
-          http_last_modified: obtained.lastModified,
-          raw_sha: rawSha,
-          raw_check_hash: current.check_hash,
-        }
-      : {};
+  const found = obtained.kind === 'answer' && obtained.block !== undefined;
+  const sameBytes = obtained.kind === 'not_modified' || (rawSha === current.raw_sha && sameSettings && !found);
+  const validators = validatorsOf(obtained, rawSha, current);
   const outcomeOfSame = obtained.kind === 'not_modified' ? 'not_modified' : 'unchanged';
-  if (
-    sameBytes &&
-    current.pending_change === null &&
-    current.seen_check_hash === current.check_hash &&
-    current.baseline_id !== null &&
-    current.baseline_read_hash === current.read_hash &&
-    !keepsJudging(k)
-  ) {
+  if (sameBytes && isSettled(k)) {
     c.deps.store.updateWatch(current.id, { ...successFields(k, outcomeOfSame), ...validators });
     return outcomeOfSame;
   }
@@ -320,7 +373,11 @@ async function readAnswer(c: Checked, obtained: Answered, sameSettings: boolean)
   if (typeof text === 'string') return text;
   const masked = !sameBytes && text.sha === current.seen_sha && current.seen_check_hash === current.check_hash ? 1 : 0;
   const seen = { seen_sha: text.sha, seen_check_hash: current.check_hash, ...validators };
-  return compare({ ...k, capture: evidence.capture, ...text, seen }, masked);
+  const misread = await readOfBlock(k, obtained, text.content, text.sha);
+  // How the block is read next, and so how often it may be, is known now.
+  const { intervalMinutes } = c.config.block === undefined ? c.config : planOf(c.deps.store, current, c.at.now);
+  const config = { ...c.config, intervalMinutes };
+  return compare({ ...k, config, capture: evidence.capture, ...text, seen, misread }, masked);
 }
 
 /** Stages 4 to 8: the text read against the notified state, and the record. */
@@ -401,7 +458,8 @@ async function checkExact(k: Compared, masked: number): Promise<CheckOutcome> {
   }
   // Stages 4 and 5 (step 7, the AI judge, is off in v1: `deps.judge` is null and no watch may enable it).
   const [baseline, view] = alignKeys(k.baseline, k.view);
-  const evaluation = evaluate(config.trigger, baseline, await textOf(k, row.seen_snapshot_id), view);
+  const verdict = evaluate(config.trigger, baseline, await textOf(k, row.seen_snapshot_id), view);
+  const evaluation = unlessSelfChanging(deps.store, row, config, verdict, k.at.now);
   // Back at the notified state (but for ignored lines) is no difference, unless it is an edge of its own: a restock
   // after a sell-out is news again, even at the text of the last one.
   const back = k.shaOfView === k.baselineSha || sameContent(baseline, view, config.trigger);
@@ -430,6 +488,7 @@ async function confirmPending(k: Compared, pending: ChangeRow, candidate: Snapsh
   // The owner changed the trigger, the confirmation or the ignored lines since the change was found.
   const settingsChanged = current.seen_check_hash !== current.check_hash;
   const windowOpen = at.now <= pending.detect_time + confirmWindowMs(config);
+  const picture = readsPicture(config);
   const fieldsOf = (evaluation: Evaluation) => ({
     ...evaluationFields(evaluation),
     ...reasonFields(evaluation.reason),
@@ -457,8 +516,11 @@ async function confirmPending(k: Compared, pending: ChangeRow, candidate: Snapsh
   if (k.shaOfView === k.baselineSha) {
     // A -> B -> A: it happened, and it went back; within the window or after it (its confirmation could not be fetched).
     const summary = windowOpen ? REVERTED_SUMMARY : LATE_REVERT_SUMMARY;
+    const back = { ...seen, seen_snapshot_id: k.baselineRow.id };
     deps.transact(() => {
-      confirmIn(k, pending, null, { ...seen, seen_snapshot_id: k.baselineRow.id }, { reverted: 1, summary });
+      if (k.misread) suppressIn(k, pending, back, { ...reasonFields('FORMAT_ONLY'), summary: MISREAD_SUMMARY });
+      else if (picture) suppressIn(k, pending, back, { ...reasonFields('FLICKER'), summary });
+      else confirmIn(k, pending, null, back, { reverted: 1, summary });
     });
     return 'changed';
   }
@@ -472,6 +534,9 @@ async function confirmPending(k: Compared, pending: ChangeRow, candidate: Snapsh
     if (evaluation.fired && pending.attempts + 1 < CONFIRM_ATTEMPTS_MAX && windowOpen) {
       deps.store.updateChange(pending.id, { ...fields, snapshot_id: snapshotId, attempts: pending.attempts + 1 });
       deps.store.updateWatch(current.id, { ...successFields(k, 'changed', confirmRead(k, true)), ...seenNow });
+    } else if (picture && evaluation.fired) {
+      const moving = { ...reasonFields('SELF_CHANGING'), summary: SELF_CHANGING_PICTURE };
+      suppressIn(k, pending, seenNow, { ...fields, ...moving });
     } else if (evaluation.fired || k.shadow) {
       confirmIn(k, pending, snapshotId, seenNow, { ...fields, shadow: evaluation.fired ? pending.shadow : 1 });
     } else suppressIn(k, pending, seenNow, fields);

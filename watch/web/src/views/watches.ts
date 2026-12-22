@@ -12,6 +12,7 @@ import { api, errorMessage, listAllWatches, newRequestId, withRetry } from '../a
 import { el, emptyState, kitButton, textField, toast } from '@ziyixi/ui-dom';
 import { failureText, hostOf, relative, watchIdOf, watchState } from '../format.ts';
 import type { ViewContext } from '../app.ts';
+import { blockOf, blockPicture } from './block.ts';
 import { CHANGED, FILTERED, openPage } from './windows.ts';
 
 /** A watch's last check in words. */
@@ -72,6 +73,7 @@ export function watchRow(
       name,
       el('span', { class: 'pc-card-meta' }, el('span', { class: `chip ${state.tone}` }, state.label)),
     ),
+    blockOf(watch) === null ? null : blockPicture(watch),
     el('p', { class: 'muted' }, hostOf(watch.uri)),
     el('p', { class: 'health' }, lastCheck(watch, ctx.host.now())),
     watch.health?.pendingConfirmation === true ? el('p', { class: 'hint' }, '有变化等待确认') : null,
