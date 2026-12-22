@@ -301,7 +301,7 @@
         "name": "watches/release/snapshots/s1",
         "create_time": "2026-10-01T07:50:00Z",
         "content_available": true,
-        "markdown": "下载示例编辑器 4.2，2026 年 9 月 30 日发布"
+        "markdown": "[下载示例编辑器 4.2](https://editor.example.com/download/42/)，2026 年 9 月 30 日发布"
       }
     },
     "GET /api/v1/watches/board/snapshots/s1/image": {
