@@ -17,6 +17,7 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | --- | --- |
 | `worker/src/index.ts`, `http.ts` | Thin fetch/scheduled handlers; the owner surface is the service kit's `ownerService` ([worker-kit](../../packages/worker-kit/README.md)): login, mutation-header checks and HTTP transcoding |
 | `worker/src/api.ts` | One handler for each rpc of the owner API |
+| `worker/src/index.ts` `HomeUiApi` | The pages' API for the entry programs call ([programs](../../tools/programs/README.md)); approvals, passkeys and whatever opens more stay on the page (`EFFECT_PAGE_ONLY`) |
 | `faults/` | The real Worker while what it calls is silent, slow, failing or wrong ([service kit](../../docs/service-kit.md#tests-with-faults)) |
 | `worker/src/state.ts`, `state-store.ts`, `state-views.ts`, `state-tick.ts` | SQLite HomeState (its RPC methods; its tables; its views; its tick and queue steps), serialized operations, persisted observations and receipts |
 | `worker/src/backup.ts`, `restore.ts` | HomeState's daily backup to its own bucket and a restore into an empty store ([backup](backup.md)) |

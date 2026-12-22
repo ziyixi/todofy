@@ -86,6 +86,7 @@ describe("the switcher's rows", () => {
       ['money', '钱的流向', 'https://money.example.org/'],
       ['platform', '个人控制台', 'https://home.example.org/#/'],
       ['platform', '短链接', 'https://s.example.org/_/'],
+      ['platform', '程序入口', 'https://api.example.org/'],
     ]);
     for (const row of rows) expect(GROUPS.map((group) => group.id)).toContain(row.group);
   });

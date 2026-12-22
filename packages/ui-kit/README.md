@@ -30,7 +30,7 @@ import { Button, KitProvider, Select, useKit } from '@ziyixi/ui-kit';
   browser has none or the reader prefers reduced motion. React apps pass `flushSync` as `flush`.
 - **`@ziyixi/ui-kit/testing`** (tests only): `chooseOption(user, trigger, option)` opens a `Select` and picks an
   option by its text, and `chooseDay(user, trigger, 'YYYY-MM-DD')` picks a day in a `DateField`, the way the owner
-  does.
+  does. `showDialogs()` in a test setup file opens modal dialogs in jsdom, which has no top layer.
 - **`components.toml`** lists each component once: its class, its React exports, its `@ziyixi/ui-dom` builder and its
   Mac counterpart. The component library site has one page per entry. `test/registry.test.ts` keeps the list, the
   stylesheet and the exports in step, and checks that kit.css uses only declared tokens.

@@ -3,15 +3,12 @@
  * PianoState (state.ts), after the Worker's checks (index.ts). A device sends what it changed until it hears an answer, so
  * every call may come twice and changes nothing the second time. A title, a composer or a note never reaches a log.
  */
-import { RESTORE_REFUSALS } from '@ziyixi/backup-kit';
 import type { StoreHost } from '@ziyixi/backup-kit/store';
-import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
-import type { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
+import { storeBackupHandlers } from '@ziyixi/backup-kit/store-api';
 import type { ServiceHandlers, ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { ChangeNotesResponseSchema, type PianoUiService } from '@ziyixi/proto/piano/ui/v1/piano_ui_service_pb';
 import { Piece_Kind as Kind, Piece_State as State, type Piece } from '@ziyixi/proto/piano/ui/v1/score_pb';
 import { create } from '@ziyixi/proto/protobuf';
-import { fromWire } from '@ziyixi/proto/wire-json';
 import { partBytes } from '@ziyixi/worker-kit/file-parts';
 import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { badRequest, namedFields, namedIds, notFound } from '@ziyixi/worker-kit/request';
@@ -233,15 +230,4 @@ export const handlers: Handlers = {
   },
 };
 
-/** The route names the one status there is, so neither method has a name to check. */
-export const backupHandlers: ServiceHandlers<ShapeOf<typeof BackupService>, Call> = {
-  getBackupStatus: (_request, { env, now }) =>
-    Promise.resolve(fromWire(BackupStatusSchema, env.backup.status(now)).message),
-
-  async restoreBackup({ backup }, { env, now }) {
-    const started = await env.backup.start(backup, now);
-    if (!started.ok) throw pianoError(RESTORE_REFUSALS[started.code].reason);
-    await env.arm();
-    return fromWire(BackupStatusSchema, env.backup.status(now)).message;
-  },
-};
+export const backupHandlers = storeBackupHandlers(pianoError);

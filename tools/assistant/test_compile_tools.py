@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 import compile_tools
-from compile_tools import ToolsError
+from methods import MethodsError
 
 WRITES = "read-write"
 IMAGE = json.loads((Path(__file__).parent / "test.image.json").read_text(encoding="utf-8"))
@@ -19,7 +19,7 @@ UPDATE = {
     "method": "UpdateWatch",
     "fields": ["watch.name", "watch.intent", "request_id"],
 }
-DELETE = {**READ, "name": "a_delete", "method": "DeleteWatch", "destroys": True}
+DELETE = {**READ, "name": "a_delete", "method": "DeleteWatch"}
 
 
 def table(*tools: dict, access: str = "read", guide: str = "", **more: object) -> dict:
@@ -30,7 +30,7 @@ def table(*tools: dict, access: str = "read", guide: str = "", **more: object) -
 
 class CompileToolsTest(unittest.TestCase):
     def refuses(self, message: str, *tools: dict, **more: str) -> None:
-        with self.assertRaisesRegex(ToolsError, re.escape(message)):
+        with self.assertRaisesRegex(MethodsError, re.escape(message)):
             table(*tools, **more)
 
     def test_a_tool_takes_its_effect_its_binding_and_its_arguments_from_the_proto(self) -> None:
@@ -63,8 +63,7 @@ class CompileToolsTest(unittest.TestCase):
         self.refuses("do not open it", {**UPDATE, "fields": ["watch.name", "update_mask"]}, access=WRITES)
         self.refuses("watch.etag is required but not open", {**UPDATE, "required": ["watch.etag"]}, access=WRITES)
         self.refuses("both whole and in part", {**UPDATE, "fields": ["watch", "watch.name"]}, access=WRITES)
-        self.refuses("say destroys = true", {**DELETE, "destroys": False}, access=WRITES)
-        self.refuses("changes nothing", {**READ, "destroys": True})
+        self.refuses("unknown destroys", {**DELETE, "destroys": True}, access=WRITES)
         self.refuses('access = "read-write"', UPDATE)
         self.refuses('access = "read"', READ, access=WRITES)
         self.refuses("unknown effect", {**READ, "effect": "read"})
@@ -74,7 +73,7 @@ class CompileToolsTest(unittest.TestCase):
 
     def test_the_join_keeps_names_apart_and_versions_the_skill(self) -> None:
         one = table(READ, guide="## Watches\n\nLook first.\n")
-        with self.assertRaisesRegex(ToolsError, "a_get is in watch and in other"):
+        with self.assertRaisesRegex(MethodsError, "a_get is in watch and in other"):
             compile_tools.joined([one, {**one, "app": "other"}])
         base = "# Skill\n\n技能版本：00000000（原样留着）\n"
         skill = compile_tools.composed_skill(base, [one, table(READ)])
@@ -83,7 +82,7 @@ class CompileToolsTest(unittest.TestCase):
         self.assertNotEqual(skill.split("\n")[2], compile_tools.composed_skill(base, []).split("\n")[2])
         # What stands on the version line does not count, so the source may hold anything there.
         self.assertEqual(skill, compile_tools.composed_skill(base.replace("00000000", ""), [one]))
-        with self.assertRaisesRegex(ToolsError, "exactly one line"):
+        with self.assertRaisesRegex(MethodsError, "exactly one line"):
             compile_tools.composed_skill("# Skill\n", [])
 
 

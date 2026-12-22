@@ -52,6 +52,7 @@ resource "cloudflare_zero_trust_access_policy" "github_owner" {
 locals {
   owner_apps = {
     # BEGIN service-catalog owner
+    "api"                = { name = "api", domain = "api.ziyixi.science", more = [], session = "24h" }
     "books"              = { name = "books", domain = "books.ziyixi.science", more = [], session = "24h" }
     "home"               = { name = "Home", domain = "home.ziyixi.science", more = [], session = "24h" }
     "fleet"              = { name = "Fleet", domain = "fleet.ziyixi.science", more = [], session = "24h" }
@@ -412,6 +413,44 @@ resource "cloudflare_zero_trust_access_application" "storage_machine" {
   options_preflight_bypass    = false
   session_duration            = "24h"
   policies                    = [{ id = cloudflare_zero_trust_access_policy.storage_machine.id, precedence = 1 }]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# The addresses programs call (api/README.md): each one answers to a program's own key, which the Worker checks before
+# anything else, and to no login. The page that makes the keys, and its API, stay under the owner application.
+resource "cloudflare_zero_trust_access_policy" "api_programs" {
+  account_id = var.account_id
+  name       = "programs with a key only"
+  decision   = "bypass"
+  include    = [{ everyone = {} }]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "cloudflare_zero_trust_access_application" "api_programs" {
+  account_id = var.account_id
+  name       = "programs"
+  type       = "self_hosted"
+  domain     = "api.${local.platform_zone}/call"
+  destinations = [
+    { type = "public", uri = "api.${local.platform_zone}/call" },
+    { type = "public", uri = "api.${local.platform_zone}/openapi" },
+    { type = "public", uri = "api.${local.platform_zone}/directory" },
+    { type = "public", uri = "api.${local.platform_zone}/mcp" },
+  ]
+  allow_authenticate_via_warp = false
+  app_launcher_visible        = false
+  auto_redirect_to_identity   = false
+  enable_binding_cookie       = false
+  http_only_cookie_attribute  = true
+  options_preflight_bypass    = false
+  session_duration            = "24h"
+  policies                    = [{ id = cloudflare_zero_trust_access_policy.api_programs.id, precedence = 1 }]
 
   lifecycle {
     prevent_destroy = true

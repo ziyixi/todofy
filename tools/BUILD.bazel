@@ -59,6 +59,8 @@ test_suite(
         "//tools/login/testing:check",
         "//tools/new-app:check",
         "//tools/notify/testing:check",
+        "//tools/programs:check",
+        "//tools/programs/testing:check",
         "//tools/scheduled-runs:check",
         "//tools/service-catalog:check",
         "//tools/service-kit:check",
@@ -76,6 +78,7 @@ test_suite(
 # Each app's manifest and Worker configs: tools/service-catalog/catalog.py writes them from each app.toml.
 # BEGIN service-catalog app-test-data
 APP_TEST_DATA = [
+    "//api:config",
     "//books:config",
     "//books-convert:config",
     "//codex-gateway:config",
@@ -183,10 +186,13 @@ source_audit_files(
         "//tools/handoff:source_audit_files",
         "//tools/hpke-tool:source_audit_files",
         "//tools/infra-plan-summary:source_audit_files",
+        "//tools/methods:source_audit_files",
         "//tools/backup/testing:source_audit_files",
         "//tools/login/testing:source_audit_files",
         "//tools/new-app:source_audit_files",
         "//tools/notify/testing:source_audit_files",
+        "//tools/programs:source_audit_files",
+        "//tools/programs/testing:source_audit_files",
         "//tools/rules:source_audit_files",
         "//tools/scheduled-runs:source_audit_files",
         "//tools/service-catalog:source_audit_files",

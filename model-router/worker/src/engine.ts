@@ -57,7 +57,7 @@ import { unknownUsage } from './providers/usage.ts';
 import type { OpRunOutcome } from '@ziyixi/ops-kit';
 import { BACKGROUND_CALLERS, type CallerPause } from './ops-catalog.ts';
 import { Upkeep, type UpkeepReport } from './upkeep.ts';
-import { Code, RpcError, invalid, precondition, resourceId } from './errors.ts';
+import { Code, DOMAIN, RpcError, invalid, precondition, resourceId } from './errors.ts';
 import type { Env, ProviderContext } from './types.ts';
 import {
   allowModel,
@@ -514,7 +514,7 @@ const modelApi = new HttpTranscoder(
     getBatch: (req, ctx) => ctx.engine.getBatch(req.name, ctx.app),
     cancelBatch: (req, ctx) => ctx.engine.cancelBatch(req.name, ctx.app),
   },
-  { domain: 'modelrouter.inference.v1', maxBodyBytes: 3 * 1024 * 1024, authorize: () => {} },
+  { domain: DOMAIN, maxBodyBytes: 3 * 1024 * 1024, authorize: () => {} },
 );
 const consoleApi = new HttpTranscoder(
   ConsoleService,
@@ -525,7 +525,7 @@ const consoleApi = new HttpTranscoder(
     getUsageDetail: (req, ctx) => usageDetail(ctx.engine.environment.DB, req),
   },
   {
-    domain: 'modelrouter.inference.v1',
+    domain: DOMAIN,
     maxBodyBytes: 16384,
     authorize: (_req, _route, ctx) => {
       if (!ctx.owner) throw new RpcError(Code.PERMISSION_DENIED, 'OWNER_REQUIRED', 'The console is owner-only.');

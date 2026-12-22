@@ -98,6 +98,11 @@ entrypoint = "WatchApi"
 access = "read-write"
 [plugins.tracing]
 
+# Programs call this entrypoint with this access: whatever the page can do (programs/BUILD.bazel).
+[plugins.programs]
+entrypoint = "WatchApi"
+access = "read-write"
+
 # What runs on a schedule (docs/jobs.md); worker/src/jobs.ts holds the same row. 11:23 UTC: apart from Home's half hours
 # and the other apps' backups.
 [[jobs]]

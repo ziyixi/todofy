@@ -39,6 +39,7 @@ syntax = "proto3";
 package watch.ui.v1;
 
 import "common/backup/v1/backup.proto";
+import "common/effect/v1/effect.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
@@ -101,6 +102,7 @@ service WatchUiService {
       post: "/api/v1/watches"
       body: "watch"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "watch,watch_id";
   }
 
@@ -117,6 +119,7 @@ service WatchUiService {
       patch: "/api/v1/{watch.name=watches/*}"
       body: "watch"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "watch,update_mask";
   }
 
@@ -125,6 +128,7 @@ service WatchUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc DeleteWatch(DeleteWatchRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/api/v1/{name=watches/*}"};
+    option (common.effect.v1.effect) = EFFECT_DELETE;
     option (google.api.method_signature) = "name";
   }
 
@@ -136,6 +140,7 @@ service WatchUiService {
       post: "/api/v1/{name=watches/*}:pause"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name";
   }
 
@@ -148,6 +153,7 @@ service WatchUiService {
       post: "/api/v1/{name=watches/*}:resume"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name";
   }
 
@@ -161,6 +167,7 @@ service WatchUiService {
       post: "/api/v1/{name=watches/*}:check"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name";
   }
 
@@ -177,6 +184,7 @@ service WatchUiService {
       post: "/api/v1/watches:preview"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
 
   // Opens a page in the cloud browser (or reuses its capture of the last 15 minutes) and answers its picture with
@@ -190,6 +198,7 @@ service WatchUiService {
       post: "/api/v1/watches:capture"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
   }
 
   // A change (AIP-131).
@@ -215,6 +224,7 @@ service WatchUiService {
       post: "/api/v1/{name=watches/*/changes/*}:acknowledge"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name";
   }
 

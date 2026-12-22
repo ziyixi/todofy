@@ -47,6 +47,17 @@ export async function chooseDay(user: Clicker, trigger: Element, day: string): P
   throw new Error(`Day ${day} is out of reach`);
 }
 
+/** jsdom has no top layer: from now on a modal `<dialog>` is shown by its open attribute. For a test setup file. */
+export function showDialogs(): void {
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.removeAttribute('open');
+    this.dispatchEvent(new Event('close'));
+  };
+}
+
 /**
  * Stubs the HTML Popover API (`showPopover`, `hidePopover`, `:popover-open`) on jsdom prototypes for Top Layer tests.
  * Call `restore()` in a `finally` block to leave global DOM prototypes unchanged.

@@ -17,6 +17,7 @@ import {
   type ServiceTestContext,
 } from '@ziyixi/service-test';
 import { loginFaults } from '@ziyixi/service-test/login';
+import { programsFaults } from '@ziyixi/service-test/programs';
 import { status, statusFaults } from '@ziyixi/service-test/status';
 import { FakeDropbox } from '../worker/test/runtime/fake-dropbox.ts';
 
@@ -124,4 +125,9 @@ serviceTest('serves the page without the private apps while Home is silent', asy
 });
 
 loginFaults('https://storage.example.com/api/v1/overview');
+programsFaults('StorageApi', StorageUiService, {
+  read: (api) => api.getOverview({ name: 'overview' }),
+  change: (api) =>
+    api.updateQuota({ quota: { name: 'quota', limitBytes: 10_000_000_000 }, updateMask: { paths: ['limit_bytes'] } }),
+});
 statusFaults('storage', []);

@@ -1,0 +1,65 @@
+// Everything a program can do with the owner's apps: for each app that has the plugin `programs` (tools/programs), every
+// method its pages call, as the build takes them from the protos. The app `api` serves it: its HTTP entry finds the
+// method of a request in it, its OpenAPI documents and its MCP tools are written from it, and its page shows it.
+//
+// (-- api-linter: core::0216::synonyms=disabled
+//     aip.dev/not-precedent: no state of a resource here. --)
+
+syntax = "proto3";
+
+package api.catalog.v1;
+
+import "common/effect/v1/effect.proto";
+import "google/api/field_behavior.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "CatalogProto";
+option java_package = "science.ziyixi.api.catalog.v1";
+
+// Every app's methods.
+message Catalog {
+  // In the order of the apps' IDs.
+  repeated App apps = 1 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// One app and what its pages can call.
+message App {
+  // The app's ID, its directory and the first part of its addresses, `watch`.
+  string app = 1 [(google.api.field_behavior) = REQUIRED];
+  // Its display name, as Home shows it.
+  string title = 2 [(google.api.field_behavior) = REQUIRED];
+  // Its answers hold what the owner keeps to themselves: mail, money, what they read. Such an app is given to a program on
+  // its own, never with the others.
+  bool personal = 3 [(google.api.field_behavior) = OPTIONAL];
+  // In the order of the protos.
+  repeated Method methods = 4 [(google.api.field_behavior) = REQUIRED];
+  // The JSON Schemas of every message the methods take and answer, a JSON object by name; one refers to another as
+  // `#/$defs/<name>`. As text, because the entry reads it only for a description.
+  string schemas = 5 [(google.api.field_behavior) = REQUIRED];
+}
+
+// One method.
+message Method {
+  // The full name, `watch.ui.v1.WatchUiService.CreateWatch`.
+  string method = 1 [(google.api.field_behavior) = REQUIRED];
+  // The method's comment in the proto.
+  string description = 2 [(google.api.field_behavior) = REQUIRED];
+  // Never unspecified and never PAGE_ONLY without being refused: the entry shows a page's own method and answers no call.
+  common.effect.v1.Effect effect = 3 [(google.api.field_behavior) = REQUIRED];
+  // The same call may be sent again without doing it twice.
+  bool repeatable = 4 [(google.api.field_behavior) = OPTIONAL];
+  // The request has a request_id (AIP-155), which the entry fills in from the program's own number for the call.
+  bool takes_request_id = 5 [(google.api.field_behavior) = OPTIONAL];
+  // GET, POST, PATCH, PUT or DELETE.
+  string verb = 6 [(google.api.field_behavior) = REQUIRED];
+  // The path template, `/api/v1/{name=watches/*}`.
+  string path = 7 [(google.api.field_behavior) = REQUIRED];
+  // The field sent as the body, `*` for all that the path leaves; empty for none.
+  string body = 8 [(google.api.field_behavior) = OPTIONAL];
+  // The request's field mask; empty for none.
+  string mask = 9 [(google.api.field_behavior) = OPTIONAL];
+  // The name of the request's schema.
+  string request = 10 [(google.api.field_behavior) = REQUIRED];
+  // The name of the answer's schema; empty for an empty answer.
+  string response = 11 [(google.api.field_behavior) = OPTIONAL];
+}

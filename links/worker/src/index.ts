@@ -2,7 +2,8 @@
  * Worker "links" (../../docs/design.md): the owner's short links on s.ziyixi.science and the owner API and launcher
  * under /_/. A redirect is one D1 read by primary key; everything else is the owner's (Workers Free: 10 ms of CPU per
  * request). The LinksBackup object's Alarm runs the daily backup a bounded step at a time (backup-object.ts); there is
- * no cron trigger. The named entrypoint Ops answers Home through its service binding (ops-v1). No queue.
+ * no cron trigger. The named entrypoint Ops answers Home through its service binding (ops-v1), LinksApi the entry
+ * programs call (tools/programs). No queue.
  */
 import '@ziyixi/tracing/worker';
 import { backupObject } from './backup-object.ts';
@@ -36,4 +37,5 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 export { LinksBackup } from './backup-object.ts';
+export { LinksApi } from './links-api.ts';
 export { Ops } from './ops.ts';

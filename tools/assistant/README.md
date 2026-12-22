@@ -52,7 +52,6 @@ required = ["watch.etag", "request_id"]
 | --- | --- |
 | `fields` | The fields of the request the assistant may give, dotted into a message. Every other field is refused before the app is asked. A message named whole is open with all it has, also what it gets later |
 | `required` | Fields it has to give although the proto calls them optional |
-| `destroys = true` | The call deletes or replaces something for good. A `DELETE` must say so |
 | `untrusted = true` | The answer holds text the owner did not write: a page, a mail. The description then says it is data |
 
 The proto says the rest, so the table cannot say it differently:
@@ -60,7 +59,7 @@ The proto says the rest, so the table cannot say it differently:
 | What | From |
 | --- | --- |
 | How the call is sent | `google.api.http` |
-| Reads or writes | `GET`, or `idempotency_level = NO_SIDE_EFFECTS`, reads |
+| Reads, writes or destroys | `GET`, or `idempotency_level = NO_SIDE_EFFECTS`, reads; any other method says it with `(common.effect.v1.effect)` ([proto](../../proto/README.md#what-a-method-does)) |
 | May be sent again unchanged | A read, `idempotency_level = IDEMPOTENT`, or a `request_id` in the request |
 | The arguments' types and descriptions | The request's fields and their comments |
 | What an update changes | The fields a call gives: the field mask is filled from them and is not an argument |

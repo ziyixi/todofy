@@ -2,8 +2,8 @@
  * The owner API (proto/books/ui/v1) and the shared backup methods (proto/common/backup/v1): one handler per rpc, inside
  * BooksState (state.ts), after the Worker's checks (index.ts). Text the owner or a file wrote never reaches a log.
  */
-import { RESTORE_REFUSALS } from '@ziyixi/backup-kit';
 import type { StoreHost } from '@ziyixi/backup-kit/store';
+import { storeBackupHandlers } from '@ziyixi/backup-kit/store-api';
 import type { BooksUiService } from '@ziyixi/proto/books/ui/v1/books_ui_service_pb';
 import {
   QueryReadingDaysResponseSchema,
@@ -18,12 +18,9 @@ import {
   type Shelf,
 } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { Mark_Color as Color, type Mark } from '@ziyixi/proto/books/ui/v1/reading_pb';
-import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
-import type { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import type { ServiceHandlers, ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { create } from '@ziyixi/proto/protobuf';
 import { EmptySchema } from '@ziyixi/proto/protobuf/wkt';
-import { fromWire } from '@ziyixi/proto/wire-json';
 import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { dayStart, namedFields } from '@ziyixi/worker-kit/request';
 import { arranged, rearranged, type Item } from './arrangement.ts';
@@ -424,16 +421,4 @@ export const handlers: Handlers = { ...shelfHandlers, ...readingHandlers, ...lis
 
 // ---- the backup ----------------------------------------------------------------------------------------------------
 
-const backupMessage = ({ env, now }: Call) => fromWire(BackupStatusSchema, env.backup.status(now)).message;
-
-/** The route names the one status there is, so neither method has a name to check. */
-export const backupHandlers: ServiceHandlers<ShapeOf<typeof BackupService>, Call> = {
-  getBackupStatus: (_request, call) => Promise.resolve(backupMessage(call)),
-
-  async restoreBackup(request, call) {
-    const started = await call.env.backup.start(request.backup, call.now);
-    if (!started.ok) throw booksError(RESTORE_REFUSALS[started.code].reason);
-    await call.env.arm();
-    return backupMessage(call);
-  },
-};
+export const backupHandlers = storeBackupHandlers(booksError);

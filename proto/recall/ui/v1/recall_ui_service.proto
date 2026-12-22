@@ -33,6 +33,7 @@ syntax = "proto3";
 
 package recall.ui.v1;
 
+import "common/effect/v1/effect.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
@@ -83,6 +84,7 @@ service RecallUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc DeletePage(DeletePageRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/api/v1/{name=pages/*}"};
+    option (common.effect.v1.effect) = EFFECT_DELETE;
     option (google.api.method_signature) = "name";
   }
 
@@ -152,6 +154,7 @@ service RecallUiService {
       patch: "/api/v1/{settings.name=settings}"
       body: "settings"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "settings,update_mask";
   }
 
@@ -180,6 +183,7 @@ service RecallUiService {
       post: "/api/v1/{name=dropboxBackup}:connect"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
   }
 
   // Disconnects Dropbox (AIP-136): revokes the token at Dropbox and forgets it. The files in Dropbox stay; the App key
@@ -190,6 +194,7 @@ service RecallUiService {
       post: "/api/v1/{name=dropboxBackup}:disconnect"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
   }
 
   // Removes an empty device connection. A device with visits, snapshots or pending uploads is retained.
@@ -198,6 +203,7 @@ service RecallUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc DeleteDevice(DeleteDeviceRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/api/v1/{name=devices/*}"};
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name";
   }
 
@@ -210,6 +216,7 @@ service RecallUiService {
       patch: "/api/v1/{machine_token.name=machineTokens/*}"
       body: "machine_token"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "machine_token,update_mask";
   }
 
@@ -222,6 +229,7 @@ service RecallUiService {
       post: "/api/v1/machineTokens"
       body: "machine_token"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "machine_token";
   }
 
@@ -234,6 +242,7 @@ service RecallUiService {
       post: "/api/v1/{name=machineTokens/*}:regenerate"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
   }
 
   // Deletes a machine token (AIP-135): the named credential or the legacy current/previous tokens stop working
@@ -242,6 +251,7 @@ service RecallUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc DeleteMachineToken(DeleteMachineTokenRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/api/v1/{name=machineTokens/*}"};
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "name";
   }
 }

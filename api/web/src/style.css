@@ -1,0 +1,168 @@
+/* The page of the app api: what the shared kit does not draw. Colours are tokens only. */
+
+body {
+  margin: 0;
+  background: var(--pc-bg);
+  color: var(--pc-fg);
+  font: var(--pc-text-m) / 1.5 var(--pc-font-sans);
+}
+
+.page {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+.quiet {
+  margin: 0;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-s);
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 10px;
+}
+
+.section-head h2 {
+  margin: 0;
+  font-size: var(--pc-text-l);
+}
+
+/* ---- The programs ---- */
+
+.programs {
+  margin: 0 0 32px;
+  padding: 0;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-l);
+  background: var(--pc-surface);
+  list-style: none;
+  overflow: hidden;
+}
+
+.programs > li + li {
+  border-top: 1px solid var(--pc-line);
+}
+
+.program {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 16px;
+  width: 100%;
+  padding: 12px 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.program:hover {
+  background: var(--pc-hover);
+}
+
+.program:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: -2px;
+}
+
+.program-title {
+  font-weight: 600;
+}
+
+.program-last,
+.program-grant {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-s);
+}
+
+.program-grant {
+  grid-column: 1 / -1;
+}
+
+/* ---- The calls ---- */
+
+.scroll {
+  overflow-x: auto;
+}
+
+.calls td {
+  white-space: nowrap;
+}
+
+.calls .number {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Windows ---- */
+
+.form {
+  display: grid;
+  gap: 18px;
+}
+
+.form p {
+  margin: 0;
+}
+
+.form h3 {
+  margin: 0;
+  font-size: var(--pc-text-m);
+}
+
+.grants {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.grant-app {
+  padding: 10px 0;
+  border-top: 1px solid var(--pc-line);
+}
+
+.grant-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.grant-alone {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 8px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.key,
+.sample {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-m);
+  background: var(--pc-surface-2);
+  font: var(--pc-text-s) / 1.6 var(--pc-font-mono);
+}
+
+.key {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.sample {
+  white-space: pre-wrap;
+}

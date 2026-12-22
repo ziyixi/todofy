@@ -11,7 +11,7 @@
 import { withPrivateHeaders } from '@ziyixi/edge-auth';
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import { newRequestId, type FetchTarget } from './front-door.ts';
+import { isMixin, newRequestId, type FetchTarget } from './front-door.ts';
 import { REQUEST_ID, type OwnerApiOptions } from './owner-service.ts';
 import { COMMON_REASONS, statusResponses } from './status.ts';
 
@@ -20,6 +20,10 @@ export interface ApiEntrypointOptions<E> extends OwnerApiOptions {
   readonly object: (env: E) => FetchTarget;
   /** The API's path prefix; `/api/v1/` without it. */
   readonly prefix?: string;
+  /** Resources of the shared services outside the prefix, as the front door has them (front-door.ts). */
+  readonly mixins?: readonly string[];
+  /** The header the object reads the request ID from; objectApi's without it. */
+  readonly requestIdHeader?: string;
 }
 
 interface AccessProps {
@@ -32,7 +36,7 @@ type ApiEntrypoint<E> = new (
 ) => WorkerEntrypoint<E, AccessProps> & { fetch(request: Request): Promise<Response> };
 
 export function apiEntrypoint<E>(options: ApiEntrypointOptions<E>): ApiEntrypoint<E> {
-  const { domain, object, prefix = '/api/v1/' } = options;
+  const { domain, mixins, object, prefix = '/api/v1/', requestIdHeader = REQUEST_ID } = options;
   const { errorResponse } = statusResponses(domain, { ...COMMON_REASONS, ...options.reasons });
   const refusal = (reason: keyof typeof COMMON_REASONS, message = COMMON_REASONS[reason].message): RpcError =>
     new RpcError(COMMON_REASONS[reason].code, reason, message);
@@ -40,7 +44,8 @@ export function apiEntrypoint<E>(options: ApiEntrypointOptions<E>): ApiEntrypoin
     if (access !== 'read' && access !== 'read-write') return refusal('UNAUTHORIZED', 'the binding opens nothing');
     if (access === 'read' && request.method !== 'GET')
       return refusal('METHOD_NOT_ALLOWED', 'the binding opens reads only');
-    return new URL(request.url).pathname.startsWith(prefix) ? null : refusal('NOT_FOUND');
+    const { pathname } = new URL(request.url);
+    return pathname.startsWith(prefix) || isMixin(mixins, pathname) ? null : refusal('NOT_FOUND');
   };
 
   return class extends WorkerEntrypoint<E, AccessProps> {
@@ -49,7 +54,7 @@ export function apiEntrypoint<E>(options: ApiEntrypointOptions<E>): ApiEntrypoin
       const refused = refusalOf(this.ctx.props.access, request);
       if (refused !== null) return withPrivateHeaders(errorResponse(refused, requestId));
       const headers = new Headers(request.headers);
-      headers.set(REQUEST_ID, requestId);
+      headers.set(requestIdHeader, requestId);
       try {
         return withPrivateHeaders(await object(this.env).fetch(new Request(request, { headers })));
       } catch {

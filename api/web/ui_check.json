@@ -1,0 +1,212 @@
+{
+  "origin": "https://api.test",
+  "now": "2026-12-22T18:00:00Z",
+  "pages": [
+    {
+      "name": "home",
+      "path": "/",
+      "heading": "程序入口"
+    },
+    {
+      "name": "new",
+      "path": "/#new",
+      "heading": "程序入口"
+    },
+    {
+      "name": "program",
+      "path": "/#programs/0f8b7c1a-5a53-4a0e-9d2f-0c3c2f6f9a02",
+      "heading": "程序入口"
+    }
+  ],
+  "api": {
+    "GET /api/v1/directory": {
+      "status": 200,
+      "body": {
+        "name": "directory",
+        "reads_per_minute": 120,
+        "changes_per_minute": 30,
+        "apps": [
+          {
+            "app": "invented",
+            "title": "虚构的信箱",
+            "personal": true,
+            "methods": [
+              {
+                "method": "invented.ui.v1.InventedUiService.ListLetters",
+                "summary": "Lists the letters.",
+                "effect": "read",
+                "verb": "GET",
+                "path": "/call/invented/api/v1/letters"
+              },
+              {
+                "method": "invented.ui.v1.InventedUiService.MarkLetter",
+                "summary": "Marks a letter.",
+                "effect": "change",
+                "verb": "POST",
+                "path": "/call/invented/api/v1/{name=letters/*}:mark"
+              },
+              {
+                "method": "invented.ui.v1.InventedUiService.DeleteLetter",
+                "summary": "Deletes a letter.",
+                "effect": "delete",
+                "verb": "DELETE",
+                "path": "/call/invented/api/v1/{name=letters/*}"
+              },
+              {
+                "method": "invented.ui.v1.InventedUiService.SendLetter",
+                "summary": "Sends a letter.",
+                "effect": "send",
+                "verb": "POST",
+                "path": "/call/invented/api/v1/letters:send"
+              },
+              {
+                "method": "invented.ui.v1.InventedUiService.CreateAddress",
+                "summary": "Makes an address.",
+                "effect": "page_only",
+                "verb": "POST",
+                "path": "/call/invented/api/v1/addresses"
+              }
+            ]
+          },
+          {
+            "app": "links",
+            "title": "短链接",
+            "methods": [
+              {
+                "method": "links.ui.v1.LinksUiService.ListLinks",
+                "summary": "Lists the links.",
+                "effect": "read",
+                "verb": "GET",
+                "path": "/call/links/_/api/v1/links"
+              },
+              {
+                "method": "links.ui.v1.LinksUiService.CreateLink",
+                "summary": "Creates a link.",
+                "effect": "change",
+                "verb": "POST",
+                "path": "/call/links/_/api/v1/links"
+              }
+            ]
+          },
+          {
+            "app": "watch",
+            "title": "Watch",
+            "methods": [
+              {
+                "method": "watch.ui.v1.WatchUiService.ListWatches",
+                "summary": "Lists the watches.",
+                "effect": "read",
+                "verb": "GET",
+                "path": "/call/watch/api/v1/watches"
+              },
+              {
+                "method": "watch.ui.v1.WatchUiService.GetWatch",
+                "summary": "Gets a watch.",
+                "effect": "read",
+                "verb": "GET",
+                "path": "/call/watch/api/v1/{name=watches/*}"
+              },
+              {
+                "method": "watch.ui.v1.WatchUiService.CreateWatch",
+                "summary": "Creates a watch.",
+                "effect": "change",
+                "verb": "POST",
+                "path": "/call/watch/api/v1/watches"
+              },
+              {
+                "method": "watch.ui.v1.WatchUiService.DeleteWatch",
+                "summary": "Deletes a watch.",
+                "effect": "delete",
+                "verb": "DELETE",
+                "path": "/call/watch/api/v1/{name=watches/*}"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "GET /api/v1/programs": {
+      "status": 200,
+      "body": {
+        "programs": [
+          {
+            "name": "programs/0f8b7c1a-5a53-4a0e-9d2f-0c3c2f6f9a01",
+            "title": "写代码的助手",
+            "grant": {
+              "read_apps": [
+                "links",
+                "watch"
+              ]
+            },
+            "create_time": "2026-12-20T18:00:00Z",
+            "key_create_time": "2026-12-20T18:00:00Z",
+            "last_call_time": "2026-12-22T17:46:00Z"
+          },
+          {
+            "name": "programs/0f8b7c1a-5a53-4a0e-9d2f-0c3c2f6f9a02",
+            "title": "每周整理短链接的小程序",
+            "grant": {
+              "change_apps": [
+                "links"
+              ],
+              "methods": [
+                "watch.ui.v1.WatchUiService.DeleteWatch"
+              ]
+            },
+            "stopped": true,
+            "create_time": "2026-12-01T18:00:00Z",
+            "key_create_time": "2026-12-05T18:00:00Z"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/calls": {
+      "status": 200,
+      "body": {
+        "calls": [
+          {
+            "name": "calls/41",
+            "create_time": "2026-12-22T17:46:00Z",
+            "program": "programs/0f8b7c1a-5a53-4a0e-9d2f-0c3c2f6f9a01",
+            "method": "watch.ui.v1.WatchUiService.ListWatches",
+            "http_status": 200,
+            "duration_ms": 84
+          },
+          {
+            "name": "calls/40",
+            "create_time": "2026-12-22T17:45:10Z",
+            "program": "programs/0f8b7c1a-5a53-4a0e-9d2f-0c3c2f6f9a01",
+            "method": "links.ui.v1.LinksUiService.CreateLink",
+            "http_status": 403,
+            "refusal": "NOT_GRANTED"
+          },
+          {
+            "name": "calls/39",
+            "create_time": "2026-12-22T09:02:00Z",
+            "program": "programs/0f8b7c1a-5a53-4a0e-9d2f-0c3c2f6f9a01",
+            "method": "watch.ui.v1.WatchUiService.GetWatch",
+            "http_status": 404,
+            "duration_ms": 31
+          },
+          {
+            "name": "calls/38",
+            "create_time": "2026-12-12T18:00:00Z",
+            "program": "programs/0f8b7c1a-5a53-4a0e-9d2f-0c3c2f6f9a02",
+            "method": "links.ui.v1.LinksUiService.CreateLink",
+            "http_status": 200,
+            "duration_ms": 120,
+            "replayed": true
+          },
+          {
+            "name": "calls/37",
+            "create_time": "2026-12-12T17:59:00Z",
+            "program": "programs/0f8b7c1a-5a53-4a0e-9d2f-0c3c2f6f9a02",
+            "method": "watch.ui.v1.WatchUiService.DeleteWatch",
+            "http_status": 0
+          }
+        ],
+        "next_page_token": "36"
+      }
+    }
+  }
+}

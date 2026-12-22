@@ -190,7 +190,7 @@ def check(manifest: dict, configs: list[dict], bundles: list[str], needs: list[d
         f"绑定 {row['binding']} 调用别的服务，却没有 [[dependencies]]：写明接口、时限和次数，测试才能模拟它"
         for config in app.configs
         for row in config.get("services", [])
-        if row["binding"] not in called and not row["binding"].startswith(PLUGIN_BINDINGS)
+        if row["binding"] not in called and not row["binding"].startswith(tuple(PLUGIN_BINDINGS.values()))
     ]
     for need in needs:
         problems += plugin_problems(need, app)
