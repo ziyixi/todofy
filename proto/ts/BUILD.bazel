@@ -286,6 +286,8 @@ ts_proto_library(
     outs = [
         "fleet/ui/v1/fleet_ui_service_pb.ts",
         "fleet/ui/v1/fleet_ui_service_wire.ts",
+        "fleet/ui/v1/history_pb.ts",
+        "fleet/ui/v1/history_wire.ts",
         "fleet/ui/v1/node_pb.ts",
         "fleet/ui/v1/node_wire.ts",
     ],
@@ -293,6 +295,7 @@ ts_proto_library(
     protos = ["//proto/fleet/ui/v1:proto"],
     sources = [
         "fleet/ui/v1/fleet_ui_service.proto",
+        "fleet/ui/v1/history.proto",
         "fleet/ui/v1/node.proto",
     ],
     deps = [

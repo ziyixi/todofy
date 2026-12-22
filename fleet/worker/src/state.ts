@@ -2,6 +2,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   FleetStatusSchema,
+  ListJobRunsResponseSchema,
   ListNodesResponseSchema,
   SummarizeNodeMetricsResponseSchema,
 } from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_pb';
@@ -10,8 +11,9 @@ import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { Env } from './env.ts';
 import { statusSnapshot } from './health.ts';
-import { JobRunStore } from './job-runs.ts';
+import { JobRunStore, RUNS_READ_MAX, runView } from './job-runs.ts';
 import { MetricStore, type RangeName } from './metrics.ts';
+import { ReleaseStore } from './releases.ts';
 import { freshness, parseReport, reportCodes, ReceiptError, type Report } from './report.ts';
 export const OBJECT_NAME = 'fleet-v1';
 
@@ -20,6 +22,7 @@ type Stored = { sequence: number; hash: string; received_at: number; report: str
 export class FleetState extends DurableObject<Env> {
   private readonly metrics: MetricStore;
   private readonly jobRuns: JobRunStore;
+  private readonly releases: ReleaseStore;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -32,6 +35,7 @@ export class FleetState extends DurableObject<Env> {
     )`);
     this.metrics = new MetricStore(ctx.storage.sql);
     this.jobRuns = new JobRunStore(ctx.storage.sql);
+    this.releases = new ReleaseStore(ctx.storage.sql);
   }
 
   private latest(): Stored | null {
@@ -81,9 +85,10 @@ export class FleetState extends DurableObject<Env> {
       try {
         this.ctx.storage.transactionSync(() => {
           this.jobRuns.ingest(report.workload_inventory?.jobs ?? [], Date.parse(report.observation_time));
+          this.releases.ingest(report.runtime, now);
         });
       } catch {
-        console.error(JSON.stringify({ event: 'fleet_job_runs', status: 'skipped' }));
+        console.error(JSON.stringify({ event: 'fleet_history', status: 'skipped' }));
       }
       return { accepted: true, sequence: report.sequence };
     });
@@ -129,6 +134,7 @@ export class FleetState extends DurableObject<Env> {
         code: item.code,
       })),
       build_sha: this.env.BUILD_SHA ?? '',
+      releases: this.releases.recent(),
     };
     const snapshot = fromWire(FleetStatusSchema, value, { strict: true }).message;
     return JSON.stringify(toWire(FleetStatusSchema, snapshot));
@@ -161,6 +167,24 @@ export class FleetState extends DurableObject<Env> {
     };
     const message = fromWire(SummarizeNodeMetricsResponseSchema, value, { strict: true }).message;
     return JSON.stringify(toWire(SummarizeNodeMetricsResponseSchema, message));
+  }
+
+  /**
+   * Wire JSON of a job's runs, or of every job the latest report names (`-`). A job no report ever ran is an empty
+   * list: the owner API cannot tell it from one whose runs are all older than `since`.
+   */
+  runs(job: string, limit: number, since: number): string {
+    const latest = this.latest();
+    const report = latest ? (JSON.parse(latest.report) as Report) : null;
+    const jobs = job === '-' ? (report?.workload_inventory?.jobs ?? []).map((row) => row.workload_key) : [job];
+    const read = Math.min(limit || RUNS_READ_MAX, RUNS_READ_MAX);
+    const value = {
+      job_runs: jobs.flatMap((key) => this.jobRuns.runs(key, read, since)).map(runView),
+      next_page_token: '',
+    };
+    return JSON.stringify(
+      toWire(ListJobRunsResponseSchema, fromWire(ListJobRunsResponseSchema, value, { strict: true }).message),
+    );
   }
 
   status(app: string, now: number): ops.OpsStatus {

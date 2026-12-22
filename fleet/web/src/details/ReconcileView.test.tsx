@@ -2,7 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ReconcilePlan } from '@ziyixi/proto/platform/runtime/v1/runtime_wire';
 import { ReconcileView } from './ReconcileView.tsx';
-import { ACTIONS_RECONCILE_URL, REBUILD_DOC_URL } from './deployment.ts';
+import { ACTIONS_RECONCILE_URL, REBUILD_DOC_URL } from '../deployment.ts';
 
 const PLAN: ReconcilePlan = {
   name: 'reconcilePlan',
