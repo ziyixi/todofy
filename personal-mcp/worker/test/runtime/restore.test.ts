@@ -6,36 +6,31 @@
  * it, replays the Watch feed from its restored cursor and backs itself up. Synthetic sources and receivers only.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { build } from 'esbuild';
-import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import type { Miniflare } from 'miniflare';
 import { Webhook } from 'standardwebhooks';
 import { afterEach, expect, it } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { toWire } from '@ziyixi/proto/wire-json';
-import type { ReadHomeResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 import { TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
-import { WORK_SEQ_GAP } from '../../src/restore.ts';
 import {
   ListChangesResponseSchema,
   TaskChangeSchema,
   type TaskChange,
 } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
+import { loadBucket, saveBucket, wranglerThroughFiles } from '../../../../tools/worker-test/wrangler-files.mts';
+import { WORK_SEQ_GAP } from '../../src/restore.ts';
+import { call, cleanUp, mcp, opsStatus, startWorker, stop, temporary, tool } from './harness.ts';
 
 const TOOL = join(import.meta.dirname, '../../../tools/backup-restore.ts');
 const WRANGLER = process.env.BAZEL_WRANGLER
   ? resolve(process.env.TEST_SRCDIR ?? '', process.env.TEST_WORKSPACE ?? '', process.env.BAZEL_WRANGLER)
-  : undefined;
+  : join(import.meta.dirname, '../../node_modules/.bin/wrangler');
+const BUCKET = 'personal-mcp-backups';
 const secret = `whsec_${btoa('s'.repeat(32))}`;
 const callback = { mode: 'webhook', url: 'https://receiver.example.org/callback', secret };
-const runtimes: Miniflare[] = [];
-const directories: string[] = [];
-afterEach(async () => {
-  await Promise.all(runtimes.splice(0).map((runtime) => runtime.dispose()));
-  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
-});
+afterEach(cleanUp);
 
 /** Tasks and Watch as their private bindings answer, with heads the test moves; Home quiet. */
 function sources() {
@@ -110,152 +105,21 @@ function sources() {
 }
 type Sources = ReturnType<typeof sources>;
 
-async function start(root: string, received: unknown[], fixture: Sources, backups: boolean) {
-  // Under Bazel the bundle takes this test's own proto package; resolved from the sources' real paths it could be an older one.
-  const bundle = await build({
-    ...(process.env.TEST_SRCDIR
-      ? {
-          nodePaths: [`${process.cwd()}/node_modules`],
-          alias: { '@ziyixi/proto': `${process.cwd()}/node_modules/@ziyixi/proto` },
-        }
-      : {}),
-    entryPoints: ['src/index.ts'],
-    bundle: true,
-    format: 'esm',
-    platform: 'browser',
-    conditions: ['workerd', 'worker', 'browser'],
-    target: 'es2024',
-    external: ['cloudflare:workers', 'node:*'],
-    write: false,
-    logLevel: 'silent',
-  });
-  const output = bundle.outputFiles[0];
-  if (!output) throw new Error('No bundled Worker');
-  const home: ReadHomeResponse = {
-    generated_at: '2026-10-27T12:00:00Z',
-    build: 'synthetic',
-    rev: 1,
-    refresh: {
-      last_tick_at: '2026-10-27T12:00:00Z',
-      next_tick_at: '2026-10-27T12:00:00Z',
-      last_refresh_at: null,
-      next_refresh_at: '2026-10-27T12:00:00Z',
-      refreshed: false,
+function start(root: string, received: unknown[], fixture: Sources, backups: boolean) {
+  return startWorker({
+    // wrangler's own layout, so `--local --persist-to <root>` reads and writes the same bucket.
+    persist: join(root, 'v3'),
+    backups,
+    services: { TASKS: fixture.tasks, WATCH: fixture.watch },
+    bindings: { DEV_AUTH_BYPASS: 'true' },
+    outbound: async (request) => {
+      const body = await request.text();
+      const verified = new Webhook(secret).verify(body, Object.fromEntries(request.headers)) as Record<string, unknown>;
+      if (verified.type === 'verification') return Response.json({ challenge: verified.challenge });
+      received.push(verified);
+      return new Response(null, { status: 204 });
     },
-    entries: [],
-    attention: [],
-    head_seq: 0,
-    control_unavailable_count: 0,
-  };
-  const mf = new Miniflare(
-    convertV4MiniflareOptions({
-      // wrangler's own layout, so `--local --persist-to <root>` reads and writes the same bucket.
-      resourcePersistencePath: join(root, 'v3'),
-      workers: [
-        {
-          name: 'personal-mcp',
-          script: output.text,
-          modules: true,
-          compatibilityDate: '2026-09-08',
-          compatibilityFlags: ['nodejs_compat'],
-          durableObjects: { SUBSCRIPTIONS: { className: 'SubscriptionStore', useSQLite: true } },
-          ...(backups ? { r2Buckets: { BACKUPS: 'personal-mcp-backups' } } : {}),
-          serviceBindings: {
-            TASKS: fixture.tasks,
-            WATCH: fixture.watch,
-            TODOFY_MAIL: () => new Response(null, { status: 503 }),
-            RECALL: () => new Response(null, { status: 503 }),
-            HOME: { name: 'home-fixture', entrypoint: 'HomeApi' },
-          },
-          bindings: {
-            PUBLIC_HOST: 'mcp.example.org',
-            ACCESS_ISSUER: 'https://test.cloudflareaccess.com',
-            ACCESS_AUDIENCE: 'test',
-            ACCESS_OWNER: 'owner@example.org',
-            DEV_AUTH_BYPASS: 'true',
-            BUILD_SHA: 'a'.repeat(40),
-            CALLBACK_HOSTS: 'receiver.example.org',
-          },
-          outboundService: async (request: Request) => {
-            const body = await request.text();
-            const verified = new Webhook(secret).verify(body, Object.fromEntries(request.headers)) as Record<
-              string,
-              unknown
-            >;
-            if (verified.type === 'verification') return Response.json({ challenge: verified.challenge });
-            received.push(verified);
-            return new Response(null, { status: 204 });
-          },
-        },
-        {
-          name: 'ops-probe',
-          modules: true,
-          compatibilityDate: '2026-09-08',
-          script: 'export default { async fetch(request, env) { return Response.json(await env.OPS.status()); } }',
-          serviceBindings: { OPS: { name: 'personal-mcp', entrypoint: 'Ops' } },
-        },
-        {
-          name: 'home-fixture',
-          modules: true,
-          compatibilityDate: '2026-09-08',
-          script: `import { WorkerEntrypoint } from 'cloudflare:workers';
-        export class HomeApi extends WorkerEntrypoint { readHome() { return ${JSON.stringify(home)}; } }
-        export default { fetch() { return new Response(null, { status: 404 }); } };`,
-        },
-      ],
-    }),
-  );
-  runtimes.push(mf);
-  await mf.ready;
-  return mf;
-}
-
-async function stop(mf: Miniflare) {
-  runtimes.splice(runtimes.indexOf(mf), 1);
-  await mf.dispose();
-}
-
-async function rpc(
-  mf: Miniflare,
-  method: string,
-  params: Record<string, unknown> = {},
-): Promise<{ status: number; result: unknown }> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Accept: 'application/json, text/event-stream',
-    'MCP-Protocol-Version': '2026-07-28',
-    'Mcp-Method': method,
-  };
-  if (typeof params.name === 'string') headers['Mcp-Name'] = params.name;
-  const response = await mf.dispatchFetch('http://127.0.0.1/mcp', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method,
-      params: {
-        ...params,
-        _meta: {
-          'io.modelcontextprotocol/protocolVersion': '2026-07-28',
-          'io.modelcontextprotocol/clientCapabilities': {},
-          'io.modelcontextprotocol/clientInfo': { name: 'synthetic-test', version: '1.0.0' },
-        },
-      },
-    }),
   });
-  if (response.status !== 200) return { status: response.status, result: await response.json() };
-  const reply = (await response.json()) as { result: unknown; error?: unknown };
-  expect(reply.error, method).toBeUndefined();
-  return { status: 200, result: reply.result };
-}
-
-async function tool<T>(mf: Miniflare, name: string, args: Record<string, unknown>): Promise<T> {
-  const { status, result: reply } = await rpc(mf, 'tools/call', { name, arguments: args });
-  const result = reply as { isError?: boolean; structuredContent: T };
-  expect(status, name).toBe(200);
-  expect(result.isError, name).not.toBe(true);
-  return result.structuredContent;
 }
 
 type Restore = {
@@ -278,36 +142,26 @@ function owner(
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
-async function ops(mf: Miniflare) {
-  const probe = await mf.getWorker('ops-probe');
-  return (await (await probe.fetch('https://ops.internal/')).json()) as {
+const ops = (mf: Miniflare) =>
+  opsStatus<{
     health: string;
     modes: { maintenance: boolean };
     counters: Record<string, number>;
     signals: { code: string }[];
     last_backup_at: string | null;
-  };
-}
+  }>(mf);
 
-function run(...args: string[]) {
-  return spawnSync(
+/** The owner's tool; `files` holds the buckets' parts beside the real wrangler (tools/worker-test/wrangler-files.mts). */
+const run = (files: string, ...args: string[]) =>
+  spawnSync(
     process.execPath,
-    [
-      TOOL,
-      ...args,
-      ...(WRANGLER && process.env.BAZEL_WRANGLER && ['download', 'upload', 'verify'].includes(args[0] ?? '')
-        ? ['--wrangler', WRANGLER]
-        : []),
-    ],
+    [TOOL, ...args, ...(args[0] === 'verify' ? [] : ['--wrangler', wranglerThroughFiles(files, WRANGLER)])],
     { encoding: 'utf8' },
   );
-}
 
 it('backs a filled store up, restores it through the owner call into a new environment and resumes its work', async () => {
-  const rootA = await mkdtemp(join(tmpdir(), 'personal-mcp-backup-a-'));
-  const rootB = await mkdtemp(join(tmpdir(), 'personal-mcp-backup-b-'));
-  const work = await mkdtemp(join(tmpdir(), 'personal-mcp-restore-'));
-  directories.push(rootA, rootB, work);
+  const [rootA, rootB, work] = [await temporary(), await temporary(), await temporary()];
+  const [filesA, filesB] = [join(work, 'a'), join(work, 'b')];
   const received: unknown[] = [];
   const fixture = sources();
   const watched = 'watches/synthetic-restore';
@@ -320,7 +174,7 @@ it('backs a filled store up, restores it through the owner call into a new envir
     ['task.changed', {}],
     ['work.attention', {}],
   ] as const)
-    await rpc(first, 'events/subscribe', { name, arguments: args, delivery: callback, ttlMs: null, cursor: null });
+    await call(first, 'events/subscribe', { name, arguments: args, delivery: callback, ttlMs: null, cursor: null });
   await tool(first, 'work_create', {
     request_id: workId,
     title: 'Synthetic restored work',
@@ -375,24 +229,27 @@ it('backs a filled store up, restores it through the owner call into a new envir
   const view = (await (await owner(second)).json()) as Restore;
   expect(view).toMatchObject({ backup: { status: 'ok' }, restore: null });
   const prefix = view.backup?.last_key ?? '';
+  await saveBucket(await second.getR2Bucket('BACKUPS'), filesA, BUCKET);
   await stop(second);
 
   // docs/backup.md: download and verify the newest backup, then upload it into the new environment's bucket.
   const copy = join(work, 'restore');
-  const downloaded = run('download', '--out', copy, '--local', '--persist-to', rootA);
+  const downloaded = run(filesA, 'download', '--out', copy, '--local', '--persist-to', rootA);
   expect(downloaded.status, downloaded.stderr).toBe(0);
   expect(downloaded.stdout).toContain(`backup ${prefix}\n`);
   expect(downloaded.stdout).toMatch(
     /\nPASS work_entries rows=3 parts=1\n[^]*\nPASS kv rows=3 parts=1\ndownload PASS\n$/,
   );
-  const verified = run('verify', '--in', copy);
+  const verified = run(filesA, 'verify', '--in', copy);
   expect(verified.status, verified.stderr).toBe(0);
   expect(verified.stdout).toContain('PASS work rows=1\n');
   // The push path's tables are not in a backup (docs/backup.md).
   expect(verified.stdout).not.toMatch(/subscriptions|deliveries/);
-  const uploaded = run('upload', '--in', copy, '--local', '--persist-to', rootB);
+  const uploaded = run(filesB, 'upload', '--in', copy, '--local', '--persist-to', rootB);
   expect(uploaded.status, uploaded.stderr).toBe(0);
-  expect(run('upload', '--in', copy, '--local', '--persist-to', rootB).stderr).toMatch(/already holds .* complete/);
+  expect(run(filesB, 'upload', '--in', copy, '--local', '--persist-to', rootB).stderr).toMatch(
+    /already holds .* complete/,
+  );
 
   // What changed after the backup: a task change (not replayed) and a Watch change (replayed from the cursor).
   fixture.advanceTasks();
@@ -402,6 +259,7 @@ it('backs a filled store up, restores it through the owner call into a new envir
   const target = await start(rootB, received, fixture, true);
   // Hold one part back, so the restore stays unfinished long enough to look at.
   const bucket = await target.getR2Bucket('BACKUPS');
+  expect(await loadBucket(bucket, filesB, BUCKET)).toBeGreaterThan(1);
   const manifest = JSON.parse(await readFile(join(copy, 'manifest.json'), 'utf8')) as {
     tables: { name: string; parts: { key: string }[] }[];
   };
@@ -421,10 +279,11 @@ it('backs a filled store up, restores it through the owner call into a new envir
   await expect
     .poll(async () => ((await (await owner(target)).json()) as Restore).restore?.error_code, { timeout: 10_000 })
     .toBe('part_missing');
-  expect(await rpc(target, 'tools/call', { name: 'connection_status', arguments: {} })).toMatchObject({
-    status: 503,
-    result: { error: 'restore_unfinished' },
-  });
+  const waiting = await mcp(target, 'tools/call', { name: 'connection_status', arguments: {} });
+  expect([waiting.status, await waiting.json()]).toEqual([
+    503,
+    expect.objectContaining({ error: 'restore_unfinished' }),
+  ]);
   expect(await ops(target)).toMatchObject({ health: 'down', modes: { maintenance: true } });
   await bucket.put(held, await readFile(join(copy, 'parts', held)));
   expect((await owner(target, 'POST', { backup: prefix })).status).toBe(202);
@@ -449,7 +308,7 @@ it('backs a filled store up, restores it through the owner call into a new envir
     ['task.changed', {}],
     ['work.attention', {}],
   ] as const)
-    await rpc(target, 'events/subscribe', { name, arguments: args, delivery: callback, ttlMs: null, cursor: null });
+    await call(target, 'events/subscribe', { name, arguments: args, delivery: callback, ttlMs: null, cursor: null });
 
   // The same Work, plus the Watch change replayed once from the restored cursor; the task feed takes a new baseline.
   // Its entry is numbered past the gap (three entries before the backup), so its event ID is new to the receiver.
@@ -482,7 +341,7 @@ it('backs a filled store up, restores it through the owner call into a new envir
     updated_at: '',
     etag: '',
   });
-  const stale = await rpc(target, 'tools/call', {
+  const stale = await call(target, 'tools/call', {
     name: 'work_checkpoint',
     arguments: {
       work_id: workId,
@@ -491,7 +350,7 @@ it('backs a filled store up, restores it through the owner call into a new envir
       changes: { checkpoint: 'Synthetic stale checkpoint' },
     },
   });
-  expect(stale.result).toMatchObject({ isError: true });
+  expect(stale).toMatchObject({ isError: true });
   expect(fixture.reads.taskBaselines).toBe(baselines.taskBaselines + 1);
   expect(fixture.reads.taskCursors).toEqual(baselines.taskCursors);
   expect(fixture.reads.watchCursors).toEqual([...baselines.watchCursors, '40']);
@@ -516,4 +375,4 @@ it('backs a filled store up, restores it through the owner call into a new envir
     })
     .not.toBe(prefix);
   expect(await ops(target)).toMatchObject({ health: 'ok', modes: { maintenance: false } });
-}, 120_000);
+});
