@@ -245,6 +245,7 @@ class PrivateDiagnosticsTests(unittest.TestCase):
             "owner",
             "service_tokens",
             "repo_key",
+            "image",
             "restore",
             "archive_layout",
             "replica",
