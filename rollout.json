@@ -12,13 +12,13 @@
       }
     },
     "kv-store": {
-      "issued_at": "2026-12-21T04:49:31Z",
-      "mac": "f2355fd043f49d22c7bdfbae73339f47e2d529554754568b199740e43a4c4efd",
-      "release_id": "47ee523c-0066-4759-81c1-f9fc55495447",
-      "run": "50730679214",
-      "source_sha": "df8dcbf65bc598187a20df4eb72b44b0cb56c3b9",
+      "issued_at": "2026-12-22T04:37:51Z",
+      "mac": "94f32c456b126307e23e9b2ca3dc8ef904453d1331f0fff3a760375de86b0794",
+      "release_id": "79bd886e-34f9-4753-b3bf-c40517018155",
+      "run": "50972921952",
+      "source_sha": "0109990b1dcca1a91830d0d3e4c90e57d5e3d71f",
       "targets": {
-        "kv-store": "sha256:8d5512cfd860b4a2f2efd2e4a68ac9b89d3ec3ef4ecd6f452cb807a29458549a"
+        "kv-store": "sha256:c1074e76c0dabf8508555fdeb49b5f8003f75400f33b3f8f8f67a2657cef0940"
       }
     },
     "runtime": {
