@@ -71,6 +71,8 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       has_checks: ${{ steps.plan.outputs.has_work }}
+      checks_slots: ${{ steps.slots.outputs.checks_slots }}
+      artifacts_slots: ${{ steps.slots.outputs.artifacts_slots }}
       has_artifacts: ${{ steps.releases.outputs.has_artifacts }}
       artifact_matrix: ${{ steps.releases.outputs.artifact_matrix }}
       # Worker archives' producing run. Images and the Recall extension embed the commit, so their run IDs are separate
@@ -298,6 +300,11 @@ jobs:
           name: bazel-plan-${{ steps.tree.outputs.tree }}
           path: bazel-plan.json
           retention-days: 7
+      - name: Decide whether this branch's jobs share runners
+        id: slots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/bazel/ci/branch_slots.py checks artifacts --github-output "$GITHUB_OUTPUT"
       # Main also saves the compiled Go repository tools (about 10 MB) under their own key, before the step below drops
       # every copy: the repository entry that release jobs restore stays archives only, each checked against its hash.
       - name: Keep the compiled Go repository tools
@@ -328,6 +335,12 @@ jobs:
     if: needs.changes.outputs.has_checks == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # While many branches run, their checks share a fixed number of runners in order, so main's jobs find free ones
+    # (branch_slots.py). Otherwise, and on main, each job has a group of its own.
+    concurrency:
+      group: ${{ fromJSON(needs.changes.outputs.checks_slots || '[]')[strategy.job-index] || format('ci-{0}-checks-{1}', github.run_id, strategy.job-index) }} # zizmor: ignore[obfuscation] each matrix job takes its own slot
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       # The account runs at most 20 jobs at once, shared by every run. A branch run holds at most 8 of them for its
@@ -393,6 +406,10 @@ jobs:
     if: needs.changes.outputs.has_artifacts == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    concurrency:
+      group: ${{ fromJSON(needs.changes.outputs.artifacts_slots || '[]')[strategy.job-index] || format('ci-{0}-artifacts-{1}', github.run_id, strategy.job-index) }} # zizmor: ignore[obfuscation] each matrix job takes its own slot
+      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.artifact_matrix) }}
@@ -567,6 +584,8 @@ jobs:
       private_verified: ${{ steps.baseline.outputs.private_verified }}
       private_ancestor: ${{ steps.baseline.outputs.private_ancestor }}
       private_merged: ${{ steps.baseline.outputs.private_merged }}
+      private_slots: ${{ steps.slots.outputs.private_slots }}
+      private_order_slots: ${{ steps.slots.outputs.private_order_slots }}
       order: ${{ steps.order.outputs.order }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -593,6 +612,11 @@ jobs:
         env:
           BASE_SHA: ${{ steps.baseline.outputs.base }}
         run: python3 tools/bazel/ci/private_order.py required --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT"
+      - name: Decide whether this branch's private checks share runners
+        id: slots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/bazel/ci/branch_slots.py private private_order --github-output "$GITHUB_OUTPUT"
 
   private:
     name: Private Bazel
@@ -607,6 +631,7 @@ jobs:
       ancestor: ${{ needs.private-prep.outputs.private_ancestor }}
       # The same on main, for the heads of the pull requests merged since the base.
       merged: ${{ needs.private-prep.outputs.private_merged }}
+      slots: ${{ needs.private-prep.outputs.private_slots }}
       # The pin moves only forward from the base's gitlink; a run without a base (a dispatch) is not checked.
       forward: when-base
     secrets:
@@ -626,6 +651,7 @@ jobs:
       revision: ${{ needs.private-prep.outputs.private_sha }}
       base: ${{ needs.private-prep.outputs.base }}
       order: true
+      slots: ${{ needs.private-prep.outputs.private_order_slots }}
     secrets:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
     permissions:

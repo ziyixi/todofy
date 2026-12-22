@@ -56,6 +56,11 @@ on:
         type: string
         required: false
         default: ''
+      # The runner slots a branch run's jobs share while many branches run (branch_slots.py), or empty.
+      slots:
+        type: string
+        required: false
+        default: ''
     outputs:
       release_required:
         description: Whether the pinned private release inputs changed (empty for a verified run without `release`)
@@ -72,6 +77,10 @@ jobs:
     name: Plan and check private targets
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    concurrency:
+      group: ${{ fromJSON(inputs.slots || '[]')[0] || format('private-check-{0}-{1}-plan', github.run_id, inputs.order) }}
+      cancel-in-progress: false
+      queue: max
     # packages: the storage v4 rollback drill pulls a pinned private image.
     permissions:
       contents: read
@@ -556,6 +565,10 @@ jobs:
     if: ${{ !inputs.verified && needs.plan.outputs.run_mode == 'sharded' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    concurrency:
+      group: ${{ fromJSON(inputs.slots || '[]')[strategy.job-index] || format('private-check-{0}-{1}-shard-{2}', github.run_id, inputs.order, strategy.job-index) }} # zizmor: ignore[obfuscation] each matrix job takes its own slot
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       packages: read # the storage rollback drill pulls a pinned private image

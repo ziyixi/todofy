@@ -698,6 +698,19 @@ its other groups wait inside the run rather than in the account's queue, so a `m
 jobs. The matrix lists the longest groups first, so the ones that wait are short. A `main` run whose next push lands meanwhile is never cancelled; only the one pending run is replaced by the
 newer push, whose plan starts from the same cumulative base.
 
+#### Runners for main
+
+GitHub starts queued jobs in the order they were queued and has no priorities. On 2026-12-21, with 15 branches pushed
+within the hour, about 100 jobs waited, and every stage of a `main` run waited behind them: one took 67 minutes, and the
+releases behind it waited too. So while at least 10 runs are unfinished, a branch run's heavy jobs (Bazel groups,
+artifacts, the private plan and shards, the clean VPS drill) share 16 runners (`tools/bazel/ci/branch_slots.py`): each
+takes one of 16 concurrency groups, `branch-runner-<n>`, which run one job at a time and keep the others in order
+(`queue: max`). A job that waits for its group is not in the account's queue, so the next `main` job finds a short
+queue and a free runner. With few runs unfinished, and always on `main`, every job has a group of its own and starts at
+once. The log line is `BRANCH_SLOTS crowded=<true|false> runs=<n>`; a failed count shares nothing. A replay of that
+afternoon's jobs gives `main`'s release chain 18 minutes at the median instead of 46 (16 with no queue at all) while
+branch runs take about as long as before. A plan with more concurrent jobs only needs a larger `SLOTS`.
+
 A squash merge gives `main` a new SHA with the branch's code tree (`git rev-parse HEAD^{tree}`). On each `main` push
 the Changes job looks for a green branch push run of this workflow with that tree, whose run and `CI gate` succeeded,
 and decides how much of it main reuses:

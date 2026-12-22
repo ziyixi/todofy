@@ -1370,6 +1370,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 "revision": "${{ needs.private-prep.outputs.private_sha }}",
                 "base": "${{ needs.private-prep.outputs.base }}",
                 "order": "true",
+                "slots": "${{ needs.private-prep.outputs.private_order_slots }}",
             },
         )
         self.assertEqual(
@@ -1380,6 +1381,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 "verified": "${{ needs.private-prep.outputs.private_verified == 'true' }}",
                 "ancestor": "${{ needs.private-prep.outputs.private_ancestor }}",
                 "merged": "${{ needs.private-prep.outputs.private_merged }}",
+                "slots": "${{ needs.private-prep.outputs.private_slots }}",
                 "forward": "when-base",
             },
         )

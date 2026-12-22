@@ -51,6 +51,42 @@ class BazelCI(unittest.TestCase):
         self.assertNotIn("ci_changes.py", scripts)
         self.assertFalse(any(name.endswith("-checks") for name in self.jobs))
 
+    def test_a_crowded_accounts_branch_jobs_share_runner_slots(self):
+        """Each heavy job of a branch run takes the slot its deciding step names, or a group of its own: one main job
+        never waits for another, and a missing slot list never fails a run. The group keeps every waiting job in
+        order, so none is cancelled by a newer one."""
+        private = workflow_data(ROOT / ".github/workflows/private-check.yml")
+        drill = workflow_data(ROOT / ".github/workflows/vps-drill.yml")
+        own = "github.run_id, inputs.order"
+        for job, slots, fallback in (
+            (self.jobs["checks"], "needs.changes.outputs.checks_slots", "'ci-{0}-checks-{1}', github.run_id"),
+            (self.jobs["artifacts"], "needs.changes.outputs.artifacts_slots", "'ci-{0}-artifacts-{1}', github.run_id"),
+            (private["jobs"]["plan"], "inputs.slots", f"'private-check-{{0}}-{{1}}-plan', {own}"),
+            (private["jobs"]["shards"], "inputs.slots", f"'private-check-{{0}}-{{1}}-shard-{{2}}', {own}"),
+            (drill["jobs"]["drill"], "needs.inputs.outputs.slots", "'vps-drill-{0}', github.run_id"),
+        ):
+            with self.subTest(slots=slots, fallback=fallback):
+                matrix = "strategy" in job
+                index, suffix = ("strategy.job-index", ", strategy.job-index") if matrix else ("0", "")
+                group = f"${{{{ fromJSON({slots} || '[]')[{index}] || format({fallback}{suffix}) }}}}"
+                self.assertEqual(job["concurrency"], {"group": group, "cancel-in-progress": "false", "queue": "max"})
+        for steps, uses, outputs, prefix in (
+            (self.jobs["changes"], "checks artifacts", self.jobs["changes"]["outputs"], ""),
+            (self.jobs["private-prep"], "private private_order", self.jobs["private-prep"]["outputs"], ""),
+            (drill["jobs"]["inputs"], "drill", drill["jobs"]["inputs"]["outputs"], "drill_"),
+        ):
+            with self.subTest(uses=uses):
+                step = next(step for step in steps["steps"] if step.get("id") == "slots")
+                self.assertNotIn("if", step)
+                self.assertEqual(
+                    step["run"], f'python3 tools/bazel/ci/branch_slots.py {uses} --github-output "$GITHUB_OUTPUT"'
+                )
+                self.assertEqual(step["env"], {"GH_TOKEN": "${{ github.token }}"})
+                self.assertEqual(steps["permissions"]["actions"], "read")
+                for use in uses.split():
+                    name = "slots" if prefix else f"{use}_slots"
+                    self.assertEqual(outputs[name], f"${{{{ steps.slots.outputs.{use}_slots }}}}")
+
     def test_plan_artifact_is_named_by_the_checked_out_code_tree(self):
         changes = self.jobs["changes"]
         self.assertEqual(changes["name"], "Changes")
@@ -2484,6 +2520,7 @@ exec "$SYNTHETIC_GIT" "$@"
                 "revision": "${{ needs.private-prep.outputs.private_sha }}",
                 "base": "${{ needs.private-prep.outputs.base }}",
                 "order": "true",
+                "slots": "${{ needs.private-prep.outputs.private_order_slots }}",
             },
         )
         self.assertEqual((caller["secrets"], caller["permissions"]), (own["secrets"], own["permissions"]))

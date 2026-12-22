@@ -150,6 +150,11 @@ indexes the planner's selection against `bazel query 'tests(@private//:check)'` 
 with the private checkout's tree id), `decode` checks the list's digest and writes one shard's labels, and either
 prints only a fixed code when it fails.
 
+`branch_slots.py checks artifacts` (in Changes), `private private_order` (in Prepare private verification) and `drill`
+(in the clean VPS drill) decide whether a branch run's heavy jobs share runners, so main's jobs do not wait behind them:
+see [Runners for main](../../../docs/ci-cd.md#runners-for-main). It counts the newest 100 runs that are queued or in
+progress with one read and writes `<use>_slots`, a JSON list of concurrency groups by job index, or an empty value.
+
 `private_order.py` serves the Private order run, which checks a pin with the merge base's public files
 ([CI/CD](../../../docs/ci-cd.md#public-half-first)): `required` decides in CI's private preparation whether a branch
 needs it, and `tree` checks out, in each of the run's jobs, a local commit holding the base's tree with the branch's
