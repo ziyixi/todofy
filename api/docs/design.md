@@ -6,7 +6,7 @@ and adds what a program needs in place of a person at a screen: a key of its own
 
 ```mermaid
 flowchart LR
-  program[A program] -- "key" --> call["/call, /openapi, /directory"]
+  program[A program] -- "key" --> call["/call, /openapi, /directory, /mcp"]
   owner[The owner] -- "Cloudflare Access" --> page[Page and api.ui.v1]
   subgraph api[Worker api]
     call --> state[(ApiState)]
@@ -19,9 +19,9 @@ flowchart LR
 
 | | Programs | The owner |
 | --- | --- | --- |
-| Addresses | `/call/…`, `/openapi/…`, `/directory` | every other one |
+| Addresses | `/call/…`, `/openapi/…`, `/directory`, `/mcp` | every other one |
 | Known by | `Authorization: Bearer pcloud_<id>_<secret>` | Cloudflare Access, then the same checks as on every owner page |
-| Outside | Access lets these three paths through (`infra/access.tf`); the Worker checks the key before anything else | nothing |
+| Outside | Access lets these paths through (`infra/access.tf`); the Worker checks the key before anything else | nothing |
 
 Only the SHA-256 of a key is kept, and compared in constant time. A key that is missing, malformed, unknown, stopped or
 replaced gets the same 401. A malformed one is refused without asking the Durable Object.
@@ -72,6 +72,23 @@ Reads are streamed and never kept. A read that fails is simply asked again.
 catalog holds each method's comment and its messages as JSON Schema, so a document cannot say anything else than the
 protos do.
 
+## Tools for agents
+
+`/mcp` (`worker/src/mcp.ts`) serves the catalog to a coding agent over the Model Context Protocol. It has four tools, not
+one for each method: an agent reads every tool it is offered before it starts, and the apps together have hundreds of
+methods. So it looks for a method, reads that one's input as JSON Schema, and calls it by name.
+
+- A call is laid out by the method's own HTTP binding (`encodeWireRequest`, shared with the assistant's tools) and goes
+  through `perform`. Nothing about grants, limits, repeats or the record is decided a second time.
+- Reading and changing are two tools, so that an agent's user can allow the first once and be asked about the second.
+  `read` refuses what is no read whatever the key opens. `change` is offered only to a key that opens such a method.
+- There is no session: each request carries the key and is answered by itself, in the protocol's version of 2026-07-28 and
+  in the ones before it.
+- A refusal has the words it has over HTTP. An answer over 256 KiB is not handed over, because an agent reads all of it.
+
+An agent is known by a program's key, like any program. It gets no login of the owner's, and the assistant's connection
+([Personal MCP](../../personal-mcp/README.md)) keeps its own tools and its own login.
+
 ## Storage
 
 One SQLite-backed Durable Object, `ApiState` ("api-v1"):
@@ -102,4 +119,4 @@ refused there and reaches no app.
 ## Not here yet
 
 - Uploads and downloads that are no methods (books, scores, attachments). Their apps join with them.
-- The same calls as tools of a coding agent (MCP), over the same `perform` and the same keys.
+- A login in place of a key for agents that run where no key can be kept.

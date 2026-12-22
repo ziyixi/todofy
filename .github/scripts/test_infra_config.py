@@ -477,14 +477,14 @@ class MatchesTheApps(unittest.TestCase):
             code,
             re.DOTALL | re.MULTILINE,
         ).group(1)
-        routes = [f"api.${{local.platform_zone}}/{name}" for name in ("call", "openapi", "directory")]
+        routes = [f"api.${{local.platform_zone}}/{name}" for name in ("call", "openapi", "directory", "mcp")]
         self.assertEqual(re.findall(r'uri = "([^"]+)"', application), routes)
         self.assertNotIn("*", application)
         self.assertEqual(code.count("cloudflare_zero_trust_access_policy.api_programs.id"), 1)
         self.assertIn('domain = "api.ziyixi.science", more = []', hcl_map(code, "owner_apps")["api"])
         # The Worker's own routes for programs (api/worker/src/programs.ts), and none of the owner's API.
         worker = (REPO / "api" / "worker" / "src" / "programs.ts").read_text()
-        for name in ("/call/<app>/", "/openapi/<app>.json", "/directory "):
+        for name in ("/call/<app>/", "/openapi/<app>.json", "/directory ", "/mcp "):
             self.assertIn(f" *   {name}", worker)
         self.assertNotIn("/api", "".join(routes))
 

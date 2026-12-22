@@ -12,6 +12,8 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Design: [`docs/design.md`
 - **An address outside the login answers to a key alone.** Adding one changes `infra/access.tf`, its test and
   `deploy/check.sh` in the same commit. Every refusal of a key sounds the same, and only a valid key hears which addresses
   exist.
+- **Four tools for agents, whatever the apps can do** (`worker/src/mcp.ts`). A new method needs no tool, and no tool does
+  what the same key could not do over HTTP.
 - **Giving a real program a key, or a wider one, is the owner's decision**, not an agent's: ask before making one that the
   owner did not ask for.
 - **A change happens once.** The call is noted before the app hears of it; an answer nobody heard is never taken for a

@@ -400,6 +400,9 @@ importers:
 
   api/worker:
     dependencies:
+      '@modelcontextprotocol/server':
+        specifier: 'catalog:'
+        version: 2.6.0
       '@ziyixi/backup-copy':
         specifier: workspace:*
         version: link:../../packages/backup-copy
@@ -427,6 +430,9 @@ importers:
       '@ziyixi/worker-kit':
         specifier: workspace:*
         version: link:../../packages/worker-kit
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'

@@ -441,6 +441,7 @@ resource "cloudflare_zero_trust_access_application" "api_programs" {
     { type = "public", uri = "api.${local.platform_zone}/call" },
     { type = "public", uri = "api.${local.platform_zone}/openapi" },
     { type = "public", uri = "api.${local.platform_zone}/directory" },
+    { type = "public", uri = "api.${local.platform_zone}/mcp" },
   ]
   allow_authenticate_via_warp = false
   app_launcher_visible        = false

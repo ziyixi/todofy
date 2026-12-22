@@ -27,5 +27,9 @@ worker_sources(
         "//proto/ts:http-client",
         "//proto/ts:http-path",
     ],
-    deps = [":programs-catalog"],
+    deps = [
+        ":programs-catalog",
+        "//api/worker:node_modules/@modelcontextprotocol/server",
+        "//api/worker:node_modules/zod",
+    ],
 )

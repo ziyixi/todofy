@@ -7,6 +7,7 @@ rules of any app: [design](docs/design.md).
 | To | Read |
 | --- | --- |
 | Call an app from a program | below |
+| Give a coding agent the same calls as tools | [below](#from-a-coding-agent) |
 | Open an app to programs | [`tools/programs`](../tools/programs/README.md) |
 | Change this app | [AGENTS.md](AGENTS.md), [design](docs/design.md) |
 | Bring the programs back | [backup](docs/backup.md) |
@@ -35,6 +36,26 @@ rules of any app: [design](docs/design.md).
 | `ANSWER_UNKNOWN` | The change may have been made and must not be sent twice: read the state first |
 | How often | 120 reads and 30 changes a minute for each program; 429 says in `Retry-After` when to go on |
 | What is kept | Each call's method, time, duration and status for 30 days, on the owner's page. Never what was sent or answered, except the answer to a change for one day, to give it again |
+
+## From a coding agent
+
+`https://api.ziyixi.science/mcp` is an MCP server over the same methods, with the same keys, limits and record. Make a
+program for the agent, usually one that only reads, and keep its key in the environment:
+
+```sh
+claude mcp add --transport http personal-cloud https://api.ziyixi.science/mcp --header "Authorization: Bearer $KEY"
+codex mcp add personal-cloud --url https://api.ziyixi.science/mcp --bearer-token-env-var PERSONAL_CLOUD_KEY
+```
+
+| Tool | |
+| --- | --- |
+| `find_methods` | The apps the key opens; with an app or words, its methods |
+| `describe_method` | What one method does, takes and answers |
+| `read` | Calls a method that reads, and refuses every other |
+| `change` | Calls one that changes something. A key that only reads does not see this tool |
+
+The owner's assistant has a connection of its own with other tools ([Personal MCP](../personal-mcp/README.md)); this one is
+for agents that write and run code.
 
 ## Checks
 

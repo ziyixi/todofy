@@ -30,3 +30,7 @@ export const CALLS_MAX = 20_000;
 /** The Alarm's pace while something is due, and after a step that failed. */
 export const ALARM_STEP_MS = 1000;
 export const ALARM_RETRY_MS = MINUTE_MS;
+
+/** What one tool answers an agent, which reads all of it, and how many methods a search lists. */
+export const TOOL_ANSWER_BYTES = 256 * 1024;
+export const FOUND_MAX = 50;

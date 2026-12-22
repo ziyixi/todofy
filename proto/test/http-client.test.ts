@@ -14,6 +14,7 @@ import {
 } from '../ts/prototest/v1/prototest_pb.ts';
 import {
   createHttpClient,
+  encodeWireRequest,
   HttpEncodeError,
   HttpResponseError,
   RpcStatusError,
@@ -183,5 +184,35 @@ describe('the typed client', () => {
   test('a failing transport rejects with its own error', async () => {
     const client = createHttpClient(BookService, () => Promise.reject(new TypeError('network')));
     await expect(client.getBook({ name: 'shelves/s1/books/b1' })).rejects.toThrow('network');
+  });
+});
+
+describe('a request laid out by a catalog, without its type', () => {
+  const update = { verb: 'PATCH', path: '/v1/{shelf.name=shelves/*}', body: 'shelf', mask: 'update_mask' };
+
+  test('puts each field where the binding says, and names an update its fields', () => {
+    const shelf = { name: 'shelves/a b', etag: 'one', theme: 'T' };
+    expect(encodeWireRequest(update, { shelf, request_id: 'r' })).toEqual({
+      url: '/v1/shelves/a%20b?request_id=r&update_mask=etag%2Ctheme',
+      body: { etag: 'one', theme: 'T' },
+    });
+    expect(shelf.name).toBe('shelves/a b');
+    expect(encodeWireRequest(update, { shelf, update_mask: 'theme,capacity' }).url).toMatch(/mask=theme%2Ccapacity$/);
+    const list = { verb: 'GET', path: '/v1/{parent=shelves/*}/books', body: '', mask: '' };
+    const asked = { parent: 'shelves/s1', page_size: 5, genres: ['A', 'B'], range: { from: 1 } };
+    expect(encodeWireRequest(list, asked)).toEqual({
+      url: '/v1/shelves/s1/books?page_size=5&genres=A&genres=B&range.from=1',
+      body: undefined,
+    });
+    const move = { verb: 'POST', path: '/v1/{name=shelves/*}:move', body: '*', mask: '' };
+    expect(encodeWireRequest(move, { name: 'shelves/s1', to: 'x' })).toEqual({
+      url: '/v1/shelves/s1:move',
+      body: { to: 'x' },
+    });
+  });
+
+  test('refuses a name that would reach another address', () => {
+    for (const shelf of [{}, { name: 'shelves/..' }, { name: 'shelves/a/books/b' }, { name: 'books/a' }])
+      expect(() => encodeWireRequest(update, { shelf }), JSON.stringify(shelf)).toThrow(HttpEncodeError);
   });
 });

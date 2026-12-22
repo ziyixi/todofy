@@ -12,6 +12,7 @@ export function KeyDialog({ program, onClose }: { program: Program; onClose: () 
       toast({ message: '浏览器不让复制，请选中后自己复制', tone: 'danger' });
     }
   };
+  const { origin } = window.location;
   return (
     <Dialog
       open
@@ -30,7 +31,9 @@ export function KeyDialog({ program, onClose }: { program: Program; onClose: () 
         <p>只显示这一次，现在就存好。它不会过期；丢了就换一把。</p>
         <code className="key">{program.key}</code>
         <p className="quiet">程序先问自己能做什么，再照着调用：</p>
-        <pre className="sample">{`curl ${window.location.origin}/directory \\\n  -H "Authorization: Bearer $KEY"`}</pre>
+        <pre className="sample">{`curl ${origin}/directory \\\n  -H "Authorization: Bearer $KEY"`}</pre>
+        <p className="quiet">编程 agent 用 MCP 连接，权限一样：</p>
+        <pre className="sample">{`${origin}/mcp`}</pre>
       </div>
     </Dialog>
   );

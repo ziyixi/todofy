@@ -5,6 +5,7 @@
  *   /call/<app>/<the page's own address>   a method of an app, as the app's page calls it
  *   /openapi/<app>.json                    what the key opens of an app, as an OpenAPI document
  *   /directory                             what the key opens of every app
+ *   /mcp                                   the same calls as tools of a coding agent (mcp.ts)
  */
 import { toWire } from '@ziyixi/proto/wire-json';
 import { DirectorySchema } from '@ziyixi/proto/api/ui/v1/program_pb';
@@ -18,6 +19,7 @@ import { apiState, type Env } from './env.ts';
 import { refusalOf, type StoredGrant } from './grants.ts';
 import { callerOf, type Caller } from './keys.ts';
 import { CALL_BODY_BYTES } from './limits.ts';
+import { serveMcp } from './mcp.ts';
 import { openApi } from './openapi.ts';
 import { apiError } from './reasons.ts';
 
@@ -67,9 +69,18 @@ async function describe(context: Context, id: string): Promise<Response> {
   return Response.json(openApi(app, methods, context.url.origin));
 }
 
+async function tools(context: Context): Promise<Response> {
+  const caller = await callerIn(context);
+  const grant = await grantOf(context);
+  // An agent asks and is answered; there is no session to listen to or to end.
+  if (context.request.method !== 'POST') throw notAllowed('POST');
+  return serveMcp(context.env, { caller, grant }, context.request);
+}
+
 /** The answer to one of these addresses; undefined for any other. */
 function answered(context: Context): Promise<Response> | undefined {
   const { pathname } = context.url;
+  if (pathname === '/mcp') return tools(context);
   const [, app, path] = CALL.exec(pathname) ?? [];
   if (app !== undefined && path !== undefined) return call(context, app, path);
   const id = OPENAPI.exec(pathname)?.[1];

@@ -30,6 +30,7 @@ export function schemasOf({ app, schemas }: App): Schemas {
 }
 
 const EFFECTS = wireEnum(EffectSchema, Effect);
+export const effectName = (effect: Effect): string | null => EFFECTS.name(effect);
 
 /** A template's path, each `*` as a parameter named after the literal before it: `watches/*` is `watches/{watches_id}`. */
 export function pathOf({ segments, verb }: PathTemplate): { readonly path: string; readonly parameters: string[] } {
@@ -105,7 +106,7 @@ function operationOf(schemas: Schemas, method: Method): Json {
     summary: summaryOf(method.description),
     description: method.description,
     'x-method': method.method,
-    'x-effect': EFFECTS.name(method.effect),
+    'x-effect': effectName(method.effect),
     parameters,
     ...(body === undefined ? {} : { requestBody: { required: true, content: json(body) } }),
     responses: {
@@ -128,6 +129,14 @@ function used(schemas: Schemas, from: unknown): Schemas {
   };
   visit(from);
   return found;
+}
+
+/** One message as a JSON Schema that stands alone, without the fields the caller does not fill in. */
+export function messageSchema(app: App, message: string, leftOut: readonly string[] = []): Json {
+  const schemas = schemasOf(app);
+  const schema = without(schemas[message] ?? {}, new Set(leftOut));
+  const alone = JSON.stringify({ ...schema, $defs: used(schemas, schema) });
+  return JSON.parse(alone.replaceAll('#/components/schemas/', '#/$defs/')) as Json;
 }
 
 /** The document of an app's `methods`, called at `origin`. */

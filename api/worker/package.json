@@ -15,6 +15,7 @@
     "check": "bazel test //api:check"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "catalog:",
     "@ziyixi/backup-copy": "workspace:*",
     "@ziyixi/backup-kit": "workspace:*",
     "@ziyixi/edge-auth": "workspace:*",
@@ -23,7 +24,8 @@
     "@ziyixi/tracing": "workspace:*",
     "@ziyixi/ui-shell": "workspace:*",
     "@ziyixi/worker-jobs": "workspace:*",
-    "@ziyixi/worker-kit": "workspace:*"
+    "@ziyixi/worker-kit": "workspace:*",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",
