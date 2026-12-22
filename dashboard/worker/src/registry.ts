@@ -473,6 +473,21 @@ const ENTRIES: readonly EntryDef[] = [
     app_only_signals: ['access_not_configured', 'maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
     order: 39,
   },
+  {
+    id: 'api',
+    name: '程序入口',
+    description: '网页能做的，程序都能做：每个程序一把钥匙，只能用给过它的方法',
+    domain: 'platform',
+    group: 'apps',
+    icon: 'gauge',
+    accent: 'teal',
+    url: 'https://api.ziyixi.science/',
+    access: true,
+    status: { type: 'ops_v1', binding: 'API', guard: false },
+    tile_metric: null,
+    app_only_signals: ['access_not_configured'],
+    order: 40,
+  },
   // END service-catalog entries
   {
     // Not a monorepo app: the self-hosted VPS and home server keep their backups in the account's R2
@@ -518,6 +533,7 @@ const WORKERS: readonly WorkerDef[] = [
   { script: 'traces', entry: 'traces', role: '请求追踪的接收与归档' },
   { script: 'books', entry: 'books', role: '书架、翻页阅读与批注' },
   { script: 'piano', entry: 'piano', role: '练琴' },
+  { script: 'api', entry: 'api', role: '程序入口' },
   // END service-catalog workers
 ];
 

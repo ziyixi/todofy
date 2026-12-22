@@ -191,7 +191,7 @@ is required, in the private applications' `app.toml` too, and an app without one
 | `mail` | 邮件 | `mail-hero`, `mailsort`, `todofy` |
 | `info` | 信息 | `books`, `books-convert`, `newsletter`, `newsletter-console`, `piano`, `recall`, `watch` |
 | `money` | 钱 | `money` |
-| `platform` | 平台 | `codex-gateway`, `dashboard`, `fleet`, `kv-store`, `links`, `model-router`, `personal-mcp`, `platform`, `storage`, `traces`, `ui`, `website`, `website-relay` |
+| `platform` | 平台 | `api`, `codex-gateway`, `dashboard`, `fleet`, `kv-store`, `links`, `model-router`, `personal-mcp`, `platform`, `storage`, `traces`, `ui`, `website`, `website-relay` |
 <!-- END service-catalog domain-table -->
 
 The owner's pages show the apps by these groups, in this order: the app switcher (a line between two groups), and in
@@ -372,6 +372,7 @@ profile or state does not need):
 <!-- BEGIN service-catalog platform-table -->
 | App | Profile | State | Backup | Second copy | Restore drill | Switcher place | VPS volume claims |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| `api` | owner-app | stateless | — | — | — | 9 | — |
 | `books` | owner-app | stateful | binding `BACKUPS` | `books-copies` | by storage | 8 | — |
 | `books-convert` | vps-service | stateless | — | — | — | — | — |
 | `codex-gateway` | vps-service | stateless | — | — | — | — | `newsletter-auth` |

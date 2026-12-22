@@ -1,0 +1,27 @@
+# The api Worker, made by tools/new_app.py. Top-level is the sole production source; tools/cloud-config/generate.py
+# writes the account, host and issuer literals. ACCESS_AUDIENCE stays absent until "Infra apply" creates the app's
+# Access application (infra/README.md "Adding an app"): until then every owner request is UNAVAILABLE and the Ops
+# status reports access_not_configured. Owner identities are Worker secrets; never put them here.
+name = "api"
+account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
+main = "worker/src/index.ts"
+compatibility_date = "2026-12-16"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "api.ziyixi.science", custom_domain = true }]
+
+# Explicit log lines only (request IDs, refusals): no invocation log of each request.
+[observability]
+enabled = true
+[observability.logs]
+enabled = true
+invocation_logs = false
+# The plugin `tracing`: the runtime's spans go to our own trace store (traces/README.md), which keeps names, times and
+# statuses and drops every URL. Cloudflare keeps no copy of them (persist).
+[observability.traces]
+# Off until the account has that destination (handoff/trace-store-first-release.md).
+enabled = false
+
+[vars]
+PUBLIC_HOST = "api.ziyixi.science"
+ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"

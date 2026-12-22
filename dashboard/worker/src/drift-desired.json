@@ -4,6 +4,45 @@
     "ziyixi.science"
   ],
   "workers": {
+    "api": {
+      "config": "api/wrangler.toml",
+      "workers_dev": false,
+      "preview_urls": false,
+      "custom_domains": [
+        "api.ziyixi.science"
+      ],
+      "routes": [],
+      "crons": [],
+      "bindings": [
+        {
+          "name": "ACCESS_ISSUER",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
+          "name": "ACCESS_OWNER",
+          "type": "secret_text",
+          "source": "deploy"
+        },
+        {
+          "name": "ACCESS_OWNER_ALIASES",
+          "type": "secret_text",
+          "source": "deploy",
+          "optional": true
+        },
+        {
+          "name": "BUILD_SHA",
+          "type": "plain_text",
+          "source": "deploy"
+        },
+        {
+          "name": "PUBLIC_HOST",
+          "type": "plain_text",
+          "source": "config"
+        }
+      ],
+      "personal": []
+    },
     "books": {
       "config": "books/wrangler.toml",
       "workers_dev": false,
@@ -219,6 +258,11 @@
         {
           "name": "ACCOUNT_ID",
           "type": "plain_text",
+          "source": "config"
+        },
+        {
+          "name": "API",
+          "type": "service",
           "source": "config"
         },
         {

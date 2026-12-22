@@ -76,6 +76,7 @@ test_suite(
 # Each app's manifest and Worker configs: tools/service-catalog/catalog.py writes them from each app.toml.
 # BEGIN service-catalog app-test-data
 APP_TEST_DATA = [
+    "//api:config",
     "//books:config",
     "//books-convert:config",
     "//codex-gateway:config",

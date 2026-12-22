@@ -998,7 +998,7 @@ Every release unit, as generated:
 | --- | --- | --- |
 | `mail-hero` | `mail-hero-deploy`, generated | `todofy`, `mailsort`, `storage`, `ui` |
 | `todofy` | `todofy-deploy`, generated | `model-router`, `storage`, `ui` |
-| `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money`, `traces`, `books`, `piano` |
+| `dashboard` | `dashboard-deploy`, generated; left to the private lane while its private source is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage`, `ui`, `money`, `traces`, `books`, `piano`, `api` |
 | `links` | `links-deploy`, generated | `storage`, `ui` |
 | `watch` | `watch-deploy`, generated | `tasks`, `storage`, `ui` |
 | `website-relay` | `website-relay-deploy`, generated | `ui` |
@@ -1016,6 +1016,7 @@ Every release unit, as generated:
 | `traces` | `traces-deploy`, generated | `storage`, `ui` |
 | `books` | `books-deploy`, generated | `model-router`, `storage`, `ui` |
 | `piano` | `piano-deploy`, generated | `storage`, `ui` |
+| `api` | `api-deploy`, generated | `ui` |
 <!-- END service-catalog release-table -->
 Each VPS service releases by itself once its image is published; the KV store's release also needs the repository variable
 `KV_STORE_DEPLOY_ENABLED=true` beside `VPS_DEPLOY_ENABLED`. Website keeps its own content/publication lock.

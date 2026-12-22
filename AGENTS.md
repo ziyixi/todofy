@@ -28,6 +28,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 <!-- BEGIN service-catalog agent-index -->
 | 应用 | 先读 | 是什么 |
 | --- | --- | --- |
+| api | [README](api/README.md) | 网页能做的，程序都能做：每个程序一把钥匙，只能用给过它的方法 |
 | books | [AGENTS](books/AGENTS.md) | 书架：把 PDF 变成好读的书，翻页阅读与批注 |
 | books-convert | [README](books-convert/README.md) | 把上传的 PDF 转成可以重新排版的书 |
 | codex-gateway | [README](codex-gateway/README.md) | VPS 上的 Codex 结构化推理服务 |
