@@ -316,7 +316,7 @@ export async function showBadge(ctx: Context, at: number): Promise<void> {
   await action.setBadgeText({ text });
   if (text !== '') {
     await action.setBadgeBackgroundColor({ color: '#9a5b08' });
-    await action.setTitle({ title: upload.tokenRefused ? 'recall：令牌无效' : 'recall：上传失败' });
+    await action.setTitle({ title: upload.tokenRefused ? 'recall：口令无效' : 'recall：上传失败' });
   } else {
     await action.setTitle({ title: 'recall' });
   }

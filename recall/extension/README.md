@@ -98,7 +98,7 @@ The owner's part, clicks only and once, after the first install:
 
 1. Chrome → `chrome://extensions` → turn on **开发者模式** (Developer mode) → **加载已解压的扩展程序** (Load unpacked) →
    choose the folder (`~/recall-extension`; `⌘⇧G` types a path in the picker).
-2. recall → 设置 → **插件口令** → **生成**, then **复制** (the token is shown this once).
+2. recall → 设置 → **插件口令** → a name → **添加口令**, then **复制** (the token is shown this once).
 3. Click the extension's icon (Chrome's puzzle-piece menu → recall): its options page opens. The server is already
    `https://recall.ziyixi.science`; paste the token, set the device label (`MacBook · 工作`), **保存**.
 

@@ -112,7 +112,7 @@ hours (`pause_capture`): uploads are answered as taken and dropped, so what is c
 
 ### The owner's setup: clicks only
 
-1. **The extension's token.** recall → 设置 → 插件口令 → **生成** → **复制** (shown this once).
+1. **The extension's token.** recall → 设置 → 插件口令 → a name → **添加口令** → **复制** (shown this once).
 2. **The extension.** The agent installs the newest release on the owner's Mac into a fixed folder
    (`npm run install-extension -- --release recall-extension-v<version>` in `extension/`, which installs into
    `~/recall-extension` only a zip whose build provenance `gh attestation verify` confirms). Then Chrome →
