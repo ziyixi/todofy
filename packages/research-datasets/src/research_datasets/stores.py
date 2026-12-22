@@ -1798,11 +1798,13 @@ class MacroStore:
         columns: Sequence[str],
         sessions: Sequence[date],
         time_policy: str,
+        next_session: date | None = None,
     ) -> None:
         self.data = data
         self.columns = tuple(columns)
         self.sessions = tuple(sessions)
         self.time_policy = time_policy
+        self.next_session = next_session
 
     def save(self, directory: Path) -> None:
         directory.mkdir(parents=True, exist_ok=True)
@@ -1814,6 +1816,7 @@ class MacroStore:
             "columns": list(self.columns),
             "sessions": [d.isoformat() for d in self.sessions],
             "time_policy": self.time_policy,
+            **({"next_session": self.next_session.isoformat()} if self.next_session is not None else {}),
         }
         tmp_json = directory / ".macro_store.meta.json.tmp"
         final_json = directory / "macro_store.meta.json"
@@ -1829,6 +1832,7 @@ class MacroStore:
             columns=meta["columns"],
             sessions=[clocks.day(d) for d in meta["sessions"]],
             time_policy=str(meta["time_policy"]),
+            next_session=clocks.day(meta["next_session"]) if meta.get("next_session") else None,
         )
 
 
@@ -2067,6 +2071,7 @@ def build_macro_store(
     uni_records = _candidates.records(getattr(version, "universe", []))
     rep_asset = str(uni_records[0]["asset_id"]) if uni_records else "00000000-0000-4000-8000-000000000000"
     n_sess = len(sess_list)
+    next_day = cal.days[n_sess] if n_sess < len(cal.days) else cal.next_session
     dec_ns = cal.decisions[1 : n_sess + 1]
     if len(dec_ns) < n_sess:
         pad = np.full(n_sess - len(dec_ns), NAT, dtype=np.int64)
@@ -2123,6 +2128,7 @@ def build_macro_store(
             columns=(),
             sessions=sess_list,
             time_policy=time_policy,
+            next_session=next_day,
         )
     merged = pd.concat(frames, axis=1)
     seen: set[str] = set()
@@ -2142,7 +2148,7 @@ def build_macro_store(
         if num_cols
         else np.empty((n_sess, 0), dtype=np.float32)
     )
-    return MacroStore(mat, columns=num_cols, sessions=sess_list, time_policy=time_policy)
+    return MacroStore(mat, columns=num_cols, sessions=sess_list, time_policy=time_policy, next_session=next_day)
 
 
 @dataclass

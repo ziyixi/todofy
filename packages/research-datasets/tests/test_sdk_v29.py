@@ -40,7 +40,7 @@ from research_datasets.labels import (
     sector_factor_residuals,
     total_return_series,
 )
-from research_datasets.stores import PRICE_CHANNELS, PriceStore, build_price_store
+from research_datasets.stores import PRICE_CHANNELS, MacroStore, PriceStore, build_price_store
 from research_datasets.training import (
     _LoadedTrainingBundle,
     load_training_bundle,
@@ -1444,6 +1444,140 @@ class ProspectiveTailCacheTests(unittest.TestCase):
         self.assertTrue(aligned["earn_sue_age_days"].isna().all())
         self.assertEqual(aligned["si_pct_shares"].tolist(), [0.0, 0.0])
 
+    def test_final_macro_clock_matches_direct_client_and_server_reads(self) -> None:
+        from unittest.mock import patch
+
+        from research_datasets import training as rd_training
+
+        cutoff, following = date(2024, 9, 6), date(2024, 9, 9)
+        version, sessions, _ = _build_panel_version(start=date(2023, 10, 2), end=cutoff)
+        rich = _build_rich_synthetic_version(sessions=sessions)
+        reference = rich._families["reference_series"]
+        reference = reference.loc[reference["date"] <= cutoff.isoformat()].copy()
+        for series, initial, close in (("DGS10", 4.0, 3.5), ("BAA10Y", 2.0, 2.2), ("VIXCLS", 20.0, 21.0)):
+            mask = reference["series_id"] == series
+            reference.loc[mask, "value"] = initial + 0.025 * np.sin(np.arange(mask.sum()))
+            last = mask & (reference["date"] == cutoff.isoformat())
+            reference.loc[last, "value"] = close
+            reference.loc[last, ["available_at", "observed_at"]] = "2024-09-06T16:15:00-04:00"
+        # A correction just after the Monday decision must not replace Friday's observation.
+        future = reference.loc[(reference["date"] == cutoff.isoformat()) & (reference["series_id"] == "DGS10")].copy()
+        future["value"] = 99.0
+        future["observation_sequence"] = 2
+        future[["available_at", "observed_at"]] = "2024-09-09T06:00:01-04:00"
+        facts = rich._families["fundamentals"]
+        asset = facts.loc[facts["tag"] == "Assets"].iloc[0].to_dict()
+        balances = [
+            {**asset, "fact_id": f"{i}-{tag}", "cik": row["cik"], "tag": tag, "metric": tag, "value": str(value)}
+            for i, row in enumerate(version._universe[1:])
+            for tag, value in (
+                ("Assets", 1_000_000_000),
+                ("CashAndCashEquivalentsAtCarryingValue", 10_000_000 * (i + 1)),
+            )
+        ]
+        version._families["fundamentals"] = pd.DataFrame(balances)
+        version._families["reference_series"] = pd.concat([reference, future], ignore_index=True)
+        for key in ("fundamentals", "reference_series"):
+            version.manifest["data_families"][key] = {"schema_version": 1, "rows": len(version._families[key])}
+        recipe = {
+            **PANEL_RECIPE,
+            "feature_groups": {
+                "price_momentum_reversal": {"enabled": True, "windows": [1, 5]},
+                "macro_regime": {"enabled": True},
+                "stock_macro_interactions": {"enabled": True},
+            },
+        }
+        live: dict[str, Any] = {"next_session": following, "include_final_session": True}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            version._client = SimpleNamespace(cache_dir=root / "direct")
+            direct = load_training_bundle(version, recipe_yaml=recipe, progress=False, **live)
+            expected = slice_training_view(direct, as_of=cutoff, exclude_macro_from_X=False)
+            direct.macro_store.save(root / "roundtrip")
+            self.assertEqual(MacroStore.load(root / "roundtrip").next_session, following)
+            self.assertEqual(int((expected.anchors["signal_session"] == cutoff).sum()), 36)
+            for col, value in (("raw_dgs10", 3.5), ("raw_baa10y", 2.2), ("raw_vixcls", 21.0)):
+                self.assertAlmostEqual(
+                    float(direct.macro_store.data[-1, direct.macro_store.columns.index(col)]), value, places=6
+                )
+            self.assertTrue(
+                np.isnan(direct.macro_store.data[-1, direct.macro_store.columns.index("crypto_weekend_gap_btc")])
+            )
+            plain = root / "plain"
+            for server in (False, True):
+                directory = root / "server" if server else plain
+                version.manifest.pop("research_recipe", None)
+                version._client = SimpleNamespace(cache_dir=directory / "cache")
+                metadata = build_server_training_bundle(
+                    version,
+                    directory,
+                    recipe_yaml=recipe,
+                    cache_dir=directory / "stores",
+                    prospective_next_session=following if server else None,
+                )
+                if server:
+                    for path in plain.iterdir():
+                        if path.is_file() and path.name != "bundle.json":
+                            self.assertEqual(path.read_bytes(), (directory / path.name).read_bytes())
+
+                def artifact(item: dict[str, Any], folder: Path = directory, **_kwargs: Any) -> Path:
+                    return folder / str(item["key"]).rsplit("/", 1)[-1]
+
+                version.manifest["research_recipe"] = {
+                    "training_bundle": {
+                        **metadata,
+                        "bundle_json": {"key": "training/bundle.json", **metadata["bundle_json"]},
+                    }
+                }
+                version.recipe_yaml = lambda: recipe
+                version._client = SimpleNamespace(
+                    cache_dir=directory / "client", quiet=True, _artifact=artifact, _artifact_cached=lambda _: True
+                )
+                version._training_bundle_cache = {}
+                version._df_cache = {}
+                for warm in (False, True):
+                    with self.subTest(server=server, warm=warm):
+                        version._training_bundle_cache = {}
+                        if warm:
+                            research_datasets.Dataset.training(version, as_of=cutoff, progress=False)
+                        history = version._training_bundle_cache.get("__default__")
+                        before = history.macro_store.data.tobytes() if history else None
+                        with (
+                            patch.object(rd_training, "materialize", wraps=rd_training.materialize) as calls,
+                            patch.object(
+                                rd_training,
+                                "_append_final_anchor_to_loaded",
+                                wraps=rd_training._append_final_anchor_to_loaded,
+                            ) as append,
+                        ):
+                            view = research_datasets.Dataset.training(
+                                version,
+                                as_of=cutoff,
+                                progress=False,
+                                require_server_bundle=server,
+                                exclude_macro_from_X=False,
+                                **live,
+                            )
+                        self.assertEqual(append.call_count, int(warm))
+                        if server:
+                            calls.assert_not_called()
+                        if history:
+                            self.assertEqual(history.macro_store.data.tobytes(), before)
+                        pd.testing.assert_frame_equal(view.X, expected.X, check_exact=True)
+                        pd.testing.assert_frame_equal(view.macro_state, expected.macro_state, check_exact=True)
+                        self.assertEqual(view.macro_store.next_session, following)
+                        self.assertEqual(view.macro_store.data.tobytes(), direct.macro_store.data.tobytes())
+                if server:
+                    # An old tail cannot prove which macro row its interactions used.
+                    legacy = json.loads((directory / "bundle.json").read_text())
+                    del legacy["prospective_tail"]["macro_row"]
+                    version._training_bundle_cache = {}
+                    with (
+                        patch.object(rd_training, "_read_bundle_meta", return_value=(legacy, "training")),
+                        self.assertRaisesRegex(research_datasets.DatasetError, "TRAINING_BUNDLE_REQUIRED"),
+                    ):
+                        load_training_bundle(version, require_server_bundle=True, progress=False, **live)
+
     def test_server_prospective_tail_loads_with_zero_materialize_and_matches_cold_rebuild(self) -> None:
         from unittest.mock import patch
 
@@ -1628,12 +1762,13 @@ class ProspectiveTailCacheTests(unittest.TestCase):
 
             def broken_tail(
                 *_args: Any, **_kwargs: Any
-            ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, np.ndarray]]:
+            ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, np.ndarray], MacroStore]:
                 return (
                     pd.DataFrame({"signal_session": [cutoff]}),
                     pd.DataFrame({"wrong_col": [0.0]}),
                     pd.DataFrame({"signal_session": [cutoff]}),
                     {},
+                    _kwargs["macro_store"],
                 )
 
             with (
