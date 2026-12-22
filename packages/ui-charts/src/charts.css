@@ -837,6 +837,16 @@ button.pc-step:hover {
     flex: 1 1 11em;
   }
 
+  /* A choice of four or five beside a heading: tighter, and on a second line rather than past the panel's edge. */
+  .pc-panel-head .pc-seg {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .pc-panel-head .pc-seg-option {
+    padding: 0 8px;
+  }
+
   .pc-chart-rows {
     --pc-chart-columns: 1;
   }
