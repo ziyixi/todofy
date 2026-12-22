@@ -31,8 +31,6 @@ spec:
           image: platform-release
           ports:
             - containerPort: 8080
-              hostPort: 18765
-              hostIP: 127.0.0.1
           env:
             - name: POD_NAMESPACE
               valueFrom:

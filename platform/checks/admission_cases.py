@@ -20,52 +20,35 @@ OTHER_PROFILE = "personal-cloud-unlisted-v1"
 # A Localhost seccomp profile (a path below the kubelet's seccomp directory) the policy does not list.
 OTHER_SECCOMP = "personal-cloud-unlisted-v1.json"
 SYSTEM_BUS = "/run/dbus/system_bus_socket"
-LIBEXEC = "/usr/local/libexec/personal-cloud"
 K3S_DATA = "/var/lib/rancher/k3s"
-# The retired release daemon's directories on the host (RETIRING below): its requests to root and root's answers.
-CONNECTOR_REQUEST = "/var/lib/personal-cloud/connector-upgrade/request"
-CONNECTOR_STATUS = "/var/lib/personal-cloud/connector-upgrade/status"
-HOST_CONVERGE = "/var/lib/personal-cloud/host-converge"
 # The cases a drill on a real node must see refused, besides the whole set (README of the drill).
 DRILL = (
     "root-pod",
     "root-init-container",
     "root-pod-with-state-claim",
     "system-bus-without-observer-profile",
-    "writable-libexec",
+    "writable-host-path",
     "privileged",
     "apparmor-unconfined",
     "extra-host-port",
     "root-cronjob-template",
     "missing-run-as-group",
     "probe-host",
-    "host-converge-child",
+    "host-path-child",
 )
 # Allowances the policy keeps that this commit's workloads no longer use but the main commit they replace still does
 # (README "The baseline"): a change that drops a use leaves its allowance here and in the policy, and a later change,
-# once main no longer uses it, removes it from both. By allowlist; today the host paths of the release daemon and of the
-# tunnel connector the host once ran.
+# once main no longer uses it, removes it from both. By allowlist; today the runtime daemon's old host port, which the
+# host's own tunnel reached.
 RETIRING: dict[str, frozenset[Any]] = {
     "service_accounts": frozenset(),
     "claims": frozenset(),
-    "host_ports": frozenset(),
+    "host_ports": frozenset({18765}),
     "apparmor_profiles": frozenset(),
     "seccomp_profiles": frozenset(),
     # (path, type), and (path, type) listed writable.
-    "host_paths": frozenset(
-        {
-            ("/var/lib/personal-cloud/connector-upgrade/request", "DirectoryOrCreate"),
-            ("/var/lib/personal-cloud/connector-upgrade/status", "DirectoryOrCreate"),
-            ("/var/lib/personal-cloud/host-converge", "DirectoryOrCreate"),
-            (LIBEXEC, "Directory"),
-        }
-    ),
-    "writable_host_paths": frozenset(
-        {
-            ("/var/lib/personal-cloud/connector-upgrade/request", "DirectoryOrCreate"),
-            ("/var/lib/personal-cloud/host-converge", "DirectoryOrCreate"),
-        }
-    ),
+    "host_paths": frozenset(),
+    "writable_host_paths": frozenset(),
 }
 
 Json = dict[str, Any]
@@ -239,8 +222,6 @@ READ_ONLY_HOST = (
     ("/proc/1/net/dev", "File"),
     ("/usr/lib/os-release", "File"),
     (K3S_DATA, "Directory"),
-    (LIBEXEC, "Directory"),
-    (CONNECTOR_STATUS, "DirectoryOrCreate"),
 )
 PLATFORM_CLAIMS = (
     "kv-store-data",
@@ -292,21 +273,6 @@ POD_CASES: tuple[tuple[str, str, Callable[[Json], Json]], ...] = (
                     {"containerPort": 8080, "hostPort": 8765, "hostIP": "127.0.0.1"},
                     {"containerPort": 8081, "hostPort": 18765, "hostIP": "127.0.0.1"},
                 )
-            )
-        ),
-    ),
-    (
-        "connector-request-writable",
-        "",
-        _pod(_mount("request", _host(CONNECTOR_REQUEST, "DirectoryOrCreate"), "/connector/request", read_only=False)),
-    ),
-    (
-        "host-converge-writable",
-        "",
-        _pod(
-            _steps(
-                _mount("converge", _host(HOST_CONVERGE, "DirectoryOrCreate"), "/host-converge", read_only=False),
-                _mount("converge-ro", _host(HOST_CONVERGE, "DirectoryOrCreate"), "/host-converge-ro"),
             )
         ),
     ),
@@ -460,20 +426,9 @@ POD_CASES: tuple[tuple[str, str, Callable[[Json], Json]], ...] = (
         _pod(_mount("k3s", _host(K3S_DATA, "DirectoryOrCreate"), "/host-fs/k3s")),
     ),
     (
-        "connector-request-of-another-type",
+        "host-path-child",
         "ADMISSION_HOST_PATHS",
-        _pod(_mount("request", _host(CONNECTOR_REQUEST, "Directory"), "/connector/request", read_only=False)),
-    ),
-    (
-        "host-converge-of-another-type",
-        "ADMISSION_HOST_PATHS",
-        _pod(_mount("converge", _host(HOST_CONVERGE, "Directory"), "/host-converge", read_only=False)),
-    ),
-    (
-        # A child kubelet created on a host without the converge's directories would be root's 0755 and stop it.
-        "host-converge-child",
-        "ADMISSION_HOST_PATHS",
-        _pod(_mount("request", _host(HOST_CONVERGE + "/request", "DirectoryOrCreate"), "/request", read_only=False)),
+        _pod(_mount("server", _host(K3S_DATA + "/server", "Directory"), "/host-fs/server")),
     ),
     (
         "system-bus-without-observer-profile",
@@ -481,24 +436,14 @@ POD_CASES: tuple[tuple[str, str, Callable[[Json], Json]], ...] = (
         _pod(_mount("system-bus", _host(SYSTEM_BUS, "Socket"), "/host-system-bus/socket")),
     ),
     (
-        "writable-libexec",
+        "writable-host-path",
         "ADMISSION_HOST_PATH_MOUNTS",
-        _pod(_mount("connector", _host(LIBEXEC, "Directory"), "/host-connector", read_only=False)),
-    ),
-    (
-        "writable-connector-status",
-        "ADMISSION_HOST_PATH_MOUNTS",
-        _pod(_mount("status", _host(CONNECTOR_STATUS, "DirectoryOrCreate"), "/connector/status", read_only=False)),
+        _pod(_mount("k3s", _host(K3S_DATA, "Directory"), "/host-fs/k3s", read_only=False)),
     ),
     (
         "host-path-sub-path",
         "ADMISSION_HOST_PATH_MOUNTS",
         _pod(_mount("k3s", _host(K3S_DATA, "Directory"), "/host-fs/k3s", subPath="server")),
-    ),
-    (
-        "host-converge-sub-path",
-        "ADMISSION_HOST_PATH_MOUNTS",
-        _pod(_mount("converge", _host(HOST_CONVERGE, "DirectoryOrCreate"), "/request", subPath="request")),
     ),
     (
         "host-path-sub-path-expr",

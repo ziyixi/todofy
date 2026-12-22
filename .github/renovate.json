@@ -95,7 +95,7 @@
     },
     {
       "customType": "regex",
-      "description": "Host K3s pin in platform/versions.json; checksum updates and Clean VPS drill run in the weekly pass. It reaches the host only through the owner converge, one minor at a time.",
+      "description": "Host K3s pin in platform/versions.json; checksum updates and Clean VPS drill run in the weekly pass. K3s's own upgrade Job takes it to the host, one minor at a time.",
       "managerFilePatterns": ["/^platform/versions\\.json$/"],
       "matchStrings": ["\"k3s\":\\s*\\{\\s*\"version\":\\s*\"(?<currentValue>[^\"]+)\""],
       "depNameTemplate": "k3s-io/k3s",
@@ -107,14 +107,6 @@
       "managerFilePatterns": ["/^platform/versions\\.json$/"],
       "matchStrings": ["\"kubectl\":\\s*\\{\\s*\"version\":\\s*\"(?<currentValue>[^\"]+)\""],
       "depNameTemplate": "kubernetes/kubernetes",
-      "datasourceTemplate": "github-releases"
-    },
-    {
-      "customType": "regex",
-      "description": "Host control-plane cloudflared pin in platform/versions.json; checksum updates and Clean VPS drill run in the weekly pass.",
-      "managerFilePatterns": ["/^platform/versions\\.json$/"],
-      "matchStrings": ["\"cloudflared\":\\s*\\{\\s*\"version\":\\s*\"(?<currentValue>[^\"]+)\""],
-      "depNameTemplate": "cloudflare/cloudflared",
       "datasourceTemplate": "github-releases"
     }
   ],
