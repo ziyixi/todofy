@@ -156,6 +156,10 @@ see [Runners for main](../../../docs/ci-cd.md#runners-for-main). It counts, amon
 and with one read, those queued or in progress and the branch runs whose jobs all wait for a slot, and writes
 `<use>_slots`, a JSON list of concurrency groups by job index, or an empty value.
 
+`settings_lane.py` decides in Changes and in the private preparation whether a branch push changes only settings, which
+run only their own `:settings_check` targets ([Settings](../../../docs/ci-cd.md#settings)); `LANES` lists each directory
+and its target.
+
 `private_order.py` serves the Private order run, which checks a pin with the merge base's public files
 ([CI/CD](../../../docs/ci-cd.md#public-half-first)): `required` decides in CI's private preparation whether a branch
 needs it, and `tree` checks out, in each of the run's jobs, a local commit holding the base's tree with the branch's

@@ -175,12 +175,18 @@ jobs:
           BASE: ${{ steps.baseline.outputs.base }}
           BRANCH: ${{ github.ref_name }}
         run: python3 tools/handoff/merged.py --base "$BASE" --branch "$BRANCH"
+      # The settings lane: a branch push that changes only settings runs their own checks, in this job's last step, and
+      # nothing below plans, compares, archives or caches (settings_lane.py). It uploads no plan, so main checks the
+      # merge in full. `targets` is empty for every other run.
+      - name: Check whether the branch changes only settings
+        id: settings
+        run: python3 tools/bazel/ci/settings_lane.py --github-output "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-bazel
         if: steps.baseline.outputs.fast_lane != 'true'
       # Bounded retry of every HTTP error (GitHub's release download has answered 618, which plain --retry
       # never retries); only a verified download is installed, and exhaustion fails the job.
       - name: Install fixed Target Determinator
-        if: steps.baseline.outputs.fast_lane != 'true'
+        if: steps.baseline.outputs.fast_lane != 'true' && steps.settings.outputs.targets == ''
         run: |
           set -uo pipefail
           mkdir -p "$RUNNER_TEMP/bazel-tools"
@@ -196,7 +202,7 @@ jobs:
       # push plans with Target Determinator even after a full reuse decision (the plan step), so the save is complete.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: repository-cache
-        if: steps.baseline.outputs.fast_lane != 'true'
+        if: steps.baseline.outputs.fast_lane != 'true' && steps.settings.outputs.targets == ''
         with:
           path: ~/.cache/personal-cloud-bazel/repository
           key: bazel-9.4.0-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
@@ -206,7 +212,7 @@ jobs:
       # module. Bazel reuses the copy only while its recorded inputs match. Release jobs never restore it.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: go-tools
-        if: steps.baseline.outputs.fast_lane != 'true'
+        if: steps.baseline.outputs.fast_lane != 'true' && steps.settings.outputs.targets == ''
         with:
           path: ~/.cache/personal-cloud-bazel/repository/contents
           key: bazel-9.4.0-${{ runner.os }}-go-tools-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
@@ -231,6 +237,7 @@ jobs:
       # reuse of this run reads the same plan shape. A failed comparison runs every affected leaf.
       - name: Select affected checks and release targets
         id: plan
+        if: steps.settings.outputs.targets == ''
         env:
           BASE: ${{ steps.baseline.outputs.base }}
           REUSE_SCOPE: ${{ steps.baseline.outputs.reuse_scope }}
@@ -268,6 +275,7 @@ jobs:
       # another tree, so it supplies no archive and main builds them all.
       - name: Select independent publications and checked artifact reuse
         id: releases
+        if: steps.settings.outputs.targets == ''
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_APP: ${{ github.event_name == 'workflow_dispatch' && inputs.app || '' }}
@@ -277,7 +285,7 @@ jobs:
       # In full scope the reused branch run compared this same tree against this same base (its Changes job, which
       # its CI gate required, ran this step), so main does not repeat it. Partial and none compare here.
       - name: Compare proto compatibility against the actual Git base
-        if: steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full'
+        if: steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full' && steps.settings.outputs.targets == ''
         env:
           BASE: ${{ steps.baseline.outputs.base }}
         run: bazel run //proto:breaking "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" -- "$BASE"
@@ -285,7 +293,7 @@ jobs:
       # (platform/checks/admission_history.py). Full scope skips it as above. A branch that changes neither the
       # policy nor a manifest compares nothing new; main always runs it, and an empty base (a manual run) means HEAD~1.
       - name: Check the admission policy against the base's platform workloads
-        if: steps.baseline.outputs.reuse_scope != 'full'
+        if: steps.baseline.outputs.reuse_scope != 'full' && steps.settings.outputs.targets == ''
         env:
           BASE: ${{ steps.baseline.outputs.base }}
           MAIN: ${{ github.ref == 'refs/heads/main' }}
@@ -296,6 +304,7 @@ jobs:
           fi
           bazel run //platform/checks:admission_history "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" -- "$BASE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.settings.outputs.targets == ''
         with:
           name: bazel-plan-${{ steps.tree.outputs.tree }}
           path: bazel-plan.json
@@ -328,6 +337,15 @@ jobs:
         with:
           path: ~/.cache/personal-cloud-bazel/repository
           key: ${{ steps.repository-cache.outputs.cache-primary-key }}
+      # No cache: the Lean toolchain alone is larger than every entry above, and a cold run ends within the time a
+      # restore of them takes. (docs/ci-cd.md "Settings" has the measured times.)
+      - name: Run the changed settings' own checks
+        if: steps.settings.outputs.targets != ''
+        env:
+          TARGETS: ${{ steps.settings.outputs.targets }}
+        run: |
+          read -r -a targets <<< "$TARGETS"
+          bazel test --build_tests_only -- "${targets[@]}"
 
   checks:
     name: Bazel (${{ matrix.group }})
@@ -586,7 +604,8 @@ jobs:
       contents: read
       actions: read # reads the earlier runs the verification baseline comes from (releases.py baseline)
     outputs:
-      private_sha: ${{ steps.private.outputs.sha }}
+      # Empty on the settings lane, which no private check reads: Private Bazel and Private order do not run.
+      private_sha: ${{ steps.settings.outputs.targets == '' && steps.private.outputs.sha || '' }}
       base: ${{ steps.baseline.outputs.base }}
       private_verified: ${{ steps.baseline.outputs.private_verified }}
       private_ancestor: ${{ steps.baseline.outputs.private_ancestor }}
@@ -599,6 +618,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check whether the branch changes only settings
+        id: settings
+        run: python3 tools/bazel/ci/settings_lane.py --github-output "$GITHUB_OUTPUT"
       - name: Read the pinned private revision
         id: private
         run: |

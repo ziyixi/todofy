@@ -26,6 +26,7 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | `worker/src/guard.ts`, `canary.ts`, `digest.ts`, `attention-state.ts` | Decisions, state machines and reminder disposition |
 | `worker/src/items/` | The incident inbox: its tables and value checks, store, projection, state machine, audit and brief builder (§11) |
 | `worker/src/ops-policy.ts` | The ops agent's compiled policy (`OPS_POLICY`): strict reader, registry cross-check, effective switches and what the inbox and the brief take from it (§13) |
+| `worker/src/settings.ts` | The policy pushed into Home's D1 without a release, which takes the place of the release's (§13) |
 | `worker/src/item-codes.ts`, `item-codes.json`, `stage-codes.json` | The item codes Home raises itself, by source, and the codes an app's status carries for its flow stages and the platform; the JSON files are their checked copies that the private ops policy's inventory check reads (the digest test fails on a raised code the list lacks) |
 | `worker/src/guardrails/`, `op-queue.ts` | The guardrails' write paths, tables and switches, Home's self-test item, and the queue that runs the runs they accept (§14, §15) |
 | `worker/src/ops-agent.ts`, `ops-report.ts`, `ops-calls.ts` | OpsAgentApi and OpsReportApi, and what HomeState answers them (§16) |
@@ -746,6 +747,14 @@ of the private check runs the same bundle on the pinned private revision's compi
 the release instead of reaching Home. The private policy documents and their generator are inputs of the private
 release graph, so a change of them alone publishes Home again and the deployed policy follows the pin.
 
+**Without a release.** Home does not wait for that release to use a new policy. When `main` moves the pin,
+[Settings](../../docs/ci-cd.md#settings) compiles the pinned commit's policy and writes the text into the row
+`ops_policy` of Home's D1 table `settings` (`migrations/0001_settings.sql`, `deploy/push-settings.ts`), and HomeState
+reads the row before its next serialized call, at most once a minute (`worker/src/settings.ts`). The same parser and
+registry check it. A valid row takes the place of the release's policy; a row that is missing, cannot be read or is
+refused changes nothing, so a policy that needs a newer Home waits for that Home (the log says `OPS_POLICY_ROW_REFUSED`,
+no value). The table holds nothing else and has no backup: the repository holds it, and the hourly run writes it again.
+
 **Delivery.** Cloudflare caps every Worker variable, secrets included, at 5 KB, so the release gzips the compiled
 text, writes it in base64 (`encodeOpsPolicy`; the JSON compresses about threefold) and writes that as the ordered
 Worker secrets `OPS_POLICY_00` to `OPS_POLICY_23`, cut into parts of at most 4 KiB (`splitOpsPolicy`), 96 KiB in
@@ -768,7 +777,7 @@ design's own limits and floors are the generator's to enforce, not Home's.
 **Served instructions.** `prompts` holds the scheduled runs' instructions as the private prompts wrote them
 (`ops_round`, `duet_full`, `duet_light`, each plain text of at most `PROMPT_MAX` code points with newlines, nothing
 invisible). Home serves the round's in ReadOverview and each read's in ReadBrief (`instructions`, beside the bounded
-brief), so a changed prompt reaches the runs with a release; the scheduled tasks keep a short fixed prompt that names
+brief), so a changed prompt reaches the runs with the policy; the scheduled tasks keep a short fixed prompt that names
 only that field as instructions and everything else as data. A policy without `prompts` serves none.
 
 **Cross-check.** The policy must agree with the registry, its private registration included: an operation the apps

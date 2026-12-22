@@ -589,6 +589,8 @@ const RESOURCES: readonly ResourceDef[] = [
     match: RESOURCE_IDENTITIES['home-state'] ?? null,
     todo: FIRST_DEPLOY_TODO,
   },
+  // The settings pushed without a release (settings.ts).
+  { id: 'home-db', kind: 'd1', name: 'Home 设置库', entry: 'home', match: RESOURCE_IDENTITIES['home-db'] ?? null },
   // Created for the links app's first deploy (L2, 2026-10-01).
   {
     id: 'links-db',

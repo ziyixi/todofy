@@ -47,6 +47,13 @@ starts no workflow for a push made with that token, so a record never starts CI 
 branch, and `main` never changes: its protection requires a green `CI gate` for every commit, which a record could not
 have without running CI.
 
+## Settings that waited for a release
+
+A setting in a new format is published only once the version in production can read it
+([Settings](../../docs/ci-cd.md#settings)). `state.py --github-output` compares the version each setting's reader runs
+with the one the branch named before (`SETTINGS_WORKFLOWS`), and the job `Publish the settings that waited for a
+release` starts the workflows of those that changed. They write nothing when nothing waits.
+
 ## Output
 
 Fixed codes and counts: `DEPLOY_STATE releases=<n> none=<n> unverified=<n>`, `DEPLOY_STATE_VARIABLES drift=<n>` and one
