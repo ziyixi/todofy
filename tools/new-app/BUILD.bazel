@@ -4,9 +4,9 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 package(default_visibility = ["//tools:__pkg__"])
 
 # What new_app.py and its generators read or write, not the whole repository, so an ordinary change to an app does not
-# rerun the test. The apps' own files come from the generated list in //tools; a generator that starts to read another
-# file fails here until it is named. The staged copy holds placeholders for what the generators only look for in the
-# apps' sources (test_new_app.py).
+# rerun the test. The apps' own files come from the generated list in //tools; a generator that starts to read a file
+# outside its own directory fails here until that file is named. The staged copy holds placeholders for what the
+# generators only look for in the apps' sources (test_new_app.py).
 filegroup(
     name = "generator_files",
     srcs = glob(["template/**"]) + [
@@ -29,19 +29,9 @@ filegroup(
         "//tools:app_configs",
         "//tools:deploy_wrappers",
         "//tools:new_app.py",
-        "//tools/cloud-config:cloud_profile.py",
-        "//tools/cloud-config:generate.py",
-        "//tools/cloud-config:worker-deploy.mjs",
-        "//tools/cloud-config:worker-secrets.mjs",
-        "//tools/cloud-config/secrets:source_audit_files",
-        "//tools/cloud-release:api.py",
-        "//tools/cloud-release:cloudflare.py",
-        "//tools/service-catalog:catalog.py",
-        "//tools/service-catalog:ci_jobs.py",
-        "//tools/service-catalog:completeness.py",
-        "//tools/service-catalog:inventory.py",
-        "//tools/service-catalog:rebuild_order.py",
-        "//tools/service-catalog:stores.py",
+        "//tools/cloud-config:source_audit_files",
+        "//tools/cloud-release:source_audit_files",
+        "//tools/service-catalog:source_audit_files",
         "//tools/service-catalog/tests:catalog_regions",
     ],
 )
