@@ -708,6 +708,22 @@ describe('网站名单', () => {
     ]);
   });
 
+  it('keeps the chosen list after a refusal, so that the corrected site goes where it was meant', async () => {
+    const fake = new FakeServer();
+    const root = await open(fake, '/settings');
+    const list = card(root, '网站名单');
+    buttonNamed(list, '不存正文').click();
+    type(list.querySelector<HTMLInputElement>('input')!, 'bad_host!');
+    buttonNamed(list, '添加').click();
+    await settled();
+    expect(list.querySelector('.actions [aria-pressed="true"]')?.textContent).toBe('不存正文');
+    type(list.querySelector<HTMLInputElement>('input')!, 'wiki.example');
+    buttonNamed(list, '添加').click();
+    await settled();
+    expect(fake.settings.denylistPatterns).toEqual(['bank.example', 'wiki.example']);
+    expect(fake.settings.siteOnlyPatterns).toEqual([]);
+  });
+
   it('shows both lists again when a change of the window was refused, so that the next addition keeps them', async () => {
     const fake = new FakeServer();
     const root = await open(fake, '/settings');

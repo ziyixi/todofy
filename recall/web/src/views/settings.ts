@@ -5,9 +5,7 @@
  * - 设备: each device's label, latest connection (desktop warning after 24 hours; mobile foreground-only note), version, outbox, its last
  *   error as a sentence that says what to do, and clock skew; without one, the three steps to connect one (clicks
  *   only); items uploads lost in the last 7 days, and items waiting for a recall that reads them.
- * - 插件口令: the extension's token: 生成 or 重新生成 (the old one works 24 hours more), ⋯ to revoke the old one at once
- *   or to stop uploads; a new token is shown once, to copy into the extension's options. The export token of the
- *   change feed, optional, folded under it.
+ * - 插件口令: the named upload tokens and the shared one, each renamed or stopped on its own (tokens.ts).
  * - 备份到 Dropbox: not connected, the four steps at Dropbox and the App key field with 连接 (the browser goes to
  *   Dropbox and comes back here with `?dropbox=<outcome>`); connected, the account, the last upload, what waits, the
  *   last failure in words and 断开. The feed's own consumers, if any, under it.
@@ -78,6 +76,8 @@ function retentionName(days: number | null): string {
 /** The settings two cards change (the lists and the retention window): one etag, the latest answer of either. */
 interface SettingsBox {
   current: Settings;
+  /** The list an addition to 网站名单 goes to; the choice outlives every painting of the card. */
+  adding: List;
   /** Draws each card again from `current`, after a refused change showed that it was out of date. */
   readonly repaint: (() => void)[];
 }
@@ -112,7 +112,7 @@ export async function renderSettings(ctx: ViewContext): Promise<void> {
   }
   await frame(ctx.main, '设置', async (body) => {
     const [status, settings] = await Promise.all([ctx.status(), api.getSettings({ name: 'settings' })]);
-    const shared: SettingsBox = { current: settings, repaint: [] };
+    const shared: SettingsBox = { current: settings, adding: 'siteOnly', repaint: [] };
     const denylist = el('div', { class: 'denylist' });
     paintDenylist(denylist, shared);
     shared.repaint.push(() => {
@@ -456,24 +456,23 @@ type List = 'siteOnly' | 'noText';
 
 const LIST_NAMES: Readonly<Record<List, string>> = { siteOnly: '只记网站', noText: '不存正文' };
 
-/** The 网站名单 card while painted: where it draws, the shared settings and the list an addition goes to. */
+/** The 网站名单 card while painted: where it draws, and the shared settings. */
 interface DenylistView {
   readonly box: HTMLElement;
   readonly shared: SettingsBox;
-  list: List;
 }
 
 /**
  * The 网站名单 card's body: the owner's patterns of both lists with ✕, the add field and its list, the built-in lists
  * folded. After an addition the add field keeps the focus.
  */
-function paintDenylist(box: HTMLElement, shared: SettingsBox, focusField = false, adding: List = 'siteOnly'): void {
+function paintDenylist(box: HTMLElement, shared: SettingsBox, focusField = false): void {
   const settings = shared.current;
   const lists: Record<List, readonly string[]> = {
     siteOnly: settings.siteOnlyPatterns,
     noText: settings.denylistPatterns,
   };
-  const view: DenylistView = { box, shared, list: adding };
+  const view: DenylistView = { box, shared };
   const field = el('input', {
     type: 'text',
     placeholder: 'example.com 或 example.com/path',
@@ -482,7 +481,7 @@ function paintDenylist(box: HTMLElement, shared: SettingsBox, focusField = false
     spellcheck: 'false',
     autocapitalize: 'none',
   });
-  const choice = listChoice(view);
+  const choice = listChoice(shared);
   const add = () => {
     // A pasted address loses its scheme, query, fragment and trailing `/`; the Worker checks the rest of the pattern's
     // rule (INVALID_SETTINGS, whose message the toast shows).
@@ -493,7 +492,7 @@ function paintDenylist(box: HTMLElement, shared: SettingsBox, focusField = false
       .replace(/[?#].*$/, '')
       .replace(/\/+$/, '');
     if (value === '') return;
-    const list = view.list;
+    const list = shared.adding;
     if (lists[list].includes(value)) {
       toast(`${value} 已在名单里`, { tone: 'info' });
       return;
@@ -558,20 +557,20 @@ async function saveLists(
     return;
   }
   shared.current = saved;
-  paintDenylist(box, shared, keepFocus, view.list);
+  paintDenylist(box, shared, keepFocus);
 }
 
 /** The 加到 switch, which picks the list an addition goes to. */
-function listChoice(view: DenylistView): HTMLElement {
+function listChoice(shared: SettingsBox): HTMLElement {
   const choice = segmented<List>(
     '加到',
     [
       ['siteOnly', LIST_NAMES.siteOnly],
       ['noText', LIST_NAMES.noText],
     ],
-    view.list,
+    shared.adding,
     (value) => {
-      view.list = value;
+      shared.adding = value;
       choice
         .querySelectorAll('button')
         .forEach((node, index) =>
