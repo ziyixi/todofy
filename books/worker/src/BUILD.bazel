@@ -4,6 +4,7 @@ package(default_visibility = ["//books:__subpackages__"])
 
 worker_sources(
     plugins = [
+        "//books/assistant",
         "//packages/backup-copy",
         "//packages/backup-kit",
         "//packages/edge-auth",
@@ -15,6 +16,7 @@ worker_sources(
         "//proto/books/convert/v1:ts",
         "//proto/books/ui/v1:ts",
         "//proto/common/backup/v1:ts",
+        "//proto/ts:filter",
         "//proto/ts:http-client",
     ],
 )

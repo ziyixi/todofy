@@ -14,9 +14,11 @@ import {
   BookMatchesSchema,
   MarkSchema,
   PassageMatchSchema,
+  PassageSchema,
   ReadingSchema,
   type BookMatches,
   type Mark,
+  type Passage as PassageMessage,
   type Reading,
 } from '@ziyixi/proto/books/ui/v1/reading_pb';
 import { create } from '@ziyixi/proto/protobuf';
@@ -156,6 +158,9 @@ export function readingMessage(store: Store, book: string): Reading {
     stretches: store.spans(book).map(([startLetter, endLetter]) => ({ startLetter, endLetter })),
   });
 }
+
+export const passageMessage = (book: string, { block, chapter, page, letter, text }: Passage): PassageMessage =>
+  create(PassageSchema, { name: `${bookName(book)}/passages/${block}`, chapter, page, letter, text });
 
 /** Where the words start in a paragraph the search found: SQLite folds ASCII only, so either spelling may match. */
 function foundAt(text: string, words: string): number {

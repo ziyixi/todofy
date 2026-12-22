@@ -7,7 +7,7 @@ import { ScheduledJob } from '@ziyixi/worker-jobs';
 import { JOBS } from '../../src/jobs.ts';
 import { BooksState as ShippedState } from '../../src/state.ts';
 
-export { default, Ops } from '../../src/index.ts';
+export { BooksApi, default, Ops } from '../../src/index.ts';
 
 const TABLES = ['books', 'parts', 'places', 'stretches', 'marks', 'reading_days', 'leftovers', 'jobs', 'passages'];
 

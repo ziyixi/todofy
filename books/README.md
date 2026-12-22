@@ -17,10 +17,11 @@ comes from, and its original page is one press away.
 
 | Path | Holds |
 | --- | --- |
-| `worker/src/` | The Worker: `index.ts` (login, page, status), `machine.ts` (the converter's token), `files.ts` (files between requests and buckets), `state.ts` (the Durable Object), `api.ts` and `convert.ts` (the two APIs), `store.ts` (the tables), `chores.ts`, `backup.ts` |
+| `worker/src/` | The Worker: `index.ts` (login, page, status), `machine.ts` (the converter's token), `files.ts` (files between requests and buckets), `state.ts` (the Durable Object), `api.ts`, `lists.ts` and `convert.ts` (the two APIs), `requests.ts` (what they check), `store.ts` (the tables), `chores.ts`, `backup.ts` |
 | `worker/test/` | Node tests of the rules, and `runtime/`: the built Worker and its object in workerd |
 | `faults/` | The running Worker while the converter, Storage, Home, Access, R2 or the machine fails ([service kit](../docs/service-kit.md)) |
 | `web/src/` | The page: `app.ts`, `reading.ts` (what this device read, kept until it is sent), `kept.ts` and `network.ts` (reading [without a network](docs/design.md#without-a-network)), `search.ts`, `settings.ts`, `upload.ts`; `shelf/`, `reader/` and `charts/` have a file a part |
+| `assistant/` | What the owner's assistant may read of it, and how to use it well ([tools/assistant](../tools/assistant/README.md)) |
 | `deploy/` | The deploy variables' guard and the bundle size check |
 
 ## Checks

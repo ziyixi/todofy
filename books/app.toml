@@ -68,6 +68,10 @@ deadline_ms = 1500
 attempts = 1
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+# The assistant's tools (assistant/tools.toml) call this entrypoint, which lets reads through only.
+[plugins.assistant]
+entrypoint = "BooksApi"
+access = "read"
 [plugins.backup]
 [plugins.jobs]
 [plugins.login]

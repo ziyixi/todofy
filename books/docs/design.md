@@ -58,6 +58,11 @@ lists, and the content security policy allows no script or style but the page's 
 
 - `books.ui.v1`, for the owner behind Access: the shelf, books, reading, marks and the search. The shelf's order has one
   version; a change made on an older one is refused, and the page shows the newer order.
+- The same API without its writes, for the owner's assistant: the entrypoint `BooksApi`, which only a binding reaches and
+  which lets nothing but `GET` through. [`assistant/tools.toml`](../assistant/tools.toml) names the methods that are its
+  tools: the books, a book's headings, its text from letter to letter or by the words it holds, the marks with their
+  notes, and the days that were read. Each answer is a page (`worker/src/lists.ts`): at most 24,000 letters of text, so
+  that a book is read as far as a question needs.
 - `books.convert.v1` under `/api/convert/v1`, for the converter. Access lets this one path through; every request carries
   a token derived from the Fleet report key (`deploy/deploy-vars.mjs`), of which the Worker holds the SHA-256.
 

@@ -19,7 +19,6 @@ import {
 import { Mark_Color as Color, type Mark } from '@ziyixi/proto/books/ui/v1/reading_pb';
 import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import type { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
-import { FieldMaskError, updatePaths } from '@ziyixi/proto/field-mask';
 import type { ServiceHandlers, ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { create } from '@ziyixi/proto/protobuf';
 import { EmptySchema } from '@ziyixi/proto/protobuf/wkt';
@@ -44,6 +43,7 @@ import {
   STRETCHES_MAX,
   TITLE_MAX,
 } from './limits.ts';
+import { listHandlers } from './lists.ts';
 import {
   bookName,
   markMessage,
@@ -54,6 +54,7 @@ import {
   shelfMessage,
 } from './messages.ts';
 import { bad, booksError } from './reasons.ts';
+import { bookOf, counts, dayStart, ID, idsOf, masked, text } from './requests.ts';
 import type { BookRow, MarkRow, Store } from './store.ts';
 import { lettersIn, merged, type Span } from './stretches.ts';
 
@@ -72,60 +73,7 @@ type Call = OwnerCall<ApiState>;
 
 // ---- reading a request ---------------------------------------------------------------------------------------------
 
-const ID = /^[a-z0-9-]{8,40}$/;
 const FOLDER_ID = /^[a-z0-9-]{1,40}$/;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-
-/** The IDs of a resource name, where its pattern (`books/*`) has a star. */
-function idsOf(name: string, pattern: string): string[] {
-  const parts = name.split('/');
-  const shape = pattern.split('/');
-  if (parts.length !== shape.length) throw booksError('NOT_FOUND');
-  return parts.filter((part, i) => {
-    if (shape[i] === '*' ? !ID.test(part) : part !== shape[i]) throw booksError('NOT_FOUND');
-    return shape[i] === '*';
-  });
-}
-
-function text(value: string, most: number, what: string, needed = false): string {
-  if (value.length > most || (needed && value.trim() === '')) bad(`${what} is empty or too long`);
-  return value;
-}
-
-function counts(...values: readonly number[]): void {
-  if (values.some((value) => value < 0)) bad('a count is negative');
-}
-
-/** The first moment of a day (ms), refused when it is none. */
-function dayStart(day: string): number {
-  const at = DAY.test(day) ? Date.parse(`${day}T00:00:00Z`) : Number.NaN;
-  if (Number.isNaN(at) || new Date(at).toISOString().slice(0, 10) !== day) bad('a day is not YYYY-MM-DD');
-  return at;
-}
-
-/** The fields an update names, each one of `known`. */
-function masked<F extends string>(
-  mask: { readonly paths: readonly string[] } | undefined,
-  known: readonly F[],
-): Set<F> {
-  let paths: '*' | readonly string[];
-  try {
-    paths = updatePaths(mask);
-  } catch (error) {
-    if (error instanceof FieldMaskError) bad(error.message);
-    throw error;
-  }
-  if (paths === '*') return new Set(known);
-  if (paths.some((path) => !(known as readonly string[]).includes(path))) bad('update_mask names an unknown field');
-  return new Set(paths as readonly F[]);
-}
-
-/** A book that is there; `live` for one that is not deleted. */
-function bookOf(store: Store, name: string, { live = true, pattern = 'books/*' } = {}): BookRow {
-  const row = store.book(idsOf(name, pattern)[0] ?? '');
-  if (row === undefined || (live && row.deleted_at !== null)) throw booksError('NOT_FOUND');
-  return row;
-}
 
 function shelfName(name: string): void {
   if (name !== 'shelf') throw booksError('NOT_FOUND');
@@ -447,7 +395,7 @@ const readingHandlers: Pick<
   },
 };
 
-export const handlers: Handlers = { ...shelfHandlers, ...readingHandlers };
+export const handlers: Handlers = { ...shelfHandlers, ...readingHandlers, ...listHandlers };
 
 // ---- the backup ----------------------------------------------------------------------------------------------------
 

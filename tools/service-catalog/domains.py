@@ -54,6 +54,7 @@ PLATFORM = "platform"
 # here has no contract but its TypeScript signature.
 INTERFACES = {
     "AssistantRecords": "assistant.records.v1.AssistantRecordsService",
+    "BooksApi": "books.ui.v1.BooksUiService",
     "GraphQueryApi": "graph.query.v1.GraphQueryService",
     "GraphReviewApi": "graph.review.v1.GraphReviewService",
     "HomeApi": "dashboard.mcp.v1.HomeService",

@@ -30,6 +30,16 @@ export const QUERY_MAX = 100;
 export const MATCHES_COUNTED = 500;
 export const MATCHES_SHOWN = 6;
 export const MATCH_AROUND = 48;
+/** The words of a list's filter, and the longest filter: every word quoted, with its escapes. */
+export const FILTER_WORDS_MAX = 5;
+export const FILTER_MAX = 1200;
+/** What one page of a list holds: `usual` where the caller does not say, `most` where they ask for more. */
+export const PAGE_BOOKS = { usual: 20, most: 100 };
+export const PAGE_MARKS = { usual: 50, most: 100 };
+export const PAGE_SECTIONS = { usual: 200, most: 500 };
+export const PAGE_PASSAGES = { usual: 100, most: 200 };
+/** The text one page of marks or passages holds, in UTF-16 code units; a single longer one still comes whole. */
+export const PAGE_LETTERS = 24_000;
 /** The longest range QueryReadingDays reads, in days. */
 export const DAYS_MAX = 3661;
 

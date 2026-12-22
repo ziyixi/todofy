@@ -1,8 +1,10 @@
 // The reading app's owner API: the HTTP/JSON interface between its page (books/web) and the Worker "books"
 // (books/worker), whose Durable Object BooksState holds the shelf and the owner's reading (books/docs/design.md).
 //
-// Callers. Only the reading page calls it (same origin, books.ziyixi.science). The converter on the VPS has an API of its
-// own (books.convert.v1), which this service is no part of.
+// Callers. The reading page (same origin, books.ziyixi.science), and Personal MCP, whose tools for the owner's assistant
+// are the methods books/assistant/tools.toml names: reads only, over the private binding `BooksApi`. The lists are made
+// for those tools, a page at a time; the reading page opens with the whole shelf instead. The converter on the VPS has an
+// API of its own (books.convert.v1), which this service is no part of.
 //
 // Transport. google.api.http bindings under /api/v1, served by the shared transcoder (proto/ts/http-transcoder.ts, run
 // inside BooksState) and called through the shared client (proto/ts/http-client.ts). Bodies, query parameters and
@@ -15,7 +17,7 @@
 //
 // Authentication, in front of the transcoder (packages/edge-auth): the whole host is behind Cloudflare Access, and every
 // route needs the owner's Access JWT; every method other than GET also needs the same-origin Origin header and a custom
-// CSRF header.
+// CSRF header. `BooksApi` has no address: the binding's access says which methods it lets through.
 //
 // buf lint. The methods that answer a resource carry two `buf:lint:ignore` lines: RPC_RESPONSE_STANDARD_NAME and
 // RPC_REQUEST_RESPONSE_UNIQUE, which the AIPs contradict (a standard method answers the resource itself, so one message
@@ -39,11 +41,9 @@ option java_outer_classname = "BooksUiServiceProto";
 option java_package = "science.ziyixi.books.ui.v1";
 
 // The owner's shelf, the books on it, and their reading of each.
-// (-- api-linter: core::0121::resource-must-support-list=disabled
-//     aip.dev/not-precedent: the shelf answers every book and a reading every mark of its book, both bounded, so a
-//     page opens with one API request. --)
 // (-- api-linter: core::0121::resource-must-support-get=disabled
-//     aip.dev/not-precedent: as above: a book is read with the shelf and a mark with its reading. --)
+//     aip.dev/not-precedent: a book is read with the shelf, a mark with its reading and a paragraph with those around
+//     it: nobody asks for one alone. --)
 service BooksUiService {
   option (google.api.default_host) = "books.ziyixi.science";
 
@@ -65,6 +65,11 @@ service BooksUiService {
       body: "shelf"
     };
     option (google.api.method_signature) = "shelf,update_mask";
+  }
+
+  // The books that are not deleted, the one read or added last first (AIP-132).
+  rpc ListBooks(ListBooksRequest) returns (ListBooksResponse) {
+    option (google.api.http) = {get: "/api/v1/books"};
   }
 
   // Makes a place on the shelf for a file, which the page then sends in parts (AIP-133). Repeating it with the same
@@ -146,6 +151,12 @@ service BooksUiService {
     };
   }
 
+  // The marks of a book, or of every book, the one made last first (AIP-132).
+  rpc ListMarks(ListMarksRequest) returns (ListMarksResponse) {
+    option (google.api.http) = {get: "/api/v1/{parent=books/*}/marks"};
+    option (google.api.method_signature) = "parent";
+  }
+
   // Changes a mark's colour or note, or makes it when it is not there and `allow_missing` says so (AIP-134).
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
@@ -163,6 +174,19 @@ service BooksUiService {
   rpc DeleteMark(DeleteMarkRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/api/v1/{name=books/*/marks/*}"};
     option (google.api.method_signature) = "name";
+  }
+
+  // The headings of a book in its order, or its chapters when it has no headings (AIP-132).
+  rpc ListSections(ListSectionsRequest) returns (ListSectionsResponse) {
+    option (google.api.http) = {get: "/api/v1/{parent=books/*}/sections"};
+    option (google.api.method_signature) = "parent";
+  }
+
+  // The paragraphs of a book in its order, or those that hold the words of a filter, in one book or in every book, the
+  // book added last first (AIP-132).
+  rpc ListPassages(ListPassagesRequest) returns (ListPassagesResponse) {
+    option (google.api.http) = {get: "/api/v1/{parent=books/*}/passages"};
+    option (google.api.method_signature) = "parent";
   }
 
   // The paragraphs of every book on the shelf that hold the words, the book read last first (AIP-136).
@@ -191,6 +215,27 @@ message UpdateShelfRequest {
   Shelf shelf = 1 [(google.api.field_behavior) = REQUIRED];
   // `items,etag`: both always, so that a client sends the etag beside the items (AIP-154). Without a mask the same.
   google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Input of ListBooks.
+// (-- api-linter: core::0132::request-show-deleted-required=disabled
+//     aip.dev/not-precedent: the shelf shows the deleted books; the assistant has no use for them. --)
+message ListBooksRequest {
+  // At most this many books (AIP-158): 0 means 20, and a larger value than 100 is read as 100.
+  int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
+  // The previous page's `next_page_token`, with the same filter.
+  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Only books whose title or author holds every word: up to 5 words or "quoted phrases" (AIP-160's literals, joined by
+  // spaces or AND), of at most 100 UTF-16 code units each; upper and lower case are the same.
+  string filter = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of ListBooks.
+message ListBooksResponse {
+  // The page of books.
+  repeated Book books = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The next page's token; empty on the last page.
+  string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of CreateBook.
@@ -288,6 +333,31 @@ message RecordReadingResponse {
   repeated Place places = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
+// Input of ListMarks.
+message ListMarksRequest {
+  // `books/{book}`, or `books/-` for every book that is not deleted.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "books.ziyixi.science/Mark"
+  ];
+  // At most this many marks (AIP-158): 0 means 50, and a larger value than 100 is read as 100. Fewer come when they are
+  // long.
+  int32 page_size = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The previous page's `next_page_token`, with the same parent and filter.
+  string page_token = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Only marks whose words or note hold every word: up to 5 words or "quoted phrases" (AIP-160's literals, joined by
+  // spaces or AND), of at most 100 UTF-16 code units each; upper and lower case are the same.
+  string filter = 4 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of ListMarks.
+message ListMarksResponse {
+  // The page of marks.
+  repeated Mark marks = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The next page's token; empty on the last page.
+  string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
 // Input of UpdateMark.
 message UpdateMarkRequest {
   // The mark with its new values.
@@ -305,6 +375,60 @@ message DeleteMarkRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "books.ziyixi.science/Mark"
   ];
+}
+
+// Input of ListSections.
+message ListSectionsRequest {
+  // `books/{book}`.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "books.ziyixi.science/Section"
+  ];
+  // At most this many sections (AIP-158): 0 means 200, and a larger value than 500 is read as 500.
+  int32 page_size = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The previous page's `next_page_token`, with the same parent; another conversion of the book ends its pages.
+  string page_token = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of ListSections.
+message ListSectionsResponse {
+  // The page of sections; none while the book has no text.
+  repeated Section sections = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The next page's token; empty on the last page.
+  string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of ListPassages.
+// (-- api-linter: core::0132::request-unknown-fields=disabled
+//     aip.dev/not-precedent: a stretch of the book in letters, which every place, mark and section states; the filter
+//     stays the words of the text. --)
+message ListPassagesRequest {
+  // `books/{book}`, or `books/-` for every book that is not deleted.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "books.ziyixi.science/Passage"
+  ];
+  // At most this many paragraphs (AIP-158): 0 means 100, and a larger value than 200 is read as 200. A page also ends
+  // before the paragraph that would take its text past 24000 UTF-16 code units.
+  int32 page_size = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The previous page's `next_page_token`, with the same parent, filter and letters; another conversion of the book ends
+  // its pages.
+  string page_token = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Only paragraphs that hold every word: up to 5 words or "quoted phrases" (AIP-160's literals, joined by spaces or
+  // AND), of at most 100 UTF-16 code units each; upper and lower case are the same. Empty for the text as it runs.
+  string filter = 4 [(google.api.field_behavior) = OPTIONAL];
+  // Only paragraphs that end after this letter of the book, such as the letter of a place, a mark or a section.
+  int32 start_letter = 5 [(google.api.field_behavior) = OPTIONAL];
+  // Only paragraphs that start before this letter, such as the letter of the next section; 0 for the book's end.
+  int32 end_letter = 6 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of ListPassages.
+message ListPassagesResponse {
+  // The page of paragraphs; none while a book has no text.
+  repeated Passage passages = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The next page's token; empty on the last page, which may be empty itself.
+  string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of SearchPassages.

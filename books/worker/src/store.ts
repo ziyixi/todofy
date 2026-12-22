@@ -12,7 +12,7 @@ import type { Item } from './arrangement.ts';
 import { DAY_MS, DEVICES_MAX, MATCHES_COUNTED } from './limits.ts';
 import type { Span } from './stretches.ts';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 const SCHEMA_V1: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS books (
     id TEXT PRIMARY KEY,
@@ -105,6 +105,8 @@ const SCHEMA_V1: readonly string[] = [
     PRIMARY KEY (book, seq)
   ) WITHOUT ROWID`,
 ];
+/** The marks of every book by when they were made. */
+const SCHEMA_V2 = `CREATE INDEX IF NOT EXISTS marks_made ON marks (created_at, book, id)`;
 
 /** Tables no backup holds: what is under way, and what the converted files say again. */
 export const DERIVED_TABLES: readonly string[] = ['jobs', 'passages'];
@@ -202,6 +204,27 @@ export interface Passage extends Row {
   text: string;
 }
 
+/** Which paragraphs of a book are asked for. */
+export interface Stretch {
+  readonly words: readonly string[];
+  /** Only paragraphs after this one's number; -1 for the first. */
+  readonly after: number;
+  /** Only those that end after this letter of the book, and start before that one (0 for the book's end). */
+  readonly from: number;
+  readonly to: number;
+}
+
+/** Where a mark stands among all, by when it was made. */
+export type MarkAt = Pick<MarkRow, 'created_at' | 'book' | 'id'>;
+
+/** The condition that `text` holds each of `words`: in lower case, or as it was typed, for SQLite folds ASCII only. */
+function holding(text: string, words: readonly string[]): { readonly sql: string; readonly values: string[] } {
+  return {
+    sql: words.map(() => `AND (instr(lower(${text}), ?) > 0 OR instr(${text}, ?) > 0)`).join(' '),
+    values: words.flatMap((word) => [word.toLowerCase(), word]),
+  };
+}
+
 export class Store extends MeteredStore {
   constructor(sql: SqlStorage) {
     // No call of this app logs its answer: each one names what it makes, so repeating it changes nothing more.
@@ -213,6 +236,7 @@ export class Store extends MeteredStore {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
     const version = Number(this.getMeta('schema_version') ?? 0);
     if (version < 1) for (const statement of SCHEMA_V1) this.sql.exec(statement);
+    if (version < 2) this.sql.exec(SCHEMA_V2);
     if (version !== SCHEMA_VERSION) this.setMeta('schema_version', String(SCHEMA_VERSION));
     this.takeMeter();
   }
@@ -326,6 +350,21 @@ export class Store extends MeteredStore {
     return this.run(`DELETE FROM marks WHERE book = ? AND id = ?`, book, id) > 0;
   }
 
+  /** Marks of `book`, or of every book on the shelf, that hold `words`, the one made last first: those after `after`. */
+  marksMade(book: string | null, words: readonly string[], after: MarkAt | null, limit: number): MarkRow[] {
+    const held = holding(`quote || char(10) || note`, words);
+    return this.all<MarkRow>(
+      `SELECT * FROM marks
+        WHERE ${book === null ? 'book IN (SELECT id FROM books WHERE deleted_at IS NULL)' : 'book = ?'}
+          ${after === null ? '' : 'AND (created_at, book, id) < (?, ?, ?)'} ${held.sql}
+        ORDER BY created_at DESC, book DESC, id DESC LIMIT ?`,
+      ...(book === null ? [] : [book]),
+      ...(after === null ? [] : [after.created_at, after.book, after.id]),
+      ...held.values,
+      limit,
+    );
+  }
+
   /** How many marks each book has. */
   markCounts(): ReadonlyMap<string, number> {
     const rows = this.all<{ book: string; n: number }>(`SELECT book, COUNT(*) AS n FROM marks GROUP BY book`);
@@ -365,15 +404,24 @@ export class Store extends MeteredStore {
     });
   }
 
-  /** The first MATCHES_COUNTED paragraphs of a book that hold `words` (lower case, or as they were typed). */
+  /** The first MATCHES_COUNTED paragraphs of a book that hold `words`. */
   search(book: string, words: string): Passage[] {
-    return this.all<Passage>(
-      `SELECT chapter, block, page, letter, text FROM passages
-        WHERE book = ? AND (instr(lower(text), ?) > 0 OR instr(text, ?) > 0) ORDER BY seq LIMIT ?`,
+    return this.passages(book, { words: [words], after: -1, from: 0, to: 0 }, MATCHES_COUNTED);
+  }
+
+  /** The first `limit` paragraphs of a book within `where`, in its order. */
+  passages(book: string, { words, after, from, to }: Stretch, limit: number): (Passage & { seq: number })[] {
+    const held = holding('text', words);
+    return this.all<Passage & { seq: number }>(
+      `SELECT seq, chapter, block, page, letter, text FROM passages
+        WHERE book = ? AND seq > ? AND letter + length(text) > ? ${to === 0 ? '' : 'AND letter < ?'} ${held.sql}
+        ORDER BY seq LIMIT ?`,
       book,
-      words.toLowerCase(),
-      words,
-      MATCHES_COUNTED,
+      after,
+      from,
+      ...(to === 0 ? [] : [to]),
+      ...held.values,
+      limit,
     );
   }
 

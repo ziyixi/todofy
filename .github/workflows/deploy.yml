@@ -477,7 +477,7 @@ jobs:
 
   personal-mcp-deploy:
     name: personal-mcp deploy
-    needs: [record, todofy-deploy, watch-deploy, recall-deploy, tasks-deploy, storage-deploy, ui-deploy, money-deploy]
+    needs: [record, todofy-deploy, watch-deploy, recall-deploy, tasks-deploy, storage-deploy, ui-deploy, money-deploy, books-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
@@ -488,6 +488,7 @@ jobs:
       && (needs.storage-deploy.result == 'success' || needs.record.outputs.storage_deploy == 'false' || contains(needs.record.outputs.unreleased, '|storage|'))
       && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy == 'false' || contains(needs.record.outputs.unreleased, '|ui|'))
       && (needs.money-deploy.result == 'success' || needs.record.outputs.money_deploy == 'false' || contains(needs.record.outputs.unreleased, '|money|'))
+      && (needs.books-deploy.result == 'success' || needs.record.outputs.books_deploy == 'false' || contains(needs.record.outputs.unreleased, '|books|'))
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.personal_mcp_deploy == 'true' }}
     permissions:

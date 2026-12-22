@@ -1,7 +1,7 @@
 /**
  * workerd harness: bundles test-worker.ts with esbuild and runs it in Miniflare as the Worker "books" with a real SQLite
  * BooksState, its two buckets and a fake of Storage's BackupObjects, next to "probe", which calls the Ops entrypoint as
- * Home does and test-worker.ts's calls. The owner is signed in over loopback http by the dev bypass; the converter has
+ * Home does, BooksApi as the assistant's tools do, and test-worker.ts's calls. The owner is signed in over loopback http by the dev bypass; the converter has
  * its token. Every book is invented, and there is no network.
  */
 import { createHash } from 'node:crypto';
@@ -39,6 +39,8 @@ export interface Harness {
   readonly api: HttpClient<ShapeOf<typeof BooksUiService>>;
   readonly backupApi: HttpClient<ShapeOf<typeof BackupService>>;
   readonly converter: HttpClient<ShapeOf<typeof BooksConvertService>>;
+  /** The owner API as the assistant's tools reach it. */
+  readonly assistant: HttpClient<ShapeOf<typeof BooksUiService>>;
   /** A request as the owner's page sends one. */
   fetch(path: string, init?: RequestInit): Promise<Response>;
   /** A request as the converter sends one; `token` for another's. */
@@ -91,10 +93,17 @@ export async function startHarness(): Promise<Harness> {
           name: 'probe',
           modules: true,
           compatibilityDate: COMPATIBILITY_DATE,
-          serviceBindings: { OPS: { name: 'books', entrypoint: 'Ops' } },
+          serviceBindings: {
+            OPS: { name: 'books', entrypoint: 'Ops' },
+            API: { name: 'books', entrypoint: 'BooksApi', props: { access: 'read' } },
+          },
           durableObjects: { BOOKS: { className: 'BooksState', scriptName: 'books', useSQLite: true } },
           script: `export default { async fetch(request, env) {
             const { op, args } = await request.json()
+            if (op === 'api') {
+              const answer = await env.API.fetch(new Request('https://books.internal' + args[0], args[1]))
+              return Response.json({ ok: { status: answer.status, body: await answer.text() } })
+            }
             const target = op === 'status' ? env.OPS : env.BOOKS.get(env.BOOKS.idFromName('books-v1'))
             try { return Response.json({ ok: (await target[op](...args)) ?? null }) }
             catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'not_an_error' }) }
@@ -130,6 +139,11 @@ export async function startHarness(): Promise<Harness> {
       BooksConvertService,
       sender((path, init) => machine(path, init)),
     ),
+    assistant: createHttpClient(BooksUiService, async ({ url, httpMethod, body }) => {
+      const answer = await probe('api', [url, { method: httpMethod, ...(body === undefined ? {} : { body }) }]);
+      const { status, body: text } = answer as { status: number; body: string };
+      return new Response(text, { status, headers: { 'content-type': 'application/json' } });
+    }),
     fetch,
     machine,
     opsStatus: async () => (await probe('status', [])) as Awaited<ReturnType<Harness['opsStatus']>>,
@@ -184,8 +198,12 @@ export const FOUND = [
 ] as const;
 export const LETTERS = FOUND.reduce((sum, row) => sum + row[3].length, 0);
 
-/** Converts the book that waits longest as the converter does; its ID. */
-export async function convertNext(h: Harness, title = 'The Title in the File'): Promise<string> {
+/** Converts the book that waits longest as the converter does, some of its files being `others`; its ID. */
+export async function convertNext(
+  h: Harness,
+  title = 'The Title in the File',
+  others: Readonly<Record<string, string>> = {},
+): Promise<string> {
   const { bookId, lease, partCount } = await h.converter.claimBook({});
   if (bookId === '') return '';
   const headers = { 'x-lease': lease };
@@ -196,6 +214,7 @@ export async function convertNext(h: Harness, title = 'The Title in the File'): 
     'find.json': JSON.stringify(FOUND),
     'cover.webp': 'a picture',
     'book.json': '{"v":1}',
+    ...others,
   };
   for (const [path, body] of Object.entries(files)) {
     const sent = await h.machine(`/api/convert/v1/books/${bookId}/files/${path}`, {

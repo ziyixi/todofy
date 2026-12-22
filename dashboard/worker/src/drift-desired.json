@@ -1139,6 +1139,11 @@
           "optional": true
         },
         {
+          "name": "ASSISTANT_BOOKS",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "ASSISTANT_WATCH",
           "type": "service",
           "source": "config"

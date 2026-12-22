@@ -53,16 +53,17 @@ export interface StateReport extends StoreReport {
 
 export class BooksState extends DurableObject<Env> {
   private readonly store: Store;
+  private readonly files: R2Bucket;
   private readonly backup: StoreHost;
   private readonly chores: Chores;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.store = new Store(ctx.storage.sql);
-    const files = limited('R2', env.FILES, BUCKET_WAIT_MS);
+    this.files = limited('R2', env.FILES, BUCKET_WAIT_MS);
     const backups = limited('R2', env.BACKUPS, BUCKET_WAIT_MS);
     this.backup = shelfBackup(ctx.storage, backups, env.BACKUP_COPIES);
-    this.chores = new Chores(this.store, files, backups, this.transact);
+    this.chores = new Chores(this.store, this.files, backups, this.transact);
     void ctx.blockConcurrencyWhile(async () => {
       this.store.migrate();
       // The first Alarm, and one that was lost: a running object always has its next one set.
@@ -144,7 +145,7 @@ export class BooksState extends DurableObject<Env> {
       store: this.store,
       transact: this.transact,
       backup: this.backup,
-      files: this.env.FILES,
+      files: this.files,
       arm: () => this.arm(Date.now()),
     });
   }

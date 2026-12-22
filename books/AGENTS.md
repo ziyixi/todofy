@@ -18,6 +18,8 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Design: [`docs/design.md`
   kept backup names it any more.
 - **The Worker calls nobody but Storage and Home's app list.** The converter asks for work with its own token; the Worker
   holds only the token's SHA-256.
+- **The assistant reads and never writes** (`assistant/`): its binding lets `GET` through only. A tool there is one method
+  of the API whose answer comes in pages; a new one also says in `assistant/guide.md` when to use it.
 - **The APIs are `books.ui.v1` and `books.convert.v1`**: change `proto/books/` first and run its lint, API lint and breaking
   checks.
 - **Deployed by Deploy only**, through `deploy/deploy-vars.mjs`; no `--remote` commands and no paid product.
