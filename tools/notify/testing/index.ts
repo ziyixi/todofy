@@ -25,6 +25,8 @@ import {
 /** The outbox waits 5 minutes after a failed call, then 10 (packages/notify-kit/src/task.ts). */
 const MINUTE = 60_000;
 const TIME_SCALE = 0.02;
+/** How long the app then waits for an answer: a shortened limit keeps its first second (tools/service-kit/testing/shim). */
+const waited = (limitMs: number): number => 1000 + (limitMs - 1000) * TIME_SCALE;
 
 export interface FakeTaskInbox {
   /** The call; it creates the task until a test says otherwise. */
@@ -68,7 +70,7 @@ export function reminderFaults(
     const { attempt_ms: attemptMs } = context.limits('tasks');
     expectCall(inbox.create)
       .willOnce(fail('unavailable'))
-      .willOnce(delay(attemptMs * TIME_SCALE * 5, inbox.accept))
+      .willOnce(delay(waited(attemptMs) * 2, inbox.accept))
       .willOnce(inbox.accept);
     const service = await context.start({ timeScale: TIME_SCALE });
     await remind(service);
