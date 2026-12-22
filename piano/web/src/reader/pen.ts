@@ -1,7 +1,7 @@
 /** Writing on the score with the pencil: lines belong to their system, so they stay on their note at any size. */
 import { heightOf, systemNear } from '../anchor.ts';
 import { newId, UNIT, type Colour, type Stroke } from '../piece.ts';
-import type { Score } from '../score.ts';
+import type { Score, ScoreSystem } from '../score.ts';
 import { endsOf, liesIn, passes, pathOf, thinned } from './ink.ts';
 import type { Paper, Part, Stage } from './stage.ts';
 
@@ -53,6 +53,19 @@ function homeOf({ from, to, again }: Part, points: readonly number[]): number {
   return middle > to ? to - (endsOf(points)[1] + REACH) / UNIT : 0;
 }
 
+/**
+ * How far a line moves to lie on its own page. Where two pages lie side by side on one picture its first point tells
+ * which of them it is on (`systemNear`), and one may begin in the margin beyond the fold.
+ */
+function overFold(score: Score, { page, place }: ScoreSystem, points: readonly number[], home: number): number {
+  const gutter = score.pages[page]?.gutter;
+  if (gutter === undefined) return 0;
+  const isLeft = place.left < gutter;
+  if (Math.round((points[0] ?? 0) + home * UNIT) < gutter * UNIT === isLeft) return 0;
+  const [low, high] = endsOf(points).map((x) => x / UNIT + home);
+  return isLeft ? gutter - (high ?? 0) - REACH / UNIT : gutter - (low ?? 0) + REACH / UNIT;
+}
+
 export class Pen {
   tool: Tool = 'red';
   /** What was written changed; `wrote` tells a new line from one taken away. */
@@ -91,8 +104,8 @@ export class Pen {
     for (const system of new Set(other.map((stroke) => this.systemOf(stroke)))) this.stage.rewrite(system);
   }
 
-  private systemOf({ id, page, system }: Stroke): number {
-    const known = this.systems.get(id) ?? systemNear(this.score, page, system);
+  private systemOf({ id, page, system, points: [x = 0] }: Stroke): number {
+    const known = this.systems.get(id) ?? systemNear(this.score, { page, x, y: system });
     this.systems.set(id, known);
     return known;
   }
@@ -125,7 +138,8 @@ export class Pen {
   }
 
   use(event: PointerEvent, phase: 'down' | 'move' | 'up'): void {
-    const parts = phase === 'move' ? event.getCoalescedEvents() : [event];
+    const between = phase === 'move' ? event.getCoalescedEvents() : [];
+    const parts = between.length > 0 ? between : [event];
     if (phase === 'down') {
       this.rubbing = this.tool === 'rubber';
       if (this.tool !== 'rubber') this.begin(event.clientY, this.tool);
@@ -159,7 +173,8 @@ export class Pen {
     path.remove();
     const system = this.score.systems[part.system];
     if (points.length === 0 || system === undefined) return;
-    const by = homeOf(part, points) * UNIT;
+    const home = homeOf(part, points);
+    const by = (home + overFold(this.score, system, points, home)) * UNIT;
     const stroke = {
       id: newId(),
       page: system.page + 1,

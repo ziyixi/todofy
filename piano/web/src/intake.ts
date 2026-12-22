@@ -11,11 +11,11 @@ import type { OnPage, Read } from './sync/sync.ts';
 export interface Parcel {
   readonly title: string;
   readonly kind: Piece['kind'];
-  readonly files: readonly ArrayBuffer[];
+  readonly files: readonly File[];
 }
 
 /** Counts the ways to read a page: a release that reads better raises it, and every page is read again. */
-export const READING = 1;
+export const READING = 2;
 
 const COVER = { width: 640, height: 170 };
 
@@ -34,20 +34,18 @@ export function titleOf(name: string): string {
   return plain === '' ? '没有名字的谱' : plain.slice(0, 120);
 }
 
+const isPdf = (file: File): boolean => file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+const isPicture = (file: File): boolean => !isPdf(file) && file.type.startsWith('image/');
+
+/** Whether a file can be a score, or pages of one. */
+export const fits = (file: File): boolean => isPdf(file) || isPicture(file);
+
 /** What the chosen files are: every PDF a piece of its own, all pictures together one more. */
-export async function parcels(chosen: readonly File[]): Promise<Parcel[]> {
-  const isPdf = (file: File): boolean => file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
-  const all: Parcel[] = [];
-  for (const file of chosen.filter(isPdf))
-    all.push({ title: titleOf(file.name), kind: 'pdf', files: [await file.arrayBuffer()] });
-  const images = chosen.filter((file) => !isPdf(file) && file.type.startsWith('image/'));
+export function parcels(chosen: readonly File[]): Parcel[] {
+  const all: Parcel[] = chosen.filter(isPdf).map((file) => ({ title: titleOf(file.name), kind: 'pdf', files: [file] }));
+  const images = chosen.filter(isPicture);
   const [first] = images;
-  if (first !== undefined)
-    all.push({
-      title: titleOf(first.name),
-      kind: 'pictures',
-      files: await Promise.all(images.map((file) => file.arrayBuffer())),
-    });
+  if (first !== undefined) all.push({ title: titleOf(first.name), kind: 'pictures', files: images });
   return all;
 }
 
@@ -63,15 +61,16 @@ async function coverOf(pages: readonly SheetPage[], source: Source): Promise<str
   return canvas.toDataURL('image/png');
 }
 
-/** Finds the systems and bars of every page, and draws the piece's cover. */
+/** Finds the systems and bars of every page that is not `known` yet, and draws the piece's cover. */
 export async function readScore(
   kind: Piece['kind'],
   files: readonly ArrayBuffer[],
-  onPage: OnPage = () => Promise.resolve(),
+  known: readonly SheetPage[],
+  onPage: OnPage,
 ): Promise<Read> {
   const source = await sourceOf(kind, files);
   try {
-    const pages = await readPages(source, (done) => onPage(done, source.count));
+    const pages = await readPages(source, known, (read) => onPage(read, source.count));
     return { pages, cover: await coverOf(pages, source), reading: READING };
   } finally {
     source.close();
@@ -91,7 +90,7 @@ async function check(source: Source): Promise<void> {
  * Makes a piece of a parcel, called what the file says it is, or else what the file is called. Its pages are read when it
  * is on the shelf: a book takes minutes, and an app that is put away meanwhile must not lose it.
  */
-export async function takeIn({ title, kind, files }: Parcel): Promise<Piece> {
+export async function takeIn({ title, kind }: Parcel, files: readonly ArrayBuffer[]): Promise<Piece> {
   const source = await sourceOf(kind, files);
   try {
     if (kind === 'pictures') await check(source);

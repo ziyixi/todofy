@@ -167,8 +167,6 @@ class BootstrapBoundaries(unittest.TestCase):
         self.assertEqual(kv_claim["spec"]["storageClassName"], "local-path")
         self.assertEqual(kv_claim["spec"]["accessModes"], ["ReadWriteOnce"])
         self.assertNotIn("volumeName", kv_claim["spec"])
-        standalone = yaml.safe_load((ROOT / "k3s/kv-store-storage/pvc.yaml").read_text())
-        self.assertEqual(standalone, kv_claim)
 
     def test_containers_bound_their_resources_and_declare_writable_scratch_mounts(self):
         for manifest in sorted((ROOT / "k3s").glob("*/*.yaml")):

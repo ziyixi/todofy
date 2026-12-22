@@ -54,7 +54,7 @@ export class Store {
   private readonly unkept = new Map<string, number>();
   private readonly lastKept = new Map<string, number>();
   private writes = 0;
-  /** The pieces whose reading was begun and did not end, and how often. */
+  /** The pieces of which a page was begun and not read to its end, and how often. */
   private readonly reading = new Map<string, number>();
   private disk: Disk | null = null;
 
@@ -106,7 +106,7 @@ export class Store {
     return true;
   }
 
-  /** A piece's pages are read from now on. Answers how often that was begun and the app was gone before the end. */
+  /** The next page of a piece is read from now on. Answers how often it was begun and the app was gone before its end. */
   begins(id: string): number {
     const times = (this.reading.get(id) ?? 0) + 1;
     this.reading.set(id, times);

@@ -2013,7 +2013,15 @@ exec "$SYNTHETIC_GIT" "$@"
         shards = workflow["jobs"]["shards"]["steps"]
         names = [step.get("name") for step in shards]
         download = next(index for index, step in enumerate(shards) if "download-artifact@" in step.get("uses", ""))
-        self.assertEqual(names[download + 1 : download + 3], [self.SELECT_STEP, "Build and test private targets shard"])
+        self.assertEqual(
+            names[download + 1 : download + 5],
+            [
+                self.SELECT_STEP,
+                "Say whether a private test of this shard starts a browser",
+                "Prepare the isolated browser environment",
+                "Build and test private targets shard",
+            ],
+        )
         self.assertNotIn("if", shards[download + 1])
         self.assertEqual(
             shards[download + 1]["env"], {"SHARD_INDEX": "${{ matrix.shard }}", "SHARD_COUNT": "${{ matrix.shards }}"}
@@ -3225,8 +3233,6 @@ exec "$SYNTHETIC_GIT" "$@"
                             + f"steps.{source}.outputs.cache-hit != 'true'"
                             # The fast lane restores nothing and its exact entry exists.
                             + (" && steps.baseline.outputs.fast_lane != 'true'" if job == "changes" else "")
-                            # Only a browser group restores these, so only one can save them.
-                            + (" && matrix.cache == 'browser'" if source == "browser-package-cache" else "")
                         )
                         if source == "go-tools":
                             # Saved only when the step before found the tools this run compiled.
@@ -3242,7 +3248,7 @@ exec "$SYNTHETIC_GIT" "$@"
                     "~/.cache/personal-cloud-bazel/repository/contents",
                     "~/.cache/personal-cloud-bazel/repository",
                 ],
-                "checks": ["~/.cache/browser-packages", "~/.cache/personal-cloud-bazel/actions"],
+                "checks": ["~/.cache/personal-cloud-bazel/actions"],
             },
         )
         # Private checks never save action outputs to the public Actions cache and write only to an ephemeral dir.

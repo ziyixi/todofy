@@ -2,13 +2,14 @@
  * 练琴: the shelf under the bar every app has, and an open piece in place of all of it. The address after `#` names
  * the piece that is open. Everything is read from this device; what the server knows comes behind it.
  */
+import { openDetail } from '@ziyixi/ui-charts';
 import { el, kitButton, toast, toastRegion } from '@ziyixi/ui-dom';
 import { mountAppSwitcher } from '@ziyixi/ui-shell';
 import { api, signedOut } from './api.ts';
 import { stayAwake } from './awake.ts';
 import { DiskError } from './disk.ts';
 import { sign } from './icons.ts';
-import { parcels, READING, readScore, sourceOf, takeIn, type Parcel } from './intake.ts';
+import { fits, parcels, READING, readScore, sourceOf, takeIn, type Parcel } from './intake.ts';
 import { offline } from './offline.ts';
 import { PaperError } from './paper/pdf.ts';
 import type { Piece } from './piece.ts';
@@ -18,10 +19,33 @@ import { Status } from './shelf/status.ts';
 import { Store, type By } from './store.ts';
 import { Sync } from './sync/sync.ts';
 
-const fail = (error: unknown): void => {
-  const known = error instanceof PaperError || error instanceof DiskError;
-  toast(known ? error.message : '没有成功，再试一次。', { tone: 'danger' });
-};
+const whyOf = (error: unknown): string =>
+  error instanceof PaperError || error instanceof DiskError ? error.message : '没有成功，再试一次。';
+const fail = (error: unknown): void => toast(whyOf(error), { tone: 'danger' });
+
+/** A file that did not come onto the shelf. */
+interface Refused {
+  readonly title: string;
+  readonly why: string;
+}
+
+/** Says what was refused, all at once: of several messages after each other only the last would be read. */
+function tellRefused(refused: readonly Refused[]): void {
+  const [first, second] = refused;
+  if (first === undefined) return;
+  if (second === undefined) toast(`“${first.title}”没放进来：${first.why}`, { tone: 'danger' });
+  else
+    openDetail(
+      `${String(refused.length)} 份没放进来`,
+      el(
+        'ul',
+        { class: 'bin' },
+        ...refused.map(({ title, why }) =>
+          el('li', {}, el('span', { class: 'bin-name' }, title), el('span', { class: 'hint' }, why)),
+        ),
+      ),
+    );
+}
 
 export class App {
   private readonly root: HTMLElement;
@@ -30,7 +54,7 @@ export class App {
     api,
     signedOut,
     reading: READING,
-    read: ({ kind }, files, onPage) => readScore(kind, files, onPage),
+    read: ({ kind }, files, known, onPage) => readScore(kind, files, known, onPage),
   });
   private readonly status = new Status(this.store, this.sync);
   private readonly shelf = new ShelfPage(
@@ -151,35 +175,45 @@ export class App {
 
   /** Puts what the owner chose on the shelf. */
   private async bring(chosen: readonly File[]): Promise<void> {
+    const strange = chosen.filter((file) => !fits(file));
     try {
-      const all = await parcels(chosen);
-      const taken = all.reduce((sum, { files }) => sum + files.length, 0);
-      if (taken < chosen.length) toast('这里只收 PDF 和图片。别的先导出成 PDF 再放进来。', { tone: 'info' });
-      await this.take(all);
+      const why = '这里只收 PDF 和图片，先导出成 PDF。';
+      await this.take(
+        parcels(chosen),
+        strange.map(({ name }) => ({ title: name, why })),
+      );
     } catch (error) {
       fail(error);
     }
   }
 
   /** Each score stands on the shelf at once and is read there; a single one opens when it is ready. */
-  async take(all: readonly Parcel[]): Promise<void> {
+  private async take(all: readonly Parcel[], strange: readonly Refused[]): Promise<void> {
     const taken: Piece[] = [];
+    const refused = [...strange];
     for (const parcel of all) {
       this.say(`正在放进来：${parcel.title}`);
       try {
-        const piece = await takeIn(parcel);
-        await this.store.add(piece, parcel.files);
+        // Read here and not with all the others: one that is gone from its cloud folder keeps nobody else away.
+        const files = await Promise.all(parcel.files.map((file) => file.arrayBuffer()));
+        const piece = await takeIn(parcel, files);
+        await this.store.add(piece, files);
         taken.push(piece);
       } catch (error) {
-        fail(error);
+        refused.push({ title: parcel.title, why: whyOf(error) });
       }
     }
     this.say('');
     const [first] = taken;
     // Never over the piece that is open: somebody plays it.
     if (first !== undefined && this.reader !== null) toast(`“${first.title}”放好了，在谱架上。`, { tone: 'info' });
-    else if (first !== undefined && taken.length === 1) this.sync.ask(first.id);
-    else void this.sync.fill();
+    else if (first !== undefined && taken.length === 1 && refused.length === 0) this.sync.ask(first.id);
+    else {
+      // Nothing opens behind the list of what was refused.
+      if (refused.length > 1) this.sync.wanted = '';
+      void this.sync.fill();
+    }
+    tellRefused(refused);
   }
 
   private say(words: string): void {
@@ -233,7 +267,7 @@ export class App {
       const source = await sourceOf(piece.kind, (await this.store.files(id)) ?? []);
       // Another piece was asked for while this one was loading.
       if (this.wanted !== id) source.close();
-      else this.open(this.store.change(id, (now) => ({ ...now, opened: Date.now() })) ?? piece, source);
+      else this.open(this.store.piece(id) ?? piece, source);
     } catch (error) {
       fail(error);
       this.go('');
@@ -244,6 +278,7 @@ export class App {
     this.reader?.view.close();
     this.sync.hold(true);
     this.sync.wanted = '';
+    this.shelf.leave();
     const view = new Reader(piece, source, {
       change: (how) => this.store.change(piece.id, how) ?? piece,
       close: () => this.go(''),

@@ -15,12 +15,17 @@ export function spotOf(score: Score, bar: number): Spot {
   return { page: system.page + 1, x: Math.round(((from + to) / 2) * UNIT), y: heightOf(system) };
 }
 
-/** The system that begins at a height of a page, or the nearest one: of that page when it has any. */
-export function systemNear(score: Score, page: number, y: number): number {
+/**
+ * The system that begins at a height of a page, or the nearest one: of that page when it has any. Where two pages lie
+ * side by side on one picture `x` tells which of them, as their systems may stand at the same height.
+ */
+export function systemNear(score: Score, { page, x, y }: Spot): number {
   let best = 0;
   let least = Infinity;
   score.systems.forEach((system, index) => {
-    const away = Math.abs(system.page + 1 - page) * 100 * UNIT + Math.abs(heightOf(system) - y);
+    const gutter = score.pages[system.page]?.gutter ?? 0;
+    const across = x < gutter * UNIT !== system.place.left < gutter ? 10 * UNIT : 0;
+    const away = Math.abs(system.page + 1 - page) * 100 * UNIT + across + Math.abs(heightOf(system) - y);
     if (away >= least) return;
     least = away;
     best = index;
@@ -29,10 +34,19 @@ export function systemNear(score: Score, page: number, y: number): number {
 }
 
 /** The bar at a place, or the nearest one of its system. */
-export function barNear(score: Score, { page, x, y }: Spot): number {
-  const system = score.systems[systemNear(score, page, y)];
+export function barNear(score: Score, spot: Spot): number {
+  const system = score.systems[systemNear(score, spot)];
   if (system === undefined) return 0;
   for (let bar = system.first; bar < system.first + system.count - 1; bar++)
-    if (x < (score.bars[bar]?.to ?? 0) * UNIT) return bar;
+    if (spot.x < (score.bars[bar]?.to ?? 0) * UNIT) return bar;
   return system.first + Math.max(0, system.count - 1);
+}
+
+/** The bars of a passage. A newer reading may take the two pages of a picture in another order than the one it was kept with. */
+export function barsOf(
+  score: Score,
+  { from, to }: { readonly from: Spot; readonly to: Spot },
+): readonly [number, number] {
+  const [one, other] = [barNear(score, from), barNear(score, to)];
+  return [Math.min(one, other), Math.max(one, other)];
 }

@@ -12,7 +12,7 @@ Archived: 2026-12-21
 - A gate a release, a pause or a host converge holds is left alone, so the release daemon's own drain works as before.
 
 This is what lets Flux replace the Newsletter Pod without a release client that drains it first
-([flux-vps-releases](../../../handoff/flux-vps-releases.md)).
+([flux-vps-releases](2026-12-22-flux-vps-releases.md)).
 
 ## Evidence
 

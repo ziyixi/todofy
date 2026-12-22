@@ -187,25 +187,38 @@ export function arrange(score: Score, view: View, parts: number): Layout {
   return sizeOf(layout) < sizeOf(fewer) * WORTH ? fewer : layout;
 }
 
-/** A few bars as large as the screen can show them at once, for playing them over and over. */
+/**
+ * A few bars as large as the screen can show them at once, for playing them over and over. No row is wider than `most`,
+ * which is tried from the widest on, and every line is parted into as few rows as that allows: two bars at the end on
+ * two rows, only because the lines before them need as many, would take height from all.
+ */
 export function magnify(score: Score, view: View, range: readonly [number, number]): Layout {
+  const wide = (rows: readonly Row[]): number =>
+    rows.reduce((most, row) => {
+      const system = systemOf(score, row);
+      return system === undefined ? most : Math.max(most, widthOf(row, system));
+    }, 0);
+  const ways = score.systems.map((_, index) => [1, 2, 3, 4].map((parts) => rowsOf(score, index, parts, range)));
   let best: Placed[] = [];
   let largest = 0;
-  for (let parts = 1; parts <= 4; parts++) {
-    const rows = score.systems.flatMap((_, index) => rowsOf(score, index, parts, range));
+  for (const most of [...new Set(ways.flat().map(wide))].sort((a, b) => b - a)) {
+    const rows = ways.flatMap((each) => each.find((some) => wide(some) <= most) ?? each.at(-1) ?? []);
     const scale = Math.min(...scales(score, rows, view.width).values());
     const placed = rows.map((row) => place(score, row, scale, view.height * 0.9));
     const height = placed.reduce((sum, row) => sum + row.height + GAP, 0);
     const shrink = Math.min(1, view.height / height);
     const size = Math.min(...placed.map((row) => row.scale)) * shrink;
-    if (size <= largest * 1.02) continue;
-    largest = size;
-    best = placed.map((row) => ({
-      ...row,
-      scale: row.scale * shrink,
-      height: row.height * shrink,
-      start: row.start * shrink,
-    }));
+    if (size > largest * 1.02) {
+      largest = size;
+      best = placed.map((row) => ({
+        ...row,
+        scale: row.scale * shrink,
+        height: row.height * shrink,
+        start: row.start * shrink,
+      }));
+    }
+    // The screen is full in height: more rows only make them smaller.
+    if (shrink < 1) break;
   }
   return { panes: [spread(best, view.height, view.height * 0.2)], paneHeight: view.height };
 }
