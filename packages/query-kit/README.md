@@ -1,11 +1,13 @@
 # Query kit
 
-TanStack Query hooks every React UI uses in place of TanStack's own. Today that is one hook:
+What every React UI does alike with TanStack Query:
 
-```ts
-import { useMutation } from '@ziyixi/query-kit';
+```tsx
+import { openPage, useMutation } from '@ziyixi/query-kit';
 ```
 
+- **`openPage(<App />)`** shows the app in `#root` with the one QueryClient its queries share, and answers that client. A
+  read that fails is asked once more before the page says so.
 - **`useMutation`** takes and returns exactly what TanStack's `useMutation` does, and a mutation always runs the
   options of the latest committed render. TanStack applies a render's options in a passive effect (`useEffect`), so a
   `mutate()` that comes after a commit but before that effect ran (a click right after a query settled, an etag

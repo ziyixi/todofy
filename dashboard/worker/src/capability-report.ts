@@ -33,6 +33,9 @@ export interface CapabilityReport {
 // prettier-ignore
 export const CAPABILITY_REPORTS: readonly CapabilityReport[] = [
   // BEGIN service-catalog capability-reports
+  { source: 'api', capability: 'backup', from: 'api', counter: null },
+  { source: 'api', capability: 'second_copy', from: 'api', counter: 'second_copy_at_ms' },
+  { source: 'api', capability: 'restore_drill', from: 'storage', counter: 'drill_api_age_hours' },
   { source: 'books', capability: 'backup', from: 'books', counter: null },
   { source: 'books', capability: 'second_copy', from: 'books', counter: 'second_copy_at_ms' },
   { source: 'books', capability: 'restore_drill', from: 'storage', counter: 'drill_books_age_hours' },

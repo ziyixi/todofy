@@ -41,7 +41,7 @@ and conditions with severities of the app's own.
 ## A store that restores itself (`storeHost`)
 
 An app whose rows are in its Durable Object's own SQLite takes `storeHost` instead: `backupHost`, and before it the way
-back. Books, Piano and Traces use it.
+back. Books, Piano, Programs and Traces use it.
 
 ```ts
 import { storeHost, storeReport } from '@ziyixi/backup-kit/store';
@@ -59,8 +59,8 @@ bucket is empty too, look for the newest backup and restore it, so nobody has to
 - A backup that cannot be read, and a restore that failed, are tried again every `RESTORE_AGAIN_MS` (an hour), and until
   then the status says `maintenance_mode`: `storeReport(report, now)` is `backupReport` with that condition.
 - `report(now)` carries the job's record too, which Home's page 后台任务 shows; without the time it leaves the record out.
-- `start(named, now)` is the owner's restore of a backup by name, and `status(now)` the owner's view of it all
-  (`common.backup.v1`).
+- `start(named, now)` is the owner's restore of a backup by name, and `status(now)` the owner's view of it all.
+  `storeBackupHandlers(error)` (`@ziyixi/backup-kit/store-api`) answers both as the shared API `common.backup.v1`.
 
 ## The daily backup
 
@@ -70,7 +70,7 @@ retention, manual backups and what Ops hears. A source says what the rows are an
 
 | Source | Backs up | Used by |
 | --- | --- | --- |
-| `sqlBackup` (`src/write.ts`) | the object's own SQLite | Books, Home, Mailsort, Money, Personal MCP, Piano, Storage, Traces, Watch |
+| `sqlBackup` (`src/write.ts`) | the object's own SQLite | Books, Home, Mailsort, Money, Personal MCP, Piano, Programs, Storage, Traces, Watch |
 | `d1Backup` (`src/d1.ts`) | a D1 database | Links, Model Router, Tasks |
 
 An app without the host calls four things: `runBackup` in its Alarm, `backupStatus` for its status and its next Alarm,

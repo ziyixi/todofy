@@ -15,7 +15,7 @@ Between two domains (docs/service-catalog.md "Domains"):
 
 1. no app reads another domain's storage: a resource or a volume is refused either way;
 2. the platform domain does not depend on a business domain. It may call one through a contract the platform owns or
-   shares (Home reads every app through ops.v1), and FRONT_DOORS names the one app whose job is calling them all;
+   shares (Home reads every app through ops.v1), and FRONT_DOORS names the apps whose job is calling them all;
 3. an app calls another domain only through an entrypoint whose contract is a proto service.
 
 Every entrypoint one app offers others speaks a proto service of INTERFACES, whoever calls it. domain_baseline.json
@@ -55,19 +55,27 @@ PLATFORM = "platform"
 INTERFACES = {
     "AssistantRecords": "assistant.records.v1.AssistantRecordsService",
     "BooksApi": "books.ui.v1.BooksUiService",
+    "FleetApi": "fleet.ui.v1.FleetUiService",
     "GraphQueryApi": "graph.query.v1.GraphQueryService",
     "GraphReviewApi": "graph.review.v1.GraphReviewService",
     "HomeApi": "dashboard.mcp.v1.HomeService",
+    "HomeUiApi": "dashboard.ui.v1.DashboardUiService",
     "Inference": "modelrouter.inference.v1.ModelService",
     "LedgerFeed": "money.feed.v1.LedgerFeedService",
+    "LinksApi": "links.ui.v1.LinksUiService",
     "Mail": "todofy.mail.v1.MailService",
     "MailIntake": "mailhero.intake.v1.MailIntakeService",
     "MailTiers": "mailsort.tiers.v1.MailTiersService",
+    "MailsortUiApi": "mailsort.ui.v2.MailsortUiService",
+    "ModelsApi": "modelrouter.inference.v1.ModelService",
+    "MoneyUiApi": "money.ui.v1.MoneyUiService",
     "NotesApi": "notes.v1.NotesService",
     "Ops": "ops.v1.OpsService",
     "OpsAgentApi": "dashboard.ops.v1.OpsAgentService",
     "OpsReportApi": "dashboard.ops.v1.OpsReportService",
     "RecallApi": "recall.ui.v1.RecallUiService",
+    "RecallUiApi": "recall.ui.v1.RecallUiService",
+    "StorageApi": "storage.ui.v1.StorageUiService",
     "TaskInbox": "tasks.inbox.v1.TaskInboxService",
     "TasksApi": "tasks.ui.v1.TasksUiService",
     "TracesApi": "traces.query.v2.TracesQueryService",
@@ -77,7 +85,10 @@ INTERFACES = {
 }
 # Platform apps whose job is calling the business domains, so calling them through a proto service is no finding; their
 # storage stays out of reach like anyone's.
-FRONT_DOORS = {"personal-mcp": "the owner's assistant works with every app through it"}
+FRONT_DOORS = {
+    "api": "programs with a key call every app through it",
+    "personal-mcp": "the owner's assistant works with every app through it",
+}
 # Proto packages by first segment: those every app may speak, and an app's names other than its id without hyphens.
 SHARED_PROTO = frozenset({"common", "ops", "google", "prototest"})
 PROTO_NAMES = {"personal-mcp": ("assistant",)}

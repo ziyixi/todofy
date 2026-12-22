@@ -29,7 +29,7 @@ import { errorResponse, REASONS } from './reasons.ts';
 
 export const API_PREFIX = '/api/v1/';
 
-const recall = (env: Env) => env.RECALL.get(env.RECALL.idFromName(RECALL_OBJECT));
+export const recallState = (env: Env) => env.RECALL.get(env.RECALL.idFromName(RECALL_OBJECT));
 
 export const handleRequest = createFrontDoor<Env>({
   service: 'recall',
@@ -38,7 +38,7 @@ export const handleRequest = createFrontDoor<Env>({
   checkCsrf,
   reasons: REASONS,
   errorResponse,
-  api: { prefix: API_PREFIX, maxBodyBytes: MAX_BODY_BYTES, target: recall, requestIdHeader: REQUEST_ID_HEADER },
+  api: { prefix: API_PREFIX, maxBodyBytes: MAX_BODY_BYTES, target: recallState, requestIdHeader: REQUEST_ID_HEADER },
   assets: (env) => shellAssets(env.ASSETS, env.SHELL),
   beforeLogin: async ({ request, env, url, requestId, head }) => {
     if (url.pathname !== '/api/machine' && !url.pathname.startsWith(MACHINE_PREFIX)) return undefined;
@@ -56,7 +56,7 @@ export const handleRequest = createFrontDoor<Env>({
     if (request.method !== 'GET' && !head) return methodNotAllowed('GET, HEAD');
     let outcome = 'failed';
     try {
-      if (!head) outcome = await recall(env).dropboxCallback(url.search, requestId);
+      if (!head) outcome = await recallState(env).dropboxCallback(url.search, requestId);
     } catch {
       // RecallState failed: the browser goes back with 'failed'.
     }

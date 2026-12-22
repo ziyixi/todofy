@@ -22,6 +22,7 @@ POLICY_KEYS = {
     "recall-machine": "recall_machine",
     "storage-machine": "storage_machine",
     "books-convert": "books_convert",
+    "api-programs": "api_programs",
 }
 STANDALONE = {
     "model-router-inference": "cloudflare_zero_trust_access_application.model_router_inference",
@@ -30,6 +31,7 @@ STANDALONE = {
     "recall-machine": "cloudflare_zero_trust_access_application.recall_machine",
     "storage-machine": "cloudflare_zero_trust_access_application.storage_machine",
     "books-convert": "cloudflare_zero_trust_access_application.books_convert",
+    "api-programs": "cloudflare_zero_trust_access_application.api_programs",
 }
 PLATFORM_ADDRESSES = {
     "cloudflare_zero_trust_access_service_token.codex_gateway",

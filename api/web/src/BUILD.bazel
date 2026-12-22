@@ -1,0 +1,17 @@
+load("@npm//api/web:vitest/package_json.bzl", vitest = "bin")
+load("//tools/service-kit:web.bzl", "web_sources")
+
+package(default_visibility = ["//api:__subpackages__"])
+
+web_sources(
+    protos = [
+        "//proto/api/ui/v1:ts",
+        "//proto/common/effect/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
+        "//proto/ts:rpc-status",
+        "//proto/ts:wire-json",
+    ],
+    vitest = vitest.vitest_test,
+)

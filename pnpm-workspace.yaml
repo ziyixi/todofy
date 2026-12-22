@@ -26,6 +26,8 @@ packages:
   - "tools/bazel/js-deps"
   # The apps' packages: tools/service-catalog/catalog.py writes them from each app's directory.
   # BEGIN service-catalog app-packages
+  - "api/web"
+  - "api/worker"
   - "books/web"
   - "books/worker"
   - "dashboard/web"

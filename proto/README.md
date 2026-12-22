@@ -374,6 +374,8 @@ mocks of their tests. Use these before writing another.
 | A service's scheduled jobs and their last runs | `common.jobs.v1` |
 | Settings pushed apart from a release: the version in use, and why the last one was refused | `common.settings.v1` |
 | Files of an application | `storage.objects.v1` |
+| What a method does, for whoever may call it | the option `common.effect.v1.effect` ([below](#what-a-method-does)) |
+| The methods programs can call, as the build compiles them | `api.catalog.v1` |
 | Trace context and spans | OpenTelemetry's own OTLP and the W3C `traceparent` header, not a package here ([tracing](../packages/tracing/README.md)); what was traced: `traces.query.v1` |
 
 - A capability gets a package here when a second service needs it; what stays inside one service is not in a proto.
@@ -381,7 +383,35 @@ mocks of their tests. Use these before writing another.
 - A method that starts long work is the service's own and typed. It takes the caller's `request_id` (AIP-155), so a caller
   that got no answer asks again with the same ID and starts nothing twice.
 - `google.api.http` with `get` means read-only. Only a `POST` that reads, or a write that may run twice, also states
-  `idempotency_level`; clients retry by it and the assistant's tools are sorted by it. A new annotation needs two readers.
+  `idempotency_level`; clients retry by it. A new annotation needs two readers.
+
+### What a method does
+
+Whoever gives a program a key, or the assistant a tool, has to know what one call can do. A method that reads says it with
+its verb: `get`, or `idempotency_level = NO_SIDE_EFFECTS`. Every other method of an app that has the plugin
+[`programs`](../tools/programs/README.md) or [`assistant`](../tools/assistant/README.md) says it beside itself, with the
+worst that one call can do; the build of either refuses one that does not:
+
+```proto
+import "common/effect/v1/effect.proto";
+
+rpc DeleteLink(DeleteLinkRequest) returns (Link) {
+  option (google.api.http) = {delete: "/_/api/v1/{name=links/*}"};
+  option (common.effect.v1.effect) = EFFECT_CHANGE;  // a deleted link comes back for 30 days
+}
+```
+
+| Effect | For a method that |
+| --- | --- |
+| `EFFECT_CHANGE` | adds or changes something of the owner's own that can be changed back |
+| `EFFECT_DELETE` | deletes or replaces something for good |
+| `EFFECT_SPEND` | spends money |
+| `EFFECT_SEND` | sends something out to other people or services |
+| `EFFECT_OPERATE` | releases, restores a backup, stops or starts work |
+| `EFFECT_PAGE_ONLY` | only the owner in person calls: passkeys, credentials, connections, permissions |
+
+A program can be given an app's changes at once; `EFFECT_DELETE` and the three after it only one method at a time, and
+`EFFECT_PAGE_ONLY` never.
 
 ## HTTP APIs
 

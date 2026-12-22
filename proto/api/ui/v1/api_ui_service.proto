@@ -1,0 +1,194 @@
+// The owner API of the app `api`: the HTTP/JSON interface between its page (api/web) and the Worker "api" (api/worker),
+// whose Durable Object ApiState holds the programs, their keys' digests and the calls (api/docs/design.md).
+//
+// Callers. Only the app's own page calls it (same origin, api.ziyixi.science). It is not in the catalog of what programs
+// can do and never will be: a program cannot give itself, or another one, a permission.
+//
+// Transport. google.api.http bindings under /api/v1, served by the shared transcoder (proto/ts/http-transcoder.ts, run
+// inside ApiState) and called through the shared client (proto/ts/http-client.ts). Bodies, query parameters and responses
+// are JSON in the wire JSON profile (proto/README.md). Inputs are read strictly, outputs leniently. Request bodies are at
+// most 64 KiB. Errors: errors.proto and common/errors/v1/errors.proto (the reasons every API shares).
+//
+// Authentication, in front of the transcoder (packages/edge-auth): the page and this API are behind Cloudflare Access, and
+// every route needs the owner's Access JWT; every method other than GET also needs the same-origin Origin header, a custom
+// CSRF header and a JSON body. The paths programs call (/call, /openapi, /directory) are outside Access and answer to a
+// program's key alone, which opens nothing here.
+//
+// buf lint. The methods that answer a resource carry two `buf:lint:ignore` lines: RPC_RESPONSE_STANDARD_NAME and
+// RPC_REQUEST_RESPONSE_UNIQUE, which the AIPs contradict (a standard method answers the resource itself, so one message
+// answers several methods; api-linter checks those names instead). Exceptions stay beside each method.
+
+syntax = "proto3";
+
+package api.ui.v1;
+
+import "api/ui/v1/program.proto";
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/field_info.proto";
+import "google/api/resource.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/field_mask.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "ApiUiServiceProto";
+option java_package = "science.ziyixi.api.ui.v1";
+
+// Which programs there are, what each may do and what each did.
+// (-- api-linter: core::0121::resource-must-support-get=disabled
+//     aip.dev/not-precedent: ListPrograms answers every program and ListCalls every fact of a call; a Get would say
+//     nothing more. --)
+service ApiUiService {
+  option (google.api.default_host) = "api.ziyixi.science";
+
+  // What programs can be given (AIP-131, AIP-156).
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetDirectory(GetDirectoryRequest) returns (Directory) {
+    option (google.api.http) = {get: "/api/v1/{name=directory}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Every program, the newest first (AIP-132). There are at most 50, so one page holds them all.
+  rpc ListPrograms(ListProgramsRequest) returns (ListProgramsResponse) {
+    option (google.api.http) = {get: "/api/v1/programs"};
+    option (google.api.method_signature) = "";
+  }
+
+  // Makes a program and its key, which only this answer holds (AIP-133). Sent again with the same request_id it answers
+  // the program without the key; RotateProgramKey makes another one.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc CreateProgram(CreateProgramRequest) returns (Program) {
+    option (google.api.http) = {
+      post: "/api/v1/programs"
+      body: "program"
+    };
+    option (google.api.method_signature) = "program";
+  }
+
+  // Changes a program's title, what it may do, or whether it is stopped (AIP-134); its next call already meets it.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc UpdateProgram(UpdateProgramRequest) returns (Program) {
+    option (google.api.http) = {
+      patch: "/api/v1/{program.name=programs/*}"
+      body: "program"
+    };
+    option (google.api.method_signature) = "program,update_mask";
+  }
+
+  // Makes a new key, which only this answer holds, and ends the old one at once (AIP-136).
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc RotateProgramKey(RotateProgramKeyRequest) returns (Program) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=programs/*}:rotateKey"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name";
+  }
+
+  // Deletes a program and its key (AIP-135). Its calls stay in the list for their 30 days.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc DeleteProgram(DeleteProgramRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/api/v1/{name=programs/*}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // What programs called, the newest call first (AIP-132): the last 30 days, at most 20,000 calls.
+  rpc ListCalls(ListCallsRequest) returns (ListCallsResponse) {
+    option (google.api.http) = {get: "/api/v1/calls"};
+    option (google.api.method_signature) = "";
+  }
+}
+
+// Input of GetDirectory.
+message GetDirectoryRequest {
+  // Always `directory`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "api.ziyixi.science/Directory"
+  ];
+}
+
+// Input of ListPrograms.
+message ListProgramsRequest {
+  // Not used: the answer always holds every program.
+  int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
+  // Always empty.
+  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of ListPrograms.
+message ListProgramsResponse {
+  // The newest first.
+  repeated Program programs = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Always empty.
+  string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of CreateProgram.
+// (-- api-linter: core::0133::request-id-field=disabled
+//     aip.dev/not-precedent: the server makes the ID from request_id; the owner names a program by its title. --)
+message CreateProgramRequest {
+  // The program: its title and what it may do.
+  Program program = 1 [(google.api.field_behavior) = REQUIRED];
+  // The idempotency key (AIP-155), a query parameter: the program's ID comes from it, so a second call makes no second
+  // program. The page always sends one.
+  string request_id = 2 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.field_info).format = UUID4
+  ];
+}
+
+// Input of UpdateProgram.
+message UpdateProgramRequest {
+  // The program; its name says which.
+  Program program = 1 [(google.api.field_behavior) = REQUIRED];
+  // What changes: `title`, `grant`, `stopped`. Unset: the fields that `program` sets (AIP-134).
+  google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Input of RotateProgramKey.
+message RotateProgramKeyRequest {
+  // The program.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "api.ziyixi.science/Program"
+  ];
+}
+
+// Input of DeleteProgram.
+message DeleteProgramRequest {
+  // The program.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "api.ziyixi.science/Program"
+  ];
+}
+
+// Input of ListCalls.
+// (-- api-linter: core::0132::request-unknown-fields=disabled
+//     aip.dev/not-precedent: one program is the list's only filter; no expression language is needed. --)
+message ListCallsRequest {
+  // 1 to 200; 50 when zero.
+  int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
+  // The previous page's next_page_token, with the same program.
+  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Only this program's calls, `programs/{program}`; everyone's when empty.
+  string program = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.resource_reference).type = "api.ziyixi.science/Program"
+  ];
+}
+
+// Output of ListCalls.
+message ListCallsResponse {
+  // The newest first.
+  repeated Call calls = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Empty on the last page.
+  string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

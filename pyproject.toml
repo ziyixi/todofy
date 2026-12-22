@@ -85,3 +85,7 @@ ziyixi-protos = { url = "https://github.com/ziyixi/protos/releases/download/pyth
 extend = "tools/config/ruff.toml"
 # Set here too: a pyproject.toml's requires-python (3.14) would otherwise win over the shared 3.13 target.
 target-version = "py313"
+
+# The app api/ shares its name with the module tools/cloud-release/api.py: sort that import with its siblings.
+[tool.ruff.lint.isort]
+known-third-party = ["api"]

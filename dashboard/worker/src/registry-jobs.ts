@@ -4,6 +4,7 @@ import type { DeclaredJob } from './job-overview.ts';
 // prettier-ignore
 export const DECLARED_JOBS: readonly DeclaredJob[] = [
   // BEGIN service-catalog declared-jobs
+  { id: 'api-backup', entry: 'api', title: '程序入口的备份', schedule: '19 7 * * *', time_zone: 'Etc/UTC', timeout_minutes: 120, give_up_hours: 24 },
   { id: 'books-backup', entry: 'books', title: '书架备份', schedule: '29 7 * * *', time_zone: 'Etc/UTC', timeout_minutes: 120, give_up_hours: 24 },
   { id: 'home-backup', entry: 'home', title: 'Home 备份', schedule: '47 5 * * *', time_zone: 'Etc/UTC', timeout_minutes: 120, give_up_hours: 24 },
   { id: 'kv-store-backup', entry: 'kv-store', title: 'KV 存储每日整库备份', schedule: '35 11 * * *', time_zone: 'Etc/UTC', timeout_minutes: 30, give_up_hours: 12 },

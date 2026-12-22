@@ -59,6 +59,7 @@ syntax = "proto3";
 package dashboard.ui.v1;
 
 import "common/backup/v1/backup.proto";
+import "common/effect/v1/effect.proto";
 import "common/wire/v1/wire.proto";
 import "dashboard/ui/v1/assistant_view.proto";
 import "dashboard/ui/v1/attention.proto";
@@ -277,6 +278,7 @@ service DashboardUiService {
       post: "/api/v1/{name=homeView}:refresh"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name";
   }
 
@@ -305,6 +307,7 @@ service DashboardUiService {
       post: "/api/v1/{name=cloudflareView}:refresh"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name";
   }
 
@@ -322,6 +325,7 @@ service DashboardUiService {
       post: "/api/v1/{name=websiteSync}:request"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_OPERATE;
     option (google.api.method_signature) = "name,request_id";
   }
 
@@ -333,6 +337,7 @@ service DashboardUiService {
       post: "/api/v1/{name=guard}:override"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_OPERATE;
     option (google.api.method_signature) = "name,level";
   }
 
@@ -344,6 +349,7 @@ service DashboardUiService {
       post: "/api/v1/{name=canaries/*}:run"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_OPERATE;
     option (google.api.method_signature) = "name";
   }
 
@@ -355,6 +361,7 @@ service DashboardUiService {
       post: "/api/v1/{name=attentionItems/*}:dismiss"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name,etag,request_id";
   }
 
@@ -366,6 +373,7 @@ service DashboardUiService {
       post: "/api/v1/{name=attentionItems/*}:restore"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name,etag,request_id";
   }
 
@@ -378,6 +386,7 @@ service DashboardUiService {
       post: "/api/v1/{name=cloudflareView}:switchQuotaPlan"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "name,plan";
   }
 
@@ -389,6 +398,7 @@ service DashboardUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc GetPasskeyStatus(GetPasskeyStatusRequest) returns (PasskeyStatus) {
     option (google.api.http) = {get: "/api/v1/{name=passkeyStatus}"};
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "name";
   }
 
@@ -401,6 +411,7 @@ service DashboardUiService {
       post: "/api/v1/{name=passkeyStatus}:startPasskeyRegistration"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "name";
   }
 
@@ -412,6 +423,7 @@ service DashboardUiService {
       post: "/api/v1/{name=passkeyStatus}:finishPasskeyRegistration"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "name,credential_id,client_data_json,attestation_object,label";
   }
 
@@ -423,6 +435,7 @@ service DashboardUiService {
       post: "/api/v1/{name=passkeyStatus}:startPasskeyAssertion"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "name,purpose";
   }
 
@@ -434,6 +447,7 @@ service DashboardUiService {
       post: "/api/v1/{name=passkeyStatus}:verifyPasskeyAssertion"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "name,credential_id,client_data_json,authenticator_data,signature";
   }
 
@@ -444,6 +458,7 @@ service DashboardUiService {
       post: "/api/v1/{name=passkeys/*}:remove"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "name";
   }
 
@@ -483,6 +498,7 @@ service DashboardUiService {
       post: "/api/v1/{name=opsItems/*}:decide"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "name,etag,kind";
   }
 
@@ -495,6 +511,7 @@ service DashboardUiService {
       post: "/api/v1/{name=opsSwitches/*}:set"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_OPERATE;
     option (google.api.method_signature) = "name,value";
   }
 
@@ -505,6 +522,7 @@ service DashboardUiService {
       post: "/api/v1/{name=opsChanges/*}:undo"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "name";
   }
 
@@ -515,6 +533,7 @@ service DashboardUiService {
       post: "/api/v1/{name=opsIncidents/*}:clear"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_PAGE_ONLY;
     option (google.api.method_signature) = "name";
   }
 
@@ -547,6 +566,7 @@ service DashboardUiService {
       post: "/api/v1/{name=usageHistory}:addUsageWindow"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name,starts_at,ends_at";
   }
 
@@ -557,6 +577,7 @@ service DashboardUiService {
       post: "/api/v1/{name=usageWindows/*}:end"
       body: "*"
     };
+    option (common.effect.v1.effect) = EFFECT_CHANGE;
     option (google.api.method_signature) = "name";
   }
 

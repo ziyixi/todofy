@@ -8,6 +8,7 @@
 import '@ziyixi/tracing/worker';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { shellAssets } from '@ziyixi/ui-shell/inject';
+import { apiEntrypoint } from '@ziyixi/worker-kit/entrypoint';
 import { ownerService } from '@ziyixi/worker-kit/owner-service';
 import { moneyState, type Env } from './env.ts';
 import { appStatus } from './ops-status.ts';
@@ -19,6 +20,9 @@ const service = ownerService<Env>({
   api: { object: moneyState },
   pages: (env) => shellAssets(env.ASSETS, env.SHELL),
 });
+
+/** The page's API for another Worker of the account: the entry programs call (tools/programs). */
+export const MoneyUiApi = apiEntrypoint<Env>({ ...API, object: moneyState });
 
 export const Ops = opsEntrypoint<Env>({
   status: async (env) => {

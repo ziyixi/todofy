@@ -17,6 +17,7 @@ filegroup(
 # use the plugin.
 worker_sources(
     plugins = [
+        "//fleet/programs",
         "//packages/edge-auth",
         "//packages/ops-kit",
         "//packages/tracing",

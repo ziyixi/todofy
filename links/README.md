@@ -19,6 +19,8 @@ bazel build //links
 跳转固定为 302/no-store，一次索引读取、零写入，不记录 key、访问路径、目标或点击统计。只有 `/_` 和 `/_/*`
 被 Access 覆盖；不能把整个主机放进 Access。规则和边界见[设计](docs/design.md)。
 
+管理页能做的，拿到钥匙的程序经[程序入口](../api/README.md)都能做（私有 `LinksApi` entrypoint，没有公网地址）。
+
 ## 维护
 
 一个 Worker、D1 和独立 LinksBackup Alarm；没有 KV 或 cron。日备份写私有 R2、保留完整恢复能力，跳转不触发

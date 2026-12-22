@@ -1,0 +1,129 @@
+// The programs that may call the owner's apps, what each one may do, and what each one did.
+
+syntax = "proto3";
+
+package api.ui.v1;
+
+import "common/effect/v1/effect.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "ProgramProto";
+option java_package = "science.ziyixi.api.ui.v1";
+
+// A program with a key of its own.
+message Program {
+  option (google.api.resource) = {
+    type: "api.ziyixi.science/Program"
+    pattern: "programs/{program}"
+    singular: "program"
+    plural: "programs"
+  };
+
+  // programs/{program}, made by the server from the request ID of the CreateProgram call.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // What the owner calls it, 1 to 80 characters.
+  string title = 2 [(google.api.field_behavior) = REQUIRED];
+  // What it may do; nothing while unset.
+  Grant grant = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Every call is refused. A restore of the app's data stops every program: a key taken back since would open again.
+  bool stopped = 4 [(google.api.field_behavior) = OPTIONAL];
+  // When it was made.
+  google.protobuf.Timestamp create_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When its key was made. A key does not expire.
+  google.protobuf.Timestamp key_create_time = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it last called, among the calls kept; unset for none.
+  google.protobuf.Timestamp last_call_time = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The key, only in the answer that made it (CreateProgram, RotateProgramKey) and never again: the app keeps its SHA-256.
+  string key = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// What a program may do.
+message Grant {
+  // IDs of apps whose methods that read are open, `watch`.
+  repeated string read_apps = 1 [(google.api.field_behavior) = OPTIONAL];
+  // IDs of apps whose methods that read or change (EFFECT_CHANGE) are open.
+  repeated string change_apps = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Single methods by their full names, `links.ui.v1.LinksUiService.CreateLink`: the only way to give one that deletes,
+  // spends, sends or operates.
+  repeated string methods = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// What programs can be given: the apps that open their API to programs (api.catalog.v1), as the page shows them.
+message Directory {
+  option (google.api.resource) = {
+    type: "api.ziyixi.science/Directory"
+    pattern: "directory"
+    singular: "directory"
+    plural: "directories"
+  };
+
+  // Always `directory`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // In the order of their IDs.
+  repeated DirectoryApp apps = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many calls that read one program may make in a minute.
+  int32 reads_per_minute = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many other calls one program may make in a minute.
+  int32 changes_per_minute = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// An app programs can be given.
+message DirectoryApp {
+  // Its ID.
+  string app = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its display name.
+  string title = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its answers hold what the owner keeps to themselves.
+  bool personal = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Every method of its pages, those only the page has included.
+  repeated DirectoryMethod methods = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A method of an app.
+message DirectoryMethod {
+  // The full name.
+  string method = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The first sentence of its comment in the proto.
+  string summary = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What it does.
+  common.effect.v1.Effect effect = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // GET, POST, PATCH, PUT or DELETE.
+  string verb = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Where a program calls it, the variables in braces: `/call/watch/api/v1/{name=watches/*}`.
+  string path = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One call of a program: what, when and how it ended, never what was sent or answered.
+message Call {
+  option (google.api.resource) = {
+    type: "api.ziyixi.science/Call"
+    pattern: "calls/{call}"
+    singular: "call"
+    plural: "calls"
+  };
+
+  // calls/{call}, a number that grows.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // When it came.
+  google.protobuf.Timestamp create_time = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The program, `programs/{program}`; it may be gone by now.
+  string program = 3 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "api.ziyixi.science/Program"
+  ];
+  // The method's full name.
+  string method = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The HTTP status of the answer; 0 while the call runs, or when nothing was heard of its end.
+  int32 http_status = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Why this app refused it, one of its error reasons; empty for a call that reached the app.
+  string refusal = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How long the app took, in milliseconds.
+  // (-- api-linter: core::0142::time-field-type=disabled
+  //     aip.dev/not-precedent: the wire profile has no google.protobuf.Duration. --)
+  int32 duration_ms = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The answer was the one kept from an earlier call with the same Idempotency-Key.
+  bool replayed = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

@@ -81,6 +81,13 @@ attempts = 1
 [plugins.status]
 [plugins.tracing]
 
+# Programs call this entrypoint as the console, with this access (programs/BUILD.bazel). A request's record keeps what a
+# caller sent for seven days, mail included.
+[plugins.programs]
+entrypoint = "ModelsApi"
+access = "read-write"
+personal = true
+
 # What runs on a schedule (docs/jobs.md); worker/src/jobs.ts holds the same rows. Apart from Home's half hours and the
 # other apps' backups; the cleanup first, so the backup reads what is left.
 [[jobs]]

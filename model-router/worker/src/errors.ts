@@ -1,5 +1,9 @@
 import { RpcError, Code } from '@ziyixi/proto/rpc-status';
 export { RpcError, Code };
+
+/** The `domain` of the reasons in its errors. */
+export const DOMAIN = 'modelrouter.inference.v1';
+
 export function invalid(reason: string, message: string): never {
   throw new RpcError(Code.INVALID_ARGUMENT, reason, message);
 }

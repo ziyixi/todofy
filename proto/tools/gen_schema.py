@@ -223,7 +223,7 @@ class Package:
         self.open = open
         self.enums = wire_rules.enum_index(image)
         self.defs: dict[str, Any] = {}
-        # Full type name -> $defs name: formats, enums (nested ones as Message_Enum), messages.
+        # Full type name -> $defs name: formats, enums and messages (nested ones as Message_Nested).
         self.names: dict[str, str] = {}
         # $defs name -> (file, enum or message), for writing one in place.
         self.types: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
@@ -247,13 +247,7 @@ class Package:
                 self.names[f".{source_package}.{enum['name']}"] = name
                 self.types[name] = (file, enum)
             for message in file.get("messageType", []):
-                name = prefix + message["name"]
-                self.names[f".{source_package}.{message['name']}"] = name
-                self.types[name] = (file, message)
-                for nested in message.get("enumType", []):
-                    name = prefix + f"{message['name']}_{nested['name']}"
-                    self.names[f".{source_package}.{message['name']}.{nested['name']}"] = name
-                    self.types[name] = (file, nested)
+                self.index_message(file, prefix, f".{source_package}.{message['name']}", message)
             messages = file.get("messageType", [])
             for location in file.get("sourceCodeInfo", {}).get("location", []):
                 path, raw = location.get("path", []), location.get("leadingComments", "")
@@ -268,6 +262,19 @@ class Package:
                 self.comments[key] = comment_text(raw)
         # The messages being written in place, outermost first: a message that contains itself has no inline form.
         self.writing: list[str] = []
+
+    def index_message(self, file: dict[str, Any], prefix: str, full: str, message: dict[str, Any]) -> None:
+        """A message, under the name its schema gets, with the enums and messages declared in it."""
+        name = prefix + message["name"]
+        self.names[full] = name
+        self.types[name] = (file, message)
+        for enum in message.get("enumType", []):
+            self.names[f"{full}.{enum['name']}"] = f"{name}_{enum['name']}"
+            self.types[f"{name}_{enum['name']}"] = (file, enum)
+        for nested in message.get("nestedType", []):
+            if not nested.get("options", {}).get("mapEntry"):
+                scoped = {**nested, "name": f"{message['name']}_{nested['name']}"}
+                self.index_message(file, prefix, f"{full}.{nested['name']}", scoped)
 
     def ref(self, name: str) -> dict[str, Any]:
         if not self.inline:

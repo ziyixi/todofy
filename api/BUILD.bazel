@@ -1,0 +1,11 @@
+load("//tools/service-kit:worker.bzl", "worker_app")
+
+package(default_visibility = ["//visibility:private"])
+
+worker_app(
+    checks = [
+        "//api/faults:check",
+        "//api/web:check",
+    ],
+    web = "//api/web:bundle",
+)

@@ -9,32 +9,43 @@ exports_files(
     visibility = ["//packages/query-kit:__subpackages__"],
 )
 
-vitest_test(
-    name = "mutation_test",
-    config = "//packages/query-kit:vitest_config",
-    data = [
-        "//packages/query-kit:node_modules/@tanstack/react-query",
-        "//packages/query-kit:node_modules/@testing-library/dom",
-        "//packages/query-kit:node_modules/@testing-library/react",
-        "//packages/query-kit:node_modules/@vitejs/plugin-react",
-        "//packages/query-kit:node_modules/jsdom",
-        "//packages/query-kit:node_modules/react",
-        "//packages/query-kit:node_modules/react-dom",
-        "//packages/query-kit:node_modules/vitest",
-        "//packages/query-kit:package_metadata",
-        "//packages/query-kit:vitest_config",
-        "//packages/query-kit/src:lib",
-    ],
-    project = "packages/query-kit",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":mutation.test.tsx"],
-)
+_TEST_DATA = [
+    "//packages/query-kit:node_modules/@tanstack/react-query",
+    "//packages/query-kit:node_modules/@testing-library/dom",
+    "//packages/query-kit:node_modules/@testing-library/react",
+    "//packages/query-kit:node_modules/@vitejs/plugin-react",
+    "//packages/query-kit:node_modules/jsdom",
+    "//packages/query-kit:node_modules/react",
+    "//packages/query-kit:node_modules/react-dom",
+    "//packages/query-kit:node_modules/vitest",
+    "//packages/query-kit:package_metadata",
+    "//packages/query-kit:vitest_config",
+    "//packages/query-kit/src:lib",
+]
+
+[
+    vitest_test(
+        name = name + "_test",
+        config = "//packages/query-kit:vitest_config",
+        data = _TEST_DATA,
+        project = "packages/query-kit",
+        runner = vitest.vitest_test,
+        tags = ["unit"],
+        tests = [":" + name + ".test.tsx"],
+    )
+    for name in [
+        "mutation",
+        "page",
+    ]
+]
 
 test_suite(
     name = "unit_tests",
     tags = ["unit"],
-    tests = [":mutation_test"],
+    tests = [
+        ":mutation_test",
+        ":page_test",
+    ],
 )
 
 test_suite(
@@ -56,5 +67,8 @@ source_audit_files(
 
 copied_source_files(
     name = "typecheck_sources",
-    srcs = [":mutation.test.tsx"],
+    srcs = [
+        ":mutation.test.tsx",
+        ":page.test.tsx",
+    ],
 )

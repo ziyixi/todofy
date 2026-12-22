@@ -17,6 +17,7 @@ export const STORE_LIMITS_GB: Readonly<Record<string, number>> = {
   'd1:model-router-db': 1,
   'd1:tasks-db': 1,
   'd1:todofy-db': 1,
+  'r2:api-backups': 0.1,
   'r2:books-backups': 20,
   'r2:books-files': 10,
   'r2:home-backups': 0.2,

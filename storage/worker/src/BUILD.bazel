@@ -25,6 +25,7 @@ worker_sources(
         "//packages/ops-kit",
         "//packages/tracing",
         "//packages/worker-jobs",
+        "//storage/programs",
     ],
     protos = [
         "//proto/storage/objects/v1:ts",

@@ -16,6 +16,7 @@ import {
 } from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
 import { loginFaults } from '@ziyixi/service-test/login';
+import { programsFaults } from '@ziyixi/service-test/programs';
 import { statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
@@ -82,4 +83,9 @@ serviceTest('refuses a change that does not come from its own page', async ({ st
 
 backupFaults({ fill: handOver });
 loginFaults('https://money.ziyixi.science/api/v1/ledger');
+programsFaults('MoneyUiApi', MoneyUiService, {
+  read: (api) => api.getLedger({ name: 'ledger' }),
+  change: (api) =>
+    api.importLedger({ name: 'ledger', startDay: '2026-10-01', endDay: '2026-10-02', requestId: crypto.randomUUID() }),
+});
 statusFaults('money', []);

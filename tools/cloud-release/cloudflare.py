@@ -24,6 +24,7 @@ DO_KEYS = {
     "LinksBackup": "links-backup",
     "BooksState": "books-state",
     "PianoState": "piano-state",
+    "ApiState": "api-state",
     "MoneyState": "money-state",
     "TracesState": "traces-state",
 }

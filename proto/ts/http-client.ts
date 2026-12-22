@@ -33,7 +33,7 @@ import {
 } from '@bufbuild/protobuf';
 import type { GenService, GenServiceMethods } from '@bufbuild/protobuf/codegenv2';
 import { FieldMaskError, updatePaths } from './field-mask.ts';
-import { expandTemplate, PathTemplateError } from './http-path.ts';
+import { expandTemplate, parseTemplate, PathTemplateError, type Bindings, type PathTemplate } from './http-path.ts';
 import { httpBindings, type HttpBinding, type HttpMethod } from './http-rule.ts';
 import { parseStatus, type Status } from './rpc-status.ts';
 import { fromWire, toWire, WireJsonError } from './wire-json.ts';
@@ -186,6 +186,16 @@ function maskedPaths(binding: HttpBinding, message: Message): '*' | readonly str
   }
 }
 
+/** The path of a request; a value that is missing or does not fit is the caller's mistake. */
+function expanded(template: PathTemplate, values: Bindings): string {
+  try {
+    return expandTemplate(template, values);
+  } catch (error) {
+    if (error instanceof PathTemplateError) throw new HttpEncodeError(error.message);
+    throw error;
+  }
+}
+
 /** The HTTP request of `message` by `binding` (the rpc's primary binding unless a test passes another). */
 export function encodeHttpRequest(binding: HttpBinding, message: Message): HttpRequestParts {
   const input = binding.method.input;
@@ -202,13 +212,7 @@ export function encodeHttpRequest(binding: HttpBinding, message: Message): HttpR
     const path = variable.fieldPath.join('.');
     values.set(path, text(take(wire, variable.fieldPath), path));
   }
-  let path: string;
-  try {
-    path = expandTemplate(binding.template, values);
-  } catch (error) {
-    if (error instanceof PathTemplateError) throw new HttpEncodeError(error.message);
-    throw error;
-  }
+  const path = expanded(binding.template, values);
   let body: JsonValue | undefined;
   if (binding.body === '*') {
     body = wire;
@@ -220,6 +224,49 @@ export function encodeHttpRequest(binding: HttpBinding, message: Message): HttpR
   const query: [string, string][] = [];
   if (binding.body !== '*') flatten(input, wire, '', query);
   return { httpMethod: binding.httpMethod, path, query, body };
+}
+
+/** A method's HTTP binding as a catalog the build makes of the protos has it (tools/assistant, tools/programs). */
+export interface CatalogBinding {
+  readonly verb: string;
+  readonly path: string;
+  /** The field sent as the body, `*` for all that the path leaves; empty for none. */
+  readonly body: string;
+  /** The request's field mask; empty for none. */
+  readonly mask: string;
+}
+
+/** A value as it stands in a path or a query. */
+const plain = (value: JsonValue): string => (typeof value === 'string' ? value : JSON.stringify(value));
+
+/** The set fields of a wire object as query parameters: a nested field as `a.b`, a list as repeated names. */
+function parametersOf(wire: JsonObject, prefix = ''): [string, string][] {
+  return Object.entries(wire).flatMap(([name, value]): [string, string][] => {
+    if (isObject(value)) return parametersOf(value, `${prefix}${name}.`);
+    return (Array.isArray(value) ? value : [value]).map((item) => [prefix + name, plain(item)]);
+  });
+}
+
+/**
+ * The HTTP request of a message in the wire JSON profile, for a caller that has a catalog's binding and no descriptor:
+ * a tool of an MCP server. The app checks the message itself; an update that names no mask gets the one that says which
+ * fields it has. Throws HttpEncodeError for a path value that is missing or of another form.
+ */
+export function encodeWireRequest(
+  binding: CatalogBinding,
+  message: JsonObject,
+): { readonly url: string; readonly body: JsonValue | undefined } {
+  const rest = structuredClone(message);
+  const template = parseTemplate(binding.path);
+  const values = new Map(
+    template.variables.map(({ fieldPath }) => [fieldPath.join('.'), plain(take(rest, fieldPath) ?? '')]),
+  );
+  const body = binding.body === '*' ? rest : binding.body === '' ? undefined : (take(rest, [binding.body]) ?? {});
+  if (binding.mask !== '' && isObject(body)) rest[binding.mask] ??= Object.keys(body).join(',');
+  return {
+    url: urlOf({ path: expanded(template, values), query: binding.body === '*' ? [] : parametersOf(rest) }),
+    body,
+  };
 }
 
 /** Path and query as one relative URL. */

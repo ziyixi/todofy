@@ -94,7 +94,7 @@ The UI labels this a straight-line estimate.
   `LAYOUT_CALLS_PER_TICK` and `RELEASES_CALLS_PER_TICK`) and one service's refused settings
   (`SETTINGS_CALLS_PER_TICK`); the digest makes no call. Opening 发布 may read the
   production ledger itself, at most `RELEASES_CALLS_PER_VIEW` (6) GETs and only when its last read is two minutes old. The
-  registry check holds it within `MAX_OUTBOUND_PER_TICK` (60) and an owner refresh within `MAX_OUTBOUND_PER_REFRESH`
+  registry check holds it within `MAX_OUTBOUND_PER_TICK` (64) and an owner refresh within `MAX_OUTBOUND_PER_REFRESH`
   (32), the private catalog's probes included; the public registry's tests keep room in both for the largest private
   catalog Home accepts (`PRIVATE_CATALOG_ENTRIES_MAX`, 8 entries of one probe each), so a public change cannot push a
   private catalog over budget. Home ran within Workers Free's 50 subrequests until the owner sized it
