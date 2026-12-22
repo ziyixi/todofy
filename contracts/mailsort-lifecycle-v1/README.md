@@ -68,7 +68,7 @@ axioms, every theorem on `propext`, `Quot.sound` and `Classical.choice` only). M
 own `check`. The toolchain is Linux x86-64 only (`@lean_toolchain`), so these targets are skipped on other hosts.
 
 Not covered: label merges and aliases, spam rescue, the unread batch, write limits, Gmail failures after the first
-write, the flow counters, and a mail the owner archives or moves to the Inbox by hand. A review answer given after a
+write, and a mail the owner archives or moves to the Inbox by hand. A review answer given after a
 Gmail change no pass has read yet adds the chosen label beside the owner's (owner rows replace no other priority):
 the traces include it, and the one-label check excludes traces with the owner's own Gmail changes.
 

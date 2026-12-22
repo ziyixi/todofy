@@ -5,7 +5,7 @@
  *
  * - the fetch handler (10 ms per request): Access (an RS256 verification), CSRF, one call to the object and its answer
  *   passed through, for the heaviest answers (24 labels with their historical trusted domains, a page of 50 review
- *   items, a page of 50 ledger entries, the label report over 2,000 decisions, the status, 30 days of flow counters, the
+ *   items, a page of 50 ledger entries, the label report over 2,000 decisions, the status, the
  *   stored replay summary with REPLAY_CASES_MAX cases) and a settings update; and the Ops entrypoint's ops.catalog.v1
  *   calls in the same Worker (runOp: a strict read and one call to the object; getOpRun), each an invocation of its own
  *   with the same limit;
@@ -182,17 +182,6 @@ async function seed(h: Harness): Promise<void> {
     T0,
     T0,
   );
-  // 30 days of flow counters, every stage and outcome for every label: far more rows than a real month.
-  await h.sql(
-    `WITH RECURSIVE d(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM d WHERE i < 29),
-       s(stage) AS (VALUES ('clef'), ('clef-flash')),
-       o(outcome) AS (VALUES ('archived'), ('kept_in_inbox'), ('suggested'), ('no_label'), ('unsure'), ('unsure_shown'), ('corrected'), ('deferred')),
-       l(j) AS (SELECT 0 UNION ALL SELECT j + 1 FROM l WHERE j < ?)
-     INSERT INTO flow (day, stage, outcome, label, n)
-     SELECT date(?, 'unixepoch', '-' || i || ' days'), stage, outcome, 'label-' || j, 1 + (i + j) % 5 FROM d, s, o, l`,
-    LABELS_MAX - 1,
-    Math.floor(T0 / 1000),
-  );
   await h.sql(
     `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 199)
      INSERT INTO ledger (id, message_id, label_id, gmail_label_id, archived, origin, state, create_time, apply_time)
@@ -320,7 +309,6 @@ async function session({ h, meter: worker, object }: SortIsolate, index: number)
     ...(await both('GET ledgerEntries (a page of 50)', () => expectOk('/api/v2/ledgerEntries'))),
     ...(await both('GET labelReport (2,000 decisions)', () => expectOk('/api/v2/labelReport'))),
     ...(await both('GET serviceStatus', () => expectOk('/api/v2/serviceStatus'))),
-    ...(await both('GET mailFlows/last-30-days (11,520 counters)', () => expectOk('/api/v2/mailFlows/last-30-days'))),
     ...(await both(`GET replayEvaluation (${String(REPLAY_CASES_MAX)} cases)`, () =>
       expectOk('/api/v2/replayEvaluation'),
     )),
@@ -437,9 +425,9 @@ describe('CPU (Workers Free: 10 ms per request, 30 s per Durable Object invocati
       assertBelow(BACKUP, get(BACKUP).first, OBJECT_BACKUP_BOUND_MS);
       assertBelow(COPY, get(COPY).first, OBJECT_BACKUP_BOUND_MS);
       assertBelow(RESTORE, get(RESTORE).first, OBJECT_BACKUP_BOUND_MS);
-      // The cold request, the alarm pass, 8 API calls and 2 Ops calls (each in the Worker and in MailsortState), a backup
+      // The cold request, the alarm pass, 7 API calls and 2 Ops calls (each in the Worker and in MailsortState), a backup
       // step, a copy step and a restore step.
-      expect(reference.size).toBe(1 + 1 + 2 * 10 + 3);
+      expect(reference.size).toBe(1 + 1 + 2 * 9 + 3);
     },
   );
 });
