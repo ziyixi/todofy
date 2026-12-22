@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { URL } from 'node:url';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { TokenUsage } from '../src/types.ts';
 import { batchReservationMicrousd, estimateCostMicrousd, reservationRates } from '../src/providers/pricing.ts';
 import { addUsage, claudeUsage, geminiUsage, unknownUsage } from '../src/providers/usage.ts';
@@ -9,6 +9,14 @@ import { addUsage, claudeUsage, geminiUsage, unknownUsage } from '../src/provide
 function reported(value: Partial<TokenUsage> = {}): TokenUsage {
   return { ...unknownUsage(), available: true, inputTokens: 100, outputTokens: 50, ...value };
 }
+
+// Gemini 3.8 Flash costs twice as much from 2027 on, so the expected amounts name their day.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2027, 0, 1) });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('native model token prices', () => {
   it('computes the Sol Standard API reference value without changing subscription billing', () => {
@@ -38,10 +46,20 @@ describe('native model token prices', () => {
   it.each([
     ['claude-opus-5-5', 1_400],
     ['claude-haiku-5-5', 35],
-    ['gemini-3.8-flash', 263],
+    ['gemini-3.8-flash', 525],
     ['gemini-3.5-flash-lite', 155],
   ])('uses the published text rates for %s', (model, expected) => {
     expect(estimateCostMicrousd(model, reported())).toBe(expected);
+  });
+
+  it('moves Gemini 3.8 Flash from its introductory rates to the full ones when 2027 starts, and nothing else', () => {
+    const usage = reported({ inputTokens: 1_000_000, cachedInputTokens: 100_000, outputTokens: 100_000 });
+    const prices = () =>
+      ['gemini-3.8-flash', 'gemini-3.5-flash-lite'].map((model) => estimateCostMicrousd(model, usage));
+    vi.setSystemTime(Date.UTC(2026, 11, 31, 23, 59, 59, 999));
+    expect(prices()).toEqual([675_000 + 7_500 + 375_000, 523_000]);
+    vi.setSystemTime(Date.UTC(2027, 0, 1));
+    expect(prices()).toEqual([1_350_000 + 15_000 + 750_000, 523_000]);
   });
 
   it('uses the full-input Haiku threshold including cache reads', () => {
@@ -238,7 +256,7 @@ describe('pricing after provider usage normalization', () => {
   });
 
   it.each([
-    ['gemini-3.8-flash', 256],
+    ['gemini-3.8-flash', 512],
     ['gemini-3.5-flash-lite', 153],
   ])('includes Gemini thinking once and discounts reported cache reads for %s', (model, cost) => {
     const usage = geminiUsage(
@@ -257,13 +275,13 @@ describe('pricing after provider usage normalization', () => {
     const usage = { promptTokenCount: 100, candidatesTokenCount: 50 };
     expect(geminiUsage(usage).estimatedCostMicrousd).toBeUndefined();
     expect(geminiUsage(usage, 'gemini-3.7-flash').estimatedCostMicrousd).toBeUndefined();
-    expect(geminiUsage(usage, 'gemini-3.8-flash').estimatedCostMicrousd).toBe(263);
+    expect(geminiUsage(usage, 'gemini-3.8-flash').estimatedCostMicrousd).toBe(525);
   });
 
   it('sums estimates only when every consumed usage entry has a known estimate', () => {
     const first = geminiUsage({ promptTokenCount: 100, candidatesTokenCount: 50 }, 'gemini-3.8-flash');
     const second = geminiUsage({ promptTokenCount: 100, candidatesTokenCount: 50 }, 'gemini-3.5-flash-lite');
-    expect(addUsage(first, second).estimatedCostMicrousd).toBe(418);
+    expect(addUsage(first, second).estimatedCostMicrousd).toBe(680);
     expect(addUsage(first, unknownUsage()).estimatedCostMicrousd).toBeUndefined();
     expect(addUsage(first, unknownUsage()).available).toBe(false);
   });

@@ -1,12 +1,19 @@
 import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { PlanView } from '../src/PlanView';
 import { WeeklyGoals } from '../src/WeeklyGoals';
 import { createPrototype } from './fixture';
 import type { FocusRange, PlusActions, PlusData } from '../src/model';
 import { settle } from './setup';
-afterEach(cleanup);
+// The fixture's day: a date in another year than the clock's is shown with its year.
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.parse('2026-10-13T12:00:00Z'), toFake: ['Date'] });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 it("opens a card's task in the host's task dialog, writing nothing itself", async () => {
   const actions = createPrototype();
   const update = vi.spyOn(actions, 'updateTask');
