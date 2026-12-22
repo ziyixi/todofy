@@ -158,6 +158,19 @@ describe('the owner-app preset with real Access tokens', () => {
     expect(certs).not.toHaveBeenCalled();
   });
 
+  it('says whether an owner request can be verified at all from the settings alone, with no network', async () => {
+    expect(await auth.configured(deployed)).toBe(true);
+    for (const change of [
+      { ACCESS_ISSUER: 'https://team.example.test' },
+      { ACCESS_AUDIENCE: '' },
+      { ACCESS_OWNER: ' ' },
+      { ACCESS_OWNER_ALIASES: 'not an address' },
+      { DEV_AUTH_BYPASS: 'true' },
+    ])
+      expect(await auth.configured({ ...deployed, ...change }), JSON.stringify(change)).toBe(false);
+    expect(certs).not.toHaveBeenCalled();
+  });
+
   it('keeps the keys ten minutes and asks again for an unknown key once a minute at most', async () => {
     const owner = 'ok/owner@example.com/false';
     expect(await check(withToken(await token(), url))).toBe(owner);

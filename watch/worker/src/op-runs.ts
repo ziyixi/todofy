@@ -63,8 +63,6 @@ export {
   InvalidInput,
   LedgerFull,
   MAX_REFUSED,
-  parseRunId,
-  parseRunOpInput,
   RECENT_BACKUP_MS,
   REFUSED_RETENTION_MS,
   RUN_RETENTION_MS,
