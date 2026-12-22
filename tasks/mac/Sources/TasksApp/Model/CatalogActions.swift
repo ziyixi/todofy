@@ -69,6 +69,67 @@ extension AppModel {
         }
     }
 
+    /// A project's or section's siblings in the order they show: the projects under its parent, or its project's sections.
+    func siblings(_ kind: CatalogKind, of id: String) -> [SiblingOrder.Sibling] {
+        if kind == .section {
+            let project = catalog.sections.first { $0.id == id }?.projectId
+            return catalog.sections.filter { $0.projectId == project && !$0.archived }.map { ($0.id, $0.sortOrder) }
+        }
+        // A project whose parent is archived shows at the top, as in the sidebar.
+        let shown = catalog.projects.filter { !$0.archived && !$0.inbox }
+        let ids = Set(shown.map(\.id))
+        let parent = { (project: Project) in ids.contains(project.parentId) ? project.parentId : "" }
+        guard let project = shown.first(where: { $0.id == id }) else { return [] }
+        return shown.filter { parent($0) == parent(project) }.sorted { $0.sortOrder < $1.sortOrder }.map { ($0.id, $0.sortOrder) }
+    }
+
+    /// Which side of `target` a dragged item (`payload`, CatalogDrag) lands on to take its place: after it when it comes
+    /// from above, before it from below; nil when it is not one of its siblings.
+    func landsAfter(_ kind: CatalogKind, _ payload: String, at target: String) -> Bool? {
+        guard let id = CatalogDrag.id(payload, kind: kind.rawValue), id != target else { return nil }
+        let siblings = siblings(kind, of: target)
+        guard let from = siblings.firstIndex(where: { $0.id == id }), let to = siblings.firstIndex(where: { $0.id == target })
+        else { return nil }
+        return from < to
+    }
+
+    /// The dragged item takes the place of its sibling `target`, in one write with Undo.
+    // feature: catalog.reorder
+    func placeCatalog(_ kind: CatalogKind, _ payload: String, at target: String) async {
+        let siblings = siblings(kind, of: target)
+        guard let after = landsAfter(kind, payload, at: target), let id = CatalogDrag.id(payload, kind: kind.rawValue),
+              let before = siblings.first(where: { $0.id == id })?.order,
+              let order = SiblingOrder.drop(siblings, moving: id, target: target, after: after) else { return }
+        await catalogWrite {
+            let etag = try await self.writeOrder(kind, id, etag: self.catalogEtag(kind, id), order: order)
+            self.offerUndo(kind == .section ? "Section moved" : "Project moved") {
+                _ = try await self.writeOrder(kind, id, etag: etag, order: before)
+            }
+        }
+    }
+
+    private func catalogEtag(_ kind: CatalogKind, _ id: String) -> String {
+        kind == .section ? catalog.sections.first { $0.id == id }?.etag ?? "" : catalog.projects.first { $0.id == id }?.etag ?? ""
+    }
+
+    /// Writes one project's or section's place; answers its new etag, for Undo.
+    private func writeOrder(_ kind: CatalogKind, _ id: String, etag: String, order: Double) async throws -> String {
+        if kind == .section {
+            return try await api.updateSection(.with {
+                $0.etag = etag
+                $0.requestId = TasksConnection.requestId()
+                $0.section = .with { $0.name = "sections/\(id)"; $0.sortOrder = order }
+                $0.updateMask = ["sort_order"]
+            }).etag
+        }
+        return try await api.updateProject(.with {
+            $0.etag = etag
+            $0.requestId = TasksConnection.requestId()
+            $0.project = .with { $0.name = "projects/\(id)"; $0.sortOrder = order }
+            $0.updateMask = ["sort_order"]
+        }).etag
+    }
+
     /// A catalog write, then a fresh catalog (onCatalogSaved); failures show as the notice.
     func catalogWrite(_ write: @escaping () async throws -> Void) async {
         do {

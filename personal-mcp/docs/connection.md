@@ -27,8 +27,8 @@ callback, `https://claude.ai/api/mcp/auth_callback`, which the Access app allows
 connector through the owner's claude.ai account; the Access app allows no loopback client. Claude does not subscribe
 to MCP events: it sees Work reports and source changes only when it reads them. Its skill is
 [`claude/skills/personal-cloud/SKILL.md`](../claude/skills/personal-cloud/SKILL.md), uploaded to the owner's claude.ai
-account, where Claude Duet also inherits account skills and connectors. The connector's tools are set to always allow,
-so that skill's write-authorization section carries the owner's confirmation rules. Re-upload it after a change.
+account. The connector's tools are set to always allow, so that skill's write-authorization section carries the
+owner's confirmation rules. Re-upload it after a change.
 A Claude Code session rooted at either repository does not use this connector, the owner's operations connection, the
 operations round's tools or the mail and drive tools that send or share: both repositories' `.claude/settings.json`
 deny them (`.github/scripts/test_claude_settings.py` checks the public one), and a fix run keeps only its two tools.
@@ -148,9 +148,8 @@ with its own audience and the same Managed OAuth redirect allowlist described in
   connection takes the owner alone. The ID and its secret come from the encrypted handoff of that Infra apply. Access
   attaches the token's policy to no application until a runner of the agent's own uses it, so only the owner reaches
   either operations host.
-- The scheduled operations round and briefs run in Claude Duet through the owner's claude.ai connectors to both
-  operations hosts, so they connect as the owner. claude.ai's custom connectors send no Access service-token headers,
-  so no client uses the service token today.
+- The scheduled operations round and briefs are the assistant's scheduled tasks, through one connector for each
+  operations host (the round uses `/ops`, the briefs `/ops-owner`), so they connect as the owner.
 - After each deploy, [`check-access.mjs`](../deploy/check-access.mjs) expects Access's managed OAuth challenge for an
   anonymous `/mcp` request on every connection's host. While a new host's DNS and certificate settle (no connection or
   a 5xx), it probes again after 15 s, 30 s, then every 60 s, within one 6-minute budget for all hosts; any other answer

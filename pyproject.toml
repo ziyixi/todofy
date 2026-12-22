@@ -35,7 +35,7 @@ research = ["pandas", "pyarrow"]
 
 [tool.uv]
 package = false
-required-version = "==0.13.17"
+required-version = "==0.14.0"
 constraint-dependencies = [
   "cryptography==51.0.1",
   "fastapi==0.168.3",
@@ -49,7 +49,7 @@ constraint-dependencies = [
   "openai-codex==0.179.0",
   "pandas==3.1.2",
   "pillow==13.0.0",
-  "protobuf==7.37.0",
+  "protobuf==7.37.1",
   "pyarrow==26.0.1",
   "pytest==9.2.0",
   "pytest-asyncio==1.5.0",
@@ -58,7 +58,7 @@ constraint-dependencies = [
   "PyJWT==2.15.1",
   "ruff==0.17.8",
   "shellcheck-py==0.12.0.1",
-  "types-protobuf==7.35.1.20261215",
+  "types-protobuf==7.37.0.20261218",
   "types-pyyaml==6.0.12.20261217",
   "uvicorn==0.58.0",
   "zizmor==1.33.1",

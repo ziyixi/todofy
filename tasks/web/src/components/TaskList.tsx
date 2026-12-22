@@ -1,12 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import type { Section } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import type { Catalog, Task } from '../api';
 import { dateLabel, todayDate } from '../dates';
+import type { RowPlace } from '../task-rows';
 import { groupTasks, isOverdueGroup, type GroupBy } from '../task-groups';
 import { TaskTreeRow } from './TaskTreeRow';
 import type { TaskMenuActions } from './TaskMenu';
 import { TaskDetachZone } from './TaskDrag';
+import type { CatalogDrag } from '../task-drag';
+import { CatalogDropZones, useCatalogDrag } from './CatalogDrag';
 import { GroupDatePicker } from './GroupDatePicker';
 
 const NO_SECTIONS: Section[] = [];
@@ -88,9 +91,51 @@ function RescheduleOverdue({
   );
 }
 
+interface GroupProps {
+  title: string;
+  count: number;
+  overdue?: boolean;
+  tools: ReactNode;
+  children: ReactNode;
+}
+
+// ui: lists/group.heading
+function GroupHeading({
+  title,
+  count,
+  overdue,
+  tools,
+  handle,
+}: Omit<GroupProps, 'children'> & { handle?: ReturnType<typeof useCatalogDrag>['handle'] }) {
+  return (
+    <header className="task-group-header">
+      {/* dnd-kit would make a handle without a role a button. */}
+      <h2 role={handle && 'heading'} {...handle} className="task-group-heading" data-overdue={overdue ? '' : undefined}>
+        {title}
+        <span>{count}</span>
+      </h2>
+      {tools}
+    </header>
+  );
+}
+
+// ui: lists/group.reorder
+/** A project's section, which its heading drags among the project's other sections. */
+function SectionGroup({ drag, children, ...heading }: GroupProps & { drag: CatalogDrag }) {
+  const { ref, handle, isDragSource } = useCatalogDrag(drag);
+  return (
+    <section ref={ref} className={`section-group${isDragSource ? ' is-dragging' : ''}`}>
+      <CatalogDropZones drag={drag} />
+      <GroupHeading {...heading} handle={handle} />
+      {children}
+    </section>
+  );
+}
+
 export function TaskList({
   tasks,
   catalog,
+  place,
   busyIds,
   selected,
   selecting = selected.size > 0,
@@ -108,6 +153,8 @@ export function TaskList({
 }: {
   tasks: Task[];
   catalog: Catalog;
+  /** The page the list is on: its rows leave out what its heading says. */
+  place?: RowPlace;
   busyIds: ReadonlySet<string>;
   selected: ReadonlySet<string>;
   /** Selection mode: checkboxes replace completion circles and a click selects. */
@@ -134,6 +181,7 @@ export function TaskList({
   const row = {
     catalog,
     today,
+    place,
     busyIds,
     selected,
     selecting,
@@ -160,36 +208,40 @@ export function TaskList({
       <SectionTools section={section} onAdd={onAddToSection} onEdit={onEditSection} />
     ) : null;
   }
+  const taskRow = (task: Task, peers: Task[]) => (
+    <TaskTreeRow
+      key={task.id}
+      task={task}
+      peers={peers}
+      row={row}
+      listedIds={listedIds}
+      showCompleted={showCompleted}
+      orderBy={orderBy}
+      parentTitle={task.parentTitle || taskIndex.get(task.parentId)?.title}
+    />
+  );
   return (
     <div className="task-groups">
-      {groups.map(([group, items]) => (
-        <section key={group}>
-          {groupBy !== 'none' && group !== '' && (
-            // ui: lists/group.heading
-            <header className="task-group-header">
-              <h2 className="task-group-heading" data-overdue={isOverdueGroup(group, groupBy, today) ? '' : undefined}>
-                {heading(group)}
-                <span>{items.length}</span>
-              </h2>
-              {tools(group, items)}
-            </header>
-          )}
-          <ul className="task-list">
-            {items.map((task) => (
-              <TaskTreeRow
-                key={task.id}
-                task={task}
-                peers={items}
-                row={row}
-                listedIds={listedIds}
-                showCompleted={showCompleted}
-                orderBy={orderBy}
-                parentTitle={task.parentTitle || taskIndex.get(task.parentId)?.title}
-              />
-            ))}
-          </ul>
-        </section>
-      ))}
+      {groups.map(([group, items]) => {
+        const head = {
+          title: heading(group),
+          count: items.length,
+          overdue: isOverdueGroup(group, groupBy, today),
+          tools: tools(group, items),
+        };
+        const rows = <ul className="task-list">{items.map((task) => taskRow(task, items))}</ul>;
+        const section = groupBy === 'section' && sections.find((item) => item.id === group);
+        return section ? (
+          <SectionGroup key={group} drag={{ kind: 'section', item: section, siblings: sections }} {...head}>
+            {rows}
+          </SectionGroup>
+        ) : (
+          <section key={group}>
+            {groupBy !== 'none' && group !== '' && <GroupHeading {...head} />}
+            {rows}
+          </section>
+        );
+      })}
       <TaskDetachZone />
     </div>
   );

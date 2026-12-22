@@ -359,6 +359,55 @@ describe('catalog counts and view parity', () => {
   });
 });
 
+describe('catalog order', () => {
+  interface Placed {
+    id: string;
+    etag: string;
+    sort_order?: number;
+  }
+  beforeAll(async () => {
+    await resetCatalogDb(harness.db);
+  });
+  async function save(method: 'POST' | 'PATCH', path: string, body: Record<string, unknown>) {
+    const response = await harness.mutate(method, `/api/tasks/v1/${path}`, body);
+    expect(response.status, await response.clone().text()).toBe(200);
+    return response.json<Placed>();
+  }
+  const add = (kind: string, body: Record<string, unknown>) =>
+    save('POST', `${kind}?request_id=${randomUUID()}`, { title: 'Synthetic item', ...body });
+  const edit = (kind: string, item: Placed, fields: Record<string, unknown>) =>
+    save(
+      'PATCH',
+      `${kind}/${item.id}?request_id=${randomUUID()}&etag=${item.etag}&update_mask=${Object.keys(fields).join(',')}`,
+      fields,
+    );
+
+  test('a new project goes after its siblings, and one moved to another parent goes last there', async () => {
+    const first = await add('projects', {});
+    const placed = await add('projects', { sort_order: 7.5 });
+    const last = await add('projects', {});
+    expect([first.sort_order, placed.sort_order, last.sort_order]).toEqual([1, 7.5, 8.5]);
+    const child = await add('projects', { parent_id: first.id });
+    expect(child.sort_order).toBe(1);
+    expect((await edit('projects', last, { parent_id: first.id })).sort_order).toBe(2);
+    // A save that says where keeps that place, and one that moves nothing leaves the place alone.
+    expect((await edit('projects', placed, { parent_id: first.id, sort_order: 1.5 })).sort_order).toBe(1.5);
+    expect((await edit('projects', first, { title: 'Synthetic renamed' })).sort_order).toBe(1);
+  });
+
+  test('a new section goes after the ones in its project; labels and filters go last in their list', async () => {
+    const one = await add('projects', {});
+    const two = await add('projects', {});
+    const section = await add('sections', { project_id: one.id });
+    expect((await add('sections', { project_id: one.id })).sort_order).toBe(2);
+    expect((await add('sections', { project_id: two.id })).sort_order).toBe(1);
+    expect((await edit('sections', section, { project_id: two.id })).sort_order).toBe(2);
+    expect((await add('labels', { title: 'synthetic-one' })).sort_order).toBe(1);
+    expect((await add('labels', { title: 'synthetic-two' })).sort_order).toBe(2);
+    expect((await add('filters', { title: 'Synthetic filter', query: 'today' })).sort_order).toBe(1);
+  });
+});
+
 describe('catalog deletion', () => {
   beforeAll(async () => {
     await resetCatalogDb(harness.db);

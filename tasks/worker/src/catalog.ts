@@ -154,6 +154,30 @@ function savedRow(
   return row;
 }
 
+/** The column that a list of siblings shares; labels and filters are one list each. */
+const SIBLINGS: Partial<Record<CatalogTable, 'parent_id' | 'project_id'>> = {
+  projects: 'parent_id',
+  sections: 'project_id',
+};
+
+/** Puts a new item, and one that moved to another parent or project, after its last sibling unless the save placed it. */
+async function placeLast(db: D1Database, table: CatalogTable, row: CatalogRow, existing: CatalogRow | null) {
+  const group = SIBLINGS[table];
+  const unplaced = existing
+    ? group && row[group] !== existing[group] && row.sort_order === existing.sort_order
+    : !row.sort_order;
+  if (!unplaced) return;
+  const last = await storage(() =>
+    db
+      .prepare(
+        `SELECT max(sort_order) AS place FROM ${table} WHERE deleted_at IS NULL${group ? ` AND ${group}=?` : ''} AND id<>?`,
+      )
+      .bind(...(group ? [row[group] ?? ''] : []), row.id)
+      .first<{ place: number | null }>(),
+  );
+  row.sort_order = (last?.place ?? 0) + 1;
+}
+
 /** The statements that store the row: an insert, or an update with a moved section's tasks and archive flag. */
 async function saveWrites(
   db: D1Database,
@@ -202,6 +226,7 @@ export async function saveCatalog<S extends DescMessage>(
   const target = await saveTarget(db, table, input, createNew);
   const row = savedRow(table, input, target, now);
   await validate(db, table, row);
+  await placeLast(db, table, row, target.existing);
   const writes = await saveWrites(db, table, row, target.existing, now);
   const body = JSON.stringify(toWire(schema, catalogMessage(table, row) as unknown as MessageShape<S>));
   const answer = await commit(

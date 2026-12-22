@@ -21,8 +21,17 @@ title = "Search tasks"
 rpcs = ["ListTasks"]
 
 [[feature]]
+id = "search.completed-matches"
+title = "A search with no open match says how many completed tasks match, and shows them"
+rpcs = ["ListTasks"]
+
+[[feature]]
 id = "view.sort"
 title = "Sort a list"
+
+[[feature]]
+id = "view.sort-remembered"
+title = "Each list keeps its own sort order on this device"
 
 [[feature]]
 id = "view.include-completed"
@@ -52,6 +61,16 @@ rpcs = [
   "CreateProject", "UpdateProject", "CreateSection", "UpdateSection",
   "CreateLabel", "UpdateLabel", "CreateSavedFilter", "UpdateSavedFilter",
 ]
+
+[[feature]]
+id = "catalog.reorder"
+title = "Drag a project in the sidebar or a section by its heading to another place among its siblings, with Undo"
+rpcs = ["UpdateProject", "UpdateSection"]
+
+[[feature]]
+id = "catalog.filter-preview"
+title = "The filter editor shows how many open tasks the query finds"
+rpcs = ["ListTasks"]
 
 [[feature]]
 id = "catalog.delete"

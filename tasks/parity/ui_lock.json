@@ -1,7 +1,7 @@
 {
-  "catalog": {"web": "c2bf42f84ece25d0", "mac": "6674f1b39a9fa60d", "one_sided": "web: Web-only ES2023 toSorted cleanup in CatalogView; no user-visible change"},
+  "catalog": {"web": "163e7728b285c461", "mac": "704443d70ea1036f"},
 
-  "date.panel": {"web": "f5d9c9be9d60c06e", "mac": "87de1136521f8818"},
+  "date.panel": {"web": "289714cce1875a1f", "mac": "eac48c33452c9c80"},
 
   "focus": {"web": "1b22d84d7aedb1ae", "mac": "143f128b53737cac"},
 
@@ -9,9 +9,9 @@
 
   "gtd": {"web": "6799b568d078ab02", "mac": "17514cd549a71c4e"},
 
-  "kit": {"web": "17d6b7b7f1161091", "mac": "5df07356896db7f6", "one_sided": "mac: The Mac's dialog audit passes over a control hidden until hover, as the web's audit does; nothing visible changes"},
+  "kit": {"web": "17d6b7b7f1161091", "mac": "d93fb5596aaf1fc2", "one_sided": "mac: The drop line of a row that takes a sibling's place; the web draws it with dnd-kit in TaskDrag and CatalogDrag"},
 
-  "lists": {"web": "590acaefc7f858cb", "mac": "a7ad16242659d81f"},
+  "lists": {"web": "6368bba5dae1055a", "mac": "617f5a8f07f486eb"},
 
   "mail": {"web": "429622b8296e8b42", "mac": "38a0279b95c1a3c0", "one_sided": "mac: The Mac Mail header takes the web's order (categories, refresh, Delete shown as quiet text), column width and space above the list; the web is the reference and did not change"},
 
@@ -19,7 +19,7 @@
 
   "settings": {"web": "4145191cc8950527", "mac": "04688ce762f99700", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
 
-  "shell": {"web": "0f8562d65051424d", "mac": "2313a549b902a9c0", "one_sided": "web: App.tsx only wires the new task actions and Quick add's planning; the shell looks the same"},
+  "shell": {"web": "4a28da5927d49863", "mac": "2313a549b902a9c0", "one_sided": "web: App.tsx only passes a list's remembered order, completed matches and dropped projects on; the shell draws nothing new"},
 
   "task.details": {"web": "97ee7e4a6edadbec", "mac": "9f7b7c648583a204"},
 
