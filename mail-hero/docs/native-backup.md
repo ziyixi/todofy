@@ -35,6 +35,12 @@
 4. 成功后才轮转：保留7个不同UTC日及4个不同ISO周；旧 v1 副本同样保留兼容。
    Home 经 Ops 入口的 `backup_now` 操作发起的手动快照（成功记录带 `trigger=manual`）不占这些位置，只另外保留最新一份；
    它也不改动每日计划，结束后定时快照按原时间执行（该时间已在其间经过时随即执行）。
+5. 最后把这份快照已收录、超过60天的删除记录从 `deletion-journal/` 移进归档 `deletion-archive/`（一个文件至多1,000条），
+   此时租约早已释放。每份快照因此只带最近60天的删除记录（上限40,000条，按默认收件上限每天300封、每封两条也够用），
+   更早的删除在快照的数据库里已有标记，60天也长于 D1 Time Travel 的30天。记录只移动、从不丢弃：
+   `GET /artifacts/deletions` 先答日志再答归档，恢复任何一份旧快照都能取得全部删除。移动失败只记
+   `archive_failed`，不影响这份快照，下一份快照再移。删除时间同时写在对象元数据里，快照列清单即可读到，不再逐条读取；
+   没有元数据的旧记录仍逐条读，直到移进归档。
 
 ### 每次 Alarm 做多少
 
@@ -115,6 +121,7 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
 | `POST /native/run` | `{version:2,request_id:<UUID>}` 请求一次；同ID在30天内去重，更早的请求记录自动清理 |
 | `GET /artifacts/list-v2` | 已完成副本清单 |
 | `GET /artifacts/list-v2-objects`、`GET/HEAD /artifacts/object` | 已鉴权下载，精确路径、no-store/nosniff |
+| `GET /artifacts/deletions` | 全部删除记录，分页；日志之后是归档 |
 
 另有 `GET /writers` 列出 API 写入租约，`POST /reconcile-writer` 只在维护模式下按精确 ID 清理遗留租约。
 请求中断（浏览器关掉、对象重启）留下的租约不用手动清：快照等待写入排空时，超过 15 分钟的租约算遗留，直接删掉再继续。

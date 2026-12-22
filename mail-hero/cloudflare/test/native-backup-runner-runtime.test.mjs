@@ -485,6 +485,70 @@ test(
   },
 );
 
+/** The deletion entries stored under a prefix of BACKUP_STORE: one a journal object, many an archive object. */
+async function deletionsUnder(h, prefix) {
+  const bucket = await h.bucket('BACKUP_STORE'),
+    ids = [];
+  for (const { key } of (await bucket.list({ prefix })).objects) {
+    const value = await (await bucket.get(key)).json();
+    ids.push(...(value.items ?? [value]).map((item) => item.id));
+  }
+  return ids.sort();
+}
+
+test(
+  'deletions older than 60 days leave the journal for the archive once a snapshot holds them',
+  { timeout: 90000 },
+  async () => {
+    const h = await harness();
+    try {
+      await seed(h);
+      const bucket = await h.bucket('BACKUP_STORE'),
+        day = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+      const put = async (deleted_at, options) => {
+        const id = crypto.randomUUID();
+        await bucket.put(
+          `deletion-journal/${id}/content.json`,
+          JSON.stringify({ id, scope: 'content', deleted_at }),
+          options,
+        );
+        return id;
+      };
+      const old = [],
+        recent = [];
+      for (let i = 0; i < 25; i++) old.push(await put(day(62 + i)));
+      for (let i = 0; i < 3; i++) old.push(await put(day(70), { customMetadata: { deleted_at: day(70) } }));
+      for (const days of [0, 30, 58]) recent.push(await put(day(days), { customMetadata: { deleted_at: day(days) } }));
+      old.sort();
+      recent.sort();
+      const held = async (state) => {
+        const { key } = await (await bucket.get(`verified-v2/${state.backup_id}.json`)).json();
+        const file = await bucket.get(key.slice(0, -'manifest.json'.length) + 'snapshot-deletions.json');
+        return (await file.json()).items.map((item) => item.id).sort();
+      };
+      // A failed move leaves the journal as it was, and the snapshot still completes.
+      await h.call('/test/fault', 'archive');
+      const first = await advance(h, (value) => value.native.phase === 'complete');
+      assert.deepEqual(await held(first), [...old, ...recent].sort());
+      assert.deepEqual(await deletionsUnder(h, 'deletion-journal/'), [...old, ...recent].sort());
+      assert.deepEqual(await deletionsUnder(h, 'deletion-archive/'), []);
+      await h.call('/backup/native/run', { version: 2, request_id: crypto.randomUUID() });
+      const second = await advance(h, (value) => value.native.phase === 'complete');
+      assert.notEqual(second.backup_id, first.backup_id);
+      assert.deepEqual(await held(second), [...old, ...recent].sort());
+      assert.deepEqual(await deletionsUnder(h, 'deletion-journal/'), recent);
+      assert.deepEqual(await deletionsUnder(h, 'deletion-archive/'), old, 'no entry is dropped');
+      await h.call('/backup/native/run', { version: 2, request_id: crypto.randomUUID() });
+      const third = await advance(h, (value) => value.native.phase === 'complete');
+      assert.deepEqual(await held(third), recent, 'a later snapshot is no longer than the last 60 days');
+      assert.deepEqual(await deletionsUnder(h, 'deletion-archive/'), old);
+      assert.equal((await bucket.list({ prefix: 'native-work/' })).objects.length, 0);
+    } finally {
+      await h.close();
+    }
+  },
+);
+
 test(
   'a 2,500-object snapshot takes few Alarm ticks, well inside its 30-minute lease',
   { timeout: 300000 },
