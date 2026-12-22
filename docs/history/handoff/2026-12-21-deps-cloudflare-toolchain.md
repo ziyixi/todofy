@@ -25,7 +25,7 @@ Area: platform
 
 - Local: the workerd, CPU and config tests of every public Worker. The new workerd takes about half a millisecond longer
   for an isolate's first request (measured on the same machine, same code, old and new), so the two tightest first-request
-  bounds are close on a slow machine; no bound was changed.
+  bounds are close on a slow machine; the CPU shard passes on GitHub's runners, and no bound was changed.
 - CI: `CI gate`.
 
 ## After the merge
