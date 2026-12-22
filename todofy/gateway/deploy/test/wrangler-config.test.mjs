@@ -66,8 +66,8 @@ test('it runs beside the core: one account, one date, one owner host, and the co
     bindings: [{ name: 'COORDINATOR', class_name: 'TodofyCore', script_name: core.name }],
   });
   assert.deepEqual(config.triggers, { crons: ['*/10 * * * *'] });
-  // Its spans go to our own trace store and nowhere else.
-  const traces = { enabled: true, destinations: ['traces'], persist: false };
+  // Its spans go nowhere until the account has our own trace store's destination.
+  const traces = { enabled: false };
   assert.deepEqual(config.observability, { enabled: true, traces });
 });
 

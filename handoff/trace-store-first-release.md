@@ -17,6 +17,8 @@ Check: owner: add Workers Observability Edit to the deploy token
    Edit ([token table](../tools/cloud-bootstrap/README.md#cloudflare-token-权限)), so the account has no destination
    `traces` yet, and Cloudflare refuses a Worker that names it. Once the token has the permission, release the store
    again and read `TRACE_DESTINATION_CREATED`.
+2. Then revert the commit "Keep the spans' export off until the account has its destination": every service with the
+   plugin `tracing` sends its spans from its next release on.
 
 ## After release
 
