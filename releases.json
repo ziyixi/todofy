@@ -2,7 +2,13 @@
   "format": "deploy-state-v1",
   "units": {
     "api": {
-      "state": "none"
+      "kind": "worker",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51180855474",
+      "source": "e50f7be254609a13577bd7d8ad76dd3972c880fe",
+      "verified_at": "2026-12-22T22:29:11Z",
+      "versions": {
+        "api": "1eef0e00-893e-4c53-a640-5fd4a207fca5"
+      }
     },
     "books": {
       "kind": "worker",
