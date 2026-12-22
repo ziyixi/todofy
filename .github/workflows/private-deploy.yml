@@ -14,7 +14,7 @@ on:
     workflows: [CI and deploy]
     branches: [main]
     types: [completed]
-  # Daily at 07:23 PST / 08:23 PDT: picks up a release a busy lock or a busy private application deferred.
+  # Daily at 07:23 PST / 08:23 PDT: picks up a release a busy lock deferred or a hold kept back.
   schedule:
     - cron: '23 15 * * *'
   workflow_dispatch:
