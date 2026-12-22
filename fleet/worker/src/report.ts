@@ -127,7 +127,7 @@ function newsletterCodes({ newsletter }: Report): string[] {
 
 function resourceCodes(report: Report): string[] {
   const codes: string[] = [];
-  // Any observed filesystem: the observer's own volume (legacy percent) and, from metrics, the root and K3s ones.
+  // Any observed filesystem: the fuller of root and K3s (the percent) and, from metrics, each one by itself.
   const filesystems = Object.values(report.metrics?.filesystems ?? {});
   if (
     (report.disk_used_percent ?? 0) >= 90 ||

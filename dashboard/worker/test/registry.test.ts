@@ -27,7 +27,8 @@ import { expectWire, VIEW_SCHEMAS } from './wire-conformance.ts';
 
 /**
  * The signal codes each app documents in contracts/ops-v1/README.md ("Signal codes"), read from the
- * table itself so a new code in the contract fails here until a stage (or app_only_signals) places it.
+ * table itself so a new code in the contract fails here until a stage (or app_only_signals) places it, and a code
+ * an app.toml registers fails here until the table names it.
  */
 function contractSignals(): Record<string, string[]> {
   const table = opsReadme.split('Signal codes (severity):')[1] ?? '';
@@ -39,23 +40,27 @@ function contractSignals(): Record<string, string[]> {
   };
   const every = row('every app');
   const copies = row('Tasks, Personal MCP, links, mailsort, watch, Todofy');
+  const drills = row('mailsort, Personal MCP, watch');
+  const workloads = row('Newsletter, Codex gateway');
   return {
     'mail-hero': [...every, ...row('Mail Hero')],
-    todofy: [...every, ...row('Todofy')],
-    watch: [...every, ...row('watch')],
+    // The shared row excepts Todofy from this one.
+    todofy: [...every, ...row('Todofy'), ...copies.filter((code) => code !== 'second_copy_missing')],
+    watch: [...every, ...row('watch'), ...copies, ...drills],
     fleet: row('Fleet'),
-    newsletter: row('Newsletter'),
-    'codex-gateway': row('Codex gateway'),
+    newsletter: [...row('Newsletter'), ...workloads],
+    'codex-gateway': [...row('Codex gateway'), ...workloads],
     'model-router': row('Model Router'),
     storage: [...every, ...row('Storage')],
     // The console has no maintenance switch: only its own row.
     'newsletter-console': row('Newsletter console'),
+    ui: row('ui'),
     // The rest raise no maintenance_mode, or name it in their own row.
     tasks: [...row('Tasks'), ...copies],
     links: [...row('links'), ...copies],
-    mailsort: [...row('mailsort'), ...copies],
+    mailsort: [...row('mailsort'), ...copies, ...drills],
     recall: row('recall'),
-    'personal-mcp': [...row('Personal MCP'), ...copies],
+    'personal-mcp': [...row('Personal MCP'), ...copies, ...drills],
   };
 }
 
@@ -97,6 +102,15 @@ describe('the registry', () => {
     expect(known.watch).toContain('notify_unsettled');
     expect(known.recall).toContain('archive_behind');
     expect(validateRegistry(REGISTRY, { knownSignals: known })).toEqual([]);
+  });
+
+  it('registers no signal code that the contract leaves out', () => {
+    const known = contractSignals();
+    const undocumented = REGISTRY.entries
+      .filter((e) => e.status.type === 'ops_v1')
+      .flatMap((e) => e.app_only_signals.map((code) => ({ id: e.id, code })))
+      .filter(({ id, code }) => !known[id]?.includes(code));
+    expect(undocumented).toEqual([]);
   });
 
   it('registers the entries of the design, in their groups and order', () => {

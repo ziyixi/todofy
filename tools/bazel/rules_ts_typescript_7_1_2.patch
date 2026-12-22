@@ -1,0 +1,131 @@
+Two changes rules_ts 3.10.1 needs for TypeScript 7.1.2:
+
+- its table of native compiler packages stops at 7.0.2, and without the platform packages' integrity it refuses the
+  version. The values are pnpm-lock.yaml's;
+- since 7.1 `tsc --showConfig` fails when a config finds no inputs, and the options validator never gives it the sources.
+  Its resolver is the one on rules_ts's main branch, which puts an empty "files" list in front.
+
+Delete this patch and its single_version_override in MODULE.bazel once a rules_ts release has both.
+
+--- a/ts/private/ts_project_options_validator.cjs
++++ b/ts/private/ts_project_options_validator.cjs
+@@ -5,7 +5,7 @@
+ // `tsc --showConfig -p <tsconfig>` prints. Classic TypeScript (< 7) exposes the
+ // compiler API to node so this runs in-process; native TypeScript (>= 7) ships no
+ // JS API, so the same output is obtained by spawning the compiler CLI instead.
+-function resolveConfig(tsconfigPath) {
++function resolveConfig(tsconfigPath, output) {
+     var ts
+     try {
+         ts = require('typescript')
+@@ -15,7 +15,7 @@
+     if (ts && typeof ts.getParsedCommandLineOfConfigFile === 'function') {
+         return resolveConfigViaApi(ts, tsconfigPath)
+     }
+-    return resolveConfigViaShowConfig(tsconfigPath)
++    return resolveConfigViaShowConfig(tsconfigPath, output)
+ }
+ function resolveConfigViaApi(ts, tsconfigPath) {
+     var diagnosticsHost = {
+@@ -69,7 +69,8 @@
+     if (!Array.isArray(parsed.raw && parsed.raw.files)) delete config.files
+     return JSON.parse(JSON.stringify(config))
+ }
+-function resolveConfigViaShowConfig(tsconfigPath) {
++function resolveConfigViaShowConfig(tsconfigPath, output) {
++    var fs = require('fs')
+     // require('typescript') is blocked by the native package's exports map, but
+     // ./package.json is always resolvable; anchor the compiler CLI on it.
+     var tscBin = path_1.join(
+@@ -77,15 +78,41 @@
+         'bin',
+         'tsc'
+     )
+-    var stdout = require('child_process').execFileSync(
+-        process.execPath,
+-        [tscBin, '--project', tsconfigPath, '--showConfig'],
+-        { encoding: 'utf-8' }
++    // The srcs are not inputs to this action, so resolve a wrapper config declaring
++    // empty "files": --showConfig fails when a config finds no inputs (TS18003). The
++    // wrapper must be alongside the tsconfig so relative paths resolve identically.
++    var wrapperPath = path_1.join(
++        path_1.dirname(tsconfigPath),
++        (output + '.showconfig.json').replace(/[^\w.-]/g, '_')
+     )
++    fs.writeFileSync(
++        wrapperPath,
++        JSON.stringify({
++            extends: './' + path_1.basename(tsconfigPath),
++            files: [],
++        }),
++        'utf-8'
++    )
++    var stdout
++    try {
++        stdout = require('child_process').execFileSync(
++            process.execPath,
++            [tscBin, '--project', wrapperPath, '--showConfig'],
++            { encoding: 'utf-8' }
++        )
++    } catch (e) {
++        // tsc prints config diagnostics to stdout and exits without JSON
++        throw new Error(
++            tsconfigPath +
++                ': tsc --showConfig failed:\n' +
++                (e.stdout || e.message)
++        )
++    } finally {
++        fs.unlinkSync(wrapperPath)
++    }
+     var config = JSON.parse(stdout)
+     relativizeConfigPaths(config, tsconfigPath)
+-    // "files" is resolved from this action's inputs, not the compile, and is never
+-    // validated, so drop it.
++    // "files" is the wrapper's empty list, not the compile's, and is never validated.
+     delete config.files
+     return JSON.parse(JSON.stringify(config))
+ }
+@@ -142,7 +169,7 @@
+     // The resolved config, in `tsc --showConfig` shape. The checks below read this
+     // JSON only, so they run identically whether it was resolved in-process or by
+     // the native compiler CLI.
+-    var config = resolveConfig(tsconfigPath)
++    var config = resolveConfig(tsconfigPath, output)
+     var options = config.compilerOptions || {}
+     var configDir = path_1.dirname(path_1.resolve(tsconfigPath))
+     var failures = []
+--- a/ts/private/versions.bzl
++++ b/ts/private/versions.bzl
+@@ -56,6 +56,32 @@
+             "typescript-sunos-x64": "sha512-dLJDGaLZ1D4HPQn62u1n8mBDkJREwMsAkCdkwd4Ieqw+x3TUyTsqY0YiBCtE6H6OzzgGk3iuZ3vFWRS+E8/d1g==",
+             "typescript-win32-arm64": "sha512-Gyl1Vy6OsWesLzmq+EP0Fb7b4Nid5232AvcA2SFcdYreldpNtYFFofPjnt62y9hQy7VTaZp65ICJjuAQRaVcIQ==",
+             "typescript-win32-x64": "sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g==",
++        },
++    },
++    "7.1.2": {
++        "integrity": "sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog==",
++        "native_package_integrities": {
++            "typescript-aix-ppc64": "sha512-YsNgZa+GznqU44qLeZgixR7cwSCJO9WHuI0bf7CtPV8Z1knfzy5kIU/I+P5b4BLtNNLyz6OAbDHLzCFN+jJLpg==",
++            "typescript-android-arm64": "sha512-n2PyVOnlJtU4vqVxi2U3DknIcKjuGwGgXBiOjo3UOmF2isK3a14iZGTeNBjUZSGcmaU2t8OBuEXOtq3oPv5Iqw==",
++            "typescript-darwin-arm64": "sha512-ROVgh8dtipoZEPF/9iT0KXjmSYYqEvJkE0lZ04hCOXuJM7aaZk/cqorkjTTxTg5flNNmgTkinIMKLso7xsqQAA==",
++            "typescript-darwin-x64": "sha512-M6lYqP/RRk/R7qhC1/1w529Ta9j+xPmPC07VVqJffPRDcSeV6gapFu3z6kpjv8pt5D3ukjjonG7OZ+6laa4A9Q==",
++            "typescript-freebsd-arm64": "sha512-HwXqnoIqGZw5Tqkg6rErOfs2LSsvQDJ1+QwoPVVVlS5UI9mUIc0/h+yAO6guvSn4gg9RqfcvxP2kcIIV4CxGGw==",
++            "typescript-freebsd-x64": "sha512-rrb0b6dPAgqvLCu6/dz7+urwmnikpWlbo7f75GjZTL1yZzM0KTiDH3o+2uKorWW0U2+EoUHnzDxMKKWOFXB/0A==",
++            "typescript-linux-arm": "sha512-FyanH4+/SarhqHEKDgTEObfKxoIWAlyMCwU37gAoZY9S3Fz6IOttqXQzL4QWac2hGZglbLw8RWyNiDcU9gGO0Q==",
++            "typescript-linux-arm64": "sha512-zq0kYEeJC23DfgGqh8muxOJEAhNxbWpsHpjz1iSex7sO7mX5tGZsLPmIGQO7IkJPQYNLxSQRX4FHpvH094uT1w==",
++            "typescript-linux-loong64": "sha512-0KSGwfqibTsLMvWZ7Y7jqZNeGYLpi8ckcbW9Ucm9/nuyIrbo305TcQcpDw0Cr+Mq5+LNnCLyYBjAsqtOb9q13w==",
++            "typescript-linux-mips64el": "sha512-XOOBsphHfdsTli6N7YE7NjkEVimdEABnlM1uebgI7nkmPJfJNjWcx9+y90UnKL/vY6w84XriVtClZySTb4VUTQ==",
++            "typescript-linux-ppc64": "sha512-39qp4v0NxL4XMmTpFks6IMSgsDmJnXKXCF7X/QQav3saRdETDIqd2CVN+z3zr/h9xywlwSt3/d+Wf7lmcn3Yow==",
++            "typescript-linux-riscv64": "sha512-DLoZiLLG20x0PijSJ6dNzxrrzyTNRSzxg5tJQitP1kUp7noNuaZgVR2LGBnv0/wZQzvTNJZZ1JY5Accsu5GLXQ==",
++            "typescript-linux-s390x": "sha512-QM2qw0r6ipAknjGP+MAudLz8A6AWOy+Omy0MI7sFGRfP4XqcHOStZLS4IQa24wyfB6IilEo0jBnEcBpmIcRwyQ==",
++            "typescript-linux-x64": "sha512-LSv/JtN5OWFCbptROBUlqgGaYF1f7oF8jDCvrZiGIUQJZZEfCWI6QPVzV3L/o8at0PavPSzrjVhfUPdpJvg0cg==",
++            "typescript-netbsd-arm64": "sha512-SIdelBM3Ez7gnKRKX7E+G3amRZxOfFOXNBG1+ctQ2o1WwXu1xv9vFUJZMNtEphmAA+X/kn1qMICra3Ere6xnBw==",
++            "typescript-netbsd-x64": "sha512-2ARc0RcV2C4ZMk5IGY2F7CwxQG109haDqKhW/ipjcqwcpirBA6Hsco80Fd1BEmEsEZZxRCNRsOTYDmry4hmvjg==",
++            "typescript-openbsd-arm64": "sha512-7jGJg4ONS55EDZ1XM9NjAh8KMzs12d8Z5D9fNmXZCENUV9w9DsbTi6+tuJkZz+duv/2qwG4DN/uAjl/Hjld/mw==",
++            "typescript-openbsd-x64": "sha512-9eVxgWWbFYKitj1QdWooGuGtkRi9/G0voRkavzDSofnCeKk66fGTRnpl77JoeQvrQURQu2NdbE6W+1giO6Mpnw==",
++            "typescript-sunos-x64": "sha512-o38jupUDH8Q+JE1i8CKZU4Qo54LTmpwXec0zajQ9L/hxSR/C/9NRYWa1oTM5KOBIAiPKThx5zCWNs0UNEfIeLg==",
++            "typescript-win32-arm64": "sha512-rX04yghyJ/j+MHeTZ4tF+UEGxJd5ou3vN8/MhEP1HyiGwxDx+di6AWv7jfQppBW5L31d9eIraIgkI64SDwYiFA==",
++            "typescript-win32-x64": "sha512-SNVdGaIOq1Ju3DwgbFp6ZgO3mLjR2Glav8VZkTVcfl3yrVVnU5XXKHLHzSNuuQzh/eB72A/+ekqeJ3vr8ofvgQ==",
+         },
+     },
+ }

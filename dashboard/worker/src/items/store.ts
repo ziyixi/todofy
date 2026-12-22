@@ -264,14 +264,16 @@ export class ItemStore {
     return this.readRows<ItemRow>("SELECT * FROM ops_items WHERE state != 'closed' ORDER BY number").map(fromRow);
   }
 
-  /** The codes of `item`'s source's other open items (OPEN_STATES): what may explain it (a rule's `explained_by`). */
+  /**
+   * The other open items (OPEN_STATES), which may explain `item` (a rule's `explained_by` and `explained_by_others`): by
+   * its code for one of the item's own source, by `source/code` for another's.
+   */
   openCodes(item: Pick<Item, 'number' | 'app'>): Set<string> {
     return new Set(
-      this.readRows<{ code: string }>(
-        `SELECT DISTINCT code FROM ops_items WHERE app = ? AND number != ? AND state IN (${OPEN_SQL})`,
-        item.app,
+      this.readRows<{ app: string; code: string }>(
+        `SELECT DISTINCT app, code FROM ops_items WHERE number != ? AND state IN (${OPEN_SQL})`,
         item.number,
-      ).map((row) => row.code),
+      ).map((row) => (row.app === item.app ? row.code : `${row.app}/${row.code}`)),
     );
   }
 

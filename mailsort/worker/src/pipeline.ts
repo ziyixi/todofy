@@ -47,6 +47,7 @@ import {
   EXAMPLE_SUMMARY_CHARS,
 } from './limits.ts';
 import { readMessage, type ReadMessage } from './mime.ts';
+import { clearModelError, recordModelError } from './model-error.ts';
 import { P1_ID, PRIORITY_IDS, priorityGmailIds, priorityStartedAt } from './priority.ts';
 import { Budget, noteGoogleError, noteTokenOk, openSession, writeScope } from './session.ts';
 import {
@@ -872,7 +873,8 @@ async function classifyBatch(pass: Pass, prepared: readonly PreparedMail[], mont
         store.setMeta('claude_last_request_at', String(at));
       }
       store.setMeta(`${provider}_last_success_at`, String(at));
-      store.deleteMeta(`${provider}_error`, 'model_deferrals');
+      clearModelError(store, provider);
+      store.deleteMeta('model_deferrals');
     });
     const compareWith = provider === 'claude' ? comparisonModel(deps.env.COMPARISON_MODEL) : '';
     if (compareWith !== '' && budget.has(1)) {
@@ -918,7 +920,7 @@ function modelFailed(
       store.setMeta('claude_last_request_at', String(at));
     }
     store.pushError(errorCode);
-    store.setMeta(`${provider}_error`, errorCode);
+    recordModelError(store, provider, errorCode, failure?.refusal, at);
     if (provider === 'claude' && failure?.spendLimited === true) store.setMeta('claude_limited_month', month);
     // Content and timeouts are charged to each mail; an unexpected local error too, with the ordinary cap.
     if (failure !== null && failure.kind !== 'content' && failure.kind !== 'timeout') return;
