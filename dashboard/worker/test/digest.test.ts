@@ -248,6 +248,11 @@ describe('digest items', () => {
     expect(drifted({ ...checked, counts: { ...NO_DRIFT.counts, account_changes: 3 } })).toEqual([]);
     expect(drifted(NO_DRIFT)).toEqual([]);
     expect(drifted(checked, false)).toEqual([]);
+    // Nor while the differences wait for a comparison with the current desired state; a failing check still shows.
+    const awaited = (doc: typeof NO_DRIFT) =>
+      candidates(input({ drift: { configured: true, doc, awaited: true } })).map((item) => item.code);
+    expect(awaited(checked)).toEqual([]);
+    expect(awaited({ ...checked, consecutive_failed_days: 2 })).toEqual(['drift_unavailable']);
     expect(drifted({ ...NO_DRIFT, consecutive_failed_days: 1 })).toEqual([]);
     expect(drifted({ ...NO_DRIFT, consecutive_failed_days: 2 })).toEqual([
       { ...warning, code: 'drift_unavailable', metrics: { consecutive_failed_days: 2 } },

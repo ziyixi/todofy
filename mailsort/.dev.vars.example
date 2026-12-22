@@ -14,4 +14,3 @@ DEV_FAKE_UPSTREAM=http://127.0.0.1:8796
 GMAIL_CLIENT_ID=synthetic-client.apps.example.com
 GMAIL_CLIENT_SECRET=synthetic-secret
 GMAIL_REFRESH_TOKEN=synthetic-refresh-token
-ANTHROPIC_API_KEY=synthetic-claude-key
