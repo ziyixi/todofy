@@ -31,6 +31,8 @@ SERVICES = ["//%s/faults:service" % app for app in [
 # The programs on the VPS that have data, as their fault tests start them.
 PROGRAMS = ["//%s/faults:service" % app for app in [
     "kv-store",
+    "newsletter",
+    "platform",
 ]]
 
 SOURCES = glob([

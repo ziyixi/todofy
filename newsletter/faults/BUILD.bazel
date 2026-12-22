@@ -7,13 +7,18 @@ package(default_visibility = ["//newsletter:__subpackages__"])
 py_binary(
     name = "engine",
     testonly = True,
-    srcs = ["engine.py"],
+    srcs = [
+        "engine.py",
+        "filled.py",
+    ],
+    imports = ["."],
     data = [
         "//newsletter/tests:sample_configuration",
     ],
     legacy_create_init = False,
     deps = [
         "//newsletter/src/newsletter:library",
+        "//newsletter/tests:support",
         "//packages/py-access:library",
         "@python_deps//httpx",
         "@python_deps//pyjwt",
@@ -53,6 +58,11 @@ vps_service(
         "console": "NEWSLETTER_CONSOLE_PORT",
     },
     protos = ["//proto/modelrouter/inference/v1:ts"],
+    # The rebuild drill restores its database and starts it on that.
+    visibility = [
+        "//newsletter:__subpackages__",
+        "//tools/rebuild-drill:__pkg__",
+    ],
 )
 
 service_test(
