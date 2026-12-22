@@ -80,6 +80,7 @@ js_library(
 js_library(
     name = "newsletter-ui-v1/fixtures",
     srcs = glob(["newsletter-ui-v1/fixtures/**"]),
+    types = glob(["newsletter-ui-v1/fixtures/**/*.json"]),
 )
 
 js_library(

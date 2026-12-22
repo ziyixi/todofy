@@ -34,8 +34,8 @@ def web_sources(vitest, protos = [], deps = [], kits = []):
     linked = [npm + "@ziyixi/" + name for name in ["proto"] + kits]
     packages = [target for target in npm_link_targets(package = app + "/web") if target not in linked]
     runtime = [target for target in npm_link_targets(package = app + "/web", dev = False) if target not in linked]
-    code = native.glob(_CODE, exclude = _TESTS + _TEST_SUPPORT)
-    tests = native.glob(_TESTS)
+    code = native.glob(_CODE, allow_empty = True, exclude = _TESTS + _TEST_SUPPORT)
+    tests = native.glob(_TESTS, allow_empty = True)
 
     for kit in kits:
         workspace_link(name = kit + "_link", src = "//packages/" + kit + ":pkg", project = app + "/web")
@@ -66,8 +66,8 @@ def web_sources(vitest, protos = [], deps = [], kits = []):
     )
 
     copied_source_files(name = "application_sources_srcs", srcs = native.glob(["**"], exclude = ["BUILD.bazel"]))
-    copied_source_files(name = "typecheck_project_srcs", srcs = native.glob(_CODE))
-    copied_source_files(name = "lint_sources", srcs = native.glob(_CODE))
+    copied_source_files(name = "typecheck_project_srcs", srcs = native.glob(_CODE, allow_empty = True))
+    copied_source_files(name = "lint_sources", srcs = native.glob(_CODE, allow_empty = True))
     native.exports_files(
         native.glob(["**"], exclude = SOURCE_SUBPACKAGE_AUDIT_EXCLUDES),
         visibility = ["//" + app + ":__subpackages__"],
