@@ -1,5 +1,4 @@
 import {
-  BookOpen,
   CalendarClock,
   CloudUpload,
   Database,
@@ -28,7 +27,6 @@ const ENTRY_ICONS: Readonly<Record<IconKey, LucideIcon>> = {
   globe: Globe,
   'upload-cloud': CloudUpload,
   newspaper: Newspaper,
-  'book-open': BookOpen,
   gauge: Gauge,
   server: Server,
   database: Database,

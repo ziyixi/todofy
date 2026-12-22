@@ -16,13 +16,14 @@ import { BooksConvertService } from '@ziyixi/proto/books/convert/v1/books_conver
 import { BooksUiService } from '@ziyixi/proto/books/ui/v1/books_ui_service_pb';
 import { Book_State as State } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
+import { limited } from '@ziyixi/worker-kit/dependency';
 import { objectApi, ownerApi, type OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { backupHandlers, expectedPart, handlers, type ApiState } from './api.ts';
 import { shelfBackup } from './backup.ts';
 import { Chores } from './chores.ts';
 import { convertHandlers, leasedBook } from './convert.ts';
 import type { Env } from './env.ts';
-import { ALARM_RETRY_MS, ALARM_STEP_MS, PART_BYTES } from './limits.ts';
+import { ALARM_RETRY_MS, ALARM_STEP_MS, BUCKET_WAIT_MS, PART_BYTES } from './limits.ts';
 import { API, booksError, type Reason } from './reasons.ts';
 import { Store, type PartRow } from './store.ts';
 
@@ -58,8 +59,10 @@ export class BooksState extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.store = new Store(ctx.storage.sql);
-    this.backup = shelfBackup(ctx.storage, env.BACKUPS, env.BACKUP_COPIES);
-    this.chores = new Chores(this.store, env.FILES, env.BACKUPS, this.transact);
+    const files = limited('R2', env.FILES, BUCKET_WAIT_MS);
+    const backups = limited('R2', env.BACKUPS, BUCKET_WAIT_MS);
+    this.backup = shelfBackup(ctx.storage, backups, env.BACKUP_COPIES);
+    this.chores = new Chores(this.store, files, backups, this.transact);
     void ctx.blockConcurrencyWhile(async () => {
       this.store.migrate();
       // The first Alarm, and one that was lost: a running object always has its next one set.

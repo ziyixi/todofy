@@ -52,7 +52,7 @@ export const APPS: readonly ShellApp[] = [
   { id: 'newsletter-console', name: '每日简报', group: 'info', icon: 'newspaper', hue: 'amber', host: 'news', path: '/', order: 1 },
   { id: 'recall', name: '浏览记录', group: 'info', icon: 'notebook-pen', hue: 'violet', host: 'recall', path: '/', order: 6 },
   { id: 'watch', name: '网页监视', group: 'info', icon: 'eye', hue: 'blue', host: 'watch', path: '/', order: 7 },
-  { id: 'books', name: '书架', group: 'info', icon: 'book-open', hue: 'amber', host: 'books', path: '/', order: 8 },
+  { id: 'books', name: '书架', group: 'info', icon: 'notebook-pen', hue: 'amber', host: 'books', path: '/', order: 8 },
   { id: 'money', name: '钱的流向', group: 'money', icon: 'gauge', hue: 'teal', host: 'money', path: '/', order: 2 },
   { id: 'home', name: '个人控制台', group: 'platform', icon: 'gauge', hue: 'slate', host: 'home', path: '/', order: 1 },
   { id: 'fleet', name: '服务器', group: 'platform', icon: 'server', hue: 'slate', host: 'fleet', path: '/', order: 2 },

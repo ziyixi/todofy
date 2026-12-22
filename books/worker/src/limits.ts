@@ -59,3 +59,8 @@ export const MAX_BODY_BYTES = 256 * 1024;
 /** The Alarm's steps come at least this far apart, and this long after a failed one. */
 export const ALARM_STEP_MS = 1000;
 export const ALARM_RETRY_MS = MINUTE_MS;
+/**
+ * How long one call of a bucket is waited for. One that never answers would hold the Alarm, and with it every backup,
+ * until the platform ends it 15 minutes later; a step that failed is tried again.
+ */
+export const BUCKET_WAIT_MS = 30_000;

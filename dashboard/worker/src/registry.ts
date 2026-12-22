@@ -434,7 +434,7 @@ const ENTRIES: readonly EntryDef[] = [
     description: '把 PDF 变成好读的书：书架、翻页阅读、批注，各设备接着读',
     domain: 'info',
     group: 'apps',
-    icon: 'book-open',
+    icon: 'notebook-pen',
     accent: 'amber',
     url: 'https://books.ziyixi.science/',
     access: true,
@@ -449,7 +449,7 @@ const ENTRIES: readonly EntryDef[] = [
     description: '把上传的 PDF 转成可以重新排版的书',
     domain: 'info',
     group: 'hidden',
-    icon: 'book-open',
+    icon: 'notebook-pen',
     accent: 'slate',
     url: null,
     access: false,
@@ -580,6 +580,15 @@ const RESOURCES: readonly ResourceDef[] = [
     entry: 'money',
     script: 'money',
     match: RESOURCE_IDENTITIES['money-state'] ?? null,
+    todo: FIRST_DEPLOY_TODO,
+  },
+  {
+    id: 'books-state',
+    kind: 'do',
+    name: 'BooksState',
+    entry: 'books',
+    script: 'books',
+    match: RESOURCE_IDENTITIES['books-state'] ?? null,
     todo: FIRST_DEPLOY_TODO,
   },
   {
@@ -716,6 +725,10 @@ const RESOURCES: readonly ResourceDef[] = [
   // The archived days of traces and the daily backup of their index (traces/wrangler.toml BACKUPS), created by "Infra
   // apply" before traces bound it.
   { id: 'traces-backups', kind: 'r2', name: '请求追踪归档与备份', entry: 'traces', match: 'traces-backups' },
+  // The owner's PDFs with BooksState's daily backups, and the converted books, which can be made again (books/wrangler.toml
+  // BACKUPS and FILES), created by "Infra apply" before books bound them.
+  { id: 'books-backups', kind: 'r2', name: '书架原书与备份', entry: 'books', match: 'books-backups' },
+  { id: 'books-files', kind: 'r2', name: '书架转换后的书', entry: 'books', match: 'books-files' },
   // The self-hosted servers' backups (~790 MB on 2026-09-30), outside this repository.
   { id: 'vps-backup', kind: 'r2', name: 'VPS 备份', entry: 'self-hosted', match: 'vultr-backup' },
 ];
