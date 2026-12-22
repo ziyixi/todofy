@@ -1,6 +1,6 @@
 {
-  // The workerd suite runs in Node (it drives Miniflare), so it type-checks against Node's types, not the
-  // Workers types of ../../tsconfig.json. It imports the Worker's store modules, which name D1 types.
+  // Node runs these tests and starts the Router in Miniflare; the Workers types are for the Router's own files that
+  // the tests import.
   "extends": "../../tsconfig.json",
   "compilerOptions": {
     "lib": ["ES2024"],
