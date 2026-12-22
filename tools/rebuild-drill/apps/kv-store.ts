@@ -128,7 +128,7 @@ async function tables(): Promise<Tables> {
   const database = new DatabaseSync(join(running().service.dataDir, 'kv.db'), { readOnly: true });
   const all = (query: string) => database.prepare(query).all() as Record<string, unknown>[];
   try {
-    return new Map([
+    const found: Tables = new Map([
       ['kv_entries', all('SELECT * FROM kv_entries').map(rowText)],
       ['kv_fts', all('SELECT * FROM kv_fts').map(rowText)],
       ['kv_blobs', all(`SELECT sha256, size_bytes FROM kv_blobs WHERE sha256 IN (${NAMED})`).map(rowText)],
@@ -139,6 +139,11 @@ async function tables(): Promise<Tables> {
       ['kv_meta', all('SELECT * FROM kv_meta').map(rowText)],
       ['blobs/', await readBlobs(all('SELECT * FROM kv_entries WHERE blob_sha256 IS NOT NULL'))],
     ]);
+    const names = all("SELECT name FROM sqlite_schema WHERE type = 'table'").map(({ name }) => String(name));
+    for (const name of names)
+      if (!/^(?:sqlite_|kv_fts_)/u.test(name) && !found.has(name))
+        found.set(name, all(`SELECT * FROM "${name}"`).map(rowText));
+    return found;
   } finally {
     database.close();
   }

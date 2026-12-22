@@ -129,6 +129,17 @@ def _live(store: newsletter_store.Store) -> None:
             )
 
 
+def _whole(database: sqlite3.Connection) -> None:
+    """Refuse a table without a row: whether it comes back would not show."""
+    names = database.execute(
+        "SELECT name FROM sqlite_schema"
+        " WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+    ).fetchall()
+    for (name,) in names:
+        if database.execute(f"SELECT 1 FROM {name} LIMIT 1").fetchone() is None:
+            raise ValueError("the rebuild drill needs a row of " + name)
+
+
 def write(data: pathlib.Path) -> None:
     """Write it to `data` the way a stopped engine leaves it."""
     with tempfile.TemporaryDirectory() as folder:
@@ -147,3 +158,4 @@ def write(data: pathlib.Path) -> None:
             ) as target,
         ):
             source.backup(target)
+            _whole(target)

@@ -97,11 +97,12 @@ async function oldAccount(): Promise<number> {
   old = account;
   await account.start();
   await connectDropbox(account);
-  const filled = account.now;
+  // A copy's name has whole seconds.
+  const filled = Math.floor(account.now / 1000) * 1000;
   for (const app of apps) await app.fill(account);
   say(`the old account runs with data: ${account.workers.join(', ')}`);
   await account.pass(DAY + 2 * HOUR);
-  const copied = (app: AppRebuild): boolean => (copyOf(app)?.time ?? 0) > filled;
+  const copied = (app: AppRebuild): boolean => (copyOf(app)?.time ?? 0) >= filled;
   await account
     .until('every second copy', () => apps.every(copied), 2 * HOUR)
     .catch((error: unknown) => say(String(error)));

@@ -66,6 +66,8 @@ make build
 Router、发信、Todofy、信源和控制台登录公钥由测试回答，可以让它们不回话、答错或在等待时杀掉引擎。改启动、
 停机、投递或任何对外调用时，在这里加一条对应的故障。引擎等每个应用多久写在 `app.toml` 的 `[[dependencies]]`，
 `tests/test_dependencies_declared.py` 拿它和代码里的时限对照。
+[重建演练](../../tools/rebuild-drill/README.md)也用这个引擎：`filled.py` 造一个活过一周的数据库，每张表都有行（少一张就报错，新
+表在那里加一行），演练把它备份、丢掉机器、恢复，再核对每一行，并证明寄过的日期不会再寄。
 
 供应商或后台隔离边界确需 `except Exception` 时保留具体理由与局部 `noqa`，
 不整文件豁免。使用 `diagnostics.record_failure` 记录安全 phase/异常类型/哈希ID，
