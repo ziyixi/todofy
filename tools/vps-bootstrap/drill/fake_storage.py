@@ -14,7 +14,6 @@ Standard library only: the drill's root process serves it with the host's own Py
 import hashlib
 import json
 import re
-import socket
 import ssl
 import threading
 import urllib.parse
@@ -164,27 +163,11 @@ def handler(storage: Storage) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-# Linux's <netinet/in.h>; Python's socket module does not name it.
-IP_FREEBIND = 15
-
-
-class OneAddressServer(ThreadingHTTPServer):
-    """Listens on one address that this machine may get later: the installer creates the node address."""
-
-    daemon_threads = True
-
-    def server_bind(self) -> None:
-        self.socket.setsockopt(socket.IPPROTO_IP, IP_FREEBIND, 1)
-        super().server_bind()
-
-
-def serve(
-    storage: Storage, port: int, tls: tuple[Path, Path] | None = None, address: str = "127.0.0.1"
-) -> ThreadingHTTPServer:
-    """Serves from a daemon thread until the server is shut down, on `address` alone: plain HTTP, or HTTPS with `tls`
-    (certificate, key). Not on every address: some hosted runners have a program of their own on port 443, and one that
-    listens on another address is no hindrance."""
-    server = OneAddressServer((address, port), handler(storage))
+def serve(storage: Storage, port: int, tls: tuple[Path, Path] | None = None) -> ThreadingHTTPServer:
+    """Serves from a daemon thread until the server is shut down: plain HTTP on 127.0.0.1:`port`, or with `tls`
+    (certificate, key) HTTPS on every address, which a pod reaches at the node address."""
+    server = ThreadingHTTPServer(("0.0.0.0" if tls else "127.0.0.1", port), handler(storage))
+    server.daemon_threads = True
     if tls:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.minimum_version = ssl.TLSVersion.TLSv1_2

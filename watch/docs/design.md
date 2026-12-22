@@ -505,8 +505,10 @@ the page's action on the right.
   and the changes by state. The form keeps the stored watch under its draft and saves with an update_mask of the
   fields it edits (and the etag: an edit made elsewhere is refused and the latest loaded), so what it does not show
   (the confirmation delay, a trigger's share, the AI intent) survives a save and the ignored lines are never written
-  back stale. It offers the masks (numbers too, or none of the defaults), whether landmarks count, and lists the
-  ignored lines, each with 取消忽略; the watch's own suppressed changes offer 取消忽略 on a line still ignored.
+  back stale. 立即检查 shows what it found by itself (`src/check-now.ts`): the page reads the watch every 3 seconds from the
+  time its check may start until it is done, for two minutes at most, and once more after the read that confirms a change;
+  a new watch's page shows its first check the same way. The form offers the masks (numbers too, or none of the
+  defaults), whether landmarks count, and lists the ignored lines, each with 取消忽略; the watch's own suppressed changes offer 取消忽略 on a line still ignored.
 - `/status` (运行): the health view, in one screen: a line on the scheduler, the request count and the backup; the checks a
   day by read method; the browser ledger; which page could not be read on which day, those that fail now first; how often the
   pages are checked. A page's window says what is wrong with it (blocked, robots.txt, rate limited, JS quota, an error).

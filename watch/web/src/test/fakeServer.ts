@@ -358,7 +358,7 @@ export class FakeServer {
   }
 }
 
-export const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+export const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /** Waits until `check` holds, at most `ms` of real time (withRetry pauses 800 ms before its repeat). */
 export async function until(check: () => boolean, ms = 3000): Promise<void> {
@@ -367,12 +367,17 @@ export async function until(check: () => boolean, ms = 3000): Promise<void> {
   expect(check(), document.body.textContent ?? '').toBe(true);
 }
 
-export async function mount(server: FakeServer, path: string): Promise<HTMLElement> {
+/** Mounts the page at `path`; `wait` is its clock's waiting, which never ends unless the test says so. */
+export async function mount(
+  server: FakeServer,
+  path: string,
+  wait: (ms: number) => Promise<void> = () => new Promise(() => undefined),
+): Promise<HTMLElement> {
   server.install();
   window.history.replaceState(null, '', path);
   const root = document.createElement('div');
   document.body.append(root);
-  await mountApp(root, { now: () => NOW, confirm: () => Promise.resolve(true) });
+  await mountApp(root, { now: () => NOW, confirm: () => Promise.resolve(true), wait });
   return root;
 }
 

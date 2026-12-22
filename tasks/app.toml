@@ -76,6 +76,7 @@ attempts = 1
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
 [plugins.backup]
 [plugins.jobs]
+[plugins.login]
 [plugins.second_copy]
 [plugins.status]
 [plugins.tracing]

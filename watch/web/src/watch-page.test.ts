@@ -1,13 +1,20 @@
 /**
  * A watch's page while things change under it, against the fake owner API: its settings show the interval the Worker
  * uses, what is typed there stays while another button is used, every save is its own request, an action refused
- * because the watch changed elsewhere loads the latest, and the change lists reach past their first page. Synthetic
- * data only.
+ * because the watch changed elsewhere loads the latest, the change lists reach past their first page, and 立即检查 shows
+ * what the check found by itself. Synthetic data only.
  */
+import { create, type MessageInitShape } from '@ziyixi/proto/protobuf';
+import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { Change_State } from '@ziyixi/proto/watch/ui/v1/change_pb';
-import { Watch_Fetcher } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import {
+  FailureReason,
+  Watch_Fetcher,
+  WatchHealth_Outcome,
+  WatchHealthSchema,
+} from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { draftOf } from './settings.ts';
-import { button, buttons, change, FakeServer, mount, until, watch } from './test/fakeServer.ts';
+import { button, buttons, change, FakeServer, mount, NOW, settle, until, watch } from './test/fakeServer.ts';
 
 const text = (root: ParentNode) => root.textContent ?? '';
 
@@ -121,5 +128,128 @@ describe('the lists of changes', () => {
     button(document.getElementById('toast') ?? document.body, '撤销').click();
     await until(() => buttons(root, '忽略这一行').length === 2);
     expect(root.querySelectorAll('ul.ignored li')).toHaveLength(0);
+  });
+});
+
+describe('立即检查', () => {
+  const at = (ms: number) => timestampFromMs(NOW + ms);
+
+  /** The page's waiting, step by step: `waits` are the times it asked for, `next()` ends the one it is in. */
+  function steps() {
+    const waits: number[] = [];
+    let end: () => void = () => undefined;
+    const wait = (ms: number) => {
+      waits.push(ms);
+      return new Promise<void>((resolve) => {
+        end = resolve;
+      });
+    };
+    const next = async (times = 1) => {
+      for (let i = 0; i < times; i += 1) {
+        const before = waits.length;
+        end();
+        await until(() => waits.length > before);
+      }
+    };
+    return { waits, wait, next, last: () => end() };
+  }
+
+  /** What the Worker stores about the watch's checks, as if it had just run one. */
+  const health = (server: FakeServer, init: MessageInitShape<typeof WatchHealthSchema>) =>
+    server.write({ ...stored(server), health: create(WatchHealthSchema, init) });
+  const reads = (server: FakeServer) =>
+    server.calls.filter(({ method, path }) => method === 'GET' && path.split('?')[0] === '/api/v1/watches/kettle')
+      .length;
+
+  const due = { lastCheckTime: at(-3_600_000), nextCheckTime: at(0) };
+  const done = {
+    lastCheckTime: at(0),
+    nextCheckTime: at(3_600_000),
+    lastOutcome: WatchHealth_Outcome.FAILED,
+    lastFailure: FailureReason.TIMEOUT,
+  };
+
+  it("shows what the check found on the watch's page by itself", async () => {
+    const server = new FakeServer([watch('kettle', { health: create(WatchHealthSchema, due) })]);
+    const time = steps();
+    const root = await mount(server, '/watches/kettle', time.wait);
+    await until(() => buttons(root, '保存设置').length === 1);
+    type(root, NAME, 'typed here');
+    button(root, '立即检查').click();
+    await until(() => buttons(root, '正在检查…').length === 1);
+    expect(button(root, '正在检查…').disabled).toBe(true);
+    await time.next(2);
+    expect(time.waits).toEqual([3_000, 3_000, 3_000]);
+    expect(text(root)).not.toContain('网页太慢');
+    health(server, done);
+    time.last();
+    await until(() => text(root).includes('网页太慢') && buttons(root, '立即检查').length === 1);
+    expect(field(root, NAME).value).toBe('typed here');
+    expect(time.waits).toHaveLength(3);
+  });
+
+  it('shows it in the list too, and reads nothing until the check may start', async () => {
+    const later = { ...due, nextCheckTime: at(12 * 60_000) };
+    const server = new FakeServer([watch('kettle', { health: create(WatchHealthSchema, later) }), watch('news')]);
+    const time = steps();
+    const root = await mount(server, '/watches', time.wait);
+    button(root.querySelector('[data-watch="kettle"]') ?? root, '立即检查').click();
+    await until(() => buttons(root, '已安排检查').length === 1);
+    expect(text(document.getElementById('toast') ?? document.body)).toContain('12 分钟后检查');
+    expect(buttons(root, '立即检查')).toHaveLength(1);
+    expect(time.waits).toEqual([12 * 60_000]);
+    health(server, done);
+    time.last();
+    await until(() => text(root).includes('网页太慢') && buttons(root, '立即检查').length === 2);
+  });
+
+  it('follows a change through the second read that confirms it', async () => {
+    const server = new FakeServer([watch('kettle', { health: create(WatchHealthSchema, due) })]);
+    const time = steps();
+    const root = await mount(server, '/watches/kettle', time.wait);
+    button(root, '立即检查').click();
+    await until(() => time.waits.length === 1);
+    health(server, { lastCheckTime: at(0), nextCheckTime: at(60_000), pendingConfirmation: true });
+    await time.next();
+    await until(() => text(root).includes('再打开一次确认') && buttons(root, '已安排检查').length === 1);
+    expect(time.waits).toEqual([3_000, 60_000]);
+    health(server, { ...done, lastCheckTime: at(60_000) });
+    time.last();
+    await until(() => !text(root).includes('再打开一次确认') && buttons(root, '立即检查').length === 1);
+  });
+
+  it('stops after two minutes without a result, and at once when the page is left', async () => {
+    const server = new FakeServer([watch('kettle', { health: create(WatchHealthSchema, due) })]);
+    const time = steps();
+    const root = await mount(server, '/watches/kettle', time.wait);
+    button(root, '立即检查').click();
+    await until(() => time.waits.length === 1);
+    await time.next(39);
+    time.last();
+    await until(() => buttons(root, '立即检查').length === 1);
+    expect(time.waits).toHaveLength(40);
+
+    button(root, '立即检查').click();
+    await until(() => time.waits.length === 41);
+    root.replaceChildren();
+    const before = reads(server);
+    expect(before).toBeGreaterThan(40);
+    time.last();
+    await settle();
+    await settle();
+    expect(reads(server)).toBe(before);
+  });
+
+  it("shows a new watch's first check by itself", async () => {
+    const server = new FakeServer([
+      watch('kettle', { health: create(WatchHealthSchema, { nextCheckTime: at(60_000) }) }),
+    ]);
+    const time = steps();
+    const root = await mount(server, '/watches/kettle', time.wait);
+    await until(() => buttons(root, '已安排检查').length === 1);
+    expect(text(root)).toContain('尚未检查');
+    health(server, done);
+    time.last();
+    await until(() => text(root).includes('网页太慢') && !text(root).includes('尚未检查'));
   });
 });

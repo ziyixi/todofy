@@ -268,6 +268,12 @@ class DrillTests(unittest.TestCase):
         with self.assertRaises(clean_host.DrillError):
             clean_host.Phases().enter("elsewhere")
 
+    def test_the_host_hands_the_storage_port_of_the_node_address_alone_to_the_stand_in(self):
+        rules = [" ".join(rule) for rule in clean_host.storage_redirect("10.0.0.7")]
+        sent = "-d 10.0.0.7/32 -p tcp --dport 443 -j REDIRECT --to-ports 9443"
+        nat = "/usr/sbin/iptables -w 5 -t nat -I "
+        self.assertEqual(rules, [nat + "PREROUTING " + sent, nat + "OUTPUT " + sent])
+
     def test_a_port_already_taken_names_the_programs_that_listen(self):
         lines = (
             'LISTEN 0 511 0.0.0.0:443 0.0.0.0:* users:(("some-server",pid=7,fd=6))\n'
@@ -279,7 +285,7 @@ class DrillTests(unittest.TestCase):
             taken = clean_host.where(OSError(errno.EADDRINUSE, "in use"))
             refused = clean_host.where(PermissionError(errno.EACCES, "refused"))
         self.assertEqual(taken["errno"], "EADDRINUSE")
-        self.assertEqual(taken["listeners"], ["0.0.0.0:443 some-server", "127.0.0.1:53 ?", "[::]:22 sshd"])
+        self.assertEqual(taken["listeners"], ["22 sshd", "443 some-server", "53 ?"])
         self.assertEqual((refused["errno"], "listeners" in refused), ("EACCES", False))
         with patch.object(clean_host.subprocess, "run", side_effect=FileNotFoundError):
             self.assertEqual(clean_host.listeners(), [])
@@ -455,12 +461,7 @@ class DrillTests(unittest.TestCase):
         storage = fake_storage.Storage(storage_root, key)
         server = fake_storage.serve(storage, 0, (paths["certificate"], paths["key"]))
         self.addCleanup(server.shutdown)
-        # On its own address only, beside a program that has the port on another one; the address may come later.
-        port = server.server_address[1]
-        beside = fake_storage.serve(storage, port, (paths["certificate"], paths["key"]), "192.0.2.1")
-        self.addCleanup(beside.server_close)
-        self.addCleanup(beside.shutdown)
-        self.assertEqual((server.server_address, beside.server_address), (("127.0.0.1", port), ("192.0.2.1", port)))
+        self.assertEqual(server.server_address[0], "0.0.0.0")
         url = "https://127.0.0.1:" + str(server.server_address[1]) + "/api/storage/v1/list"
         body = json.dumps({"prefix": "backups/", "cursor": "", "page_size": 10}).encode()
         request = urllib.request.Request(url, data=body, method="POST", headers={"authorization": "Bearer " + key})

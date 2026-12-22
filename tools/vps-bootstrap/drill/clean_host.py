@@ -17,7 +17,8 @@ synthetic backups (fake_storage.py). Then:
 Newsletter's start asks its Router whether it has the models it will use (its startup preflight), so a third stand-in
 answers that one route (fake_router.py) over HTTPS on the node address the synthetic settings name. The fake Storage
 answers over HTTPS there too, on port 443 (the backup code accepts an https origin without a port), with a certificate
-from the same CA made for the run.
+from the same CA made for the run. It listens on a port of its own, and the host hands it what is sent to the node
+address's port 443: a hosted runner may hold 443 itself.
 
 The drill's copy of the bundle differs in runtime.json, foundation.json and flux-releases.json only: every Flux release
 suspended (it would apply production's), every CronJob suspended (nothing backs up or reports on a schedule), the
@@ -69,6 +70,8 @@ REGISTRY_PORT = 5055
 CALLER_MODELS = Path(__file__).resolve().parents[3] / "packages/model-router-client/src/caller-models.json"
 # The fake Storage's HTTPS port on the node address: the backup code accepts an https origin only without a port.
 STORAGE_PORT = 443
+# Where the fake Storage listens (storage_redirect): some hosted runners have a program of their own on 443.
+STORAGE_LISTEN_PORT = 9443
 # Newsletter's and the backup pod read the run's CA from this ConfigMap (in the drill's foundation), at CA_MOUNT.
 CA_CONFIG_MAP = "clean-host-drill-ca"
 CA_MOUNT = "/etc/clean-host-drill"
@@ -224,6 +227,15 @@ def start_router(paths: dict[str, Path], settings: dict) -> tuple[fake_router.Ro
     router = fake_router.Router(settings["NEWSLETTER_MODEL_ROUTER_TOKEN"], router_models())
     # Newsletter's pod reaches the node address, which the installer creates; listening on every address covers it.
     return router, fake_router.serve(router, "0.0.0.0", port, paths["certificate"], paths["key"])
+
+
+def storage_redirect(address: str) -> list[list[str]]:
+    """The host's two rules that hand the node address's port 443 to the fake Storage: for the pods (PREROUTING) and for
+    the host itself (OUTPUT). No other address's port 443 is touched."""
+    match = ["-d", address + "/32", "-p", "tcp", "--dport", str(STORAGE_PORT)]
+    target = ["-j", "REDIRECT", "--to-ports", str(STORAGE_LISTEN_PORT)]
+    chains = ("PREROUTING", "OUTPUT")
+    return [["/usr/sbin/iptables", "-w", "5", "-t", "nat", "-I", chain, *match, *target] for chain in chains]
 
 
 def mirrors(references: list[str], port: int) -> str:
@@ -445,6 +457,8 @@ def drill(work: Path, source_bundle: Path, phases: Phases) -> dict:
     shutil.copyfile(work / "credentials.json", credentials)
     credentials.chmod(0o600)
     prepare_host(list(references.values()))
+    for rule in storage_redirect(address):
+        subprocess.run(rule, check=True, capture_output=True, timeout=30)
     phases.enter("stand_ins")
     storage = fake_storage.Storage(work / "storage", (work / "storage.key").read_text().strip())
     pulls: dict[str, int] = {}
@@ -453,7 +467,7 @@ def drill(work: Path, source_bundle: Path, phases: Phases) -> dict:
     router, router_server = start_router(paths, settings)
     servers = [
         registry.serve(layouts, REGISTRY_PORT, pulls),
-        fake_storage.serve(storage, STORAGE_PORT, (paths["certificate"], paths["key"]), address),
+        fake_storage.serve(storage, STORAGE_LISTEN_PORT, (paths["certificate"], paths["key"])),
         router_server,
     ]
     namespace = manifest["profile"]["namespace"]
@@ -533,8 +547,8 @@ def where(error: BaseException) -> dict:
 
 
 def listeners() -> list[str]:
-    """`address:port program` for every listening TCP socket of the drill's machine, as `ss` names them (root sees them
-    all): a hosted runner may have a port taken before the drill starts, and this says where and by what."""
+    """`port program` for every listening TCP socket of the drill's machine, as `ss` names them (root sees them all).
+    A hosted runner may hold a port of its own before the drill starts; this says which program does."""
     try:
         result = subprocess.run(["ss", "-Hltnp"], capture_output=True, text=True, timeout=10, check=False)
     except (OSError, subprocess.SubprocessError):
@@ -544,7 +558,7 @@ def listeners() -> list[str]:
         fields = line.split()
         if len(fields) >= 4:
             program = re.search(r'\(\("([^"]+)"', line)
-            found.add(f"{fields[3]} {program.group(1) if program else '?'}")
+            found.add(f"{fields[3].rsplit(':', 1)[-1]} {program.group(1) if program else '?'}")
     return sorted(found)[:40]
 
 

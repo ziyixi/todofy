@@ -15,6 +15,7 @@ import {
   type ServiceTestContext,
 } from '@ziyixi/service-test';
 import { backupFaults } from '@ziyixi/service-test/backup';
+import { loginFaults } from '@ziyixi/service-test/login';
 import { statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 
@@ -136,5 +137,6 @@ serviceTest('serves the page without the switcher while Home is silent', async (
   expect(await answer.text()).toContain('<div id="root">');
 });
 
+loginFaults('/api/tasks/v1/catalog', mailCounts);
 statusFaults('tasks', ['DB'], mailCounts);
 backupFaults({ others: mailCounts });
