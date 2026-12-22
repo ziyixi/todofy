@@ -118,9 +118,7 @@ def test_chart_and_missing_digest_keep_partial_footer_last():
         assert output.index(chart["caption"]) < output.index(
             chart["limitations"]
         )
-        assert output.index(chart["limitations"]) < output.index(
-            "TODOFY / 与你有关"
-        )
+        assert output.index(chart["limitations"]) < output.index("模型已记录")
         assert output.index("TODOFY / 与你有关") < output.index("模型已记录")
         assert "6,090,000 tokens" in output
         assert (

@@ -272,6 +272,104 @@ def test_edition_context_numbers_references_exactly_as_the_email():
     }
 
 
+def small_chart(**changes):
+    return {
+        **copy.deepcopy(rendering.SAMPLE_DRAFT["chart"]),
+        "question": "虚构两组相差一倍",
+        "unit": "%",
+        "caption": "仅供测试。",
+        "limitations": "",
+        "points": [
+            {
+                "label": label,
+                "decimal_value": value,
+                "citations": ["sample-packet/survey"],
+            }
+            for label, value in (("甲组", "20"), ("乙组", "10"))
+        ],
+        **changes,
+    }
+
+
+def test_a_story_chart_is_measured_inside_its_own_section():
+    draft = sample_without_chart()
+    figures = [{"section": 1, "chart": small_chart()}]
+    before = copy.deepcopy(figures)
+    edition = newsletter_rendering.edition_context(
+        draft, rendering.SAMPLE_PACKETS, figures
+    )
+    assert figures == before
+    first, second = edition["sections"][:2]
+    assert first["figure"] is None
+    assert [row["value"] for row in second["figure"]["rows"]] == ["20%", "10%"]
+    assert second["figure"]["sources"] == [
+        {"name": "example.org", "url": "https://example.org/research/adoption"}
+    ]
+    rendered = newsletter_rendering.render_edition(
+        draft, rendering.SAMPLE_PACKETS, "2026-09-05", figures=figures
+    )
+    assert rendered["chart_png"] == ""
+    text = rendered["text"]
+    assert text.index(second["heading"]) < text.index("图：虚构两组相差一倍")
+    assert "  甲组：20%\n  乙组：10%\n  仅供测试。" in text
+
+
+def test_a_frozen_chart_that_no_longer_draws_never_blocks_the_issue():
+    draft = sample_without_chart()
+    chart = small_chart(question="长" * 61)
+    rendered = newsletter_rendering.render_edition(
+        draft,
+        rendering.SAMPLE_PACKETS,
+        "2026-09-05",
+        figures=[{"section": 0, "chart": chart}],
+    )
+    assert "图：" not in rendered["text"]
+    assert draft["sections"][0]["heading"] in rendered["text"]
+
+
+def test_sections_name_their_subject_once_and_link_each_source_by_site():
+    draft = sample_without_chart()
+    section = draft["sections"][0]
+    section["paragraphs"][0]["citations"] = [
+        "sample-packet/survey",
+        "sample-packet/methods",
+        "sample-packet/survey",
+    ]
+    kinds = ("ai_ml", "ai_ml", "ai_ml", "economy")
+    draft["sections"] = [{**section, "kind": kind} for kind in kinds]
+    edition = newsletter_rendering.edition_context(
+        draft, rendering.SAMPLE_PACKETS
+    )
+    groups = [section["group"] for section in edition["sections"]]
+    assert groups == ["头条", "AI", "", "经济与产业"]
+    assert [link["name"] for link in edition["sections"][0]["sources"]] == [
+        "example.org",
+        "example.org (2)",
+    ]
+
+
+def test_personal_titles_split_into_a_margin_label_text_and_chips():
+    items = [
+        {"rank": 1, "title": "12:30｜虚构餐厅午餐", "detail": "虚构路 1 号"},
+        {"rank": 2, "title": "授权｜●甲银行　○丁网站", "detail": "凌晨"},
+        {"rank": 3, "title": "没有标签的一条", "detail": "说明"},
+    ]
+    rows = newsletter_rendering._personal_rows(items)
+    assert [(row["lead"], row["title"]) for row in rows] == [
+        ("12:30", "虚构餐厅午餐"),
+        ("授权", ""),
+        ("", "没有标签的一条"),
+    ]
+    assert [row["chips"] for row in rows] == [
+        [],
+        [
+            {"text": "●甲银行", "open": False},
+            {"text": "○丁网站", "open": True},
+        ],
+        [],
+    ]
+
+
 def test_edition_context_without_chart_or_reading_and_unknown_citation():
     draft = sample_without_chart()
     draft.pop("recommended_reading")
@@ -568,8 +666,8 @@ def test_eight_topics_have_independent_titles_bodies_and_local_boundaries():
     assert rendered["html"].index("TODOFY / 与你有关") > rendered["html"].index(
         draft["sections"][-1]["limitations"]
     )
-    assert rendered["text"].index("TODOFY / 与你有关") > rendered["text"].index(
-        draft["sections"][-1]["limitations"]
+    assert rendered["text"].index("TODOFY / 与你有关") < rendered["text"].index(
+        draft["sections"][0]["heading"]
     )
     assert draft == frozen
     assert (
