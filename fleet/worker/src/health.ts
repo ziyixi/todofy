@@ -29,10 +29,40 @@ const NOTION_KINDS = ['notion_entities', 'notion_versions'] as const;
 /** The workload key of the CronJob that starts the daily edition. */
 const DAILY_JOB = 'newsletter-daily';
 
+/** The states in which a run ended without an edition. */
+const RUN_STOPPED: ReadonlySet<string> = new Set(['blocked', 'failed']);
+
+/**
+ * How a run ended, as metric names, since a signal carries numbers only: `run_<reason>` 1 (its state without one) and
+ * `step_<error>` with how many of its steps failed. The run's reason is often only the last consequence
+ * (`no_publishable_content`); the steps' error is the cause.
+ */
+function runEnd({ daily_run: run }: Report['newsletter']): Record<string, number> {
+  if (run === undefined) return {};
+  const step = run.step_error === undefined ? {} : { [`step_${run.step_error}`]: run.failed_steps ?? 1 };
+  return { [`run_${run.reason ?? run.state}`]: 1, ...step };
+}
+
+/** What the run of the due day says about a late edition; `run_missing` 1 when the schedule started none. */
+function dueRun(newsletter: Report['newsletter'], now: number): Record<string, number> {
+  const date = newsletter.daily_run?.issue_date;
+  const due = dueDeliveryDate(now);
+  // An engine that reports no run may be an older one: it says nothing.
+  if (date === undefined || date > due) return {};
+  return date < due ? { run_missing: 1 } : runEnd(newsletter);
+}
+
+/** What stopped the run that the failed daily job was waiting for. */
+function stoppedRun(newsletter: Report['newsletter'], failed: readonly WorkloadObservation[]): Record<string, number> {
+  const stopped = RUN_STOPPED.has(newsletter.daily_run?.state ?? '');
+  return stopped && failed.some((item) => item.workload_key === DAILY_JOB) ? runEnd(newsletter) : {};
+}
+
 /**
  * Business outcomes: only what the owner must act on warns. Every unknown record stays visible as info
  * with its counters; interrupted activities and workflow attempts alone never warn. A late edition says whether the
- * day's job failed (`daily_job_failed`): then `workload_job_failed` reports the same failure with its reason.
+ * day's job failed (`daily_job_failed`): then `workload_job_failed` reports the same failure with its reason. Both
+ * carry what the day's run ended with (runEnd).
  */
 function newsletterOutcomes({ newsletter, workload_inventory }: Report, now: number): ops.Signal[] {
   const signals: ops.Signal[] = [];
@@ -44,7 +74,8 @@ function newsletterOutcomes({ newsletter, workload_inventory }: Report, now: num
     signals.push({ code: 'newsletter_delivery_rejected', severity: 'warning', ...since, metrics: {} });
   if (deliveryOverdue(newsletter, now)) {
     const job = workload_inventory?.jobs?.find((item) => item.workload_key === DAILY_JOB);
-    const metrics: Record<string, number> = job !== undefined && failedJob(job) ? { daily_job_failed: 1 } : {};
+    const failed = job !== undefined && failedJob(job) ? { daily_job_failed: 1 } : {};
+    const metrics = { ...failed, ...dueRun(newsletter, now) };
     signals.push({ code: 'newsletter_delivery_overdue', severity: 'warning', ...since, metrics });
   }
 
@@ -152,14 +183,14 @@ const METRIC_NAME = /^[a-z][a-z0-9_]{0,47}$/;
  * the observer read why the last run ended, the name says it (`job_<alias>_<last_failure>`, such as
  * `job_sample_backup_oom_killed`) and the value is the exit code; otherwise the value is 1.
  */
-function namedJobs(jobs: readonly WorkloadObservation[]): Record<string, number> {
+function namedJobs(jobs: readonly WorkloadObservation[], max: number): Record<string, number> {
   const named = jobs.flatMap((item): [string, number][] => {
     const name = `job_${item.workload_key.replace(/-/g, '_')}`;
     const why = item.last_failure === undefined ? name : `${name}_${item.last_failure}`;
     if (METRIC_NAME.test(why)) return [[why, item.last_exit_code ?? 1]];
     return METRIC_NAME.test(name) ? [[name, 1]] : [];
   });
-  return Object.fromEntries(named.slice(0, NAMED_JOBS_MAX));
+  return Object.fromEntries(named.slice(0, max));
 }
 
 /**
@@ -185,7 +216,8 @@ function workloadSignals(
   if (notReady > 0 && settled('workload_unready'))
     signals.push({ code: 'workload_unready', severity: 'warning', metrics: { count: notReady } });
   if (failed > 0) {
-    const metrics = { count: failed, ...namedJobs(failedJobs) };
+    const run = app === 'newsletter' ? stoppedRun(report.newsletter, failedJobs) : {};
+    const metrics = { count: failed, ...namedJobs(failedJobs, NAMED_JOBS_MAX - Object.keys(run).length), ...run };
     signals.push({ code: 'workload_job_failed', severity: 'warning', metrics });
   }
   if (pulls > 0 && settled('workload_image_pull_failed'))
