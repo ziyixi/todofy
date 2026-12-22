@@ -433,6 +433,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-charts':
+        specifier: workspace:*
+        version: link:../../packages/ui-charts
       '@ziyixi/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -816,6 +819,9 @@ importers:
       '@ziyixi/query-kit':
         specifier: workspace:*
         version: link:../../packages/query-kit
+      '@ziyixi/ui-charts':
+        specifier: workspace:*
+        version: link:../../packages/ui-charts
       '@ziyixi/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
@@ -932,6 +938,12 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-charts':
+        specifier: workspace:*
+        version: link:../../packages/ui-charts
+      '@ziyixi/ui-kit':
+        specifier: workspace:*
+        version: link:../../packages/ui-kit
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
