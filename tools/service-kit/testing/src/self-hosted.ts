@@ -90,7 +90,7 @@ export class SelfHostedWorker implements WorkerProgram {
     this.#socket = await this.#connect();
     if (fresh)
       for (const [binding, directory] of Object.entries(this.#parts.launch.migrations))
-        await applyMigrations(this.#database(binding), directory);
+        await applyMigrations({ exec: (query) => this.#ask('exec', { binding, query }) }, directory);
   }
 
   get alive(): boolean {
@@ -279,14 +279,6 @@ export class SelfHostedWorker implements WorkerProgram {
       if (listening?.port !== undefined) return listening.port;
     }
     throw new Error(`workerd ended before it served: ${this.output}`);
-  }
-
-  /** A D1 database as the migrations need it. */
-  #database(binding: string): Parameters<typeof applyMigrations>[0] {
-    const bind =
-      (query: string) =>
-      (...params: unknown[]) => ({ run: () => this.sql(binding, query, ...params) });
-    return { prepare: (query: string) => ({ bind: bind(query), run: bind(query)().run }) } as never;
   }
 
   async #ask(task: string, input: unknown): Promise<unknown> {

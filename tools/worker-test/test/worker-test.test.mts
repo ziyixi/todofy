@@ -139,20 +139,14 @@ test('migrations apply in file order without comments and are recorded', async (
       'CREATE INDEX a_b ON a(b)',
     ]);
     const ran: string[] = [];
-    const db = {
-      prepare: (query: string) => ({
-        run: async () => ran.push(query),
-        bind: (...values: unknown[]) => ({ run: async () => ran.push(`${query} ${JSON.stringify(values)}`) }),
-      }),
-    };
-    await applyMigrations(db, dir);
+    await applyMigrations({ exec: async (query) => ran.push(...query.split('\n')) }, dir);
     assert.match(ran[0] ?? '', /^CREATE TABLE d1_migrations\(/);
     assert.deepEqual(ran.slice(1), [
-      'CREATE TABLE a(\n  id TEXT \n)',
+      'CREATE TABLE a(   id TEXT  )',
       'ALTER TABLE a ADD b TEXT',
       'CREATE INDEX a_b ON a(b)',
-      'INSERT INTO d1_migrations(name) VALUES(?) ["0001_init.sql"]',
-      'INSERT INTO d1_migrations(name) VALUES(?) ["0002_more.sql"]',
+      "INSERT INTO d1_migrations(name) VALUES('0001_init.sql')",
+      "INSERT INTO d1_migrations(name) VALUES('0002_more.sql')",
     ]);
   } finally {
     await rm(dir, { recursive: true, force: true });
