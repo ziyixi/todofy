@@ -42,7 +42,6 @@ NOT_ENGINE = (
     "newsletter/AGENTS.md",
 )
 SERVICE_IMAGE = "ghcr.io/ziyixi/todofy-newsletter"
-SOURCE = pathlib.Path(__file__).resolve().parents[1] / "content-config"
 # What production runs now, recorded by the Deploy state workflow
 # (tools/deploy-state/README.md).
 LEDGER_BRANCH = "deploy-state"
@@ -341,16 +340,6 @@ def running_image(api: GitHub) -> str:
     return value
 
 
-def up_to_date(api: GitHub, source: pathlib.Path) -> bool:
-    """Whether the published bundle holds exactly the authored files."""
-    published = repository_json(api, "bundle.json", PUBLISHED_BRANCH)
-    return isinstance(published, dict) and published.get("files") == {
-        path.relative_to(source).as_posix(): path.read_bytes().decode()
-        for path in source.rglob("*")
-        if path.is_file()
-    }
-
-
 def plan(api: GitHub, event_name: str, event: dict[str, Any]) -> dict[str, str]:
     """Choose a tested engine and reject untested mixed-code releases."""
     revision = api.main()
@@ -367,11 +356,6 @@ def plan(api: GitHub, event_name: str, event: dict[str, Any]) -> dict[str, str]:
         # so its main CI is not waited for.
         if event.get("ref") != "refs/heads/main":
             raise ReleaseError("Configuration is published only from main")
-    elif event_name == "schedule":
-        # The hourly run is for a configuration that waited for a release;
-        # every other hour it ends here.
-        if up_to_date(api, SOURCE):
-            return {"ready": "false", "reason": "up_to_date"}
     elif event_name != "workflow_dispatch":
         # Branch CI validates candidate configuration itself.
         raise ReleaseError("Unsupported configuration workflow event")
@@ -750,7 +734,7 @@ def main() -> int:
                     print(
                         "::notice::The engine the server runs cannot read "
                         "this configuration. It is published once the "
-                        "release that can is live; an hourly run looks again."
+                        "release that can is live."
                     )
         else:
             api = GitHub(

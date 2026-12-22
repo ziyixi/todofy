@@ -725,7 +725,6 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   reconcile_hours: counter('每日核对距上次运行（小时）'),
   private_ops_hours: counter('私有应用定时运维距上次运行（小时）'),
   secrets_sync_hours: counter('密钥同步距上次运行（小时）'),
-  content_config_hours: counter('简报内容配置发布距上次运行（小时）'),
   settings_hours: counter('设置发布距上次运行（小时）'),
   code_backup_hours: counter('代码备份距上次运行（小时）'),
   dependency_audit_hours: counter('依赖审计距上次运行（小时）'),

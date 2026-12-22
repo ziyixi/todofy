@@ -3,8 +3,9 @@ name: Settings
 # Settings that an app reads at run time live in its settings/ directory, apart from its code. When one changes on main
 # this writes it where the app reads it, without main's CI and without a release: branch CI ran the app's settings_check
 # on it, and the writer refuses what the app itself would refuse. A new format waits: the release that production runs
-# has to read the value too, so the writer also asks that release's own reader. Every hour it compares again, so a value
-# that waited, a failed write, a restored database or a new account catches up. Today: Model Router's monthly budget, into its D1.
+# has to read the value too, so the writer also asks that release's own reader, and Deploy state starts the
+# workflow again when the next release is live. Every hour it compares again, so a failed write, a restored database or
+# a new account catches up. Today: Model Router's monthly budget, into its D1.
 on:
   push:
     branches: [main]

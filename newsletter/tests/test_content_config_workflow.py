@@ -394,6 +394,7 @@ def test_only_successful_main_push_service_ci_is_eligible(release, bad):
         ("push", "refs/tags/main"),
         ("pull_request", "refs/heads/main"),
         ("pull_request_target", "refs/heads/main"),
+        ("schedule", "refs/heads/main"),
     ],
 )
 def test_only_main_or_manual_runs_can_plan_publication(
@@ -831,39 +832,6 @@ def test_a_ledger_that_names_no_digest_stops_the_publication(release, ledger):
         release.running_image(api)
 
 
-def test_the_hourly_run_ends_when_the_published_files_are_mains(
-    release, tmp_path, monkeypatch
-):
-    (tmp_path / "policy").mkdir()
-    (tmp_path / "policy/editorial.md").write_text("synthetic policy")
-    (tmp_path / "models.yaml").write_text("synthetic: models")
-    monkeypatch.setattr(release, "SOURCE", tmp_path)
-    files = {
-        "policy/editorial.md": "synthetic policy",
-        "models.yaml": "synthetic: models",
-    }
-
-    def hourly(published):
-        api = api_fixture()
-        original = api.request.side_effect
-
-        def request(method, path, value=None, **kwargs):
-            if path == "/contents/bundle.json?ref=published":
-                return published and encoded({**BUNDLE, "files": published})
-            return original(method, path, value, **kwargs)
-
-        api.request.side_effect = request
-        return release.plan(api, "schedule", {}), api.calls
-
-    assert hourly(files) == ({"ready": "false", "reason": "up_to_date"}, [])
-    for older in (
-        None,
-        {**files, "models.yaml": "older"},
-        {"models.yaml": "synthetic: models"},
-    ):
-        assert hourly(older)[0]["ready"] == "true"
-
-
 def test_validation_timeout_cleans_only_its_unique_container(
     release, monkeypatch
 ):
@@ -1130,13 +1098,9 @@ def test_workflow_permissions_and_event_isolation_are_least_privilege():
     assert config["jobs"]["publish"]["permissions"] == {"contents": "write"}
     # Branch CI checked the configuration before it reached main, so only a
     # main commit that changes it, a successful main CI (after an engine
-    # change), the hourly retry on main or a manual run reaches publication.
-    assert set(config["on"]) == {
-        "push",
-        "workflow_run",
-        "schedule",
-        "workflow_dispatch",
-    }
+    # change) or a dispatched run (Deploy state's, after a release) reaches
+    # publication.
+    assert set(config["on"]) == {"push", "workflow_run", "workflow_dispatch"}
     assert config["on"]["push"] == {
         "branches": ["main"],
         "paths": ["newsletter/content-config/**"],

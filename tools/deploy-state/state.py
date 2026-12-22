@@ -18,6 +18,7 @@ exit 2: a read or the commit failed (nothing published).
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -85,6 +86,13 @@ ENV_PREFIX = "DEPLOY_STATE_VAR_"
 # The files the Deploy workflow writes (desired.py, rollout.py); a record of what runs carries them over unchanged.
 ROLLOUT_FILE = "rollout.json"
 DESIRED_FILES = frozenset({"desired.json", ROLLOUT_FILE})
+# A setting in a new format waits for the release that reads it (docs/ci-cd.md, Settings): when the version that a
+# setting's reader runs changes, the workflow that publishes the setting runs again. Each names that version's path in
+# releases.json.
+SETTINGS_WORKFLOWS = {
+    "content-config.yml": ("platform", "images", "newsletter"),
+    "settings.yml": ("model-router", "source"),
+}
 README = """# deploy-state
 
 Production state of this repository, written only by two workflows (`tools/deploy-state/` on `main`): what runs, by
@@ -618,10 +626,42 @@ def publish(
     raise StateError("DEPLOY_STATE_PUBLISH_FAILED")
 
 
+def recorded_units(api: Reader, repository: str) -> dict:
+    """The units of the branch's releases.json; none before the first record or when it has another shape."""
+    _, held = branch_head(api, repository)
+    if "releases.json" not in held:
+        return {}
+    blob = api.call(f"/repos/{repository}/git/blobs/{held['releases.json']}")
+    try:
+        if not isinstance(blob, dict):
+            raise TypeError(blob)
+        found = json.loads(base64.b64decode(blob["content"]))["units"]
+    except (KeyError, TypeError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _running(units: dict, path: tuple[str, ...]) -> object:
+    value: object = units
+    for key in path:
+        value = value.get(key) if isinstance(value, dict) else None
+    return value
+
+
+def settings_to_publish(before: dict, now: dict) -> list[str]:
+    """The settings workflows whose reader runs another version than the branch says."""
+    return [
+        workflow
+        for workflow, path in SETTINGS_WORKFLOWS.items()
+        if _running(now, path) is not None and _running(now, path) != _running(before, path)
+    ]
+
+
 def _arguments(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--variables", action="store_true", help="compare DEPLOY_STATE_VAR_<NAME> with the file")
     parser.add_argument("--publish", action="store_true", help="commit the record to the deploy-state branch")
+    parser.add_argument("--github-output", type=Path, help="write the settings workflows to run again here")
     return parser.parse_args(argv)
 
 
@@ -660,11 +700,15 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None) -
             records, drift = observe_variables(load_declared(), environ, datetime.now(UTC))
             files["variables.json"] = render({"format": FORMAT, "variables": records})
         _summary(json.loads(files["releases.json"]), drift)
+        settings = settings_to_publish(recorded_units(api, repository), found["units"])
         if arguments.publish:
             source = environ.get("GITHUB_SHA", "")
             message = "Record what production runs (main " + source[:12] + ")\n\nDeploy-State-Source: " + source + "\n"
             commit = publish(api, repository, files, message, keep=DESIRED_FILES)
             print("DEPLOY_STATE_PUBLISHED " + commit if commit else "DEPLOY_STATE_UNCHANGED", flush=True)
+        if arguments.github_output:
+            with arguments.github_output.open("a") as output:
+                output.write("settings=" + " ".join(settings) + "\n")
     except (StateError, ReleaseError) as error:
         print("DEPLOY_STATE_ERROR " + str(error), flush=True)
         return 2

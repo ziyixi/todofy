@@ -3,7 +3,8 @@ name: Newsletter Content Config
 # A commit that changes the configuration publishes it at once: branch CI checked it (//newsletter:settings_check), and
 # the released image validates it again here. One that also changes the engine waits for the new image, so a successful
 # main CI starts the workflow again; that run also publishes what an earlier one could not. The image the server runs
-# has to read the bundle too: a new format waits until the release that reads it is live, which the hourly run finds.
+# has to read the bundle too: a new format waits until the release that reads it is live, when Deploy state starts the
+# workflow again.
 on:
   push:
     branches: [main]
@@ -12,8 +13,6 @@ on:
     workflows: [CI and deploy]
     types: [completed]
     branches: [main]
-  schedule:
-    - cron: '47 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -51,7 +50,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 tools/newsletter/scripts/publish_content_config.py plan
       - name: Defer mixed engine/config changes to Service CI
-        if: steps.plan.outputs.ready != 'true' && steps.plan.outputs.reason != 'up_to_date'
+        if: steps.plan.outputs.ready != 'true'
         run: |
           echo '::notice::The engine changed since its last tested commit. CI and deploy validates the configuration in the new image, and its success starts this workflow again.'
           echo 'No configuration published. See CI and deploy for candidate-engine validation.' >> "$GITHUB_STEP_SUMMARY"

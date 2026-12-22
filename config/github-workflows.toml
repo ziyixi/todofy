@@ -102,9 +102,8 @@ file = "content-config.yml"
 repository = "public"
 name = "content_config"
 purpose = "Releases Newsletter's content configuration as soon as a commit on main changes it."
-schedule = ["47 * * * *"]
+schedule = []
 watch = "home"
-overdue_hours = 30
 
 [[workflow]]
 file = "settings.yml"

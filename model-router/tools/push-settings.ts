@@ -117,7 +117,9 @@ async function main(): Promise<void> {
   const outcome = await push(query, setting, values.reader);
   console.log(`SETTINGS_PUSH ${setting.name} ${outcome} ${setting.revision}`);
   if (outcome === 'waiting')
-    console.log('::notice::The release that reads this setting is not live yet; an hourly run looks again.');
+    console.log(
+      '::notice::The release that reads this setting is not live yet; Deploy state starts this again when it is.',
+    );
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary) appendFileSync(summary, `Model Router \`${setting.name}\`: ${outcome}\n`);
 }

@@ -1,5 +1,6 @@
 """deploy-state reads GitHub's records, compares the variables and commits only a changed record."""
 
+import base64
 import hashlib
 import json
 import tempfile
@@ -491,6 +492,16 @@ class Publish(unittest.TestCase):
         self.assertIsNone(state.publish(unchanged, REPO, self.FILES, "m", keep=state.DESIRED_FILES))
         self.assertEqual(unchanged.writes, [])
 
+    def test_the_units_recorded_before_are_read_from_the_branch(self):
+        text = json.dumps({"units": {"model-router": {"source": A}}})
+        blob = f"{BASE}/git/blobs/{state.blob_sha(text)}"
+        branch = self.branch({"releases.json": text})
+        content = {"content": base64.b64encode(text.encode()).decode()}
+        self.assertEqual(state.recorded_units(FakeApi(branch | {blob: content}), REPO), {"model-router": {"source": A}})
+        for answers in ({}, branch | {blob: {"content": "e30="}}, branch | {blob: []}):
+            with self.subTest(answers=len(answers)):
+                self.assertEqual(state.recorded_units(FakeApi(answers), REPO), {})
+
     def test_a_concurrent_commit_is_read_again(self):
         api = FakeApi(self.branch({}))
         api.write_errors = [ReleaseError("PROVIDER_HTTP_422")]
@@ -500,6 +511,29 @@ class Publish(unittest.TestCase):
         failing.write_errors = [ReleaseError("PROVIDER_HTTP_500")]
         with self.assertRaisesRegex(ReleaseError, "PROVIDER_HTTP_500"):
             state.publish(failing, REPO, self.FILES, "m")
+
+
+class Settings(unittest.TestCase):
+    """A newly recorded release starts the workflow whose setting may have waited for it."""
+
+    IMAGE = "sha256:" + "1" * 64
+
+    def units(self, router: str | None, newsletter: str | None) -> dict:
+        return {"model-router": {"source": router}, "platform": {"images": {"newsletter": newsletter}}}
+
+    def test_only_a_reader_that_changed_starts_its_workflow(self):
+        live = self.units(A, self.IMAGE)
+        for before, now, expected in (
+            (live, live, []),
+            (live, self.units(B, self.IMAGE), ["settings.yml"]),
+            (live, self.units(A, "sha256:" + "2" * 64), ["content-config.yml"]),
+            # The first record knows no earlier version; a unit without a verified receipt names none now.
+            ({}, live, ["content-config.yml", "settings.yml"]),
+            (live, self.units(None, None), []),
+            (live, {"platform": None}, []),
+        ):
+            with self.subTest(before=before, now=now):
+                self.assertEqual(state.settings_to_publish(before, now), expected)
 
 
 class Main(unittest.TestCase):
