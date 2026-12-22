@@ -745,6 +745,16 @@
           "version": "v5.2.4"
         },
         {
+          "importpath": "github.com/dlclark/regexp2/v2",
+          "sha256": "369b6fa60dfc57254cc1baee2becffe594ec1b4ec4f63f46a3c714fb1e2eb107",
+          "version": "v2.15.1"
+        },
+        {
+          "importpath": "golang.org/x/text",
+          "sha256": "19d80841ef758b2f87975dced7874b94f50d44e9a7b53cdc529e1883cc88d444",
+          "version": "v0.45.0"
+        },
+        {
           "importpath": "bitbucket.org/creachadair/stringset",
           "sha256": "c6bdaefde4aa9f7915320c706c01f3f374ea38bde1695caddb90626fb385000c",
           "version": "v0.0.12"
@@ -958,11 +968,6 @@
           "importpath": "golang.org/x/sync",
           "sha256": "febf4fed5dc12c0de24528f7065bf071cc74a2424070194aaf24617b91066cda",
           "version": "v0.25.0"
-        },
-        {
-          "importpath": "golang.org/x/text",
-          "sha256": "19d80841ef758b2f87975dced7874b94f50d44e9a7b53cdc529e1883cc88d444",
-          "version": "v0.45.0"
         },
         {
           "importpath": "golang.org/x/time",
