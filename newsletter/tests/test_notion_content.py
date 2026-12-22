@@ -381,7 +381,7 @@ def test_corrupt_frozen_png_is_rejected_not_silently_replaced(encoded):
 
 
 def test_unresolved_sources_fail_without_broken_archives():
-    with pytest.raises(ValueError, match=r"Draft requires 1\.\.32 packets"):
+    with pytest.raises(ValueError, match=r"Draft requires 1\.\.64 packets"):
         newsletter_notion_content.edition_projection(notion_content.edition())
     value = notion_content.edition()
     value["draft"]["sections"][0]["paragraphs"][0]["citations"] = [

@@ -179,35 +179,39 @@ async def test_citations_do_not_depend_on_in_email_anchor_support():
 
 
 @pytest.mark.parametrize("chart", [True, False])
-async def test_personal_overview_is_last_content_in_html_and_plain_text(chart):
+async def test_personal_overview_ends_the_html_and_opens_the_plain_text(chart):
     digest = await todofy.FakeTodofy().fetch(ISSUE_DATE)
     result = render(digest, chart=chart)
     html_text = EmailStructure(result["html"]).text
     plain_text = result["text"]
     marker = "TODOFY / 与你有关"
-    for text in (html_text, plain_text):
+    public = [
+        "研究介绍",
+        "来源与核对",
+        rendering.SAMPLE_DRAFT["limitations"],
+        *(
+            s["title"]
+            for s in rendering.SAMPLE_PACKETS[0]["content"]["sources"]
+        ),
+    ]
+    if chart:
+        public.append(rendering.SAMPLE_DRAFT["chart"]["caption"])
+    private = [digest["limitations"]]
+    for item in digest["items"]:
+        private += [item["title"], item["detail"]]
+    for text, first, second in (
+        (html_text, public, private),
+        (plain_text, private, public),
+    ):
         assert text.count(marker) == 1
-        personal_start = text.index(marker)
-        assert text.index("研究介绍") < personal_start
-        assert text.index("来源与核对") < personal_start
-        assert (
-            text.index(rendering.SAMPLE_DRAFT["limitations"]) < personal_start
+        assert max(text.rindex(value) for value in first) < min(
+            text.index(value) for value in second
         )
-        for source in rendering.SAMPLE_PACKETS[0]["content"]["sources"]:
-            assert text.rindex(source["title"]) < personal_start
-        if chart:
-            assert (
-                text.index(rendering.SAMPLE_DRAFT["chart"]["caption"])
-                < personal_start
-            )
-        for item in digest["items"]:
-            assert text.index(item["title"]) > personal_start
-            assert text.index(item["detail"]) > personal_start
+    assert plain_text.index(marker) < plain_text.index(digest["title"])
     assert html_text.index(digest["limitations"]) < html_text.index(
         "少一点信息，多一点理解。"
     )
     assert html_text.index(marker) < html_text.index("少一点信息，多一点理解。")
-    assert plain_text.rstrip().endswith(digest["limitations"])
 
 
 async def test_removing_head_styles_retains_all_readable_content_source_links():

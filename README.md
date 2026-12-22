@@ -208,7 +208,7 @@ bazel run //tools:new_app -- <app-id> --name 应用名称 --description "一句�
 
 1. **先读入口**：从 [AGENTS.md](AGENTS.md) 的总索引找到目标应用的 `AGENTS.md` / `README.md`，再看 [HANDOFF.md](HANDOFF.md) 及相关 `handoff/*.md`。
    - 多 Agent 协作约定：Codex 与 Antigravity 读取 `AGENTS.md`，Claude Code 读取同目录只含 `@AGENTS.md` 的 `CLAUDE.md`；规则只写在 `AGENTS.md`。
-2. **分支与交接**：切新分支并在首个提交加入 `handoff/<slug>.md`（泛称 slug，记录已完成/待完成/验证证据）；改代码时同步更新相关文档（每日的 [docs/doc-upkeep.md](docs/doc-upkeep.md) 只负责补漏）。
+2. **分支与交接**：切新分支并在首个提交加入 `handoff/<slug>.md`（泛称 slug，记录已完成/待完成/验证证据）；改代码时同步更新相关文档（每周的 [docs/doc-upkeep.md](docs/doc-upkeep.md) 只负责补漏）。
 3. **本地验证与查错**：按影响范围跑对应的 `bazel test`；任何机器规则报错都会给出规则编号（如 `rule SIZE`、`rule DOCS`、`rule UI-KIT`），直接在 [tools/rules/rules.toml](tools/rules/rules.toml) 查对应修法。
 4. **合并与自动发布**：尽早推送分支通过 `CI gate`（分支 CI 不部署）；合并前最后一个提交把 `handoff/<slug>.md` 归档至 `docs/history/handoff/`。合入 `main` 后，CI 按 Bazel 依赖图只构建受影响的 Worker 归档与 VPS 镜像，由 Deploy 工作流按期望状态发布，最终以同 SHA 的 `Personal cloud reconcile` 通过为准（详见 [docs/ci-cd.md](docs/ci-cd.md)）。
 

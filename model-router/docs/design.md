@@ -198,8 +198,8 @@ OpenAI 适配器固定请求 Standard，缓存沿用官方默认的 30 分钟。
 见[官方缓存计价](https://developers.openai.com/api/docs/guides/prompt-caching)。估价缺失不改变推理成功状态，
 调用方也不能把它当作模型内容错误；预算仍在下一次调用前按各自已知账本检查。
 
-费率集中在 `worker/src/providers/pricing.ts`，注明官方来源和核对日期。Google Flash 3.8 当前优惠价到
-2026-12-31，届时更新这份小表；不增加自动计价服务。
+费率集中在 `worker/src/providers/pricing.ts`，注明官方来源和核对日期。供应商写明生效日期的新价提前写进这份小表，
+到日自动换用：Google Flash 3.8 的优惠价到 2026-12-31，2027-01-01（UTC）起按正式价，是原来的两倍。不增加自动计价服务。
 
 ### Anthropic estimate
 

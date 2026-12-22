@@ -11,6 +11,16 @@ py_library(
 )
 
 py_library(
+    name = "brief_format",
+    srcs = ["brief_format.py"],
+    imports = ["../.."],
+    deps = [
+        ":package",
+        "//newsletter/src/newsletter:types",
+    ],
+)
+
+py_library(
     name = "components",
     srcs = ["components.py"],
     imports = ["../.."],
@@ -154,6 +164,7 @@ py_library(
         ":package",
         "//newsletter/src/newsletter:contracts",
         "//newsletter/src/newsletter:drain",
+        "//newsletter/src/newsletter:figures",
         "//newsletter/src/newsletter:types",
         "@python_deps//ziyixi_protos",
     ],
