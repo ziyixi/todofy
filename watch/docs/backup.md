@@ -16,6 +16,7 @@ Every table of the object's SQLite, all rows, and every evidence object its read
 | `evidence_snapshots`, `evidence_deletions` | the evidence index, and the keys queued for deletion in `watch-evidence` |
 | `hosts`, `robots`, `ledger`, `url_fetches`, `requests` | the etiquette per host (backoff included), robots.txt verdicts, the daily request and browser ledger, the URLs' 15 minutes, the AIP-155 request log |
 | `meta` | the store's settings: digest day, guard, `pause_checks`' pause, feed floor, last pass |
+| `watch_hours`, `check_hours` | the overview's hourly counts of changes, failures, checks and read times |
 | `op_runs` | Home's operation runs (`backup_now`, `pause_checks`, ops.catalog.v1): codes, times and counts |
 | `sqlite_sequence` | the AUTOINCREMENT heads, so snapshot ids and the event feed's sequence continue where they were |
 

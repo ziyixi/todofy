@@ -12,7 +12,8 @@
  *
  * The preview area is not a live region (it is rebuilt on every tap); a short status line says what changed.
  */
-import { FailureReason } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { toJsonString } from '@ziyixi/proto/protobuf';
+import { FailureReason, WatchSchema } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import type { PreviewBlock, PreviewWatchResponse } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
 import { button, el, fill, kitButton, segmented, textField, toast, type Child } from '@ziyixi/ui-dom';
@@ -232,7 +233,8 @@ export function renderAdd(ctx: ViewContext): Promise<void> {
     }
   };
 
-  const requestId = newRequestId();
+  // A create whose answer was lost is repeated with its ID; with anything changed it is another request.
+  let sent = { requestId: '', watch: '' };
   const doSave = async () => {
     if (draft.displayName.trim() === '') {
       toast('先填写名称（会出现在 Tasks 任务里，不要填网址）', { tone: 'info' });
@@ -240,8 +242,12 @@ export function renderAdd(ctx: ViewContext): Promise<void> {
       return;
     }
     save.disabled = true;
+    const watch = watchOf(draft);
+    const body = toJsonString(WatchSchema, watch);
+    if (body !== sent.watch) sent = { requestId: newRequestId(), watch: body };
+    const { requestId } = sent;
     try {
-      const created = await withRetry(() => api.createWatch({ watch: watchOf(draft), requestId }));
+      const created = await withRetry(() => api.createWatch({ watch, requestId }));
       toast('已添加（同一网址 15 分钟内不会重复抓取）');
       ctx.go(`/watches/${watchIdOf(created.name)}`);
     } catch (error) {

@@ -10,6 +10,7 @@
  * suppressed, then confirmed ones go first; never a pending one or the CONFIRMED_KEPT newest confirmed ones); one row
  * per host and per day; request IDs for a day; URL fetch times for URL_MIN_SPACING_MS; notifications for
  * NOTIFICATIONS_KEPT_MS and at most NOTIFICATIONS_MAX; the Tasks sink's rows (at most 10 a day) for INTENTS_KEPT_MS;
+ * the hourly counts (activity.ts) for ACTIVITY_KEPT_MS;
  * operation runs for op-runs.ts's retention, at most MAX_RUNS started and MAX_REFUSED refused ones.
  *
  * Rows read are a budget too (Workers Free: 5,000,000 rows read and 100,000 written a day for the whole account's
@@ -23,6 +24,7 @@
  */
 import { MeteredStore, type SqlValue as Value } from '@ziyixi/worker-kit/store';
 import {
+  ACTIVITY_KEPT_MS,
   CHANGES_KEPT,
   CONFIRMED_KEPT,
   DAY,
@@ -38,10 +40,10 @@ import {
 } from './limits.ts';
 
 /**
- * Bump with every schema change; `migrate` runs the steps above the stored version. 7: the operation run ledger
- * `op_runs` (op-runs.ts).
+ * Bump with every schema change; `migrate` runs the steps above the stored version. 8: the hourly counts `check_hours`
+ * and `watch_hours` (activity.ts).
  */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 const SCHEMA_V1 = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -186,6 +188,31 @@ const SCHEMA_V4 = {
   context_available: 'INTEGER NOT NULL DEFAULT 0',
   context_truncated: 'INTEGER NOT NULL DEFAULT 0',
 };
+
+const SCHEMA_V8 = [
+  `CREATE TABLE IF NOT EXISTS check_hours (
+    hour INTEGER NOT NULL,
+    method TEXT NOT NULL CHECK (method IN ('http', 'browser', 'api')),
+    checks INTEGER NOT NULL DEFAULT 0,
+    failures INTEGER NOT NULL DEFAULT 0,
+    answers INTEGER NOT NULL DEFAULT 0,
+    answer_ms INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (hour, method)
+  )`,
+  `CREATE TABLE IF NOT EXISTS watch_hours (
+    hour INTEGER NOT NULL,
+    watch_id TEXT NOT NULL,
+    confirmed INTEGER NOT NULL DEFAULT 0,
+    suppressed INTEGER NOT NULL DEFAULT 0,
+    failures INTEGER NOT NULL DEFAULT 0,
+    broken INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (hour, watch_id)
+  )`,
+  // The changes still kept are the first counts; an hour counted already (a rollback, then this upgrade again) stays.
+  `INSERT OR IGNORE INTO watch_hours (hour, watch_id, confirmed, suppressed)
+    SELECT detect_time / ${String(HOUR)}, watch_id, sum(state <> 'suppressed'), sum(state = 'suppressed')
+    FROM changes WHERE state <> 'pending' GROUP BY 1, 2`,
+];
 
 export interface WatchEventRow extends Record<string, SqlStorageValue> {
   id: number;
@@ -366,6 +393,7 @@ export class Store extends MeteredStore {
       this.sql.exec(`CREATE INDEX IF NOT EXISTS op_runs_day ON op_runs (op, day)`);
       this.sql.exec(`CREATE INDEX IF NOT EXISTS op_runs_started ON op_runs (started_at)`);
     }
+    if (version < 8) for (const statement of SCHEMA_V8) this.sql.exec(statement);
     if (version < SCHEMA_VERSION)
       this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)`, String(SCHEMA_VERSION));
   }
@@ -483,6 +511,7 @@ export class Store extends MeteredStore {
     this.run(`DELETE FROM snapshots WHERE watch_id = ?`, id);
     this.run(`DELETE FROM changes WHERE watch_id = ?`, id);
     this.run(`DELETE FROM notifications WHERE watch_id = ?`, id);
+    this.run(`DELETE FROM watch_hours WHERE watch_id = ?`, id);
   }
 
   // ---- snapshots ---------------------------------------------------------------------------------------------------
@@ -745,6 +774,9 @@ export class Store extends MeteredStore {
       this.setMeta('watch_events_floor', String(Math.max(floor, this.eventFloor())));
       deleted += this.run(`DELETE FROM notifications WHERE id <= ? AND delivered_at IS NOT NULL`, floor);
     }
+    const oldestHour = Math.floor((now - ACTIVITY_KEPT_MS) / HOUR);
+    deleted += this.run(`DELETE FROM check_hours WHERE hour < ?`, oldestHour);
+    deleted += this.run(`DELETE FROM watch_hours WHERE hour < ?`, oldestHour);
     deleted += this.run(`DELETE FROM intents WHERE created_at <= ? AND state <> 'open'`, now - INTENTS_KEPT_MS);
     deleted += this.run(
       `DELETE FROM hosts WHERE host NOT IN (SELECT host FROM watches) AND next_at <= ? AND coalesce(backoff_until, 0) <= ?`,

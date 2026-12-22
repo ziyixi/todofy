@@ -540,7 +540,7 @@ describe('scheduler, pipeline, and backup cell helpers', () => {
     });
     expect(confirmWindowMs(defaultCfg)).toBe(4 * 15 * MINUTE + 15 * MINUTE);
 
-    const calls: { change?: unknown; watch?: unknown; enqueue?: unknown } = {};
+    const calls: { change?: unknown; watch?: unknown; enqueue?: unknown; count?: unknown } = {};
     const deps = {
       store: {
         updateChange: (id: string, fields: unknown) => {
@@ -552,10 +552,14 @@ describe('scheduler, pipeline, and backup cell helpers', () => {
         enqueue: (...args: unknown[]) => {
           calls.enqueue = args;
         },
+        // The hourly count (activity.ts): the change's hour and its watch.
+        run: (_query: string, ...params: unknown[]) => {
+          calls.count = params;
+        },
       },
     } as unknown as CheckDeps;
     const row = { id: 'w1' } as WatchRow;
-    const pending = { id: 'c1', summary: '新增 1 行', snapshot_id: 42 } as ChangeRow;
+    const pending = { id: 'c1', summary: '新增 1 行', snapshot_id: 42, detect_time: T - 60 * MINUTE } as ChangeRow;
     decideAsSeen({ deps, row, config: cfg, at: { now: T, fetchedAt: null } }, pending, '（未完成二次确认）');
     expect(calls.change).toEqual({
       id: 'c1',
@@ -566,6 +570,7 @@ describe('scheduler, pipeline, and backup cell helpers', () => {
       fields: { pending_change: null, baseline_id: 42 },
     });
     expect(calls.enqueue).toEqual(['change_confirmed', 'w1', 'c1', cfg.notify, T]);
+    expect(calls.count).toEqual([Math.floor(T / (60 * MINUTE)) - 1, 'w1']);
   });
 
   it('encodes and decodes SQLite cells (strings, numbers, nulls, large ArrayBuffers) and rejects malformed cells', () => {

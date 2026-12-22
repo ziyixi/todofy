@@ -59,8 +59,8 @@ browser ──Access──▶ Worker "watch" (fetch)
   (thresholds, a share of change, a label), `availability` (JSON-LD only).
 - `stability`: the confirmation fetch (HTML only, 15 to 120 minutes, default 15) or `skip_confirmation`.
 - `check_interval_minutes`, `fetcher` (HTTP or BROWSER), `notify_policy` (DIGEST, URGENT, or NONE; the UI saves a
-  new watch as NONE, so its changes stay in the change inbox and Duet's morning brief unless the owner ticks the
-  Tasks digest or urgent),
+  new watch as NONE, so its changes stay in the change inbox and the assistant's morning brief unless the owner ticks
+  the Tasks digest or urgent),
   `request_locale` (the Accept-Language, default `zh-CN,zh;q=0.9,en;q=0.8`: the object runs in one place, so the
   page's language must not depend on it), `ai` (refused when enabled), `fetch_policy`, `shadow_mode`.
 
@@ -234,6 +234,7 @@ most once an hour and every watch once per UTC day (`pruneGlobal`).
 | `evidence_snapshots` | private R2 capture addresses and hashes | 20 recent captures per watch, plus current rule references |
 | `evidence_deletions` | private object keys awaiting cleanup | drained in batches of 20 by the existing Alarm |
 | `intents` | the sink's inbox (§7): each row's ID, kind, day, state, attempts, code; its frozen request until Tasks created it | 30 days (at most 10 a day) |
+| `watch_hours`, `check_hours` | the overview's counts per UTC hour: a watch's changes confirmed and suppressed and its failed checks; per read method the checks, the failures, the answers and the milliseconds they took. Numbers only | 36 days, pruned with the global tables |
 | `backup_evidence` | the evidence objects the daily backup copied into `watch-backups`, with their SHA-256 ([backup.md](backup.md)) | the copies the kept backups name (30 scheduled, the newest manual one) |
 
 A check that finds nothing new writes a few rows (the watch, its host, the URL's fetch time); the day's request count
@@ -367,6 +368,12 @@ CPU, serialization and SQLite read/write budgets are executable checks in `worke
 confirmation and storage run in WatchState. Tests use synthetic pages, injected clocks and the reference CPU meter.
 Per-path limits remain assertions rather than estimates of a typical day.
 
+The first page reads one `Activity` (`GET /api/v1/activity`): 29 days of both hourly tables, each through its primary key
+(`hour` first), so at most 696 hours of three read methods and the hours a watch did something in. A check writes one
+`check_hours` row, and one `watch_hours` row only when it confirmed, suppressed or failed something. The counts of changes
+were filled in once from the changes still kept; checks before the tables existed are unknown, and the answer says since when
+they are counted (`record_start_time`).
+
 A private feed page reads its sequence, retention floor and at most 101 indexed events (one extra for `has_more`);
 an idle poll reads at most four rows and writes none. Frozen context adds at most 8 KiB per side without another row.
 The 2026-10-22 local work-monitoring checks passed the existing CPU and row budgets; that record is not a production
@@ -380,18 +387,26 @@ or Dots acceptance result. Current acceptance runs the complete Bazel facade. Or
 The header is the 阅读 suite's bar (`@ziyixi/ui-shell`): under its 网页监视 tab the pages 变化, 监视 and 运行, and 添加 as
 the page's action on the right.
 
-- `/`: the inbox of new changes across watches (已读 acknowledges) and the suppressed drawer: each suppressed change
-  with its reason and "忽略这一行" per line, which adds the line to the watch's ignored lines (dropped from both sides
-  of every comparison from the next check on; the notified state stays). The toast offers 撤销 at once; every ignored
-  line can be taken back later on the watch's page.
-- `/watches`, `/watches/<id>`: each watch's health in words, check now, pause or resume, delete, the settings form
+- `/`: what happened, as the shared charts (`@ziyixi/ui-charts`), and under them the inbox. A line of facts; the five steps
+  of a check (检查, 读取, 比较, 过滤, 通知) with today's numbers; which page changed on which of 28 days (two weeks on a
+  phone), a failed day a diamond; the latest changes; changes and noise a day; how long a read takes by method. A click opens
+  one window, its chart first: a page's 28 days, then the picked day's changes with their diffs; a day over all pages; the
+  checks a day; the pages that fail; one method's days. A pick inside changes that window, a second never opens.
+  `/?watch=<id>` opens with that watch's window. The Worker counts by UTC hour and the page adds the hours up to the
+  browser's days (`src/activity.ts`); what was not counted yet is drawn as unknown, never as zero. When the charts cannot be
+  read the lists still are.
+- Under the charts the inbox of new changes across watches (已读 acknowledges) and the suppressed drawer: each suppressed
+  change with its reason and "忽略这一行" per line, which adds the line to the watch's ignored lines (dropped from both
+  sides of every comparison from the next check on; the notified state stays). The toast offers 撤销 at once; every
+  ignored line can be taken back later on the watch's page.
+- `/watches`, `/watches/<id>`: each watch's health in words (in the list also its changes a day), check now, pause or resume, delete, the settings form
   and the changes by state. The form keeps the stored watch under its draft and saves with an update_mask of the
   fields it edits (and the etag: an edit made elsewhere is refused and the latest loaded), so what it does not show
   (the confirmation delay, a trigger's share, the AI intent) survives a save and the ignored lines are never written
   back stale. It offers the masks (numbers too, or none of the defaults), whether landmarks count, and lists the
   ignored lines, each with 取消忽略; the watch's own suppressed changes offer 取消忽略 on a line still ignored.
-- `/status` (运行): the health view: the scheduler, the request count, the browser ledger, and the watches grouped as
-  broken, blocked, robots.txt, rate limited, JS quota and failing.
+- `/status` (运行): the health view: the scheduler, the request count, the browser ledger, the checks a day by read method, and the watches
+  grouped as broken, blocked, robots.txt, rate limited, JS quota and failing.
 - `/new` and `/new#u=<encoded url>`: the add flow. The fragment carries the URL from the phone's share sheet or a
   bookmarklet and never reaches a server; the page fills the box with it, shows its host and removes the fragment from
   the address bar and history, and fetches nothing until the owner taps 预览 (the watch host is public in this
@@ -424,7 +439,8 @@ All hermetic: synthetic content only, the only network is loopback, clocks are i
   masks, shadow mode, the API surface (AIP-155 replays), the browser tier (the production renderer on a synthetic
   launcher, `test/stubs/browser-state.ts`; the ledger charges failed renders), real alarms, storage bounds, the rows
   budget and the CPU (§8).
-- UI (`//watch/web:check`, jsdom): the transport, the formats, the inbox and drawer with ignore and undo, the add
+- UI (`//watch/web:check`, jsdom): the transport, the formats, the days and totals behind the charts, the windows a mark
+  opens (one at a time), the inbox and drawer with ignore and undo, the add
   flow from a fragment (nothing fetched before 预览, the fragment cleared) with the block picker, a create whose
   response was lost, the settings form's round trip and mask, taking an ignored line back, accessibility, the health
   groups, a stale save; no external URL, `fetch` only in `api.ts`, no HTML from strings.

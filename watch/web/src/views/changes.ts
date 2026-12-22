@@ -8,8 +8,9 @@
  * For a screen reader each line says 新增 or 删除 in words (the +/− glyph is hidden), and each line's button names it.
  */
 import { Change_State, DiffLine_Kind, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
+import type { ListChangesResponse } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
-import { el, kitButton, kitLink, toast } from '@ziyixi/ui-dom';
+import { el, emptyState, kitButton, kitLink, toast } from '@ziyixi/ui-dom';
 import { changeEvidence } from '../evidence.ts';
 import { CHANGE_STATES, relative, SUPPRESSION, TRIGGERS, values, watchIdOf } from '../format.ts';
 import type { ViewContext } from '../app.ts';
@@ -70,7 +71,10 @@ function lineActions(watchName: string, options: CardOptions) {
           label: '撤销',
           run: () => {
             void setIgnored(watchName, line, false).then(
-              () => toast('已撤销'),
+              () => {
+                toast('已撤销');
+                options.onChange();
+              },
               (error: unknown) => toast(errorMessage(error), { tone: 'danger' }),
             );
           },
@@ -136,6 +140,7 @@ function lineRow(
 export function changeCard(ctx: ViewContext, change: Change, options: CardOptions): HTMLElement {
   const watchName = `watches/${watchIdOf(change.name)}`;
   const badges = badgesOf(change);
+  const summary = el('p', { class: 'summary' }, change.summary);
   const title = options.showWatch
     ? el('a', { href: `/${watchName}`, class: 'watch-name' }, change.watchDisplayName)
     : null;
@@ -181,10 +186,10 @@ export function changeCard(ctx: ViewContext, change: Change, options: CardOption
     el(
       'div',
       { class: 'pc-card-head' },
-      title,
+      title ?? summary,
       el('span', { class: 'pc-card-meta' }, relative(change.detectTime, ctx.host.now())),
     ),
-    el('p', { class: 'summary' }, change.summary),
+    title === null ? null : summary,
     el('div', { class: 'chips' }, ...badges),
     valueText === '' ? null : el('p', { class: 'values' }, valueText),
     lines,
@@ -192,4 +197,33 @@ export function changeCard(ctx: ViewContext, change: Change, options: CardOption
     changeEvidence(change),
     actions.childElementCount > 0 ? actions : null,
   );
+}
+
+/**
+ * Fills `list` with the changes `read` answers, page after page: 更多 adds the next one. A failure is said where the
+ * list, or the next page, would be.
+ */
+export async function listPages(
+  list: HTMLElement,
+  read: (pageToken: string) => Promise<ListChangesResponse>,
+  { card, none }: { readonly card: (change: Change) => HTMLElement; readonly none: string },
+): Promise<void> {
+  const tail = el('div', { class: 'more' });
+  const next = async (pageToken: string): Promise<void> => {
+    try {
+      const page = await read(pageToken);
+      tail.before(...page.changes.map(card));
+      const more = kitButton('更多', () => {
+        more.disabled = true;
+        void next(page.nextPageToken);
+      });
+      tail.replaceChildren(...(page.nextPageToken === '' ? [] : [more]));
+      if (pageToken === '' && page.changes.length === 0) tail.before(emptyState(none));
+    } catch (error) {
+      tail.replaceChildren(el('p', { class: 'status' }, errorMessage(error)));
+    }
+  };
+  tail.append(el('p', { class: 'status' }, '加载中…'));
+  list.replaceChildren(tail);
+  await next('');
 }

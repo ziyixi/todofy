@@ -2,7 +2,7 @@
  * The health view (`/status`): the scheduler (the last and the next alarm, today's requests), the browser ledger ("JS
  * quota exhausted today" until 00:00 UTC), the daily backup, the counts, and every watch that is not well, grouped:
  * BROKEN, blocked by a bot challenge, refused by robots.txt, asked to slow down, out of JS quota, or failing its last
- * check. On an empty store (a new object after a disaster) it offers the restore of a backup (docs/backup.md), and it
+ * check. Beside the facts stands how many checks ran a day. On an empty store (a new object after a disaster) it offers the restore of a backup (docs/backup.md), and it
  * shows a restore's progress and its verification.
  */
 import {
@@ -11,13 +11,16 @@ import {
   type BackupRestore,
   type BackupStatus,
 } from '@ziyixi/proto/common/backup/v1/backup_pb';
+import { board, legend, panel, seriesColour } from '@ziyixi/ui-charts';
 import type { ServiceStatus } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import type { Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { historyOf, type History } from '../activity.ts';
 import { api, backupApi, errorMessage, listAllWatches } from '../api.ts';
 import { el, emptyState, fill, kitButton, textField, toast } from '@ziyixi/ui-dom';
-import { HEALTH_GROUPS, healthGroup, relative, when, type HealthGroup } from '../format.ts';
+import { HEALTH_GROUPS, healthGroup, METHODS, relative, when, type HealthGroup } from '../format.ts';
 import type { ViewContext } from '../app.ts';
 import { watchRow } from './watches.ts';
+import { checksChart, countedSince } from './windows.ts';
 
 const ORDER: readonly HealthGroup[] = ['broken', 'blocked', 'robots', 'rate_limited', 'js_quota', 'failing'];
 
@@ -99,37 +102,62 @@ function restoreSection(
   return el('section', { class: 'restore' }, el('h2', {}, '从备份恢复'), ...lines);
 }
 
+/** The scheduler, the browser ledger, the counts and the backup, in words. */
+function factList(status: ServiceStatus, now: number): HTMLElement {
+  const browser = !status.browserEnabled
+    ? '未开放'
+    : status.browserQuotaExhausted
+      ? `今日 JS 配额已用完（${when(status.browserQuotaResetTime)} 重置）`
+      : `已用 ${String(Math.round(status.browserUsedMs / 1000))} / ${String(Math.round(status.browserLimitMs / 1000))} 秒`;
+  const facts: (readonly [string, string])[] = [
+    [
+      '监视',
+      `${String(status.activeWatchCount)} 正常 · ${String(status.brokenWatchCount)} 失效 · ${String(status.pausedWatchCount)} 已暂停`,
+    ],
+    [
+      '变化',
+      `${String(status.newChangeCount)} 新 · ${String(status.pendingChangeCount)} 待确认 · ${String(status.suppressedChangeCount)} 已过滤`,
+    ],
+    ['上次调度', relative(status.lastAlarmTime, now)],
+    [
+      '下次调度',
+      status.nextAlarmTime === undefined ? '未设定（打开页面即会设定）' : relative(status.nextAlarmTime, now),
+    ],
+    ['今日请求', String(status.fetchCountToday)],
+    ['浏览器（JS）', browser],
+    ['备份', backupText(status.backup, now)],
+    ['版本', status.build],
+  ];
+  return el('dl', { class: 'facts' }, ...facts.flatMap(([term, value]) => [el('dt', {}, term), el('dd', {}, value)]));
+}
+
+/** How many checks ran a day, by the way the pages were read. */
+function checksPanel(history: History): HTMLElement {
+  const used = history.reads.filter((read) => read.checks.some((count) => (count ?? 0) > 0));
+  const since = history.countedFrom > 0 ? { note: countedSince(history, '') } : {};
+  return panel(
+    {
+      title: '每天检查多少次',
+      ...since,
+      span: 7,
+      aside: legend(used.map((read, place) => ({ name: METHODS[read.method] ?? '', colour: seriesColour(place) }))),
+    },
+    checksChart(history, 200),
+  );
+}
+
 export async function renderHealth(ctx: ViewContext): Promise<void> {
   const body = el('div', {}, el('p', { class: 'status' }, '加载中…'));
-  ctx.main.replaceChildren(el('h1', {}, '运行'), body);
+  ctx.main.replaceChildren(el('h1', { class: 'visually-hidden' }, '运行'), body);
   const load = async () => {
     try {
-      const [status, watches] = await Promise.all([api.getServiceStatus({ name: 'serviceStatus' }), listAllWatches()]);
+      const [status, watches, activity] = await Promise.all([
+        api.getServiceStatus({ name: 'serviceStatus' }),
+        listAllWatches(),
+        // What is wrong now must show even when the history cannot be read.
+        api.getActivity({ name: 'activity' }).catch(() => null),
+      ]);
       const now = ctx.host.now();
-      const browser = !status.browserEnabled
-        ? '未开放'
-        : status.browserQuotaExhausted
-          ? `今日 JS 配额已用完（${when(status.browserQuotaResetTime)} 重置）`
-          : `已用 ${String(Math.round(status.browserUsedMs / 1000))} / ${String(Math.round(status.browserLimitMs / 1000))} 秒`;
-      const facts: (readonly [string, string])[] = [
-        [
-          '监视',
-          `${String(status.activeWatchCount)} 正常 · ${String(status.brokenWatchCount)} 失效 · ${String(status.pausedWatchCount)} 已暂停`,
-        ],
-        [
-          '变化',
-          `${String(status.newChangeCount)} 新 · ${String(status.pendingChangeCount)} 待确认 · ${String(status.suppressedChangeCount)} 已过滤`,
-        ],
-        ['上次调度', relative(status.lastAlarmTime, now)],
-        [
-          '下次调度',
-          status.nextAlarmTime === undefined ? '未设定（打开页面即会设定）' : relative(status.nextAlarmTime, now),
-        ],
-        ['今日请求', String(status.fetchCountToday)],
-        ['浏览器（JS）', browser],
-        ['备份', backupText(status.backup, now)],
-        ['版本', status.build],
-      ];
       const groups = new Map<HealthGroup, typeof watches>();
       for (const watch of watches) {
         const group = healthGroup(watch);
@@ -137,14 +165,21 @@ export async function renderHealth(ctx: ViewContext): Promise<void> {
       }
       fill(
         body,
-        el('dl', { class: 'facts' }, ...facts.flatMap(([term, value]) => [el('dt', {}, term), el('dd', {}, value)])),
+        board(
+          panel({ title: '现在', span: activity === null ? 12 : 5 }, factList(status, now)),
+          activity === null ? null : checksPanel(historyOf(activity, now)),
+        ),
         restoreSection(ctx, status, watches, () => void load()),
         ...ORDER.filter((group) => groups.has(group)).map((group) =>
           el(
             'section',
             { class: `group group-${group}` },
             el('h2', {}, `${HEALTH_GROUPS[group]}（${String(groups.get(group)?.length ?? 0)}）`),
-            ...(groups.get(group) ?? []).map((watch) => watchRow(ctx, watch, () => void load())),
+            el(
+              'div',
+              { class: 'list cards' },
+              ...(groups.get(group) ?? []).map((watch) => watchRow(ctx, watch, () => void load())),
+            ),
           ),
         ),
         groups.size === 0 ? emptyState('所有监视都正常') : null,

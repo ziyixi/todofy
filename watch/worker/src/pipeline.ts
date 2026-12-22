@@ -36,6 +36,7 @@ import { extractCapture, structuredCapture } from './evidence-extract.ts';
  * before the short-circuit, but its storage failing only leaves this check without capture refs (one log line with its
  * code); the rule check goes on. Nothing else here logs: the alarm logs counts.
  */
+import { countCheck, countDecision, countFailure, readMethod } from './activity.ts';
 import { readConfig, settingsWatch, sha256Hex, type WatchConfig } from './config.ts';
 import { buildContent, contentSha, viewOf, type Content } from './content.ts';
 import { confirmAt, earliestFetch, nextCheckAt, nextUtcMidnight } from './etiquette.ts';
@@ -203,6 +204,7 @@ function applyFailure(c: Checked, failure: FailureCode, retryAfter: number | nul
       next_check_at: next,
       ...(at.fetchedAt !== null ? { last_fetch_at: at.fetchedAt } : {}),
     });
+    countFailure(deps.store, row.id, at.now, failures);
     for (const kind of events)
       deps.store.enqueue(kind, row.id, null, config.notify === 'none' ? 'none' : 'digest', at.now);
     // Past its window the change is decided as it was seen: the page showed it, and nothing refuted it.
@@ -223,6 +225,7 @@ export function decideAsSeen(c: Omit<Checked, 'status'>, pending: ChangeRow, not
     pending_change: null,
     ...(pending.snapshot_id === null ? {} : { baseline_id: pending.snapshot_id }),
   });
+  countDecision(deps.store, c.row.id, pending.detect_time, 'confirmed');
   deps.store.enqueue('change_confirmed', c.row.id, pending.id, c.config.notify, at.now);
 }
 
@@ -249,6 +252,7 @@ export function recordInternalError(deps: CheckDeps, id: string, now: number): v
     'INTERNAL_ERROR',
     null,
   );
+  countCheck(deps.store, { method: readMethod(config), now, failed: true, answerMs: null });
 }
 
 /** The fields of a change that come from its evaluation. */
@@ -368,11 +372,23 @@ export async function runCheck(deps: CheckDeps, id: string, now: number, budget:
     at: { now, fetchedAt: obtained.fetchedAt },
     status: obtained.status,
   };
-  if (obtained.kind === 'failed') {
-    applyFailure(c, obtained.failure, obtained.retryAfter);
-    return 'failed';
-  }
-  return readAnswer(c, obtained, sameSettings);
+  return settle(c, obtained, sameSettings);
+}
+
+/** The outcome of a page that answered or failed, and the check counted with the time its answer took (activity.ts). */
+async function settle(
+  c: Checked,
+  obtained: Exclude<Obtained, { kind: 'deferred' }>,
+  sameSettings: boolean,
+): Promise<CheckOutcome> {
+  const { now, fetchedAt } = c.at;
+  const answerMs = obtained.kind === 'failed' || fetchedAt === null ? null : c.deps.now() - fetchedAt;
+  let outcome: CheckOutcome = 'failed';
+  if (obtained.kind === 'failed') applyFailure(c, obtained.failure, obtained.retryAfter);
+  else outcome = await readAnswer(c, obtained, sameSettings);
+  if (outcome !== 'stale')
+    countCheck(c.deps.store, { method: readMethod(c.config), now, failed: outcome === 'failed', answerMs });
+  return outcome;
 }
 
 /**
@@ -571,6 +587,7 @@ async function compare(r: Read, masked: number): Promise<CheckOutcome> {
           snapshot_id: null,
         }),
       );
+      countDecision(deps.store, id, now, 'suppressed');
       deps.store.updateWatch(id, { ...successFields(r, 'changed'), ...seenNow });
     } else if (evaluation.fired && config.confirmDelayMinutes !== null) {
       const change = {
@@ -594,6 +611,7 @@ async function compare(r: Read, masked: number): Promise<CheckOutcome> {
       });
       deps.store.insertChange(change);
       deps.store.updateWatch(id, { ...successFields(r, 'changed'), ...seenNow, baseline_id: snapshotId });
+      countDecision(deps.store, id, now, 'confirmed');
       deps.store.enqueue('change_confirmed', id, change.id, config.notify, now);
     }
   });
@@ -717,6 +735,7 @@ function confirmIn(
     pending_change: null,
     ...(baselineId === null ? {} : { baseline_id: baselineId }),
   });
+  countDecision(c.deps.store, c.row.id, pending.detect_time, 'confirmed');
   c.deps.store.enqueue('change_confirmed', c.row.id, pending.id, c.config.notify, c.at.now);
 }
 
@@ -729,5 +748,6 @@ function suppressIn(c: Checked, pending: ChangeRow, seen: Partial<WatchRow>, fie
     snapshot_id: null,
     before_snapshot_id: null,
   });
+  countDecision(c.deps.store, c.row.id, pending.detect_time, 'suppressed');
   c.deps.store.updateWatch(c.row.id, { ...successFields(c, 'changed'), ...seen, pending_change: null });
 }

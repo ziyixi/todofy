@@ -435,9 +435,23 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "activity",
+    srcs = [":activity.ts"],
+    deps = [
+        ":config",
+        ":limits",
+        ":store",
+        "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
+        "//proto/watch/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "api",
     srcs = [":api.ts"],
     deps = [
+        ":activity",
         ":backup",
         ":browser",
         ":config",
@@ -479,6 +493,7 @@ ts_source_library(
     name = "pipeline",
     srcs = [":pipeline.ts"],
     deps = [
+        ":activity",
         ":config",
         ":content",
         ":etiquette",

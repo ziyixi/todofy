@@ -1,26 +1,11 @@
 /** Additive evidence migration against real SQLite, including rollback's older version marker. */
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { expect, it } from 'vitest';
 import { changeMessage } from '../src/model.ts';
 import { SCHEMA_VERSION, Store } from '../src/store.ts';
-
-function storage(): SqlStorage {
-  const db = new DatabaseSync(':memory:');
-  return {
-    exec(query: string, ...params: SQLInputValue[]) {
-      const statement = db.prepare(query);
-      if (statement.columns().length > 0) {
-        const rows = statement.all(...params).map((row) => ({ ...row }));
-        return { toArray: () => rows, rowsRead: rows.length, rowsWritten: 0 };
-      }
-      const { changes } = statement.run(...params);
-      return { toArray: () => [], rowsRead: 0, rowsWritten: Number(changes) };
-    },
-  } as unknown as SqlStorage;
-}
+import { sqlStorage } from './sqlite.ts';
 
 it('adds evidence columns without losing legacy changes and tolerates rollback then re-upgrade', () => {
-  const target = new Store(storage());
+  const target = new Store(sqlStorage());
   target.migrate();
   for (const name of ['before_context', 'after_context', 'context_available', 'context_truncated'])
     target.run(`ALTER TABLE changes DROP COLUMN ${name}`);

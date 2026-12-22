@@ -34,6 +34,7 @@ js_library(
 copied_source_files(
     name = "types_srcs",
     srcs = [
+        "activity.test.ts",
         "config.test.ts",
         "fake-sites.ts",
         "fetch.test.ts",
@@ -43,6 +44,7 @@ copied_source_files(
         "retention-contract.test.ts",
         "rules.test.ts",
         "second-copy.test.ts",
+        "sqlite.ts",
         "store.test.ts",
         "stubs/browser-state.ts",
         "stubs/evidence-probe.ts",
@@ -80,6 +82,35 @@ copied_source_files(
 copied_source_files(
     name = "lint_data",
     srcs = ["runtime/tsconfig.json"],
+)
+
+js_library(
+    name = "sqlite",
+    srcs = ["sqlite.ts"],
+)
+
+proto_vitest_test(
+    name = "activity_test",
+    config = "//watch/worker:test_config",
+    data = [
+        ":sqlite",
+        "//watch/worker:backup_copy_types_link",
+        "//watch/worker:backup_kit_types_link",
+        "//watch/worker:ops_kit_types_link",
+        "//watch/worker:worker_kit_types_link",
+        "//watch/worker:node_modules/vitest",
+        "//watch/worker:package_json",
+    ],
+    project = "watch/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":activity.test.ts"],
+    deps = [
+        "//proto/watch/ui/v1:ts",
+        "//watch/worker/src:activity",
+        "//watch/worker/src:limits",
+        "//watch/worker/src:store",
+    ],
 )
 
 proto_vitest_test(
@@ -177,6 +208,7 @@ proto_vitest_test(
     name = "op-runs_test",
     config = "//watch/worker:test_config",
     data = [
+        ":sqlite",
         "//watch/worker:backup_copy_types_link",
         "//watch/worker:backup_kit_types_link",
         "//watch/worker:ops_kit_types_link",
@@ -228,6 +260,7 @@ proto_vitest_test(
     config = "//watch/worker:test_config",
     data = [
         ":golden/ops-v1.json",
+        ":sqlite",
         "//contracts:ops-v1/fixtures/GuardState/shed-watch.json_data",
         "//contracts:ops-v1/fixtures/OpsStatus/watch-degraded.json_data",
         "//contracts:ops-v1/fixtures/OpsStatus/watch-ok.json_data",
@@ -294,6 +327,7 @@ proto_vitest_test(
     name = "store_test",
     config = "//watch/worker:test_config",
     data = [
+        ":sqlite",
         "//watch/worker:backup_copy_types_link",
         "//watch/worker:backup_kit_types_link",
         "//watch/worker:ops_kit_types_link",

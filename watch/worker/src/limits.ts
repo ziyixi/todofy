@@ -137,6 +137,12 @@ export const DIFF_JSON_MAX = 32 * 1024;
 export const SUPPRESSED_KEPT = 50;
 export const CHANGES_KEPT = 200;
 export const CONFIRMED_KEPT = 50;
+/**
+ * GetActivity answers this many days of hourly counts: 28 of the owner's days, wherever today began, and they are kept
+ * a week longer (activity.ts).
+ */
+export const ACTIVITY_SHOWN_MS = 29 * DAY;
+export const ACTIVITY_KEPT_MS = 36 * DAY;
 
 // ---- the browser (Browser Run, docs/design.md §4) -----------------------------------------------------------------
 

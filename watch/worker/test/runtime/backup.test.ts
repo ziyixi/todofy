@@ -327,11 +327,12 @@ describe('the daily backup', () => {
     expect(latest.key).toBe('backups/2026-10-28T112300Z/');
     const manifest = await json<Manifest>(`${latest.key}manifest.json`);
     expect(manifest.format).toBe(BACKUP_FORMAT);
-    expect(manifest.schema_version).toBe(7);
+    expect(manifest.schema_version).toBe(8);
     expect(manifest.trigger).toBe('scheduled');
     expect(Object.keys(manifest.excluded).sort()).toEqual(['backup_evidence', 'previews']);
     expect(manifest.tables.map((table) => table.name)).toEqual([
       'changes',
+      'check_hours',
       'evidence_deletions',
       'evidence_snapshots',
       'hosts',
@@ -344,6 +345,7 @@ describe('the daily backup', () => {
       'robots',
       'snapshots',
       'url_fetches',
+      'watch_hours',
       'watches',
       'sqlite_sequence',
     ]);

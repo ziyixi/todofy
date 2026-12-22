@@ -30,7 +30,7 @@
 // Value rules the IDL cannot express (lengths, ranges, counts) are in each field's comment and enforced by
 // the Worker; the constants are in watch/worker/src/limits.ts.
 //
-// buf lint. The methods that answer a Watch, a Change, the ServiceStatus or google.protobuf.Empty carry two `buf:lint:ignore` lines:
+// buf lint. The methods that answer a Watch, a Change, the ServiceStatus, the Activity or google.protobuf.Empty carry two `buf:lint:ignore` lines:
 // RPC_RESPONSE_STANDARD_NAME and RPC_REQUEST_RESPONSE_UNIQUE, which the AIPs contradict (a standard or state
 // method answers the resource itself, so one message answers several methods; api-linter checks those names
 // instead). Exceptions stay beside each method, scoped to this interface.
@@ -48,6 +48,7 @@ import "google/api/resource.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
+import "watch/ui/v1/activity.proto";
 import "watch/ui/v1/change.proto";
 import "watch/ui/v1/snapshot.proto";
 import "watch/ui/v1/watch.proto";
@@ -221,6 +222,14 @@ service WatchUiService {
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc GetServiceStatus(GetServiceStatusRequest) returns (ServiceStatus) {
     option (google.api.http) = {get: "/api/v1/{name=serviceStatus}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // The last weeks' changes, failures and checks by the hour, for the charts of the first page.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetActivity(GetActivityRequest) returns (Activity) {
+    option (google.api.http) = {get: "/api/v1/{name=activity}"};
     option (google.api.method_signature) = "name";
   }
 }
@@ -519,6 +528,15 @@ message GetServiceStatusRequest {
   string name = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "watch.ziyixi.science/ServiceStatus"
+  ];
+}
+
+// Input of GetActivity.
+message GetActivityRequest {
+  // Always `activity`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "watch.ziyixi.science/Activity"
   ];
 }
 

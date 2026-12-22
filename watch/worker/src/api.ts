@@ -1,3 +1,4 @@
+import { activityMessage } from './activity.ts';
 import { evidenceAddress, latestEvidence, readEvidence, readEvidenceImage } from './evidence.ts';
 /**
  * The owner API (proto/watch/ui/v1): one handler per rpc of WatchUiService, served by the shared transcoder inside
@@ -586,6 +587,11 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
   getServiceStatus(request, ctx) {
     if (request.name !== 'serviceStatus') notFound();
     return serviceStatus(ctx);
+  },
+
+  getActivity(request, ctx) {
+    if (request.name !== 'activity') notFound();
+    return Promise.resolve(activityMessage(ctx.store, ctx.now));
   },
 };
 

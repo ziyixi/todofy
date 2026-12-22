@@ -11,6 +11,7 @@ import {
   type Change,
 } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { timestampMs, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
+import { ReadActivity_Method } from '@ziyixi/proto/watch/ui/v1/activity_pb';
 import { FailureReason, Watch_PauseReason, Watch_State, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 
 const FAILURES: Readonly<Record<number, string>> = {
@@ -165,6 +166,24 @@ export const INTERVALS: readonly (readonly [number, string])[] = [
   [4320, '每 3 天'],
   [10080, '每周'],
 ];
+
+/** 每 6 小时: how often a page is checked. */
+export function intervalText(minutes: number): string {
+  return INTERVALS.find(([value]) => value === minutes)?.[1] ?? `每 ${String(minutes)} 分钟`;
+}
+
+/** The ways of reading a page. */
+export const METHODS: Readonly<Record<number, string>> = {
+  [ReadActivity_Method.DIRECT]: '直接读取',
+  [ReadActivity_Method.BROWSER]: '浏览器打开',
+  [ReadActivity_Method.API]: '接口',
+};
+
+/** 0.4 秒: how long something took. */
+export function secondsText(seconds: number): string {
+  if (seconds > 0 && seconds < 0.05) return '不到 0.1 秒';
+  return `${seconds >= 10 ? seconds.toFixed(0) : seconds.toFixed(1).replace(/\.0$/, '')} 秒`;
+}
 
 /** The URL of an add-from-phone link's fragment (`/new#u=<encoded url>`), or ''. The fragment never reaches a server. */
 export function sharedUrl(hash: string): string {

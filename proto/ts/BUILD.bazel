@@ -904,6 +904,7 @@ ts_proto_library(
 ts_proto_library(
     name = "watch_ui_v1_ts",
     outs = [
+        "watch/ui/v1/activity_pb.ts",
         "watch/ui/v1/change_pb.ts",
         "watch/ui/v1/errors_pb.ts",
         "watch/ui/v1/snapshot_pb.ts",
@@ -913,6 +914,7 @@ ts_proto_library(
     proto_package = "watch.ui.v1",
     protos = ["//proto/watch/ui/v1:proto"],
     sources = [
+        "watch/ui/v1/activity.proto",
         "watch/ui/v1/change.proto",
         "watch/ui/v1/errors.proto",
         "watch/ui/v1/snapshot.proto",

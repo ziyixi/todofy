@@ -44,6 +44,46 @@ body {
   padding: var(--pc-space-2) var(--pc-space-4) calc(5rem + env(safe-area-inset-bottom));
 }
 
+/* The pages of charts and cards take the shared full width; a form and one watch's page stay narrow. */
+#view:has(> h1.visually-hidden) {
+  max-width: var(--pc-content);
+}
+
+.list.changes {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
+  align-items: start;
+}
+
+.list.cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
+}
+
+/* Under the sticky app bar when the list is jumped to. */
+#unread {
+  margin-top: 2rem;
+  scroll-margin-top: 5rem;
+}
+
+/* A change not read yet. */
+.unread {
+  flex: none;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* The line under a row's name: what changed, cut at the row's end. */
+.row-text {
+  display: block;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--pc-text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 h1 {
   font-size: 1.35rem;
   margin: 0.75rem 0;
@@ -111,8 +151,12 @@ button:disabled {
   margin-top: 0.75rem;
 }
 
+.pc-field:has(+ .cards) {
+  max-width: 28rem;
+}
+
 /* A change's or a watch's card is the kit's; its lines keep their own tight spacing. */
-.pc-card p {
+.pc-card:not(.pc-panel) p {
   margin: 0.25rem 0;
 }
 
