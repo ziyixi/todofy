@@ -26,13 +26,13 @@ def mail(title, kind="todo", days=None, time="", age=0, **fields):
     return task
 
 
-def task(title, days=0, time="", key="todo.tasks.t1"):
+def task(title, days=0, time="", key="todo.tasks.t1", kind="deadline"):
     """A dated task of the assistant's context."""
     day = TODAY + datetime.timedelta(days=days)
     return {
         "key": key,
         "title": title,
-        "kind": "timed" if time else "deadline",
+        "kind": "timed" if time else kind,
         "day": day.isoformat(),
         "time": time,
     }
@@ -140,6 +140,31 @@ def test_order_is_the_order_of_the_day():
         "账号｜●示例平台",
         "3/15 周六｜周末的聚会",
     ]
+
+
+def test_tasks_only_planned_for_today_stay_few():
+    planned = [
+        task(f"排在今天的事{n}", key=f"todo.tasks.p{n}", kind="planned")
+        for n in range(5)
+    ]
+    selection = chosen(
+        [mail("没写日期的事")],
+        [task("今天截止的事"), *planned],
+        maximum=6,
+    )
+    assert [item["title"] for item in selection.items] == [
+        "今天｜今天截止的事",
+        "今天｜排在今天的事0",
+        "今天｜排在今天的事1",
+        "今天｜排在今天的事2",
+        "要办｜没写日期的事",
+    ]
+    assert selection.omitted == 2
+    assert [item["detail"] for item in selection.items[:2]] == [
+        "任务清单，当天截止",
+        "任务清单",
+    ]
+    assert "todo.tasks.p3" not in selection.keys
 
 
 def test_a_mail_and_the_task_made_from_it_are_one_reminder():
