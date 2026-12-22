@@ -301,10 +301,6 @@ button.pc-map-stop[data-outside]:hover {
   font-variant-numeric: tabular-nums;
 }
 
-.pc-map-stop > .pc-state {
-  margin: 0;
-}
-
 /* ---- Rows, ring and tip --------------------------------------------------------------------------------------- */
 
 .pc-chart-rows {
@@ -623,6 +619,11 @@ button.pc-step:hover {
   border-radius: 50%;
   background: var(--pc-ok-mark);
   vertical-align: 1px;
+}
+
+/* On the map a stop's own gap keeps it apart from the words. */
+.pc-map-stop > .pc-state {
+  margin: 0;
 }
 
 .pc-state[data-state='warn'] {
