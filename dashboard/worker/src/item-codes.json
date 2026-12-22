@@ -105,6 +105,7 @@
     "ops_cap_exhausted",
     "ops_out_of_window",
     "ops_policy_invalid",
+    "private_catalog_near_limit",
     "restore_drill_failed",
     "restore_drill_stale",
     "second_copy_failed",

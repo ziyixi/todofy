@@ -320,6 +320,9 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** The splits in force, none before the first serialized call (loadPolicy). */
   private fixSplits: FixSplits = {};
 
+  /** The private registration's size (catalog-size.ts). */
+  protected readonly privateBytes: number;
+
   /** The owner's passkeys (passkeys.ts): the registration window and the host are the deployment's, fixed per instance. */
   protected readonly passkeys: Passkeys;
 
@@ -366,6 +369,7 @@ export abstract class HomeStore extends DurableObject<Env> {
     this.registry = catalog.registry;
     this.policySetting = policySetting(env.DB, ctx.storage.kv, catalog.registry);
     this.splitsSetting = splitsSetting(env.DB, ctx.storage.kv);
+    this.privateBytes = catalog.privateBytes;
     this.desired = catalog.desired;
     this.capabilities = catalog.capabilities;
     this.jobs = catalog.jobs;
