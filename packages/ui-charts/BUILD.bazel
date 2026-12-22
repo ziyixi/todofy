@@ -87,6 +87,8 @@ ts_project(
     no_emit = True,
     tsconfig = "//packages/ui-charts:compiler_config",
     deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
         "//:node_modules/vitest",
         "//packages/ui-charts:node_modules/@testing-library/dom",
         "//packages/ui-charts:node_modules/@testing-library/jest-dom",
@@ -124,6 +126,8 @@ alias(
 
 package_lint(
     deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
         "//:node_modules/vitest",
         "//packages/ui-charts:node_modules/@testing-library/dom",
         "//packages/ui-charts:node_modules/@testing-library/jest-dom",

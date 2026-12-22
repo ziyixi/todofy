@@ -3,6 +3,7 @@
  * slots, the worse state of one slot, the reasons' bound, the entries left out and the retention. Synthetic values.
  */
 import { afterEach, describe, expect, it } from 'vitest';
+import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import type { EntryState, Level } from '../src/api-types.ts';
 import {
   NO_SLOT,
@@ -10,6 +11,8 @@ import {
   SLOTS_PER_DAY,
   STATUS_DAYS_KEPT,
   StatusDays,
+  COUNTS_MAX,
+  dailyCounts,
   withTick,
   type EntryDay,
 } from '../src/status-days.ts';
@@ -63,6 +66,31 @@ describe('the status history', () => {
     for (let slot = 0; slot < REASONS_MAX + 2; slot++) day = withTick(day, slot, 'warning', `reason_${String(slot)}`);
     expect(Object.keys(day.reasons)).toHaveLength(REASONS_MAX + 1);
     expect(day.reasons).toMatchObject({ reason_0: 1, other: 2 });
+  });
+
+  it('keeps the highest value of each daily counter beside the states', () => {
+    const days = history();
+    days.record([state('mail', 'ok'), state('site', 'ok')], MIDNIGHT, { mail: { ingest_today_messages: 3 }, site: {} });
+    days.record([state('mail', 'warning', 'queue_old')], MIDNIGHT + HOUR, { mail: { ingest_today_messages: 9 } });
+    days.record([state('mail', 'ok')], MIDNIGHT + 2 * HOUR, { mail: { ingest_today_messages: 8, sent_today: 1 } });
+    days.record([state('mail', 'ok')], MIDNIGHT + 3 * HOUR);
+    const entries = days.days('2026-12-01', '2026-12-01')[0]?.entries;
+    expect(entries?.mail).toMatchObject({
+      counts: { ingest_today_messages: 9, sent_today: 1 },
+      reasons: { queue_old: 1 },
+    });
+    expect(entries?.site).not.toHaveProperty('counts');
+  });
+
+  it('takes the counters of a day only from a status read that day', () => {
+    const read = (at: number | null, counters: Record<string, number>) =>
+      dailyCounts({ status: { counters } as unknown as OpsStatus, status_at: at }, MIDNIGHT + HOUR);
+    const counters = { received_24h: 5, fetches_today: 40, ingest_today_bytes: 7, watches_active: 3, yesterday_max: 1 };
+    expect(read(MIDNIGHT, counters)).toEqual({ fetches_today: 40, ingest_today_bytes: 7, received_24h: 5 });
+    expect(read(MIDNIGHT - 1, counters)).toBeNull();
+    expect(read(null, counters)).toBeNull();
+    const many = Object.fromEntries(Array.from({ length: COUNTS_MAX + 4 }, (_, n) => [`n${String(n)}_today`, n]));
+    expect(Object.keys(read(MIDNIGHT, many) ?? {})).toHaveLength(COUNTS_MAX);
   });
 
   it('answers the days asked, oldest first, and drops those past the retention', () => {
