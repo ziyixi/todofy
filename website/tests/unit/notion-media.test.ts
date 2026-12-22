@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -16,24 +16,37 @@ vi.mock("node:dns/promises", () => ({
   lookup: vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]),
 }));
 
-function chunkedResponse(chunks: number[][], onCancel?: () => void): Response {
+/** A PNG body in `chunks`, and whether its reader cancelled it. */
+function chunkedResponse(chunks: number[][]) {
+  const state = { cancelled: false };
   let index = 0;
   const body = new ReadableStream<Uint8Array>({
     pull(controller) {
-      const chunk = chunks[index];
-      if (!chunk) {
-        controller.close();
-        return;
-      }
-      index += 1;
-      controller.enqueue(Uint8Array.from(chunk));
+      const chunk = chunks[index++];
+      if (chunk) controller.enqueue(Uint8Array.from(chunk));
+      else controller.close();
     },
     cancel() {
-      onCancel?.();
+      state.cancelled = true;
     },
   });
-  return new Response(body, { headers: { "content-type": "image/png" } });
+  return { state, body };
 }
+
+let publicDirectory: string;
+beforeEach(async () => {
+  publicDirectory = await mkdtemp(path.join(tmpdir(), "notion-media-test-"));
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await rm(publicDirectory, { recursive: true, force: true });
+});
+
+/** Every fetch answers `body` as `type`. */
+const answering = (body: BodyInit, type: string) =>
+  vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(new Response(body, { headers: { "content-type": type } }));
 
 describe("Notion media streaming limits", () => {
   it("recognizes only exact configured media host suffixes", () => {
@@ -42,108 +55,67 @@ describe("Notion media streaming limits", () => {
   });
 
   it("downloads a Notion-hosted PDF with a stable content-addressed path", async () => {
-    const publicDirectory = await mkdtemp(path.join(tmpdir(), "notion-file-test-"));
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response("%PDF-1.4", {
-        headers: { "content-type": "application/pdf" },
-      }),
+    answering("%PDF-1.4", "application/pdf");
+    const result = await createMediaResolver({ publicDirectory }).resolveFile({
+      kind: "pdf",
+      notionBlockId: "pdf-block",
+      url: "https://file.notion.so/uploaded.pdf",
+    });
+    expect(result.kind).toBe("pdf");
+    expect(result.asset.path).toMatch(/^\/media\/[a-f0-9]{64}\.pdf$/);
+    expect(await readFile(path.join(publicDirectory, result.asset.path.slice(1)), "utf8")).toBe(
+      "%PDF-1.4",
     );
-    try {
-      const resolver = createMediaResolver({ publicDirectory });
-      const result = await resolver.resolveFile({
-        kind: "pdf",
-        notionBlockId: "pdf-block",
-        url: "https://file.notion.so/uploaded.pdf",
-      });
-      expect(result.kind).toBe("pdf");
-      expect(result.asset.path).toMatch(/^\/media\/[a-f0-9]{64}\.pdf$/);
-      expect(await readFile(path.join(publicDirectory, result.asset.path.slice(1)), "utf8")).toBe(
-        "%PDF-1.4",
-      );
-    } finally {
-      fetchSpy.mockRestore();
-      await rm(publicDirectory, { recursive: true, force: true });
-    }
   });
 
   it("rejects an uploaded HTML embed before writing it to the public directory", async () => {
-    const publicDirectory = await mkdtemp(path.join(tmpdir(), "notion-html-test-"));
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response("<script>alert(1)</script>", {
-        headers: { "content-type": "text/html" },
+    answering("<script>alert(1)</script>", "text/html");
+    await expect(
+      createMediaResolver({ publicDirectory }).resolveFile({
+        kind: "embed",
+        notionBlockId: "html-block",
+        url: "https://file.notion.so/uploaded.html",
       }),
-    );
-    try {
-      const resolver = createMediaResolver({ publicDirectory });
-      await expect(
-        resolver.resolveFile({
-          kind: "embed",
-          notionBlockId: "html-block",
-          url: "https://file.notion.so/uploaded.html",
-        }),
-      ).rejects.toMatchObject({ code: "UNSUPPORTED_MEDIA_TYPE" });
-      expect(await readdir(publicDirectory)).toEqual([]);
-    } finally {
-      fetchSpy.mockRestore();
-      await rm(publicDirectory, { recursive: true, force: true });
-    }
+    ).rejects.toMatchObject({ code: "UNSUPPORTED_MEDIA_TYPE" });
+    expect(await readdir(publicDirectory)).toEqual([]);
   });
 
   it("enforces a separate video byte limit while streaming", async () => {
-    const publicDirectory = await mkdtemp(path.join(tmpdir(), "notion-video-test-"));
-    let cancelled = false;
-    const body = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(Uint8Array.from([1, 2, 3]));
-        controller.enqueue(Uint8Array.from([4, 5, 6]));
-      },
-      cancel() {
-        cancelled = true;
-      },
-    });
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(body, {
-        headers: { "content-type": "video/mp4" },
+    const { body, state } = chunkedResponse([
+      [1, 2, 3],
+      [4, 5, 6],
+      [7, 8, 9],
+    ]);
+    answering(body, "video/mp4");
+    await expect(
+      createMediaResolver({ publicDirectory, maxVideoBytes: 5 }).resolveFile({
+        kind: "video",
+        notionBlockId: "large-video",
+        url: "https://file.notion.so/video.mp4",
       }),
-    );
-    try {
-      const resolver = createMediaResolver({ publicDirectory, maxVideoBytes: 5 });
-      await expect(
-        resolver.resolveFile({
-          kind: "video",
-          notionBlockId: "large-video",
-          url: "https://file.notion.so/video.mp4",
-        }),
-      ).rejects.toMatchObject({ code: "MEDIA_TOO_LARGE" });
-      expect(cancelled).toBe(true);
-      expect(await readdir(publicDirectory)).toEqual([]);
-    } finally {
-      fetchSpy.mockRestore();
-      await rm(publicDirectory, { recursive: true, force: true });
-    }
+    ).rejects.toMatchObject({ code: "MEDIA_TOO_LARGE" });
+    expect(state.cancelled).toBe(true);
+    expect(await readdir(publicDirectory)).toEqual([]);
   });
 
   it("rejects HTTP media before fetching despite allowing HTTP hyperlinks", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("unexpected fetch"));
-    try {
-      const resolveImage = createMediaResolver({ publicDirectory: ".generated/unused-media-test" });
-      await expect(
-        resolveImage({ notionBlockId: "http-image", url: "http://file.notion.so/image.png" }),
-      ).rejects.toMatchObject({ code: "UNSAFE_MEDIA_URL" });
-      expect(fetchSpy).not.toHaveBeenCalled();
-    } finally {
-      fetchSpy.mockRestore();
-    }
+    const fetchSpy = answering("unexpected", "image/png");
+    await expect(
+      createMediaResolver({ publicDirectory })({
+        notionBlockId: "http-image",
+        url: "http://file.notion.so/image.png",
+      }),
+    ).rejects.toMatchObject({ code: "UNSAFE_MEDIA_URL" });
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it("combines a legal chunked response without Content-Length", async () => {
-    const response = chunkedResponse([
+    const { body } = chunkedResponse([
       [1, 2],
       [3, 4, 5],
     ]);
-
     await expect(
-      readLimitedResponseBody(response, {
+      readLimitedResponseBody(new Response(body), {
         maxImageBytes: 5,
         maxTotalRemainingBytes: 20,
         notionBlockId: "block-1",
@@ -151,103 +123,66 @@ describe("Notion media streaming limits", () => {
     ).resolves.toEqual(Uint8Array.from([1, 2, 3, 4, 5]));
   });
 
-  it("cancels a chunked response immediately when the per-image limit is crossed", async () => {
-    let cancelled = false;
-    const response = chunkedResponse(
-      [
+  it.each([
+    ["the per-image limit", 5, 20, "MEDIA_TOO_LARGE"],
+    ["the remaining total budget", 20, 5, "MEDIA_TOTAL_TOO_LARGE"],
+  ])(
+    "cancels a chunked response immediately when %s is crossed",
+    async (_name, maxImageBytes, maxTotalRemainingBytes, code) => {
+      const { body, state } = chunkedResponse([
         [1, 2, 3],
         [4, 5, 6],
         [7, 8, 9],
-      ],
-      () => {
-        cancelled = true;
-      },
-    );
+      ]);
+      await expect(
+        readLimitedResponseBody(new Response(body), {
+          maxImageBytes,
+          maxTotalRemainingBytes,
+          notionBlockId: "block-2",
+        }),
+      ).rejects.toMatchObject({ code });
+      expect(state.cancelled).toBe(true);
+    },
+  );
 
-    await expect(
-      readLimitedResponseBody(response, {
-        maxImageBytes: 5,
-        maxTotalRemainingBytes: 20,
-        notionBlockId: "block-2",
-      }),
-    ).rejects.toMatchObject({ code: "MEDIA_TOO_LARGE" });
-    expect(cancelled).toBe(true);
-  });
-
-  it("cancels a chunked response when the remaining total budget is crossed", async () => {
-    let cancelled = false;
-    const response = chunkedResponse(
+  const throttled = () =>
+    new Response("throttled", { status: 429, headers: { "retry-after": "0" } });
+  // [what, the answers in turn, the final status, the sleeps between them].
+  it.each<[string, (() => Response)[], number, number[]]>([
+    [
+      "honors Retry-After and uses bounded backoff for 429 and 5xx responses",
+      [throttled, () => new Response("unavailable", { status: 503 }), () => new Response("ok")],
+      200,
+      [0, 500],
+    ],
+    [
+      "does not retry a permanent client error",
+      [() => new Response("missing", { status: 404 })],
+      404,
+      [],
+    ],
+    [
+      "retries a bounded network failure before succeeding",
       [
-        [1, 2],
-        [3, 4],
+        () => {
+          throw new TypeError("temporary socket failure");
+        },
+        () => new Response("ok"),
       ],
-      () => {
-        cancelled = true;
-      },
-    );
-
-    await expect(
-      readLimitedResponseBody(response, {
-        maxImageBytes: 20,
-        maxTotalRemainingBytes: 3,
-        notionBlockId: "block-3",
-      }),
-    ).rejects.toMatchObject({ code: "MEDIA_TOTAL_TOO_LARGE" });
-    expect(cancelled).toBe(true);
-  });
-
-  it("honors Retry-After and uses bounded backoff for 429 and 5xx responses", async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response("throttled", { status: 429, headers: { "retry-after": "0" } }),
-      )
-      .mockResolvedValueOnce(new Response("unavailable", { status: 503 }))
-      .mockResolvedValueOnce(new Response("ok", { status: 200 }));
-    const sleep = vi.fn(async () => undefined);
-
+      200,
+      [250],
+    ],
+  ])("%s", async (_name, answers, status, sleeps) => {
+    const fetchImpl = vi.fn(async () => answers[fetchImpl.mock.calls.length - 1]!());
+    const sleep = vi.fn<(ms: number) => Promise<void>>(async () => undefined);
     const response = await fetchWithRetry(new URL("https://example.com/image.png"), {
       timeoutMs: 100,
       fetchImpl: fetchImpl as unknown as typeof fetch,
       sleep,
     });
-
-    expect(response.status).toBe(200);
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
-    expect(sleep.mock.calls).toEqual([[0], [500]]);
-  });
-
-  it("does not retry a permanent client error", async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(new Response("missing", { status: 404 }));
-    const sleep = vi.fn(async () => undefined);
-
-    const response = await fetchWithRetry(new URL("https://example.com/image.png"), {
-      timeoutMs: 100,
-      fetchImpl: fetchImpl as unknown as typeof fetch,
-      sleep,
-    });
-
-    expect(response.status).toBe(404);
-    expect(fetchImpl).toHaveBeenCalledOnce();
-    expect(sleep).not.toHaveBeenCalled();
-  });
-
-  it("retries a bounded network failure before succeeding", async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockRejectedValueOnce(new TypeError("temporary socket failure"))
-      .mockResolvedValueOnce(new Response("ok", { status: 200 }));
-    const sleep = vi.fn(async () => undefined);
-
-    const response = await fetchWithRetry(new URL("https://example.com/image.png"), {
-      timeoutMs: 100,
-      fetchImpl: fetchImpl as unknown as typeof fetch,
-      sleep,
-    });
-
-    expect(response.status).toBe(200);
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
-    expect(sleep).toHaveBeenCalledWith(250);
+    expect(response.status).toBe(status);
+    expect(fetchImpl).toHaveBeenCalledTimes(answers.length);
+    expect(sleep.mock.calls).toEqual(sleeps.map((ms) => [ms]));
   });
 
   it("refreshes an expired signed URL exactly once", async () => {
