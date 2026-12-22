@@ -1,7 +1,8 @@
 /**
  * The flow chart's stops and ribbons: income on the left, what came in, where it was spent or saved, and the parts of
  * that. Both sides are equal by construction: what no transfer explains stayed in the everyday account, or came out of
- * it.
+ * it. What the owner takes out of one account and puts into another never was income: it runs past what came in, straight
+ * to the savings, and only what was spent beyond the income comes in with it.
  */
 import type { FlowLink, FlowStop } from '@ziyixi/ui-charts';
 import {
@@ -90,7 +91,26 @@ function largest(sums: readonly [string, number][], most: number, smallest = 0):
   return [shown, rest - shown.reduce((sum, [, cents]) => sum + cents, 0)];
 }
 
-function sources(sketch: Sketch, rows: readonly Row[]): void {
+/** So much room the first column has on a narrow page, in letters; a Chinese character takes two. */
+const NARROW_LETTERS = 9;
+
+/** The start of a name that is too long for a narrow page, whole words where it has any. */
+export function brief(name: string): string {
+  const letters = (text: string) => [...text].reduce((sum, letter) => sum + (letter > '\u2e7f' ? 2 : 1), 0);
+  if (letters(name) <= NARROW_LETTERS + 1) return name;
+  const startOf = (parts: readonly string[], joint: string) => {
+    let start = '';
+    for (const part of parts) {
+      const longer = start === '' ? part : `${start}${joint}${part}`;
+      if (letters(longer) > NARROW_LETTERS) break;
+      start = longer;
+    }
+    return start;
+  };
+  return `${startOf(name.split(' '), ' ') || startOf([...name], '')}…`;
+}
+
+function sources(sketch: Sketch, rows: readonly Row[], short: boolean): void {
   const earned = ranked(
     sumBy(
       rows.filter((row) => row.kind === 'income'),
@@ -102,7 +122,7 @@ function sources(sketch: Sketch, rows: readonly Row[]): void {
   const [shown, rest] = largest(earned, SHOWN_SOURCES);
   for (const [name, cents] of rest > 0 ? [...shown, ['其他收入', rest] as [string, number]] : shown) {
     const id = `source:${name}`;
-    sketch.stop({ id, name, column: 0, colour: PLAIN }, { view: 'source', name });
+    sketch.stop({ id, name: short ? brief(name) : name, column: 0, colour: PLAIN }, { view: 'source', name });
     sketch.link(id, 'in', cents, PLAIN);
   }
 }
@@ -144,29 +164,50 @@ function parts(sketch: Sketch, group: Spent, colour: FlowStop['colour'], smalles
   }
 }
 
+interface Taken {
+  readonly stop: FlowStop;
+  readonly target: Target;
+  readonly cents: number;
+}
+
+/** What came out of the owner's own accounts, the everyday one first. */
+function takenBack(places: readonly [string, number][], stayed: number): Taken[] {
+  const taken = places.map(([name, cents]): [string, number] => [name, -cents]).reverse();
+  const [back, further] = largest(taken, SHOWN_PLACES);
+  const stop = (id: string, name: string): FlowStop => ({ id, name, column: 0, colour: SAVED });
+  const all: Taken[] = [
+    { stop: stop('drawn', '动用活期存款'), target: { view: 'saved' }, cents: -stayed },
+    ...back.map(([name, cents]) => ({
+      stop: stop(`back:${name}`, `从${name}取回`),
+      target: { view: 'place', name } as const,
+      cents,
+    })),
+    { stop: stop('back:', '从别处取回'), target: { view: 'saved' }, cents: further },
+  ];
+  return all.filter(({ cents }) => cents > 0);
+}
+
 function saved(sketch: Sketch, left: number, all: readonly Move[], column: number, detailed: boolean): void {
   const places = placed(all);
   const stayed = left - places.reduce((sum, [, cents]) => sum + cents, 0);
   const [into, others] = largest(places, SHOWN_PLACES);
   const kept = into.reduce((sum, [, cents]) => sum + cents, others) + Math.max(0, stayed);
-  const taken = places.map(([name, cents]): [string, number] => [name, -cents]).reverse();
-  const [back, further] = largest(taken, SHOWN_PLACES);
-  for (const [name, cents] of back) {
-    const id = `back:${name}`;
-    sketch.stop({ id, name: `从${name}取回`, column: 0, colour: SAVED }, { view: 'place', name });
-    sketch.link(id, 'in', cents, SAVED);
-  }
-  if (further > 0) {
-    sketch.stop({ id: 'back:', name: '从别处取回', column: 0, colour: SAVED }, { view: 'saved' });
-    sketch.link('back:', 'in', further, SAVED);
-  }
-  if (stayed < 0) {
-    sketch.stop({ id: 'drawn', name: '动用活期存款', column: 0, colour: SAVED }, { view: 'saved' });
-    sketch.link('drawn', 'in', -stayed, SAVED);
+  // What was spent beyond the income is paid first; the rest only changed its account.
+  let short = Math.max(0, -left);
+  const taken = takenBack(places, stayed).map((each) => {
+    const spent = Math.min(short, each.cents);
+    short -= spent;
+    return { ...each, spent };
+  });
+  for (const { stop, target, spent } of taken) {
+    sketch.stop(stop, target);
+    sketch.link(stop.id, 'in', spent, SAVED);
   }
   if (kept <= 0) return;
-  sketch.stop({ id: 'saved', name: '存下来', column, colour: SAVED }, { view: 'saved' });
-  sketch.link('in', 'saved', kept, SAVED);
+  const moved = kept > Math.max(0, left);
+  sketch.stop({ id: 'saved', name: moved ? '存进账户' : '存下来', column, colour: SAVED }, { view: 'saved' });
+  sketch.link('in', 'saved', left, SAVED);
+  for (const { stop, cents, spent } of taken) sketch.link(stop.id, 'saved', cents - spent, SAVED);
   if (!detailed) return;
   for (const [name, cents] of into) {
     sketch.stop({ id: `place:${name}`, name, column: column + 1, colour: SAVED }, { view: 'place', name });
@@ -221,7 +262,7 @@ export function flowGraph(book: Book, { range, moves, by, short = false }: Graph
   const spent = rows.filter((row) => row.kind === 'spending');
   const [earned, cost] = [income(rows), spending(rows)];
   const sketch = new Sketch();
-  sources(sketch, rows);
+  sources(sketch, rows, short);
   sketch.stop({ id: 'in', name: '到手的钱', column: 1, colour: PLAIN }, { view: 'all' });
   const byAccount = by === 'account';
   const nameOf = accountNames(spent);

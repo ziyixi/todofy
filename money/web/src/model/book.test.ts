@@ -44,6 +44,8 @@ describe('makeBook', () => {
         entry('2026-01-02', 100, { accountEnding: '1111' }),
         ...['0011', '0022'].map((accountEnding) => entry('2026-01-03', 100, { account: '投资账户', accountEnding })),
         entry('2026-01-04', 100, { account: '投资账户' }),
+        entry('2026-01-05', 100, { account: '储蓄', accountEnding: '0033' }),
+        entry('2026-01-05', 100, { account: '储蓄' }),
       ],
       days,
     );
@@ -52,6 +54,8 @@ describe('makeBook', () => {
       '投资账户 ··0011',
       '投资账户 ··0022',
       '投资账户',
+      '储蓄 ··0033',
+      '储蓄',
     ]);
   });
 

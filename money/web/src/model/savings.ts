@@ -1,29 +1,33 @@
 /**
  * Where the savings went. The bank data mostly shows one side of a transfer, without its other account, so a transfer's
  * destination is recognised: by its other side when the ledger has it, by its name otherwise. A card payment is no
- * saving: the card's purchases already count as spending.
+ * saving: the card's purchases already count as spending. What moves between the owner's everyday accounts and cards is
+ * none either, and a savings account counts by its net change, its interest and its fees included.
  */
 import type { Row } from './book.ts';
 import { addDays } from './months.ts';
 
-/** A transfer that moved savings: positive into `place`, negative back out of it. */
+/** A row that changed what an account keeps: positive into `place`, negative back out of it. */
 export interface Move {
   readonly row: Row;
   readonly place: string;
   readonly cents: number;
 }
 
-/** An account that pays for fewer things than this keeps money, it does not spend it. */
+/** An account that pays for fewer things than this keeps money, it does not spend it, */
 const EVERYDAY_PAYMENTS = 3;
+/** nor does one with less than this share of payments among its rows: a savings account has a fee now and then. */
+const EVERYDAY_SHARE = 0.25;
 /** The two sides of a transfer are dated at most this many days apart. */
 const SIDES_APART = 5;
 
 const CARD_PAYMENT =
-  /\b(?:auto-?pay|payment|pymt|epay|e-payment|crd|credit card|card(?:member)? (?:serv|pay)|thank you)\b|信用卡|还款/i;
+  /\b(?:auto-?pay|payment|pymt|epay|e-payment|crd|credit card|card(?:member)? (?:serv|pay)|thank you|american express ach)\b|信用卡|还款/i;
+const CARD_NAME = /\bcard\b|信用卡/i;
 
 /** The words around the name of the other account: how it moved, its reference, the account's last digits. */
 const TRANSFER_WORDS =
-  /\b(?:online|internet|mobile|web|ach|wire|instant|scheduled|recurring|automatic|auto|transfers?|xfer|trnsfr|tfr|deposits?|withdrawals?|contributions?|buy|purchases?|sent|to|from|id|ref|ppd|ccd|des|indn|co)\b|转账|转到|转入|转出|转回|存入|存到|取回|取出|从/gi;
+  /\b(?:online|internet|mobile|web|ach|wire|instant|scheduled|recurring|automatic|auto|transfers?|xfer|trnsfr|tfr|deposits?|withdrawals?|contributions?|buy|purchases?|sent|to|from|id|ref|ppd|ccd|des|indn|co|llc|inc|svc|moneyline)\b|转账|转到|转入|转出|转回|存入|存到|取回|取出|从/gi;
 const REFERENCE = /[#*:]|\b[a-z]*\d[\w-]*\b/gi;
 
 export const UNNAMED = '其他账户';
@@ -55,24 +59,55 @@ export function placeName(merchant: string, accounts: readonly Account[] = []): 
 
 type Use = 'daily' | 'card' | 'savings';
 
-/** What each account is for, by what the ledger shows of it. */
-export function accountUses(rows: readonly Row[]): Map<string, Use> {
-  const paid = new Map<string, number>();
-  const earned = new Set<string>();
+/** What the ledger shows of one account, in numbers of rows. */
+interface Habits {
+  readonly name: string;
+  rows: number;
+  spending: number;
+  income: number;
+  /** Transfers that arrived, but for the card payments among them. */
+  arrived: number;
+  /** Card payments it got, as the card, and made, as the account that pays it. */
+  cardPaid: number;
+  paysCard: number;
+}
+
+function habitsOf(rows: readonly Row[], sides: ReadonlyMap<Row, Row>): Map<string, Habits> {
+  const all = new Map<string, Habits>();
+  const from = new Map([...sides].map(([out, into]) => [into, out]));
   for (const row of rows) {
-    if (row.kind === 'spending') paid.set(row.account, (paid.get(row.account) ?? 0) + 1);
-    if (row.kind === 'income') earned.add(row.account);
+    const none = { name: row.bank.name, rows: 0, spending: 0, income: 0, arrived: 0, cardPaid: 0, paysCard: 0 };
+    const own = all.get(row.account) ?? none;
+    all.set(row.account, own);
+    own.rows++;
+    if (row.kind !== 'transfer') {
+      own[row.kind]++;
+      continue;
+    }
+    const other = sides.get(row) ?? from.get(row);
+    const pays = CARD_PAYMENT.test(row.merchant) || (other !== undefined && CARD_PAYMENT.test(other.merchant));
+    if (row.cents < 0) own[pays ? 'cardPaid' : 'arrived']++;
+    else if (pays) own.paysCard++;
   }
-  const uses = new Map<string, Use>();
-  for (const { account } of rows) {
-    if ((paid.get(account) ?? 0) < EVERYDAY_PAYMENTS) uses.set(account, 'savings');
-    else uses.set(account, earned.has(account) ? 'daily' : 'card');
-  }
-  return uses;
+  return all;
+}
+
+function useOf({ name, rows, spending, income, arrived, cardPaid, paysCard }: Habits): Use {
+  if (CARD_NAME.test(name)) return 'card';
+  if (cardPaid > 0 && (spending > 0 || income === 0)) return 'card';
+  if (paysCard > 0) return 'daily';
+  if (income === 0 && spending > arrived) return 'card';
+  return spending >= EVERYDAY_PAYMENTS && spending >= rows * EVERYDAY_SHARE ? 'daily' : 'savings';
+}
+
+/** What each account is for, by its name and by what the ledger shows of it. */
+export function accountUses(rows: readonly Row[], sides = otherSides(rows)): Map<string, Use> {
+  return new Map([...habitsOf(rows, sides)].map(([account, habits]) => [account, useOf(habits)]));
 }
 
 /** The arriving side of each transfer that has one in the ledger, by the leaving side. */
-function otherSides(transfers: readonly Row[]): Map<Row, Row> {
+function otherSides(rows: readonly Row[]): Map<Row, Row> {
+  const transfers = rows.filter((row) => row.kind === 'transfer');
   const arriving = new Map<number, Row[]>();
   for (const row of transfers) {
     if (row.cents < 0) arriving.set(-row.cents, [...(arriving.get(-row.cents) ?? []), row]);
@@ -104,17 +139,18 @@ function lonely(row: Row, use: Use | undefined, accounts: readonly Account[]): M
   return move(row, placeName(row.merchant, accounts), row.cents);
 }
 
-/** Every transfer that put savings somewhere or took them back, in the ledger's order. */
+/** Every row that put savings somewhere or took them back, in the ledger's order. */
 export function moves(rows: readonly Row[]): Move[] {
-  const uses = accountUses(rows);
+  const sides = otherSides(rows);
+  const uses = accountUses(rows, sides);
   const keeps = [...new Map(rows.map((row) => [row.account, row])).values()].filter(
     ({ account }) => uses.get(account) === 'savings',
   );
-  const transfers = rows.filter((row) => row.kind === 'transfer');
-  const sides = otherSides(transfers);
   const arrived = new Set(sides.values());
-  return transfers.flatMap((row) => {
+  return rows.flatMap((row) => {
     if (arrived.has(row)) return [];
+    // Interest that a savings account earns stays in it, and a fee comes out of it.
+    if (row.kind !== 'transfer') return uses.get(row.account) === 'savings' ? move(row, row.account, -row.cents) : [];
     const other = sides.get(row);
     if (other === undefined) return lonely(row, uses.get(row.account), keeps);
     const [out, into] = [uses.get(row.account), uses.get(other.account)];

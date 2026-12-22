@@ -65,11 +65,11 @@ export type Entry = Pick<
   'day' | 'merchant' | 'amountCents' | 'kind' | 'category' | 'parentCategory' | 'account' | 'accountEnding' | 'excluded'
 >;
 
-/** An account goes by its name, and by its last digits too when several accounts have that name. */
+/** An account goes by its name, and by its last digits too when another one has that name, with digits or without. */
 function accountNames(entries: readonly Entry[]): (entry: Entry) => string {
   const endings = new Map<string, Set<string>>();
   for (const { account, accountEnding } of entries)
-    if (accountEnding !== '') endings.set(account, (endings.get(account) ?? new Set<string>()).add(accountEnding));
+    endings.set(account, (endings.get(account) ?? new Set<string>()).add(accountEnding));
   return ({ account, accountEnding }) =>
     accountEnding !== '' && (endings.get(account)?.size ?? 0) > 1 ? `${account} ··${accountEnding}` : account;
 }
