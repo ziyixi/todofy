@@ -74,8 +74,6 @@ locals {
   }
 }
 
-# GitHub is the only way in, so the sign-in goes there without a page that offers this one button. An assistant that
-# connects to Personal MCP opens its sign-in in a window of its own: that page still names what is signed in to.
 resource "cloudflare_zero_trust_access_application" "owner" {
   for_each = local.owner_apps
 
@@ -86,7 +84,7 @@ resource "cloudflare_zero_trust_access_application" "owner" {
   destinations               = [for uri in concat([each.value.domain], each.value.more) : { type = "public", uri = uri }]
   allowed_idps               = [local.github_idp]
   app_launcher_visible       = true
-  auto_redirect_to_identity  = each.key != "personal-mcp"
+  auto_redirect_to_identity  = false
   enable_binding_cookie      = false
   http_only_cookie_attribute = true
   options_preflight_bypass   = false
