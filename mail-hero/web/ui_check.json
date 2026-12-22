@@ -15,12 +15,28 @@
       "path": "/inbox"
     },
     {
+      "name": "inbox-today",
+      "path": "/inbox?range=1d"
+    },
+    {
       "name": "message",
       "path": "/messages/0b6b4c3e-1111-4222-8333-444455556666"
     },
     {
       "name": "deliveries",
       "path": "/deliveries"
+    },
+    {
+      "name": "deliveries-today",
+      "path": "/deliveries?range=1d"
+    },
+    {
+      "name": "delivery-window",
+      "path": "/deliveries?open=7d1c2b3a-5555-4666-8777-888899900001"
+    },
+    {
+      "name": "delivery",
+      "path": "/deliveries/7d1c2b3a-5555-4666-8777-888899900001"
     },
     {
       "name": "endpoints",
@@ -42,7 +58,7 @@
         "name": "overview",
         "logical_limit_bytes": 5368709120,
         "receive_address": "hero@example.test",
-        "message_count": 2310,
+        "message_count": 1947,
         "pending_delivery_count": 1,
         "failed_delivery_count": 1,
         "delivered_count": 2308,
@@ -73,33 +89,6 @@
       "status": 200,
       "body": {
         "name": "setupStatus"
-      }
-    },
-    "GET /api/v2/deliveries?page_size=50": {
-      "status": 200,
-      "body": {
-        "deliveries": [
-          {
-            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899990000",
-            "message": "messages/0b6b4c3e-1111-4222-8333-444455556666",
-            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
-            "endpoint_display_name": "Synthetic consumer",
-            "state": "delivered",
-            "effective_state": "delivered",
-            "attempt_count": 1,
-            "create_time": "2026-09-29T00:00:00Z"
-          },
-          {
-            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899990002",
-            "message": "messages/0b6b4c3e-1111-4222-8333-444455556666",
-            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
-            "endpoint_display_name": "Synthetic consumer",
-            "state": "failed",
-            "effective_state": "failed",
-            "attempt_count": 3,
-            "create_time": "2026-09-29T00:00:00Z"
-          }
-        ]
       }
     },
     "GET /api/v2/endpoints?page_size=100": {
@@ -190,279 +179,6 @@
             "effective_state": "failed",
             "attempt_count": 3,
             "create_time": "2026-09-29T00:00:00Z"
-          }
-        ]
-      }
-    },
-    "GET /api/v2/messages?page_size=100": {
-      "status": 200,
-      "body": {
-        "messages": [
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500023",
-            "subject": "周日大扫除",
-            "sender": "邻居群 <s23@example.test>",
-            "receive_time": "2026-11-03T19:48:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500023/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500024",
-            "subject": "读表通知",
-            "sender": "水务公司 <s24@example.test>",
-            "receive_time": "2026-11-03T19:42:00Z",
-            "parse_state": "ready",
-            "delivery_state": "failed",
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500024/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500013",
-            "subject": "构建通过",
-            "sender": "代码仓库 <s13@example.test>",
-            "receive_time": "2026-11-03T19:36:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500013/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500002",
-            "subject": "付款收据",
-            "sender": "贝宝 <s2@example.test>",
-            "receive_time": "2026-11-03T19:18:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500002/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500014",
-            "subject": "包裹已签收",
-            "sender": "快递通知 <s14@example.test>",
-            "receive_time": "2026-11-03T19:06:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500014/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500007",
-            "subject": "十一月书单",
-            "sender": "读书会 <s7@example.test>",
-            "receive_time": "2026-11-03T18:54:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500007/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455556666",
-            "subject": "续租确认",
-            "sender": "租房管理处 <s0@example.test>",
-            "receive_time": "2026-11-03T18:36:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455556666/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500015",
-            "subject": "有新的评论",
-            "sender": "代码仓库 <s15@example.test>",
-            "receive_time": "2026-11-03T18:12:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500015/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500003",
-            "subject": "十月账单",
-            "sender": "合成银行 <s3@example.test>",
-            "receive_time": "2026-11-03T17:54:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500003/raw",
-            "etag": "1",
-            "has_attachments": true
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500016",
-            "subject": "订单已发货",
-            "sender": "购物网站 <s16@example.test>",
-            "receive_time": "2026-11-03T17:18:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500016/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500001",
-            "subject": "复诊时间",
-            "sender": "牙科诊所 <s1@example.test>",
-            "receive_time": "2026-11-03T16:48:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500001/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500004",
-            "subject": "航班变更",
-            "sender": "航空公司 <s4@example.test>",
-            "receive_time": "2026-11-03T15:24:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "read": true,
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500004/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500017",
-            "subject": "正在派送",
-            "sender": "快递通知 <s17@example.test>",
-            "receive_time": "2026-11-03T14:54:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "read": true,
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500017/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500008",
-            "subject": "周末活动",
-            "sender": "社区中心 <s8@example.test>",
-            "receive_time": "2026-11-03T14:30:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "read": true,
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500008/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500005",
-            "subject": "家长会",
-            "sender": "学校办公室 <s5@example.test>",
-            "receive_time": "2026-11-03T13:30:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "read": true,
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500005/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500018",
-            "subject": "用量报告",
-            "sender": "云服务 <s18@example.test>",
-            "receive_time": "2026-11-03T12:36:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "read": true,
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500018/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500009",
-            "subject": "到货通知",
-            "sender": "旧书店 <s9@example.test>",
-            "receive_time": "2026-11-03T11:48:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "read": true,
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500009/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500019",
-            "subject": "依赖更新",
-            "sender": "代码仓库 <s19@example.test>",
-            "receive_time": "2026-11-03T11:12:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "read": true,
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500019/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500006",
-            "subject": "续保报价",
-            "sender": "保险公司 <s6@example.test>",
-            "receive_time": "2026-11-03T10:12:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "read": true,
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500006/raw",
-            "etag": "1",
-            "has_attachments": true
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500020",
-            "subject": "续费成功",
-            "sender": "订阅服务 <s20@example.test>",
-            "receive_time": "2026-11-03T09:48:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "read": true,
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500020/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500010",
-            "subject": "第 218 期",
-            "sender": "摄影周刊 <s10@example.test>",
-            "receive_time": "2026-11-03T08:18:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "read": true,
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500010/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500021",
-            "subject": "电子收据",
-            "sender": "停车场 <s21@example.test>",
-            "receive_time": "2026-11-03T07:42:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "read": true,
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500021/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500011",
-            "subject": "观测预报",
-            "sender": "天文台 <s11@example.test>",
-            "receive_time": "2026-11-03T06:54:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "read": true,
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500011/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500012",
-            "subject": "一周晚饭",
-            "sender": "菜谱来信 <s12@example.test>",
-            "receive_time": "2026-11-03T05:36:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "read": true,
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500012/raw",
-            "etag": "1"
-          },
-          {
-            "name": "messages/0b6b4c3e-1111-4222-8333-444455500022",
-            "subject": "评价邀请",
-            "sender": "购物网站 <s22@example.test>",
-            "receive_time": "2026-11-03T04:24:00Z",
-            "parse_state": "ready",
-            "delivery_state": "delivered",
-            "read": true,
-            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500022/raw",
-            "etag": "1"
           }
         ]
       }
@@ -2571,6 +2287,2427 @@
           "failed_count": 0,
           "unknown_count": 0
         }
+      }
+    },
+    "GET /api/v2/messages:summarize?time_zone=America%2FLos_Angeles": {
+      "status": 200,
+      "body": {
+        "start_time": "2026-07-20T15:12:00Z",
+        "days": [
+          {
+            "day": "2026-07-20",
+            "message_count": 18
+          },
+          {
+            "day": "2026-07-21",
+            "message_count": 15
+          },
+          {
+            "day": "2026-07-22",
+            "message_count": 25
+          },
+          {
+            "day": "2026-07-23",
+            "message_count": 13
+          },
+          {
+            "day": "2026-07-24",
+            "message_count": 23
+          },
+          {
+            "day": "2026-07-25",
+            "message_count": 8
+          },
+          {
+            "day": "2026-07-26",
+            "message_count": 5
+          },
+          {
+            "day": "2026-07-27",
+            "message_count": 22
+          },
+          {
+            "day": "2026-07-28",
+            "message_count": 12
+          },
+          {
+            "day": "2026-07-29",
+            "message_count": 21
+          },
+          {
+            "day": "2026-07-30",
+            "message_count": 13
+          },
+          {
+            "day": "2026-07-31",
+            "message_count": 13
+          },
+          {
+            "day": "2026-08-01",
+            "message_count": 9
+          },
+          {
+            "day": "2026-08-02",
+            "message_count": 12
+          },
+          {
+            "day": "2026-08-03",
+            "message_count": 14
+          },
+          {
+            "day": "2026-08-04",
+            "message_count": 16
+          },
+          {
+            "day": "2026-08-05",
+            "message_count": 25
+          },
+          {
+            "day": "2026-08-06",
+            "message_count": 31
+          },
+          {
+            "day": "2026-08-07",
+            "message_count": 24
+          },
+          {
+            "day": "2026-08-08",
+            "message_count": 9
+          },
+          {
+            "day": "2026-08-09",
+            "message_count": 14
+          },
+          {
+            "day": "2026-08-10",
+            "message_count": 13
+          },
+          {
+            "day": "2026-08-11",
+            "message_count": 30
+          },
+          {
+            "day": "2026-08-12",
+            "message_count": 18
+          },
+          {
+            "day": "2026-08-13",
+            "message_count": 15
+          },
+          {
+            "day": "2026-08-14",
+            "message_count": 14
+          },
+          {
+            "day": "2026-08-15",
+            "message_count": 8
+          },
+          {
+            "day": "2026-08-16",
+            "message_count": 12
+          },
+          {
+            "day": "2026-08-17",
+            "message_count": 15
+          },
+          {
+            "day": "2026-08-18",
+            "message_count": 24
+          },
+          {
+            "day": "2026-08-19",
+            "message_count": 25
+          },
+          {
+            "day": "2026-08-20",
+            "message_count": 19
+          },
+          {
+            "day": "2026-08-21",
+            "message_count": 23
+          },
+          {
+            "day": "2026-08-22",
+            "message_count": 6
+          },
+          {
+            "day": "2026-08-23",
+            "message_count": 5
+          },
+          {
+            "day": "2026-08-24",
+            "message_count": 16
+          },
+          {
+            "day": "2026-08-25",
+            "message_count": 26
+          },
+          {
+            "day": "2026-08-26",
+            "message_count": 21
+          },
+          {
+            "day": "2026-08-27",
+            "message_count": 18
+          },
+          {
+            "day": "2026-08-28",
+            "message_count": 24
+          },
+          {
+            "day": "2026-08-29",
+            "message_count": 9
+          },
+          {
+            "day": "2026-08-30",
+            "message_count": 8
+          },
+          {
+            "day": "2026-08-31",
+            "message_count": 28
+          },
+          {
+            "day": "2026-09-01",
+            "message_count": 26
+          },
+          {
+            "day": "2026-09-02",
+            "message_count": 17
+          },
+          {
+            "day": "2026-09-03",
+            "message_count": 24
+          },
+          {
+            "day": "2026-09-04",
+            "message_count": 23
+          },
+          {
+            "day": "2026-09-05",
+            "message_count": 13
+          },
+          {
+            "day": "2026-09-06",
+            "message_count": 12
+          },
+          {
+            "day": "2026-09-07",
+            "message_count": 18
+          },
+          {
+            "day": "2026-09-08",
+            "message_count": 32
+          },
+          {
+            "day": "2026-09-09",
+            "message_count": 14
+          },
+          {
+            "day": "2026-09-10",
+            "message_count": 20
+          },
+          {
+            "day": "2026-09-11",
+            "message_count": 27
+          },
+          {
+            "day": "2026-09-12",
+            "message_count": 6
+          },
+          {
+            "day": "2026-09-13",
+            "message_count": 9
+          },
+          {
+            "day": "2026-09-14",
+            "message_count": 12
+          },
+          {
+            "day": "2026-09-15",
+            "message_count": 26
+          },
+          {
+            "day": "2026-09-16",
+            "message_count": 28
+          },
+          {
+            "day": "2026-09-17",
+            "message_count": 24
+          },
+          {
+            "day": "2026-09-18",
+            "message_count": 30
+          },
+          {
+            "day": "2026-09-19",
+            "message_count": 8
+          },
+          {
+            "day": "2026-09-20",
+            "message_count": 11
+          },
+          {
+            "day": "2026-09-21",
+            "message_count": 24
+          },
+          {
+            "day": "2026-09-22",
+            "message_count": 24
+          },
+          {
+            "day": "2026-09-23",
+            "message_count": 21
+          },
+          {
+            "day": "2026-09-24",
+            "message_count": 29
+          },
+          {
+            "day": "2026-09-25",
+            "message_count": 31
+          },
+          {
+            "day": "2026-09-26",
+            "message_count": 9
+          },
+          {
+            "day": "2026-09-27",
+            "message_count": 11
+          },
+          {
+            "day": "2026-09-28",
+            "message_count": 13
+          },
+          {
+            "day": "2026-09-29",
+            "message_count": 26
+          },
+          {
+            "day": "2026-09-30",
+            "message_count": 25
+          },
+          {
+            "day": "2026-10-01",
+            "message_count": 32
+          },
+          {
+            "day": "2026-10-02",
+            "message_count": 29
+          },
+          {
+            "day": "2026-10-03",
+            "message_count": 8
+          },
+          {
+            "day": "2026-10-04",
+            "message_count": 8
+          },
+          {
+            "day": "2026-10-05",
+            "message_count": 26
+          },
+          {
+            "day": "2026-10-06",
+            "message_count": 12
+          },
+          {
+            "day": "2026-10-07",
+            "message_count": 21
+          },
+          {
+            "day": "2026-10-08",
+            "message_count": 15
+          },
+          {
+            "day": "2026-10-09",
+            "message_count": 14
+          },
+          {
+            "day": "2026-10-10",
+            "message_count": 5
+          },
+          {
+            "day": "2026-10-11",
+            "message_count": 12
+          },
+          {
+            "day": "2026-10-12",
+            "message_count": 14
+          },
+          {
+            "day": "2026-10-13",
+            "message_count": 17
+          },
+          {
+            "day": "2026-10-14",
+            "message_count": 58
+          },
+          {
+            "day": "2026-10-15",
+            "message_count": 30
+          },
+          {
+            "day": "2026-10-16",
+            "message_count": 13
+          },
+          {
+            "day": "2026-10-17",
+            "message_count": 9
+          },
+          {
+            "day": "2026-10-18",
+            "message_count": 10
+          },
+          {
+            "day": "2026-10-19",
+            "message_count": 30
+          },
+          {
+            "day": "2026-10-20",
+            "message_count": 29
+          },
+          {
+            "day": "2026-10-21",
+            "message_count": 30
+          },
+          {
+            "day": "2026-10-22",
+            "message_count": 17
+          },
+          {
+            "day": "2026-10-23",
+            "message_count": 20
+          },
+          {
+            "day": "2026-10-24",
+            "message_count": 8
+          },
+          {
+            "day": "2026-10-25",
+            "message_count": 13
+          },
+          {
+            "day": "2026-10-26",
+            "message_count": 32
+          },
+          {
+            "day": "2026-10-27",
+            "message_count": 15
+          },
+          {
+            "day": "2026-10-28",
+            "message_count": 15
+          },
+          {
+            "day": "2026-10-29",
+            "message_count": 16
+          },
+          {
+            "day": "2026-10-30",
+            "message_count": 16
+          },
+          {
+            "day": "2026-10-31",
+            "message_count": 9
+          },
+          {
+            "day": "2026-11-01",
+            "message_count": 10
+          },
+          {
+            "day": "2026-11-02",
+            "message_count": 17
+          },
+          {
+            "day": "2026-11-03",
+            "message_count": 25
+          }
+        ]
+      }
+    },
+    "GET /api/v2/messages?page_size=100&filter=receive_time%20%3E%3D%20%222026-10-05T07%3A00%3A00.000Z%22%20AND%20receive_time%20%3C%20%222026-11-04T08%3A00%3A00.000Z%22": {
+      "status": 200,
+      "body": {
+        "messages": [
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500023",
+            "subject": "周日大扫除",
+            "sender": "邻居群 <s23@example.test>",
+            "receive_time": "2026-11-03T19:48:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500023/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500024",
+            "subject": "读表通知",
+            "sender": "水务公司 <s24@example.test>",
+            "receive_time": "2026-11-03T19:42:00Z",
+            "parse_state": "ready",
+            "delivery_state": "failed",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500024/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500013",
+            "subject": "构建通过",
+            "sender": "代码仓库 <s13@example.test>",
+            "receive_time": "2026-11-03T19:36:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500013/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500002",
+            "subject": "付款收据",
+            "sender": "贝宝 <s2@example.test>",
+            "receive_time": "2026-11-03T19:18:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500002/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500014",
+            "subject": "包裹已签收",
+            "sender": "快递通知 <s14@example.test>",
+            "receive_time": "2026-11-03T19:06:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500014/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500007",
+            "subject": "十一月书单",
+            "sender": "读书会 <s7@example.test>",
+            "receive_time": "2026-11-03T18:54:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500007/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455556666",
+            "subject": "续租确认",
+            "sender": "租房管理处 <s0@example.test>",
+            "receive_time": "2026-11-03T18:36:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455556666/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500015",
+            "subject": "有新的评论",
+            "sender": "代码仓库 <s15@example.test>",
+            "receive_time": "2026-11-03T18:12:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500015/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500003",
+            "subject": "十月账单",
+            "sender": "合成银行 <s3@example.test>",
+            "receive_time": "2026-11-03T17:54:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500003/raw",
+            "etag": "1",
+            "has_attachments": true
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500016",
+            "subject": "订单已发货",
+            "sender": "购物网站 <s16@example.test>",
+            "receive_time": "2026-11-03T17:18:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500016/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500001",
+            "subject": "复诊时间",
+            "sender": "牙科诊所 <s1@example.test>",
+            "receive_time": "2026-11-03T16:48:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500001/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500004",
+            "subject": "航班变更",
+            "sender": "航空公司 <s4@example.test>",
+            "receive_time": "2026-11-03T15:24:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500004/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500017",
+            "subject": "正在派送",
+            "sender": "快递通知 <s17@example.test>",
+            "receive_time": "2026-11-03T14:54:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500017/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500008",
+            "subject": "周末活动",
+            "sender": "社区中心 <s8@example.test>",
+            "receive_time": "2026-11-03T14:30:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500008/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500005",
+            "subject": "家长会",
+            "sender": "学校办公室 <s5@example.test>",
+            "receive_time": "2026-11-03T13:30:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500005/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500018",
+            "subject": "用量报告",
+            "sender": "云服务 <s18@example.test>",
+            "receive_time": "2026-11-03T12:36:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500018/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500009",
+            "subject": "到货通知",
+            "sender": "旧书店 <s9@example.test>",
+            "receive_time": "2026-11-03T11:48:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500009/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500019",
+            "subject": "依赖更新",
+            "sender": "代码仓库 <s19@example.test>",
+            "receive_time": "2026-11-03T11:12:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500019/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500006",
+            "subject": "续保报价",
+            "sender": "保险公司 <s6@example.test>",
+            "receive_time": "2026-11-03T10:12:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500006/raw",
+            "etag": "1",
+            "has_attachments": true
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500020",
+            "subject": "续费成功",
+            "sender": "订阅服务 <s20@example.test>",
+            "receive_time": "2026-11-03T09:48:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500020/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500010",
+            "subject": "第 218 期",
+            "sender": "摄影周刊 <s10@example.test>",
+            "receive_time": "2026-11-03T08:18:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500010/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500021",
+            "subject": "电子收据",
+            "sender": "停车场 <s21@example.test>",
+            "receive_time": "2026-11-03T07:42:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500021/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500011",
+            "subject": "观测预报",
+            "sender": "天文台 <s11@example.test>",
+            "receive_time": "2026-11-03T06:54:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500011/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500012",
+            "subject": "一周晚饭",
+            "sender": "菜谱来信 <s12@example.test>",
+            "receive_time": "2026-11-03T05:36:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500012/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500022",
+            "subject": "评价邀请",
+            "sender": "购物网站 <s22@example.test>",
+            "receive_time": "2026-11-03T04:24:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500022/raw",
+            "etag": "1"
+          }
+        ],
+        "next_page_token": "synthetic-page-2"
+      }
+    },
+    "GET /api/v2/messages?page_size=100&filter=receive_time%20%3E%3D%20%222026-11-03T08%3A00%3A00.000Z%22%20AND%20receive_time%20%3C%20%222026-11-04T08%3A00%3A00.000Z%22": {
+      "status": 200,
+      "body": {
+        "messages": [
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500023",
+            "subject": "周日大扫除",
+            "sender": "邻居群 <s23@example.test>",
+            "receive_time": "2026-11-03T19:48:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500023/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500024",
+            "subject": "读表通知",
+            "sender": "水务公司 <s24@example.test>",
+            "receive_time": "2026-11-03T19:42:00Z",
+            "parse_state": "ready",
+            "delivery_state": "failed",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500024/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500013",
+            "subject": "构建通过",
+            "sender": "代码仓库 <s13@example.test>",
+            "receive_time": "2026-11-03T19:36:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500013/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500002",
+            "subject": "付款收据",
+            "sender": "贝宝 <s2@example.test>",
+            "receive_time": "2026-11-03T19:18:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500002/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500014",
+            "subject": "包裹已签收",
+            "sender": "快递通知 <s14@example.test>",
+            "receive_time": "2026-11-03T19:06:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500014/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500007",
+            "subject": "十一月书单",
+            "sender": "读书会 <s7@example.test>",
+            "receive_time": "2026-11-03T18:54:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500007/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455556666",
+            "subject": "续租确认",
+            "sender": "租房管理处 <s0@example.test>",
+            "receive_time": "2026-11-03T18:36:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455556666/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500015",
+            "subject": "有新的评论",
+            "sender": "代码仓库 <s15@example.test>",
+            "receive_time": "2026-11-03T18:12:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500015/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500003",
+            "subject": "十月账单",
+            "sender": "合成银行 <s3@example.test>",
+            "receive_time": "2026-11-03T17:54:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500003/raw",
+            "etag": "1",
+            "has_attachments": true
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500016",
+            "subject": "订单已发货",
+            "sender": "购物网站 <s16@example.test>",
+            "receive_time": "2026-11-03T17:18:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500016/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500001",
+            "subject": "复诊时间",
+            "sender": "牙科诊所 <s1@example.test>",
+            "receive_time": "2026-11-03T16:48:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500001/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500004",
+            "subject": "航班变更",
+            "sender": "航空公司 <s4@example.test>",
+            "receive_time": "2026-11-03T15:24:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500004/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500017",
+            "subject": "正在派送",
+            "sender": "快递通知 <s17@example.test>",
+            "receive_time": "2026-11-03T14:54:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500017/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500008",
+            "subject": "周末活动",
+            "sender": "社区中心 <s8@example.test>",
+            "receive_time": "2026-11-03T14:30:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500008/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500005",
+            "subject": "家长会",
+            "sender": "学校办公室 <s5@example.test>",
+            "receive_time": "2026-11-03T13:30:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500005/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500018",
+            "subject": "用量报告",
+            "sender": "云服务 <s18@example.test>",
+            "receive_time": "2026-11-03T12:36:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500018/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500009",
+            "subject": "到货通知",
+            "sender": "旧书店 <s9@example.test>",
+            "receive_time": "2026-11-03T11:48:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500009/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500019",
+            "subject": "依赖更新",
+            "sender": "代码仓库 <s19@example.test>",
+            "receive_time": "2026-11-03T11:12:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500019/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500006",
+            "subject": "续保报价",
+            "sender": "保险公司 <s6@example.test>",
+            "receive_time": "2026-11-03T10:12:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500006/raw",
+            "etag": "1",
+            "has_attachments": true
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500020",
+            "subject": "续费成功",
+            "sender": "订阅服务 <s20@example.test>",
+            "receive_time": "2026-11-03T09:48:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500020/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500010",
+            "subject": "第 218 期",
+            "sender": "摄影周刊 <s10@example.test>",
+            "receive_time": "2026-11-03T08:18:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500010/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500021",
+            "subject": "电子收据",
+            "sender": "停车场 <s21@example.test>",
+            "receive_time": "2026-11-03T07:42:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500021/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500011",
+            "subject": "观测预报",
+            "sender": "天文台 <s11@example.test>",
+            "receive_time": "2026-11-03T06:54:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500011/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500012",
+            "subject": "一周晚饭",
+            "sender": "菜谱来信 <s12@example.test>",
+            "receive_time": "2026-11-03T05:36:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500012/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455500022",
+            "subject": "评价邀请",
+            "sender": "购物网站 <s22@example.test>",
+            "receive_time": "2026-11-03T04:24:00Z",
+            "parse_state": "ready",
+            "delivery_state": "delivered",
+            "read": true,
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455500022/raw",
+            "etag": "1"
+          }
+        ]
+      }
+    },
+    "GET /api/v2/deliveries:summarize?time_zone=America%2FLos_Angeles": {
+      "status": 200,
+      "body": {
+        "start_time": "2026-07-20T15:12:00Z",
+        "days": [
+          {
+            "day": "2026-07-20",
+            "delivered_count": 18
+          },
+          {
+            "day": "2026-07-21",
+            "delivered_count": 15
+          },
+          {
+            "day": "2026-07-22",
+            "delivered_count": 25
+          },
+          {
+            "day": "2026-07-23",
+            "delivered_count": 13
+          },
+          {
+            "day": "2026-07-24",
+            "delivered_count": 23
+          },
+          {
+            "day": "2026-07-25",
+            "delivered_count": 8
+          },
+          {
+            "day": "2026-07-26",
+            "delivered_count": 5
+          },
+          {
+            "day": "2026-07-27",
+            "delivered_count": 22
+          },
+          {
+            "day": "2026-07-28",
+            "delivered_count": 12
+          },
+          {
+            "day": "2026-07-29",
+            "delivered_count": 21
+          },
+          {
+            "day": "2026-07-30",
+            "delivered_count": 13
+          },
+          {
+            "day": "2026-07-31",
+            "delivered_count": 13
+          },
+          {
+            "day": "2026-08-01",
+            "delivered_count": 9
+          },
+          {
+            "day": "2026-08-02",
+            "delivered_count": 12
+          },
+          {
+            "day": "2026-08-03",
+            "delivered_count": 14
+          },
+          {
+            "day": "2026-08-04",
+            "delivered_count": 16
+          },
+          {
+            "day": "2026-08-05",
+            "delivered_count": 25
+          },
+          {
+            "day": "2026-08-06",
+            "delivered_count": 31
+          },
+          {
+            "day": "2026-08-07",
+            "delivered_count": 24
+          },
+          {
+            "day": "2026-08-08",
+            "delivered_count": 9
+          },
+          {
+            "day": "2026-08-09",
+            "delivered_count": 14
+          },
+          {
+            "day": "2026-08-10",
+            "delivered_count": 13
+          },
+          {
+            "day": "2026-08-11",
+            "delivered_count": 30
+          },
+          {
+            "day": "2026-08-12",
+            "delivered_count": 18
+          },
+          {
+            "day": "2026-08-13",
+            "delivered_count": 15
+          },
+          {
+            "day": "2026-08-14",
+            "delivered_count": 14
+          },
+          {
+            "day": "2026-08-15",
+            "delivered_count": 8
+          },
+          {
+            "day": "2026-08-16",
+            "delivered_count": 12
+          },
+          {
+            "day": "2026-08-17",
+            "delivered_count": 15
+          },
+          {
+            "day": "2026-08-18",
+            "delivered_count": 24
+          },
+          {
+            "day": "2026-08-19",
+            "delivered_count": 25
+          },
+          {
+            "day": "2026-08-20",
+            "delivered_count": 19
+          },
+          {
+            "day": "2026-08-21",
+            "delivered_count": 23
+          },
+          {
+            "day": "2026-08-22",
+            "delivered_count": 6
+          },
+          {
+            "day": "2026-08-23",
+            "delivered_count": 5
+          },
+          {
+            "day": "2026-08-24",
+            "delivered_count": 16
+          },
+          {
+            "day": "2026-08-25",
+            "delivered_count": 26
+          },
+          {
+            "day": "2026-08-26",
+            "delivered_count": 21
+          },
+          {
+            "day": "2026-08-27",
+            "delivered_count": 18
+          },
+          {
+            "day": "2026-08-28",
+            "delivered_count": 24
+          },
+          {
+            "day": "2026-08-29",
+            "delivered_count": 9
+          },
+          {
+            "day": "2026-08-30",
+            "delivered_count": 8
+          },
+          {
+            "day": "2026-08-31",
+            "delivered_count": 28
+          },
+          {
+            "day": "2026-09-01",
+            "delivered_count": 26
+          },
+          {
+            "day": "2026-09-02",
+            "delivered_count": 17
+          },
+          {
+            "day": "2026-09-03",
+            "delivered_count": 24
+          },
+          {
+            "day": "2026-09-04",
+            "delivered_count": 23
+          },
+          {
+            "day": "2026-09-05",
+            "delivered_count": 13
+          },
+          {
+            "day": "2026-09-06",
+            "delivered_count": 12
+          },
+          {
+            "day": "2026-09-07",
+            "delivered_count": 18
+          },
+          {
+            "day": "2026-09-08",
+            "delivered_count": 32
+          },
+          {
+            "day": "2026-09-09",
+            "delivered_count": 14
+          },
+          {
+            "day": "2026-09-10",
+            "delivered_count": 20
+          },
+          {
+            "day": "2026-09-11",
+            "delivered_count": 27
+          },
+          {
+            "day": "2026-09-12",
+            "delivered_count": 6
+          },
+          {
+            "day": "2026-09-13",
+            "delivered_count": 9
+          },
+          {
+            "day": "2026-09-14",
+            "delivered_count": 12
+          },
+          {
+            "day": "2026-09-15",
+            "delivered_count": 26
+          },
+          {
+            "day": "2026-09-16",
+            "delivered_count": 28
+          },
+          {
+            "day": "2026-09-17",
+            "delivered_count": 24
+          },
+          {
+            "day": "2026-09-18",
+            "delivered_count": 30
+          },
+          {
+            "day": "2026-09-19",
+            "delivered_count": 8
+          },
+          {
+            "day": "2026-09-20",
+            "delivered_count": 11
+          },
+          {
+            "day": "2026-09-21",
+            "delivered_count": 24
+          },
+          {
+            "day": "2026-09-22",
+            "delivered_count": 24
+          },
+          {
+            "day": "2026-09-23",
+            "delivered_count": 21
+          },
+          {
+            "day": "2026-09-24",
+            "delivered_count": 29
+          },
+          {
+            "day": "2026-09-25",
+            "delivered_count": 31
+          },
+          {
+            "day": "2026-09-26",
+            "delivered_count": 9
+          },
+          {
+            "day": "2026-09-27",
+            "delivered_count": 11
+          },
+          {
+            "day": "2026-09-28",
+            "delivered_count": 13
+          },
+          {
+            "day": "2026-09-29",
+            "delivered_count": 26
+          },
+          {
+            "day": "2026-09-30",
+            "delivered_count": 25
+          },
+          {
+            "day": "2026-10-01",
+            "delivered_count": 32
+          },
+          {
+            "day": "2026-10-02",
+            "delivered_count": 29
+          },
+          {
+            "day": "2026-10-03",
+            "delivered_count": 8
+          },
+          {
+            "day": "2026-10-04",
+            "delivered_count": 8
+          },
+          {
+            "day": "2026-10-05",
+            "delivered_count": 26
+          },
+          {
+            "day": "2026-10-06",
+            "delivered_count": 12
+          },
+          {
+            "day": "2026-10-07",
+            "delivered_count": 21
+          },
+          {
+            "day": "2026-10-08",
+            "delivered_count": 15
+          },
+          {
+            "day": "2026-10-09",
+            "delivered_count": 14
+          },
+          {
+            "day": "2026-10-10",
+            "delivered_count": 5
+          },
+          {
+            "day": "2026-10-11",
+            "delivered_count": 12
+          },
+          {
+            "day": "2026-10-12",
+            "delivered_count": 14
+          },
+          {
+            "day": "2026-10-13",
+            "delivered_count": 17
+          },
+          {
+            "day": "2026-10-14",
+            "delivered_count": 47,
+            "failed_count": 8,
+            "cancelled_count": 3
+          },
+          {
+            "day": "2026-10-15",
+            "delivered_count": 30
+          },
+          {
+            "day": "2026-10-16",
+            "delivered_count": 13
+          },
+          {
+            "day": "2026-10-17",
+            "delivered_count": 9
+          },
+          {
+            "day": "2026-10-18",
+            "delivered_count": 10
+          },
+          {
+            "day": "2026-10-19",
+            "delivered_count": 30
+          },
+          {
+            "day": "2026-10-20",
+            "delivered_count": 29
+          },
+          {
+            "day": "2026-10-21",
+            "delivered_count": 30
+          },
+          {
+            "day": "2026-10-22",
+            "delivered_count": 17
+          },
+          {
+            "day": "2026-10-23",
+            "delivered_count": 20
+          },
+          {
+            "day": "2026-10-24",
+            "delivered_count": 8
+          },
+          {
+            "day": "2026-10-25",
+            "delivered_count": 13
+          },
+          {
+            "day": "2026-10-26",
+            "delivered_count": 32
+          },
+          {
+            "day": "2026-10-27",
+            "delivered_count": 15
+          },
+          {
+            "day": "2026-10-28",
+            "delivered_count": 15
+          },
+          {
+            "day": "2026-10-29",
+            "delivered_count": 16,
+            "failed_count": 1
+          },
+          {
+            "day": "2026-10-30",
+            "delivered_count": 16
+          },
+          {
+            "day": "2026-10-31",
+            "delivered_count": 9
+          },
+          {
+            "day": "2026-11-01",
+            "delivered_count": 10
+          },
+          {
+            "day": "2026-11-02",
+            "delivered_count": 17
+          },
+          {
+            "day": "2026-11-03",
+            "delivered_count": 23,
+            "waiting_count": 1,
+            "failed_count": 1
+          }
+        ]
+      }
+    },
+    "GET /api/v2/deliveries?page_size=100&filter=create_time%20%3E%3D%20%222026-10-05T07%3A00%3A00.000Z%22%20AND%20create_time%20%3C%20%222026-11-04T08%3A00%3A00.000Z%22": {
+      "status": 200,
+      "body": {
+        "deliveries": [
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900000",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600000",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "续租确认",
+            "sender": "发件人 0 <s0@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T19:48:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T19:48:01.100Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900001",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455556666",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "周日大扫除",
+            "sender": "发件人 1 <s1@example.test>",
+            "state": "retry_wait",
+            "effective_state": "retry_wait",
+            "attempt_count": 3,
+            "create_time": "2026-11-03T19:30:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "last_error": "http_503",
+            "next_attempt_time": "2026-11-03T20:09:00Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900002",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600002",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "航班改到 18:20",
+            "sender": "发件人 2 <s2@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T19:12:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T19:12:08.199Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899990000",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455556666",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T17:59:00Z",
+            "subject": "续租确认",
+            "deliver_time": "2026-11-03T17:59:06.099Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900004",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600004",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "会议纪要：第三次",
+            "sender": "发件人 4 <s4@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T17:18:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T17:18:02.899Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900005",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600005",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "订单已发出",
+            "sender": "发件人 5 <s5@example.test>",
+            "state": "failed",
+            "effective_state": "failed",
+            "attempt_count": 4,
+            "create_time": "2026-11-03T16:05:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "last_error": "http_410"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900006",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600006",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "家长会报名",
+            "sender": "发件人 6 <s6@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T13:55:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T13:55:04.700Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900007",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600007",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "新的登录提醒",
+            "sender": "发件人 7 <s7@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T11:45:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T11:45:03.200Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900008",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600008",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "每周通讯",
+            "sender": "发件人 8 <s8@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T11:04:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T11:04:00.900Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900009",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600009",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "体检预约提醒",
+            "sender": "发件人 0 <s0@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 3,
+            "create_time": "2026-11-03T10:38:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T10:50:22.000Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900010",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600010",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "网费账单",
+            "sender": "发件人 1 <s1@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T10:12:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T10:12:02.700Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900011",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600011",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "图书到期提醒",
+            "sender": "发件人 2 <s2@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T10:08:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T10:08:00.500Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900012",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T09:57:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "canary": true,
+            "deliver_time": "2026-11-03T09:57:01.199Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900013",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600013",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "快递放在前台",
+            "sender": "发件人 4 <s4@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T09:53:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T09:53:00.800Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900014",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600014",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "续租确认",
+            "sender": "发件人 5 <s5@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T09:49:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T09:49:00.400Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900015",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600015",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "周日大扫除",
+            "sender": "发件人 6 <s6@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T09:08:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T09:08:00.400Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900016",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600016",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "航班改到 18:20",
+            "sender": "发件人 7 <s7@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T09:04:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T09:04:08.099Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900017",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600017",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "十一月水费账单",
+            "sender": "发件人 8 <s8@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T08:23:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T08:23:00.400Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900018",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600018",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "会议纪要：第三次",
+            "sender": "发件人 0 <s0@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T06:13:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T06:13:00.500Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900019",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600019",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "订单已发出",
+            "sender": "发件人 1 <s1@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T05:47:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T05:47:00.400Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900020",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600020",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "家长会报名",
+            "sender": "发件人 2 <s2@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T05:29:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T05:29:08.300Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900021",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600021",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "新的登录提醒",
+            "sender": "发件人 3 <s3@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T04:48:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T04:48:00.800Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900022",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600022",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "每周通讯",
+            "sender": "发件人 4 <s4@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T04:44:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T04:44:00.400Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900023",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600023",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "体检预约提醒",
+            "sender": "发件人 5 <s5@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T04:18:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T04:18:09.199Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900024",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600024",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "网费账单",
+            "sender": "发件人 6 <s6@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T03:52:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T03:52:01.399Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900025",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600025",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "图书到期提醒",
+            "sender": "发件人 7 <s7@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T03:34:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T03:34:00.400Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900026",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600026",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "主分支构建通过",
+            "sender": "发件人 8 <s8@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T03:30:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T03:30:04.200Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900027",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600027",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "快递放在前台",
+            "sender": "发件人 0 <s0@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T02:17:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T02:17:00.600Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900028",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600028",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "续租确认",
+            "sender": "发件人 1 <s1@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T00:07:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T00:07:03.399Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900029",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600029",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "周日大扫除",
+            "sender": "发件人 2 <s2@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-02T23:26:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-02T23:26:00.400Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900030",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600030",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "航班改到 18:20",
+            "sender": "发件人 3 <s3@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-02T22:45:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-02T22:45:00.800Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900031",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600031",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "十一月水费账单",
+            "sender": "发件人 4 <s4@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-02T21:32:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-02T21:32:01.800Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900032",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600032",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "会议纪要：第三次",
+            "sender": "发件人 5 <s5@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-02T21:28:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-02T21:28:04.299Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900033",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600033",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "订单已发出",
+            "sender": "发件人 6 <s6@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-02T21:10:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-02T21:10:08.800Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900034",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600034",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "家长会报名",
+            "sender": "发件人 7 <s7@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-02T19:00:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-02T19:00:00.400Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900035",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600035",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "新的登录提醒",
+            "sender": "发件人 8 <s8@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-02T16:50:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-02T16:50:00.600Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900036",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600036",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "每周通讯",
+            "sender": "发件人 0 <s0@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-02T16:32:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-02T16:32:07.099Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900037",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600037",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "体检预约提醒",
+            "sender": "发件人 1 <s1@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-02T16:14:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-02T16:14:04.500Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900038",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600038",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "网费账单",
+            "sender": "发件人 2 <s2@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-02T15:33:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-02T15:33:01.800Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900039",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600039",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "图书到期提醒",
+            "sender": "发件人 3 <s3@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-02T14:52:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-02T14:52:00.700Z"
+          }
+        ],
+        "next_page_token": "synthetic-page-2"
+      }
+    },
+    "GET /api/v2/deliveries?page_size=100&filter=create_time%20%3E%3D%20%222026-11-03T08%3A00%3A00.000Z%22%20AND%20create_time%20%3C%20%222026-11-04T08%3A00%3A00.000Z%22": {
+      "status": 200,
+      "body": {
+        "deliveries": [
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900000",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600000",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "续租确认",
+            "sender": "发件人 0 <s0@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T19:48:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T19:48:01.100Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900001",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455556666",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "周日大扫除",
+            "sender": "发件人 1 <s1@example.test>",
+            "state": "retry_wait",
+            "effective_state": "retry_wait",
+            "attempt_count": 3,
+            "create_time": "2026-11-03T19:30:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "last_error": "http_503",
+            "next_attempt_time": "2026-11-03T20:09:00Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900002",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600002",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "航班改到 18:20",
+            "sender": "发件人 2 <s2@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T19:12:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T19:12:08.199Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899990000",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455556666",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T17:59:00Z",
+            "subject": "续租确认",
+            "deliver_time": "2026-11-03T17:59:06.099Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900004",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600004",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "会议纪要：第三次",
+            "sender": "发件人 4 <s4@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T17:18:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T17:18:02.899Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900005",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600005",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "订单已发出",
+            "sender": "发件人 5 <s5@example.test>",
+            "state": "failed",
+            "effective_state": "failed",
+            "attempt_count": 4,
+            "create_time": "2026-11-03T16:05:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "last_error": "http_410"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900006",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600006",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "家长会报名",
+            "sender": "发件人 6 <s6@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T13:55:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T13:55:04.700Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900007",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600007",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "新的登录提醒",
+            "sender": "发件人 7 <s7@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T11:45:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T11:45:03.200Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900008",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600008",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "每周通讯",
+            "sender": "发件人 8 <s8@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T11:04:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T11:04:00.900Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900009",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600009",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "体检预约提醒",
+            "sender": "发件人 0 <s0@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 3,
+            "create_time": "2026-11-03T10:38:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T10:50:22.000Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900010",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600010",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "网费账单",
+            "sender": "发件人 1 <s1@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T10:12:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T10:12:02.700Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900011",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600011",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "图书到期提醒",
+            "sender": "发件人 2 <s2@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T10:08:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T10:08:00.500Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900012",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T09:57:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "canary": true,
+            "deliver_time": "2026-11-03T09:57:01.199Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900013",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600013",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "快递放在前台",
+            "sender": "发件人 4 <s4@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T09:53:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T09:53:00.800Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900014",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600014",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "续租确认",
+            "sender": "发件人 5 <s5@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T09:49:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T09:49:00.400Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900015",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600015",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "周日大扫除",
+            "sender": "发件人 6 <s6@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T09:08:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T09:08:00.400Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900016",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600016",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "航班改到 18:20",
+            "sender": "发件人 7 <s7@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T09:04:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T09:04:08.099Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900017",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455600017",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "摘要",
+            "endpoint_uri": "https://consumer.example.test/hooks/mail",
+            "subject": "十一月水费账单",
+            "sender": "发件人 8 <s8@example.test>",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-11-03T08:23:00Z",
+            "generation": 1,
+            "retry_mode": "auto",
+            "deliver_time": "2026-11-03T08:23:00.400Z"
+          }
+        ]
+      }
+    },
+    "GET /api/v2/deliveries/7d1c2b3a-5555-4666-8777-888899900001": {
+      "status": 200,
+      "body": {
+        "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900001",
+        "message": "messages/0b6b4c3e-1111-4222-8333-444455556666",
+        "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+        "endpoint_display_name": "摘要",
+        "endpoint_uri": "https://consumer.example.test/hooks/mail",
+        "subject": "周日大扫除",
+        "sender": "发件人 1 <s1@example.test>",
+        "state": "retry_wait",
+        "effective_state": "retry_wait",
+        "attempt_count": 3,
+        "create_time": "2026-11-03T19:30:00Z",
+        "generation": 1,
+        "retry_mode": "auto",
+        "last_error": "http_503",
+        "next_attempt_time": "2026-11-03T20:09:00Z"
+      }
+    },
+    "GET /api/v2/deliveries/7d1c2b3a-5555-4666-8777-888899900001/attempts?page_size=100": {
+      "status": 200,
+      "body": {
+        "delivery_attempts": [
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900001/attempts/3",
+            "start_time": "2026-11-03T19:51:00Z",
+            "finish_time": "2026-11-03T19:51:00Z",
+            "http_status": 503,
+            "duration_ms": 1240,
+            "outcome": "retryable",
+            "response_preview": "upstream is restarting",
+            "error_code": "http_503"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900001/attempts/2",
+            "start_time": "2026-11-03T19:46:00Z",
+            "finish_time": "2026-11-03T19:46:00Z",
+            "http_status": 503,
+            "duration_ms": 890,
+            "outcome": "retryable",
+            "response_preview": "upstream is restarting",
+            "error_code": "http_503"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900001/attempts/1",
+            "start_time": "2026-11-03T19:44:00Z",
+            "finish_time": "2026-11-03T19:44:00Z",
+            "http_status": 0,
+            "duration_ms": 20000,
+            "outcome": "retryable",
+            "response_preview": "",
+            "error_code": "timeout"
+          }
+        ]
+      }
+    },
+    "GET /api/v2/deliveries/7d1c2b3a-5555-4666-8777-888899900001/payload": {
+      "status": 200,
+      "body": {
+        "name": "deliveries/7d1c2b3a-5555-4666-8777-888899900001/payload",
+        "body": "{\"version\":1,\"event\":\"mail.received\"}"
       }
     }
   },

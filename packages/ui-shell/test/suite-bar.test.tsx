@@ -43,6 +43,19 @@ const link = (text: string) => {
 };
 
 describe('the bar of an app in a suite', () => {
+  it('scrolls a row of pages wider than the screen to the page shown', () => {
+    const at = (left: number, width: number) => ({ left, width }) as DOMRect;
+    const box = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function measured(
+      this: Element,
+    ) {
+      return this.getAttribute('aria-current') === 'page' && this.className === 'pc-subtab' ? at(360, 60) : at(0, 390);
+    });
+    const drawn = render(<SuiteBar app="todofy" route="/events" />);
+    // Its middle (390) moves to the middle of the row (195).
+    expect(drawn.container.querySelector('.pc-subtabs-inner')?.scrollLeft).toBe(195);
+    box.mockRestore();
+  });
+
   it('shows the suite, its tabs and the current tab’s pages, the same in both forms', () => {
     const bar = plain('todofy', '/events');
     expect(bar.element.querySelector('.pc-switcher-name')?.textContent).toBe('邮件');

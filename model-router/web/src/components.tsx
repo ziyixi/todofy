@@ -88,14 +88,18 @@ export function UsageDetails({ usage }: { usage: Usage | undefined }) {
         </p>
       )}
       <dl className="facts compact">
-        <dt>输入 token</dt>
-        <dd>{available ? count(usage.input_tokens ?? 0) : '未提供'}</dd>
-        <dt>输出 token</dt>
-        <dd>{available ? count(usage.output_tokens ?? 0) : '未提供'}</dd>
-        <dt>缓存命中</dt>
-        <dd>{available ? count(usage.cached_input_tokens ?? 0) : '未提供'}</dd>
-        <dt>缓存写入</dt>
-        <dd>{available ? count(usage.cache_write_tokens ?? 0) : '未提供'}</dd>
+        {available && (
+          <>
+            <dt>输入 token</dt>
+            <dd>{count(usage.input_tokens ?? 0)}</dd>
+            <dt>输出 token</dt>
+            <dd>{count(usage.output_tokens ?? 0)}</dd>
+            <dt>缓存命中</dt>
+            <dd>{count(usage.cached_input_tokens ?? 0)}</dd>
+            <dt>缓存写入</dt>
+            <dd>{count(usage.cache_write_tokens ?? 0)}</dd>
+          </>
+        )}
         {usage?.estimated_quota_units !== undefined && (
           <>
             <dt>平台配额估算</dt>
@@ -114,27 +118,32 @@ export function UsageDetails({ usage }: { usage: Usage | undefined }) {
   );
 }
 
+/** Why a call gave no result: in words, and as the service said it. */
+export function GenerationError({ error }: { error: NonNullable<Generation['error']> }) {
+  const explanation = modelErrorExplanation(error.reason);
+  return (
+    <div className="notice danger" role="alert">
+      <AlertCircle size={17} aria-hidden="true" />
+      <div>
+        {explanation && <p>{explanation}</p>}
+        <p>
+          {error.message || '推理失败'}
+          {error.code !== undefined && <span className="small">（错误码 {error.code}）</span>}
+        </p>
+        {error.reason && (
+          <p className="small">
+            <code>{error.reason}</code>
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function GenerationOutput({ generation }: { generation: Generation }) {
-  const explanation = modelErrorExplanation(generation.error?.reason);
   return (
     <>
-      {generation.error && (
-        <div className="notice danger" role="alert">
-          <AlertCircle size={17} aria-hidden="true" />
-          <div>
-            {explanation && <p>{explanation}</p>}
-            <p>
-              {generation.error.message || '推理失败'}
-              {generation.error.code !== undefined && <span className="small">（错误码 {generation.error.code}）</span>}
-            </p>
-            {generation.error.reason && (
-              <p className="small">
-                <code>{generation.error.reason}</code>
-              </p>
-            )}
-          </div>
-        </div>
-      )}
+      {generation.error && <GenerationError error={generation.error} />}
       {generation.output && <CodeBlock title="输出" text={generation.output} json />}
       {!generation.output && !generation.error && <p className="muted">尚无输出。</p>}
     </>

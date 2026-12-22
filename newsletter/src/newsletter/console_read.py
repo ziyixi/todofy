@@ -7,12 +7,13 @@ inside one read transaction, then closed. It never takes the service's
 ``store.lock``, writes nothing (not even ``monitoring_unknowns``, which the
 monitoring snapshot inserts) and registers no deployment activity, so reads
 stay available while a release has frozen the engine's work. Queries are
-bounded and keyed: a month of runs or editions, one run's rows, and JSON
-scalars extracted in SQL rather than whole frozen inputs.
+bounded and keyed: a month of editions, one run's rows, every run's scalars,
+and JSON extracted in SQL rather than whole frozen inputs.
 
-The Notion backup's state is read from the replication journal; nothing here
-calls Notion. A missing database is UNAVAILABLE; a table a configuration never
-created (Notion, the workflow tables of a mock service) reads as empty.
+The archive's state is read from what its consumer recorded; nothing here calls
+the owner's notes. A missing database is UNAVAILABLE; a table a configuration
+never created (the archive's, the workflow tables of a mock service) reads as
+empty.
 """
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -26,14 +27,17 @@ import statistics
 from typing import Any
 import zoneinfo
 
-import ziyixi_proto.newsletter.ui.v1.backup_status_pb as backup_pb
+import ziyixi_proto.newsletter.ui.v1.archive_status_pb as archive_pb
 import ziyixi_proto.newsletter.ui.v1.edition_pb as edition_pb
+import ziyixi_proto.newsletter.ui.v1.model_call_pb as model_call_pb
 import ziyixi_proto.newsletter.ui.v1.newsletter_ui_service_pb as service_pb
 import ziyixi_proto.newsletter.ui.v1.overview_pb as overview_pb
 import ziyixi_proto.newsletter.ui.v1.run_pb as run_pb
 import ziyixi_proto.newsletter.ui.v1.source_catalog_pb as catalog_pb
 
 import newsletter.config_sync as config_sync
+import newsletter.console_archive as console_archive
+import newsletter.console_history as console_history
 import newsletter.console_views as views
 import newsletter.content_config as content_config
 import newsletter.monitoring_api as monitoring_api
@@ -45,17 +49,20 @@ import newsletter.trigger as trigger
 import newsletter.workflow.researcher as researcher
 
 MONTH = re.compile(r"[0-9]{4}-(?:0[1-9]|1[0-2])\Z")
+DAY = re.compile(r"[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
-MAX_RUNS = 64
+MAX_RUNS = 1000
+MAX_EDITIONS = 64
 MAX_CALLS = 200
-DAY_COUNTS = frozenset({7, 30, 90})
+# The issue dates Overview.week_usage sums.
+WEEK_DAYS = 7
 STRIP_DAYS = 14
 # Scheduled runs a source's and a node's recent outcomes cover.
 RECENT_RUNS = 7
 # Runs scanned for the configuration history (more than a quarter).
 HISTORY_RUNS = 120
 MAX_REVISIONS = 10
-MAX_EXCEPTIONS = 50
+MAX_ISSUES = 800
 # The deployment gate's queued and in-flight predicates (drain.py
 # DeploymentDrain._status), whose sums monitoring reports to Fleet as 排队 and
 # 进行中; test_console_read.py holds them to drain.status().
@@ -82,16 +89,6 @@ _READS = frozenset(
         sqlite3.SQLITE_FUNCTION,
         sqlite3.SQLITE_TRANSACTION,
         sqlite3.SQLITE_RECURSIVE,
-    }
-)
-_EDITIONS = backup_pb.ReplicaCounts_Target.EDITIONS
-_MATERIALS = backup_pb.ReplicaCounts_Target.MATERIALS
-_ATTENTION = frozenset(
-    {
-        backup_pb.Replica_State.UNKNOWN,
-        backup_pb.Replica_State.CONFLICT,
-        backup_pb.Replica_State.RETRYING,
-        backup_pb.Replica_State.OUTDATED,
     }
 )
 _RUN_COLUMNS = (
@@ -257,9 +254,9 @@ class ConsoleReader:
         self.zone = zoneinfo.ZoneInfo(settings.time_zone)
 
     @property
-    def notion_enabled(self) -> bool:
-        """Whether Newsletter keeps a Notion backup at all."""
-        return self.settings.notion_backend == "notion"
+    def archive_enabled(self) -> bool:
+        """Whether Newsletter archives into the owner's notes at all."""
+        return self.settings.notes_archive == "todofy"
 
     @contextlib.contextmanager
     def snapshot(self) -> Iterator[Snapshot]:
@@ -459,15 +456,31 @@ class ConsoleReader:
         value["personal_digest"] = _json(value["personal_digest"])
         return value
 
+    @staticmethod
+    def _run_failure(run: _Run) -> run_pb.RunFailure | None:
+        row = run.row
+        return views.run_failure(
+            run_id=run.id,
+            definition=run.definition,
+            nodes=run.nodes,
+            attempts=run.attempts,
+            calls=run.calls,
+            stop_reason=str(row["error_code"] or "")
+            if row["state"] in console_history.STOPPED
+            else "",
+            started_at=row["started_at"],
+            deadline_seconds=views.int32(row["deadline"]),
+        )
+
     def _run_message(
         self, snap: Snapshot, run: _Run, *, detail: bool = False
     ) -> run_pb.Run:
         row = run.row
         state = str(row["state"])
-        ended = state in {"ready", "blocked", "failed"}
+        ended = state in console_history.ENDED
         stop_reason = (
             str(row["error_code"] or "")
-            if state in {"blocked", "failed"}
+            if state in console_history.STOPPED
             else ""
         )
         deadline = views.int32(row["deadline"])
@@ -500,16 +513,7 @@ class ConsoleReader:
                 str(edition.get("delivery_state")),
                 edition_pb.Delivery_State.UNSPECIFIED,
             ),
-            failure=views.run_failure(
-                run_id=run.id,
-                definition=run.definition,
-                nodes=run.nodes,
-                attempts=run.attempts,
-                calls=run.calls,
-                stop_reason=stop_reason,
-                started_at=row["started_at"],
-                deadline_seconds=deadline,
-            ),
+            failure=self._run_failure(run),
             usage=views.usage_totals(run.calls),
             feeds=views.feed_summary(outcomes) if has_feeds else None,
             candidate_count=run.candidate_count,
@@ -540,8 +544,11 @@ class ConsoleReader:
                     calls=[(run.issue_date, call) for call in run.calls],
                     edition=run.edition,
                     todofy_enabled=self.settings.todofy_backend != "disabled",
-                    backup=self._edition_backup(snap, row["edition_id"]),
-                    backup_error="",
+                    archive=console_archive.dependency(
+                        snap,
+                        enabled=self.archive_enabled,
+                        edition_id=str(row["edition_id"] or ""),
+                    ),
                 )
             ),
         )
@@ -738,20 +745,17 @@ class ConsoleReader:
         return maximum if value == 0 else min(value, maximum)
 
     @staticmethod
-    def _months(
-        snap: Snapshot, table: str, alias: str, requested: str
-    ) -> tuple[str, str, str]:
-        """The month answered and its nearest earlier and later neighbours."""
+    def _months(snap: Snapshot, requested: str) -> tuple[str, str, str]:
+        """The month of editions answered and its nearest neighbours."""
         if requested and not MONTH.fullmatch(requested):
             raise ConsoleError("BAD_REQUEST")
-        if not snap.has(table):
+        if not snap.has("editions"):
             return requested, "", ""
         months = [
             str(row[0])
             for row in snap.rows(
-                f"SELECT DISTINCT substr(json_extract({alias}.body,"
-                f"'$.issue_date'),1,7) AS m FROM {table} {alias} "
-                "WHERE m IS NOT NULL ORDER BY m"
+                "SELECT DISTINCT substr(json_extract(body,'$.issue_date'),1,7) "
+                "AS m FROM editions WHERE m IS NOT NULL ORDER BY m"
             )
         ]
         month = requested or (months[-1] if months else "")
@@ -762,30 +766,23 @@ class ConsoleReader:
     def list_runs(
         self, request: service_pb.ListRunsRequest
     ) -> service_pb.ListRunsResponse:
-        """One month of runs, the newest first."""
+        """Every run in the list view, the newest first."""
         size = self._page_size(request.page_size, MAX_RUNS)
         if request.page_token:
             raise ConsoleError("BAD_REQUEST")
         with self.snapshot() as snap:
-            month, earlier, later = self._months(
-                snap, "collection_runs", "c", request.month
-            )
-            rows = self._run_rows(
-                snap,
-                "WHERE substr(json_extract(c.body,'$.issue_date'),1,7)=?",
-                [month],
-                limit=size,
-            )
             runs = [
-                self._run_message(snap, self._load_run(snap, row))
-                for row in rows
+                dataclasses.replace(
+                    run,
+                    failure=self._run_failure(
+                        self._find_run(snap, run.name, "runs/")
+                    ),
+                )
+                if troubled
+                else run
+                for run, troubled in console_history.runs(snap, size)
             ]
-        return service_pb.ListRunsResponse(
-            runs=tuple(runs),
-            month=month,
-            earlier_month=earlier,
-            later_month=later,
-        )
+        return service_pb.ListRunsResponse(runs=tuple(runs))
 
     def get_run(self, request: service_pb.GetRunRequest) -> run_pb.Run:
         """One run with its nodes, stories and external calls."""
@@ -823,30 +820,17 @@ class ConsoleReader:
     # Model usage.
 
     def _usage(
-        self, snap: Snapshot, day_count: int
+        self, snap: Snapshot, first: str, last: str
     ) -> service_pb.SummarizeModelUsageResponse:
-        if not snap.has("collection_runs"):
-            return service_pb.SummarizeModelUsageResponse(
-                totals=views.usage_totals([])
-            )
-        newest = snap.one(
-            "SELECT MAX(json_extract(body,'$.issue_date')) FROM collection_runs"
-        )
-        if newest is None or not newest[0]:
-            return service_pb.SummarizeModelUsageResponse(
-                totals=views.usage_totals([])
-            )
-        last = datetime.date.fromisoformat(str(newest[0]))
-        first = (last - datetime.timedelta(days=day_count - 1)).isoformat()
-        rows = self._run_rows(
-            snap,
-            "WHERE json_extract(c.body,'$.issue_date') BETWEEN ? AND ?",
-            [first, last.isoformat()],
-            limit=day_count * 8,
-        )
+        """The calls of the runs between two issue dates, both included."""
         calls: list[tuple[str, dict[str, Any]]] = []
         definition: list[dict[str, Any]] = []
-        for row in rows:
+        for row in self._run_rows(
+            snap,
+            "WHERE json_extract(c.body,'$.issue_date') BETWEEN ? AND ?",
+            [first, last],
+            limit=MAX_RUNS,
+        ):
             if not definition:
                 value = _json(row["definition"])
                 definition = value if isinstance(value, list) else []
@@ -857,24 +841,42 @@ class ConsoleReader:
         records = [call for _, call in calls]
         return service_pb.SummarizeModelUsageResponse(
             first_issue_date=first,
-            last_issue_date=last.isoformat(),
+            last_issue_date=last,
             totals=views.usage_totals(records),
-            days=tuple(views.usage_days(calls)),
             nodes=tuple(views.usage_nodes(calls, definition)),
             timed_call_count=sum(
                 views.call_seconds(record) is not None for record in records
             ),
         )
 
+    @staticmethod
+    def _issue_dates(snap: Snapshot) -> tuple[str, str]:
+        """The first and the newest issue date with a run; empty without."""
+        if not snap.has("collection_runs"):
+            return "", ""
+        found = snap.one(
+            "SELECT MIN(json_extract(body,'$.issue_date')), "
+            "MAX(json_extract(body,'$.issue_date')) FROM collection_runs"
+        )
+        return (str(found[0] or ""), str(found[1] or "")) if found else ("", "")
+
     def summarize_model_usage(
         self, request: service_pb.SummarizeModelUsageRequest
     ) -> service_pb.SummarizeModelUsageResponse:
-        """Usage over 7, 30 or 90 issue dates ending with the newest run's."""
-        day_count = request.day_count or 7
-        if day_count not in DAY_COUNTS:
-            raise ConsoleError("BAD_REQUEST")
+        """Every day's usage by model, and one range's in total and by node."""
+        for date in (request.first_issue_date, request.last_issue_date):
+            if date and not DAY.fullmatch(date):
+                raise ConsoleError("BAD_REQUEST")
         with self.snapshot() as snap:
-            return self._usage(snap, day_count)
+            oldest, newest = self._issue_dates(snap)
+            first = request.first_issue_date or oldest
+            last = request.last_issue_date or newest
+            if first > last:
+                raise ConsoleError("BAD_REQUEST")
+            return dataclasses.replace(
+                self._usage(snap, first, last),
+                days=tuple(console_history.usage_days(snap)),
+            )
 
     # Editions.
 
@@ -893,55 +895,15 @@ class ConsoleReader:
             [*args, limit],
         )
 
-    def _journal(
-        self, snap: Snapshot, key: str
-    ) -> tuple[dict[str, Any] | None, list[str]]:
-        if not snap.has("notion_entities", "notion_versions"):
-            return None, []
-        found = snap.one("SELECT * FROM notion_entities WHERE key=?", [key])
-        states = [
-            str(row[0])
-            for row in snap.rows(
-                "SELECT state FROM notion_versions WHERE entity_key=?", [key]
-            )
-        ]
-        return (dict(found) if found else None), states
-
-    def _edition_replica(
-        self, snap: Snapshot, edition_id: str, updated_at: object
-    ) -> backup_pb.Replica:
-        entity, states = self._journal(snap, "edition:" + edition_id)
-        outdated = False
-        if entity is not None and snap.has("notion_imports"):
-            imported = snap.one(
-                "SELECT digest FROM notion_imports "
-                "WHERE kind='edition' AND source_id=?",
-                [edition_id],
-            )
-            # The journal re-imports an edition whose updated_at moved on.
-            outdated = imported is not None and imported[0] != updated_at
-        return views.replica(
-            enabled=self.notion_enabled,
-            entity=entity,
-            version_states=states,
-            outdated=outdated,
-        )
-
-    def _edition_backup(
-        self, snap: Snapshot, edition_id: object
-    ) -> backup_pb.ReplicaCounts | None:
-        """The run's own edition as the backup's scope; None when it is off."""
-        if not self.notion_enabled:
-            return None
-        if not edition_id:
-            return views.merge_counts([])
+    @staticmethod
+    def _run_key(snap: Snapshot, row: sqlite3.Row) -> str:
+        if not row["run_id"] or not snap.has("collection_runs"):
+            return ""
         found = snap.one(
-            "SELECT json_extract(body,'$.updated_at') FROM editions WHERE id=?",
-            [edition_id],
+            "SELECT request_key FROM collection_runs WHERE id=?",
+            [row["run_id"]],
         )
-        updated_at = found[0] if found else None
-        copy = self._edition_replica(snap, str(edition_id), updated_at)
-        return views.replica_counts(_EDITIONS, [(copy, updated_at)])
+        return str(found[0]) if found else ""
 
     def _kind(
         self, snap: Snapshot, row: sqlite3.Row, run_key: str
@@ -965,12 +927,6 @@ class ConsoleReader:
         self, snap: Snapshot, row: sqlite3.Row
     ) -> edition_pb.Edition:
         run_id = str(row["run_id"] or "")
-        run_key = ""
-        if run_id and snap.has("collection_runs"):
-            found = snap.one(
-                "SELECT request_key FROM collection_runs WHERE id=?", [run_id]
-            )
-            run_key = str(found[0]) if found else ""
         corrections = 0
         if snap.has("verification_sends"):
             found = snap.one(
@@ -987,7 +943,7 @@ class ConsoleReader:
         return edition_pb.Edition(
             name="editions/" + str(row["id"]),
             issue_date=str(row["issue_date"] or ""),
-            kind=self._kind(snap, row, run_key),
+            kind=self._kind(snap, row, self._run_key(snap, row)),
             run="runs/" + run_id if run_id else "",
             create_time=views.timestamp(row["created_at"]),
             update_time=views.timestamp(row["updated_at"]),
@@ -1002,24 +958,55 @@ class ConsoleReader:
                 error_code=row["error_code"],
                 corrections=corrections,
             ),
-            backup=self._edition_replica(
-                snap, str(row["id"]), row["updated_at"]
-            ),
+            archive=console_archive.edition_copy(snap, str(row["id"]))
+            if self.archive_enabled
+            else None,
+        )
+
+    @staticmethod
+    def _figures(snap: Snapshot, run_id: str) -> list[dict[str, Any]]:
+        """The charts frozen beside an edition's draft, one per section."""
+        if not run_id or not snap.has("publication_snapshots"):
+            return []
+        found = snap.one(
+            "SELECT json_extract(body,'$.figures') "
+            "FROM publication_snapshots WHERE run_id=?",
+            [run_id],
+        )
+        figures = views.rows(_json(found[0])) if found else []
+        return [dict(figure) for figure in figures]
+
+    def _listed_sections(
+        self, snap: Snapshot, row: sqlite3.Row
+    ) -> tuple[edition_pb.EditionSection, ...]:
+        """An edition's stories as the list shows them."""
+        found = snap.one(
+            "SELECT json_extract(body,'$.draft.sections') AS sections, "
+            "snapshot FROM editions WHERE id=?",
+            [row["id"]],
+        )
+        if found is None:
+            return ()
+        return views.listed_sections(
+            views.rows(_json(found["sections"])),
+            views.rows(_json(found["snapshot"])),
+            self._figures(snap, str(row["run_id"] or "")),
         )
 
     def list_editions(
         self, request: service_pb.ListEditionsRequest
     ) -> service_pb.ListEditionsResponse:
         """One month of editions in the list view, the newest first."""
-        size = self._page_size(request.page_size, MAX_RUNS)
+        size = self._page_size(request.page_size, MAX_EDITIONS)
         if request.page_token:
             raise ConsoleError("BAD_REQUEST")
         with self.snapshot() as snap:
-            month, earlier, later = self._months(
-                snap, "editions", "e", request.month
-            )
+            month, earlier, later = self._months(snap, request.month)
             editions = [
-                self._edition_message(snap, row)
+                dataclasses.replace(
+                    self._edition_message(snap, row),
+                    sections=self._listed_sections(snap, row),
+                )
                 for row in self._edition_rows(
                     snap,
                     "WHERE substr(json_extract(e.body,'$.issue_date'),1,7)=?",
@@ -1062,6 +1049,7 @@ class ConsoleReader:
             row, body, packets = self._find_edition(snap, edition_id)
             message = self._edition_message(snap, row)
             run_id = str(row["run_id"] or "")
+            figures = self._figures(snap, run_id)
             stories = self._stories(snap, run_id) if run_id else []
             revision = ""
             if run_id and snap.has("collection_workflow_snapshots"):
@@ -1085,7 +1073,7 @@ class ConsoleReader:
         context = None
         if draft:
             try:
-                context = rendering.edition_context(draft, packets)
+                context = rendering.edition_context(draft, packets, figures)
             except (ValueError, KeyError, TypeError):
                 # An edition the email could not number is still readable,
                 # without reference numbers.
@@ -1096,12 +1084,12 @@ class ConsoleReader:
         rendered = rendered if isinstance(rendered, dict) else {}
         return dataclasses.replace(
             message,
-            **views.edition_body(context, draft),
+            **views.edition_body(context, draft, figures),
             chart_png_base64=views.text(rendered.get("chart_png")),
             limitations=views.text(draft.get("limitations")),
             personal_digest=views.personal_digest(
                 body.get("personal_digest"),
-                backup_included=self.notion_enabled
+                archive_included=self.archive_enabled
                 and self.settings.notion_archive_private,
             ),
             review_passed=bool(review.get("passed")),
@@ -1141,123 +1129,61 @@ class ConsoleReader:
             render_hash=views.text(rendered.get("render_hash")),
         )
 
-    # The Notion backup.
+    # The archive in the owner's notes.
 
-    def _targets(
-        self, snap: Snapshot
-    ) -> tuple[list[backup_pb.ReplicaCounts], list[backup_pb.ReplicaException]]:
-        editions: list[tuple[backup_pb.Replica, object]] = []
-        exceptions: list[tuple[str, backup_pb.ReplicaException]] = []
-        if snap.has("editions"):
-            for row in snap.rows(
-                "SELECT id,json_extract(body,'$.updated_at') AS updated_at,"
-                "json_extract(body,'$.issue_date') AS issue_date,"
-                "json_extract(body,'$.draft.title') AS title "
-                "FROM editions WHERE state='ready' ORDER BY rowid"
-            ):
-                copy = self._edition_replica(
-                    snap, str(row["id"]), row["updated_at"]
-                )
-                editions.append((copy, row["updated_at"]))
-                if copy.state in _ATTENTION:
-                    exceptions.append(
-                        (
-                            str(row["updated_at"] or ""),
-                            backup_pb.ReplicaException(
-                                target=_EDITIONS,
-                                edition="editions/" + str(row["id"]),
-                                issue_date=views.text(row["issue_date"]),
-                                title=views.text(row["title"]),
-                                replica=copy,
-                            ),
-                        )
-                    )
-        materials = self._materials(snap, exceptions)
-        # The oldest first; a record without a known time last.
-        ordered = sorted(
-            exceptions,
-            key=lambda pair: views.timestamp(pair[0]) or "￿",
-        )
-        return (
-            [
-                views.replica_counts(_EDITIONS, editions),
-                views.replica_counts(_MATERIALS, materials),
-            ],
-            [exception for _, exception in ordered[:MAX_EXCEPTIONS]],
-        )
-
-    def _materials(
-        self,
-        snap: Snapshot,
-        exceptions: list[tuple[str, backup_pb.ReplicaException]],
-    ) -> list[tuple[backup_pb.Replica, object]]:
-        if not snap.has("notion_entities", "notion_versions"):
-            return []
-        states: dict[str, list[str]] = {}
-        for row in snap.rows(
-            "SELECT entity_key,state FROM notion_versions "
-            "WHERE entity_key LIKE 'material:%'"
-        ):
-            states.setdefault(str(row[0]), []).append(str(row[1]))
-        first_seen: dict[str, str] = {}
-        if snap.has("notion_candidates"):
-            for row in snap.rows(
-                "SELECT entity_key,MIN(first_seen) FROM notion_candidates "
-                "GROUP BY entity_key"
-            ):
-                first_seen[str(row[0])] = str(row[1] or "")
-        materials: list[tuple[backup_pb.Replica, object]] = []
-        for row in snap.rows(
-            "SELECT * FROM notion_entities WHERE kind='material' ORDER BY rowid"
-        ):
-            entity = dict(row)
-            key = str(entity["key"])
-            copy = views.replica(
-                enabled=self.notion_enabled,
-                entity=entity,
-                version_states=states.get(key, []),
-                outdated=False,
-            )
-            since = first_seen.get(key, "")
-            materials.append((copy, since))
-            if copy.state in _ATTENTION:
-                exceptions.append(
-                    (
-                        since,
-                        backup_pb.ReplicaException(
-                            target=_MATERIALS,
-                            title=_material_title(entity.get("properties")),
-                            replica=copy,
-                        ),
-                    )
-                )
-        return materials
-
-    def get_backup_status(
-        self, request: service_pb.GetBackupStatusRequest
-    ) -> backup_pb.BackupStatus:
-        """The Notion backup per target and the records needing attention."""
+    def get_archive_status(
+        self, request: service_pb.GetArchiveStatusRequest
+    ) -> archive_pb.ArchiveStatus:
+        """Every issue's copy, the materials' by day and what failed."""
         with self.snapshot() as snap:
-            targets, exceptions = self._targets(snap)
-            errors: dict[str, int] = {}
-            if snap.has("notion_imports"):
-                for row in snap.rows(
-                    "SELECT error,COUNT(*) FROM notion_imports "
-                    "WHERE error!='' GROUP BY error"
-                ):
-                    errors[str(row[0])] = views.int32(row[1])
-        return backup_pb.BackupStatus(
+            archive = console_archive.Archive(snap)
+            rows = self._edition_rows(
+                snap, "WHERE e.state='ready'", [], limit=MAX_ISSUES
+            )
+            issues = [
+                archive_pb.ArchivedIssue(
+                    edition="editions/" + str(row["id"]),
+                    issue_date=str(row["issue_date"] or ""),
+                    kind=self._kind(snap, row, self._run_key(snap, row)),
+                    title=views.text(row["title"]),
+                    copy=archive.edition(str(row["id"])),
+                    material_count=len(
+                        archive.materials_of.get("edition:" + row["id"], [])
+                    ),
+                )
+                for row in rows
+            ]
+            materials = archive.materials()
+            unprepared = snap.count("notion_imports", "error!=''")
+        return archive_pb.ArchiveStatus(
             name=request.name,
             generate_time=views.timestamp(self.clock().isoformat()),
-            enabled=self.notion_enabled,
-            includes_personal=self.notion_enabled
+            enabled=self.archive_enabled,
+            includes_personal=self.archive_enabled
             and self.settings.notion_archive_private,
-            targets=tuple(targets),
-            exceptions=tuple(exceptions),
-            import_error_counts=errors,
+            issue_counts=console_archive.counts(
+                issue.copy for issue in issues if issue.copy
+            ),
+            material_counts=console_archive.counts(
+                material.copy for material in materials if material.copy
+            ),
+            issues=tuple(issues),
+            material_days=tuple(console_archive.material_days(materials)),
+            failed_materials=tuple(console_archive.failed(materials)),
+            unprepared_count=views.int32(unprepared),
         )
 
     # The overview.
+
+    def _week_usage(self, snap: Snapshot) -> model_call_pb.UsageTotals:
+        """The 7 issue dates ending with the newest that has a run."""
+        _, newest = self._issue_dates(snap)
+        if not newest:
+            return views.usage_totals([])
+        last = datetime.date.fromisoformat(newest)
+        first = last - datetime.timedelta(days=WEEK_DAYS - 1)
+        week = self._usage(snap, first.isoformat(), newest)
+        return week.totals or views.usage_totals([])
 
     def _service(
         self, snap: Snapshot, healthy: bool
@@ -1393,11 +1319,7 @@ class ConsoleReader:
                 if delivered
                 else []
             )
-            targets = self._targets(snap)[0] if self.notion_enabled else []
-            backup = (
-                views.merge_counts(targets) if self.notion_enabled else None
-            )
-            usage = self._usage(snap, 7)
+            usage = self._week_usage(snap)
             message = self._run_message(snap, latest) if latest else None
             outcomes = latest.lead_sources() if latest else []
             return overview_pb.Overview(
@@ -1413,8 +1335,7 @@ class ConsoleReader:
                 days=tuple(days),
                 service=self._service(snap, healthy),
                 config=self.config(now),
-                backup=backup,
-                week_usage=usage.totals,
+                week_usage=usage,
                 dependencies=tuple(
                     views.dependencies(
                         run=self._dependency_run(latest) if latest else None,
@@ -1428,8 +1349,9 @@ class ConsoleReader:
                         edition=latest.edition if latest else None,
                         todofy_enabled=self.settings.todofy_backend
                         != "disabled",
-                        backup=backup,
-                        backup_error="",
+                        archive=console_archive.dependency(
+                            snap, enabled=self.archive_enabled
+                        ),
                     )
                 ),
             )
@@ -1586,7 +1508,7 @@ class ConsoleReader:
     def _latest_edition(self, snap: Snapshot) -> edition_pb.Edition | None:
         """The newest daily edition, else the newest edition."""
         newest = None
-        for row in self._edition_rows(snap, "", [], limit=MAX_RUNS):
+        for row in self._edition_rows(snap, "", [], limit=MAX_EDITIONS):
             message = self._edition_message(snap, row)
             if message.kind == edition_pb.Edition_Kind.DAILY:
                 return message
@@ -1604,17 +1526,6 @@ class ConsoleReader:
         )
         value = _json(found[0]) if found else None
         return value if isinstance(value, dict) else {}
-
-
-def _material_title(properties: object) -> str:
-    value = _json(properties)
-    try:
-        parts = value["title"]["title"]
-        return "".join(views.text(part["text"]["content"]) for part in parts)[
-            :300
-        ]
-    except (KeyError, TypeError, IndexError):
-        return ""
 
 
 def _directions(files: Mapping[str, str]) -> list[tuple[str, str, str]]:

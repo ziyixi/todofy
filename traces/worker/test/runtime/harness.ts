@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { FAKE_BACKUP_OBJECTS_SCRIPT, type FakeState } from '@ziyixi/backup-copy/testing';
-import type * as wire from '@ziyixi/proto/traces/query/v1/traces_query_service_wire';
+import type * as wire from '@ziyixi/proto/traces/query/v2/traces_query_service_wire';
 import { build } from 'esbuild';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import {
@@ -38,9 +38,8 @@ export interface Harness {
   /** Sends an export as an exporter does; answers the HTTP status. */
   send(body: unknown, options?: SendOptions): Promise<number>;
   get(path: string): Promise<number>;
-  listDays(): Promise<wire.ListDaysResponse>;
+  countRequests(selector?: wire.RequestSelector): Promise<wire.CountRequestsResponse>;
   listRequests(input: wire.ListRequestsRequest): Promise<wire.ListRequestsResponse>;
-  summarizeRequests(input: wire.SummarizeRequestsRequest): Promise<wire.SummarizeRequestsResponse>;
   getWork(input: wire.GetWorkRequest): Promise<wire.GetWorkResponse>;
   opsStatus(): Promise<{ readonly signals: readonly { readonly code: string }[]; counters: Record<string, number> }>;
   /** test-worker.ts's calls. */
@@ -127,9 +126,9 @@ export async function startHarness(): Promise<Harness> {
       return response.status;
     },
     get: async (path) => (await mf.dispatchFetch(`http://127.0.0.1${path}`)).status,
-    listDays: async () => (await probe('listDays', [{}])) as wire.ListDaysResponse,
+    countRequests: async (selector = {}) =>
+      (await probe('countRequests', [{ selector }])) as wire.CountRequestsResponse,
     listRequests: async (input) => (await probe('listRequests', [input])) as wire.ListRequestsResponse,
-    summarizeRequests: async (input) => (await probe('summarizeRequests', [input])) as wire.SummarizeRequestsResponse,
     getWork: async (input) => (await probe('getWork', [input])) as wire.GetWorkResponse,
     opsStatus: async () => (await probe('status', [])) as Awaited<ReturnType<Harness['opsStatus']>>,
     at: async (time) => {

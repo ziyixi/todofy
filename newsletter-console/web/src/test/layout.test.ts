@@ -2,15 +2,15 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // jsdom has no layout, so the breakpoints are pinned as CSS invariants: at 960 px an issue's record moves under it; at
-// 860 px the side-by-side cards, the issue cards and the source directions stack and the tiles take two columns; at
-// 600 px (phones) the model calls become cards, and nothing needs a horizontal page scroll. The first screen's frame is
+// 860 px the side-by-side cards stack; at 600 px (phones) the model calls become cards, and nothing needs a horizontal
+// page scroll. The feed's cards go by the width beside its list instead. The frame of the other pages is
 // @ziyixi/ui-charts's, which tests its own. Screenshots at 1440 and 390 px were checked by eye when the pages were built.
 const css = readFileSync(join(import.meta.dirname, '..', 'style.css'), 'utf8');
 
-/** The declarations of every `selector { ... }` block inside the media blocks whose query contains `query`. */
+/** The declarations of every `selector { ... }` block inside the media and container blocks whose query contains `query`. */
 function rulesIn(query: string, selector: string): string {
   const out: string[] = [];
-  const media = /@media\s*([^{]+)\{/g;
+  const media = /@(?:media|container)\s*([^{]+)\{/g;
   let match: RegExpExecArray | null;
   while ((match = media.exec(css)) !== null) {
     if (!match[1]!.includes(query)) continue;
@@ -33,18 +33,20 @@ describe('at 960 px', () => {
 });
 
 describe('at 860 px', () => {
-  it('stacks the side-by-side cards and gives the tiles two columns', () => {
+  it('stacks the side-by-side cards', () => {
     expect(rulesIn('max-width: 860px', '.pair')).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
-    expect(rulesIn('max-width: 860px', '.tiles')).toMatch(/repeat\(2,/);
   });
 
   it('puts the must-know headlines and reference in one column', () => {
     expect(rulesIn('max-width: 860px', '.must-grid')).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
   });
+});
 
-  it('puts the issue cards and the source directions in one column', () => {
-    expect(rulesIn('max-width: 860px', '.issue-grid')).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
-    expect(rulesIn('max-width: 860px', '.directions')).toMatch(/columns:\s*1/);
+describe('the feed', () => {
+  it('goes by the width it has, not by the page: as many columns as fit, one on a phone', () => {
+    expect(css).toMatch(/\.feed-main\s*\{[^}]*container:\s*feed \/ inline-size/);
+    expect(css).toMatch(/\.story-grid\s*\{[^}]*repeat\(auto-fill, minmax\(min\(100%, 238px\), 1fr\)\)/);
+    expect(rulesIn('feed (width < 492px)', '.lead')).toBe('');
   });
 });
 

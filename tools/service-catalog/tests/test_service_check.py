@@ -42,6 +42,10 @@ CONFIG = """
 name = "notes"
 [vars]
 MODE = "on"
+[observability.traces]
+enabled = true
+destinations = ["traces"]
+persist = false
 [[services]]
 binding = "ROUTER"
 service = "model-router"
@@ -112,6 +116,7 @@ class Needs(unittest.TestCase):
             {"kind": "service", "name": "ROUTER", "entrypoint": "Models"},
             {"kind": "var", "name": "MODE"},
             {"kind": "secret", "name": "TOKEN"},
+            {"kind": "span_export", "name": "traces"},
         ]
         needs = AI | {"resources": resources, "exports": ["Ops"], "access": "owner", "platform": ["switcher"]}
         self.assertEqual(problems(needs), [])
@@ -125,6 +130,7 @@ class Needs(unittest.TestCase):
             "名为 DB 的 database 绑定": {"resources": [{"kind": "database", "name": "DB"}]},
             "entrypoint 要是 Other": {"resources": [{"kind": "service", "name": "ROUTER", "entrypoint": "Other"}]},
             "没有 OTHER": {"resources": [{"kind": "secret", "name": "OTHER"}]},
+            'destinations = ["elsewhere"]': {"resources": [{"kind": "span_export", "name": "elsewhere"}]},
             "kind 只能是": {"resources": [{"kind": "d1", "name": "DB"}]},
             "没有导出 Tools": {"exports": ["Tools"]},
             'kind = "machine"': {"access": "machine"},

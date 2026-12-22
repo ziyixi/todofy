@@ -103,7 +103,39 @@ def test_state_filter_and_attention_list(api_worker: Worker) -> None:
     assert [_id(item) for item in attention] == [AGED, UNKNOWN, FAILED]  # oldest first
 
 
-def test_list_rows_never_carry_mail_content(api_worker: Worker) -> None:
+def _stamp(seconds: int) -> str:
+    return time.strftime('"%Y-%m-%dT%H:%M:%SZ"', time.gmtime(seconds))
+
+
+def test_a_list_keeps_to_the_time_it_is_asked_for(api_worker: Worker) -> None:
+    span = f"receive_time >= {_stamp(NOW - 7 * HOUR)} AND receive_time < {_stamp(NOW - 60)}"
+    assert [_id(item) for item in _pages(api_worker, filter=span, page_size=1)] == [FAILED, UNKNOWN, AGED]
+    failed = _pages(api_worker, filter=f"state = FAILED_SUMMARY AND {span}")
+    assert [_id(item) for item in failed] == [FAILED]
+    waiting = _pages(api_worker, filter=f"attention = true receive_time < {_stamp(NOW - 120)}", page_size=1)
+    assert [_id(item) for item in waiting] == [AGED, UNKNOWN]
+
+
+def test_the_days_count_every_event_by_state(api_worker: Worker) -> None:
+    for zone in ("", "America/Los_Angeles", "Asia/Shanghai"):
+        response = api_worker.owner.get("/api/v1/mailEvents:summarize", params={"time_zone": zone} if zone else {})
+        answer = assert_message(response, pb.SummarizeMailEventsResponse)
+        assert answer["start_time"] == time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 2 * DAY))
+        days = answer["days"]
+        assert [day["day"] for day in days] == sorted({day["day"] for day in days})
+        assert sum(day.get("complete_count", 0) for day in days) == 1 + len(TIED)
+        assert sum(day.get("attention_count", 0) for day in days) == 3
+        active = [day.get("active_counts", {}) for day in days]
+        for state in ("pending", "failed_summary", "todo_unknown", "summarized"):
+            assert sum(counts.get(f"{state}_count", 0) for counts in active) == 1
+
+
+@pytest.mark.parametrize("query", ["time_zone=Mars%2FBase", "time_zone=" + "A" * 65, "filter=state%20%3D%20COMPLETE"])
+def test_invalid_day_queries_get_bad_request(api_worker: Worker, query: str) -> None:
+    assert_status(api_worker.owner.get(f"/api/v1/mailEvents:summarize?{query}"), 400, "BAD_REQUEST")
+
+
+def test_list_rows_carry_the_subject_and_the_brief_only(api_worker: Worker) -> None:
     rows = api_worker.owner.get("/api/v1/mailEvents").json()["mail_events"]
     allowed = {
         "name",
@@ -116,6 +148,8 @@ def test_list_rows_never_carry_mail_content(api_worker: Worker) -> None:
         "next_attempt_time",
         "attention",
         "imported",
+        "subject",
+        "brief",
     }
     assert all(set(row) <= allowed for row in rows)
 
@@ -151,6 +185,9 @@ def test_page_size_follows_aip_158(api_worker: Worker) -> None:
         "filter=state%20%3D%20pending",
         "filter=attention%20%3D%20true%20AND%20state%20%3D%20PENDING",
         "filter=attention%20%3D%20false",
+        "filter=invoice",
+        "filter=receive_time%20%3E%20%222026-10-01T00%3A00%3A00Z%22",
+        "filter=receive_time%20%3E%3D%20%22yesterday%22",
         "page_size=-1",
         "page_size=ten",
         "page_size=%EF%BC%95",  # a full-width digit

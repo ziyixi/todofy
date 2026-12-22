@@ -2,6 +2,7 @@
  * ui: the component library's site for its owner. Static pages behind the owner's login (@ziyixi/worker-kit
  * owner-service), no API and no data; `Ops` is Home's view of the app's own configuration.
  */
+import '@ziyixi/tracing/worker';
 import { opsEntrypoint } from '@ziyixi/ops-kit/entrypoint';
 import { statelessStatus } from '@ziyixi/ops-kit/stateless';
 import { shellAssets, type ShellAppsSource } from '@ziyixi/ui-shell/inject';

@@ -43,6 +43,8 @@ export interface MapRoute {
 
 export interface MapOptions {
   readonly label: string;
+  /** How wide a stop is, for a map of many columns whose lines should still be seen. */
+  readonly stopWidth?: number;
   readonly stops: readonly MapStop[];
   readonly routes: readonly MapRoute[];
 }
@@ -56,6 +58,8 @@ const ROW_HEIGHT = [52, 66] as const;
 const NARROWEST = 720;
 const FIRST_WIDTH = 122;
 const STOP_WIDTH = 154;
+/** The least that shows of a line between two stops. */
+const LINE = 26;
 /** Between lines that reach the same stop. */
 const APART = 8;
 
@@ -70,31 +74,34 @@ interface Box {
 interface Plan {
   readonly boxes: ReadonlyMap<string, Box>;
   readonly lefts: readonly number[];
+  readonly stopWidth: number;
   readonly rowHeight: number;
   readonly height: number;
 }
 
-/** The left edge of every column, spread over the width. */
-function columns(width: number, count: number): number[] {
-  const taken = FIRST_WIDTH + STOP_WIDTH * (count - 1);
+const columnCount = (stops: readonly MapStop[]): number => Math.max(...stops.map((stop) => stop.column), 0) + 1;
+
+/** The left edge of every column, spread over the width but for a pixel, where the last card's edge would be cut off. */
+function columns(width: number, count: number, stopWidth: number): number[] {
+  const taken = FIRST_WIDTH + stopWidth * (count - 1) + 1;
   const gap = count > 1 ? (width - taken) / (count - 1) : 0;
   return Array.from({ length: count }, (_, column) =>
-    column === 0 ? 0 : FIRST_WIDTH + gap + (column - 1) * (STOP_WIDTH + gap),
+    column === 0 ? 0 : FIRST_WIDTH + gap + (column - 1) * (stopWidth + gap),
   );
 }
 
-function plan({ stops }: MapOptions, width: number): Plan {
-  const lefts = columns(width, Math.max(...stops.map((stop) => stop.column), 0) + 1);
+function plan({ stops, stopWidth = STOP_WIDTH }: MapOptions, width: number): Plan {
+  const lefts = columns(width, columnCount(stops), stopWidth);
   const rows = Math.max(...stops.map((stop) => stop.row), 0);
   const rowHeight = Math.max(ROW_HEIGHT[0], Math.min(ROW_HEIGHT[1], Math.floor(ROWS_HEIGHT / Math.max(1, rows))));
   const boxes = new Map<string, Box>(
     stops.map(({ id, column, row }) => {
       const left = lefts[column] ?? 0;
-      const right = left + (column === 0 ? FIRST_WIDTH : STOP_WIDTH);
+      const right = left + (column === 0 ? FIRST_WIDTH : stopWidth);
       return [id, { column, left, right, middle: row * rowHeight + STOP_HEIGHT / 2 }];
     }),
   );
-  return { boxes, lefts, rowHeight, height: rows * rowHeight + STOP_HEIGHT };
+  return { boxes, lefts, stopWidth, rowHeight, height: rows * rowHeight + STOP_HEIGHT };
 }
 
 /** The routes that reach the same stop stand one above the other where they arrive, as they left. */
@@ -110,13 +117,13 @@ function arrivals(routes: readonly MapRoute[], boxes: ReadonlyMap<string, Box>):
 }
 
 /** A route's legs, left to right: one curve, or a curve, a straight way across the column between, and a curve. */
-function legs(route: MapRoute, from: Box, to: Box, end: number, { lefts, rowHeight }: Plan): Leg[] {
+function legs(route: MapRoute, from: Box, to: Box, end: number, { lefts, stopWidth, rowHeight }: Plan): Leg[] {
   const start = [from.right, from.middle] as const;
   const finish = [to.left, end] as const;
   const column = from.column + 1;
   if (route.via == null || column >= to.column) return [[start, finish]];
   const enter = [lefts[column] ?? 0, route.via * rowHeight + STOP_HEIGHT / 2] as const;
-  const leave = [enter[0] + STOP_WIDTH, enter[1]] as const;
+  const leave = [enter[0] + stopWidth, enter[1]] as const;
   return [
     [start, enter],
     [enter, leave],
@@ -266,5 +273,8 @@ function paint(options: MapOptions, frame: Frame): void {
 }
 
 export function systemMap(options: MapOptions): Drawing {
-  return { label: options.label, minWidth: NARROWEST, paint: (frame) => paint(options, frame) };
+  const { label, stops, stopWidth = STOP_WIDTH } = options;
+  const count = columnCount(stops);
+  const least = FIRST_WIDTH + (stopWidth + LINE) * (count - 1);
+  return { label, minWidth: Math.max(NARROWEST, least), paint: (frame) => paint(options, frame) };
 }

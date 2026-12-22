@@ -457,7 +457,8 @@ completeness marker is also treated as incomplete. These fields describe evidenc
   own, so anything unexpected is INTERNAL.
 - Every response: `no-store` (immutable for the UI's hashed files), `nosniff`, no referrer, never framed, the strict
   CSP. A refusal logs one line (request ID, status, reason); an alarm logs counts; a failed check logs its watch ID
-  and an error code. Invocation logs and traces are off: they would record URLs.
+  and an error code. Invocation logs are off: they would record URLs. Spans go to our own trace store
+  alone, which drops every URL ([traces](../../traces/README.md)).
 
 CPU, serialization and SQLite read/write budgets are executable checks in `worker/test/runtime/cpu.test.ts`,
 `rows.test.ts` and `ops.test.ts`, selected through `//watch:check`. The HTTP handler stays thin; extraction,

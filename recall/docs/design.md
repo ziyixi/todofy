@@ -29,7 +29,8 @@ their site, while no-text sites keep scrubbed URL/title without capture. Passwor
 The browser cleans before upload and the Worker applies the same policy again. Owner-specific private site lists stay
 in settings. Titles and text render through `textContent`; highlighted terms use `<mark>`, never saved HTML.
 Logs, errors, diagnostics and ops-v1 carry IDs, counts and fixed codes, without URLs, hosts, titles, text or tokens.
-Invocation logs and traces remain off. Screenshot pixels are not redacted by the text scrubber.
+Invocation logs remain off. Spans go to our own trace store alone, which drops every URL
+([traces](../../traces/README.md)). Screenshot pixels are not redacted by the text scrubber.
 
 ### 2.1 Authentication
 

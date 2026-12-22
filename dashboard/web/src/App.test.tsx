@@ -32,7 +32,7 @@ describe('page shell', () => {
       ['总览', '/#/', 'page'],
       ['应用', '/#/apps', null],
       ['流程', '/#/flows', null],
-      ['请求', '/#/requests', null],
+      ['请求追踪', '/#/requests', null],
       ['定时任务', '/#/schedules', null],
       ['约定', '/#/agreements', null],
       ['事项', '/#/items', null],
@@ -74,8 +74,8 @@ describe('page shell', () => {
     expect(await screen.findByRole('heading', { level: 1, name: '备份' })).toBeInTheDocument();
 
     expect(calls.filter((call) => call.path === PATHS.registry)).toHaveLength(1);
-    // Each view after 总览 reads its own answers once, 用量 also the days of requests its chart shows (this test's client
-    // keeps nothing fresh; the page's keeps a view a minute).
+    // Each view after 总览 reads its own answers once, 应用 the two weeks its chart shows and 用量 its days of requests
+    // (this test's client keeps nothing fresh; the page's keeps a view a minute).
     const paths = views(calls.map((call) => call.path)).filter((path) => path !== PATHS.inbox);
     const count = OVERVIEW_READS.length;
     expect(paths.slice(0, count).sort()).toEqual([...OVERVIEW_READS].sort());
@@ -83,6 +83,8 @@ describe('page shell', () => {
       [
         PATHS.flows,
         PATHS.home,
+        PATHS.systemOverview,
+        PATHS.releaseHistory,
         PATHS.cloudflare,
         `${PATHS.usageHistory}?quota=workers_requests&days=28`,
         PATHS.ops,
@@ -111,10 +113,10 @@ describe('page shell', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/usage'));
 
     renderApp('#canary');
-    expect(await screen.findByRole('article', { name: '邮件 → 任务' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: '每条流程走到哪一段' })).toBeInTheDocument();
   });
 
-  it('shows the attention strip on every view, the same items', async () => {
+  it('lists Home’s own reminders under 事项, each leading to where it is shown', async () => {
     freezeClock();
     serve(analyticsUnavailable());
     renderApp('#/items');
@@ -141,7 +143,7 @@ describe('page shell', () => {
     );
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: '重试' }));
-    await screen.findByRole('link', { name: /^邮件 › 收件，/ });
+    await screen.findByRole('region', { name: '每个应用的两周' });
     expect(calls.filter((call) => call.path === PATHS.registry)).toHaveLength(2);
   });
 
@@ -160,7 +162,7 @@ describe('page shell', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('无法加载数据：服务暂时不可用（请求 bbbbbbbbbbbbbbbb）');
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: '重试' }));
-    expect(await screen.findByRole('article', { name: '邮件 → 任务' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: '每条流程走到哪一段' })).toBeInTheDocument();
   });
 
   it('keeps the skip link off the router: it focuses main without changing the hash', async () => {
@@ -214,7 +216,7 @@ describe('page shell', () => {
       '总览',
       '应用',
       '流程',
-      '请求',
+      '请求追踪',
       '定时任务',
       '约定',
       '事项',
@@ -244,7 +246,6 @@ describe('page shell', () => {
       window.history.pushState(null, '', '#/flows/site-publish');
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
-    const card = await screen.findByRole('article', { name: '网站发布' });
-    expect(within(card).getByRole('button', { name: '收起 网站发布' })).toHaveAttribute('aria-expanded', 'true');
+    expect(await screen.findByRole('dialog', { name: '网站发布' })).toBeInTheDocument();
   });
 });

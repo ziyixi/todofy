@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { OpsStatus } from '../../../worker/src/api-types.ts';
 import { healthy, NOW, status, type Scenario } from '../test/fixtures';
@@ -32,62 +33,60 @@ function mixed(): Scenario {
   };
 }
 
+/** The chart's rows: each app that reports a backup, by group; a click opens it. */
+const lanes = async () => {
+  const chart = await screen.findByRole('region', { name: '每份备份有多新' });
+  return within(chart);
+};
+const openBackup = async (user: UserEvent, name: string) => {
+  await user.click((await (await lanes()).findAllByRole('button', { name: new RegExp(`^${name}`) }))[0] as HTMLElement);
+  return screen.findByRole('dialog', { name: `${name}的备份` });
+};
+const facts = () => document.querySelector('.pc-facts') as HTMLElement;
+
 describe('备份', () => {
-  it("shows each app's backup as it reports it, in 应用's order, Home's own last", async () => {
+  it("draws each app's backup as it reports it on one time axis, by group, Home's own among them", async () => {
     freezeClock();
+    const user = userEvent.setup();
     const calls = serve(mixed());
     renderApp('#/backups');
     expect(await screen.findByRole('heading', { level: 1, name: '备份' })).toBeInTheDocument();
-    const grid = await screen.findByRole('list', { name: '各应用的备份' });
-    const cards = within(grid).getAllByRole('region');
-    const order = cards.map((card) => card.getAttribute('aria-labelledby'));
-    expect(order.slice(0, 3)).toEqual(['backup-tasks-title', 'backup-mail-hero-title', 'backup-todofy-title']);
-    expect(order.at(-1)).toBe('backup-home-title');
-    const mail = within(grid).getByRole('region', { name: '邮件 › 收件' });
+    const mail = await openBackup(user, '邮件 › 收件');
     expect(within(mail).getByText('备份过旧')).toBeInTheDocument();
-    expect(within(mail).getByRole('link', { name: '邮件 › 收件' })).toHaveAttribute('href', '#/apps/mail-hero');
+    expect(within(mail).getByRole('link', { name: '邮件 › 收件 的应用页 →' })).toHaveAttribute(
+      'href',
+      '#/apps/mail-hero',
+    );
     expect(within(mail).getByText('上次完整备份').nextElementSibling?.querySelector('time')).toHaveAttribute(
       'dateTime',
       status.mailHeroOk.last_backup_at,
     );
-    // One layout on every card: the time always under its label.
-    for (const card of cards) expect(card.querySelector('.facts')).toHaveClass('facts-stacked');
-    const todofy = within(grid).getByRole('region', { name: '邮件 › 摘要' });
+    await user.click(within(mail).getByRole('button', { name: '关闭' }));
+    const todofy = await openBackup(user, '邮件 › 摘要');
     expect(within(todofy).getByText('上次失败')).toBeInTheDocument();
     expect(within(todofy).getByText('之前的完整备份仍在。')).toBeInTheDocument();
+    await user.click(within(todofy).getByRole('button', { name: '关闭' }));
     // Home's own: no bucket, so nothing is backed up, said plainly.
-    const own = within(grid).getByRole('region', { name: '个人控制台' });
+    const own = await openBackup(user, '个人控制台');
     expect(within(own).getByText('未配置')).toBeInTheDocument();
     expect(within(own).getByText('这个部署没有绑定备份桶，不做备份。')).toBeInTheDocument();
     await waitFor(() => expect(calls.some((call) => call.path === PATHS.backupStatus)).toBe(true));
   });
 
-  it('names the apps that report no backup once, and counts what needs a look', async () => {
+  it('names the apps that report no backup once, and those that need a look', async () => {
     freezeClock();
     serve(mixed());
     renderApp('#/backups');
-    expect(await screen.findByText(/^不报告备份：网页监视。$/)).toBeInTheDocument();
-    // Every app of 应用 is either a card or named here, with why (Storage and the Newsletter console report through their
-    // own Ops entrypoints: they are cards).
-    const unlisted = screen.getByRole('list', { name: '没有列出的应用' });
-    expect(
-      within(unlisted)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual(['不报告备份：网页监视。', 'Home 不读状态：个人网站。']);
-    expect(
-      within(screen.getByRole('list', { name: '各应用的备份' })).queryByRole('region', { name: '网页监视' }),
-    ).toBeNull();
-    const numbers = screen.getByLabelText('备份概况');
-    expect(
-      within(numbers)
-        .getAllByRole('term')
-        .map((term) => term.textContent),
-    ).toEqual(['有备份记录', '过旧或失败']);
-    expect(within(numbers).getAllByRole('definition')[1]).toHaveTextContent('2');
+    const chart = await lanes();
+    // Every app of 应用 is either a row or named here, with why (Storage and the Newsletter console report through their
+    // own Ops entrypoints: they are rows).
+    expect(facts()).toHaveTextContent('不报告备份 网页监视');
+    expect(facts()).toHaveTextContent('Home 不读状态 个人网站');
+    expect(facts()).toHaveTextContent('过旧或失败 邮件 › 收件、邮件 › 摘要');
+    expect(chart.queryByRole('button', { name: /^网页监视/ })).toBeNull();
   });
 
-  it('gives an app Home only probes a card when its probe answers an OpsStatus', async () => {
+  it('gives an app Home only probes a row when its probe answers an OpsStatus', async () => {
     freezeClock();
     const base = mixed();
     const site: OpsStatus = { ...status.mailHeroOk, app: 'website', signals: [] };
@@ -102,33 +101,33 @@ describe('备份', () => {
     };
     serve({ ...base, ops: { ...base.ops, apps: [...base.ops.apps, card] } });
     renderApp('#/backups');
-    const grid = await screen.findByRole('list', { name: '各应用的备份' });
-    expect(within(grid).getByRole('region', { name: '个人网站' })).toBeInTheDocument();
-    expect(screen.queryByText(/^Home 不读状态/)).toBeNull();
+    expect((await (await lanes()).findAllByRole('button', { name: /^个人网站/ })).length).toBeGreaterThan(0);
+    expect(facts()).not.toHaveTextContent('Home 不读状态');
   });
 
   it('claims no second copy or verification it has not been told about', async () => {
     freezeClock();
+    const user = userEvent.setup();
     serve(healthy());
     renderApp('#/backups');
-    const grid = await screen.findByRole('list', { name: '各应用的备份' });
-    // The overview has Home's own copy (made) and nothing of the apps': their cards say nothing of either.
-    const own = within(grid).getByRole('region', { name: '个人控制台' });
-    expect(await within(own).findByText('第二副本')).toBeInTheDocument();
+    // The overview has Home's own copy (made) and nothing of the apps': theirs say nothing of either.
+    const copied = await screen.findByRole('region', { name: '有第二副本' });
+    await waitFor(() => expect(copied).toHaveTextContent(/1 \/ \d+ 个应用/));
+    expect(screen.getByRole('region', { name: '读回来校验过' })).toHaveTextContent(/0 \/ \d+ 个应用/);
+    const own = await openBackup(user, '个人控制台');
+    expect(within(own).getByText('第二副本')).toBeInTheDocument();
     expect(own).not.toHaveTextContent(/校验|演练/);
-    for (const card of within(grid)
-      .getAllByRole('region')
-      .filter((region) => region !== own))
-      expect(card).not.toHaveTextContent(/副本|校验|演练/);
+    await user.click(within(own).getByRole('button', { name: '关闭' }));
+    expect(await openBackup(user, '邮件 › 收件')).not.toHaveTextContent(/副本|校验|演练/);
   });
 
   it('says nothing of the copies or verifications while the overview cannot be read', async () => {
     freezeClock();
+    const user = userEvent.setup();
     const calls = serve({ ...healthy(), overview: null });
     renderApp('#/backups');
-    await screen.findByRole('list', { name: '各应用的备份' });
     await waitFor(() => expect(calls.some((call) => call.path === PATHS.backupOverview)).toBe(true));
-    expect(screen.queryByText(/副本|校验|演练/)).toBeNull();
+    expect(await openBackup(user, '个人控制台')).not.toHaveTextContent(/副本|校验|演练/);
   });
 
   it("shows each backup's second copy and newest verification as the overview answers them", async () => {
@@ -173,24 +172,31 @@ describe('备份', () => {
         ],
       },
     });
+    const user = userEvent.setup();
     renderApp('#/backups');
-    const grid = await screen.findByRole('list', { name: '各应用的备份' });
-    const card = (name: string) => within(within(grid).getByRole('region', { name }));
-    const fact = (name: string, label: string) => card(name).getByText(label).closest('.fact') as HTMLElement;
-    await card('邮件 › 收件').findByText('第二副本');
-    // A card's facts: the last complete backup, then its copy, then its verification.
+    const fact = (dialog: HTMLElement, label: string) =>
+      within(dialog).getByText(label).closest('.fact') as HTMLElement;
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: '有第二副本' })).toHaveTextContent(/1 \/ \d+ 个应用/),
+    );
+    const own = await openBackup(user, '邮件 › 收件');
+    // Its facts: the last complete backup, then its copy, then its verification.
     expect(
-      card('邮件 › 收件')
+      within(own)
         .getAllByRole('term')
         .map((term) => term.textContent),
     ).toEqual(['上次完整备份', '第二副本', '备份校验']);
-    expect(fact('邮件 › 收件', '第二副本').querySelector('time')).toHaveAttribute('dateTime', '2026-09-25T03:20:00Z');
-    expect(fact('邮件 › 收件', '第二副本')).toHaveTextContent(/过旧$/);
-    expect(fact('邮件 › 收件', '备份校验')).toHaveTextContent(/^备份校验已校验，未演练 · /);
-    expect(fact('邮件 › 收件', '备份校验')).not.toHaveTextContent('不是最新');
-    expect(fact('邮件 › 摘要', '第二副本')).toHaveTextContent('第二副本复制失败：Storage 还没有允许它复制');
-    expect(card('邮件 › 摘要').queryByText('备份校验')).toBeNull();
-    expect(fact('个人控制台', '第二副本')).toHaveTextContent('第二副本未配置');
-    expect(fact('个人控制台', '备份校验')).toHaveTextContent(/^备份校验校验未通过 · /);
+    expect(fact(own, '第二副本').querySelector('time')).toHaveAttribute('dateTime', '2026-09-25T03:20:00Z');
+    expect(fact(own, '第二副本')).toHaveTextContent(/过旧$/);
+    expect(fact(own, '备份校验')).toHaveTextContent(/^备份校验已校验，未演练 · /);
+    expect(fact(own, '备份校验')).not.toHaveTextContent('不是最新');
+    await user.click(within(own).getByRole('button', { name: '关闭' }));
+    const todofy = await openBackup(user, '邮件 › 摘要');
+    expect(fact(todofy, '第二副本')).toHaveTextContent('第二副本复制失败：Storage 还没有允许它复制');
+    expect(within(todofy).queryByText('备份校验')).toBeNull();
+    await user.click(within(todofy).getByRole('button', { name: '关闭' }));
+    const home = await openBackup(user, '个人控制台');
+    expect(fact(home, '第二副本')).toHaveTextContent('第二副本未配置');
+    expect(fact(home, '备份校验')).toHaveTextContent(/^备份校验校验未通过 · /);
   });
 });

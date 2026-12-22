@@ -11,7 +11,7 @@ from tests.runtime.harness import ROOT, Worker, start_worker
 CONFIG = """\
 name = "todofy-reports-probe"
 main = "test/reports-probe.ts"
-compatibility_date = "2026-09-08"
+compatibility_date = "2026-12-16"
 workers_dev = false
 preview_urls = false
 

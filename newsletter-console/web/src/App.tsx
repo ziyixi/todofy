@@ -82,7 +82,7 @@ function Notice({ link }: { link: Exclude<Link, 'connected'> }) {
             </span>
             无法连接 Newsletter 服务
           </h2>
-          <p>主机、隧道或正在进行的发布都会造成这种情况。Notion 中的备份仍可阅读。</p>
+          <p>主机、隧道或正在进行的发布都会造成这种情况。思源笔记里的存档仍可阅读。</p>
           <p className="muted">
             主机与发布状态见 {fleet}，各项服务见 {home}。
           </p>
@@ -141,19 +141,19 @@ function Page({ route, overview }: { route: Route; overview: Overview }) {
     case 'overview':
       return <OverviewPage overview={overview} open={route.open} />;
     case 'issues':
-      return <IssuesPage month={route.month} filter={route.filter} />;
+      return <IssuesPage key={`${route.topic ?? ''}/${route.month ?? ''}`} {...route} />;
     case 'issue':
       return <IssuePage key={route.id} id={route.id} view={route.view} />;
     case 'runs':
-      return <RunsPage month={route.month} overview={overview} />;
+      return <RunsPage {...route} overview={overview} />;
     case 'run':
-      return <RunPage key={route.id} id={route.id} />;
+      return <RunPage key={route.id} id={route.id} part={route.part} />;
     case 'sources':
-      return <SourcesPage />;
+      return <SourcesPage {...route} overview={overview} />;
     case 'models':
-      return <ModelsPage days={route.days} />;
+      return <ModelsPage {...route} overview={overview} />;
     case 'backup':
-      return <BackupPage />;
+      return <BackupPage day={route.day} />;
   }
 }
 

@@ -169,10 +169,10 @@ describe('the registry', () => {
     });
   });
 
-  it("names Newsletter's engine and console apart, and keeps Notion out of its flow (a backup copy, not a stage)", () => {
+  it("names Newsletter's engine and console apart, and keeps its archive out of its flow (a copy, not a stage)", () => {
     const byId = (id: string) => REGISTRY.entries.find((e) => e.id === id);
     expect(byId('newsletter')).toMatchObject({ name: 'Newsletter 引擎', group: 'services', url: null });
-    expect(byId('newsletter')?.description).toContain('Notion 为异步备份');
+    expect(byId('newsletter')?.description).toContain('思源笔记里有存档');
     expect(byId('newsletter-console')).toMatchObject({
       name: '每日简报',
       group: 'apps',
@@ -186,7 +186,7 @@ describe('the registry', () => {
       ['fetch', '采编与投递', 'newsletter'],
     ]);
     expect(newsletter?.stages.some((s) => s.name.includes('Notion'))).toBe(false);
-    expect(newsletter?.description).toContain('Notion 是异步备份');
+    expect(newsletter?.description).toContain('思源笔记里有存档');
   });
 
   it('gives no tile with a health level an accent that reads as a status colour', () => {

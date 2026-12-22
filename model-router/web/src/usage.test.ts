@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UsageBucket } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
-import { addUp, DAY, daysToRead, monthFrom, OTHER, partsOf, seriesOf } from './usage';
+import { addUp, daysToRead, monthFrom, OTHER, partsOf, seriesOf } from './usage';
 
 const bucket: UsageBucket = {
   time: '2026-10-26T00:00:00Z',
@@ -59,7 +59,6 @@ describe('series', () => {
     expect(
       seriesOf([on('2026-10-24'), on('2026-10-26', { app: 'mailsort', estimated_cost_microusd: 900 })], {
         at,
-        step: DAY,
         split: 'app',
       }),
     ).toEqual([
@@ -70,8 +69,8 @@ describe('series', () => {
 
   it('adds up what it is asked for', () => {
     const subscription = on('2026-10-25', { billing_kind: 'subscription', request_count: 7 });
-    expect(seriesOf([subscription], { at, step: DAY, split: 'model' })).toEqual([]);
-    expect(seriesOf([subscription], { at, step: DAY, split: 'model', value: ({ calls }) => calls })).toEqual([
+    expect(seriesOf([subscription], { at, split: 'model' })).toEqual([]);
+    expect(seriesOf([subscription], { at, split: 'model', value: ({ calls }) => calls })).toEqual([
       { id: 'claude-opus-5-5', values: [null, 7, null] },
     ]);
   });

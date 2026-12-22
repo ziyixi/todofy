@@ -38,6 +38,7 @@ from private_input import (
     write_private,
 )
 from tofu_bootstrap import run as cloud_bootstrap
+from trace_destination import register as register_trace_destination
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -199,6 +200,13 @@ def main(argv: list[str] | None = None) -> int:
                 raise BootstrapError("VPS_PRIVATE_OUTPUT_MISMATCH")
         else:
             write_private(args.output, vps, REPO)
+        if args.mode == "fresh":
+            register_trace_destination(
+                private["cloudflare_api_token"],
+                resources["account_id"],
+                profile["zone"],
+                configured["FLEET_REPORT_HMAC_KEY"],
+            )
         setup = initialize_github(profile["repository"], mode=args.mode, extra_variables=derived_variables(configured))
         kept_private = store_production(profile["repository"], configured, keep=kept_items)
         event(

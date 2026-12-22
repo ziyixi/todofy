@@ -45,6 +45,7 @@ import {
   type StoreTable as KitStoreTable,
   sqlBackup,
 } from '@ziyixi/backup-kit';
+import { step } from '@ziyixi/tracing';
 
 export {
   BACKUP_KEY,
@@ -117,6 +118,7 @@ export const backupJob = sqlBackup({
   order: 'key',
   rowFilters: ROW_FILTERS,
   noDataRows: NO_DATA_ROWS,
+  around: (name, job, run) => step(`backup.${name}`, [`storage-${job}`], run),
 });
 /** Every table of the store but SQLite's, Cloudflare's and EXCLUDED_TABLES, by name, with its primary key. */
 export const storeTables = (sql: SqlStorage): StoreTable[] => backupJob.storeTables(sql) as StoreTable[];

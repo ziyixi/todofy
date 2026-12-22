@@ -1,12 +1,13 @@
 # 控制台只读接口
 
 Newsletter 控制台（[`newsletter-console/`](../../newsletter-console/README.md)）是 owner 查看每日简报的只读页面：
-完整期刊正文、运行与失败原因、来源与配置版本、模型调用、投递结果和 Notion 备份状态。页面和 owner 登录在 Cloudflare
+完整期刊正文、运行与失败原因、来源与配置版本、模型调用、投递结果和思源存档的状态。页面和 owner 登录在 Cloudflare
 Worker 上；所有数据都由本服务从自己的 SQLite 读出并回答。合同是根 proto 的 `newsletter.ui.v1`，语义、边界与一致性规则见
 [合同说明](../../contracts/newsletter-ui-v1/README.md)。
 
-**记录以 SQLite 为准。** Notion 只是异步备份：在记录写完之后由复制日志写入，从不作为来源或流水线步骤，在 Notion 中的修改
-也不会回写。控制台里的备份状态来自本地复制日志，回答时不调用 Notion。
+**记录以 SQLite 为准。** 思源笔记里的是存档：记录写完之后由 `notes_archive.py` 逐份送去，从不作为来源或流水线步骤，在思源里的
+修改也不会回写。控制台里的存档状态是引擎自己记下的结果（`console_archive.py`：每一份送到没有、何时送到、为什么没送成），回答时
+不访问思源；一份副本是否已经过时，用存档程序自己的指纹判断。
 
 ## 监听与身份
 
@@ -28,8 +29,10 @@ Worker 上；所有数据都由本服务从自己的 SQLite 读出并回答。�
 
 每个回答是一个短的只读快照：独立连接、`mode=ro`、`query_only`、不信任 schema、只允许读取的 authorizer，一个读事务后关闭；
 在工作线程里运行，同时最多两个。它不取 `service.lock`/`store.lock`，不登记部署活动，也不写任何表（连监控快照记录的
-`monitoring_unknowns` 也不写），所以 drain、frozen 期间照常回答；Pod 重建期间不可用。查询都有上限且按键读取：一个月的运行或
-期刊（最多 64）、最近 14 天每天一次的运行、一次运行的调用（最多 200），冻结输入只取需要的 JSON 标量。
+`monitoring_unknowns` 也不写），所以 drain、frozen 期间照常回答；Pod 重建期间不可用。查询都有上限且按键读取：一个月的
+期刊（最多 64）、最近 14 天每天一次的运行、一次运行的调用（最多 200），冻结输入只取需要的 JSON 标量。`ListRuns` 和
+`SummarizeModelUsage` 覆盖全部历史（控制台把它们画在一条时间轴上），由 `console_history.py` 用几条聚合查询一次读完，
+只有没写成的运行才逐个读节点来说明原因。
 
 回答由线编解码器写成紧凑 JSON（`console_api.encode`），与 TypeScript 的 `toWire` 字节相同，控制台 Worker 不解析直接转发。
 错误是 `google.rpc.Status`，只带 `common.errors.v1` 原因和固定文字；日志只记异常类和散列引用，从不记录断言、请求或记录内容。
@@ -48,15 +51,15 @@ Worker 上；所有数据都由本服务从自己的 SQLite 读出并回答。�
 `researcher.ReferenceTerms`，与抓取时同一规则，另认 `feed_urls` 里的地址。只有弱匹配、或弱匹配比强匹配走得更远时
 记为未确定；参照读不到时写“参照不可用”，从不写“无漏报”。参照源不计入运行的订阅源计数和外部接口。
 
-规则只在 `console_views.py` 写一次：预算总是运行冻结时的值；运行停止原因的判定顺序；Notion 副本状态的优先级；期刊类型与
-Notion 简报库类型同一规则；待核对计数与最近投递使用监控快照的同一谓词和查询（`monitoring_status`），排队与进行中使用部署 gate 的同一谓词（与 Fleet 的“排队”“进行中”相同）；配置状态使用
+规则只在 `console_views.py` 写一次：预算总是运行冻结时的值；运行停止原因的判定顺序；期刊类型与
+存档里的类型同一规则；待核对计数与最近投递使用监控快照的同一谓词和查询（`monitoring_status`），排队与进行中使用部署 gate 的同一谓词（与 Fleet 的“排队”“进行中”相同）；配置状态使用
 `monitoring_api.config_status` 的同一读取和 Fleet 的同一判定。上线前没有记录的字段（模型调用的时间、目的、Router 请求，订阅源
-计数，备份进度时间，搜集的尝试打开数和候选池的丢弃记录）保持缺省，界面写「上线前未记录」，不显示为 0。
+计数，搜集的尝试打开数和候选池的丢弃记录）保持缺省，界面写「上线前未记录」，不显示为 0。
 
 ## 测试与 fixture
 
 - `tests/support/console_world.py` 用引擎自己的建表和固定时间写出一个合成世界（10-27 已投递、10-28 选题超出冻结预算后
-  无可发布内容、10-29 Notion 同步中、修订、样张，以及全部 Notion 副本状态），没有任何生产数据。
+  无可发布内容、修订、样张，以及一份存档可能有的全部状态），没有任何生产数据。
 - `contracts/newsletter-ui-v1/fixtures/` 是读接口对这个世界的 golden 回答。`bazel test //newsletter/tests:console_test`
   校验，fixture 重写只用于有意的合同更新；`proto/test/newsletter-ui.test.ts` 用 TypeScript 编解码器逐字节往返。
 - `test_console_access.py`、`test_console_read.py`、`test_console_readonly.py`、`test_console_listener.py`、

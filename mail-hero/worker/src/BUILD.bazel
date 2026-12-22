@@ -13,6 +13,7 @@ worker_sources(
         "//packages/backup-copy",
         "//packages/edge-auth",
         "//packages/ops-kit",
+        "//packages/tracing",
     ],
     protos = [
         "//proto/mailhero/intake/v1:ts",
@@ -20,7 +21,8 @@ worker_sources(
         "//proto/mailhero/webhook/v1:ts",
         "//proto/mailsort/tiers/v1:ts",
         "//proto/todofy/mail/v1:ts",
-        "//proto/ts:filter",
+        "//proto/ts:field-filter",
         "//proto/ts:http-client",
+        "//proto/ts:time-zone",
     ],
 )

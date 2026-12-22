@@ -19,7 +19,7 @@
 name = "home"
 account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
 main = "worker/src/index.ts"
-compatibility_date = "2026-09-08"
+compatibility_date = "2026-12-16"
 workers_dev = false
 preview_urls = false
 # The Access-protected custom domain (Cloudflare Access app "Home"); vars.PUBLIC_HOST names the same host.
@@ -27,6 +27,12 @@ routes = [{ pattern = "home.ziyixi.science", custom_domain = true }]
 
 [observability]
 enabled = true
+
+# The plugin `tracing`: the runtime's spans go to our own trace store (traces/README.md), which keeps names, times and
+# statuses and drops every URL. Cloudflare keeps no copy of them (persist).
+[observability.traces]
+# Off until the account has that destination (handoff/trace-store-first-release.md).
+enabled = false
 
 # The UI (web/, `npm run build`). Every request reaches the Worker first: it checks Access and adds
 # the private headers before handing a path to ASSETS.
@@ -160,7 +166,7 @@ binding = "ASSISTANT_RECORDS"
 service = "personal-mcp"
 entrypoint = "AssistantRecords"
 
-# What the services ran, how long it took and what failed (traces.query.v1), read for the page 请求 only.
+# What the services ran, how long it took and what failed (traces.query.v2), read for the page 请求 only.
 [[services]]
 binding = "TRACES"
 service = "traces"

@@ -8,6 +8,7 @@ web_sources(
         "//proto/common/errors/v1:ts",
         "//proto/todofy/report/v1:ts",
         "//proto/todofy/ui/v1:ts",
+        "//proto/ts:filter",
         "//proto/ts:http-client",
         "//proto/ts:protobuf",
         "//proto/ts:protobuf-wkt",

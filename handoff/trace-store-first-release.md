@@ -4,21 +4,25 @@ Branch: none
 Status: follow-up
 Updated: 2026-12-22
 Area: traces, storage, dashboard
-Check: owner: none; an agent records the namespace and reads the release's destination code
+Check: owner: add Workers Observability Edit to the deploy token
+
+## Done
+
+- The store runs since its first release (2026-12-22): one route, 401 without the exporters' token, its namespace
+  recorded in `config/resources.toml`.
 
 ## Remaining
 
-1. After the first deploy, record the namespace of `TracesState` as `traces-state` in `config/resources.toml` and take
-   `traces` out of `FIRST_DEPLOY_PENDING` in `tools/service-catalog/inventory.py`.
-2. Read the release's code: `TRACE_DESTINATION_CREATED` is done; `TRACE_DESTINATION_REFUSED` means the deploy token needs
-   the account permission Workers Observability Edit
-   ([token table](../tools/cloud-bootstrap/README.md#cloudflare-token-权限)). No app may name the destination before it
-   exists.
+1. That release answered `TRACE_DESTINATION_REFUSED`: the deploy token has no account permission Workers Observability
+   Edit ([token table](../tools/cloud-bootstrap/README.md#cloudflare-token-权限)), so the account has no destination
+   `traces` yet, and Cloudflare refuses a Worker that names it. Once the token has the permission, release the store
+   again and read `TRACE_DESTINATION_CREATED`.
+2. Then revert the commit "Keep the spans' export off until the account has its destination": every service with the
+   plugin `tracing` sends its spans from its next release on.
 
 ## After release
 
-- Until a service turns tracing on, the store is empty. The three signals about its exports (none can be verified, none
-  arrives any more, a closed day waits for the archive) come with the first service that sends, together with their
-  rules in the private ops policy.
+- Until a service turns tracing on, the store is empty and its status quiet: `ingest_silent` counts from the first
+  export.
 - The first daily backup (01:17 UTC) and its copy: no `backup_stale` or `second_copy_stale` on Home after four days, and
   the app in Storage's next monthly drill. Watch's next drill also reads its shared files for the first time.

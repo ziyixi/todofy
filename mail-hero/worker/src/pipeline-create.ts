@@ -1,5 +1,6 @@
 /** Creating a delivery: its event's identity and frozen bytes, its D1 record and its first job. The coordinator
  * creates every delivery, for automatic forwards from its Alarm and for Worker requests through requestDelivery. */
+import { step } from '@ziyixi/tracing';
 import type { Env } from './types.ts';
 import { HttpError, sha256 } from './security.ts';
 import type { ParsedMail } from './parser.ts';
@@ -224,7 +225,18 @@ export async function createDelivery(env: Env, options: CreateOptions): Promise<
   if (!object) error(503, 'parsed_content_unavailable');
   const parsed = await object.json<ParsedMail>();
   const eventID = options.eventID ?? crypto.randomUUID();
-  const { payload, payloadError } = eventPayload(env, { options, message, parsed, eventID });
+  return step('mail.create_event', [options.messageID, eventID], () =>
+    publishEvent(env, { options, message, parsed, eventID }, next.generation),
+  );
+}
+/** Writes a new event's frozen bytes, its job and its record. */
+async function publishEvent(
+  env: Env,
+  event: { options: CreateOptions; message: ReadyMessage; parsed: ParsedMail; eventID: string },
+  generation: number,
+): Promise<string> {
+  const { options, message, eventID } = event;
+  const { payload, payloadError } = eventPayload(env, event);
   const size = utf8.encode(payload).length,
     hash = await sha256(payload),
     key = payload ? `payload/${eventID}.json` : null;
@@ -238,7 +250,7 @@ export async function createDelivery(env: Env, options: CreateOptions): Promise<
   const record: DeliveryRecord = {
     options,
     message,
-    generation: next.generation,
+    generation,
     eventID,
     key,
     hash,

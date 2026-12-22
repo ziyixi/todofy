@@ -1,17 +1,16 @@
-/* The base components (docs/design.md "Styles"): the page frame and the ten shapes every page is made of, tokens only
+/* The base components (docs/design.md "Styles"): the page frame and the nine shapes the parts beside the charts are made of, tokens only
    (tokens.css). React wrappers in components/ui.tsx and components/status.tsx; new and rewritten pages use nothing else.
-   app.css keeps the older pages' own rules (流程, 用量, 金丝雀) until they are rewritten.
+   app.css keeps the older parts' own rules (the reminders, 用量, 金丝雀) until they are rewritten.
 
-   1 card        .card (+ .card-tone-*, a.card-link)        Card, CardLink
+   1 card        .card (+ .card-tone-*)                     Card
    2 status mark .level .mark, .pill, .tag                  LevelMark, Mark, Pill
-   3 number      .stats .stat                               Stats, Stat
-   4 table       .table, .facts                             Table, Facts
-   5 button      .btn (+ .btn-group)                        Button, ButtonGroup
-   6 filters     .filters                                   Filters
-   7 list        .rows                                      Rows
-   8 notice      .notice, .empty                            Notice, Empty
-   9 section     .section .section-head, .more              Section
-   10 layout     .cols, .grid, .cluster, .stack             Columns, Grid
+   3 table       .table, .facts                             Table, Facts
+   4 button      .btn (+ .btn-group)                        Button, ButtonGroup
+   5 filters     .filters                                   Filters
+   6 list        .rows                                      Rows
+   7 notice      .notice, .empty                            Notice, Empty
+   8 section     .section .section-head, .more              Section
+   9 layout      .cols, .cluster, .stack                    Columns
    and the dialog (.modal, Modal). Form controls come from @ziyixi/ui-kit.
 
    Mobile first (390 px): one column; the content width from 1264 px. The bar and its tabs are @ziyixi/ui-shell's. No gradients. */
@@ -240,10 +239,22 @@ button {
   margin-top: 0;
 }
 
-.view-head {
+/* An app's page starts with one row: its mark, its name with how it stands, and the ways to the app itself. */
+.app-head {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.app-head > div {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.app-head h1 {
+  font-size: var(--text-l);
+  font-weight: 650;
 }
 
 .back {
@@ -389,26 +400,6 @@ button {
   border-left: 3px solid var(--info);
 }
 
-/* A card that is one link: the whole card opens it, the chevron says so. */
-a.card-link {
-  font-weight: 400;
-  text-decoration: none;
-  padding-right: 40px;
-}
-
-a.card-link:hover {
-  border-color: var(--border-strong);
-  text-decoration: none;
-}
-
-a.card-link > .chevron {
-  position: absolute;
-  right: var(--space-3);
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--muted);
-}
-
 @media (min-width: 720px) {
   .card {
     padding: var(--space-4) 20px;
@@ -421,77 +412,14 @@ a.card-link > .chevron {
   gap: var(--space-1);
 }
 
-a.card-link.card-compact {
-  padding-right: 28px;
-}
-
 /* Its icon and name stay on one line; a long name wraps beside the icon. */
 .card-compact > .cluster {
   flex-wrap: nowrap;
 }
 
-a.card-link.card-compact > .chevron {
-  right: var(--space-2);
-}
-
-/* An app card that opens the app itself (应用): its 详情 link, in the top right corner beside the card's link, takes
-   the chevron's place and opens the app's page here; the name leaves it room. */
-.app-card {
-  position: relative;
-}
-
-a.card-link.card-compact:has(+ .app-card-detail) {
-  padding-right: 48px;
-}
-
-a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
-  display: none;
-}
-
-.app-card-detail {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  padding: 2px 6px;
-  border-radius: var(--radius-s);
-  color: var(--muted);
-  font-size: var(--text-s);
-  line-height: 20px;
-  text-decoration: none;
-}
-
-.app-card-detail:hover {
-  background: var(--surface-2);
-  color: var(--fg);
-  text-decoration: none;
-}
-
-/* An app's one-line description (应用): at most two lines on a phone, where its card is two to a row. */
-.card-desc {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-
-@media (min-width: 720px) {
-  .card-desc {
-    display: block;
-  }
-}
-
 /* On a phone a small card's chevron and 2px of the icon's gap give their room to the name ("Newsletter 引擎" on one
    line): the whole card is the link, and the page's cards say so by their border and hover. */
 @media (max-width: 719px) {
-  a.card-link.card-compact {
-    padding-right: var(--space-3);
-  }
-
-  a.card-link.card-compact > .chevron {
-    display: none;
-  }
-
   .card-compact > .cluster {
     column-gap: calc(var(--space-2) - 2px);
   }
@@ -700,62 +628,7 @@ a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
   color: var(--accent-amber-fg);
 }
 
-/* ---- 3 number: the few numbers that matter, large, each with its word ------------------------------------- */
-
-.stats {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-
-.stat {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  padding: var(--space-3);
-  border-left: 1px solid var(--line);
-}
-
-.stat:first-child {
-  border-left: 0;
-}
-
-.stat-label {
-  font-size: var(--text-xs);
-  color: var(--muted);
-}
-
-.stat-value {
-  font-size: var(--text-l);
-  font-weight: 650;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-
-.stat-hint {
-  font-size: var(--text-xs);
-  color: var(--muted);
-}
-
-@media (min-width: 720px) {
-  .stat {
-    padding: var(--space-4) 20px;
-  }
-
-  .stat-label {
-    font-size: var(--text-s);
-  }
-
-  .stat-value {
-    font-size: var(--text-num);
-  }
-}
-
-/* ---- 4 table and facts ---------------------------------------------------------------------------------------- */
+/* ---- 3 table and facts ---------------------------------------------------------------------------------------- */
 
 .table {
   width: 100%;
@@ -864,7 +737,7 @@ a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
   text-align: left;
 }
 
-/* ---- 5 button ------------------------------------------------------------------------------------------------- */
+/* ---- 4 button ------------------------------------------------------------------------------------------------- */
 
 .btn {
   display: inline-flex;
@@ -984,13 +857,17 @@ a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
   }
 }
 
-/* ---- 6 a page's filters ------------------------------------------------------------------------------------------ */
+/* ---- 5 a page's filters ------------------------------------------------------------------------------------------ */
 
 /* A page's filters: a row of choices, the current one marked. */
 .filters {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.filters + .pc-records {
+  margin-top: 14px;
 }
 
 .filter {
@@ -1025,7 +902,7 @@ a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
   color: var(--muted);
 }
 
-/* ---- 7 list: records, one per row, a line and its details ----------------------------------------------------- */
+/* ---- 6 list: records, one per row, a line and its details ----------------------------------------------------- */
 
 .rows {
   display: flex;
@@ -1180,7 +1057,7 @@ a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
   color: var(--fg-2);
 }
 
-/* ---- 8 notice and empty ---------------------------------------------------------------------------------------- */
+/* ---- 7 notice and empty ---------------------------------------------------------------------------------------- */
 
 .notice {
   display: flex;
@@ -1231,7 +1108,7 @@ a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
   color: var(--danger-text);
 }
 
-/* ---- 9 section: a heading, an optional link or action, and its content ---------------------------------------- */
+/* ---- 8 section: a heading, an optional link or action, and its content ---------------------------------------- */
 
 .section {
   display: flex;
@@ -1281,7 +1158,7 @@ a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
   gap: var(--space-2);
 }
 
-/* ---- 10 layout ------------------------------------------------------------------------------------------------ */
+/* ---- 9 layout ------------------------------------------------------------------------------------------------ */
 
 /* Two columns on a wide screen (the main one wider), one on a phone in the same order. */
 .cols {
@@ -1306,40 +1183,6 @@ a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
 
   .cols-even {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-/* Cards of one kind, as many to a row as fit. */
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
-  gap: var(--space-3);
-}
-
-/* The cards of one row are as tall as its tallest. */
-.grid > li {
-  display: flex;
-}
-
-.grid > li > .card {
-  flex: 1;
-}
-
-/* A few cards across the whole row: they stretch instead of leaving its end empty. */
-.grid-fit {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-}
-
-/* Small cards: two to a row on a phone. */
-.grid-narrow {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
-  gap: var(--space-2);
-}
-
-@media (min-width: 720px) {
-  .grid-narrow {
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
-    gap: var(--space-3);
   }
 }
 
@@ -1412,6 +1255,16 @@ a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
   justify-content: flex-end;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+/* Under 明细 the chosen part's name stands on its button: its heading is for screen readers. */
+.pane > .section > .section-head h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 @supports (interpolate-size: allow-keywords) {

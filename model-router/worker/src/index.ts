@@ -1,3 +1,4 @@
+import '@ziyixi/tracing/worker';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { forward, handleRequest, errorResponse } from './http.ts';
 import { Store } from './store.ts';

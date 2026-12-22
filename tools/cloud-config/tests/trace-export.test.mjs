@@ -27,7 +27,8 @@ async function run(answers, { argv = ARGV, env = ENV } = {}) {
 }
 
 test('the token is a one-way derivation, and the Worker gets only its digest', () => {
-  assert.match(ingestToken(REPORT_KEY), /^trc_[A-Za-z0-9_-]{43}$/);
+  // The Go services derive it themselves (packages/go-tracing, TestTokenIsTheOneTheStoreKnows).
+  assert.equal(ingestToken(REPORT_KEY), 'trc_OZGzUAXV3uEAKesR3DNEtHN7e44pcPU1QE3K1VSldsg');
   assert.notEqual(ingestToken(REPORT_KEY), ingestToken('cd'.repeat(32)));
   assert.equal(ingestDigest(REPORT_KEY), createHash('sha256').update(ingestToken(REPORT_KEY)).digest('hex'));
 });

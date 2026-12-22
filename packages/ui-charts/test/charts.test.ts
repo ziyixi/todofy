@@ -1,17 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   bars,
+  binTotals,
   columns,
   cutAt,
+  dayBins,
+  dayGroups,
   flow,
   heat,
   history,
+  HOUR,
+  hourBins,
   matrix,
   mountChart,
   rangeChoices,
   rangeOf,
   rangeSpan,
   rangeWords,
+  rowName,
   ring,
   spanWords,
   spark,
@@ -19,10 +25,12 @@ import {
   systemMap,
   textWidth,
   timeline,
+  tookWords,
   type Drawing,
 } from '../src/index.ts';
 import { GROUP_GAP } from '../src/grid.ts';
 import { places } from '../src/map-dots.ts';
+import { fitText } from '../src/svg.ts';
 
 /** Paints a drawing on the page; without a layout engine it is 720 px wide. */
 function paint(drawing: Drawing) {
@@ -312,6 +320,15 @@ describe('the keyboard', () => {
   });
 });
 
+describe('a text too long for its room', () => {
+  it('ends after a whole word, and after any Chinese character', () => {
+    expect(fitText('Todofy', 200)).toBe('Todofy');
+    expect(fitText('mail hero worker', 84)).toBe('mail hero…');
+    expect(fitText('邮件到任务的流程', 70)).toBe('邮件到任务…');
+    expect(fitText('abcdefghijklmnop', 60)).toMatch(/^abc\w*…$/);
+  });
+});
+
 describe('the tip', () => {
   it('shows what the pointer is on and goes when it leaves', () => {
     const { host } = paint(columns({ label: '次数', at: ['1'], series: [{ name: '次', values: [4] }] }));
@@ -381,6 +398,40 @@ describe('timeline', () => {
     expect(host.querySelectorAll('.pc-chart-run circle.pc-chart-end')).toHaveLength(1);
     const last = [...host.querySelectorAll('.pc-chart-run')].at(-1);
     expect(last?.querySelector('path.pc-chart-end')).not.toBeNull();
+  });
+
+  it('writes a group of lanes’ name once beside its first, with a gap before the next group', () => {
+    const lanes = ['邮件', '邮件', '平台'].map((group, index) => ({ name: `道 ${String(index)}`, group, runs: [] }));
+    const { host } = paint(timeline({ label: '两周', from: 0, to: 100, axis: 'number', laneHeight: 20, lanes }));
+    expect([...host.querySelectorAll('.pc-chart-group')].map((node) => node.textContent)).toEqual(['邮件', '平台']);
+    const [first = 0, second = 0, third = 0] = [...host.querySelectorAll('.pc-chart-rail')].map((rail) =>
+      Number(rail.getAttribute('y1')),
+    );
+    expect([second - first, third - second]).toEqual([20, 20 + GROUP_GAP]);
+  });
+
+  it('ends a band where the lanes end, under the dots on it', () => {
+    const band = { ...run, from: -50, to: 100, colour: 'ok-soft' as const };
+    const lanes = [{ name: '采集', runs: [{ ...run, from: 100, to: 100 }, band] }];
+    const { host } = paint(timeline({ ...options, lanes }));
+    const rail = host.querySelector('.pc-chart-rail');
+    const [under, over] = [...host.querySelectorAll('.pc-chart-run')];
+    const rect = under?.querySelector('rect:not(.pc-chart-hit)');
+    expect(Number(rect?.getAttribute('x'))).toBeCloseTo(Number(rail?.getAttribute('x1')), 0);
+    const end = Number(rect?.getAttribute('x')) + Number(rect?.getAttribute('width'));
+    expect(end).toBeCloseTo(Number(rail?.getAttribute('x2')), 0);
+    expect(over?.querySelector('circle')).not.toBeNull();
+  });
+
+  it('names a line beside its own last point, not at the edge it never reached', () => {
+    const series = [
+      { name: '到今天', values: [1, 2, 3] },
+      { name: '到昨天', values: [1, 2, null] },
+    ];
+    const { host } = paint(timeline({ ...options, lines: { at: [0, 50, 100], series } }));
+    const ends = [...host.querySelectorAll('circle.pc-chart-end')].map((dot) => Number(dot.getAttribute('cx')));
+    expect(ends).toHaveLength(2);
+    expect(Math.min(...ends)).toBeLessThan(Math.max(...ends) - 100);
   });
 
   it('zooms with its buttons, keeps the zoom through an update, and leaves out runs outside the window', () => {
@@ -570,6 +621,25 @@ describe('systemMap', () => {
     expect(dots(1)).toBeGreaterThan(dots(0.2));
   });
 
+  it('scrolls rather than hide its lines: a map of many columns is wider, one of narrower stops less so', () => {
+    const across = (count: number, stopWidth?: number) =>
+      systemMap({
+        label: '系统',
+        stops: Array.from({ length: count }, (_, column) => ({
+          id: String(column),
+          name: '段',
+          text: '',
+          column,
+          row: 0,
+        })),
+        routes: [],
+        ...(stopWidth === undefined ? {} : { stopWidth }),
+      }).minWidth ?? 0;
+    expect(across(3)).toBe(across(4));
+    expect(across(6)).toBeGreaterThan(across(4));
+    expect(across(6, 110)).toBeLessThan(across(6));
+  });
+
   it('holds everything at a broken stop, and moves nothing for who asked for less motion', () => {
     motion(false);
     const broken = paint(map('danger')).host;
@@ -663,6 +733,16 @@ describe('the other drawings', () => {
     expect(mark?.textContent).toMatch(/…$/);
   });
 
+  it('a name of several words is cut between two of them', () => {
+    const shown = (text: string, room: number) =>
+      rowName(document.createElementNS('http://www.w3.org/2000/svg', 'svg'), text, 0, room).textContent;
+    expect(shown('Synthetic ML Notes', 110)).toBe('Synthetic ML…');
+    expect(shown('Synthetic ML Notes', 200)).toBe('Synthetic ML Notes');
+    expect(shown('Syntheticnotes', 50)).toMatch(/^Synth\w*…$/);
+    expect(shown('合成的一个很长的名字', 60)).toBe('合成的一…');
+    expect(shown('合成的 Synthetic', 80)).toBe('合成的…');
+  });
+
   it('split and spark read their parts', () => {
     const line = paint(split({ label: '费用', max: 10, parts: [{ name: '甲', value: 2, text: '$2' }] }));
     expect(names(line.host)).toEqual(['甲，$2']);
@@ -735,6 +815,13 @@ describe('history', () => {
   it('shows the days of the window and says which day a column is', () => {
     const { columnsOf } = shown([day(4), day(7)]);
     expect(columnsOf()).toEqual(['12/4 周五，4', '12/5 周六，没有记录', '12/6 周日，6']);
+  });
+
+  it('stands where a time is that begins within a day', () => {
+    const { host } = shown([day(4) + 12 * HOUR, day(5) + 12 * HOUR]);
+    const pane = host.querySelector('.pc-history-window');
+    expect(Number(pane?.getAttribute('x'))).toBeCloseTo(252);
+    expect(Number(pane?.getAttribute('width'))).toBeCloseTo(72);
   });
 
   it('chooses a longer time by an edge, moves by the middle, and starts anew beside it', () => {
@@ -831,5 +918,79 @@ describe('the time that is read', () => {
       value: '2026-12-01_2026-12-07',
       name: '12/1 – 12/7',
     });
+  });
+});
+
+describe('records by day', () => {
+  const at = (day: number, hour = 0, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
+  const series = [{ name: '送到', colour: 1 }, { name: '没送到' }] as const;
+
+  it('gives every day from the first record to today, the ones left out as none', () => {
+    const days = [
+      { day: '2026-12-02', values: [3, 1] },
+      { day: '2026-12-04', values: [2, 0] },
+    ];
+    expect(dayBins({ start: at(2, 15), now: at(5, 9), days, series })).toEqual({
+      at: [at(2), at(3), at(4), at(5)],
+      to: at(6),
+      series: [
+        { name: '送到', colour: 1, values: [3, 0, 2, 0] },
+        { name: '没送到', values: [1, 0, 0, 0] },
+      ],
+    });
+    expect(dayBins({ start: null, now: at(5, 9), days: [], series }).at).toEqual([at(5)]);
+  });
+
+  it('adds up a stretch of whole days, and says nothing of one that cuts a day', () => {
+    const days = [
+      { day: '2026-12-02', values: [3, 1] },
+      { day: '2026-12-04', values: [2, 0] },
+    ];
+    const bins = dayBins({ start: at(2, 15), now: at(5, 9), days, series });
+    expect(binTotals(bins, null)).toEqual([5, 1]);
+    expect(binTotals(bins, [at(3), at(9)])).toEqual([2, 0]);
+    expect(binTotals(bins, [at(1), at(3)])).toEqual([3, 1]);
+    expect(binTotals(bins, [at(4, 6), at(5)])).toBeNull();
+  });
+
+  it('counts the hours of a short stretch from its records', () => {
+    const {
+      at: hours,
+      to,
+      series: counted,
+    } = hourBins([at(5), at(6)], series, [
+      [at(5, 8, 10), 0],
+      [at(5, 8, 50), 0],
+      [at(5, 23, 59), 1],
+      [at(6, 0), 0],
+    ]);
+    expect([hours.length, hours[8], to]).toEqual([24, at(5, 8), at(6)]);
+    expect(counted.map(({ values }) => [values[8], values[23]])).toEqual([
+      [2, 0],
+      [0, 1],
+    ]);
+  });
+
+  it('puts records under their day in the order they come', () => {
+    const groups = dayGroups(
+      [at(5, 9, 5), at(5, 8), at(4, 22)],
+      (ms) => ms,
+      (ms, time) => ({ id: String(ms), time, name: '一封' }),
+      (records) => `${records.length} 封`,
+    );
+    expect(groups.map(({ title, note, rows }) => [title, note, rows.map(({ time }) => time)])).toEqual([
+      ['12/5 周六', '2 封', ['09:05', '08:00']],
+      ['12/4 周五', '1 封', ['22:00']],
+    ]);
+  });
+
+  it.each([
+    [430, '0.4 秒'],
+    [12_400, '12 秒'],
+    [59_700, '1 分'],
+    [3 * 3_600_000, '3 小时'],
+    [60 * 3_600_000, '3 天'],
+  ])('says how long %d ms is', (ms, words) => {
+    expect(tookWords(ms)).toBe(words);
   });
 });

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { create } from '@ziyixi/proto/protobuf';
 import { Delivery_State } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
 import { AnnotateMessagesResponseSchema } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import { Message_DeliveryState, Message_ParseState, MessageNote_Tier } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
+import { timestamp } from '../api/client';
 import { installFakeServer, type FakeServer } from '../test/fakeServer';
 import { content, delivery, MESSAGE_ID, message, overview, renderAt, settings } from '../test/fixtures';
 import InboxPage from './InboxPage';
@@ -65,7 +66,69 @@ it('groups the letters by tier with their sentence, and opens the first beside t
   fireEvent.click(invoice);
   await within(reader()).findByRole('heading', { name: 'Synthetic invoice' });
   expect(invoice.getAttribute('aria-current')).toBe('true');
-  expect(screen.getByText('一共').textContent).toBe('一共 2,310 封');
+});
+
+describe('the time it reads', () => {
+  const NOW = new Date(2026, 8, 28, 15);
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const at = (day: number, hour: number) => timestamp(new Date(2026, 8, day, hour).toISOString());
+  /** Three letters of the last days and one from early August, before the last thirty days. */
+  function inbox(route: string) {
+    const fake = installFakeServer({ overview: overview(), settings: settings() });
+    fake.state.messages = [at(28, 9), at(28, 8), at(26, 20)].map((receiveTime, index) =>
+      message({ name: `messages/${index}`, receiveTime }),
+    );
+    fake.answer.summarizeMessages = () => ({
+      $typeName: 'mailhero.ui.v2.SummarizeMessagesResponse',
+      startTime: timestamp(new Date(2026, 7, 3, 7).toISOString()),
+      days: [
+        { $typeName: 'mailhero.ui.v2.MessageDay', day: '2026-08-03', messageCount: 1 },
+        { $typeName: 'mailhero.ui.v2.MessageDay', day: '2026-09-26', messageCount: 1 },
+        { $typeName: 'mailhero.ui.v2.MessageDay', day: '2026-09-28', messageCount: 2 },
+      ],
+    });
+    renderAt(<InboxPage />, route);
+    return fake;
+  }
+  const iso = (month: number, day: number) => new Date(2026, month - 1, day).toISOString();
+  const lastFilter = (fake: FakeServer) => fake.callsOf('listMessages').at(-1)?.['filter'];
+
+  it('opens on the last thirty days over a chart of all of them, and a press reads another time', async () => {
+    const fake = inbox('/inbox');
+    expect(await screen.findByText(/3 封，全部时间里有 4 封/)).toBeTruthy();
+    expect(lastFilter(fake)).toBe(`receive_time >= "${iso(8, 30)}" AND receive_time < "${iso(9, 29)}"`);
+    // The chart counts under the same search, whatever the time: it says when the others came.
+    expect(fake.firstCallOf('summarizeMessages')).toMatchObject({ filter: '' });
+    fireEvent.click(screen.getByRole('button', { name: '今天' }));
+    await waitFor(() =>
+      expect(lastFilter(fake)).toBe(`receive_time >= "${iso(9, 28)}" AND receive_time < "${iso(9, 29)}"`),
+    );
+    fireEvent.click(screen.getByRole('button', { name: '全部' }));
+    await waitFor(() => expect(lastFilter(fake)).toBe(''));
+  });
+
+  it('looks through everything for a search, and says when the matches came', async () => {
+    const fake = inbox('/inbox?q=shop');
+    expect(await screen.findByRole('heading', { name: '符合条件的来信' })).toBeTruthy();
+    expect(lastFilter(fake)).toBe('"shop"');
+    expect(fake.firstCallOf('summarizeMessages')).toMatchObject({ filter: '"shop"' });
+  });
+
+  it('offers the whole time where a stretch has no letter', async () => {
+    const fake = inbox('/inbox?range=2026-09-01_2026-09-02');
+    fake.answer.listMessages = () => ({
+      $typeName: 'mailhero.ui.v2.ListMessagesResponse',
+      messages: [],
+      nextPageToken: '',
+    });
+    fireEvent.click(await screen.findByRole('button', { name: '看全部时间' }));
+    await waitFor(() => expect(lastFilter(fake)).toBe(''));
+  });
 });
 
 it('unfolds the rest of a long group', async () => {
@@ -134,12 +197,11 @@ it('sends the search box and the selects as one AIP-160 filter, and pages with t
     pageSize: 100,
     pageToken: '',
   });
-  // 今天 counts the whole inbox, which a filtered page is not.
-  expect(screen.queryByText('今天')).toBeNull();
   fireEvent.click(await screen.findByRole('button', { name: /下一页/ }));
   await waitFor(() => expect(fake.callsOf('listMessages').at(-1)).toMatchObject({ pageToken: 'page-2' }));
   fireEvent.click(await screen.findByRole('button', { name: '清除筛选' }));
-  await waitFor(() => expect(fake.callsOf('listMessages').at(-1)).toMatchObject({ filter: '', pageToken: '' }));
+  await waitFor(() => expect(fake.callsOf('listMessages').at(-1)?.['filter']).toMatch(/^receive_time >= "[^"]+" AND/));
+  expect(fake.callsOf('listMessages').at(-1)).toMatchObject({ pageToken: '' });
 });
 
 it("shows the open letter's delivery state as its latest delivery's effective one (a paused wait reads paused)", async () => {

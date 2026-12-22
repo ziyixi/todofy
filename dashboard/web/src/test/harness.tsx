@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status';
 import { vi } from 'vitest';
 import { App } from '../App';
@@ -9,7 +9,7 @@ import { appRecord, backupOverview, backupStatus, opsInbox, passkeyStatus, usage
 import { releaseHistory, systemOverview } from './overview-fixtures';
 import { agreementsView, schedulesView } from './records-fixtures';
 import { releasesView } from './releases-fixtures';
-import { requestsView, requestTrace } from './requests-fixtures';
+import { keptRequests, requestCounts, requestPage, requestWork } from './requests-fixtures';
 
 export interface Call {
   method: string;
@@ -82,8 +82,9 @@ export const PATHS = {
   releases: '/api/v1/releasesView',
   systemOverview: '/api/v1/systemOverview',
   releaseHistory: '/api/v1/releaseHistory',
-  requests: '/api/v1/requestsView',
-  requestTraces: '/api/v1/requestTraces/',
+  requestCounts: '/api/v1/requestCounts',
+  requests: '/api/v1/requests',
+  requestWorks: '/api/v1/requestWorks/',
   schedules: '/api/v1/schedulesView',
   agreements: '/api/v1/agreementsView',
 } as const;
@@ -185,16 +186,17 @@ function assistantAnswer(current: Scenario, path: string): Response | null {
 }
 
 /** A scenario's answer to a GET of the requests or of one piece of work; null for another path. */
-function requestsAnswer(current: Scenario, path: string): Response | null {
-  if (path === PATHS.requests)
-    return current.requests === null
-      ? apiError(409, 'aborted', '读取失败')
-      : json(current.requests ?? requestsView(NOW.valueOf()));
-  if (path.startsWith(PATHS.requestTraces))
-    return current.requestTrace === null
+function requestsAnswer(current: Scenario, path: string, query: URLSearchParams): Response | null {
+  if (path.startsWith(PATHS.requestWorks))
+    return current.requestWork === null
       ? apiError(404, 'not_found', '没有找到')
-      : json(current.requestTrace ?? requestTrace());
-  return null;
+      : json(current.requestWork ?? requestWork());
+  if (path !== PATHS.requestCounts && path !== PATHS.requests) return null;
+  if (current.requests === null) return apiError(409, 'aborted', '读取失败');
+  const now = NOW.valueOf();
+  const kept = current.requests ?? keptRequests(now);
+  if (path === PATHS.requestCounts) return json(requestCounts(kept, query, now));
+  return json(current.requestPage?.(query) ?? requestPage(kept, query));
 }
 
 /**
@@ -215,7 +217,7 @@ export function serve(
         recordAnswer(current, path) ??
         historyAnswer(current, path) ??
         assistantAnswer(current, path) ??
-        requestsAnswer(current, path);
+        requestsAnswer(current, path, new URLSearchParams(call.path.split('?')[1]));
       if (answer !== null) return answer;
     }
     // The refreshes answer their view (a test that checks the refresh itself serves it through `other`).
@@ -235,6 +237,13 @@ export function renderApp(hash = '') {
       <App />
     </QueryClientProvider>,
   );
+}
+
+/** Shows a part of a page's 明细, by its name in the row of them. */
+export async function openPart(name: string | RegExp): Promise<HTMLElement> {
+  const parts = await screen.findByRole('region', { name: '明细' });
+  fireEvent.click(await within(parts).findByRole('button', { name }));
+  return parts;
 }
 
 /** 32 synthetic bytes in base64url: a challenge or a proof. */

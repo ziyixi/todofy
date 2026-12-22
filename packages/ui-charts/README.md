@@ -22,7 +22,7 @@ drawing in `useMemo`: another value repaints. Zoom and focus survive a repaint.
 | ----------- | ------------------------------------------------------------------------------------------------------------------- |
 | `columns`   | amounts by day or hour, stacked, up or down, with a dashed limit; `figures` writes them, `cut` tames a huge one     |
 | `history`   | everything kept, and the part of it that is read: columns over a strip whose window is dragged like a stock chart's |
-| `timeline`  | lines (from zero, or from their lowest) over lanes of runs on one time axis; reading line, zoom                     |
+| `timeline`  | lines (from zero, or from their lowest) over lanes of runs on one time axis, in named groups if any; zoom           |
 | `flow`      | where an amount went, column to column (a Sankey diagram)                                                           |
 | `systemMap` | the parts of a system, how each stands now, and what flows between them                                             |
 | `matrix`    | one row per thing, one cell per day, by state; rows may stand in named groups                                       |
@@ -45,6 +45,12 @@ Requests, letters, deliveries, runs: whatever piles up is one page made of the s
    the chosen time has finer parts, and `selected` when the page's detail is about one day of them.
 3. `Records` is one dense line for each: when, how it went, its name, what it was about, its kind, a small bar and up to
    four figures under each other, grouped by day. A line opens its `Detail`; one with its own page has an `href`.
+
+The counts per day come from a `:summarize` method beside the list (`proto/README.md`), under the list's own filter:
+`dayBins` turns its days into what `history` draws, `binTotals` adds up the chosen time, `hourBins` counts the hours of a
+short stretch from its records, and `dayGroups` puts a list into the groups of `Records`. In React, `DayHistory` is the
+panel with the first two and `DayRecords` a list of any length, the first rows and more when asked. The list itself takes the same
+time as a filter and comes in pages.
 
 One of many things (an app, a source) is chosen in a `Rail` beside its page (`.pc-railed`), not on a wall of tiles.
 

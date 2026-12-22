@@ -26,6 +26,8 @@ export interface Step {
   readonly name: string;
   readonly text: string;
   readonly state?: State;
+  /** The one whose particulars the page shows now. */
+  readonly current?: boolean;
   readonly href?: string;
   readonly pick?: () => void;
 }
@@ -40,7 +42,11 @@ export function steps(label: string, items: readonly Step[]): HTMLElement {
   const list = el('ol', { class: 'pc-steps', 'aria-label': label });
   items.forEach((item, index) => {
     const parts = [el('b', {}, `${stepNumber(index)} ${item.name}`), el('span', {}, stateMark(item.state), item.text)];
-    const attributes = { class: 'pc-step', 'data-state': item.state ?? 'ok' };
+    const attributes = {
+      class: 'pc-step',
+      'data-state': item.state ?? 'ok',
+      'aria-current': item.current === true ? 'step' : false,
+    };
     let step: HTMLElement;
     if (item.href !== undefined) step = el('a', { ...attributes, href: item.href }, ...parts);
     else if (item.pick !== undefined) {

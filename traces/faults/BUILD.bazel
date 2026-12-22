@@ -4,6 +4,6 @@ package(default_visibility = ["//traces:__subpackages__"])
 
 worker_faults(
     fakes = ["//traces/worker/test:test_support"],
-    protos = ["//proto/traces/query/v1:ts"],
+    protos = ["//proto/traces/query/v2:ts"],
     vps = True,
 )

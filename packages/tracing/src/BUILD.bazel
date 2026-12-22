@@ -1,0 +1,28 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//tools/bazel:js.bzl", "copied_source_files")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//packages/tracing:__subpackages__"])
+
+exports_files(
+    glob(
+        ["*.ts"],
+        allow_empty = True,
+    ),
+    visibility = ["//packages/tracing:__subpackages__"],
+)
+
+js_library(
+    name = "lib",
+    srcs = glob(["*.ts"]),
+    types = glob(["*.ts"]),
+)
+
+source_audit_files(
+    patterns = ["**"],
+)
+
+copied_source_files(
+    name = "typecheck_sources",
+    srcs = glob(["*.ts"]),
+)

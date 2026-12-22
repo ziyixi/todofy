@@ -79,7 +79,7 @@ message MailEvent {
   // Summary runs interrupted mid-call; three stop the automatic retries.
   int32 crash_count = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The mail's subject, from the stored event or, once complete, from the report cache; empty for imported
-  // rows without either.
+  // rows without either. In both views, like `brief`.
   string subject = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The first From address while the event's body is still stored; empty after.
   string sender = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -104,6 +104,9 @@ message MailEvent {
   // A synthetic canary event of the dashboard's end-to-end check (contracts/ops-v1): summarized but never
   // turned into a task, and never listed, counted or reminded of.
   bool canary = 23 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The summary in one sentence of at most 60 characters (plain text); empty before the summary exists and when it has
+  // none.
+  string brief = 24 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // One state change of a mail event.
@@ -154,8 +157,8 @@ message LegacyText {
 enum MailEventView {
   // The method's default: BASIC for ListMailEvents, FULL for GetMailEvent.
   MAIL_EVENT_VIEW_UNSPECIFIED = 0;
-  // The list fields, `name` to `imported` (1-10), read from the ledger's row alone. Every later field is unset,
-  // and that says nothing about the event: `etag` and `allowed_actions` among them, so act only on a FULL event.
+  // The list fields: `name` to `imported` (1-10), and which mail it is (`subject` and `brief`). Every other field is
+  // unset, and that says nothing about the event: `etag` and `allowed_actions` among them, so act only on a FULL event.
   MAIL_EVENT_VIEW_BASIC = 1;
   // Every field, with the event's summary and transitions (more D1 reads per event).
   MAIL_EVENT_VIEW_FULL = 2;

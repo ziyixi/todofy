@@ -1,3 +1,4 @@
+import '@ziyixi/tracing/worker';
 import type { Env } from './env.ts';
 import { handleRequest } from './http.ts';
 

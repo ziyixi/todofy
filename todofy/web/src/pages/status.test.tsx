@@ -244,11 +244,11 @@ describe('more page', () => {
 });
 
 describe('not found, route error and shared UI primitives', () => {
-  it('renders NotFoundPage for unknown paths with a link back to attention', async () => {
+  it('renders NotFoundPage for unknown paths with a way back', async () => {
     mockApi({});
     renderApp('/unknown/route');
     expect(await screen.findByText('没有这个页面')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '回到需要关注' })).toHaveAttribute('href', '/attention');
+    expect(screen.getByRole('link', { name: '看日报' })).toHaveAttribute('href', '/digest');
   });
 
   it('renders RouteError when a route component throws', () => {

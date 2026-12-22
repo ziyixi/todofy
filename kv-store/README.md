@@ -50,6 +50,10 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
     interrupted restore starts over instead of being served without its deltas. The changelog numbers new writes after
     the restored ones. Until `kv.db` exists `job` fails instead of creating an empty one.
 
+- **Request tracing ([go-tracing](../packages/go-tracing/README.md))**: requests, calls to `Storage` and backup runs are
+  sent to `TRACES_ORIGIN` as names, times and statuses, never a key or a namespace; the trace store being away changes
+  nothing (`faults/tracing/`). Its token is derived from `FLEET_REPORT_HMAC_KEY` too.
+
 - **Static Distroless container image (`go/cmd/kv-store/`, `BUILD.bazel`)**:
   - Built as a pure static `linux/amd64` Go binary on `gcr.io/distroless/static-debian12` (`user = 10001:10001`,
     read-only root filesystem, `/opt/kv-store/build-info.json` identity baked in, verified by `kv-store identity` and

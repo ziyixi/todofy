@@ -363,6 +363,10 @@ const reports = fixtures.latestReports() as { summary: unknown; recommendations:
 const ANSWERS: Readonly<Record<string, Record<string, unknown>>> = {
   GetServiceStatus: fixtures.serviceStatus(),
   GetMailEvent: fixtures.eventDetail(),
+  SummarizeMailEvents: {
+    start_time: '2026-10-01T06:30:00Z',
+    days: [{ day: '2026-10-01', active_counts: { failed_summary_count: 1 }, complete_count: 3, attention_count: 1 }],
+  },
   ReconcileMailEvent: fixtures.eventDetail(),
   GetLatestReports: fixtures.latestReports(),
   RecomputeReport: { recommendation: reports.recommendations.at(-1) },

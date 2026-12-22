@@ -104,6 +104,12 @@ export interface ManualEnd {
   counters: Record<string, number>;
 }
 
+/**
+ * Runs a step inside the app's own bookkeeping, such as a span of its tracing. `job` names the backup and is the same
+ * in all its steps, which run in different Alarms.
+ */
+export type AroundStep = (step: 'export' | 'finish', job: string, run: () => Promise<void>) => Promise<void>;
+
 /** How to read an app's manifest: its `format`, and where it lists the parts. */
 export interface ManifestShape {
   readonly format: string;
@@ -130,6 +136,7 @@ export interface BackupSource<J extends JobBase> extends ManifestShape {
   readonly step: (job: J, storage: BackupStorage, bucket: R2Bucket) => Promise<void>;
   readonly manifest: (job: J, now: number, storage: BackupStorage) => object | Promise<object>;
   readonly parts: (job: J) => readonly BackupPart[];
+  readonly around?: AroundStep | undefined;
 }
 
 /** One app's backup job, bound to its source. */
@@ -386,6 +393,7 @@ function stepFailed<J extends JobBase>(
 /** The daily backup job over `source`. */
 export function backupJob<J extends JobBase>(source: BackupSource<J>): BackupJob {
   const read = (storage: BackupStorage) => storage.kv.get<JobState<J>>(BACKUP_KEY);
+  const around: AroundStep = source.around ?? ((_step, _job, run) => run());
 
   const newJob = (now: number, manual?: string): J =>
     ({
@@ -448,11 +456,11 @@ export function backupJob<J extends JobBase>(source: BackupSource<J>): BackupJob
       const step = source.planned(job) && source.exported(job) ? 'finish' : 'export';
       let end: ManualEnd | null = null;
       try {
-        if (step === 'export') await source.step(job, storage, bucket);
-        else {
+        await around(step, job.prefix.slice(BACKUP_ROOT.length, -1), async () => {
+          if (step === 'export') return source.step(job, storage, bucket);
           const pinned = provenBackup(drillRecord(storage.kv));
           end = await finish(source, bucket, { storage, state, job, now, pinned });
-        }
+        });
         job.errors = 0;
         job.next_at = now + BACKUP_CONTINUE_MS;
       } catch (error) {

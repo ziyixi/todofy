@@ -8,6 +8,7 @@
  */
 import { vi } from 'vitest';
 import { create, type Message as ProtoMessage } from '@ziyixi/proto/protobuf';
+import { timestampDate, timestampFromDate } from '@ziyixi/proto/protobuf/wkt';
 import { HttpTranscoder, type ServiceHandlers, type ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import {
@@ -31,7 +32,9 @@ import {
   RotateEndpointCredentialResponseSchema,
   SendMessageResponseSchema,
   ResendDeliveryResponseSchema,
+  SummarizeDeliveriesResponseSchema,
   SummarizeDeliveryAttemptsResponseSchema,
+  SummarizeMessagesResponseSchema,
   TestEndpointResponseSchema,
   UnblockEndpointResponseSchema,
   type AnnotateMessagesResponse,
@@ -97,6 +100,21 @@ function notFound(): never {
   throw rpcError(Code.NOT_FOUND, 'NOT_FOUND');
 }
 
+/** The times by day of the browser's zone, as the Worker's summaries group them. */
+function byDay(times: readonly number[]): [day: string, times: number[]][] {
+  const days = new Map<string, number[]>();
+  for (const at of times.toSorted((a, b) => a - b)) {
+    const date = new Date(at);
+    const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+      .map((part) => String(part).padStart(2, '0'))
+      .join('-');
+    days.set(day, [...(days.get(day) ?? []), at]);
+  }
+  return [...days];
+}
+const oldest = (times: readonly number[]) =>
+  times.length === 0 ? {} : { startTime: timestampFromDate(new Date(Math.min(...times))) };
+
 /** Installs a fake owner API as `fetch` (vi.stubGlobal) and answers it. */
 export function installFakeServer(initial: Partial<FakeState> = {}): FakeServer {
   const state: FakeState = {
@@ -140,6 +158,13 @@ export function installFakeServer(initial: Partial<FakeState> = {}): FakeServer 
         confirmationToken: 'synthetic-confirmation',
       }),
     listMessages: () => create(ListMessagesResponseSchema, { messages: state.messages }),
+    summarizeMessages: () => {
+      const times = state.messages.map((item) => (item.receiveTime ? timestampDate(item.receiveTime).getTime() : 0));
+      return create(SummarizeMessagesResponseSchema, {
+        ...oldest(times),
+        days: byDay(times).map(([day, at]) => ({ day, messageCount: at.length })),
+      });
+    },
     annotateMessages: () => state.notes,
     getMessage: (request) => state.messages.find((item) => item.name === request.name) ?? notFound(),
     updateMessage: (request) => state.messages.find((item) => item.name === request.message?.name) ?? notFound(),
@@ -159,6 +184,13 @@ export function installFakeServer(initial: Partial<FakeState> = {}): FakeServer 
       const message = /^message = "([^"]+)"$/.exec(request.filter)?.[1];
       return create(ListDeliveriesResponseSchema, {
         deliveries: state.deliveries.filter((item) => message === undefined || item.message === message),
+      });
+    },
+    summarizeDeliveries: () => {
+      const times = state.deliveries.map((item) => (item.createTime ? timestampDate(item.createTime).getTime() : 0));
+      return create(SummarizeDeliveriesResponseSchema, {
+        ...oldest(times),
+        days: byDay(times).map(([day, at]) => ({ day, deliveredCount: at.length })),
       });
     },
     getDelivery: (request) => state.deliveries.find((item) => item.name === request.name) ?? notFound(),

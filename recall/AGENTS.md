@@ -4,7 +4,8 @@
 
 - **浏览记录是 owner 最私人的数据**：仓库和 Actions 日志公开，测试只用 example.com/example.org/example.net 上的合成页面、
   为测试写的中英文文本和合成令牌，从不用真实浏览记录、真实 URL 或 owner 的私人名单。日志、错误与 ops-v1 只记请求 ID、
-  计数、状态码与原因码，从不记 URL、host、标题或正文；`observability` 的 invocation logs 与 traces 保持关闭。
+  计数、状态码与原因码，从不记 URL、host、标题或正文；`observability` 的 invocation logs 保持关闭，traces 只发往自己的
+  追踪存储（它丢掉所有 URL，见 `traces/AGENTS.md`），不加别的去向，也不开 `persist`。
 - **不记录什么由构造保证**（`docs/design.md` §2、§3.7）：扩展 `incognito: not_allowed`、无静态 content script；recall
   自己的页面从不记录；敏感站点（邮件、聊天与 AI 聊天、银行支付、密码管理、控制台与 API 密钥页、账号页）与 owner 的
   只记网站名单只记站点本身，不记路径与标题；

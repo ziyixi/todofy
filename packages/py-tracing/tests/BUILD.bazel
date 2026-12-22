@@ -1,0 +1,33 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+package(default_visibility = ["//packages/py-tracing:__subpackages__"])
+
+unittest_test(
+    name = "test_tracing",
+    size = "small",
+    srcs = ["test_tracing.py"],
+    data = ["//packages/go-tracing:testdata/export.json"],
+    env = {"TRACE_EXPORT": "$(rootpath //packages/go-tracing:testdata/export.json)"},
+    imports = ["."],
+    modules = ["test_tracing"],
+    deps = [
+        "//packages/py-tracing/src/ziyixi_tracing:package",
+        "@python_deps//opentelemetry_api",
+        "@python_deps//opentelemetry_sdk",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [":test_tracing"],
+)
+
+filegroup(
+    name = "python_sources",
+    srcs = ["test_tracing.py"],
+)
+
+source_audit_files(
+    patterns = ["**"],
+)

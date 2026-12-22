@@ -4,6 +4,7 @@
  * that touches D1, mail payloads or a model is a call of the TodofyCore object (coordinator.ts). See
  * docs/gateway-contract.md.
  */
+import '@ziyixi/tracing/worker';
 import { newRequestId } from '@ziyixi/worker-kit';
 import { coordinator } from './coordinator.ts';
 import { csv, variable, type Env } from './env.ts';

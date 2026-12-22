@@ -152,6 +152,14 @@ message MessageNote {
   bool has_task = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
+// The messages received on one local day.
+message MessageDay {
+  // The day in the time zone asked for, YYYY-MM-DD.
+  string day = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many.
+  int32 message_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
 // A mailbox of a parsed address header.
 message Address {
   // The address, as the header gave it.

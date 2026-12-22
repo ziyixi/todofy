@@ -140,6 +140,7 @@ attempts = 1
 [plugins.login]
 [plugins.second_copy]
 [plugins.status]
+[plugins.tracing]
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
 # needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.

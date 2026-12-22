@@ -112,6 +112,7 @@ attempts = 1
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
 [plugins.ai]
 [plugins.second_copy]
+[plugins.tracing]
 
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"). No guard: the entry's
 # status has `guard = false`, so there is no `shed`.

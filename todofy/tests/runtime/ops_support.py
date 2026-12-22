@@ -73,7 +73,7 @@ MAIL_ACCESS = {"rw": "read-write", "ro": "read", "tr": "triage"}
 PROBE_CONFIG = {
     "name": "todofy-probe",
     "main": "probe.js",
-    "compatibility_date": "2026-09-08",
+    "compatibility_date": "2026-12-16",
     "workers_dev": False,
     "preview_urls": False,
     "durable_objects": {

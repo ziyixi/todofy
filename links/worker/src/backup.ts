@@ -5,6 +5,7 @@
  * back into SQL.
  */
 import { type BackupJob, d1Backup, type D1Table } from '@ziyixi/backup-kit';
+import { step } from '@ziyixi/tracing';
 
 export const BACKUP_FORMAT = 'links-backup-v1';
 /**
@@ -52,4 +53,5 @@ export const linksBackup = (db: D1Database): BackupJob =>
     runMinute: 5 * 60 + 25,
     tables: BACKUP_TABLES,
     changes: { field: 'change_mark', read: changeMark },
+    around: (name, job, run) => step(`backup.${name}`, [`links-${job}`], run),
   });

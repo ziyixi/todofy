@@ -34,20 +34,18 @@ describe('the pages', () => {
     }
   });
 
-  it('draws every page with one title, and every example of a component live', () => {
-    for (const route of allRoutes()) {
-      const view = open(routeHref(route));
-      expect(screen.getAllByRole('heading', { level: 1 }), routeHref(route)).toHaveLength(1);
-      if (route.page === 'component') {
-        const doc = DOCS[route.entry.id];
-        for (const example of doc?.examples ?? []) {
-          expect(screen.getByRole('region', { name: example.title }), example.title).toBeInTheDocument();
-        }
-        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(route.entry.name);
+  it.each(allRoutes().map((route) => [routeHref(route), route] as const))(
+    'draws %s with one title, and every example of a component live',
+    (href, route) => {
+      open(href);
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+      if (route.page !== 'component') return;
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(route.entry.name);
+      for (const example of DOCS[route.entry.id]?.examples ?? []) {
+        expect(screen.getByRole('region', { name: example.title }), example.title).toBeInTheDocument();
       }
-      view.unmount();
-    }
-  });
+    },
+  );
 
   it('reads addresses, and says so for an unknown one', () => {
     expect(parseRoute('')).toEqual({ page: 'overview' });

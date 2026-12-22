@@ -66,6 +66,12 @@ export async function required<T extends object = Row>(env: Env, sql: string, ..
   return (await first<T>(env, sql, ...values)) ?? missing();
 }
 
+/** Conditions of a WHERE clause, all of which hold, and the values their `?` bind, in order. */
+export interface Conditions {
+  conditions: string[];
+  binds: unknown[];
+}
+
 /** A keyset position in a list ordered by (time DESC, id DESC): the last row of the previous page. */
 export interface Cursor {
   time: string;

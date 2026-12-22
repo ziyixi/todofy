@@ -1,13 +1,18 @@
 /** The charts and the overview frame for the React pages; the markup is page.ts's. */
-import { Dialog } from '@ziyixi/ui-kit';
-import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { Dialog, LinkButton } from '@ziyixi/ui-kit';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { mountChart, type ChartView, type Drawing } from './chart.ts';
+import { DAY_RANGES } from './days.ts';
+import { history, type HistoryBins } from './history.ts';
+import { RangeBar, Records } from './lists-react.tsx';
+import type { RecordGroup, RecordsOptions } from './lists.ts';
 import type { Fact, FigureOptions, LegendItem, PanelOptions, Step } from './page.ts';
+import { rangeOf, type Span } from './range.ts';
 import { ink } from './svg.ts';
 import { StateMark } from './StateMark.tsx';
 import { stepNumber } from './words.ts';
 
-export { RangeBar, Records } from './lists-react.tsx';
+export { RangeBar, Records };
 export { Rail, type RailGroup, type RailItem } from './Rail.tsx';
 export { StateMark };
 
@@ -61,26 +66,26 @@ function StepBody({ step, index }: { step: Step; index: number }) {
 
 function StepBox({ step, index }: { step: Step; index: number }) {
   const body = <StepBody step={step} index={index} />;
-  const state = step.state ?? 'ok';
+  const shared = {
+    className: 'pc-step',
+    'data-state': step.state ?? 'ok',
+    ...(step.current === true ? { 'aria-current': 'step' as const } : {}),
+  };
   if (step.href !== undefined) {
     return (
-      <a className="pc-step" data-state={state} href={step.href}>
+      <a {...shared} href={step.href}>
         {body}
       </a>
     );
   }
   if (step.pick !== undefined) {
     return (
-      <button type="button" className="pc-step" data-state={state} onClick={step.pick}>
+      <button {...shared} type="button" onClick={step.pick}>
         {body}
       </button>
     );
   }
-  return (
-    <div className="pc-step" data-state={state}>
-      {body}
-    </div>
-  );
+  return <div {...shared}>{body}</div>;
 }
 
 export function Steps({ label, items }: { label: string; items: readonly Step[] }) {
@@ -174,5 +179,87 @@ export function Detail({ title, onClose, children }: { title: string; onClose: (
     <Dialog open title={title} onClose={onClose} size="l">
       <div className="pc-detail">{children}</div>
     </Dialog>
+  );
+}
+
+export interface DayHistoryProps {
+  title: string;
+  note?: string;
+  /** The time that is read, as its text and as what it covers. */
+  range: string;
+  span: Span | null;
+  now: number;
+  /** How many the chosen time holds, in words. */
+  found?: string | undefined;
+  bins: HistoryBins;
+  /** The hours of a short stretch, once every record of it is here. */
+  hours?: HistoryBins | null;
+  height: number;
+  /** Stable, or the chart is painted again with every render. */
+  onRange: (range: string) => void;
+  /** In place of the chart: why the counts could not be read. */
+  failed?: ReactNode;
+}
+
+/** How many there were on each day of all the time kept, and the choice of the time the page reads. */
+export function DayHistory(props: DayHistoryProps) {
+  const { title, note, range, span, now, found, bins, hours = null, height, onRange, failed = null } = props;
+  const drawing = useMemo(
+    () =>
+      history({
+        label: title,
+        ...bins,
+        height,
+        cut: true,
+        window: span,
+        onWindow: (next) => onRange(rangeOf(next)),
+        ...(hours === null ? {} : { detail: hours }),
+      }),
+    [title, bins, hours, height, span, onRange],
+  );
+  const words = found === undefined ? {} : { note: found };
+  const time = <RangeBar range={range} now={now} ready={DAY_RANGES} onRange={onRange} {...words} />;
+  // One series needs no legend: the time takes its place.
+  const named = bins.series.map(({ name, colour = 'neutral' }) => ({ name, colour }));
+  const alone = named.length === 1;
+  return (
+    <Panel title={title} {...(note === undefined ? {} : { note })} aside={alone ? time : <Legend items={named} />}>
+      {!alone && <div className="pc-days-range">{time}</div>}
+      {failed ?? <Chart drawing={drawing} />}
+    </Panel>
+  );
+}
+
+/** The rows that are shown at first, and more with each press. */
+const [FIRST, MORE] = [14, 30];
+
+export interface DayRecordsProps<T> extends Omit<RecordsOptions, 'groups'> {
+  /** The records that are here. */
+  items: readonly T[];
+  groups: (items: readonly T[]) => readonly RecordGroup[];
+  /** What they are counted in (次). */
+  unit: string;
+  /** Reads the next page; left out when these are all. */
+  onMore?: (() => void) | undefined;
+}
+
+/** A list of any length: the first of it, and more when asked. It begins again under another `key`. */
+export function DayRecords<T>({ items, groups, unit, onMore, ...options }: DayRecordsProps<T>) {
+  const [shown, setShown] = useState(FIRST);
+  function more() {
+    if (shown + MORE > items.length) onMore?.();
+    setShown(shown + MORE);
+  }
+  return (
+    <>
+      <Records {...options} groups={groups(items.slice(0, shown))} />
+      {(shown < items.length || onMore !== undefined) && (
+        <p className="pc-records-more">
+          <LinkButton onClick={more}>
+            再看 {MORE} {unit}
+          </LinkButton>
+        </p>
+      )}
+    </>
   );
 }

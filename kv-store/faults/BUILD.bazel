@@ -8,25 +8,34 @@ TOKEN = "kv_synthetic-token-for-fault-tests"
 
 TOKEN_SHA256 = "962dada547b19e96df45dbb17482b2b515b14557a59d4203a68067fa01efa35e"
 
-vps_service(
-    name = "service",
-    app = "//kv-store:app.toml",
-    args = ["serve"],
-    binary = "//kv-store/go/cmd/kv-store",
-    data_dir = "KV_DATA_DIR",
-    env = {
-        "KV_BACKUP_KEY": "synthetic-storage-key",
-        "KV_TOKEN_POLICY_JSON": json.encode({"namespaces": {"faults": {"token_sha256": TOKEN_SHA256}}}),
-    },
-    ports = {
-        "internal": "KV_INTERNAL_PORT",
-        "public": "KV_PUBLIC_PORT",
-    },
-    protos = [
-        "//proto/kvstore/v1:ts",
-        "//proto/storage/objects/v1:ts",
-    ],
-)
+ENV = {
+    "KV_BACKUP_KEY": "synthetic-storage-key",
+    "KV_TOKEN_POLICY_JSON": json.encode({"namespaces": {"faults": {"token_sha256": TOKEN_SHA256}}}),
+}
+
+# The second one also holds the key its trace token comes from, so it sends its spans (tracing/).
+[
+    vps_service(
+        name = name,
+        app = "//kv-store:app.toml",
+        args = ["serve"],
+        binary = "//kv-store/go/cmd/kv-store",
+        data_dir = "KV_DATA_DIR",
+        env = ENV | extra,
+        ports = {
+            "internal": "KV_INTERNAL_PORT",
+            "public": "KV_PUBLIC_PORT",
+        },
+        protos = [
+            "//proto/kvstore/v1:ts",
+            "//proto/storage/objects/v1:ts",
+        ],
+    )
+    for name, extra in {
+        "service": {},
+        "traced_service": {"FLEET_REPORT_HMAC_KEY": "ab" * 32},
+    }.items()
+]
 
 service_test(
     name = "fault_test",
@@ -39,4 +48,4 @@ service_test(
     service = ":service",
 )
 
-source_audit_files()
+source_audit_files(deps = ["//kv-store/faults/tracing:source_audit_files"])

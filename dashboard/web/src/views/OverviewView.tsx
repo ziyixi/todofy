@@ -1,4 +1,4 @@
-import { columns, matrix, SERIES_ORDER, split, systemMap, type MapStop as Stop, type State } from '@ziyixi/ui-charts';
+import { columns, matrix, SERIES_ORDER, split, systemMap, type MapStop as Stop } from '@ziyixi/ui-charts';
 import { Board, Chart, Facts, Figure, Legend, Panel, StateMark } from '@ziyixi/ui-charts/react';
 import { Segmented } from '@ziyixi/ui-kit';
 import { useCallback, useMemo, useState } from 'react';
@@ -24,6 +24,7 @@ import {
   amount,
   dayCell,
   lastDays,
+  LEVEL_STATE,
   linkBusy,
   linkWidth,
   monthEnd,
@@ -39,15 +40,6 @@ import { appGroups, byDomain, domainOf, entryOf, nameOf, readsStatus, type Reg }
 import { routeHash } from '../router';
 
 const DAY_MS = 86_400_000;
-const LEVEL_STATE: Readonly<Record<Level, State>> = {
-  ok: 'ok',
-  held: 'idle',
-  warning: 'warn',
-  critical: 'danger',
-  unknown: 'unknown',
-  link: 'unknown',
-  unmonitored: 'unknown',
-};
 
 /** The level an entry shows now, from the home view; unknown until it is read. */
 function levelOf(home: HomeView | undefined, entry: string | null): Level {

@@ -14,6 +14,7 @@
  */
 import { BACKUP_KEY, DRILL_KEY, drillOps, type DrillRecord, sqlBackup } from '@ziyixi/backup-kit';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
+import { step } from '@ziyixi/tracing';
 
 export const BACKUP_FORMAT = 'personal-mcp-backup-v1';
 /**
@@ -85,6 +86,7 @@ export const backupJob = sqlBackup({
   noDataRows: NO_DATA_ROWS,
   kvSkip: STATE_KEYS,
   manual: true,
+  around: (name, job, run) => step(`backup.${name}`, [`personal-mcp-${job}`], run),
 });
 /**
  * Ops' view of the monthly restore drill (restore.ts): the counter restore_drill_age_hours once one passed, and the

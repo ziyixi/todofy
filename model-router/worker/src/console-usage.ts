@@ -22,6 +22,7 @@ import {
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { providerFor } from './catalog.ts';
 import { invalid } from './errors.ts';
+import { localDays } from './local-days.ts';
 import { DAY, METADATA_DAYS, millis, record, timestamp, type RequestRow } from './store.ts';
 
 const HOUR = 3_600_000;
@@ -75,7 +76,11 @@ interface BucketRow {
   count_partial: number;
 }
 
-function buckets(db: D1Database, { where, values }: Range, unit: number): D1PreparedStatement {
+/** When the UTC hour of a call began. */
+const HOUR_START = `(started_ms / ${String(HOUR)}) * ${String(HOUR)}`;
+
+/** The calls of the range added up by what `start` (SQL) says began their time, their caller and their model. */
+function buckets(db: D1Database, { where, values }: Range, start: string): D1PreparedStatement {
   const total = (key: string) => `sum(COALESCE(json_extract(result,'$.usage.${key}'),0)) AS ${key}`;
   const cost = `json_extract(result,'$.usage.estimated_cost_microusd')`;
   return db
@@ -83,7 +88,7 @@ function buckets(db: D1Database, { where, values }: Range, unit: number): D1Prep
       `WITH selected AS (
         SELECT started_ms, app, model, state, ${RESULT} AS result, ${CALLS} AS calls, ${FAILED} AS failed,
           ${UNCOUNTED} AS uncounted FROM requests WHERE ${where}
-      ) SELECT (started_ms / ${String(unit)}) * ${String(unit)} AS time, app, model,
+      ) SELECT ${start} AS time, app, model,
         COALESCE(json_extract(result,'$.usage.billing_kind'),'') AS billing_kind,
         sum(calls) AS request_count, sum(CASE state WHEN 'running' THEN 0 ELSE calls - failed END) AS success_count,
         sum(failed) AS failure_count,
@@ -175,9 +180,9 @@ export async function usageSummary(db: D1Database, query: GetUsageRequest, now =
   const days = query.days || 7;
   if (!Number.isInteger(days) || days < 1 || days > METADATA_DAYS)
     invalid('INVALID_RANGE', 'Choose between 1 and 90 days.');
-  const from = today(now) - (days - 1) * DAY;
+  const { from, start } = localDays(query.timeZone, days, now);
   const [usage, speed] = await db.batch([
-    buckets(db, range(from, null, query.app, query.model), days === 1 ? HOUR : DAY),
+    buckets(db, range(from, null, query.app, query.model), days === 1 ? HOUR_START : start),
     speeds(db, range(today(now) - (SPEED_DAYS - 1) * DAY, null, '', ''), null),
   ]);
   return create(UsageSummarySchema, {
@@ -217,7 +222,7 @@ export async function usageDetail(db: D1Database, query: GetUsageDetailRequest):
           FROM requests WHERE ${chosen.where} GROUP BY 1 ORDER BY 4 DESC, 2 DESC, 1 LIMIT ${String(FEATURES)}`,
       )
       .bind(...chosen.values),
-    ...(hourly ? [buckets(db, chosen, HOUR)] : []),
+    ...(hourly ? [buckets(db, chosen, HOUR_START)] : []),
   ]);
   return create(UsageDetailSchema, {
     costliest: ((costliest?.results ?? []) as (RequestRow & { calls: number })[]).map((row) => ({

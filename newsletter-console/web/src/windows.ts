@@ -184,13 +184,15 @@ export function nodeDays(days: readonly Day[], id: string, open: Open): ColumnsO
   const failed = (run: Run): boolean => nodeOf(run, id)?.state === 'failed';
   const budget = days.findLast(({ run }) => nodeOf(run, id)?.budget_seconds)?.run;
   const limit = nodeOf(budget, id)?.budget_seconds ?? 0;
+  // Room for the limit's name over its line, and for a day that went past it.
+  const top = Math.max(limit, ...days.map(({ run }) => (run === undefined ? 0 : (took(run) ?? 0))));
   return {
     ...byDay(days, open, '每天用了多久', [
       { name: '用时', colour: 1, of: (run) => (failed(run) ? null : took(run)) },
       { name: '失败', colour: 'danger', of: (run) => (failed(run) ? took(run) : null) },
     ]),
     format: wholeSeconds,
-    ...(limit > 0 ? { reference: { value: limit, name: `预算 ${wholeSeconds(limit)}` } } : {}),
+    ...(limit > 0 ? { reference: { value: limit, name: `预算 ${wholeSeconds(limit)}` }, max: top * 1.1 } : {}),
   };
 }
 
@@ -254,18 +256,21 @@ function outcomeCell(outcome: SourceOutcome | undefined): MatrixCell {
   return cell(word.tone, `${word.label}${word.tone === 'ok' ? read : ''}`);
 }
 
-/** One direction's sources over the newest runs that read them. */
-export function sourceGrid(sources: readonly FeedSource[]): MatrixOptions | null {
+/** One direction's sources over the newest runs that read them; a source opens when the page has a window for it. */
+export function sourceGrid(sources: readonly FeedSource[], open?: (source: string) => void): MatrixOptions | null {
   const dates = [...new Set(sources.flatMap((source) => (source.recent ?? []).map((each) => each.issue_date ?? '')))]
     .filter(Boolean)
     .toSorted();
   if (dates.length === 0) return null;
+  const rows = sources.map((source) => ({
+    name: source.display_name || (source.id ?? ''),
+    cells: dates.map((date) => outcomeCell(source.recent?.find((each) => each.issue_date === date))),
+    ...(open === undefined ? {} : { pickName: () => open(source.id ?? '') }),
+  }));
   return {
     label: '来源最近几次的情况',
     at: dates.map(shortDate),
-    rows: sources.map((source) => ({
-      name: source.display_name ?? source.id ?? '',
-      cells: dates.map((date) => outcomeCell(source.recent?.find((each) => each.issue_date === date))),
-    })),
+    rows,
+    ...(open === undefined ? {} : { pick: (row) => open(sources[row]?.id ?? '') }),
   };
 }

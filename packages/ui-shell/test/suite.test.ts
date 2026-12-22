@@ -32,7 +32,6 @@ describe('the suites', () => {
     expect(nav.title).toBe('事件 · 日报 · 邮件');
     expect(nav.pages.map((page) => [page.label, page.current, page.href])).toEqual([
       ['日报', false, '/digest'],
-      ['关注', false, '/attention'],
       ['事件', true, '/events'],
     ]);
     expect(nav.tabs.map((tab) => [tab.label, tab.current, tab.sameApp, tab.href])).toEqual([

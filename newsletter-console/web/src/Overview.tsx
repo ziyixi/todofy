@@ -96,7 +96,7 @@ function DaysPanel({ days, read, missing }: { days: readonly Day[]; read: boolea
       span={5}
       aside={
         <span className="panel-links">
-          <a href={modelsHref(7)}>模型</a>
+          <a href={modelsHref({ time: '7d' })}>模型</a>
           <a href={runsHref()}>运行记录</a>
         </span>
       }

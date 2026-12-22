@@ -87,8 +87,9 @@ Each link is `private` (the default) or `public`. `src/resolve.ts`:
    (`resolve.test.ts` and `access.test.ts` "a forged token on a short link" hold this). A request without a token,
    and any request for a live public link, verifies nothing.
 
-The Worker logs nothing on this path (never a key, a path or a target), and `wrangler.toml` turns invocation logs and
-traces off, since they record each request's URL. A D1 failure is a `503` with `Retry-After: 5`, the same for every
+The Worker logs nothing on this path (never a key, a path or a target), and `wrangler.toml` turns invocation logs off,
+since they record each request's URL. The spans the runtime makes go to our own trace store alone, which keeps names,
+times and statuses and no URL ([traces](../../traces/README.md)); Cloudflare keeps no copy. A D1 failure is a `503` with `Retry-After: 5`, the same for every
 key.
 
 ## 5. Storage (D1 `links`, `migrations/0001_init.sql`)

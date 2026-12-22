@@ -40,12 +40,12 @@ export function App() {
   const registry = useRegistry();
   const tab = route.view;
   const page = tab === 'apps' && route.app !== undefined ? route.app : null;
-  // The list of apps reads the home view (every entry's level and number); one app's page the ops view (its status),
-  // and the home and Cloudflare views for its number and its usage; 总览 all three, for its small cards.
+  // The list of apps reads the home view (every entry's level) and the Cloudflare view (its requests); one app's page the
+  // ops view (its status) too; 总览 all three, for its small cards.
   const shellView = tab === 'apps' && page === null ? 'home' : TAB_VIEW[tab];
   const home = useView('home', shellView === 'home' || page !== null);
   const flows = useView('flows', shellView === 'flows');
-  const cloudflare = useView('cloudflare', shellView === 'cloudflare' || page !== null || tab === 'home');
+  const cloudflare = useView('cloudflare', shellView === 'cloudflare' || tab === 'apps' || tab === 'home');
   const ops = useView('ops', shellView === 'ops' || tab === 'home');
   const inbox = useOpsInbox(tab === 'items');
   const views = { home, flows, cloudflare, ops };
@@ -116,12 +116,6 @@ export function App() {
   );
 }
 
-/**
- * The tabs under the attention strip. 总览, 用量 and 发布 show trouble as the colour and shape of the part it is in: a
- * list of it above their charts would say it twice.
- */
-const STRIP: ReadonlySet<Route['view']> = new Set<Route['view']>(['items', 'apps', 'flows', 'backups']);
-
 /** The view queries of the tabs. */
 interface ViewQueries {
   home: ReturnType<typeof useView<'home'>>;
@@ -144,16 +138,13 @@ interface TabContentProps {
   now: Date;
 }
 
-/** The shown tab under the attention strip, with its view's load failure if any. */
+/** The shown tab, with its view's load failure if any. */
 function TabContent({ route, page, registry, views, active, inbox, owner, now }: TabContentProps) {
   const { home, flows, cloudflare, ops } = views;
   const tab = route.view;
   const shell: ShellFields | undefined = active.data;
   return (
     <>
-      {shell && STRIP.has(tab) ? (
-        <AttentionStrip key={tab} reg={registry} shell={shell} now={now} owner={owner} full={tab === 'items'} />
-      ) : null}
       {active.isError && active.data ? (
         <Notice tone="warn" alert>
           自动更新失败：{errorMessage(active.error)}。下面显示的是 {formatRelative(active.data.generated_at, now)}{' '}
@@ -181,6 +172,10 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
           state={route.state}
           domain={route.domain}
           inbox={inbox}
+          reminders={{
+            count: shell?.attention.items.length ?? 0,
+            body: shell === undefined ? null : <AttentionStrip reg={registry} shell={shell} now={now} owner={owner} />,
+          }}
           now={now}
         />
       ) : tab === 'apps' ? (
@@ -209,12 +204,13 @@ function TabContent({ route, page, registry, views, active, inbox, owner, now }:
 }
 
 /**
- * 定时任务 and 约定 read the assistant's records by themselves, 请求 the trace store's, and start at their facts line; the
+ * 定时任务 and 约定 read the assistant's records by themselves, 请求追踪 the trace store's, and start at their facts line; the
  * others are Home's views.
  */
 function Page(props: TabContentProps) {
-  const tab = props.route.view;
-  if (tab === 'requests') return <RequestsView registry={props.registry} now={props.now} />;
+  const { route } = props;
+  const tab = route.view;
+  if (route.view === 'requests') return <RequestsView registry={props.registry} route={route} now={props.now} />;
   if (tab !== 'schedules' && tab !== 'agreements') return <TabContent {...props} />;
   return <div>{tab === 'schedules' ? <SchedulesView /> : <AgreementsView />}</div>;
 }

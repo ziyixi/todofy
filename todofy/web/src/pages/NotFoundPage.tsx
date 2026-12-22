@@ -5,8 +5,8 @@ import { EmptyState } from '../components/ui';
 export function NotFoundPage() {
   return (
     <EmptyState icon={<Compass size={28} />} title="没有这个页面">
-      <Link to="/attention" className="link">
-        回到需要关注
+      <Link to="/digest" className="link">
+        看日报
       </Link>
     </EmptyState>
   );

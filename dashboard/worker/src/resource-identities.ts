@@ -12,6 +12,7 @@ export const RESOURCE_IDENTITIES: Readonly<Record<string, string | null>> = {
   "mailsort-state": "7dd130a08de1451cab2931db6a7d178d",
   "model-router-db": "79388b2a-1d62-49ad-9536-fb4cacd6c777",
   "model-router-engine": "ca44d90abc6e4191996a0eefc39df3ce",
+  "money-state": "023c0259840b441794c4332366ecebdd",
   "personal-mcp-subscriptions": "aa1c7803e2a846c191102824560a9fac",
   "recall-state": "7186ddeb99e748d19325e1e217470199",
   "storage-state": "7dad97089f3447f2bf3d79c10b064ca3",
@@ -19,5 +20,6 @@ export const RESOURCE_IDENTITIES: Readonly<Record<string, string | null>> = {
   "tasks-jobs": "7d90ef3fb1d44ac591a3b21c99fdcccc",
   "todofy-core-do": "a013ef9fa45048d4b4f7bfcc641b57ea",
   "todofy-db": "151c1306-3885-4679-9592-08887b30ae68",
+  "traces-state": "016e49a21969492f87c702a13220750f",
   "watch-state": "d58e1bdabacb4d14bbba1887f169c8b4",
 };

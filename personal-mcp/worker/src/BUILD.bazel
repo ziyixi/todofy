@@ -16,6 +16,7 @@ worker_sources(
         "//packages/backup-copy",
         "//packages/backup-kit",
         "//packages/ops-kit",
+        "//packages/tracing",
     ],
     protos = [
         "//proto/assistant/records/v1:ts",

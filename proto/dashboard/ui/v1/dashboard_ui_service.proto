@@ -72,7 +72,7 @@ import "dashboard/ui/v1/ops_view.proto";
 import "dashboard/ui/v1/registry.proto";
 import "dashboard/ui/v1/release_history.proto";
 import "dashboard/ui/v1/releases_view.proto";
-import "dashboard/ui/v1/requests_view.proto";
+import "dashboard/ui/v1/requests.proto";
 import "dashboard/ui/v1/system_overview.proto";
 import "dashboard/ui/v1/usage.proto";
 import "google/api/annotations.proto";
@@ -82,6 +82,7 @@ import "google/api/field_info.proto";
 import "google/api/resource.proto";
 import "google/protobuf/timestamp.proto";
 import "ops/v1/ops.proto";
+import "traces/query/v2/traces_query_service.proto";
 import "website/sync/v1/sync.proto";
 
 option java_multiple_files = true;
@@ -213,9 +214,9 @@ option (common.wire.v1.formats) = {
   description: "A window of expected usage: usageWindows/ and its id."
 };
 option (common.wire.v1.formats) = {
-  name: "RequestTraceName"
-  pattern: "requestTraces/[0-9a-f]{32}"
-  description: "A piece of work: requestTraces/ and the ID of any trace of it."
+  name: "RequestWorkName"
+  pattern: "requestWorks/[0-9a-f]{32}"
+  description: "A piece of work: requestWorks/ and the ID of any trace of it."
 };
 option (common.wire.v1.formats) = {
   name: "AttentionEtag"
@@ -644,20 +645,26 @@ service DashboardUiService {
     option (google.api.method_signature) = "name";
   }
 
-  // The requests of a stretch of time (AIP-131, a singleton; dashboard/docs/design.md "Requests"), read from the trace
-  // store on each request; UNAVAILABLE when it does not answer. HomeState is not asked. A stretch older than two weeks
-  // is brought back from the store's archive first, which takes a few seconds.
+  // How many requests there are (AIP-131, a singleton; dashboard/docs/design.md "Requests"), read from the trace store
+  // on each request; UNAVAILABLE when it does not answer. HomeState is not asked.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  rpc GetRequestsView(GetRequestsViewRequest) returns (RequestsView) {
-    option (google.api.http) = {get: "/api/v1/{name=requestsView}"};
+  rpc GetRequestCounts(GetRequestCountsRequest) returns (RequestCounts) {
+    option (google.api.http) = {get: "/api/v1/{name=requestCounts}"};
     option (google.api.method_signature) = "name";
   }
 
-  // One piece of work with every step of it (AIP-131), read like GetRequestsView; NOT_FOUND when the store has nothing
+  // The requests themselves, newest first (AIP-132, AIP-158), read like GetRequestCounts. A page that shows a day older
+  // than two weeks has it brought back from the store's archive first, which takes a few seconds.
+  rpc ListRequests(ListRequestsRequest) returns (ListRequestsResponse) {
+    option (google.api.http) = {get: "/api/v1/requests"};
+    option (google.api.method_signature) = "";
+  }
+
+  // One piece of work with every step of it (AIP-131), read like GetRequestCounts; NOT_FOUND when the store has nothing
   // under that trace.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  rpc GetRequestTrace(GetRequestTraceRequest) returns (RequestTrace) {
-    option (google.api.http) = {get: "/api/v1/{name=requestTraces/*}"};
+  rpc GetRequestWork(GetRequestWorkRequest) returns (RequestWork) {
+    option (google.api.http) = {get: "/api/v1/{name=requestWorks/*}"};
     option (google.api.method_signature) = "name";
   }
 }
@@ -790,32 +797,61 @@ message GetAgreementsViewRequest {
   ];
 }
 
-// Input of GetRequestsView.
+// Input of GetRequestCounts.
 //
 // (-- api-linter: core::0131::request-unknown-fields=disabled
-//     aip.dev/not-precedent: the page is one stretch of time; a list of requests is only one part of it. --)
-message GetRequestsViewRequest {
-  // `requestsView`.
+//     aip.dev/not-precedent: the counts are of the requests the reader narrowed the page to. --)
+// (-- api-linter: core::0215::foreign-type-reference=disabled
+//     aip.dev/not-precedent: the trace store's own message, as in requests.proto. --)
+message GetRequestCountsRequest {
+  // `requestCounts`.
   string name = 1 [
     (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "home.ziyixi.science/RequestsView"
+    (google.api.resource_reference).type = "home.ziyixi.science/RequestCounts"
   ];
-  // Requests that started at this time or later; 24 hours before end_time when absent.
-  google.protobuf.Timestamp start_time = 2 [(google.api.field_behavior) = OPTIONAL];
-  // Requests that started before this time, at most 25 hours after start_time; now when absent.
-  google.protobuf.Timestamp end_time = 3 [(google.api.field_behavior) = OPTIONAL];
+  // The requests.
+  traces.query.v2.RequestSelector selector = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 
-// Input of GetRequestTrace.
+// Input of ListRequests.
+//
+// (-- api-linter: core::0132::request-unknown-fields=disabled
+//     aip.dev/not-precedent: what to list is typed, not an expression to parse. --)
+// (-- api-linter: core::0215::foreign-type-reference=disabled
+//     aip.dev/not-precedent: the trace store's own message, as in requests.proto. --)
+message ListRequestsRequest {
+  // At most this many requests (AIP-158): 0 means 50, and a larger value than 200 is read as 200.
+  int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
+  // The previous page's `next_page_token`, asked with the same selector.
+  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The requests.
+  traces.query.v2.RequestSelector selector = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of ListRequests.
+//
+// (-- api-linter: core::0215::foreign-type-reference=disabled
+//     aip.dev/not-precedent: the trace store's own message, as in requests.proto. --)
+message ListRequestsResponse {
+  // The page; none when the next one has to open an archived day.
+  repeated traces.query.v2.Request requests = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 200
+  ];
+  // The next page's token; empty on the last page.
+  string next_page_token = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Input of GetRequestWork.
 //
 // (-- api-linter: core::0131::request-unknown-fields=disabled
 //     aip.dev/not-precedent: the day tells the store which archive file to open; a trace ID does not. --)
-message GetRequestTraceRequest {
-  // `requestTraces/<trace ID>`.
+message GetRequestWorkRequest {
+  // `requestWorks/<trace ID>`.
   string name = 1 [
     (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "home.ziyixi.science/RequestTrace",
-    (common.wire.v1.field).format = "RequestTraceName"
+    (google.api.resource_reference).type = "home.ziyixi.science/RequestWork",
+    (common.wire.v1.field).format = "RequestWorkName"
   ];
   // When the request started; one older than two weeks is found only with it.
   google.protobuf.Timestamp start_time = 2 [(google.api.field_behavior) = OPTIONAL];

@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import { fetchHandler } from '../src/owner.ts';
 import { idOf, query, quote, reasonOf } from './owner-api.mjs';
 import { endpoint, environment, message, session } from './native-env.mjs';
-import { MAX_ZONE_SEGMENTS, zoneSegments } from '../src/api-delivery-stats.ts';
-import { HttpError } from '../src/security.ts';
 
 /** SummarizeDeliveryAttempts' query for a range, a granularity (`hour`, `day`) and a zone. */
 function summarize(from, to, granularity, timeZone) {
@@ -498,31 +496,4 @@ test('local-time stats keep bound params, Intl calls and the range index bounded
     tz: 'America/Los_Angeles',
   });
   assert.equal(JSON.parse((await statsText(env, worst)).text).buckets.length, 7 * 24 + 1);
-  const flipping = {
-    formatToParts: (ms) => [{ type: 'timeZoneName', value: Math.floor(ms / 86_400_000) % 2 ? 'GMT+01:00' : 'GMT' }],
-  };
-  assert.throws(
-    () => zoneSegments(flipping, Date.parse('2026-09-01T00:00:00.000Z'), Date.parse('2026-09-30T00:00:00.000Z')),
-    (error) => error instanceof HttpError && error.status === 400,
-  );
-  const real = zoneSegments(
-    new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', timeZoneName: 'longOffset' }),
-    Date.parse('2026-03-01T00:00:00.000Z'),
-    Date.parse('2026-11-30T00:00:00.000Z'),
-  );
-  assert.deepEqual(
-    real.starts.slice(1).map((ms) => new Date(ms).toISOString()),
-    ['2026-03-08T10:00:00.000Z', '2026-11-01T09:00:00.000Z'],
-  );
-  assert.deepEqual(real.offsets, [-28800, -25200, -28800]);
-  assert.ok(real.starts.length <= MAX_ZONE_SEGMENTS);
-  const fixed = (value) =>
-    zoneSegments({ formatToParts: () => [{ type: 'timeZoneName', value }] }, 0, 86_400_000).offsets;
-  assert.deepEqual(['GMT', 'GMT+00:00', 'GMT+05:45', 'GMT-07:52:58', 'GMT−07:00'].map(fixed), [
-    [0],
-    [0],
-    [20700],
-    [-28378],
-    [-25200],
-  ]);
 });

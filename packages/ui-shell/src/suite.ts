@@ -47,13 +47,7 @@ export const SUITES: readonly Suite[] = [
     tabs: [
       tab('总览', 'chart-column', ['总览', 'mailsort', '/overview', '/review']),
       tab('来信', 'inbox', ['来信', 'mail-hero', '/inbox', '/messages']),
-      tab(
-        '日报',
-        'newspaper',
-        ['日报', 'todofy', '/digest'],
-        ['关注', 'todofy', '/attention'],
-        ['事件', 'todofy', '/events'],
-      ),
+      tab('日报', 'newspaper', ['日报', 'todofy', '/digest'], ['事件', 'todofy', '/events', '/attention']),
       tab(
         '投递',
         'send',
@@ -112,7 +106,7 @@ export const SUITES: readonly Suite[] = [
         ['总览', 'home', '/#/'],
         ['应用', 'home', '/#/apps'],
         ['流程', 'home', '/#/flows'],
-        ['请求', 'home', '/#/requests'],
+        ['请求追踪', 'home', '/#/requests'],
         ['定时任务', 'home', '/#/schedules'],
         ['约定', 'home', '/#/agreements'],
         ['事项', 'home', '/#/items'],

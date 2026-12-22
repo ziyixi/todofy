@@ -4,7 +4,8 @@
     python3 tools/service-catalog/service_check.py <app.toml> --wrangler <wrangler.toml> --bundle <index.js> \\
         --needs <plugin>.json --out ok
 
-An app of two Workers gives both files of each; what app.toml and the plugins need, one of the two has.
+An app of two Workers gives both files of each; what app.toml and the plugins need, one of the two has, but where the
+spans go, which both say.
 It refuses an app.toml that leaves out a platform capability its profile needs (backup, second copy, restore drill,
 switcher; rule PLATFORM) or a store its wrangler.toml binds, and an app that leaves out what a plugin it uses needs
 (docs/service-plugins.md): a dependency within the plugin's limits, a resource, variable or secret, an Access
@@ -46,7 +47,7 @@ WORKER_RESOURCES = {
     "service": (("services",), "binding"),
     "single_instance": (("durable_objects", "bindings"), "name"),
 }
-KINDS = WORKER_RESOURCES.keys() | {"secret", "var"}
+KINDS = WORKER_RESOURCES.keys() | {"secret", "span_export", "var"}
 EXPORTS = re.compile(r"^export \{\n(.*?)^\};", re.MULTILINE | re.DOTALL)
 # What only the whole repository can say: a handoff that is still open, the app that covers for this one.
 REPOSITORY_WIDE = {"PLATFORM_PENDING_WITHOUT_HANDOFF", "PLATFORM_COVER_INVALID"}
@@ -115,6 +116,16 @@ def bindings(config: dict, path: tuple[str, ...]) -> list[dict]:
     return rows if isinstance(rows, list) else []
 
 
+def span_export_problem(name: str, configs: list[dict]) -> str | None:
+    """Why the spans of one of the app's Workers do not go to the account's destination `name`, and nowhere else."""
+    wanted = {"enabled": True, "destinations": [name], "persist": False}
+    # The account has no destination yet, and Cloudflare refuses a Worker that names a missing one.
+    allowed = (wanted, {"enabled": False})
+    if configs and all(config.get("observability", {}).get("traces") in allowed for config in configs):
+        return None
+    return f'wrangler.toml 的 [observability.traces] 要写 enabled = true、destinations = ["{name}"]、persist = false'
+
+
 def resource_problem(need: dict, app: App) -> str | None:
     kind, name = need.get("kind"), need.get("name")
     if set(need) - {"kind", "name", "entrypoint"} or kind not in KINDS:
@@ -124,6 +135,8 @@ def resource_problem(need: dict, app: App) -> str | None:
         return None if held else f"wrangler.toml 的 [vars] 没有 {name}"
     if kind == "secret":
         return None if name in app.secrets else f"app.toml 的 personal_secrets 和 manual_secrets 都没有 {name}"
+    if kind == "span_export":
+        return span_export_problem(str(name), app.configs)
     path, field = WORKER_RESOURCES[kind]
     rows = [row for config in app.configs for row in bindings(config, path)]
     row = next((row for row in rows if row.get(field) == name), None)

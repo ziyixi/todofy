@@ -18,6 +18,7 @@ import {
   rows,
   sendPauseUntil,
   type ActionRow,
+  type Conditions,
   type Cursor,
   type DeliveryRow,
   type DeliveryView,
@@ -38,8 +39,8 @@ export const RESULT_SQL: Readonly<Record<AttemptResultName, string>> = {
   UNKNOWN: "a.outcome='interrupted'",
 };
 
-/** The restrictions of ListDeliveries (api-v2.ts parses its filter into these). */
-export interface DeliveryQuery {
+/** The restrictions of ListDeliveries and SummarizeDeliveries (api-v2.ts parses their filter into these). */
+export interface DeliveryFilter {
   /** A stored state. */
   state: string | null;
   /** The deliveries of one message. */
@@ -47,6 +48,12 @@ export interface DeliveryQuery {
   /** With `range`: deliveries of real mail with an attempt of this result (RESULT_SQL) that ended in the range. */
   result: AttemptResultName | null;
   range: DeliveryRange | null;
+  /** Bounds of created_at (ISO): inclusive, exclusive. */
+  createdFrom: string | null;
+  createdUntil: string | null;
+}
+/** A page of a filtered list. */
+export interface DeliveryQuery extends DeliveryFilter {
   limit: number;
   cursor: Cursor | null;
 }
@@ -66,11 +73,12 @@ export type AttemptRow = {
   credential_key_id: string | null;
 };
 
-export async function listDeliveries(env: Env, query: DeliveryQuery): Promise<Page> {
+/** What a filter adds to a statement on `d` (deliveries) and `m` (their messages): a join, and the conditions after it. */
+export function deliveryConditions(query: DeliveryFilter): Conditions & { join: string } {
   // One event may have several matching attempts. Materializing distinct IDs
   // keeps the drill-down list distinct, while the chart counts attempts.
   const range = query.result && query.range ? query.range : null;
-  const matching =
+  const join =
     range && query.result
       ? ` JOIN (
     SELECT DISTINCT a.event_id FROM delivery_attempts a
@@ -88,6 +96,19 @@ export async function listDeliveries(env: Env, query: DeliveryQuery): Promise<Pa
     conditions.push('d.message_id=?');
     binds.push(query.messageID);
   }
+  if (query.createdFrom) {
+    conditions.push('d.created_at>=?');
+    binds.push(query.createdFrom);
+  }
+  if (query.createdUntil) {
+    conditions.push('d.created_at<?');
+    binds.push(query.createdUntil);
+  }
+  return { join, conditions, binds };
+}
+
+export async function listDeliveries(env: Env, query: DeliveryQuery): Promise<Page> {
+  const { join, conditions, binds } = deliveryConditions(query);
   if (query.cursor) {
     conditions.push('(d.created_at,d.event_id)<(?,?)');
     binds.push(query.cursor.time, query.cursor.id);
@@ -96,7 +117,7 @@ export async function listDeliveries(env: Env, query: DeliveryQuery): Promise<Pa
   const items = await rows<DeliveryRow>(
     env,
     deliverySelect +
-      matching +
+      join +
       ` ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''} ORDER BY d.created_at DESC,d.event_id DESC LIMIT ?`,
     ...binds,
   );

@@ -43,7 +43,7 @@ API_PACKAGES = {
             "registry",
             "release_history",
             "releases_view",
-            "requests_view",
+            "requests",
             "system_overview",
             "usage",
         ],
@@ -52,7 +52,7 @@ API_PACKAGES = {
             "common/backup/v1",
             "common/wire/v1",
             "ops/v1",
-            "traces/query/v1",
+            "traces/query/v2",
             "website/sync/v1",
         ],
         wire = True,
@@ -92,7 +92,8 @@ API_PACKAGES = {
     "money/ui/v1": _api(files = ["errors", "ledger", "money_ui_service"], imports = ["money/feed/v1"]),
     "newsletter/ui/v1": _api(
         files = [
-            "backup_status",
+            "archive_copy",
+            "archive_status",
             "edition",
             "model_call",
             "newsletter_ui_service",
@@ -142,7 +143,7 @@ API_PACKAGES = {
         wire = True,
         python = True,
     ),
-    "traces/query/v1": _api(files = ["traces_query_service"], imports = ["common/wire/v1"], wire = True),
+    "traces/query/v2": _api(files = ["traces_query_service"], imports = ["common/wire/v1"], wire = True),
     "watch/ui/v1": _api(
         files = ["activity", "change", "errors", "snapshot", "watch", "watch_ui_service"],
         imports = ["common/backup/v1"],

@@ -1,12 +1,12 @@
 // (-- api-linter: core::0142::time-field-type=disabled
 //     aip.dev/not-precedent: dates are calendar-day text: the wire profile has no Date. --)
 // Newsletter's owner read API: the HTTP/JSON interface of the Newsletter console (issues with their full content,
-// runs and their failures, model calls, sources and content configuration, deliveries, and the Notion backup's
-// state). Read-only: no method writes, runs, sends, retries or syncs anything.
+// runs and their failures, model calls, sources and content configuration, deliveries, and the state of the archive in
+// the owner's notes). Read-only: no method writes, runs, sends, retries or syncs anything.
 //
-// The record. Newsletter's SQLite database is authoritative for everything answered here. Notion is an
-// asynchronous backup of it (backup_status.proto): written after the fact and never a source; nothing in Notion is
-// ever copied back.
+// The record. Newsletter's SQLite database is authoritative for everything answered here. The owner's notes hold a copy
+// of each issue and material to read (archive_status.proto): written after the fact and never a source; nothing in the
+// notes is ever copied back.
 //
 // Served by Newsletter itself (the Python engine, newsletter/), from a short read-only snapshot of its database and
 // content configuration, on a listener of its own that routes and decodes requests with the generated HTTP_BINDINGS
@@ -35,9 +35,10 @@
 // Time. Issue dates (YYYY-MM-DD) and months (YYYY-MM) are counted in the service's time zone (Overview.time_zone),
 // in which the daily run is scheduled; timestamps are instants.
 //
-// Lists. A list answers one calendar month of issue dates as one page (Fleet's ListNodes precedent): `page_token`
-// is reserved and always empty, and `month` moves between months; the answer names the nearest earlier and later
-// months that have records. Every bound is in its field's comment and enforced by Newsletter's reader.
+// Lists. ListEditions answers one calendar month of issue dates as one page (Fleet's ListNodes precedent):
+// `page_token` is reserved and always empty, and `month` moves between months; the answer names the nearest earlier
+// and later months that have records. ListRuns answers every recorded run on one page, because the console draws them
+// all over time. Every bound is in its field's comment and enforced by Newsletter's reader.
 //
 // Untrusted text. Model output, feed metadata, mail HTML and URLs in these answers are third-party or model-written:
 // a client shows them as text, links only http and https URLs, and isolates the mail HTML.
@@ -54,7 +55,7 @@ import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
-import "newsletter/ui/v1/backup_status.proto";
+import "newsletter/ui/v1/archive_status.proto";
 import "newsletter/ui/v1/edition.proto";
 import "newsletter/ui/v1/model_call.proto";
 import "newsletter/ui/v1/overview.proto";
@@ -80,7 +81,7 @@ service NewsletterUiService {
     option (google.api.method_signature) = "name";
   }
 
-  // One month's runs, the newest first (AIP-132; one page per month).
+  // Every recorded run, the newest first, in the list view (AIP-132; one page).
   rpc ListRuns(ListRunsRequest) returns (ListRunsResponse) {
     option (google.api.http) = {get: "/api/v1/runs"};
   }
@@ -104,7 +105,7 @@ service NewsletterUiService {
     option (google.api.method_signature) = "parent";
   }
 
-  // Model usage over the latest issue dates, by day and model and by node (AIP-136).
+  // Model usage: every recorded day by model, and one range of issue dates in total and by node (AIP-136).
   rpc SummarizeModelUsage(SummarizeModelUsageRequest) returns (SummarizeModelUsageResponse) {
     option (google.api.http) = {get: "/api/v1/runs:summarizeModelUsage"};
   }
@@ -138,11 +139,11 @@ service NewsletterUiService {
     option (google.api.method_signature) = "name";
   }
 
-  // The Notion backup's state (AIP-131, a singleton).
+  // The state of the archive in the owner's notes (AIP-131, a singleton).
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc GetBackupStatus(GetBackupStatusRequest) returns (BackupStatus) {
-    option (google.api.http) = {get: "/api/v1/{name=backupStatus}"};
+  rpc GetArchiveStatus(GetArchiveStatusRequest) returns (ArchiveStatus) {
+    option (google.api.http) = {get: "/api/v1/{name=archiveStatus}"};
     option (google.api.method_signature) = "name";
   }
 }
@@ -158,36 +159,24 @@ message GetOverviewRequest {
 
 // Input of ListRuns.
 message ListRunsRequest {
-  // At most this many runs: 0 means 64, a larger value is read as 64 and a negative one is INVALID_ARGUMENT. A
-  // month with more answers its newest 64.
+  reserved 3;
+  reserved "month";
+
+  // At most this many runs: 0 means 1000, a larger value is read as 1000 and a negative one is INVALID_ARGUMENT.
   int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
-  // Reserved for paging; must be empty (anything else is INVALID_ARGUMENT): a month is one page.
+  // Reserved for paging; must be empty (anything else is INVALID_ARGUMENT): the runs are one page.
   string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
-  // The month of issue dates (YYYY-MM); empty means the newest month with a run. Any other form is
-  // INVALID_ARGUMENT.
-  // (-- api-linter: core::0132::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a month replaces page tokens, which Newsletter's Python reader does not have. --)
-  string month = 3 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Output of ListRuns.
 message ListRunsResponse {
-  // The month's runs, the newest first (by issue date, then by creation).
+  reserved 3, 4, 5;
+  reserved "month", "earlier_month", "later_month";
+
+  // The runs in the list view, the newest first (by issue date, then by creation).
   repeated Run runs = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Always empty.
   string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The month answered (YYYY-MM); empty when there is no run at all.
-  // (-- api-linter: core::0132::response-unknown-fields=disabled
-  //     aip.dev/not-precedent: the month and its neighbours replace page tokens. --)
-  string month = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The nearest earlier month with a run; empty when there is none.
-  // (-- api-linter: core::0132::response-unknown-fields=disabled
-  //     aip.dev/not-precedent: the month and its neighbours replace page tokens. --)
-  string earlier_month = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The nearest later month with a run; empty when there is none.
-  // (-- api-linter: core::0132::response-unknown-fields=disabled
-  //     aip.dev/not-precedent: the month and its neighbours replace page tokens. --)
-  string later_month = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of GetRun.
@@ -233,11 +222,15 @@ message ListModelCallsResponse {
 
 // Input of SummarizeModelUsage.
 message SummarizeModelUsageRequest {
-  // How many consecutive issue dates (calendar days, with or without a run), ending with the newest issue date that
-  // has a run: 7, 30 or 90; 0 means 7, and any other value is INVALID_ARGUMENT. Overview.week_usage is the answer's
-  // `totals` for 7. A number rather than an enum, because Newsletter's Python reader decodes only integer and
-  // string query parameters.
-  int32 day_count = 1 [(google.api.field_behavior) = OPTIONAL];
+  reserved 1;
+  reserved "day_count";
+
+  // The range's first issue date (YYYY-MM-DD); empty means the first that has a run. Any other form, and a date after
+  // the last one, is INVALID_ARGUMENT.
+  string first_issue_date = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The range's last issue date (YYYY-MM-DD); empty means the newest that has a run. Any other form is
+  // INVALID_ARGUMENT.
+  string last_issue_date = 3 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Output of SummarizeModelUsage.
@@ -248,11 +241,12 @@ message SummarizeModelUsageResponse {
   string last_issue_date = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Every call of the range.
   UsageTotals totals = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Per issue date and model, oldest first, then by model; dates without calls are absent.
+  // Every recorded issue date, whatever the range, by model: oldest first, then by model; dates without calls are
+  // absent.
   repeated ModelUsageDay days = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Per node and purpose, in the graph's order.
+  // The range's calls per node and purpose, in the graph's order.
   repeated ModelUsageNode nodes = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Calls with both a start and an end time; older calls were recorded without them.
+  // The range's calls with both a start and an end time; older calls were recorded without them.
   int32 timed_call_count = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
@@ -317,11 +311,11 @@ message GetSourceCatalogRequest {
   ];
 }
 
-// Input of GetBackupStatus.
-message GetBackupStatusRequest {
-  // Always backupStatus.
+// Input of GetArchiveStatus.
+message GetArchiveStatusRequest {
+  // Always archiveStatus.
   string name = 1 [
     (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "news.ziyixi.science/BackupStatus"
+    (google.api.resource_reference).type = "news.ziyixi.science/ArchiveStatus"
   ];
 }

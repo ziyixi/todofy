@@ -28,7 +28,7 @@ const SITE = 'https://www.example.test';
 /** The relay waits 8 s for GitHub, Home 10 s for the relay (dashboard/worker/src/ops-client.ts). */
 const SILENT = { timeScale: 0.05 };
 const HOME_WAITS_MS = 1000 + 9000 * SILENT.timeScale;
-/** What starting the first request costs on a busy machine, on top. */
+/** What a busy machine takes on top of the waiting. */
 const SLACK_MS = 1000;
 
 const json = (value: unknown): RawReply => ({
@@ -62,6 +62,14 @@ function inTime<T>(answer: Promise<T>): Promise<T | 'late'> {
   return Promise.race([answer, late]);
 }
 
+/** The relay with its limits shortened, once it has read what is published: its first call is slow, and not timed. */
+async function startSilent(test: ServiceTestContext) {
+  const hosts = published(test);
+  const service = await test.start(SILENT);
+  expect(await service.call(website, 'getSyncStatus', {})).toMatchObject({ last_publish: { run_id: '2' } });
+  return { ...hosts, service };
+}
+
 serviceTest('asks for one release a day, with the fixed inputs', async (test) => {
   const dispatch = dispatches(test);
   expectCall(dispatch).willOnce(reply<RawRequest, RawReply>(json({ workflow_run_id: 123 })));
@@ -84,26 +92,24 @@ const LOST: Readonly<Record<string, Action>> = {
 };
 for (const [how, action] of Object.entries(LOST)) {
   serviceTest(`asks once when GitHub ${how}, and finds the release later`, async (test) => {
-    published(test);
+    const { service } = await startSilent(test);
     expectCall(dispatches(test)).times(1).willOnce(action);
-    const service = await test.start(SILENT);
     expect(await inTime(ask(service, 'requestSync'))).toMatchObject({ state: 'unconfirmed' });
     expect(await ask(service, 'getSyncRequest')).toMatchObject({ state: 'accepted', run_id: '12' });
   });
 }
 
 serviceTest('ends the daily request too when GitHub never answers it', async (test) => {
+  const { service } = await startSilent(test);
   expectCall(dispatches(test)).times(1).willOnce(blackhole());
-  const service = await test.start(SILENT);
   expect(await service.cron('17 10 * * *')).toBe('ok');
   await service.logged(/"state":"unconfirmed","run_id":null,"error_code":"github_dispatch_unconfirmed"/u);
 });
 
 serviceTest('looks for a request without sending it again while GitHub is silent', async (test) => {
-  const { reads } = published(test);
+  const { reads, service } = await startSilent(test);
   expectCall(dispatches(test)).times(0);
   expectCall(reads).willRepeatedly(blackhole());
-  const service = await test.start(SILENT);
   expect(await inTime(ask(service, 'getSyncRequest'))).toMatchObject({
     state: 'unconfirmed',
     error_code: 'github_unavailable',
@@ -120,8 +126,8 @@ for (const provider of ['reads', 'site'] as const) {
     serviceTest(
       `tells Home that it knows nothing while ${provider === 'reads' ? 'GitHub' : 'the website'} ${how}`,
       async (test) => {
-        expectCall(published(test)[provider]).willRepeatedly(action);
-        const service = await test.start(SILENT);
+        const { service, ...hosts } = await startSilent(test);
+        expectCall(hosts[provider]).willRepeatedly(action);
         expect(await inTime(status(service))).toMatchObject({
           health: Health.DOWN,
           signals: [{ code: 'website_sync_provider_unavailable' }],

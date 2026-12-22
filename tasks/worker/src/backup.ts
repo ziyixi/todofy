@@ -5,6 +5,7 @@
  * the rows back into SQL.
  */
 import { type BackupJob, d1Backup, type D1Table } from '@ziyixi/backup-kit';
+import { step } from '@ziyixi/tracing';
 
 export const BACKUP_FORMAT = 'tasks-d1-backup-v1';
 /**
@@ -170,4 +171,5 @@ export const tasksBackup = (db: D1Database): BackupJob =>
     order: 'rowid',
     keep: 42,
     changes: { field: 'change_sequence', read: changeSequence },
+    around: (name, job, run) => step(`backup.${name}`, [`tasks-${job}`], run),
   });

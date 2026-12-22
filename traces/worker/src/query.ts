@@ -1,31 +1,40 @@
-/** traces.query.v1's answers, from the rows (store.ts) and, for an older day, the archive (archive.ts). */
+/** traces.query.v2's answers, from the rows (store.ts) and, for an older day, the archive (archive.ts). */
 import { create, type DescMessage, type MessageShape } from '@ziyixi/proto/protobuf';
-import { timestampFromMs, timestampMs, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
+import { timestampFromMs, timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import {
+  CountRequestsRequestSchema,
+  CountRequestsResponseSchema,
+  DurationBand,
   GetWorkRequestSchema,
-  ListDaysResponseSchema,
+  GetWorkResponseSchema,
   ListRequestsRequestSchema,
   ListRequestsResponseSchema,
-  RequestOrder,
-  GetWorkResponseSchema,
-  SummarizeRequestsRequestSchema,
-  SummarizeRequestsResponseSchema,
-} from '@ziyixi/proto/traces/query/v1/traces_query_service_pb';
-import type * as wire from '@ziyixi/proto/traces/query/v1/traces_query_service_wire';
+  type RequestSelector,
+} from '@ziyixi/proto/traces/query/v2/traces_query_service_pb';
+import type * as wire from '@ziyixi/proto/traces/query/v2/traces_query_service_wire';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type { Archive } from './archive.ts';
+import { countAll } from './count.ts';
 import type { Span } from './otlp.ts';
 import type { RequestRow } from './rows.ts';
-import { DAY_MS, dayOf, LIVE_DAYS, type HourRow, type Store, type Stretch } from './store.ts';
+import { dayOf, HOUR_MS, lastDay, type Place, type RequestFilter, type Store } from './store.ts';
 import { steps, type Step } from './work.ts';
 
 /** What the object answers its entrypoint: a refusal is a value here, and an Error for the caller (service.ts). */
 export type Answer<T> = { readonly ok: T } | { readonly refused: wire.ErrorCode };
 
-const DEFAULT_LIMIT = 100;
-const HOUR_MS = 3_600_000;
-/** A day on which the clocks go back. */
-const MAX_HOURS = 25;
+/** The bands of store.ts by their places. */
+const BANDS: readonly DurationBand[] = [
+  DurationBand.UNDER_10_MS,
+  DurationBand.UNDER_100_MS,
+  DurationBand.UNDER_1_S,
+  DurationBand.UNDER_10_S,
+  DurationBand.UNDER_1_MIN,
+  DurationBand.FROM_1_MIN,
+];
+const DEFAULT_PAGE = 100;
+/** Days one page looks through. */
+const PAGE_DAYS = 20;
 const MAX_STEPS = 500;
 const MAX_STEP_SPANS = 1000;
 /** Spans of one answer in all: a Home page draws them, and an RPC answer has a size limit. */
@@ -39,28 +48,100 @@ function read<Desc extends DescMessage>(schema: Desc, input: unknown): MessageSh
   }
 }
 
-/** The stretch of time a request names, or null for one that ends before it starts or is too long. */
-function stretchOf(
-  asked: { startTime?: Timestamp | undefined; endTime?: Timestamp | undefined },
-  now: number,
-): Stretch | null {
-  const to = asked.endTime === undefined ? now : timestampMs(asked.endTime);
-  const from = asked.startTime === undefined ? to - DAY_MS : timestampMs(asked.startTime);
-  return from < to && to - from <= MAX_HOURS * HOUR_MS ? { from, to } : null;
+/** What a call selects, or null for a time that ends before it starts. */
+function filterOf(asked: RequestSelector | undefined, now: number): RequestFilter | null {
+  const from = asked?.startTime === undefined ? 0 : timestampMs(asked.startTime);
+  const to = asked?.endTime === undefined ? now + HOUR_MS : timestampMs(asked.endTime);
+  const duration = asked?.duration ?? DurationBand.UNSPECIFIED;
+  if (from >= to) return null;
+  return {
+    from,
+    to,
+    service: asked?.service ?? '',
+    name: asked?.operation ?? '',
+    failedOnly: asked?.failedOnly ?? false,
+    band: duration === DurationBand.UNSPECIFIED ? null : BANDS.indexOf(duration),
+  };
 }
 
-export function listDays(store: Store, now: number): wire.ListDaysResponse {
-  const archived = store.archivedDays().map(({ day, requests, failed }) => ({
-    day,
-    requestCount: requests,
-    failedCount: failed,
-    archived: true,
-  }));
-  const known = new Set(archived.map(({ day }) => day));
-  const open = Array.from({ length: LIVE_DAYS + 1 }, (_, back) => dayOf(now - back * DAY_MS))
-    .filter((day) => !known.has(day) && store.isLive(day))
-    .map((day) => ({ day, archived: false }));
-  return toWire(ListDaysResponseSchema, create(ListDaysResponseSchema, { days: [...open, ...archived] }));
+export function countRequests(store: Store, input: unknown, now: number): Answer<wire.CountRequestsResponse> {
+  const request = read(CountRequestsRequestSchema, input);
+  const filter = request === null ? null : filterOf(request.selector, now);
+  if (filter === null) return { refused: 'invalid_input' };
+  const { first, hours, services, names, bands } = countAll(store, filter, now);
+  const answer = create(CountRequestsResponseSchema, {
+    hoursStartTime: timestampFromMs(first * HOUR_MS),
+    hourlyCounts: hours.map(({ requests }) => requests),
+    hourlyFailedCounts: hours.map(({ failed }) => failed),
+    services: services.map(({ service, tally }) => ({
+      service,
+      requestCount: tally.requests,
+      failedCount: tally.failed,
+      maxMs: tally.longest,
+    })),
+    names: names.map(({ name, step, tally }) => ({
+      name,
+      step,
+      requestCount: tally.requests,
+      failedCount: tally.failed,
+      maxMs: tally.longest,
+    })),
+    durations: BANDS.map((duration, band) => ({
+      duration,
+      requestCount: bands[band]?.requests ?? 0,
+      failedCount: bands[band]?.failed ?? 0,
+    })),
+  });
+  return { ok: toWire(CountRequestsResponseSchema, answer) };
+}
+
+// ---- pages ------------------------------------------------------------------------------------------------------------
+
+const PLACE = /^(\d{4}-\d{2}-\d{2})(?:-(\d{1,14})(?:\.(\d{1,6}))?-([0-9a-f]{1,32})-([0-9a-f]{1,32}))?$/;
+
+function placeText({ day, after }: Place): string {
+  return after === null ? day : [day, after.start, after.trace, after.span].join('-');
+}
+
+function placeOf(token: string): Place | null {
+  const [, day, whole, part, trace, span] = PLACE.exec(token) ?? [];
+  if (day === undefined) return null;
+  if (whole === undefined || trace === undefined || span === undefined) return { day, after: null };
+  return { day, after: { start: Number(`${whole}.${part ?? 0}`), trace, span } };
+}
+
+interface Page {
+  readonly rows: readonly RequestRow[];
+  readonly next: Place | null;
+}
+
+/**
+ * A page from `place` on, day by day from the newest. A day that has to come back from the archive takes seconds, so it
+ * is opened only for a page that has nothing yet.
+ */
+async function pageOf(
+  { store, archive }: { readonly store: Store; readonly archive: Archive },
+  filter: RequestFilter,
+  place: Place,
+  size: number,
+  now: number,
+): Promise<Page> {
+  const rows: RequestRow[] = [];
+  const days = store.daysWith(filter, place.day, PAGE_DAYS + 1);
+  for (const [index, day] of days.entries()) {
+    const start: Place = day === place.day ? place : { day, after: null };
+    const away = archive.isAway(day);
+    if (index === PAGE_DAYS || (away && rows.length > 0)) return { rows, next: start };
+    await archive.open(day, now);
+    const left = size - rows.length;
+    const found = store.requests(filter, start, left + 1);
+    rows.push(...found.slice(0, left));
+    const last = rows.at(-1);
+    if (found.length > left && last !== undefined) return { rows, next: { day, after: last } };
+    const following = days[index + 1];
+    if (following !== undefined && rows.length === size) return { rows, next: { day: following, after: null } };
+  }
+  return { rows, next: null };
 }
 
 /** Numbers the pieces of work of a list, from 1: rows that share a trace or a joining ID are one piece. */
@@ -94,68 +175,31 @@ export async function listRequests(
   now: number,
 ): Promise<Answer<wire.ListRequestsResponse>> {
   const request = read(ListRequestsRequestSchema, input);
-  const stretch = request === null ? null : stretchOf(request, now);
-  if (request === null || stretch === null) return { refused: 'invalid_input' };
-  await archive.open(stretch, now);
-  const rows = store.requests({
-    ...stretch,
-    slowest: request.order === RequestOrder.SLOWEST,
-    failedOnly: request.failedOnly,
-    stepsOnly: request.stepsOnly,
-    service: request.service,
-    limit: request.limit || DEFAULT_LIMIT,
-  });
+  const filter = request === null ? null : filterOf(request.selector, now);
+  if (request === null || filter === null) return { refused: 'invalid_input' };
+  const place = request.pageToken === '' ? { day: lastDay(filter.to), after: null } : placeOf(request.pageToken);
+  if (place === null) return { refused: 'invalid_input' };
+  const { rows, next } = await pageOf({ store, archive }, filter, place, request.pageSize || DEFAULT_PAGE, now);
   const numbers = workNumbers(rows);
-  const requests = rows.map((row, index) => ({
-    traceId: row.trace,
-    work: numbers[index] ?? 1,
-    service: row.service,
-    entry: row.entry,
-    name: row.name,
-    step: row.step,
-    startTime: timestampFromMs(Math.floor(row.start)),
-    durationMs: row.ms,
-    failed: row.failed,
-    failedCallCount: row.errors,
-  }));
-  return { ok: toWire(ListRequestsResponseSchema, create(ListRequestsResponseSchema, { requests })) };
+  const answer = create(ListRequestsResponseSchema, {
+    requests: rows.map((row, index) => ({
+      traceId: row.trace,
+      work: numbers[index] ?? 1,
+      service: row.service,
+      entry: row.entry,
+      name: row.name,
+      step: row.step,
+      startTime: timestampFromMs(Math.floor(row.start)),
+      durationMs: row.ms,
+      failed: row.failed,
+      failedCallCount: row.errors,
+    })),
+    nextPageToken: next === null ? '' : placeText(next),
+  });
+  return { ok: toWire(ListRequestsResponseSchema, answer) };
 }
 
-const sum = (rows: readonly HourRow[], of: (row: HourRow) => number) => rows.reduce((all, row) => all + of(row), 0);
-
-export async function summarizeRequests(
-  store: Store,
-  archive: Archive,
-  input: unknown,
-  now: number,
-): Promise<Answer<wire.SummarizeRequestsResponse>> {
-  const request = read(SummarizeRequestsRequestSchema, input);
-  const stretch = request === null ? null : stretchOf(request, now);
-  if (stretch === null) return { refused: 'invalid_input' };
-  await archive.open(stretch, now);
-  const hours = Array.from({ length: Math.ceil((stretch.to - stretch.from) / HOUR_MS) }, (_, hour) => hour);
-  const durations = new Map(store.durations(stretch).map((row) => [row.service, row]));
-  const services = [...Map.groupBy(store.hours(stretch), ({ service }) => service)].map(([service, rows]) => {
-    const byHour = new Map(rows.map((row) => [row.hour, row]));
-    return {
-      service,
-      requestCount: sum(rows, (row) => row.requests),
-      stepCount: sum(rows, (row) => row.steps),
-      failedCount: sum(rows, (row) => row.failed),
-      medianMs: durations.get(service)?.median ?? 0,
-      p95Ms: durations.get(service)?.p95 ?? 0,
-      maxMs: Math.max(...rows.map((row) => row.longest)),
-      hourlyCounts: hours.map((hour) => byHour.get(hour)?.requests ?? 0),
-      hourlyFailedCounts: hours.map((hour) => byHour.get(hour)?.failed ?? 0),
-    };
-  });
-  const answer = create(SummarizeRequestsResponseSchema, {
-    startTime: timestampFromMs(stretch.from),
-    endTime: timestampFromMs(stretch.to),
-    services: services.sort((a, b) => b.requestCount - a.requestCount || a.service.localeCompare(b.service)),
-  });
-  return { ok: toWire(SummarizeRequestsResponseSchema, answer) };
-}
+// ---- one piece of work ------------------------------------------------------------------------------------------------
 
 const spanFields = (span: Span, depth: number, start: number) => ({
   depth,
@@ -191,8 +235,9 @@ export async function getWork(
   const request = read(GetWorkRequestSchema, input);
   if (request === null) return { refused: 'invalid_input' };
   if (request.startTime !== undefined) {
-    const from = timestampMs(request.startTime);
-    await archive.open({ from, to: from + 1 }, now);
+    const start = timestampMs(request.startTime);
+    // Its export may have arrived on the next day.
+    for (const day of new Set([dayOf(start), lastDay(start)])) await archive.open(day, now);
   }
   const { kept, cut } = bounded(steps(store.spansOf(store.related(request.traceId))));
   const start = kept[0]?.root.start;

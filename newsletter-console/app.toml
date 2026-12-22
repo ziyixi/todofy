@@ -22,7 +22,7 @@ access_paths = ["/", "/api/v1/overview"]
 [[entries]]
 id = "newsletter-console"
 name = "每日简报"
-description = "期刊正文、运行、来源、模型调用与 Notion 备份"
+description = "期刊正文、运行、来源、模型调用与思源存档"
 group = "apps"
 icon = "newspaper"
 accent = "amber"
@@ -74,6 +74,7 @@ attempts = 1
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
 [plugins.login]
 [plugins.status]
+[plugins.tracing]
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
 # needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.
