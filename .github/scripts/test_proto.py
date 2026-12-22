@@ -23,6 +23,7 @@ Repository audit checks of workspace wiring and native proto dependency declarat
 """
 
 import ast
+import functools
 import json
 import os
 import re
@@ -65,7 +66,8 @@ LINTER_TOOLS = PROTO / "tools" / "api-linter"
 WORKFLOW = REPO / ".github" / "workflows" / "ci.yml"
 
 
-def tracked(pattern: str) -> list[Path]:
+@functools.cache
+def tracked(pattern: str) -> tuple[Path, ...]:
     """Files matching a git pathspec glob that are or can be committed (not ignored: never installed or
     generated copies)."""
     out = subprocess.run(
@@ -84,11 +86,11 @@ def tracked(pattern: str) -> list[Path]:
         check=True,
         capture_output=True,
     ).stdout.decode()
-    return [
+    return tuple(
         REPO / name
         for name in out.split("\0")
         if name and (REPO / name).is_file() and not SKIP_PARTS & set(Path(name).parts)
-    ]
+    )
 
 
 def app_of(path: Path) -> str:
@@ -138,7 +140,7 @@ def ts_users() -> dict[Path, dict]:
 def importers_of(users: dict[Path, dict]) -> dict[Path, dict]:
     """package.json -> its data, for every other package whose own sources import a user's sources by a
     relative path (it compiles the generated code too, resolved through that user's node_modules)."""
-    roots = [manifest.parent for manifest in users]
+    roots = tuple(f"{manifest.parent}/" for manifest in users)
     found = {}
     for manifest in tracked("*package.json"):
         if manifest.name != "package.json" or app_of(manifest) == "proto" or manifest in users:
@@ -149,10 +151,9 @@ def importers_of(users: dict[Path, dict]) -> dict[Path, dict]:
             *tracked(f"{base.relative_to(REPO)}/*.tsx"),
         ]
         for source in sources:
-            targets = [(source.parent / spec).resolve() for spec in RELATIVE_IMPORT.findall(source.read_text())]
-            if any(
-                target.is_relative_to(root) and not target.is_relative_to(base) for target in targets for root in roots
-            ):
+            specs = RELATIVE_IMPORT.findall(source.read_text())
+            targets = [f"{os.path.normpath(source.parent / spec)}/" for spec in specs]
+            if any(target.startswith(roots) and not target.startswith(f"{base}/") for target in targets):
                 found[manifest] = json.loads(manifest.read_text())
                 break
     return found
