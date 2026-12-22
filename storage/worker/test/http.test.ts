@@ -82,7 +82,7 @@ describe('owner gates', () => {
     );
     expect(spoofed.status).toBe(404);
 
-    for (const path of ['/', '/assets/index-synthetic.js']) {
+    for (const path of ['/', '/overview']) {
       const answer = await handleRequest(new Request('http://127.0.0.1' + path), devEnv);
       expect(answer.status).toBe(200);
       expect(await answer.text()).toBe(PAGE);
@@ -90,9 +90,12 @@ describe('owner gates', () => {
       expect(answer.headers.get('cache-control')).toBe('no-store');
       expect(answer.headers.get('content-security-policy')).toContain("script-src 'self'");
     }
+    // The page is not the answer to a script that this release does not have.
+    const gone = await handleRequest(new Request('http://127.0.0.1/assets/index-synthetic.js'), devEnv);
+    expect([gone.status, await gone.text(), gone.headers.get('cache-control')]).toEqual([404, 'Not Found', 'no-store']);
     const head = await handleRequest(new Request('http://127.0.0.1/', { method: 'HEAD' }), devEnv);
     expect(head.status).toBe(200);
-    expect(fixture.assets).toHaveBeenCalledTimes(3);
+    expect(fixture.assets).toHaveBeenCalledTimes(4);
     expect(fixture.get).not.toHaveBeenCalled();
 
     const unconfigured = await handleRequest(new Request('https://storage.example.test/api/v1/settings'), {
