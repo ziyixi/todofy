@@ -34,6 +34,7 @@ describe('optional private registration', () => {
       desired: DESIRED,
       capabilities: CAPABILITY_REPORTS,
       shellApps: [],
+      callerNames: {},
       fixRoots: {},
       fixSplits: {},
       map: PUBLIC_MAP,
@@ -325,6 +326,32 @@ describe('optional private registration', () => {
       expect(() => parsePrivateCatalog(withEntry(patch)), JSON.stringify(patch)).toThrow(PRIVATE_CATALOG_ERROR);
     }
     expect(homeCatalog(withEntry({ url: 'https://demo-one.ziyixi.science/app/' })).shellApps[0]?.path).toBe('/app/');
+  });
+
+  it("names the app behind each of the Model Router's private callers", () => {
+    const withCallers = (callers: unknown) => JSON.stringify({ ...fixture, callers });
+    expect(homeCatalog(raw).callerNames).toEqual({});
+    expect(
+      homeCatalog(
+        withCallers([
+          { caller: 'demo-app', entry: 'demo-one' },
+          { caller: 'demo-jobs', entry: 'demo-two' },
+        ]),
+      ).callerNames,
+    ).toEqual({ 'demo-app': '演示one', 'demo-jobs': '演示two' });
+    for (const callers of [
+      {},
+      [{ caller: 'demo-app' }],
+      [{ caller: 'demo-app', entry: 'missing' }],
+      [{ caller: 'demo-app', entry: first(REGISTRY.entries).id }],
+      [{ caller: 'Demo app', entry: 'demo-one' }],
+      [
+        { caller: 'demo-app', entry: 'demo-one' },
+        { caller: 'demo-app', entry: 'demo-two' },
+      ],
+    ]) {
+      expect(() => parsePrivateCatalog(withCallers(callers)), JSON.stringify(callers)).toThrow(PRIVATE_CATALOG_ERROR);
+    }
   });
 
   it('travels as Worker secrets of at most 4 KiB each, cut between characters, and reads back whole', () => {

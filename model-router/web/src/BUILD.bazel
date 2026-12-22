@@ -56,6 +56,7 @@ copied_source_files(
         "drawings.ts",
         "format.ts",
         "main.tsx",
+        "names.test.ts",
         "names.ts",
         "opened.ts",
         "test/fixtures.ts",
@@ -441,6 +442,33 @@ proto_vitest_test(
     tests = [":api.test.ts"],
     deps = [
         ":src__api",
+        "//model-router/web:node_modules/@testing-library/jest-dom",
+        "//model-router/web:node_modules/@testing-library/react",
+        "//model-router/web:node_modules/vitest",
+        "//proto/modelrouter/inference/v1:ts",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__names_test",
+    config = "//model-router/web:test_config",
+    data = [
+        ":test/setup.ts",
+        "//:node_modules/vitest",
+        "//model-router/web:node_modules/@testing-library/dom",
+        "//model-router/web:node_modules/@testing-library/user-event",
+        "//model-router/web:node_modules/@vitejs/plugin-react",
+        "//model-router/web:node_modules/jsdom",
+        "//model-router/web:node_modules/vite",
+        "//model-router/web:package_json",
+        "//model-router/web:test_config",
+    ],
+    project = "model-router/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":names.test.ts"],
+    deps = [
+        ":src__names",
         "//model-router/web:node_modules/@testing-library/jest-dom",
         "//model-router/web:node_modules/@testing-library/react",
         "//model-router/web:node_modules/vitest",

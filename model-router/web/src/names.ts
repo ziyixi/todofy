@@ -13,14 +13,21 @@ const CALLER_NAMES: Readonly<Record<string, string>> = {
 };
 export const CALLERS: readonly string[] = Object.keys(CALLER_NAMES);
 
-/** The name of a caller whose own name this repository does not know; the page has none to offer yet. */
-function callerName(_caller: string, fallback: string): string {
-  return fallback;
-}
+/**
+ * The names this repository does not know: Home gives them to the Worker, which checks them and writes them into the
+ * page it serves (worker/src/caller-names.ts).
+ */
+const GIVEN = new Map(
+  Object.entries(
+    JSON.parse(document.querySelector<HTMLMetaElement>('meta[name="model-callers"]')?.content ?? '{}') as Readonly<
+      Record<string, string>
+    >,
+  ),
+);
 
 export function callerLabel(caller: string | undefined): string {
   if (!caller) return '来源未提供';
-  return callerName(caller, CALLER_NAMES[caller] ?? caller);
+  return GIVEN.get(caller) ?? CALLER_NAMES[caller] ?? caller;
 }
 
 /** A model's short name: Haiku 5.5, or Sol 6.2（订阅） for the one the subscription pays. */

@@ -47,7 +47,8 @@ import { hashRoute } from '@ziyixi/ui-shell'
   last list it saw for a load without one, and `mountAppSwitcher` merges it with the public list. A private app's own
   page passes its generated rows as `extra`. The Worker keeps Home's answer five minutes per isolate and serves the
   page unchanged when Home is slow or fails. `.github/scripts/test_ui_shell_apps.py` fails when a switcher app's Worker
-  does not bind or write the rows, or when Home allows an icon or accent the switcher cannot draw.
+  does not bind or write the rows, or when Home allows an icon or accent the switcher cannot draw. A Worker whose page
+  needs another of Home's answers keeps it and writes it the same way (`keptAnswer`, `withPageMeta`).
 - **Styles** (`shell.css`): `.pc-chip` (an app's icon on its hue, the only place a hue appears), the switcher,
   `.pc-suite` with `.pc-appbar` / `.pc-tabs` (at most six tabs; actions are buttons, not tabs) and `.pc-subtabs` /
   `.pc-subtab` for a tab's pages under the bar (the current one a filled pill). The bar stays at the top of the page.

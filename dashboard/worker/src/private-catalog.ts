@@ -91,6 +91,11 @@ export interface PrivateCatalog {
    * public entries, which the parent's .github/scripts/private_catalog.py adds.
    */
   readonly map?: SystemMap;
+  /**
+   * The app behind each private caller of the Model Router, naming its page entry, which the parent's
+   * .github/scripts/private_catalog.py adds (tools/service-catalog/model_callers.py).
+   */
+  readonly callers?: readonly { readonly caller: string; readonly entry: string }[];
   /** Salted 16-hex release unit IDs mapped to catalogue entries for unblinding public deploy-state on 发布. */
   readonly release_units?: readonly PrivateReleaseUnit[];
   /** Salted 16-hex private workflow IDs mapped to declared names and overdue bounds. */
@@ -123,6 +128,8 @@ export interface HomeCatalog {
   readonly capabilities: readonly CapabilityReport[];
   /** The private apps' switcher rows (none without a registration), which ShellApps serves (shell-apps.ts). */
   readonly shellApps: readonly ShellRow[];
+  /** Each private caller of the Model Router and its app's name (none without a registration), which ShellApps serves. */
+  readonly callerNames: Readonly<Record<string, string>>;
   /** The registration entries' app directories (`private/<dir>`) by entry id; none without a registration. */
   readonly fixRoots: Readonly<Record<string, string>>;
   /** Those directories' splits by directory; none without a registration or for a directory not split. */
@@ -256,10 +263,22 @@ function checkFixSplits(splits: unknown, roots: ReadonlySet<unknown>): void {
   requireCatalog(new Set(splits.map((row: Record<string, unknown>) => row.root)).size === splits.length);
 }
 
+/** The Model Router's private callers: each once, of an entry of the registration. */
+function checkCallers(callers: unknown, entryIds: ReadonlySet<unknown>): void {
+  requireCatalog(Array.isArray(callers) && callers.length <= PRIVATE_CATALOG_ENTRIES_MAX);
+  for (const row of callers) {
+    fields(row, ['caller', 'entry']);
+    requireCatalog(typeof row.caller === 'string' && CALLER.test(row.caller) && entryIds.has(row.entry));
+  }
+  requireCatalog(new Set(callers.map((row: Record<string, unknown>) => row.caller)).size === callers.length);
+}
+
 /** A 16-hex salted HMAC identifier carried in public deploy-state. */
 const OPAQUE_ID = /^[0-9a-f]{16}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const WORKFLOW_NAME = /^[a-z][a-z0-9_]{0,63}$/;
+/** A caller as a service binding's `props.app` names it to the Model Router. */
+const CALLER = /^[a-z][a-z0-9-]{0,63}$/;
 
 /** Salted private release units: each opaque id maps uniquely to one entry of the registration. */
 function checkReleaseUnits(units: unknown, entryIds: ReadonlySet<unknown>): void {
@@ -430,7 +449,17 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
     fields(
       value,
       ['registry', 'desired'],
-      ['capabilities', 'switcher', 'fix_roots', 'fix_splits', 'map', 'release_units', 'workflows', 'endpoint_keys'],
+      [
+        'capabilities',
+        'switcher',
+        'fix_roots',
+        'fix_splits',
+        'map',
+        'callers',
+        'release_units',
+        'workflows',
+        'endpoint_keys',
+      ],
     );
     fields(value.registry, ['entries', 'workers', 'resources']);
     const registration = value.registry;
@@ -462,6 +491,7 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
       requireCatalog(
         isMapPart(value.map, new Set([...REGISTRY.entries.map((entry): unknown => entry.id), ...entryIds.values()])),
       );
+    if (value.callers !== undefined) checkCallers(value.callers, entryIds);
     if (value.release_units !== undefined) checkReleaseUnits(value.release_units, entryIds);
     if (value.workflows !== undefined) checkWorkflows(value.workflows);
     if (value.endpoint_keys !== undefined) checkEndpointKeys(value.endpoint_keys);
@@ -491,6 +521,11 @@ function privateShellRows(
     names: new Set(REGISTRY.entries.map((entry) => entry.name)),
   };
   return shellRows(places, entries, publicRows, OWNER_ZONE);
+}
+
+function callerNames(extra: PrivateCatalog): Readonly<Record<string, string>> {
+  const names = new Map(extra.registry.entries.map((entry) => [entry.id, entry.name]));
+  return Object.fromEntries((extra.callers ?? []).map((row) => [row.caller, names.get(row.entry) ?? row.caller]));
 }
 
 function mergeRegistry(extra: PrivateCatalog['registry']): RegistryDef {
@@ -567,6 +602,7 @@ export function homeCatalog(raw?: string): HomeCatalog {
       desired: DESIRED,
       capabilities: CAPABILITY_REPORTS,
       shellApps: [],
+      callerNames: {},
       fixRoots: {},
       fixSplits: {},
       map: PUBLIC_MAP,
@@ -580,6 +616,7 @@ export function homeCatalog(raw?: string): HomeCatalog {
     desired: { ...DESIRED, workers: { ...DESIRED.workers, ...extra.desired.workers } },
     capabilities: [...CAPABILITY_REPORTS, ...(extra.capabilities ?? [])],
     shellApps: privateShellRows(extra.switcher ?? [], extra.registry.entries) ?? [],
+    callerNames: callerNames(extra),
     fixRoots: Object.fromEntries((extra.fix_roots ?? []).map((row) => [row.entry, row.root])),
     fixSplits: Object.fromEntries(
       (extra.fix_splits ?? []).map((row) => [row.root, { paths: row.paths, truncated: row.truncated }]),

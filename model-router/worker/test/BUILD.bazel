@@ -33,6 +33,7 @@ copied_source_files(
     srcs = [
         "backup.test.ts",
         "budget.test.ts",
+        "caller-names.test.ts",
         "claude-turns.test.ts",
         "executor.test.ts",
         "openai.test.ts",
@@ -229,6 +230,21 @@ proto_vitest_test(
         "//model-router/worker/src:providers_pricing",
         "//model-router/worker/src:providers_usage",
     ],
+)
+
+proto_vitest_test(
+    name = "caller-names_test",
+    config = "//model-router/worker:test_config",
+    data = [
+        "//model-router/worker:node_modules/vitest",
+        "//model-router/worker:package_json",
+        "//model-router/worker:runtime_ui_shell_link",
+    ],
+    project = "model-router/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":caller-names.test.ts"],
+    deps = ["//model-router/worker/src:caller-names"],
 )
 
 proto_vitest_test(

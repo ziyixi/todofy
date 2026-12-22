@@ -35,6 +35,13 @@ describe('ShellApps', () => {
     expect(shell(env()).privateApps()).toEqual([]);
   });
 
+  it("names the app behind each of the Model Router's private callers", () => {
+    const registration = { ...fixture, callers: [{ caller: 'demo-app', entry: 'demo-one' }] };
+    expect(shell(env(JSON.stringify(registration))).callerNames()).toEqual({ 'demo-app': '演示one' });
+    expect(shell(env()).callerNames()).toEqual({});
+    expect(() => shell(env('{')).callerNames()).toThrow();
+  });
+
   it('throws for an invalid registration instead of answering no rows', () => {
     expect(() => shell(env('{')).privateApps()).toThrow();
     const unknownPage = JSON.stringify({ ...fixture, switcher: [{ entry: 'nope', group: 'research', order: 1 }] });

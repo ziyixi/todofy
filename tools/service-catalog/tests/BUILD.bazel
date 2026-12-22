@@ -114,6 +114,17 @@ unittest_test(
     deps = ["//tools/service-catalog:fix_splits"],
 )
 
+unittest_test(
+    name = "test_model_callers",
+    srcs = ["test_model_callers.py"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_model_callers"],
+    deps = ["//tools/service-catalog:model_callers"],
+)
+
 test_suite(
     name = "check",
     tests = [
@@ -121,6 +132,7 @@ test_suite(
         ":test_completeness",
         ":test_fix_splits",
         ":test_inventory",
+        ":test_model_callers",
         ":test_rebuild_order",
     ],
 )
