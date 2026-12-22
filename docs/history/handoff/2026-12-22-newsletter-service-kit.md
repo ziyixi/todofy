@@ -7,13 +7,14 @@ Archived: 2026-12-22
 
 ## Done
 
-- `python_image` builds the images of both Python services. The identity, health check and entry point files each had are
-  gone, and so are the Newsletter's lists of single files in BUILD (3,050 lines to under 600).
+- `python_service_image` makes the images of both Python services, on the kit's `service_image`. The identity, health
+  check and entry point files each had are gone, one identity tool serves the Go services too, and the Newsletter's lists
+  of single files in BUILD are gone with them (3,050 lines to under 600).
 - `[deployment]` and `[[jobs]]` in `newsletter/app.toml` say how the engine, its configuration sync and the daily job
-  run; the five hand-written manifests are deleted. The generator learned a stop command, a start limit, several
-  volumes, further programs, whole Secrets and `once_per = "day"`.
+  run; the five hand-written manifests and the hand-written release job are deleted. The generator learned a stop
+  command, a start limit, several volumes, further programs, whole Secrets and `once_per = "day"`.
 - `[[dependencies]]` names the Model Router and Todofy with the limits the code has, and a test compares the two.
-  `host` is new, for an address that no proto service describes.
+  `no_proto` and `host` are new, for an address that no proto service describes.
 - `newsletter/faults/` runs the real engine while the Router, the mail service, Todofy, a feed, Notion or the login keys
   are silent or fail, or the engine is killed: 13 tests.
 
@@ -28,7 +29,7 @@ A call that waits for a model holds up nobody else here (the gateway's fault): a
 
 ## Differences of the generated manifests
 
-All fields were compared with the hand-written ones. Meant: the root file system is read-only for every program, the
+All fields were compared with the hand-written ones, and the Flux objects are the same, so nothing has to be applied by hand. Meant: the root file system is read-only for every program, the
 engine has no host port any more (8765), and some names changed (volumes, the init container, the job's container).
 
 ## After the release

@@ -100,10 +100,6 @@ themselves; a program is told where it is in `SERVICE_HOSTS`, and a small start-
 gateway runs, so that a test can let it hang, die or refuse; [the Newsletter's](../newsletter/faults/engine.py) starts
 the engine, its administration commands and the daily job, which reaches the engine by its name in the cluster.
 
-A Python service has no build files of its own for its image either: `python_image`
-([`tools/bazel/images`](../tools/bazel/images/python_image.bzl)) makes it from the program, its entry point and what is
-special about it, such as fonts. Every image has the same base, user, layers, health check and `build-info.json`.
-
 ## Calling another service
 
 ```toml
@@ -292,8 +288,12 @@ go_service_image(
 
 That makes the image of the static program, the commit and the Access policy baked into it, the release target CI and
 Deploy look for, and `container_test`, which runs the program's `identity` and `probe` commands in the finished image
-without a network. A service in another language makes its own `oci_image` and hands it to `service_image`, as the Codex
-gateway does.
+without a network.
+
+`python_service_image` ([python_image.bzl](../tools/service-kit/python_image.bzl)) does the same for a Python program: from
+its library, its entry point and what is special about it, such as fonts or a program inside a package. The same base,
+user, order of layers and `build-info.json` come with it. `container_test` runs what the service gives it as
+`probe_sources`. An image made in another way is handed to `service_image`.
 
 A release never deletes by omission: an object that is no longer generated must be named with its reason in
 `platform/k3s/<app>/removed.toml` ([flux-release](../tools/flux-release/README.md)).
