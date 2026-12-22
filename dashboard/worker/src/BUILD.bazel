@@ -9,6 +9,7 @@ worker_sources(
         "//packages/backup-kit",
         "//packages/edge-auth",
         "//packages/settings-kit",
+        "//packages/tracing",
     ],
     protos = [
         "//proto/assistant/records/v1:ts",

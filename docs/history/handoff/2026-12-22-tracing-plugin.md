@@ -4,7 +4,7 @@ Branch: claude/project-thread-7spo8q
 Status: merged
 Updated: 2026-12-22
 Archived: 2026-12-22
-Area: traces, links, fleet, recall, storage, mail-hero, mailsort, todofy, watch, tasks, personal-mcp, model-router, money, newsletter-console, ui, kv-store, service-kit
+Area: traces, dashboard, links, fleet, recall, storage, mail-hero, mailsort, todofy, watch, tasks, personal-mcp, model-router, money, newsletter-console, ui, kv-store, service-kit
 
 ## Done
 
@@ -14,7 +14,8 @@ Area: traces, links, fleet, recall, storage, mail-hero, mailsort, todofy, watch,
 - A Worker's release does not build unless `[observability.traces]` sends its spans to our own store and nowhere else.
   That is a new kind of need, `span_export`, in `service_check.py`.
 - Every Worker that is on the framework turns it on: Links, Fleet, Recall, Storage, Mail Hero, Mailsort, Todofy (the core
-  and its gateway), Watch, Tasks, Personal MCP, the Model Router, Money, the newsletter console and the component site.
+  and its gateway), Watch, Tasks, Personal MCP, the Model Router, Money, the newsletter console, the component site and
+  Home.
   Mail Hero's logs stay off as before; `[observability] enabled` is the logs alone.
 - The trace store does not trace itself: each of its spans would be one more export.
 - The steps of a daily backup are one piece of work: `packages/backup-kit` takes an `around` for its steps, and Links,
@@ -28,7 +29,7 @@ Area: traces, links, fleet, recall, storage, mail-hero, mailsort, todofy, watch,
 
 ## Left for each service's own conversion
 
-- Home, the website and its relay, the newsletter, the platform service and the Codex gateway add the plugin with their
+- The website and its relay, the newsletter, the platform service and the Codex gateway add the plugin with their
   change to the framework. `packages/py-tracing` is ready for the Python ones; a VPS service without the Fleet report
   key needs the store's token from its deployment.
 - The private application is not connected (owner, 2026-12-22).

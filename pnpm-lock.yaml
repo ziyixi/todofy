@@ -420,6 +420,9 @@ importers:
       '@ziyixi/settings-kit':
         specifier: workspace:*
         version: link:../../packages/settings-kit
+      '@ziyixi/tracing':
+        specifier: workspace:*
+        version: link:../../packages/tracing
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
