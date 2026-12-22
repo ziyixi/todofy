@@ -9,6 +9,9 @@ exports_files(glob(["**"], exclude = SOURCE_AUDIT_EXCLUDES), visibility = ["//st
 # The monthly drill's exclusions, which the platform completeness check reads (tools/service-catalog/completeness.py).
 filegroup(name = "drill_exclusions", srcs = ["drill.ts"], visibility = ["//tools/service-catalog/tests:__pkg__"])
 
+# The names the job copies are kept by, which the service catalog repeats (tools/service-catalog/tests/test_catalog.py).
+filegroup(name = "fixed_backup_clients", srcs = ["kv-backup.ts", "vps-backup.ts"], visibility = ["//tools/service-catalog/tests:__pkg__"])
+
 copied_source_files(name = "types_srcs", srcs = glob(["*.ts"]))
 copied_source_files(name = "application_sources_srcs", srcs = glob(["*.ts"]))
 copied_source_files(name = "lint_sources", srcs = glob(["*.ts"]))

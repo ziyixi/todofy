@@ -99,7 +99,7 @@ filegroup(
     visibility = [
         "//contracts:__subpackages__",
         "//infra/tests:__pkg__",
-        "//tools/new-app:__pkg__",
+        "//tools:__subpackages__",
     ],
 )
 
