@@ -40,7 +40,8 @@ const rowidConfig: SqlBackupConfig = {
   format: 'synthetic-backup-v1',
   schemaVersion: 3,
   clock,
-  excludedTables: ['derived'],
+  // Whole names: the table `items` and the key `backup_note` are in the backup.
+  excludedTables: ['derived', 'item'],
   excluded: { tables: ['derived'], kv: ['backup'] },
   order: 'rowid',
   noDataRows: { op_runs: "outcome IS 'refused'" },
@@ -78,7 +79,7 @@ it('stores a part gzipped with its SHA-256 in the manifest entry and the metadat
 
 it('writes every table but the excluded ones by rowid, the KV family and a manual-aware manifest', async () => {
   const { storage, values } = objectStorage(ROWID);
-  values.set('setting', { on: true });
+  values.set('backup_note', { on: true });
   const backup = sqlBackup(rowidConfig);
   const bucket = new Bucket();
   const end = await runJob(backup, storage, bucket);
@@ -142,7 +143,7 @@ it('writes every table but the excluded ones by rowid, the KV family and a manua
     [1, 1, 'a', null],
     [2, 2, 'b', { blob: 'AP8=' }],
   ]);
-  expect(bucket.lines(`${PREFIX}kv/00001.ndjson.gz`)).toEqual([['setting', { on: true }]]);
+  expect(bucket.lines(`${PREFIX}kv/00001.ndjson.gz`)).toEqual([['backup_note', { on: true }]]);
   expect(bucket.objects.get(PREFIX + MANIFEST)?.meta?.customMetadata).toEqual({ trigger: 'scheduled' });
   expect(JSON.parse(bucket.text(LATEST))).toEqual({ key: PREFIX });
   const state = storage.kv.get<BackupState>(BACKUP_KEY);
@@ -158,7 +159,7 @@ it('writes every table but the excluded ones by rowid, the KV family and a manua
 });
 
 it('reads by primary key with row filters, without the KV family or the manual trigger', async () => {
-  const { storage } = objectStorage(`
+  const { storage, db } = objectStorage(`
     CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE usage (day TEXT, ns TEXT, n INTEGER, PRIMARY KEY (day, ns)) WITHOUT ROWID;
     INSERT INTO metadata VALUES ('secret', 's'), ('kept', 'k');
@@ -193,6 +194,10 @@ it('reads by primary key with row filters, without the KV family or the manual t
   ]);
   expect(bucket.objects.get(prefix + MANIFEST)?.meta).toEqual({ httpMetadata: { contentType: 'application/json' } });
   expect(bucket.lists[0]?.include).toBeUndefined();
+  // A row the backup leaves out does not make the store hold data: a restore can still fill it.
+  expect(backup.storeIsEmpty(storage.sql)).toBe(false);
+  db.exec("DELETE FROM usage; DELETE FROM metadata WHERE key = 'kept'");
+  expect(backup.storeIsEmpty(storage.sql)).toBe(true);
 });
 
 it('names the evidence files the rows point at, by their keys under evidence/, and refuses any other key', async () => {
@@ -230,10 +235,15 @@ it('names the evidence files the rows point at, by their keys under evidence/, a
   log.mockRestore();
 });
 
-it('splits a store larger than a step into parts, by rowid up to the planned max', async () => {
-  const { storage, db } = objectStorage('CREATE TABLE big (id INTEGER PRIMARY KEY, pad TEXT);');
+it('splits a store larger than a step into parts, by rowid up to the planned max, a failed step from where it was', async () => {
+  // The first column is not the rowid, and a deleted row leaves a gap.
+  // `small` is done in the first step, which must not end the backup of `big`.
+  const { storage, db } = objectStorage(
+    'CREATE TABLE big (name TEXT PRIMARY KEY, pad TEXT); CREATE TABLE small (n); INSERT INTO small VALUES (1);',
+  );
   const pad = 'x'.repeat(1 << 20);
-  for (let id = 1; id <= 9; id++) db.prepare('INSERT INTO big VALUES (?, ?)').run(id, pad);
+  for (let row = 1; row <= 10; row++) db.prepare('INSERT INTO big VALUES (?, ?)').run(`row ${row}`, pad);
+  db.exec("DELETE FROM big WHERE name = 'row 3'");
   const backup = sqlBackup({
     format: 'synthetic-backup-v1',
     schemaVersion: 1,
@@ -245,13 +255,18 @@ it('splits a store larger than a step into parts, by rowid up to the planned max
   const bucket = new Bucket();
   await backup.runBackup(storage, bucket.bucket, NOW);
   // Rows written after the plan are past max_rowid and wait for the next backup.
-  db.prepare('INSERT INTO big VALUES (?, ?)').run(10, 'late');
+  db.prepare('INSERT INTO big VALUES (?, ?)').run('late', 'late');
+  const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  bucket.failPuts = 1;
   await runJob(backup, storage, bucket, NOW + BACKUP_CONTINUE_MS);
+  log.mockRestore();
   const manifest = JSON.parse(bucket.text(PREFIX + MANIFEST)) as {
-    tables: { max_rowid: number; rows: number; parts: { rows: number }[] }[];
+    tables: { max_rowid: number; rows: number; parts: { key: string; rows: number }[] }[];
   };
   const [table] = manifest.tables;
-  expect(table).toMatchObject({ max_rowid: 9, rows: 9 });
+  expect(table).toMatchObject({ max_rowid: 10, rows: 9 });
+  const stored = table?.parts.flatMap(({ key }) => bucket.lines(key)) as unknown[][];
+  expect(stored.map((row) => row.slice(0, 2))).toEqual([1, 2, 4, 5, 6, 7, 8, 9, 10].map((row) => [row, `row ${row}`]));
   // A step reads until BACKUP_STEP_BYTES of row JSON: four 1 MiB rows, then the next step.
   expect(BACKUP_STEP_BYTES).toBe(4 << 20);
   expect(table?.parts.map((part) => part.rows)).toEqual([4, 4, 1]);
@@ -259,12 +274,12 @@ it('splits a store larger than a step into parts, by rowid up to the planned max
 
 it('goes on after the last primary key and the last KV key in the next step, and reads each once', async () => {
   const { storage, db, values } = objectStorage(
-    'CREATE TABLE big (day TEXT, n INTEGER, pad TEXT, PRIMARY KEY (day, n)) WITHOUT ROWID;',
+    'CREATE TABLE big (n INTEGER, day TEXT, pad TEXT, PRIMARY KEY (day, n)) WITHOUT ROWID;',
   );
   const pad = 'x'.repeat(1 << 20);
-  const rows = ['a', 'b', 'c'].flatMap((day) => [1, 2, 3].map((n): [string, number] => [day, n]));
-  // Stored out of order: the backup reads by key, and `n` starts over within each day.
-  for (const [day, n] of [...rows].reverse()) db.prepare('INSERT INTO big VALUES (?, ?, ?)').run(day, n, pad);
+  const rows = ['a', 'b', 'c'].flatMap((day) => [1, 2, 3].map((n): [number, string] => [n, day]));
+  // Stored out of order: the backup reads by key, whose order is not the columns', and `n` starts over within each day.
+  for (const [n, day] of [...rows].reverse()) db.prepare('INSERT INTO big VALUES (?, ?, ?)').run(n, day, pad);
   const keys = ['k1', 'k2', 'k3', 'k4', 'k5', 'k6'];
   for (const key of [...keys].reverse()) values.set(key, pad);
   const backup = sqlBackup({
@@ -291,6 +306,16 @@ it('goes on after the last primary key and the last KV key in the next step, and
   expect(stored(manifest.kv, 1)).toEqual(keys.map((key) => [key]));
   expect(manifest.tables.map((table) => [table.rows, table.parts.map((part) => part.rows)])).toEqual([[9, [2, 4, 3]]]);
   expect(stored(manifest.tables[0], 2)).toEqual(rows);
+});
+
+it('takes every table the app made, and fails on one whose name it cannot write instead of leaving it out', () => {
+  const made = `CREATE TABLE _own (id TEXT PRIMARY KEY); CREATE TABLE sqliteish (id TEXT PRIMARY KEY);
+    CREATE TABLE _cf_METADATA (n INTEGER); CREATE TABLE __miniflare_do_name (name TEXT);`;
+  const { storage, db } = objectStorage(made);
+  const backup = sqlBackup({ ...rowidConfig, noDataRows: {} });
+  expect(backup.storeTables(storage.sql).map((table) => table.name)).toEqual(['_own', 'sqliteish']);
+  db.exec('CREATE TABLE "Two Words" (id TEXT PRIMARY KEY)');
+  expect(() => backup.storeTables(storage.sql)).toThrow('backup_table_name');
 });
 
 it('refuses to read a table without a primary key by key, instead of leaving it out', () => {

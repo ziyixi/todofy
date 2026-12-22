@@ -70,7 +70,22 @@ export function objectStorage(schema: string) {
           .sort(([a], [b]) => (a < b ? -1 : 1)),
       ),
   };
-  const storage = { sql, kv, transactionSync: <T>(run: () => T): T => run() } as unknown as BackupStorage;
+  /** One transaction over both, as an object has: what throws leaves neither rows nor keys. */
+  const transactionSync = <T>(run: () => T): T => {
+    const before = new Map(values);
+    db.exec('SAVEPOINT object');
+    try {
+      return run();
+    } catch (error) {
+      db.exec('ROLLBACK TO object');
+      values.clear();
+      for (const [key, value] of before) values.set(key, value);
+      throw error;
+    } finally {
+      db.exec('RELEASE object');
+    }
+  };
+  const storage = { sql, kv, transactionSync } as unknown as BackupStorage;
   return { db, storage, values };
 }
 

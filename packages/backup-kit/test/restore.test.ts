@@ -387,6 +387,32 @@ it('loads at most RESTORE_STEP_PARTS parts a step, reads rows back and fails a c
   expect(rows(other.db, "SELECT seq FROM sqlite_sequence WHERE name = 'items'")).toEqual([{ seq: 21 }]);
 });
 
+it('fails a part with a row the live table refuses or keeps as another value, and leaves nothing of it', async () => {
+  const codes = (type: string) => `CREATE TABLE codes (id TEXT PRIMARY KEY, code ${type});`;
+  for (const config of [rowidConfig, keyConfig]) {
+    const { bucket } = await backedUp(
+      { ...config, noDataRows: {} },
+      `${codes('TEXT')} INSERT INTO codes VALUES ('a', 'x'), ('b', '007');`,
+    );
+    const restore = sqlRestore(sqlBackup({ ...config, noDataRows: {} }));
+    for (const [type, code] of [
+      ["TEXT CHECK (code <> '007')", 'insert_failed'],
+      // Its affinity makes the text the number 7.
+      ['INTEGER', 'row_mismatch'],
+    ] as const) {
+      const { storage, db } = objectStorage(codes(type));
+      expect(await restore.startRestore(storage, bucket.bucket, PREFIX, NOW)).toMatchObject({ ok: true });
+      expect(await restore.restoreStep(storage, bucket.bucket, NOW)).toBe(NOW + RESTORE_RETRY_MS);
+      expect(restore.restoreState(storage)).toMatchObject({
+        error_code: code,
+        next: { table: 0, part: 0 },
+        loaded: {},
+      });
+      expect(rows(db, 'SELECT * FROM codes')).toEqual([]);
+    }
+  }
+});
+
 it('ends a drill by emptying the scratch, keeps its outcome and never finishes it for the app', async () => {
   const { bucket } = await backedUp(rowidConfig, SOURCE, (storage) => {
     storage.kv.put('settings', 1);
