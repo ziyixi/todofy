@@ -58,6 +58,8 @@ function previews(fake: FakeServer, fields: MessageInitShape<typeof PreviewReten
 }
 const resolvedField = () => screen.getByRole<HTMLInputElement>('spinbutton', { name: /^已处理异常邮件保留天数/ });
 const contentField = () => screen.getByRole<HTMLInputElement>('spinbutton', { name: /^正文与附件保留天数/ });
+/** The line of the save button. */
+const saveRow = () => screen.getByRole('button', { name: '保存设置' }).parentElement;
 const save = () => fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
 
 it('reports logical storage separately and never invents actual R2 usage', async () => {
@@ -74,7 +76,10 @@ it('saves a change outside the policy at once, with only its field and the etag 
   const fake = await open();
   fireEvent.click(screen.getByRole('switch', { name: /暂停所有未开始的投递/ }));
   save();
-  await screen.findByText(/设置已保存。/);
+  // Said where the button is: the head of the page is above the visible part.
+  const notice = await screen.findByText(/设置已保存。/);
+  expect(notice.getAttribute('role')).toBe('status');
+  expect(notice.nextElementSibling).toBe(saveRow());
   expect(fake.callsOf('previewRetentionPolicy')).toEqual([]);
   expect(fake.callsOf('updateSettings')[0]).toMatchObject({
     settings: { name: 'settings', etag: '1', sendPaused: true },
@@ -167,7 +172,9 @@ it('rejects a resolved period shorter than the content period before any preview
   const fake = await open();
   fireEvent.change(resolvedField(), { target: { value: '20' } });
   save();
-  expect((await screen.findByRole('alert')).textContent).toBe('已处理异常邮件的保留期不能短于正文保留期。');
+  const refused = await screen.findByRole('alert');
+  expect(refused.textContent).toBe('已处理异常邮件的保留期不能短于正文保留期。');
+  expect(refused.nextElementSibling).toBe(saveRow());
   expect(fake.callsOf('previewRetentionPolicy')).toEqual([]);
   // Content kept forever: like the Worker, a resolved period is rejected; only an empty one is allowed.
   fireEvent.change(contentField(), { target: { value: '' } });
