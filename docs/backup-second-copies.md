@@ -302,8 +302,8 @@ names, the object files at their shared path, against its size and SHA-256
 Storage keeps the successful prefix across failed drills. Mail Hero's restore code has separate tests.
 
 The VPS `kv-store` backup (`kv-copies`, owner 2026-12-13; `kv-store/go/sync/retention.go`) plans its own too: immediately
-after committing a daily base manifest while still holding `<data-dir>/.sync.lock`
-(so zero concurrent upload is in flight), `kv-store` reads any drill-proven base manifest key from Storage's
+after committing a daily base manifest, in the same [job](jobs.md)
+(so zero concurrent upload is in flight: its two jobs exclude each other), `kv-store` reads any drill-proven base manifest key from Storage's
 `x-storage-proven-backup` list response header, keeps the newest seven complete base manifests plus the drill-proven
 base, their deltas and all referenced `objects/<sha256>`, and commits `.storage-cleanup/kv-rolling-<UTC time>.json`
 (at most 1,000 entries per batch, rooted at the newest and drill-proven base manifests). An incomplete manifest leaves

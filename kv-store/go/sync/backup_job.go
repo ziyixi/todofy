@@ -1,0 +1,170 @@
+package sync
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/ziyixi/todofy/kv-store/go/engine"
+	gojobkit "github.com/ziyixi/todofy/packages/go-jobkit"
+	"github.com/ziyixi/todofy/packages/go-jobkit/durable"
+)
+
+type takenSnapshot struct {
+	Seq       int64   `json:"seq"`
+	Bytes     int64   `json:"bytes"`
+	Chunks    int     `json:"chunks"`
+	CreatedAt float64 `json:"created_at"`
+}
+
+type writtenManifest struct {
+	Key   string `json:"key"`
+	Blobs int    `json:"blobs"`
+}
+
+// JobsDir is where the store's jobs keep their log and their unfinished runs.
+func JobsDir(dataDir string) string { return filepath.Join(dataDir, "jobs") }
+
+// BackupJob copies the whole store, for the job kv-store-backup of app.toml: a consistent snapshot in chunks named by
+// their hash, then the large values Storage does not have, and the manifest last. The next deltas build on it.
+func BackupJob(eng *engine.Engine, storage *gojobkit.StorageObjects, chunkBytes int) durable.Handler {
+	return func(run *durable.Run) (map[string]any, error) { return backupSteps(run, eng, storage, chunkBytes) }
+}
+
+func backupSteps(run *durable.Run, eng *engine.Engine, storage *gojobkit.StorageObjects, chunkBytes int) (map[string]any, error) {
+	file := filepath.Join(run.Dir(), "snapshot.db")
+	snapshot, err := durable.Step(run, "snapshot", func(context.Context) (takenSnapshot, error) {
+		return takeSnapshot(eng, file, chunkBytes, run.Now())
+	})
+	if err != nil {
+		return nil, err
+	}
+	if info, err := os.Stat(file); err != nil || info.Size() != snapshot.Bytes {
+		return nil, durable.StartOver()
+	}
+	parts := make([]snapshotPart, snapshot.Chunks)
+	for i := range parts {
+		parts[i], err = durable.Step(run, fmt.Sprintf("chunk/%d", i), func(context.Context) (snapshotPart, error) {
+			return uploadChunk(storage, file, int64(i), chunkBytes)
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	blobs, err := engine.SnapshotBlobs(file)
+	if err != nil {
+		return nil, err
+	}
+	manifest, err := durable.Step(run, "manifest", func(context.Context) (writtenManifest, error) {
+		return writeBaseManifest(eng, storage, snapshot, parts, blobs)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := durable.Step(run, "commit", func(context.Context) (bool, error) {
+		return true, commitBase(eng, manifest.Key, snapshot.Seq, blobs)
+	}); err != nil {
+		return nil, err
+	}
+	cleaned, err := durable.Step(run, "cleanup", func(context.Context) (cleanupResult, error) {
+		result, err := emitDropboxCleanupLocked(storage, snapshot.CreatedAt, eng.DataDir)
+		var refused *gojobkit.JobError
+		if errors.As(err, &refused) {
+			return cleanupResult{Skipped: refused.Code}, nil // the backup is whole, and the next one plans a cleanup again
+		}
+		return result, err
+	})
+	counts := map[string]any{
+		"snapshot_chunks": snapshot.Chunks, "referenced_blobs": manifest.Blobs, "cleanup_entries": cleaned.Entries,
+	}
+	if cleaned.Skipped != "" {
+		counts["cleanup_skipped"] = cleaned.Skipped
+	}
+	return counts, err
+}
+
+func takeSnapshot(eng *engine.Engine, file string, chunkBytes int, now time.Time) (takenSnapshot, error) {
+	eng.CleanupTempFiles()
+	if _, err := eng.PruneOrphanBlobs(engine.OrphanBlobTTLMs); err != nil {
+		return takenSnapshot{}, err
+	}
+	seq, err := eng.SnapshotTo(file)
+	if err != nil {
+		return takenSnapshot{}, err
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		return takenSnapshot{}, err
+	}
+	chunks := (info.Size() + int64(chunkBytes) - 1) / int64(chunkBytes)
+	return takenSnapshot{Seq: seq, Bytes: info.Size(), Chunks: int(chunks), CreatedAt: float64(now.Unix())}, nil
+}
+
+// uploadChunk stores one chunk under its hash: sent again, it is the same object, and Storage keeps the first.
+func uploadChunk(storage *gojobkit.StorageObjects, file string, index int64, chunkBytes int) (snapshotPart, error) {
+	source, err := os.Open(file)
+	if err != nil {
+		return snapshotPart{}, err
+	}
+	defer func() { _ = source.Close() }()
+	raw, err := io.ReadAll(io.NewSectionReader(source, index*int64(chunkBytes), int64(chunkBytes)))
+	if err != nil {
+		return snapshotPart{}, err
+	}
+	gz, err := gzipDeterministic(raw)
+	if err != nil {
+		return snapshotPart{}, err
+	}
+	part := snapshotPart{SHA256: sha256Hex(gz), Bytes: len(gz), RawBytes: len(raw)}
+	return part, storage.PutAlone("objects/"+part.SHA256, gz)
+}
+
+func writeBaseManifest(eng *engine.Engine, storage *gojobkit.StorageObjects, snapshot takenSnapshot,
+	parts []snapshotPart, blobs []string,
+) (writtenManifest, error) {
+	remote, err := existingRemoteObjects(storage)
+	if err != nil {
+		return writtenManifest{}, err
+	}
+	blobObjects, _, err := uploadMissingBlobs(eng, storage, blobs, remote)
+	if err != nil {
+		return writtenManifest{}, err
+	}
+	chunkObjects := make([]manifestObject, len(parts))
+	for i, part := range parts {
+		chunkObjects[i] = manifestObject{Key: "objects/" + part.SHA256, Bytes: part.Bytes, SHA256: part.SHA256}
+	}
+	written := writtenManifest{Key: "manifests/" + stampKey(snapshot.CreatedAt) + "-base.json", Blobs: len(blobObjects)}
+	return written, storage.PutAlone(written.Key, marshalCompact(map[string]any{
+		"base_manifest":   nil,
+		"created_at":      stampISO(snapshot.CreatedAt),
+		"dirty_seq":       snapshot.Seq,
+		"format":          KvManifestFormat,
+		"kind":            "base",
+		"objects":         mergeManifestObjects(chunkObjects, blobObjects),
+		"snapshot_parts":  parts,
+		"snapshot_sha256": parts[0].SHA256,
+	}))
+}
+
+// commitBase makes the manifest the base of the next deltas, unless a newer base took its place since the snapshot:
+// going back to the older one would leave out what the newer one has already dropped from the changelog.
+func commitBase(eng *engine.Engine, manifestKey string, seq int64, blobs []string) error {
+	raw, err := eng.GetMeta("last_base_seq", "0")
+	if err != nil {
+		return err
+	}
+	newest, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return err
+	}
+	if newest > seq {
+		return durable.StartOver()
+	}
+	return eng.CommitBaseMeta(manifestKey, seq, blobs)
+}

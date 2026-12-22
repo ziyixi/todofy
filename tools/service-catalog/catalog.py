@@ -19,6 +19,8 @@ from dataclasses import field as dataclass_field
 from pathlib import Path, PurePosixPath
 from typing import NoReturn
 
+import scheduled_jobs
+
 REPO = (
     Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
     if "BUILD_WORKSPACE_DIRECTORY" in os.environ
@@ -623,6 +625,7 @@ MANIFEST_FIELDS = {
     "access",
     "operations",
     "operations_test",
+    "jobs",
     "platform",
     *SECTIONS,
 }
@@ -763,6 +766,12 @@ def _manifest(manifest: Path, images: dict, *, bootstrap: bool) -> tuple[str, di
     else:
         require("image" not in data and bool(data.get("workers")), f"{app}.workers")
     require(isinstance(data["entries"], list) and bool(data["entries"]), f"{app}.entries")
+    try:
+        rows = scheduled_jobs.declared(data, app)
+    except ValueError as error:
+        raise CatalogError(f"Invalid service catalog field: {error}") from error
+    for job in rows:
+        chinese(job["title"], 40, f"{app}.job title")
     return app, data
 
 
