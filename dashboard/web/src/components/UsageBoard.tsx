@@ -10,7 +10,7 @@ import { formatPercent, formatQuantity, formatUsedOf, formatUtcDay } from '../li
 import { QUOTA } from '../lib/labels';
 import type { Reg } from '../lib/registry';
 import { coloursOf, OTHERS, requestsByApp, seriesByConsumer, type AppRequests } from '../lib/usage';
-import { quotaTone } from './Quotas';
+import { keptReading, quotaTone } from './Quotas';
 
 /** What a click on the board opens. */
 export type UsagePick =
@@ -29,6 +29,7 @@ function quotaColour(row: QuotaRow): Colour {
 }
 
 function quotaShare(row: QuotaRow, anomaly: UsageAnomaly | undefined, pick: () => void): Share {
+  const sub = anomaly === undefined ? keptReading(row) : `昨天是平时的 ${String(Math.round(anomaly.ratio))} 倍`;
   const share = {
     name: QUOTA[row.id],
     value: row.percent ?? 0,
@@ -51,7 +52,7 @@ function quotaShare(row: QuotaRow, anomaly: UsageAnomaly | undefined, pick: () =
   return {
     ...share,
     ...(row.projected_percent === null ? {} : { forecast: row.projected_percent / 100 }),
-    ...(anomaly === undefined ? {} : { sub: `昨天是平时的 ${String(Math.round(anomaly.ratio))} 倍` }),
+    ...(sub === null ? {} : { sub }),
   };
 }
 

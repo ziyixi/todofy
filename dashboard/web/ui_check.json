@@ -1782,7 +1782,8 @@
               "guard_trigger": false,
               "truncated": false,
               "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/"
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "measured_at": "2026-09-28T23:40:00.000Z"
             },
             {
               "id": "r2_storage",
@@ -1800,7 +1801,8 @@
                 {"name": "todofy-backups", "value": 52000000, "kind": "r2", "resource": "todofy-backups"},
                 {"name": "scratch-bucket", "value": 4000000, "kind": "r2"}
               ],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/"
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "measured_at": "2026-09-28T23:40:00.000Z"
             }
           ],
           "unclassified_r2_operations": 0,

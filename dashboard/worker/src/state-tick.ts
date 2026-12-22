@@ -92,6 +92,7 @@ import type { WebsiteSyncRequestResult } from './api-types.ts';
 import { nextProbeDoc, probeDue, probeUrl } from './probe.ts';
 import { HOUR_MS, utcDay, utcMonthStart } from './time.ts';
 import { fetchUsage, type UsageErrorCode } from './usage.ts';
+import { keepStorage } from './usage-carry.ts';
 import { ALL_LINES, lineOfItem, windowStartOf, type WindowVia } from './usage-history.ts';
 
 /** Whether an app's status() may be polled at `now`: never polled, or the last attempt is at least 10 minutes old (or from a later clock). */
@@ -410,16 +411,17 @@ export abstract class HomeTick extends HomeOverview {
     if (result.ok) {
       // The previous read was its day's last when this one is of a later day: that day goes into the history.
       this.usageHistory.rollover(previous, now);
+      const data = keepStorage(result.data, previous);
       doc = {
         fetched_at: now,
         day: utcDay(now),
         month: utcMonthStart(now),
-        rows: result.data.rows,
-        paid_rows: result.data.paid_rows,
-        billing_period_start: result.data.billing_period_start,
-        billing_period_end: result.data.billing_period_end,
-        unclassified_r2_operations: result.data.unclassified_r2_operations,
-        resources: result.data.resources,
+        rows: data.rows,
+        paid_rows: data.paid_rows,
+        billing_period_start: data.billing_period_start,
+        billing_period_end: data.billing_period_end,
+        unclassified_r2_operations: data.unclassified_r2_operations,
+        resources: data.resources,
         last_error: null,
         last_error_at: null,
         last_http_status: 200,

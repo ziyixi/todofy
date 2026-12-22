@@ -49,6 +49,7 @@ import { GuardControl, GuardRule } from './GuardControls';
 import { NewsletterConfigDetails } from './NewsletterConfigDetails';
 import { ItemCard } from './OpsCards';
 import { PersonalMcpDetails } from './PersonalMcpDetails';
+import { keptReading } from './Quotas';
 import { LevelMark } from './status';
 import {
   Empty,
@@ -565,6 +566,12 @@ export function UsageSection({
   const workers = cloudflare?.workers.filter((row) => entry.scripts.includes(row.script)) ?? [];
   const resources = cloudflare?.resources.filter((row) => row.entry === entry.id) ?? [];
   const first = entry.scripts[0];
+  // Durable Objects have no size here, so only D1's and R2's can be an earlier reading.
+  const sizeOf = (row: ResourceRow): string => {
+    if (row.size_bytes === null || row.size_bytes === undefined) return '—';
+    const kept = keptReading(cloudflare?.usage.rows.find(({ id }) => id === `${row.kind}_storage`));
+    return `${formatBytesDecimal(row.size_bytes)}${kept === null ? '' : `（${kept}）`}`;
+  };
   return (
     <Section
       id="app-usage"
@@ -610,7 +617,7 @@ export function UsageSection({
               <span key="name">
                 {resourceOf(reg, row.resource)?.name ?? row.id} <span className="muted">· {KIND[row.kind]}</span>
               </span>,
-              row.size_bytes === null || row.size_bytes === undefined ? '—' : formatBytesDecimal(row.size_bytes),
+              sizeOf(row),
               resourceUse(row),
             ],
           }))}

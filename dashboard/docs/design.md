@@ -22,6 +22,7 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | `worker/src/op-catalog-client.ts` | ops.catalog.v1 runs of the operations the registry declares, without a caller yet (§12) |
 | `worker/src/registry.ts`, `registry-operations.ts`, `registry-types.ts`, `registry-check.ts` | Entries, Workers, resources, flow stages, the apps' operations and their validation |
 | `worker/src/usage.ts`, `discovery.ts`, `probe.ts`, `drift.ts`, `github-actions.ts`, `infra-changes.ts` | Bounded provider reads and normalized observations (§4) |
+| `worker/src/usage-carry.ts` | The last storage readings, kept while a new answer has none (§4) |
 | `worker/src/usage-history.ts` | The usage history: each quota line's days, the windows of expected usage, the anomalies and the exhaustion forecasts (§20) |
 | `worker/src/guard.ts`, `canary.ts`, `digest.ts`, `attention-state.ts` | Decisions, state machines and reminder disposition |
 | `worker/src/items/` | The incident inbox: its tables and value checks, store, projection, state machine, audit and brief builder (§11) |
@@ -116,6 +117,9 @@ This preserves a reviewed reference, not a new live-account verification; curren
 Usage is one GraphQL query per tick, and at most once per minute on an owner refresh. Non-200/error/malformed,
 oversized or timed-out answers retain the previous successful rows and record failure separately. Usage is fresh
 only for the current UTC day and within 90 minutes. A missing credential is `not_configured`, not zero usage.
+Cloudflare's storage datasets hold no row for a UTC day until its first sample, hours into it. Until then
+`worker/src/usage-carry.ts` keeps the last D1, Durable Object and R2 sizes, and `QuotaRow.measured_at` says when they
+were read; the page shows that time beside them.
 Daily/monthly projections are labeled straight-line estimates and suppressed near the period's start; storage is
 not projected. Mapping and configured allowances are in [limits.md](limits.md).
 
