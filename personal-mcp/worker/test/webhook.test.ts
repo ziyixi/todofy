@@ -8,7 +8,7 @@ const callback = { id: 'sub_test', url: 'https://chatgpt.example.org/callback', 
 
 describe('ChatGPT webhook', () => {
   it('accepts the native Dots callback with the production allowlist', () => {
-    const config = readFileSync(new URL('../../wrangler.toml', import.meta.url), 'utf8');
+    const config = readFileSync(new URL('../../wrangler.toml', import.meta.url).pathname, 'utf8');
     const hosts = /^CALLBACK_HOSTS\s*=\s*"([^"]+)"/m.exec(config)?.[1] ?? '';
     expect(() => {
       validateCallback('https://connectors.api.openai.com/synthetic-callback', secret, hosts);

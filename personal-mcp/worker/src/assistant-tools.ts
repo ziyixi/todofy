@@ -7,9 +7,9 @@
  */
 import { type McpServer, ProtocolError } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import skill from '../../plugin/skills/personal-cloud/SKILL.md';
 import { assistantOf, type SeenClient } from './assistants.ts';
 import type { ConnectionHosts, ConnectionRole } from './connections.ts';
+import { ASSISTANT_CATALOG } from './declared-tools.ts';
 import type { AssistantRecordStores } from './schedule-tools.ts';
 import { localAnswer, UNTRUSTED } from './source-tools.ts';
 import { taskPrompt, TEXT_MAX } from './task-texts.ts';
@@ -18,10 +18,12 @@ const DAY_MS = 24 * 60 * 60_000;
 /** A connection an assistant has not used for this long counts as not connected. */
 export const CONNECTED_MS = 7 * DAY_MS;
 
+const { skill } = ASSISTANT_CATALOG;
+
 /** The skill is handed over in pages of at most this many characters, cut between its sections. */
 export const SKILL_PAGE = 12_000;
 
-/** The skill's version, as its own line says it: the hash of its text (test/skill.test.ts), so an old copy shows. */
+/** The skill's version, as its own line says it: the build writes the hash of its text there, so an old copy shows. */
 export const SKILL_VERSION = /^技能版本：([0-9a-f]{8})/m.exec(skill)?.[1] ?? '';
 
 /** The skill's text cut before a `## ` heading, so that a client that shortens long answers still gets all of it. */

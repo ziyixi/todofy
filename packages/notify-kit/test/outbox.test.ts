@@ -3,7 +3,7 @@
  * each reminder makes one task whatever fails. Watch's workerd suite runs the same code in a Durable Object.
  */
 import { DatabaseSync } from 'node:sqlite';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { CreateInboxTaskRequest } from '@ziyixi/proto/tasks/inbox/v1/task_inbox_wire';
 import {
   OUTBOX_SCHEMA,
@@ -20,8 +20,8 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const T0 = Date.parse('2026-10-01T10:00:00Z');
 
-/** What the next calls to TaskInbox do: an ErrorCode is thrown; `lose` creates the task and loses the answer. */
-type Failure = 'unavailable' | 'daily_limit' | 'invalid_input' | 'lose' | null;
+/** What the next calls to TaskInbox do: an ErrorCode is thrown; `lose` creates the task and loses the answer; `hang` never answers. */
+type Failure = 'unavailable' | 'daily_limit' | 'invalid_input' | 'lose' | 'hang' | null;
 
 let db: DatabaseSync;
 let sql: OutboxSql;
@@ -42,9 +42,9 @@ beforeEach(() => {
   created = new Map();
   calls = [];
   const tasks = {
-    // eslint-disable-next-line @typescript-eslint/require-await -- a synchronous fake of a remote call
     createInboxTask: async (request: CreateInboxTaskRequest) => {
       calls.push(request);
+      if (failure === 'hang') await new Promise(() => undefined);
       if (failure !== null && failure !== 'lose') throw new Error(failure);
       const replayed = created.has(request.request_id);
       created.set(request.request_id, request);
@@ -118,6 +118,18 @@ describe('a reminder', () => {
       attempts: 4,
       last_code: 'replayed',
     });
+  });
+
+  it('waits 10 seconds for a Tasks that never answers, then counts the answer as lost', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    outbox.add({ id: 'n', kind: 'notice' }, { title: 'Synthetic' }, T0);
+    failure = 'hang';
+    const flushed = outbox.flush(T0);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await flushed;
+    expect(outbox.nextAt()).toBe(T0 + 5 * MINUTE);
+    expect(outbox.unsent()).toEqual([]);
   });
 
   it('ends when it is refused, or after 7 days', async () => {

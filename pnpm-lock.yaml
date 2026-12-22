@@ -1247,6 +1247,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -1669,6 +1672,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
       croner:
         specifier: 'catalog:'
         version: 11.2.0
@@ -2031,6 +2037,9 @@ importers:
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'

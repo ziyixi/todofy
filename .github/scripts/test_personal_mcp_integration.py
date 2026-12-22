@@ -32,8 +32,9 @@ class PersonalMcpIntegration(unittest.TestCase):
                 {"tag": "v1", "new_sqlite_classes": ["SubscriptionStore"]},
             ],
         )
+        # Beside these, one generated binding to each app that declares tools for the assistant (tools/service-catalog).
         self.assertEqual(
-            config["services"],
+            [service for service in config["services"] if not service["binding"].startswith("ASSISTANT_")],
             [
                 # Tasks' method set for the tools (test_tasks_mcp_access_names_every_call_the_tools_make).
                 {"binding": "TASKS", "service": "tasks", "entrypoint": "TasksApi", "props": {"access": "mcp"}},

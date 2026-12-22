@@ -360,10 +360,11 @@ events. Home creates no task in Tasks. The former daily task's fields stay in th
 
 ### 5.6 Fallback mail
 
-Retired on 2026-12-08 at the owner's request: Home sends no mail. (It mailed the owner when Duet stopped reading the
-brief, the agent missed its rounds or a critical item went unread for two hours, at most three a day.) The optional
-secrets `ALERT_MAIL_API_KEY` and `ALERT_MAIL_FROM` stay declared only so a release accepts the Worker's existing values;
-nothing reads them. Home's stopped ticks, unread briefs and critical items show in the brief and on Home only.
+Retired on 2026-12-08 at the owner's request: Home sends no mail. (It mailed the owner when the assistant stopped
+reading the brief, the agent missed its rounds or a critical item went unread for two hours, at most three a day.) The
+optional secrets `ALERT_MAIL_API_KEY` and `ALERT_MAIL_FROM` stay declared only so a release accepts the Worker's
+existing values; nothing reads them. Home's stopped ticks, unread briefs and critical items show in the brief and on
+Home only.
 
 ## 6. Owner API and UI
 
@@ -566,7 +567,7 @@ records are in [verification.md](verification.md), and active work/release accep
 ## 11. Incident inbox
 
 HomeState keeps an incident inbox beside its reminders (`worker/src/items/`): one item per incident, with its state,
-evidence, fix plan and audit. The agent and Duet act on it through OpsAgentApi (§16), the owner on Home's pages
+evidence, fix plan and audit. The agent and the assistant act on it through OpsAgentApi (§16), the owner on Home's pages
 (§19), and every write of theirs goes through the guardrails (§14); HomeState projects the items and the Alarm prunes
 them. No view reads the inbox (Home's pages read it through their own methods), so the view budgets of §6 are unchanged, and the strip, its occurrences and the
 private read of §9 answer exactly as before (`worker/test/home-read-golden.test.ts` pins them byte for byte).
@@ -618,10 +619,11 @@ policy. Until it closes, an item whose condition recovered (`active` false on an
 `conditionRecovered`) while Home has a valid policy (`awaitsClose`) asks nothing of the owner, even in `needs_owner`:
 事项 lists it after the others, quietly, the strip's count does not include it (§19), and the brief
 neither lists it nor speaks for it. Without a valid policy such an item stays among those waiting on Home's pages, as
-nothing closes it then, but the brief does not list it either: Duet asks nothing about a problem that went away.
-Home's own guardrail codes and `backup_verify_due` count as recovered whenever they are absent, also when their facts
-were not judged (`agent_missing` while the agent is off, `backup_verify_due` under a draft policy or when the backups
-could not be read), so such an item goes quiet then too. A failed projection writes nothing and the digest goes on.
+nothing closes it then, but the brief does not list it either: the assistant asks nothing about a problem that went
+away. Home's own guardrail codes and `backup_verify_due` count as recovered whenever they are absent, also when their
+facts were not judged (`agent_missing` while the agent is off, `backup_verify_due` under a draft policy or when the
+backups could not be read), so such an item goes quiet then too. A failed projection writes nothing and the digest goes
+on.
 
 **State machine.** Every change is one edge, taken from its state by its actor; any other event is refused with a code
 (`invalid_transition`, `actor_not_allowed`, `item_changed` for an older etag, `plan_incomplete`, `plan_not_found`,
@@ -684,8 +686,8 @@ extraction, which resets the breaker's measurement). The round sets such an item
 rule's validity; Home never approves a code change for it (a round that escalates it anyway leaves it to the owner), and
 the brief lists it apart (`loopOf`, below).
 
-**Brief.** `buildBrief` assembles what Duet reads: the items needing the owner (at most 20, with their approvable
-options' ids and fingerprints, when each opened, and who takes it now: `handler` `fix_run` with `next_fix_run_at` when
+**Brief.** `buildBrief` assembles what the assistant reads: the items needing the owner (at most 20, with their
+approvable options' ids and fingerprints, when each opened, and who takes it now: `handler` `fix_run` with `next_fix_run_at` when
 the next fix run's handout takes it, to explain or hand to a project thread, or `owner` for a security item, an
 owner-only step, the owner's own question, one a fix run looked at within a day and left, or no fix run scheduled), the open critical items that opened or became critical in the window (`new_critical`, at
 most 20, with id, app, signal code, open state and age, so a light read can name what triggered `new_critical` before an
@@ -702,19 +704,19 @@ plan's advice stays on the item (`ops_item_get`). Each read speaks for the reaso
 `owner_action_open` for an unshelved item that needs the owner, and the health and activity reasons; it stays silent
 when the agent only did its routine work. An item whose condition recovered (waiting for Home to close it, of the
 security class too, or kept on Home's pages while no valid policy lets Home close it) is in neither list and is reason
-for neither, so Duet does not ask the owner to act on a problem that went away by itself, nor names a critical
+for neither, so the assistant does not ask the owner to act on a problem that went away by itself, nor names a critical
 one that healed before the read. CI and infrastructure merges, approvals by the policy and
-explanations are information, never a reason (a fix's merge or failure is: `fix_merged`, `fix_failed`), so Duet names
-them only when a read speaks for a reason. The tick and unread thresholds are the policy's too. Without a valid policy a
-full read speaks for every reason and a light one only for `new_critical`, a stale tick is the digest's own `tick_stale`
-threshold and an unread brief is not judged. The brief is the owner's own read through Duet, so it lists every item in
-full: items of the security class (by their rule's `security`, by the code's name where no rule covers it: Access,
-credentials, tokens, permissions, auth gaps; without a valid policy every item) appear like any other, with their signal
-code, marked `security` because only Home decides them, and their writes are in the activity (the `security` counts a
-Home before 2026-12-12 filled are always 0). A failed round shows the agent's own failure code beside `failed`. The
-brief carries no secret: no rule ids, leases or decision tokens. Its JSON stays within 16 KiB: the caller's facts are kept only as codes, ids and numbers, and the oldest
-activity, then the oldest fix runs' work, then the changes, then the oldest merges, then the least urgent items give
-way, counted.
+explanations are information, never a reason (a fix's merge or failure is: `fix_merged`, `fix_failed`), so the assistant
+names them only when a read speaks for a reason. The tick and unread thresholds are the policy's too. Without a valid
+policy a full read speaks for every reason and a light one only for `new_critical`, a stale tick is the digest's own
+`tick_stale` threshold and an unread brief is not judged. The brief is the owner's own read through the assistant, so it
+lists every item in full: items of the security class (by their rule's `security`, by the code's name where no rule
+covers it: Access, credentials, tokens, permissions, auth gaps; without a valid policy every item) appear like any
+other, with their signal code, marked `security` because only Home decides them, and their writes are in the activity
+(the `security` counts a Home before 2026-12-12 filled are always 0). A failed round shows the agent's own failure code
+beside `failed`. The brief carries no secret: no rule ids, leases or decision tokens. Its JSON stays within 16 KiB: the
+caller's facts are kept only as codes, ids and numbers, and the oldest activity, then the oldest fix runs' work, then
+the changes, then the oldest merges, then the least urgent items give way, counted.
 
 ## 12. Operation catalog
 
@@ -849,12 +851,12 @@ code's name only where no rule covers it. The digest's `tick_stale` and the stri
 
 ## 14. Guardrails
 
-What the ops agent and the owner through Duet may do is decided here, on the server (`worker/src/guardrails/`), never
-by a prompt; the policy's values are `OPS_POLICY`'s (§13). Every write of `/ops` and `/ops-owner` on the inbox goes
-through `gate.ts`, in one SQLite transaction with its audit row, a refused one included (one with malformed arguments,
-a missing or non-object one among them, writes nothing). Nothing is taken from a call's arguments but bounded ids and
-codes: the connection (`ops`, `ops_owner`, `home`) is the caller's binding's, the rule is the one Home finds, the
-operation's object is the item's own, a plan's ids and fingerprints are Home's. `OpsAgentApi` (§16) and Home's pages
+What the ops agent and the owner through the assistant may do is decided here, on the server (`worker/src/guardrails/`),
+never by a prompt; the policy's values are `OPS_POLICY`'s (§13). Every write of `/ops` and `/ops-owner` on the inbox
+goes through `gate.ts`, in one SQLite transaction with its audit row, a refused one included (one with malformed
+arguments, a missing or non-object one among them, writes nothing). Nothing is taken from a call's arguments but bounded
+ids and codes: the connection (`ops`, `ops_owner`, `home`) is the caller's binding's, the rule is the one Home finds,
+the operation's object is the item's own, a plan's ids and fingerprints are Home's. `OpsAgentApi` (§16) and Home's pages
 (§19) are their callers. HomeState projects the guardrails' own items in its digest, prunes their tables in its Alarm
 (`conditions.ts`) and runs the runs they accept from it (§15). Home's self-test item is the only exception to the
 switches below (§16).
@@ -1023,7 +1025,7 @@ and measures an Alarm with a full queue against the tick's CPU bounds.
 
 ## 16. Ops entrypoints
 
-`OpsAgentApi` (`worker/src/ops-agent.ts`) is how the ops agent and the owner through Duet reach the guardrails:
+`OpsAgentApi` (`worker/src/ops-agent.ts`) is how the ops agent and the owner through the assistant reach the guardrails:
 dashboard.ops.v1 ([`ops_agent.proto`](../../proto/dashboard/ops/v1/ops_agent.proto)) over a service binding, with a
 count or length bound on every field. Personal MCP alone binds it, once per connection, with the props `role` = `agent`
 (`/ops`) or `owner` (`/ops-owner`); the role comes only from those props, and a binding without exactly one of them, or
@@ -1201,8 +1203,8 @@ strings, arrays and maps, at most 4 deep and 16 wide. A refusal is a closed code
 - **The audit.** Every registration, removal and proof answered writes one row to Home's audit (`ops_audit` via `home`:
   `passkey_registered`, `passkey_removed` or `passkey_proof`, with codes, ids and the passkey's label only; a proof's
   item in the row's item column). 事项 lists the registrations and removals of the last 7 days and the proofs of the
-  last 24 hours (GetOpsInbox's `passkey_activity`, at most 20, newest first); Duet's brief carries the same rows among
-  its activity, and an item's record shows the proofs made for it.
+  last 24 hours (GetOpsInbox's `passkey_activity`, at most 20, newest first); the assistant's brief carries the same
+  rows among its activity, and an item's record shows the proofs made for it.
 
 The owner API answers a refusal with a reason: `PASSKEY_REGISTRATION_CLOSED`, `PASSKEY_LIMIT`, `PASSKEY_EXISTS`,
 `NO_PASSKEYS`, or `PASSKEY_REFUSED`, `PASSKEY_REQUIRED` and `PASSKEY_PRECONDITION` (`last_passkey`, `purpose_closed`)
@@ -1222,18 +1224,18 @@ own owner API methods, never a cached view, and write only through the guardrail
 through the owner methods Home already had (the guard, the canary, the website sync): the owner behind Access, each
 mutation checked for Origin and CSRF (§6) and carrying its request id, counted towards none of the owner's caps.
 
-- **事项**, its head: a line on the agent's health (Duet's last read of the brief, the last round, the agent mode, the
-  policy when it is not approved) and, only while there are any, one line of the changes in effect: an operation's, each with its
-  end or 「直到你恢复」 and an undo where Home can run one (a shed so far, with a passkey proof for that change: purpose
-  `undo`), and a switch that Duet or Home's own triggers lowered, until the owner raises it (as Duet's brief lists it);
-  and one line of what the owner's passkeys did lately (§18), linked to the passkeys. Then, in two columns on a wide screen and one on a
-  phone and only while something waits, 「需要你处理」: the guardrails' open incidents, then the items that need the owner, critical first and the
-  longest waiting next, each a card with one line of reason (the plan's conclusion, else the signal's name), its
-  recommendation and one primary action. After them, under 条件已恢复, the items that need the owner but only wait for
-  Home to close them (§11, `awaitsClose`: the condition recovered, a security item's too, while Home has a valid
-  policy): a quiet card each (a neutral 已恢复 mark, no severity, no action, the decisions on its page) saying 「Home 会
-  自动关闭」. Without a valid policy a recovered item keeps its card among the others, noted 「条件已恢复；Home 读不到运维
-  策略，暂不自动关闭。」 GetOpsInbox lists those
+- **事项**, its head: a line on the agent's health (the assistant's last read of the brief, the last round, the agent
+  mode, the policy when it is not approved) and, only while there are any, one line of the changes in effect: an
+  operation's, each with its end or 「直到你恢复」 and an undo where Home can run one (a shed so far, with a passkey proof for
+  that change: purpose `undo`), and a switch that the assistant or Home's own triggers lowered, until the owner raises
+  it (as the assistant's brief lists it); and one line of what the owner's passkeys did lately (§18), linked to the
+  passkeys. Then, in two columns on a wide screen and one on a phone and only while something waits, 「需要你处理」: the
+  guardrails' open incidents, then the items that need the owner, critical first and the longest waiting next, each a
+  card with one line of reason (the plan's conclusion, else the signal's name), its recommendation and one primary
+  action. After them, under 条件已恢复, the items that need the owner but only wait for Home to close them (§11,
+  `awaitsClose`: the condition recovered, a security item's too, while Home has a valid policy): a quiet card each (a
+  neutral 已恢复 mark, no severity, no action, the decisions on its page) saying 「Home 会自动关闭」. Without a valid policy a
+  recovered item keeps its card among the others, noted 「条件已恢复；Home 读不到运维策略，暂不自动关闭。」 GetOpsInbox lists those
   that await their close last (each group critical first), so the page reads what its 20 left out as awaiting their
   close once the list holds one, and as waiting otherwise; with nothing else waiting the section says so and points to
   them. On the right the two switches and the agent's latest writes on items (each with its day when not today).
@@ -1274,7 +1276,7 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   app's page shows the same under 备份.
 - **Decisions.** Approve an option, reject the plan, shelve until a day within the policy's bound (from the browser's
   local midnight of that day), close with `not_needed` or `fixed_elsewhere`, or say it is done; the security class's
-  items too (Duet shows them in full, but decides none).
+  items too (the assistant shows them in full, but decides none).
   An approval takes a passkey proof for exactly that option: purpose `approve`, or `home_op` for what only Home takes.
   So does closing or shelving an item of the security class, or a critical one whose condition is present (`decide`,
   for exactly that item and decision). The guardrails spend it last, after every other check and a dry run of the
@@ -1354,17 +1356,17 @@ on it.
 
 **Windows.** The owner registers one on 用量 (AddUsageWindow): from no earlier than the UTC day a week back (to explain
 a day already over) to before thirty days ahead, at most fourteen days long. Home's operation `usage_window` (§12; T1,
-ends by itself within 72 hours, no target) registers one for the agent, under a rule of an item's, or for Duet's
-`ops_command` (`tighten` of it, or the `usage_window` kind with its hours or end, capped the same way): to the run's
-end, for the line the run's item is about (a `cloudflare` item `<line>_...`) or every line, without an amount; from
-the run's start, or, run from a line's anomaly item, from the start of the UTC day that item is about, so the window
-explains it and the item clears. No other usage item clears by a window: an exhaustion item only counts the open ones,
-and a `_high` or `_projected_high` item reads the allowance itself. EndUsageWindow ends an open one now, its extra cut
-to the part it lasted, or removes one still to come; one an operation registered is then no longer a change in effect.
-It has no undo of its own: its line in Home's changes in effect links to 用量, and `ops_command`'s undo of it answers
-`not_yet_available` (§14). A window changes only what Home reports: the days it overlaps open no anomaly item and the
-forecast counts its extra. It starts, stops or cancels nothing, and the guard's shed (§5.3) keeps its own rule; an
-exhaustion item carries how many windows are open, so the rules can keep the agent to reporting while one lasts.
+ends by itself within 72 hours, no target) registers one for the agent, under a rule of an item's, or for the
+assistant's `ops_command` (`tighten` of it, or the `usage_window` kind with its hours or end, capped the same way): to
+the run's end, for the line the run's item is about (a `cloudflare` item `<line>_...`) or every line, without an amount;
+from the run's start, or, run from a line's anomaly item, from the start of the UTC day that item is about, so the
+window explains it and the item clears. No other usage item clears by a window: an exhaustion item only counts the open
+ones, and a `_high` or `_projected_high` item reads the allowance itself. EndUsageWindow ends an open one now, its extra
+cut to the part it lasted, or removes one still to come; one an operation registered is then no longer a change in
+effect. It has no undo of its own: its line in Home's changes in effect links to 用量, and `ops_command`'s undo of it
+answers `not_yet_available` (§14). A window changes only what Home reports: the days it overlaps open no anomaly item
+and the forecast counts its extra. It starts, stops or cancels nothing, and the guard's shed (§5.3) keeps its own rule;
+an exhaustion item carries how many windows are open, so the rules can keep the agent to reporting while one lasts.
 
 **用量.** The tab at `#/usage` (`#/cloudflare` still opens it): the plan's facts, then every allowance as a bar with the
 share of the period gone beside it and its forecast, whose requests today's are, and each app's requests of the last 28

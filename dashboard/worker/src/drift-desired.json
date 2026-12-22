@@ -1198,6 +1198,11 @@
           "optional": true
         },
         {
+          "name": "ASSISTANT_WATCH",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "AUTOMATION_ACCESS_SERVICE_TOKENS",
           "type": "secret_text",
           "source": "manual",

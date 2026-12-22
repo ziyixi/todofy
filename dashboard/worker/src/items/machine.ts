@@ -2,12 +2,13 @@
  * The incident inbox's state machine, the diagram of docs/design.md §11 edge for edge: an item changes state only by
  * an event of EDGES, from that edge's state, by that edge's actor. Anything else is refused with a code and changes
  * nothing. Moving to needs_owner takes a complete fix plan: never only a report. The agent works through `/ops`; the
- * owner through Duet's `/ops-owner` or Home's pages; Home itself (actor `system`, never a connection) opens a closed or
- * harmless item again when its condition changes, returns a shelved item when the shelving ends (or its condition turns
- * critical) and closes an item whose condition recovered and stayed away (project.ts: nobody has to close a problem
- * that went away by itself). Pure: `decide` answers the changes and the store writes them (store.ts). The bounds come
- * from the ops policy (`context`): without one, a harmless verdict, a shelving and an approval are refused
- * (`policy_unavailable`); while it is a draft an approval is decided only on Home's self-test items (`policy_draft`).
+ * owner through the assistant's `/ops-owner` or Home's pages; Home itself (actor `system`, never a connection) opens a
+ * closed or harmless item again when its condition changes, returns a shelved item when the shelving ends (or its
+ * condition turns critical) and closes an item whose condition recovered and stayed away (project.ts: nobody has to
+ * close a problem that went away by itself). Pure: `decide` answers the changes and the store writes them (store.ts).
+ * The bounds come from the ops policy (`context`): without one, a harmless verdict, a shelving and an approval are
+ * refused (`policy_unavailable`); while it is a draft an approval is decided only on Home's self-test items
+ * (`policy_draft`).
  */
 import {
   checkNote,

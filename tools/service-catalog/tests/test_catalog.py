@@ -971,6 +971,21 @@ guard = false
             )
             self.assertEqual(catalog.fleet_status_apps_region(loaded), "  'newsletter',")
 
+    def test_the_assistants_bindings_come_from_the_apps_that_declare_tools(self):
+        def region(plugin):
+            return catalog.assistant_bindings_region(catalog.load_catalog(self.fixture(DEMO + plugin)))
+
+        plugin = '[plugins.assistant]\nentrypoint = "DemoApi"\naccess = "read"\n'
+        self.assertEqual(region(""), "")
+        self.assertEqual(
+            region(plugin),
+            '[[services]]\nbinding = "ASSISTANT_DEMO"\nservice = "demo"\nentrypoint = "DemoApi"\n'
+            'props = { access = "read" }',
+        )
+        for old, new in [('"read"', '"write"'), ("DemoApi", "demo api"), ('access = "read"', ""), ("access", "role")]:
+            with self.assertRaises(catalog.CatalogError):
+                region(plugin.replace(old, new))
+
     def test_a_status_none_declares_why_it_is_not_monitored(self):
         """Not monitored is declared, never a silent default: a reason Home knows and a short Chinese note."""
         self.assertEqual(
