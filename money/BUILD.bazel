@@ -17,6 +17,7 @@ filegroup(
         "recipe-user:worker",
         "release:worker:money",
     ],
+    visibility = ["//:__pkg__"],
 )
 
 # //tools reads the app's files as test data (APP_TEST_DATA); the rest is built or queried by label, so nothing here is
@@ -36,6 +37,7 @@ test_suite(
         "//money/deploy:check",
         "//money/worker:check",
     ],
+    visibility = ["//:__pkg__"],
 )
 
 worker_artifact(
