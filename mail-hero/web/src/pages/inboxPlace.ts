@@ -29,13 +29,27 @@ function changed(before: URLSearchParams, changes: Readonly<Record<string, strin
   return next;
 }
 
+/** The list's address (its `?…`, or nothing) without the letter that stands open beside it. */
+export function listSearch(search: string): string {
+  const list = new URLSearchParams(search);
+  list.delete('selected');
+  return list.size === 0 ? '' : `?${list.toString()}`;
+}
+
+/** The first page: neither a page's token nor the time that goes with it. */
+const FIRST_PAGE = { page: '', at: '' };
+
 /** The inbox's place in the URL (filters, time, page and the open letter) and the page cursors that led there. */
 export function useInboxPlace() {
   const [params, setParams] = useSearchParams();
   const [cursorHistory, setCursorHistory] = useState<string[]>([]);
   // The clock the days are counted from: when the page opened or was last refreshed.
-  const [now, setNow] = useState(() => Date.now());
-  const cursor = params.get('page') ?? '';
+  const [clock, setClock] = useState(() => Date.now());
+  // A page's token holds for the days it was made for alone, so a later page keeps its clock beside the token: it can
+  // be read again tomorrow. A token without one is not used.
+  const at = Number(params.get('at'));
+  const cursor = at > 0 && at <= clock ? (params.get('page') ?? '') : '';
+  const now = cursor === '' ? clock : at;
   const q = params.get('q') ?? '';
   // The inbox opens on the last thirty days; a search looks through everything until a time is chosen.
   const range = params.get('range') ?? (q === '' ? '30d' : 'all');
@@ -51,7 +65,7 @@ export function useInboxPlace() {
   const update = useCallback(
     (key: string, value: string) => {
       setCursorHistory([]);
-      setParams((before) => changed(before, { [key]: value, page: '' }));
+      setParams((before) => changed(before, { [key]: value, ...FIRST_PAGE }));
     },
     [setParams],
   );
@@ -66,7 +80,7 @@ export function useInboxPlace() {
     selected: params.get('selected'),
     update,
     setRange,
-    tick: () => setNow(Date.now()),
+    tick: () => setClock(Date.now()),
     clear: () => {
       setCursorHistory([]);
       setParams({});
@@ -74,14 +88,16 @@ export function useInboxPlace() {
     select: (id: string) => go({ selected: id }),
     next: (nextCursor: string) => {
       setCursorHistory([...cursorHistory, cursor]);
-      go({ page: nextCursor });
+      go({ page: nextCursor, at: String(now) });
     },
-    previous: cursorHistory.length
-      ? () => {
-          setCursorHistory(cursorHistory.slice(0, -1));
-          go({ page: cursorHistory.at(-1) ?? '' });
-        }
-      : undefined,
+    // A page opened by its address has no history: the way back is the first one.
+    previous:
+      cursor === ''
+        ? undefined
+        : () => {
+            setCursorHistory(cursorHistory.slice(0, -1));
+            go(cursorHistory.at(-1) ? { page: cursorHistory.at(-1) ?? '' } : FIRST_PAGE);
+          },
   };
 }
 export type Place = ReturnType<typeof useInboxPlace>;

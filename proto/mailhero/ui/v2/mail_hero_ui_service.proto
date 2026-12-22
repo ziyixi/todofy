@@ -1,9 +1,10 @@
 // Mail Hero's owner API: the HTTP/JSON interface between its UI (mail-hero/web) and the Worker "mail-hero"
 // (mail-hero/worker/src), for the inbox, deliveries, webhook targets, settings and setup guide.
 //
-// Callers. Only Mail Hero's UI calls it (same origin, mail-hero.ziyixi.science). The other HTTP surfaces of the Worker
-// are not this service and keep their own authentication: the backup machine API `/api/internal/backup/*` (a dedicated
-// Bearer token and an Access service identity, mail-hero/AGENTS.md §7), the dashboard's ops-v1 `Ops` entrypoint (a
+// Callers. Mail Hero's UI (same origin, mail-hero.ziyixi.science), and the owner's programs through the entry `api`, over
+// a service binding (mail-hero/worker/src/owner.ts). The other HTTP surfaces of the Worker are not this service and keep
+// their own authentication: the backup machine API `/api/internal/backup/*` (a dedicated Bearer token and an Access
+// service identity), the dashboard's ops-v1 `Ops` entrypoint (a
 // service binding, proto/ops/v1), and the webhook Mail Hero POSTs (mail.received.v1, proto/mailhero/webhook/v1).
 //
 // Version. The API is v2: Mail Hero's hand-written owner API of before was served under /api/v1 (its own major version
@@ -39,8 +40,7 @@
 // guarded by the resource's etag (AIP-154) instead.
 //
 // Every value rule the IDL cannot express (lengths, ranges, the filters' grammar) is in the field's comment and enforced
-// by the Worker (mail-hero/worker/src/api-v2.ts and the modules it calls). A Worker request has 10 ms of CPU
-// on Workers Free: every list is bounded by its page size and its filter, and the work that is heavy (building an event,
+// by the Worker (mail-hero/worker/src/api-v2.ts and the modules it calls). Requests stay cheap: every list is bounded by its page size and its filter, and the work that is heavy (building an event,
 // parsing mail) runs in the coordinator, a Durable Object.
 //
 // buf lint. The methods that answer a resource carry two `buf:lint:ignore` lines: RPC_RESPONSE_STANDARD_NAME and
@@ -651,6 +651,7 @@ message ListDeliveriesRequest {
   //
   // - `state = <Delivery.State>`, the stored state's name without its prefix in upper case (`state = FAILED`; PAUSED is
   //   not a stored state);
+  // - `waiting = true`: the stored state is PENDING, SENDING or RETRY_WAIT (Overview.pending_delivery_count);
   // - `message = "messages/<uuid>"`: the message's deliveries;
   // - `create_time >= "<RFC 3339>"` and `create_time < "<RFC 3339>"`, a quoted time with its zone;
   // - the dashboard's drill-down, all three together: `attempt_result = <AttemptResult>` (the value name without its

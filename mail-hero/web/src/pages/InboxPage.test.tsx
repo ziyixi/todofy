@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { useLocation } from 'react-router';
 import { create } from '@ziyixi/proto/protobuf';
+import { decodePageToken, encodePageToken } from '@ziyixi/proto/page-token';
 import { Delivery_State } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
 import {
   AnnotateMessagesResponseSchema,
+  ListMessagesResponseSchema,
   SummarizeMessagesResponseSchema,
 } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import { Message_DeliveryState, Message_ParseState, MessageNote_Tier } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
@@ -29,6 +32,18 @@ function open(parseState: Message_ParseState, route = `/inbox?selected=${MESSAGE
   renderAt(<InboxPage />, route);
   return fake;
 }
+/** The page's address, shown beside it. */
+function Address() {
+  const { pathname, search } = useLocation();
+  return <output data-testid="address">{pathname + search}</output>;
+}
+const address = () => screen.getByTestId('address').textContent ?? '';
+const withAddress = (
+  <>
+    <InboxPage />
+    <Address />
+  </>
+);
 const reader = () => screen.getByRole('article', { name: '打开的信' });
 
 it('groups the letters by tier with their sentence, and opens the first beside them', async () => {
@@ -100,7 +115,7 @@ describe('the time it reads', () => {
             }
           : { hours: [{ startTime: at(28, 9), messageCount: 131 }] },
       );
-    renderAt(<InboxPage />, route);
+    renderAt(withAddress, route);
     return fake;
   }
   const iso = (month: number, day: number) => new Date(2026, month - 1, day).toISOString();
@@ -118,6 +133,49 @@ describe('the time it reads', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: '全部' }));
     await waitFor(() => expect(lastFilter(fake)).toBe(''));
+  });
+
+  it('reads a later page again on another day, and leads back from it to the first', async () => {
+    /** As the Worker does: a page's token belongs to the filter it was made for. */
+    const visit = (route: string) => {
+      const fake = inbox(route);
+      fake.answer.listMessages = ({ filter, pageToken }) => {
+        if (pageToken !== '') decodePageToken(pageToken, { filter });
+        return create(ListMessagesResponseSchema, {
+          messages: [
+            pageToken === ''
+              ? message({ name: 'messages/0', subject: 'Synthetic newest' })
+              : message({ name: 'messages/1', subject: 'Synthetic older' }),
+          ],
+          nextPageToken: encodePageToken(['c'], { filter }),
+        });
+      };
+      return fake;
+    };
+    visit('/inbox');
+    fireEvent.click(await screen.findByRole('button', { name: /下一页/ }));
+    expect(await screen.findByRole('button', { name: /Synthetic older/ })).toBeTruthy();
+    const saved = address();
+    cleanup();
+    // The tab is restored the next day, then 刷新 is pressed.
+    vi.setSystemTime(new Date(2026, 8, 29, 9));
+    const fake = visit(saved);
+    expect(await screen.findByRole('button', { name: /Synthetic older/ })).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: '刷新' }).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    await waitFor(() => expect(fake.callsOf('listMessages').length).toBeGreaterThan(1));
+    expect(screen.queryByText('无法加载内容')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /上一页/ }));
+    expect(await screen.findByRole('button', { name: /Synthetic newest/ })).toBeTruthy();
+    expect(address()).toBe('/inbox');
+    // The first page is of today again.
+    expect(lastFilter(fake)).toBe(`receive_time >= "${iso(8, 31)}" AND receive_time < "${iso(9, 30)}"`);
+  });
+
+  it('opens on the first page when an address names a page without its time', async () => {
+    const fake = inbox('/inbox?page=synthetic-token');
+    await screen.findByText(/3 封，全部时间里有 4 封/);
+    expect(fake.callsOf('listMessages').map((call) => call['pageToken'])).toEqual(['']);
   });
 
   it('has the hours of a short stretch counted for it, however many letters the page holds', async () => {
@@ -145,6 +203,46 @@ describe('the time it reads', () => {
     fireEvent.click(await screen.findByRole('button', { name: '看全部时间' }));
     await waitFor(() => expect(lastFilter(fake)).toBe(''));
   });
+});
+
+it('opens a letter with the search and time of the list, for the way back', async () => {
+  const letter = `/messages/${MESSAGE_ID}`;
+  open(Message_ParseState.READY, `/inbox?q=lease&range=all&selected=${MESSAGE_ID}`);
+  const more = await screen.findByRole('link', { name: /原文、附件和投递记录/ });
+  expect(more.getAttribute('href')).toBe(`${letter}?q=lease&range=all&selected=${MESSAGE_ID}`);
+  cleanup();
+  // A phone opens a letter as its own page: the way back must not open it again.
+  vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }));
+  installFakeServer({ messages: [message()], overview: overview(), settings: settings() });
+  renderAt(withAddress, '/inbox?q=lease&range=all');
+  fireEvent.click(await screen.findByRole('button', { name: /Synthetic subject/ }));
+  expect(address()).toBe(`${letter}?q=lease&range=all`);
+  cleanup();
+  renderAt(withAddress, `/inbox?q=lease&selected=${MESSAGE_ID}`);
+  await waitFor(() => expect(address()).toBe(`${letter}?q=lease`));
+});
+
+it('marks the letter the owner picked as read, not the one that stands open by itself', async () => {
+  vi.useFakeTimers();
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  try {
+    const picked = message({ name: `messages/${OTHER_ID}`, subject: 'Synthetic picked' });
+    const fake = installFakeServer({ messages: [message(), picked], overview: overview(), settings: settings() });
+    fake.answer.updateMessage = () => message({ name: picked.name, subject: picked.subject, read: true });
+    renderAt(<InboxPage />, '/inbox');
+    await pass(100);
+    expect(within(reader()).getByRole('heading', { name: 'Synthetic subject' })).toBeTruthy();
+    await pass(10_000);
+    expect(fake.callsOf('updateMessage')).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: /Synthetic picked/ }));
+    await pass(100);
+    await pass(3000);
+    expect(fake.callsOf('updateMessage')).toMatchObject([
+      { message: { name: picked.name, read: true, etag: '1' }, updateMask: { paths: ['read', 'etag'] } },
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('unfolds the rest of a long group', async () => {
@@ -231,7 +329,7 @@ it("shows the open letter's delivery state as its latest delivery's effective on
   await screen.findByRole('heading', { name: 'Synthetic subject' });
   // The list shows the stored state; the reader, the effective one.
   expect(await screen.findByRole('button', { name: /Synthetic subject.*等待重试/ })).toBeTruthy();
-  expect(await screen.findByText('已暂停')).toBeTruthy();
+  expect(await screen.findByText('暂不投递')).toBeTruthy();
   expect(fake.callsOf('listDeliveries')[0]).toMatchObject({
     filter: `message = "messages/${MESSAGE_ID}"`,
     pageSize: 1,

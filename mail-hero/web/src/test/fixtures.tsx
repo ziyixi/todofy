@@ -5,6 +5,7 @@
 import type { ReactElement } from 'react';
 import { render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { KitProvider } from '@ziyixi/ui-kit';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { create, type MessageInitShape } from '@ziyixi/proto/protobuf';
 import { DeliverySchema, Delivery_State } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
@@ -103,13 +104,15 @@ export function renderAt(page: ReactElement, route: string, path?: string) {
   const tree = () => (
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[route]}>
-        {path ? (
-          <Routes>
-            <Route path={path} element={page} />
-          </Routes>
-        ) : (
-          page
-        )}
+        <KitProvider>
+          {path ? (
+            <Routes>
+              <Route path={path} element={page} />
+            </Routes>
+          ) : (
+            page
+          )}
+        </KitProvider>
       </MemoryRouter>
     </QueryClientProvider>
   );

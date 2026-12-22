@@ -37,15 +37,14 @@ const MIB = 1024 * 1024;
 const SOURCE_LIMIT = 32 * MIB;
 const MANIFEST_LIMIT = 4 * MIB;
 // Includes database/control exports and source objects. This is a safety bound,
-// not a promise about the remaining account-wide Free allowance.
+// not a promise about what is left of the account's included usage.
 const MAX_FILES = 10_000;
 // deletion-journal.ts keeps JOURNAL_DAYS of entries, two a mail: at most 36,000 at the default intake cap of 300 mails a
 // day. This many also just fit MANIFEST_LIMIT.
 const MAX_JOURNAL_ENTRIES = 40_000;
 const MAX_SNAPSHOT_BYTES = 8 * 1024 * MIB;
-// One Alarm tick's work. Workers Free gives a Durable Object invocation 30 s of CPU, 15 minutes of wall time and
-// 1,000 subrequests to Cloudflare services (each R2 call or D1 query), at most 50 of them D1 queries. A tick stops
-// far inside each, so the coordinator's own calls in the same Alarm still fit.
+// One Alarm tick's work, this app's own bounds: far inside what a Durable Object invocation may use (30 s of CPU,
+// 15 minutes of wall time, its subrequests and D1 queries), so the coordinator's own calls in the same Alarm still fit.
 const TICK_MS = 10_000;
 const TICK_BYTES = 8 * MIB;
 const TICK_SUBREQUESTS = 400;

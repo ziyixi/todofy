@@ -3,7 +3,7 @@ import { binTotals } from '@ziyixi/ui-charts';
 import { DayHistory } from '@ziyixi/ui-charts/react';
 import { Checkbox, IconButton, LinkButton, Select, TextField } from '@ziyixi/ui-kit';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Navigate, useNavigate } from 'react-router';
+import { Navigate, useLocation, useNavigate } from 'react-router';
 import { RefreshCw, Search } from 'lucide-react';
 import type { Message } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
 import { api, idOf, messageName } from '../api/client';
@@ -13,7 +13,7 @@ import { groupLetters, type LetterGroup } from '../components/letters';
 import { useNarrow } from '../components/useNarrow';
 import { Button, CopyButton, Empty, ErrorState, Loading } from '../components/UI';
 import { LetterList } from './inboxList';
-import { useInboxPlace, type Filters, type Place } from './inboxPlace';
+import { listSearch, useInboxPlace, type Filters, type Place } from './inboxPlace';
 import { LetterReader } from './inboxReader';
 
 /** The inbox's filters ('' is every state). */
@@ -123,6 +123,7 @@ function NoLetters({ letters: { list, messages, pending }, place }: { letters: L
 
 export default function InboxPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const narrow = useNarrow();
   const place = useInboxPlace();
@@ -130,8 +131,9 @@ export default function InboxPage() {
   const { list, notes, groups, after, now } = letters;
   const { selected } = place;
 
-  // A phone has no room for the reader: a letter opens as its own page there.
-  if (narrow && selected !== null) return <Navigate to={`/messages/${encodeURIComponent(selected)}`} replace />;
+  // A phone has no room for the reader: a letter opens as its own page there, and keeps the list's address to go back to.
+  const pageOf = (id: string) => `/messages/${encodeURIComponent(id)}${listSearch(location.search)}`;
+  if (narrow && selected !== null) return <Navigate to={pageOf(selected)} replace />;
   // Beside the list the first letter stands open until one is picked.
   const first = narrow ? undefined : groups[0]?.letters[0]?.message.name;
   const openName = selected === null ? (first ?? null) : messageName(selected);
@@ -160,7 +162,7 @@ export default function InboxPage() {
           now={now}
           openName={openName}
           onOpen={(name) => {
-            if (narrow) void navigate(`/messages/${encodeURIComponent(idOf(name))}`);
+            if (narrow) void navigate(pageOf(idOf(name)));
             else place.select(idOf(name));
           }}
           paging={{ previous: place.previous, next: after ? () => place.next(after) : undefined }}
@@ -170,6 +172,7 @@ export default function InboxPage() {
         {!narrow && (
           <LetterReader
             id={openName === null ? null : idOf(openName)}
+            picked={selected !== null}
             note={notes.data?.notes.find((note) => note.message === openName)}
           />
         )}

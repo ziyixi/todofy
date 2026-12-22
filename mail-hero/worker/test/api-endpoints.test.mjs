@@ -211,6 +211,31 @@ test('endpoint diagnostics report only verified policy and synthetic tests are i
   );
 });
 
+test('the overview warns of a database near the gigabyte the app declares, not at a Workers Free limit', async () => {
+  const env = environment(),
+    api = await session(env),
+    prepare = env.DB.prepare.bind(env.DB);
+  let size = 0;
+  env.DB.prepare = (sql) => {
+    const statement = prepare(sql);
+    if (!sql.includes('FROM app_settings WHERE id=1')) return statement;
+    const all = statement.all.bind(statement);
+    statement.all = async () => {
+      const result = await all();
+      return { ...result, meta: { ...result.meta, size_after: size } };
+    };
+    return statement;
+  };
+  const warned = async () =>
+    ((await api('GET', '/overview')).data.warnings ?? []).filter((item) => item.includes('D1 数据库'));
+  size = 450_000_000;
+  assert.deepEqual(await warned(), []);
+  size = 700_000_000;
+  assert.deepEqual(await warned(), [
+    'D1 数据库已超过 700 MB，接近给它留的 1 GB，请检查搜索索引、历史记录及数据库用量。',
+  ]);
+});
+
 test('setup does not claim real routing success; scheduler failure remains visible without breaking mailbox settings', async () => {
   const env = environment(),
     api = await session(env);
@@ -389,6 +414,12 @@ test('401 and 403 block permanently until the owner acts', async (t) => {
     const halted = await attempt(t, env, eventID, 204);
     assert.equal(halted.calls, 0);
     assert.equal(halted.next, null);
+    // The owner's retry waits for the target too, and still says what the target answered.
+    const retried = await api('POST', `/deliveries/${eventID}:retry`, { request_id: crypto.randomUUID() });
+    assert.deepEqual(
+      [retried.data.state, retried.data.effective_state, retried.data.last_error],
+      ['pending', 'paused', `http_${status}`],
+    );
   }
 });
 

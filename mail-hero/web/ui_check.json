@@ -126,6 +126,7 @@
         "subject": "续租确认",
         "sender": "租房管理处 <s0@example.test>",
         "receive_time": "2026-11-03T18:36:00Z",
+        "read": true,
         "parse_state": "ready",
         "delivery_state": "delivered",
         "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455556666/raw",
@@ -2867,7 +2868,7 @@
           {
             "name": "messages/0b6b4c3e-1111-4222-8333-444455500003",
             "subject": "十月账单",
-            "sender": "合成银行 <s3@example.test>",
+            "sender": "statements-and-account-notices-for-december-000000000000003@example.test",
             "receive_time": "2026-11-03T17:54:00Z",
             "parse_state": "ready",
             "delivery_state": "delivered",
@@ -3141,7 +3142,7 @@
           {
             "name": "messages/0b6b4c3e-1111-4222-8333-444455500003",
             "subject": "十月账单",
-            "sender": "合成银行 <s3@example.test>",
+            "sender": "statements-and-account-notices-for-december-000000000000003@example.test",
             "receive_time": "2026-11-03T17:54:00Z",
             "parse_state": "ready",
             "delivery_state": "delivered",

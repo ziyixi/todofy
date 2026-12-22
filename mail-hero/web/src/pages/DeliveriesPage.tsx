@@ -22,8 +22,7 @@ import { DeliveryDetail } from './deliveryDetail';
 /** The delivery states the list can be narrowed to ('' is every state). */
 const STATES = [
   { value: '', label: '全部状态' },
-  { value: 'pending', label: '等待交付' },
-  { value: 'retry_wait', label: '等待重试' },
+  { value: 'waiting', label: '还在等' },
   { value: 'failed', label: '已停止' },
   { value: 'delivered', label: '已交付' },
   { value: 'cancelled', label: '已取消' },
@@ -86,7 +85,9 @@ function filterText({ drilldown, state, span }: Place): string {
       ' AND ',
     );
   }
-  return [state && `state = ${state.toUpperCase()}`, ...within('create_time', span)].filter(Boolean).join(' AND ');
+  // Three stored states are one choice, as in the overview's count and the chart: not sent, being sent, to be tried again.
+  const narrowed = state === 'waiting' ? 'waiting = true' : state && `state = ${state.toUpperCase()}`;
+  return [narrowed, ...within('create_time', span)].filter(Boolean).join(' AND ');
 }
 
 function useDeliveries(filter: string) {
@@ -149,14 +150,25 @@ function DrilldownNote({ drilldown: { result, from, to } }: { drilldown: Drilldo
 function NoDeliveries({ place }: { place: Place }) {
   const { drilldown, state, span, setState, setRange } = place;
   if (drilldown !== null) return <Empty title="没有投递记录" detail="这一格里的投递已经清理掉了。" />;
-  if (state !== '' || span !== null)
+  if (span !== null)
     return (
       <Empty
         title={state === '' ? '这段时间没有投递' : '这段时间没有这个状态的投递'}
-        detail="换一段时间，或看全部状态。"
+        detail={state === '' ? '换一段时间看看。' : '换一段时间，或看全部状态。'}
         action={
-          <Button variant="secondary" onClick={() => (state === '' ? setRange('all') : setState(''))}>
-            {state === '' ? '看全部时间' : '看全部状态'}
+          <Button variant="secondary" onClick={() => setRange('all')}>
+            看全部时间
+          </Button>
+        }
+      />
+    );
+  if (state !== '')
+    return (
+      <Empty
+        title="没有这个状态的投递"
+        action={
+          <Button variant="secondary" onClick={() => setState('')}>
+            看全部状态
           </Button>
         }
       />

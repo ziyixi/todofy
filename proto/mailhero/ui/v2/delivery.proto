@@ -1,4 +1,4 @@
-// A delivery: one mail.received.v1 event POSTed to one webhook target revision (mail-hero/AGENTS.md §3).
+// A delivery: one mail.received.v1 event POSTed to one webhook target revision (mail-hero/AGENTS.md).
 //
 // A delivery freezes its event ID, the exact JSON bytes and the target revision when it is made; every retry sends the
 // same bytes with the same ID (proto/mailhero/webhook/v1/mail_received.proto, contracts/mail-received-v1). DELIVERED

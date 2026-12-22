@@ -43,6 +43,8 @@ export const RESULT_SQL: Readonly<Record<AttemptResultName, string>> = {
 export interface DeliveryFilter {
   /** A stored state. */
   state: string | null;
+  /** Only the deliveries that still wait to be sent: pending, sending or retry_wait. */
+  waiting: boolean;
   /** The deliveries of one message. */
   messageID: string | null;
   /** With `range`: deliveries of real mail with an attempt of this result (RESULT_SQL) that ended in the range. */
@@ -92,6 +94,7 @@ export function deliveryConditions(query: DeliveryFilter): Conditions & { join: 
     conditions.push('d.state=?');
     binds.push(query.state);
   }
+  if (query.waiting) conditions.push("d.state IN('pending','sending','retry_wait')");
   if (query.messageID) {
     conditions.push('d.message_id=?');
     binds.push(query.messageID);
@@ -188,9 +191,10 @@ export const RETRY_WINDOW_MS = 30 * 86400000;
 /**
  * The retry of one event (the assignments of an UPDATE of deliveries; binds the time it is due): the same event ID,
  * frozen payload and target revision, one attempt due now, never a new event. The owner's retry (changeDelivery) and
- * the ops catalog's retry_failed_deliveries (ops-retry.ts) both set exactly this.
+ * the ops catalog's retry_failed_deliveries (ops-retry.ts) both set exactly this. A retry to a blocked revision waits
+ * for the target, so its last error stays: it is what the target answered.
  */
-export const RETRY_ONCE_SET = "state='pending',retry_mode='once',next_attempt_at=?,last_error=NULL";
+export const RETRY_ONCE_SET = `state='pending',retry_mode='once',next_attempt_at=?,last_error=CASE WHEN EXISTS(SELECT 1 FROM endpoint_revisions WHERE id=deliveries.endpoint_revision_id AND blocked_reason IS NOT NULL) THEN last_error END`;
 
 /**
  * Retries a delivery once (`retry`) or cancels it (`cancel`), each at most once per action ID; answers the delivery.
