@@ -429,6 +429,7 @@ class Files(unittest.TestCase):
                 "money",
                 "newsletter-console",
                 "personal-mcp",
+                "piano",
                 "tasks",
                 "todofy-core",
                 "watch",

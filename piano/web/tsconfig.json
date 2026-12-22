@@ -1,0 +1,7 @@
+{
+  // The page's settings: DOM types, and allowImportingTsExtensions because the page imports its modules and the generated
+  // piano.ui.v1 code (@ziyixi/proto) by their .ts names.
+  // The shared flags: ../../tools/config/tsconfig.web.json.
+  "extends": "../../tools/config/tsconfig.web.json",
+  "include": ["src", "vite.config.ts", "eslint.config.js"]
+}

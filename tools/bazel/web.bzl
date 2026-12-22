@@ -60,6 +60,8 @@ def web_package(
         compiler_options = {}):
     """Declare the shared targets of `<app>/web`.
 
+    A UI that holds or names more than its page and assets says so in `dist-rules.js` (tools/bundle-size/finish-dist.mjs).
+
     Args:
       vite: the package's `vite.vite_binary` (from its own `@npm//<app>/web:vite/package_json.bzl`).
       deps: other inputs of the type check and the lint (fixtures, the Worker's declarations the UI imports).
@@ -130,6 +132,7 @@ def web_package(
         name = "bundle",
         # Its size, and that it asks no other origin for anything.
         dist_check = "//tools/bundle-size:finish-dist.mjs",
+        dist_rules = "dist-rules.js" if native.glob(["dist-rules.js"], allow_empty = True) else None,
         links_elsewhere = links_elsewhere,
         out_dir = out_dir,
         tool = ":vite",

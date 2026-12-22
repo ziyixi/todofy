@@ -266,6 +266,16 @@ name = "BOOKS"
 attempt_ms = 10000
 deadline_ms = 10000
 attempts = 1
+
+[[dependencies]]
+id = "piano"
+app = "piano"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "PIANO"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
 # END service-catalog ops-dependencies
 
 # The website relay's sync, for its evidence and the owner's sync requests.

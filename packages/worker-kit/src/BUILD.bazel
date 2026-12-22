@@ -20,6 +20,7 @@ js_library(
     deps = [
         "//packages/edge-auth:lib",
         "//proto/common/errors/v1:ts",
+        "//proto/ts:field-mask",
         "//proto/ts:http-transcoder",
         "//proto/ts:page-token",
         "//proto/ts:protobuf",

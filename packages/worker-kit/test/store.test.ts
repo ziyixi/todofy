@@ -58,6 +58,36 @@ describe('MeteredStore', () => {
     expect(s.takeMeter()).toEqual(s.charged);
   });
 
+  it('writes whole rows, and runs the statements of a version of the schema once', () => {
+    class Shelf extends MeteredStore {
+      open(versions: readonly string[][]) {
+        this.upgradeSchema(versions);
+      }
+      put(id: string, note: string | null) {
+        this.putRow('books', { id, note });
+      }
+    }
+    const sql = memory(PLAIN);
+    const first = [`CREATE TABLE books (id TEXT PRIMARY KEY)`];
+    const second = [`ALTER TABLE books ADD COLUMN note TEXT`, `INSERT INTO books VALUES ('a', 'old')`];
+    const open = (...versions: string[][]) => {
+      const s = new Shelf(sql, { requestTtlMs: DAY });
+      s.open(versions);
+      return [s, s.getMeta('schema_version')] as const;
+    };
+    expect(open(first)[1]).toBe('1');
+    expect(open(first, second)[1]).toBe('2');
+    // A release that was taken back finds a newer schema than its own, and leaves it.
+    expect(open(first)[1]).toBe('2');
+    const [s] = open(first, second);
+    s.put('a', 'new');
+    s.put('b', null);
+    expect(s.all(`SELECT * FROM books ORDER BY id`)).toEqual([
+      { id: 'a', note: 'new' },
+      { id: 'b', note: null },
+    ]);
+  });
+
   it('keeps meta values until deleted', () => {
     const s = store();
     expect(s.getMeta('missing')).toBeNull();

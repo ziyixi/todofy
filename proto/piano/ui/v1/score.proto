@@ -1,0 +1,128 @@
+// The owner's scores: the files of each piece, and how the owner looks at it.
+
+syntax = "proto3";
+
+package piano.ui.v1;
+
+import "google/api/field_behavior.proto";
+import "google/api/field_info.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "ScoreProto";
+option java_package = "science.ziyixi.piano.ui.v1";
+
+// The shelf: every piece. A singleton (AIP-156), `shelf`.
+message Shelf {
+  option (google.api.resource) = {
+    type: "piano.ziyixi.science/Shelf"
+    pattern: "shelf"
+    singular: "shelf"
+    plural: "shelves"
+  };
+
+  // Always `shelf`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // Every piece, the one opened last first, then the deleted ones. At most 1000.
+  // (-- api-linter: core::0122::embedded-resource=disabled
+  //     aip.dev/not-precedent: read with the shelf in one call, so a device that comes back asks once. --)
+  repeated Piece pieces = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Names the store behind the shelf (AIP-148): a new store and every restore from a backup make another one. After a
+  // restore Piece.notes_revision counts on from the backup's number, so the same number may stand for other notes: a
+  // device that sees another `uid` than the last time sends everything it has before it reads the notes again.
+  string uid = 3 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.field_info).format = UUID4
+  ];
+}
+
+// A piece of music: the score the owner gave, and how they look at it. What they wrote on it and how they practised it
+// is its Notes.
+message Piece {
+  option (google.api.resource) = {
+    type: "piano.ziyixi.science/Piece"
+    pattern: "pieces/{piece}"
+    singular: "piece"
+    plural: "pieces"
+  };
+
+  // What the files are.
+  enum Kind {
+    // Never sent.
+    KIND_UNSPECIFIED = 0;
+    // One PDF.
+    KIND_PDF = 1;
+    // Pictures of the pages, in order.
+    KIND_PICTURES = 2;
+  }
+
+  // Whether the files are here.
+  enum State {
+    // Never sent.
+    STATE_UNSPECIFIED = 0;
+    // Parts of them are still on their way. A piece that stays so for 30 days, without a new part or another change, is
+    // gone for good: only the device that sends it has all of it, and may make it again.
+    STATE_UPLOADING = 1;
+    // All of them are here: any device can fetch them.
+    STATE_READY = 2;
+  }
+
+  // `pieces/{piece}`: 8 to 40 characters of a-z, 0-9 and `-`, chosen by the page that took the files in.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // Its title, 1 to 300 UTF-16 code units.
+  string title = 2 [(google.api.field_behavior) = REQUIRED];
+  // Who wrote it, at most 300 UTF-16 code units; empty when nobody said.
+  string composer = 3 [(google.api.field_behavior) = OPTIONAL];
+  // What the files are.
+  Kind kind = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = IMMUTABLE
+  ];
+  // The size of each file in bytes, in order: one for a PDF, at most 400 for pictures, together at most 268435456
+  // (256 MiB). The files travel and come back as one, each right after the one before.
+  repeated int32 file_sizes = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = IMMUTABLE
+  ];
+  // Whether the files are here.
+  State state = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many bytes each part holds, the last one less: parts are numbered from 0 across all files.
+  int32 part_size_bytes = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The parts that are here, in order, in state UPLOADING.
+  repeated int32 uploaded_parts = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The metronome's speed for the whole piece, 20 to 300; 60 when it is 0.
+  int32 beats_per_minute = 9 [(google.api.field_behavior) = OPTIONAL];
+  // The beats of a bar, 1 to 16; 4 when it is 0.
+  int32 beats_per_bar = 10 [(google.api.field_behavior) = OPTIONAL];
+  // Repeat signs are played once, not twice.
+  bool skip_repeats = 11 [(google.api.field_behavior) = OPTIONAL];
+  // How the print's bar numbers differ from counting every bar from 1: -1 for a piece that begins with an upbeat,
+  // which the print does not number. -1000 to 1000.
+  int32 bar_number_offset = 12 [(google.api.field_behavior) = OPTIONAL];
+  // The bar the owner was at when it was last open; unset for a piece never opened.
+  Spot place = 13 [(google.api.field_behavior) = OPTIONAL];
+  // When it was last open.
+  google.protobuf.Timestamp open_time = 14 [(google.api.field_behavior) = OPTIONAL];
+  // Counts the changes of its Notes: a device whose copy has another number reads them again. Numbers of another
+  // Shelf.uid do not compare.
+  int32 notes_revision = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it was added.
+  google.protobuf.Timestamp create_time = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When one of its fields last changed.
+  google.protobuf.Timestamp update_time = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it was deleted; unset while it stands on the shelf.
+  google.protobuf.Timestamp delete_time = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When a deleted piece is gone for good.
+  google.protobuf.Timestamp purge_time = 19 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A point on a page of the score, which stays true when a later release counts the bars differently.
+message Spot {
+  // The page, 1 to 10000.
+  int32 page = 1 [(google.api.field_behavior) = REQUIRED];
+  // How far from the page's left edge, in ten-thousandths of the page's width, -100000 to 100000.
+  int32 x = 2 [(google.api.field_behavior) = OPTIONAL];
+  // How far from the page's top edge, in ten-thousandths of the page's width, -100000 to 100000.
+  int32 y = 3 [(google.api.field_behavior) = OPTIONAL];
+}

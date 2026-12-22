@@ -5,7 +5,8 @@
  * - the row meter: every statement through `all`, `one`, `run` and `count` runs to its end, and its cursor's rows read
  *   and written are added to the meter (`takeMeter`, the workerd tests' row budgets). A store that also charges the
  *   rows to a budget of its own overrides `counted` and calls this one;
- * - the `meta` key-value table (`getMeta`, `setMeta`, `deleteMeta`);
+ * - the `meta` key-value table (`getMeta`, `setMeta`, `deleteMeta`), and in it how far the schema is (`upgradeSchema`);
+ * - a whole row written over the one with its key (`putRow`);
  * - the newest few error codes, newest first and each once, in meta's `recent_errors` (`errors`, `pushError`);
  * - the AIP-155 request log, the `requests` table: a mutation's answer kept under its request ID and answered again
  *   for `requestTtlMs` (`request`, `putRequest`), under the app's column names.
@@ -127,7 +128,26 @@ export class MeteredStore {
     return this.one<{ n: number }>(query, ...params)?.n ?? 0;
   }
 
+  /** Writes a whole row of `table`, over the one with its key. */
+  protected putRow(table: string, row: Readonly<Record<string, SqlValue>>): void {
+    const names = Object.keys(row);
+    const places = names.map(() => '?').join(', ');
+    this.run(`INSERT OR REPLACE INTO ${table} (${names.join(', ')}) VALUES (${places})`, ...Object.values(row));
+  }
+
   // ---- meta ----------------------------------------------------------------------------------------------------------
+
+  /**
+   * Brings the schema to its newest version, as many as there are `versions`: the statements of each one the store does
+   * not have yet run in order, and `meta`'s `schema_version` says where it is. Not metered.
+   */
+  protected upgradeSchema(versions: readonly (readonly string[])[]): void {
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
+    const reached = Number(this.getMeta('schema_version') ?? 0);
+    for (const statement of versions.slice(reached).flat()) this.sql.exec(statement);
+    if (reached < versions.length) this.setMeta('schema_version', String(versions.length));
+    this.takeMeter();
+  }
 
   getMeta(key: string): string | null {
     return this.one<{ value: string }>(`SELECT value FROM meta WHERE key = ?`, key)?.value ?? null;

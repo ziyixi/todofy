@@ -90,6 +90,7 @@ APP_TEST_DATA = [
     "//newsletter:config",
     "//newsletter-console:config",
     "//personal-mcp:config",
+    "//piano:config",
     "//platform:static_deployment_inputs",
     "//recall:config",
     "//storage:config",
