@@ -32,6 +32,12 @@ require (
 	github.com/godbus/dbus/v5 v5.2.4
 )
 
+// A private component normalizes and folds Unicode text, and matches it with lookaround and Unicode word boundaries.
+require (
+	github.com/dlclark/regexp2/v2 v2.15.1
+	golang.org/x/text v0.45.0
+)
+
 require (
 	bitbucket.org/creachadair/stringset v0.0.12 // indirect
 	cloud.google.com/go v0.123.0 // indirect
@@ -76,7 +82,6 @@ require (
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	google.golang.org/api v0.319.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb // indirect

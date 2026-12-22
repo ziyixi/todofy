@@ -5,7 +5,7 @@
  */
 import { answer, type ReportKind } from './coordinator.ts';
 import { base64DecodeStrict, matchesAny, sha256Hex, utf8 } from './crypto.ts';
-import { csv, flag, variable } from './env.ts';
+import { csv, flag, variable, type NewsletterNotes } from './env.ts';
 import { errorResponse, jsonResponse, mediaType, nowSeconds, partition, type Context } from './http.ts';
 
 const MAX_EVENT_BYTES = 1024 * 1024;
@@ -31,7 +31,10 @@ export async function handleHooks(ctx: Context): Promise<Response> {
   if (method === 'POST' && path === '/hooks/mail') return mail(ctx);
   if (method === 'GET' && path === '/api/summary') return report(ctx, 'summary');
   if (method === 'GET' && path === '/api/recommendation') return report(ctx, 'recommendation');
-  if (method === 'GET' && path === '/api/newsletter/feedback') return basicGate(ctx, () => feedback(ctx));
+  if (method === 'GET' && path === '/api/newsletter/feedback')
+    return basicGate(ctx, () => fromNotes(ctx, (notes) => notes.feedback()));
+  if (method === 'GET' && path === '/api/newsletter/context')
+    return basicGate(ctx, () => fromNotes(ctx, (notes) => notes.context()));
   if (method === 'POST' && path === '/api/newsletter/archive') return basicGate(ctx, () => archive(ctx));
   const edition = EDITION_PATH.exec(path);
   if (method === 'PUT' && edition?.[1]) {
@@ -120,12 +123,15 @@ async function basicGate(ctx: Context, admitted: () => Promise<Response>): Promi
   return response;
 }
 
-/** The owner's active feedback on topic choices, for the newsletter's next selection. Never touches the core. */
-async function feedback(ctx: Context): Promise<Response> {
+/**
+ * A read of Personal MCP for the newsletter: the owner's active feedback before a selection, or what falls on the
+ * owner's day before an edition is rendered. Never touches the core and never logs the answer.
+ */
+async function fromNotes(ctx: Context, read: (notes: NewsletterNotes) => Promise<unknown>): Promise<Response> {
   const notes = ctx.env.NEWSLETTER_NOTES;
   if (!notes) return errorResponse(ctx.requestId, 503, 'not_configured');
   try {
-    return jsonResponse(await notes.feedback());
+    return jsonResponse(await read(notes));
   } catch {
     return errorResponse(ctx.requestId, 503, 'unavailable');
   }

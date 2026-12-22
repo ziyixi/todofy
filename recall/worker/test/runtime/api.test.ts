@@ -61,8 +61,26 @@ describe('the machine routes', () => {
     await record('ingest token on changes', await h.changes('', INGEST_TOKEN));
     await record('ingest token on blobs', await h.blob(`2026/10/${uuid(1)}.txt.gz`, INGEST_TOKEN));
     await record('long token', await h.changes('', 'x'.repeat(300)));
-    // A body over 1 MiB: refused by its Content-Length, or while it streams when it has none.
-    await record('content-length', await h.upload(new Uint8Array(2 * 1024 * 1024)));
+    // A body over 1 MiB: refused by its Content-Length, or while it streams when it has none. The first stops
+    // after a byte: the answer does not wait for the rest, and a client still writing it may find the connection
+    // closed (EPIPE).
+    await record(
+      'content-length',
+      await h.fetch('/api/machine/v1/batches', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${INGEST_TOKEN}`,
+          'content-type': 'application/gzip',
+          'content-length': String(2 * 1024 * 1024),
+        },
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array(1));
+          },
+        }),
+        duplex: 'half',
+      } as RequestInit),
+    );
     const chunks = [new Uint8Array(512 * 1024), new Uint8Array(512 * 1024), new Uint8Array(1)];
     const stream = new ReadableStream<Uint8Array>({
       pull(controller) {

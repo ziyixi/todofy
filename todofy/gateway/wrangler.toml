@@ -57,8 +57,8 @@ deleted_classes = ["TodofyCoordinator"]
 binding = "METRICS"
 dataset = "todofy_metrics"
 
-# Personal MCP's NewsletterBridge: the hooks host relays the newsletter's edition headlines and its read of the
-# owner's feedback (src/hooks.ts); Personal MCP keeps both. No props: the entrypoint serves only this relay.
+# Personal MCP's NewsletterBridge: the hooks host relays the newsletter's edition headlines and its reads of the
+# owner's feedback and dated tasks (src/hooks.ts). No props: the entrypoint serves only this relay.
 [[services]]
 binding = "NEWSLETTER_NOTES"
 service = "personal-mcp"

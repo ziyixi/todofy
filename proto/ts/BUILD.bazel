@@ -123,6 +123,23 @@ ts_proto_library(
 )
 
 ts_proto_library(
+    name = "assistant_records_v1_ts",
+    outs = [
+        "assistant/records/v1/records_service_pb.ts",
+        "assistant/records/v1/records_service_wire.ts",
+    ],
+    proto_package = "assistant.records.v1",
+    protos = ["//proto/assistant/records/v1:proto"],
+    sources = ["assistant/records/v1/records_service.proto"],
+    deps = [
+        ":common_wire_v1_ts",
+        ":google_api_field_behavior_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
     name = "common_backup_v1_ts",
     outs = [
         "common/backup/v1/backup_pb.ts",
@@ -207,6 +224,8 @@ ts_proto_library(
 ts_proto_library(
     name = "dashboard_ui_v1_ts",
     outs = [
+        "dashboard/ui/v1/assistant_view_pb.ts",
+        "dashboard/ui/v1/assistant_view_wire.ts",
         "dashboard/ui/v1/attention_pb.ts",
         "dashboard/ui/v1/attention_wire.ts",
         "dashboard/ui/v1/canary_pb.ts",
@@ -235,6 +254,7 @@ ts_proto_library(
     proto_package = "dashboard.ui.v1",
     protos = ["//proto/dashboard/ui/v1:proto"],
     sources = [
+        "dashboard/ui/v1/assistant_view.proto",
         "dashboard/ui/v1/attention.proto",
         "dashboard/ui/v1/canary.proto",
         "dashboard/ui/v1/cloudflare_view.proto",
@@ -249,6 +269,7 @@ ts_proto_library(
         "dashboard/ui/v1/usage.proto",
     ],
     deps = [
+        ":assistant_records_v1_ts",
         ":common_backup_v1_ts",
         ":common_wire_v1_ts",
         ":google_api_annotations_ts",
@@ -1090,6 +1111,7 @@ js_library(
 js_library(
     name = "all_ts",
     deps = [
+        ":assistant_records_v1_ts",
         ":common_backup_v1_ts",
         ":common_errors_v1_ts",
         ":common_wire_v1_ts",

@@ -150,6 +150,11 @@
           "source": "config"
         },
         {
+          "name": "ASSISTANT_RECORDS",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "BACKUP_COPIES",
           "type": "service",
           "source": "config"

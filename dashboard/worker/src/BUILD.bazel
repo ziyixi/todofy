@@ -19,6 +19,7 @@ copied_source_files(
         "actions-workflows.json",
         "api.ts",
         "api-types.ts",
+        "assistant-records.ts",
         "capability-report.ts",
         "attention-rollup.ts",
         "attention-state.ts",
@@ -923,6 +924,7 @@ ts_source_library(
         "//contracts:ops-v1/runtime",
         "//packages/backup-copy:lib",
         "//packages/backup-kit:lib",
+        "//proto/assistant/records/v1:ts",
         "//proto/dashboard/mcp/v1:ts",
         "//proto/dashboard/ui/v1:ts",
         "//proto/ops/catalog/v1:ts",
@@ -994,10 +996,20 @@ alias(
 )
 
 ts_source_library(
+    name = "assistant-records",
+    srcs = [":assistant-records.ts"],
+    deps = [
+        ":module_group_18",
+        "//proto/assistant/records/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "api",
     srcs = [":api.ts"],
     deps = [
         ":api-types",
+        ":assistant-records",
         ":module_group_18",
         ":ops-home",
         ":passkeys",
