@@ -5,7 +5,8 @@
 # range. A newly announced closure is added here first.
 #
 # Sources for the closures that no holiday rule produces (SEC EDGAR announcements):
-#   2014-12-26, 2018-12-05, 2018-12-24, 2019-12-24, 2020-12-24, 2024-12-24, 2025-01-09, 2025-12-24, 2025-12-26.
+#   2014-12-26, 2018-12-05, 2018-12-24, 2019-12-24, 2020-12-24, 2024-12-24, 2025-01-09, 2025-12-24, 2025-12-26,
+#   2026-12-24.
 # Days that look like closures but are not:
 #   2012-10-29/30 (Hurricane Sandy): NYSE closed, EDGAR open (before this calendar's range; the SDK lists them).
 #   2015-12-24: EDGAR closed at 13:30 instead of 17:30, so no acceptance can fall after the cutoff; not a closure.
@@ -297,6 +298,7 @@ sec 2026-10-12
 sec 2026-11-11
 nyse 2026-11-26
 sec 2026-11-26
+sec 2026-12-24  # executive order closed federal agencies; EDGAR closed, NYSE open
 nyse 2026-12-25
 sec 2026-12-25
 nyse 2027-01-01
