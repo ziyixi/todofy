@@ -72,7 +72,8 @@ its own.
   the kit controls and surface roots report themselves, and the Tasks Mac app workflow runs
   `python3 tasks/parity/check_surfaces.py --reports <dir>` on what it wrote (its pictures are the workflow's
   `tasks-mac-surfaces-*` artifact; the runner's screen is shorter than 900 pt, so the snapshot run keeps the window
-  at the size it asks for). A new scene is added to both and to the spec in the same PR. Every delete confirmation
+  at the size it asks for). The same run pictures every page and writes how many colours each page's own area has
+  (`pages.json`); a page whose picture shows nothing fails. A new scene is added to both and to the spec in the same PR. Every delete confirmation
   is the same card in both clients: the web's `components/ConfirmCard.tsx` (the kit's confirm dialog) and the Mac's
   `Overlays.confirm`; a dialog with its own form is the web's host `Dialog` and the Mac's `KitDialogFrame` presented
   with `Overlays.present`.
