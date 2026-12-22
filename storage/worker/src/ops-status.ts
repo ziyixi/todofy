@@ -35,7 +35,7 @@ import { kvCopyOps, type KvCopyState } from './kv-copy.ts';
 import { vpsOps, type VpsBackupState } from './vps-backup.ts';
 import { copyOps, type VpsCopyState } from './vps-copy.ts';
 
-/** scan_stale: no scan set the namespace totals for this long (a week). */
+/** scan_stale: no scan set the namespace totals for this long (a week); one repeats by itself a day earlier (scan.ts). */
 export const SCAN_STALE_SIGNAL_MS = 7 * 86_400_000;
 /** What Ops reports Storage supports. */
 export const STORAGE_CAPABILITIES = ['op_catalog'] as const;

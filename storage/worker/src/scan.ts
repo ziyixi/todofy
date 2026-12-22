@@ -22,7 +22,7 @@ export interface NamespaceTotals extends Totals {
   readonly folders: FolderTotals[];
 }
 
-/** The owner's object scan: one metadata value, rewritten with each page's totals and continuation. */
+/** The object scan (the owner's, an operation's or the one that repeats by itself): one metadata value, rewritten with each page's totals and continuation. */
 export interface Scan {
   readonly id: string;
   state: 'running' | 'succeeded' | 'failed';
@@ -54,6 +54,15 @@ export const SCAN_MAX_PAGES = 1000;
 /** A running scan that has not moved for this long has stopped and can be started again. */
 export const SCAN_STALE_MS = 10 * 60_000;
 export const SCAN_NEXT_RUN_MS = 1_000;
+/**
+ * A scan repeats this long after the totals were last set: a day before scan_stale (ops-status.ts
+ * SCAN_STALE_SIGNAL_MS), so that signal means repeated scans failed.
+ */
+export const SCAN_REPEAT_MS = 6 * 86_400_000;
+/** A scan that failed is tried again this much later. */
+export const SCAN_RETRY_MS = 12 * 3_600_000;
+/** A new connection's first scan waits this long, while its applications start to use it. */
+export const SCAN_CONNECTED_MS = 3_600_000;
 const RECENT_MS = 7 * 86_400_000;
 const MAX_NAMESPACES = 64;
 const MAX_FOLDERS = 32;
@@ -93,7 +102,7 @@ export function startScan(
 }
 
 /**
- * The owner's or an operation's scan: refused with NOT_CONFIGURED while disconnected, else startScan's answer. `started`
+ * Starts a scan for the owner, an operation or the schedule (repeatDue): refused with NOT_CONFIGURED while disconnected, else startScan's answer. `started`
  * runs, synchronously, for a new scan only (state.ts records it for the quota and schedules its first run).
  */
 export function beginScan(
@@ -105,6 +114,17 @@ export function beginScan(
   const begun = startScan(store, now);
   if (begun.started) started(begun.scan);
   return begun;
+}
+
+/** When the scan that repeats by itself is due, with none running: never while disconnected. `reconciled` as the quota's. */
+export function repeatDue(store: Pick<Store, 'get' | 'connection'>, reconciled: number): number {
+  const connection = store.connection();
+  if (connection === null) return Infinity;
+  return Math.max(
+    reconciled + SCAN_REPEAT_MS,
+    (storedScan(store)?.end ?? 0) + SCAN_RETRY_MS,
+    (connection.connectTime ?? 0) + SCAN_CONNECTED_MS,
+  );
 }
 
 function add(totals: Totals, size: number, recent: boolean): void {

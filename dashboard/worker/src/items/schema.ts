@@ -246,8 +246,8 @@ export interface InboxPolicy {
   /**
    * How long a harmless verdict by rule `ruleId` holds on `item`; null unless that rule is the one that applies to the
    * item and is harmless. The rule that applies is the first of the item's signal whose conditions all hold on the item's
-   * metrics (a missing metric fails) and, when it names explaining codes, one of them is in `open`: the codes of the open
-   * items (OPEN_STATES) of the item's own source.
+   * metrics (a missing metric fails) and, when it names explaining items, one of them is in `open`: the other open items
+   * (OPEN_STATES), as store.ts openCodes names them.
    */
   harmlessMs(
     ruleId: string | undefined,

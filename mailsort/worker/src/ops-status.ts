@@ -22,6 +22,7 @@ import { secondCopyOps } from './second-copy.ts';
 import { modeCeiling, publicHost, type Env } from './env.ts';
 import { readClassificationPrompt } from './classification-prompt.ts';
 import { ALARM_IDLE_MS, DAY, MINUTE, SECOND } from './limits.ts';
+import { modelErrorFacts } from './model-error.ts';
 import { authState } from './session.ts';
 import { effectiveMode, readSettings, type ClassificationProviderName } from './settings.ts';
 import { CLAUDE_MONTHLY_LIMIT_MICROS, utcDay, type Store } from './store.ts';
@@ -69,6 +70,12 @@ function modelSignal(provider: ClassificationProviderName, code: string): string
   return `${provider}_unavailable`;
 }
 
+/** The provider's failure as its signal, with what the Router said (model-error.ts). */
+function failureSignal(store: Store, provider: ClassificationProviderName, code: string, now: number): Signal {
+  const { metrics, since } = modelErrorFacts(store, provider, code, now);
+  return signal(modelSignal(provider, code), Severity.WARNING, metrics, since);
+}
+
 type StatusEnv = Pick<
   Env,
   'PUBLIC_HOST' | 'MODE' | 'GMAIL_CLIENT_ID' | 'GMAIL_CLIENT_SECRET' | 'GMAIL_REFRESH_TOKEN' | 'MODEL_ROUTER'
@@ -86,20 +93,20 @@ function providerSignals(
   store: Store,
   env: StatusEnv,
   provider: ClassificationProviderName,
-  month: string,
-  claudeCost: number,
+  claude: { readonly month: string; readonly costMicros: number },
+  now: number,
 ): Signal[] {
   if (provider === 'claude') {
     const modelError = store.getMeta('claude_error') ?? (env.MODEL_ROUTER === undefined ? 'claude_not_configured' : '');
-    if (store.getMeta('claude_limited_month') === month || claudeCost >= CLAUDE_MONTHLY_LIMIT_MICROS)
+    if (store.getMeta('claude_limited_month') === claude.month || claude.costMicros >= CLAUDE_MONTHLY_LIMIT_MICROS)
       return [signal('claude_spend_limit', Severity.WARNING, {})];
     return modelError !== '' && modelError !== 'claude_spend_limit'
-      ? [signal(modelSignal('claude', modelError), Severity.WARNING, {})]
+      ? [failureSignal(store, provider, modelError, now)]
       : [];
   }
   const modelError =
     store.getMeta(`${provider}_error`) ?? (env.MODEL_ROUTER === undefined ? `${provider}_not_configured` : '');
-  return modelError !== '' ? [signal(modelSignal(provider, modelError), Severity.WARNING, {})] : [];
+  return modelError !== '' ? [failureSignal(store, provider, modelError, now)] : [];
 }
 
 /** Gmail's signals while sorting is on: its authorization, and a sync older than SYNC_STALE_MS. */
@@ -164,7 +171,13 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, facts: Sta
       if (mode !== 'off')
         signals.push(
           ...gmailSignals(store, auth, synced, now),
-          ...providerSignals(store, env, settings.classificationProvider, month, claude.cost_micros),
+          ...providerSignals(
+            store,
+            env,
+            settings.classificationProvider,
+            { month, costMicros: claude.cost_micros },
+            now,
+          ),
         );
       signals.push(...promptSignals(store, now));
 
