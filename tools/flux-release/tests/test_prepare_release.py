@@ -7,6 +7,7 @@ from pathlib import Path
 from shutil import copytree
 
 import prepare_release
+import removals
 import yaml
 from api import ReleaseError
 from release_identity import release_id
@@ -45,6 +46,12 @@ class Prepare(unittest.TestCase):
             ["kubectl", "kustomize", str(self.directories[unit])], capture_output=True, text=True, check=True
         ).stdout
         return {(item["kind"], item["metadata"]["name"]): item for item in yaml.safe_load_all(text) if item}
+
+    def test_no_service_marks_an_object_it_still_releases_for_deletion(self):
+        for unit, directory in self.directories.items():
+            with self.subTest(unit=unit):
+                names = {f"{kind}/{name}" for kind, name in self.rendered(unit)}
+                self.assertEqual(names & removals.declared(directory), set())
 
     def test_the_release_names_its_commit_image_and_request_in_every_object(self):
         publish, event = self.prepare()

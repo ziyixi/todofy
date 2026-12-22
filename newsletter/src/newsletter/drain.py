@@ -25,6 +25,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# The keys a stopping process closes admission under (`newsletter admin drain
+# stop`). Its successor reopens them; a release's or a pause's key stays.
+STOP_PREFIX = "stop-"
 # How often an ended activity's unconfirmed Close is retried, and how long one
 # attempt may wait. A context always ends at its own lifetime (at most 840 s),
 # after which the Router confirms Close.
@@ -134,6 +137,12 @@ class DeploymentDrain:
                 "DELETE FROM deployment_activities WHERE state='closing' "
                 f"AND NOT EXISTS ({_OPEN_CONTEXTS})"
             )
+
+    def reopen_after_stop(self) -> None:
+        """Reopen a gate the stopped predecessor closed for its own exit."""
+        key = self._active_key()
+        if key is not None and key.startswith(STOP_PREFIX):
+            self.resume(key)
 
     async def recover_model_contexts(self, client: models.ModelClient) -> None:
         """Confirm remote cleanup under exclusive ownership, without replay."""

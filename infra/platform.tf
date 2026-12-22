@@ -1,4 +1,5 @@
-# The authenticated runtime HTTPS API and Kubernetes TCP transport. Independent of the existing SSH tunnel.
+# The authenticated runtime HTTPS API and Kubernetes TCP transport, through the cluster's own connector
+# (platform_services below). Independent of the existing SSH tunnel.
 # Credentials live only in the encrypted state and the owner's encrypted bootstrap artifact.
 resource "cloudflare_zero_trust_access_service_token" "platform_deploy" {
   account_id = var.account_id
@@ -229,6 +230,7 @@ resource "cloudflare_zero_trust_access_application" "platform_ops" {
   }
 }
 
+# The host's connector, which no hostname points at any more: it stays until the host's cloudflared is removed.
 resource "cloudflare_zero_trust_tunnel_cloudflared" "platform" {
   account_id = var.account_id
   name       = "todofy-private-platform"
@@ -243,45 +245,11 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "platform" {
   account_id = var.account_id
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.platform.id
   config = {
-    ingress = [
-      # The daemon's operations path: the same loopback daemon, but only with the operations application's audience.
-      {
-        hostname = local.platform_runtime_hostname
-        path     = "^/api/ops/v1/"
-        service  = "http://127.0.0.1:18765"
-        origin_request = {
-          access = {
-            required  = true
-            aud_tag   = [cloudflare_zero_trust_access_application.platform_ops.aud]
-            team_name = local.platform_access_team
-          }
-        }
-      },
-      {
-        hostname = local.platform_runtime_hostname
-        service  = "http://127.0.0.1:18765"
-        origin_request = {
-          access = {
-            required  = true
-            aud_tag   = [cloudflare_zero_trust_access_application.platform_machine["runtime"].aud]
-            team_name = local.platform_access_team
-          }
-        }
-      },
-      {
-        hostname = local.platform_k3s_api_hostname
-        service  = "tcp://127.0.0.1:6443"
-        origin_request = {
-          access = {
-            required  = true
-            aud_tag   = [cloudflare_zero_trust_access_application.k3s_api.aud]
-            team_name = local.platform_access_team
-          }
-        }
-      },
-      { service = "http_status:404" },
-    ]
+    ingress = [{ service = "http_status:404" }]
   }
+
+  # The hostnames move to the cluster's connector before their routes here go.
+  depends_on = [cloudflare_dns_record.platform]
 
   lifecycle {
     prevent_destroy = true
@@ -294,18 +262,21 @@ resource "cloudflare_dns_record" "platform" {
   zone_id = local.platform_zone_id
   name    = each.value
   type    = "CNAME"
-  content = "${cloudflare_zero_trust_tunnel_cloudflared.platform.id}.cfargotunnel.com"
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.platform_services.id}.cfargotunnel.com"
   proxied = true
   ttl     = 1
+
+  # The connector knows the hostname before traffic for it arrives.
+  depends_on = [cloudflare_zero_trust_tunnel_cloudflared_config.platform_services]
 
   lifecycle {
     prevent_destroy = true
   }
 }
 
-# Data-plane K3s cloudflared tunnel (platform/k3s/services-tunnel): routes codex-gateway, kv-store and the Newsletter
-# console read API directly to in-cluster ClusterIP Services with zero-downtime RollingUpdate, decoupled from the
-# host-level control-plane systemd tunnel (platform).
+# The cluster's connector (platform/k3s/newsletter/services-tunnel.yaml): two cloudflared Pods that roll without a gap
+# and reach every service, and the Kubernetes API, at its in-cluster address. Each rule requires the audience of the
+# Access application that guards its hostname or path.
 resource "cloudflare_zero_trust_tunnel_cloudflared" "platform_services" {
   account_id = var.account_id
   name       = "todofy-platform-services"
@@ -353,6 +324,41 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "platform_services" {
           access = {
             required  = true
             aud_tag   = [cloudflare_zero_trust_access_application.owner["newsletter-console"].aud]
+            team_name = local.platform_access_team
+          }
+        }
+      },
+      # The daemon's operations path: the same daemon, but only with the operations application's audience.
+      {
+        hostname = local.platform_runtime_hostname
+        path     = "^/api/ops/v1/"
+        service  = "http://platform-runtime.personal-cloud.svc.cluster.local:8080"
+        origin_request = {
+          access = {
+            required  = true
+            aud_tag   = [cloudflare_zero_trust_access_application.platform_ops.aud]
+            team_name = local.platform_access_team
+          }
+        }
+      },
+      {
+        hostname = local.platform_runtime_hostname
+        service  = "http://platform-runtime.personal-cloud.svc.cluster.local:8080"
+        origin_request = {
+          access = {
+            required  = true
+            aud_tag   = [cloudflare_zero_trust_access_application.platform_machine["runtime"].aud]
+            team_name = local.platform_access_team
+          }
+        }
+      },
+      {
+        hostname = local.platform_k3s_api_hostname
+        service  = "tcp://kubernetes.default.svc.cluster.local:443"
+        origin_request = {
+          access = {
+            required  = true
+            aud_tag   = [cloudflare_zero_trust_access_application.k3s_api.aud]
             team_name = local.platform_access_team
           }
         }
