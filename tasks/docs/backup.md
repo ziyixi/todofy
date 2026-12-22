@@ -28,7 +28,8 @@ secret, credential or binding to another app; "Infra apply" created the bucket (
   next one starts over an hour later, until the next day's backup takes its place.
 - After each new backup the newest 42 complete daily ones stay (six weeks), with the newest manual one and the one the
   newest passed restore drill proved. Every other complete backup and every incomplete prefix older than the new one
-  are deleted. A job never rewrites a complete backup.
+  are deleted. A job never rewrites another backup; its last step, tried again after a failure, may write its own
+  manifest once more.
 - Home's Tasks tile shows the last backup's age (`backup_age_seconds`), and raises `backup_stale` (critical: no
   complete backup for 3 days) and `backup_failed` (warning: the last job failed).
 
@@ -147,7 +148,8 @@ afterwards.
    the release's preflight finds the live `DB` binding on the old id and stops (`STATEFUL_BINDING_CHANGED`
    needs a manual change).
    - Set the `tasks` entry of `[d1_databases]` in `config/resources.toml` to the new id, run
-     `python3 tools/cloud-config/generate.py` (it rewrites `tasks/wrangler.toml`) and commit without pushing.
+     `python3 tools/cloud-config/generate.py` (it rewrites `tasks/wrangler.toml` and the other copies of the id) and
+     `python3 tools/service-catalog/inventory.py --generate` (Home's inventory), and commit all of it without pushing.
      The committed `database_name` stays `tasks`, because wrangler binds the database by its id.
    - From a clean checkout of that commit, deploy Tasks once by hand as `tools/cloud-release/release.py`
      does, but without `--secrets-file`, so the Worker keeps its secrets:
@@ -169,8 +171,9 @@ afterwards.
      to step 6 only then.
    - Push the commit to `main`. Its preflight now finds the binding it expects and releases the same code.
    - `infra/` still holds the old database as `cloudflare_d1_database.app["tasks"]`, so the reconcile
-     reports the id difference, and the new database as unregistered, until the infra state is moved
-     to it ([import notes](../../infra/README.md#outputs)). Keep the old database until then.
+     reports the id difference, and the new database as unregistered, until the infra state is moved to
+     it (the [bootstrap](../../tools/cloud-bootstrap/README.md)'s `--mode adopt` imports an existing id for an address
+     the state lacks). Keep the old database until then.
 6. Open Plan: the restored tasks carry their planning facts and dependencies. Mail links of tasks created after
    the backup point at tasks the restored database lacks; converting such a Mail item creates a new Inbox task.
 7. Open Mail and GTD: Mail lists the pending mail and the categories, and GTD the restored completions and time.
