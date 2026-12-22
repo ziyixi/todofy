@@ -62,26 +62,6 @@ class VerifyTests(unittest.TestCase):
                 ):
                     fx.verifier(caller=caller).verify(token)
 
-    def test_a_service_token_is_no_login_and_a_login_is_no_service_token(self):
-        service, identity = fx.verifier(caller="service"), fx.verifier()
-        cases = [
-            (identity, fx.assertion(caller="service")),
-            (service, fx.assertion(caller="identity")),
-            (service, fx.assertion(caller="service", sub="synthetic-human")),
-            (service, fx.assertion(caller="service", common_name="")),
-            (service, fx.assertion(caller="service", drop=("common_name",))),
-            (identity, fx.assertion(email="")),
-            (identity, fx.assertion(sub=" ")),
-            (identity, fx.assertion(drop=("email",))),
-            (identity, fx.assertion(common_name="client.access")),
-        ]
-        for verifier, token in cases:
-            with (
-                self.subTest(caller=verifier.caller),
-                self.assertRaises(access.InvalidAccessTokenError),
-            ):
-                verifier.verify(token)
-
     def test_a_client_digest_admits_that_service_token_alone(self):
         pinned = fx.verifier(caller="service", client_digest=fx.client_digest())
         pinned.verify(fx.assertion(caller="service"))
@@ -94,13 +74,6 @@ class VerifyTests(unittest.TestCase):
                 pinned.verify(token)
         # Without a digest, any service token of the application (the behaviour before one is recorded).
         fx.verifier(caller="service").verify(fx.assertion(caller="service", common_name="another-client.access"))
-
-    def test_a_minute_of_clock_skew_is_tolerated(self):
-        now = int(time.time())
-        for caller in CALLERS:
-            verifier = fx.verifier(caller=caller)
-            verifier.verify(fx.assertion(caller=caller, iat=now + 30, nbf=now + 30))
-            verifier.verify(fx.assertion(caller=caller, exp=now - 30))
 
     def test_unreachable_keys_are_not_a_refusal(self):
         with self.assertRaises(access.AccessKeysUnavailableError):

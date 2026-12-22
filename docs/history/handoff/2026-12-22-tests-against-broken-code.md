@@ -23,6 +23,8 @@ with its test; the commits say what no test had noticed.
 - **KV store**: a large value's file is checked against its hash whenever it is read, and a damaged one is fetched or put
   again; a restore fails on an hourly delta it cannot parse, and forgets values that no row named.
 - **Jobs (`worker-jobs`)**: slots that are due wait for the slot under way, so the Alarm does not fire every second.
+- **Mail Hero**: after a rebuild on a new account, the old account's snapshots in the second copy are held for the whole
+  60 days; before, the hold ended once the new account had two weeks of its own.
 - **Tasks**: a device saved or removed while a reminder is being pushed stays saved or removed.
 
 ## After release

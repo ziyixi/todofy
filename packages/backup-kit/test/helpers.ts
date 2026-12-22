@@ -90,8 +90,8 @@ export function objectStorage(schema: string) {
 }
 
 /**
- * R2 as the job and the restore use it: put with metadata, get, list with metadata and cursor, delete; `failPuts` rejects
- * that many puts.
+ * R2 as the job and the restore use it: put with metadata, get, list with metadata, folders and pages of `pageSize`
+ * entries, delete; `failPuts` rejects that many puts.
  */
 export class Bucket {
   readonly objects = new Map<string, { data: Uint8Array; meta: R2PutOptions | undefined }>();
@@ -133,20 +133,26 @@ export class Bucket {
     const data = this.objects.get(key)?.data;
     return Promise.resolve(data ? { key, size: data.byteLength, etag: key } : null);
   }
+  /** R2 answers at most 1000 objects and folders a call. */
+  pageSize = 1000;
   list(options: R2ListOptions) {
     this.lists.push(options);
     const prefix = options.prefix ?? '';
     const keys = [...this.objects.keys()].filter((key) => key.startsWith(prefix)).sort();
-    const folders = options.delimiter === undefined ? [] : keys.map((key) => key.slice(prefix.length).split('/')[0]);
+    const folder = (key: string) => `${prefix}${key.slice(prefix.length).split('/')[0] ?? ''}/`;
+    const entries = options.delimiter === undefined ? keys : [...new Set(keys.map(folder))];
+    const from = Number(options.cursor ?? 0);
+    const to = from + Math.min(options.limit ?? 1000, this.pageSize);
+    const page = entries.slice(from, to);
     return Promise.resolve({
-      delimitedPrefixes: [...new Set(folders)].map((folder = '') => `${prefix}${folder}/`),
-      objects: keys.map((key) => ({
+      delimitedPrefixes: options.delimiter === undefined ? [] : page,
+      objects: (options.delimiter === undefined ? page : []).map((key) => ({
         key,
         customMetadata: options.include?.includes('customMetadata')
           ? this.objects.get(key)?.meta?.customMetadata
           : undefined,
       })),
-      truncated: false,
+      ...(to < entries.length ? { truncated: true, cursor: String(to) } : { truncated: false }),
     });
   }
   delete(keys: string[]) {

@@ -287,6 +287,20 @@ func TestRunThatHangsEndsAtItsTimeoutAndRecordsNothingMore(t *testing.T) {
 	_, known, err := log.step(due[0], "stuck")
 	expect(t, "recorded", known, false)
 	expect(t, "error", err, nil)
+
+	// Whoever stops in time makes way for the next slot. A run that goes on would go on beside it, so the look ends.
+	noTime := daily
+	noTime.TimeoutMinutes = 0
+	for hangs, handler := range map[bool]Handler{
+		false: func(run *Run) (map[string]any, error) { <-run.Context().Done(); return nil, run.Context().Err() },
+		true:  func(*Run) (map[string]any, error) { time.Sleep(time.Second); return nil, nil },
+	} {
+		slots := slotRunner{job: noTime, log: log, handler: handler, opts: w.options(nil)}
+		fields, over, err := slots.run(t.Context(), due[0])
+		expect(t, "the look ends", over, hangs)
+		expect(t, "code", fields["code"], "job_timeout")
+		expect(t, "error", err, nil)
+	}
 }
 
 func TestAroundGivesEveryTryItsContext(t *testing.T) {
@@ -295,6 +309,9 @@ func TestAroundGivesEveryTryItsContext(t *testing.T) {
 	options := w.options(new(bytes.Buffer))
 	var said []string
 	options.Around = func(ctx context.Context, job string, slot time.Time, try func(context.Context) error) error {
+		if ends, _ := ctx.Deadline(); time.Until(ends) <= 0 || time.Until(ends) > daily.timeout() {
+			t.Errorf("a try of a job of %v ends at %v", daily.timeout(), ends)
+		}
 		err := try(context.WithValue(ctx, key{}, job+" "+slotKey(slot)))
 		said = append(said, fmt.Sprint(err))
 		return err
@@ -507,6 +524,28 @@ func TestTwoProcessesNeverRunTheSameJob(t *testing.T) {
 	expect(t, "work outside", outside(t, dir), "1 2 3 4 5")
 }
 
+func TestJobsThatNameTheSameThingNeverOverlap(t *testing.T) {
+	w := newWorld(t, "2026-12-21T11:35:00Z")
+	backup, clean, other := daily, daily, daily
+	backup.ID, backup.Exclusive = "backup", "store"
+	clean.ID, clean.Exclusive = "clean", "store"
+	other.ID = "other"
+	for _, job := range []Job{backup, clean, other} {
+		w.look(job, w.steps())
+	}
+	w.now = at("2026-12-22T11:35:00Z")
+	var beside []any
+	w.look(backup, func(run *Run) (map[string]any, error) {
+		for _, job := range []Job{clean, other} {
+			beside = append(beside, w.look(job, w.steps(job.ID))["state"])
+		}
+		return nil, w.step(run, "backup")
+	})
+	expect(t, "beside the backup", beside, []any{stateBusy, StateDone})
+	w.look(clean, w.steps("clean"))
+	w.want("12-22 other", "12-22 backup", "12-22 clean")
+}
+
 func TestStoppedByAReleaseIsNoFailureAndIsResumed(t *testing.T) {
 	dir := t.TempDir()
 	cmd, out := startChild(t, dir, "PAUSE=60ms")
@@ -529,6 +568,25 @@ func TestStoppedByAReleaseIsNoFailureAndIsResumed(t *testing.T) {
 	if done := outside(t, dir); !strings.HasPrefix(done, "1 2 ") || strings.Count(done, "1") != 1 {
 		t.Fatalf("work outside: %s", done)
 	}
+}
+
+func TestAReleaseStartsNoOtherSlot(t *testing.T) {
+	job := daily
+	job.CatchUp, job.GiveUpHours = CatchUpEach, 24*7
+	w := newWorld(t, "2026-12-20T11:35:00Z")
+	w.look(job, w.steps("a"))
+	w.now = at("2026-12-22T11:35:00Z")
+	w.look(job, func(run *Run) (map[string]any, error) {
+		w.done = append(w.done, "started")
+		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+			return nil, err
+		}
+		<-run.Context().Done()
+		return nil, run.Context().Err()
+	})
+	expect(t, "states", w.states(job), "12-20 done, 12-21 running, 12-22 owed")
+	w.look(job, w.steps("a"))
+	w.want("12-20 a", "started", "12-21 a", "12-22 a")
 }
 
 func waitFor(t *testing.T, dir, prefix string) {
