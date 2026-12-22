@@ -18,6 +18,7 @@ import newsletter.workflow.engine as newsletter_workflow_engine
 import newsletter.workflow.schema as newsletter_workflow_schema
 import newsletter.workflow.sources as sources
 import newsletter.workflow.story_nodes as story_nodes
+import tests.support.content as sample
 import tests.support.workflow_content as workflow_content
 
 
@@ -520,24 +521,6 @@ def test_promoted_selection_keeps_evaluated_text_and_public_safety_boundary():
     assert "reader_profile仅表达本次冻结的显式读者偏好" in content._SELECTION
 
 
-@pytest.mark.parametrize(
-    "production,evaluated",
-    [
-        ("04-economy.md", "discovery-economy.md"),
-        ("06-technology.md", "discovery-technology.md"),
-    ],
-)
-def test_current_discovery_instructions_match_versioned_evaluation_inputs(
-    production, evaluated
-):
-    directory = pathlib.Path(__file__).resolve().parents[1]
-    actual = directory / "src/newsletter/instructions/discovery" / production
-    expected = directory / "tests/fixtures/editorial" / evaluated
-    assert actual.read_text(encoding="utf-8") == expected.read_text(
-        encoding="utf-8"
-    )
-
-
 async def test_empty_discovery_still_requires_real_search(
     tmp_path,
 ):
@@ -597,9 +580,8 @@ async def test_shortlist_rejects_invalid_reader_profile_before_model(
 async def test_selection_uses_only_reader_profile_from_frozen_run_policy(
     tmp_path,
 ):
-    directory = pathlib.Path(__file__).resolve().parents[1]
     definition = newsletter_workflow_definition.load_definition(
-        directory / "src/newsletter/workflows/daily.yaml"
+        sample.SAMPLE / "workflow.yaml"
     )
     ids = {node.type: node.id for node in definition.nodes}
     engine = workflow_content.Engine(
@@ -690,10 +672,7 @@ def test_schema_agrees_with_shared_proto_directions_eight_separate_files():
         ]["items"]["properties"]["candidate_ids"]["maxItems"]
         == 0
     )
-    directory = (
-        pathlib.Path(__file__).resolve().parents[1]
-        / "src/newsletter/instructions/discovery"
-    )
+    directory = sample.SAMPLE / "discovery"
     directions = instructions.load_instructions(directory)
     assert [d.id for d in directions] == [
         "01-ai-ml",
@@ -706,7 +685,6 @@ def test_schema_agrees_with_shared_proto_directions_eight_separate_files():
         "08-llm-architectures",
     ]
     assert all("最多5" in d.text for d in directions)
-    assert len(instructions.load_instructions(directory.parent)) == 3
 
     # Prompt/packaging contracts only, not a claim about live retrieval quality.
 

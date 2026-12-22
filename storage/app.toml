@@ -124,6 +124,18 @@ deadline_ms = 1500
 attempts = 1
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.jobs]
 [plugins.login]
 [plugins.status]
 [plugins.tracing]
+
+# What runs on a schedule (docs/jobs.md); worker/src/jobs.ts holds the same row.
+# 06:13 UTC: clear of the other apps' daily backups (04:17 to 05:47).
+[[jobs]]
+id = "storage-backup"
+title = "Storage 备份"
+schedule = "13 6 * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"
+timeout_minutes = 120
+give_up_hours = 24

@@ -7,9 +7,11 @@
  */
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
+import { newestSlot } from '@ziyixi/worker-jobs';
 import { afterEach, expect, it } from 'vitest';
 import { CONTINUE_MS, LATEST, MANIFEST, STEP_BYTES, type BackupPart, type BackupState } from '@ziyixi/backup-kit';
-import { BACKUP_FORMAT, backupJob, SCHEMA_VERSION } from '../../src/backup.ts';
+import { BACKUP_FORMAT, SCHEMA_VERSION } from '../../src/backup.ts';
+import { JOBS } from '../../src/jobs.ts';
 import {
   DRILL_OBJECT,
   RESTORE_RETRY_MS,
@@ -22,7 +24,7 @@ import { cleanUp, json, startStore, type Dump, type Step, type Store } from './h
 
 const DAY = 86_400_000;
 /** The last 05:23 UTC slot before the run, so Ops sees a backup less than a day old. */
-const SLOT = backupJob.nextRun(Date.now() - DAY);
+const SLOT = newestSlot(JOBS['personal-mcp-backup'], Date.now()) ?? 0;
 afterEach(cleanUp);
 
 interface Manifest {
@@ -70,7 +72,7 @@ function asBackupRows(rows: unknown[]): unknown[] {
 
 it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change here', async () => {
   const rt = await startStore();
-  expect(SCHEMA_VERSION).toBe(12);
+  expect(SCHEMA_VERSION).toBe(13);
   // Not the push path's subscriptions and deliveries (PUSH_TABLES), nor delivery_totals or assistant_clients.
   expect(await rt.call('fresh', 'tables')).toEqual([
     [
@@ -186,6 +188,7 @@ it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change he
     ],
     ['step_batches', ['rowid', 'request_id', 'input_hash', 'identities']],
     ['task_texts', ['rowid', 'task', 'version', 'text', 'recorded_at', 'assistant']],
+    ['task_trials', ['rowid', 'task', 'assistant', 'starts', 'started_at', 'finished_at', 'outcome', 'code']],
     ['test_events', ['rowid', 'id']],
     [
       'work',
@@ -234,7 +237,8 @@ it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change he
   ]);
   // An empty store (a new object waiting for its restore) writes no backup and keeps no stale clock.
   const step = await rt.call<Step>('fresh', 'backupStep', SLOT);
-  expect(step.state).toMatchObject({ status: 'never', since: null, job: null, next_run: backupJob.nextRun(SLOT) });
+  expect(step.state ?? null).toBeNull();
+  expect(step.due).toBe(SLOT + DAY);
   expect((await rt.bucket.list()).objects).toEqual([]);
 });
 
@@ -354,7 +358,16 @@ it('backs up every table and KV key in bounded steps, then restores them row for
     trigger: 'scheduled',
     excluded: {
       tables: ['delivery_totals', 'subscriptions', 'deliveries', 'assistant_clients'],
-      kv: ['backup', 'restore', 'verify', 'second_copy', 'second_copy_pull', 'own_restore_drill', 'guard'],
+      kv: [
+        'backup',
+        'restore',
+        'verify',
+        'second_copy',
+        'second_copy_pull',
+        'own_restore_drill',
+        'guard',
+        'job:personal-mcp-backup',
+      ],
     },
   });
   expect((await rt.bucket.head(`${prefix}${MANIFEST}`))?.customMetadata).toEqual({ trigger: 'scheduled' });

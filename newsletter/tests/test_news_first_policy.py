@@ -19,6 +19,7 @@ import newsletter.workflow.publication as newsletter_workflow_publication
 import newsletter.workflow.schema as newsletter_workflow_schema
 import newsletter.workflow.sources as sources
 import newsletter.workflow.story_nodes as story_nodes
+import tests.support.content as sample
 import tests.support.news_first_policy as news_first_policy
 import tests.support.publication as publication
 import tests.support.workflow_content as workflow_content
@@ -284,16 +285,14 @@ def test_unopened_headline_leads_must_not_join_a_must_know_news_task():
 
 def test_authored_world_rules_mark_must_know_events_for_selection():
     root = pathlib.Path(__file__).resolve().parents[1]
-    world, packaged, discovery, selection = (
+    world, discovery, selection = (
         path.read_text(encoding="utf-8")
         for path in (
             root / "content-config/discovery/03-world.md",
-            root / "src/newsletter/instructions/discovery/03-world.md",
             root / "content-config/prompts/discovery.md",
             root / "content-config/prompts/selection.md",
         )
     )
-    assert world == packaged
     # The markers are the only contract between the stages (and the console).
     assert f"change_basis以“{content.MUST_KNOW_BASIS}”开头" in world
     assert f"basis以“{content.MUST_KNOW_BASIS}”开头" in selection
@@ -490,7 +489,7 @@ async def test_configured_discovery_policy_and_classifications_reach_the_run(
 async def test_valid_larger_configured_pool_has_same_core_runtime_limits(
     tmp_path,
 ):
-    frozen = content_config.packaged_snapshot()
+    frozen = sample.snapshot()
     files = dict(frozen["files"])
     files["workflow.yaml"] = files["workflow.yaml"].replace(
         "max_candidates: 30", "max_candidates: 60"
@@ -569,9 +568,8 @@ async def test_legacy_jobs_keep_exact_envelopes_and_instructions(
 async def test_story_plan_uses_frozen_depth_and_old_runs_keep_original_depth(
     tmp_path,
 ):
-    directory = pathlib.Path(__file__).resolve().parents[1]
     definition = newsletter_workflow_definition.load_definition(
-        directory / "src/newsletter/workflows/daily.yaml"
+        sample.SAMPLE / "workflow.yaml"
     )
     ids = {node.type: node.id for node in definition.nodes}
     store = newsletter_store.Store(tmp_path / "plan.sqlite3", "mock")
@@ -608,9 +606,8 @@ async def test_story_plan_uses_frozen_depth_and_old_runs_keep_original_depth(
 async def test_deduplicate_node_applies_budget_before_remembering_candidates(
     tmp_path,
 ):
-    directory = pathlib.Path(__file__).resolve().parents[1]
     definition = newsletter_workflow_definition.load_definition(
-        directory / "src/newsletter/workflows/daily.yaml"
+        sample.SAMPLE / "workflow.yaml"
     )
     ids = {node.type: node.id for node in definition.nodes}
     store = newsletter_store.Store(tmp_path / "pool.sqlite3", "mock")
@@ -661,9 +658,8 @@ async def test_deduplicate_node_applies_budget_before_remembering_candidates(
 async def test_a_plain_report_of_the_same_article_keeps_its_must_know_mark(
     tmp_path, marked_first
 ):
-    directory = pathlib.Path(__file__).resolve().parents[1]
     definition = newsletter_workflow_definition.load_definition(
-        directory / "src/newsletter/workflows/daily.yaml"
+        sample.SAMPLE / "workflow.yaml"
     )
     ids = {node.type: node.id for node in definition.nodes}
     store = newsletter_store.Store(tmp_path / "pool.sqlite3", "mock")

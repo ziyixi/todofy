@@ -7,6 +7,7 @@ import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { validate } from '../../../contracts/ops-v1/validate.mjs';
 import { saveClassificationPrompt } from '../src/classification-prompt.ts';
 import { clearModelError, recordModelError } from '../src/model-error.ts';
+import type { BackupFacts } from '@ziyixi/backup-kit';
 import { guardState, iso, PROMPT_CHANGED_MS, setGuard, sortStatus, uiUrl } from '../src/ops-status.ts';
 import { writeSettings, DEFAULTS } from '../src/settings.ts';
 import { Store } from '../src/store.ts';
@@ -353,20 +354,19 @@ test('a status holds counts and codes only: never a subject, a sender or a label
   for (const leak of ['合成主题', 'example.org', 'Sender', 'synthetic.apps']) expect(text).not.toContain(leak);
 });
 
-/** The daily backup's facts as MailsortState reads them (src/backup.ts): the last job failed, the last backup is 4 days old. */
+/** The daily backup's facts as MailsortState reads them (`backupHost`): the last job failed, the last backup is 4 days old. */
 function backupStale(): unknown {
   const target = store();
   writeSettings(target, { ...DEFAULTS, mode: 'live' }, NOW - HOUR);
   target.setMeta('auth_state', 'ok');
   target.setMeta('last_sync_at', String(NOW - 4 * MINUTE));
-  return sortStatus(target, env, NOW, {
-    backup: {
-      status: 'failed',
-      last_backup_at: NOW - 4 * 24 * HOUR - MINUTE,
-      last_key: 'backups/2026-10-01T000000Z/',
-      since: NOW - 40 * 24 * HOUR,
-    },
-  });
+  const backup: BackupFacts = {
+    status: 'failed',
+    last_backup_at: NOW - 4 * 24 * HOUR - MINUTE,
+    last_key: 'backups/2026-10-01T000000Z/',
+    since: NOW - 40 * 24 * HOUR,
+  };
+  return sortStatus(target, env, NOW, { backup: { backup, verify: null, copy: null } });
 }
 
 test("the daily backup's age, a stale backup (critical) and a failed job are the contract's fixture, byte for byte", () => {

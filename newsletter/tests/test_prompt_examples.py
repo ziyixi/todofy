@@ -7,7 +7,6 @@ import re
 
 import pytest
 
-import newsletter.content_config as content_config
 import newsletter.contracts as contracts
 import newsletter.errors as errors
 import newsletter.workflow.components as components
@@ -19,17 +18,12 @@ import newsletter.workflow.story_editor as story_editor
 import tests.support.story_editor as support
 
 
-def examples(stage, source):
-    if source == "authored":
-        text = (
-            pathlib.Path(__file__).resolve().parents[1]
-            / "content-config/prompts"
-            / f"{stage}.md"
-        ).read_text()
-    else:
-        text = content_config.packaged_snapshot()["files"][
-            f"prompts/{stage}.md"
-        ]
+def examples(stage):
+    text = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "content-config/prompts"
+        / f"{stage}.md"
+    ).read_text()
     return [
         json.loads(block)
         for block in re.findall(r"```json\n(.*?)\n```", text, re.DOTALL)
@@ -62,11 +56,8 @@ def example_packet():
     }
 
 
-@pytest.mark.parametrize("source", ["authored", "packaged"])
-def test_discovery_examples_keep_local_ids_and_require_observed_evidence(
-    source,
-):
-    observed, output, empty = examples("discovery", source)
+def test_discovery_examples_keep_local_ids_and_require_observed_evidence():
+    observed, output, empty = examples("discovery")
     opened = {observed["opened_source"]["url"]}
     actual_schema = schema.discovery_schema(classified=True)
     assert set(output) == set(actual_schema["required"])
@@ -108,11 +99,8 @@ def test_discovery_examples_keep_local_ids_and_require_observed_evidence(
             )
 
 
-@pytest.mark.parametrize("source", ["authored", "packaged"])
-def test_selection_example_references_only_eligible_input_and_keeps_news(
-    source,
-):
-    given, output = examples("selection", source)
+def test_selection_example_references_only_eligible_input_and_keeps_news():
+    given, output = examples("selection")
     candidates = given["candidates_untrusted"]
     actual_schema = schema.planning_schema(
         [item["id"] for item in candidates],
@@ -145,11 +133,6 @@ def test_selection_example_references_only_eligible_input_and_keeps_news(
             given["max_tasks"],
             limits,
         )
-
-
-def test_authored_and_packaged_examples_match_without_equal_editorial_policy():
-    for stage in ("discovery", "selection"):
-        assert examples(stage, "authored") == examples(stage, "packaged")
 
 
 @pytest.mark.parametrize("mode", ["brief", "deep"])

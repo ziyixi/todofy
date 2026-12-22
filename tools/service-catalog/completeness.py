@@ -57,8 +57,8 @@ K3S_ROOT = "platform/k3s"
 CLAIM_NAME = re.compile(r"\bclaimName:\s*['\"]?([a-z0-9-]+)")
 CLUSTER_URL = re.compile(r"\bhttp://([a-z][a-z0-9-]*)(?=[:/.\"'`\s]|$)", re.MULTILINE)
 # Fleet finds a VPS workload by its alias label, on the workload and on its Pods (the observer's discovery,
-# platform/src/personal_cloud/observer/discovery.py), and shows it under the app its part-of label names: an app.toml id
-# that declares [platform.vps]. The alias has the observer's shape (WORKLOAD_KEY in observer/metrics.py).
+# platform/go/observer/inventory.go), and shows it under the app its part-of label names: an app.toml id
+# that declares [platform.vps]. The alias has the observer's shape (workloadKey in platform/go/observer/usage.go).
 WORKLOAD_LABEL = "fleet.ziyixi.science/workload"
 PART_OF_LABEL = "app.kubernetes.io/part-of"
 WORKLOAD_KINDS = ("Deployment", "StatefulSet", "DaemonSet", "CronJob")

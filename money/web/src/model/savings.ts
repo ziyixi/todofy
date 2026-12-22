@@ -28,12 +28,27 @@ const REFERENCE = /[#*:]|\b[a-z]*\d[\w-]*\b/gi;
 
 export const UNNAMED = '其他账户';
 
-/** The other account's name as a transfer writes it, or the account of `accounts` it names. */
-export function placeName(merchant: string, accounts: readonly string[] = []): string {
+/** An account of the ledger: what the page calls it, and what its bank does. */
+export type Account = Pick<Row, 'account' | 'bank'>;
+
+/** The account of `accounts` a transfer names: by its last digits, which are one account's, or by its name. */
+function knownPlace(merchant: string, accounts: readonly Account[]): string | null {
+  const numbers: readonly string[] = merchant.match(/\d+/g) ?? [];
+  const [ended, ...others] = accounts.filter(({ bank }) => bank.ending !== '' && numbers.includes(bank.ending));
+  if (ended !== undefined && others.length === 0) return ended.account;
   const text = merchant.toLowerCase();
-  const known = accounts.filter((account) => text.includes(account.toLowerCase()));
-  const longest = known.sort((a, b) => b.length - a.length)[0];
-  if (longest !== undefined) return longest;
+  const named = accounts.filter(({ bank }) => text.includes(bank.name.toLowerCase()));
+  const longest = named.sort((a, b) => b.bank.name.length - a.bank.name.length)[0];
+  if (longest === undefined) return null;
+  // Several accounts have this name and nothing says which one it is: the name alone.
+  const shared = named.filter(({ bank }) => bank.name === longest.bank.name).length > 1;
+  return shared ? longest.bank.name : longest.account;
+}
+
+/** The other account's name as a transfer writes it, or the account of `accounts` it names. */
+export function placeName(merchant: string, accounts: readonly Account[] = []): string {
+  const known = knownPlace(merchant, accounts);
+  if (known !== null) return known;
   const name = merchant.replace(REFERENCE, ' ').replace(TRANSFER_WORDS, ' ').replace(/\s+/g, ' ').trim();
   return name.replace(/^[-–/.,\s]+|[-–/.,\s]+$/g, '') || UNNAMED;
 }
@@ -82,7 +97,7 @@ function move(row: Row, place: string, cents: number): Move[] {
 }
 
 /** A transfer only one side of which the ledger has. */
-function lonely(row: Row, use: Use | undefined, accounts: readonly string[]): Move[] {
+function lonely(row: Row, use: Use | undefined, accounts: readonly Account[]): Move[] {
   // The side of the savings account itself: it says where the money is.
   if (use === 'savings') return move(row, row.account, -row.cents);
   if (use === 'card' || CARD_PAYMENT.test(row.merchant)) return [];
@@ -92,7 +107,9 @@ function lonely(row: Row, use: Use | undefined, accounts: readonly string[]): Mo
 /** Every transfer that put savings somewhere or took them back, in the ledger's order. */
 export function moves(rows: readonly Row[]): Move[] {
   const uses = accountUses(rows);
-  const keeps = [...uses].filter(([, use]) => use === 'savings').map(([account]) => account);
+  const keeps = [...new Map(rows.map((row) => [row.account, row])).values()].filter(
+    ({ account }) => uses.get(account) === 'savings',
+  );
   const transfers = rows.filter((row) => row.kind === 'transfer');
   const sides = otherSides(transfers);
   const arrived = new Set(sides.values());

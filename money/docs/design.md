@@ -30,7 +30,9 @@ The assistant pushes; the app never asks. Personal MCP passes a call to the `Led
 - **Gaps fill themselves.** An accepted call answers the newest range of missing days before it, which the next daily
   run hands over too.
 - **Net worth** comes by day as assets and debts (`ReplaceNetWorthDays`). Days need not be complete: month ends are
-  enough for the past.
+  enough for the past. The source has no total to check these by, so the answer counts the days that held another value
+  before (`changed_day_count`). The daily run gives the last two weeks again and again: many changed days mean a value
+  copied wrongly, and the assistant reads them once more.
 
 A refusal is an Error with a code and nothing else; the app keeps the last code and its time until the next accepted
 call, and the page shows it.
@@ -48,13 +50,14 @@ One SQLite Durable Object, `MoneyState` (instance `money-v1`):
 
 | Table | Holds |
 | --- | --- |
-| `transactions` | A row a transaction: day, merchant, integer cents (positive leaves the account), kind, category and its parent, account, pending, excluded. Key `feed:<source key>` or `import:<day>:<index>` |
+| `transactions` | A row a transaction: day, merchant, integer cents (positive leaves the account), kind, category and its parent, account and its last digits, pending, excluded. Key `feed:<source key>` or `import:<day>:<index>` |
 | `net_worth` | Assets and debts in cents, by day |
 | `requests` | Import request IDs answered again for a day (AIP-155); in no backup |
 | `meta` | Schema version, the ranges of days given, the time of the last hand-over that reached now, the last refusal |
 
-Account and merchant names are kept because the flow chart names where savings went. Account numbers are not part of the
-contract.
+Account and merchant names are kept because the flow chart names where savings went. Of an account number the contract
+takes at most eight characters, meant for the last four, because several accounts can have one name. Digits at the end
+of a name go to their own column (`withAccount` in `ledger.ts`), and the page shows them only to tell two accounts apart.
 
 ## Limits
 
@@ -104,10 +107,15 @@ and averages count only the months the ledger has.
   reach back a year is compared with the months before; one with nothing to compare shows where most of the money went.
 - **Net worth.** Each month's change less what was saved (income less spending) is the rest. That is mostly the market,
   and also money an employer pays straight into a pension, which never passes a bank. A month the ledger does not have
-  from its first day has no split, and without any net worth the chart is left out.
+  from its first day has no split, and without any net worth the chart is left out. A bank that does not answer the
+  finance app for a day takes its account out of the net worth until the next one. No month ends on such a day: values
+  that leave their level by 3% or more and are back on it within three days are passed over (`steady` in
+  `model/worth.ts`). Paydays and bills are taken off first, so they are never such a jump. The newest days can't be
+  judged yet.
 
 What the finance app leaves out of its own totals is left out here and counted among the ledger's steps. Categories
 keep their colour and their place whatever is chosen; green always means saved.
 
-The import reads the finance app's export (CSV) in the browser and sends only the fields the ledger keeps, never the
-account number or a note, a part of the days at a time. By default it fills only the days the ledger lacks.
+The import reads the finance app's export (CSV) in the browser and sends only the fields the ledger keeps, never a
+note and at most the last four digits of an account, a part of the days at a time. By default it fills only the days the
+ledger lacks.

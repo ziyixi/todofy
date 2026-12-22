@@ -4,8 +4,16 @@
  * real D1 and R2. Synthetic values only.
  */
 import { expect, it, vi } from 'vitest';
-import { d1Backup, BACKUP_ERROR_RETRY_MS, LATEST, MANIFEST, type AroundStep, type BackupPart } from '../src/index.ts';
-import { Bucket, database, NOW, objectStorage, PREFIX, runJob } from './helpers.ts';
+import {
+  d1Backup,
+  BACKUP_ERROR_RETRY_MS,
+  LATEST,
+  MANIFEST,
+  manifestParts,
+  type AroundStep,
+  type BackupPart,
+} from '../src/index.ts';
+import { Bucket, clock, database, NOW, objectStorage, PREFIX, runJob } from './helpers.ts';
 
 vi.spyOn(console, 'log').mockImplementation(() => undefined);
 
@@ -16,7 +24,7 @@ const backupOf = (d1: D1Database, around?: AroundStep) =>
   d1Backup(d1, {
     format: 'sample-backup-v1',
     section: 'sample',
-    runMinute: 5 * 60 + 23,
+    clock,
     tables: [
       { name: 'links', columns: ['key', 'target', 'revision'], key: ['key'] },
       { name: 'revisions', columns: ['key', 'revision', 'note'], key: ['key', 'revision'] },
@@ -77,11 +85,12 @@ it('repeats a failed step from the parts stored, and reports a failure until a j
   await backup.runBackup(storage, bucket.bucket, NOW);
   expect(control.queries).toBe(reads + 1);
   expect(backup.backupStatus(storage, bucket.bucket).due).toBe(NOW + BACKUP_ERROR_RETRY_MS);
-  const done = await runJob(backup, storage, bucket, NOW + BACKUP_ERROR_RETRY_MS);
+  await runJob(backup, storage, bucket, NOW + BACKUP_ERROR_RETRY_MS);
   expect(backup.backupStatus(storage, bucket.bucket).facts).toMatchObject({ status: 'ok', last_key: PREFIX });
 
   control.fail = 3;
-  await runJob(backup, storage, bucket, backup.nextRun(done));
+  expect(backup.backupStatus(storage, bucket.bucket).due).toBe(NOW + 86_400_000);
+  await runJob(backup, storage, bucket, NOW + 86_400_000);
   expect(backup.backupStatus(storage, bucket.bucket).facts).toMatchObject({ status: 'failed', last_key: PREFIX });
   // The retry runs: still a failure to report, until it succeeded.
   const { due } = backup.backupStatus(storage, bucket.bucket);
@@ -90,24 +99,6 @@ it('repeats a failed step from the parts stored, and reports a failure until a j
   await runJob(backup, storage, bucket, due + 1000);
   expect(backup.backupStatus(storage, bucket.bucket).facts).toMatchObject({ status: 'ok' });
   expect(backup.backupStatus(storage, bucket.bucket).facts).not.toHaveProperty('retrying');
-});
-
-it("runs each step inside the app's own, named by the backup, and counts what goes wrong there", async () => {
-  const { db, control, d1 } = database(TABLES);
-  const { storage } = objectStorage('');
-  const bucket = new Bucket();
-  db.exec("INSERT INTO links VALUES ('a', 'x', 1)");
-  const steps: string[] = [];
-  const backup = backupOf(d1, async (step, job, run) => {
-    steps.push(`${step} ${job}`);
-    await run();
-  });
-  control.fail = 1;
-  await backup.runBackup(storage, bucket.bucket, NOW);
-  await runJob(backup, storage, bucket, NOW + BACKUP_ERROR_RETRY_MS);
-  expect(backup.backupStatus(storage, bucket.bucket).facts).toMatchObject({ status: 'ok', last_key: PREFIX });
-  const job = PREFIX.split('/')[1] ?? '';
-  expect(steps).toEqual([`export ${job}`, `export ${job}`, `finish ${job}`]);
 });
 
 it('in rowid order reads the rows that were there when the job planned, and none that came later', async () => {
@@ -126,7 +117,7 @@ it('in rowid order reads the rows that were there when the job planned, and none
   const backup = d1Backup(d1, {
     format: 'sample-backup-v1',
     section: 'sample',
-    runMinute: 0,
+    clock,
     tables: [
       { name: 'lists', columns: ['id', 'title'], key: ['id'] },
       { name: 'items', columns: ['sequence', 'list', 'note'], key: ['sequence'] },
@@ -163,4 +154,62 @@ it('in rowid order reads the rows that were there when the job planned, and none
     ['a', 'second'],
   ]);
   expect(rows(1).map((row) => row[0])).toEqual(Array.from({ length: 2301 }, (_, n) => n + 1));
+});
+
+it('leaves out rows its filter excludes, and reads the files the rows name as one more family', async () => {
+  const { db, d1 } = database(TABLES);
+  const { storage } = objectStorage('');
+  const bucket = new Bucket();
+  db.exec("INSERT INTO links VALUES ('a', 'x', 1), ('b', 'open', 1), ('c', 'y', 1)");
+  const reads: unknown[] = [];
+  const backup = d1Backup(d1, {
+    format: 'sample-backup-v1',
+    section: 'sample',
+    clock,
+    tables: [{ name: 'links', columns: ['key', 'target'], key: ['key'], where: "target<>'open'" }],
+    files: {
+      name: 'texts',
+      read: (last, started) => {
+        reads.push([last, started]);
+        const row = JSON.stringify([last ? 'c' : 'a', 'text']);
+        return Promise.resolve({ rows: [row], last: last ? ['c'] : ['a'], bytes: row.length, end: last !== null });
+      },
+    },
+    changes: { field: 'change_mark', read: () => Promise.resolve(0) },
+  });
+  await runJob(backup, storage, bucket, NOW);
+  expect(bucket.lines(`${PREFIX}links/00001.ndjson.gz`)).toEqual([
+    ['a', 'x'],
+    ['c', 'y'],
+  ]);
+  expect(bucket.lines(`${PREFIX}texts/00001.ndjson.gz`)).toEqual([
+    ['a', 'text'],
+    ['c', 'text'],
+  ]);
+  expect(reads).toEqual([
+    [null, NOW],
+    [['a'], NOW],
+  ]);
+  const text = bucket.text(PREFIX + MANIFEST);
+  const { sample } = JSON.parse(text) as { sample: { files: { rows: number; parts: BackupPart[] } } };
+  expect(sample.files).toMatchObject({ name: 'texts', rows: 2 });
+  expect(manifestParts(text, PREFIX, backup.format, backup.families)).toHaveLength(2);
+});
+
+it("runs each step inside the app's own, named by the backup, and counts what goes wrong there", async () => {
+  const { db, control, d1 } = database(TABLES);
+  const { storage } = objectStorage('');
+  const bucket = new Bucket();
+  db.exec("INSERT INTO links VALUES ('a', 'x', 1)");
+  const steps: string[] = [];
+  const backup = backupOf(d1, async (step, job, run) => {
+    steps.push(`${step} ${job}`);
+    await run();
+  });
+  control.fail = 1;
+  await backup.runBackup(storage, bucket.bucket, NOW);
+  await runJob(backup, storage, bucket, NOW + BACKUP_ERROR_RETRY_MS);
+  expect(backup.backupStatus(storage, bucket.bucket).facts).toMatchObject({ status: 'ok', last_key: PREFIX });
+  const job = PREFIX.split('/')[1] ?? '';
+  expect(steps).toEqual([`export ${job}`, `export ${job}`, `finish ${job}`]);
 });

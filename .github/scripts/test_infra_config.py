@@ -99,18 +99,6 @@ def config(worker: str) -> dict:
         return tomllib.load(handle)
 
 
-def assert_router_keeps_its_backups_in_code(test: unittest.TestCase) -> None:
-    """Model Router's Worker keeps its newest daily backups itself (model-router/docs/backup.md): its backup module
-    declares how many and plans and deletes the other copies, and the RouterEngine Alarm runs both after a complete
-    daily copy. Only while this holds may the Router's backup bucket do without an expiry rule."""
-    backup = (REPO / "model-router/worker/src/backup.ts").read_text()
-    engine = (REPO / "model-router/worker/src/engine.ts").read_text()
-    test.assertRegex(backup, r"(?m)^export const DAILY_KEEP = 7;$")
-    for name in ("planDailyPrune", "pruneStep"):
-        test.assertRegex(backup, rf"(?m)^export async function {name}\(")
-        test.assertIn(f"{name}(this.env.BACKUPS", engine)
-
-
 def hcl_map(text: str, name: str) -> dict[str, str]:
     """A flat `name = { "key" = "value" ... }` or `name = { "key" = { ... } }` map from a locals block."""
     match = re.search(rf"^\s*{name}\s*=\s*\{{\n(.*?)^\s*\}}\n", text, re.MULTILINE | re.DOTALL)
@@ -894,12 +882,14 @@ class MatchesTheApps(unittest.TestCase):
         self.assertEqual(found, set(connections))
         self.assertEqual(found, {"personal-mcp-ops", "personal-mcp-ops-owner"})
 
-    def test_only_the_router_body_bucket_expires_objects(self):
-        """Router's request-body bucket expires its bodies; Router keeps its backups in code, so the backup bucket's
-        lifecycle only aborts unfinished uploads. That lifecycle stays declared: the pinned provider's delete never
-        changes Cloudflare, so dropping the block would leave the last applied expiry in force, unmanaged. The expiry
-        goes only while Model Router's own code keeps its backups."""
-        assert_router_keeps_its_backups_in_code(self)
+    def test_no_lifecycle_expires_the_routers_backups(self):
+        """Router's request-body bucket expires its bodies. Router keeps its newest seven backups (`backups/`) in code,
+        so its backup bucket's rules only abort unfinished uploads and expire the copies of the former layout, whose
+        prefixes no code reads or deletes any more. That lifecycle stays declared: the pinned provider's delete never
+        changes Cloudflare, so dropping the block would leave the last applied rules in force, unmanaged."""
+        backup = (REPO / "model-router/worker/src/backup.ts").read_text()
+        for line in ("export const BACKUP_KEEP = 7;", "    keep: BACKUP_KEEP,", "    expires: true,"):
+            self.assertIn(line, backup.splitlines())
         storage = (INFRA / "storage.tf").read_text()
         lifecycles = dict(
             re.findall(
@@ -911,9 +901,11 @@ class MatchesTheApps(unittest.TestCase):
         self.assertIn('cloudflare_r2_bucket.app["model-router-request-bodies"].name', body)
         self.assertEqual(body.count("delete_objects_transition"), 1)
         self.assertIn('cloudflare_r2_bucket.app["model-router-backups"].name', backups)
-        self.assertNotIn("delete_objects_transition", backups)
-        self.assertEqual(re.findall(r'id\s*= "([^"]+)"', backups), ["Default Multipart Abort Rule"])
-        self.assertIn("abort_multipart_uploads_transition", backups)
+        self.assertEqual(backups.count("abort_multipart_uploads_transition"), 1)
+        delete = r'prefix = "([^"]*)" \}\n\s*delete_objects_transition = .*? max_age = (\d+) '
+        expiring = re.findall(delete, backups)
+        self.assertEqual(expiring, [("daily/", "604800"), ("manual/", "604800")])
+        self.assertEqual(backups.count("delete_objects_transition"), len(expiring))
 
     # Buckets declared before any production config binds them: an "Infra apply" creates them between the release
     # that declares them and the one that binds them, whose preflight stops on a missing bucket. None today: Home and
@@ -946,23 +938,6 @@ class MatchesTheApps(unittest.TestCase):
         # The reconcile's account inventory learns of a bucket nothing binds only from this file; without its entry the
         # bucket counts as unregistered from the apply that creates it until the release that binds it.
         self.assertLessEqual(self.AHEAD_OF_BINDING, {item["name"] for item in extras["r2"]})
-
-    def test_router_keeps_its_own_backups_in_code(self):
-        """Model Router keeps its seven newest daily backups in code, so the expiry rule of its backup bucket is not
-        what keeps them; while one is still declared, it is no shorter than the seven days the bucket had."""
-        assert_router_keeps_its_backups_in_code(self)
-        storage = (INFRA / "storage.tf").read_text()
-        block = re.search(
-            r'^resource "cloudflare_r2_bucket_lifecycle" "model_router_backups" \{\n(.*?)^\}',
-            storage,
-            re.DOTALL | re.MULTILINE,
-        )
-        self.assertIsNotNone(block)
-        ages = re.findall(
-            r"delete_objects_transition\s*=\s*\{\s*condition\s*=\s*\{[^}]*max_age\s*=\s*(\d+)", block.group(1)
-        )
-        for age in ages:
-            self.assertGreaterEqual(int(age), 7 * 86400)
 
 
 if __name__ == "__main__":

@@ -14,27 +14,32 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from scheduled_jobs import LOOK_MARGIN_SECONDS, looks
+from scheduled_jobs import LOOK_MARGIN_SECONDS, look_zone, looks
 
 NAMESPACE = "personal-cloud"
 USER = 10001
 REGISTRY = "oci://ghcr.io/{repository}-platform"
 HEADER = "# Generated from {app}/app.toml by tools/service-catalog/catalog.py; do not edit.\n"
-FIELDS = {"args", "before", "ports", "stop_seconds", "cpu", "memory", "tmp", "data", "env", "secrets", "writable_root"}
+# What the service and every program of `[deployment.programs]` say of themselves.
+PROGRAM_REQUIRED = {"cpu", "memory"}
+PROGRAM_FIELDS = PROGRAM_REQUIRED | {"command", "args", "before", "data", "env", "secrets", "secrets_from"}
+REQUIRED = PROGRAM_REQUIRED | {"ports", "stop_seconds"}
+FIELDS = PROGRAM_FIELDS | REQUIRED | {"stop", "start_seconds", "tmp", "writable_root", "programs"}
 FIELDS |= {"after"}  # read by vps_jobs.py: the releases that go first
-REQUIRED = {"ports", "stop_seconds", "cpu", "memory"}
 NAME = re.compile(r"[a-z][a-z0-9-]{0,62}")
 VARIABLE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 SECRET = re.compile(r"([a-z][a-z0-9-]{0,62})(\??)")
+MOUNT = re.compile(r"(?:(?P<volume>[a-z][a-z0-9-]{0,62}):)?(?P<path>(?:/[a-z][a-z0-9-]*)+)(?P<read_only>:ro)?")
 CPU = re.compile(r"[1-9]\d*m?")
 SIZE = re.compile(r"[1-9]\d*(Mi|Gi)")
-PATH = re.compile(r"(/[a-z][a-z0-9-]*)+")
 ARGUMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:=-]{0,99}|--?[a-z][a-z0-9-]*")
 # A plain YAML scalar that every parser reads as the string it is.
 PLAIN = re.compile(r"[A-Za-z/][A-Za-z0-9_./@-]*(:[A-Za-z0-9_./@-]+)*")
 RESERVED = {"true", "false", "yes", "no", "on", "off", "null", "y", "n"}
 # What a job may use beside the service: it runs on the same machine, and the service answers meanwhile.
 JOB_RESOURCES = {"requests": {"cpu": "50m", "memory": "128Mi"}, "limits": {"cpu": "500m", "memory": "512Mi"}}
+# How often a service that names `start_seconds` is asked whether it has started.
+START_CHECK_SECONDS = 5
 
 
 class DeploymentError(ValueError):
@@ -49,7 +54,7 @@ class Release:
     image: str
     declared: dict  # `deployment` below
     jobs: list[dict]  # scheduled_jobs.declared
-    volume: str | None  # the claim that holds its data
+    volumes: list[str]  # the claims `[[platform.data]]` names
     origins: Mapping[str, str]  # the variable with each called service's address
     repository: str  # the GitHub repository whose Deploy releases it
 
@@ -72,6 +77,56 @@ def _texts(value: object, pattern: re.Pattern[str], field: str, count: int | Non
     return value
 
 
+@dataclass(frozen=True)
+class Mount:
+    """One `data` entry: `<path>`, `<volume>:<path>` or `<volume>:<path>:ro`."""
+
+    volume: str | None  # None: the app's only one
+    path: str
+    read_only: bool
+
+    @property
+    def name(self) -> str:
+        return self.volume or "data"
+
+
+def _mount(value: str) -> Mount:
+    found = MOUNT.fullmatch(value)
+    assert found is not None  # _program has checked it
+    return Mount(found["volume"], found["path"], found["read_only"] is not None)
+
+
+def _program(raw: dict, where: str) -> dict:
+    """The fields that the service and its other programs share."""
+    env = _table(raw.get("env", {}), VARIABLE, f"{where}.env")
+    _require(all(isinstance(value, str) for value in env.values()), f"{where}.env")
+    secrets = _table(raw.get("secrets", {}), VARIABLE, f"{where}.secrets")
+    _texts(list(secrets.values()), SECRET, f"{where}.secrets")
+    data = _table(raw.get("data", {}), VARIABLE, f"{where}.data")
+    mounts = [_mount(value) for value in _texts(list(data.values()), MOUNT, f"{where}.data")]
+    _require(len({mount.name for mount in mounts}) == len(mounts), f"{where}.data")
+    return {
+        "command": _texts(raw.get("command", []), ARGUMENT, f"{where}.command"),
+        "args": _texts(raw.get("args", []), ARGUMENT, f"{where}.args"),
+        "before": _texts(raw.get("before", []), ARGUMENT, f"{where}.before"),
+        "cpu": _texts(raw["cpu"], CPU, f"{where}.cpu", 2),
+        "memory": _texts(raw["memory"], SIZE, f"{where}.memory", 2),
+        "data": dict(zip(data, mounts, strict=True)),
+        "env": env,
+        "secrets": secrets,
+        "secrets_from": _texts(raw.get("secrets_from", []), NAME, f"{where}.secrets_from"),
+    }
+
+
+def _programs(raw: object, where: str) -> dict[str, dict]:
+    programs = {}
+    for name, item in _table(raw, NAME, where).items():
+        known = isinstance(item, dict) and PROGRAM_REQUIRED <= set(item) <= PROGRAM_FIELDS
+        _require(known, f"{where}.{name} fields")
+        programs[name] = _program(item, f"{where}.{name}")
+    return programs
+
+
 def deployment(manifest: dict, app: str) -> dict | None:
     """The validated `[deployment]`, or None for an app without one."""
     raw = manifest.get("deployment")
@@ -82,33 +137,31 @@ def deployment(manifest: dict, app: str) -> dict | None:
     _require(isinstance(raw, dict) and REQUIRED <= set(raw) <= FIELDS, f"{where} fields")
     ports = _table(raw["ports"], NAME, f"{where}.ports")
     _require(bool(ports) and all(type(p) is int and 1024 <= p <= 65535 for p in ports.values()), f"{where}.ports")
-    # Where the status API asks /healthz which release is running (platform/src/personal_cloud/status_daemon/reader.py).
+    # Where the status API asks /healthz which release is running (platform/go/status/business.go).
     _require(next(iter(ports.values())) == 8080, f"{where}.ports (the first is 8080)")
-    _require(type(raw["stop_seconds"]) is int and 1 <= raw["stop_seconds"] <= 3600, f"{where}.stop_seconds")
-    env = _table(raw.get("env", {}), VARIABLE, f"{where}.env")
-    _require(all(isinstance(value, str) for value in env.values()), f"{where}.env")
-    secrets = _table(raw.get("secrets", {}), VARIABLE, f"{where}.secrets")
-    _texts(list(secrets.values()), SECRET, f"{where}.secrets")
-    data = _table(raw.get("data", {}), VARIABLE, f"{where}.data")
-    _require(len(data) <= 1, f"{where}.data")
-    _texts(list(data.values()), PATH, f"{where}.data")
+    for name, least in (("stop_seconds", 1), ("start_seconds", 0)):
+        _require(type(raw.get(name, 0)) is int and least <= raw.get(name, 0) <= 3600, f"{where}.{name}")
     tmp = raw.get("tmp")
     _require(tmp is None or (isinstance(tmp, str) and SIZE.fullmatch(tmp) is not None), f"{where}.tmp")
     _require(type(raw.get("writable_root", False)) is bool, f"{where}.writable_root")
-    return {
+    return _program(raw, where) | {
         "after": _texts(raw.get("after", []), NAME, f"{where}.after"),
-        "args": _texts(raw.get("args", []), ARGUMENT, f"{where}.args"),
-        "before": _texts(raw.get("before", []), ARGUMENT, f"{where}.before"),
         "ports": ports,
+        "stop": _texts(raw.get("stop", []), ARGUMENT, f"{where}.stop"),
         "stop_seconds": raw["stop_seconds"],
-        "cpu": _texts(raw["cpu"], CPU, f"{where}.cpu", 2),
-        "memory": _texts(raw["memory"], SIZE, f"{where}.memory", 2),
+        "start_seconds": raw.get("start_seconds", 0),
         "tmp": tmp,
-        "data": data,
-        "env": env,
-        "secrets": secrets,
         "writable_root": raw.get("writable_root", False),
+        "programs": _programs(raw.get("programs", {}), f"{where}.programs"),
     }
+
+
+def mounted(declared: dict, volumes: list[str]) -> bool:
+    """Whether the programs together mount exactly these volumes; a mount without a name is for the only one."""
+    mounts = [mount for program in (declared, *declared["programs"].values()) for mount in program["data"].values()]
+    if any(mount.volume is None for mount in mounts) and len(volumes) != 1:
+        return False
+    return {mount.volume or volumes[0] for mount in mounts} == set(volumes)
 
 
 def _scalar(value: str | int | bool) -> str:
@@ -150,44 +203,58 @@ def _request_variable(app: str) -> str:
     return f"{app.upper().replace('-', '_')}_RELEASE_REQUEST_ID"
 
 
-def _environment(release: Release, *, service: bool) -> list[dict]:
-    declared = release.declared
-    values = dict(declared["data"])
-    if declared["tmp"] is not None:
+def _environment(release: Release, program: dict, *, service: bool) -> list[dict]:
+    values = {name: mount.path for name, mount in program["data"].items()}
+    if release.declared["tmp"] is not None:
         values["TMPDIR"] = "/tmp"
-    values |= declared["env"] | dict(release.origins)
+    values |= program["env"]
+    if program is release.declared:
+        values |= release.origins
     if service:
         values[_request_variable(release.app)] = "pending"
     rows: list[dict] = [{"name": name, "value": value} for name, value in values.items()]
-    for name, source in declared["secrets"].items():
+    for name, source in program["secrets"].items():
         secret = source.removesuffix("?")
         reference = {"name": secret, "key": name} | ({"optional": True} if source != secret else {})
         rows.append({"name": name, "valueFrom": {"secretKeyRef": reference}})
     return rows
 
 
-def _container(release: Release, name: str, args: list[str]) -> dict:
-    """What the service, its one-shot command and its jobs have in common."""
+def _resources(program: dict) -> dict:
+    return {
+        name: {"cpu": program["cpu"][index], "memory": program["memory"][index]}
+        for index, name in enumerate(("requests", "limits"))
+    }
+
+
+def _container(release: Release, name: str, program: dict, args: list[str], resources: dict) -> dict:
+    """What the service, its other programs, their one-shot commands and its jobs have in common."""
     declared = release.declared
-    mounts = [{"name": "data", "mountPath": path} for path in declared["data"].values()]
+    mounts: list[dict] = [
+        {"name": mount.name, "mountPath": mount.path} | ({"readOnly": True} if mount.read_only else {})
+        for mount in program["data"].values()
+    ]
     mounts += [{"name": "tmp", "mountPath": "/tmp"}] if declared["tmp"] is not None else []
     security: dict = {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}
     if not declared["writable_root"]:
         security["readOnlyRootFilesystem"] = True
+    secrets = [{"secretRef": {"name": secret}} for secret in program["secrets_from"]]
     return {
         "name": name,
         "image": f"{release.app}-release",
         "imagePullPolicy": "IfNotPresent",
+        **({"command": program["command"]} if program["command"] else {}),
         **({"args": args} if args else {}),
-        "env": _environment(release, service=name == release.app),
+        **({"envFrom": secrets} if secrets else {}),
+        "env": _environment(release, program, service=name == release.app),
         "securityContext": security,
-        "resources": JOB_RESOURCES,
+        "resources": resources,
         **({"volumeMounts": mounts} if mounts else {}),
     }
 
 
-def _pod(release: Release, containers: dict) -> dict:
-    volume, tmp = release.volume, release.declared["tmp"]
+def _pod(release: Release, program: dict, containers: dict) -> dict:
+    tmp = release.declared["tmp"]
     security: dict = {
         "runAsNonRoot": True,
         "runAsUser": USER,
@@ -195,7 +262,10 @@ def _pod(release: Release, containers: dict) -> dict:
         "supplementalGroupsPolicy": "Strict",
         "seccompProfile": {"type": "RuntimeDefault"},
     }
-    volumes: list[dict] = [{"name": "data", "persistentVolumeClaim": {"claimName": volume}}] if volume else []
+    volumes: list[dict] = [
+        {"name": mount.name, "persistentVolumeClaim": {"claimName": mount.volume or release.volumes[0]}}
+        for mount in program["data"].values()
+    ]
     if tmp is not None:
         volumes.append({"name": "tmp", "emptyDir": {"sizeLimit": tmp}})
     return {
@@ -217,33 +287,56 @@ def _template(name: str, pod: dict) -> dict:
     return {"metadata": {"labels": {"app": name, "fleet.ziyixi.science/workload": name}}, "spec": pod}
 
 
+def _deployment(release: Release, name: str, program: dict, main: dict, *, first: dict, stop: dict) -> dict:
+    """`main` running all the time, once, after the program's one-shot command, which has the resources `first`."""
+    before = program["before"]
+    containers = {"containers": [main]}
+    if before:
+        containers = {"initContainers": [_container(release, before[0], program, before, first)]} | containers
+    return {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": _metadata(name, release.app),
+        "spec": {
+            "replicas": 1,
+            "strategy": {"type": "Recreate"},
+            "selector": {"matchLabels": {"app": name}},
+            "template": _template(name, stop | _pod(release, program, containers)),
+        },
+    }
+
+
 def _service_deployment(release: Release) -> dict:
     app, declared = release.app, release.declared
     ports = list(declared["ports"].items())
     probe = {"httpGet": {"path": "/healthz", "port": ports[0][1]}}
-    main = _container(release, app, declared["args"]) | {
+    starts = math.ceil(declared["start_seconds"] / START_CHECK_SECONDS)
+    main = _container(release, app, declared, declared["args"], _resources(declared)) | {
         "ports": [{"name": name, "containerPort": port} for name, port in ports],
-        "resources": {
-            "requests": {"cpu": declared["cpu"][0], "memory": declared["memory"][0]},
-            "limits": {"cpu": declared["cpu"][1], "memory": declared["memory"][1]},
-        },
+        **({"lifecycle": {"preStop": {"exec": {"command": declared["stop"]}}}} if declared["stop"] else {}),
+        **(
+            {"startupProbe": probe | {"periodSeconds": START_CHECK_SECONDS, "failureThreshold": starts}}
+            if starts
+            else {}
+        ),
         "readinessProbe": probe | {"periodSeconds": 10},
         "livenessProbe": probe | {"periodSeconds": 30, "failureThreshold": 5},
     }
-    before = declared["before"]
-    first = {"initContainers": [_container(release, before[0], before)]} if before else {}
-    pod = _pod(release, first | {"containers": [main]})
-    return {
-        "apiVersion": "apps/v1",
-        "kind": "Deployment",
-        "metadata": _metadata(app, app),
-        "spec": {
-            "replicas": 1,
-            "strategy": {"type": "Recreate"},
-            "selector": {"matchLabels": {"app": app}},
-            "template": _template(app, {"terminationGracePeriodSeconds": declared["stop_seconds"]} | pod),
-        },
-    }
+    stop = {"terminationGracePeriodSeconds": declared["stop_seconds"]}
+    return _deployment(release, app, declared, main, first=JOB_RESOURCES, stop=stop)
+
+
+def _workers(release: Release) -> dict[str, dict]:
+    """The programs that run all the time beside the service, by the name of their Deployment; a job's own program is
+    its CronJob's."""
+    names = {f"{release.app}-{name}": program for name, program in release.declared["programs"].items()}
+    return {name: program for name, program in names.items() if name not in {job["id"] for job in release.jobs}}
+
+
+def _worker_deployment(release: Release, name: str, program: dict) -> dict:
+    resources = _resources(program)
+    main = _container(release, name.removeprefix(f"{release.app}-"), program, program["args"], resources)
+    return _deployment(release, name, program, main, first=resources, stop={})
 
 
 def _service(release: Release) -> dict:
@@ -261,16 +354,23 @@ def _service(release: Release) -> dict:
 
 def _cron_job(release: Release, job: dict) -> dict:
     """The job's hourly look: whether a run is due, how long it may take and when it is given up is the program's to
-    decide from `[[jobs]]` (docs/jobs.md); the deadline here is for a run that does not end itself."""
-    container = _container(release, job["id"].removeprefix(f"{release.app}-"), ["job", job["id"]])
-    pod = _pod(release, {"restartPolicy": "Never", "containers": [container]})
+    decide from `[[jobs]]` (docs/jobs.md); the deadline here is for a run that does not end itself. It is the service's
+    `job` command, with its data and settings, unless `[deployment.programs]` has a program of the job's name."""
+    name = job["id"].removeprefix(f"{release.app}-")
+    own = release.declared["programs"].get(name)
+    _require(own is None or not own["before"], f"{release.app}.deployment.programs.{name}.before")
+    if own is None:
+        container = _container(release, name, release.declared, ["job", job["id"]], JOB_RESOURCES)
+    else:
+        container = _container(release, name, own, own["args"], _resources(own))
+    pod = _pod(release, own or release.declared, {"restartPolicy": "Never", "containers": [container]})
     return {
         "apiVersion": "batch/v1",
         "kind": "CronJob",
         "metadata": _metadata(job["id"], release.app),
         "spec": {
             "schedule": looks(job),
-            "timeZone": "Etc/UTC",
+            "timeZone": look_zone(job),
             "suspend": False,
             "concurrencyPolicy": "Forbid",
             "startingDeadlineSeconds": 1800,
@@ -292,8 +392,11 @@ def _kustomization(release: Release) -> dict:
     """The released image goes into every container, the release's id into the service."""
     app = release.app
     pod = "spec.template.spec"
-    kinds = ["initContainers", "containers"] if release.declared["before"] else ["containers"]
-    images = [{"select": {"kind": "Deployment"}, "fieldPaths": [f"{pod}.{kind}.*.image" for kind in kinds]}]
+    images = []
+    for name, program in {app: release.declared, **_workers(release)}.items():
+        kinds = ["initContainers", "containers"] if program["before"] else ["containers"]
+        paths = [f"{pod}.{kind}.*.image" for kind in kinds]
+        images.append({"select": {"kind": "Deployment", "name": name}, "fieldPaths": paths})
     if release.jobs:
         paths = [f"spec.jobTemplate.{pod}.containers.*.image"]
         images.append({"select": {"kind": "CronJob"}, "fieldPaths": paths})
@@ -312,7 +415,7 @@ def _kustomization(release: Release) -> dict:
             {"source": source | {"fieldPath": "data.image"}, "targets": images},
             {
                 "source": source | {"fieldPath": "data.request_id"},
-                "targets": [{"select": {"kind": "Deployment"}, "fieldPaths": [request]}],
+                "targets": [{"select": {"kind": "Deployment", "name": app}, "fieldPaths": [request]}],
             },
         ],
     }
@@ -320,7 +423,9 @@ def _kustomization(release: Release) -> dict:
 
 def manifests(release: Release) -> dict[str, str]:
     """Each file of platform/k3s/<app>/ that the declaration makes, by name."""
-    objects = [_service_deployment(release), _service(release), *(_cron_job(release, job) for job in release.jobs)]
+    workers = [_worker_deployment(release, name, program) for name, program in _workers(release).items()]
+    jobs = [_cron_job(release, job) for job in release.jobs]
+    objects = [_service_deployment(release), _service(release), *workers, *jobs]
     header = HEADER.format(app=release.app)
     return {
         f"{release.app}.yaml": header + "---\n".join(yaml(item) for item in objects),
@@ -332,8 +437,8 @@ def manifests(release: Release) -> dict[str, str]:
 
 
 def _flux_timeout(release: Release) -> str:
-    """How long a release may take: the old Pod's stop, then at least four minutes to start, in steps of five."""
-    minutes = release.declared["stop_seconds"] / 60 + 4
+    """How long a release may take: the old Pod's stop, then the start and at least four minutes, in steps of five."""
+    minutes = (release.declared["stop_seconds"] + release.declared["start_seconds"]) / 60 + 4
     return f"{math.ceil(minutes / 5) * 5}m"
 
 

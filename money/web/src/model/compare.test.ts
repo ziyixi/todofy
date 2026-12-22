@@ -8,7 +8,14 @@ const month = (day: string) => ({ from: monthOf(day), to: monthOf(day) });
 
 function payments(count: number, cents: number): Row[] {
   const day = '2026-01-02';
-  const row = { day, month: monthOf(day), merchant: '拉面馆', kind: 'spending', account: '卡' } as const;
+  const row = {
+    day,
+    month: monthOf(day),
+    merchant: '拉面馆',
+    kind: 'spending',
+    account: '卡',
+    bank: { name: '卡', ending: '' },
+  } as const;
   return Array.from({ length: count }, () => ({ ...row, cents, group: '吃', category: '外食' }));
 }
 

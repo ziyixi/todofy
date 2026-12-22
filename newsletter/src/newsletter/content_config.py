@@ -27,7 +27,6 @@ import newsletter.email_templates as email_templates
 import newsletter.files as newsletter_files
 import newsletter.settings as newsletter_settings
 import newsletter.types as types
-import newsletter.workflow.content as content
 import newsletter.workflow.definition as newsletter_workflow_definition
 import newsletter.workflow.researcher as researcher
 import newsletter.workflow.story_recipe as story_recipe
@@ -36,9 +35,15 @@ CONFIG_API = 1
 MAX_BUNDLE_BYTES = 768_000
 MAX_FILE_BYTES = 100_000
 MAX_FILES = 24
+# The models and efforts of the next run. Every value is data the Router and
+# the engine already accept: an unknown job or effort is refused here, and the
+# repository's check holds each model to Newsletter's own list in the Router
+# (tests/test_config_values.py).
+MODELS_FILE = "models.yaml"
 REQUIRED_FILES = frozenset(
     {
         "editorial.yaml",
+        MODELS_FILE,
         "workflow.yaml",
         "policy/editorial.md",
         "policy/reader-profile.md",
@@ -55,23 +60,11 @@ EDITORIAL_KEYS = frozenset(
         "max_research_candidates",
     }
 )
-DEFAULT_EDITORIAL = {
-    "max_public_items": 6,
-    "max_research_items": 1,
-    "max_deep": 1,
-    "max_research_candidates": 10,
-}
-# The models and efforts of the next run (optional: without it the service's
-# own settings apply). Every value is data the Router and the engine already
-# accept: an unknown job or effort is refused here, and the repository's check
-# holds each model to Newsletter's own list in the Router
-# (tests/test_config_values.py).
-MODELS_FILE = "models.yaml"
 MODELS_KEYS = frozenset({"model", "writing_model", "efforts"})
 _MODEL = re.compile(r"[a-z0-9@][a-z0-9._/-]{0,79}\Z")
 _DIRECTION = re.compile(r"discovery/([a-z0-9][a-z0-9_-]{0,63})\.md\Z")
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
-_REVISION = re.compile(r"(?:[0-9a-f]{40}|packaged)\Z")
+_REVISION = re.compile(r"[0-9a-f]{40}\Z")
 
 
 class ContentConfigError(ValueError):
@@ -148,13 +141,9 @@ def _models(text: str) -> RunModels:
     return RunModels(names["model"], names["writing_model"], efforts)
 
 
-def run_models(
-    settings: newsletter_settings.Settings, snapshot: types.Payload | None
-) -> RunModels:
-    """The bundle's models and efforts, or the service's own without them."""
-    if snapshot is not None and MODELS_FILE in snapshot["files"]:
-        return _models(snapshot["files"][MODELS_FILE])
-    return RunModels(settings.model, settings.writing_model, settings.efforts)
+def run_models(snapshot: types.Payload) -> RunModels:
+    """The models and efforts one validated snapshot names."""
+    return _models(snapshot["files"][MODELS_FILE])
 
 
 def _editorial(text: str) -> dict[str, int]:
@@ -228,12 +217,7 @@ def _validate_files(files: object) -> tuple[dict[str, str], dict[str, int]]:
         if not isinstance(name, str) or not (
             name in REQUIRED_FILES
             or _DIRECTION.fullmatch(name)
-            or name
-            in {
-                "discovery/_sources/ai-ml.md",
-                researcher.REGISTRY_FILE,
-                MODELS_FILE,
-            }
+            or name in {"discovery/_sources/ai-ml.md", researcher.REGISTRY_FILE}
         ):
             raise ContentConfigError()
         if (
@@ -251,8 +235,7 @@ def _validate_files(files: object) -> tuple[dict[str, str], dict[str, int]]:
         researcher.validate_registry(
             selected[researcher.REGISTRY_FILE], {i.id for i in instructions}
         )
-    if MODELS_FILE in selected:
-        _models(selected[MODELS_FILE])
+    _models(selected[MODELS_FILE])
     definition = newsletter_workflow_definition.load_definition(
         selected["workflow.yaml"]
     )
@@ -341,33 +324,6 @@ def validate_snapshot(value: object) -> types.Payload:
         OverflowError,
     ):
         raise ContentConfigError() from None
-
-
-def packaged_snapshot() -> types.Payload:
-    """Build the explicit install baseline from packaged authoring resources."""
-    package = pathlib.Path(__file__).parent
-    files = {
-        "editorial.yaml": yaml.safe_dump(DEFAULT_EDITORIAL, sort_keys=False),
-        "workflow.yaml": (package / "workflows/daily.yaml").read_text(),
-        "policy/editorial.md": (
-            package / "policy/story-editorial.md"
-        ).read_text(),
-        "policy/reader-profile.md": (
-            package / "policy/reader-profile.md"
-        ).read_text(),
-        "prompts/discovery.md": content.DEFAULT_DISCOVERY_POLICY,
-        "prompts/selection.md": content.DEFAULT_SELECTION_POLICY,
-        "templates/edition.html.j2": (
-            package / "templates/edition.html.j2"
-        ).read_text(),
-    }
-    folder = package / "instructions/discovery"
-    for path in sorted(folder.glob("*.md")):
-        files["discovery/" + path.name] = path.read_text()
-    guide = folder / "_sources/ai-ml.md"
-    if guide.is_file():
-        files["discovery/_sources/ai-ml.md"] = guide.read_text()
-    return build_snapshot(files, "packaged")
 
 
 def _real_directory(

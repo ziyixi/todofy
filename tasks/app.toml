@@ -75,9 +75,20 @@ attempts = 1
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
 [plugins.backup]
+[plugins.jobs]
 [plugins.second_copy]
 [plugins.status]
 [plugins.tracing]
+
+# What runs on a schedule (docs/jobs.md); worker/src/schedule.ts holds the same row.
+[[jobs]]
+id = "tasks-backup"
+title = "任务备份"
+schedule = "0 10 * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"
+timeout_minutes = 120
+give_up_hours = 24
 
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"), ops.catalog.v1 as
 # @ziyixi/backup-kit's host runs them (contracts/ops-v1 IMPLEMENTATION.md 3g).

@@ -25,6 +25,7 @@ Close（每次至多 30 秒），Router 确认后登记关闭并删除该活动�
 对 cancelled/SystemExit 等中断，活动同样记为
 uncertain，继续阻止 freeze。只有服务取得原有独占目录锁、确认旧进程已经退出后，
 启动恢复才把残留活动记为 interrupted（closing 活动在会话确认关闭后直接删除），并由原恢复逻辑保存供应商 unknown。
+会话仍 open 的 interrupted 活动继续计入在途，等下文的 Close 得到确认。
 这避免取消 `to_thread` 等操作后误称后台工作已结束。异常情况下须停止旧服务及其子进程（容器退出或受管理的进程组），在
 同一数据库重启并保持 gate，再重新核对冻结；不能删活动记录或另启第二进程绕过锁。
 由 [Flux](../../platform/flux/README.md) 发布时不需要这次手工重启：换 Pod 本身就是一次重启，见下文“Pod 停止时的排空”。
@@ -129,6 +130,6 @@ K3s 停掉 Newsletter 的 Pod 之前先跑它的 `preStop`：`newsletter admin d
 
 ## 远端模型活动
 
-`deployment_model_contexts` 在发送 Create 前保存调用方选择的会话 ID、所属活动和稳定 Close request ID，不保存提示词或结果。正常退出只有在 Router 返回 `closed` 或 `expired` 后才登记关闭。关闭失败会把结束后的外层活动保留为 closing（取消则为 uncertain），freeze 仍拒绝通过，直到重试循环或启动恢复取得关闭确认。
+`deployment_model_contexts` 在发送 Create 前保存调用方选择的会话 ID、所属活动和稳定 Close request ID，不保存提示词或结果。正常退出只有在 Router 返回 `closed` 或 `expired` 后才登记关闭。关闭失败会把结束后的外层活动保留为 closing（取消则为 uncertain），freeze 仍拒绝通过，直到重试循环取得关闭确认。
 
-独占本地目录只证明旧 Newsletter 进程已停止。启动恢复先对未确认的远端会话执行幂等 Close 并核对清理确认，再把对应的旧本地活动标为 interrupted；没有确认时继续阻止排空完成。不重放模型调用，不重发业务。Router 对未知会话写关闭墓碑，以阻止响应丢失后的晚到 Create。
+独占本地目录只证明旧 Newsletter 进程已停止。启动恢复把旧本地活动标为 interrupted；Worker 领取任何工作之前先对未确认的远端会话执行一次幂等 Close（至多 30 秒），没有确认的由重试循环继续，期间阻止排空完成。Router 或它背后的网关不可用时引擎照常启动：已就绪的刊期仍能发送，控制台仍能打开。不重放模型调用，不重发业务。Router 对未知会话写关闭墓碑，以阻止响应丢失后的晚到 Create。

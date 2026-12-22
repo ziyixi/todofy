@@ -7,6 +7,7 @@ What differs between apps is passed in: the proto libraries, the app's own extra
 
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
+load("@npm//:defs.bzl", "npm_link_targets")
 load("//proto/bazel:ts_package.bzl", "proto_package")
 load("//tools/bazel:js.bzl", "workspace_package_link")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
@@ -39,12 +40,15 @@ _NO_EMIT = {
     "exclude": [],
 }
 
-# What a workspace package imports from npm, which has to be linked beside it.
-_KIT_NPM = {"task-dates": ["chrono-node", "rrule"]}
-
 def kit_link(kit):
     """The label of a workspace package's link in a Worker's root package: `edge-auth` -> `:edge_auth_types_link`."""
     return ":" + kit.replace("-", "_") + "_types_link"
+
+def _npm_dependencies(kit):
+    """The npm packages the kit's own package.json depends on; other workspace packages are kits the app names."""
+    scope = "//packages/" + kit + ":node_modules/"
+    names = [target.removeprefix(scope) for target in npm_link_targets(package = "packages/" + kit, dev = False)]
+    return [name for name in names if not name.startswith("@ziyixi/")]
 
 def worker_package(
         app,
@@ -127,7 +131,7 @@ def worker_package(
         workspace_package_link(
             name = kit_link(kit)[1:],
             src = "//packages/" + kit + ":pkg",
-            runtime_dependencies = _KIT_NPM.get(kit, []),
+            runtime_dependencies = _npm_dependencies(kit),
         )
 
     # All of them, for a bundle or a test the macros do not declare.

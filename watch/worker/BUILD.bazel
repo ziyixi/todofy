@@ -13,7 +13,6 @@ worker_code(
         "//watch/worker/page:check",
     ],
     runtime_srcs = ["//watch/worker/src:text_declarations"],
-    deps = ["//tools/backup-contract:types"],
     npm = ["@cloudflare/puppeteer"],
     types_npm = ["smol-toml"],
     web_types = True,

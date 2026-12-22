@@ -1,0 +1,39 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//platform:__subpackages__"])
+
+go_library(
+    name = "ops",
+    srcs = [
+        "commands.go",
+        "ledger.go",
+        "worker.go",
+    ],
+    importpath = "github.com/ziyixi/todofy/platform/go/ops",
+    deps = [
+        "//packages/go-service",
+        "//platform/go/newsletter",
+        "//platform/go/opsapi",
+        "//platform/go/status",
+        "//proto/go/wirejson",
+        "//proto/platform/ops/v1:go",
+        "@org_golang_google_protobuf//types/known/timestamppb",
+        "@org_modernc_sqlite//:sqlite",
+    ],
+)
+
+go_test(
+    name = "ops_test",
+    srcs = ["ops_test.go"],
+    embed = [":ops"],
+    pure = "on",
+    deps = [
+        "//platform/go/fakes",
+        "//platform/go/newsletter",
+        "//proto/go/wirejson",
+        "//proto/platform/ops/v1:go",
+    ],
+)
+
+source_audit_files()

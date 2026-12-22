@@ -69,7 +69,8 @@ serviceTest('stops asking Google once it has refused the grant three times', asy
   set.gmail.grants.clear();
   for (let refused = 1; refused <= 3; refused++) {
     await pass(service, set, 2 * HOUR);
-    await waitFor(() => expect(tokens()).toBe(granted + refused));
+    // The day's backup may come first: the pass waits for it.
+    await waitFor(() => expect(tokens()).toBe(granted + refused), { timeout: 10_000 });
   }
   const asked = set.gmail.calls.length;
   await pass(service, set, 2 * HOUR);

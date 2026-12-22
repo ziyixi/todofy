@@ -578,13 +578,16 @@ class AccessProbe(unittest.TestCase):
 
     def probe(self, *answers):
         """Asks for two paths; curl answers each request with the next of `answers` ("<code> <location>", optionally
-        "|<curl exit status>"), the last one repeating."""
+        "|<curl exit status>"), the last one repeating. `self.lookups` keeps the public resolver each request named, if
+        any."""
 
         def stand_in(root):
             Path(root, "answers").write_text("\n".join(answers) + "\n")
             return {
                 "curl": "#!/usr/bin/env bash\n"
                 f'answers="{root}/answers"\n'
+                'lookup=""; while [ $# -gt 0 ]; do [ "$1" != --doh-url ] || lookup=$2; shift; done\n'
+                f'echo "$lookup" >> "{root}/lookups"\n'
                 # The last answer repeats for every later request.
                 'line=$(head -n 1 "$answers")\n'
                 'if [ "$(wc -l < "$answers")" -gt 1 ]; then\n'
@@ -596,7 +599,9 @@ class AccessProbe(unittest.TestCase):
             }
 
         script = ("tools/deploy-probes/access.sh", "/", "/api/v1/homeView")
-        return run_check(script, stand_in, {"ACCESS_ISSUER": self.ISSUER, "PUBLIC_HOST": self.HOST})[:2]
+        code, output, kept = run_check(script, stand_in, {"ACCESS_ISSUER": self.ISSUER, "PUBLIC_HOST": self.HOST})
+        self.lookups = kept["lookups"].splitlines()
+        return code, output
 
     def test_the_login_page_for_this_host_passes(self):
         login = f"{self.ISSUER}/cdn-cgi/access/login/{self.HOST}"
@@ -637,6 +642,14 @@ class AccessProbe(unittest.TestCase):
         code, output = self.probe("000 ")
         self.assertEqual(code, 1, output)
         self.assertIn("/ never reached Access", output)
+
+    def test_a_name_the_runner_does_not_know_yet_is_looked_up_elsewhere(self):
+        login = f"302 {self.ISSUER}/cdn-cgi/access/login/{self.HOST}"
+        cloudflare, google = "https://cloudflare-dns.com/dns-query", "https://dns.google/dns-query"
+        code, output = self.probe("000 |6", "000 |6", "000 |28", login, login)
+        self.assertEqual((code, self.lookups), (0, ["", cloudflare, google, google, google]), output)
+        code, output = self.probe("000 |28", login, login)
+        self.assertEqual((code, self.lookups), (0, ["", "", ""]), output)
 
     def test_an_answer_curl_could_not_finish_is_retried(self):
         """Access's 302 headers arrived but its body stalled until --max-time: curl exits 28 and reports "302 " with

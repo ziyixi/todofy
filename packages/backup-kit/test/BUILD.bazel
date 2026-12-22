@@ -44,6 +44,7 @@ vitest_test(
         ":ops_kit_test_link",
         ":proto_test_link",
         "//packages/backup-kit:package_metadata",
+        "//packages/backup-kit:worker_jobs_link",
         "//packages/backup-kit:vitest_config",
         "//packages/backup-kit/src:lib",
     ],

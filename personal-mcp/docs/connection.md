@@ -125,10 +125,11 @@ to `triaged` / `done`), `graph_review_*`, and read-only `cloud_status` / `cloud_
 
 ## The assistant's records
 
-`schedule_start`, `schedule_finish`, `schedule_sync` and `schedule_list` keep the registry of the assistant's own
-scheduled tasks, and `agreements_list`, `agreement_set`, `agreement_retire` and `agreements_review` the owner's
-agreements ([the assistant's records](assistant-records.md)). They are on the main connection, and `schedule_finish` also
-on the owner's operations connection, for the ops brief's scheduled task; the automation callers have none of them.
+`schedule_next`, `schedule_set`, `schedule_start`, `schedule_finish`, `schedule_sync` and `schedule_list` keep the
+registry of the assistant's own scheduled tasks, and `agreements_list`, `agreement_set`, `agreement_retire` and
+`agreements_review` the owner's agreements ([the assistant's records](assistant-records.md)). They are on the main
+connection, and `schedule_finish` also on both operations connections, for the operations tasks; the automation callers
+have none of them.
 
 ## Operations connections
 

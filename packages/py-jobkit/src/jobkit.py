@@ -18,7 +18,9 @@ URL, a header, a body or a provider answer: failures are codes.
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import hmac
 import http.client
 import json
 import os
@@ -56,6 +58,7 @@ declare_codes(
         "internal": "an unexpected failure (its text is never logged)",
         "deadline": "the job was stopped (SIGTERM) before it finished",
         "secret_missing": "a credential is neither in its variable nor in the file <NAME>_FILE names",
+        "report_key_invalid": "the Fleet report key is not 64 hex digits",
         "storage_origin_invalid": "Storage's origin is not https (or the loopback)",
         "object_empty": "an empty object cannot go in a batch",
         "object_too_large": "an object is larger than the job reads",
@@ -219,6 +222,17 @@ def request(
 
 
 BLOCK = 4 << 20
+
+
+def storage_key(report_key: str, info: str) -> str:
+    """A namespace's application key, derived from the hex Fleet report key a backup job holds anyway (HKDF-SHA256, RFC
+    5869, empty salt), so that no second secret exists: Storage's deploy derives the same one (storage/deploy/
+    deploy-vars.mjs)."""
+    if re.fullmatch(r"[0-9a-fA-F]{64}", report_key) is None:
+        raise JobError("report_key_invalid")
+    prk = hmac.new(b"\0" * 32, bytes.fromhex(report_key), hashlib.sha256).digest()
+    okm = hmac.new(prk, info.encode() + b"\x01", hashlib.sha256).digest()
+    return "sto_" + base64.urlsafe_b64encode(okm).decode().rstrip("=")
 
 
 def content_hash(data: bytes) -> str:

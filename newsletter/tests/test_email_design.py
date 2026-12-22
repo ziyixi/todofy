@@ -94,7 +94,7 @@ def render(personal_digest=None, *, chart=True):
     draft = copy.deepcopy(rendering.SAMPLE_DRAFT)
     if not chart:
         draft.pop("chart")
-    return newsletter_rendering.render_edition(
+    return rendering.render_edition(
         draft,
         rendering.SAMPLE_PACKETS,
         ISSUE_DATE,

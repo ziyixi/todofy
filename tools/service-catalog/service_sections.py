@@ -32,7 +32,8 @@ MAX_DEADLINE_MS = 15 * 60 * 1000
 MAX_ATTEMPTS = 8
 
 DEPENDENCY_REQUIRED = {"id", "app", "via", "name", "attempt_ms", "deadline_ms", "attempts"}
-DEPENDENCY_FIELDS = DEPENDENCY_REQUIRED | {"service"}
+DEPENDENCY_FIELDS = DEPENDENCY_REQUIRED | {"service", "no_proto", "host"}
+HOST = re.compile(r"[a-z][a-z0-9-]{0,62}")
 
 
 class SectionError(ValueError):
@@ -69,13 +70,18 @@ def _dependency(raw: object, where: str) -> dict:
     item = _table(raw, DEPENDENCY_FIELDS, DEPENDENCY_REQUIRED, where)
     _require(item["via"] in ("http", "binding"), f"{where}.via")
     external = item["app"] == EXTERNAL
-    if not external and item["via"] == "http" and "service" not in item:
-        raise SectionError(f"{where}: an app reached over HTTP names its proto service")
+    over_http = item["via"] == "http" and not external
+    if over_http and ("service" in item) == ("no_proto" in item):
+        raise SectionError(f"{where}: an app reached over HTTP names its proto service, or says in no_proto why not")
+    reason = item.get("no_proto", "-")
+    _require(isinstance(reason, str) and bool(reason.strip()), f"{where}.no_proto")
+    _require(over_http or not {"no_proto", "host"} & set(item), f"{where}.no_proto or host")
     deadline = _whole(item["deadline_ms"], 1, MAX_DEADLINE_MS, f"{where}.deadline_ms")
     return {
         "id": _match(NAME, item["id"], f"{where}.id"),
         "app": _match(APP, item["app"], f"{where}.app"),
         "service": _match(SERVICE, item["service"], f"{where}.service") if "service" in item else None,
+        "host": _match(HOST, item["host"], f"{where}.host") if "host" in item else None,
         "via": item["via"],
         "name": _match(VARIABLE, item["name"], f"{where}.name"),
         "attempt_ms": _whole(item["attempt_ms"], 1, deadline, f"{where}.attempt_ms"),

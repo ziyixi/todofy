@@ -21,12 +21,4 @@ it('adds evidence columns without losing legacy changes and tolerates rollback t
     target.migrate();
   }).not.toThrow();
   expect(target.getMeta('schema_version')).toBe(String(SCHEMA_VERSION));
-  // v6: the backup's record of its evidence copies.
-  target.run(
-    `INSERT INTO backup_evidence (key, sha256, bytes) VALUES ('captures/synthetic/a.json', ?, 2)`,
-    'a'.repeat(64),
-  );
-  expect(target.all(`SELECT key, bytes FROM backup_evidence`)).toEqual([
-    { key: 'captures/synthetic/a.json', bytes: 2 },
-  ]);
 });

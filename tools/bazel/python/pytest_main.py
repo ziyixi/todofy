@@ -8,6 +8,18 @@ from pathlib import Path
 
 import pytest
 
+
+def this_shard(arguments: list[str]) -> list[str]:
+    """Of a target with `shard_count`, the test files that this shard runs: every n-th one."""
+    shards = int(os.environ.get("TEST_TOTAL_SHARDS", "1"))
+    if shards == 1:
+        return arguments
+    Path(os.environ["TEST_SHARD_STATUS_FILE"]).touch()
+    files = [argument for argument in arguments if argument.endswith(".py")]
+    others = [argument for argument in arguments if not argument.endswith(".py")]
+    return others + files[int(os.environ["TEST_SHARD_INDEX"]) :: shards]
+
+
 if __name__ == "__main__":
     if binaries := os.environ.get("BAZEL_TEST_BIN"):
         os.environ["PATH"] = str(Path(binaries).absolute()) + os.pathsep + os.environ.get("PATH", os.defpath)
@@ -38,4 +50,4 @@ if __name__ == "__main__":
         context = builder.ensure_directories(child)
         (Path(context.lib_path) / "bazel-imports.pth").write_text("\n".join(sys.path) + "\n")
         sys.executable = context.env_exec_cmd
-    raise SystemExit(pytest.main(sys.argv[1:]))
+    raise SystemExit(pytest.main(this_shard(sys.argv[1:])))

@@ -258,15 +258,13 @@ class ConfigSync:
         )
         return result
 
-    def seed(self) -> dict[str, Any]:
-        """Initialize an absent baseline once using the packaged snapshot."""
-        with _writer_lock(self.root):
-            if (self.root / "active.json").exists():
-                raise SyncError("CONFIG_ALREADY_INITIALIZED")
-            return self._seed_locked()
-
     def initialize(self) -> dict[str, Any]:
-        """Seed an empty volume or validate existing state without writes."""
+        """Install the published release in an empty volume, else only check.
+
+        The engine carries no configuration of its own, so a first install
+        needs the source. A failed download leaves the volume empty and fails
+        the command: its container starts again until GitHub answers.
+        """
         if (
             any(part.is_symlink() for part in (self.root, *self.root.parents))
             or not self.root.is_dir()
@@ -274,20 +272,30 @@ class ConfigSync:
             raise SyncError("CONFIG_DIRECTORY_REQUIRED")
         if next(self.root.iterdir(), None) is not None:
             return self.status()
+        source = self._source()
+        commit = source.resolve()
+        snapshot = source.fetch(commit)
         with _writer_lock(self.root):
             if any(path.name != ".sync.lock" for path in self.root.iterdir()):
                 raise SyncError("CONFIG_INITIALIZATION_CONFLICT")
-            return self._seed_locked()
+            content_config.install_snapshot(self.root, snapshot)
+            installed = time.time()
+            _atomic_json(
+                self.root / "sync-status.json",
+                {
+                    "error": None,
+                    "last_attempt": installed,
+                    "last_success": installed,
+                    "repository": self.settings.repository,
+                    "wanted_commit": commit,
+                    "wanted_revision": snapshot["revision"],
+                    "wanted_digest": snapshot["digest"],
+                },
+            )
+            return self.status()
 
-    def _seed_locked(self) -> dict[str, Any]:
-        content_config.install_snapshot(
-            self.root, content_config.packaged_snapshot()
-        )
-        _atomic_json(
-            self.root / "sync-status.json",
-            {"error": None, "last_success": None},
-        )
-        return self.status()
+    def _source(self) -> GitHubSource:
+        return self.source or GitHubSource(self.settings.repository)
 
     def pin(self, digest: str | None = None) -> dict[str, Any]:
         """Persist a cached release pin before activating it locally."""
@@ -325,9 +333,7 @@ class ConfigSync:
                     if active["digest"] != pinned:
                         content_config.install_snapshot(self.root, release)
                 else:
-                    source = self.source or GitHubSource(
-                        self.settings.repository
-                    )
+                    source = self._source()
                     commit = source.resolve()
                     # A commit is immutable: the one already active needs no
                     # second download, so a quiet poll is one small request.
@@ -372,7 +378,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     for command in (
-        "seed",
         "initialize",
         "once",
         "run",

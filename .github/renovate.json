@@ -108,6 +108,14 @@
       "matchStrings": ["\"kubectl\":\\s*\\{\\s*\"version\":\\s*\"(?<currentValue>[^\"]+)\""],
       "depNameTemplate": "kubernetes/kubernetes",
       "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "cloudflared entry in platform/versions.json: installed on no host, fetched by each private operation; checksum updates run in the weekly pass.",
+      "managerFilePatterns": ["/^platform/versions\\.json$/"],
+      "matchStrings": ["\"cloudflared\":\\s*\\{\\s*\"version\":\\s*\"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "cloudflare/cloudflared",
+      "datasourceTemplate": "github-releases"
     }
   ],
   "packageRules": [

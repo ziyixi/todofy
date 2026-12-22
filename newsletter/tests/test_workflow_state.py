@@ -10,7 +10,6 @@ import pytest
 
 import newsletter.collection.repository as repository
 import newsletter.contracts as contracts
-import newsletter.editor as editor
 import newsletter.monitoring_status as monitoring
 import newsletter.settings as newsletter_settings
 import newsletter.store as newsletter_store
@@ -21,6 +20,7 @@ import newsletter.workflow.publication as newsletter_workflow_publication
 import newsletter.workflow.repository as newsletter_workflow_repository
 import newsletter.workflow.state as newsletter_workflow_state
 import newsletter.workflow.threads as threads
+import tests.support.content as sample
 import tests.support.publication as publication
 import tests.support.story_pipeline as story_pipeline
 import tests.support.usage as usage
@@ -245,7 +245,7 @@ def test_legacy_binding_advance_ignores_unused_projection_failures(
     pipeline = newsletter_workflow_pipeline.DagPipeline(
         runs,
         tmp_path / "workspace",
-        editor=editor.ModelEditor(tmp_path / "unused-auth-path"),
+        client=None,
     )
     assert pipeline.advance()
     assert runs.get(run["id"])["state"] == "ready"
@@ -279,7 +279,7 @@ def test_legacy_binding_advance_blocks_unconfirmed_adopted_projection(
     pipeline = newsletter_workflow_pipeline.DagPipeline(
         runs,
         tmp_path / "workspace",
-        editor=editor.ModelEditor(tmp_path / "unused-auth-path"),
+        client=None,
     )
     assert pipeline.advance()
     blocked = runs.get(run["id"])
@@ -316,7 +316,7 @@ def test_legacy_binding_closes_when_packet_projection_is_skipped(
     pipeline = newsletter_workflow_pipeline.DagPipeline(
         runs,
         tmp_path / "workspace",
-        editor=editor.ModelEditor(tmp_path / "unused-auth-path"),
+        client=None,
         packet_projection=False,
     )
     assert pipeline.advance()
@@ -339,7 +339,7 @@ def test_legacy_binding_waits_for_pending_projection_when_it_runs(
     pipeline = newsletter_workflow_pipeline.DagPipeline(
         runs,
         tmp_path / "workspace",
-        editor=editor.ModelEditor(tmp_path / "unused-auth-path"),
+        client=None,
     )
     assert pipeline.advance() is False
     assert runs.get(run["id"])["state"] == "editing"
@@ -751,7 +751,7 @@ def test_stored_repair_is_reported_as_a_continuation(source, tmp_path):
     pipeline = newsletter_workflow_pipeline.DagPipeline(
         runs,
         tmp_path / "jobs",
-        editor=editor.ModelEditor(tmp_path / "unused-auth"),
+        client=None,
     )
     workflow = pipeline.receipt(run["id"])["workflow"]
     assert workflow["id"] == "daily-newsletter"
@@ -944,8 +944,10 @@ def test_fresh_database_records_the_marker_without_tables(tmp_path):
 async def test_dag_pipeline_collect_next_handles_outer_timeout_and_store_errors(
     store, tmp_path, monkeypatch
 ):
+    sample.install(tmp_path / "config")
     settings = newsletter_settings.Settings(
         data_dir=tmp_path / "data",
+        content_config_dir=tmp_path / "config",
         editor_token="e" * 32,
         send_token="s" * 32,
     )
@@ -957,7 +959,7 @@ async def test_dag_pipeline_collect_next_handles_outer_timeout_and_store_errors(
     pipeline = newsletter_workflow_pipeline.DagPipeline(
         runs,
         tmp_path / "workspace",
-        editor=editor.ModelEditor(tmp_path / "unused-auth"),
+        client=None,
     )
 
     # 1. Outer TimeoutError before engine.step
@@ -996,8 +998,10 @@ async def test_dag_pipeline_collect_next_handles_outer_timeout_and_store_errors(
 def test_dag_pipeline_archive_candidates_handles_empty_and_populated_pools(
     store, tmp_path
 ):
+    sample.install(tmp_path / "config")
     settings = newsletter_settings.Settings(
         data_dir=tmp_path / "data",
+        content_config_dir=tmp_path / "config",
         editor_token="e" * 32,
         send_token="s" * 32,
     )
@@ -1017,7 +1021,7 @@ def test_dag_pipeline_archive_candidates_handles_empty_and_populated_pools(
     pipeline = newsletter_workflow_pipeline.DagPipeline(
         runs,
         tmp_path / "workspace",
-        editor=editor.ModelEditor(tmp_path / "unused-auth"),
+        client=None,
     )
     pipeline.repository.start(run["id"], definition, snapshot["inputs"])
     dedup_node = next(

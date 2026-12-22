@@ -16,9 +16,9 @@ import newsletter.provenance as provenance
 import newsletter.store as storage
 
 _CONFIG_IDENTITIES = {
-    "active_revision": re.compile(r"(?:[0-9a-f]{40}|packaged)\Z"),
+    "active_revision": re.compile(r"[0-9a-f]{40}\Z"),
     "active_digest": config_sync.DIGEST,
-    "wanted_revision": re.compile(r"(?:[0-9a-f]{40}|packaged)\Z"),
+    "wanted_revision": re.compile(r"[0-9a-f]{40}\Z"),
     "wanted_digest": config_sync.DIGEST,
     "wanted_commit": config_sync.COMMIT,
     "pinned_digest": config_sync.DIGEST,

@@ -15,13 +15,16 @@
   "dependencies": {
     "@anthropic-ai/sdk": "catalog:",
     "@cfworker/json-schema": "catalog:",
+    "@ziyixi/backup-copy": "workspace:*",
+    "@ziyixi/backup-kit": "workspace:*",
     "@ziyixi/edge-auth": "workspace:*",
     "@ziyixi/model-router-client": "workspace:*",
     "@ziyixi/ops-kit": "workspace:*",
     "@ziyixi/proto": "workspace:*",
     "@ziyixi/settings-kit": "workspace:*",
     "@ziyixi/tracing": "workspace:*",
-    "@ziyixi/ui-shell": "workspace:*"
+    "@ziyixi/ui-shell": "workspace:*",
+    "@ziyixi/worker-jobs": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",

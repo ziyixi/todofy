@@ -45,8 +45,7 @@ async def test_uncertain_create_keeps_durable_identity_until_remote_close(
         with pytest.raises(drain.DrainError, match="deployment_busy"):
             store.deployment.freeze("release")
         fake_router.close_error = None
-        await store.deployment.recover_model_contexts(fake_router)
-        store.deployment.recover()
+        await store.deployment.confirm_closing(fake_router)
         assert not store.deployment.freeze("release")["busy"]
 
 
@@ -65,9 +64,13 @@ async def test_pending_cleanup_cannot_release_drain(
             raise models.ModelRouterError("FAILED_PRECONDITION")
 
         monkeypatch.setattr(fake_router, "close_conversation", still_open)
-        with pytest.raises(models.ModelRouterError):
-            await store.deployment.recover_model_contexts(fake_router)
         store.deployment.recover()
+        await store.deployment.confirm_closing(fake_router)
         store.deployment.begin("release")
         with pytest.raises(drain.DrainError, match="deployment_busy"):
             store.deployment.freeze("release")
+        # Its work died with the process, whatever became of the context.
+        monkeypatch.undo()
+        await store.deployment.confirm_closing(fake_router)
+        frozen = store.deployment.freeze("release")
+        assert frozen["unknown"]["interrupted_activities"] == 1

@@ -1,0 +1,38 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//platform:__subpackages__"])
+
+go_library(
+    name = "status",
+    srcs = [
+        "business.go",
+        "config.go",
+        "evidence.go",
+        "reader.go",
+        "service.go",
+    ],
+    importpath = "github.com/ziyixi/todofy/platform/go/status",
+    deps = [
+        "//packages/go-service",
+        "//platform/go/answer",
+        "//platform/go/declared",
+        "//platform/go/kube",
+        "//platform/go/newsletter",
+        "//platform/go/runtimeapi",
+        "//platform/go/systemd",
+        "//proto/go/wirejson",
+        "//proto/platform/runtime/v1:go",
+        "@org_golang_google_protobuf//types/known/timestamppb",
+    ],
+)
+
+go_test(
+    name = "status_test",
+    srcs = ["status_test.go"],
+    embed = [":status"],
+    pure = "on",
+    deps = ["//platform/go/fakes"],
+)
+
+source_audit_files()

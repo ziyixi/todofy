@@ -1,5 +1,8 @@
 import { expect, it } from 'vitest';
+import { registerAlarmTools, TRIAL_INSTRUCTIONS } from '../src/alarm-tools.ts';
+import { ALARM_PROMPT } from '../src/alarms.ts';
 import { registerAssistantTools, SETUP_INSTRUCTIONS, SKILL_PAGES, SKILL_VERSION } from '../src/assistant-tools.ts';
+import { UNNAMED } from '../src/assistants.ts';
 import { registerOpsAgentTools } from '../src/ops-agent-tools.ts';
 import { OTHER_ASSISTANT, registerAssistantRecordTools, runStarted } from '../src/schedule-tools.ts';
 import { TASK_TEXTS_MAX, TEXT_VERSIONS } from '../src/task-texts.ts';
@@ -37,6 +40,7 @@ function setup() {
       'assistant-test',
       (server) => {
         registerAssistantRecordTools(server, records);
+        registerAlarmTools(server, records);
         registerAssistantTools(server, records, HOSTS);
       },
       client,
@@ -53,19 +57,19 @@ function setup() {
 const states = (answer: Answer) =>
   Object.fromEntries((answer as unknown as CheckAnswer).checks.map((check) => [check.id, check.state]));
 
-it('moves the work to another assistant and back, with nothing run twice and no history lost', async () => {
+it('tries each task beside the assistant that still does it, moves it once it was done, and moves all back', async () => {
   const { records, old, next } = setup();
-  await old('assistant_take_over');
-  await old('schedule_sync', { channel: 'old', tasks: [dueNow('check', 'trig_old')] });
+  await old('schedule_sync', { channel: 'old', tasks: [dueNow('check', 'trig_old'), dueNow('empty', 'trig_empty')] });
   await old('schedule_text_set', { task: 'check', text: TEXT });
   expect(await old('schedule_start', { task: 'check' })).toMatchObject({ go: true, work: TEXT });
   await old('schedule_finish', { task: 'check', outcome: 'done' });
 
-  // The new one is told all there is to set up, and what it holds is a fixed line without the task's text.
+  // The new one is told all there is to set up: alarms with one prompt, which names no task and holds no text.
   const steps = await next('assistant_setup');
+  const hour = String(new Date().getUTCHours()).padStart(2, '0');
   expect(steps).toMatchObject({
     you: 'chatgpt',
-    in_charge: { assistant: 'claude' },
+    in_charge: null,
     instructions: SETUP_INSTRUCTIONS,
     connections: [
       { url: 'https://mcp.example.org/mcp' },
@@ -73,62 +77,81 @@ it('moves the work to another assistant and back, with nothing run twice and no 
       { url: 'https://owner.example.org/mcp' },
     ],
     skill_version: SKILL_VERSION,
-    tasks: [{ task: 'check', channel: 'old', text_kept: true }],
+    alarm_prompt: ALARM_PROMPT,
+    alarms: [{ time: `${hour}:00`, time_zone: 'UTC', days: 'daily', tasks: ['check', 'empty'] }],
+    tasks: [
+      { task: 'check', assistant: 'claude', text_kept: true },
+      { task: 'empty', assistant: 'claude', text_kept: false },
+    ],
   });
-  const [task] = steps['tasks'] as { prompt: string; cron: string }[];
-  expect(task?.prompt).toContain('schedule_start');
-  expect(task?.prompt).not.toContain('Synthetic');
-  expect(task?.cron).toBe(dueNow('check', 'x').cron);
-  expect(states(await next('assistant_check'))).toEqual({
-    connection_main: 'todo',
-    connection_ops_agent: 'todo',
-    connection_ops_owner: 'todo',
-    skill: 'todo',
-    texts_kept: 'ok',
-    in_charge: 'todo',
-    tasks_listed: 'todo',
-    tasks_ran: 'waiting',
-  });
+  expect(JSON.stringify(steps)).not.toContain(TEXT);
 
-  // Before the owner says so, its own tasks are told to stop, and it cannot take the list over by reporting its own.
+  // The real run is the old one's, and nothing can be taken over before a trial.
   expect(await next('schedule_start', { task: 'check' })).toMatchObject({ go: false, reason: OTHER_ASSISTANT });
-  expect(await next('schedule_sync', { channel: 'new', tasks: [dueNow('check', 'trig_new')] })).toEqual({
-    refused: true,
-  });
+  expect(await next('schedule_set', { task: 'check', enabled: false })).toEqual({ refused: true });
+  expect(await next('assistant_take_over')).toEqual({ refused: true });
+  expect(records.assistants.inCharge()).toBeNull();
 
-  expect(await next('assistant_take_over')).toMatchObject({ changed: true, before: { assistant: 'claude' } });
-  await next('schedule_sync', { channel: 'new', tasks: [dueNow('check', 'trig_new')] });
+  // Its first alarm hands it the task to try, with the text, and only once; one without a text cannot be tried.
+  expect(await next('schedule_next')).toMatchObject({
+    task: 'check',
+    trial: true,
+    work: TEXT,
+    instructions: TRIAL_INSTRUCTIONS,
+  });
+  expect(await next('schedule_finish', { task: 'check', outcome: 'done' })).toMatchObject({ trial: true });
+  expect(await next('schedule_next')).toEqual({ task: null, instructions: expect.any(String) as string });
+  expect(await old('schedule_list')).toMatchObject({ tasks: [{ task: 'check', assistant: 'claude' }, {}] });
   for (const connection of CONNECTIONS)
     records.assistants.seen(connection, { name: 'openai-mcp', version: '1' }, Date.now());
   const checked = await next('assistant_check', { skill_version: SKILL_VERSION });
-  expect(checked).toMatchObject({ you: 'chatgpt', ready: true });
-  // This time's run was done before the switch: only the next one says that the new assistant can do it.
-  expect(states(checked)).toMatchObject({ in_charge: 'ok', tasks_listed: 'ok', tasks_ran: 'waiting' });
-  expect(await next('schedule_list')).toMatchObject({
-    tasks: [{ task: 'check', assistant: 'chatgpt', channel: 'new', runs: [{ state: 'done' }] }],
+  expect(checked).toMatchObject({ ready: false, trials: [{ task: 'check', state: 'passed', starts: 1 }] });
+  expect(states(checked)).toEqual({
+    connection_main: 'ok',
+    connection_ops_agent: 'ok',
+    connection_ops_owner: 'ok',
+    skill: 'ok',
+    texts_kept: 'todo',
+    tasks_tried: 'waiting',
+    tasks_yours: 'todo',
+    tasks_ran: 'waiting',
   });
 
-  // The old one's task still fires: it stops, records nothing and is handed neither the text nor the agreements.
+  // What it tried is its own now; the other task goes on where it was.
+  expect(await next('assistant_take_over')).toMatchObject({
+    changed: true,
+    moved: ['check'],
+    stay: [{ task: 'empty', assistant: 'claude', trial: null }],
+  });
   const held = await old('schedule_start', { task: 'check' });
-  expect(held).toMatchObject({ go: false, reason: OTHER_ASSISTANT, in_charge: 'chatgpt', work: null, owed: [] });
-  expect(await old('assistant_take_over')).toMatchObject({ changed: true, before: { assistant: 'chatgpt' } });
+  expect(held).toMatchObject({ go: false, reason: OTHER_ASSISTANT, assistant: 'chatgpt', work: null, owed: [] });
+  expect(await next('schedule_list')).toMatchObject({
+    tasks: [{ task: 'check', assistant: 'chatgpt', runs: [{ state: 'done' }] }, { task: 'empty' }],
+  });
+
+  // The owner takes everything back at once, tried or not.
+  expect(await old('assistant_take_over', { all: true })).toMatchObject({ moved: ['check'], stay: [] });
   expect(await old('schedule_start', { task: 'check' })).toMatchObject({ go: false, reason: 'done' });
+  expect(await next('schedule_start', { task: 'check' })).toMatchObject({ go: false, reason: OTHER_ASSISTANT });
 });
 
-it('lets a client without a name work, but not take over', async () => {
+it('tells a client without a name from every other one', async () => {
   const { records, as } = setup();
-  records.assistants.takeOver('claude', Date.now());
   records.schedules.sync('chan', [dueNow('check', 'trig')], Date.now(), 'claude');
   const nameless = as(null);
   expect(await nameless('schedule_start', { task: 'check' })).toMatchObject({ go: true, work: null });
-  expect(await nameless('assistant_take_over')).toEqual({ refused: true });
   expect(await nameless('assistant_check')).toMatchObject({ you: null, ready: false });
+  expect(await nameless('assistant_take_over', { all: true })).toMatchObject({ moved: ['check'] });
+  expect(await as('claude-ai')('schedule_start', { task: 'check' })).toMatchObject({
+    go: false,
+    assistant: UNNAMED,
+  });
 });
 
 it('stops the other assistant before its round reaches Home, and leaves every other call alone', async () => {
   const { records } = setup();
-  records.schedules.sync('chan', [dueNow('round', 'trig', 'ops_round')], Date.now(), 'chatgpt');
-  records.assistants.takeOver('chatgpt', Date.now());
+  const tasks = [dueNow('round', 'trig', 'ops_round'), dueNow('morning', 'trig_morning', 'day_brief')];
+  records.schedules.sync('chan', tasks, Date.now(), 'chatgpt');
   let checkins = 0;
   const home = {
     checkin: () => {
@@ -154,14 +177,20 @@ it('stops the other assistant before its round reaches Home, and leaves every ot
   expect((await old('ops_items_list')).result?.structuredContent).toEqual(OPS_ANSWERS.readItems);
   await next('ops_checkin', { action: 'start' });
   expect(checkins).toBe(1);
-  expect(records.schedules.view(Date.now()).tasks[0]?.runs.at(-1)?.state).toBe('running');
+  expect(
+    records.schedules
+      .view(Date.now())
+      .tasks.find(({ task }) => task === 'round')
+      ?.runs.at(-1)?.state,
+  ).toBe('running');
 
   // The same for a run the server records by itself.
   expect(runStarted(records, 'day_brief', Date.now(), 'claude')).toMatchObject({ go: false, reason: OTHER_ASSISTANT });
-  expect(runStarted(records, 'day_brief', Date.now(), 'chatgpt')).toBeNull();
+  expect(runStarted(records, 'day_brief', Date.now(), 'chatgpt')).toMatchObject({ go: true });
+  expect(runStarted(records, 'ops_brief', Date.now(), 'chatgpt')).toBeNull();
 });
 
-it("keeps a task's text by version, and hands over a prompt only where the server sees the run itself", async () => {
+it("keeps a task's text by version", async () => {
   const { records, old } = setup();
   await old('schedule_sync', {
     channel: 'chan',
@@ -169,8 +198,8 @@ it("keeps a task's text by version, and hands over a prompt only where the serve
   });
   expect(await old('schedule_text_get', { task: 'morning' })).toEqual({ task: 'morning', text: null });
   expect((await old('assistant_setup'))['tasks']).toMatchObject([
-    { task: 'empty', prompt: null, text_kept: false },
-    { task: 'morning', prompt: null, text_kept: false },
+    { task: 'empty', text_kept: false },
+    { task: 'morning', text_kept: false },
   ]);
   expect((await old('assistant_check'))['checks']).toContainEqual(
     expect.objectContaining({ id: 'texts_kept', state: 'todo', tasks: ['empty', 'morning'] }),
@@ -184,10 +213,6 @@ it("keeps a task's text by version, and hands over a prompt only where the serve
   expect(records.texts.changedSince('2999-01-01T00:00:00Z')).toEqual([]);
   expect(await old('schedule_text_get', { task: 'morning', version: 1 })).toMatchObject({ text: TEXT });
   expect(await old('schedule_text_get', { task: 'morning' })).toMatchObject({ version: 2, assistant: 'claude' });
-  expect((await old('assistant_setup'))['tasks']).toMatchObject([
-    { task: 'empty' },
-    { task: 'morning', prompt: 'Synthetic second.' },
-  ]);
   for (let index = 0; index < TEXT_VERSIONS; index++) records.texts.set('morning', `v${String(index)}`, null, index);
   expect(await old('schedule_text_get', { task: 'morning', version: 2 })).toMatchObject({ text: null });
   for (let index = 1; index < TASK_TEXTS_MAX; index++) records.texts.set(`t-${String(index)}`, TEXT, null, index);

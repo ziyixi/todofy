@@ -2,8 +2,8 @@
 
 `jobkit.py`: the standard-library helpers the VPS's batch jobs share (CronJobs, one-shot Jobs and the tools that read
 their output). It is one module with no third-party imports, written to Python 3.10 syntax, so a job that runs from a
-ConfigMap can mount it next to its own script and run on its image's Python; the platform image ships it at
-`/opt/personal-cloud/app/jobkit.py`, beside `personal_cloud`.
+ConfigMap can mount it next to its own script and run on its image's Python. Go programs use
+[go-jobkit](../go-jobkit/README.md), which the same cases hold to the same behaviour.
 
 ## What it holds
 
@@ -22,13 +22,13 @@ ConfigMap can mount it next to its own script and run on its image's Python; the
 - **Storage:** `StorageObjects(origin, key)` is one Storage namespace through its machine routes
   ([storage-objects-v1](../../contracts/storage-objects-v1/README.md)): `put` collects objects into create-only
   batches (32 objects, 24 MiB, the batch header under 8,192 bytes; `alone=True` sends one by itself), `flush`, `keys`
-  (list pages, bounded), and `read` with a byte limit. It counts objects, bytes, batches, reads and read bytes.
+  (list pages, bounded), and `read` with a byte limit. It counts objects, bytes, batches, reads and read bytes. `storage_key(report_key, info)`
+  derives a namespace's key from the Fleet report key.
 
 ## Users
 
-The platform backup (`platform/src/personal_cloud/backup`): its `BackupError` is `JobError`, its codes are declared
-in `export.py`, `UploadStore` is a `StorageObjects` that sends each manifest alone, and `personal-cloud restore`
-reads through `StorageObjects`. The clean-host drill (`tools/vps-bootstrap/drill`) reads the same way.
+The [code backup](../../tools/code-backup/README.md) in Actions, the clean-host drill (`tools/vps-bootstrap/drill`) and
+the reading of a private release's failure codes (`tools/bazel/ci/private_diagnostics.py`).
 
 ## Checks
 

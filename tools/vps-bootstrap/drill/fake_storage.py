@@ -1,7 +1,7 @@
 """Storage's VPS machine routes for the clean-host drill, over a local directory (storage/docs/vps-backup.md).
 
-The three routes the VPS's backup job and its restore use (platform/src/personal_cloud/backup/upload.py, recovery.py),
-with the same bearer key, on 127.0.0.1 or, over HTTPS with the run's certificate, on the node address:
+The three routes the VPS's backup job and its restore use (platform/go/backup), with the
+same bearer key, on 127.0.0.1 or, over HTTPS with the run's certificate, on the node address:
 
 - POST /api/storage/v1/list {prefix, cursor, page_size}: {objects: [{key}], next_cursor} in key order;
 - GET /api/storage/v1/content?key=: one object's bytes;

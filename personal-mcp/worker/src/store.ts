@@ -46,6 +46,7 @@ import { ScheduleStore } from './schedules.ts';
 import { type ActiveAgreement, AgreementStore } from './agreements.ts';
 import { AssistantStore, clientOf } from './assistants.ts';
 import { TaskTextStore } from './task-texts.ts';
+import { TrialStore } from './trials.ts';
 import type * as records from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import { ActionNoticeStore, type PrivateActionSource, type PrivateActionSyncResult } from './private-actions.ts';
 import {
@@ -101,6 +102,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   readonly agreements: AgreementStore;
   readonly assistants: AssistantStore;
   readonly texts: TaskTextStore;
+  readonly trials: TrialStore;
   private readonly workWatches: WorkWatchSource;
   /** The daily backup (backup.ts), its check, its second copy and the runs of its operations (op-runs.ts). */
   protected readonly backup: BackupHost;
@@ -167,6 +169,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     this.agreements = new AgreementStore(ctx.storage);
     this.assistants = new AssistantStore(ctx.storage);
     this.texts = new TaskTextStore(ctx.storage);
+    this.trials = new TrialStore(ctx.storage);
     this.workWatches = new WorkWatchSource(ctx.storage, this.work, env);
     this.backup = backupHost(ctx.storage, {
       job: backupJob,

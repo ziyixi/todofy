@@ -64,7 +64,7 @@ it('lets the VPS backup key create in its namespace only, and counts its newest 
     headers: { 'content-length': '1', 'if-none-match': '*' },
   });
   expect(put.status).toBe(403);
-  // It reads its own backups back: a new server's installer restores the newest (personal-cloud restore).
+  // It reads its own backups back: a new server's installer restores the newest (platform restore).
   const read = await current.machine(`content?key=${encodeURIComponent(PREFIX + 'manifest.json')}`, KEY, {
     method: 'GET',
   });

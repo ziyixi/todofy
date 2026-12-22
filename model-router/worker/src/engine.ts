@@ -1,9 +1,6 @@
 /**
- * Model work and bounded backup steps run in the DO's execution budget. The object also keeps the run ledger of
- * ops.catalog.v1 (ops-catalog.ts): Home's backup_now runs a manual copy with the daily copy's steps from the same Alarm.
- * After a daily copy completes, the same Alarm deletes the copies the code no longer keeps (backup.ts planDailyPrune), a
- * bounded batch per step once no job is copying; once that is done too, it runs the monthly restore drill (backup.ts
- * drillTurn) a page per step.
+ * Model work runs in the DO's execution budget. Its Alarm ends the contexts whose time is up and takes the bounded steps
+ * of the object's own jobs: the daily backup, its restore drill and the cleanup (upkeep.ts).
  */
 import { DurableObject, waitUntil } from 'cloudflare:workers';
 import { create } from '@ziyixi/proto/protobuf';
@@ -57,19 +54,9 @@ import {
 } from './providers/claude.ts';
 import { embedWorkersAI } from './providers/workers-ai.ts';
 import { unknownUsage } from './providers/usage.ts';
-import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import {
-  backupStep,
-  drillTurn,
-  newBackup,
-  newDrillState,
-  planDailyPrune,
-  pruneManualStep,
-  pruneStep,
-  type BackupCursor,
-  type DrillState,
-} from './backup.ts';
-import { BACKGROUND_CALLERS, manualStep, OpRunStore, type CallerPause, type ManualStepHost } from './ops-catalog.ts';
+import type { OpRunOutcome } from '@ziyixi/ops-kit';
+import { BACKGROUND_CALLERS, type CallerPause } from './ops-catalog.ts';
+import { Upkeep, type UpkeepReport } from './upkeep.ts';
 import { Code, RpcError, invalid, precondition, resourceId } from './errors.ts';
 import type { Env, ProviderContext } from './types.ts';
 import {
@@ -138,13 +125,6 @@ interface StoredTurn {
 }
 /** AwaitTurn asks the provider about one batch at most this often; a quicker poll gets pending from storage. */
 const BATCH_CHECK_MS = 10_000;
-/** The daily prune's progress in the object's storage: the copies still to delete, or null while its plan is due. */
-const DAILY_PRUNE_KEY = 'daily-prune';
-interface DailyPrune {
-  doomed: string[] | null;
-}
-/** The restore drill's state (backup.ts DrillState), armed by the first daily job. */
-const DRILL_KEY = 'restore-drill';
 // The owner's console and the callers pause_background_callers holds on this object: a caller in neither list gets a
 // 403, so a new one is never left outside the pause. The private callers take the stateless route (handlePrivateInference).
 // Each has an entry in settings/budget.json (catalog.ts ROUTER_CALLERS, test/settings.test.ts).
@@ -600,20 +580,20 @@ export class RouterEngine extends DurableObject<Env> {
   private readonly turns = new Map<string, { controller: AbortController; done: Promise<Generation> }>();
   /** One provider check per batch context at a time: a second AwaitTurn shares the running one. */
   private readonly checks = new Map<string, Promise<Generation>>();
-  private readonly runs: OpRunStore;
+  private readonly upkeep: Upkeep;
   /** Admissions in progress per caller (only binding callers and the console reach this object; knownApps). */
   private readonly admissions = new Map<string, Promise<unknown>>();
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.environment = env;
     this.store = new Store(env);
-    this.runs = new OpRunStore(ctx.storage);
+    this.upkeep = new Upkeep(ctx.storage, env, this.store);
   }
   override async fetch(request: Request): Promise<Response> {
     const app = request.headers.get('x-router-app') ?? '';
     if (!knownApps.has(app)) return new Response(null, { status: 403 });
     // pause_background_callers (ops-catalog.ts): a new call of a non-interactive caller waits for its end.
-    const held = pausedCall(request, app, this.runs.pause(Date.now()));
+    const held = pausedCall(request, app, this.callerPause());
     if (held) return modelApi.errorResponse(held, crypto.randomUUID(), request.method === 'HEAD');
     const context = { engine: this, app, owner: request.headers.get('x-router-owner') === 'true' };
     const result =
@@ -1025,56 +1005,32 @@ export class RouterEngine extends DurableObject<Env> {
   cancelBatch(): Promise<Batch> {
     return Promise.reject(privateBatchesOnly());
   }
-  async backupStatus(): Promise<{ completedMs: number; startedMs: number }> {
-    const last = await this.ctx.storage.get<{ time: number }>('last-backup');
-    const pending = await this.ctx.storage.get<BackupCursor>('backup');
-    if (!last && !pending) await this.startBackup();
-    return { completedMs: last?.time ?? 0, startedMs: pending?.started_ms ?? Date.now() };
+  /** What Ops reports of this object (ops.ts). It also arms the Alarm, so Home's reads bring back a lost one. */
+  async report(): Promise<UpkeepReport> {
+    await this.arm();
+    return this.upkeep.report(Date.now());
   }
-  async startBackup(): Promise<void> {
-    const today = newBackup(Date.now());
-    const pending = await this.ctx.storage.get<BackupCursor>('backup');
-    if (!pending || pending.prefix !== today.prefix) await this.ctx.storage.put('backup', today);
-    if (!(await this.ctx.storage.get<DrillState>(DRILL_KEY)))
-      await this.ctx.storage.put(DRILL_KEY, newDrillState(Date.now()));
-    await this.wakeAt(Date.now() + 1000);
+  /** pause_background_callers' pause in force, for the private callers' route. */
+  callerPause(): CallerPause | null {
+    return this.upkeep.pause(Date.now());
   }
-  /** The restore drill's facts for Ops (backup.ts drillReport), or null before the first daily job armed it. */
-  async drillStatus(): Promise<DrillState | null> {
-    return (await this.ctx.storage.get<DrillState>(DRILL_KEY)) ?? null;
+  /** ops.catalog.v1 runOp: the recorded run of its run_id, or a new one, refused or started, whose job runs at once. */
+  async runOp(input: unknown): Promise<OpRunOutcome> {
+    const run = this.upkeep.runOp(input, Date.now());
+    await this.arm();
+    return run;
+  }
+  /** ops.catalog.v1 getOpRun: the run's state, or not_found. */
+  getOpRun(runId: string): OpRunOutcome {
+    return this.upkeep.getOpRun(runId, Date.now());
   }
   private async wakeAt(time: number): Promise<void> {
     const alarm = await this.ctx.storage.getAlarm();
     if (!alarm || alarm > time) await this.ctx.storage.setAlarm(time);
   }
-  /**
-   * ops.catalog.v1 runOp (ops.ts read the input first): the recorded run of its run_id, or a new one, refused or queued;
-   * a queued one has armed the Alarm at once. It reads only this object's storage (no D1, no R2), and the ledger checks
-   * its daily limit and open job again in the transaction that records the run.
-   */
-  async runOp(input: unknown): Promise<catalog.OpRun> {
+  private arm(): Promise<void> {
     const now = Date.now();
-    return this.runs.run(input, now, {
-      facts: async () => {
-        const daily = await this.ctx.storage.get<BackupCursor>('backup');
-        const last = await this.ctx.storage.get<{ time: number }>('last-backup');
-        return {
-          maintenance: this.env.MAINTENANCE_MODE === 'true',
-          daily: daily ?? null,
-          lastComplete: last?.time ?? null,
-        };
-      },
-      start: () => this.wakeAt(now),
-      maintenance: () => this.env.MAINTENANCE_MODE === 'true',
-    });
-  }
-  /** pause_background_callers' pause in force (ops-catalog.ts), for Ops status. */
-  callerPause(): CallerPause | null {
-    return this.runs.pause(Date.now());
-  }
-  /** ops.catalog.v1 getOpRun: the run's state from the ledger alone, or null when there is none. */
-  getOpRun(runId: string): catalog.OpRun | null {
-    return this.runs.read(runId);
+    return this.wakeAt(Math.max(now, this.upkeep.due(now)));
   }
   override async alarm(): Promise<void> {
     const contexts = await this.ctx.storage.list<Context>({ prefix: 'conversations/' });
@@ -1089,58 +1045,7 @@ export class RouterEngine extends DurableObject<Env> {
         await this.ctx.storage.delete(name);
       } else await this.wakeAt(context.expireMs);
     }
-    // A backup_now job and its cleanup come first (ops-catalog.ts); a daily job due meanwhile continues once they ended.
-    const manual: ManualStepHost = {
-      step: (cursor) => backupStep(this.env, cursor),
-      prune: (kept) => pruneManualStep(this.env.BACKUPS, kept),
-      complete: (time, counts) => this.ctx.storage.put('last-backup', { time, ...counts }),
-      wakeAt: (time) => this.wakeAt(time),
-    };
-    if (await manualStep(this.runs, manual)) return;
-    const cursor = await this.ctx.storage.get<BackupCursor>('backup');
-    if (!cursor) {
-      if (!(await this.pruneDaily())) await this.drill();
-      return;
-    }
-    const step = await backupStep(this.env, cursor);
-    if (step.next) {
-      await this.ctx.storage.put('backup', { ...step.next, stepped_ms: Date.now() });
-      await this.wakeAt(Date.now() + 1000);
-    } else {
-      await this.ctx.storage.delete('backup');
-      await this.ctx.storage.put('last-backup', { time: Date.now(), ...step.counts });
-      // The copies the code no longer keeps go in the next steps: first the plan, then a bounded batch at a time.
-      await this.ctx.storage.put(DAILY_PRUNE_KEY, { doomed: null } satisfies DailyPrune);
-      await this.wakeAt(Date.now() + 1000);
-    }
-  }
-  /**
-   * One step of the prune that follows a complete daily copy, while no job copies: its plan, or a bounded batch of it.
-   * A failed step throws, so the Alarm tries it again; the next complete daily copy plans the prune anew. Answers
-   * whether the prune has more to delete (the drill waits for it).
-   */
-  private async pruneDaily(): Promise<boolean> {
-    const prune = await this.ctx.storage.get<DailyPrune>(DAILY_PRUNE_KEY);
-    if (!prune) return false;
-    const doomed =
-      prune.doomed === null
-        ? await planDailyPrune(this.env.BACKUPS, null)
-        : await pruneStep(this.env.BACKUPS, prune.doomed);
-    if (!doomed.length) {
-      await this.ctx.storage.delete(DAILY_PRUNE_KEY);
-      return false;
-    }
-    await this.ctx.storage.put(DAILY_PRUNE_KEY, { doomed } satisfies DailyPrune);
-    await this.wakeAt(Date.now() + 1000);
-    return true;
-  }
-  /** One turn of the restore drill while it is due (backup.ts drillTurn): never while a copy job or prune has a step. */
-  private async drill(): Promise<void> {
-    const state = await this.ctx.storage.get<DrillState>(DRILL_KEY);
-    if (!state) return;
-    const turn = await drillTurn(this.env, this.ctx.storage.sql, state, Date.now());
-    if (!turn) return;
-    await this.ctx.storage.put(DRILL_KEY, turn.state);
-    if (turn.wake !== null) await this.wakeAt(turn.wake);
+    await this.upkeep.step(Date.now());
+    await this.arm();
   }
 }

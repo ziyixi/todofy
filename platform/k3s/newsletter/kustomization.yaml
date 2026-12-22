@@ -1,29 +1,43 @@
-# The Newsletter engine's release, filled in and published like the KV store's (../kv-store/kustomization.yaml). Its volumes
-# are the namespace's own (../bootstrap/storage.yaml), and no release touches them.
+# Generated from newsletter/app.toml by tools/service-catalog/catalog.py; do not edit.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: personal-cloud
 resources:
-  - deployment.yaml
-  - config-sync.yaml
-  - service.yaml
-  - daily.yaml
-# The status API compares the running Pod with this ConfigMap (platform/src/personal_cloud/status_daemon/evidence.py).
+  - newsletter.yaml
 configMapGenerator:
   - name: newsletter-release
-    envs: [release.properties]
+    envs:
+      - release.properties
     options:
       disableNameSuffixHash: true
 replacements:
-  - source: {kind: ConfigMap, name: newsletter-release, fieldPath: data.image}
+  - source:
+      kind: ConfigMap
+      name: newsletter-release
+      fieldPath: data.image
     targets:
-      - select: {kind: Deployment, name: newsletter}
-        fieldPaths: ['spec.template.spec.containers.*.image']
-      - select: {kind: Deployment, name: newsletter-config-sync}
-        fieldPaths: ['spec.template.spec.initContainers.*.image', 'spec.template.spec.containers.*.image']
-      - select: {kind: CronJob}
-        fieldPaths: ['spec.jobTemplate.spec.template.spec.containers.*.image']
-  - source: {kind: ConfigMap, name: newsletter-release, fieldPath: data.request_id}
+      - select:
+          kind: Deployment
+          name: newsletter
+        fieldPaths:
+          - "spec.template.spec.containers.*.image"
+      - select:
+          kind: Deployment
+          name: newsletter-config-sync
+        fieldPaths:
+          - "spec.template.spec.initContainers.*.image"
+          - "spec.template.spec.containers.*.image"
+      - select:
+          kind: CronJob
+        fieldPaths:
+          - "spec.jobTemplate.spec.template.spec.containers.*.image"
+  - source:
+      kind: ConfigMap
+      name: newsletter-release
+      fieldPath: data.request_id
     targets:
-      - select: {kind: Deployment, name: newsletter}
-        fieldPaths: ['spec.template.spec.containers.[name=newsletter].env.[name=NEWSLETTER_RELEASE_REQUEST_ID].value']
+      - select:
+          kind: Deployment
+          name: newsletter
+        fieldPaths:
+          - "spec.template.spec.containers.[name=newsletter].env.[name=NEWSLETTER_RELEASE_REQUEST_ID].value"

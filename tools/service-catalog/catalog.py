@@ -1266,21 +1266,25 @@ def operation_table_rows(ops: list[dict]) -> str:
     )
 
 
+def region_holders(catalog: Catalog, app: str, marker: str) -> list[Path]:
+    """The app's own TypeScript files, tests aside, that hold the region `marker` begins."""
+    holders = []
+    for directory, dirs, names in os.walk(catalog.root / app, followlinks=False):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and d != "test" and not d.startswith("."))
+        holders += [
+            Path(directory) / name
+            for name in sorted(names)
+            if name.endswith(".ts") and not name.endswith(".test.ts") and marker in (Path(directory) / name).read_text()
+        ]
+    return holders
+
+
 def operation_table_files(catalog: Catalog) -> dict[str, str]:
     """Each app's TypeScript file holding its OPERATION_TABLE region, regenerated from its `run_op` operations."""
     marker = f"  // BEGIN service-catalog {OPERATION_TABLE_REGION}\n"
     files = {}
     for app, data in catalog.apps.items():
-        holders = []
-        for directory, dirs, names in os.walk(catalog.root / app, followlinks=False):
-            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and d != "test" and not d.startswith("."))
-            holders += [
-                Path(directory) / name
-                for name in sorted(names)
-                if name.endswith(".ts")
-                and not name.endswith(".test.ts")
-                and marker in (Path(directory) / name).read_text()
-            ]
+        holders = region_holders(catalog, app, marker)
         if not holders:
             continue
         entries = {entry["id"] for entry in data["entries"]}
@@ -1288,6 +1292,23 @@ def operation_table_files(catalog: Catalog) -> dict[str, str]:
         require(len(holders) == 1 and bool(runs), f"{app} operation table")
         path = holders[0].relative_to(catalog.root).as_posix()
         files[path] = replace_region(holders[0].read_text(), OPERATION_TABLE_REGION, operation_table_rows(runs), "  //")
+    return files
+
+
+# A Worker app's `[[jobs]]`, in the one source file that says when its jobs run (packages/worker-jobs).
+JOBS_REGION = "jobs"
+
+
+def job_files(catalog: Catalog) -> dict[str, str]:
+    files = {}
+    for app, data in catalog.apps.items():
+        rows = data.get("jobs", []) if data["target"] != "vps" else []
+        holders = region_holders(catalog, app, f"  // BEGIN service-catalog {JOBS_REGION}\n")
+        require(len(holders) == bool(rows), f"{app}.jobs (one region in its source)")
+        for path in holders:
+            body = "\n".join(f"  {ts(row['id'])}: {ts(scheduled_jobs.ts_job(row))}," for row in rows)
+            text = replace_region(path.read_text(), JOBS_REGION, body, "  //")
+            files[path.relative_to(catalog.root).as_posix()] = text
     return files
 
 
@@ -1869,7 +1890,10 @@ def vps_apps_region(catalog: Catalog) -> str:
 def _origin(catalog: Catalog, app: str, dependency: dict) -> str:
     """The address of a service another one on the VPS calls: its public host, or its name inside the cluster."""
     called = dependency["app"]
-    hosts = [worker["hosts"][0] for worker in catalog.workers if worker["app"] == called and worker["hosts"]]
+    hosts = [host for worker in catalog.workers if worker["app"] == called for host in worker["hosts"]]
+    if named := dependency.get("host"):
+        hosts = [host for host in hosts if host.split(".")[0] == named]
+        require(bool(hosts), f"{app}.dependencies.{dependency['id']}.host")
     if hosts:
         return f"https://{hosts[0]}"
     deployment = catalog.apps.get(called, {}).get("deployment")
@@ -1886,7 +1910,7 @@ def vps_release_files(catalog: Catalog) -> dict[str, str]:
         if declared is None:
             continue
         volumes = ((catalog.platform[app] or {}).get("vps") or {"volumes": []})["volumes"]
-        require(len(volumes) == len(declared["data"]), f"{app}.deployment.data (one for each volume)")
+        require(vps_release.mounted(declared, volumes), f"{app}.deployment.data (every volume, by name)")
         # An address outside these apps is the app's own to write in `[deployment.env]`.
         called = [item for item in data.get("dependencies", []) if item["via"] == "http" and item["app"] != "external"]
         release = vps_release.Release(
@@ -1894,7 +1918,7 @@ def vps_release_files(catalog: Catalog) -> dict[str, str]:
             image=data["image"],
             declared=declared,
             jobs=scheduled_jobs.declared(data, app),
-            volume=volumes[0] if volumes else None,
+            volumes=volumes,
             origins={item["name"]: _origin(catalog, app, item) for item in called},
             repository=load_profile(catalog.root)["repository"],
         )
@@ -2003,6 +2027,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         reconcile_path: reconcile,
         recipe_path: recipe,
         **operation_table_files(catalog),
+        **job_files(catalog),
         **vault_credentials_files(catalog),
         **vps_release_files(catalog),
     }
@@ -2079,19 +2104,20 @@ def on_vps(catalog: Catalog, app: str) -> bool:
 
 def observed_workloads(catalog: Catalog, runtime: dict) -> str:
     """What the platform's status API reports: Deploy waits there until the released service runs. A service with a
-    `[deployment]` says on its own /healthz which release it is; the other rows are kept by hand."""
+    `[deployment]` says on its own /healthz which release it is, unless its row names an adapter of its own (the
+    Newsletter's also reads the drain); the other rows are kept by hand."""
+    kept = {row["workload_key"]: row for row in runtime["workloads"] if row["adapter"] != "service"}
     declared = {
         app: {
             "workload_key": app,
             "deployment": app,
             "container": app,
             "release_configmap": f"{app}-release",
-            "adapter": "service",
+            "adapter": kept.get(app, {}).get("adapter", "service"),
         }
         for app in catalog.apps
         if "deployment" in catalog.apps[app]
     }
-    kept = {row["workload_key"]: row for row in runtime["workloads"] if row["adapter"] != "service"}
     rows = [row for _, row in sorted({**kept, **declared}.items())]
     return json.dumps({**runtime, "workloads": rows}, ensure_ascii=False, indent=2) + "\n"
 

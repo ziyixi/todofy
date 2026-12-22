@@ -1,37 +1,13 @@
 /**
- * ops.catalog.v1 for Watch (proto/ops/catalog/v1/op_catalog.proto, contracts/ops-v1): the run ledger of the operations
- * Home starts and reads on the `Ops` entrypoint (ops.ts), capability `op_catalog`. The ledger, the strict input reading,
- * the refusal order and the pause rows every app shares are @ziyixi/ops-kit's; this module holds Watch's operations.
+ * ops.catalog.v1 for Watch (proto/ops/catalog/v1/op_catalog.proto, contracts/ops-v1): the operations Home starts and
+ * reads on the `Ops` entrypoint (ops.ts), capability `op_catalog`. The object's `backupHost` (state.ts) runs them and
+ * keeps the ledger of their runs in its SQLite (`op_runs`), which the daily backup holds like every table: codes,
+ * timestamps, counts and the run's own identifiers only, never a watch, a URL or page text.
  * Kept free of `cloudflare:workers` so Node tests import it directly.
  *
- * Inputs are read strictly with the contract's rules (`fromWireArguments`) and every answer is written by the wire codec
- * (`toWire`): codes, timestamps, counts and the run's own identifiers only, never a watch, a URL or page text. The
- * ledger is WatchState's SQLite table `op_runs` (store.ts), which the daily backup holds like every table; a refused run
- * is no data there (backup.ts `storeIsEmpty` never reads the table, and a restore's first step clears it). A run is
- * idempotent per run_id while it is kept (a started run RUN_RETENTION_MS, a refused one REFUSED_RETENTION_MS): the same
- * input answers the same run (a refused one too), another input is refused with `run_id_reused`. While a restore is
- * unfinished WatchState answers no run (state.ts): `unavailable`, with the ledger left as the restore fills it.
- *
- * Watch offers two operations here. `backup_now` (no target, no until): the daily backup's job (backup.ts) for this run,
- * marked manual, which the next alarm step starts. While its job copies the store (seconds; a minute or two when every
- * evidence object is copied for the first time) the scheduler waits (no check, delivery to Tasks or cleanup) and so does
- * every write, the owner's and WatchApi's (BACKUP_RUNNING), exactly as during the daily job. A manual backup never takes
- * one of the scheduled backups' places (only the newest manual backup is kept beside them), nor moves their schedule or
- * their failed jobs' retries. It is refused (never started) with
- * - `invalid_argument` when the input names a target or an until;
- * - `backup_unconfigured` without the BACKUPS bucket, the deployment's only backup switch;
- * - `store_empty` when the store holds nothing a backup keeps (a new object waiting for its restore), which no job
- *   backs up;
- * - `daily_cap` when a backup_now run already started this UTC day, a failed one included;
- * - `busy` while a job runs, a manual one waits for its first step, or the scheduled one is due (it starts at the next
- *   alarm anyway);
- * - `recent_backup` when a complete backup finished less than RECENT_BACKUP_MS ago.
- * An accepted run reads `queued` until the alarm starts its job, `running` until the job ends, then `succeeded`
- * (counters `rows`, `parts`, `bytes`, `evidence_objects` and `evidence_missing` of its backup) or `failed` (the job's
- * failure code), recorded in the transaction that stores the job's end. A run whose job is gone without an end reads
- * `failed`: `run_lost` (a restore of the backup the run was making), or `backup_unconfigured` once the bucket's binding is
- * gone, which drops a job still queued. A job already copying when the binding goes stays: its run reads `running` and
- * ends with that job once the binding is back.
+ * `backup_now` (no target, no until) is the daily backup's job for this run, marked manual. While a job copies the store
+ * (seconds; a minute or two when every page text and picture is copied for the first time) the scheduler waits (no
+ * check, delivery to Tasks or cleanup) and so does every write, the owner's and WatchApi's (BACKUP_RUNNING).
  *
  * `pause_checks` (T2, no target, an until within its untilMaxHours) pauses the scheduled checks of every watch until
  * `until` (contracts/ops-v1 IMPLEMENTATION.md §1): no scheduled check and no pending change's confirmation fetch runs
@@ -46,30 +22,14 @@
 import {
   activePause as sharedActivePause,
   applyPause,
-  backupNowFactsRefusal,
-  jobOpHost,
-  OpLedger,
-  pauseRefusal as sharedPauseRefusal,
-  untilEffect,
-  type BackupNowFacts,
-  type JobHost,
   type OperationFacts,
+  type OpHost,
   type PauseMeta,
+  pauseRefusal as sharedPauseRefusal,
   type RunOpInput,
+  untilEffect,
 } from '@ziyixi/ops-kit';
 import type { Store } from './store.ts';
-
-export {
-  InvalidInput,
-  LedgerFull,
-  MAX_REFUSED,
-  RECENT_BACKUP_MS,
-  REFUSED_RETENTION_MS,
-  RUN_RETENTION_MS,
-  type BackupNowFacts,
-  type OperationFacts,
-  type RunEnd,
-} from '@ziyixi/ops-kit';
 
 /**
  * The operations WatchState runs over ops.catalog.v1, as watch/app.toml `[[operations]]` declares them
@@ -82,11 +42,6 @@ export const OPERATION_TABLE = {
   pause_checks: { tier: 'T2', undo: 'expires', target: null, untilMaxHours: 24, perUtcDay: null, via: null },
   // END service-catalog operation-table
 } as const satisfies Readonly<Record<string, OperationFacts>>;
-export const OPERATIONS: readonly string[] = Object.keys(OPERATION_TABLE);
-
-/** Pure: why backup_now may not start now (a refusal code), or null, from backup.ts `manualFacts` (`empty`: nothing a
- * backup keeps, backup.ts storeIsEmpty). `startedToday` counts this UTC day's runs of it that were not refused. */
-export const backupNowRefusal = backupNowFactsRefusal(OPERATION_TABLE.backup_now.perUtcDay);
 
 /** Pure: why a pause_checks run may not start now (a refusal code), or null. An until at or before `now` ends the pause. */
 export function pauseRefusal(input: Pick<RunOpInput, 'target' | 'until'>, now: number): string | null {
@@ -116,37 +71,14 @@ export function pauseMeta(store: Store): PauseMeta {
   };
 }
 
-/**
- * WatchState's side of backup_now (state.ts, over backup.ts): its facts, its manual job (queued, inside the ledger's
- * transaction once every check passed; dropped while queued without the bucket) and why a run without an end and
- * without a job ended (`run_lost`, or `backup_unconfigured` without the bucket).
- */
-export interface BackupNowHost extends JobHost<BackupNowFacts> {
-  lost(): string;
-}
-
-/**
- * The run ledger in WatchState's SQLite (`op_runs`, store.ts), @ziyixi/ops-kit's OpLedger over Watch's two operations:
- * `run` (runOp; throws InvalidInput, or LedgerFull when the ledger holds as many runs of the new one's kind as it may),
- * `read` (getOpRun; null when this store has none) and `finish` (the backup's report of a backup_now job's end, in the
- * transaction that stores it). A job end that names no catalog code is recorded as `backup_failed`.
- */
-export class OpRunStore extends OpLedger {
-  constructor(store: Store, transact: <T>(fn: () => T) => T, host: BackupNowHost) {
-    const meta = pauseMeta(store);
-    super({
-      sql: store,
-      transact,
-      failureCode: 'backup_failed',
-      hosts: {
-        backup_now: jobOpHost(host, backupNowRefusal),
-        // A pause run ends as it starts, with the pause it set or ended; its effect is its until.
-        pause_checks: {
-          refusal: (request, _startedToday, now) => pauseRefusal(request, now),
-          start: (request, now) => applyPause(meta, PAUSE_KEYS, request.runId, Date.parse(request.until ?? ''), now),
-          effectUntil: untilEffect,
-        },
-      },
-    });
-  }
+/** What runs pause_checks: a run ends as it starts, with the pause it set or ended; its effect is its until. */
+export function pauseHosts(store: Store): Record<string, OpHost> {
+  const meta = pauseMeta(store);
+  return {
+    pause_checks: {
+      refusal: (request, _startedToday, now) => pauseRefusal(request, now),
+      start: (request, now) => applyPause(meta, PAUSE_KEYS, request.runId, Date.parse(request.until ?? ''), now),
+      effectUntil: untilEffect,
+    },
+  };
 }

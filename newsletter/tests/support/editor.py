@@ -226,7 +226,7 @@ def fake_router(
 def live_editor(
     tmp_path: pathlib.Path,
     *,
-    model: str = settings.DEFAULT_MODEL,
+    model: str = "gpt-6.2-sol",
     writing_model: str | None = None,
     efforts: dict[str, str] | None = None,
     timeout_seconds: float = 840,

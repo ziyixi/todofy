@@ -1,4 +1,3 @@
-load("//tools/bazel:js.bzl", "copied_source_files")
 load("//tools/service-kit:worker.bzl", "worker_sources")
 
 package(default_visibility = ["//model-router:__subpackages__"])
@@ -9,17 +8,14 @@ worker_sources(
         "//model-router/worker:node_modules/@cfworker/json-schema",
     ],
     plugins = [
+        "//packages/backup-kit",
         "//packages/settings-kit",
         "//packages/tracing",
+        "//packages/worker-jobs",
     ],
     protos = [
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ts:http-client",
         "//proto/ts:time-zone",
     ],
-)
-
-copied_source_files(
-    name = "backup_types_srcs",
-    srcs = ["backup.ts"],
 )

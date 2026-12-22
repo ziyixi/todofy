@@ -20,7 +20,10 @@ export interface Row {
   readonly group: string;
   /** The category itself, the same as `group` when it has no parent. */
   readonly category: string;
+  /** What the page calls the account; one account, one name (accountNames). */
   readonly account: string;
+  /** The account's name and last digits at the bank: how a transfer writes them. */
+  readonly bank: { readonly name: string; readonly ending: string };
 }
 
 /** A top category and the colour it keeps in every chart, whatever range is shown. */
@@ -59,10 +62,19 @@ const KINDS: Readonly<Partial<Record<Kind, RowKind>>> = {
 
 export type Entry = Pick<
   Transaction,
-  'day' | 'merchant' | 'amountCents' | 'kind' | 'category' | 'parentCategory' | 'account' | 'excluded'
+  'day' | 'merchant' | 'amountCents' | 'kind' | 'category' | 'parentCategory' | 'account' | 'accountEnding' | 'excluded'
 >;
 
-function rowOf(entry: Entry): Row | null {
+/** An account goes by its name, and by its last digits too when several accounts have that name. */
+function accountNames(entries: readonly Entry[]): (entry: Entry) => string {
+  const endings = new Map<string, Set<string>>();
+  for (const { account, accountEnding } of entries)
+    if (accountEnding !== '') endings.set(account, (endings.get(account) ?? new Set<string>()).add(accountEnding));
+  return ({ account, accountEnding }) =>
+    accountEnding !== '' && (endings.get(account)?.size ?? 0) > 1 ? `${account} ··${accountEnding}` : account;
+}
+
+function rowOf(entry: Entry, accountName: string): Row | null {
   const kind = KINDS[entry.kind];
   if (kind === undefined) return null;
   const nameless = kind === 'spending' ? UNSORTED : entry.merchant;
@@ -75,7 +87,8 @@ function rowOf(entry: Entry): Row | null {
     kind,
     group: entry.parentCategory || category,
     category,
-    account: entry.account,
+    account: accountName,
+    bank: { name: entry.account, ending: entry.accountEnding },
   };
 }
 
@@ -119,7 +132,8 @@ export interface BookOptions {
 
 export function makeBook(entries: readonly Entry[], { first = [], ...days }: BookOptions): Book {
   const counted = entries.filter((entry) => !entry.excluded);
-  const rows = counted.map(rowOf).filter((row) => row !== null);
+  const nameOf = accountNames(entries);
+  const rows = counted.map((entry) => rowOf(entry, nameOf(entry))).filter((row) => row !== null);
   const spent = rows.filter((row) => row.kind === 'spending');
   const names = ranked(sumBy(spent, (row) => row.group))
     .filter(([, cents]) => cents > 0)

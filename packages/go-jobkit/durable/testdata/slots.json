@@ -1,0 +1,34 @@
+{
+  "comment": "What both implementations of [[jobs]] do (docs/jobs.md): read by durable_test.go and by packages/worker-jobs/test. A look's `work` is what the job's code does if it is asked; `slots` are the job's slots after the look, oldest first.",
+  "clock": [
+    {"name": "every day in UTC", "schedule": "35 11 * * *", "time_zone": "Etc/UTC", "now": "2026-12-22T11:35Z", "newest": "2026-12-22T11:35Z", "next": "2026-12-23T11:35Z"},
+    {"name": "a minute before its time", "schedule": "35 11 * * *", "time_zone": "Etc/UTC", "now": "2026-12-22T11:34Z", "newest": "2026-12-21T11:35Z", "next": "2026-12-22T11:35Z"},
+    {"name": "the day clocks go forward", "schedule": "0 6 * * *", "time_zone": "America/Los_Angeles", "now": "2027-03-14T12:00Z", "newest": "2027-03-13T14:00Z", "next": "2027-03-14T13:00Z"},
+    {"name": "the day clocks go back", "schedule": "0 6 * * *", "time_zone": "America/Los_Angeles", "now": "2027-11-07T13:30Z", "newest": "2027-11-06T13:00Z", "next": "2027-11-07T14:00Z"},
+    {"name": "once a month", "schedule": "10 9 1 * *", "time_zone": "Etc/UTC", "now": "2026-12-22T00:00Z", "newest": "2026-12-01T09:10Z", "next": "2027-01-01T09:10Z"},
+    {"name": "twice on weekdays", "schedule": "0 4,16 * * 1-5", "time_zone": "Etc/UTC", "now": "2026-12-26T00:00Z", "newest": "2026-12-25T16:00Z", "next": "2026-12-28T04:00Z"}
+  ],
+  "looks": [
+    {"name": "a slot is run once", "catch_up": "latest", "give_up_hours": 12, "looks": [
+      {"now": "2026-12-21T11:36Z", "work": "done", "slots": [["2026-12-21T11:35Z", "done", "", 1]], "late": false},
+      {"now": "2026-12-21T13:36Z", "work": "unwanted", "slots": [["2026-12-21T11:35Z", "done", "", 1]], "late": false}
+    ]},
+    {"name": "a failed try is followed by another", "catch_up": "latest", "give_up_hours": 12, "looks": [
+      {"now": "2026-12-21T11:36Z", "work": "upload_refused", "slots": [["2026-12-21T11:35Z", "failed", "upload_refused", 1]], "late": false},
+      {"now": "2026-12-21T12:36Z", "work": "done", "slots": [["2026-12-21T11:35Z", "done", "", 2]], "late": false}
+    ]},
+    {"name": "a slot nobody did is late, then given up with its last failure", "catch_up": "latest", "give_up_hours": 12, "looks": [
+      {"now": "2026-12-21T11:36Z", "work": "upload_refused", "slots": [["2026-12-21T11:35Z", "failed", "upload_refused", 1]], "late": false},
+      {"now": "2026-12-21T14:06Z", "work": "upload_refused", "slots": [["2026-12-21T11:35Z", "failed", "upload_refused", 2]], "late": true},
+      {"now": "2026-12-21T23:35Z", "work": "unwanted", "slots": [["2026-12-21T11:35Z", "missed", "upload_refused", 2]], "late": true},
+      {"now": "2026-12-22T11:36Z", "work": "done", "slots": [["2026-12-21T11:35Z", "missed", "upload_refused", 2], ["2026-12-22T11:35Z", "done", "", 1]], "late": false}
+    ]},
+    {"name": "latest runs only the newest slot", "catch_up": "latest", "give_up_hours": 100, "looks": [
+      {"now": "2026-12-20T11:36Z", "work": "done", "slots": [["2026-12-20T11:35Z", "done", "", 1]], "late": false},
+      {"now": "2026-12-22T13:00Z", "work": "done", "slots": [["2026-12-20T11:35Z", "done", "", 1], ["2026-12-21T11:35Z", "missed", "job_superseded", 0], ["2026-12-22T11:35Z", "done", "", 1]], "late": false}
+    ]},
+    {"name": "a new job owes no past", "catch_up": "latest", "give_up_hours": 12, "looks": [
+      {"now": "2026-12-22T11:00Z", "work": "unwanted", "slots": [["2026-12-21T11:35Z", "missed", "job_first_seen", 0]], "late": false}
+    ]}
+  ]
+}

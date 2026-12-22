@@ -42,6 +42,7 @@ var (
 		"internal":               "an unexpected failure (its text is never logged)",
 		"deadline":               "the job was stopped (SIGTERM) before it finished",
 		"secret_missing":         "a credential is neither in its variable nor in the file <NAME>_FILE names",
+		"report_key_invalid":     "the Fleet report key is not 64 hex digits",
 		"storage_origin_invalid": "Storage's origin is not https (or the loopback)",
 		"object_empty":           "an empty object cannot go in a batch",
 		"object_too_large":       "an object is larger than the job reads",
@@ -273,6 +274,9 @@ type RequestSpec struct {
 	Body    []byte
 	Timeout time.Duration
 	Limit   int
+	// RoundTripper carries the request, for a server that proves itself with its own certificate authority; nil is
+	// net/http's default.
+	RoundTripper http.RoundTripper
 }
 
 // Transport performs a single HTTP attempt without following redirects.
@@ -304,7 +308,8 @@ func Send(spec RequestSpec) Response {
 		req.Header.Set(k, v)
 	}
 	client := &http.Client{
-		Timeout: timeout,
+		Transport: spec.RoundTripper,
+		Timeout:   timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},

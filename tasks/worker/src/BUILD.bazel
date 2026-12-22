@@ -8,6 +8,7 @@ worker_sources(
         "//packages/backup-kit",
         "//packages/ops-kit",
         "//packages/tracing",
+        "//packages/worker-jobs",
     ],
     protos = [
         "//proto/tasks/inbox/v1:ts",

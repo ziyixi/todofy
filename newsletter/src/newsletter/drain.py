@@ -125,12 +125,15 @@ class DeploymentDrain:
         )
 
     def recover(self) -> None:
-        """Mark old leases interrupted only under the exclusive process lock."""
+        """Mark old leases interrupted only under the exclusive process lock.
+
+        One whose model context may still be open stays in the way of a
+        release until ``confirm_closing`` has the Router's word for it.
+        """
         with self.store.transaction():
             self.store.db.execute(
                 "UPDATE deployment_activities SET state='interrupted' "
-                "WHERE state IN ('active','uncertain') "
-                f"AND NOT EXISTS ({_OPEN_CONTEXTS})"
+                "WHERE state IN ('active','uncertain')"
             )
             # Their local work had ended; only remote cleanup was pending.
             self.store.db.execute(
@@ -143,22 +146,6 @@ class DeploymentDrain:
         key = self._active_key()
         if key is not None and key.startswith(STOP_PREFIX):
             self.resume(key)
-
-    async def recover_model_contexts(self, client: models.ModelClient) -> None:
-        """Confirm remote cleanup under exclusive ownership, without replay."""
-        rows = self.store.db.execute(
-            "SELECT name FROM deployment_model_contexts WHERE state='open'"
-        ).fetchall()
-        for (name,) in rows:
-            await client.close_conversation(
-                models.CloseConversationRequest(name=name)
-            )
-            with self.store.transaction():
-                self.store.db.execute(
-                    "UPDATE deployment_model_contexts SET state='closed' "
-                    "WHERE name=?",
-                    (name,),
-                )
 
     @contextlib.contextmanager
     def activity(self, kind: str, *, required: bool = True) -> Iterator[bool]:
@@ -212,35 +199,40 @@ class DeploymentDrain:
     async def confirm_closing(self, client: models.ModelClient) -> None:
         """Retry Close for ended activities and finish the confirmed ones.
 
-        Their local work is over; a release still waits for them, because
-        only the Router's Close confirms that the remote context stopped.
+        Their local work is over, here or in a process that died; a release
+        still waits for them, because only the Router's Close confirms that
+        the remote context stopped. All are asked at once, so a silent Router
+        takes one attempt's time and no more.
         """
         rows = self.store.db.execute(
             "SELECT c.name FROM deployment_model_contexts c "
             "JOIN deployment_activities a ON a.id=c.activity_id "
-            "WHERE c.state='open' AND a.state='closing'"
+            "WHERE c.state='open' AND a.state IN ('closing','interrupted')"
         ).fetchall()
-        for (name,) in rows:
-            try:
-                async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS):
-                    await client.close_conversation(
-                        models.CloseConversationRequest(name=name)
-                    )
-            except (models.ModelRouterError, TimeoutError) as error:
-                diagnostics.record_failure(
-                    logger, phase="model_cleanup_retry", error=error
-                )
-                continue
-            with self.store.transaction():
-                self.store.db.execute(
-                    "UPDATE deployment_model_contexts SET state='closed' "
-                    "WHERE name=?",
-                    (name,),
-                )
+        await asyncio.gather(*(self._close(client, name) for (name,) in rows))
         with self.store.transaction():
             self.store.db.execute(
                 "DELETE FROM deployment_activities WHERE state='closing' "
                 f"AND NOT EXISTS ({_OPEN_CONTEXTS})"
+            )
+
+    async def _close(self, client: models.ModelClient, name: str) -> None:
+        try:
+            async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS):
+                await client.close_conversation(
+                    models.CloseConversationRequest(name=name)
+                )
+        # However it failed, the context only waits for the next round.
+        except Exception as error:  # noqa: BLE001
+            diagnostics.record_failure(
+                logger, phase="model_cleanup_retry", error=error
+            )
+            return
+        with self.store.transaction():
+            self.store.db.execute(
+                "UPDATE deployment_model_contexts SET state='closed' "
+                "WHERE name=?",
+                (name,),
             )
 
     async def retry_closes(
@@ -248,18 +240,19 @@ class DeploymentDrain:
         client: models.ModelClient,
         interval: float = CLOSE_RETRY_SECONDS,
     ) -> None:
-        """Keep confirming unconfirmed Closes until cancelled."""
+        """Keep confirming unconfirmed Closes until cancelled.
+
+        The first round is the worker's own, before it takes any work.
+        """
         while True:
+            await asyncio.sleep(interval)
             try:
                 await self.confirm_closing(client)
-            except asyncio.CancelledError:
-                raise
             # A failed round only waits for the next one.
             except Exception as exc:  # noqa: BLE001
                 diagnostics.record_failure(
                     logger, phase="model_cleanup_retry", error=exc
                 )
-            await asyncio.sleep(interval)
 
     def begin(self, key: str) -> dict[str, object]:
         """Close admission durably, returning the same operation on retries."""
@@ -377,7 +370,8 @@ class DeploymentDrain:
         inflight = {
             "activities": self._count(
                 "deployment_activities",
-                "state IN ('active','uncertain','closing')",
+                "state IN ('active','uncertain','closing') OR "
+                f"(state='interrupted' AND EXISTS ({_OPEN_CONTEXTS}))",
             ),
             "editions": self._count("editions", "state='running'"),
             "packets": self._count("packets", "projection='submitting'"),

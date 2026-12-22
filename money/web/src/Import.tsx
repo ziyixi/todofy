@@ -132,7 +132,7 @@ export function ImportDialog({ ledger, onClose }: { ledger: Ledger; onClose: () 
       <div className="import">
         <p>
           在 Copilot 的设置里点「Export your transactions」，得到一个 CSV
-          文件，在这里选它。文件在浏览器里读，账号和备注不会上传。
+          文件，在这里选它。文件在浏览器里读，备注不会上传；账户只取名字和末几位，用来分开同名的账户。
         </p>
         <label className="pc-btn" htmlFor={input}>
           选文件

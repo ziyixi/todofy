@@ -905,9 +905,7 @@
         "models.ziyixi.science"
       ],
       "routes": [],
-      "crons": [
-        "47 4 * * *"
-      ],
+      "crons": [],
       "bindings": [
         {
           "name": "ACCESS_AUDIENCE",

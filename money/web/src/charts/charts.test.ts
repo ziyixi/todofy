@@ -116,8 +116,16 @@ describe('halves', () => {
 });
 
 describe('payments', () => {
+  const CARD = { name: '卡', ending: '' };
   it('draws a dot a payment and dims the ones outside the chosen months', () => {
-    const row = { merchant: '拉面馆', kind: 'spending', group: '吃', category: '外食', account: '卡' } as const;
+    const row = {
+      merchant: '拉面馆',
+      kind: 'spending',
+      group: '吃',
+      category: '外食',
+      account: '卡',
+      bank: CARD,
+    } as const;
     const rows = [
       { ...row, day: '2026-01-05', month: january, cents: 2_000 },
       { ...row, day: '2026-02-05', month: january + 1, cents: 3_000 },

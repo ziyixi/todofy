@@ -1,7 +1,6 @@
 """Versioned HTML contracts and hostile templates, entirely offline."""
 
 import copy
-import importlib.resources as resources
 
 import jinja2.runtime as runtime
 import pytest
@@ -10,13 +9,13 @@ import yaml
 import newsletter.adapters as adapters
 import newsletter.editor as editor
 import newsletter.email_templates as email_templates
-import newsletter.rendering as newsletter_rendering
 import newsletter.store as newsletter_store
 import newsletter.todofy as todofy
 import newsletter.usage as newsletter_usage
 import newsletter.worker as newsletter_worker
 import newsletter.workflow.definition as newsletter_workflow_definition
 import newsletter.workflow.repository as newsletter_workflow_repository
+import tests.support.content as sample
 import tests.support.publication_delivery as publication_delivery
 import tests.support.rendering as rendering
 import tests.support.usage as usage
@@ -24,11 +23,7 @@ import tests.support.usage as usage
 
 @pytest.fixture
 def source():
-    return (
-        resources.files("newsletter")
-        .joinpath("templates/edition.html.j2")
-        .read_text(encoding="utf-8")
-    )
+    return sample.template()
 
 
 def config(source, revision="fixture-a"):
@@ -44,7 +39,7 @@ def config(source, revision="fixture-a"):
 
 
 @pytest.mark.parametrize("full", [False, True])
-def test_packaged_source_in_sandbox_has_identical_frozen_bytes(source, full):
+def test_sample_source_in_sandbox_has_identical_frozen_bytes(source, full):
     draft, packets = (
         copy.deepcopy(rendering.SAMPLE_DRAFT),
         copy.deepcopy(rendering.SAMPLE_PACKETS),
@@ -62,9 +57,9 @@ def test_packaged_source_in_sandbox_has_identical_frozen_bytes(source, full):
         if full
         else None,
     }
-    assert newsletter_rendering.render_edition(
+    assert rendering.render_edition(
         **args, template_source=source
-    ) == newsletter_rendering.render_edition(**args)
+    ) == rendering.render_edition(**args)
 
 
 def test_external_layout_preserves_graph_sources_sections_personal_and_usage(
@@ -73,7 +68,7 @@ def test_external_layout_preserves_graph_sources_sections_personal_and_usage(
     packets = copy.deepcopy(rendering.SAMPLE_PACKETS)
     packets[0]["is_fixture"] = False
     changed = source.replace("视野", "新版晨报")
-    rendered = newsletter_rendering.render_edition(
+    rendered = rendering.render_edition(
         rendering.SAMPLE_DRAFT,
         packets,
         "2026-09-05",
@@ -462,11 +457,7 @@ async def test_worker_freezes_a_during_b_activation_and_keeps_old_ready_bytes(
         )
         repository = newsletter_workflow_repository.WorkflowRepository(store)
         definition = newsletter_workflow_definition.parse_definition(
-            yaml.safe_load(
-                resources.files("newsletter")
-                .joinpath("workflows/daily.yaml")
-                .read_text()
-            )
+            yaml.safe_load((sample.SAMPLE / "workflow.yaml").read_text())
         )
         first_source = source.replace("视野", "冻结版本甲")
         second_source = source.replace("视野", "更新版本乙")
@@ -501,7 +492,7 @@ async def test_worker_freezes_a_during_b_activation_and_keeps_old_ready_bytes(
 
 
 @pytest.mark.asyncio
-async def test_worker_invalid_frozen_template_does_not_substitute_packaged_html(
+async def test_worker_invalid_frozen_template_does_not_substitute_other_html(
     source, tmp_path
 ):
     store = newsletter_store.Store(tmp_path / "newsletter.sqlite3", "mock")
@@ -515,11 +506,7 @@ async def test_worker_invalid_frozen_template_does_not_substitute_packaged_html(
         )
         repository = newsletter_workflow_repository.WorkflowRepository(store)
         definition = newsletter_workflow_definition.parse_definition(
-            yaml.safe_load(
-                resources.files("newsletter")
-                .joinpath("workflows/daily.yaml")
-                .read_text()
-            )
+            yaml.safe_load((sample.SAMPLE / "workflow.yaml").read_text())
         )
         edition, _, _, binding = publication_delivery.queue(store)
         repository.start(

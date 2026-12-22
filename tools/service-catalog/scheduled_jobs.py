@@ -1,8 +1,8 @@
 """The `[[jobs]]` of an app.toml (docs/service-catalog.md "Jobs"): what runs on a schedule, checked and made code.
 
-One declaration for both platforms: packages/go-jobkit/durable runs it on the VPS, and a Worker's Workflow will read the
-same fields. The steps stay in code; when a slot is due, how long a run may take and what it must have to itself are
-here. Standard library only, so a build rule can compile an app.toml without the rest of the catalog.
+One declaration for both platforms: packages/go-jobkit/durable runs it on the VPS and packages/worker-jobs in a Worker.
+The steps stay in code; when a slot is due, how long a run may take and what it must have to itself are here. Standard
+library only, so a build rule can compile an app.toml without the rest of the catalog.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from string import Template
 from zoneinfo import ZoneInfo
 
 REQUIRED = {"id", "title", "schedule", "time_zone", "catch_up", "timeout_minutes", "give_up_hours"}
-FIELDS = REQUIRED | {"exclusive"}
+FIELDS = REQUIRED | {"exclusive", "once_per"}
 # latest: only the newest slot runs (today's backup covers yesterday's). each: every slot is its own work.
 CATCH_UP = {"latest", "each"}
 NAME = re.compile(r"[a-z][a-z0-9-]{0,62}")
@@ -57,6 +57,15 @@ def changes_clocks(zone: ZoneInfo) -> bool:
     return len({datetime(2027, month, 1, tzinfo=zone).utcoffset() for month in range(1, 13)}) > 1
 
 
+def _check_day(job: dict) -> None:
+    """`once_per = "day"`: the slot is the local day, so its one time and its last look are both inside that day."""
+    if job["once_per"] != "day":
+        raise ValueError("once_per")
+    minutes, hours = cron_values(job["schedule"])[:2]
+    if len(minutes) != 1 or len(hours) != 1 or max(hours) + job["give_up_hours"] > 24:
+        raise ValueError("once_per a day has one time, and give_up_hours that end before midnight")
+
+
 def check(job: object) -> dict:
     """One `[[jobs]]` row as it is; ValueError names the field that is wrong."""
     if not isinstance(job, dict) or not REQUIRED <= set(job) <= FIELDS:
@@ -82,6 +91,8 @@ def check(job: object) -> dict:
         raise ValueError("time_zone") from error
     if len(hours) < 24 and hours & set(CHANGING_HOURS) and changes_clocks(zone):
         raise ValueError("schedule in an hour that a clock change skips; write it in Etc/UTC")
+    if "once_per" in job:
+        _check_day(job)
     return job
 
 
@@ -102,11 +113,19 @@ def declared(manifest: dict, app: str) -> list[dict]:
 
 def looks(job: dict) -> str:
     """When the job's CronJob starts: hourly at the job's minute, and twice an hour for a job that is itself hourly, so
-    that a cut-off run is finished before its next slot takes its place."""
+    that a cut-off run is finished before its next slot takes its place. The work of a day (`once_per`) is looked at
+    from its time until it is given up, in the job's own time zone (`look_zone`)."""
     minutes, hours = cron_values(job["schedule"])[:2]
+    if "once_per" in job:
+        (minute,), (hour,) = minutes, hours
+        return f"{minute} {hour}-{hour + job['give_up_hours'] - 1} * * *"
     if len(hours) == 24:
         minutes = minutes | {(minute + 30) % 60 for minute in minutes}
     return f"{','.join(map(str, sorted(minutes)))} * * * *"
+
+
+def look_zone(job: dict) -> str:
+    return job["time_zone"] if "once_per" in job else "Etc/UTC"
 
 
 def look_problem(job: dict, cronjob: dict | None) -> str | None:
@@ -130,6 +149,22 @@ GO_FIELDS = {
     "give_up_hours": "GiveUpHours",
     "exclusive": "Exclusive",
 }
+
+# And as packages/worker-jobs's Job has them; a Durable Object already runs one thing at a time.
+TS_FIELDS = {
+    "id": "id",
+    "schedule": "schedule",
+    "time_zone": "timeZone",
+    "catch_up": "catchUp",
+    "timeout_minutes": "timeoutMinutes",
+    "give_up_hours": "giveUpHours",
+}
+
+
+def ts_job(row: dict) -> dict:
+    """A job as catalog.py writes it into a Worker's source."""
+    return {field: row[name] for name, field in TS_FIELDS.items()}
+
 
 GO_FILE = Template("""\
 // Code generated from $source by tools/service-catalog/scheduled_jobs.py. DO NOT EDIT.
@@ -157,6 +192,8 @@ ${bound}	}
 
 def go_source(rows: list[dict], app: str, package: str) -> str:
     """The jobs as a Go package, for packages/go-jobkit/durable/defs.bzl."""
+    if any("once_per" in row for row in rows):
+        raise ValueError(f"{app}.job once_per, which packages/go-jobkit/durable does not have yet")
     methods = {row["id"]: "".join(part.capitalize() for part in row["id"].split("-")) for row in rows}
     if len(set(methods.values())) != len(methods):
         raise ValueError(f"{app}.job ids that read the same without '-'")

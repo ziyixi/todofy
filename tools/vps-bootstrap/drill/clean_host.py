@@ -14,7 +14,7 @@ synthetic backups (fake_storage.py). Then:
    (flux_drill.py);
 6. installing again must change nothing (`already_initialized`).
 
-Newsletter starts only after its Router lists the models it will use (its startup preflight), so a third stand-in
+Newsletter's start asks its Router whether it has the models it will use (its startup preflight), so a third stand-in
 answers that one route (fake_router.py) over HTTPS on the node address the synthetic settings name. The fake Storage
 answers over HTTPS there too, on port 443 (the backup code accepts an https origin without a port), with a certificate
 from the same CA made for the run.
@@ -22,10 +22,11 @@ from the same CA made for the run.
 The drill's copy of the bundle differs in runtime.json, foundation.json and flux-releases.json only: every Flux release
 suspended (it would apply production's), every CronJob suspended (nothing backs up or reports on a schedule), the
 observer's report URL a reserved `.invalid` name instead of the Fleet host (the admission phase starts one observer
-Job), the backup pod's Storage origin the fake on the node address, and Newsletter's and the backup pod trusting the
-run's own CA file (SSL_CERT_FILE, from a ConfigMap the foundation adds) instead of the public roots. Every pod keeps
-the security settings the admission policy requires. Run it only on a disposable machine: it installs K3s, a firewall
-chain, a dummy interface and an AppArmor profile, and stops Docker, as the installer does on a new VPS.
+Job), the backup pod's Storage origin the fake on the node address, the addresses Newsletter asks left to its synthetic
+settings, and Newsletter's and the backup pod trusting the run's own CA file (SSL_CERT_FILE, from a ConfigMap the
+foundation adds) instead of the public roots. Every pod keeps the security settings the admission policy requires. Run
+it only on a disposable machine: it installs K3s, a firewall chain, a dummy interface and an AppArmor profile, and stops
+Docker, as the installer does on a new VPS.
 
   sudo python3 -E -s clean_host.py --work DIR --bundle DIR
 
@@ -75,6 +76,7 @@ CA_VOLUME = "clean-host-drill-ca"
 # Where the observer reports in the drill: a reserved name that never resolves, never the profile's Fleet host (the
 # admission phase starts one observer Job, whose report must reach nothing).
 FLEET_REPORT_URL = "https://fleet.invalid/api/internal/fleet/v1/receipt"
+NEWSLETTER_ASKS = {"NEWSLETTER_MODEL_ROUTER_URL", "TODO_API_BASE"}
 K3S = Path("/etc/rancher/k3s")
 KUBECTL = ["/usr/local/bin/k3s", "kubectl", "--kubeconfig", str(K3S / "k3s.yaml")]
 BACKUP_JOB = "clean-host-drill-backup"
@@ -138,7 +140,9 @@ def patch_bundle(source: Path, target: Path, storage_origin: str, ca: str) -> di
     origins[0]["value"] = storage_origin
     trust_drill_ca(pod, "BUNDLE_BACKUP_POD_CHANGED")
     report_nowhere(cronjobs["platform-observer"])
-    trust_drill_ca(newsletter_pod(runtime), "BUNDLE_NEWSLETTER_CHANGED")
+    newsletter = newsletter_pod(runtime)
+    ask_nobody_real(newsletter)
+    trust_drill_ca(newsletter, "BUNDLE_NEWSLETTER_CHANGED")
     foundation = json.loads((target / "foundation.json").read_text())
     namespace = manifest["profile"]["namespace"]
     foundation["items"].append(
@@ -176,6 +180,15 @@ def newsletter_pod(runtime: dict) -> dict:
     pod = deployments[0]["spec"]["template"]["spec"]
     require([item["name"] for item in pod["containers"]] == ["newsletter"], "BUNDLE_NEWSLETTER_CHANGED")
     return pod
+
+
+def ask_nobody_real(pod: dict) -> None:
+    """The addresses of the services Newsletter asks: production's are in its manifest, the drill's in its synthetic
+    settings, which hold once the manifest names none."""
+    container = pod["containers"][0]
+    kept = [item for item in container["env"] if item["name"] not in NEWSLETTER_ASKS]
+    require(len(container["env"]) - len(kept) == len(NEWSLETTER_ASKS), "BUNDLE_NEWSLETTER_CHANGED")
+    container["env"] = kept
 
 
 def trust_drill_ca(pod: dict, code: str) -> None:
@@ -296,7 +309,16 @@ def manifests(storage: fake_storage.Storage) -> set[str]:
 def backup_round_trip(storage: fake_storage.Storage, namespace: str, expected: dict) -> dict:
     """A backup Job from the CronJob writes one new complete backup whose drill rows are the restored ones."""
     before = manifests(storage)
-    kubectl("-n", namespace, "create", "job", BACKUP_JOB, "--from=cronjob/platform-backup")
+    made = kubectl(
+        *("-n", namespace, "create", "job", BACKUP_JOB, "--from=cronjob/platform-backup"),
+        *("--dry-run=client", "-o", "json"),
+    )
+    job = json.loads(made.stdout)
+    # The CronJob looks whether a backup is owed (docs/jobs.md); this one runs at once.
+    (container,) = job["spec"]["template"]["spec"]["containers"]
+    container["args"].append("--now")
+    created = run_kubectl("create", "-f", "-", stdin=json.dumps(job).encode())
+    require(created.returncode == 0, "KUBECTL_FAILED")
     deadline = time.monotonic() + BACKUP_TIMEOUT
     while True:
         status = json.loads(kubectl("-n", namespace, "get", "job", BACKUP_JOB, "-o", "json").stdout).get("status", {})
@@ -313,14 +335,10 @@ def backup_round_trip(storage: fake_storage.Storage, namespace: str, expected: d
             value = json.loads(line)
         except ValueError:
             continue
-        # The job kit's last line (packages/py-jobkit `run`): `done` with counts, or `failed` with a code.
-        if (
-            isinstance(value, dict)
-            and value.get("job") == "platform-backup"
-            and value.get("event") in {"done", "failed"}
-        ):
+        # The run's last line (packages/go-jobkit/durable): the state `done` with counts, or `failed` with a code.
+        if isinstance(value, dict) and value.get("job") == "platform-backup" and "state" in value:
             outcome = value
-    if not (status.get("succeeded") and outcome is not None and outcome.get("event") == "done"):
+    if not (status.get("succeeded") and outcome is not None and outcome["state"] == "done"):
         fail("BACKUP_FAILED")
     added = sorted(manifests(storage) - before)
     require(len(added) == 1, "BACKUP_NOT_WRITTEN")

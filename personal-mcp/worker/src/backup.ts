@@ -3,7 +3,7 @@
  * KV, into the private bucket `personal-mcp-backups` (binding BACKUPS). The job, the check, the second copy and their
  * operations are the apps' shared ones (@ziyixi/backup-kit: `sqlBackup`, read by rowid, with the KV family and manual
  * backups, run by the store's `backupHost`, store.ts); this module holds what is Personal MCP's: the format, what a
- * backup leaves out and when it runs.
+ * backup leaves out and the declared job that says when it runs (jobs.ts).
  *
  * Every table is included but SQLite's own, Cloudflare's (`_cf_*`), DERIVED_TABLES, which a restore rebuilds, and
  * PUSH_TABLES and SEEN_TABLES, which a restore leaves empty; every KV key but STATE_KEYS, which describe the backup, its
@@ -15,6 +15,8 @@
 import { BACKUP_KEY, DRILL_KEY, drillOps, type DrillRecord, sqlBackup } from '@ziyixi/backup-kit';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { step } from '@ziyixi/tracing';
+import { jobKey, ScheduledJob } from '@ziyixi/worker-jobs';
+import { JOBS } from './jobs.ts';
 
 export const BACKUP_FORMAT = 'personal-mcp-backup-v1';
 /**
@@ -33,10 +35,9 @@ export const BACKUP_FORMAT = 'personal-mcp-backup-v1';
  * 11: which assistant runs a scheduled task, `scheduled_tasks.assistant` (schedules.ts).
  * 12: which assistant is in charge, `assistant_terms` (assistants.ts), and what each scheduled task does, `task_texts`
  *     (task-texts.ts).
+ * 13: which scheduled tasks an assistant has tried, `task_trials` (trials.ts).
  */
-export const SCHEMA_VERSION = 12;
-/** 05:23 UTC: clear of Mail Hero's 04:17, Model Router's 04:47, Tasks' 10:00 and Home's half-hour ticks. */
-const RUN_MINUTE = 5 * 60 + 23;
+export const SCHEMA_VERSION = 13;
 export const RESTORE_KEY = 'restore';
 /** The last backup verification and the one running (@ziyixi/backup-kit). */
 export const VERIFY_KEY = 'verify';
@@ -57,6 +58,7 @@ export const STATE_KEYS: readonly string[] = [
   SECOND_COPY_PULL_KEY,
   DRILL_KEY,
   GUARD_KEY,
+  jobKey(JOBS['personal-mcp-backup']),
 ];
 /** delivery_totals counts deliveries by state; the deliveries triggers rebuild it as rows go in. */
 export const DERIVED_TABLES: readonly string[] = ['delivery_totals'];
@@ -79,7 +81,7 @@ const NO_DATA_ROWS: Readonly<Record<string, string>> = { op_runs: "outcome IS 'r
 export const backupJob = sqlBackup({
   format: BACKUP_FORMAT,
   schemaVersion: SCHEMA_VERSION,
-  runMinute: RUN_MINUTE,
+  clock: (kv) => new ScheduledJob(JOBS['personal-mcp-backup'], kv),
   excludedTables: EXCLUDED_TABLES,
   excluded: { tables: EXCLUDED_TABLES, kv: STATE_KEYS },
   order: 'rowid',

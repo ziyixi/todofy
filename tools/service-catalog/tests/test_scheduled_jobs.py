@@ -1,6 +1,9 @@
 """The `[[jobs]]` declarations: what is refused, and that the real ones hold."""
 
+import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 
 import catalog
 import scheduled_jobs as jobs
@@ -60,6 +63,16 @@ class JobsTests(unittest.TestCase):
         self.assertEqual(jobs.looks({**GOOD, "schedule": "5,35 * * * *"}), "5,35 * * * *")
         self.assertEqual(jobs.looks({**GOOD, "schedule": "40 5,17 * * *"}), "40 * * * *")
 
+    def test_the_work_of_a_day_is_looked_at_only_on_that_day(self):
+        mail = {**GOOD, "schedule": "0 6 * * *", "time_zone": "America/Los_Angeles", "once_per": "day"}
+        self.assertEqual(jobs.looks({**mail, "give_up_hours": 15}), "0 6-20 * * *")
+        self.assertEqual((jobs.look_zone(mail), jobs.look_zone(GOOD)), ("America/Los_Angeles", "Etc/UTC"))
+        self.refused("once_per", once_per="week")
+        self.refused("once_per", once_per="day", give_up_hours=14)
+        self.refused("once_per", once_per="day", schedule="0 6,7 * * *")
+        with self.assertRaisesRegex(ValueError, "once_per"):
+            jobs.go_source([mail], "demo", "jobs")
+
     def test_the_go_package_asks_for_a_method_for_every_job(self):
         source = jobs.go_source([{**GOOD, "exclusive": "copies"}, {**GOOD, "id": "demo-2-day"}], "demo", "jobs")
         self.assertIn('{ID: "demo-backup", Schedule: "35 11 * * *", TimeZone: "Etc/UTC", CatchUp: "latest"', source)
@@ -68,6 +81,21 @@ class JobsTests(unittest.TestCase):
             self.assertIn(line, source)
         with self.assertRaisesRegex(ValueError, "demo.job ids"):
             jobs.go_source([{**GOOD, "id": "a-1b"}, {**GOOD, "id": "a1b"}], "demo", "jobs")
+
+    def test_a_worker_s_jobs_are_written_into_its_source(self):
+        app = catalog.load_catalog().apps["links"]
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "links/worker/src/jobs.ts"
+            source.parent.mkdir(parents=True)
+            begin, end = (f"  // {word} service-catalog jobs\n" for word in ("BEGIN", "END"))
+            source.write_text(f"export const JOBS = {{\n{begin}{end}}};\n")
+            demo = SimpleNamespace(root=Path(directory), apps={"links": {**app, "jobs": [GOOD]}})
+            written = catalog.job_files(demo)["links/worker/src/jobs.ts"]
+            row = "{ id: 'demo-backup', schedule: '35 11 * * *', timeZone: 'Etc/UTC', catchUp: 'latest', "
+            self.assertIn(f"{begin}  'demo-backup': {row}timeoutMinutes: 30, giveUpHours: 12 }},\n{end}", written)
+            source.write_text("export const JOBS = {};\n")
+            with self.assertRaisesRegex(catalog.CatalogError, "links.jobs"):
+                catalog.job_files(demo)
 
     def test_the_catalog_reads_every_app_s_jobs_and_no_two_share_an_id(self):
         loaded = catalog.load_catalog()

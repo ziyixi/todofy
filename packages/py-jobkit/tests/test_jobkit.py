@@ -405,6 +405,14 @@ class SharedVectorsTests(unittest.TestCase):
             with self.subTest(section="content_hashes", name=tc["name"]):
                 data = tc["fill"].encode() * tc["repeat"]
                 self.assertEqual(jobkit.content_hash(data), tc["expect_hex"])
+        # The keys are the ones storage/deploy/deploy-vars.mjs derives.
+        for tc in vectors["storage_keys"]:
+            with self.subTest(section="storage_keys", case=tc):
+                if "expect_key" in tc:
+                    self.assertEqual(jobkit.storage_key(tc["report_key"], tc["info"]), tc["expect_key"])
+                else:
+                    with self.assertRaisesRegex(jobkit.JobError, f"^{tc['expect_code']}$"):
+                        jobkit.storage_key(tc["report_key"], tc["info"])
         for tc in vectors["storage_errors"]:
             with self.subTest(section="storage_errors", case=tc):
                 store = jobkit.StorageObjects(ORIGIN, KEY, transport=Storage(tc["statuses"]), sleep=lambda _: None)

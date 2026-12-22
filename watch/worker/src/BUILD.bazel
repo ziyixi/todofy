@@ -6,10 +6,12 @@ package(default_visibility = ["//watch:__subpackages__"])
 worker_sources(
     plugins = [
         "//packages/backup-copy",
+        "//packages/backup-kit",
         "//packages/edge-auth",
         "//packages/notify-kit",
         "//packages/ops-kit",
         "//packages/tracing",
+        "//packages/worker-jobs",
         "//watch/assistant",
     ],
     protos = [

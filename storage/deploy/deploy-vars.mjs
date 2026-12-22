@@ -7,7 +7,7 @@ import { BUILD_SHA, workerDeploy } from '../../tools/cloud-config/worker-deploy.
 /**
  * The VPS backup job's Storage key (storage/docs/vps-backup.md): HKDF-SHA256 of the Fleet report key the VPS already
  * holds, under its own info string, as an application key (`sto_` and 43 base64url characters). The VPS job derives the
- * same key (platform/src/personal_cloud/backup/upload.py); Storage receives only this one-way result. While the Fleet
+ * same key (platform/go/backup/job.go); Storage receives only this one-way result. While the Fleet
  * key changes, VPS_BACKUP_KEY_PREVIOUS is derived from FLEET_REPORT_HMAC_KEY_PREVIOUS the same way, so the VPS keeps
  * its access until it holds the new key; unset, that slot is cleared at the next deploy.
  */

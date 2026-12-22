@@ -725,6 +725,11 @@
           "version": "v1.36.12"
         },
         {
+          "importpath": "github.com/godbus/dbus/v5",
+          "sha256": "d008ac84f404c6fbc7a1f378099dd21794843d10d6cdc129cfc403d39656f5a6",
+          "version": "v5.2.4"
+        },
+        {
           "importpath": "github.com/robfig/cron/v3",
           "sha256": "f895601ed42554966d2979f56420f655966b079254d92205b53828422298244f",
           "version": "v3.0.1"

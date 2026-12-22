@@ -27,6 +27,7 @@ import {
   sha256Hex,
   type BackupState,
 } from '@ziyixi/backup-kit';
+import { ScheduledJob } from '@ziyixi/worker-jobs';
 import {
   BACKUP_FORMAT,
   backupJob as job,
@@ -51,6 +52,7 @@ import {
   startRestore,
   type DrillRecord,
 } from '../src/restore.ts';
+import { JOBS } from '../src/jobs.ts';
 import { HOME_OBJECT, HomeState, migrateCanaryId, SCHEMA } from '../src/state.ts';
 import {
   MemoryBucket,
@@ -734,16 +736,9 @@ describe('HomeState ticks', () => {
     // As the release that binds BACKUP_COPIES finds the object: rows (a tick wrote them), no copy state yet, and the
     // daily job and its Alarm waiting for the next slot. A tick arms it for the pull-back's check a second later, which lists the
     // namespace once and finds no copy; after it a tick leaves the slot's Alarm as it is.
-    target.storage.kv.put(BACKUP_KEY, {
-      since: null,
-      next_run: SLOT,
-      failed_jobs: 0,
-      status: 'never',
-      last_backup_at: null,
-      last_key: '',
-      error_code: '',
-      job: null,
-    } satisfies BackupState);
+    await new ScheduledJob(JOBS['home-backup'], target.storage.kv).look(SLOT - 86_400_000, () =>
+      Promise.resolve({ done: {} }),
+    );
     expect(await tickWith(SLOT - 30 * 60_000, SLOT)).toBe(SLOT - 30 * 60_000 + CONTINUE_MS);
     await backup.step(SLOT - 30 * 60_000 + CONTINUE_MS);
     expect(target.storage.kv.get<PullState>(PULL_KEY)).toMatchObject({ phase: 'done', outcome: 'none' });
@@ -752,7 +747,7 @@ describe('HomeState ticks', () => {
     // A complete backup: the next tick arms the Alarm for the copy's first step.
     const done = (await backupJob(target, bucket, SLOT)).at(-1)?.at ?? 0;
     expect(done).toBeGreaterThan(SLOT);
-    const next = backupState()?.next_run ?? 0;
+    const next = job.backupStatus(target.storage, bucket.bucket).due;
     expect(next).toBe(SLOT + 86_400_000);
     expect(await tickWith(done + 60_000, next)).toBe(done + 60_000 + CONTINUE_MS);
     expect(copyState()?.job ?? null).toBeNull();
@@ -768,7 +763,7 @@ describe('HomeState ticks', () => {
     await copyAll(nextDone + CONTINUE_MS);
     const failedAt = copyState()?.failed?.at ?? 0;
     expect(copyState()).toMatchObject({ job: null, failed: { prefix, code: 'copy_conflict', jobs: 1 } });
-    const following = backupState()?.next_run ?? 0;
+    const following = job.backupStatus(target.storage, bucket.bucket).due;
     expect(following).toBeGreaterThan(failedAt + FAILED_RETRY_MS);
     expect(await tickWith(failedAt + 60_000, following)).toBe(failedAt + FAILED_RETRY_MS);
     expect(await tickWith(failedAt + 30 * 60_000, failedAt + FAILED_RETRY_MS)).toBe(failedAt + FAILED_RETRY_MS);

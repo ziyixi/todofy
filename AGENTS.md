@@ -223,6 +223,9 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 
 - 每个 Worker 的唯一生产来源是对应目录的 `wrangler.toml`，顶层即生产。
   不添加 `[env.*]`、`keep_vars` 或抢先被发现的其他 Wrangler 配置；测试配置放在测试旁 [规则 WRANGLER]。
+- 应用运行时读取的设置值是数据，与代码分目录存放，合并后由各组自己的工作流直接发布，不等 main CI 与 Deploy；每组一个
+  `:settings_check`（含 Lean 证明），上限仍写在代码里。只改这些目录的分支走快速通道、只跑这组检查，不带 handoff 文件，
+  记录写在 PR 说明（[Settings](docs/ci-cd.md#settings)）。访问、权限与安全设置不算设置值，仍随代码走完整流程。
 - 静态、非秘密、非个人配置提交进 Wrangler；个人值来自 GitHub secrets，只以 `--secrets-file` 注入 Worker secret。
   GitHub secrets 是 1Password 条目的副本：`config/github-secrets.toml` 列出每一个及其作用域，只由 Secrets sync 写入；
   改值改 1Password 条目（`tools/github-secrets/put.py`），不在 GitHub 上改，在 GitHub 上改的会被改回 [规则 SECRETS]。

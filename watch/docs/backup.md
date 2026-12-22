@@ -19,97 +19,71 @@ Every table of the object's SQLite, all rows, and every evidence object its read
 | `meta` | the store's settings: digest day, guard, `pause_checks`' pause, feed floor, last pass |
 | `watch_hours`, `check_hours` | the overview's hourly counts of changes, failures, checks and read times |
 | `op_runs` | Home's operation runs (`backup_now`, `pause_checks`, ops.catalog.v1): codes, times and counts |
-| `sqlite_sequence` | the AUTOINCREMENT heads, so snapshot ids and the event feed's sequence continue where they were |
+
+The manifest also keeps each AUTOINCREMENT table's head, so snapshot ids and the event feed's sequence continue where they
+were.
 
 Not backed up, by design (`EXCLUDED_TABLES` in `worker/src/backup.ts`, also listed in each manifest):
 
 - `previews`: PreviewWatch's 15-minute store of a page fetched for the block picker, a cache of the site that is never
   read after 15 minutes.
 - `captures`: CapturePage's 15-minute store of a page's picture and blocks, a cache like `previews`.
-- `backup_evidence`: the backup's own record of the evidence it copied; a restore rebuilds it from the manifest.
-- The `meta` rows `backup`, `restore` and `schema_version`: the store's own bookkeeping of a backup, a restore and its
-  schema (the manifest records the schema version).
+- `backup_evidence`: the kit's own record of the files it copied; a restore writes it anew.
+- The `meta` row `schema_version` (the manifest records it), and the object's key-value storage: the state of the backup, a
+  restore, the drill and the second copy.
 
 Evidence objects of interrupted uploads (`ready = 0`, which the next pass deletes anyway) are not copied. An object a
 ready snapshot names that the evidence bucket no longer holds is listed as `missing` in the manifest.
 
-## Schedule and steps
+## Schedule and layout
 
-A job starts every day at 11:23 UTC (Mail Hero copies at 04:17, Model Router at 04:47, Tasks on Sundays at 10:00), and
-at once when the object has no backup state: the first alarm after the release that bound the bucket, or the first
-one of a new object. Every owner API call and Home's `status()` bring the alarm forward to a backup that is due.
+`worker/src/backup.ts` names what the shared job of [`@ziyixi/backup-kit`](../../packages/backup-kit/README.md) copies, and
+`app.toml` declares the job `watch-backup`: daily at 11:23 UTC, on the object's own Alarm. A look records the slot it owes
+and backs the store up; one that was missed is made up once, and a job that fails three steps in a row is tried again an hour
+later, for up to 24 hours ([scheduled jobs](../../docs/jobs.md)). An object without a record of a backup, right after a
+restore for example, backs itself up at once. An empty store (no watch and nothing a watch made) is never backed up, so a new
+object made after a disaster cannot push the good backups out.
 
-An empty store (no watch and nothing a watch made) is never backed up, so a new object made after a disaster cannot
-push the good backups out; Home then raises `backup_stale` three days after its first step.
+The job copies the tables in steps, then each file a ready snapshot names that no earlier backup copied (at most 40 a step),
+then writes the manifest. While it runs the scheduler waits (no check, delivery or cleanup) and so does every write, the
+owner's and the private `WatchApi` binding's: the API answers `BACKUP_RUNNING` and the UI says so ("正在备份，请稍后再试"). The
+copy is therefore one moment: the rows, and the files they name. A daily job takes a few seconds, the first one in a new
+bucket a minute or two.
 
-A job runs one bounded step per alarm, a second apart (Workers Free: 30 s of CPU, 128 MB per invocation):
+```
+backups/<job start>/tables/<table>/<n>.ndjson.gz   gzip NDJSON, one JSON array per row, in primary key order
+backups/<job start>/manifest.json                  written after every part: a prefix without it is incomplete
+evidence/<key>                                     one copy of each file (customMetadata sha256), named by any backup
+latest.json                                        {"key": "backups/<job start>/"}, written after the manifest
+```
 
-1. the tables, read page by page into gzip NDJSON parts of at most 4 MiB (16 MiB a step);
-2. the evidence: each object a ready snapshot names and no earlier backup copied is read from `watch-evidence` and
-   written once to `evidence/<its key>` with its SHA-256 in its metadata (at most 40 reads or 24 MiB a step, an
-   object the bucket lost counted too, so a step stays far inside an invocation's 1,000 calls to Cloudflare
-   services); an object copied before costs no R2 call (`backup_evidence` records it), unless the bucket has no
-   `latest.json` (new, or made again after its loss): then every object is copied again;
-3. the manifest, `latest.json`, then retention. A repeated last step writes only `latest.json`: a stored manifest is
-   never written again.
+`<job start>` is the UTC second the job started (`backups/2026-10-28T112300Z/`). The manifest (`watch-backup-v2`) holds the
+schema version, what started the job (`trigger`), each table with its statement, columns, rows and every part's rows and
+SHA-256, and every file the snapshots name with its copy's SHA-256 and size (`evidence.objects`) or `evidence.missing`.
 
-While a job runs the scheduler waits (no check, delivery or cleanup) and so does every write, the owner's and the
-private `WatchApi` binding's: the API answers `BACKUP_RUNNING` and the UI says so ("正在备份，请稍后再试"). The copy is therefore one consistent point: the rows, and the
-evidence they name. A daily job takes about three steps (a few seconds); the first one copies every evidence object
-(40 a step, a minute or two). A cursor moves only after its part or copy is stored, so a failed step runs again from
-there and writes the same keys. Three failed steps in a row fail the job; writes go on, and it starts again 6 hours
-later, or at the next daily slot after three failed jobs in a row.
+An older backup is `watch-backup-v1`, a layout of its own that this release does not read ([how to restore
+one](#a-backup-of-the-former-layout)); the first release with v2 made a new backup at once. Retention, the second copy and the files under `evidence/` are the same for both.
 
 ## Manual backups (`backup_now`)
 
-Home's `backup_now` (ops.catalog.v1 on the `Ops` entrypoint, `worker/src/op-runs.ts`; declared in `app.toml`) runs the
-same job for one run, marked manual. The run queues it in the backup state, which holds no write; the next alarm
-step (a second later) starts it before a scheduled job that is due. From then on it is the daily job exactly: the
-scheduler and every owner and WatchApi write wait while it copies (`BACKUP_RUNNING`), usually a few seconds; Home's
-`setGuard` and the run ledger's own rows still go through. Its manifest says `"trigger": "manual"`.
+Home's operation `backup_now` (ops.catalog.v1 on the `Ops` entrypoint) asks for one more backup: the daily job for one run,
+marked manual. The next Alarm step, about a second later, starts it. The scheduler and every owner and WatchApi write wait
+from the moment it is accepted until it ends (`BACKUP_RUNNING`), usually a few seconds; Home's `setGuard` still goes through.
+It leaves the daily job where it was and ends like any job: a success is the newest backup (`latest.json`, `backup_stale` and
+`backup_failed` clear), a failure is the last job failed (`backup_failed`) and is not retried.
 
-- It never takes one of the 30 scheduled places: retention keeps the newest complete manual backup beside them and
-  deletes older manual ones. It becomes `latest.json` like any complete backup, and restores the same way.
-- It leaves the daily slot and a failed job's retries where they were (`next_run`, `failed_jobs`): a scheduled job that
-  falls due meanwhile starts right after it. It ends as a job does: a success is the newest backup (`backup_stale`
-  and `backup_failed` clear), a failure is the last job failing (`backup_failed`). After a failed job, `backup_failed`
-  stays up while any later job runs, and clears only when one succeeds.
-- It is refused, never started, with `invalid_argument` (a target or an until), `backup_unconfigured` (no `BACKUPS`
-  binding), `store_empty`, `daily_cap` (a run already started this UTC day, a failed one included), `busy` (a job
-  runs, a manual one waits, or the scheduled one is due) or `recent_backup` (a complete backup within 20 hours), in
-  that order.
-- The run reads `queued`, then `running`, then `succeeded` (counters `rows`, `parts`, `bytes`, `evidence_objects`,
-  `evidence_missing`) or `failed` (the job's code; `store_empty` if the store emptied before it started), recorded in
-  the transaction that ends the job. A run is kept 30 days and a refused one a day, at most 1,000 of each.
-- The ledger `op_runs` is a table of the store, so a backup holds it. A refused run is no data: it never makes a store
-  non-empty, and a restore's first step clears it. While a restore runs or after it failed, `runOp` and `getOpRun`
-  answer `unavailable` and write nothing. A restored backup made by `backup_now` holds its own run without an end: it
-  reads `failed` (`run_lost`). Without the bucket binding a run still waiting reads `failed` (`backup_unconfigured`);
-  a job already copying stays, and its run reads `running` until the job ends once the binding is back.
-
-## Layout
-
-```
-backups/<job start>/<table>/<n>.ndjson.gz   one JSON array per row, in the manifest's column order; a BLOB as {"base64": ...}
-backups/<job start>/manifest.json           written after every part: a prefix without it is incomplete
-evidence/<key>                               one copy of each evidence object (customMetadata sha256)
-latest.json                                  {"key": "backups/<job start>/"}, after the manifest
-```
-
-`<job start>` is the UTC second the job started (`backups/2026-10-28T112300Z/`). The manifest (format
-`watch-backup-v1`) holds the schema version, each table with its columns, row count, bytes and every part's key, rows
-and SHA-256, and every evidence key the snapshots name with its copy's SHA-256 and size (`evidence.objects`) or
-`evidence.missing`. A job never rewrites a complete backup.
+It is refused, and starts nothing, without the bucket's binding (`backup_unconfigured`), on an empty store (`store_empty`),
+once a run already started this UTC day, a failed one included (`daily_cap`), while a job runs (`busy`), and within 20 hours of
+the last complete backup (`recent_backup`). The object's table `op_runs` keeps each run, codes, times and counts only (30
+days, a refused one a day); the daily backup holds it like every table, and a store with nothing else still counts as empty.
+While a restore is unfinished, Home's calls answer `unavailable` and write nothing.
 
 ## Retention
 
-In code, never an R2 lifecycle rule, so a stopped job never ages out the last good copies. After each new complete
-backup the newest 30 complete scheduled ones are kept and, beside them, the newest complete manual one whatever its
-age: only the next `backup_now` replaces it (a manifest without `trigger` counts as scheduled). So is any prefix newer
-than the new one (another object's); every older complete backup and every incomplete prefix older than the new one
-are deleted (a deleted backup loses its manifest first, so it is never complete with parts missing). An evidence copy
-stays while any kept manifest names it and is deleted after the last one goes. Retention lists only the prefixes
-under `backups/` (one LIST after each backup); a complete backup's parts are deleted by the keys its manifest names.
+In code, never an R2 lifecycle rule, so a stopped job never ages out the last good copies: the newest 30 complete scheduled
+backups are kept, and beside them the newest complete manual one, whatever its age, and the one the newest passed drill
+proved. A file's copy stays while any kept manifest names it and is deleted after the last one goes. A job never rewrites or
+deletes a kept backup.
 
 Watch's own evidence retention is unchanged (the latest 20 captures per watch and the rule references): a copy of a
 capture Watch has pruned stays only as long as a kept backup names it, about 30 days, or, when the newest manual
@@ -129,7 +103,7 @@ since included.
 ## Second copy
 
 The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
-`watch`, `watch-copies`; `worker/src/second-copy.ts`, the shared `@ziyixi/backup-copy`), so a loss of the account's R2
+`watch`, `watch-copies`; the shared `@ziyixi/backup-copy`), so a loss of the account's R2
 leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
 
 - After a backup completes, scheduled or manual, the alarm copies it a second apart when neither a restore nor a backup
@@ -162,31 +136,27 @@ Backup/restore step limits and retained evidence are enforced by the code and ru
 
 ## Restore
 
-The restore runs inside `WatchState`: it reads a named backup from its own `BACKUPS` bucket, checks each part's SHA-256
-and row count before it inserts a row, and works only on an EMPTY store (no watch, snapshot, change, event, task
-request or evidence index; otherwise `STORE_NOT_EMPTY`). It runs in bounded alarm steps a second apart:
+The restore runs inside `WatchState` (`worker/src/restore.ts`, the kit's `sqlRestore`): it reads a named backup from its own
+`BACKUPS` bucket and works only on an EMPTY store (no watch, snapshot, change, event, task request or evidence index;
+otherwise `STORE_NOT_EMPTY`). It runs in bounded alarm steps a second apart:
 
-1. it clears the store's operational rows (a new object's alarm writes a few);
-2. it copies every evidence object of the manifest back into `watch-evidence` (the bound evidence bucket), its copy's
-   SHA-256 checked first; an object the bucket already holds with the same size stays (a copy that fails its hash is
-   never written and is counted). A step looks at most at 200 objects (a HEAD each) and copies at most 40 or 24 MiB;
-3. it loads the parts, one transaction per part with its cursor, so a repeated step never loads a part twice;
-4. it counts every table against the manifest (the verification), then keeps the old state from acting again:
+1. it copies every file of the manifest back into `watch-evidence`, its copy's size and SHA-256 checked first; one the bucket
+   already holds with the same size stays, and one whose copy is gone or differs is counted, never written. The files go
+   first, so no restored row names one that is not back yet;
+2. it clears the rows a new object's alarm wrote and loads the parts, each one's SHA-256 and row count checked, its rows read
+   back and compared, one transaction with the cursor, so a repeated step never loads a part twice;
+3. it counts every table against the manifest (the verification), then keeps the old state from acting again:
    notifications the backup had not delivered are marked delivered and open task requests end `superseded` (code
    `restored`) without being sent, so no burst of old tasks reaches Tasks; the changes stay in the inbox. The event
    feed's sequence moves 2^32 ahead and its floor with it: a reader's saved position (Personal MCP's) gets
    `CURSOR_EXPIRED` once, reports the gap and takes a new baseline, and no new event repeats a sequence it saw, so no
-   old Work report is made again. The next alarm backs the restored store up (the evidence copies are already in the
-   bucket, so it writes only its parts; after an `upload` into a new bucket, which has no `latest.json`, it copies
-   the evidence once more).
+   old Work report is made again. The next alarm backs the restored store up.
 
-The evidence goes first, so no restored row names an object that is not back yet. While the restore runs, or after it
-failed, every other write is refused (`RESTORE_RUNNING`; Home's `setGuard` answers `unavailable`), the scheduler and
-the daily backup wait; reads go on. Three
-failed steps in a row fail it (`part_missing`, `part_mismatch`, `count_mismatch`, `manifest_changed` or
-`storage_error`); writes stay refused, and starting the restore again begins from step 1. The 运行 page shows its
-progress and, when it ends, its verification: the rows of every table against the manifest and the evidence counts
-(restored, already present, missing, failing their hash).
+While the restore runs, or after it failed, every other write is refused (`RESTORE_RUNNING`; Home's `setGuard` answers
+`unavailable`), the scheduler and the daily backup wait; reads go on. Three failed steps in a row fail it (`part_missing`,
+`part_hash_mismatch`, `insert_failed`, ...); writes stay refused, and starting the same restore again goes on from the part
+it stopped at. The 运行 page shows its progress and, when it ends, its verification: the rows of every table against the
+manifest and the counts of the files (restored, already present, missing, failing their hash).
 
 ### Recent mistake: Cloudflare's point-in-time recovery
 
@@ -236,6 +206,7 @@ never prints row or page content. `PRIV` names that isolated recovery directory;
 node tools/backup-restore.ts download --out "$PRIV/restore" --remote                      # the newest backup
 node tools/backup-restore.ts download --out "$PRIV/restore" --remote --backup backups/<job start>/
 node tools/backup-restore.ts verify --in "$PRIV/restore"
+node tools/backup-restore.ts sqlite --in "$PRIV/restore" --out "$PRIV/watch.sqlite"         # the rows, to read locally
 node tools/backup-restore.ts upload --in "$PRIV/restore" --bucket watch-backups --remote  # into a new, empty bucket
 ```
 
@@ -244,6 +215,36 @@ node tools/backup-restore.ts upload --in "$PRIV/restore" --bucket watch-backups 
 (SHA-256, gzip, rows and columns, evidence sizes). `upload` puts a checked download into a bucket, the evidence and
 parts first and the manifest last, never `latest.json`: name the backup when restoring from it. `--local --persist-to
 <dir>` in place of `--remote` works on local buckets.
+
+### A backup of the former layout
+
+`watch-backup-v1` backups end with the release of December 2026, and the last of them leaves the bucket 30 backups later.
+Commit `42146c912f73539b3708b064ab940fa9b0918913` is the one to restore them with: its code for this is the last release's that
+wrote them. On this machine it loads the backup into a local store, this release opens that store and writes a backup in
+today's layout, and that one is restored as above. Keep the line `DEV_FAKE_UPSTREAM` of `.dev.vars.example`: with nothing
+listening there, no page is fetched.
+
+1. Check the old release out outside the repository, fetch the backup with its own tool and start it on a local store:
+   ```sh
+   git worktree add --detach "$PRIV/old" 42146c912f73539b3708b064ab940fa9b0918913
+   cd "$PRIV/old" && pnpm install --frozen-lockfile && cd watch && cp .dev.vars.example .dev.vars
+   node tools/backup-restore.ts download --backup backups/<job start>/ --out "$PRIV/v1" --remote
+   node tools/backup-restore.ts upload --in "$PRIV/v1" --bucket watch-backups --local --persist-to "$PRIV/store"
+   cd worker && npm run dev -- --persist-to "$PRIV/store"
+   ```
+2. Restore, and stop it once `http://127.0.0.1:8791/api/v1/backupStatus` shows `restore.state` `succeeded`:
+   ```sh
+   curl -X POST http://127.0.0.1:8791/api/v1/backupStatus:restoreBackup -H 'Origin: http://127.0.0.1:8791' \
+     -H 'Content-Type: application/json' -H 'X-CSRF-Token: 1' \
+     -d '{"name":"backupStatus","backup":"backups/<job start>/"}'
+   ```
+3. In this checkout, with the same `.dev.vars`, start this release on the same store with the same command and open that
+   address once more: it answers a new `last_backup` within a minute. Stop it and fetch that backup:
+   ```sh
+   node tools/backup-restore.ts download --out "$PRIV/restore" --local --persist-to "$PRIV/store"
+   ```
+4. `upload` that download into `watch-backups`, name it in [step 2](#step-by-step), and `git worktree remove --force
+   "$PRIV/old"`.
 
 ### What a restore does not bring back
 
@@ -255,56 +256,30 @@ parts first and the manifest last, never `latest.json`: name the backup when res
 - PreviewWatch's 15-minute cache, and the backup state: the new object keeps its own and backs itself up right
   after the restore.
 
-### Drill mode
+### The monthly drill
 
-`startDrill` (`worker/src/restore.ts`) runs this same restore for the monthly restore drill of `packages/backup-kit`
-(`src/drill.ts`): the newest complete backup (`latest.json`) into a scratch object of the class, with every check and
-the settling above on real rows. It writes nothing into the evidence bucket: the evidence step reads every copy the
-manifest names from the backup bucket and checks its size and SHA-256, and a copy that is gone or differs fails the
-drill (`evidence_mismatch`) once the rows were counted. Its end, passed or failed, deletes every row but the schema
-version and keeps only the restore's state, which stays unfinished, so the scratch never checks a page, notifies or
-backs itself up, and the next drill starts over it. `drillView` gives the shared drill its outcome.
-
-WatchState runs it every month (`worker/src/state.ts`): once the store's first complete backup exists, the
-main object's Alarm calls the kit's `drillTick` whenever `drillDue` comes (a drill every 30 days, a day after one that
-failed or was refused, the running one read back every 5 minutes, failing `drill_timeout` after 6 hours). The drill
-runs in the object named `restore-drill-own`, which the Worker never addresses: `drillStart` and `drillState` answer
-only there, and its Alarm runs only the restore's steps and arms nothing once the drill ended. The main object keeps
-the drill's record under the key-value key `own_restore_drill` (not in any backup); its Ops reports
-`restore_drill_age_hours` once one passed and two warnings, `restore_drill_failed` (the newest drill failed, its code
-as a metric) and `restore_drill_stale` (no passed drill for 35 days), as `app.toml` declares
-(`[platform.restore_drill] by = "self"`).
+Once the store's first complete backup exists, its Alarm starts a drill of the newest one and then one every 30 days
+(`@ziyixi/backup-kit` `drillTick`: a day after one that failed, the running one read back every 5 minutes, failing
+`drill_timeout` after 6 hours). It is this same restore in the object `restore-drill-own`, which the Worker never addresses,
+with the settling above on real rows; it writes nothing into the evidence bucket but reads and checks every file's copy, and a
+copy that is gone or differs fails it (`evidence_mismatch`). Its end empties the scratch. Ops reports
+`restore_drill_age_hours` once one passed and two warnings, `restore_drill_failed` and `restore_drill_stale` (no passed drill
+for 35 days), as `app.toml` declares (`[platform.restore_drill] by = "self"`).
 
 ## Tested
 
-- `worker/test/runtime/backup.test.ts` (workerd, real SQLite and R2): a store with a row in every table backed up in
-  bounded steps (parts within 4 MiB, 16 MiB and 40 evidence copies a step, one PUT per object), the next day copying no
-  evidence again; a failed step repeated without duplicates; a failed job retried 6 hours later; 30 kept backups and
-  their evidence, nothing older; an empty store skipped; restores refused (store not empty, unknown, newer schema);
-  a restore with lost evidence equal row for row and byte for byte, with its verification; a changed part failing a
-  restore that a repeated restore then completes; Home's view; the R2 calls of a step (210 evidence objects and 45
-  lost ones: at most 40 GETs a backup step, at most 200 HEADs a restore step); the restored store's own backup at its
-  next alarm; a repeated last step that never rewrites the manifest; a newer prefix and its evidence kept; a backup
-  bucket emptied and made again getting every evidence copy again; a table the backup cannot name failing the job
-  while the scheduler goes on; manual backups (a failed one leaving the schedule and keeping `backup_failed` through the
-  next job, one beside the 30 scheduled ones that the next manual one replaces, one whose store emptied); the restore
-  drill's scratch (every table checked and emptied with no call to the evidence bucket, started over, a changed
-  evidence copy failing `evidence_mismatch`, an owner's restore and a drill never over each other).
-- `worker/test/runtime/restore.test.ts` also runs the monthly drill: the store's first call right after its first
-  backup, the scratch's own steps to a passed drill with every table verified and no alarm after, the store reading it
-  back 5 minutes later and Ops reporting `restore_drill_age_hours`; `worker/test/ops-golden.test.ts` its two warnings.
-- `worker/test/runtime/ops.test.ts` (the real `WatchState` through the `Ops` entrypoint): `backup_now` refused without
-  the bucket, on an empty store, after a recent backup and past its daily run; queued without holding a write, then
-  copying with writes refused, succeeded with its counters and a manual manifest, the daily slot unchanged;
-  `unavailable` with nothing written while a restore runs, and the restored run read as lost. `worker/test/op-runs.test.ts`
-  (Node) holds `app.toml`'s declaration to the code, the refusals' order and the ledger's bounds.
-- `worker/test/runtime/restore.test.ts` (the real `WatchState`): a day of watches, changes, a screenshot, tasks and an
-  unsent task request backed up from the alarm with writes refused meanwhile; `download`, `verify` and `upload` with
-  wrangler into a new namespace's bucket; the owner's restore there (the private binding refused, writes and Home's
-  guard refused meanwhile, its own backup right after), equal row for row with every evidence object byte for byte in an empty evidence bucket; then a day of
-  checks and the digest send no task and a saved feed position expires. An object the Worker no longer addresses stops
-  its alarm.
-- `tools/test/backup-restore.test.mjs`: the tool against a stand-in for wrangler.
+- `@ziyixi/backup-kit`, `backup-copy` and `ops-kit` test the job, its files, retention, manual runs, the restore, the drill
+  and the second copy themselves.
+- `worker/test/runtime/restore.test.ts` (the real `WatchState` in workerd): a day of watches, changes, a screenshot, tasks and
+  an unsent task request backed up from the alarm with writes refused meanwhile, every table but the excluded ones in it;
+  `download`, `verify` and `upload` with wrangler into a new namespace's bucket; the owner's restore there (the private
+  binding, writes, Home's guard and its runs refused meanwhile, its own backup right after), equal row for row with every
+  file byte for byte in an empty evidence bucket; then a day of checks and the digest send no task and a saved feed position
+  expires. Also the monthly drill, and an object the Worker no longer addresses stopping its alarm.
+- `worker/test/runtime/second-copy.test.ts`: two days' copies, each file sent once.
+- `worker/test/runtime/ops.test.ts`: `backup_now` through the `Ops` entrypoint; `worker/test/op-runs.test.ts` holds
+  `app.toml`'s declaration to the code, `worker/test/ops-golden.test.ts` the status and its warnings.
+- `tools/backup-restore/test/object-kit.test.mts`: the owner's tool against a stand-in for wrangler.
 
 None of this is a production restore yet.
 

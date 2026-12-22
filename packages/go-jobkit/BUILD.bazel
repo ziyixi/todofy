@@ -16,7 +16,10 @@ go_library(
 
 go_test(
     name = "go_jobkit_test",
-    srcs = ["jobkit_test.go"],
+    srcs = [
+        "jobkit_test.go",
+        "storage_test.go",
+    ],
     data = ["//packages/py-jobkit/testdata:jobkit-cases.json"],
     env = {
         "JOBKIT_CASES": "$(rootpath //packages/py-jobkit/testdata:jobkit-cases.json)",

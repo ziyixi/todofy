@@ -196,6 +196,7 @@ pass, and the service keeps its last good values when a published one is refused
 | `model-router/settings/` | `//model-router:settings_check` | [Settings](../.github/workflows/settings.yml), into the Router's D1 |
 | `newsletter/content-config/` | `//newsletter:settings_check` | [Newsletter Content Config](../newsletter/docs/content-config.md) |
 | The private ops policy, rules and prompts | The private check of the pull request that pins them | [Settings](../.github/workflows/settings.yml), into [Home's D1](../dashboard/docs/design.md#13-ops-policy) |
+| A private application's rule list | The private check of the pull request that pins it | [Flux](../platform/flux/README.md), from the private repository's `main`, into the cluster within a minute |
 
 A branch push that changes only files in these directories takes the settings lane
 ([`settings_lane.py`](../tools/bazel/ci/settings_lane.py)): Changes runs the changed groups' targets as its last step,

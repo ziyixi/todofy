@@ -16,6 +16,7 @@ import newsletter.store as storage
 import newsletter.workflow.definition as workflow_definition
 import newsletter.workflow.engine as workflow_engine
 import newsletter.workflow.repository as workflow_repository
+import tests.support.content as sample
 
 MONITOR = "m" * 32
 PATH = "/internal/monitoring/status"
@@ -26,9 +27,7 @@ SHA = "a" * 40
 @pytest.fixture
 def configured_monitor(tmp_path):
     root = tmp_path / "config"
-    snapshot = content_config.build_snapshot(
-        content_config.packaged_snapshot()["files"], SHA
-    )
+    snapshot = content_config.build_snapshot(sample.snapshot()["files"], SHA)
     content_config.install_snapshot(root, snapshot)
     config = settings.Settings(
         data_dir=tmp_path / "data",

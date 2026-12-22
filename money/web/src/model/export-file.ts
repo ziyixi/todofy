@@ -1,7 +1,8 @@
 /**
  * The finance app's export file (CSV), read in the browser: the owner picks it once to fill the years before the daily
  * hand-over. Its amounts have the ledger's sign (positive leaves the account). Columns are found by their names, in any
- * order; ones the ledger has no use for (notes, account numbers) are not read.
+ * order; ones the ledger has no use for (notes) are not read. Of an account's number the file has only the last digits,
+ * which tell accounts of the same name apart.
  */
 import { LedgerTransaction_Kind as Kind } from '@ziyixi/proto/money/feed/v1/ledger_feed_pb';
 import { csvParseRows } from 'd3-dsv';
@@ -23,6 +24,7 @@ const COLUMNS = {
   excluded: 'excluded',
   type: 'type',
   account: 'account',
+  accountEnding: 'account mask',
 } as const;
 type Column = keyof typeof COLUMNS;
 const NEEDED: readonly Column[] = ['day', 'merchant', 'amount', 'type', 'account'];
@@ -35,6 +37,7 @@ const KINDS: Readonly<Record<string, Kind>> = {
 
 const MERCHANT_MAX = 200;
 const LABEL_MAX = 80;
+const ENDING_MAX = 4;
 
 /** 1234.5 dollars as text in whole cents; null when it is no amount. */
 export function centsOf(text: string): number | null {
@@ -78,6 +81,9 @@ export function readExport(text: string): FileEntry[] {
         category: read('category', cells).slice(0, LABEL_MAX),
         parentCategory: read('parentCategory', cells).slice(0, LABEL_MAX),
         account: read('account', cells).slice(0, LABEL_MAX) || '没有名字的账户',
+        accountEnding: read('accountEnding', cells)
+          .replaceAll(/[^A-Za-z0-9]/g, '')
+          .slice(-ENDING_MAX),
         pending: read('status', cells).toLowerCase() === 'pending',
         excluded: read('excluded', cells).toLowerCase() === 'true',
       };

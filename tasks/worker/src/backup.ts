@@ -1,11 +1,13 @@
 /**
  * The daily backup of Tasks (../../docs/backup.md): every table of the D1 database that a restore needs, into the private
  * bucket `tasks-backups` (binding BACKUPS). The job is the apps' shared one (@ziyixi/backup-kit `d1Backup`); this module
- * holds what is Tasks': the format, the tables, when it runs and how many it keeps. ../../tools/backup-restore.ts turns
+ * holds what is Tasks': the format, the tables, its declared job and how many it keeps. ../../tools/backup-restore.ts turns
  * the rows back into SQL.
  */
 import { type BackupJob, d1Backup, type D1Table } from '@ziyixi/backup-kit';
 import { step } from '@ziyixi/tracing';
+import { ScheduledJob } from '@ziyixi/worker-jobs';
+import { JOBS } from './schedule.ts';
 
 export const BACKUP_FORMAT = 'tasks-d1-backup-v1';
 /**
@@ -159,14 +161,14 @@ async function changeSequence(db: D1Database): Promise<number> {
 }
 
 /**
- * Every day at 10:00 UTC. Rows are never hard-deleted, so a table is read by rowid up to its newest row when the job
+ * Rows are never hard-deleted, so a table is read by rowid up to its newest row when the job
  * planned. Six weeks of daily backups stay.
  */
 export const tasksBackup = (db: D1Database): BackupJob =>
   d1Backup(db, {
     format: BACKUP_FORMAT,
     section: 'tasks',
-    runMinute: 10 * 60,
+    clock: (kv) => new ScheduledJob(JOBS['tasks-backup'], kv),
     tables: BACKUP_TABLES,
     order: 'rowid',
     keep: 42,

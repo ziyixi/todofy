@@ -32,10 +32,13 @@ npm_package(
     visibility = ["//visibility:public"],
 )
 
-# What host.ts imports, for the type checks and the linter.
+# What host.ts and the tests' clock import, for the type checks, the linter and the tests.
 proto_package(
     name = "proto_package",
-    deps = ["//packages/backup-kit/src:lib"],
+    deps = [
+        "//packages/backup-kit/src:lib",
+        "//packages/worker-jobs/src:lib",
+    ],
 )
 
 workspace_package_link(
@@ -100,6 +103,13 @@ source_audit_files(
     ],
 )
 
+# The tests run the job on the clock the apps give it.
+workspace_package_link(
+    name = "worker_jobs_link",
+    src = "//packages/worker-jobs:pkg",
+    runtime_dependencies = ["croner"],
+)
+
 js_library(
     name = "package_metadata",
     srcs = ["package.json"],
@@ -147,6 +157,7 @@ ts_project(
         ":proto_typecheck_link",
         "//packages/backup-kit:node_modules/@cloudflare/workers-types",
         "//packages/backup-kit:node_modules/vitest",
+        ":worker_jobs_link",
         "//tools/backup-contract:types",
     ],
 )
@@ -182,6 +193,7 @@ package_lint(
         ":proto_typecheck_link",
         "//packages/backup-kit:node_modules/@cloudflare/workers-types",
         "//packages/backup-kit:node_modules/vitest",
+        ":worker_jobs_link",
         "//tools/backup-contract:types",
     ],
 )

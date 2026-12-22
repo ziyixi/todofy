@@ -148,7 +148,7 @@ describe('the import', () => {
     return calls;
   }
 
-  it('fills only the days the ledger lacks, without the account number and the note', async () => {
+  it('fills only the days the ledger lacks, without the note', async () => {
     const calls = await choose(CSV);
     expect(await screen.findByText(/^会写进 1 笔/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '开始导入' }));
@@ -156,7 +156,8 @@ describe('the import', () => {
     const sent = calls.filter(({ path }) => path === '/api/v1/ledger:import').map(({ body }) => body);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ start_day: '2024-05-02', end_day: '2024-12-31' });
-    expect(JSON.stringify(sent)).not.toMatch(/1111|私人备注/);
+    expect(sent[0]).toMatchObject({ transactions: [{ account: '日常信用卡', account_ending: '1111' }] });
+    expect(JSON.stringify(sent)).not.toMatch(/私人备注/);
   });
 
   it('says what is wrong with a file it cannot read', async () => {

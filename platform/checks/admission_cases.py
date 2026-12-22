@@ -38,12 +38,12 @@ DRILL = (
 )
 # Allowances the policy keeps that this commit's workloads no longer use but the main commit they replace still does
 # (README "The baseline"): a change that drops a use leaves its allowance here and in the policy, and a later change,
-# once main no longer uses it, removes it from both. By allowlist; today the runtime daemon's old host port, which the
-# host's own tunnel reached.
+# once main no longer uses it, removes it from both. By allowlist; today the ports the Newsletter engine and the runtime
+# daemon had on the host, which the host's own tunnel reached.
 RETIRING: dict[str, frozenset[Any]] = {
     "service_accounts": frozenset(),
     "claims": frozenset(),
-    "host_ports": frozenset({18765}),
+    "host_ports": frozenset({8765, 18765}),
     "apparmor_profiles": frozenset(),
     "seccomp_profiles": frozenset(),
     # (path, type), and (path, type) listed writable.

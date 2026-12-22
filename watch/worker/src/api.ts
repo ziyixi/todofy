@@ -31,12 +31,18 @@ import {
   WatchUiService,
 } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
-import { backupStatusView, secondCopyView, tableCount, wireTime, type RestoreView } from '@ziyixi/backup-kit';
-import type { CopyFacts } from '@ziyixi/backup-copy';
+import { copyStale } from '@ziyixi/backup-copy';
+import {
+  BACKUP_STALE_MS,
+  backupStatusView,
+  RESTORE_REFUSALS,
+  restoreView,
+  secondCopyView,
+  type StartedRestore,
+} from '@ziyixi/backup-kit';
+import type { BackupReport } from '@ziyixi/backup-kit/host';
 import { BackupStatusSchema, type BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import type { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
-import { backupFacts } from './backup.ts';
-import { secondCopyStale } from './second-copy.ts';
 import { readPlan } from './block-read.ts';
 import { browserAllowed } from './browser.ts';
 import type { PickedBefore } from './capture.ts';
@@ -69,7 +75,6 @@ import {
 import { changeMessage, watchMessage, withBackoff } from './model.ts';
 import type { Comparison } from './preview.ts';
 import { REASONS, watchError } from './reasons.ts';
-import { RestoreRefusal, restoreState, type RestoreState } from './restore.ts';
 import type { ChangeStateName, Store, WatchRow } from './store.ts';
 
 /** What every handler gets from WatchState. */
@@ -85,12 +90,12 @@ export interface ApiContext {
   readonly transact: <T>(fn: () => T) => T;
   /** Throws as `transact` does, for a write outside one (a preview's etiquette rows). */
   readonly writable: () => void;
-  /** The deployment has a backup bucket (BACKUPS). */
-  readonly backups: boolean;
-  /** The second copy's facts (second-copy.ts): not_configured without the binding. */
-  readonly secondCopy: () => CopyFacts;
-  /** Starts a restore of `backup` (empty: the newest) into this empty store (restore.ts). */
-  readonly restore: (backup: string) => Promise<void>;
+  /** What the daily backup and its second copy say of themselves. */
+  readonly backup: () => BackupReport;
+  /** The last restore into this store, or null (restore.ts). */
+  readonly restored: () => ReturnType<typeof restoreView> | null;
+  /** Starts a restore of `backup` (empty: the newest) into this empty store. */
+  readonly restore: (backup: string) => Promise<StartedRestore>;
   /** Brings the alarm forward (a new watch, a resume, a check). */
   readonly wake: () => Promise<void>;
   readonly alarmAt: () => Promise<number | null>;
@@ -667,54 +672,22 @@ export const backupHandlers: ServiceHandlers<ShapeOf<typeof BackupService>, ApiC
 
   async restoreBackup(request, ctx) {
     if (request.name !== 'backupStatus') notFound();
-    try {
-      await ctx.restore(request.backup);
-    } catch (error) {
-      if (error instanceof RestoreRefusal) throw watchError(error.reason);
-      // Reading the backup bucket failed: a dependency, worth repeating.
+    // Reading the backup bucket failed: a dependency, worth repeating.
+    const started = await ctx.restore(request.backup).catch(() => {
       throw watchError('UNAVAILABLE');
-    }
+    });
+    if (!started.ok) throw watchError(RESTORE_REFUSALS[started.code].reason);
     await ctx.wake();
     return backupStatusMessage(ctx);
   },
 };
 
-/**
- * The last restore as common.backup.v1.BackupRestore: its rows by table once it ended, and the evidence objects it
- * copied back as `objects`; counts of 0 left out, as the wire profile writes them.
- */
-export function restoreView(state: RestoreState): RestoreView {
-  const { restored, present, missing, mismatched } = state.evidence;
-  const objects = {
-    ...(restored > 0 ? { restored_count: restored } : {}),
-    ...(present > 0 ? { present_count: present } : {}),
-    ...(missing > 0 ? { missing_count: missing } : {}),
-    ...(mismatched > 0 ? { mismatched_count: mismatched } : {}),
-  };
-  return {
-    backup: state.backup,
-    state: state.state,
-    start_time: wireTime(state.started_at),
-    ...(state.finished_at === null ? {} : { end_time: wireTime(state.finished_at) }),
-    ...(state.error_code === '' ? {} : { error_code: state.error_code }),
-    ...(state.tables.length === 0
-      ? {}
-      : {
-          tables: state.tables.map((table) =>
-            tableCount({ name: table.table, expected: table.expected, restored: table.restored }),
-          ),
-        }),
-    ...(Object.keys(objects).length === 0 ? {} : { objects }),
-  };
-}
-
 /** WatchState's backup (GetBackupStatus, RestoreBackup's answer and the health view's `backup`). */
 function backupStatusMessage(ctx: ApiContext): BackupStatus {
-  const restore = restoreState(ctx.store);
-  const copy = ctx.secondCopy();
-  const view = backupStatusView(ctx.backups ? backupFacts(ctx.store) : null, {
-    restore: restore === null ? null : restoreView(restore),
-    second_copy: secondCopyView(copy, secondCopyStale(copy, ctx.now)),
+  const { backup, copy } = ctx.backup();
+  const view = backupStatusView(backup, {
+    restore: ctx.restored(),
+    ...(copy === null ? {} : { second_copy: secondCopyView(copy, copyStale(copy, ctx.now, BACKUP_STALE_MS)) }),
   });
   return fromWire(BackupStatusSchema, view).message;
 }

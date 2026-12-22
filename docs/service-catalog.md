@@ -299,7 +299,12 @@ catch_up = "latest"            # latest: only the newest slot runs; each: every 
 timeout_minutes = 30           # ends one run
 give_up_hours = 12             # after this a slot is not tried again
 exclusive = "example-store"    # optional: the application's jobs that name the same thing never overlap
+once_per = "day"               # optional: the slot is the local day, whatever its time is moved to in between
 ```
+
+The work of a day has one time, and its CronJob looks every hour from then until it is given up, before midnight, in the
+job's own time zone. The Go package has no such slot yet, so only a job with
+[a program of its own](service-kit.md#releasing-to-the-vps) declares it: the Newsletter, which keeps its days itself.
 
 ## Platform capabilities
 
@@ -444,7 +449,7 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `newsletter` | Newsletter 编辑配置 | volume `newsletter-config` | rebuildable | 1 GB |
 | `personal-mcp` | Personal MCP 工作与订阅 | Durable Object `SubscriptionStore` | irreplaceable | 0.5 GB |
 | `personal-mcp` | Personal MCP 备份 | R2 `personal-mcp-backups` | rebuildable | 0.2 GB |
-| `platform` | VPS 发布状态 | volume `platform-state` | irreplaceable | 1 GB |
+| `platform` | VPS 发布状态 | volume `platform-state` | irreplaceable | 21 GB |
 | `platform` | VPS 观测上报状态 | volume `observer-state` | rebuildable | 0.0625 GB |
 | `recall` | recall 浏览记录与索引 | Durable Object `RecallState` | irreplaceable | 1 GB |
 | `recall` | recall 正文存储 | R2 `recall-store` | irreplaceable | 1.5 GB |
@@ -462,7 +467,7 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `watch` | Watch 页面证据与截图 | R2 `watch-evidence` | irreplaceable | 0.5 GB |
 | `watch` | Watch 备份 | R2 `watch-backups` | rebuildable | 0.3 GB |
 
-Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 6.7 GB in 14; R2 15.3 GB in 16; volume 43.0625 GB in 6.
+Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 6.7 GB in 14; R2 15.3 GB in 16; volume 63.0625 GB in 6.
 <!-- END service-catalog data-table -->
 
 ### Features only Cloudflare has

@@ -110,7 +110,8 @@ describe('the daily job', () => {
     expect(job.storeTables(store.storage.sql).map((table) => table.name)).not.toContain('op_runs');
     // A store without rows (a new object waiting for its restore) writes no backup and starts no stale clock.
     const empty = await step(store, bucket, SLOT);
-    expect(empty.state).toMatchObject({ status: 'never', since: null, job: null, next_run: SLOT + DAY });
+    expect(empty.state).toBeUndefined();
+    expect(empty.due).toBe(SLOT + DAY);
     expect(bucket.objects.size).toBe(0);
   });
 
@@ -163,7 +164,6 @@ describe('the daily job', () => {
       status: 'ok',
       last_backup_at: last?.at,
       last_key: PREFIX,
-      failed_jobs: 0,
       job: null,
       since: SLOT,
     });

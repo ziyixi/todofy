@@ -1,6 +1,6 @@
 /**
  * Home's signed client of the deployment daemon's operations method (`platform.ops.v1`,
- * proto/platform/ops/v1/ops_command_service.proto; platform/src/personal_cloud/deployment/README.md "Operations
+ * proto/platform/ops/v1/ops_command_service.proto; platform/go/ops/README.md "Operations
  * channel"): RunOperation and GetOperation under /api/ops/v1/ on the VPS runtime host (PLATFORM_OPS_ORIGIN), for the
  * operations the registry declares with method `platform_op` (app.toml `[[operations]]`). It decides nothing: whether a
  * run may start is the guardrails'. Only the operation queue calls it, from HomeState's Alarm (op-queue.ts), one request

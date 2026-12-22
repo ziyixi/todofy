@@ -101,7 +101,14 @@ const transaction = z.strictObject({
   type: z.enum(['REGULAR', 'INCOME', 'INTERNAL_TRANSFER']),
   category: z.string().max(80).default('').describe('The category’s name; leave it out when there is none.'),
   parent_category: z.string().max(80).default('').describe('The name of the group that holds it, when it has one.'),
-  account: z.string().min(1).max(80).describe('The account’s name only: never its number or last digits.'),
+  account: z.string().min(1).max(80).describe('The account’s name.'),
+  account_mask: z
+    .string()
+    .regex(/^[A-Za-z0-9]{0,8}$/)
+    .default('')
+    .describe(
+      'The account’s mask as it is; leave it out when there is none. It tells accounts of the same name apart.',
+    ),
   isPending: z.boolean().default(false).describe('Leave it out when false.'),
   isExcluded: z.boolean().default(false).describe('Leave it out when false.'),
 });
@@ -117,6 +124,7 @@ function row(entry: z.infer<typeof transaction>) {
     category: entry.category,
     parent_category: entry.parent_category,
     account: entry.account,
+    account_ending: entry.account_mask,
     pending: entry.isPending,
     excluded: entry.isExcluded,
   };
@@ -171,7 +179,7 @@ export function registerLedgerTools(server: McpServer, env: LedgerToolEnv): void
     'ledger_replace_net_worth',
     {
       title: 'Hand the net worth of some days to the money app',
-      description: `Make the net worth the money app (钱的流向) holds for the days start_day to end_day exactly these days, as the finance app’s net worth history has them: everything owned and everything owed, copied as they are. Daily: the same days as ledger_replace_days. For months long past a month’s last day is enough. At most ${String(MAX_WORTH_DAYS)} days a call. ${PRIVATE}`,
+      description: `Make the net worth the money app (钱的流向) holds for the days start_day to end_day exactly these days, as the finance app’s net worth history has them: everything owned and everything owed, copied as they are; leave a day without values out. Daily: the same days as ledger_replace_days. For months long past a month’s last day is enough. At most ${String(MAX_WORTH_DAYS)} days a call. The finance app has no total to check these by: changed_day_count says how many of these days held another value before. A few of the newest are normal. More than three mean that a number was copied wrongly, now or before: read the days again and call once more. ${PRIVATE}`,
       inputSchema: z.strictObject({
         start_day: day,
         end_day: day,

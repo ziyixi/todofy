@@ -40,7 +40,7 @@ The controlled profile-only installer accepts only the compiled policy checksum,
 
 A fresh install loads the current release. An installed host keeps the release it has until the owner runs the
 profile-only installer with a bundle that carries the new one; no release or deploy changes host policy.
-`platform/tests/observer/test_systemd.py` checks that the profile grants `Properties.Get` for every unit the probe
+`platform/go/systemd/profile_test.go` checks that the profile grants `Properties.Get` for every unit the probe
 reads, so a new probed unit cannot ship without its grant. It still grants the three units of the tunnel connector the
 host once ran, which nothing reads any more.
 

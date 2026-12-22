@@ -9,18 +9,18 @@ again afterwards.
 ## What the daily backup holds
 
 The object's Alarm runs the shared daily backup
-([`@ziyixi/backup-kit`](../../packages/backup-kit/README.md#the-whole-backup-backuphost)) daily at 05:23 UTC, and at once
-when the object has no backup state yet: right after the release that bound the bucket, and right after a restore.
-`worker/src/backup.ts` says what is Personal MCP's own: what it leaves out, the time and the schema version. Home's
+([`@ziyixi/backup-kit`](../../packages/backup-kit/README.md#the-whole-backup-backuphost)) daily at 05:23 UTC (its
+`[[jobs]]` row in `app.toml`; [docs/jobs.md](../../docs/jobs.md)), and at once in an object that never ran it and right
+after a restore. `worker/src/backup.ts` says what is Personal MCP's own: what it leaves out and the schema version. Home's
 status call arms the Alarm when a backup is due, so a quiet store gets its first backup within Home's next tick. There is
 no cron, secret, service or binding to another app; "Infra apply" created the bucket (`infra/storage.tf`).
 
 - **Everything the store keeps but the push path.** Every table: `test_events`, `step_batches`, `own_changes`,
   `event_sources`, `work`, `work_entries`, `work_links`, `op_runs` (the operation run ledger, below), the private
   action and newsletter tables, the scheduled runs' reports `run_reports`, the assistant's schedule registry
-  (`scheduled_tasks`, `scheduled_runs`, `task_texts`), which assistant is in charge (`assistant_terms`) and the owner's
-  agreements (`agreements`, `agreement_versions`, `agreement_reviews`), with each row's rowid; and every KV key (`last_tool_at`, `last_subscription_at`,
-  `last_subscription_request`). A table added later is backed up without a change to the backup. A refused operation
+  (`scheduled_tasks`, `scheduled_runs`, `task_texts`, `task_trials`), which assistant is in charge (`assistant_terms`)
+  and the owner's agreements (`agreements`, `agreement_versions`, `agreement_reviews`), with each row's rowid; and every
+  KV key (`last_tool_at`, `last_subscription_at`, `last_subscription_request`). A table added later is backed up without a change to the backup. A refused operation
   run is a row too, but no data: it never makes a store non-empty. Left out: the push path's `subscriptions` (each
   callback URL and signing secret) and `deliveries` (the bodies frozen for them), which a restore leaves empty (see
   [after a restore](#after-a-restore-subscriptions-and-reports)); and, because a restore rebuilds them or they are not
@@ -45,8 +45,8 @@ no cron, secret, service or binding to another app; "Infra apply" created the bu
   changed between steps is saved as it is when its step reads it. The small tables that move a row to a new rowid when
   they replace it (`own_changes`, `work_links`, `event_sources`) and `work` come first, so they are read whole in the
   first step while they fit in it (thousands of Works). A cursor moves only after its part is stored, so a failed step
-  repeats from there. Three failed steps in a row fail the job, which starts again an hour later (three times), then
-  at the next 05:23.
+  repeats from there. Three failed steps in a row fail the try; the next one starts over an hour later,
+  until the next day's backup takes its place.
 - **Retention in code.** After each new backup, the newest 30 complete scheduled backups stay, and beside them the
   newest complete manual one; older ones, and every incomplete prefix older than the new one, are deleted. A job never rewrites a complete backup and never touches another
   backup's objects. One listing of `backups/` finds the complete and incomplete prefixes, so the cleanup costs a few R2
@@ -66,7 +66,7 @@ backup's `rows`, `parts` and `bytes`, or `failed` (`storage_error` after three f
 - **Nothing pauses.** Tool calls, subscriptions and deliveries go on; each step holds the object only for its
   synchronous read. A scheduled job that falls due meanwhile waits for it and starts once it ends.
 - **Kept apart.** A manual backup never takes one of the 30 scheduled places: only the newest manual backup is kept
-  beside them. It leaves the daily schedule where it was (the next 05:23, or a failed job's retry), and sets the
+  beside them. It leaves the daily schedule where it was (the next 05:23, or a failed try's next one), and sets the
   outcome as any job does: a complete one is the last backup (`backup_stale` and `backup_failed` clear), a failed one
   is `backup_failed`. A copy uploaded with the tool loses the manual metadata and counts as a scheduled backup there.
 - **Refusals,** checked in this order (the run is `refused` with the code, and never started): `invalid_argument`

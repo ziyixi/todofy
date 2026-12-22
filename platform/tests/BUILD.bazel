@@ -6,12 +6,8 @@ test_suite(
     name = "tests",
     tests = [
         "//platform/tests/admission_policy:tests",
-        "//platform/tests/backup:tests",
         "//platform/tests/bootstrap:tests",
-        "//platform/tests/deployment:tests",
         "//platform/tests/flux:tests",
-        "//platform/tests/observer:tests",
-        "//platform/tests/status_daemon:tests",
     ],
 )
 
@@ -22,12 +18,8 @@ filegroup(
         allow_empty = True,
     ) + [
         "//platform/tests/admission_policy:python_sources",
-        "//platform/tests/backup:python_sources",
         "//platform/tests/bootstrap:python_sources",
-        "//platform/tests/deployment:python_sources",
         "//platform/tests/flux:python_sources",
-        "//platform/tests/observer:python_sources",
-        "//platform/tests/status_daemon:python_sources",
     ],
     visibility = ["//platform:__pkg__"],
 )
@@ -36,12 +28,8 @@ source_audit_files(
     patterns = ["**"],
     deps = [
         "//platform/tests/admission_policy:source_audit_files",
-        "//platform/tests/backup:source_audit_files",
         "//platform/tests/bootstrap:source_audit_files",
-        "//platform/tests/deployment:source_audit_files",
         "//platform/tests/flux:source_audit_files",
-        "//platform/tests/observer:source_audit_files",
-        "//platform/tests/status_daemon:source_audit_files",
     ],
 )
 

@@ -14,15 +14,10 @@ unittest_test(
     name = "bootstrap_test_boundaries",
     size = "small",
     srcs = ["test_boundaries.py"],
-    data = [
-        "//platform:manifests",
-        "//platform:pyproject.toml",
-    ],
+    data = ["//platform:manifests"],
     imports = [
         "..",
         "../..",
-        "../../src",
-        "../status_daemon",
     ],
     modules = ["tests.bootstrap.test_boundaries"],
     deps = [
