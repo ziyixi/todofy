@@ -47,6 +47,11 @@ workspace_package_link(
 )
 
 js_library(
+    name = "push_worker",
+    srcs = ["push-worker.js"],
+)
+
+js_library(
     name = "public_assets",
     srcs = glob(["public/**"]),
 )
@@ -65,6 +70,7 @@ vite_bundle(
         ":node_modules/@dnd-kit/dom",
         ":node_modules/@dnd-kit/react",
         ":node_modules/@vitejs/plugin-react",
+        ":node_modules/@ziyixi/offline-shell",
         ":node_modules/@ziyixi/ui-kit",
         ":node_modules/@ziyixi/ui-shell",
         ":node_modules/@ziyixi/ui-tokens",
@@ -76,6 +82,7 @@ vite_bundle(
         ":node_modules/vitest",
         ":planning_ui_bundle_link",
         ":public_assets",
+        ":push_worker",
         ":task_dates_bundle_link",
         "//:node_modules/@dnd-kit/geometry",
         "//:node_modules/@dnd-kit/state",
@@ -112,6 +119,7 @@ ts_project(
         ":node_modules/@types/react",
         ":node_modules/@types/react-dom",
         ":node_modules/@vitejs/plugin-react",
+        ":node_modules/@ziyixi/offline-shell",
         ":node_modules/@ziyixi/ui-kit",
         ":node_modules/@ziyixi/ui-shell",
         ":node_modules/@ziyixi/ui-tokens",
@@ -163,6 +171,7 @@ eslint_test(
         ":node_modules/@types/react",
         ":node_modules/@types/react-dom",
         ":node_modules/@vitejs/plugin-react",
+        ":node_modules/@ziyixi/offline-shell",
         ":node_modules/@ziyixi/ui-kit",
         ":node_modules/@ziyixi/ui-shell",
         ":node_modules/@ziyixi/ui-tokens",
@@ -179,7 +188,6 @@ eslint_test(
         "//tasks/web/src:lib",
     ],
     sources = ["//tasks/web/src:lint_sources"] + ["//tasks/web/test:lint_sources"] + glob([
-        "public/**/*.js",
         "*.ts",
         "*.js",
     ]),

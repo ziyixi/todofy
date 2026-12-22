@@ -1,3 +1,4 @@
+import { keeping } from '@ziyixi/offline-shell/quick';
 import {
   createHttpClient,
   HttpEncodeError,
@@ -101,8 +102,10 @@ export async function send(call: HttpCall): Promise<Response> {
   });
 }
 
-const model = createHttpClient(ModelService, send);
-const owner = createHttpClient(ConsoleService, send);
+/** The pages open with the lists and sums they showed last. One request's own record is always asked. */
+const keptSend = keeping(send, { only: [/\/(?:models|requests|usage|usage\/detail)$/] });
+const model = createHttpClient(ModelService, keptSend);
+const owner = createHttpClient(ConsoleService, keptSend);
 
 async function request<T>(operation: () => Promise<T>): Promise<T> {
   try {

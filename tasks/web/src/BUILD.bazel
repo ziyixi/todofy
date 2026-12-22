@@ -14,7 +14,7 @@ web_sources(
     ],
     test_deps = [
         "//tasks/parity:fixtures_js",
-        "//tasks/web:public_assets",
+        "//tasks/web:push_worker",
         "//tasks/web/test:react_helpers_ts",
         "//tasks/web/test:source_setup_ts",
     ],

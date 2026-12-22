@@ -1,5 +1,6 @@
 /** The console in jsdom against a synthetic owner API: its pages, its one window, and every change the owner can make. */
 import { describe, expect, it, vi } from 'vitest';
+import { mountApp } from './app.ts';
 import { dialog, FakeServer, KEY, open, overviewOf, press, settled } from './test/server.ts';
 
 const main = () => document.querySelector('main')?.textContent ?? '';
@@ -33,6 +34,29 @@ describe('the pages', () => {
       expect(main()).toContain(text);
     expect(document.querySelector('.updated')?.textContent).toBe('更新于 12:00');
     expect(document.title).toBe('存储 · 个人控制台');
+  });
+
+  it('says how old what it shows is, not when it was drawn', async () => {
+    const server = new FakeServer();
+    if (server.overview.generateTime === undefined) throw new Error('no time');
+    server.overview.generateTime.seconds -= 172_800n;
+    await open('overview', server);
+    expect(document.querySelector('.updated')?.textContent).toMatch(/^更新于 \d+\/\d+ 12:00$/);
+  });
+
+  it('takes away what it kept once the service fails, and says so', async () => {
+    const server = new FakeServer();
+    const root = document.createElement('div');
+    document.body.replaceChildren(root);
+    let redraw: (failed: boolean) => Promise<void> = () => Promise.reject(new Error('not mounted'));
+    await mountApp(root, (given) => (redraw = given));
+    expect(main()).toContain('空间用在哪');
+    expect(server.calls).toHaveLength(1);
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('no network')));
+    await redraw(true);
+    expect(main()).toContain('读不到存储的状态');
+    expect(main()).not.toContain('空间用在哪');
+    expect(document.querySelector('.updated')?.textContent).toBe('');
   });
 
   it('follows the address to the keys and the activity, and marks the tab', async () => {

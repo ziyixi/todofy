@@ -6,8 +6,9 @@
 //   stylesheet under /<base>assets/;
 // - the JavaScript against the guard every UI shares (bundle-size.mjs);
 // - for a UI with a <web>/_headers (the headers of the files the asset layer serves without the Worker): the file goes
-//   to dist/_headers, and dist/ holds nothing but the page and its files under assets/, since a file anywhere else would
-//   only be reachable through the Worker, which serves no other file.
+//   to dist/_headers, and dist/ holds nothing but the page, its files under assets/ and the service worker that opens it
+//   from the device (packages/offline-shell), since a file anywhere else would only be reachable through the Worker,
+//   which serves no other file.
 // What one UI may hold or name beyond that is in its <web>/dist-rules.js: `also`, the further files its Worker serves (an
 // installed app's service worker, manifest and icons, files a library reads by itself), and `inert`, the addresses a
 // library names and never asks for. Both are patterns of the whole name or address.
@@ -43,7 +44,10 @@ function added(a, b) {
 /** Whether the Worker serves this file of dist/: the page, its headers, its assets and what the UI names itself. */
 function placed(name, base, also) {
   const assets = new RegExp(`^${escape(base)}assets/[^/]+\\.(?:js|css)$`);
-  return ['_headers', `${base}index.html`].includes(name) || [assets, ...also].some((pattern) => pattern.test(name));
+  return (
+    ['_headers', `${base}index.html`, `${base}sw.js`].includes(name) ||
+    [assets, ...also].some((pattern) => pattern.test(name))
+  );
 }
 
 /** The addresses of other sites in a file, without those only named (`inert`). */
@@ -102,8 +106,8 @@ export function checkDist({
     problems.push(`${base}assets/: missing`);
     return { problems, js: { raw: 0, gzip: 0, files: [] } };
   }
-  // The service worker of an installed app lies beside the page.
-  const js = added(assetsJsSize(assetsDir), assetsJsSize(dist));
+  // The service worker lies beside the page.
+  const js = added(assetsJsSize(assetsDir), assetsJsSize(join(dist, base)));
   const budget = jsBudgetProblem(js);
   if (budget !== null) problems.push(budget);
   return { problems, js };

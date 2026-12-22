@@ -70,7 +70,7 @@ export interface DeviceRecord extends PushTarget {
 }
 /** A device as the API answers it: never its subscription. */
 export type DeviceView = Omit<DeviceRecord, keyof PushTarget>;
-/** What a push carries to the service worker (web/public/sw.js). */
+/** What a push carries to the service worker (web/push-worker.js). */
 export interface PushMessage {
   title: string;
   body: string;

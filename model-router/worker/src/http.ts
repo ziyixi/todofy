@@ -1,5 +1,5 @@
 /** Owner Access and machine Bearer checks run before model request bodies are read. */
-import { withShellApps } from '@ziyixi/ui-shell/inject';
+import { shellAssets } from '@ziyixi/ui-shell/inject';
 import { accessRelogin, createOwnerAppAuth, withPrivateHeaders, constantTimeEqual } from '@ziyixi/edge-auth';
 import { statusBody } from '@ziyixi/proto/rpc-status';
 import { extract } from '@ziyixi/tracing';
@@ -79,7 +79,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   }
   if (url.pathname.startsWith('/api/')) return new Response(null, { status: 404 });
   if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 });
-  return withCallerNames(await withShellApps(await env.ASSETS.fetch(request), env.SHELL), env.SHELL);
+  return withCallerNames(await shellAssets(env.ASSETS, env.SHELL).fetch(request), env.SHELL);
 }
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
   try {

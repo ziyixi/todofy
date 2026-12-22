@@ -27,18 +27,25 @@ export interface OfflineShellOptions {
   readonly pageKeeps?: readonly string[];
   /** Paths of the service besides /api, /upload, /files and /health: an address that starts a download, say. */
   readonly network?: readonly string[];
+  /**
+   * False: a new version takes over by itself once it is whole, and the next open or reload shows it; for a page that
+   * has nothing to lose. Otherwise it waits until the page calls `apply()`.
+   */
+  readonly waits?: boolean;
+  /** A plain script of the app, from its root: what its worker does besides, such as showing notifications. */
+  readonly more?: string;
 }
 
 /** The plugin, for `plugins` in vite.config.ts. */
 export function offlineShell(options?: OfflineShellOptions): { name: string };
 
-/** dist/sw.js for these files. */
-export function workerScript(build: Build | null): string;
+/** dist/sw.js for these files, with the app's own script after it. */
+export function workerScript(build: Build | null, more?: string): string;
 
 /** What the worker is told of a build: each file's name under dist with its digest, the page, and which are later. */
 export function buildOf(
   built: ReadonlyMap<string, string>,
   page: string,
   isLater: (path: string) => boolean,
-  paths?: Partial<Pick<Build, 'pageKeeps' | 'network'>>,
+  paths?: Partial<Pick<Build, 'base' | 'waits' | 'pageKeeps' | 'network'>>,
 ): Build;

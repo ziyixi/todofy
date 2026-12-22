@@ -3,6 +3,7 @@ import '@ziyixi/ui-shell/shell.css';
 import '@ziyixi/ui-kit/kit.css';
 import '@ziyixi/ui-charts/charts.css';
 import './styles.css';
+import { startQuick } from '@ziyixi/offline-shell/quick';
 import { KitProvider } from '@ziyixi/ui-kit';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -17,3 +18,4 @@ createRoot(root).render(
     </KitProvider>
   </StrictMode>,
 );
+startQuick();

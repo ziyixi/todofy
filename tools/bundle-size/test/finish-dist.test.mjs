@@ -77,7 +77,7 @@ test('a problem fails the build and names the file', () => {
 test("Links' launcher is checked under /_/", () => {
   assert.deepEqual(
     check(
-      { '_/index.html': PAGE('_/'), '_/assets/index.js': 'export {}', '_/assets/index.css': 'a{}' },
+      { '_/index.html': PAGE('_/'), '_/assets/index.js': 'export {}', '_/assets/index.css': 'a{}', '_/sw.js': '' },
       { dist: 'dist/_' },
     ).problems,
     [],
@@ -117,12 +117,7 @@ const INSTALLED = {
   'icons/icon.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
   'reader-1.0/wasm/a.wasm': 'https://example.com/ inside bytes nobody reads as text',
 };
-const ALSO = [
-  /^sw\.js$/,
-  /^manifest\.webmanifest$/,
-  /^icons\/[\w-]+\.(?:svg|png)$/,
-  /^reader-[\d.]+\/wasm\/\w+\.wasm$/,
-];
+const ALSO = [/^manifest\.webmanifest$/, /^icons\/[\w-]+\.(?:svg|png)$/, /^reader-[\d.]+\/wasm\/\w+\.wasm$/];
 
 test('an installed app has further files only where it names them', () => {
   assert.deepEqual(check(INSTALLED, { rules: { also: ALSO } }).problems, []);
@@ -130,7 +125,6 @@ test('an installed app has further files only where it names them', () => {
     'icons/icon.svg: not where the Worker serves the UI from',
     'manifest.webmanifest: not where the Worker serves the UI from',
     'reader-1.0/wasm/a.wasm: not where the Worker serves the UI from',
-    'sw.js: not where the Worker serves the UI from',
   ]);
   assert.deepEqual(
     check({ ...INSTALLED, 'icons/deep/icon.svg': '', 'push/sw.js': '' }, { rules: { also: ALSO } }).problems,
@@ -156,6 +150,10 @@ test('a service worker, a manifest and an icon keep the same rules as the page',
   ]);
   const plain = check(INSTALLED, { rules: { also: ALSO } }).js;
   assert.deepEqual(plain.files, ['index.js', 'sw.js']);
+  assert.deepEqual(
+    check({ '_/index.html': PAGE('_/'), '_/assets/index.js': '', '_/sw.js': '' }, { dist: 'dist/_' }).js.files,
+    ['index.js', 'sw.js'],
+  );
   assert.equal(plain.raw, INSTALLED['assets/index.js'].length + INSTALLED['sw.js'].length);
 });
 

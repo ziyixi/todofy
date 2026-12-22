@@ -5,15 +5,15 @@ import { KEEP_LATER_MS, LOOK_EVERY_MS, TAKE_OVER_MS, loginAddress, startOffline 
 
 class FakeWorker extends EventTarget {
   state: string;
-  readonly said: { type: string; ports: MessagePort[] }[] = [];
+  readonly said: { type: string; files: readonly string[] | undefined; ports: MessagePort[] }[] = [];
 
   constructor(state: string) {
     super();
     this.state = state;
   }
 
-  postMessage(message: { type: string }, ports: MessagePort[]): void {
-    this.said.push({ type: message.type, ports });
+  postMessage({ type, files }: { type: string; files?: readonly string[] }, ports: MessagePort[]): void {
+    this.said.push({ type, files, ports });
   }
 
   become(state: string): void {
@@ -86,6 +86,12 @@ describe('startOffline', () => {
     expect(workers.register.mock.calls).toEqual([['/sw.js', { scope: '/', updateViaCache: 'none' }]]);
     expect(onReady).toHaveBeenCalledOnce();
     expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it('registers the worker of a page under a path for that path alone', async () => {
+    startOffline({ base: '/_/' });
+    await settle();
+    expect(workers.register.mock.calls).toEqual([['/_/sw.js', { scope: '/_/', updateViaCache: 'none' }]]);
   });
 
   it('does not wait for a look for a newer version that hangs, and offers what it finds', async () => {
@@ -175,6 +181,27 @@ describe('a newer version', () => {
     expect(onUpdate).toHaveBeenCalledTimes(2);
   });
 
+  it.each([true, false])(
+    'whose page the network gave already is not said to one that looks at once: %s',
+    async (own) => {
+      const script = document.createElement('script');
+      script.setAttribute('src', '/assets/app-2.js');
+      document.head.append(script);
+      const onUpdate = vi.fn();
+      startOffline({ onUpdate, lookNow: true });
+      await settle();
+      const next = workers.registration.find();
+      vi.useRealTimers();
+      expect(next.said.map(({ type, files }) => [type, files])).toEqual([
+        ['offline-shell:is-page', ['/assets/app-2.js']],
+      ]);
+      next.said[0]?.ports[0]?.postMessage(own);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(onUpdate).toHaveBeenCalledTimes(own ? 0 : 1);
+      script.remove();
+    },
+  );
+
   it('is not the first version of all', async () => {
     const onUpdate = vi.fn();
     workers.registration.active = null;
@@ -211,6 +238,23 @@ describe('a newer version', () => {
     vi.advanceTimersByTime(TAKE_OVER_MS);
     workers.dispatchEvent(new Event('controllerchange'));
     expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('is looked for at once when the app asks for that', async () => {
+    const onLookFailed = vi.fn();
+    startOffline({ lookNow: true, onLookFailed });
+    await settle();
+    expect(workers.registration.update).toHaveBeenCalledOnce();
+    expect(onLookFailed).not.toHaveBeenCalled();
+  });
+
+  it('is not found without a login, and the app is told', async () => {
+    workers.registration.update.mockRejectedValue(new Error('no login'));
+    const onLookFailed = vi.fn();
+    startOffline({ lookNow: true, onLookFailed });
+    startOffline({ lookNow: true });
+    await settle();
+    expect(onLookFailed).toHaveBeenCalledOnce();
   });
 
   it('is looked for when the page is shown again, at most once an hour and not without a network', async () => {

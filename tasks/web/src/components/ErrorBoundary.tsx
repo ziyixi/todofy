@@ -1,14 +1,15 @@
+import { loginAddress } from '@ziyixi/offline-shell';
 import { Component, type ReactNode } from 'react';
 
 /** Chrome, Firefox and Safari each word a lazy chunk that no longer loads differently. */
 const MISSING_CHUNK = /dynamically imported module|Importing a module script failed/i;
 
-/** Asks for a reload, which loads the current build. */
+/** Asks for a reload, which loads the current build: from the network, since the device may still have this one. */
 export function ReloadPrompt({ updated }: { updated: boolean }) {
   return (
     <p className="loading-state" role="alert">
       {updated ? 'Tasks was updated.' : 'This part of Tasks could not be shown.'}
-      <button className="text-button" onClick={() => window.location.reload()}>
+      <button className="text-button" onClick={() => window.location.assign(loginAddress())}>
         Reload
       </button>
     </p>

@@ -66,7 +66,7 @@ export function launchConsumer(
  * Hands launches into this window to the latest `onLaunch`. The manifest's `launch_handler` is
  * `focus-existing`: Chrome focuses the open app window without navigating it and queues the URL here.
  * Plain tabs and other browsers never call the consumer, and load URLs as pages. A tapped notification comes from the
- * service worker (public/sw.js) the same way, in any browser, and is answered so that it does not load the page.
+ * service worker (push-worker.js) the same way, in any browser, and is answered so that it does not load the page.
  */
 export function useLaunchQueue(onLaunch: (launch: Launch) => void): void {
   const latest = useRef(onLaunch);
