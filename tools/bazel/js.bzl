@@ -99,6 +99,30 @@ workspace_link = rule(
     doc = "Expose a selected workspace npm package in this consumer's isolated test runfiles.",
 )
 
+def _workspace_runtime_links_impl(ctx):
+    package = ctx.attr.src[NpmPackageInfo]
+    links = []
+    runtime_files = []
+    for info in package.npm_package_store_infos.to_list():
+        if info.package in ctx.attr.exclude:
+            continue
+        links.append(_directory_link(ctx, info.package, info.package_store_directory))
+        runtime_files.append(info.transitive_files)
+    files = depset(links, transitive = runtime_files)
+    return [DefaultInfo(files = files, runfiles = ctx.runfiles(transitive_files = files)), js_info(target = ctx.label, npm_sources = files)]
+
+workspace_runtime_links = rule(
+    implementation = _workspace_runtime_links_impl,
+    attrs = {
+        "src": attr.label(mandatory = True, providers = [NpmPackageInfo]),
+        "exclude": attr.string_list(doc = "Dependencies the consumer already links itself."),
+    },
+    doc = """Link a workspace package's npm dependencies beside its consumer, for tests.
+
+    Vitest keeps symlinks as they are, so the package's source looks for its dependencies from the consumer's own
+    node_modules. The links are relative, as the package manager's are: a dependency still finds its own.""",
+)
+
 def _vitest_config_impl(ctx):
     output = ctx.actions.declare_file(ctx.label.name + ".mjs")
     config = ctx.file.config

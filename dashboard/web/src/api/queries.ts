@@ -187,8 +187,8 @@ export const PASSKEYS_KEY = ['v2', 'passkeyStatus'] as const;
 
 /**
  * The inbox: one shared read on every tab, for the 事项 badge (a page loaded on 用量 has it too). It polls every 5
- * minutes, like the views, only while 首页 or 事项 (`shown`) is on screen; elsewhere it is read once and kept, and coming
- * back to 首页 or 事项 reads it again when it is stale (as a view's tab does).
+ * minutes, like the views, only while 事项 (`shown`) is on screen; elsewhere it is read once and kept, and coming
+ * back to 事项 reads it again when it is stale (as a view's tab does).
  */
 export function useOpsInbox(shown: boolean) {
   const query = useQuery({
@@ -288,6 +288,28 @@ export function useReleasesView(enabled: boolean) {
     queryKey: RELEASES_KEY,
     queryFn: () => api.releasesView(),
     enabled,
+    refetchInterval: VIEW_INTERVAL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+/** The releases of the last two weeks (GetReleaseHistory), for 总览 and 发布. */
+export function useReleaseHistory() {
+  return useQuery({
+    queryKey: ['v2', 'releaseHistory'],
+    queryFn: () => api.releaseHistory(),
+    refetchInterval: VIEW_INTERVAL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+// ---- the overview -------------------------------------------------------------------------------------------
+
+/** 总览's two weeks and the system map's amounts (GetSystemOverview). */
+export function useSystemOverview() {
+  return useQuery({
+    queryKey: ['v2', 'systemOverview'],
+    queryFn: () => api.systemOverview(),
     refetchInterval: VIEW_INTERVAL_MS,
     refetchIntervalInBackground: false,
   });

@@ -1,48 +1,45 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { analyticsUnavailable, healthy, oneWarning } from './test/fixtures';
+import { analyticsUnavailable, healthy } from './test/fixtures';
 import { apiError, freezeClock, installFetch, json, renderApp, serve, PATHS } from './test/harness';
 
 const views = (paths: string[]) => paths.filter((path) => !path.startsWith(PATHS.registry));
 
+/** What 总览 reads: the combined answer, and the views its small charts and facts come from. */
+const OVERVIEW_READS = [
+  PATHS.home,
+  PATHS.cloudflare,
+  PATHS.ops,
+  PATHS.systemOverview,
+  PATHS.releases,
+  PATHS.releaseHistory,
+  PATHS.backupStatus,
+  PATHS.backupOverview,
+];
+
 describe('page shell', () => {
-  it('starts on 首页 with seven tabs, the registry, the inbox and only the visible view', async () => {
+  it('starts on 总览 with its pages, the registry, the inbox and only the visible view', async () => {
     freezeClock();
     const calls = serve(healthy());
     renderApp();
-    await screen.findByRole('link', { name: /^邮件 › 收件：/ });
+    await screen.findByRole('region', { name: '整个系统现在怎么转' });
 
-    const nav = screen.getByRole('navigation', { name: '视图' });
-    const tabs = within(nav).getAllByRole('link');
-    expect(tabs.map((tab) => tab.getAttribute('href'))).toEqual([
-      '#/',
-      '#/items',
-      '#/apps',
-      '#/releases',
-      '#/usage',
-      '#/backups',
-      '#/flows',
+    const pages = within(screen.getByRole('navigation', { name: '总览的页面' })).getAllByRole('link');
+    expect(
+      pages.map((page) => [page.textContent, page.getAttribute('href'), page.getAttribute('aria-current')]),
+    ).toEqual([
+      ['总览', '/#/', 'page'],
+      ['应用', '/#/apps', null],
+      ['流程', '/#/flows', null],
+      ['事项', '/#/items', null],
     ]);
-    expect(tabs.map((tab) => tab.querySelector('.visually-hidden')?.textContent)).toEqual([
-      '首页',
-      '事项',
-      '应用',
-      '发布',
-      '用量',
-      '备份',
-      '流程',
-    ]);
-    expect(within(nav).getByRole('link', { name: '首页' })).toHaveAttribute('aria-current', 'page');
-    expect(within(nav).getByRole('link', { name: '流程' })).not.toHaveAttribute('aria-current');
-    // A phone's bottom bar: 首页、事项、应用 and 更多 (components/TabBar.test.tsx).
-    expect(within(nav).getByRole('button', { name: '更多：发布、用量、备份、流程' })).toBeInTheDocument();
 
     await waitFor(() =>
-      expect(calls.map((call) => call.path).sort()).toEqual([PATHS.home, PATHS.inbox, PATHS.registry]),
+      expect(calls.map((call) => call.path).sort()).toEqual([PATHS.registry, PATHS.inbox, ...OVERVIEW_READS].sort()),
     );
     for (const call of calls)
       expect(call.init).toMatchObject({ credentials: 'same-origin', redirect: 'error', cache: 'no-store' });
-    expect(document.title).toBe('个人控制台');
+    expect(document.title).toBe('总览 · 个人控制台');
     expect(screen.getByText('时区：浏览器本地（Asia/Shanghai）')).toBeInTheDocument();
     expect(screen.getByText('构建 0123456')).toBeInTheDocument();
     expect(screen.getByText('Cloudflare 用量为整个账户')).toBeInTheDocument();
@@ -53,38 +50,42 @@ describe('page shell', () => {
     const calls = serve(healthy());
     renderApp();
     const user = userEvent.setup();
-    await screen.findByRole('link', { name: /^邮件 › 收件：/ });
+    await screen.findByRole('region', { name: '整个系统现在怎么转' });
 
     await user.click(screen.getByRole('link', { name: '流程' }));
     expect(await screen.findByRole('heading', { level: 1, name: '流程' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '流程' })).toHaveAttribute('aria-current', 'page');
-    expect(document.title).toBe('流程 · 个人控制台');
+    expect(document.title).toBe('流程 · 总览 · 个人控制台');
     // A tab change moves focus to the new view for keyboard and screen-reader users.
     expect(document.getElementById('main')).toHaveFocus();
 
-    await user.click(screen.getByRole('link', { name: '用量' }));
-    expect(await screen.findByRole('heading', { name: '账户额度' })).toBeInTheDocument();
     await user.click(screen.getByRole('link', { name: '应用' }));
     expect(await screen.findByRole('heading', { level: 1, name: '应用' })).toBeInTheDocument();
-    await user.click(screen.getByRole('link', { name: '备份' }));
+    await user.click(screen.getByRole('link', { name: '用量' }));
+    expect(await screen.findByRole('region', { name: '每项额度用了多少' })).toBeInTheDocument();
+    // 备份 sits under 存储, whose first page is another app's.
+    act(() => {
+      window.location.hash = '#/backups';
+    });
     expect(await screen.findByRole('heading', { level: 1, name: '备份' })).toBeInTheDocument();
 
     expect(calls.filter((call) => call.path === PATHS.registry)).toHaveLength(1);
-    // 用量 also reads its usage history, once, while it is shown; 备份 Home's own backup and the backup overview. The list
-    // of apps reads the home view again (this test's client keeps nothing fresh; the page's keeps a view a minute).
-    const paths = views(calls.map((call) => call.path));
-    expect(
-      paths.filter(
-        (path) =>
-          path !== PATHS.inbox &&
-          path !== PATHS.backupStatus &&
-          path !== PATHS.backupOverview &&
-          !path.startsWith(PATHS.usageHistory),
-      ),
-    ).toEqual([PATHS.home, PATHS.flows, PATHS.cloudflare, PATHS.home, PATHS.ops]);
-    expect(paths.filter((path) => path.startsWith(PATHS.usageHistory))).toEqual([
-      `${PATHS.usageHistory}?quota=do_requests&days=30`,
-    ]);
+    // Each view after 总览 reads its own answers once, 用量 also the days of requests its chart shows (this test's client
+    // keeps nothing fresh; the page's keeps a view a minute).
+    const paths = views(calls.map((call) => call.path)).filter((path) => path !== PATHS.inbox);
+    const count = OVERVIEW_READS.length;
+    expect(paths.slice(0, count).sort()).toEqual([...OVERVIEW_READS].sort());
+    expect(paths.slice(count).sort()).toEqual(
+      [
+        PATHS.flows,
+        PATHS.home,
+        PATHS.cloudflare,
+        `${PATHS.usageHistory}?quota=workers_requests&days=28`,
+        PATHS.ops,
+        PATHS.backupStatus,
+        PATHS.backupOverview,
+      ].sort(),
+    );
     expect(calls.filter((call) => call.path === PATHS.inbox)).toHaveLength(1);
   });
 
@@ -92,7 +93,7 @@ describe('page shell', () => {
     freezeClock();
     serve(healthy());
     renderApp('#/cloudflare/worker/todofy');
-    expect(await screen.findByRole('heading', { name: '账户额度' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: '每项额度用了多少' })).toBeInTheDocument();
     await waitFor(() => expect(window.location.hash).toBe('#/usage/worker/todofy'));
     renderApp('#/ops');
     await waitFor(() => expect(window.location.hash).toBe('#/apps'));
@@ -102,23 +103,11 @@ describe('page shell', () => {
     freezeClock();
     serve(healthy());
     renderApp('#quota');
-    expect(await screen.findByRole('heading', { name: '账户额度' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: '每项额度用了多少' })).toBeInTheDocument();
     await waitFor(() => expect(window.location.hash).toBe('#/usage'));
 
     renderApp('#canary');
     expect(await screen.findByRole('article', { name: '邮件 → 任务' })).toBeInTheDocument();
-  });
-
-  it('counts attention items on the tab that explains them', async () => {
-    freezeClock();
-    serve(oneWarning());
-    renderApp();
-    const nav = await screen.findByRole('navigation', { name: '视图' });
-    await waitFor(() => expect(within(nav).getByRole('link', { name: '流程，1 项需关注' })).toBeInTheDocument());
-    // On a phone 流程 sits under 更多, which carries its count.
-    expect(within(nav).getByRole('button', { name: '更多：发布、用量、备份、流程，1 项需关注' })).toBeInTheDocument();
-    expect(within(nav).getByRole('link', { name: '首页' })).toBeInTheDocument();
-    expect(within(nav).getByRole('link', { name: '用量' })).toBeInTheDocument();
   });
 
   it('shows the attention strip on every view, the same items', async () => {
@@ -142,13 +131,13 @@ describe('page shell', () => {
       }
       return json(scenario.home);
     });
-    renderApp();
+    renderApp('#/apps');
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '无法加载页面配置：服务暂时不可用（请求 aaaaaaaaaaaaaaaa）',
     );
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: '重试' }));
-    await screen.findByRole('link', { name: /^邮件 › 收件：/ });
+    await screen.findByRole('link', { name: /^邮件 › 收件，/ });
     expect(calls.filter((call) => call.path === PATHS.registry)).toHaveLength(2);
   });
 
@@ -164,9 +153,7 @@ describe('page shell', () => {
       return json(scenario.home);
     });
     renderApp('#/flows');
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      '无法加载流程数据：服务暂时不可用（请求 bbbbbbbbbbbbbbbb）',
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('无法加载数据：服务暂时不可用（请求 bbbbbbbbbbbbbbbb）');
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: '重试' }));
     expect(await screen.findByRole('article', { name: '邮件 → 任务' })).toBeInTheDocument();
@@ -176,13 +163,13 @@ describe('page shell', () => {
     freezeClock();
     serve(healthy());
     renderApp('#/usage');
-    await screen.findByRole('heading', { name: '账户额度' });
+    await screen.findByRole('region', { name: '每项额度用了多少' });
     await userEvent.click(screen.getByRole('link', { name: '跳到主要内容' }));
     expect(document.getElementById('main')).toHaveFocus();
     expect(window.location.hash).toBe('#/usage');
   });
 
-  it('names Home in its bar with the shared app switcher, which lists every owner app', async () => {
+  it('names Home in its bar with the shared app switcher, which opens every owner app', async () => {
     freezeClock();
     serve(healthy());
     renderApp();
@@ -190,17 +177,17 @@ describe('page shell', () => {
     await userEvent.setup().click(switcher);
     const apps = screen.getByRole('navigation', { name: '个人云应用' });
     expect(within(apps).getByRole('link', { name: '个人控制台' })).toHaveAttribute('aria-current', 'page');
-    expect(within(apps).getByRole('link', { name: '网页监视' }).getAttribute('href')).toMatch(/^https:\/\/watch\./);
+    expect(within(apps).getByRole('link', { name: '阅读' }).getAttribute('href')).toMatch(/^https:\/\/news\./);
   });
 
-  it('takes the keyboard from the skip link through the app switcher, the seven tabs and 更多 to 刷新, then into the page', async () => {
+  it('takes the keyboard from the skip link through the app switcher and the tabs to 刷新, then the pages', async () => {
     freezeClock();
     serve(healthy());
     renderApp();
-    await screen.findByRole('link', { name: /^邮件 › 收件：/ });
+    await screen.findByRole('region', { name: '整个系统现在怎么转' });
     const user = userEvent.setup();
     const order: string[] = [];
-    for (let n = 0; n < 11; n++) {
+    for (let n = 0; n < 13; n++) {
       await user.tab();
       const node = document.activeElement as HTMLElement;
       order.push(
@@ -213,24 +200,26 @@ describe('page shell', () => {
     expect(order).toEqual([
       '跳到主要内容',
       '个人控制台，切换应用',
-      '首页',
-      '事项',
-      '应用',
-      '发布',
+      '总览',
+      '服务器',
+      '模型',
+      '存储',
       '用量',
-      '备份',
-      '流程',
-      '更多：发布、用量、备份、流程',
+      '发布',
       '刷新',
+      '总览',
+      '应用',
+      '流程',
+      '事项',
     ]);
   });
 
-  it('names every control on 首页, an app page, 备份 and 事项', async () => {
+  it('names every control on 总览, an app page, 备份 and 事项', async () => {
     freezeClock();
     serve(healthy());
     for (const hash of ['', '#/apps/mail-hero', '#/apps/home', '#/backups', '#/items']) {
       const { unmount } = renderApp(hash);
-      await screen.findByRole('navigation', { name: '视图' });
+      await screen.findByRole('navigation', { name: '个人控制台' });
       await waitFor(() => expect(screen.queryAllByRole('link').length).toBeGreaterThan(8));
       for (const control of [...screen.queryAllByRole('button'), ...screen.queryAllByRole('link')])
         expect(control, hash).toHaveAccessibleName();
@@ -243,7 +232,7 @@ describe('page shell', () => {
     freezeClock();
     serve(healthy());
     renderApp();
-    await screen.findByRole('link', { name: /^邮件 › 收件：/ });
+    await screen.findByRole('region', { name: '整个系统现在怎么转' });
     act(() => {
       window.history.pushState(null, '', '#/flows/site-publish');
       window.dispatchEvent(new HashChangeEvent('hashchange'));

@@ -18,8 +18,8 @@ step never adds its R2 calls to a scan run's subrequests and none starves anothe
 object's next request, and one set later than a job already due is moved up. There is no cron, no secret and no binding to another
 app; "Infra apply" creates the bucket (`infra/storage.tf`).
 
-- **Every table, but no secret.** `cleanup_batches`, `cleanup_entries`, `clients`, `metadata`, `namespaces`, `op_runs`,
-  `recent_failures` and `usage_daily`, in primary-key order. A table added later is backed up without a change to the
+- **Every table, but no secret.** `cleanup_batches`, `cleanup_entries`, `clients`, `metadata`, `namespace_days`, `namespaces`,
+  `op_runs`, `recent_failures` and `usage_daily`, in primary-key order. A table added later is backed up without a change to the
   backup; it needs a primary key.
   `EXCLUDED_TABLES` in `backup.ts` names a table a backup must leave out (none today), and `SECRET_METADATA_KEYS` the
   metadata rows it leaves out: the Dropbox connection with its refresh token, a pending authorization and the

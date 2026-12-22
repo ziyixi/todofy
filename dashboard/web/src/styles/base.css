@@ -7,15 +7,14 @@
    3 number      .stats .stat                               Stats, Stat
    4 table       .table, .facts                             Table, Facts
    5 button      .btn (+ .btn-group)                        Button, ButtonGroup
-   6 tabs        .tabs .tab (the views), .filters           TabBar, Filters
+   6 filters     .filters                                   Filters
    7 list        .rows                                      Rows
    8 notice      .notice, .empty                            Notice, Empty
    9 section     .section .section-head, .more              Section
    10 layout     .cols, .grid, .cluster, .stack             Columns, Grid
    and the dialog (.modal, Modal). Form controls come from @ziyixi/ui-kit.
 
-   Mobile first (390 px): one column, a fixed bottom tab bar; from 720 px a tab row under the title; the content width
-   from 1264 px. No gradients; light and night both come from the shared tokens. */
+   Mobile first (390 px): one column; the content width from 1264 px. The bar and its tabs are @ziyixi/ui-shell's. No gradients; light and night both come from the shared tokens. */
 
 *,
 *::before,
@@ -175,29 +174,6 @@ button {
 
 /* ---- the page frame: top bar, main, footer ------------------------------------------------------------------- */
 
-.topbar {
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-}
-
-.topbar-inner {
-  max-width: var(--content);
-  margin: 0 auto;
-  padding: 0 var(--space-4);
-  min-height: 56px;
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.brand {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
 .top-refresh {
   margin-left: auto;
   position: relative;
@@ -255,6 +231,15 @@ button {
   gap: var(--space-5);
 }
 
+/* A first screen of charts: its rows stand as far apart as its cards. */
+.view.view-charts {
+  gap: 14px;
+}
+
+.view-charts > .pc-board {
+  margin-top: 0;
+}
+
 .view-head {
   display: flex;
   flex-direction: column;
@@ -297,11 +282,6 @@ button {
 }
 
 @media (min-width: 720px) {
-  .topbar-inner {
-    min-height: 64px;
-    gap: 40px;
-  }
-
   .top-refresh {
     gap: 14px;
   }
@@ -435,7 +415,7 @@ a.card-link > .chevron {
   }
 }
 
-/* A small card: one thing in two or three short lines (an app on 首页 and 应用). */
+/* A small card: one thing in two or three short lines (an app on 应用). */
 .card-compact {
   padding: var(--space-3);
   gap: var(--space-1);
@@ -454,7 +434,7 @@ a.card-link.card-compact > .chevron {
   right: var(--space-2);
 }
 
-/* An app card that opens the app itself (首页, 应用): its 详情 link, in the top right corner beside the card's link, takes
+/* An app card that opens the app itself (应用): its 详情 link, in the top right corner beside the card's link, takes
    the chevron's place and opens the app's page here; the name leaves it room. */
 .app-card {
   position: relative;
@@ -1004,185 +984,7 @@ a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
   }
 }
 
-/* ---- 6 tabs: the views, and a page's filters ------------------------------------------------------------------ */
-
-/* Phone: a fixed bottom bar of four (首页、事项、应用、更多); 用量、备份、流程 open from 更多. */
-.tabs {
-  position: fixed;
-  z-index: 30;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  min-height: calc(60px + env(safe-area-inset-bottom));
-  padding-bottom: env(safe-area-inset-bottom);
-  background: var(--surface);
-  border-top: 1px solid var(--border);
-}
-
-.tab {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-height: 56px;
-  margin-top: -1px;
-  padding: 0;
-  border: 0;
-  border-top: 2px solid transparent;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 500;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.tab:hover {
-  text-decoration: none;
-  color: var(--fg);
-}
-
-.tab[aria-current='page'],
-.tab-more.tab-current {
-  color: var(--accent);
-  border-top-color: var(--accent);
-  font-weight: 700;
-}
-
-.tab-secondary {
-  display: none;
-}
-
-.tab-icon-wrap {
-  position: relative;
-  display: flex;
-}
-
-.tab-badge {
-  position: absolute;
-  top: -5px;
-  right: -12px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  background: var(--warn-bg);
-  border: 1px solid var(--warn-border);
-  color: var(--warn-text);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1;
-}
-
-/* 更多's menu: the three other views, above the bar. */
-.tab-menu {
-  position: fixed;
-  z-index: 31;
-  right: var(--space-3);
-  bottom: calc(68px + env(safe-area-inset-bottom));
-  min-width: 180px;
-  display: flex;
-  flex-direction: column;
-  padding: var(--space-1);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-
-.tab-menu a {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 44px;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-s);
-  color: var(--fg);
-  font-weight: 500;
-}
-
-.tab-menu a[aria-current='page'] {
-  color: var(--accent);
-  font-weight: 700;
-}
-
-.tab-menu .tab-badge {
-  position: static;
-  margin-left: auto;
-}
-
-@media (min-width: 720px) {
-  .tabs {
-    position: static;
-    align-self: stretch;
-    display: flex;
-    gap: 28px;
-    min-height: 0;
-    padding: 0;
-    background: none;
-    border: 0;
-  }
-
-  /* A tab label never breaks inside a word. */
-  .tab {
-    flex-direction: row;
-    gap: 6px;
-    min-height: 0;
-    margin: 0;
-    padding-top: 2px;
-    border-top: 0;
-    border-bottom: 2px solid transparent;
-    color: var(--fg-2);
-    font-size: 0.9375rem;
-    white-space: nowrap;
-  }
-
-  .tab[aria-current='page'] {
-    border-bottom-color: var(--accent);
-  }
-
-  .tab-secondary {
-    display: flex;
-  }
-
-  .tab-more,
-  .tab-menu {
-    display: none;
-  }
-
-  .tab-icon {
-    display: none;
-  }
-
-  .tab-icon-wrap {
-    order: 2;
-  }
-
-  .tab-badge {
-    position: static;
-    min-width: 18px;
-    height: 18px;
-    font-size: 11px;
-  }
-}
-
-/* 720–959 px: a tighter row, so the brand, six tabs and the refresh control fit on one line. */
-@media (min-width: 720px) and (max-width: 959px) {
-  .topbar-inner {
-    gap: 20px;
-  }
-
-  .tabs {
-    gap: 18px;
-  }
-}
+/* ---- 6 a page's filters ------------------------------------------------------------------------------------------ */
 
 /* A page's filters: a row of choices, the current one marked. */
 .filters {
@@ -1453,11 +1255,6 @@ a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
 
 .section-head a {
   font-size: var(--text-s);
-}
-
-.tab-menu a:hover {
-  background: var(--surface-2);
-  text-decoration: none;
 }
 
 .section-note {

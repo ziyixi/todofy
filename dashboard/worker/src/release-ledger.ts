@@ -9,8 +9,8 @@
  * - Cost: at most RELEASES_CALLS_PER_TICK (one) request per tick: a ledger file the branch's tree lists under a blob
  *   not read yet (checks.json first), else the branch's tree once its last read is LEDGER_READ_INTERVAL_MS old. Opening
  *   发布 reads the tree once its last read is LEDGER_VIEW_FRESH_MS old and then every changed file, at most
- *   RELEASES_CALLS_PER_VIEW requests. A failed read waits as github-actions.ts's do (backoffMs). An answer is read up to LEDGER_MAX_RESPONSE_BYTES; a
- *   larger one is a failed read.
+ *   RELEASES_CALLS_PER_VIEW requests. A failed read waits as github-actions.ts's do (backoffMs). An answer is read up to
+ *   LEDGER_MAX_RESPONSE_BYTES; a larger one is a failed read.
  * - What is kept: per file its blob SHA, and of its content only commit SHAs, run ids (from the run links, which are
  *   never followed), times, conclusion, state and verdict codes, unit and variable names and the variables' declared
  *   values (VARIABLE_VALUE): never a URL, a message or any other text. Redirects are not followed.
@@ -30,20 +30,21 @@ import {
   type ActionsEnv,
   type ActionsFetch,
 } from './github-actions.ts';
+import { HISTORY_FILE, parseHistory, type HistoryDays } from './release-history.ts';
 import { HOUR_MS, MINUTE_MS, parseTimestamp } from './time.ts';
 
 export { RELEASES_CALLS_PER_TICK, RELEASES_CALLS_PER_VIEW };
 /** The branch the Deploy state workflow writes (tools/deploy-state/state.py BRANCH). */
 export const LEDGER_BRANCH = 'deploy-state';
-/** The files read, in the order a change is read: what CI and the reconcile say first, the variables last. */
-export const LEDGER_FILES = ['checks.json', 'desired.json', 'releases.json', 'variables.json'] as const;
+/** The files read, in the order a change is read: what CI and the reconcile say first, the two weeks' history last. */
+export const LEDGER_FILES = ['checks.json', 'desired.json', 'releases.json', 'variables.json', HISTORY_FILE] as const;
 export type LedgerFile = (typeof LEDGER_FILES)[number];
 /** The tree is read again once its last read is this old (a tick is 30 minutes). */
 export const LEDGER_READ_INTERVAL_MS = 20 * MINUTE_MS;
 /** Opening 发布 reads the tree again once its last read is this old. */
 export const LEDGER_VIEW_FRESH_MS = 2 * MINUTE_MS;
-/** A larger answer is a failed read; releases.json, the largest file, measured about 12 KiB. */
-export const LEDGER_MAX_RESPONSE_BYTES = 256 * 1024;
+/** A larger answer is a failed read; history.json, the largest file, measured about 120 KiB. */
+export const LEDGER_MAX_RESPONSE_BYTES = 512 * 1024;
 /** A read this old, or reads failing this many times in a row, make the ledger `unavailable`. */
 export const LEDGER_STALE_MS = 6 * HOUR_MS;
 export const LEDGER_UNAVAILABLE_AFTER_FAILURES = 2;
@@ -197,7 +198,7 @@ export const NO_LEDGER: LedgerDoc = {
   branch: null,
   checked_at: null,
   tree_at: null,
-  files: { 'checks.json': NO_FILE, 'desired.json': NO_FILE, 'releases.json': NO_FILE, 'variables.json': NO_FILE },
+  files: Object.fromEntries(LEDGER_FILES.map((file) => [file, NO_FILE])) as Record<LedgerFile, LedgerFileDoc>,
   checks: null,
   desired: null,
   units: null,
@@ -510,7 +511,7 @@ async function get(
   }
 }
 
-/** A file's content into the document; null when it is not that file's shape. */
+/** A file's content into the document (history.json has its own documents); null when it is not that file's shape. */
 function withFile(doc: LedgerDoc, file: LedgerFile, body: unknown): LedgerDoc | null {
   if (file === 'checks.json') {
     const checks = parseChecks(body);
@@ -520,6 +521,7 @@ function withFile(doc: LedgerDoc, file: LedgerFile, body: unknown): LedgerDoc | 
     const desired = parseDesired(body);
     return desired === null ? null : { ...doc, desired };
   }
+  if (file === HISTORY_FILE) return doc;
   if (file === 'releases.json') {
     const units = parseReleases(body);
     return units === null ? null : { ...doc, units };
@@ -530,6 +532,8 @@ function withFile(doc: LedgerDoc, file: LedgerFile, body: unknown): LedgerDoc | 
 
 export interface LedgerPoll {
   readonly doc: LedgerDoc;
+  /** history.json's days when it was read (release-history.ts keeps them, not `doc`). */
+  readonly history?: HistoryDays;
   /** Outbound requests made: at most the budget's. */
   readonly calls: number;
   /** For the tick's log: not_configured, backoff, fresh, tree, a file's name, missing, or the failure's code. */
@@ -557,7 +561,8 @@ async function readFile(
   const read = await get(config, `git/blobs/${blob}`, 'application/vnd.github.raw+json', now, fetcher);
   if (!read.ok) return failed(doc, read.code, read.asked, now);
   // A blob that is gone (404) or not that file's shape is skipped: the next tree read lists what is there now.
-  const next = read.status === 200 ? withFile(doc, file, read.body) : null;
+  const history = read.status === 200 && file === HISTORY_FILE ? parseHistory(read.body) : undefined;
+  const next = read.status === 200 && history !== null ? withFile(doc, file, read.body) : null;
   if (next === null) return failed(doc, read.status === 404 ? 'blob_missing' : 'invalid_file', null, now);
   return {
     doc: {
@@ -567,6 +572,7 @@ async function readFile(
       next_read_at: 0,
       consecutive_failures: 0,
     },
+    ...(history == null ? {} : { history }),
     calls: 1,
     outcome: file,
   };
@@ -640,6 +646,7 @@ export async function pollLedger(
   if (now < doc.next_read_at) return { doc, calls: 0, outcome: 'backoff' };
   let calls = 0;
   let treeRead = false;
+  let history: HistoryDays | undefined;
   const outcomes: string[] = [];
   while (calls < budget.calls) {
     const file = nextFile(doc);
@@ -654,9 +661,15 @@ export async function pollLedger(
       break;
     }
     doc = poll.doc;
+    history = poll.history ?? history;
     calls += poll.calls;
     outcomes.push(poll.outcome);
     if (poll.doc.consecutive_failures > 0) break;
   }
-  return { doc, calls, outcome: outcomes.length === 0 ? 'fresh' : outcomes.join('+') };
+  return {
+    doc,
+    ...(history === undefined ? {} : { history }),
+    calls,
+    outcome: outcomes.length === 0 ? 'fresh' : outcomes.join('+'),
+  };
 }

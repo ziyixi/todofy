@@ -38,6 +38,14 @@ test('a UI in its layout passes and gets its _headers', () => {
   assert.ok(result.js.gzip > 0);
 });
 
+test('the XML namespaces D3 names are no addresses, another w3.org one is', () => {
+  const names = ['1999/xhtml', '1999/xlink', '2000/svg', '2000/xmlns/', 'XML/1998/namespace', '2000/other'];
+  const script = JSON.stringify(names.map((name) => `http://www.w3.org/${name}`));
+  assert.deepEqual(check({ 'index.html': PAGE(''), 'assets/index.js': script }).problems, [
+    'assets/index.js: http://www.w3.org/2000/other',
+  ]);
+});
+
 test("Links' launcher is checked under /_/", () => {
   assert.deepEqual(
     check({ '_/index.html': PAGE('_/'), '_/assets/index.js': 'export {}', '_/assets/index.css': 'a{}' }, { base: '_/' })

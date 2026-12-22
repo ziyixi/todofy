@@ -1,4 +1,5 @@
 import {
+  formatUsedOf,
   browserTimeZone,
   formatBytesBinary,
   formatBytesDecimal,
@@ -79,6 +80,13 @@ describe('format', () => {
     expect(formatDayTime('2026-09-27T03:20:00Z', now)).toBe('9月27日 11:20');
     expect(formatDayHour('2026-09-29T22:00:00Z', now)).toBe('今天 06 时');
     expect(formatDayHour('2026-09-26T22:00:00Z', now)).toBe('9月27日 06 时');
+  });
+
+  it('says an amount next to its limit in a few letters, for a row of the usage chart', () => {
+    expect(formatUsedOf(712, 100_000, 'requests')).toBe('712 / 10万 次');
+    expect(formatUsedOf(12_345, 10_000_000, 'requests')).toBe('1.2万 / 1000万 次');
+    expect(formatUsedOf(837_000_000, 10_000_000_000, 'bytes')).toBe('837 MB / 10 GB');
+    expect(formatUsedOf(null, 10_000, 'neurons')).toBe('无数据 / 1万 neurons');
   });
 
   it('formats UTC days and CPU times', () => {

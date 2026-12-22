@@ -25,7 +25,7 @@ describe('a private row', () => {
       ['name', '<b>'],
       ['name', 'a\nb'],
       ['group', 'apps'],
-      ['icon', 'rocket'],
+      ['icon', 'spaceship'],
       ['hue', 'red'],
       ['host', 'lab.example.org'],
       ['host', '-lab'],

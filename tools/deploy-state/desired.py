@@ -120,7 +120,7 @@ BACKOFF_MAX = timedelta(hours=24)
 BACKOFF_SLACK = timedelta(minutes=10)
 FAILED_JOBS = frozenset({"failure", "timed_out"})  # a cancelled run is not the release's failure
 # The deploy-state files the Deploy state workflow writes; a record of desired.json carries them over unchanged.
-OBSERVED_FILES = frozenset({"README.md", "releases.json", "checks.json", "variables.json"})
+OBSERVED_FILES = frozenset({"README.md", "releases.json", "history.json", "checks.json", "variables.json"})
 Download = Callable[[str], bytes]
 Ancestry = Callable[[str, str], bool]
 # A published image of one service for one commit, pinned by digest and provenance-checked (registry_images).
