@@ -1,0 +1,109 @@
+# What the two controllers may do: their own objects in flux-system, and acting as the one ServiceAccount below. They hold
+# nothing cluster-wide and nothing in another namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: flux-controllers
+  namespace: flux-system
+rules:
+  - apiGroups: [source.toolkit.fluxcd.io, source.extensions.fluxcd.io, kustomize.toolkit.fluxcd.io]
+    resources: ['*']
+    verbs: ['*']
+  - apiGroups: ['']
+    resources: [configmaps, secrets, serviceaccounts]
+    verbs: [get, list, watch]
+  - apiGroups: ['']
+    resources: [events]
+    verbs: [create, patch]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: flux-controllers
+  namespace: flux-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: flux-controllers
+subjects:
+  - kind: ServiceAccount
+    name: source-controller
+    namespace: flux-system
+  - kind: ServiceAccount
+    name: kustomize-controller
+    namespace: flux-system
+---
+# kustomize-controller applies a release as the ServiceAccount its Kustomization names, never as itself.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: flux-impersonation
+  namespace: flux-system
+rules:
+  - apiGroups: ['']
+    resources: [serviceaccounts]
+    resourceNames: [personal-cloud]
+    verbs: [impersonate]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: flux-impersonation
+  namespace: flux-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: flux-impersonation
+subjects:
+  - kind: ServiceAccount
+    name: kustomize-controller
+    namespace: flux-system
+---
+# The platform namespace's releases: the kinds the release daemon writes there (platform/k3s/bootstrap/rbac.yaml), and deleting
+# what a release no longer holds.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: personal-cloud
+  namespace: flux-system
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: flux-releases
+  namespace: personal-cloud
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, patch, delete]
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    verbs: [get, list, watch, create, patch, delete]
+  - apiGroups: ['']
+    resources: [services, configmaps]
+    verbs: [get, list, watch, create, patch, delete]
+  # Read to tell when a rollout is done.
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: ['']
+    resources: [pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: flux-releases
+  namespace: personal-cloud
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: flux-releases
+subjects:
+  - kind: ServiceAccount
+    name: personal-cloud
+    namespace: flux-system

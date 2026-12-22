@@ -1,0 +1,28 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+# The Claude project's scheduled runs call runs.py with the session's own Python (docs/scheduled-runs.md); no build or
+# release depends on it.
+py_library(
+    name = "runs",
+    srcs = ["runs.py"],
+    data = ["runs.toml"],
+    imports = ["."],
+)
+
+unittest_test(
+    name = "runs_test",
+    srcs = ["test_runs.py"],
+    imports = ["."],
+    modules = ["test_runs"],
+    deps = [":runs"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":runs_test"],
+    visibility = ["//tools:__pkg__"],
+)
+
+source_audit_files()

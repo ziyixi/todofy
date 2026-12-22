@@ -1,9 +1,10 @@
 # Doc upkeep
 
 Several agents (Codex, Claude, Antigravity) change this repository and the private one every day. Each pull request
-updates the documents it makes wrong ([AGENTS](../AGENTS.md)); what slips through is caught here. Once a day a scheduled
-Claude run reads what changed on `main` since its last check and brings the Markdown of both repositories back in line
-with the code. The code is the truth: the run changes Markdown only.
+updates the documents it makes wrong ([AGENTS](../AGENTS.md)); what slips through is caught here. Once a week, as the
+last part of the [weekly upkeep](scheduled-runs.md#the-weekly-upkeep), a scheduled Claude run reads what changed on
+`main` since its last check and brings the Markdown of both repositories back in line with the code. The code is the
+truth: the run changes Markdown only.
 
 ## The agents' entry point
 
@@ -57,23 +58,24 @@ that rewrite sets the standard:
 
 The run does work only when a commit landed on either `main` since its last check.
 
-- The scheduled task keeps `private/ops/automation-state/doc-upkeep.json` in the private repository (fallback:
-  `git log -1 --grep='^Doc-Upkeep:' origin/main`), so a run with nothing to fix commits nothing to the public repository:
+- The run keeps a state file outside this repository ([where](scheduled-runs.md#state-and-suggestions)), so a run with
+  nothing to fix commits nothing:
   `{"public": "<sha>", "private": "<sha>", "checked_at": "<UTC>", "readme": "waiting" | "<sha>"}`, the two `main`
   commits whose code the documents were last checked against and the front page's reference
   ([above](#the-front-page)).
 - Every upkeep commit on `main` ends with the trailer `Doc-Upkeep: public=<sha> private=<sha>` naming the same two
   commits. Without the state file the run starts from the newest such trailer
-  (`git log -1 --grep='^Doc-Upkeep:' origin/main`), and without either from the last three days; a missing
+  (`git log -1 --grep='^Doc-Upkeep:' origin/main`), and without either from the last seven days; a missing
   `readme` is looked up again by the rule above.
 - The run's own commits (those with the trailer) are not new work for the next run.
 
-## The daily run
+## The run
 
-One scheduled Claude run, every day at 03:43 Pacific, starts a fresh session with both repositories checked out
-from `origin/main` and follows this section. Its standing authorization: create `claude/docs-<YYYY-MM-DD>` branches in
-both repositories, open pull requests, merge them once green, and update its state file. It never asks anyone and
-waits for checks with pull request activity, never a sleep loop.
+The [weekly upkeep](scheduled-runs.md#the-weekly-upkeep) follows this section with both repositories checked out from
+`origin/main`, on its own branch and in its own pull request; a run of this runbook alone uses
+`claude/docs-<YYYY-MM-DD>` (Codex: `codex/docs-<YYYY-MM-DD>`). Its standing authorization: create that branch in both
+repositories, open pull requests, merge them once green, and update its state file. It never asks anyone and waits for
+checks with pull request activity, never a sleep loop.
 
 1. **Leftovers.** An open `claude/docs-*` (or `codex/docs-*`) pull request from an earlier run is finished and
    merged first, or closed with a one-line reason when `main` has made it moot.
@@ -95,7 +97,7 @@ waits for checks with pull request activity, never a sleep loop.
    checkout) to archive `Branch: none` follow-ups whose machine `Check:` probe is already satisfied (`Check: owner:`
    items stay untouched). The public repository's names private work only generically (`docs_test` and `handoff_check`
    check it).
-7. **Private first.** If the private repository changed, push `claude/docs-<date>` there and open a pull request
+7. **Private first.** If the private repository changed, push the branch there and open a pull request
    (private pull requests have no CI of their own), pin its head in the public pull request (step 8), and merge it
    with `python3 tools/bazel/ci/merge_ready.py --private-pr <n> --pin-pr <m> --merge squash`, which merges only when
    the pin's CI allows it; then pin the commit it prints. When the private `main` holds a commit that another open
@@ -103,7 +105,7 @@ waits for checks with pull request activity, never a sleep loop.
    its private pull request when ready, but merges the public one only after that other pull request has merged, then
    takes `origin/main` in (the `private` conflict keeps the run's pin, which descends from the other one) and waits
    for `CI gate` again, so the other branch's pin is never overtaken.
-8. **Public pull request.** Push `claude/docs-<date>`, open a pull request whose description lists what changed per
+8. **Public pull request.** Push the branch, open a pull request whose description lists what changed per
    area and every drift left for a code change, and squash-merge it once its head commit's `CI gate` is green, with
    the trailer `Doc-Upkeep: public=<sha> private=<sha>` (the range ends) in the squash message. A failure in the
    documentation checks is fixed on the branch; an unrelated red check is re-run once, and if it stays red the pull
@@ -114,14 +116,9 @@ waits for checks with pull request activity, never a sleep loop.
 10. **Out-of-scope suggestions.** The run changes only Markdown, but it says what it saw
     ([AGENTS](../AGENTS.md), 「超出范围的建议」): drift that needs a code change, a check that would have caught a
     drift, a gap in this runbook or in a document it may not touch. End the public pull request's description with a
-    「超出范围的建议」 section (generic names only), or 「无」. When the section is not 「无」, record each
-    suggestion via Personal MCP `inbox_add` (`kind: "suggestion"`, `source: "doc_upkeep"`, generic wording only, with
-    stable `dedupe_key`); this is not asking the owner and widens nothing the run may change. After the section comes
-    the run's 「规则候选」 line ([AGENTS](../AGENTS.md)), usually 「无」: in the pull request description, and when it
-    is not 「无」 also record it via `inbox_add` (`kind: "rule_candidate"`, `source: "doc_upkeep"`).
-
-The run sends the owner no report: the merged pull requests are the record, and its suggestions reach the assistant
-and the weekly rules audit through `agent_inbox` (step 10).
+    「超出范围的建议」 section (generic names only), or 「无」, and the run's 「规则候选」 line
+    ([AGENTS](../AGENTS.md)), usually 「无」. Hand over what is not 「无」 as
+    [every run does](scheduled-runs.md#state-and-suggestions) (`source: "doc_upkeep"`).
 
 ### Never
 
