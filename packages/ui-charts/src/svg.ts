@@ -75,13 +75,21 @@ export function fitText(text: string, room: number, size = 12): string {
   return `${kept}…`;
 }
 
+/** `text` cut to `room` pixels, at the end of a word where one was cut: what is seen is then a part of the whole name. */
+function fitName(text: string, room: number): string {
+  const shown = fitText(text, room);
+  const kept = shown === text ? text : shown.slice(0, -1);
+  const word = /\w$/.test(kept) && /^\w/.test(text.slice(kept.length)) ? kept.lastIndexOf(' ') : -1;
+  return word > 0 ? `${kept.slice(0, word)}…` : shown;
+}
+
 /**
  * A row's name in `room` pixels, as a group a mark can be: a name cut short is not read out, since its first half is not
  * the name; what the group is called says it whole.
  */
 export function rowName(svg: SVGElement, text: string, y: number, room: number, x = 0): SVGGElement {
   const group = draw(svg, 'g', { class: 'pc-chart-name' });
-  const shown = fitText(text, room);
+  const shown = fitName(text, room);
   const drawn = draw(group, 'text', { x, y }, shown);
   if (shown !== text) drawn.setAttribute('aria-hidden', 'true');
   return group;
