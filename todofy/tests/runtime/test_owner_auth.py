@@ -18,6 +18,7 @@ EVENT_ID = "f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710001"
 READS = [
     "/api/v1/serviceStatus",
     "/api/v1/mailEvents",
+    "/api/v1/mailEvents:summarize",
     f"/api/v1/mailEvents/{EVENT_ID}",
     "/api/v1/latestReports",
     "/api/v1/metricDays",

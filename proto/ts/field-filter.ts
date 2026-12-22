@@ -1,22 +1,24 @@
-// The AIP-160 filters of Mail Hero's list methods (mailhero.ui.v2 ListMessages and ListDeliveries): a conjunction of
-// global literals and field restrictions.
-//
-//   filter      = [ term { ( WS | WS "AND" WS ) term } ]   (whitespace around the whole is ignored)
-//   term        = restriction | literal
-//   restriction = field [WS] comparator [WS] value
-//   field       = a lower-case letter, then lower-case letters, digits or "_"      (`delivery_state`)
-//   comparator  = "=" | "<" | "<=" | ">" | ">="
-//   value       = bare | quoted
-//   literal     = bare | quoted
-//   bare        = a letter, digit or "_", then letters, digits, "_" or "-"         (`FAILED`, `true`)
-//   quoted      = '"' { char | '\"' | '\\' } '"'  or the same with "'"         (`"2026-10-01T00:00:00Z"`)
-//
-// The shared subset (proto/ts/filter.ts) has literals only; each list here also restricts fields, which that parser
-// refuses on purpose. Everything else AIP-160 defines is refused rather than read with another meaning: OR, NOT and
-// `-` (negation), `!=` and `:` (has), member traversal (`a.b`), functions, parentheses and wildcards. Which fields,
-// comparators and values a list takes is the list's own check (api-v2.ts); this module only parses. The quoting, escapes
-// and bare words are the shared parser's: test/api-filter.test.mjs runs its corpus (proto/testdata/filter-cases.json)
-// here, so the two read every literal alike and differ only where this one reads a comparison as a restriction.
+/**
+ * The AIP-160 filters of a list that also restricts fields (Mail Hero's messages and deliveries, Todofy's mail events):
+ * a conjunction of global literals and field restrictions.
+ *
+ *   filter      = [ term { ( WS | WS "AND" WS ) term } ]   (whitespace around the whole is ignored)
+ *   term        = restriction | literal
+ *   restriction = field [WS] comparator [WS] value
+ *   field       = a lower-case letter, then lower-case letters, digits or "_"      (`delivery_state`)
+ *   comparator  = "=" | "<" | "<=" | ">" | ">="
+ *   value       = bare | quoted
+ *   literal     = bare | quoted
+ *   bare        = a letter, digit or "_", then letters, digits, "_" or "-"         (`FAILED`, `true`)
+ *   quoted      = '"' { char | '\"' | '\\' } '"'  or the same with "'"         (`"2026-10-01T00:00:00Z"`)
+ *
+ * The subset for a search box alone (./filter.ts) has literals only and refuses restrictions on purpose. Everything
+ * else AIP-160 defines is refused rather than read with another meaning: OR, NOT and `-` (negation), `!=` and `:` (has),
+ * member traversal (`a.b`), functions, parentheses and wildcards. Which fields, comparators and values a list takes is
+ * the list's own (`restrictionsBy`, `instantOf`). The quoting, escapes and bare words are ./filter.ts's:
+ * test/field-filter.test.ts runs its corpus (testdata/filter-cases.json) here, so the two read every literal alike and
+ * differ only where this one reads a comparison as a restriction.
+ */
 
 export class FilterError extends Error {}
 
@@ -172,4 +174,40 @@ export function parseFilter(filter: string, maxLength: number): Filter {
   if (expectTerm && (literals.length > 0 || restrictions.length > 0))
     throw new FilterError('AND needs a term on both sides');
   return { literals, restrictions };
+}
+
+/**
+ * The restrictions by `field comparator` (`receive_time >=`): only the fields and comparators `allowed` names, each pair
+ * at most once; FilterError otherwise.
+ */
+export function restrictionsBy(
+  restrictions: readonly Restriction[],
+  allowed: Readonly<Record<string, readonly Restriction['comparator'][]>>,
+): Map<string, Restriction> {
+  const found = new Map<string, Restriction>();
+  for (const restriction of restrictions) {
+    const key = `${restriction.field} ${restriction.comparator}`;
+    const comparators = Object.hasOwn(allowed, restriction.field) ? allowed[restriction.field] : undefined;
+    if (!comparators?.includes(restriction.comparator) || found.has(key))
+      throw new FilterError('a restriction this list does not take');
+    found.set(key, restriction);
+  }
+  return found;
+}
+
+const INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * The instant of a time restriction (epoch ms): a quoted RFC 3339 string with its zone, FilterError otherwise. Date.parse
+ * alone also takes a local time without a zone, which would mean another range on another machine, and rolls a day that
+ * does not exist over to the next month.
+ */
+export function instantOf(restriction: Restriction): number {
+  const parts = restriction.quoted ? INSTANT.exec(restriction.value) : null;
+  const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0] = (parts ?? []).slice(1).map(Number);
+  const real = day >= 1 && day <= new Date(Date.UTC(year, month, 0)).getUTCDate() && month >= 1 && month <= 12;
+  const ms = Date.parse(restriction.value);
+  if (parts === null || !real || hour > 23 || minute > 59 || second > 59 || !Number.isFinite(ms))
+    throw new FilterError('a time is a quoted RFC 3339 string with its zone');
+  return ms;
 }

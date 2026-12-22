@@ -1,6 +1,7 @@
 /**
  * todofy.ui.v1 (proto/todofy/ui/v1) in todofy-core: the owner API's messages, built from the ledger's rows.
  */
+import { FilterError, instantOf, parseFilter, restrictionsBy, type Restriction } from '@ziyixi/proto/field-filter';
 import { create, type DescMessage, type MessageShape } from '@ziyixi/proto/protobuf';
 import { timestampFromDate, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
 import {
@@ -9,7 +10,7 @@ import {
   type RecommendationReport,
   type SummaryReport,
 } from '@ziyixi/proto/todofy/report/v1/report_pb';
-import { MetricDaySchema, type MetricDay } from '@ziyixi/proto/todofy/ui/v1/history_pb';
+import { MailEventDaySchema, MetricDaySchema, type MetricDay } from '@ziyixi/proto/todofy/ui/v1/history_pb';
 import {
   EventErrorCode,
   EventErrorCodeSchema,
@@ -37,8 +38,13 @@ import {
   GeminiBudgetSchema,
   ServiceStatusSchema,
   SwitchesSchema,
+  type ActiveCounts,
   type ServiceStatus,
 } from '@ziyixi/proto/todofy/ui/v1/status_pb';
+import {
+  SummarizeMailEventsResponseSchema,
+  type SummarizeMailEventsResponse,
+} from '@ziyixi/proto/todofy/ui/v1/todofy_ui_service_pb';
 import { fromWire, toWire, wireEnum, WireJsonError } from '@ziyixi/proto/wire-json';
 import { UUID } from './contract.ts';
 import type { DailyMetricsDay } from './metrics.ts';
@@ -46,8 +52,7 @@ import type { DailyMetricsDay } from './metrics.ts';
 export const TASK_ID = /^[0-9A-Za-z_-]{1,64}$/;
 export const DAY = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 export const MIN_CURSOR_YEAR = 1970;
-export const EVENT_FILTER = /^\s*(state|attention)\s*=\s*([A-Za-z_]{1,32})\s*$/;
-export const MAX_FILTER_CHARS = 64;
+export const MAX_FILTER_CHARS = 200;
 export const ETAG = /^[1-9][0-9]{0,15}$/;
 export const MAX_INTEGER = 2 ** 52;
 export const INT32_MAX = 2 ** 31 - 1;
@@ -135,21 +140,47 @@ export function etagVersion(etag: string): number {
   return parsed;
 }
 
-export function eventFilter(text: string): readonly [string | null, boolean] {
-  if (text.trim() === '') return [null, false];
-  const match = text.length <= MAX_FILTER_CHARS ? EVENT_FILTER.exec(text) : null;
-  if (match === null) throw new UiError(Reason.BAD_REQUEST);
-  const field = match[1];
-  const value = match[2] ?? '';
-  if (field === 'attention') {
-    if (value !== 'true') throw new UiError(Reason.BAD_REQUEST);
-    return [null, true];
-  }
-  if (value !== value.toUpperCase()) throw new UiError(Reason.BAD_REQUEST);
+/** ListMailEvents' filter: which events, and the seconds they were received in ([from, until); null: no bound). */
+export interface EventFilter {
+  readonly state: string | null;
+  readonly attention: boolean;
+  readonly from: number | null;
+  readonly until: number | null;
+}
+
+/** The whole second a time restriction starts or ends at: rows keep whole seconds. */
+function seconds(restriction: Restriction | undefined): number | null {
+  return restriction === undefined ? null : Math.ceil(instantOf(restriction) / 1000);
+}
+
+/** A bare upper-case MailEvent.State name, as the ledger stores it. */
+function stateName(restriction: Restriction): string {
+  const { value, quoted } = restriction;
   const member = (MailEvent_State as Readonly<Record<string, number>>)[value];
-  const wire = member === undefined ? null : EVENT_STATE_ENUM.name(member);
-  if (wire === null) throw new UiError(Reason.BAD_REQUEST);
-  return [wire, false];
+  const name = quoted || value !== value.toUpperCase() || member === undefined ? null : EVENT_STATE_ENUM.name(member);
+  if (name === null) throw new FilterError('not a state');
+  return name;
+}
+
+export function eventFilter(text: string): EventFilter {
+  try {
+    const { literals, restrictions } = parseFilter(text, MAX_FILTER_CHARS);
+    if (literals.length > 0) throw new FilterError('no literal');
+    const by = restrictionsBy(restrictions, { state: ['='], attention: ['='], receive_time: ['>=', '<'] });
+    const state = by.get('state =');
+    const attention = by.get('attention =');
+    if (attention !== undefined && (attention.quoted || attention.value !== 'true' || state !== undefined))
+      throw new FilterError('attention = true, without a state');
+    return {
+      state: state === undefined ? null : stateName(state),
+      attention: attention !== undefined,
+      from: seconds(by.get('receive_time >=')),
+      until: seconds(by.get('receive_time <')),
+    };
+  } catch (error) {
+    if (error instanceof FilterError) throw new UiError(Reason.BAD_REQUEST);
+    throw error;
+  }
 }
 
 export function reconcileActionName(action: ReconcileAction): string | null {
@@ -241,6 +272,9 @@ export interface EventSummaryDict {
   readonly next_attempt_at: string | null;
   readonly attention: boolean;
   readonly imported: boolean;
+  /** Which mail it is: its subject, and its summary in one sentence. */
+  readonly subject: string | null;
+  readonly brief: string | null;
 }
 
 export interface TransitionDict {
@@ -254,7 +288,6 @@ export interface TransitionDict {
 export interface EventDetailDict extends EventSummaryDict {
   readonly version: number;
   readonly crashes: number;
-  readonly subject: string | null;
   readonly from: string | null;
   readonly summary: string | null;
   readonly summary_model: string | null;
@@ -283,6 +316,8 @@ export function mailEvent(row: EventSummaryDict | EventDetailDict, full = true):
     ...(nextAttemptTime === undefined ? {} : { nextAttemptTime }),
     attention: row.attention,
     imported: row.imported,
+    subject: row.subject ?? '',
+    brief: row.brief ?? '',
   };
   if (!full) return create(MailEventSchema, base);
   const detail = row as EventDetailDict;
@@ -291,7 +326,6 @@ export function mailEvent(row: EventSummaryDict | EventDetailDict, full = true):
     version: int32(detail.version),
     etag: String(detail.version),
     crashCount: detail.crashes,
-    subject: detail.subject ?? '',
     sender: detail.from ?? '',
     summary: detail.summary ?? '',
     summaryModel: detail.summary_model ?? '',
@@ -314,6 +348,42 @@ export function mailEvent(row: EventSummaryDict | EventDetailDict, full = true):
     }),
     legacyText: detail.has_legacy_text ? `legacyTexts/${detail.event_id}` : '',
     canary: Boolean(detail.canary),
+  });
+}
+
+/** The events of each active state among `counts` (by state). */
+function activeCounts(counts: Readonly<Record<string, number>>): ActiveCounts {
+  return create(ActiveCountsSchema, {
+    pendingCount: counts['pending'] ?? 0,
+    summarizingCount: counts['summarizing'] ?? 0,
+    summarizedCount: counts['summarized'] ?? 0,
+    todoSendingCount: counts['todo_sending'] ?? 0,
+    todoUnknownCount: counts['todo_unknown'] ?? 0,
+    todoCreatedCount: counts['todo_created'] ?? 0,
+    failedSummaryCount: counts['failed_summary'] ?? 0,
+  });
+}
+
+/** The events one local day received: how many in each state, and how many of them need the owner. */
+export interface EventDayDict {
+  readonly day: string;
+  readonly counts: Readonly<Record<string, number>>;
+  readonly attention: number;
+}
+
+export function mailEventDays(start: string | null, days: readonly EventDayDict[]): SummarizeMailEventsResponse {
+  const startTime = toTimestamp(start);
+  return create(SummarizeMailEventsResponseSchema, {
+    ...(startTime === undefined ? {} : { startTime }),
+    days: days.map(({ day, counts, attention }) =>
+      create(MailEventDaySchema, {
+        day,
+        activeCounts: activeCounts(counts),
+        completeCount: counts['complete'] ?? 0,
+        ignoredCount: counts['ignored'] ?? 0,
+        attentionCount: attention,
+      }),
+    ),
   });
 }
 
@@ -368,15 +438,7 @@ export function serviceStatus(overview: OverviewDict): ServiceStatus {
       maintenanceMode: flags.maintenance_mode,
       processingPaused: flags.processing_paused,
     }),
-    activeCounts: create(ActiveCountsSchema, {
-      pendingCount: counts['pending'] ?? 0,
-      summarizingCount: counts['summarizing'] ?? 0,
-      summarizedCount: counts['summarized'] ?? 0,
-      todoSendingCount: counts['todo_sending'] ?? 0,
-      todoUnknownCount: counts['todo_unknown'] ?? 0,
-      todoCreatedCount: counts['todo_created'] ?? 0,
-      failedSummaryCount: counts['failed_summary'] ?? 0,
-    }),
+    activeCounts: activeCounts(counts),
     attentionCount: overview.attention_count,
     receivedLastDayCount: overview.received_24h,
     ...(nextAlarmTime === undefined ? {} : { nextAlarmTime }),

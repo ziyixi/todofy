@@ -18,6 +18,7 @@ import {
   required,
   rows,
   type ActionRow,
+  type Conditions,
   type Cursor,
   type DeliveryView,
   type Page,
@@ -76,17 +77,21 @@ function messageJSON(row: MessageRow): MessageView {
   return { ...row, has_attachment: !!row.has_attachment, search_index_truncated: !!row.search_index_truncated };
 }
 
-/** The restrictions of ListMessages (api-v2.ts parses its filter into these). */
-export interface MessageQuery {
+/** The restrictions of ListMessages and SummarizeMessages (api-v2.ts parses their filter into these). */
+export interface MessageFilter {
   /** A phrase every match holds, already trimmed and lower-cased; null for none. */
   search: string | null;
   /** `unarranged` or a stored delivery state of the latest delivery. */
   deliveryState: string | null;
   parseState: string | null;
   hasAttachment: boolean | null;
-  /** Inclusive bounds of received_at (ISO). */
+  /** Inclusive bounds of received_at (ISO), and an exclusive end. */
   receivedAfter: string | null;
   receivedBefore: string | null;
+  receivedUntil: string | null;
+}
+/** A page of a filtered list. */
+export interface MessageQuery extends MessageFilter {
   limit: number;
   cursor: Cursor | null;
 }
@@ -94,7 +99,8 @@ export const MESSAGE_SEARCH_MAX = 200;
 export const DELIVERY_STATES = ['pending', 'sending', 'retry_wait', 'delivered', 'failed', 'cancelled'] as const;
 export const PARSE_STATES = ['pending', 'parsing', 'ready', 'failed'] as const;
 
-export async function listMessages(env: Env, query: MessageQuery): Promise<Page> {
+/** The conditions on `m` (messages) a filter stands for, and what they bind, in order. */
+export function messageConditions(query: MessageFilter): Conditions {
   const conditions = [`m.origin='cloudflare'`];
   const binds: unknown[] = [];
   if (query.search) {
@@ -126,6 +132,15 @@ export async function listMessages(env: Env, query: MessageQuery): Promise<Page>
     conditions.push('m.received_at<=?');
     binds.push(query.receivedBefore);
   }
+  if (query.receivedUntil) {
+    conditions.push('m.received_at<?');
+    binds.push(query.receivedUntil);
+  }
+  return { conditions, binds };
+}
+
+export async function listMessages(env: Env, query: MessageQuery): Promise<Page> {
+  const { conditions, binds } = messageConditions(query);
   if (query.cursor) {
     conditions.push('(m.received_at,m.id)<(?,?)');
     binds.push(query.cursor.time, query.cursor.id);

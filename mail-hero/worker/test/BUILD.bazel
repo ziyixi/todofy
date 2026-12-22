@@ -45,10 +45,6 @@ PYTHON = [
 
 # A test's further inputs, by its name.
 EXTRA = {
-    "api-filter": [
-        "//proto/testdata:filter-cases.json_data",
-        "//proto/ts:filter",
-    ],
     "configure-webhook": ["//mail-hero/deploy:configure-webhook"],
     "contract-fixtures": MAIL_CONTRACT,
     "contract-schema-dialect": MAIL_CONTRACT,

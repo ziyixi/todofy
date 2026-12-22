@@ -27,6 +27,7 @@ const HOOKS_ROUTES: ReadonlySet<string> = new Set(['/hooks/mail', '/api/summary'
 const OWNER_API_ROUTES: ReadonlySet<string> = new Set([
   '/api/v1/serviceStatus',
   '/api/v1/mailEvents',
+  '/api/v1/mailEvents:summarize',
   '/api/v1/latestReports',
   '/api/v1/latestReports:recompute',
   '/api/v1/metricDays',
