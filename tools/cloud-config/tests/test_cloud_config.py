@@ -704,6 +704,15 @@ NEWSLETTER_URL = "https://news.old.test/"
             with self.subTest(worker=worker):
                 self.assertEqual(manifests[worker]["identity_from"], "home")
                 self.assertEqual(manifests[worker]["required"], ["ACCESS_OWNER"])
+        # The GitHub maps that are not named after their Worker, and one that borrows such a map.
+        self.assertEqual(
+            {name: manifests[name]["github_secret"] for name in ("home", "storage", "ziyixi-notion-publish")},
+            {
+                "home": "DASHBOARD_WORKER_SECRETS",
+                "storage": "DASHBOARD_WORKER_SECRETS",
+                "ziyixi-notion-publish": "WEBSITE_RELAY_WORKER_SECRETS",
+            },
+        )
 
     def test_infrastructure_inventory_updates_ids_preserving_current_bytes_and_optional_frozen_reference(self):
         source = TOOL.parents[1]
