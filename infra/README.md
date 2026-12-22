@@ -19,6 +19,10 @@ Current resource identities are in `config/resources.toml`; application membersh
 | Router request-body expiry | `storage.tf`; seven days in the request-body bucket. The backup bucket's lifecycle aborts unfinished uploads and expires the copies of the former layout (`daily/`, `manual/`); Router keeps its backups in code |
 | Retired resource transitions | `retired.tf`, paired with the guard's explicit retirement list |
 
+The owner apps allow one way in, so their sign-in goes straight to GitHub without Access's own page of one button
+(`auto_redirect_to_identity`); who may come in, how long a session lasts and the service tokens do not depend on it.
+Personal MCP and its operations connections keep that page, since an assistant opens their sign-in.
+
 Wrangler owns Workers, their bindings, variables, secrets, schedules, domains and D1 schema migrations.
 Each application owns its data and backup/retention logic. Other buckets do not inherit Router's expiry rules.
 Home's and Storage's own backup buckets have no lifecycle rule: their retention lives in each application's code.

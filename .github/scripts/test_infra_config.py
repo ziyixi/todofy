@@ -409,6 +409,9 @@ class MatchesTheApps(unittest.TestCase):
                 )
                 self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), expected)
                 self.assertIn("precedence = 1", application)
+                # The way in is only skipped to where one way in is left; an assistant's window keeps the page.
+                skip = 'each.key != "personal-mcp"' if name == "owner" else "false"
+                self.assertIn(f"  auto_redirect_to_identity  = {skip}\n", application)
         github = re.search(
             r'resource "cloudflare_zero_trust_access_policy" "github_owner" \{(.*?)^\}', code, re.DOTALL | re.MULTILINE
         ).group(1)
