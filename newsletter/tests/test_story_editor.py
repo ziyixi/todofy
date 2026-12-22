@@ -2739,7 +2739,9 @@ async def test_degraded_mail_keeps_topic_identity_and_chart_audit(
         "brief",
         "deferred",
     ]
-    personal = await todofy.FakeTodofy().fetch(publication_support.DAY)
+    personal = todofy.printed(
+        await todofy.FakeTodofy().fetch(publication_support.DAY)
+    )
     rendered = newsletter_rendering.render_edition(
         built["draft"],
         built["packets"],

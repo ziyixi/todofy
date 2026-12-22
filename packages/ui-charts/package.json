@@ -1,0 +1,56 @@
+{
+  "name": "@ziyixi/ui-charts",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "The charts of the Personal Cloud overviews: small D3 modules for the geometry, the design tokens for the look, one way to hover, pick and use the keyboard.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./react": "./src/react.tsx",
+    "./charts.css": "./src/charts.css"
+  },
+  "scripts": {
+    "typecheck": "bazel test //packages/ui-charts:typecheck_tests",
+    "test": "bazel test //packages/ui-charts:unit_tests",
+    "check": "bazel test //packages/ui-charts:check"
+  },
+  "dependencies": {
+    "@types/d3-array": "catalog:",
+    "@types/d3-sankey": "catalog:",
+    "@types/d3-scale": "catalog:",
+    "@types/d3-selection": "catalog:",
+    "@types/d3-shape": "catalog:",
+    "@types/d3-zoom": "catalog:",
+    "@ziyixi/ui-dom": "workspace:*",
+    "@ziyixi/ui-kit": "workspace:*",
+    "d3-array": "catalog:",
+    "d3-sankey": "catalog:",
+    "d3-scale": "catalog:",
+    "d3-selection": "catalog:",
+    "d3-shape": "catalog:",
+    "d3-zoom": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@testing-library/dom": "catalog:",
+    "@testing-library/jest-dom": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

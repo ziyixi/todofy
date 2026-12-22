@@ -242,6 +242,61 @@ describe('an owed run', () => {
     expect(run('never', '2030-01-03T16:21:00Z', '2030-01-03T18:21:00Z')).toMatchObject({ state: 'missed' });
     expect(run('once', '2030-01-03T16:21:00Z', '2030-01-03T18:21:00Z')).toMatchObject({ state: 'unfinished' });
   });
+
+  it('is handed only to a task of the same assistant, or to anyone while either is not known', () => {
+    const { store } = owing();
+    const other: ListedTask = { ...check, trigger_id: 'other-1', task: 'elsewhere', name: 'Elsewhere' };
+    store.sync('chan-elsewhere', [other], at('2030-01-02T17:00:00Z'), 'second');
+    const owed = (task: string, time: string, assistant?: string) =>
+      store.start(task, at(time), assistant).owed.map((entry) => entry.task);
+    // The morning's assistant is not known yet; from the check's own start on, the check's is.
+    expect(owed('elsewhere', '2030-01-03T16:21:00Z', 'second')).toEqual(['morning']);
+    store.sync('chan-synthetic', [morning, check], at('2030-01-03T16:30:00Z'), 'first');
+    expect(owed('elsewhere', '2030-01-03T17:07:00Z', 'second')).toEqual([]);
+    expect(owed('check', '2030-01-03T17:10:00Z')).toEqual(['morning']);
+  });
+});
+
+describe('the assistant that runs a task', () => {
+  const runners = (store: ScheduleStore) =>
+    (store.summary(START) as { tasks: { task: string; assistant: string | null }[] }).tasks.map((task) => [
+      task.task,
+      task.assistant,
+    ]);
+
+  it('is learned from its list or its first start, and follows the task when another one takes it over', () => {
+    const { store } = setup();
+    expect(runners(store)).toEqual([
+      ['check', null],
+      ['morning', null],
+    ]);
+    store.start('check', at('2030-01-02T16:21:00Z'), 'first');
+    store.finish('check', 'done', null, at('2030-01-02T16:30:00Z'));
+    store.sync('chan-synthetic', [morning, check], at('2030-01-02T17:00:00Z'));
+    expect(runners(store)).toEqual([
+      ['check', 'first'],
+      ['morning', null],
+    ]);
+    // Another assistant lists the same task with a trigger of its own: the task moves and keeps its past.
+    const moved = store.sync('chan-new', [{ ...check, trigger_id: 'new-1' }], at('2030-01-02T18:00:00Z'), 'second');
+    expect(moved).toMatchObject({ registered: [], changed: ['check'] });
+    expect(runners(store)[0]).toEqual(['check', 'second']);
+    const after = store.view(at('2030-01-02T18:00:00Z')).tasks.find((task) => task.task === 'check');
+    expect(after?.runs).toHaveLength(1);
+    // A trigger that changed hands with nobody named is nobody's until it reports.
+    store.sync('chan-new', [{ ...check, trigger_id: 'new-2' }], at('2030-01-02T19:00:00Z'));
+    expect(runners(store)[0]).toEqual(['check', null]);
+  });
+
+  it('is added to a registry that was written before it was kept', () => {
+    const storage = createTestWorkStorage();
+    new ScheduleStore(storage).sync('chan-synthetic', [morning], START);
+    storage.sql.exec('ALTER TABLE scheduled_tasks DROP COLUMN assistant');
+    const store = new ScheduleStore(storage);
+    expect(runners(store)).toEqual([['morning', null]]);
+    store.start('morning', at('2030-01-02T15:30:00Z'), 'first');
+    expect(runners(store)).toEqual([['morning', 'first']]);
+  });
 });
 
 describe("a channel's list", () => {
@@ -330,4 +385,5 @@ it('answers Home and the assistant in the shape of the contract', () => {
   expect(runs.at(-1)).toMatchObject({ due_at: '2030-02-19T16:21:00.000Z', state: 'owed' });
   const summary = store.summary(now) as { tasks: { runs: unknown[] }[] };
   expect(summary.tasks.map((task) => task.runs.length)).toEqual([3, 0]);
+  expect(summary.tasks[0]).toMatchObject({ task: 'check', evidence: 'checkin', assistant: null });
 });

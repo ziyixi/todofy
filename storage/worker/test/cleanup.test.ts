@@ -11,12 +11,14 @@ import { RpcError, Code } from '@ziyixi/proto/rpc-status';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   Cleanup,
+  committedPlan,
   GRACE_MS,
   MANIFEST_FORMAT,
   MAX_ENTRIES,
   MAX_ENTRY_BYTES,
   MAX_ERRORS,
   MOVES_PER_STEP,
+  outsideCopy,
   parseManifest,
   parseTarget,
   PURGE_RETRY_MS,
@@ -240,6 +242,28 @@ describe('the manifest', () => {
       },
     ])
       expect(check(change)).toBe('manifest_invalid');
+  });
+
+  it("reaches only the folder of its first root when an application's own key creates it", () => {
+    const at = (root: string, ...keys: string[]) =>
+      outsideCopy({
+        ...manifest,
+        roots: [
+          { namespace: 'sample', key: root, revision: 'rev1' },
+          { namespace: 'sample', key: 'elsewhere/head', revision: 'rev1' },
+        ],
+        entries: keys.map((key) => ({ key, revision: 'rev1', size_bytes: 1, content_hash: hash(key) })),
+      });
+    expect(at('copies/a/latest', 'copies/a/old', 'copies/a/objects/old')).toBe(false);
+    for (const key of ['copies/b/old', 'copies/a', 'copies/ab/old', 'originals/one', 'elsewhere/old'])
+      expect(at('copies/a/latest', 'copies/a/old', key)).toBe(true);
+    // A pointer in no folder would reach the whole namespace.
+    expect(at('latest', 'old')).toBe(true);
+    const url = 'https://storage.example.test/api/storage/v1/content?key=';
+    expect(committedPlan(url + encodeURIComponent(`.storage-cleanup/${ID}.json`))).toBe(ID);
+    for (const key of ['copies/a/latest', `.storage-cleanup/${ID}.json.gz`, `x/.storage-cleanup/${ID}.json`])
+      expect(committedPlan(url + encodeURIComponent(key))).toBeNull();
+    expect(committedPlan('https://storage.example.test/api/storage/v1/content')).toBeNull();
   });
 
   it('is bounded in roots, entries and bytes, and refuses an entry that is itself a considered root', () => {

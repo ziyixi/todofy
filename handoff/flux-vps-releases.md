@@ -13,15 +13,18 @@ until the last one has moved.
 ## Done
 
 - The controllers' and releases' manifests, their grants and the administration path that applies them.
+- The KV store and the Codex gateway: Deploy pushes `platform/k3s/<service>` at the released commit to
+  `ghcr.io/ziyixi/todofy-platform:release-<service>`, attests it and waits for the running Pod
+  ([flux-release](../tools/flux-release/README.md)). The daemon, `rollout.json` and `reconcile` no longer know them; the
+  status API still reports them.
 
 ## Remaining
 
-1. **KV store.** Deploy renders it from a Kustomize directory of its own, pushes
-   `ghcr.io/ziyixi/todofy-platform:release-kv-store`, attests it with `actions/attest-build-provenance` and waits for
-   the observed release (`verified_snapshot` in `tools/vps-release/deploy.py`) without calling `CreateRelease`. The
-   daemon, `rollout.json` and `reconcile` stop knowing the KV store in the same change; the status daemon keeps
-   reporting it, from the same `kv-store-release` ConfigMap and Pod annotations.
-2. **Codex gateway, then Newsletter with Platform.** Newsletter's drain moves into the Pod (`preStop` and a long
+1. **Switch the running services.** After a change that moves one is on `main` and Deploy has released the platform
+   (from then on the daemon leaves the service alone), apply `platform/flux/releases` through Private administration. The
+   service's first release job waits 20 minutes for that and is retried by the next Deploy run. The KV store moves
+   first, the gateway once that has worked.
+2. **Newsletter with Platform.** Newsletter's drain moves into the Pod (`preStop` and a long
    grace period, `Recreate`).
 3. **Host upgrades.** K3s and the connector stop being upgraded by our own agent. Running a cluster job with root on
    the host needs the owner's word first.

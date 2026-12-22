@@ -111,14 +111,6 @@ a {
   border: 0;
 }
 
-/* The header: the shared app bar (the app switcher, the three tabs, and one quiet status line on the right). */
-.top {
-  position: sticky;
-  top: 0;
-  z-index: 4;
-  padding-top: env(safe-area-inset-top);
-}
-
 .status-line {
   display: flex;
   flex-wrap: wrap;
@@ -138,9 +130,9 @@ a {
   color: var(--warn);
 }
 
-/* On a phone the status line takes its own row under the name, above the tabs. */
+/* On a phone the status line takes its own row under the name. */
 @media (max-width: 719px) {
-  .top .pc-appbar-end {
+  .pc-appbar .pc-appbar-end {
     order: 2;
     flex-basis: 100%;
     margin-left: 0;

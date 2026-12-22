@@ -122,6 +122,7 @@ DIGEST = {
     "items": [
         {"rank": 1, "title": "12:30｜虚构餐厅午餐", "detail": "虚构路 1 号"},
         {"rank": 2, "title": "授权｜●甲银行　○丁网站", "detail": "凌晨两点"},
+        {"rank": 3, "title": "12/23 周三｜15:00 虚构取书", "detail": "预约"},
     ],
     "time_window_hours": 24,
     "fetched_at": "2026-12-20T13:00:00+00:00",
@@ -176,6 +177,7 @@ def test_the_personal_block_opens_the_mail_and_subjects_are_named_once(
 ):
     visible = body_text(rendered["html"])
     order = ["今天与你有关", "12:30", "●甲银行", "○丁网站"]
+    order += ["接下来几天", "12/23 周三", "15:00 虚构取书"]
     order += ["头条", "虚构第 0 条", "虚构第 1 条", "经济与产业", "科学"]
     places = [visible.index(text) for text in order]
     assert places == sorted(places)

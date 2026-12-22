@@ -1,74 +1,105 @@
 import { describe, expect, it } from 'vitest';
-import { APPS, MAIL_SUITE, mailSuite } from '../src/index.ts';
+import { APPS, GROUPS, ICONS, SUITES, appUrl, hashRoute, suiteNav, suiteOf } from '../src/index.ts';
+import { switcherCurrent, switcherRows } from '../src/suite.ts';
 
-const at = (app: 'mail-hero' | 'todofy' | 'mailsort', pathname: string) =>
-  mailSuite(app, pathname, { hostname: `${app}.example.org` });
+const at = (app: string, route: string) => suiteNav(app, route, { hostname: `${app}.example.org` });
 
-describe('the 邮件 suite', () => {
-  it('keeps at most six tabs, 运行 last, every page on a listed suite app', () => {
-    expect(MAIL_SUITE.map((tab) => tab.label)).toEqual(['收件箱', '摘要', '日报', '分拣', '投递', '运行']);
+describe('the suites', () => {
+  it('keep at most six tabs, each with a mark, every page on a listed app and none on two tabs', () => {
+    expect(SUITES.map((suite) => [suite.name, suite.tabs.map((tab) => tab.label)])).toEqual([
+      ['邮件', ['总览', '来信', '日报', '投递', '设置']],
+      ['阅读', ['每日简报', '网页监视', '浏览记录', '查找']],
+      ['个人控制台', ['总览', '服务器', '模型', '存储', '用量', '发布']],
+    ]);
     const ids = new Set(APPS.map((app) => app.id));
-    for (const tab of MAIL_SUITE) {
-      for (const page of [tab, ...tab.pages]) {
-        expect(ids.has(page.app), page.label).toBe(true);
-        expect(page.path, page.label).toMatch(/^\/[a-z]+$/);
-      }
+    const seen = new Set<string>();
+    for (const tab of SUITES.flatMap((suite) => suite.tabs)) {
+      expect(Object.keys(ICONS), tab.label).toContain(tab.icon);
       // A tab opens its first page.
       if (tab.pages.length > 0) expect([tab.app, tab.path]).toEqual([tab.pages[0]?.app, tab.pages[0]?.path]);
+      for (const page of tab.pages.length > 0 ? tab.pages : [tab]) {
+        expect(ids.has(page.app), page.label).toBe(true);
+        expect(page.path, page.label).toMatch(/^\/(?:[a-z]*|#\/?[a-z]*)$/);
+        expect(seen.has(`${page.app}${page.path}`), page.label).toBe(false);
+        seen.add(`${page.app}${page.path}`);
+      }
     }
   });
 
-  it('marks the tab and the page an address belongs to, with paths on the same app and full addresses elsewhere', () => {
+  it('mark the tab and the page an address belongs to, with paths on the same app and full addresses elsewhere', () => {
     const nav = at('todofy', '/events/7');
-    expect(nav.tab).toBe('摘要');
-    expect(nav.tabs.filter((tab) => tab.current).map((tab) => tab.label)).toEqual(['摘要']);
+    expect(nav.tab).toBe('日报');
+    expect(nav.title).toBe('事件 · 日报 · 邮件');
     expect(nav.pages.map((page) => [page.label, page.current, page.href])).toEqual([
+      ['日报', false, '/digest'],
       ['关注', false, '/attention'],
       ['事件', true, '/events'],
     ]);
-    expect(nav.tabs.map((tab) => [tab.label, tab.sameApp, tab.href])).toEqual([
-      ['收件箱', false, 'https://mail-hero.example.org/inbox'],
-      ['摘要', true, '/attention'],
-      ['日报', true, '/digest'],
-      ['分拣', false, 'https://sort.example.org/overview'],
-      ['投递', false, 'https://mail-hero.example.org/dashboard'],
-      ['运行', true, '/health'],
+    expect(nav.tabs.map((tab) => [tab.label, tab.current, tab.sameApp, tab.href])).toEqual([
+      ['总览', false, false, 'https://sort.example.org/overview'],
+      ['来信', false, false, 'https://mail-hero.example.org/inbox'],
+      ['日报', true, true, '/digest'],
+      ['投递', false, false, 'https://mail-hero.example.org/dashboard'],
+      ['设置', false, false, 'https://sort.example.org/labels'],
     ]);
   });
 
-  it("puts each app's settings under 运行, with the other apps' run pages beside them", () => {
-    const nav = at('mail-hero', '/settings');
-    expect(nav.tab).toBe('运行');
-    expect(nav.pages.map((page) => [page.label, page.current, page.sameApp, page.href])).toEqual([
-      ['摘要健康', false, false, 'https://todofy.example.org/health'],
-      ['模型预算', false, false, 'https://todofy.example.org/budget'],
-      ['摘要设置', false, false, 'https://todofy.example.org/setup'],
-      ['收件设置', true, true, '/settings'],
-      ['分拣设置', false, false, 'https://sort.example.org/settings'],
+  it('follow an app that routes by the hash, whatever follows the page in it', () => {
+    expect(hashRoute({ hash: '' })).toBe('/#/');
+    expect(hashRoute({ hash: '#/issues?month=2026-12' })).toBe('/#/issues');
+    expect(at('home', hashRoute({ hash: '#/usage/worker/tasks' })).title).toBe('用量 · 个人控制台');
+    expect(at('home', '/#/').title).toBe('总览 · 个人控制台');
+    expect(at('home', '/#/apps/tasks').title).toBe('应用 · 总览 · 个人控制台');
+    // 存储's pages are on two apps.
+    expect(at('home', '/#/backups').pages.map((page) => [page.label, page.current, page.href])).toEqual([
+      ['概览', false, 'https://storage.example.org/#overview'],
+      ['密钥', false, 'https://storage.example.org/#keys'],
+      ['活动', false, 'https://storage.example.org/#activity'],
+      ['备份', true, '/#/backups'],
     ]);
-    expect(at('mailsort', '/settings').pages.find((page) => page.current)?.label).toBe('分拣设置');
-    // 运行 opens this app's own run page; a tab with no page here opens the suite app that has it.
-    expect(at('mailsort', '/overview').tabs.map((tab) => tab.href)).toEqual([
-      'https://mail-hero.example.org/inbox',
-      'https://todofy.example.org/attention',
-      'https://todofy.example.org/digest',
-      '/overview',
-      'https://mail-hero.example.org/dashboard',
-      '/settings',
-    ]);
-    expect(at('mail-hero', '/inbox').tabs.at(-1)?.href).toBe('/settings');
-    expect(at('todofy', '/more').tab).toBe('运行');
+    expect(at('storage', '/').tab).toBe('存储');
   });
 
-  it('files a message under 收件箱, the review list under 分拣 › 概览, and nothing else under a tab', () => {
-    expect(at('mail-hero', '/messages/abc').tab).toBe('收件箱');
-    expect(at('mail-hero', '/messages/abc').pages).toEqual([]);
-    expect(at('mailsort', '/review').pages.find((page) => page.current)?.label).toBe('概览');
-    expect(at('mail-hero', '/deliveries/9').pages.find((page) => page.current)?.label).toBe('记录');
-    // /setup on Mail Hero is its connection guide, under 收件设置; on Todofy it is its own settings page.
+  it('file a message under 来信, a day of browsing under 浏览记录, and an unknown address under no tab', () => {
+    expect([at('mail-hero', '/messages/abc').tab, at('mail-hero', '/messages/abc').pages]).toEqual(['来信', []]);
+    expect(at('recall', '/day/2026-12-01').title).toBe('浏览记录 · 阅读');
+    expect(at('recall', '/search').tab).toBe('查找');
+    // /setup is Mail Hero's connection guide, under 收件设置; on Todofy it is its own settings page.
     expect(at('mail-hero', '/setup').pages.find((page) => page.current)?.label).toBe('收件设置');
     expect(at('todofy', '/setup').pages.find((page) => page.current)?.label).toBe('摘要设置');
-    const lost = at('todofy', '/nowhere');
-    expect([lost.tab, lost.pages, lost.tabs.some((tab) => tab.current)]).toEqual([null, [], false]);
+    const lost = at('watch', '/nowhere');
+    expect([lost.tab, lost.pages, lost.tabs.some((tab) => tab.current), lost.title]).toEqual([null, [], false, '阅读']);
+    expect(() => at('tasks', '/')).toThrow('tasks is in no suite');
+  });
+});
+
+describe("the switcher's rows", () => {
+  const here = { hostname: 'tasks.example.org' };
+
+  it('are one per suite, where its first app stood, and one per app outside them', () => {
+    const rows = switcherRows(APPS, here);
+    expect(rows.map((row) => [row.group, row.name, row.href])).toEqual([
+      ['daily', '任务', 'https://tasks.example.org/'],
+      ['daily', '邮件', 'https://sort.example.org/overview'],
+      ['daily', '阅读', 'https://news.example.org/#/'],
+      ['daily', '短链接', 'https://s.example.org/_/'],
+      ['ops', '个人控制台', 'https://home.example.org/#/'],
+    ]);
+    for (const row of rows) expect(GROUPS.map((group) => group.id)).toContain(row.group);
+  });
+
+  it('name the page’s suite, or the app itself outside one', () => {
+    expect(switcherCurrent(APPS, 'mailsort').name).toBe('邮件');
+    expect(switcherCurrent(APPS, 'tasks').name).toBe('任务');
+    expect(switcherCurrent(APPS, 'ui').name).toBe('组件库');
+    expect(() => switcherCurrent(APPS, 'nope')).toThrow('unknown app nope');
+  });
+
+  it('cover every listed app: each opens from a row or from a tab of its suite', () => {
+    const rows = new Set(switcherRows(APPS, here).map((row) => row.href));
+    for (const app of APPS) {
+      if (app.id === 'ui') continue;
+      expect(suiteOf(app.id) !== undefined || rows.has(appUrl(app, here)), app.id).toBe(true);
+    }
   });
 });

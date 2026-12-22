@@ -11,6 +11,15 @@ process.env.TZ = 'Asia/Shanghai';
 // a test waits for still fails, within vitest's 5 s per test.
 configure({ asyncUtilTimeout: 3_000 });
 
+// jsdom has no top layer: the kit's dialog, and with it a chart's window, is shown by its open attribute.
+HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+  this.setAttribute('open', '');
+};
+HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+  this.removeAttribute('open');
+  this.dispatchEvent(new Event('close'));
+};
+
 afterEach(() => {
   cleanup();
   window.history.replaceState(null, '', window.location.pathname);

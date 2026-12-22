@@ -162,6 +162,7 @@ describe('the daily job', () => {
       ['cleanup_entries', ['namespace', 'manifest_id', 'position']],
       ['clients', ['id']],
       ['metadata', ['key']],
+      ['namespace_days', ['day', 'namespace']],
       ['namespaces', ['namespace']],
       ['op_runs', ['run_id']],
       ['recent_failures', ['slot']],
@@ -205,6 +206,7 @@ describe('the daily job', () => {
     expect(first.state?.job?.tables?.map((table) => table.name)).toEqual([
       'cleanup_batches',
       'cleanup_entries',
+      'namespace_days',
       'op_runs',
       'recent_failures',
       'namespaces',
@@ -259,7 +261,7 @@ describe('the daily job', () => {
     const failed = await step(store, bucket, SLOT);
     expect(failed.due).toBe(SLOT + ERROR_RETRY_MS);
     expect(failed.state?.job?.errors).toBe(1);
-    expect(doneTables(failed)).toEqual(['cleanup_batches', 'cleanup_entries', 'op_runs']);
+    expect(doneTables(failed)).toEqual(['cleanup_batches', 'cleanup_entries', 'namespace_days', 'op_runs']);
     const steps = await backupJob(store, bucket, SLOT + ERROR_RETRY_MS);
     expect(steps.at(-1)?.state?.status).toBe('ok');
     const rows = backupRows(bucket, json<Manifest>(bucket, `${PREFIX}${MANIFEST}`));

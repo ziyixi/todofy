@@ -14,6 +14,7 @@ import newsletter.editor as newsletter_editor
 import newsletter.errors as errors
 import newsletter.reader_notes as reader_notes
 import newsletter.settings as newsletter_settings
+import newsletter.todofy as todofy
 import newsletter.workflow.content as content
 import newsletter.workflow.pipeline as pipeline
 import newsletter.workflow.state as newsletter_workflow_state
@@ -177,8 +178,11 @@ async def test_share_puts_the_headlines_under_the_issue_date():
         requests.append(request)
         return httpx.Response(200, json={"ok": True})
 
-    await notes(handler).share(edition())
-    (request,) = requests
+    await notes(handler).share(edition(), ["todo.tasks.t1"])
+    await notes(handler).share(edition(), [])
+    request, without = requests
+    assert json.loads(request.content)["reminders"] == ["todo.tasks.t1"]
+    assert "reminders" not in json.loads(without.content)
     assert request.method == "PUT"
     assert str(request.url) == ORIGIN + "/api/newsletter/editions/2026-09-05"
     body = json.loads(request.content)
@@ -195,8 +199,8 @@ async def test_share_without_headlines_sends_nothing():
     def handler(request):
         raise AssertionError("Nothing to share")
 
-    await notes(handler).share(edition(sections=[]))
-    await notes(handler).share({"id": "x", "issue_date": "2026-09-05"})
+    await notes(handler).share(edition(sections=[]), ["todo.tasks.t1"])
+    await notes(handler).share({"id": "x", "issue_date": "2026-09-05"}, [])
 
 
 @pytest.mark.parametrize("failure", ["refused", "transport"])
@@ -207,7 +211,8 @@ async def test_share_failures_never_raise(failure, caplog):
         return httpx.Response(503, json={"error": "unavailable"})
 
     caplog.set_level(logging.WARNING, logger="newsletter.reader_notes")
-    await notes(handler).share(edition())
+    await notes(handler).share(edition(), ["todo.tasks.t1"])
+    assert "todo.tasks" not in caplog.text
     assert "edition=edition-synthetic" in caplog.text
     assert "合成标题一" not in caplog.text
 
@@ -234,7 +239,7 @@ def test_configured_follows_the_private_digest_backend():
 async def test_disabled_notes_have_nothing():
     disabled = reader_notes.DisabledReaderNotes()
     assert await disabled.feedback() == []
-    await disabled.share(edition())
+    await disabled.share(edition(), ["todo.tasks.t1"])
 
 
 def test_freeze_adds_reader_feedback_only_when_there_is_some(store):
@@ -343,8 +348,8 @@ class RecordingNotes:
     async def feedback(self):
         return []
 
-    async def share(self, value):
-        self.shared.append(value)
+    async def share(self, value, reminders):
+        self.shared.append((value, reminders))
 
 
 class AcceptingMail:
@@ -366,6 +371,7 @@ def test_send_shares_headlines_only_after_provider_acceptance(
             settings,
             editor=newsletter_editor.MockEditor(),
             reader_notes=recorded,
+            todofy=todofy.FakeTodofy(),
             start_worker=False,
             **options,
         )
@@ -386,7 +392,13 @@ def test_send_shares_headlines_only_after_provider_acceptance(
         assert state == "simulated" and recorded.shared == []
         return
     assert state == "provider_accepted"
-    (shared,) = recorded.shared
+    ((shared, reminders),) = recorded.shared
+    # The demo digest's reminders of the day, not the one three days ahead.
+    assert reminders == [
+        "event.todofy.demo-2",
+        "todo.tasks.demo-1",
+        "account.todofy.demo-3",
+    ]
     assert shared["id"] == frozen["id"]
     headlines = reader_notes.headlines(shared, "2026-09-05T15:00:00Z")
     assert headlines is not None and headlines["items"]

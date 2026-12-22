@@ -125,8 +125,8 @@ the same reason within a minute is written with the counters, so its time stays 
 The console at `/` loads with one `GetOverview` call and never polls. It wears the shared frame: the shared tokens,
 shell and component-kit stylesheets (`@ziyixi/ui-tokens`, `@ziyixi/ui-shell`, `@ziyixi/ui-kit`) are inlined as text
 before its own rules (Wrangler's `Text` rule for `*.css`), its choices (a namespace's tier, the cleanup switch, a new
-key's access) are the kit's segmented control and switch (rule UI-KIT), and the app bar carries the server-written app switcher (`switcherHtml`, links built from
-`PUBLIC_HOST`'s zone) and the tabs 概览 · 密钥 · 活动; the tab title reads `页 · 存储`. 概览 shows the status, today's requests against
+key's access) are the kit's segmented control and switch (rule UI-KIT), and the bar is the 个人控制台 suite's, written by the server (`suiteBarHtml`, links built from
+`PUBLIC_HOST`'s zone), with 概览 · 密钥 · 活动 as the pages of its 存储 tab (备份, the fourth, is Home's). 概览 shows the status, today's requests against
 the account's Workers Paid inclusion of 1,000,000 Durable Objects requests a billing period (each request reaches the
 namespace's Durable Object; a full bar is a day's average share), writes and reads, a 14-day chart, namespace cards and the
 connection; 密钥 groups keys by namespace with their created and last-use times behind a collapsed create form; 活动
@@ -156,7 +156,8 @@ Counts accumulate in memory and are written in one transaction about 30 seconds 
 them, and before every overview: one row per changed day, key, operation and outcome rather than one per request, at
 most 2,880 writes a day. The pending timer keeps the object in memory until the write, so a burst can add up to about
 20 seconds of Durable Object duration; an alarm would wake a hibernated instance without the counts and cost a request.
-A deploy or eviction loses at most those 30 seconds. Daily counts are kept 90 days. Each key's last use and the
+A deploy or eviction loses at most those 30 seconds. Daily counts are kept 90 days. The first such write of a UTC day
+also keeps every namespace's byte total as that day's opening one (`namespace_days`, 365 days). Each key's last use and the
 connection's last success and last successful write are written with the counts; a success counted before a reconnect
 is not carried over to the new connection. `GetOverview` answers the settings, keys, 14 days of counts, recent
 failures, the Dropbox space and the newest object scan in one call.
@@ -267,9 +268,10 @@ restore fills it.
 
 Storage deletes nothing by age and offers no delete route or method. The only way objects leave is a deletion
 manifest in their namespace (`worker/src/cleanup.ts`), and only in a namespace under
-[rolling retention](#rolling-retention), by rule and with no approval per run (owner 2026-12-14): Storage writes it
-from the copy's own layout, or the owning app publishes it where only the app's own mark from its pointers can tell
-what is unreachable. No operation starts a cleanup, so no one approves one, on Home or elsewhere. The manifest is
+[rolling retention](#rolling-retention) or one the owner switched cleanup on for in the console
+([an app's own backups](#an-apps-own-backups)), by rule and with no approval per run (owner 2026-12-14): Storage
+writes it from the copy's own layout, or the owning app publishes it where only the app's own mark from its pointers
+can tell what is unreachable. No operation starts a cleanup, so no one approves one, on Home or elsewhere. The manifest is
 `.storage-cleanup/<manifest id>.json` in the namespace:
 
 | Field | Value |
@@ -289,7 +291,7 @@ A plan starts its batch and switches the namespace's cleanup on; a manifest run 
 none while an object scan runs:
 
 1. It reads the manifest and checks every rule above (`manifest_not_found`, `manifest_invalid`,
-   `manifest_too_large`, `entry_is_root`).
+   `manifest_too_large`, `entry_is_root`; for an app's own plan also `entry_outside_copy`).
 2. It checks that every root still has its stated revision (`root_changed`) and every entry its stated revision, size
    and hash (`entry_changed`). A failure here ends the run with nothing moved.
 3. It moves the entries into `.storage-trash/<manifest id>/<key>` in the same namespace, with Dropbox moves that never
@@ -341,8 +343,23 @@ the `proven_root_missing` guard for drilled copies, the trash, the grace period 
   sync lock (receiving any drill-proven backup key via `x-storage-proven-backup` on `list` and rooting it).
 
 The private copy is not listed: the private application's drills restore from Storage's copy too, but its primary
-store keeps every backup anyway, so pruning only the copy would save nothing and nothing leaves it. Neither do
-objects of any other namespace: an app's own namespace keeps everything it writes.
+store keeps every backup anyway, so pruning only the copy would save nothing and nothing leaves it. An app's own
+namespace keeps everything it writes unless the owner switches cleanup on for it.
+
+### An app's own backups
+
+An app that writes its backups into its own namespace, beside data that has to stay, retires the old ones itself. Its
+read-and-write key creates `.storage-cleanup/<manifest id>.json` with an ordinary create-only `PUT`, and Storage starts
+that batch when the owner switched the namespace's cleanup on in the console (off by default, and never switched on by
+Storage). A plan created while the switch is off, while another batch runs or in a namespace under rolling retention
+is one more object and starts nothing; the app plans again later under a new id.
+
+Its first root is the copy's pointer, and every entry must lie in the folder that pointer lies in
+(`entry_outside_copy` otherwise, with nothing moved): originals, records and other copies elsewhere in the namespace
+are out of a plan's reach whatever the app writes in it. The checks, the trash, the grace period and `restore_trash`
+are the same, and switching cleanup off also pauses the purge. The app registers its rule with
+[backup-retention-v1](../contracts/backup-retention-v1/README.md): it keeps the newest 7 complete backups and the one a
+restore check proved.
 
 ## BackupObjects
 

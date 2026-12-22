@@ -1,9 +1,17 @@
-import type { ReactNode } from 'react';
+import type { Fact } from '@ziyixi/ui-charts';
+import { Facts as PageFacts, Steps } from '@ziyixi/ui-charts/react';
+import { useMemo, useState, type ReactNode } from 'react';
+import type { ReleaseHistory } from '@ziyixi/proto/dashboard/ui/v1/release_history_wire';
 import type { ReleasesView as ReleasesData, UnitRelease } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
-import { useReleasesView } from '../api/queries';
-import { Empty, Notice, Pill, Row, Rows, Section, Stats, Table, Time } from '../components/ui';
-import { formatNumber } from '../lib/format';
+import { toApiError } from '../api/client';
+import { useReleaseHistory, useReleasesView } from '../api/queries';
+import { Parts, type Part } from '../components/Parts';
+import { ReleaseBoard, ReleaseDetail, type ReleasePick } from '../components/ReleaseCharts';
+import { Empty, Notice, Pill, Row, Rows, Section, Table, Time } from '../components/ui';
+import { formatRelative } from '../lib/format';
+import { lastDays } from '../lib/overview';
 import { appHash, type Reg } from '../lib/registry';
+import { leads, median, minutes, perDay, releases } from '../lib/release-history';
 import {
   INFRA_STATE,
   KIND_LABEL,
@@ -11,7 +19,6 @@ import {
   PRIVATE_WORKFLOW_STATE,
   UNIT_STATE,
   attributionText,
-  changes,
   commitUrl,
   compareText,
   counts,
@@ -21,21 +28,7 @@ import {
   shortSha,
   unitEntry,
   unitName,
-  type StepState,
 } from '../lib/releases';
-
-const STEP_TONE: Readonly<Record<StepState, 'ok' | 'info' | 'warn' | 'neutral'>> = {
-  done: 'ok',
-  running: 'info',
-  failed: 'warn',
-  waiting: 'neutral',
-};
-const STEP_WORD: Readonly<Record<StepState, string>> = {
-  done: '完成',
-  running: '进行中',
-  failed: '没成功',
-  waiting: '等待',
-};
 
 /** A commit as a link to it on GitHub (its first seven characters), or plain text without the repository. */
 function Commit({ repository, sha }: { repository: string | null; sha: string }) {
@@ -132,30 +125,6 @@ function Units({ registry, view, now }: { registry: Reg; view: ReleasesData; now
   );
 }
 
-function Steps({ view }: { view: ReleasesData }) {
-  const head = view.ci_pending ?? view.ci;
-  return (
-    <Section
-      id="releases-steps"
-      title="最新一次提交走到哪了"
-      aside={head === null ? null : <Commit repository={view.ledger.repository_url} sha={head.source} />}
-    >
-      <ol className="release-steps" aria-label="从 main 到线上">
-        {pipeline(view).map((step, index) => (
-          <li key={step.title} className={`release-step release-step-${step.state}`}>
-            <span className="small muted">
-              {String(index + 1)} · {step.title}
-            </span>
-            <Pill tone={STEP_TONE[step.state]}>{STEP_WORD[step.state]}</Pill>
-            <strong>{step.label}</strong>
-            <span className="small muted">{step.detail}</span>
-          </li>
-        ))}
-      </ol>
-    </Section>
-  );
-}
-
 function Infra({ view, now }: { view: ReleasesData; now: Date }) {
   const { infra } = view;
   const state = INFRA_STATE[infra.state];
@@ -168,6 +137,7 @@ function Infra({ view, now }: { view: ReleasesData; now: Date }) {
   return (
     <Section
       id="releases-infra"
+      level={3}
       title="Cloudflare 基础设施"
       note="代码在 infra/。删除和替换以外的变化合进 main 后自动应用。"
     >
@@ -205,6 +175,7 @@ function PrivateWorkflows({ view, now }: { view: ReleasesData; now: Date }) {
   return (
     <Section
       id="releases-private-workflows"
+      level={3}
       title="私有工作流"
       note="通过加盐摘要汇总到公开账本，仅在登录控制台后反查名称。"
     >
@@ -233,7 +204,7 @@ function PrivateWorkflows({ view, now }: { view: ReleasesData; now: Date }) {
 function Switches({ view }: { view: ReleasesData }) {
   if (view.switches.length === 0) return null;
   return (
-    <Section id="releases-switches" title="开关" note="代码在 config/github-variables.toml。">
+    <Section id="releases-switches" level={3} title="开关" note="代码在 config/github-variables.toml。">
       <Table
         caption="Actions 开关和代码的比较"
         columns={[{ label: '开关' }, { label: '线上' }, { label: '状态' }]}
@@ -258,13 +229,63 @@ function Switches({ view }: { view: ReleasesData }) {
   );
 }
 
+/** How many run what is asked for, today's releases, the usual way to production, and the cloud's resources. */
+function facts(view: ReleasesData, history: ReleaseHistory | undefined, now: Date): Fact[] {
+  const counted = counts(view);
+  const behind = [
+    ...(counted.converging > 0 ? [`${String(counted.converging)} 个正在发布`] : []),
+    ...(counted.stuck > 0 ? [`${String(counted.stuck)} 个没发成功`] : []),
+    ...(counted.deferred > 0 ? [`${String(counted.deferred)} 个暂缓`] : []),
+  ];
+  const today = history === undefined ? null : perDay(releases(history), lastDays(now, 1))[0];
+  const usual = history === undefined ? null : median(leads(history).map((lead) => lead.total));
+  const drifted = view.switches.filter((row) => row.drift).length;
+  const checked = view.ledger.checked_at;
+  return [
+    { name: '版本', value: [`${String(counted.in_sync)} / ${String(view.units.length)} 最新`, ...behind].join('，') },
+    { name: '今天上线', value: today == null ? '—' : `${String(today)} 次` },
+    { name: '从合并到上线', value: usual === null ? '—' : `通常 ${minutes(usual)}` },
+    { name: '云资源', value: INFRA_STATE[view.infra.state].label },
+    { name: '账本读取于', value: checked === null ? '—' : formatRelative(checked, now) },
+    ...(drifted > 0 ? [{ name: '开关', value: `${String(drifted)} 项和代码不一致` }] : []),
+  ];
+}
+
+/** 明细's parts: the versions, the cloud's resources, the private workflows and the switches. */
+function details(registry: Reg, view: ReleasesData, now: Date): Part[] {
+  return [
+    {
+      id: 'units',
+      label: '每个应用',
+      body: (
+        <Section id="releases-units" title="每个应用" level={3}>
+          <Units registry={registry} view={view} now={now} />
+        </Section>
+      ),
+    },
+    { id: 'infra', label: '云资源', body: <Infra view={view} now={now} /> },
+    ...((view.private_workflows ?? []).length > 0
+      ? [{ id: 'workflows', label: '私有工作流', body: <PrivateWorkflows view={view} now={now} /> }]
+      : []),
+    ...(view.switches.length > 0 ? [{ id: 'switches', label: '开关', body: <Switches view={view} /> }] : []),
+  ];
+}
+
 /**
- * 发布 `#/releases` (docs/design.md "Home's pages", §4.4): what production runs next to what main asks for, from the
- * deploy-state branch as Home's tick last read it. Read-only, with no control of any kind: what is behind converges by
- * itself or is a fix run's.
+ * 发布 `#/releases` (docs/design.md "Releases"): the newest commit's way to production, who went live when over two
+ * weeks and how long it took, each opening its window; under it what production runs next to what main asks for, from
+ * the deploy-state branch as Home's tick last read it. Read-only, with no control of any kind: what is behind
+ * converges by itself or is a fix run's.
  */
 export function ReleasesView({ registry, now }: { registry: Reg; now: Date }) {
   const query = useReleasesView(true);
+  const past = useReleaseHistory();
+  const history = past.data;
+  const [picked, setPicked] = useState<ReleasePick | null>(null);
+  // The charts' clock is the answer's: a page left open repaints when it reads again, not every few seconds.
+  const generated = history?.generated_at;
+  const at = useMemo(() => (generated === undefined ? new Date() : new Date(generated)), [generated]);
+  const days = useMemo(() => lastDays(at), [at]);
   const view = query.data;
   if (view === undefined) {
     return query.isError ? (
@@ -273,61 +294,35 @@ export function ReleasesView({ registry, now }: { registry: Reg; now: Date }) {
       </Notice>
     ) : null;
   }
-  const counted = counts(view);
   const note = LEDGER_NOTE[view.ledger.status];
-  const drifted = view.switches.filter((row) => row.drift).length;
   return (
-    <div className="view">
-      <div className="view-head">
-        <h1>发布</h1>
-        <p className="small muted">
-          main 的绿色运行折叠成期望状态，Deploy 把每个应用发布到它；deploy-state
-          账本记下线上实际在跑的，落后的会自己收敛回来。
-          {view.ledger.checked_at !== null ? (
-            <>
-              {' Home 读到账本于 '}
-              <Time iso={view.ledger.checked_at} now={now} />。
-            </>
-          ) : null}
-        </p>
-      </div>
+    <div className="view view-charts">
+      <h1 className="visually-hidden">发布</h1>
+      <PageFacts items={facts(view, history, at)} />
       {note !== null ? <Notice tone={note.tone}>{note.text}</Notice> : null}
-      <Stats
-        label="发布概况"
-        items={[
-          { label: '一致', value: formatNumber(counted.in_sync), hint: '线上就是期望的' },
-          { label: '收敛中', value: formatNumber(counted.converging), hint: '新版本在路上' },
-          ...(counted.deferred > 0
-            ? [{ label: '暂缓', value: formatNumber(counted.deferred), hint: '窗口内暂缓或已冻结' }]
-            : []),
-          { label: '卡住', value: formatNumber(counted.stuck), hint: '最新的发布没有成功' },
-          {
-            label: '漂移',
-            value: formatNumber(drifted + (view.infra.state === 'drift' ? 1 : 0)),
-            hint: `基础设施${INFRA_STATE[view.infra.state].label}；${
-              drifted === 0
-                ? `开关 ${formatNumber(view.switches.length)} 项都一致`
-                : `开关 ${formatNumber(drifted)} 项不一致`
-            }`,
-          },
-        ]}
-      />
-      <Steps view={view} />
-      <Section id="releases-units" title="每个应用">
-        <Units registry={registry} view={view} now={now} />
-      </Section>
-      <Infra view={view} now={now} />
-      <PrivateWorkflows view={view} now={now} />
-      <Switches view={view} />
-      <Section id="releases-changes" title="最近的变化">
-        <Rows timeline label="最近的变化">
-          {changes(registry, view).map((change) => (
-            <Row key={change.key} at={<Time iso={change.at} now={now} relative={false} />}>
-              <Pill tone={change.tone}>{change.text}</Pill>
-            </Row>
-          ))}
-        </Rows>
-      </Section>
+      <Steps label="最新一次提交走到哪了" items={pipeline(view)} />
+      {history === undefined ? (
+        past.isError ? (
+          <Notice tone="danger">读不到上线的历史：{toApiError(past.error).message}</Notice>
+        ) : (
+          <div className="skeleton-block" aria-hidden="true" />
+        )
+      ) : (
+        <ReleaseBoard reg={registry} units={view.units} history={history} days={days} now={at} onPick={setPicked} />
+      )}
+      <Parts first="units" parts={details(registry, view, now)} />
+      {picked === null || history === undefined ? null : (
+        <ReleaseDetail
+          reg={registry}
+          view={view}
+          history={history}
+          days={days}
+          now={at}
+          pick={picked}
+          onPick={setPicked}
+          onClose={() => setPicked(null)}
+        />
+      )}
     </div>
   );
 }
