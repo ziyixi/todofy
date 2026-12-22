@@ -35,6 +35,7 @@ locals {
     "newsletter-console" = "dca06c66-01f2-4d04-a61a-c4ba0b8ac174"
     "storage"            = "9c7f591a-7ff8-4c70-a7d0-1fb63b8ffd63"
     "ui"                 = "88aaff24-bd34-431b-a314-a66af48eea79"
+    "money"              = "5d1fd19c-a820-477d-8668-ab4df4780368"
   }
   d1_database_ids = {
     "mail-hero"    = "6c13e4c3-e239-42fb-a7a4-96810fa8d7dc"
