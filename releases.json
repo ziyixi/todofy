@@ -77,20 +77,20 @@
     },
     "newsletter-console": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50961255839",
-      "source": "80bb69b018e08605155b5ad5d82efab4a414a949",
-      "verified_at": "2026-12-22T03:39:57Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50972921952",
+      "source": "0109990b1dcca1a91830d0d3e4c90e57d5e3d71f",
+      "verified_at": "2026-12-22T04:53:53Z",
       "versions": {
-        "newsletter-console": "38807afa-387e-44df-b791-53d6418e234b"
+        "newsletter-console": "cdce751b-fcd2-4edf-b79b-d39df7c6f882"
       }
     },
     "personal-mcp": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50961255839",
-      "source": "80bb69b018e08605155b5ad5d82efab4a414a949",
-      "verified_at": "2026-12-22T03:50:57Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50972921952",
+      "source": "0109990b1dcca1a91830d0d3e4c90e57d5e3d71f",
+      "verified_at": "2026-12-22T04:54:54Z",
       "versions": {
-        "personal-mcp": "1833b528-3e87-4570-8368-66258aa656cb"
+        "personal-mcp": "3bf48426-c6c0-4723-b493-40ffc254c3f3"
       }
     },
     "platform": {
@@ -125,10 +125,10 @@
       "run": "https://github.com/ziyixi/todofy/actions/runs/50969890056",
       "source": "265097f07686bb190f4745a24a4c24af44e81d27",
       "unverified": {
-        "created_at": "2026-12-22T04:32:43Z",
-        "run_id": 50972921646,
+        "created_at": "2026-12-22T04:54:24Z",
+        "run_id": 50976115343,
         "source": "0109990b1dcca1a91830d0d3e4c90e57d5e3d71f",
-        "state": "failure"
+        "state": "in_progress"
       },
       "verified_at": "2026-12-22T04:32:15Z"
     },
@@ -180,11 +180,11 @@
     },
     "watch": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/50961255839",
-      "source": "80bb69b018e08605155b5ad5d82efab4a414a949",
-      "verified_at": "2026-12-22T03:39:54Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/50972921952",
+      "source": "0109990b1dcca1a91830d0d3e4c90e57d5e3d71f",
+      "verified_at": "2026-12-22T04:54:09Z",
       "versions": {
-        "watch": "da84d85f-c97b-42ed-84ed-a231870e55b9"
+        "watch": "0ccd7e03-ff33-45e5-9426-88efbd692739"
       }
     },
     "website": {
