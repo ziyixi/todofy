@@ -73,7 +73,7 @@ class Platform(unittest.TestCase):
             '[[platform.data]]\nname = "备份"\nkind = "files"\nwhere = "r2:BACKUPS"\nloss = "rebuildable"\nmax_gb = 1\n'
         )
         undeclared = [
-            [item for item in check(tomllib.loads(text), config, BUNDLE, [AI]) if "PLATFORM_UNDECLARED" in item]
+            [item for item in check(tomllib.loads(text), [config], [BUNDLE], [AI]) if "PLATFORM_UNDECLARED" in item]
             for text in (manifest, manifest + '[platform.vps]\nnamespace = "notes"\n')
         ]
         self.assertEqual([len(found) for found in undeclared], [1, 0])

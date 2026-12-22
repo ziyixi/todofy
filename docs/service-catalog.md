@@ -582,8 +582,8 @@ Regenerating rewrites an action that starts with that line; remove the line to k
 Six lists outside the apps' directories name the apps, each with its other members kept by hand: the pnpm workspace's app packages ([`pnpm-workspace.yaml`](../pnpm-workspace.yaml) region `app-packages`: every
 directory under an app's own that holds a `package.json`), the repository audits' roots
 ([`BUILD.bazel`](../BUILD.bazel) `APP_ROOTS`, region `app-roots`), the catalog tests' data
-([`tools/BUILD.bazel`](../tools/BUILD.bazel) `APP_TEST_DATA`, region `app-test-data`: each app's `config`, or the
-target `catalog.TEST_DATA_TARGETS` names), the VPS services Flux releases
+([`tools/BUILD.bazel`](../tools/BUILD.bazel) `APP_TEST_DATA`, region `app-test-data`: each app's `config`, its
+second Worker's too, or the target `catalog.TEST_DATA_TARGETS` names), the VPS services Flux releases
 ([`tools/flux-release/BUILD.bazel`](../tools/flux-release/BUILD.bazel), region `released-services`), the generated files
 among [Flux's releases](../platform/flux/releases/kustomization.yaml) (region `flux-releases`) and the workloads the
 status API reports ([`runtime.json`](../platform/k3s/platform/runtime.json): a service made from `[deployment]` says on

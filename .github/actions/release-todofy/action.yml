@@ -81,7 +81,6 @@ runs:
         worker: todofy-core
         worker-directory: worker
         tools-directory: deploy
-        bundle-size: 'true'
         d1: 'true'
         assets: 'false'
         production: 'true'
@@ -97,7 +96,6 @@ runs:
         worker: todofy
         worker-directory: worker
         tools-directory: deploy
-        bundle-size: 'true'
         d1: 'false'
         assets: 'true'
         production: 'true'

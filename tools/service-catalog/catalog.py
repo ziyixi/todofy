@@ -2095,7 +2095,15 @@ def observed_workloads(catalog: Catalog, runtime: dict) -> str:
 def registration_files(catalog: Catalog) -> dict[str, str]:
     workspace, build, tools, flux, releases, runtime = REGISTRATION_FILES
     apps = sorted(catalog.apps)
-    targets = [f"//{app}:{TEST_DATA_TARGETS.get(app, 'config')}" for app in apps]
+    # An app's second Worker (`todofy/gateway`) has its configuration, and its deploy wrapper, in its own directory.
+    seconds: dict[str, list[str]] = {app: [] for app in apps}
+    for worker in catalog.workers:
+        directory = worker["config"].removesuffix("/wrangler.toml")
+        if directory != worker["app"]:
+            seconds[worker["app"]].append(f"//{directory}:config")
+    targets = [
+        target for app in apps for target in (f"//{app}:{TEST_DATA_TARGETS.get(app, 'config')}", *sorted(seconds[app]))
+    ]
     return {
         workspace: replace_region(
             (catalog.root / workspace).read_text(),
