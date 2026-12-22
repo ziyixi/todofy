@@ -560,6 +560,9 @@ message GetChangeRequest {
 }
 
 // Input of ListChanges.
+// (-- api-linter: core::0132::request-unknown-fields=disabled
+//     aip.dev/not-precedent: typed time bounds, as ListVisits has them in recall.ui.v1; the filter stays one
+//     restriction on the state, and no expression language is needed. --)
 message ListChangesRequest {
   // watches/{watch}, or `watches/-` for every watch.
   string parent = 1 [
@@ -568,13 +571,17 @@ message ListChangesRequest {
   ];
   // At most this many changes (AIP-158): 0 means 50, and a larger value is read as 50.
   int32 page_size = 2 [(google.api.field_behavior) = OPTIONAL];
-  // The previous page's `next_page_token`, with the same parent and filter (others are INVALID_ARGUMENT).
+  // The previous page's `next_page_token`, with the same other fields (others are INVALID_ARGUMENT).
   string page_token = 3 [(google.api.field_behavior) = OPTIONAL];
-  // AIP-160, one restriction on the state: `state = NEW` (the inbox: confirmed, not acknowledged; the same
-  // as `state = CONFIRMED`), `state = PENDING_CONFIRMATION`, `state = SUPPRESSED` (the drawer) or
-  // `state = ACKNOWLEDGED`. Spaces around `=` are optional; names are upper case. Empty lists every state.
-  // Anything else is INVALID_ARGUMENT.
+  // AIP-160, one restriction on the state: `state = NEW` (confirmed and not read; the same as `state = CONFIRMED`),
+  // `state = PENDING_CONFIRMATION`, `state = SUPPRESSED` (what a rule dropped), `state = ACKNOWLEDGED`, or
+  // `state != SUPPRESSED` (everything but the noise). Spaces around the operator are optional; names are upper case.
+  // Empty lists every state. Anything else is INVALID_ARGUMENT.
   string filter = 4 [(google.api.field_behavior) = OPTIONAL];
+  // Only changes found in [start_time, end_time); unset: no lower bound.
+  google.protobuf.Timestamp start_time = 5 [(google.api.field_behavior) = OPTIONAL];
+  // The range's end, after start_time; unset: no upper bound.
+  google.protobuf.Timestamp end_time = 6 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Output of ListChanges.
@@ -639,7 +646,7 @@ message ServiceStatus {
   int32 new_change_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Changes waiting for their confirmation fetch.
   int32 pending_change_count = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Suppressed changes kept (the drawer).
+  // Suppressed changes kept.
   int32 suppressed_change_count = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The deployment has a browser binding (FETCHER_BROWSER works).
   bool browser_enabled = 8 [(google.api.field_behavior) = OUTPUT_ONLY];

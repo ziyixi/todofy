@@ -31,6 +31,7 @@ py_library(
     srcs = ["collector.py"],
     imports = ["../.."],
     deps = [
+        ":deliveries",
         ":discovery",
         ":host_components",
         ":metrics",
@@ -43,6 +44,20 @@ py_library(
         "//proto:python_runtime",
         "//proto/fleet/telemetry/v1:python",
         "//proto/platform/runtime/v1:python",
+    ],
+)
+
+py_library(
+    name = "deliveries",
+    srcs = ["deliveries.py"],
+    imports = ["../.."],
+    deps = [
+        ":discovery",
+        ":metrics",
+        ":package",
+        "//platform/src/personal_cloud/deployment:kubernetes",
+        "@python_deps//kubernetes",
+        "@python_deps//urllib3",
     ],
 )
 

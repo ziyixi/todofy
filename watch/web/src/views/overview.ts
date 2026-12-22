@@ -1,7 +1,7 @@
 /**
  * The first screen (`/`): what Watch did, as charts. A line of facts, the five steps of a check with today's numbers,
  * which page changed when, the latest changes, the changes a day and how long a read takes. Hovering names a mark's
- * numbers; a click opens its window (windows.ts). The lists the owner reads and filters stay under it (inbox.ts).
+ * numbers; a click opens its window (windows.ts). Every change, by the time it was found, is on its own page (record.ts).
  */
 import { bars, board, chartBox, columns, facts, legend, monthDay, panel, steps, timeline } from '@ziyixi/ui-charts';
 import type { Step, TimelineLane, TimelineRun } from '@ziyixi/ui-charts';
@@ -13,20 +13,21 @@ import {
   averageSeconds,
   chartWatches,
   checkTotals,
-  dayOf,
   daysOf,
   dayTotals,
+  endOfDays,
   intervalCounts,
   NOTHING,
   type DayCount,
   type History,
 } from '../activity.ts';
 import type { ViewContext } from '../app.ts';
-import { intervalText, METHODS, ms, relative, secondsText, watchIdOf } from '../format.ts';
+import { changeText, intervalText, METHODS, relative, secondsText, watchIdOf } from '../format.ts';
 import {
   CHANGED,
   countedSince,
   FILTERED,
+  openChange,
   openChecks,
   openDay,
   openFailures,
@@ -41,7 +42,7 @@ export interface OverviewData {
   readonly history: History;
   readonly watches: readonly Watch[];
   readonly service: ServiceStatus;
-  /** The latest confirmed changes, read or not, newest first. */
+  /** The latest changes that no rule dropped, read or not, newest first. */
   readonly recent: readonly Change[];
 }
 
@@ -162,7 +163,7 @@ function changesPanel(data: OverviewData, windows: WindowData): HTMLElement {
       timeline({
         label: '每个页面在哪天变过',
         from: history.days[from] ?? 0,
-        to: endOf(history),
+        to: endOfDays(history.days),
         lanes,
         laneHeight: 28,
       }),
@@ -170,37 +171,30 @@ function changesPanel(data: OverviewData, windows: WindowData): HTMLElement {
   );
 }
 
-/** The end of today. */
-function endOf({ days }: History): number {
-  const last = new Date(days.at(-1) ?? 0);
-  return new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1).getTime();
+/** 3 处没读，1 处等着再确认: how the latest changes stand, or nothing. */
+function recentNote({ newChangeCount, pendingChangeCount }: ServiceStatus): string {
+  return [
+    ...(newChangeCount > 0 ? [`${String(newChangeCount)} 处没读`] : []),
+    ...(pendingChangeCount > 0 ? [`${String(pendingChangeCount)} 处等着再确认`] : []),
+  ].join('，');
 }
 
-/** The latest changes; an unread one carries a dot. `toUnread` goes to the list of those not read. */
-export function recentPanel(
-  ctx: ViewContext,
-  data: OverviewData,
-  windows: WindowData,
-  toUnread: () => void,
-): HTMLElement {
-  const { newChangeCount } = data.service;
+/** The latest changes; an unread one carries a dot. `toAll` goes to the page of every change (record.ts). */
+export function recentPanel(data: OverviewData, windows: WindowData, toAll: () => void): HTMLElement {
+  const note = recentNote(data.service);
   const rows = data.recent.slice(0, RECENT).map((change) =>
     rowButton(
       {
         name: change.watchDisplayName,
-        side: relative(change.detectTime, ctx.host.now()),
-        text: change.summary,
+        side: relative(change.detectTime, windows.ctx.host.now()),
+        text: changeText(change),
         unread: change.state === Change_State.CONFIRMED,
       },
-      () => openPage(windows, watchIdOf(change.name), dayOf(data.history.days, ms(change.detectTime) ?? 0)),
+      () => openChange(windows, change),
     ),
   );
   return panel(
-    {
-      title: '最近的变化',
-      span: 4,
-      aside: newChangeCount > 0 && kitLink(`没读的 ${String(newChangeCount)} 处`, toUnread),
-    },
+    { title: '最近的变化', span: 4, ...(note === '' ? {} : { note }), aside: kitLink('全部变化', toAll) },
     rows.length === 0 ? emptyState('还没有变化') : el('ul', { class: 'pc-chart-rows' }, ...rows),
   );
 }

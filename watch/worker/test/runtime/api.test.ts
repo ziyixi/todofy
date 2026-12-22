@@ -4,6 +4,7 @@
  * IDs, AIP-158 page tokens and the AIP-160 filters, called through the shared typed client as the UI calls them.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { Change_State } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { Watch_PauseReason, Watch_State, WatchSchema } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { readDetail } from '@ziyixi/proto/rpc-status';
@@ -362,6 +363,18 @@ describe('changes', () => {
     const next = await h.api.listChanges({ parent: 'watches/chg', pageSize: 1, pageToken: all.nextPageToken });
     expect(next.changes[0]?.state).toBe(Change_State.SUPPRESSED);
     expect(next.nextPageToken).toBe('');
+    // Everything but the noise, and a range over the time a change was found, its end not in it.
+    const real = await h.api.listChanges({ parent: 'watches/-', filter: 'state != SUPPRESSED' });
+    expect(real.changes.map(({ name }) => name)).toEqual(inbox.changes.map(({ name }) => name));
+    const at = timestampFromMs(T0 + 8 * HOUR);
+    const later = timestampFromMs(T0 + 16 * HOUR);
+    const between = (range: { startTime?: typeof at; endTime?: typeof at }, parent = 'watches/-') =>
+      h.api.listChanges({ parent, ...range }).then(({ changes }) => changes.map(({ state }) => state));
+    expect(await between({ startTime: at, endTime: later })).toEqual([Change_State.SUPPRESSED]);
+    expect(await between({ startTime: later }, 'watches/chg')).toEqual([Change_State.CONFIRMED]);
+    expect(await between({ endTime: at })).toEqual([]);
+    expect(await reason(between({ startTime: later, endTime: at }))).toBe('BAD_REQUEST');
+    expect(await reason(h.api.listChanges({ parent: 'watches/-', filter: 'state != NEW' }))).toBe('BAD_REQUEST');
     expect(await reason(h.api.listChanges({ parent: 'watches/-', pageToken: all.nextPageToken }))).toBe('BAD_REQUEST');
     expect(await reason(h.api.listChanges({ parent: 'watches/-', filter: 'state = new' }))).toBe('BAD_REQUEST');
     expect(await reason(h.api.listChanges({ parent: 'watches/nope' }))).toBe('NOT_FOUND');

@@ -1,12 +1,11 @@
 /** The detail windows: one at a time, each with its own chart first; picking inside goes deeper, 返回 comes back. */
-import { bars, ring, type Colour, type Share } from '@ziyixi/ui-charts';
+import { ring, type Share } from '@ziyixi/ui-charts';
 import { Chart, Detail, Facts } from '@ziyixi/ui-charts/react';
 import { LinkButton } from '@ziyixi/ui-kit';
-import { useMemo, type ReactNode } from 'react';
-import { balance } from './charts/balance.ts';
+import { useMemo } from 'react';
 import { halves } from './charts/halves.ts';
 import { payments } from './charts/payments.ts';
-import { change, exact, longDay, moreOrLess, percent, shortDay, usd } from './format.ts';
+import { change, longDay, moreOrLess, percent, usd } from './format.ts';
 import {
   colourOf,
   income,
@@ -25,7 +24,8 @@ import { REST, shownGroup, shownGroups } from './model/flow.ts';
 import { monthName, monthOf, monthsIn, within, yearOf } from './model/months.ts';
 import { placed } from './model/savings.ts';
 import type { Open, View } from './model/views.ts';
-import { chosenName, perMonth, type Page } from './page.ts';
+import { chosenName, monthsOf, perMonth, type Page } from './page.ts';
+import { Entries, largest, latest, Merchants, Months, paidCount, Ranking, Section } from './parts.tsx';
 
 interface Props<V extends View['view']> {
   readonly page: Page;
@@ -35,99 +35,6 @@ interface Props<V extends View['view']> {
 
 const spendingRows = (rows: readonly Row[]) => rows.filter((row) => row.kind === 'spending');
 const named = (page: Page, month: number) => monthName(month, yearOf(monthOf(page.book.end)));
-const paidCount = (rows: readonly Row[]) => rows.filter((row) => row.cents > 0).length;
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <>
-      <h3>{title}</h3>
-      {children}
-    </>
-  );
-}
-
-/** The amounts of each month of the window; a month opens when `pick` is given. */
-function Months(props: {
-  page: Page;
-  label: string;
-  name: string;
-  colour: Colour;
-  values: readonly number[];
-  pick?: (month: number) => void;
-}) {
-  const { page, label, name, colour, values, pick } = props;
-  const drawing = useMemo(
-    () =>
-      balance({
-        label,
-        months: monthsIn(page.window),
-        series: [{ name, colour, values }],
-        chosen: page.chosen,
-        sum: name,
-        height: 210,
-        ...(pick === undefined ? {} : { pick }),
-      }),
-    [label, page, name, colour, values, pick],
-  );
-  return <Chart drawing={drawing} />;
-}
-
-function Ranking({ label, parts, columns = 2 }: { label: string; parts: readonly Share[]; columns?: 1 | 2 }) {
-  const drawing = useMemo(() => bars({ label, parts, columns }), [label, parts, columns]);
-  return parts.length === 0 ? <p className="quiet">没有</p> : <Chart drawing={drawing} />;
-}
-
-const MOST_MERCHANTS = 8;
-
-/** Who the money of `rows` went to, the largest first. */
-function Merchants({ rows, colour, open }: { rows: readonly Row[]; colour: Colour; open: Open }) {
-  const parts = useMemo(() => {
-    const names = ranked(sumBy(rows, (row) => row.merchant)).filter(([, cents]) => cents > 0);
-    return names.slice(0, MOST_MERCHANTS).map(([name, cents]): Share => ({
-      name,
-      value: cents,
-      text: usd(cents),
-      sub: `${paidCount(rows.filter((row) => row.merchant === name))} 笔`,
-      colour,
-      pick: () => open({ view: 'merchant', name }),
-    }));
-  }, [rows, colour, open]);
-  return <Ranking label="花在哪些地方" parts={parts} />;
-}
-
-interface EntriesProps {
-  readonly rows: readonly Row[];
-  readonly most: number;
-  /** What a row is called where they all come from one merchant. */
-  readonly name?: (row: Row) => string;
-  /** Opens the merchant of a row. */
-  readonly open?: Open;
-}
-
-/** Single transactions, the latest first. */
-function Entries({ rows, most, name = (row) => row.merchant, open }: EntriesProps) {
-  const shown = [...rows].reverse().slice(0, most);
-  if (shown.length === 0) return <p className="quiet">没有</p>;
-  return (
-    <ul className="pc-detail-rows">
-      {shown.map((row, index) => (
-        <li key={`${row.day}-${row.merchant}-${row.cents}-${index}`}>
-          <span>
-            {open === undefined ? (
-              name(row)
-            ) : (
-              <LinkButton onClick={() => open({ view: 'merchant', name: row.merchant })}>{name(row)}</LinkButton>
-            )}
-          </span>
-          <span>
-            {shortDay(row.day)} · {row.account}
-          </span>
-          <span>{exact(row.kind === 'income' ? -row.cents : row.cents)}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 function rowsOfGroup(book: Book, group: string): Row[] {
   return spendingRows(book.rows).filter((row) => shownGroup(book, row.group) === group || row.group === group);
@@ -154,7 +61,7 @@ function GroupDetail({ page, view: { name }, open }: Props<'group'>) {
   }, [picked, name, colour, open]);
   const pick = useMemo(() => (month: number) => open({ view: 'spent', month, group: name }), [open, name]);
   const cents = total(picked);
-  const months = chosen.to - chosen.from + 1;
+  const months = monthsOf(page);
   return (
     <>
       <Facts
@@ -211,6 +118,8 @@ function CategoryDetail({ page, view: { group, name }, open }: Props<'category'>
   );
 }
 
+const MOST_ENTRIES = 8;
+
 function SpentDetail({ page, view: { month, group, category }, open }: Props<'spent'>) {
   const { book } = page;
   const rows = useMemo(
@@ -231,8 +140,8 @@ function SpentDetail({ page, view: { month, group, category }, open }: Props<'sp
       <Section title="花在哪些地方">
         <Merchants rows={rows} colour={colourOf(book, group)} open={open} />
       </Section>
-      <Section title="一笔一笔看">
-        <Entries rows={rows} most={20} open={open} />
+      <Section title={rows.length > MOST_ENTRIES ? `最大的 ${MOST_ENTRIES} 笔` : '一笔一笔看'}>
+        <Entries rows={largest(rows, MOST_ENTRIES)} open={open} />
       </Section>
     </>
   );
@@ -260,7 +169,7 @@ function MerchantDetail({ page, view: { name } }: Props<'merchant'>) {
         <Chart drawing={drawing} />
       </Section>
       <Section title="最近几笔">
-        <Entries rows={rows} most={6} name={(row) => row.category} />
+        <Entries rows={latest(rows, 6)} name={(row) => row.category} />
       </Section>
     </>
   );
@@ -282,13 +191,13 @@ function SourceDetail({ page, view: { name } }: Props<'source'>) {
           { name: '笔数', value: String(inRange(rows, chosen).length) },
         ]}
       />
-      <p className="quiet">这是到手的数。工资单里先扣掉的税和养老金不经过银行，账上看不到。</p>
       <Section title="每个月进来多少">
         <Months page={page} label={`${name}每个月进来多少`} name="进来" colour={PLAIN} values={values} />
       </Section>
       <Section title="最近几笔">
-        <Entries rows={rows} most={8} />
+        <Entries rows={latest(rows, 6)} />
       </Section>
+      <p className="quiet">这是到手的数。工资单里先扣掉的税和养老金不经过银行，账上看不到。</p>
     </>
   );
 }
@@ -368,11 +277,11 @@ function PlaceDetail({ page, view: { name } }: Props<'place'>) {
       <Section title="每个月存进多少，掉到 0 以下就是从里面取了钱">
         <Months page={page} label={`每个月存进${name}多少`} name="存进" colour={SAVED} values={values} />
       </Section>
-      <Section title="认出来的转账">
+      <Section title="最近几笔转账">
         <ul className="pc-detail-rows">
           {[...own]
             .reverse()
-            .slice(0, 10)
+            .slice(0, 6)
             .map(({ row, cents }, index) => (
               <li key={`${row.day}-${cents}-${index}`}>
                 <span>{row.merchant}</span>
@@ -410,8 +319,8 @@ function AllDetail({ page, open }: Props<'all'>) {
   }, [book, chosen, open]);
   return (
     <>
-      <p className="pc-detail-lead">{chosenName(page)}，点一类往下看</p>
       <Chart drawing={drawing} />
+      <p className="quiet">{chosenName(page)}，点一类往下看。</p>
     </>
   );
 }
@@ -439,27 +348,30 @@ function WorthDetail({ page, view: { month }, open }: Props<'worth'>) {
       <Section title="这个月花得最多的地方">
         <Merchants rows={spent} colour={1} open={open} />
       </Section>
+      <p className="quiet">公司直接存进养老账户的钱不经过银行，也算在「其余」里。</p>
     </>
   );
 }
 
-function OneOffs({ title, rows }: { title: string; rows: readonly Row[] }) {
-  const largest = [...rows].sort((a, b) => b.cents - a.cents);
+const MOST_ONE_OFFS = 7;
+
+function OneOffs({ title, rows, open }: { title: string; rows: readonly Row[]; open: Open }) {
+  const parts = useMemo(
+    () =>
+      largest(rows, MOST_ONE_OFFS).map((row): Share => ({
+        name: row.merchant,
+        value: row.cents,
+        text: usd(row.cents),
+        sub: `${longDay(row.day)} · ${row.category}`,
+        colour: PLAIN,
+        pick: () => open({ view: 'merchant', name: row.merchant }),
+      })),
+    [rows, open],
+  );
   return (
     <div>
-      <h3>{title}</h3>
-      {rows.length === 0 ? <p className="quiet">没有</p> : null}
-      <ul className="pc-detail-rows">
-        {largest.map((row, index) => (
-          <li key={`${row.day}-${row.merchant}-${index}`}>
-            <span>{row.merchant}</span>
-            <span>
-              {longDay(row.day)} · {row.category}
-            </span>
-            <span>{usd(row.cents)}</span>
-          </li>
-        ))}
-      </ul>
+      <h3>{rows.length > MOST_ONE_OFFS ? `${title}，最大的 ${MOST_ONE_OFFS} 笔` : title}</h3>
+      <Ranking label={`${title}的一次性大额`} parts={parts} columns={1} />
     </div>
   );
 }
@@ -501,8 +413,10 @@ function GroupChange({ page, group, open }: { page: Page; group: string; open: O
   }, [book, pair, reasons, group, colour, open]);
   return (
     <>
-      <p className="pc-detail-lead">是去得更勤，还是每次更贵？往右是多花，往左是少花。</p>
-      <Chart drawing={drawing} />
+      <Section title="是去得更勤，还是每次更贵">
+        <Chart drawing={drawing} />
+      </Section>
+      <p className="quiet">往右是多花，往左是少花。</p>
       <Section title="变化最大的几家">
         <Ranking label="变化最大的几家" parts={parts} />
       </Section>
@@ -515,11 +429,11 @@ function ChangeDetail({ page, view: { group }, open }: Props<'change'>) {
   if (group !== null) return <GroupChange page={page} group={group} open={open} />;
   return (
     <>
-      <p className="pc-detail-lead">一笔 {usd(LARGE)} 以上、又不是每个月都有的，单独拿出来，免得盖住日常的变化。</p>
       <div className="pc-detail-columns">
-        <OneOffs title={chosenName(page)} rows={pair.now.filter(reasons.isOneOff)} />
-        <OneOffs title={pair.name} rows={pair.then.filter(reasons.isOneOff)} />
+        <OneOffs title={chosenName(page)} rows={pair.now.filter(reasons.isOneOff)} open={open} />
+        <OneOffs title={pair.name} rows={pair.then.filter(reasons.isOneOff)} open={open} />
       </div>
+      <p className="quiet">一笔 {usd(LARGE)} 以上、又不是每个月都有的，单独拿出来，免得盖住日常的变化。</p>
     </>
   );
 }

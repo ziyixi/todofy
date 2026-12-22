@@ -35,6 +35,7 @@ def web_sources(vitest, protos = [], deps = [], test_deps = [], kits = []):
     linked = [npm + "@ziyixi/" + name for name in ["proto"] + kits]
     packages = [target for target in npm_link_targets(package = app + "/web") if target not in linked]
     runtime = [target for target in npm_link_targets(package = app + "/web", dev = False) if target not in linked]
+    shipped = native.glob(["**"], exclude = _TESTS + _TEST_SUPPORT + ["BUILD.bazel"])
     code = native.glob(_CODE, allow_empty = True, exclude = _TESTS + _TEST_SUPPORT)
     tests = native.glob(_TESTS, allow_empty = True)
 
@@ -42,7 +43,7 @@ def web_sources(vitest, protos = [], deps = [], test_deps = [], kits = []):
         workspace_link(name = kit + "_link", src = "//packages/" + kit + ":pkg", project = app + "/web")
     js_library(
         name = "lib",
-        srcs = native.glob(["**"], exclude = _TESTS + _TEST_SUPPORT + ["BUILD.bazel"]),
+        srcs = shipped,
         data = [":" + kit + "_link" for kit in kits],
         types = code,
         deps = protos + deps + runtime,
@@ -66,7 +67,8 @@ def web_sources(vitest, protos = [], deps = [], test_deps = [], kits = []):
         deps = [":lib"],
     )
 
-    copied_source_files(name = "application_sources_srcs", srcs = native.glob(["**"], exclude = ["BUILD.bazel"]))
+    # What the bundle reads. Tests are left out, so a change to one neither builds nor releases the app again.
+    copied_source_files(name = "application_sources_srcs", srcs = shipped)
     copied_source_files(name = "typecheck_project_srcs", srcs = native.glob(_CODE, allow_empty = True))
     copied_source_files(name = "lint_sources", srcs = native.glob(_CODE, allow_empty = True))
     native.exports_files(

@@ -2,11 +2,11 @@
  * The UI's shell (../../docs/design.md §9): the shared app bar (the app switcher, the views, 添加 as its action), a
  * toast, and a router over the page's paths:
  *
- *   /                 the change inbox (new changes across watches) and the suppressed drawer
+ *   /                 what changed, as charts; with a time (`/?range=7d`) every change found in it
  *   /watches          the watches with their health
  *   /watches/<id>     one watch: its health, settings and changes
- *   /status           运行, the health view: the scheduler, the browser ledger and every watch that is not well (the
- *                     Worker's own /health is its liveness probe)
+ *   /status           运行, the health view: the scheduler, the browser ledger and which page could not be read when
+ *                     (the Worker's own /health is its liveness probe)
  *   /new              picking what to watch on a page (`/new#u=<encoded url>` from the phone's share sheet or a
  *                     bookmarklet), or a watch's block again (`/new?watch=<id>`)
  *   /new/whole        watching a whole page, a feed or a data interface, from a preview

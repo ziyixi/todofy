@@ -19,9 +19,9 @@ from .metrics import (
 MAX_OBJECTS = 64
 MAX_COUNT = 2**31 - 1
 # Rows in one report (contracts/fleet-report-v1): every labelled Deployment and CronJob, within the 16 KiB report.
-# The contract's bounds: Deployments in `workloads`, CronJobs in `jobs`.
+# The contract's bounds: Deployments in `workloads`; CronJobs, and what Flux delivers (deliveries.py), in `jobs`.
 MAX_DEPLOYMENTS = 16
-MAX_JOBS = 24
+MAX_JOBS = 32
 # The app a workload belongs to: its app.toml id (tools/service-catalog/completeness.py checks every manifest).
 PART_OF_LABEL = "app.kubernetes.io/part-of"
 TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
@@ -79,7 +79,7 @@ def _count(value: object) -> bool:
     return type(value) is int and 0 <= value <= MAX_COUNT
 
 
-def _items(value: object, *, pods: bool = False) -> tuple[list | None, bool]:
+def listed(value: object, *, pods: bool = False) -> tuple[list | None, bool]:
     if not isinstance(value, dict) or not isinstance(value.get("items"), list):
         return None, False
     metadata = value.get("metadata", {})
@@ -184,7 +184,7 @@ def _observation(deployment: dict, pods: list[dict], key: str) -> dict[str, obje
     return row
 
 
-def _time(value: object) -> str | None:
+def timestamp(value: object) -> str | None:
     return value if isinstance(value, str) and TIMESTAMP.fullmatch(value) else None
 
 
@@ -203,7 +203,9 @@ def _schedule(cronjob: dict, key: str) -> dict[str, object]:
         if type(suspended) is not bool or not isinstance(active, list):
             return row
         scheduled, succeeded = (status.get(name) for name in ("lastScheduleTime", "lastSuccessfulTime"))
-        if (scheduled is not None and _time(scheduled) is None) or (succeeded is not None and _time(succeeded) is None):
+        if (scheduled is not None and timestamp(scheduled) is None) or (
+            succeeded is not None and timestamp(succeeded) is None
+        ):
             return row
         row.update(suspended=suspended, active_count=min(len(active), MAX_COUNT))
         if scheduled is not None:
@@ -258,7 +260,7 @@ def _last_failure(row: dict[str, object], failed: list[dict]) -> None:
     newest: tuple[str, dict] | None = None
     for pod in failed:
         status = pod.get("status")
-        started = _time(status.get("startTime")) if isinstance(status, dict) else None
+        started = timestamp(status.get("startTime")) if isinstance(status, dict) else None
         if started is None or (isinstance(since, str) and started <= since):
             continue
         if newest is None or started > newest[0]:
@@ -274,7 +276,7 @@ def _last_failure(row: dict[str, object], failed: list[dict]) -> None:
 
 def _failed_by_key(failed: object) -> dict[tuple[str, str], list[dict]]:
     """Failed Pods by (namespace, workload alias); an unreadable or malformed list gives none."""
-    items, _ = _items(failed)
+    items, _ = listed(failed)
     found: dict[tuple[str, str], list[dict]] = {}
     for pod in items or ():
         metadata = pod.get("metadata") if isinstance(pod, dict) else None
@@ -301,17 +303,17 @@ def _pod_succeeded_at(pod: dict) -> str | None:
             terminated = state.get("terminated") if isinstance(state, dict) else None
             if not isinstance(terminated, dict) or terminated.get("exitCode") != 0:
                 return None
-            at = _time(terminated.get("finishedAt"))
+            at = timestamp(terminated.get("finishedAt"))
             if at is not None:
                 finished.append(at)
     if finished:
         return max(finished)
-    return _time(status.get("startTime"))
+    return timestamp(status.get("startTime"))
 
 
 def _succeeded_by_key(succeeded: object) -> dict[tuple[str, str], str]:
     """Newest valid completion timestamp of Succeeded Pods by (namespace, workload alias)."""
-    items, _ = _items(succeeded)
+    items, _ = listed(succeeded)
     found: dict[tuple[str, str], str] = {}
     for pod in items or ():
         metadata = pod.get("metadata") if isinstance(pod, dict) else None
@@ -330,7 +332,7 @@ def _newest_failed_at(failed: list[dict]) -> str | None:
     newest: str | None = None
     for pod in failed:
         status = pod.get("status")
-        started = _time(status.get("startTime")) if isinstance(status, dict) else None
+        started = timestamp(status.get("startTime")) if isinstance(status, dict) else None
         if started is not None and (newest is None or started > newest):
             newest = started
     return newest
@@ -355,7 +357,7 @@ def _apply_recovery(
     k8s_success = row.get("last_success_time")
     if isinstance(k8s_success, str) and k8s_success >= scheduled:
         return None
-    candidates = [at for at in (pod_success, saved_success) if isinstance(at, str) and _time(at) is not None]
+    candidates = [at for at in (pod_success, saved_success) if isinstance(at, str) and timestamp(at) is not None]
     if not candidates:
         return None
     recovered = max(candidates)
@@ -368,7 +370,7 @@ def _apply_recovery(
     return recovered
 
 
-def _app(metadata: dict) -> str | None:
+def owning_app(metadata: dict) -> str | None:
     labels = metadata.get("labels")
     app = labels.get(PART_OF_LABEL) if isinstance(labels, dict) else None
     return app if isinstance(app, str) and WORKLOAD_KEY.fullmatch(app) else None
@@ -388,9 +390,9 @@ def inventory(
     not be read (None) leave the inventory incomplete; failed and succeeded Pods (None when unread) only refine CronJob
     outcomes."""
     unavailable: dict[str, object] = {"state": "unavailable", "workloads": [], "jobs": []}
-    deployments, deployment_truncated = _items(deployments)
-    pods, pod_truncated = _items(pods, pods=True)
-    schedules, schedule_truncated = _items(cronjobs) if cronjobs is not None else ([], True)
+    deployments, deployment_truncated = listed(deployments)
+    pods, pod_truncated = listed(pods, pods=True)
+    schedules, schedule_truncated = listed(cronjobs) if cronjobs is not None else ([], True)
     if deployments is None or pods is None or schedules is None:
         return unavailable, []
     # Partial lists cannot establish unique aliases or complete per-workload counts.
@@ -435,7 +437,7 @@ def inventory(
             _last_failure(row, job_failures)
         if _pull_failed(own):
             row["image_pull_failed"] = True
-        app = _app(item["metadata"])
+        app = owning_app(item["metadata"])
         if app is not None:
             row["app"] = app
         rows[kind].append(row)

@@ -191,7 +191,8 @@ class PolicyShape(unittest.TestCase):
         }
         dropped = max(ports)
         # This commit stops using the port; the policy still lists it, and RETIRING names it.
-        with patch.dict(admission_cases.RETIRING, {"host_ports": frozenset({dropped})}):
+        retiring = admission_cases.RETIRING["host_ports"] | {dropped}
+        with patch.dict(admission_cases.RETIRING, {"host_ports": retiring}):
             self.allowed("host_ports", ports - {dropped}, POLICY.host_ports)
             with self.assertRaises(AssertionError):
                 self.allowed("host_ports", ports, POLICY.host_ports)
@@ -283,10 +284,10 @@ class Cases(unittest.TestCase):
             POLICY,
             host_paths=(
                 *POLICY.host_paths,
-                admission.HostPath(admission_cases.LIBEXEC, "DirectoryOrCreate", "rw", ""),
+                admission.HostPath(admission_cases.K3S_DATA, "DirectoryOrCreate", "rw", ""),
             ),
         )
-        (case,) = [case for case in admission_cases.cases(NAMESPACE, IMAGE) if case.name == "writable-libexec"]
+        (case,) = [case for case in admission_cases.cases(NAMESPACE, IMAGE) if case.name == "writable-host-path"]
         self.assertEqual(admission.denials(policy, case.resource), ["ADMISSION_HOST_PATH_MOUNTS"])
         other = copy.deepcopy(case.resource)
         other["spec"]["volumes"][0]["hostPath"]["type"] = "DirectoryOrCreate"

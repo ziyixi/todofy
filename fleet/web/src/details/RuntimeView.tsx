@@ -1,7 +1,7 @@
 import type { NodeStatus } from '@ziyixi/proto/platform/runtime/v1/runtime_wire';
+import { ACTIONS_RECONCILE_URL, REBUILD_DOC_URL } from '../deployment.ts';
 import { label, stateOf, time } from '../format.ts';
 import { appTitle } from '../names.ts';
-import { ReconcileView } from './ReconcileView.tsx';
 import { Rows, type Row } from './shared.tsx';
 
 const short = (sha: string | undefined): string => (sha === undefined ? '未知' : sha.slice(0, 7));
@@ -30,31 +30,16 @@ function workloadRow(item: Workload): Row {
   };
 }
 
-function currentRows(release: NonNullable<NodeStatus['current_release']>): Row[] {
-  return [
-    {
-      key: 'phase',
-      name: '这次发布',
-      state: stateOf(release.phase),
-      values: [label(release.phase), time(release.update_time)],
-    },
-    ...(release.error_code ? [{ key: 'error', name: '停下的原因', values: [release.error_code] }] : []),
-  ];
-}
-
-/** What the release service on the server says it wants and runs; a workload it does not manage is not here. */
+/** What the runtime service on the server says is wanted and runs; a workload it does not watch is not here. */
 export function RuntimeView({ runtime }: { runtime: NodeStatus | null | undefined }) {
-  if (!runtime) return <p>没有收到发布服务的状态，不能确认在跑的是哪个版本。</p>;
+  if (!runtime) return <p>没有收到运行状态，不能确认在跑的是哪个版本。</p>;
   return (
     <>
-      <Rows
-        label="在跑的版本"
-        rows={[
-          ...(runtime.current_release ? currentRows(runtime.current_release) : []),
-          ...runtime.workloads.map(workloadRow),
-        ]}
-      />
-      {runtime.reconcile_plan && <ReconcileView plan={runtime.reconcile_plan} />}
+      <Rows label="在跑的版本" rows={runtime.workloads.map(workloadRow)} />
+      <p className="muted">
+        <a href={ACTIONS_RECONCILE_URL}>在 GitHub 上检查或修复</a> ·{' '}
+        <a href={REBUILD_DOC_URL}>服务器连不上时怎么恢复</a>
+      </p>
     </>
   );
 }

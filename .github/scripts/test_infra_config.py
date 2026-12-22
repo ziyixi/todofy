@@ -615,7 +615,7 @@ class MatchesTheApps(unittest.TestCase):
         self.assertTrue(ingress.rstrip().endswith('{ service = "http_status:404" },'))
         host_tunnel = re.search(
             r'resource "cloudflare_zero_trust_tunnel_cloudflared_config" "platform" \{(.*?)^\}',
-            code,
+            (INFRA / "platform_host_tunnel.tf").read_text(),
             re.DOTALL | re.MULTILINE,
         ).group(1)
         self.assertIn('ingress = [{ service = "http_status:404" }]', host_tunnel)

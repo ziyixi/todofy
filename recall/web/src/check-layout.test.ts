@@ -73,21 +73,16 @@ describe('nothing is wider than a phone', () => {
       '.popover',
       '.gauge',
       '.page-head',
-      'a.result-link',
+      '.result-main',
     ]) {
       expect([selector, rule(selector).get('grid-template-columns')]).toEqual([selector, 'minmax(0, 1fr)']);
     }
+    // A result's words stand between its badge and its figures.
+    expect(rule('a.result-link').get('grid-template-columns')).toBe('34px minmax(0, 1fr) auto');
   });
 
   it('cuts one-line titles, hosts and URLs with … instead of widening their rows', () => {
-    for (const selector of [
-      '.session-site',
-      'a.session-page',
-      '.result-title',
-      '.result-meta',
-      '.result-url',
-      '.row-title',
-    ]) {
+    for (const selector of ['.session-site', 'a.session-page', '.result-title', '.result-url', '.row-title']) {
       expect([selector, ...cut(selector)]).toEqual([selector, '0', 'hidden', 'ellipsis', 'nowrap']);
     }
     // The figures beside a cut host never shrink.
@@ -199,10 +194,13 @@ describe('reading and touching', () => {
 
   it('gives its own buttons, chips and rows touch targets of 44 px', () => {
     // Text boxes and action buttons are the kit's (`.pc-field`, `.pc-btn`, `.pc-icon-btn`), 40 px on a touch screen.
-    for (const selector of ['button', 'button.filter', '.session-pages li', '.visits li', 'details.more > summary']) {
+    for (const selector of ['button', '.session-pages li', '.visits li', 'details.more > summary']) {
       expect([selector, rule(selector).get('min-height')]).toEqual([selector, '44px']);
     }
-    expect(rule('.filter.set .filter-clear').get('min-width')).toBe('44px');
+    // The chips of a search are smaller under a pointer.
+    const touch = block('@media (pointer: coarse)');
+    expect(rule('button.filter,\n  .filter.set button', touch).get('min-height')).toBe('44px');
+    expect(rule('.filter.set .filter-clear', touch).get('min-width')).toBe('44px');
   });
 });
 

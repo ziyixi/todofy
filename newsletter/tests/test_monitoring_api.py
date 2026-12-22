@@ -51,11 +51,11 @@ def test_monitor_is_separate_and_frozen_process_remains_healthy(tmp_path):
         monitor_token=monitor,
         editor_token=editor,
         send_token=send,
-        bootstrap_drain_key="bootstrap-test",
     )
     with clients.TestClient(
         application.create_app(config, start_worker=False)
     ) as client:
+        client.app.state.store.deployment.begin("maintenance-test")
         path = "/internal/monitoring/status"
         for token in (None, editor, send):
             headers = {"Authorization": "Bearer " + token} if token else {}

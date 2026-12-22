@@ -45,6 +45,7 @@ import {
   type Item,
   type Via,
 } from '../items/schema.ts';
+import { reopenJoined } from '../items/project.ts';
 import type { ItemOutcome } from '../items/store.ts';
 import type { OpsPolicy, PolicyRule } from '../ops-policy.ts';
 import { actionsFixScope, fixScopeOf, privateFixScope, scopeKnown, storedLayout } from '../repo-layout.ts';
@@ -802,7 +803,7 @@ export abstract class GuardRound extends GuardBase {
       if (lockMisused(lock?.approval, policy, item, input)) return this.refuse(call, 'lock_invalid');
       if (movedSince(lock, item) || (sealed !== null && before?.etag !== item.etag))
         return this.refuse(call, 'item_changed');
-      if (input.result === 'merged' || input.result === 'explained') return this.fixEnded(call, input, item);
+      if (input.result === 'merged' || input.result === 'explained') return this.fixEnded(call, input, item, lock);
       const failures = (lock?.ci_failures ?? 0) + (input.result === 'ci_failed' ? 1 : 0);
       if (input.result === 'ci_failed' && failures < policy.policy.fix_run.ci_failures_max) {
         this.leases.ciFailed(number);
@@ -844,7 +845,12 @@ export abstract class GuardRound extends GuardBase {
     );
   }
 
-  private fixEnded(call: AuditCall, input: FixReportInput, item: Item): Outcome<{ item: ItemRef }> {
+  private fixEnded(
+    call: AuditCall,
+    input: FixReportInput,
+    item: Item,
+    lock: FixLock | null,
+  ): Outcome<{ item: ItemRef }> {
     const pullRequest = input.pull_request === undefined ? {} : { pull_request: input.pull_request };
     const event: ItemEvent =
       input.result === 'merged'
@@ -856,8 +862,13 @@ export abstract class GuardRound extends GuardBase {
             ...pullRequest,
           };
     const moved = this.inbox.step(item, event, call.ref, call.now);
-    if (moved.ok) this.leases.release(item.number);
-    return moved.ok ? { ok: true, item: itemRef(moved.item) } : refused(moved.code);
+    if (!moved.ok) return refused(moved.code);
+    this.leases.release(item.number);
+    const explained = event.kind === 'fix_explained' && lock !== null;
+    return {
+      ok: true,
+      item: itemRef(explained ? reopenJoined(this.inbox, moved.item, lock.taken_at, call.now) : moved.item),
+    };
   }
 
   private fixFailed(

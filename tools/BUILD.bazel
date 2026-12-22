@@ -25,15 +25,6 @@ filegroup(
     srcs = glob(["deploy-probes/*.sh"]),
 )
 
-filegroup(
-    name = "repository_test_sources",
-    srcs = [
-        "//tools/cloud-release:python_sources",
-        "//tools/flux-release:python_sources",
-        "//tools/vps-bootstrap:python_sources",
-    ],
-)
-
 test_suite(
     name = "check",
     tests = [
@@ -136,18 +127,6 @@ filegroup(
         for package in _WRAPPER_PACKAGES.get(app, [app + "/deploy"])
     ],
     visibility = ["//tools/new-app:__pkg__"],
-)
-
-filegroup(
-    name = "repository_test_data",
-    srcs = [
-        "//:python_repository_test_data",
-        "//dashboard/worker/src:catalog_inputs",
-        "//infra:config",
-        "//newsletter:python_sources",
-        "//website/content:site.config.ts",
-        "//website/relay/deploy:retire-secrets.py",
-    ] + APP_TEST_DATA,
 )
 
 source_audit_files(

@@ -49,9 +49,10 @@ export type ItemEvent =
   | { readonly kind: 'reject'; readonly note?: string }
   | { readonly kind: 'shelve'; readonly until: number }
   | { readonly kind: 'close'; readonly reason: string }
-  /** `risen`: the shelved condition became critical, which ends the shelving before its time. */
+  /** `risen`: the shelved condition became critical, or another job failed, which ends the shelving before its time. */
   | { readonly kind: 'unshelve'; readonly risen?: true }
-  | { readonly kind: 'reopen' }
+  // `joined`: another job failed than those the item's plan was about (project.ts jobJoined), so the plan goes too.
+  | { readonly kind: 'reopen'; readonly joined?: boolean }
   | { readonly kind: 'recovered' };
 export type EventKind = ItemEvent['kind'];
 
@@ -131,7 +132,7 @@ export interface ItemChanges {
   readonly state: ItemState;
   readonly state_at: number;
   readonly opened_at?: number;
-  readonly plan?: FixPlan;
+  readonly plan?: FixPlan | null;
   readonly approved?: Approval | null;
   readonly harmless_until?: number | null;
   readonly shelved_until?: number | null;
@@ -245,7 +246,15 @@ export function decide(item: Item, event: ItemEvent, actor: Actor, now: number, 
     case 'reopen':
       return {
         ok: true,
-        changes: { ...base, opened_at: now, approved: null, harmless_until: null, shelved_until: null, reason: null },
+        changes: {
+          ...base,
+          opened_at: now,
+          approved: null,
+          harmless_until: null,
+          shelved_until: null,
+          reason: null,
+          ...(event.joined === true ? { plan: null } : {}),
+        },
       };
     case 'recovered':
       // The plan and any approval stay on the closed item as a record, as after `verified`.
@@ -255,7 +264,7 @@ export function decide(item: Item, event: ItemEvent, actor: Actor, now: number, 
   }
 }
 
-/** A shelving's end: at its time, or before it when the condition has `risen` to critical. */
+/** A shelving's end: at its time, or before it when the condition outgrew it (`risen`). */
 function unshelve(item: Item, risen: boolean, base: Moved): Decision {
   if (!risen && item.shelved_until !== null && item.shelved_until > base.state_at) return refuse('invalid_transition');
   return { ok: true, changes: { ...base, shelved_until: null } };

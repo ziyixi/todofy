@@ -309,7 +309,10 @@ appears only when a bound can change the answer.
 
 At most ten snippets read currently hot text from R2. The result set, up to 200 rows, stays in object memory for ten
 minutes with at most sixteen searches; bound page tokens reuse it without another scan. Restart recomputes and
-deletion invalidates it. Original synthetic two-year scale tests assert actual SQLite rows read on each query path,
+deletion invalidates it. The first page also carries a `SearchSummary` of the whole set for the charts beside the
+results: how many there are (200 stands for 200 or more) and, for the seven sites with the most of them and the rest
+together, their count, focus and last visits. It is added up from the rows already held and reads nothing more. Original
+synthetic two-year scale tests assert actual SQLite rows read on each query path,
 including capped searches and zero additional reads for a cached next page.
 
 ## 7. The archive and the change feed

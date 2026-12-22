@@ -6,6 +6,8 @@ import { ActivitySchema, ReadActivity_Method } from '@ziyixi/proto/watch/ui/v1/a
 import { Watch_Fetcher, Watch_State } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import {
   averageSeconds,
+  changeHours,
+  changesWithin,
   chartWatches,
   checkTotals,
   DAYS,
@@ -128,4 +130,27 @@ it('tells how often and which way a page is read', () => {
     ReadActivity_Method.BROWSER,
     ReadActivity_Method.API,
   ]);
+});
+
+describe('the changes by the hour', () => {
+  const init = {
+    name: 'activity',
+    startTime: timestampFromMs(START),
+    watches: [changesAt('kettle', 0, { confirmed: 2 }), changesAt('news', 20, { confirmed: 1 })],
+  };
+
+  it('run from the first midnight to the end of today, empty where the hour has not come', () => {
+    const hours = changeHours(create(ActivitySchema, init), dayStarts(NOW), NOW);
+    expect(hours.at).toHaveLength(DAYS * 24);
+    expect(hours.at[0]).toBe(dayStarts(NOW)[0]);
+    expect(hours.to).toBe((dayStarts(NOW)[TODAY] ?? 0) + 24 * HOUR);
+    // 16:00 is the running hour.
+    expect(hours.changed.slice(-8)).toEqual([2, ...Array.from({ length: 7 }, () => null)]);
+  });
+
+  it('are counted within a time, its end not in it', () => {
+    const hours = changeHours(create(ActivitySchema, init), dayStarts(NOW), NOW);
+    expect(changesWithin(hours, [NOW - 20 * HOUR, NOW])).toEqual({ changed: 1, filtered: 0 });
+    expect(changesWithin(hours, [NOW - 20 * HOUR, NOW + HOUR])).toEqual({ changed: 3, filtered: 0 });
+  });
 });

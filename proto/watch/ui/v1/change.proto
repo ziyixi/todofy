@@ -13,8 +13,8 @@ option java_multiple_files = true;
 option java_outer_classname = "ChangeProto";
 option java_package = "science.ziyixi.watch.ui.v1";
 
-// A difference the pipeline recorded. Every suppressed difference is kept with its reason (the UI's
-// suppressed drawer), so a rule that drops too much can be seen and undone. Its lines are the watched page's
+// A difference the pipeline recorded. Every suppressed difference is kept with its reason (the UI
+// lists them), so a rule that drops too much can be seen and undone. Its lines are the watched page's
 // text: personal data, kept only in the Durable Object.
 message Change {
   option (google.api.resource) = {

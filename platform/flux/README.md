@@ -14,11 +14,15 @@ that is suspended or stuck holds no other.
 | [`controllers/`](controllers/kustomization.yaml) | The two controllers from `flux install --export` ([gotk-components.yaml](controllers/gotk-components.yaml), never edited by hand), the patches on it, and [access.yaml](controllers/access.yaml), every grant they hold |
 | [`releases/`](releases/releases.yaml) | One `OCIRepository` (where a service's artifact is and who must have attested it) and one `Kustomization` (as whom and where it is applied) for each service, and the [K3s upgrade](#k3s) |
 
+Settings that a private application reads at run time come the same way, from the private repository's `main` instead of
+an artifact; their objects and grants are in that repository (`private/k3s/flux`).
+
 ## Access
 
 Upstream's install makes kustomize-controller a cluster administrator. Here neither controller holds a cluster-wide
 grant: both watch `flux-system` alone, and kustomize-controller applies a release only as the ServiceAccount its
-`Kustomization` names (`flux-impersonation`), which holds the few kinds its own namespace needs. Adding a service in
+`Kustomization` names (`flux-impersonation`), which holds the few kinds its own namespace needs. Fleet's observer may
+list the sources and `Kustomization`s (`flux-observer`). Adding a service in
 another namespace adds its ServiceAccount, Role and binding to `access.yaml`.
 
 An artifact counts only with a Sigstore attestation of `.github/workflows/deploy.yml` on `main`, the one
@@ -32,7 +36,9 @@ Flux does not go back to an earlier release by itself: a Deployment that does no
 replaces a stuck one at once. To go back, revert the commit.
 
 `kubectl -n flux-system get ocirepositories,kustomizations` says what Flux last took and applied. Fleet lists both
-controllers under the platform (`flux-source`, `flux-kustomize`).
+controllers under the platform (`flux-source`, `flux-kustomize`), and each `Kustomization` that carries the workload
+label as a job of its app (`<name>-delivery`), whose failure Home reports like a failed CronJob's
+([observer](../../fleet/docs/observer.md)). Every new one carries that label and its app's `app.kubernetes.io/part-of`.
 
 ## K3s
 

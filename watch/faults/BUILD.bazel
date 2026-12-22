@@ -3,10 +3,7 @@ load("//tools/service-kit:worker.bzl", "worker_faults")
 package(default_visibility = ["//watch:__subpackages__"])
 
 worker_faults(
-    protos = [
-        "//proto/tasks/inbox/v1:ts",
-        "//proto/watch/ui/v1:ts",
-    ],
+    protos = ["//proto/watch/ui/v1:ts"],
     vars = {"PUBLIC_HOST": "watch.example.com"},
     web = "//watch/web:bundle",
 )

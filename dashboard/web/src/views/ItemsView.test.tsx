@@ -186,6 +186,36 @@ describe('事项', () => {
     ).toEqual(['我已处理', '退回重新诊断', '搁置', '关闭']);
   });
 
+  it('names the jobs that fail now in the title and why each one ended', async () => {
+    freezeClock();
+    serve({
+      ...healthy(),
+      item: opsItem({
+        app: 'fleet',
+        code: 'workload_job_failed',
+        state: 'new',
+        plan: null,
+        evidence: {
+          codes: [],
+          metrics: { count: 2, job_sample_ingest_error: 1, job_sample_drill: 1 },
+          times: { since: '2026-09-29T10:02:11.000Z', joined: '2026-09-29T11:00:00.000Z' },
+          ids: {},
+        },
+      }),
+    });
+    renderApp('#/items/M-17');
+    const title = await screen.findByRole('heading', { level: 1, name: /^M-17/ });
+    expect(title).toHaveTextContent('VPS 定时任务上次运行失败：sample-drill、sample-ingest');
+    const evidence = screen.getByRole('region', { name: '证据' });
+    expect(evidence).toHaveTextContent('失败的任务sample-ingest：出错退出（退出码 1）');
+    expect(evidence).toHaveTextContent('失败的任务sample-drill');
+    expect(evidence).not.toHaveTextContent('job_sample');
+    expect(within(evidence).getByText('新任务失败于').nextElementSibling?.querySelector('time')).toHaveAttribute(
+      'datetime',
+      '2026-09-29T11:00:00.000Z',
+    );
+  });
+
   it("shows Home's own evidence by name: its condition's start as a time, a canary skip's reason as a reason", async () => {
     freezeClock();
     serve({

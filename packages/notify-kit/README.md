@@ -44,7 +44,8 @@ an app that works on while Tasks is silent.
 ```ts
 import { reminderFaults } from '@ziyixi/service-test/notify';
 
-// An owner's read that answers 200, and what gives the running app a reason for a reminder.
+// An owner's read that answers 200, and what gives the running app a reason for a reminder. A third argument fakes what
+// else the app's alarm calls, before the app starts (watch/faults).
 reminderFaults('/api/v1/things', async (service) => {
   await service.call({ binding: 'EXAMPLE', object: 'example-v1' }, 'importFailed');
 });

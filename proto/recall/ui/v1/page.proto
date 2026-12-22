@@ -206,6 +206,27 @@ message SearchResult {
   repeated TextSegment snippet = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
+// Every result of a search together, at most the 200 it reaches: when they were read, and on which sites.
+message SearchSummary {
+  // The results found; 200 stands for 200 or more.
+  int32 result_count = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The sites with the most results, at most 7 (the longest read first among equals), then all others as one entry
+  // with an empty `site`.
+  repeated SiteResults sites = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// The results of a search on one site.
+message SiteResults {
+  // The site; empty for all the sites after the first 7 together.
+  string site = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Its results.
+  int32 result_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Their seconds of focus, as SearchResult.focus_seconds counts them.
+  int32 focus_seconds = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Each result's `last_visit_time`, newest first.
+  repeated google.protobuf.Timestamp last_visit_times = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
 // A run of text, highlighted or not.
 message TextSegment {
   // The text, shown as text only.

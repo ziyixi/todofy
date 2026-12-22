@@ -19,7 +19,7 @@ credentials, production locks, deployment ordering and live verification.
 | [Infra auto apply](../.github/workflows/infra-auto-apply.yml) | After each Personal cloud reconcile run on `main` that failed | When the comparison found drift the repair did not fix: applies main's newest green commit, unless the plan deletes, replaces, forgets or recreates a vanished object (held for Infra apply); then reconciles again as a check |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan, including what the automatic apply holds |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
-| [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the chosen administrator directory (the private release scope, such as a new application's namespace, or [Flux](../platform/flux/README.md)'s `platform/flux/controllers` and `platform/flux/releases`), the break-glass `k3s-restart` of one declared workload (Newsletter, the Codex gateway or the KV store), and `k3s-enable-kv-store`, which registers the KV store's volume and workload on an existing cluster (idempotent) |
+| [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the chosen administrator directory (the private release scope, such as a new application's namespace, the private settings Flux takes from that repository, or [Flux](../platform/flux/README.md)'s `platform/flux/controllers` and `platform/flux/releases`), the break-glass `k3s-restart` of one declared workload (Newsletter, the Codex gateway or the KV store), `k3s-enable-kv-store`, which registers the KV store's volume and workload on an existing cluster (idempotent), and `host-retire`, which removes the host programs that Flux replaced (once; a second run changes nothing) |
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; when Deploy finds the private application behind; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | Deploy's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
@@ -556,17 +556,11 @@ holds the private release lock it first requires the source to still be on `main
 (`require_forward`, see [Private checks](#private-checks)); a release refused there fails `Private lane settled`, and
 the next lane run releases from its own newest green source. A verified release then records what each private
 application runs on the private repository's own `deploy-state` branch (its last step, `Record the release on the
-private ledger`, which holds that repository's optional write deploy key `TODOFY_PRIVATE_LEDGER_KEY`, as the release
-step does for the in-cluster agent's documents below;
-`PRIVATE_LEDGER_PUBLISHED <commit>`, `PRIVATE_LEDGER_UNCHANGED`, or `PRIVATE_LEDGER_UNCONFIGURED` without the key), so
-the per-application details stay private while this repository's ledger names only the private unit's commit and
-state. After that record the release also installs or checks the private side's in-cluster release agent, which
-will pull its cluster changes instead of this job pushing them; that step never fails a verified release and logs
-one generic code (`PRIVATE_AGENT=<code>`), and its desired-state document joins the same ledger commit. A private
-application switched to the agent is released by documents the release step publishes with the ledger key and waits
-for, so only the release operation receives that key. `home` then compares Home's inputs against R: the
-gitlink when this run released it, otherwise the newest released private commit. Home is redeployed (`home-artifact`,
-then the lane's `Dashboard deploy` through the Worker release recipe with `forward_only`) for one of the reasons below.
+private ledger`, which holds that repository's optional write deploy key `TODOFY_PRIVATE_LEDGER_KEY`; the release step
+reads the workflows' last states with it; `PRIVATE_LEDGER_PUBLISHED <commit>`, `PRIVATE_LEDGER_UNCHANGED`, or
+`PRIVATE_LEDGER_UNCONFIGURED` without the key), so the per-application details stay private while this repository's
+ledger names only the private unit's commit and state. `home` then compares Home's inputs against R: the gitlink when
+this run released it, otherwise the newest released private commit. Home is redeployed (`home-artifact`, then the lane's `Dashboard deploy` through the Worker release recipe with `forward_only`) for one of the reasons below.
 The recipe requires CI to have succeeded at the source and the source to be on `main`; when Home's newest verified
 release is from a newer commit (Deploy's `Dashboard deploy` of a later commit), the deploy is superseded
 (`release_superseded`) and changes nothing, and the next lane run compares Home's private inputs again:

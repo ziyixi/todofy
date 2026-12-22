@@ -177,6 +177,8 @@ export const SEARCH_SCAN_PAGES = 5000;
 /** Answered searches kept in memory for their next pages (加载更多), and how long. */
 export const SEARCH_CACHE_ENTRIES = 16;
 export const SEARCH_CACHE_MS = 10 * MINUTE;
+/** The sites a search's summary names; the others stand together. */
+export const SUMMARY_SITES = 7;
 /** A snippet's length around the first match, in characters. */
 export const SNIPPET_CHARS = 160;
 /** ListVisits: the default and the most per page. */
