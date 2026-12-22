@@ -612,6 +612,37 @@ export function roundCases(): void {
       expect(h.readRows('SELECT * FROM ops_fix_locks')).toEqual([]);
       expect(code(await explain({ reason: 'dev_change', days: 2 }))).toBe('lock_invalid');
     });
+
+    it('opens an explained item again at once when another job failed after its handout, and not for the jobs handed out', async () => {
+      for (const [seen, state] of [
+        [['drill', 'ingest'], 'new'],
+        [['drill'], 'harmless'],
+      ] as const) {
+        const h = await ready(auto());
+        const { number } = await raised(h, 'synthetic_capacity');
+        const tick = (now: number, ...jobs: string[]) => {
+          const metrics = Object.fromEntries(jobs.map((job) => [`job_sample_${job}_error`, 1]));
+          const failed = { source: 'mail-hero', code: 'workload_job_failed', severity: 'warning', metrics } as const;
+          projectItems(h.items, [failed], now, () => true, { tick: true });
+        };
+        h.store.storage.sql.exec(
+          "UPDATE ops_items SET code = 'workload_job_failed', object = '' WHERE number = ?",
+          number,
+        );
+        tick(FIX - HOUR, 'drill');
+        const lock = await lockOf(h);
+        tick(FIX + MINUTE, ...seen);
+        const explained = { result: 'explained', reason: 'dev_change', days: 1 };
+        const item = fresh(h, number);
+        expect(item.state).toBe('approved_pending_fix');
+        expect(await report(h, lock, item, explained, FIX + 2 * MINUTE)).toMatchObject({ ok: true, item: { state } });
+        expect(fresh(h, number)).toMatchObject(
+          state === 'new' ? { state, reason: null, plan: null, approved: null } : { state, reason: 'dev_change' },
+        );
+        expect(audited(h, 'fix_explained')).toHaveLength(1);
+        expect(h.readRows('SELECT * FROM ops_fix_locks')).toEqual([]);
+      }
+    });
   });
 
   describe('the explanations of items Home may not approve itself', () => {

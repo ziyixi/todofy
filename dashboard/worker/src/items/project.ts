@@ -22,9 +22,9 @@
  *   signature changed or its verdict expired. The attempts stay with the item.
  * - An absent condition is marked recovered only when `resolved` says so (the strip's own rule, state-views.ts
  *   attentionResolved): an unavailable source is not recovery.
- * - A shelved item whose shelving ended returns to needs_owner, and one whose condition rose to critical does at once:
- *   the owner set aside something milder. A new or reopened item whose signal an operation on
- *   another item expected is linked to that item while the expectation holds.
+ * - A shelved item whose shelving ended returns to needs_owner, and one whose condition rose to critical or was joined
+ *   by another failed job does at once: the owner set aside something else. A new or reopened item whose signal an
+ *   operation on another item expected is linked to that item while the expectation holds.
  * - A recovered condition's item records when (its evidence's `recovered` time). An item in new, in_progress,
  *   needs_owner or fixed_pending_verify whose condition has stayed away RECOVERED_CLOSE_MS since then is closed as
  *   recovered, unless `closable` keeps it (HomeState's: a security item, an item the owner returned with a note, one no
@@ -50,6 +50,9 @@ export const RECOVERED_CLOSE_MS = 6 * HOUR_MS;
 
 /** The evidence time that records when the projection saw an item's condition recover. */
 export const RECOVERED_TIME = 'recovered';
+
+/** The evidence time that records when the projection last saw another job among an app's failed ones (jobJoined). */
+export const JOINED_TIME = 'joined';
 
 export interface Projection {
   readonly created: number;
@@ -77,9 +80,10 @@ export type InboxCondition = Pick<OpsReportItem, 'source' | 'code' | 'severity' 
   readonly ids?: Readonly<Record<string, string>>;
 };
 
+const iso = (at: number): string => new Date(at).toISOString();
 const key = (app: string, code: string): string => `${app}:${code}`;
 
-/** What an item keeps of a condition: its metrics and ids, and its producer's `since` when it has one. */
+/** What an item keeps of a condition: its metrics and ids, and its producer's `since` when it has one (and see withJoined). */
 export function evidenceOf(condition: InboxCondition): Evidence {
   const times = typeof condition.since === 'string' ? { since: condition.since } : {};
   return checkEvidence({ codes: [], metrics: condition.metrics, times, ids: condition.ids ?? {} }) ?? NO_EVIDENCE;
@@ -154,23 +158,40 @@ function expectations(store: ItemStore, now: number): Map<string, { readonly num
   return expected;
 }
 
-/** A metric of `workload_job_failed` that names a failed job, with or without why its last run ended (fleet-report-v1). */
+/** Fleet's condition for the failed CronJobs of an app: one item holds them all. */
+const JOBS_CODE = 'workload_job_failed';
+/** A metric of JOBS_CODE that names a failed job, with or without why its last run ended (fleet-report-v1). */
 const FAILED_JOB = /^job_(.+?)(?:_(?:oom_killed|deadline_exceeded|evicted|error))?$/;
 
-/** The failed jobs an item's evidence names, without the reasons: only `workload_job_failed` names any. */
-function failedJobs(code: string, evidence: Evidence): string[] {
-  if (code !== 'workload_job_failed') return [];
-  return Object.keys(evidence.metrics).flatMap((name) => FAILED_JOB.exec(name)?.[1] ?? []);
-}
+/** The failed jobs a JOBS_CODE item's evidence names, without the reasons. */
+const failedJobs = (evidence: Evidence): string[] =>
+  Object.keys(evidence.metrics).flatMap((name) => FAILED_JOB.exec(name)?.[1] ?? []);
 
 /**
  * Whether a job failed that the item's evidence, as the last projection left it, does not name. One item holds every
  * failed job of an app, so a verdict on one job must not hide another that fails later. A job that recovers, or whose
- * failure only gives another reason, joins nothing.
+ * failure only gives another reason, joins nothing. Evidence without a JOINED_TIME was written before Home recorded
+ * one: what a verdict on it covered is unknown, so every job counts as another once.
  */
 function jobJoined(item: Item, evidence: Evidence): boolean {
-  const known = failedJobs(item.code, item.evidence);
-  return failedJobs(item.code, evidence).some((job) => !known.includes(job));
+  if (item.code !== JOBS_CODE) return false;
+  const known = item.evidence.times[JOINED_TIME] === undefined ? [] : failedJobs(item.evidence);
+  return failedJobs(evidence).some((job) => !known.includes(job));
+}
+
+/** The evidence of a condition with `joined` as its JOINED_TIME; only JOBS_CODE has one. */
+function withJoined(code: string, evidence: Evidence, joined: string | undefined): Evidence {
+  if (code !== JOBS_CODE || joined === undefined) return evidence;
+  return { ...evidence, times: { ...evidence.times, [JOINED_TIME]: joined } };
+}
+
+/**
+ * A fix run's explanation of `item`, taken at `now`, only covers the failed jobs its handout at `since` named: when
+ * another failed after it, the item is opened again at once.
+ */
+export function reopenJoined(store: ItemStore, item: Item, since: number, now: number): Item {
+  const joined = item.code === JOBS_CODE ? Date.parse(item.evidence.times[JOINED_TIME] ?? '') : Number.NaN;
+  return joined > since ? apply(store, item, { kind: 'reopen', joined: true }, now) : item;
 }
 
 /** Whether a condition seen again reopens its item: closed and changed or recovered, or harmless and changed or out of time. */
@@ -181,10 +202,17 @@ function reopens(item: Item, changed: boolean, now: number): boolean {
   );
 }
 
+/** What a condition seen again on its item changed of it. */
+interface Seen {
+  readonly reopen: boolean;
+  readonly joined: boolean;
+  readonly severity: OpsSeverity;
+}
+
 /** The item with Home's own event for a condition seen again on it: a reopen, or the end of a shelving it outgrew. */
-function moved({ store, now }: ProjectionRun, found: Item, reopen: boolean, severity: OpsSeverity): Item {
-  if (reopen) return apply(store, found, { kind: 'reopen' }, now);
-  if (found.state === 'shelved' && found.severity !== 'critical' && severity === 'critical')
+function moved({ store, now }: ProjectionRun, found: Item, { reopen, joined, severity }: Seen): Item {
+  if (reopen) return apply(store, found, { kind: 'reopen', joined }, now);
+  if (found.state === 'shelved' && (joined || (found.severity !== 'critical' && severity === 'critical')))
     return apply(store, found, { kind: 'unshelve', risen: true }, now);
   return found;
 }
@@ -196,10 +224,12 @@ function moved({ store, now }: ProjectionRun, found: Item, reopen: boolean, seve
 function seenAgain(run: ProjectionRun, found: Item, condition: InboxCondition): boolean {
   const { store, now } = run;
   const wanted = signature(signed(condition));
-  const evidence = evidenceOf(condition);
-  const changed = found.signature !== wanted || jobJoined(found, evidence);
+  const seen = evidenceOf(condition);
+  const joined = jobJoined(found, seen);
+  const evidence = withJoined(found.code, seen, joined ? iso(now) : found.evidence.times[JOINED_TIME]);
+  const changed = found.signature !== wanted || joined;
   const reopen = reopens(found, changed, now);
-  const item = moved(run, found, reopen, condition.severity);
+  const item = moved(run, found, { reopen, joined, severity: condition.severity });
   const update: ItemUpdate = {
     ...(JSON.stringify(item.evidence) === JSON.stringify(evidence) ? {} : { evidence }),
     ...(item.active ? {} : { active: true }),
@@ -276,7 +306,7 @@ class Sightings {
 function markRecovered(store: ItemStore, present: ReadonlySet<string>, resolved: Resolved, now: number): void {
   for (const item of store.active()) {
     if (!present.has(key(item.app, item.code)) && resolved(item.app, item.code)) {
-      const times = { ...item.evidence.times, [RECOVERED_TIME]: new Date(now).toISOString() };
+      const times = { ...item.evidence.times, [RECOVERED_TIME]: iso(now) };
       store.update(item, { active: false, evidence: checkEvidence({ ...item.evidence, times }) ?? item.evidence });
     }
   }
@@ -326,7 +356,7 @@ function projectCondition(
       object: '',
       severity: condition.severity,
       signature: signature(signed(condition)),
-      evidence: evidenceOf(condition),
+      evidence: withJoined(code, evidenceOf(condition), iso(now)),
       ...run.link(null, app, code),
     },
     now,
