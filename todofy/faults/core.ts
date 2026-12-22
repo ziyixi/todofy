@@ -133,8 +133,8 @@ export async function report(service: RunningService, kind: 'summary' | 'recomme
 }
 
 /** A mail of last night that already has its summary. */
-export async function summaryOfLastNight(service: RunningService): Promise<void> {
-  const at = Math.floor(Date.now() / 1000) - 3600;
+export async function summaryOfLastNight(service: RunningService, morning = Date.now()): Promise<void> {
+  const at = Math.floor(morning / 1000) - 3600;
   await service.sql(
     'DB',
     "INSERT INTO summaries (event_id, created_at, subject, summary, model) VALUES (?, ?, ?, ?, 'synthetic')",
