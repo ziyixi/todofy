@@ -70,11 +70,8 @@ FOLD_MAX = 20  # green runs folded per record; the rest wait for the next one
 HOLD_HORIZON = timedelta(days=30)
 WHY_MAX = 200
 EXTENSION_SUFFIX = "-extension"
-# The deploy variables that let a VPS unit release (config/github-variables.toml); the workflow passes them by name. The
-# KV store has one of its own for a rebuild: its volume comes first (docs/rebuild.md).
-VPS_SWITCHES = {
-    unit: ("VPS_DEPLOY_ENABLED", *(("KV_STORE_DEPLOY_ENABLED",) if unit == "kv-store" else ())) for unit in VPS_UNITS
-}
+# The deploy variable that lets the VPS units release (config/github-variables.toml); the workflow passes it by name.
+VPS_SWITCH = "VPS_DEPLOY_ENABLED"
 REGISTRY = "ghcr.io"
 # The manifest kinds a digest lookup accepts (an index or a single image, OCI or Docker).
 MANIFESTS = (
@@ -738,7 +735,7 @@ def private_gitlink(api: Reader, repository: str, tree: str) -> str:
 
 
 def release_plan(
-    api: Reader, repository: str, desired: dict, units: set[str], switches: Mapping[str, str] | None = None
+    api: Reader, repository: str, desired: dict, units: set[str], vps_enabled: bool = False
 ) -> tuple[dict[str, str], list[str]]:
     """The Deploy jobs' inputs, per unit: `<unit>_deploy` (true when the controller is on, the unit is due or has no
     verified release yet, and what it releases is still there; `failed` while its failed release waits for a retry,
@@ -750,10 +747,9 @@ def release_plan(
     A Worker releases its archive (`_run`, the run holding it; one that expired stays due and is reported), and Home
     also gets `dashboard_gitlink`, the private commit its source pins (the workflow leaves Home to the private lane
     while that commit is not released). A VPS unit releases its recorded image (`<unit>_image`, attach_images) only
-    while every deploy variable of VPS_SWITCHES is `true` in `switches`, and the platform unit also gets
-    `platform_gitlink` (the private commit its cluster operations run from). The website has nothing to download, and
-    the private application's `_deploy` starts the private lane, which releases from main's newest green commit."""
-    switches = switches or {}
+    while VPS_SWITCH is `true` (`vps_enabled`), and the platform unit also gets `platform_gitlink` (the private commit
+    its cluster operations run from). The website has nothing to download, and the private application's `_deploy`
+    starts the private lane, which releases from main's newest green commit."""
     outputs: dict[str, str] = {f"{output_key(unit)}_image": "" for unit in VPS_UNITS}
     events: list[str] = []
     for unit in sorted(units):
@@ -771,7 +767,7 @@ def release_plan(
             entry = desired["units"].get(unit, {})
             if entry.get("source") != source or not pinned(entry.get("image"), unit):
                 events.append(f"DEPLOY_IMAGE_UNPINNED {unit} source={source[:12]}")
-            elif any(switches.get(name) != "true" for name in VPS_SWITCHES[unit]):
+            elif not vps_enabled:
                 events.append(f"DEPLOY_VPS_DISABLED {unit}")
             else:
                 go = True
@@ -838,8 +834,8 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None, d
         api = Api("github", environ.get("GITHUB_TOKEN", ""))
         download = download or releases.bounded_reads(120)[1]
         desired, events, folded = record(api, repository, config, download, now)
-        switches = {name: environ.get(name, "") for names in VPS_SWITCHES.values() for name in names}
-        outputs, planned = release_plan(api, repository, desired, known | {PRIVATE}, switches)
+        enabled = environ.get(VPS_SWITCH) == "true"
+        outputs, planned = release_plan(api, repository, desired, known | {PRIVATE}, enabled)
         releasing = releasing_run(outputs, environ.get("GITHUB_RUN_ID", ""))
         if releasing is not None:
             desired["run"] = releasing

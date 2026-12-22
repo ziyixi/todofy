@@ -686,8 +686,7 @@ class Workflow(unittest.TestCase):
         )
         self.assertEqual(
             operations["FLEET_REPORT_HMAC_KEY"],
-            "${{ inputs.operation == 'graph-release' && vars.KV_STORE_DEPLOY_ENABLED == 'true'"
-            " && secrets.FLEET_REPORT_HMAC_KEY || '' }}",
+            "${{ inputs.operation == 'graph-release' && secrets.FLEET_REPORT_HMAC_KEY || '' }}",
         )
         self.assertNotIn("steps", release)
         text = json.dumps({key: release.get(key) for key in ("with", "secrets", "if")})

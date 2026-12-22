@@ -163,9 +163,9 @@ gh workflow run ci.yml --ref main -R "$cloud_repo" -f app=platform
 
 成功结果：这次 CI 成功后的 Deploy 运行发布平台版本，Flux 在几分钟内应用它，Deploy 的平台 job 等到集群运行这个版本才变绿，
 Fleet 收到新鲜观测，Home 显示相同状态。
-Codex gateway 与 Newsletter 用 `-f app=codex-gateway`、`-f app=newsletter` 同样发布；安装包不含 Codex gateway，它发布之前在 Fleet 与 Home 上
+Codex gateway、Newsletter 与 KV store 用 `-f app=codex-gateway`、`-f app=newsletter`、`-f app=kv-store` 同样发布；安装包不含 Codex gateway，它发布之前在 Fleet 与 Home 上
 显示缺失，Model Router 的发布也等它。
-KV store 另由变量 `KV_STORE_DEPLOY_ENABLED` 控制（bootstrap 设为 false）：把变量设为 true，运行 `-f app=kv-store`；它的卷随安装包建好。
+KV store 的卷随安装包建好。
 
 安装器随 foundation 应用平台命名空间的[工作负载准入策略](../platform/k3s/admission/README.md#delivery)和 Flux；已经在运行的主机由
 Private administration 的 `k3s-apply` 依次应用 `platform/flux/controllers` 与 `platform/flux/releases`，主机上没有任何步骤。

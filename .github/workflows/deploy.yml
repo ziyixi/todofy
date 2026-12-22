@@ -198,7 +198,7 @@ jobs:
             /tools/cloud-config/cloud_profile.py
             /tools/cloud-release/
             /tools/deploy-state/
-      # The deploy variables that let the VPS units release (desired.py VPS_SWITCHES), each by name.
+      # The deploy variable that lets the VPS units release (desired.py VPS_SWITCH), by name.
       - name: Record, compare and plan the releases
         id: record
         env:
@@ -206,7 +206,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: tools/cloud-release:tools/bazel/ci
           VPS_DEPLOY_ENABLED: ${{ vars.VPS_DEPLOY_ENABLED }}
-          KV_STORE_DEPLOY_ENABLED: ${{ vars.KV_STORE_DEPLOY_ENABLED }}
         run: python3 tools/deploy-state/desired.py --publish --github-output "$GITHUB_OUTPUT"
       # Home's registry and ops policy come from the released private source: while the commit Home's source pins is
       # not released, the private lane releases it and then Home. Any failure to read the released source counts as

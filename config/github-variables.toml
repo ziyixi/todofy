@@ -39,11 +39,6 @@ same = [""]
 past_instant = true
 why = "the passkey registration window is closed; an instant already past is closed too (dashboard/docs/setup.md)"
 
-[variables.KV_STORE_DEPLOY_ENABLED]
-scope = "repository"
-value = "true"
-why = "main releases the KV store to the VPS"
-
 [variables.MAILSORT_MODE]
 scope = "repository"
 value = "live"
