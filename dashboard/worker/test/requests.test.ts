@@ -73,7 +73,8 @@ const store = () => ({
 const context = (traces: unknown): ApiContext => ({
   request: new Request('https://home.example.com/api/v1/view'),
   env: { TRACES: traces } as unknown as Env,
-  at: null,
+  requestId: '0123456789abcdef',
+  now: 0,
 });
 
 async function bodyOf(answer: unknown): Promise<unknown> {

@@ -127,7 +127,7 @@ def _vitest_config_impl(ctx):
     output = ctx.actions.declare_file(ctx.label.name + ".mjs")
     config = ctx.file.config
     if config:
-        content = "import original from %s;\n" % json.encode(module_path(config.short_path, ctx.label.package))
+        content = "import original from %s;\n" % json.encode(module_path(config.short_path, output.short_path.rpartition("/")[0]))
     else:
         content = "const original = {};\n"
     content += """export default async env => {

@@ -28,15 +28,17 @@ answers their `DependencyTimeout` as UNAVAILABLE.
 - the owner's login through the app's `authenticate` (edge-auth's owner-app preset): a page load that Access let
   through but the check refused gets edge-auth's re-login answer (SPEC.md §5.6); other refusals are the app's
   UNAUTHORIZED, UNAVAILABLE or ACCESS_NOT_CONFIGURED Status;
-- `GET /api/csrf` (static compatibility token `1`), then the API's mixin resources outside its prefix (`api.mixins`,
+- `GET /api/csrf` (static compatibility token `1`; `ownerService` has none, since its apps' pages never asked for one),
+  then the API's mixin resources outside its prefix (`api.mixins`,
   e.g. common.backup.v1's `/api/v1/backupStatus` and its `:restoreBackup` for an API on `/api/v2/`) checked and
   forwarded as the API below, then the app's owner routes (`owner`: a retired API version, an OAuth callback);
 - the API prefix: CSRF and the body limit before the body is read, then the object with the request ID header and
-  without the app's dropped headers; any other `/api` path is NOT_FOUND;
+  without the app's dropped headers; or the Worker's own answer (`api.answer`), which refuses an unknown path and a wrong
+  method first, checks CSRF next, and reads a body up to its limit only; any other `/api` path is NOT_FOUND;
 - `POST /__dev/clock` and `/__dev/step` for a bypassed local request when the app's `devClock` returns the object;
 - the UI's static files, with hashed `/assets/` cacheable;
 - the private headers (edge-auth, STRICT_CSP or the app's `csp`) on every response and one log line per refusal (request ID, status,
-  reason).
+  reason, and which check refused a login).
 
 `frontDoorError` builds the RpcError of a front-door reason from the app's table; `newRequestId` is the 16-hex request
 ID the apps' service entrypoints use too.
@@ -79,9 +81,11 @@ to.
 
 ## Users
 
-The component library's site, the Newsletter console, Money and Mail Hero: `owner-service`. Mailsort, Watch, Recall and Money: the front
-door, the Status responses and the store (Watch and Money keep no recent errors). Links, Tasks, Home and the service-only
-Workers answer different route shapes and keep their own front doors; their stores and error answers differ too.
+The component library's site, the Newsletter console, Money, Mail Hero and Home (two services in one `api` list):
+`owner-service`. Mailsort, Watch, Recall and Money: the front
+door, the Status responses and the store (Watch and Money keep no recent errors). Links, Tasks and the service-only
+Workers answer different route shapes and keep their own front doors; their stores and error answers differ too, as does
+Home's store.
 
 ## Checks
 

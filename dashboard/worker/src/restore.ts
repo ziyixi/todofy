@@ -1,5 +1,5 @@
 /**
- * The restore of a backup (backup.ts; docs/backup.md) into this HomeState, from its own HOME_BACKUPS bucket: the apps'
+ * The restore of a backup (backup.ts; docs/backup.md) into this HomeState, from its own BACKUPS bucket: the apps'
  * shared engine (@ziyixi/backup-kit `sqlRestore`, by rowid, without the KV family) with Home's answers, view and fresh
  * start. The owner starts it with RestoreBackup (api.ts, behind Access, Origin and CSRF like every owner write), and
  * only into an empty store: a new object or a fresh namespace. Until it is done, HomeState refuses every other call

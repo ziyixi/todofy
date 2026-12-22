@@ -1,0 +1,13 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//dashboard:__subpackages__"])
+
+worker_faults(
+    d1 = "DB",
+    protos = [
+        "//proto/dashboard/ui/v1:ts",
+        "//proto/ops/v1:ts",
+    ],
+    web = "//dashboard/web:bundle",
+    worker_name = "home",
+)

@@ -14,6 +14,6 @@ worker_code(
         "//contracts:fleet-report-v1/fixtures/workload_inventory.json_data",
         "//contracts:fleet-report-v1/fixtures/workload_job_failure.json_data",
     ],
-    web_limits = True,
+    web_types = True,
     wrangler = wrangler.wrangler_binary,
 )

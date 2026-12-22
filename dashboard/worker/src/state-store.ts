@@ -13,6 +13,7 @@ import { CANARY_MANUAL_PER_DAY, type AppErrorCode, type OpsApp, type QuotaPlan, 
 import { CANARY_RECENT_RUNS } from './idl.ts';
 import type { CanaryRecord } from './canary.ts';
 import { buildSha, publicHost } from './config.ts';
+import { withLimits } from './dependencies.ts';
 import { TICK_STALE_MS } from './digest.ts';
 import type { CapabilityReport } from './capability-report.ts';
 import { secondCopyDue, secondCopyFacts } from './second-copy.ts';
@@ -357,7 +358,7 @@ export abstract class HomeStore extends DurableObject<Env> {
   protected readonly ownedDo: ReadonlyMap<string, string>;
 
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env);
+    super(ctx, withLimits(env));
     const catalog = homeCatalog(joinPrivateCatalog(env));
     this.registry = catalog.registry;
     this.policySetting = policySetting(env.DB, ctx.storage.kv, catalog.registry);
@@ -554,17 +555,17 @@ export abstract class HomeStore extends DurableObject<Env> {
 
   /** When the main object's next drill call is due (restore.ts homeDrillDue): Infinity before its first backup. */
   protected drillDue(now: number): number {
-    return homeDrillDue(this.ctx.storage, this.env.HOME_BACKUPS, now, buildSha(this.env));
+    return homeDrillDue(this.ctx.storage, this.env.BACKUPS, now, buildSha(this.env));
   }
 
   /** When the second copy's next step is due (second-copy.ts): Infinity without its binding or with nothing to copy. */
   protected secondCopyDue(): number {
-    return secondCopyDue(this.ctx.storage, this.env.HOME_BACKUPS, this.env.BACKUP_COPIES);
+    return secondCopyDue(this.ctx.storage, this.env.BACKUPS, this.env.BACKUP_COPIES);
   }
 
   /** The second copy's facts (second-copy.ts): `not_configured` without its binding or the bucket. */
   protected secondCopyFacts(): CopyFacts {
-    return secondCopyFacts(this.ctx.storage, this.env.HOME_BACKUPS, this.env.BACKUP_COPIES);
+    return secondCopyFacts(this.ctx.storage, this.env.BACKUPS, this.env.BACKUP_COPIES);
   }
 
   /** While a restore is unfinished (restore.ts) every call but the backup's own is refused; api.ts answers RESTORE_RUNNING. */

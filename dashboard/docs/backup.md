@@ -2,7 +2,7 @@
 
 HomeState (object `home-v1`) holds Home's own state in SQLite: the cached observations, the guard's acknowledgements,
 the canary runs, the reminder occurrences and their sequence, the website sync receipts, and the incident inbox's items
-and audit. It backs itself up every day into its own private R2 bucket `home-backups` (binding `HOME_BACKUPS`), copies
+and audit. It backs itself up every day into its own private R2 bucket `home-backups` (binding `BACKUPS`), copies
 the newest backup into Dropbox ([below](#second-copy)), and a restore loads a backup into a new, empty HomeState from
 inside the object. Format and rules are Personal MCP's ([its backup](../../personal-mcp/docs/backup.md)); the job
 itself is `packages/backup-kit`'s `sqlBackup`, which Personal MCP and Storage run too, and `worker/src/backup.ts` holds
@@ -284,7 +284,7 @@ outcome. Home reads that outcome back every 5 minutes while it runs and keeps th
   refusal such as `backup_not_found`, a step's failure such as `part_missing`, `verification_failed` or `drill_timeout`).
 - `restore_drill_stale` (warning): no passed drill for 35 days, counted from the first drill while none has passed.
 - The scratch answers only the drill's two calls (`drillStart`, `drillState`) and refuses every other call; Home's own
-  object refuses those two. Nothing is sent and no other app is called: the drill reads `HOME_BACKUPS` only.
+  object refuses those two. Nothing is sent and no other app is called: the drill reads `BACKUPS` only.
 - The first drill (2026-12-10) found that a new store could not take production's backups (`backup_unsupported`):
   `canary_runs` there still has `canary_id`, unused since 2026-10-05, which every store made before then has and every
   backup of it names. A new store creates that column too (`worker/src/state-store.ts` SCHEMA), and a store made without

@@ -116,7 +116,7 @@ export function verifying(storage: BackupStorage): boolean {
 
 /**
  * Starts the run `runId` checking the last complete backup at `now`, or refuses it (never started), in this order:
- * `backup_unconfigured` (no HOME_BACKUPS binding), `backup_missing` (no complete backup yet), `daily_cap` (a run already
+ * `backup_unconfigured` (no BACKUPS binding), `backup_missing` (no complete backup yet), `daily_cap` (a run already
  * started this UTC day), `busy` (a backup job, a restore or a verification runs; `restoring` says whether a restore is
  * unfinished). The same run id answers its run again. The caller arms the Alarm for a started run.
  */

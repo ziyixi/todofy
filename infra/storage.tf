@@ -28,7 +28,7 @@ locals {
     "personal-mcp-backups"        = "personal-mcp (BACKUPS)"
     "watch-backups"               = "watch (BACKUPS)"
     "links-backups"               = "links (BACKUPS)"
-    "home-backups"                = "home (HOME_BACKUPS)"
+    "home-backups"                = "home (BACKUPS)"
     "storage-backups"             = "storage (STORAGE_BACKUPS)"
     "money-backups"               = "money (BACKUPS)"
     "traces-backups"              = "traces (BACKUPS)"

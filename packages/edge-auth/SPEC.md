@@ -266,13 +266,13 @@ ignores a pair without `=`.
 ### 5.4 Per-app parameters
 
 Each app's adapter is the only place these values live: Todofy `todofy/gateway/src/access.ts` and `csrf.ts`
-(`http.ts` for headers), the dashboard `dashboard/worker/src/http.ts`, the links app `links/worker/src/auth.ts`
-(deployed since its step L2), the watch app `watch/worker/src/auth.ts`. On a short link (outside its path-scoped Access
+(`http.ts` for headers), the dashboard `packages/worker-kit/src/owner-service.ts` (the owner-app preset below; until
+2026-12-22 its own `http.ts`), the links app `links/worker/src/auth.ts` (deployed since its step L2), the watch app `watch/worker/src/auth.ts`. On a short link (outside its path-scoped Access
 application) the links app verifies only a request that carries a token, and reads every failure there as anonymous;
 under `/_/` it maps the failures as the table below says. The watch app verifies every path but `/health` (its whole
 host is behind Access), checks CSRF in its fetch handler and forwards the owner API to its Durable Object. The
-Newsletter console, the component gallery, Money and Mail Hero (since 2026-12-22) take the dashboard's values from
-`packages/worker-kit/src/owner-service.ts` and verify every path of their hosts but `/health`. They answer
+Newsletter console, the component gallery, Money and Mail Hero (since 2026-12-22) take the dashboard's values from the
+same file. All five answer their own host only and verify every path of it but `/health`. They answer
 `not_configured`, `dev_bypass_refused` and `keys_unavailable` 503 and the two token failures 401, as
 google.rpc.Status bodies (`ACCESS_NOT_CONFIGURED`, `UNAVAILABLE`, `UNAUTHORIZED`). Before that, Mail Hero matched the
 email exactly, gave `nbf` no leeway, took the first cookie and answered a key set it could not load 401: the values

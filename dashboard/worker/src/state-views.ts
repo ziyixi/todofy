@@ -138,7 +138,7 @@ export abstract class HomeViews extends HomeStore {
       apps,
       probed,
       drift: { configured: analyticsConfigured(this.env), doc: storedDrift(this.doc<DriftDoc>('drift')) },
-      backup: backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).facts,
+      backup: backupStatus(this.ctx.storage, this.env.BACKUPS).facts,
       actions: storedActions(this.doc<unknown>('actions')),
       privateWorkflows: this.privateWorkflowChecks(),
       usageHistory: this.todaysForecast(now),

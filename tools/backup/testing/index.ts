@@ -1,7 +1,7 @@
 /**
  * The ready fault tests of an app's daily backup (@ziyixi/backup-kit) and its second copy, over days of the Worker's own
  * clock. An app with the plugin `backup` passes them as they are. Home's status arms the Alarm, so nothing else is asked
- * of the app.
+ * of the app; Home itself, which nobody asks, names its own (`asked`).
  *
  *   import { backupFaults } from '@ziyixi/service-test/backup';
  *   backupFaults();
@@ -34,10 +34,9 @@ export interface BackupFaults {
   readonly others?: (test: ServiceTestContext) => void;
   /** Gives the app its first rows, when its store starts empty: there is nothing to back up before. */
   readonly fill?: (service: RunningService) => Promise<unknown>;
+  /** What sets a missing Alarm: the status, which Home asks for every few minutes, unless the app says otherwise. */
+  readonly asked?: (service: RunningService) => Promise<unknown>;
 }
-
-/** What Home does every few minutes: it asks for the status, which sets a missing Alarm. */
-const asked = (service: RunningService): Promise<unknown> => service.call({ entrypoint: 'Ops' }, 'status');
 
 /** The tests every app with a daily backup passes: whatever fails, there is a complete backup every day. */
 export function backupFaults({
@@ -45,6 +44,7 @@ export function backupFaults({
   copies = 'BACKUP_COPIES',
   others = () => undefined,
   fill,
+  asked = (service) => service.call({ entrypoint: 'Ops' }, 'status'),
 }: BackupFaults = {}): void {
   /** Until the first backup is due: at once, or at the daily start after the first rows came. */
   const firstBackup = async (service: RunningService): Promise<void> => {

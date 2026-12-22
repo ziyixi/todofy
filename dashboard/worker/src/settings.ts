@@ -4,6 +4,8 @@
  * took over one it cannot read or refuses. Today only the ops policy, as the private generator compiles it.
  */
 import { PushedSetting, settingsTable, type Published } from '@ziyixi/settings-kit';
+import { within } from '@ziyixi/worker-kit/dependency';
+import { SETTINGS_WAIT_MS } from './dependencies.ts';
 import { withSelftest } from './guardrails/selftest.ts';
 import type { InboxCondition } from './items/project.ts';
 import { parseOpsPolicy, type PolicyState } from './ops-policy.ts';
@@ -27,7 +29,7 @@ export function policySetting(db: D1Database | undefined, kv: SyncKvStorage, reg
       const policy = await parseOpsPolicy(body, registry);
       return withSelftest({ status: policy.status, policy });
     },
-    read: () => (db ? settingsTable(db, 'ops_policy') : Promise.resolve(null)),
+    read: () => (db ? within('D1', SETTINGS_WAIT_MS, settingsTable(db, 'ops_policy')) : Promise.resolve(null)),
     ttlMs: SETTINGS_TTL_MS,
     kept: {
       get: () => kv.get<Published>(ACCEPTED_POLICY_KEY),

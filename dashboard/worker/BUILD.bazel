@@ -1,122 +1,25 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary")
-load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//dashboard/worker:wrangler/package_json.bzl", wrangler = "bin")
-load("//tools/bazel:worker.bzl", "worker_package")
+load("//tools/service-kit:worker.bzl", "worker_code")
 
 package(default_visibility = ["//dashboard:__subpackages__"])
 
 npm_link_all_packages(name = "node_modules")
 
-worker_package(
-    app = "dashboard",
-    checks = [":web_declarations_typecheck_test"],
-    deps = [
-        "//contracts:ops-v1/fixtures/CanaryDelivery/delivered.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/failed.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/failed-window.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/paused.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/paused-endpoint-blocked.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/pending-first-attempt.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/pending-retrying.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/unknown.json_data",
-        "//contracts:ops-v1/fixtures/CanaryResult/failed.json_data",
-        "//contracts:ops-v1/fixtures/CanaryResult/not-seen.json_data",
-        "//contracts:ops-v1/fixtures/CanaryResult/ok.json_data",
-        "//contracts:ops-v1/fixtures/CanaryResult/processing.json_data",
-        "//contracts:ops-v1/fixtures/CanaryResult/processing-paused.json_data",
-        "//contracts:ops-v1/fixtures/GuardState/normal.json_data",
-        "//contracts:ops-v1/fixtures/GuardState/shed-mail-hero.json_data",
-        "//contracts:ops-v1/fixtures/GuardState/shed-todofy.json_data",
-        "//contracts:ops-v1/fixtures/GuardState/shed-watch.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/codex-gateway-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/fleet-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/links-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/mail-hero-degraded.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/mail-hero-maintenance.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/mail-hero-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/mailsort-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/newsletter-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/notion-publish-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/recall-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/status-unavailable.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/tasks-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/todofy-degraded.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/todofy-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/watch-degraded.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/watch-ok.json_data",
-        "//contracts:ops-v1/fixtures/StartCanaryResult/paused-endpoint-blocked.json_data",
-        "//contracts:ops-v1/fixtures/StartCanaryResult/paused-send-paused.json_data",
-        "//contracts:ops-v1/fixtures/StartCanaryResult/queued.json_data",
-        "//contracts:ops-v1/fixtures/StartCanaryResult/unavailable-maintenance.json_data",
-        "//contracts:ops-v1/fixtures/StartCanaryResult/unavailable-no-endpoint.json_data",
-        "//contracts:ops-v1/readme",
-        "//contracts:ops-v1/runtime",
-        "//dashboard/docs:design",
-        "//dashboard/docs:design-v2",
-        "//dashboard/docs:limits",
-    ],
-    kits = [
-        "backup-copy",
-        "backup-kit",
-        "edge-auth",
-        "ops-kit",
-        "settings-kit",
-        "ui-shell",
-    ],
-    lint_data = [
-        "//contracts:ops-v1/fixtures",
-        "//dashboard/worker/test:runtime_fixture_data",
-    ],
-    types_data = ["//dashboard/worker/test:types_data"],
-    protos = [
-        "//proto/assistant/records/v1:ts",
-        "//proto/common/backup/v1:ts",
-        "//proto/common/errors/v1:ts",
-        "//proto/common/settings/v1:ts",
-        "//proto/dashboard/mcp/v1:ts",
-        "//proto/dashboard/ops/v1:ts",
-        "//proto/dashboard/ui/v1:ts",
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ops/v1:ts",
-        "//proto/platform/ops/v1:ts",
-        "//proto/ts:http-transcoder",
-        "//proto/ts:protobuf",
-        "//proto/ts:protobuf-wkt",
-        "//proto/ts:rpc-status",
-        "//proto/traces/query/v1:ts",
-        "//proto/ts:wire-json",
-        "//proto/website/sync/v1:ts",
-    ],
+worker_code(
+    lint_data = ["//dashboard/worker/test:runtime_helpers"],
+    web_types = True,
     wrangler = wrangler.wrangler_binary,
-)
-
-ts_project(
-    name = "web_declarations",
-    srcs = ["//dashboard/worker/src:web_declarations_srcs"],
-    declaration = True,
-    emit_declaration_only = True,
-    extends = ":worker_config",
-    resolve_json_module = True,
-    tsconfig = {
-        "compilerOptions": {"noEmit": False},
-        "include": [],
-        "exclude": [],
-    },
     deps = [
-        ":node_modules/@cloudflare/workers-types",
-        ":proto_types_link",
+        "//contracts:ops-v1/fixtures",
+        "//contracts:ops-v1/runtime",
     ],
 )
 
+# Bundles Home's own parsers for plain Node (//dashboard:ops_policy_cli).
 js_binary(
     name = "bundle_node",
     data = [":node_modules/esbuild"],
     entry_point = "bundle-node.mjs",
-)
-
-alias(
-    name = "catalog_inputs",
-    actual = "//dashboard/worker/src:catalog_inputs",
-    visibility = ["//visibility:public"],
 )

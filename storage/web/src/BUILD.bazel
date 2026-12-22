@@ -1,89 +1,22 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm//storage/web:vitest/package_json.bzl", vitest = "bin")
-load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "ts_source_library", "workspace_link")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+load("//tools/service-kit:web.bzl", "web_sources")
 
 package(default_visibility = ["//storage:__subpackages__"])
 
-SOURCES = glob(["*.ts", "views/*.ts"], exclude = ["*.test.ts"])
-
-TESTS = glob(["*.test.ts"])
-
-exports_files(glob(["**"], exclude = SOURCE_AUDIT_EXCLUDES), visibility = ["//storage:__subpackages__"])
-
-copied_source_files(
-    name = "application_sources_srcs",
-    srcs = SOURCES + ["styles.css"],
-)
-
-copied_source_files(name = "typecheck_project_srcs", srcs = SOURCES + TESTS + ["//storage/web/src/test:typecheck_project_srcs"])
-
-copied_source_files(name = "lint_sources", srcs = SOURCES + TESTS + ["//storage/web/src/test:lint_sources"])
-
-workspace_link(name = "owner_client_link", src = "//packages/owner-client:pkg", project = "storage/web")
-
-# The console without its entry: every module but main.ts, which only adds the style sheets.
-ts_source_library(
-    name = "console",
-    srcs = [source for source in SOURCES if source != "main.ts"],
-    data = [":owner_client_link"],
-    deps = [
+web_sources(
+    kits = [
+        "owner-client",
+    ],
+    protos = [
         "//proto/common/backup/v1:ts",
         "//proto/common/errors/v1:ts",
         "//proto/storage/ui/v1:ts",
         "//proto/ts:http-client",
+        "//proto/ts:http-transcoder",
         "//proto/ts:protobuf",
         "//proto/ts:protobuf-wkt",
-        "//storage/web:node_modules/@ziyixi/ui-charts",
-        "//storage/web:node_modules/@ziyixi/ui-dom",
-        "//storage/web:node_modules/@ziyixi/ui-shell",
-    ],
-)
-
-js_library(
-    name = "lib",
-    srcs = ["main.ts", "styles.css"],
-    types = ["main.ts"],
-    deps = [
-        ":console",
-        "//storage/web:node_modules/@ziyixi/ui-charts",
-        "//storage/web:node_modules/@ziyixi/ui-kit",
-        "//storage/web:node_modules/@ziyixi/ui-shell",
-        "//storage/web:node_modules/@ziyixi/ui-tokens",
-    ],
-)
-
-proto_vitest_test(
-    name = "unit_test",
-    config = "//storage/web:test_config",
-    data = [
-        "//storage/web:node_modules/@ziyixi/ui-kit",
-        "//storage/web:node_modules/jsdom",
-        "//storage/web:node_modules/vite",
-        "//storage/web:package_json",
-        "//storage/web:test_config",
-        "//storage/web:ui_charts_links",
-        "//storage/web/src/test:support",
-    ],
-    project = "storage/web",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = TESTS,
-    deps = [
-        ":console",
-        "//proto/ts:http-transcoder",
         "//proto/ts:rpc-status",
         "//proto/ts:wire-json",
-        "//storage/web:node_modules/vitest",
     ],
+    vitest = vitest.vitest_test,
 )
-
-source_audit_files(
-    exclude = SOURCE_AUDIT_EXCLUDES,
-    patterns = ["**"],
-    deps = ["//storage/web/src/test:source_audit_files"],
-)
-
-test_suite(name = "check", tests = [":unit_test"])
-
-test_suite(name = "unit_tests", tests = [":unit_test"])

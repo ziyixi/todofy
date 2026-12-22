@@ -108,7 +108,7 @@ export interface Env extends PrivateCatalogSecrets, OpsBindings {
    * HomeState's own daily backup (backup.ts, docs/backup.md), which a restore also reads; only HomeState's Alarm and
    * the owner's restore call use it. Absent in tests without a bucket: no backup runs.
    */
-  readonly HOME_BACKUPS?: R2Bucket;
+  readonly BACKUPS?: R2Bucket;
   /**
    * Storage's BackupObjects, props {app: home, namespace: home-copies}: the second copy of HomeState's newest backup
    * (second-copy.ts); only HomeState's Alarm calls it. Absent in tests without it: nothing is copied.
@@ -186,7 +186,7 @@ export interface Env extends PrivateCatalogSecrets, OpsBindings {
   readonly DEV_AUTH_BYPASS?: string;
   /**
    * An RFC 3339 UTC instant (`2026-10-01T12:00:00Z`) that a request signed in by the loopback dev bypass
-   * takes as now (config.ts devNow). Requests Access verified, and cron ticks, never read it.
+   * takes as now (config.ts requestNow). Requests Access verified, and cron ticks, never read it.
    */
   readonly DEV_NOW?: string;
 }

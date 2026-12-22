@@ -61,7 +61,7 @@ def worker_package(
         runtime_srcs = [],
         smoke_test = None,
         smoke_data = [],
-        web_limits = False,
+        web_types = False,
         checks = [],
         runtime_types = True,
         resolve_json_module = True):
@@ -82,7 +82,7 @@ def worker_package(
       runtime_srcs: sources of the runtime type check beyond the test sources.
       smoke_test: the `tsx.tsx_test` rule when the app has a smoke test (test/smoke/smoke.mts) and its type check.
       smoke_data: the smoke test's inputs beyond the common ones.
-      web_limits: declare `:web_limits_types`, the declarations of `src:web_limits_types_srcs` the web app imports.
+      web_types: declare `:web_types`, the declarations of `src:web_types_srcs`, which the web app imports.
       checks: further tests of `:check` that the BUILD file declares itself.
       runtime_types: declare `:runtime_types`, the type check of test/runtime under its own tsconfig. False when the
         unit type check already covers the runtime tests (the Worker's tsconfig includes them).
@@ -263,10 +263,10 @@ def worker_package(
         smoke = [":smoke_test"]
 
     checks = list(checks)
-    if web_limits:
+    if web_types:
         ts_project(
-            name = "web_limits_types",
-            srcs = [worker + "/src:web_limits_types_srcs"],
+            name = "web_types",
+            srcs = [worker + "/src:web_types_srcs"],
             declaration = True,
             emit_declaration_only = True,
             extends = ":worker_config",
@@ -281,7 +281,7 @@ def worker_package(
                 ":proto_types_link",
             ],
         )
-        checks.append(":web_limits_types_typecheck_test")
+        checks.append(":web_types_typecheck_test")
 
     native.test_suite(name = "typecheck_tests", tests = typechecks)
     native.test_suite(name = "check", tests = [":lint"] + ([worker + "/test:check"] if has_tests else []) + typechecks + smoke + checks)

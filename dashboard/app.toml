@@ -90,7 +90,249 @@ name = "Home"
 paths = [""]
 session = "24h"
 
-# The framework's plugins it uses (docs/service-plugins.md): the ops policy (worker/src/settings.ts).
+# What the Worker calls, with the longest it waits for an answer (docs/service-kit.md "Dependencies"); worker/src keeps
+# the same limits and faults/ holds each of them silent, slow and wrong. First each app's own state, on every round: the
+# ops_v1 entries' bindings, generated (tools/service-catalog/catalog.py) with those of wrangler.toml.
+# BEGIN service-catalog ops-dependencies
+[[dependencies]]
+id = "mail_hero"
+app = "mail-hero"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "MAIL_HERO"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "todofy"
+app = "todofy"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "TODOFY"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "links"
+app = "links"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "LINKS"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "watch"
+app = "watch"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "WATCH"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "notion_publish"
+app = "website"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "NOTION_PUBLISH"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "newsletter"
+app = "fleet"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "NEWSLETTER"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "fleet"
+app = "fleet"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "FLEET"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "mailsort"
+app = "mailsort"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "MAILSORT"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "recall"
+app = "recall"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "RECALL"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "tasks"
+app = "tasks"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "TASKS"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "personal_mcp"
+app = "personal-mcp"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "PERSONAL_MCP"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "codex_gateway"
+app = "fleet"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "CODEX_GATEWAY"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "model_router"
+app = "model-router"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "MODEL_ROUTER"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "newsletter_console"
+app = "newsletter-console"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "NEWSLETTER_CONSOLE"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "storage"
+app = "storage"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "STORAGE"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "ui"
+app = "ui"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "UI"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "money"
+app = "money"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "MONEY"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "traces"
+app = "traces"
+service = "ops.v1.OpsService"
+via = "binding"
+name = "TRACES_OPS"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+# END service-catalog ops-dependencies
+
+# The website relay's sync, for its evidence and the owner's sync requests.
+[[dependencies]]
+id = "website_sync"
+app = "website"
+service = "website.sync.v1.WebsiteSyncService"
+via = "binding"
+name = "WEBSITE_SYNC"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+# Only the pages 定时任务 and 约定 read it, never a round.
+[[dependencies]]
+id = "assistant_records"
+app = "personal-mcp"
+service = "assistant.records.v1.AssistantRecordsService"
+via = "binding"
+name = "ASSISTANT_RECORDS"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+# Only the page 请求 reads it, never a round. The first call for an archived day brings that day back.
+[[dependencies]]
+id = "trace_store"
+app = "traces"
+service = "traces.query.v1.TracesQueryService"
+via = "binding"
+name = "TRACES"
+attempt_ms = 25000
+deadline_ms = 25000
+attempts = 1
+
+[[dependencies]]
+id = "backup_copies"
+app = "storage"
+via = "binding"
+name = "BACKUP_COPIES"
+attempt_ms = 120000
+deadline_ms = 120000
+attempts = 1
+
+# The deployment daemon's signed operations on the VPS, from the operation queue only.
+[[dependencies]]
+id = "platform_ops"
+app = "platform"
+service = "platform.ops.v1.OpsCommandService"
+via = "http"
+name = "PLATFORM_OPS_ORIGIN"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+# The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones. Not
+# `status`: Home reads the others' status, and its own is on its pages. Not `notifications`: it sends none.
+[plugins.backup]
+[plugins.login]
+[plugins.second_copy]
 [plugins.settings]
 
 # Home's own operations (docs/service-catalog.md "Operations"): its existing code paths, which its operation queue runs
@@ -177,12 +419,12 @@ max_gb = 0.1
 [[platform.data]]
 name = "Home 备份"
 kind = "files"
-where = "r2:HOME_BACKUPS"
+where = "r2:BACKUPS"
 loss = "rebuildable"
 max_gb = 0.2
 
 [platform.backup]
-binding = "HOME_BACKUPS"
+binding = "BACKUPS"
 
 [platform.second_copy]
 namespace = "home-copies"

@@ -1,6 +1,6 @@
 /**
  * The daily backup of HomeState (docs/backup.md): every table of its SQLite, into the private bucket `home-backups`
- * (binding HOME_BACKUPS), one bounded step per Alarm of the object (state.ts). The job is the apps' shared one
+ * (binding BACKUPS), one bounded step per Alarm of the object (state.ts). The job is the apps' shared one
  * (@ziyixi/backup-kit `sqlBackup`, read by rowid), without the KV family: HomeState keeps its data in SQL, and its KV
  * holds only this job's and a restore's own state. This module holds what is Home's: the format, what a backup leaves
  * out, when it runs, and the conditions the digest reports.

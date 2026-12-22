@@ -15,7 +15,7 @@ worker_sources(
         "//proto/ts:http-client",
         "//proto/watch/ui/v1:ts",
     ],
-    web_limits = True,
+    web_types = ["limits.ts"],
     deps = [
         "//contracts:ops-v1/runtime",
         "//watch/worker:node_modules/@cloudflare/puppeteer",

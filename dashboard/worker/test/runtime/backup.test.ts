@@ -59,7 +59,7 @@ async function start(): Promise<{ home: FlowHarness; bucket: Bucket }> {
   const home = await startFlows({ backups: true });
   harnesses.push(home);
   answerProbes(home);
-  return { home, bucket: await home.mf.getR2Bucket('HOME_BACKUPS', 'home') };
+  return { home, bucket: await home.mf.getR2Bucket('BACKUPS', 'home') };
 }
 
 async function backupStatus(home: FlowHarness): Promise<BackupStatus> {

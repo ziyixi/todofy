@@ -367,7 +367,7 @@ profile or state does not need):
 | App | Profile | State | Backup | Second copy | Restore drill | Switcher place | VPS volume claims |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `codex-gateway` | vps-service | stateless | — | — | — | — | `newsletter-auth` |
-| `dashboard` | owner-app | stateful | binding `HOME_BACKUPS` | `home-copies` | by storage | 1 | — |
+| `dashboard` | owner-app | stateful | binding `BACKUPS` | `home-copies` | by storage | 1 | — |
 | `fleet` | owner-app | stateless | — | — | — | 2 | — |
 | `kv-store` | vps-service | stateful | job `kv-store-backup` | by storage | by storage | — | `kv-store-data` |
 | `links` | owner-app | stateful | binding `BACKUPS` | `links-copies` | by storage | 8 | — |
@@ -555,7 +555,8 @@ Worker binds that entrypoint as `SHELL` and writes the rows into its page ([ui-s
 so every app's switcher lists the same apps. The same script adds the catalogue's `callers`: the app behind each private
 caller of the Model Router (`props.app` of its `model-router` binding), which `ShellApps` names to the Router's Worker
 for its own page. Home's binding to each `ops_v1` entry's Ops
-entrypoint and its `OpsApp` type follow the entries the same way (regions `ops-bindings` and `ops-apps`), and so does
+entrypoint, that binding's `[[dependencies]]` in `dashboard/app.toml` (region `ops-dependencies`) and its `OpsApp` type
+follow the entries the same way (regions `ops-bindings` and `ops-apps`), and so does
 Personal MCP's binding to each app that [declares tools for the assistant](../tools/assistant/README.md) with
 `[plugins.assistant]` (`personal-mcp/wrangler.toml` region `assistant-bindings`). The plain
 Worker release jobs follow the Workers and their bindings (from [`ci_jobs.py`](../tools/service-catalog/ci_jobs.py)),

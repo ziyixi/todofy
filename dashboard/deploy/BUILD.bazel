@@ -1,142 +1,25 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
-load("@npm//:tsx/package_json.bzl", tsx = "bin")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
-load("//tools/bazel/lint:defs.bzl", "scripts_lint")
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//tools/service-kit:worker.bzl", "worker_deploy")
 
 package(default_visibility = ["//dashboard:__subpackages__"])
 
-tsx.tsx_test(
-    name = "deploy-vars_test",
-    args = [
-        "--test",
-        "test/deploy-vars.test.mjs",
-    ],
-    chdir = "dashboard/deploy",
-    data = [
-        "test/deploy-vars.test.mjs",
-        ":source_deploy_vars_mjs",
-        "//dashboard:config",
-        "//dashboard/worker:package_metadata",
-        "//tools/cloud-config:worker-deploy",
-        "//tools/cloud-config/tests:app_cases",
-    ],
-)
-
-tsx.tsx_test(
-    name = "wrangler-config_test",
-    args = [
-        "--test",
-        "test/wrangler-config.test.mjs",
-    ],
-    chdir = "dashboard/deploy",
-    data = [
-        "test/wrangler-config.test.mjs",
-        ":source_deploy_vars_mjs",
-        "//dashboard:config",
-        "//dashboard/worker:node_modules/wrangler",
-        "//dashboard/worker:package_metadata",
-        "//dashboard/worker/src:entry_metadata",
-        "//dashboard/worker/src:env_metadata",
-        "//dashboard/worker/test:runtime_metadata",
-        "//tools/cloud-config:worker-deploy",
-        "//tools/cloud-config/tests:app_cases",
-    ],
-)
-
-tsx.tsx_test(
-    name = "ops-policy_test",
-    args = [
-        "--test",
-        "test/ops-policy.test.mjs",
-    ],
-    chdir = "dashboard/deploy",
-    data = [
-        "test/ops-policy.test.mjs",
-        "//dashboard:ops_policy_cli",
-        "//dashboard/worker/test:ops_policy_fixture",
-        "//dashboard/worker/test:private_catalog_fixture",
-    ],
-)
-
-tsx.tsx_test(
-    name = "private-catalog_test",
-    args = [
-        "--test",
-        "test/private-catalog.test.mjs",
-    ],
-    chdir = "dashboard/deploy",
-    data = [
-        "test/private-catalog.test.mjs",
-        "//dashboard:private_catalog_cli",
-        "//dashboard/worker/test:private_catalog_fixture",
-    ],
-)
-
-tsx.tsx_test(
-    name = "push-settings_test",
-    args = [
-        "--test",
-        "test/push-settings.test.mjs",
-    ],
-    chdir = "dashboard/deploy",
-    data = [
-        "push-settings.ts",
-        "test/push-settings.test.mjs",
-        "//dashboard/worker:package_metadata",
-        "//tools/settings:lib",
-    ],
-)
-
-test_suite(
-    name = "check",
-    tests = [
-        ":bundle_size_test",
-        ":deploy-vars_test",
-        ":lint",
-        ":ops-policy_test",
-        ":private-catalog_test",
-        ":push-settings_test",
-        ":wrangler-config_test",
-    ],
-)
-
-js_test(
-    name = "bundle_size_test",
-    args = ["$(rootpath //dashboard:worker_bundle)"],
-    data = [
-        ":source_bundle_size_mjs",
-        "//dashboard:worker_bundle",
-    ],
-    entry_point = "bundle-size.mjs",
-    preserve_symlinks_main = False,
-)
-
-# The shared recipe code (//tools/cloud-config:worker-deploy) is not a dependency: it belongs to
-# //tools/cloud-release:worker_recipe, which this release names by its recipe-user:worker tag. Tests that load
-# this wrapper list it as data.
-js_library(
-    name = "source_deploy_vars_mjs",
-    srcs = ["deploy-vars.mjs"],
-    visibility = [
-        "//dashboard:__subpackages__",
-        "//tools/cloud-config:__pkg__",
-        "//tools/cloud-config/tests:__pkg__",
-    ],
-    deps = [
-        ":source_worker_secret_size_mjs",
-        "//tools/cloud-config/secrets:home",
-    ],
-)
-
-js_library(
-    name = "source_private_catalog_mjs",
-    srcs = ["private-catalog.mjs"],
+worker_deploy(
+    data = {
+        "test/ops-policy.test.mjs": [
+            "//dashboard:ops_policy_cli",
+            "//dashboard/worker/test:test_support",
+        ],
+        "test/private-catalog.test.mjs": [
+            "//dashboard:private_catalog_cli",
+            "//dashboard/worker/test:test_support",
+        ],
+        "test/push-settings.test.mjs": [
+            "push-settings.ts",
+            "//tools/settings:lib",
+        ],
+    },
+    worker_name = "home",
     deps = [":source_worker_secret_size_mjs"],
-)
-
-js_library(
-    name = "source_ops_policy_mjs",
-    srcs = ["ops-policy.mjs"],
 )
 
 js_library(
@@ -144,15 +27,15 @@ js_library(
     srcs = ["worker-secret-size.mjs"],
 )
 
-js_library(
-    name = "source_bundle_size_mjs",
-    srcs = ["bundle-size.mjs"],
-    deps = ["//tools/bundle-size:library"],
-)
-
-source_audit_files(patterns = [
-    "*",
-    "test/**",
-])
-
-scripts_lint()
+# The programs that //dashboard bundles for the release job and the pull request gate.
+[
+    js_library(
+        name = "source_" + program.replace("-", "_") + "_mjs",
+        srcs = [program + ".mjs"],
+        deps = [":source_worker_secret_size_mjs"],
+    )
+    for program in [
+        "ops-policy",
+        "private-catalog",
+    ]
+]

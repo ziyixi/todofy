@@ -47,7 +47,7 @@ new_sqlite_classes = ["HomeState"]
 
 # HomeState's own daily backup (docs/backup.md), which a restore also reads. "Infra apply" creates the bucket.
 [[r2_buckets]]
-binding = "HOME_BACKUPS"
+binding = "BACKUPS"
 bucket_name = "home-backups"
 
 # The settings Home reads at run time (worker/src/settings.ts), written by .github/workflows/settings.yml without a
