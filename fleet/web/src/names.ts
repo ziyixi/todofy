@@ -83,7 +83,6 @@ const DAEMONS: Readonly<Record<string, string>> = {
   k3s: 'k3s',
   ssh: 'SSH 登录',
   cloudflared: '主机隧道',
-  cloudflared_platform: '平台隧道',
 };
 export const daemonName = (name: string): string => DAEMONS[name] ?? name;
 const DAEMON_STATES: Readonly<Record<string, string>> = {

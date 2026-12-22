@@ -48,7 +48,7 @@ import {
 } from './docs.ts';
 import { activeOverride, usageFresh, type GuardOverrideDoc } from './guard.ts';
 import { workerRows, type CfScriptsDoc } from './discovery.ts';
-import { configurationFindings, driftView, storedDrift, type DriftDoc } from './drift.ts';
+import { awaitsComparison, configurationFindings, driftView, storedDrift, type DriftDoc } from './drift.ts';
 import { attentionView, freshStatus, targetOf, type EvalInput } from './evaluate.ts';
 import { ACTIONS_CODES, actionsResolved, storedActions, type PrivateWorkflowCheck } from './github-actions.ts';
 import { privateObservedAt, storedLedger } from './release-ledger.ts';
@@ -136,7 +136,7 @@ export abstract class HomeViews extends HomeStore {
       lastTickAt,
       apps,
       probed,
-      drift: { configured: analyticsConfigured(this.env), doc: storedDrift(this.doc<DriftDoc>('drift')) },
+      drift: this.driftInput(),
       backup: this.backup.report(),
       actions: storedActions(this.doc<unknown>('actions')),
       privateWorkflows: this.privateWorkflowChecks(),
@@ -196,6 +196,12 @@ export abstract class HomeViews extends HomeStore {
       scripts: this.doc<CfScriptsDoc>('cf_scripts'),
       canaryRecent: this.recentRuns(),
     };
+  }
+
+  /** The drift check as the digest reads it: its last result, and whether that waits for a new comparison. */
+  protected driftInput(): { configured: boolean; doc: DriftDoc; awaited: boolean } {
+    const doc = storedDrift(this.doc<DriftDoc>('drift'));
+    return { configured: analyticsConfigured(this.env), doc, awaited: awaitsComparison(doc, this.desiredHash) };
   }
 
   /** Full cached conditions before the Ops view's 20-item bound. No provider call. */
@@ -336,7 +342,7 @@ export abstract class HomeViews extends HomeStore {
       return (
         fresh &&
         (condition.code === 'config_drift'
-          ? configurationFindings(drift.counts) === 0
+          ? configurationFindings(drift.counts) === 0 && !awaitsComparison(drift, this.desiredHash)
           : drift.consecutive_failed_days === 0)
       );
     }
@@ -426,6 +432,7 @@ export abstract class HomeViews extends HomeStore {
                 analyticsConfigured(this.env),
                 now,
                 this.desired,
+                this.desiredHash,
               ),
             },
             this.registry,
@@ -538,7 +545,8 @@ export abstract class HomeViews extends HomeStore {
 
   /** The ops view's digest: its items; the retired daily task's fields stay neutral (Home creates no task). */
   private digestView(digest: DigestDoc): Digest {
-    const drift = analyticsConfigured(this.env) ? configurationDrift(storedDrift(this.doc<DriftDoc>('drift'))) : null;
+    const { configured, doc, awaited } = this.driftInput();
+    const drift = configured && !awaited ? configurationDrift(doc) : null;
     // An older digest may still contain the audit-only warning until the next tick rebuilds it.
     const items = digest.items.flatMap((item) => {
       if (item.source !== 'dashboard' || item.code !== 'config_drift') return [item];

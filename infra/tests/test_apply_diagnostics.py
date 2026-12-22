@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).absolute().parents[1] / "scripts"))
 import apply_diagnostics as parser
 import infra_state
 
-RESOURCE = "cloudflare_zero_trust_tunnel_cloudflared.platform"
+RESOURCE = "cloudflare_zero_trust_tunnel_cloudflared.platform_services"
 VERSION = {"@module": "tofu.ui", "type": "version", "ui": "1.2"}
 PRIVATE = "short-secret"
 

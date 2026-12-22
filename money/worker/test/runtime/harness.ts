@@ -20,6 +20,7 @@ import {
   logCapture,
   ownerMutationHeaders,
   probeCaller,
+  rejection,
   workerBundler,
 } from '../../../../tools/worker-test/worker-test.mts';
 
@@ -41,6 +42,7 @@ export interface Harness {
   startBackup(): Promise<void>;
   loseEverything(): Promise<void>;
   upgradeFromFirst(): Promise<void>;
+  restartAsleep(): Promise<void>;
   copies(): Promise<FakeState>;
   dropPart(backup: string): Promise<void>;
   dispose(): Promise<void>;
@@ -146,6 +148,9 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
     },
     upgradeFromFirst: async () => {
       await probe('object', ['upgradeFromFirst']);
+    },
+    restartAsleep: async () => {
+      await rejection(probe('object', ['restartAsleep'])); // the call ends with the object
     },
     copies: async () =>
       (await (await (await mf.getWorker('storage')).fetch('http://storage/state')).json()) as FakeState,

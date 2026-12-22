@@ -263,7 +263,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   CI 之后的对账不比对 Worker，全部 Worker 在每日定时和手动 `check`/`repair` 时比对。
   较旧 SHA、被跳过的对账、等锁时 main 已前进而未比对的对账（基础设施与 VPS 写在摘要，Worker 写在选源日志）
   和单独的部署成功不证明当前无漂移。
-  Home 期望配置变更时，推进现有 Cloudflare 刷新直到新一轮检查完成；核对检查时间与实际差异，不能靠关闭提醒验收。
+  Home 期望配置变更时，它在下一个半小时的巡检里自己重新比对，约一分钟比完；核对检查时间与实际差异，不能靠关闭提醒验收。
 - 发布只影响该应用及共享代码实际使用者，共享 Worker 发布配方（`//tools/cloud-release:worker_recipe`）除外：它变更时只真正发布
   金丝雀 Newsletter console，其余使用者先跑只读 check-only 预检，其他 Worker 部署等全部预检通过；提交 trailer 精确为
   `Release-All: true` 时改为发布全部 Worker。预检不运行共享部署/密钥脚本、动作步骤和探针，

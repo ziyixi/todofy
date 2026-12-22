@@ -355,8 +355,9 @@ export const CLOUDFLARE_REFRESH_MIN_SECONDS = 60;
 
 /**
  * Configuration drift (docs/design-v2.md §10): once per UTC day, starting with the first tick at or after this hour,
- * the Worker compares the live account with the desired state generated from the committed configs
- * (src/drift-desired.json), at most DRIFT_CALLS_PER_TICK read-only API calls per tick.
+ * and at every tick after a release that changed the desired state or while differences stand, the Worker compares the
+ * live account with the desired state generated from the committed configs (src/drift-desired.json), at most
+ * DRIFT_CALLS_PER_TICK read-only API calls per tick and as many per Alarm that goes on with it.
  */
 export const DRIFT_UTC_HOUR = 2;
 export const DRIFT_CALLS_PER_TICK = 12;

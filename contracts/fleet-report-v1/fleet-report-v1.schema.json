@@ -58,7 +58,7 @@
       "maxProperties": 4,
       "propertyNames": {
         "type": "string",
-        "pattern": "^(?:(k3s|cloudflared|ssh|cloudflared_platform))$(?!\\n)"
+        "pattern": "^(?:(k3s|cloudflared|ssh))$(?!\\n)"
       },
       "additionalProperties": {
         "type": "object",
@@ -556,7 +556,7 @@
       "maxProperties": 4,
       "propertyNames": {
         "type": "string",
-        "pattern": "^(?:(k3s|cloudflared|ssh|cloudflared_platform))$(?!\\n)"
+        "pattern": "^(?:(k3s|cloudflared|ssh))$(?!\\n)"
       },
       "additionalProperties": {
         "type": "object",
@@ -1261,9 +1261,9 @@
         ],
         "properties": {
           "component": {
-            "description": "k3s: the node's kubelet version. cloudflared was the host's own connector, which is gone.",
+            "description": "k3s: the node's kubelet version.",
             "type": "string",
-            "pattern": "^(?:(k3s|cloudflared))$(?!\\n)"
+            "pattern": "^(?:k3s)$(?!\\n)"
           },
           "state": {
             "description": "current (the pin or newer), outdated (older than the pin) or unknown (unreadable).",

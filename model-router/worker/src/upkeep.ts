@@ -4,7 +4,7 @@
  * check and the operations Home starts are @ziyixi/backup-kit's `backupHost`. All of its state is in the object's own
  * storage, which no backup holds; calls go on meanwhile.
  */
-import { BACKUP_KEY, drillDue, drillRecord, drillTick, type DrillRecord } from '@ziyixi/backup-kit';
+import { drillDue, drillRecord, drillTick, type DrillRecord } from '@ziyixi/backup-kit';
 import { backupHost, type BackupHost, type BackupReport } from '@ziyixi/backup-kit/host';
 import type { OpRunOutcome } from '@ziyixi/ops-kit';
 import { ScheduledJob, type JobReport } from '@ziyixi/worker-jobs';
@@ -22,17 +22,6 @@ export interface UpkeepReport extends BackupReport {
   readonly cleanup: JobReport;
 }
 
-/**
- * One time, until the object has run it: the state of the former backups, their drill and their run ledger (it held a
- * job's `cursor`) go, so the first backup in this release's format follows at once.
- */
-export function forgetFormerBackups({ kv, sql }: Pick<DurableObjectStorage, 'kv' | 'sql'>): void {
-  const ledger = sql.exec<{ name: string }>('PRAGMA table_info(op_runs)').toArray();
-  if (!ledger.some(({ name }) => name === 'cursor')) return;
-  for (const key of [BACKUP_KEY, 'last-backup', 'daily-prune', 'restore-drill']) kv.delete(key);
-  for (const table of ['op_runs', 'ops_pause', 'drill_requests']) sql.exec(`DROP TABLE IF EXISTS ${table}`);
-}
-
 export class Upkeep {
   private readonly storage: DurableObjectStorage;
   private readonly env: Env;
@@ -45,7 +34,6 @@ export class Upkeep {
     this.storage = storage;
     this.env = env;
     this.store = store;
-    forgetFormerBackups(storage);
     const job = routerBackup(env);
     this.backup = backupHost(storage, {
       job,

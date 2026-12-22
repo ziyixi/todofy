@@ -13,8 +13,9 @@
  *
  * Bounds: every tick makes at most outboundPerTick() outbound calls (registry.ts; within MAX_OUTBOUND_PER_TICK) and
  * writes a few dozen rows, and never runs the queue; an Alarm makes at most queueOutboundPerAlarm() calls (op-queue.ts;
- * within MAX_OUTBOUND_PER_ALARM) or the backup's steps due (a job's, else a check's and a copy's) or one restore step; a v2 view reads at most
- * viewRowsRead(view) rows (registry.ts; tested in workerd).
+ * within MAX_OUTBOUND_PER_ALARM) or the backup's steps due (a job's, else a check's and a copy's) or one restore step or
+ * one step of the drift check a tick began (DRIFT_CALLS_PER_TICK calls); a v2 view reads at most viewRowsRead(view) rows
+ * (registry.ts; tested in workerd).
  */
 
 import { HomeTick, statusDue, type WebsiteSyncOutcome } from './state-tick.ts';
@@ -280,6 +281,7 @@ export class HomeState extends HomeTick {
         console.log(JSON.stringify({ event: 'drift', outcome: 'exception' }));
         return { outcome: 'exception', calls: 0 };
       });
+      await this.armForDrift();
       const actions = await this.readActions(now);
       const infraChanges = await this.readChanges(now);
       const layout = await this.readLayout(now);
@@ -331,9 +333,11 @@ export class HomeState extends HomeTick {
     // the tables. A refresh waits its turn, maybe behind a RestoreBackup that starts one, so each checks right before.
     const refreshed =
       refresh && (view === 'home' || view === 'cloudflare')
-        ? await this.serialize(() => {
+        ? await this.serialize(async () => {
             this.refuseWhileRestoring();
-            return this.refreshScope(view, at ?? Date.now());
+            const read = await this.refreshScope(view, at ?? Date.now());
+            await this.armForDrift();
+            return read;
           })
         : false;
     this.refuseWhileRestoring();
@@ -848,7 +852,7 @@ export class HomeState extends HomeTick {
 
   /**
    * The Alarm runs the backup with its check and its second copy (backup.ts), its restore drill, a restore and the
-   * operation queue, in bounded steps, through the serialized chain, so it never
+   * operation queue, and goes on with a drift check, in bounded steps, through the serialized chain, so it never
    * interleaves with a tick or a write; it arms itself for the next step, the next daily job or the next run due,
    * whichever comes first. The drill's scratch (DRILL_OBJECT) runs only the drill's restore steps. An object the Worker
    * no longer routes to (left behind by a restore into a new one, docs/backup.md) keeps its data and stays quiet.
@@ -877,7 +881,7 @@ export class HomeState extends HomeTick {
    * One Alarm's work: while a restore is unfinished only its step (the queue waits: nothing it would call may act on a
    * store being filled); else the retention, then the backup's steps when one is due (its host: a job's step, else the
    * check's and the second copy's), or else the restore drill's call to its scratch when one is due, or else the queue's
-   * step, so the queue's calls never share an invocation with theirs.
+   * step, or else the drift check's, so no two of them make their calls in one invocation.
    */
   private async alarmStep(now: number): Promise<void> {
     if (restoreUnfinished(this.ctx.storage)) {
@@ -899,6 +903,7 @@ export class HomeState extends HomeTick {
       else {
         const step = await this.queue.step(now);
         if (step.due > 0) console.log(JSON.stringify({ event: 'op_queue', ...step }));
+        else if (this.driftDue(now) <= now) await this.continueDrift(now);
       }
     }
     await this.scheduleAlarm();
@@ -906,13 +911,20 @@ export class HomeState extends HomeTick {
 
   /**
    * When the Alarm is next needed, a step from now at the soonest: for the backup's next step, the next drill or restore
-   * step or the next run due, the only work it does; Infinity without one. While a restore is unfinished no run is due.
+   * step, the next run due or the drift check's next step, the only work it does; Infinity without one. While a restore
+   * is unfinished nothing else is due.
    */
   private nextAlarm(): number {
     const now = Date.now();
     const due =
-      restoreDue(this.ctx.storage, now) ?? Math.min(this.backup.due(), this.drillDue(now), this.queue.nextDue());
+      restoreDue(this.ctx.storage, now) ??
+      Math.min(this.backup.due(), this.drillDue(now), this.queue.nextDue(), this.driftDue(now));
     return Math.max(due, now + CONTINUE_MS);
+  }
+
+  /** Brings the Alarm forward when a tick or a refresh left it a step of the drift check. */
+  private async armForDrift(): Promise<void> {
+    if (this.driftDue(Date.now()) !== Infinity) await this.scheduleAlarm();
   }
 
   /** Arms the Alarm for the next work, or disarms it without any. */

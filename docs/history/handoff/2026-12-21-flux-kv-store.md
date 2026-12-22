@@ -24,4 +24,4 @@ Archived: 2026-12-21
 
 In this order: the platform release that lets go of the KV store, then `platform/flux/releases` through Private
 administration. The Pod restarts once. Check that Deploy's `kv-store-deploy` recorded its receipt and that Fleet shows
-the KV store ready. The stages after this one are in [flux-vps-releases](../../../handoff/flux-vps-releases.md).
+the KV store ready. The stages after this one are in [flux-vps-releases](2026-12-22-flux-vps-releases.md).

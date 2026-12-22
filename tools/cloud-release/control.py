@@ -55,24 +55,8 @@ RETIRED_BINDINGS: dict[str, set[str]] = {
 # Secrets no code reads any more that a Worker may still hold: allowed live, never required, in no secret manifest. The
 # preflight names the ones its Worker no longer holds (RETIRED_SECRETS_GONE); remove those here.
 RETIRED_SECRETS: dict[str, tuple[str, ...]] = {
-    **dict.fromkeys(
-        ("links", "watch", "recall", "tasks", "todofy", "model-router"),
-        ("CSRF_SIGNING_KEY",),
-    ),
-    "home": (
-        "CSRF_SIGNING_KEY",
-        "PLATFORM_OPS_TOKEN",
-        "PLATFORM_OPS_ACCESS_CLIENT_ID",
-        "PLATFORM_OPS_ACCESS_CLIENT_SECRET",
-    ),
-    "mailsort": (
-        "CSRF_SIGNING_KEY",
-        "ANTHROPIC_API_KEY",
-        "CODEX_ENDPOINT_TOKEN",
-        "CODEX_ACCESS_CLIENT_ID",
-        "CODEX_ACCESS_CLIENT_SECRET",
-    ),
-    "todofy-core": ("GEMINI_API_KEY",),
+    # The retired operations channel to the VPS.
+    "home": ("PLATFORM_OPS_TOKEN", "PLATFORM_OPS_ACCESS_CLIENT_ID", "PLATFORM_OPS_ACCESS_CLIENT_SECRET"),
 }
 
 

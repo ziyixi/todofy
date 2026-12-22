@@ -650,15 +650,10 @@ describe('pinned host components', () => {
   const host = (host_components?: { component: string; state: string }[]) => ({ ...fixture, host_components });
   it('warns on Fleet when a host component is older than the pin, and is quiet when current or unknown', () => {
     expect(reportCodes(read(fixture))).not.toContain('host_component_outdated');
-    const quiet = host([
-      { component: 'k3s', state: 'current' },
-      { component: 'cloudflared', state: 'unknown' },
-    ]);
-    expect(reportCodes(read(quiet))).not.toContain('host_component_outdated');
-    const outdated = host([
-      { component: 'k3s', state: 'current' },
-      { component: 'cloudflared', state: 'outdated' },
-    ]);
+    for (const state of ['current', 'unknown']) {
+      expect(reportCodes(read(host([{ component: 'k3s', state }])))).not.toContain('host_component_outdated');
+    }
+    const outdated = host([{ component: 'k3s', state: 'outdated' }]);
     expect(reportCodes(read(outdated))).toContain('host_component_outdated');
     const signals = snapshot('fleet', read(outdated)).signals;
     expect(signals).toContainEqual(raised('host_component_outdated', 'warning'));
@@ -666,7 +661,7 @@ describe('pinned host components', () => {
     expect(newsletter.map((item) => item.code)).not.toContain('host_component_outdated');
   });
   it('refuses a component or state outside the contract', () => {
-    expect(() => read(host([{ component: 'kernel', state: 'outdated' }]))).toThrow('invalid_report');
+    expect(() => read(host([{ component: 'cloudflared', state: 'outdated' }]))).toThrow('invalid_report');
     expect(() => read(host([{ component: 'k3s', state: 'old' }]))).toThrow('invalid_report');
   });
 });

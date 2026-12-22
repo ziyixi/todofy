@@ -518,16 +518,24 @@ shown as it is, so a new step needs no change here before it appears.
 
 Generated desired state describes production Worker names, routes/domains, schedules, binding names/types and
 personal-value flags, never secret values. The bounded read-only check compares live configuration independently
-of usage analytics. It advances at most 12 provider calls per tick, with three attempts per step and a daily run
-budget. Oversized, unfinished or failed runs record that failure while retaining prior completed evidence.
+of usage analytics. A tick makes its first step and the Alarm the others, about a second apart, at most 12 provider
+calls each, so a comparison takes about a minute. It has three attempts: a failed step waits for the next tick, and
+after the third the day is given up. Oversized, unfinished or failed runs record that failure while retaining prior
+completed evidence.
+
+A comparison starts once a day, at the first tick after a release of Home that changed the desired state, and at every
+tick while the last one found configuration differences, so an application released a little later than Home clears its
+own row within half an hour. A result compared with an older desired state (`outdated`) is not reported as drift until
+the new comparison ends, because its rows may only be what the release changed; neither does it count as recovery. If
+that comparison fails, the older differences are reported again: they are the last evidence there is.
 
 Configuration categories are scripts, domains, routes, crons, bindings, Workers subdomain flags and personal-value
 binding type. Account writes are separate historical counts; they do not create configuration drift. Provider
 responses are reduced immediately to safe names/types/flags or codes. An unreadable audit log is distinct from an
 unreadable configuration check.
 
-The owner Cloudflare refresh can advance this check across ticks. A usage refresh succeeding does not establish a
-new completed configuration comparison. The UI displays both the last completion time and current progress/error;
+The owner Cloudflare refresh starts this check or goes on with it, and the Alarm finishes it. A usage refresh succeeding
+does not establish a new completed configuration comparison. The UI displays both the last completion time and current progress/error;
 unknown or stale observations never count as recovery. Registration, generated metadata and reconcile procedures
 are in [Dashboard state and operations](../../docs/dashboard-state.md) and [infrastructure](../../infra/README.md).
 

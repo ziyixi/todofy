@@ -426,6 +426,9 @@ export const DRIFT_STATUS: Readonly<Record<DriftState, { label: string; level: L
   failing: { label: '检查失败', level: 'critical' },
 };
 
+/** The same line while the last result is from before Home's last release and the new comparison is not done. */
+export const DRIFT_COMPARING: { label: string; level: Level } = { label: '正在重新比对', level: 'unknown' };
+
 export const DRIFT_CATEGORY: Readonly<Record<DriftCategory, string>> = {
   scripts: 'Worker',
   custom_domains: '自定义域名',
