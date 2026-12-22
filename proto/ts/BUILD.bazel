@@ -311,6 +311,8 @@ ts_proto_library(
         "dashboard/ui/v1/release_history_wire.ts",
         "dashboard/ui/v1/releases_view_pb.ts",
         "dashboard/ui/v1/releases_view_wire.ts",
+        "dashboard/ui/v1/requests_view_pb.ts",
+        "dashboard/ui/v1/requests_view_wire.ts",
         "dashboard/ui/v1/system_overview_pb.ts",
         "dashboard/ui/v1/system_overview_wire.ts",
         "dashboard/ui/v1/usage_pb.ts",
@@ -332,6 +334,7 @@ ts_proto_library(
         "dashboard/ui/v1/registry.proto",
         "dashboard/ui/v1/release_history.proto",
         "dashboard/ui/v1/releases_view.proto",
+        "dashboard/ui/v1/requests_view.proto",
         "dashboard/ui/v1/system_overview.proto",
         "dashboard/ui/v1/usage.proto",
     ],
@@ -346,6 +349,7 @@ ts_proto_library(
         ":google_api_resource_ts",
         ":node_modules/@bufbuild/protobuf",
         ":ops_v1_ts",
+        ":traces_query_v1_ts",
         ":website_sync_v1_ts",
         ":wire-json",
     ],
@@ -1047,6 +1051,23 @@ ts_proto_library(
 )
 
 ts_proto_library(
+    name = "traces_query_v1_ts",
+    outs = [
+        "traces/query/v1/traces_query_service_pb.ts",
+        "traces/query/v1/traces_query_service_wire.ts",
+    ],
+    proto_package = "traces.query.v1",
+    protos = ["//proto/traces/query/v1:proto"],
+    sources = ["traces/query/v1/traces_query_service.proto"],
+    deps = [
+        ":common_wire_v1_ts",
+        ":google_api_field_behavior_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
     name = "watch_ui_v1_ts",
     outs = [
         "watch/ui/v1/activity_pb.ts",
@@ -1274,6 +1295,7 @@ js_library(
         ":todofy_mail_v1_ts",
         ":todofy_report_v1_ts",
         ":todofy_ui_v1_ts",
+        ":traces_query_v1_ts",
         ":watch_ui_v1_ts",
         ":website_sync_v1_ts",
     ],

@@ -1,0 +1,173 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@npm//traces/worker:vitest/package_json.bzl", vitest = "bin")
+load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "workerd_vitest_test", "workspace_link")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+
+package(default_visibility = ["//traces:__subpackages__"])
+
+exports_files(
+    glob(
+        ["**"],
+        exclude = SOURCE_AUDIT_EXCLUDES,
+    ),
+    visibility = ["//traces:__subpackages__"],
+)
+
+copied_source_files(
+    name = "types_srcs",
+    srcs = [
+        "ops-status.test.ts",
+        "otlp.test.ts",
+        "spans.ts",
+        "work.test.ts",
+    ],
+)
+
+copied_source_files(
+    name = "runtime_types_srcs",
+    srcs = ["spans.ts"] + glob(["runtime/**/*.ts"]),
+)
+
+copied_source_files(
+    name = "lint_sources",
+    srcs = glob(
+        ["**/*.ts"],
+        allow_empty = True,
+        exclude = ["BUILD.bazel"],
+    ),
+)
+
+js_library(
+    name = "source_runtime_tsconfig_json",
+    srcs = ["runtime/tsconfig.json"],
+)
+
+copied_source_files(
+    name = "lint_data",
+    srcs = ["runtime/tsconfig.json"],
+)
+
+# The invented exports both suites send.
+js_library(
+    name = "test_support",
+    srcs = [":spans.ts"],
+    types = [":spans.ts"],
+)
+
+js_library(
+    name = "runtime_helpers",
+    srcs = [
+        ":runtime/harness.ts",
+        ":runtime/test-worker.ts",
+        ":runtime/tsconfig.json",
+    ],
+    # The harness bundles src/index.ts, which imports the shared kits: their links must be in every runtime test's inputs.
+    data = [
+        "//traces/worker:backup_copy_types_link",
+        "//traces/worker:backup_kit_types_link",
+        "//traces/worker:edge_auth_types_link",
+        "//traces/worker:ops_kit_types_link",
+    ],
+    types = [":runtime/harness.ts"],
+    deps = [
+        ":test_support",
+        "//tools/worker-test:lib",
+    ],
+)
+
+workerd_vitest_test(
+    name = "runtime_traces_test",
+    project = "traces/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/traces.test.ts"],
+    deps = ["//proto/traces/query/v1:ts"],
+)
+
+# store.ts, backup.ts and ops-status.ts build on these.
+[
+    workspace_link(
+        name = kit.replace("-", "_") + "_link",
+        src = "//packages/" + kit + ":pkg",
+        project = "traces/worker",
+    )
+    for kit in [
+        "backup-copy",
+        "backup-kit",
+        "ops-kit",
+    ]
+]
+
+proto_vitest_test(
+    name = "otlp_test",
+    config = "//traces/worker:test_config",
+    data = [
+        ":test_support",
+        "//traces/worker:node_modules/vitest",
+        "//traces/worker:package_json",
+    ],
+    project = "traces/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":otlp.test.ts"],
+    deps = ["//traces/worker/src:otlp"],
+)
+
+proto_vitest_test(
+    name = "work_test",
+    config = "//traces/worker:test_config",
+    data = [
+        ":backup_kit_link",
+        ":test_support",
+        "//traces/worker:node_modules/vitest",
+        "//traces/worker:package_json",
+    ],
+    project = "traces/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":work.test.ts"],
+    deps = [
+        "//proto/traces/query/v1:ts",
+        "//traces/worker/src:otlp",
+        "//traces/worker/src:query",
+        "//traces/worker/src:rows",
+        "//traces/worker/src:work",
+    ],
+)
+
+proto_vitest_test(
+    name = "ops-status_test",
+    config = "//traces/worker:test_config",
+    data = [
+        ":backup_copy_link",
+        ":backup_kit_link",
+        ":ops_kit_link",
+        "//traces/worker:node_modules/vitest",
+        "//traces/worker:package_json",
+    ],
+    project = "traces/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":ops-status.test.ts"],
+    deps = [
+        "//proto/ops/v1:ts",
+        "//proto/ts:wire-json",
+        "//traces/worker/src:ops_status",
+    ],
+)
+
+source_audit_files(
+    exclude = SOURCE_AUDIT_EXCLUDES,
+    patterns = ["**"],
+)
+
+test_suite(name = "check")
+
+test_suite(
+    name = "runtime_tests",
+    tags = ["workerd"],
+)
+
+test_suite(
+    name = "unit_tests",
+    tags = ["unit"],
+)

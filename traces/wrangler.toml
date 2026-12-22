@@ -1,0 +1,49 @@
+# The Worker "traces" (README.md): receives the spans of every service, keeps them two weeks at hand and a year in the
+# archive, and answers Home over a service binding. Top level is the sole production source; tools/cloud-config/
+# generate.py writes the account and the host. Deployed only by the release through deploy/deploy-vars.mjs, which adds
+# BUILD_SHA and the digest of the exporters' token.
+name = "traces"
+account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
+main = "worker/src/index.ts"
+compatibility_date = "2026-09-08"
+workers_dev = false
+preview_urls = false
+# Public without Access: its one route, POST /v1/traces, takes the exporters' token, and every other path is a 404.
+routes = [{ pattern = "traces.ziyixi.science", custom_domain = true }]
+
+# Error names only, no invocation log of each export. The traces of this Worker stay off for good, or every export would
+# be exported in turn.
+[observability]
+enabled = true
+[observability.logs]
+enabled = true
+invocation_logs = false
+[observability.traces]
+enabled = false
+
+# The one SQLite-backed object ("traces-v1"): two weeks of traces and the archive's index. Its Alarm runs the archive's,
+# the backup's and the restore's steps.
+[[durable_objects.bindings]]
+name = "TRACES"
+class_name = "TracesState"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TracesState"]
+
+# Private: one gzip file per closed day (a year), and the daily backup of their index (docs/storage.md). Created by
+# "Infra apply" (infra/storage.tf). Retention is in code, never an R2 lifecycle rule.
+[[r2_buckets]]
+binding = "BACKUPS"
+bucket_name = "traces-backups"
+
+# The second copy of the newest backup and of every day it names, into Storage's namespace that these props name
+# (Storage's BACKUP_OBJECT_CALLERS pairs them): create-only, no delete.
+[[services]]
+binding = "BACKUP_COPIES"
+service = "storage"
+entrypoint = "BackupObjects"
+props = { app = "traces", namespace = "traces-copies" }
+
+[vars]
+PUBLIC_HOST = "traces.ziyixi.science"

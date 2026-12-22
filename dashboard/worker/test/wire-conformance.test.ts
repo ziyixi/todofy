@@ -4,7 +4,7 @@
  * and the workerd suite.)
  */
 import { describe, expect, it } from 'vitest';
-import { registryBody } from '../src/registry.ts';
+import { registryBody } from '../src/registry-view.ts';
 import { nonConformance, VIEW_SCHEMAS } from './wire-conformance.ts';
 
 const body = registryBody('abc123');

@@ -1,0 +1,57 @@
+# Storage, archive and backup
+
+One SQLite-backed Durable Object, `TracesState` (`traces-v1`), and one private bucket, `traces-backups`.
+
+## What is kept
+
+| Table | Holds | In a backup |
+| --- | --- | --- |
+| `chunks` | The spans of one trace from one export, as one JSON text | no: in the archive |
+| `joins` | The IDs that join traces: the steps' own and linked traces | no: made from the spans |
+| `requests` | A row for each run a service started and each named step, for the lists | no: made from the spans |
+| `live` | The days that have rows here now | no |
+| `days` | An archived day's totals | yes |
+| `archive` | The archive's files: key, rows, bytes, SHA-256 | yes |
+
+A span keeps its trace, its ID and its parent's, the service and entrypoint, its name, start and duration, whether it
+failed, the HTTP status, the provider an outgoing call went to, the step's name and the opaque IDs it was given. A
+repeated delivery has the same export ID and changes nothing. A row belongs to the UTC day its export arrived on.
+
+## The archive
+
+Ten minutes after midnight UTC the object's Alarm writes the day that ended to `evidence/days/<day>/<part>.ndjson.gz`, a
+chunk a line and about 8 MiB of JSON a part, and the parts into `archive`.
+
+- The last 14 days stay in the object and answer at once.
+- An older day comes back from the archive when somebody opens it, which takes a few seconds, and stays for a day.
+- After 365 days the index forgets a day. Its files go after 410, when no backup names them any more.
+- A step that fails is tried again after a minute, then up to an hour. No day leaves the object before it is archived.
+  `archive_late` warns when one has waited two days.
+
+## Backup, second copy, drill
+
+All three are the apps' shared code ([backup-kit](../../packages/backup-kit/README.md),
+[backup-copy](../../packages/backup-copy/README.md)), set up in `worker/src/backup.ts`.
+
+- **Daily** at 01:17 UTC, format `traces-backup-v1`: the two index tables and, in the manifest's `evidence`, every day
+  file they name with its size and SHA-256. The day files are not copied again. The newest 30 complete backups stay
+  ([retention contract](../../contracts/backup-retention-v1/README.md)).
+- **Second copy** in the Dropbox namespace `traces-copies`, through Storage: the backup and each day file once. Storage
+  keeps the newest seven backups and every file they name
+  ([second copies](../../docs/backup-second-copies.md)).
+- **Drill**: Storage restores the newest copy every month into a scratch database, checks every part and row count, and
+  reads the day files it names again ([restore drills](../../storage/docs/restore-drill.md)).
+
+## Restore
+
+The object restores itself. When its index is empty and the bucket has a backup, it loads the newest one, then brings
+the last 14 days back from their files. When the bucket is empty too, as on a new account, it first gets the newest copy
+back from Dropbox. Meanwhile the status is `maintenance_mode`; new exports are still taken, because they belong to the
+current day, which no backup holds. What cannot come back is the current day up to the loss.
+
+## Size and cost
+
+Measured on the mail chain: about 275 bytes of JSON a span and about 30 bytes in the archive. At 75,000 to 150,000 spans
+a day that is 0.3 to 0.6 GB for the 14 days and 1 to 2 GB a year of archive, which with the writes comes to a few US
+cents a month within the account's plan. An export is one request and one Durable Object call, however many spans it
+holds.

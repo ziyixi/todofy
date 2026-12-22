@@ -4,7 +4,7 @@
     {
       "id": "backup-kit",
       "place": "bucket",
-      "apps": ["dashboard", "money", "personal-mcp", "storage"],
+      "apps": ["dashboard", "money", "personal-mcp", "storage", "traces"],
       "source": "packages/backup-kit/src/write.ts",
       "function": "applyRetention",
       "keep": 30,
@@ -125,7 +125,7 @@
     {
       "id": "storage-copy",
       "place": "copy",
-      "apps": ["dashboard", "links", "mailsort", "money", "newsletter", "personal-mcp", "platform", "tasks", "todofy", "watch"],
+      "apps": ["dashboard", "links", "mailsort", "money", "newsletter", "personal-mcp", "platform", "tasks", "todofy", "traces", "watch"],
       "source": "storage/worker/src/copy-retention.ts",
       "function": "planRetention",
       "keep": 7,
@@ -166,6 +166,10 @@
     {
       "path": "mail-hero/cloudflare/src/native/native-backup-runner.ts",
       "reason": "deletes a finished run's two work objects, never a backup copy"
+    },
+    {
+      "path": "traces/worker/src/archive.ts",
+      "reason": "deletes a day's archived files 410 days on, 45 after the index forgot the day, when no kept backup names them"
     }
   ]
 }

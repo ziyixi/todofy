@@ -56,6 +56,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Newsletter console | [README](../newsletter-console/README.md), [AGENTS](../newsletter-console/AGENTS.md) | Released with the Workers ([CI/CD](ci-cd.md)) |
 | Fleet | [README](../fleet/README.md), [AGENTS](../fleet/AGENTS.md) | Released with the Workers ([CI/CD](ci-cd.md)) |
 | Storage | [README](../storage/README.md), [AGENTS](../storage/AGENTS.md) | [Backup](../storage/docs/backup.md), [code backup](../storage/docs/code-backup.md), [restore drill](../storage/docs/restore-drill.md), [VPS backup](../storage/docs/vps-backup.md) |
+| Traces | [README](../traces/README.md), [AGENTS](../traces/AGENTS.md) | [Storage, archive and backup](../traces/docs/storage.md) |
 | Codex gateway | [README](../codex-gateway/README.md) | Released by [Flux](../platform/flux/README.md) |
 | KV store | [README](../kv-store/README.md) | Released by [Flux](../platform/flux/README.md); backups and their second copy through [Storage](../storage/README.md) |
 | Platform runtime | [README](../platform/README.md) | Status API and operations channel; [Flux](../platform/flux/README.md) releases every VPS service |

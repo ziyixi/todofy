@@ -88,10 +88,12 @@ copied_source_files(
         "registry-operations.ts",
         "registry-check.ts",
         "registry-types.ts",
+        "registry-view.ts",
         "release-history.ts",
         "release-ledger.ts",
         "releases-view.ts",
         "repo-layout.ts",
+        "requests.ts",
         "resource-identities.ts",
         "restore.ts",
         "second-copy.ts",
@@ -128,6 +130,7 @@ copied_source_files(
         "registry.ts",
         "registry-operations.ts",
         "registry-types.ts",
+        "registry-view.ts",
         "resource-identities.ts",
     ],
 )
@@ -202,7 +205,11 @@ ts_source_library(
 
 ts_source_library(
     name = "registry",
-    srcs = [":registry.ts", ":registry-operations.ts"],
+    srcs = [
+        ":registry.ts",
+        ":registry-operations.ts",
+        ":registry-view.ts",
+    ],
     deps = [
         ":api-types",
         ":registry-types",
@@ -1002,6 +1009,7 @@ ts_source_library(
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",
+        "//proto/traces/query/v1:ts",
         "//proto/ts:wire-json",
         "//proto/website/sync/v1:ts",
     ],
@@ -1077,6 +1085,17 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "requests",
+    srcs = [":requests.ts"],
+    deps = [
+        ":module_group_18",
+        "//proto/traces/query/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
     name = "api",
     srcs = [":api.ts"],
     deps = [
@@ -1087,6 +1106,7 @@ ts_source_library(
         ":passkeys",
         ":private-catalog",
         ":registry",
+        ":requests",
         ":restore",
         ":time",
         ":usage-history",
@@ -1096,6 +1116,7 @@ ts_source_library(
         "//proto/ops/v1:ts",
         "//proto/ts:http-transcoder",
         "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
         "//proto/ts:rpc-status",
         "//proto/ts:wire-json",
     ],
@@ -1292,6 +1313,7 @@ js_library(
         ":registry.ts",
         ":registry-operations.ts",
         ":registry-types.ts",
+        ":registry-view.ts",
         ":resource-identities.ts",
     ],
     deps = [

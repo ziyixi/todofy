@@ -61,6 +61,8 @@ export const BACKUP_MAX_FAILED_JOBS = 3;
 /** backup_stale: no complete backup for this long, or since the first step while there is none. */
 export const BACKUP_STALE_MS = 259_200_000; // 72 hours
 const MAX_LIST_PAGES = 10;
+/** Where a bucket and its second copy hold files that many backups name (the manifest's `evidence`). */
+export const EVIDENCE_ROOT = 'evidence/';
 
 export type BackupPart = CheckedPart;
 export type BackupStorage = Pick<DurableObjectStorage, 'sql' | 'kv' | 'transactionSync'>;
@@ -174,6 +176,12 @@ export interface SqlBackupConfig {
   kvSkip?: readonly string[];
   /** Manual backups: the manifest says what started the job, and retention keeps the newest manual one. */
   manual?: boolean;
+  /**
+   * Files the store's rows name under EVIDENCE_ROOT, outside every backup's folder: the app writes each once and never
+   * changes it. The manifest lists them, so the second copy holds each once and Storage's retention keeps it there
+   * while a backup that stays names it. The app deletes its own bucket's.
+   */
+  evidence?: (sql: SqlStorage) => readonly BackupPart[];
 }
 
 /** Keys, counts and codes only: never row content. */
@@ -605,8 +613,17 @@ async function exportStep(config: SqlBackupConfig, storage: BackupStorage, bucke
   for (const read of reads) read.store(read.lines.length ? await storePart(bucket, read.key, read.lines) : null);
 }
 
+/** The manifest's `evidence`: the files' keys under their root, as Watch's backups write them. */
+function evidenceOf(files: readonly BackupPart[]) {
+  const objects = files.map(({ key, bytes, sha256 }) => {
+    if (!key.startsWith(EVIDENCE_ROOT)) throw new Error('evidence_key');
+    return { key: key.slice(EVIDENCE_ROOT.length), sha256, bytes };
+  });
+  return { root: EVIDENCE_ROOT, objects, missing: [] };
+}
+
 /** The complete backup's manifest: each table (by name) and the KV family with their parts, rows and bytes. */
-function manifestOf(config: SqlBackupConfig, job: Job, now: number) {
+function manifestOf(config: SqlBackupConfig, sql: SqlStorage, job: Job, now: number) {
   const trigger = job.manual === undefined ? 'scheduled' : 'manual';
   const tables = [...(job.tables ?? [])]
     .sort((a, b) => (a.name < b.name ? -1 : 1))
@@ -632,12 +649,14 @@ function manifestOf(config: SqlBackupConfig, job: Job, now: number) {
     ...(config.manual ? { [TRIGGER]: trigger } : {}),
     tables,
     ...(kv ? { kv } : {}),
+    ...(config.evidence ? { evidence: evidenceOf(config.evidence(sql)) } : {}),
     excluded: config.excluded,
   };
 }
 
-/** The step that finishes a job: its state, the job, the time and the backup a drill proved (kept by retention). */
+/** The step that finishes a job: its store, state, job and time, and the backup a drill proved (kept by retention). */
 interface FinishRun {
+  readonly sql: SqlStorage;
   readonly state: BackupState;
   readonly job: Job;
   readonly now: number;
@@ -646,9 +665,9 @@ interface FinishRun {
 
 /** Writes the manifest (it marks the backup complete) and latest.json, then applies retention; answers a manual job's end. */
 async function finish(config: SqlBackupConfig, bucket: R2Bucket, run: FinishRun): Promise<ManualEnd | null> {
-  const { state, job, now, pinned } = run;
+  const { sql, state, job, now, pinned } = run;
   const trigger = job.manual === undefined ? 'scheduled' : 'manual';
-  const manifest = manifestOf(config, job, now);
+  const manifest = manifestOf(config, sql, job, now);
   const { tables, kv } = manifest;
   const json = { httpMetadata: { contentType: 'application/json' } };
   await bucket.put(
@@ -743,7 +762,10 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
     let end: ManualEnd | null = null;
     try {
       if (step === 'export') await exportStep(config, storage, bucket, job);
-      else end = await finish(config, bucket, { state, job, now, pinned: provenBackup(drillRecord(storage.kv)) });
+      else {
+        const pinned = provenBackup(drillRecord(storage.kv));
+        end = await finish(config, bucket, { sql: storage.sql, state, job, now, pinned });
+      }
       job.errors = 0;
       job.next_at = now + BACKUP_CONTINUE_MS;
     } catch (error) {

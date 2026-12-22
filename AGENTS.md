@@ -44,6 +44,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | storage | [AGENTS](storage/AGENTS.md) | 应用文件与 Dropbox 连接 |
 | tasks | [AGENTS](tasks/AGENTS.md) | 任务与规划，网页端与 Mac 端 |
 | todofy | [README](todofy/README.md)、[开发约束](todofy/docs/dev-notes.md) | 邮件摘要与每日报告 |
+| traces | [AGENTS](traces/AGENTS.md) | 请求追踪：一个请求经过哪些服务、每步多久、有没有出错 |
 | ui | [README](ui/README.md) | 组件库展示站 |
 | watch | [AGENTS](watch/AGENTS.md) | 网页、订阅与接口的变化收件箱 |
 | website | [README](website/README.md) | 个人网站，内容来自 Notion |

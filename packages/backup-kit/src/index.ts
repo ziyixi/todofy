@@ -38,6 +38,7 @@ export {
   backupLog,
   backupOps,
   encodeValue,
+  EVIDENCE_ROOT,
   LATEST,
   nextDaily,
   partKey,
@@ -59,6 +60,7 @@ export {
 } from './write.ts';
 export {
   KV_FAMILY,
+  partLines,
   RESTORE_CONTINUE_MS,
   RESTORE_KEY,
   RESTORE_MAX_ERRORS,

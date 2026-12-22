@@ -72,6 +72,7 @@ import "dashboard/ui/v1/ops_view.proto";
 import "dashboard/ui/v1/registry.proto";
 import "dashboard/ui/v1/release_history.proto";
 import "dashboard/ui/v1/releases_view.proto";
+import "dashboard/ui/v1/requests_view.proto";
 import "dashboard/ui/v1/system_overview.proto";
 import "dashboard/ui/v1/usage.proto";
 import "google/api/annotations.proto";
@@ -79,6 +80,7 @@ import "google/api/client.proto";
 import "google/api/field_behavior.proto";
 import "google/api/field_info.proto";
 import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
 import "ops/v1/ops.proto";
 import "website/sync/v1/sync.proto";
 
@@ -209,6 +211,11 @@ option (common.wire.v1.formats) = {
   name: "UsageWindowName"
   pattern: "usageWindows/[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
   description: "A window of expected usage: usageWindows/ and its id."
+};
+option (common.wire.v1.formats) = {
+  name: "RequestTraceName"
+  pattern: "requestTraces/[0-9a-f]{32}"
+  description: "A piece of work: requestTraces/ and the ID of any trace of it."
 };
 option (common.wire.v1.formats) = {
   name: "AttentionEtag"
@@ -636,6 +643,23 @@ service DashboardUiService {
     option (google.api.http) = {get: "/api/v1/{name=agreementsView}"};
     option (google.api.method_signature) = "name";
   }
+
+  // The requests of a stretch of time (AIP-131, a singleton; dashboard/docs/design.md "Requests"), read from the trace
+  // store on each request; UNAVAILABLE when it does not answer. HomeState is not asked. A stretch older than two weeks
+  // is brought back from the store's archive first, which takes a few seconds.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc GetRequestsView(GetRequestsViewRequest) returns (RequestsView) {
+    option (google.api.http) = {get: "/api/v1/{name=requestsView}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // One piece of work with every step of it (AIP-131), read like GetRequestsView; NOT_FOUND when the store has nothing
+  // under that trace.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc GetRequestTrace(GetRequestTraceRequest) returns (RequestTrace) {
+    option (google.api.http) = {get: "/api/v1/{name=requestTraces/*}"};
+    option (google.api.method_signature) = "name";
+  }
 }
 
 // The key Home signs platform.ops.v1 requests with (dashboard/docs/design.md "VPS operations"), a singleton
@@ -764,6 +788,37 @@ message GetAgreementsViewRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "home.ziyixi.science/AgreementsView"
   ];
+}
+
+// Input of GetRequestsView.
+//
+// (-- api-linter: core::0131::request-unknown-fields=disabled
+//     aip.dev/not-precedent: the page is one stretch of time; a list of requests is only one part of it. --)
+message GetRequestsViewRequest {
+  // `requestsView`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/RequestsView"
+  ];
+  // Requests that started at this time or later; 24 hours before end_time when absent.
+  google.protobuf.Timestamp start_time = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Requests that started before this time, at most 25 hours after start_time; now when absent.
+  google.protobuf.Timestamp end_time = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Input of GetRequestTrace.
+//
+// (-- api-linter: core::0131::request-unknown-fields=disabled
+//     aip.dev/not-precedent: the day tells the store which archive file to open; a trace ID does not. --)
+message GetRequestTraceRequest {
+  // `requestTraces/<trace ID>`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/RequestTrace",
+    (common.wire.v1.field).format = "RequestTraceName"
+  ];
+  // When the request started; one older than two weeks is found only with it.
+  google.protobuf.Timestamp start_time = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Input of GetPlatformOpsKey.
