@@ -40,7 +40,7 @@ const NODE_KINDS = [
   'work',
   'natural_entity',
 ] as const;
-const PREDICATES = [
+export const PREDICATES = [
   'provides_capability',
   'requires_capability',
   'automates_task',
@@ -191,7 +191,7 @@ function registerGraphLookups(server: McpServer, env: GraphToolEnv): void {
     'graph_links',
     {
       title: 'List a thing’s links',
-      description: `One page of a thing’s links in the link graph, the most confident first. Each link names its subject, predicate and object, its confidence, how many independent sources support or refute it, and up to five quotes from the documents that state it, with their URL and grade (A_STATUTORY to E_UNVERIFIED). ${OFFERS} Formal links only (stated, affirming, confirmed) unless include_inferred, include_candidates or include_refuted ask for more. Follow next_page_token with the same arguments. ${UNTRUSTED}`,
+      description: `One page of a thing’s links in the link graph, the most confident first. Each link names its subject, predicate and object, its confidence, how many independent sources support or refute it, and up to five quotes from the documents that state it, with their URL and grade (A_STATUTORY to E_UNVERIFIED). ${OFFERS} Formal links only (affirming and confirmed; origin_kind stated by a document, or registry, written from an official registry’s record) unless include_inferred, include_candidates or include_refuted ask for more. Follow next_page_token with the same arguments. ${UNTRUSTED}`,
       inputSchema: z.strictObject({
         entity_id: entityId,
         direction: z
