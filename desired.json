@@ -3,8 +3,8 @@
   "convergence": {
     "books": {
       "desired": "a0ca6084a86f34390549bf4537059e55f24f4bad",
-      "observed": "3d28a429ba0103fa137ff496fd3126838136b4f6",
-      "state": "due"
+      "observed": "a0ca6084a86f34390549bf4537059e55f24f4bad",
+      "state": "converged"
     },
     "books-convert": {
       "desired": "3d28a429ba0103fa137ff496fd3126838136b4f6",
@@ -13,8 +13,11 @@
     },
     "codex-gateway": {
       "desired": "3d28a429ba0103fa137ff496fd3126838136b4f6",
+      "failed_at": "2026-12-22T16:51:38Z",
+      "failures": 2,
       "observed": "f08614a658701aaa9afb78f56d77a2f99783f233",
-      "state": "due"
+      "retry_at": "2026-12-22T18:41:38Z",
+      "state": "failed"
     },
     "dashboard": {
       "desired": "a0ca6084a86f34390549bf4537059e55f24f4bad",
@@ -33,8 +36,8 @@
     },
     "links": {
       "desired": "a0ca6084a86f34390549bf4537059e55f24f4bad",
-      "observed": "d505c0255309efe3b9855aa93d455aba0f8e24f1",
-      "state": "due"
+      "observed": "a0ca6084a86f34390549bf4537059e55f24f4bad",
+      "state": "converged"
     },
     "mail-hero": {
       "desired": "d505c0255309efe3b9855aa93d455aba0f8e24f1",
@@ -53,8 +56,8 @@
     },
     "money": {
       "desired": "a0ca6084a86f34390549bf4537059e55f24f4bad",
-      "observed": "d505c0255309efe3b9855aa93d455aba0f8e24f1",
-      "state": "due"
+      "observed": "a0ca6084a86f34390549bf4537059e55f24f4bad",
+      "state": "converged"
     },
     "newsletter": {
       "desired": "3d28a429ba0103fa137ff496fd3126838136b4f6",
@@ -98,8 +101,8 @@
     },
     "storage": {
       "desired": "a0ca6084a86f34390549bf4537059e55f24f4bad",
-      "observed": "d505c0255309efe3b9855aa93d455aba0f8e24f1",
-      "state": "due"
+      "observed": "a0ca6084a86f34390549bf4537059e55f24f4bad",
+      "state": "converged"
     },
     "tasks": {
       "desired": "a0ca6084a86f34390549bf4537059e55f24f4bad",
@@ -113,8 +116,8 @@
     },
     "traces": {
       "desired": "a0ca6084a86f34390549bf4537059e55f24f4bad",
-      "observed": "a47fe52b85d97a847eb45b4199fdcf199c011c47",
-      "state": "due"
+      "observed": "a0ca6084a86f34390549bf4537059e55f24f4bad",
+      "state": "converged"
     },
     "ui": {
       "desired": "d505c0255309efe3b9855aa93d455aba0f8e24f1",
@@ -140,9 +143,9 @@
   "dispatch": 50744431773,
   "failures": {
     "codex-gateway": {
-      "at": "2026-12-22T15:07:26Z",
-      "count": 1,
-      "run": 51091177550,
+      "at": "2026-12-22T16:51:38Z",
+      "count": 2,
+      "run": 51101407680,
       "source": "3d28a429ba0103fa137ff496fd3126838136b4f6"
     }
   },
@@ -154,7 +157,7 @@
     "tree": "4c42c76ce16b533880e5035bc26944be7e3a1fc6"
   },
   "holds": [],
-  "run": 51101407680,
+  "run": 51114829523,
   "units": {
     "books": {
       "kind": "worker",
