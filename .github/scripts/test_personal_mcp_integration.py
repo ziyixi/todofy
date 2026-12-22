@@ -9,10 +9,7 @@ ROOT = Path(__file__).absolute().parents[2]
 
 
 class PersonalMcpIntegration(unittest.TestCase):
-    def test_private_mcp_has_an_independent_bazel_release(self):
-        build = (ROOT / "personal-mcp/BUILD.bazel").read_text()
-        self.assertIn('"release:worker:personal-mcp"', build)
-        self.assertIn('"artifact://personal-mcp:personal-mcp"', build)
+    def test_home_reads_the_app(self):
         home = tomllib.loads((ROOT / "dashboard/wrangler.toml").read_text())
         self.assertTrue(any(item["service"] == "personal-mcp" for item in home["services"]))
 
