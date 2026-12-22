@@ -31,13 +31,6 @@ a {
   color: var(--pc-accent);
 }
 
-a:focus-visible,
-.row-link:focus-visible,
-.pc-appbar-end button:focus-visible {
-  outline: 2px solid var(--pc-focus);
-  outline-offset: 2px;
-}
-
 .pc-appbar-end button {
   padding: 8px 14px;
   border: 1px solid var(--pc-border);
@@ -106,6 +99,13 @@ a:focus-visible,
 
 .row-link:hover {
   text-decoration: underline;
+}
+
+a:focus-visible,
+.row-link:focus-visible,
+.pc-appbar-end button:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
 }
 
 /* A long name wraps beside its mark, not under it. */
