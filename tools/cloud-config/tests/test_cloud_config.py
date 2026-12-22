@@ -428,7 +428,6 @@ NEWSLETTER_URL = "https://news.old.test/"
             '["k3s", "cloudflared"]',
             '["k3s", "ssh", "unknown"]',
             '["k3s", "ssh", "ssh"]',
-            '["k3s", "ssh", "cloudflared_platform"]',
         ):
             cloud = CLOUD.replace('["k3s", "ssh"]', daemons)
             with self.subTest(daemons=daemons):

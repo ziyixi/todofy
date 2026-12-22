@@ -197,7 +197,6 @@ class PolicyShape(unittest.TestCase):
 
     def test_the_claims_are_the_bootstrap_storage_claims(self):
         storage = list(yaml.safe_load_all((ROOT / "platform/k3s/bootstrap/storage.yaml").read_text()))
-        storage += list(yaml.safe_load_all((ROOT / "platform/k3s/kv-store-storage/pvc.yaml").read_text()))
         declared = {item["metadata"]["name"] for item in storage if item["kind"] == "PersistentVolumeClaim"}
         self.assertLessEqual(POLICY.claims, declared)
 

@@ -38,7 +38,7 @@ on:
   workflow_dispatch:
 
 # Read-only: the checkout and the Actions cache. The drill writes nothing outside its runners but this run's own plan
-# artifact (the synthetic rebuild's patch and test groups, kept a day).
+# artifact (the synthetic rebuild's patch and test groups, kept a day); the job beside it caches Ubuntu packages.
 permissions:
   contents: read
 
@@ -152,29 +152,49 @@ jobs:
         env:
           PLAN_SHA256: ${{ needs.plan.outputs.plan_sha256 }}
         run: python3 tools/bazel/ci/drill_shards.py apply --work "$RUNNER_TEMP/account-drill" --plan-sha256 "$PLAN_SHA256"
-      # CI on main keeps these packages (ci.yml).
-      - name: Name the browser packages this group needs
+      - name: Name the browsers this group starts
         if: matrix.cache == 'browser'
-        id: browser-packages
+        id: browsers
         env:
           BAZEL_GROUP: ${{ matrix.group }}
-        run: python3 tools/bazel/ci/browser_host.py --plan "$RUNNER_TEMP/account-drill/plan.json" --group "$BAZEL_GROUP" --key >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: matrix.cache == 'browser'
-        id: browser-package-cache
-        with:
-          path: ~/.cache/browser-packages
-          key: browser-packages-${{ steps.browser-packages.outputs.key }}-${{ hashFiles('tools/bazel/browser/BUILD.bazel') }}-${{ steps.cache-bucket.outputs.week }}
+        run: python3 tools/bazel/ci/browser_host.py --plan "$RUNNER_TEMP/account-drill/plan.json" --group "$BAZEL_GROUP" >> "$GITHUB_OUTPUT"
       - name: Prepare the isolated browser environment
         if: matrix.cache == 'browser'
         timeout-minutes: 10
-        env:
-          BAZEL_GROUP: ${{ matrix.group }}
-        run: BROWSER_PACKAGES=~/.cache/browser-packages python3 tools/bazel/ci/browser_host.py --plan "$RUNNER_TEMP/account-drill/plan.json" --group "$BAZEL_GROUP"
+        uses: ./.github/actions/browser-packages
+        with:
+          browsers: ${{ steps.browsers.outputs.browsers }}
+          disk-cache: ~/.cache/personal-cloud-bazel/actions
+          keep: false
       - name: Run this group's tests
         env:
           BAZEL_GROUP: ${{ matrix.group }}
         run: python3 tools/bazel/ci/run.py --plan "$RUNNER_TEMP/account-drill/plan.json" --group "$BAZEL_GROUP" --keep-going
+
+  # Not part of the drill: the browsers' Ubuntu packages, which CI, the private checks and the drill install from the
+  # cache. A runner that has had about 100 MB from Ubuntu's mirror may get the rest at 55 KB/s, so they are fetched here,
+  # where nothing waits for them and this workflow runs often. A set that is there costs a lookup. A failure is no
+  # finding: the next run tries again, and until then the other jobs ask the mirror themselves.
+  browser-packages:
+    name: Keep the packages of ${{ matrix.browsers }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        browsers: [chromium, chromium-webkit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bazel
+      - uses: ./.github/actions/browser-packages
+        with:
+          browsers: ${{ matrix.browsers }}
+          disk-cache: ~/.cache/personal-cloud-bazel/actions
+          keep: true
 
   # Home reads the run's conclusion: no test to run is a pass, and any planned group that did not pass is a failure.
   gate:

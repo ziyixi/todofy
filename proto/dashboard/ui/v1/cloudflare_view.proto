@@ -118,7 +118,7 @@ message Drift {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Timestamp"
   ];
-  // A check of today is running across ticks.
+  // A check of today is under way.
   bool in_progress = 3 [(google.api.field_behavior) = REQUIRED];
   // Workers in the desired state.
   int32 desired_workers = 4 [(google.api.field_behavior) = REQUIRED];
@@ -152,6 +152,9 @@ message Drift {
   // The token could not read the account audit log (it needs Account Settings Read): the last completed
   // check has no account_changes findings.
   bool audit_unchecked = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The last completed check compared an older desired state than Home has now: its findings may only be what a release
+  // changed, until the next check completes.
+  bool outdated = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // The state of the drift check.
   enum State {

@@ -613,6 +613,31 @@ describe('用量 in 明细', () => {
     expect(within(section('最近账户操作')).queryByText('此历史窗口内没有账户操作记录。')).toBeNull();
   });
 
+  it('says 正在重新比对 instead of a mismatch while the result is from before a release', async () => {
+    const released = configDrift();
+    released.cloudflare = {
+      ...released.cloudflare,
+      drift: { ...released.cloudflare.drift, outdated: true, in_progress: true },
+    };
+    await showCloudflare(released, { part: '配置核对' });
+    const drift = section('配置漂移');
+    expect(within(drift).getByText('正在重新比对').closest('.level')).toHaveClass('level-neutral');
+    expect(within(drift).getByText(/首页换了版本，下方是换版本之前的结果/)).toBeInTheDocument();
+    expect(within(drift).queryByText(/与代码不一致/)).toBeNull();
+    // What it found before stays readable.
+    expect(within(drift).getByRole('table', { name: '配置差异' })).toHaveTextContent('synthetic-orphan');
+  });
+
+  it('counts the differences from before a release again when comparing after it fails', async () => {
+    const failing = configDrift();
+    failing.cloudflare = {
+      ...failing.cloudflare,
+      drift: { ...failing.cloudflare.drift, outdated: true, last_error: 'http_500', last_error_step: 'account' },
+    };
+    await showCloudflare(failing, { part: '配置核对' });
+    expect(within(section('配置漂移')).getByText('与代码不一致：4 处')).toBeInTheDocument();
+  });
+
   it('says when the drift check fails, keeps the last result, and when no token is configured', async () => {
     const failing = healthy();
     failing.cloudflare = {
@@ -702,9 +727,7 @@ describe('用量 in 明细', () => {
     const drift = section('配置漂移');
     const checkedAt = base.cloudflare.drift.checked_at as string;
     expect(drift.querySelector(`time[datetime="${checkedAt}"]`)).not.toBeNull();
-    expect(
-      within(drift).getByText(/「刷新用量与配置」也会推进配置核验，完整检查可能需要多次刷新。/),
-    ).toBeInTheDocument();
+    expect(within(drift).getByText(/「刷新用量与配置」会马上开始一次核验，约一分钟后有结果。/)).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole('button', { name: '刷新用量与配置' }));
     await waitFor(() => expect(screen.getByText('用量已刷新，配置核验进行中。')).toHaveAttribute('role', 'status'));
     expect(within(drift).getByText(/配置核验进行中，下方为上次完成的结果/)).toBeInTheDocument();

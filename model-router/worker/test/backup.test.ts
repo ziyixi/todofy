@@ -1,19 +1,16 @@
 /**
- * Model Router's part of its backup (src/backup.ts, drill.ts, upkeep.ts) in Node: which requests' texts are kept and
- * what a line of them is, the drill's scratch table, the one-time end of the former backups' state, and what the owner's
- * restore tool refuses. The job, its retries and its cleanup are packages/backup-kit's and tested there;
+ * Model Router's part of its backup (src/backup.ts, drill.ts) in Node: which requests' texts are kept and
+ * what a line of them is, the drill's scratch table, and what the owner's restore tool refuses. The job, its retries and its cleanup are packages/backup-kit's and tested there;
  * runtime/backup.test.ts runs a whole backup, its drill and its restore on real D1 and R2.
  */
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { gzipSync } from 'node:zlib';
 import { expect, it, onTestFinished } from 'vitest';
 import { keepsText, readText } from '../src/backup.ts';
 import { DRILL_PACE, scratchTableSql } from '../src/drill.ts';
-import { forgetFormerBackups } from '../src/upkeep.ts';
 import { putTexts, readBackup, RestoreError } from '../../tools/backup-restore.ts';
 
 const DAY = 86_400_000;
@@ -43,41 +40,6 @@ it("makes the scratch table from the live table's own statement, and from no oth
 
 it('repeats a passed drill while the backup it proved is still one of the seven', () => {
   expect(DRILL_PACE).toEqual({ intervalMs: 6 * DAY, staleMs: 7 * DAY });
-});
-
-it("drops the former backups' state once, and nothing of this release's", () => {
-  const db = new DatabaseSync(':memory:');
-  onTestFinished(() => {
-    db.close();
-  });
-  const values = new Map<string, unknown>([
-    ['backup', { phase: 'bodies' }],
-    ['last-backup', { time: 1 }],
-    ['daily-prune', { doomed: null }],
-    ['restore-drill', {}],
-    ['conversations/a', {}],
-  ]);
-  const storage = {
-    kv: { delete: (key: string) => values.delete(key) },
-    sql: {
-      exec(query: string) {
-        const rows = db.prepare(query).all();
-        return { toArray: () => rows };
-      },
-    },
-  } as unknown as Parameters<typeof forgetFormerBackups>[0];
-  const tables = () => db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
-  db.exec('CREATE TABLE op_runs(run_id TEXT, cursor TEXT); CREATE TABLE ops_pause(until INTEGER);');
-  forgetFormerBackups(storage);
-  expect([...values.keys()]).toEqual(['conversations/a']);
-  expect(tables()).toEqual([]);
-
-  // This release's ledger has no cursor, so its own state stays.
-  db.exec('CREATE TABLE op_runs(run_id TEXT)');
-  values.set('backup', { status: 'done' });
-  forgetFormerBackups(storage);
-  expect([...values.keys()]).toEqual(['conversations/a', 'backup']);
-  expect(tables()).toHaveLength(1);
 });
 
 /** A download of one request and one text, as the tool keeps it, with `changes` to its manifest or its text's key. */

@@ -5,9 +5,11 @@ source no browser library comes from: when that host answers 403, `apt-get updat
 (2026-12-12 and 12-14, each passing on a re-run). On a GitHub-hosted runner, which is discarded after its job, the
 step drops that source first. Anywhere else (an owner's machine, a self-hosted runner) it changes no source.
 
-With BROWSER_PACKAGES set to a directory (CI keeps it in its cache), the packages in it are installed without asking a
-mirror: some runners get 70 KB/s from Ubuntu's (2026-12-22), which made these packages 8 of a job's 10 minutes. When it
-holds none, or apt refuses them, Playwright installs as before and what that downloaded is left there.
+With BROWSER_PACKAGES set to a directory, what Playwright downloaded is left there, and CI keeps it in its cache
+(.github/actions/browser-packages). `--kept <directory>` installs those packages without Playwright and without asking a
+mirror: some runners get 70 KB/s from Ubuntu's (2026-12-22), which made these packages 8 of a job's 10 minutes. It fails
+when there are none, when apt refuses them, or when a library Playwright asks for is still missing after them, as on a
+runner image that ships fewer than the one they were downloaded on.
 """
 
 import os
@@ -21,6 +23,9 @@ SOURCES = Path("/etc/apt/sources.list.d")
 UNUSED_HOST = "packages.microsoft.com"
 # Where apt-get leaves what it downloaded.
 ARCHIVES = Path("/var/cache/apt/archives")
+# Where apt-get records each command, and the names of the last one's packages beside the kept ones.
+HISTORY = Path("/var/log/apt/history.log")
+REQUIRED = "required.txt"
 
 
 def unused_sources(directory: Path = SOURCES) -> list[Path]:
@@ -55,34 +60,52 @@ def drop_unused_sources(
     return dropped
 
 
+def requested() -> list[str]:
+    """The packages the last `apt-get install` was asked for: every library the browsers need."""
+    commands = [line for line in HISTORY.read_text().splitlines() if line.startswith("Commandline: ")]
+    _, _, names = commands[-1].partition(" install ") if commands else ("", "", "")
+    return [name for name in names.split() if not name.startswith("-")]
+
+
+def installed(names: Sequence[str]) -> set[str]:
+    """Those of these packages that are installed here."""
+    query = ["dpkg-query", "--show", "--showformat=${Package} ${db:Status-Status}\\n", *names]
+    listed = subprocess.run(query, check=False, capture_output=True, text=True).stdout
+    return {line.split()[0] for line in listed.splitlines() if line.endswith(" installed")}
+
+
 def install_kept(directory: Path) -> bool:
-    """Installs the packages in `directory`; False when there are none, or apt refuses them and changes nothing."""
+    """Installs the packages in `directory`; False when there are none or they do not give every library asked for."""
     kept = sorted(str(path.absolute()) for path in directory.glob("*.deb"))
-    if not kept:
+    required = directory / REQUIRED
+    if not kept or not required.is_file():
         return False
     # Every package is a local file: apt needs no package list, and a set that is not complete is refused as a whole.
     done = subprocess.run(["sudo", "apt-get", "install", "-y", "--no-install-recommends", *kept], check=False)
-    print(f"BROWSER_PACKAGES {'installed' if done.returncode == 0 else 'refused'}={len(kept)}", flush=True)
-    return done.returncode == 0
+    names = required.read_text().split()
+    whole = done.returncode == 0 and set(names) <= installed(names)
+    print(f"BROWSER_PACKAGES {'installed' if whole else 'refused'}={len(kept)}", flush=True)
+    return whole
 
 
 def keep(directory: Path, before: Sequence[Path]) -> None:
-    """Leaves in `directory` exactly the packages downloaded since `before`."""
+    """Leaves in `directory` exactly the packages downloaded since `before`, and the names they were asked for."""
     shutil.rmtree(directory, ignore_errors=True)
     directory.mkdir(parents=True)
     downloaded = sorted(set(ARCHIVES.glob("*.deb")) - set(before))
     for path in downloaded:
         shutil.copyfile(path, directory / path.name)
+    (directory / REQUIRED).write_text("".join(f"{name}\n" for name in sorted(installed(requested()))))
     print(f"BROWSER_PACKAGES downloaded={len(downloaded)}", flush=True)
 
 
 def main(argv: Sequence[str]) -> None:
     if len(argv) < 2:
-        raise SystemExit("usage: install_dependencies.py <playwright cli> <browser>...")
+        raise SystemExit("usage: install_dependencies.py <playwright cli> <browser>... | --kept <directory>")
     cli, *browsers = argv
+    if cli == "--kept":
+        raise SystemExit(0 if install_kept(Path(browsers[0])) else 1)
     packages = os.environ.get("BROWSER_PACKAGES")
-    if packages and install_kept(Path(packages)):
-        return
     for name in drop_unused_sources(lambda command: subprocess.run(command, check=True)):
         print(f"Dropped the runner's unused package source {name} before installing browser libraries.", flush=True)
     before = list(ARCHIVES.glob("*.deb"))

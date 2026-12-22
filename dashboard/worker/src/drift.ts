@@ -5,8 +5,10 @@
  * since the previous check, at least over the last day, that were not made with an API token (CI deploys only
  * with API tokens): a dashboard edit or a laptop's `wrangler login` deploy shows up the day after it happened.
  *
- * Once per UTC day, across ticks, at most DRIFT_CALLS_PER_TICK read-only GETs to fixed paths under
- * CF_API_BASE, with CF_ANALYTICS_TOKEN as the bearer token (the same token as the GraphQL query; never
+ * Once per UTC day, and at every tick while the last result has configuration differences or was compared with an older
+ * desired state (Home was released since). A tick makes the first step, the Alarm the others right after it
+ * (DriftDoc.continue_at), so a comparison takes about a minute. A step makes at most DRIFT_CALLS_PER_TICK read-only GETs
+ * to fixed paths under CF_API_BASE, with CF_ANALYTICS_TOKEN as the bearer token (the same token as the GraphQL query; never
  * logged, stored or sent elsewhere). Every answer is reduced at once to names, types and flags: a binding
  * keeps only its name and type, so a plain_text value (or any other field) never leaves the parser, and
  * remote text never leaves this module (failures become codes). Findings are names only.
@@ -22,7 +24,7 @@ import {
 } from './api-types.ts';
 import { DRIFT_CATEGORIES, DRIFT_VIEW_FINDINGS_MAX } from './idl.ts';
 import desiredJson from './drift-desired.json';
-import { DAY_MS, isoOrNull, utcDay } from './time.ts';
+import { DAY_MS, isoOrNull, MINUTE_MS, utcDay } from './time.ts';
 
 export const CF_API_BASE = 'https://api.cloudflare.com/client/v4';
 export const DRIFT_TIMEOUT_MS = 15_000;
@@ -39,6 +41,8 @@ export const SCRIPT_STEP_CALLS = 3;
 export const AUDIT_EVENTS_MAX = 100;
 /** The audit window starts at the previous check or a day back, whichever is earlier, at most this far back. */
 export const AUDIT_LOOKBACK_MAX_MS = 7 * DAY_MS;
+/** A step the Alarm did not make within this time of the one before (a backup went first) is the next tick's. */
+export const DRIFT_CONTINUE_WITHIN_MS = 30 * MINUTE_MS;
 
 // ---- the desired state ----------------------------------------------------------------------------
 
@@ -122,6 +126,8 @@ export interface DriftRunDoc {
 export interface DriftDoc {
   /** The desired state this scheduling context belongs to; the last completed result can be older. */
   readonly desired_hash: string | null;
+  /** The desired state the last completed result was compared with; null before the first. */
+  readonly compared_hash: string | null;
   readonly checked_at: number | null;
   readonly desired_workers: number;
   readonly counts: Readonly<Record<DriftCategory, number>>;
@@ -135,6 +141,8 @@ export interface DriftDoc {
   readonly last_run_day: string | null;
   /** The UTC day of a check in progress (so a view needs no second document). */
   readonly running_day: string | null;
+  /** When the check in progress goes on in the Alarm; null when none is, or its last step failed (the next tick's then). */
+  readonly continue_at: number | null;
   readonly last_error: DriftErrorCode | null;
   readonly last_error_step: DriftStep | null;
   readonly last_error_at: number | null;
@@ -167,6 +175,7 @@ export const CONFIG_DRIFT_CATEGORIES = DRIFT_CATEGORIES.filter((category) => cat
 
 export const NO_DRIFT: DriftDoc = {
   desired_hash: null,
+  compared_hash: null,
   checked_at: null,
   desired_workers: 0,
   counts: NO_COUNTS,
@@ -177,6 +186,7 @@ export const NO_DRIFT: DriftDoc = {
   audit_unchecked: false,
   last_run_day: null,
   running_day: null,
+  continue_at: null,
   last_error: null,
   last_error_step: null,
   last_error_at: null,
@@ -194,6 +204,8 @@ export function storedDrift(doc: DriftDoc | null): DriftDoc {
   return {
     ...NO_DRIFT,
     ...doc,
+    // A document from before it was kept names the desired state of its result as its own.
+    compared_hash: doc.compared_hash ?? doc.desired_hash,
     findings,
     counts: {
       ...counts,
@@ -517,6 +529,34 @@ export type DriftPlan =
   | { readonly kind: 'start' }
   | { readonly kind: 'continue'; readonly run: DriftRunDoc };
 
+/** Whether the last completed result was compared with an older desired state: a release of Home changed it since. */
+export function outdated(doc: DriftDoc, desiredHash: string): boolean {
+  return doc.checked_at !== null && doc.compared_hash !== desiredHash;
+}
+
+/**
+ * Whether the last result's differences wait for the comparison with the current desired state: until it ends they may
+ * only be what the release changed, so they are neither reported nor taken as recovered. A failed attempt ends the
+ * wait: then they are the last evidence there is, and reported again.
+ */
+export function awaitsComparison(doc: DriftDoc, desiredHash: string): boolean {
+  return outdated(doc, desiredHash) && doc.last_error === null;
+}
+
+/**
+ * Whether a tick compares again although the day's check is done: the last one found differences, and only another shows
+ * that they went (an application was released, or someone put a setting back). A day given up stays given up.
+ */
+export function comparesAgain(doc: DriftDoc): boolean {
+  return configurationFindings(doc.counts) > 0 && doc.last_error === null;
+}
+
+/** When the Alarm makes the next step of the check in progress; Infinity when the next tick does, or none is. */
+export function driftContinues(doc: DriftDoc | null, now: number): number {
+  const at = doc?.continue_at ?? null;
+  return at !== null && Math.abs(now - at) <= DRIFT_CONTINUE_WITHIN_MS ? at : Infinity;
+}
+
 /** What a tick or explicit refresh does about drift; a refresh may recheck an already completed day. */
 export function driftPlan(
   now: number,
@@ -526,7 +566,9 @@ export function driftPlan(
   recheck = false,
 ): DriftPlan {
   const day = utcDay(now);
-  if (run !== null && run.day !== day) return { kind: 'abandon', run };
+  // One begun just before midnight goes on: only what its steps left behind is abandoned.
+  if (run !== null && run.day !== day && now - run.started_at > DRIFT_CONTINUE_WITHIN_MS)
+    return { kind: 'abandon', run };
   if (!configured) return { kind: 'idle' };
   if (run !== null) return { kind: 'continue', run };
   if (!recheck && (new Date(now).getUTCHours() < DRIFT_UTC_HOUR || doc.last_run_day === day)) return { kind: 'idle' };
@@ -828,6 +870,7 @@ export function completedDoc(
   return {
     ...previous,
     desired_hash: run.desired_hash,
+    compared_hash: run.desired_hash,
     checked_at: now,
     desired_workers: Object.keys(desired.workers).length,
     counts: countFindings(findings),
@@ -839,6 +882,7 @@ export function completedDoc(
     audit_unchecked: account.changes === null,
     last_run_day: run.day,
     running_day: null,
+    continue_at: null,
     last_error: null,
     last_error_step: null,
     last_error_at: null,
@@ -864,6 +908,7 @@ export function failedDoc(
     last_error_step: error.step,
     last_error_at: now,
     running_day: gaveUp ? null : run.day,
+    continue_at: null,
     last_run_day: gaveUp ? run.day : previous.last_run_day,
     consecutive_failed_days: newFailedDay ? previous.consecutive_failed_days + 1 : previous.consecutive_failed_days,
   };
@@ -878,7 +923,13 @@ function wireCounts(counts: Readonly<Record<DriftCategory, number>>): Drift['cou
   return changes > 0 ? counts : older;
 }
 
-export function driftView(doc: DriftDoc, configured: boolean, now: number, desired: DesiredState = DESIRED): Drift {
+export function driftView(
+  doc: DriftDoc,
+  configured: boolean,
+  now: number,
+  desired: DesiredState = DESIRED,
+  desiredHash: string | null = doc.compared_hash,
+): Drift {
   const total = totalFindings(doc.counts);
   const status: Drift['status'] = !configured
     ? 'not_configured'
@@ -905,5 +956,6 @@ export function driftView(doc: DriftDoc, configured: boolean, now: number, desir
     last_error_at: isoOrNull(doc.last_error_at),
     consecutive_failed_days: doc.consecutive_failed_days,
     ...(doc.audit_unchecked ? { audit_unchecked: true } : {}),
+    ...(desiredHash !== null && outdated(doc, desiredHash) ? { outdated: true } : {}),
   };
 }

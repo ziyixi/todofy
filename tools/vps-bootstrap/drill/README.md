@@ -78,18 +78,22 @@ Everything is synthetic and nothing reaches production:
 - [fake_router.py](fake_router.py) answers the one Router call Newsletter makes before it starts (its startup check
   lists the Router's models and needs both of its own), over HTTPS on the node address with a certificate from a CA
   made for the run. No model runs; Todofy's `.invalid` address only degrades that startup check, as an outage would.
+- [newsletter_settings.py](newsletter_settings.py) installs this commit's `newsletter/content-config` in the empty
+  settings volume, from one more init container in the pod that otherwise reads the published settings from GitHub's
+  public API. That API's hourly limit belongs to an address, and a hosted runner shares its address.
 
 The drill's copy of the bundle differs in `runtime.json`, `foundation.json` and `flux-releases.json` only: the releases
 and every CronJob are suspended (nothing backs up or reports on a schedule), the observer's report URL is a reserved
 `.invalid` name instead of the Fleet host (the admission phase starts one observer Job, whose report reaches nothing),
-the backup pod's Storage origin is the fake on the node address, and Newsletter's and the backup pod trust the run's CA
-file (`SSL_CERT_FILE`, from a ConfigMap the foundation adds, mounted read-only) instead of the public roots. Every pod
-keeps the settings the admission policy requires: no host network and no host directory beyond the policy's list.
+the backup pod's Storage origin is the fake on the node address, Newsletter's and the backup pod trust the run's CA
+file (`SSL_CERT_FILE`, from a ConfigMap the foundation adds, mounted read-only) instead of the public roots, and
+Newsletter's settings come from a second ConfigMap through one more init container. Every pod keeps the settings the admission policy requires: no host network and no host directory beyond the policy's list.
 Restore and backup use the same pod spec, as in production.
 
 ## Not covered
 
-The tunnel and its public routes (its Deployment is scaled to none), the real Storage and Dropbox, Fleet reports, a
+The tunnel and its public routes (its Deployment is scaled to none), the real Storage and Dropbox, Fleet reports,
+Newsletter's first read of its published settings (`newsletter/tests/test_config_sync.py` checks that code), a
 release Flux fetches and verifies, the owner's private inputs and a migration from an old host (`old_paths`).
 [rebuild](../../../docs/rebuild.md) lists the remaining manual steps.
 

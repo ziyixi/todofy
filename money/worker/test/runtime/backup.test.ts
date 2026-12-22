@@ -72,6 +72,16 @@ it('keeps its rows when a store of the first version is upgraded', async () => {
   expect(await everything()).toEqual(before);
 });
 
+it('looks at a job the release brought at once, whenever the former code wanted to wake', async () => {
+  const looked = async () => {
+    const jobs = (await h.opsStatus()).jobs as { recent_runs?: unknown[] }[];
+    return (jobs[0]?.recent_runs ?? []).length > 0;
+  };
+  await until('the first look of a new object', looked);
+  await h.restartAsleep();
+  await until('a look after the restart', looked);
+}, 90_000);
+
 describe('the backup', () => {
   it('is written, copied and restored into an empty store', async () => {
     await handOver();

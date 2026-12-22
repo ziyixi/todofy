@@ -26,7 +26,6 @@ import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb'
 import { WatchUiService } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { backupHandlers, handlers, type ApiContext } from './api.ts';
 import {
-  DRILL_KEY,
   DRILL_OBJECT,
   drillDue,
   drillRecord,
@@ -151,19 +150,8 @@ export class WatchState extends DurableObject<Env> {
     if (this.isDrillScratch()) return;
     void ctx.blockConcurrencyWhile(() => {
       this.store.migrate();
-      this.forgetFormerBackups();
       return Promise.resolve();
     });
-  }
-
-  /**
-   * One time, until every store has run it: the former backup's and restore's states (rows of `meta`) go with the
-   * drill's, so the first backup in this release's format and a drill of it follow at once.
-   */
-  private forgetFormerBackups(): void {
-    if (this.store.getMeta('backup') === null && this.store.getMeta('restore') === null) return;
-    this.store.run(`DELETE FROM meta WHERE key IN ('backup', 'restore')`);
-    this.ctx.storage.kv.delete(DRILL_KEY);
   }
 
   private manual(): boolean {
