@@ -84,7 +84,7 @@ export function buildOpsStatus(status?: ConnectionStatus, now = Date.now(), job?
       restoreDrillOps(status.drill, now),
       { signals: [...guard.signals, ...(maintenance ? [MAINTENANCE] : [])] },
     );
-    return { modes: { maintenance }, guard: guard.guard, down: maintenance, ...parts };
+    return { modes: { maintenance }, guard: guard.guard, ...parts };
   });
 }
 const MAINTENANCE: SignalFacts = { code: 'maintenance_mode', severity: Severity.CRITICAL };

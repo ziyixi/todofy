@@ -258,7 +258,6 @@ export function opsStatus(facts: OpsFacts): opsWire.OpsStatus {
   const backupActive = backup?.status === 'running';
   const known = frame(now, facts, facts.publicHost);
   return writeStatus(known, () => ({
-    down: facts.maintenance,
     modes: { ...known.knownModes, backup_active: backupActive },
     guard: guardMessage(facts.guard, now * 1000),
     signals: [
