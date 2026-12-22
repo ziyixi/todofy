@@ -178,6 +178,10 @@ that only another Worker binds goes by its class name. `streamed(text)` as an ar
 What it does not reach: calls through `import { env } from 'cloudflare:workers'`, calls to a Durable Object's own
 storage, and the time a database function reads for itself.
 
+An application of the private repository uses `worker_service`, `vps_service` and `service_test` from
+`@personal_cloud//tools/service-kit:defs.bzl` in the same way. Its `app.toml` needs an `id`, and the directory of the
+tests an `eslint.config.js`, since it is linted with its own repository's rules.
+
 The tests are TypeScript for Workers, Go and Python programs alike, so the generated client and mocks, the fault actions
 and the plugins' fakes exist once. A language's own unit tests stay in that language.
 

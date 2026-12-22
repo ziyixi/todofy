@@ -152,9 +152,14 @@ def worker_service(name, worker, bundle, config, app = "app.toml", **kwargs):
 
 def _test_config_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".mjs")
-    depth = "../" * len(ctx.label.package.split("/")) if ctx.label.package else "./"
-    ctx.actions.write(out, "import {{ serviceTests }} from '{}{}';\nexport default serviceTests({});\n".format(
-        depth,
+
+    # Found from where the test runs, not from this file: in the private checkout's tests the two are in different
+    # repositories.
+    ctx.actions.write(out, """import {{ resolve }} from 'node:path';
+import {{ pathToFileURL }} from 'node:url';
+const {{ serviceTests }} = await import(pathToFileURL(resolve('{}')).href);
+export default serviceTests({});
+""".format(
         ctx.file._config.short_path,
         json.encode({
             "service": ctx.attr.service[ServiceInfo].launch.short_path,
@@ -174,6 +179,11 @@ _test_config = rule(
 
 _LINT = Label("//tools/service-kit:eslint_config")
 
+def _run_path(file):
+    """Where a file of the calling package lies as a test sees it, also when the package is another repository's."""
+    repository = native.repo_name()
+    return ("../" + repository + "/" if repository else "") + native.package_name() + "/" + file
+
 def typecheck_test(name, srcs, data):
     """Type checks test files with everything they import, without a tsconfig.json of their own.
 
@@ -184,7 +194,7 @@ def typecheck_test(name, srcs, data):
     """
     js_test(
         name = name,
-        args = [native.package_name() + "/" + src for src in srcs],
+        args = [_run_path(src) for src in srcs],
         data = data + [
             Label("//:node_modules/@typescript/native"),
             Label("//tools/bazel/js-deps:node_modules/@types/node"),
@@ -199,7 +209,10 @@ def typecheck_test(name, srcs, data):
 
 def _checked(name, srcs, data):
     typecheck_test(name = name + "_types", srcs = srcs, data = data)
-    eslint_test(name = name + "_lint", config = _LINT, sources = srcs)
+
+    # A package of the private checkout is linted by its own repository's preset, from an eslint.config.js beside it.
+    config = {"data": ["//:eslint_preset"], "source_root": "private"} if native.repo_name() else {"config": _LINT}
+    eslint_test(name = name + "_lint", sources = srcs, **config)
 
 def service_fakes(name = "testing", srcs = ["index.ts"], deps = []):
     """`tools/<plugin>/testing/`: a plugin's fakes and ready fault tests, imported as `@ziyixi/service-test/<plugin>`.
