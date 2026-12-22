@@ -169,9 +169,9 @@ such a BUILD file. Load the macro from `audit_files.bzl` when rebasing a branch 
 deals each class's cases across the shards from an offset the class name fixes, and every shard stages the sources
 itself. One serial run took about 190 s and finished last in most branch runs; the shards take about 55 s. A
 `unittest_test` with `shard_count` is dealt the same way by `tools/bazel/python/unittest_main.py` (a shard with no case
-fails), as `//packages/research-datasets/tests:test_events` is over two shards, and `//proto/scripts:rules_selftest`
-runs every fourth case of `rules-selftest.sh` in each of its four shards. A test that runs too close to its timeout or
-holds up the branch runs is split this way, never given a longer timeout.
+fails), as `//packages/research-datasets/tests:test_events` is over two shards. A test that runs too close to its
+timeout or holds up the branch runs is split this way, never given a longer timeout; look first for work its cases
+repeat, as `//proto/scripts:rules_selftest` did when it compiled the module once per case.
 
 ## Setup and dependencies
 

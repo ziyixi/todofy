@@ -51,7 +51,6 @@ exports_files([
     "bazel_checks.py",
     "bazel_breaking.py",
     "write_schemas.py",
-    "bazel_selftest.py",
     "determinism_test.py",
     "bazel_codegen.py",
 ])

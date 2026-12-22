@@ -76,11 +76,11 @@ exception described [below](#internal-model-router-changes); other APIs retain n
    rules; a message's `any_match` groups may not change on an output, and an input-only message may drop one but not
    gain one: `PROFILE_RULE_SAME_MATCH`), and a closed enum may not gain a value or change its `closed` (rule 5). Formats
    compare by pattern, length and JSON Schema `format`, so renaming a format is compatible. Like buf, it skips the
-   directories `buf.yaml` lists under `breaking.ignore` (the runtimes' fixtures). `scripts/rules-selftest.sh`
-   proves the rules bite (76 cases, on `tasks/inbox/v1`, `watch/ui/v1`, `ops/v1`, `dashboard/ui/v1`, `todofy/report/v1`,
-   `mailhero/webhook/v1` and `prototest`, the retirement of a package, a file, an enum value, an allowed value, an rpc
-   with its request and a field among them; Bazel deals them over four shards), and
-   `test/python/test_profile_breaking.py` checks the directions on synthetic images.
+   directories `buf.yaml` lists under `breaking.ignore` (the runtimes' fixtures). `scripts/rules_selftest.py`
+   proves the rules bite: each case of `scripts/rules_selftest_cases.txt` edits a real `.proto` file and names the
+   findings it must cause (the retirement of a package, a file, an enum value, an allowed value, an rpc with its request
+   and a field among them), and a batch of cases shares one compiled module. `test/python/test_profile_breaking.py`
+   checks the directions on synthetic images.
 
    Reviewed output-rule corrections are recorded in `reviewed-rules.json` with their exact old/new values and
    rollout reason. The CLI permits only that one registered field rule when all other rules and field identity
