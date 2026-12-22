@@ -7,6 +7,7 @@ from ziyixi_proto.books.convert.v1 import books_convert_service_pb as pb
 from ziyixi_proto.books.convert.v1.books_convert_service_pb import PageBlock_Kind as Kind
 
 from books_convert.cut import Ink
+from books_convert.place import Piece, Row, deal
 from books_convert.scan import convert_scan
 from tests import scans
 
@@ -26,6 +27,7 @@ def page() -> pymupdf.Page:
     drawn.draw_line((161, SECOND - 3), (190, SECOND - 3), width=0.8)
     drawn.insert_text((163, SECOND + 6), "x - 1", fontsize=10)
     drawn.insert_text((150, SECOND), "=", fontsize=10)
+    drawn.insert_text((50, SECOND), "or,", fontsize=10)
     out = pymupdf.open()
     scan = out.new_page(width=420, height=595)
     scan.insert_image(scan.rect, pixmap=drawn.get_pixmap(dpi=150))
@@ -61,6 +63,31 @@ class Cuts(unittest.TestCase):
             [(block.kind, block.html) for block in wrong.blocks], [("p", "y = a + b + c + d = (x + 1)/(x - 1)")]
         )
         self.assertEqual(wrong.pictures, [])
+
+    def test_a_formula_the_model_saw_in_the_place_of_another_is_cut_where_it_stands(self) -> None:
+        text = [scans.block(Kind.TEXT, " ".join([LINE] * lines)) for lines in (3, 3)]
+        formulas = ["y = a + b + c + d", "= (x + 1)/(x - 1)"]
+
+        def said(*places: tuple[float, float]) -> pb.PageReading:
+            boxes = [[340, round(top / 0.595), 580, round(low / 0.595)] for top, low in places]
+            cut = [scans.block(Kind.FORMULA, words, box=box) for words, box in zip(formulas, boxes, strict=True)]
+            # The model reads a word that stands before a formula as a line of its own.
+            return pb.PageReading(blocks=[text[0], cut[0], scans.block(Kind.TEXT, "or,"), cut[1], text[1]])
+
+        first, second = (FIRST - 9, FIRST + 3), (SECOND - 15, SECOND + 8)
+        for places in ((first, second), (first, first), (second, second), ((92, 101), first)):
+            with self.subTest(places=places):
+                shown = convert_scan(self.page.parent, lambda _, places=places: said(*places))
+                boxes = [picture.box for picture in shown.pictures]
+                self.assertEqual([block.words for block in shown.blocks if block.kind == "math"], formulas)
+                for (x0, y0, _, y1), (top, low) in zip(boxes, (first, second), strict=True):
+                    self.assertTrue(abs(y0 - top) < 5 and abs(y1 - low) < 5, (y0, y1))
+                    self.assertGreater(x0, 140)
+
+    def test_rows_are_dealt_out_only_where_the_pieces_fill_the_page(self) -> None:
+        rows = [Row(20 * n, 20 * n + 10, 500) for n in range(10)]
+        self.assertEqual(deal(rows, [Piece(100), Piece(250), Piece(150)], 10), [(0, 2), (2, 7), (7, 10)])
+        self.assertIsNone(deal(rows, [Piece(30), Piece(70)], 10))
 
     def test_a_box_with_nothing_in_it_stays(self) -> None:
         for box in ((20.0, 400.0, 200.0, 500.0), (20.0, 100.0, 20.5, 100.2)):
