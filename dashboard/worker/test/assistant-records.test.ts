@@ -31,6 +31,7 @@ const TASK = {
   next_at: '2026-10-03T17:30:00.000Z',
   runs: [RUN],
   last_done_at: '2026-10-02T17:34:00.000Z',
+  upcoming: ['2026-10-03T17:30:00.000Z'],
 };
 const SCHEDULES = { generated_at: '2026-10-02T18:00:00.000Z', last_sync_at: null, tasks: [TASK] };
 const AGREEMENTS = {

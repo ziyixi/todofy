@@ -145,6 +145,20 @@ describe('a run', () => {
     expect(lastDone('2030-02-20T00:00:00Z')).toBe('2030-01-02T16:25:00.000Z');
   });
 
+  it('is announced a day ahead, and not once its task has stopped', () => {
+    const { store } = setup();
+    const upcoming = (now: string) => store.view(at(now)).tasks.map((entry) => [entry.task, entry.upcoming]);
+    expect(upcoming('2030-01-01T16:00:00Z')).toEqual([
+      ['check', ['2030-01-01T16:21:00.000Z']],
+      ['morning', ['2030-01-02T15:30:00.000Z']],
+    ]);
+    store.sync('chan-synthetic', [morning], at('2030-01-01T17:00:00Z'));
+    expect(upcoming('2030-01-01T17:00:00Z')).toEqual([
+      ['morning', ['2030-01-02T15:30:00.000Z']],
+      ['check', []],
+    ]);
+  });
+
   it('that failed or never said it was done is started once more, then stands', () => {
     const { store, run } = setup();
     const due = '2030-01-02T16:21:00Z';

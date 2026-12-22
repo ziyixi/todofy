@@ -183,6 +183,14 @@ message ScheduledTask {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Timestamp"
   ];
+  // Its due times in the 24 hours after this read, in order.
+  repeated string upcoming = 13 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      format: "Timestamp"
+      max_items: 25
+    }
+  ];
 }
 
 // One time a task was due.

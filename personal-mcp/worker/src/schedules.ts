@@ -303,6 +303,7 @@ export class ScheduleStore {
               code: run.code,
             })),
             last_done_at: isoOrNull(this.lastDone(row.task)),
+            upcoming: row.enabled === 1 ? dueBetween(scheduleOf(row), now, now + DAY_MS).map(iso) : [],
           };
         }),
       };
