@@ -57,6 +57,7 @@ test_suite(
         ":lint",
         ":types_typecheck_test",
     ],
+    visibility = ["//tools:__pkg__"],
 )
 
 scripts_lint()
