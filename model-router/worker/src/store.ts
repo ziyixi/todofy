@@ -19,7 +19,8 @@ import {
   type GetUsageRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { PRIVATE_CALLER_APPS, providerFor } from './catalog.ts';
-import { capWindowStart, type PremiseBreach, type PremiseKind, type SpendProvider } from './budget.ts';
+import { capWindowStart, type Budget, type PremiseBreach, type PremiseKind, type SpendProvider } from './budget.ts';
+import { currentBudget } from './settings.ts';
 import type { Env } from './types.ts';
 import { Code, RpcError, invalid } from './errors.ts';
 
@@ -262,6 +263,11 @@ export class Store {
     this.env = env;
   }
 
+  /** The monthly budget in force (settings.ts). */
+  budget(): Promise<Budget> {
+    return currentBudget(this.env.DB);
+  }
+
   /** One provider's recorded estimate for the UTC month of `now`, in microusd. */
   async monthlyCost(provider: SpendProvider, now = Date.now()): Promise<number> {
     const date = new Date(now);
@@ -272,7 +278,7 @@ export class Store {
   /** One caller's share of that estimate (the same partial index, then its app), from its cap window's start. */
   async monthlyCallerCost(app: string, provider: SpendProvider, now = Date.now()): Promise<number> {
     const date = new Date(now);
-    const start = capWindowStart(app, now);
+    const start = capWindowStart(await this.budget(), app, now);
     const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
     return (
       (await this.env.DB.prepare(`${MONTHLY_COST[provider]} AND app = ?`)
@@ -327,13 +333,13 @@ export class Store {
     }));
   }
   /**
-   * One caller's recorded estimate for the UTC month of `now` over every limited provider, in microusd: its budget.json
+   * One caller's recorded estimate for the UTC month of `now` over every limited provider, in microusd: its budget
    * cap's spend, counted from its cap window's start (budget.ts capWindowStart). Read through requests_app_started, the
    * caller's own rows of the month.
    */
   async monthlyCallerTotal(app: string, now = Date.now()): Promise<number> {
     const date = new Date(now);
-    const start = capWindowStart(app, now);
+    const start = capWindowStart(await this.budget(), app, now);
     const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
     return (
       (await this.env.DB.prepare(

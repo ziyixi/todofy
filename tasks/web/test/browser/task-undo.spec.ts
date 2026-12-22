@@ -66,7 +66,7 @@ test("the notice's Undo reverses a completion, a priority change and a deletion 
   await expect(row(parent.title).getByText('0/1', { exact: true })).toBeVisible();
   expect((await read(child.id)).status()).toBe(200);
 
-  // Dismiss withdraws Undo: the next deletion stays.
+  // A task with nothing under it goes without a question. Dismiss withdraws Undo: this deletion stays.
   await row(task.title)
     .getByRole('button', {
       name: `More actions for ${task.title}`,
@@ -74,7 +74,7 @@ test("the notice's Undo reverses a completion, a priority change and a deletion 
     })
     .click();
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
-  await page.getByRole('button', { name: 'Delete task', exact: true }).click();
+  await expect(notice).toContainText('Task deleted');
   await expect(undo).toBeVisible();
   await notice.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(undo).toHaveCount(0);

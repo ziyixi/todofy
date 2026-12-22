@@ -1,9 +1,92 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { Pencil, Plus } from 'lucide-react';
+import type { Section } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import type { Catalog, Task } from '../api';
 import { dateLabel, todayDate } from '../dates';
+import { groupTasks, isOverdueGroup, type GroupBy } from '../task-groups';
 import { TaskTreeRow } from './TaskTreeRow';
 import type { TaskMenuActions } from './TaskMenu';
 import { TaskDetachZone } from './TaskDrag';
+import { GroupDatePicker } from './GroupDatePicker';
+
+const NO_SECTIONS: Section[] = [];
+// ui: lists/group.section-tools
+/** A section's own Add task and Edit, beside its heading. */
+function SectionTools({
+  section,
+  onAdd,
+  onEdit,
+}: {
+  section: Section;
+  onAdd: (section: Section) => void;
+  onEdit: (section: Section) => void;
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        className="icon-button"
+        aria-label={`Edit section ${section.title}`}
+        title="Edit section"
+        onClick={() => onEdit(section)}
+      >
+        <Pencil size={14} />
+      </button>
+      <button
+        type="button"
+        className="icon-button"
+        aria-label={`Add task to ${section.title}`}
+        title="Add task to this section"
+        onClick={() => onAdd(section)}
+      >
+        <Plus size={16} />
+      </button>
+    </>
+  );
+}
+
+// ui: lists/group.reschedule
+/** An overdue group's Reschedule: one date for all of its open tasks, at once and with one Undo. */
+function RescheduleOverdue({
+  tasks,
+  timeZone,
+  busyIds,
+  onReschedule,
+}: {
+  tasks: Task[];
+  timeZone: string;
+  busyIds: ReadonlySet<string>;
+  onReschedule: (ids: string[], date: string) => Promise<void>;
+}) {
+  const [anchor, setAnchor] = useState<HTMLElement>();
+  const ids = tasks.filter((task) => !task.completed).map((task) => task.id);
+  const busy = ids.some((id) => busyIds.has(id));
+  if (!ids.length) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="text-button"
+        aria-haspopup="dialog"
+        aria-expanded={Boolean(anchor)}
+        aria-label={`Reschedule ${ids.length} overdue ${ids.length === 1 ? 'task' : 'tasks'}`}
+        disabled={busy}
+        onClick={(event) => setAnchor(event.currentTarget)}
+      >
+        Reschedule
+      </button>
+      {anchor && (
+        <GroupDatePicker
+          anchor={anchor}
+          timeZone={timeZone}
+          busy={busy}
+          onChoose={(date) => onReschedule(ids, date)}
+          onClose={() => setAnchor(undefined)}
+        />
+      )}
+    </>
+  );
+}
 
 export function TaskList({
   tasks,
@@ -18,6 +101,10 @@ export function TaskList({
   menuActions,
   showCompleted = false,
   orderBy = 'sort_order',
+  sections = NO_SECTIONS,
+  onAddToSection,
+  onEditSection,
+  onReschedule,
 }: {
   tasks: Task[];
   catalog: Catalog;
@@ -29,43 +116,20 @@ export function TaskList({
   onOpen: (id: string) => void;
   onComplete: (task: Task) => void;
   /** `today`: Today's overdue tasks apart from today's, only while something is overdue. */
-  groupBy?: 'none' | 'date' | 'section' | 'today';
+  groupBy?: GroupBy;
   menuActions?: TaskMenuActions;
   showCompleted?: boolean;
   orderBy?: string;
+  /** The project's sections, in order: each has a heading, with its tools, even while it is empty. */
+  sections?: Section[];
+  onAddToSection?: (section: Section) => void;
+  onEditSection?: (section: Section) => void;
+  /** Moves an overdue group's tasks to one date ("" clears it). */
+  onReschedule?: (ids: string[], date: string) => Promise<void>;
 }) {
   const taskIndex = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
   const today = todayDate(new Date(), catalog.timeZone || undefined);
-  const groups = useMemo(() => {
-    const result = new Map<string, Task[]>();
-    const due = (task: Task) => task.dueDate || task.dueDatetime.slice(0, 10);
-    // feature: view.today.overdue
-    const late = groupBy === 'today' && tasks.some((task) => due(task) !== '' && due(task) < today);
-    for (const task of tasks) {
-      const key =
-        groupBy === 'date'
-          ? due(task) || 'No date'
-          : groupBy === 'section'
-            ? task.sectionId
-            : late
-              ? due(task) !== '' && due(task) < today
-                ? 'Overdue'
-                : 'Today'
-              : '';
-      result.set(key, [...(result.get(key) ?? []), task]);
-    }
-    const groups = [...result];
-    if (late) groups.sort(([left], [right]) => Number(right === 'Overdue') - Number(left === 'Overdue'));
-    if (groupBy === 'date') {
-      groups.sort(([left], [right]) => {
-        if (left === right) return 0;
-        if (left === 'No date') return 1;
-        if (right === 'No date') return -1;
-        return left.localeCompare(right);
-      });
-    }
-    return groups;
-  }, [tasks, groupBy, today]);
+  const groups = useMemo(() => groupTasks(tasks, groupBy, today, sections), [tasks, groupBy, today, sections]);
   const listedIds = useMemo(() => new Set(tasks.map((task) => task.id)), [tasks]);
   const row = {
     catalog,
@@ -79,12 +143,22 @@ export function TaskList({
     menuActions,
   };
   function heading(key: string): string {
-    if (groupBy === 'section') return catalog.sections.find((section) => section.id === key)?.title || 'Tasks';
+    if (groupBy === 'section') return sections.find((section) => section.id === key)?.title || 'Tasks';
     if (groupBy === 'today' || key === 'No date') return key;
     const date = new Date(`${key}T12:00:00`);
     return key < today
       ? `Overdue · ${dateLabel(key, today)}`
       : `${dateLabel(key, today)} · ${date.toLocaleDateString(undefined, { weekday: 'long' })}`;
+  }
+  function tools(key: string, items: Task[]) {
+    if (onReschedule && isOverdueGroup(key, groupBy, today))
+      return (
+        <RescheduleOverdue tasks={items} timeZone={catalog.timeZone} busyIds={busyIds} onReschedule={onReschedule} />
+      );
+    const section = groupBy === 'section' && sections.find((item) => item.id === key);
+    return section && onAddToSection && onEditSection ? (
+      <SectionTools section={section} onAdd={onAddToSection} onEdit={onEditSection} />
+    ) : null;
   }
   return (
     <div className="task-groups">
@@ -92,15 +166,13 @@ export function TaskList({
         <section key={group}>
           {groupBy !== 'none' && group !== '' && (
             // ui: lists/group.heading
-            <h2
-              className="task-group-heading"
-              data-overdue={
-                group === 'Overdue' || (groupBy === 'date' && group !== 'No date' && group < today) ? '' : undefined
-              }
-            >
-              {heading(group)}
-              <span>{items.length}</span>
-            </h2>
+            <header className="task-group-header">
+              <h2 className="task-group-heading" data-overdue={isOverdueGroup(group, groupBy, today) ? '' : undefined}>
+                {heading(group)}
+                <span>{items.length}</span>
+              </h2>
+              {tools(group, items)}
+            </header>
           )}
           <ul className="task-list">
             {items.map((task) => (

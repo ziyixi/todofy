@@ -74,6 +74,20 @@ title = "Add a task (title only, never parsed)"
 rpcs = ["CreateTask"]
 
 [[feature]]
+id = "task.add-next"
+title = "Enter in the task name saves and stays: a new task's form is ready for the next one"
+rpcs = ["CreateTask", "UpdateTask"]
+
+[[feature]]
+id = "task.draft-kept"
+title = "A new task closed before it was added opens again with the next Add task (in memory only)"
+
+[[feature]]
+id = "task.save-on-close"
+title = "Every way out of the task details but Discard changes saves them first"
+rpcs = ["UpdateTask"]
+
+[[feature]]
 id = "task.paste-lines"
 title = "Paste several lines as several tasks"
 
@@ -98,12 +112,12 @@ rpcs = ["CompleteTask", "ReopenTask"]
 
 [[feature]]
 id = "task.delete"
-title = "Delete behind a confirmation"
+title = "Delete: a task with subtasks asks first, any other goes at once with Undo"
 rpcs = ["DeleteTask"]
 
 [[feature]]
 id = "task.undo"
-title = "Undo a delete, completion or change"
+title = "Undo a delete, completion or change, also from Plan and Focus and after the page changed"
 rpcs = ["UndeleteTask"]
 
 [[feature]]
@@ -126,6 +140,11 @@ title = "Dependencies in the details"
 [[feature]]
 id = "task.field.schedule"
 title = "Date, time and typed dates"
+rpcs = ["PreviewDate"]
+
+[[feature]]
+id = "task.field.typed-time"
+title = "A typed time that a task does not keep: why, and one click to make it Standalone and keep it"
 rpcs = ["PreviewDate"]
 
 [[feature]]
@@ -152,6 +171,16 @@ title = "Set priority from the row menu"
 [[feature]]
 id = "task.menu.schedule"
 title = "Reschedule from the row menu"
+
+[[feature]]
+id = "task.reschedule-overdue"
+title = "Move every overdue task of a group to one date, with one Undo"
+rpcs = ["UpdateTask"]
+
+[[feature]]
+id = "task.do-today"
+title = "Put a task, or its next step, into today's Focus from its menu or a step's own button"
+rpcs = ["ListFocusDays", "MoveFocusStep", "UpdateTask"]
 
 [[feature]]
 id = "task.menu.deadline"
@@ -291,6 +320,10 @@ title = "Pick dependencies from Plan"
 id = "focus.timer"
 title = "Focus timer: start, pause, resume, stop"
 rpcs = ["GetFocusTimer", "CommandFocusTimer"]
+
+[[feature]]
+id = "focus.due-today"
+title = "An empty today offers the tasks due today"
 
 [[feature]]
 id = "focus.records"

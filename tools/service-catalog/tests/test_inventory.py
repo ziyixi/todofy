@@ -243,6 +243,34 @@ class InventoryTests(unittest.TestCase):
         )
         self.assertEqual(len(observe(api, "synthetic-account")["do"]), 4)
 
+    def test_a_database_awaiting_its_id_is_not_reported_and_no_other_is_hidden(self):
+        rows = [
+            {"uuid": "synthetic-new", "name": "demo"},
+            {"uuid": "synthetic-other", "name": "other"},
+            {"uuid": "synthetic-unnamed"},
+        ]
+        api = FakeApi({**SYNTHETIC, "d1": {"result": rows, "result_info": {"total_count": 3, "total_pages": 1}}})
+        self.assertEqual(
+            observe(api, "synthetic-account", unrecorded={"demo"})["d1"], ["synthetic-other", "synthetic-unnamed"]
+        )
+        self.assertEqual(len(observe(api, "synthetic-account")["d1"]), 3)
+        item = {"name": "demo", "entry": "demo", "management": "infra"}
+        catalog = SimpleNamespace(configs={}, entries=[{"id": "demo"}])
+        for database, accepted in ((item, True), ({**item, "entry": "gone"}, False), ({**item, "id": "x"}, False)):
+            extras = {"version": 1, "r2": [], "d1": [database]}
+            with (
+                self.subTest(database=database),
+                patch("inventory.load_catalog", return_value=catalog),
+                patch("inventory.load_resources", return_value={"durable_objects": {}}),
+                patch("inventory.read_toml", return_value=extras),
+            ):
+                self.assertEqual(inventory.unrecorded_databases(), {"demo"})
+                if accepted:
+                    self.assertEqual(expected()["d1"], [])
+                else:
+                    with self.assertRaisesRegex(CatalogError, "account database awaiting its id"):
+                        expected()
+
     def test_a_recorded_namespace_ends_the_pending_entry(self):
         catalog = SimpleNamespace(
             configs={"demo": {"durable_objects": {"bindings": [{"class_name": "RecallState"}]}}},

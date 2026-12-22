@@ -74,7 +74,7 @@ test('description Done persists one task write and reopens as Markdown without a
   await pending;
   await expect(input).toBeVisible();
   await expect(input).toBeDisabled();
-  await expect(dialog.getByRole('textbox', { name: 'Task name', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('textbox', { name: 'Task name', exact: true })).toHaveAttribute('readonly', '');
   await expect(done).toBeDisabled();
   await expect(dialog.locator('.task-save-status')).toHaveText('');
   release();
@@ -260,7 +260,8 @@ test('a delayed child Save cannot replace the task opened after closing its edit
   await dialog.getByRole('textbox', { name: 'Task name', exact: true }).fill(`${child.title} saved late`);
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await requested;
-  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  // Escape and Close wait for the write; the footer's button does not.
+  await dialog.getByRole('button', { name: 'Discard changes', exact: true }).click();
   await page.getByText(other.title, { exact: true }).click();
   const title = dialog.getByRole('textbox', { name: 'Task name', exact: true });
   await expect(title).toHaveValue(other.title);

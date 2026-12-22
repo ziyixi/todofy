@@ -24,6 +24,7 @@ export type TaskMenuItem =
   | 'edit'
   | 'open-details'
   | 'deadline'
+  | 'do-today'
   | 'complete'
   | 'move'
   | 'duplicate'
@@ -46,6 +47,7 @@ export const TASK_MENU_ITEMS: readonly TaskMenuItem[] = [
   'edit',
   'open-details',
   'deadline',
+  'do-today',
   'complete',
   '-',
   'move',
