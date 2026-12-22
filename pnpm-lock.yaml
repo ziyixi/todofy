@@ -1426,7 +1426,7 @@ importers:
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
-        version: 5.20261216.1
+        version: 5.20261210.1
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
