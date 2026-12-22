@@ -385,7 +385,7 @@ function checkEntry(c: Check, entry: EntryDef, entryGroups: ReadonlySet<string>,
     c.registry.domains.some((domain) => domain.id === entry.domain),
     `${where}: unknown domain ${entry.domain}`,
   );
-  add((ICON_KEYS as readonly string[]).includes(entry.icon), `${where}: unknown icon ${entry.icon}`);
+  add(ICON_KEYS.includes(entry.icon), `${where}: unknown icon ${entry.icon}`);
   add((ACCENTS as readonly string[]).includes(entry.accent), `${where}: unknown accent ${entry.accent}`);
   if (entry.url !== null) for (const problem of httpsProblems(`${where} url`, entry.url, 'dir')) add(false, problem);
   if (entry.group === 'apps' || entry.group === 'sites') add(entry.url !== null, `${where}: a tile needs a url`);

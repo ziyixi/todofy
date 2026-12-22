@@ -17,8 +17,8 @@ import type { ReactNode } from 'react';
 import type { Accent, IconKey, Level } from '../../../worker/src/api-types.ts';
 import { LEVEL, type Tone } from '../lib/labels';
 
-/** The closed icon set of the registry (bundled lucide strokes, never fetched). */
-const ENTRY_ICONS: Readonly<Record<IconKey, LucideIcon>> = {
+/** The icons of the registry's list (bundled lucide strokes, never fetched). */
+const ENTRY_ICONS: Readonly<Record<string, LucideIcon>> = {
   mail: Mail,
   'list-checks': ListChecks,
   'calendar-clock': CalendarClock,
@@ -33,9 +33,9 @@ const ENTRY_ICONS: Readonly<Record<IconKey, LucideIcon>> = {
   link: Link,
 };
 
-/** An entry's icon on its accent chip (sized by CSS); unknown keys fall back to a plain link icon. */
+/** An entry's icon on its accent chip (sized by CSS); a name newer than this page is drawn as a plain link. */
 export function EntryIcon({ icon, accent, small = false }: { icon: IconKey; accent: Accent; small?: boolean }) {
-  const Icon = Object.hasOwn(ENTRY_ICONS, icon) ? ENTRY_ICONS[icon] : Link;
+  const Icon = ENTRY_ICONS[icon] ?? Link;
   return (
     <span className={`icon-chip${small ? ' icon-chip-small' : ''} accent-${accent}`} aria-hidden="true">
       <Icon strokeWidth={2} />
