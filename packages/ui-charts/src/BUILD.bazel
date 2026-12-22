@@ -17,6 +17,8 @@ exports_files(
 )
 
 _SOURCES = [
+    ":Rail.tsx",
+    ":StateMark.tsx",
     ":axis.ts",
     ":chart.ts",
     ":columns.ts",
@@ -24,11 +26,15 @@ _SOURCES = [
     ":flow.ts",
     ":flow-motion.ts",
     ":grid.ts",
+    ":history.ts",
     ":index.ts",
+    ":lists.ts",
+    ":lists-react.tsx",
     ":map.ts",
     ":map-dots.ts",
     ":marks.ts",
     ":page.ts",
+    ":range.ts",
     ":react.tsx",
     ":shares.ts",
     ":spark.ts",
