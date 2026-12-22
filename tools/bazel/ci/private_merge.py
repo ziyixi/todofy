@@ -25,10 +25,11 @@ commit pushed meanwhile stops the merge instead of joining it:
 
 A merge commit holds the pinned commit: re-run the pin run's failed jobs and merge the parent. Only after
 `--merge squash` must the parent pin the printed commit. WAIT and REFUSED exit 1. A red `Private order` means the
-private change needs the pin's public files: land them on main on their own first. A cancelled run (a newer push superseded it, or someone
-stopped it) proves nothing: re-run it. Neither does a run without a private check that passed (NO_CHECKS), such as one
-GitHub ended with no jobs because the workflow file is invalid. Errors exit 2 with one `MERGE_READY_ERROR <code>` line
-on stderr; after MERGE_FAILED ask again, because the merge may have gone through (PRIVATE_PR_NOT_OPEN then).
+private change needs the pin's public files: land them on main on their own first. A cancelled run (a newer push
+superseded it, or someone stopped it) proves nothing: re-run it. Neither does a run without a private check that passed
+(NO_CHECKS), such as one GitHub ended with no jobs because the workflow file is invalid. Errors exit 2 with one
+`MERGE_READY_ERROR <code>` line on stderr; after MERGE_FAILED ask again, because the merge may have gone through
+(PRIVATE_PR_NOT_OPEN then).
 """
 
 from __future__ import annotations
