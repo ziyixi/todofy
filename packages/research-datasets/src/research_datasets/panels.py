@@ -1293,7 +1293,7 @@ def panel(
     families = _candidates.families(version)
     cal_full = _candidates.calendar(version, version.calendar, next_session=next_session)
     selected_assets = list(dict.fromkeys(candidates["asset_id"].astype(str)))
-    derived_limitations: list[str] = []
+    manifest_lims, derived_limitations = set[str](), list[str]()
     label_columns = [*KEYS, "decision_at", *neutralize]
     if "size" in neutralize:
         label_columns.extend(("market_cap", "dollar_volume_21d_log", "raw_dollar_volume"))
