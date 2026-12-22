@@ -24,6 +24,7 @@
  */
 import { DispositionSchema, RulePlanSchema, RuleSchema } from '@ziyixi/proto/dashboard/ops/v1/ops_agent_pb';
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
+import { readCapped } from '@ziyixi/proto/read-capped';
 import { fieldRules } from '@ziyixi/proto/wire-json';
 import { isSecurityCode, SPEAK_REASONS, type BriefPolicy, type SpeakReason } from './items/brief.ts';
 import {
@@ -901,30 +902,6 @@ const ENCODED = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?
 /** Bytes per String.fromCharCode call while encoding, well below any engine's argument limit. */
 const BASE64_STEP = 0x2000;
 
-/** All of a stream's bytes, refusing more than `max`. */
-async function bounded(stream: ReadableStream<Uint8Array>, max: number): Promise<Uint8Array> {
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > max) {
-      await reader.cancel();
-      refuse();
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(size);
-  let at = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, at);
-    at += chunk.byteLength;
-  }
-  return out;
-}
-
 /**
  * The compiled text as the release deploys it: its UTF-8 gzipped, in base64 (about a quarter of its size, the JSON's
  * keys and words repeating). Throws OPS_POLICY_INVALID for an empty text or one over OPS_POLICY_MAX_BYTES.
@@ -933,7 +910,7 @@ export async function encodeOpsPolicy(raw: string): Promise<string> {
   const text = new TextEncoder().encode(raw);
   need(text.byteLength >= 1 && text.byteLength <= OPS_POLICY_MAX_BYTES);
   const zipped = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
-  const bytes = await bounded(zipped, OPS_POLICY_MAX_BYTES);
+  const bytes = (await readCapped(zipped, OPS_POLICY_MAX_BYTES)) ?? refuse();
   let binary = '';
   for (let at = 0; at < bytes.byteLength; at += BASE64_STEP)
     binary += String.fromCharCode(...bytes.subarray(at, at + BASE64_STEP));
@@ -954,7 +931,7 @@ export async function decodeOpsPolicy(joined: string): Promise<string> {
   try {
     const expanded = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
-      await bounded(expanded, OPS_POLICY_MAX_BYTES),
+      (await readCapped(expanded, OPS_POLICY_MAX_BYTES)) ?? refuse(),
     );
   } catch {
     return refuse();

@@ -9,6 +9,7 @@ import type { VarsOf } from '@ziyixi/ai-kit';
 import type { JsonObject } from '@ziyixi/proto/protobuf';
 import type * as catalogWire from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
+import { readCapped } from '@ziyixi/proto/read-capped';
 import { mailSummary } from '../../ai/mail-summary.ts';
 import { ApiError } from '../core/api-errors.ts';
 import {
@@ -47,7 +48,7 @@ import { handleOwnerUi, type UiAnswer } from './owner-ui.ts';
 import * as reports from './reports.ts';
 import { tickRetention } from './retention.ts';
 import * as secondCopy from './second-copy.ts';
-import { asStr, errorName, nowMs, nowS, optStr, readCapped, sha256Hex, sha256Text, utf8Prefix } from './util.ts';
+import { asStr, errorName, nowMs, nowS, optStr, sha256Hex, sha256Text, utf8Prefix } from './util.ts';
 
 export const DEFAULT_TOKEN_BUDGET = 3_000_000;
 export const DEFAULT_BACKOFF_BASE_MS = BACKOFF_BASE * 1000;

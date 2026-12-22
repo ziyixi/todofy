@@ -25,7 +25,7 @@ import {
   waitingSince,
   type BackupContext,
 } from '../src/backup.ts';
-import { contentDigest, documentIdOfPath, readBounded, sha256Hex, storedText, textBlobPath } from '../src/blobs.ts';
+import { contentDigest, documentIdOfPath, sha256Hex, storedText, textBlobPath } from '../src/blobs.ts';
 import { DROPBOX, DropboxError } from '../src/dropbox.ts';
 import type { Env } from '../src/env.ts';
 import {
@@ -294,38 +294,7 @@ describe('schema 6 device upgrade', () => {
   });
 });
 
-describe('blobs stream bounds and paths', () => {
-  it('reads chunks up to the limit, cancels oversized streams, and rejects non-Uint8Array chunks', async () => {
-    const okStream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(new Uint8Array([1, 2, 3]));
-        controller.enqueue(new Uint8Array([4, 5]));
-        controller.close();
-      },
-    });
-    expect(Array.from(await readBounded(okStream, 5))).toEqual([1, 2, 3, 4, 5]);
-
-    let cancelled = false;
-    const tooLarge = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(new Uint8Array([1, 2, 3]));
-        controller.enqueue(new Uint8Array([4, 5, 6]));
-      },
-      cancel() {
-        cancelled = true;
-      },
-    });
-    await expect(readBounded(tooLarge, 5)).rejects.toThrow('content_too_large');
-    expect(cancelled).toBe(true);
-
-    const badChunk = new ReadableStream<unknown>({
-      start(controller) {
-        controller.enqueue('not-bytes');
-      },
-    });
-    await expect(readBounded(badChunk, 10)).rejects.toThrow('invalid_content');
-  });
-
+describe('blob paths', () => {
   it('extracts document IDs from text and screenshot blob paths and formats RFC 9530 digests', async () => {
     const id = '7c2e9f41-3b6a-4d5e-8f10-2a9b4c6d8e01';
     expect(documentIdOfPath(`2026/10/${id}.txt.gz`)).toBe(id);

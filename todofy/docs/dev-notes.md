@@ -65,8 +65,8 @@ integration. Do not rename stored identities during build or doc cleanup.
 - Expected outcomes return plain result objects matching the gateway RPC contract (`gateway-contract.md`).
 - D1 uses `prepare(...).bind(...)`, `first/all/run` and atomic `batch`. DO SQLite uses synchronous
   `ctx.storage.sql.exec`. Alarms use epoch milliseconds; D1/business deadlines use Unix seconds.
-- `worker/src/runtime/util.ts` owns bounded stream reading (`readCapped` cancels oversized input without buffering
-  the rest).
+- A body from outside is read with `readCapped` (`@ziyixi/proto/read-capped`), which cancels an oversized one without
+  buffering the rest.
 - Model transport uses `@ziyixi/model-router-client`. A deadline bounds headers and body; cancellation aborts the
   binding request. Prompts, input fencing, business retry and token reservation remain Todofy's responsibility.
 - Use Vitest tests (`worker/test/`) for pure rules, SQL plans and contracts, real workerd tests (`tests/runtime/`) for

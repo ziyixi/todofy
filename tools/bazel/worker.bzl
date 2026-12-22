@@ -23,6 +23,7 @@ WORKER_PROTOS = [
     "//proto/ts:page-token",
     "//proto/ts:protobuf",
     "//proto/ts:protobuf-wkt",
+    "//proto/ts:read-capped",
     "//proto/ts:rpc-status",
     "//proto/ts:wire-json",
 ]

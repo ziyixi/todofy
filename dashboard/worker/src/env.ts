@@ -171,12 +171,6 @@ export interface Env extends OpsPolicySecrets, PrivateCatalogSecrets, OpsBinding
    */
   readonly OPS_FIX_GRANT_KEY?: string;
   /**
-   * Retired with the fallback mail (docs/design.md §5.6): declared so a release accepts the Worker's existing values;
-   * nothing reads them and Home sends no mail.
-   */
-  readonly ALERT_MAIL_API_KEY?: string;
-  readonly ALERT_MAIL_FROM?: string;
-  /**
    * Optional: the deployment daemon's operations bearer and Home's service token for the operations path's Access
    * application (infra/platform.tf), sent only with platform-ops-client.ts's requests to PLATFORM_OPS_ORIGIN under
    * /api/ops/v1/; never logged, stored or sent elsewhere. Without all three the client is not configured and sends

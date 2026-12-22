@@ -6,8 +6,6 @@
 # adding entries here.
 
 [workflow_secrets]
-DASHBOARD_ALERT_MAIL_API_KEY = "retired fallback mail secret kept only for existing deploy compatibility (dashboard/docs/setup.md)"
-DASHBOARD_ALERT_MAIL_FROM = "retired fallback mail sender kept only for existing deploy compatibility (dashboard/docs/setup.md)"
 DASHBOARD_GITHUB_ACTIONS_TOKEN = "optional owner-created fine-grained GitHub token (Actions read + public Contents read)"
 FLEET_REPORT_HMAC_KEY_PREVIOUS = "optional temporary rotation-window secret for Fleet report HMAC rollover"
 K3S_CLUSTER_CA = "cluster CA exported after initial k3s host bootstrap"
@@ -28,8 +26,6 @@ WEBSITE_LEGACY_REPOSITORY = "optional legacy website repository compatibility va
 
 [app_secrets]
 "fleet:REPORT_HMAC_KEY_PREVIOUS" = "optional temporary rotation-window secret for Fleet report HMAC rollover"
-"home:ALERT_MAIL_API_KEY" = "retired fallback mail secret kept only for existing deploy compatibility"
-"home:ALERT_MAIL_FROM" = "retired fallback mail sender kept only for existing deploy compatibility"
 "home:GITHUB_ACTIONS_TOKEN" = "optional owner-created fine-grained GitHub token (Actions read + public Contents read)"
 "home:PLATFORM_OPS_TOKEN" = "generated on the VPS platform-settings side and reused from vps.platform_env during adopt"
 "mail-hero:ACCESS_CLIENT_ID" = "optional Access service token client ID for external webhook caller"

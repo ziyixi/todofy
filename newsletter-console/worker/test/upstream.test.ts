@@ -7,7 +7,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { PreEncoded } from '@ziyixi/proto/http-transcoder';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import {
-  FIRST_BUFFER_BYTES,
   forward,
   MAX_ANSWER_BYTES,
   UPSTREAM_TIMEOUT_MS,
@@ -135,11 +134,9 @@ describe('what is answered', () => {
     expect(answered(answer)).toBe(body);
   });
 
-  it('reads into a buffer that starts small and grows with the answer, from a byte stream or any other', async () => {
-    const small = (await exchange(() => json('{}')).result).body as Uint8Array;
-    expect(small.buffer.byteLength).toBe(FIRST_BUFFER_BYTES);
+  it('passes on answers of any size up to the cap, from a byte stream or any other', async () => {
     const step = 50_000;
-    for (const bytes of [FIRST_BUFFER_BYTES, FIRST_BUFFER_BYTES + 1, 5 * FIRST_BUFFER_BYTES + 7, MAX_ANSWER_BYTES]) {
+    for (const bytes of [2, 64 * 1024 + 1, MAX_ANSWER_BYTES]) {
       const body = 'abcdefg'.repeat(Math.ceil(bytes / 7)).slice(0, bytes);
       const chunked = new ReadableStream<Uint8Array>({
         start(controller) {

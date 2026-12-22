@@ -58,6 +58,7 @@ ts_source_library(
     ],
     deps = [
         "//proto/ts:http-transcoder",
+        "//proto/ts:read-capped",
         "//proto/ts:rpc-status",
     ],
 )

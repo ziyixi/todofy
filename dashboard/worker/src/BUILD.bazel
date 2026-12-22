@@ -234,6 +234,7 @@ ts_source_library(
     deps = [
         ":actions-workflows_json",
         ":time",
+        "//proto/ts:read-capped",
     ],
 )
 
@@ -666,6 +667,7 @@ ts_source_library(
     srcs = [":guardrails/fix-grant.ts"],
     deps = [
         ":guardrails/rules",
+        "//proto/ts:read-capped",
     ],
 )
 
@@ -878,6 +880,7 @@ ts_source_library(
         ":time",
         "//proto/dashboard/ops/v1:ts",
         "//proto/ops/v1:ts",
+        "//proto/ts:read-capped",
         "//proto/ts:wire-json",
     ],
 )
@@ -899,6 +902,7 @@ ts_source_library(
         ":docs",
         ":usage",
         "//proto/ops/v1:ts",
+        "//proto/ts:read-capped",
     ],
 )
 

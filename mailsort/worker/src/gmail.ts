@@ -38,6 +38,7 @@
  *
  * Nothing here logs. Answers are read with a byte cap and parsed as JSON; their content is untrusted mail data.
  */
+import { readCappedMessage } from '@ziyixi/proto/read-capped';
 import { ownerPath } from './paths.ts';
 import {
   GOOGLE_TIMEOUT_MS,
@@ -462,36 +463,6 @@ export class GoogleError extends Error {
   }
 }
 
-/** Reads at most `max` bytes of a body; null when it is longer (the rest is cancelled, never read). */
-export async function readCapped(response: Response, max: number): Promise<Uint8Array | null> {
-  const declared = Number(response.headers.get('content-length') ?? '');
-  if (Number.isFinite(declared) && declared > max) {
-    await response.body?.cancel();
-    return null;
-  }
-  if (response.body === null) return new Uint8Array();
-  const reader = response.body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > max) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
-}
-
 // ---- the client -------------------------------------------------------------------------------------------------------
 
 export interface Credentials {
@@ -616,7 +587,7 @@ export class GmailClient {
     } catch {
       throw new GoogleError('unavailable', `${op}_network`);
     }
-    const bytes = await readCapped(response, max).catch(() => {
+    const bytes = await readCappedMessage(response, max).catch(() => {
       throw new GoogleError('unavailable', `${op}_network`);
     });
     if (bytes === null) return { status: response.status, json: null, tooLarge: true };
