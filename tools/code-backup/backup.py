@@ -28,7 +28,6 @@ import base64
 import datetime as dt
 import gzip
 import hashlib
-import hmac
 import json
 import os
 import re
@@ -47,7 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import github_export
 import restore as restore_tool
-from jobkit import JobError, StorageObjects, declare_codes, emit, run, secret
+from jobkit import JobError, StorageObjects, declare_codes, emit, run, secret, storage_key
 
 JOB = "code-backup"
 FORMAT = restore_tool.FORMAT
@@ -55,8 +54,7 @@ DRILL_FORMAT = "code-drill-v1"
 PART_BYTES = 16 << 20
 # A new full bundle once the newest is older than this: weekly, with room for a late scheduled run.
 FULL_AGE = dt.timedelta(days=6, hours=12)
-INFO = b"todofy storage code-backup v1"
-REPORT_KEY = re.compile(r"[0-9a-fA-F]{64}")
+INFO = "todofy storage code-backup v1"
 MANIFEST = re.compile(r"backups/\d{4}-\d{2}/(\d{4}-\d{2}-\d{2}T\d{6}Z)/manifest\.json")
 STAMP = "%Y-%m-%dT%H%M%SZ"
 # GitHub's test merge of an open pull request: recomputed by GitHub, never anyone's work.
@@ -69,7 +67,6 @@ github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okW
 declare_codes(
     {
         "mode_invalid": "CODE_BACKUP_MODE is neither upload nor dry-run",
-        "report_key_invalid": "the Fleet report key is not 64 hex digits",
         "repository_invalid": "GITHUB_REPOSITORY or the private submodule's URL is not a GitHub repository",
         "mirror_failed": "a repository could not be cloned",
         "refs_empty": "a mirror clone has no refs",
@@ -120,16 +117,6 @@ class LocalStore:
 
     def read(self, key: str, limit: int) -> bytes:
         return restore_tool.folder_reader(self.root)(key, limit)
-
-
-def storage_key(report_key: str) -> str:
-    """HKDF-SHA256 (RFC 5869, empty salt) of the hex Fleet report key, as a Storage application key: Storage's deploy
-    derives the same one (storage/deploy/deploy-vars.mjs)."""
-    if REPORT_KEY.fullmatch(report_key) is None:
-        raise JobError("report_key_invalid")
-    prk = hmac.new(b"\0" * 32, bytes.fromhex(report_key), hashlib.sha256).digest()
-    okm = hmac.new(prk, INFO + b"\x01", hashlib.sha256).digest()
-    return "sto_" + base64.urlsafe_b64encode(okm).decode().rstrip("=")
 
 
 @dataclass(frozen=True)
@@ -570,7 +557,7 @@ def main(
         work = Path(environ.get("CODE_BACKUP_WORK") or tempfile.mkdtemp(prefix="code-backup-"))
         work.mkdir(parents=True, exist_ok=True)
         target: Store = (
-            store(environ.get("STORAGE_ORIGIN", ""), storage_key(secret("FLEET_REPORT_HMAC_KEY", environ)))
+            store(environ.get("STORAGE_ORIGIN", ""), storage_key(secret("FLEET_REPORT_HMAC_KEY", environ), INFO))
             if mode == "upload"
             else LocalStore(work / "store")
         )

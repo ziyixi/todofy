@@ -170,7 +170,7 @@ NEWSLETTER_NOTION_ARCHIVE_PRIVATE=true
 
 ### 运维通道的两个操作
 
-部署守护进程的运维通道（`platform.ops.v1`，见[部署说明](../../platform/src/personal_cloud/deployment/README.md#operations-channel)）
+部署守护进程的运维通道（`platform.ops.v1`，见[部署说明](../../platform/go/ops/README.md#operations-channel)）
 调用两个内部路由，凭独立的 `NEWSLETTER_OPS_TOKEN`，不是 editor、send 或 monitor 身份；未配置时一律 401。
 两者都不带参数，结论由引擎按稳定同步键读取得出：
 

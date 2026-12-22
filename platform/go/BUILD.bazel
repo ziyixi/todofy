@@ -1,0 +1,35 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//platform:__subpackages__"])
+
+test_suite(
+    name = "tests",
+    tests = [
+        "//platform/go/backup:backup_test",
+        "//platform/go/kube:kube_test",
+        "//platform/go/newsletter:newsletter_test",
+        "//platform/go/observer:observer_test",
+        "//platform/go/ops:ops_test",
+        "//platform/go/status:status_test",
+        "//platform/go/systemd:systemd_test",
+    ],
+)
+
+source_audit_files(
+    deps = [
+        "//platform/go/answer:source_audit_files",
+        "//platform/go/backup:source_audit_files",
+        "//platform/go/cmd/platform:source_audit_files",
+        "//platform/go/declared:source_audit_files",
+        "//platform/go/fakes:source_audit_files",
+        "//platform/go/jobs:source_audit_files",
+        "//platform/go/kube:source_audit_files",
+        "//platform/go/newsletter:source_audit_files",
+        "//platform/go/observer:source_audit_files",
+        "//platform/go/ops:source_audit_files",
+        "//platform/go/opsapi:source_audit_files",
+        "//platform/go/runtimeapi:source_audit_files",
+        "//platform/go/status:source_audit_files",
+        "//platform/go/systemd:source_audit_files",
+    ],
+)

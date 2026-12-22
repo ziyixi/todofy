@@ -296,7 +296,16 @@ def manifests(storage: fake_storage.Storage) -> set[str]:
 def backup_round_trip(storage: fake_storage.Storage, namespace: str, expected: dict) -> dict:
     """A backup Job from the CronJob writes one new complete backup whose drill rows are the restored ones."""
     before = manifests(storage)
-    kubectl("-n", namespace, "create", "job", BACKUP_JOB, "--from=cronjob/platform-backup")
+    made = kubectl(
+        *("-n", namespace, "create", "job", BACKUP_JOB, "--from=cronjob/platform-backup"),
+        *("--dry-run=client", "-o", "json"),
+    )
+    job = json.loads(made.stdout)
+    # The CronJob looks whether a backup is owed (docs/jobs.md); this one runs at once.
+    (container,) = job["spec"]["template"]["spec"]["containers"]
+    container["args"].append("--now")
+    created = run_kubectl("create", "-f", "-", stdin=json.dumps(job).encode())
+    require(created.returncode == 0, "KUBECTL_FAILED")
     deadline = time.monotonic() + BACKUP_TIMEOUT
     while True:
         status = json.loads(kubectl("-n", namespace, "get", "job", BACKUP_JOB, "-o", "json").stdout).get("status", {})
@@ -313,14 +322,10 @@ def backup_round_trip(storage: fake_storage.Storage, namespace: str, expected: d
             value = json.loads(line)
         except ValueError:
             continue
-        # The job kit's last line (packages/py-jobkit `run`): `done` with counts, or `failed` with a code.
-        if (
-            isinstance(value, dict)
-            and value.get("job") == "platform-backup"
-            and value.get("event") in {"done", "failed"}
-        ):
+        # The run's last line (packages/go-jobkit/durable): the state `done` with counts, or `failed` with a code.
+        if isinstance(value, dict) and value.get("job") == "platform-backup" and "state" in value:
             outcome = value
-    if not (status.get("succeeded") and outcome is not None and outcome.get("event") == "done"):
+    if not (status.get("succeeded") and outcome is not None and outcome["state"] == "done"):
         fail("BACKUP_FAILED")
     added = sorted(manifests(storage) - before)
     require(len(added) == 1, "BACKUP_NOT_WRITTEN")

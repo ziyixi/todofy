@@ -8,6 +8,7 @@ go_library(
     srcs = [
         "dependency.go",
         "errors.go",
+        "get.go",
         "program.go",
         "server.go",
     ],
@@ -17,6 +18,7 @@ go_library(
         "//packages/go-jobkit",
         "//proto/go/wirejson",
         "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//reflect/protoreflect",
     ],
 )
 
@@ -24,6 +26,7 @@ go_test(
     name = "go_service_test",
     srcs = [
         "dependency_test.go",
+        "get_test.go",
         "program_test.go",
         "server_test.go",
     ],
@@ -31,6 +34,8 @@ go_test(
     deps = [
         "//packages/go-jobkit",
         "//proto/kvstore/v1:go",
+        "//proto/platform/runtime/v1:go",
+        "@org_golang_google_protobuf//proto",
     ],
 )
 

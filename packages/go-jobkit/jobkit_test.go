@@ -50,6 +50,12 @@ type jobkitVectors struct {
 		Repeat    int    `json:"repeat"`
 		ExpectHex string `json:"expect_hex"`
 	} `json:"content_hashes"`
+	StorageKeys []struct {
+		ReportKey  string `json:"report_key"`
+		Info       string `json:"info"`
+		ExpectKey  string `json:"expect_key"`
+		ExpectCode string `json:"expect_code"`
+	} `json:"storage_keys"`
 	StorageErrors []struct {
 		Op         string `json:"op"`
 		Statuses   []int  `json:"statuses"`

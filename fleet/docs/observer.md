@@ -1,10 +1,10 @@
-Observer 在 `platform/src/personal_cloud/observer/`，随平台镜像发布。
+Observer 在 `platform/go/observer/`（Go），随平台镜像发布。
 `platform-observer` k3s CronJob 每五分钟使用只读 projected ServiceAccount 与独立状态 PVC 发送签名报告。
 宿主只读挂载系统 bus socket、meminfo、PID 1 的 `net/dev`（宿主网络命名空间）以及 `/usr/lib/os-release`、`/var/lib/rancher/k3s`
 （仅作 statvfs 目标，不列出、不读取）；采集三个固定 systemd unit 元数据与节点数值，权限边界见 `platform/systemd/README.md`。
-宿主组件（`host_components`）把节点的 kubelet 版本和镜像里烤入的 `platform/versions.json` 比：k3s 低于钉住的版本即
-`outdated`，读不到为 `unknown`，只报状态，不报版本；镜像不带该文件时整段省略。
-节点数值（`platform/src/personal_cloud/observer/metrics.py`）只含数字：累计 CPU 时间、负载、内存与 swap、文件系统、
+宿主组件（`host_components`）把节点的 kubelet 版本和程序里编入的 `platform/versions.json` 比：k3s 低于钉住的版本即
+`outdated`，读不到为 `unknown`，只报状态，不报版本。
+节点数值（`platform/go/observer/node.go`、`usage.go`）只含数字：累计 CPU 时间、负载、内存与 swap、文件系统、
 物理网卡合计字节数（不发送网卡名）、boot ID 与 uptime，以及按声明别名汇总的 CPU 与内存
 （metrics.k8s.io，最多 16 个）。读不到的部分直接省略，不猜测为零。
 
@@ -18,7 +18,7 @@ Deployment、CronJob 与 Pod 模板上的 `fleet.ziyixi.science/workload` 标签
 另读该别名在上次成功之后最新的失败 Pod，带 `last_failure`（`oom_killed` 内存上限、`deadline_exceeded` 超时、`evicted`
 被驱逐、`error` 其他非零退出）和容器退出码 `last_exit_code`，不报终止消息或日志；失败 Pod 已被清掉或读不到时不带。
 Flux 的 Kustomization 带同一标签时（`platform/flux/releases`、私有应用的设置）也是一行任务
-（`platform/src/personal_cloud/observer/deliveries.py`）：它的一次运行是 Flux 拿到的一个新版本，时间取自 Flux 自己的记录。
+（`platform/go/observer/deliveries.go`）：它的一次运行是 Flux 拿到的一个新版本，时间取自 Flux 自己的记录。
 来源取不到或签名不对（这时 Kustomization 仍显示就绪，用着旧版本）、应用被拒绝、或新版本没有就绪，连续两次报告都是如此才算
 失败，发布途中不算；上一次报告看到的拒绝记在状态目录的 `delivery-refused.json`。集群没有 Flux 时没有这些行，读不到时清单
 记为截断。

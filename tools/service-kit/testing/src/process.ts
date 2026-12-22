@@ -47,7 +47,8 @@ export function succeeded(finished: Finished): Finished {
   throw new Error(`the command ended with ${String(finished.code ?? finished.signal)}: ${finished.output.trim()}`);
 }
 
-const taken = new Set<number>();
+/** Ports no test may have: 10080 is the one below that `fetch` never connects to (the fetch standard's "bad port"). */
+const taken = new Set([10_080]);
 
 /**
  * A port no other test of this process holds, below the range the kernel hands out by itself (from 32768): there a mock
@@ -108,7 +109,10 @@ export class ProcessService {
       const response = await fetch(this.url(this.#launch.health)).catch(() => undefined);
       await response?.body?.cancel();
       if (response?.ok === true) return;
-      if (performance.now() > end) throw new Error(`the service is not healthy after 20 s: ${run.output.join('')}`);
+      if (performance.now() > end)
+        throw new Error(
+          `the service is not healthy after 20 s at ${this.url(this.#launch.health)}: ${run.output.join('')}`,
+        );
       await pause(10);
     }
   }

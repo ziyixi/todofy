@@ -1097,7 +1097,7 @@ waiting for the app, none while the policy offers a reserved app none. Nothing c
 
 The VPS applications have no `Ops` entrypoint Home binds; Newsletter's operations (§12) go through the deployment
 daemon's signed method instead, `platform.ops.v1` ([proto](../../proto/platform/ops/v1/ops_command_service.proto);
-[the daemon's side](../../platform/src/personal_cloud/deployment/README.md#operations-channel)), which calls the
+[the daemon's side](../../platform/go/ops/README.md#operations-channel)), which calls the
 engine's own route ([Notion](../../newsletter/docs/notion.md#运维通道的两个操作)). Only the operation queue (§15)
 calls it, from the Alarm.
 

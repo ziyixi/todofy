@@ -87,7 +87,7 @@ line in Home's catalog and a test with faults. It refuses every call until `Auth
 call it.
 
 [`tools/service-kit/go.bzl`](../tools/service-kit/go.bzl) and [`packages/go-service`](../packages/go-service/README.md);
-the KV store is the example. How it runs is [below](#releasing-to-the-vps).
+the KV store is the example, and the [platform runtime](../platform/README.md) one with several commands and callers. How it runs is [below](#releasing-to-the-vps).
 
 - `go_service_library` generates a proto package's Go server interface, routes and client
   ([`kv-store/go/kvstoreapi`](../kv-store/go/kvstoreapi/BUILD.bazel)). The program implements the interface; decoding, encoding, error
@@ -119,7 +119,7 @@ attempts = 1
 ```
 
 The code gives the same limits to `outbound` ([worker-kit](../packages/worker-kit/README.md)) or gets them with
-`declared.<Name>.Open(key)` in Go. Both follow the same rules: only a GET, a HEAD and what the caller says may run twice
+`declared.<Name>.Open(key)` in Go; a backup gets its Storage client with `OpenObjects(key)`. Both follow the same rules: only a GET, a HEAD and what the caller says may run twice
 is asked again, after 429, 5xx or no answer; the wait doubles from 100 ms or is what `Retry-After` asks for; nothing
 outlives the deadline or the caller's own request. A binding that takes no signal (D1, R2, another Worker's entrypoint)
 is called through `within`; `limited` puts the same limit on every call of a binding. A Durable Object's alarm needs that
@@ -163,7 +163,7 @@ moment after it answered.
 | What is mocked | How |
 | --- | --- |
 | A proto service in `[[dependencies]]` | `mock('storage', StorageObjectsService).getObject` |
-| A route of a dependency that is not in its proto | `mockRoute('storage', 'PUT', '/v1/objects/:id')` |
+| A route of a dependency that is not in its proto | `mockRoute('storage', 'PUT', '/v1/objects/*')` |
 | A Worker's binding: D1, R2, another Worker's entrypoint | `binding('DB')`, `binding('SHELL')` |
 | A host on the internet a service asks by address | `mockHost('https://team.example.com', 'GET', '/keys')` |
 

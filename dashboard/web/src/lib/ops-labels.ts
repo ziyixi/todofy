@@ -259,7 +259,7 @@ const RUN_CODES: Readonly<Record<string, string>> = {
   signature_invalid: '签名未通过：VPS 上没有装这把公钥',
   request_expired: '请求已过期',
   nonce_reused: '这次运行的编号已用过',
-  // ... and the daemon's receipt of the operation (platform/src/personal_cloud/deployment/ops_commands.py). interrupted
+  // ... and the daemon's receipt of the operation (platform/go/ops/commands.go). interrupted
   // and internal are not the daemon's alone, so their words name no daemon: Home's own operations lost to an interrupted
   // call end `interrupted` (worker/src/state.ts resumeOperation), a failed Storage cleanup run `internal`; unauthorized
   // (above), as generic a code, names no operations bearer.

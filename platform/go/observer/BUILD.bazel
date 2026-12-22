@@ -1,0 +1,64 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//platform:__subpackages__"])
+
+# The program knows the K3s version that the repository pinned when it was built.
+genrule(
+    name = "pinned_versions",
+    srcs = ["//platform:versions.json"],
+    outs = ["versions.json"],
+    cmd = "cp $< $@",
+)
+
+go_library(
+    name = "observer",
+    srcs = [
+        "deliveries.go",
+        "inventory.go",
+        "node.go",
+        "pins.go",
+        "report.go",
+        "run.go",
+        "schedule.go",
+        "usage.go",
+    ],
+    embedsrcs = [":pinned_versions"],
+    importpath = "github.com/ziyixi/todofy/platform/go/observer",
+    deps = [
+        "//packages/go-service",
+        "//platform/go/answer",
+        "//platform/go/declared",
+        "//platform/go/kube",
+        "//platform/go/newsletter",
+        "//platform/go/runtimeapi",
+        "//platform/go/systemd",
+        "//proto/fleet/telemetry/v1:go",
+        "//proto/go/wirejson",
+        "//proto/platform/runtime/v1:go",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/timestamppb",
+    ],
+)
+
+go_test(
+    name = "observer_test",
+    srcs = [
+        "deliveries_test.go",
+        "inventory_test.go",
+        "node_test.go",
+        "run_test.go",
+    ],
+    embed = [":observer"],
+    pure = "on",
+    deps = [
+        "//platform/go/fakes",
+        "//platform/go/kube",
+        "//platform/go/systemd",
+        "//proto/fleet/telemetry/v1:go",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/timestamppb",
+    ],
+)
+
+source_audit_files()

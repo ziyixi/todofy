@@ -32,10 +32,13 @@ Deploy waits for them before it records the release. Flux keeps trying a release
 
 | Directory | Responsibility |
 | --- | --- |
-| `src/personal_cloud/deployment/` | The [signed operations channel](src/personal_cloud/deployment/README.md), its SQLite ledger and the read-only Kubernetes client |
-| `src/personal_cloud/status_daemon/` | Bounded actual runtime observations and adapters |
-| `src/personal_cloud/observer/` | Read-only observations and signed receipts from the observer image |
-| `src/personal_cloud/backup/` | The daily `platform-backup` CronJob: SQLite snapshots of Newsletter and the platform's ledger into Storage ([VPS backup](../storage/docs/vps-backup.md)), their offline restore, and `personal-cloud restore`, which the installer runs on a new disk |
+| `go/cmd/platform/` | The image's one program, on the [service framework](../docs/service-kit.md): `status-daemon`, `observer`, `observer-systemd`, `job platform-backup`, `restore`, `rebuild` |
+| `go/ops/` | The [signed operations channel](go/ops/README.md) and its SQLite ledger |
+| `go/status/` | The [status API](go/status/README.md): what the configured workloads run |
+| `go/observer/`, `go/systemd/` | The observer CronJob: read-only observations and signed receipts ([observer](../fleet/docs/observer.md), [host boundary](systemd/README.md)) |
+| `go/backup/` | The daily `platform-backup` job: SQLite snapshots of Newsletter and the platform's ledger into Storage ([VPS backup](../storage/docs/vps-backup.md)), their offline restore, and `platform restore`, which the installer runs on a new disk |
+| `go/kube/`, `go/newsletter/` | The read-only Kubernetes client, and Newsletter's monitoring and operations routes |
+| `faults/` | Fault tests of the real program: Kubernetes, Newsletter, Fleet and Storage hang or answer with nonsense, the disk is full, the process is killed |
 | `k3s/` | One Kustomize directory per service, the K3s upgrade ([k3s/platform/host-upgrade](k3s/platform/host-upgrade/k3s.yaml)), volumes, least-privilege bootstrap resources and the namespace's [workload admission policy](k3s/admission/README.md) |
 | `flux/` | [Flux](flux/README.md): its two controllers with the grants they hold, and what it releases |
 | `checks/` | The workload admission policy's Python mirror, its crafted cases and the check of the policy against the base commit's workloads (CI's Changes job) |

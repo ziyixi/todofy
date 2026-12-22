@@ -444,7 +444,7 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `newsletter` | Newsletter 编辑配置 | volume `newsletter-config` | rebuildable | 1 GB |
 | `personal-mcp` | Personal MCP 工作与订阅 | Durable Object `SubscriptionStore` | irreplaceable | 0.5 GB |
 | `personal-mcp` | Personal MCP 备份 | R2 `personal-mcp-backups` | rebuildable | 0.2 GB |
-| `platform` | VPS 发布状态 | volume `platform-state` | irreplaceable | 1 GB |
+| `platform` | VPS 发布状态 | volume `platform-state` | irreplaceable | 21 GB |
 | `platform` | VPS 观测上报状态 | volume `observer-state` | rebuildable | 0.0625 GB |
 | `recall` | recall 浏览记录与索引 | Durable Object `RecallState` | irreplaceable | 1 GB |
 | `recall` | recall 正文存储 | R2 `recall-store` | irreplaceable | 1.5 GB |
@@ -462,7 +462,7 @@ What every public app stores (generated from those declarations by `catalog.py`)
 | `watch` | Watch 页面证据与截图 | R2 `watch-evidence` | irreplaceable | 0.5 GB |
 | `watch` | Watch 备份 | R2 `watch-backups` | rebuildable | 0.3 GB |
 
-Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 6.7 GB in 14; R2 15.3 GB in 16; volume 43.0625 GB in 6.
+Declared sizes by type of store: D1 4.2 GB in 6; Durable Object 6.7 GB in 14; R2 15.3 GB in 16; volume 63.0625 GB in 6.
 <!-- END service-catalog data-table -->
 
 ### Features only Cloudflare has

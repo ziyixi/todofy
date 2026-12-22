@@ -1,6 +1,6 @@
 /**
  * HomeState's Ed25519 key for the deployment daemon's signed operations method (`platform.ops.v1`,
- * proto/platform/ops/v1/ops_command_service.proto; platform/src/personal_cloud/deployment/README.md "Operations
+ * proto/platform/ops/v1/ops_command_service.proto; platform/go/ops/README.md "Operations
  * channel"). Home signs every request it sends there (platform-ops-client.ts); the VPS holds only the public key, which
  * the owner copies from Home (GetPlatformOpsKey) into the daemon's installed keys.
  *

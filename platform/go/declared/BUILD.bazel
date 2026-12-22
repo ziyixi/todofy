@@ -1,0 +1,13 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:go.bzl", "go_service_declaration")
+
+package(default_visibility = ["//platform:__subpackages__"])
+
+go_service_declaration(
+    name = "declared",
+    app = "//platform:app.toml",
+    importpath = "github.com/ziyixi/todofy/platform/go/declared",
+    plugins = ["//platform/go/jobs"],
+)
+
+source_audit_files()

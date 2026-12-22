@@ -29,6 +29,14 @@
     {"name": "abc", "fill": "abc", "repeat": 1, "expect_hex": "4f8b42c22dd3729b519ba6f68d2da7cc5b2d606d05daed5ad5128cc03e6c6358"},
     {"name": "two blocks 4MiB plus 3", "fill": "a", "repeat": 4194307, "expect_hex": "b38aaf2aac5b52176c8f40dcf9f98c3c153fda6b53beee32ad03cb2e44af1635"}
   ],
+  "storage_keys": [
+    {"report_key": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f", "info": "todofy storage vps-backup v1", "expect_key": "sto_2sqMF9Gj6Dwwk2_2NmsydMjRHn42_zEqPtXwd23wqrw"},
+    {"report_key": "abababababababababababababababababababababababababababababababab", "info": "todofy storage code-backup v1", "expect_key": "sto_Z5izp0ThtYKz5rYL6UHe85LnArGmzFLf4wo6vmBHGFs"},
+    {"report_key": "", "info": "any", "expect_code": "report_key_invalid"},
+    {"report_key": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f", "info": "any", "expect_code": "report_key_invalid"},
+    {"report_key": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", "info": "any", "expect_code": "report_key_invalid"},
+    {"report_key": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f\n", "info": "any", "expect_code": "report_key_invalid"}
+  ],
   "storage_errors": [
     {"op": "put_alone", "statuses": [503, 503, 503, 503], "expect_code": "upload_refused"},
     {"op": "put_alone", "statuses": [401], "expect_code": "upload_refused"},

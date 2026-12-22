@@ -9,11 +9,8 @@ load("//tools/service-kit:plugin.bzl", "plugin_part", "service_check")
 
 def _go_service_source_impl(ctx):
     proto = ctx.attr.proto[ProtoInfo]
-    if len(proto.direct_sources) != 1:
-        fail("{} must hold the one proto file with the service".format(ctx.attr.proto.label))
-    source = proto.direct_sources[0]
     root = proto.proto_source_root
-    name = source.path.removeprefix(root + "/") if root != "." else source.path
+    names = [source.path.removeprefix(root + "/") if root != "." else source.path for source in proto.direct_sources]
     out = ctx.outputs.out
     ctx.actions.run(
         executable = ctx.executable._generator,
@@ -21,7 +18,7 @@ def _go_service_source_impl(ctx):
         outputs = [out],
         arguments = [
             ctx.actions.args()
-                .add("-proto", name)
+                .add_all(names, before_each = "-proto")
                 .add("-messages", ctx.attr.messages[GoInfo].importpath)
                 .add("-importpath", ctx.attr.importpath)
                 .add("-out", out)
@@ -48,7 +45,7 @@ _go_service_source = rule(
 )
 
 def go_service_library(name, proto, importpath, **kwargs):
-    """The server interface, routes and client of one proto package's services.
+    """The server interface, routes and client of one proto package's services, all in one of its files.
 
     Args:
       name: the go_library.

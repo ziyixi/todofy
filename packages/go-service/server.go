@@ -34,6 +34,9 @@ type Options struct {
 	Domain string
 	// ReasonPrefix goes before the runtime's own reasons: "KV_" makes INVALID_REQUEST into KV_INVALID_REQUEST.
 	ReasonPrefix string
+	// BadRequest is the reason of a request the runtime refuses, for a service whose proto names one; without it the
+	// reasons are INVALID_REQUEST, INVALID_CONTENT_TYPE and BODY_TOO_LARGE.
+	BadRequest string
 	// MaxBodyBytes bounds a JSON body; a larger one is refused before it is parsed.
 	MaxBodyBytes int
 	// Authorize runs before any byte of the body is read. The context it returns reaches the handler. Without one, every
@@ -181,6 +184,9 @@ func (m *Mux) Health(service string, facts func() (map[string]any, error)) {
 }
 
 func (m *Mux) refuse(reason, message string) *Error {
+	if m.options.BadRequest != "" {
+		return NewError(InvalidArgument, m.options.BadRequest, message)
+	}
 	return NewError(InvalidArgument, m.options.ReasonPrefix+reason, message)
 }
 

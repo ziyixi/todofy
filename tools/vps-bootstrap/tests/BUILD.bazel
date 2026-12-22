@@ -41,8 +41,6 @@ unittest_test(
     ],
     modules = ["test_bootstrap"],
     deps = [
-        "//platform/src/personal_cloud/status_daemon:config",
-        "//proto/platform/runtime/v1:python",
         "//tools/vps-bootstrap:binaries",
         "//tools/vps-bootstrap:cluster",
         "//tools/vps-bootstrap:config",

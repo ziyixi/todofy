@@ -9,10 +9,12 @@ copy, below) and drills the newest one monthly, as it does for every other copy 
 
 ## The job
 
-`personal-cloud backup` (`platform/src/personal_cloud/backup/`) runs at 11:20 UTC:
+`platform job platform-backup` (`platform/go/backup`) is due at 11:20 UTC. The CronJob looks every hour, so a run that was
+missed or cut off is made up for ([jobs](../../docs/jobs.md)):
 
-1. **Snapshot.** Each database is opened read-only and copied with SQLite's online backup API into the job's scratch
-   volume, a page batch at a time, so the live writer is never held for long and the copy is consistent (WAL included).
+1. **Snapshot.** Each database is opened read-only and copied with SQLite's online backup API into the job's folder on
+   the platform's volume, a page batch at a time, so the live writer is never held for long and the copy is consistent
+   (WAL included). A run that was cut off goes on from the same copy.
 2. **Export.** Every table of the snapshot becomes gzip parts of JSON-array rows (a rowid table's rows lead with their
    rowid), at most 8 MiB of rows a part: `backups/<job start>/<database>/<table>/<n>.ndjson.gz`. The manifest
    (`vps-backup-v1`) names each database's schema (every CREATE statement), `user_version` and AUTOINCREMENT sequences,
@@ -22,7 +24,7 @@ copy, below) and drills the newest one monthly, as it does for every other copy 
    (429, 5xx, no answer) is sent again as it is, at most four times: Storage reuses an object that already holds the
    same bytes.
 
-It logs through the shared job kit (`packages/py-jobkit`, job `platform-backup`): a `started` line, then `done` with
+It logs through the shared job kit (`packages/go-jobkit`, job `platform-backup`): a `started` line, then `done` with
 counts or `failed` with a fixed code, each with `duration_ms`, and never a value, a path value or a key.
 
 ## The key
@@ -65,7 +67,7 @@ Ops reports `vps_copy_age_hours` (hours since the newest copy completed) and the
 
 ## Restore
 
-**A new server restores itself.** The VPS installer (`tools/vps-bootstrap/install.py`) runs `personal-cloud restore`
+**A new server restores itself.** The VPS installer (`tools/vps-bootstrap/install.py`) runs `platform restore`
 once, before any workload starts, as a Job made from this CronJob's own pod (image, derived key, volumes): when
 Newsletter's database is absent, it lists `vps-copies`, takes the newest `backups/<time>/` whose manifest is there,
 downloads the manifest and that database's parts (each checked by size and SHA-256), rebuilds the database next to its
@@ -74,10 +76,10 @@ empty; a WAL or journal without its database, or any failure, stops the install.
 host's own (restore it offline below only to read its history).
 
 **By hand**, download the newest complete `backups/<time>/` folder of `/namespaces/vps-copies/` from the Dropbox App folder, then
-on any machine with the repository:
+on any machine with the repository (both folders as absolute paths):
 
 ```sh
-cd platform && PYTHONPATH=src:../packages/py-jobkit/src python3 -m personal_cloud.backup.restore <download> backups/<time>/ <target>
+bazel run //platform/go/cmd/platform -- rebuild <download> backups/<time>/ <target>
 ```
 
 Without Dropbox, download the same folder from the second copy instead: each key is `vps-copies/<key>` in the bucket

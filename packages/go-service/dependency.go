@@ -45,24 +45,50 @@ type Dependency struct {
 // Open reads the dependency's origin from the environment; credential is its bearer token. nil without an origin: the
 // service runs without this dependency.
 func (s DependencySpec) Open(credential string, wraps ...Wrap) (*Dependency, error) {
-	origin := strings.TrimRight(strings.TrimSpace(os.Getenv(s.OriginVariable)), "/")
+	return s.OpenAt(os.Getenv(s.OriginVariable), credential, wraps...)
+}
+
+// OpenAt is Open for an origin the service read itself, because its variable holds more than an origin.
+func (s DependencySpec) OpenAt(origin, credential string, wraps ...Wrap) (*Dependency, error) {
+	origin = strings.TrimRight(strings.TrimSpace(origin), "/")
 	if origin == "" {
 		return nil, nil
 	}
 	if !originPattern.MatchString(origin) {
 		return nil, errors.New(s.OriginVariable + " is not an origin")
 	}
-	scale, err := timeScale()
+	s, err := s.scaled()
 	if err != nil {
 		return nil, err
 	}
+	return &Dependency{spec: s, origin: origin, credential: credential, send: s.sender(wraps)}, nil
+}
+
+// OpenObjects is the client a backup uses for Storage (go-jobkit) within the declared limits, which bound each of its
+// requests. key is the namespace's application key.
+func (s DependencySpec) OpenObjects(key string, wraps ...Wrap) (*gojobkit.StorageObjects, error) {
+	s, err := s.scaled()
+	if err != nil {
+		return nil, err
+	}
+	return gojobkit.NewStorageObjects(strings.TrimRight(strings.TrimSpace(os.Getenv(s.OriginVariable)), "/"), key, gojobkit.StorageOptions{
+		Timeout: s.Attempt, Attempts: s.Attempts, Deadline: s.Deadline, Transport: s.sender(wraps),
+	})
+}
+
+func (s DependencySpec) scaled() (DependencySpec, error) {
+	scale, err := timeScale()
 	s.Attempt = time.Duration(float64(s.Attempt) * scale)
 	s.Deadline = time.Duration(float64(s.Deadline) * scale)
+	return s, err
+}
+
+func (s DependencySpec) sender(wraps []Wrap) gojobkit.Transport {
 	send := gojobkit.Transport(gojobkit.Send)
 	for _, wrap := range wraps {
 		send = wrap(s, send)
 	}
-	return &Dependency{spec: s, origin: origin, credential: credential, send: send}, nil
+	return send
 }
 
 // Request is one call. Only a request that may run twice is repeated.
@@ -76,6 +102,9 @@ type Request struct {
 	Limit int
 	// Once marks a request that must not be repeated: a write without an idempotency key.
 	Once bool
+	// Answers are statuses this route answers with although such a status is no answer elsewhere, as a 503 whose body
+	// says why.
+	Answers []int
 }
 
 var repeatable = []int{0, http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout}
@@ -92,7 +121,7 @@ func (d *Dependency) Do(ctx context.Context, request Request) (gojobkit.Response
 	}
 	for attempt := 1; ; attempt++ {
 		answer := d.attempt(ctx, request)
-		if !slices.Contains(repeatable, answer.Status) {
+		if !slices.Contains(repeatable, answer.Status) || slices.Contains(request.Answers, answer.Status) {
 			return answer, d.checkSize(request, answer)
 		}
 		if attempt >= attempts || !pause(ctx, backoff(answer, attempt)) {
@@ -117,6 +146,10 @@ func (d *Dependency) Call(ctx context.Context, path string, mayRepeat bool, requ
 	if err != nil {
 		return err
 	}
+	return d.read(response, answer)
+}
+
+func (d *Dependency) read(response gojobkit.Response, answer proto.Message) error {
 	if response.Status != http.StatusOK {
 		return NewError(Internal, d.reason("REFUSED"), d.spec.ID+" refused the call")
 	}

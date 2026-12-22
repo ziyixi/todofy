@@ -250,7 +250,7 @@ def credentials(path: str | Path, allowed: dict) -> dict:
     )
     require(editor != send, "NEWSLETTER_EDITOR_IDENTITY_NOT_DISTINCT")
     # The optional operations channel: Newsletter checks its token whenever it is set, and the daemon
-    # (deployment/ops_commands.py) all three settings once PLATFORM_OPS_TOKEN is set; either refuses to start.
+    # (platform/go/ops/commands.go) all three settings once PLATFORM_OPS_TOKEN is set; either refuses to start.
     machine = {monitor, send, editor}
     operations = value["newsletter_env"].get("NEWSLETTER_OPS_TOKEN", "")
     if operations:

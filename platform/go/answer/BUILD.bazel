@@ -1,0 +1,16 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//platform:__subpackages__"])
+
+go_library(
+    name = "answer",
+    srcs = ["answer.go"],
+    importpath = "github.com/ziyixi/todofy/platform/go/answer",
+    deps = [
+        "//packages/go-jobkit",
+        "//packages/go-service",
+    ],
+)
+
+source_audit_files()

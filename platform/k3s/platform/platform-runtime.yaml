@@ -42,12 +42,21 @@ spec:
               value: pending
             - name: PLATFORM_STATE_DIR
               value: /var/lib/personal-cloud
+            - name: KUBERNETES_API_ORIGIN
+              value: https://kubernetes.default.svc
+            - name: NEWSLETTER_ORIGIN
+              value: http://newsletter:8080
+            - name: NEWSLETTER_OPS_ORIGIN
+              value: http://newsletter:8080
+            # Every other service, by the name of its Deployment.
+            - name: SERVICES_ORIGIN
+              value: http://{deployment}:8080
             - name: NEWSLETTER_MONITOR_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: newsletter-settings
                   key: NEWSLETTER_MONITOR_TOKEN
-            # The operations channel (deployment/ops_commands.py) stays off until these exist.
+            # The operations channel (platform/README.md) stays off until these exist.
             - name: PLATFORM_OPS_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -79,11 +88,13 @@ spec:
               cpu: 250m
               memory: 256Mi
           readinessProbe:
-            tcpSocket:
+            httpGet:
+              path: /healthz
               port: 8080
             periodSeconds: 30
           livenessProbe:
-            tcpSocket:
+            httpGet:
+              path: /healthz
               port: 8080
             periodSeconds: 30
             failureThreshold: 5
