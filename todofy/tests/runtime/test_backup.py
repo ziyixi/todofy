@@ -33,7 +33,7 @@ from tests.runtime.harness import (
     reason,
     wait_until,
 )
-from tools import backup_restore
+from tools.backup_restore import Wrangler, download
 
 BUCKET = "todofy-backups"
 TOOL = ROOT / "tools" / "backup_restore.py"
@@ -155,7 +155,7 @@ def next_day_ten(now: datetime) -> str:
     return at.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-class ManifestCli(backup_restore.Wrangler):
+class ManifestCli(Wrangler):
     """The tool's own `wrangler r2 object get` for the manifest. The parts, which differ only in their key, come from
     ``parts``, read from the running server: every CLI call starts a Miniflare of its own."""
 
@@ -213,7 +213,7 @@ def test_daily_backup_restores_into_an_empty_database(backup_worker: Worker, tmp
     # (Worker.d1), so only while it is stopped.
     worker.stop()
     out, target = tmp_path / "restore", tmp_path / "target"
-    downloaded = "\n".join(backup_restore.download(ManifestCli(worker, parts), BUCKET, prefix, out, legacy_text=True))
+    downloaded = "\n".join(download(ManifestCli(worker, parts), BUCKET, prefix, out, legacy_text=True))
     assert "PASS event_transitions rows=1100 parts=" in downloaded
     assert f"PASS legacy_mail_text rows={LEGACY_TEXTS} parts=" in downloaded
     manifest = json.loads((out / "manifest.json").read_text())

@@ -1417,6 +1417,9 @@ class VersionAndExportTests(unittest.TestCase):
 
 
 class ProspectiveTailCacheTests(unittest.TestCase):
+    plain_dir: Path
+    plain_metadata: dict[str, Any]
+
     @classmethod
     def setUpClass(cls) -> None:
         # A bundle of the panel as servers built them before the prospective tail.

@@ -443,10 +443,13 @@ class Files(unittest.TestCase):
                     list(prod.get("compatibility_flags", [])),
                 )
 
+        # A literal date, or the one the shared harness gives (tools/worker-test).
         date_re = re.compile(
             r"""(?:compatibilityDate|["']?compatibility_date["']?)"""
-            r"""\s*(?::|(?<![=!<>])=(?!=))\s*['"](\d{4}-\d{2}-\d{2})['"]"""
+            r"""\s*(?::|(?<![=!<>])=(?!=))\s*(?:['"](\d{4}-\d{2}-\d{2})['"]|COMPATIBILITY_DATE\b)"""
         )
+        harness = (REPO / "tools/worker-test/worker-test.mts").read_text()
+        [shared_date] = re.findall(r"^export const COMPATIBILITY_DATE = '([\d-]+)';$", harness, re.MULTILINE)
         flags_re = re.compile(
             r"""(?:compatibilityFlags|["']?compatibility_flags["']?)"""
             r"""\s*(?::|(?<![=!<>])=(?!=))\s*\[([^\]]*)\]"""
@@ -468,7 +471,7 @@ class Files(unittest.TestCase):
             for match in date_re.finditer(text):
                 seen_workers.add(worker)
                 with self.subTest(path=rel_path, worker=worker, kind="compatibility_date"):
-                    self.assertEqual(match.group(1), expected_date)
+                    self.assertEqual(match.group(1) or shared_date, expected_date)
             for match in flags_re.finditer(text):
                 flags = quoted_re.findall(match.group(1))
                 with self.subTest(path=rel_path, worker=worker, kind="compatibility_flags"):
@@ -476,8 +479,10 @@ class Files(unittest.TestCase):
         self.assertLessEqual(
             {
                 "fleet",
+                "home",
                 "mail-hero",
                 "model-router",
+                "money",
                 "newsletter-console",
                 "personal-mcp",
                 "tasks",

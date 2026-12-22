@@ -985,7 +985,7 @@ class ReferenceTest(unittest.TestCase):
     def test_vectorized_events_and_coverage_match_reference(self) -> None:
         # The policies take the seeds in turn; row order is a property of its own, so a few seeds show it.
         policies = research_datasets.POLICIES
-        seen = Counter()
+        seen: Counter[str] = Counter()
         for seed in range(50):
             policy = policies[seed % len(policies)]
             material, selection, first = random_material(seed)

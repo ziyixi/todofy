@@ -26,5 +26,5 @@ Access as in production (`<app>/worker/test/**`, `todofy/gateway/test/runtime/cp
 `//tools/worker-test:lib` in their data (a runtime helper library's `deps`); their type checks read its declarations.
 
 [`wrangler-files.mts`](wrangler-files.mts) stands in for `wrangler r2 object` when a runtime test rehearses an app's
-`tools/backup-restore.ts` (Personal MCP, Tasks, Watch): the real wrangler takes about a second an object, so it carries
-only the manifests, and the parts go through files. `test/wrangler-files.test.mts` checks it.
+restore tool, `<app>/tools/backup-restore.ts` (Personal MCP, Tasks, Watch): the real wrangler takes about a second an
+object, so it carries only the manifests, and the parts go through files. `test/wrangler-files.test.mts` checks it.
