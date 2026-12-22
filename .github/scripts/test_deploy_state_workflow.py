@@ -374,7 +374,7 @@ class DeployWorkflow(unittest.TestCase):
         self.assertIn("!cancelled()", lane["if"])
         self.assertNotIn("secrets.", str(lane))
         [start] = lane["steps"]
-        self.assertIn('actions/workflows/private-deploy.yml/dispatches" -f ref=main', start["run"])
+        self.assertIn("actions/workflows/private-deploy.yml/dispatches", start["run"])
         self.assertIn('if [ "$busy" -eq 0 ]; then', start["run"])
 
     # The in-flight checks' list reads: (job, step, the listing it reads).
@@ -450,8 +450,11 @@ class DeployWorkflow(unittest.TestCase):
                         self.assertEqual(outputs, f"busy={'true' if busy else 'false'}\n")
                         self.assertEqual(result.stdout, f"WEBSITE_RELEASE_IN_FLIGHT runs={count}\n")
                     else:
-                        dispatch = ["api -X POST repos/o/r/actions/workflows/private-deploy.yml/dispatches -f ref=main"]
-                        self.assertEqual(calls[1:], [] if busy else dispatch)
+                        dispatch = (
+                            "api -X POST repos/o/r/actions/workflows/private-deploy.yml/dispatches -f ref=main"
+                            " -f inputs[start_reconcile]=true"
+                        )
+                        self.assertEqual(calls[1:], [] if busy else [dispatch])
                         started = "" if busy else f"PRIVATE_LANE_STARTED desired={'a' * 40}\n"
                         self.assertEqual(
                             result.stdout, f"PRIVATE_LANE_IN_FLIGHT runs={count} desired={'a' * 40}\n" + started
