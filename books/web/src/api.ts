@@ -5,7 +5,7 @@ import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb'
 import { createHttpClient } from '@ziyixi/proto/http-client';
 import { network } from './network.ts';
 
-export { ApiError, CSRF_HEADER, errorMessage } from '@ziyixi/owner-client';
+export { ApiError, errorMessage } from '@ziyixi/owner-client';
 
 /** The page's own copy for the reasons it can say more plainly; the rest show the server's message. */
 const COPY: ErrorCopy = {

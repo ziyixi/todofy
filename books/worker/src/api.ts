@@ -25,6 +25,7 @@ import { create } from '@ziyixi/proto/protobuf';
 import { EmptySchema } from '@ziyixi/proto/protobuf/wkt';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
+import { dayStart, namedFields } from '@ziyixi/worker-kit/request';
 import { arranged, rearranged, type Item } from './arrangement.ts';
 import { addressOf, fileless, order } from './fetch.ts';
 import { originalsPrefix } from './files.ts';
@@ -57,7 +58,7 @@ import {
   shelfMessage,
 } from './messages.ts';
 import { bad, booksError } from './reasons.ts';
-import { bookOf, counts, dayStart, ID, idsOf, masked, text } from './requests.ts';
+import { bookOf, counts, ID, idsOf, text } from './requests.ts';
 import type { BookRow, MarkRow, Store } from './store.ts';
 import { lettersIn, merged, type Span } from './stretches.ts';
 
@@ -168,7 +169,7 @@ const shelfHandlers: Pick<
 
   updateShelf({ shelf, updateMask }, { env }) {
     shelfName(shelf?.name ?? '');
-    masked(updateMask, ['items', 'etag']);
+    namedFields(updateMask, ['items', 'etag']);
     const sent = sentItems(shelf);
     const { store } = env;
     return Promise.resolve(
@@ -226,7 +227,7 @@ const shelfHandlers: Pick<
 
   updateBook({ book, updateMask }, { env, now }) {
     if (book === undefined) bad('book is missing');
-    const fields = masked(updateMask, ['title', 'author']);
+    const fields = namedFields(updateMask, ['title', 'author']);
     const { store } = env;
     return Promise.resolve(
       env.transact(() => {
@@ -365,7 +366,7 @@ const readingHandlers: Pick<
 
   updateMark({ mark, updateMask, allowMissing }, { env, now }) {
     if (mark === undefined) bad('mark is missing');
-    const fields = masked(updateMask, ['color', 'note']);
+    const fields = namedFields(updateMask, ['color', 'note']);
     const [book = '', id = ''] = idsOf(mark.name, 'books/*/marks/*');
     const { store } = env;
     return Promise.resolve(

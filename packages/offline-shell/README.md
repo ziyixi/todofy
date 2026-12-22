@@ -23,6 +23,11 @@ plugin that writes it to `dist/sw.js` (`@ziyixi/offline-shell/vite`), and the pa
    ];
    ```
 
+   Two more options are for an app that keeps some of its service's files by itself: `pageKeeps` takes the beginnings of
+   their paths (`/files/`), which the worker then answers from the caches the page filled (`caches.open`), else from the
+   network; `network` takes further paths of the service that are never the page, such as an address that starts a
+   download.
+
    The page has the path of a copy, with its last slash, as `import.meta.env.VITE_PDF_FILES`. It changes with the
    package's version, so these files may be cached for good. The development server answers them too.
 
@@ -64,8 +69,8 @@ without the login.
   where Access can renew the login; `startOffline` takes it out of the address afterwards.
 - **Later files** are in one cache that outlives versions. Each is kept when it is first read, or all of them by
   `keepLater()`, which says whether it has them all and does not read again what is there.
-- **Left alone:** `/api`, `/upload`, `/files`, `/cdn-cgi`, `/health`, every request but a GET, a request for part of a
-  file, and other origins. They are neither answered nor kept.
+- **Left alone:** `/api`, `/upload`, `/files`, `/cdn-cgi`, `/health`, what the app's `network` names, every request but
+  a GET, a request for part of a file, and other origins. They are neither answered nor kept.
 - **A new version waits.** The page looks for one when it is shown again, at most once an hour, and `onUpdate` offers it.
   `apply()` lets it take over and loads the page again, once. Other windows stay on their version, are told as well, and
   still get their files; an earlier version is deleted when no window shows it any more.

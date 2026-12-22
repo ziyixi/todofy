@@ -1,10 +1,11 @@
 /**
  * What the Alarm does for the shelf besides the backup, one step at a time (../../docs/design.md "Chores"): it reads a
- * new conversion's paragraphs into the search, fetches a book's file from its web address (fetch.ts), takes books away for good once their 30 days are over, and deletes files
- * nothing names any more.
+ * new conversion's paragraphs into the search, fetches a book's file from its web address (fetch.ts), takes books away
+ * for good once their 30 days are over, and deletes files nothing names any more.
  */
+import { deleteUnder } from '@ziyixi/worker-kit/file-parts';
 import { fetchBook } from './fetch.ts';
-import { deletePage, originalsPrefix, revisionPrefix } from './files.ts';
+import { originalsPrefix, revisionPrefix } from './files.ts';
 import { ORIGINAL_MS, PURGE_MS } from './limits.ts';
 import type { BookRow, Leftover, Passage, SourceRow, Store } from './store.ts';
 
@@ -77,7 +78,7 @@ export class Chores {
     if (chore.kind === 'index') await this.index(chore.book);
     else if (chore.kind === 'purge') this.purge(chore.book, now);
     else if (chore.kind === 'fetch') await fetchBook(this, chore.source);
-    else if (await deletePage(chore.leftover.kind === 'files' ? this.files : this.originals, chore.leftover.prefix))
+    else if (await deleteUnder(chore.leftover.kind === 'files' ? this.files : this.originals, chore.leftover.prefix))
       this.store.dropLeftover(chore.leftover.prefix);
   }
 

@@ -6,9 +6,10 @@
 import { Book_State as State } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { Mark_Color as Color } from '@ziyixi/proto/books/ui/v1/reading_pb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { addBook, convertNext, ready, startHarness, until, type Harness } from './harness.ts';
+import { addBook, convertNext, ready, sendBook, startHarness, until, type Harness } from './harness.ts';
 
 const A = 'invented-book-a';
+const HALF = 'invented-half-sent';
 let h: Harness;
 beforeEach(async () => {
   h = await startHarness();
@@ -20,6 +21,7 @@ afterEach(async () => {
 
 const status = () => h.backupApi.getBackupStatus({ name: 'backupStatus' });
 const shelf = () => h.api.getShelf({ name: 'shelf' });
+const parts = async () => (await shelf()).books.find(({ name }) => name.endsWith(HALF))?.uploadedParts;
 const mark = {
   name: `books/${A}/marks/a-mark-made-here`,
   startBlock: 'b1',
@@ -32,6 +34,8 @@ async function backedUp(): Promise<void> {
   await addBook(h, A);
   await convertNext(h);
   await h.api.updateMark({ mark, allowMissing: true });
+  await sendBook(h, HALF);
+  expect(await parts()).toEqual([0]);
   await h.state('startBackup');
   await until('the copy', async () => {
     const { objects } = await h.copies();
@@ -43,13 +47,15 @@ async function backedUp(): Promise<void> {
 async function comesBack(): Promise<void> {
   await until(
     'the restore',
-    async () => (await h.fetch('/api/v1/shelf')).status === 200 && (await shelf()).books.length === 1,
+    async () => (await h.fetch('/api/v1/shelf')).status === 200 && (await shelf()).books.length === 2,
   );
-  expect(await shelf()).toMatchObject({
-    books: [{ name: `books/${A}`, state: State.WAITING, revision: 0, markCount: 1 }],
-  });
+  const book = async () => (await shelf()).books.find(({ name }) => name === `books/${A}`);
+  expect(await book()).toMatchObject({ state: State.WAITING, revision: 0, markCount: 1 });
+  // No backup holds the parts of a file on its way, so the page sends them all again.
+  expect(await parts()).toEqual([]);
   expect(await convertNext(h)).toBe(A);
-  expect((await shelf()).books[0]).toMatchObject({ state: State.READY, revision: 2 });
+  // Past every conversion a device can still have from before.
+  expect(await book()).toMatchObject({ state: State.READY, revision: 102 });
 }
 
 describe('the backup', () => {

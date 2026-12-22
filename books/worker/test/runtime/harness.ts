@@ -184,8 +184,8 @@ export async function ready(h: Harness): Promise<void> {
 
 const PDF = new TextEncoder().encode('%PDF-1.7 an invented file');
 
-/** Puts a file on the shelf as the page does. */
-export async function addBook(h: Harness, id: string, title = 'An Invented Book'): Promise<Book> {
+/** Sends a file to the shelf as the page does, all but the last call. */
+export async function sendBook(h: Harness, id: string, title = 'An Invented Book'): Promise<void> {
   await h.api.createBook({ bookId: id, book: { title, sizeBytes: PDF.length } });
   const sent = await h.fetch(`/upload/${id}/0`, {
     method: 'PUT',
@@ -193,6 +193,11 @@ export async function addBook(h: Harness, id: string, title = 'An Invented Book'
     body: PDF,
   });
   if (sent.status !== 200) throw new Error(`upload: ${String(sent.status)} ${await sent.text()}`);
+}
+
+/** Puts a file on the shelf as the page does. */
+export async function addBook(h: Harness, id: string, title?: string): Promise<Book> {
+  await sendBook(h, id, title);
   return h.api.finishUpload({ name: `books/${id}` });
 }
 
