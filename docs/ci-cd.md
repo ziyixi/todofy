@@ -601,11 +601,12 @@ Never use `Re-run failed jobs` on a lane run: it keeps the earlier `admit` answe
 skipped and `Private lane settled` fails. A red CI run does not start the lane; fix it by re-running its failed jobs,
 and its success starts the lane again.
 
-**A private application the release left alone.** The private release may keep one application on its running release
-while that application is busy, and release the others. Its record then says `deferred`, and the lane run settles. The
-daily run and a dispatch on `main` release what is owed, however far `main` has moved on and whatever their plan
-selects; the release asks again whether the application is still busy, and defers it again if so. A run after CI does
-not retry it, and once a verified record no longer says `deferred`, nothing extra runs.
+**A private application the release left alone.** The private release keeps an application on its running release while
+a `[[hold]]` in `config/deploy.toml` names it, and releases the others. Nothing else holds one back: a release does not
+wait for what an application is doing, and what it interrupts is run again afterwards. The record then says `deferred`,
+and the lane run settles. The daily run and a dispatch on `main` release what is owed, however far `main` has moved on
+and whatever their plan selects; the release reads the holds again, and defers the application again while one stands. A
+run after CI does not retry it, and once a verified record no longer says `deferred`, nothing extra runs.
 
 **Recovery keeps Home's registry and policy with the release.** Home generates its registration and compiled ops policy
 from the newest released private source, and Home deploys from the lane whenever the pinned source is not released

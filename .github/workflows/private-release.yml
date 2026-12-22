@@ -25,9 +25,6 @@ on:
       require_forward:
         type: boolean
         default: false
-      force:
-        type: boolean
-        default: false
     secrets:
       private_ssh_key:
         required: true
@@ -135,7 +132,6 @@ jobs:
           PRIVATE_PARENT_SHA: ${{ inputs.source || github.sha }}
           PRIVATE_REVISION: ${{ inputs.revision }}
           PRIVATE_RELEASE_OPERATION: ${{ inputs.operation }}
-          PRIVATE_RELEASE_FORCE: ${{ inputs.force && '1' || '' }}
           # A verified release writes the private repository's ledger document here (private/ci/ledger.py); it stays
           # on the runner and the next step publishes it.
           PRIVATE_LEDGER_FILE: ${{ runner.temp }}/private-ledger.json
