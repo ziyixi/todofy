@@ -90,8 +90,9 @@ const ROW_FILTERS: Readonly<Record<string, string>> = {
  * Rows a backup holds that are no data, by table, as SQL a row matches (never NULL): what others leave in a new object
  * before the owner restores it and connects Dropbox. An operation run that was refused (op-runs.ts), which Ops answers on
  * a new object too; a backup client's failed call, in the counters and the recent failures (usage.ts); and the empty
- * tier-A row an upload's start makes (quota.ts startTier). They do not make a store non-empty, and a restore deletes them
- * before it loads; a backup still holds them, so a manifest's row counts stay what they were.
+ * tier-A row an upload's start makes (quota.ts startTier), with that day's zero total (keepDay). They do not make a store
+ * non-empty, and a restore deletes them before it loads; a backup still holds them, so a manifest's row counts stay what
+ * they were.
  */
 const NO_DATA_ROWS: Readonly<Record<string, string>> = {
   op_runs: "outcome IS 'refused'",
@@ -99,6 +100,7 @@ const NO_DATA_ROWS: Readonly<Record<string, string>> = {
   recent_failures: 'TRUE',
   metadata: "key = 'failure_sequence'",
   namespaces: "tier = 'a' AND bytes = 0 AND scan_written = 0 AND reconcile_time = 0 AND cleanup = 0",
+  namespace_days: 'bytes = 0',
 };
 
 /** A table of the store, with its primary key: a backup reads it in key order. */

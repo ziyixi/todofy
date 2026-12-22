@@ -59,8 +59,7 @@ A restore runs inside the object (`worker/src/restore.ts`, on the apps' shared `
 no row in any table a backup holds, its own cursor-signing key aside. What others leave in the new object before the
 restore, while Dropbox is not connected yet, is no data either, and the restore's start deletes it: an operation run Ops
 refused, the counts and recent failures of a backup client's failed calls, and the empty tier-A namespace row an
-upload's start makes. The owner starts it with one call;
-the Alarm then loads the backup in steps a second apart, each up to 4 MiB of rows from at most 20 parts. Every part is
+upload's start makes, with that day's zero total. The owner starts it with one call; the Alarm then loads the backup in steps a second apart, each up to 4 MiB of rows from at most 20 parts. Every part is
 read, checked against the manifest's SHA-256 and row count, inserted, read back by primary key and compared, and the
 cursor moves, in one transaction: a failed step repeats the part without duplicates. Three failed steps in a row fail
 the restore; the same call resumes it.
