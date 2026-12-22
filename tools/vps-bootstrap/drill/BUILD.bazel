@@ -12,6 +12,7 @@ py_library(
         "fake_router.py",
         "fake_storage.py",
         "flux_drill.py",
+        "newsletter_settings.py",
         "registry.py",
         "rows.py",
         "services_drill.py",
@@ -46,6 +47,12 @@ py_binary(
     env = {"PLATFORM_PROGRAM": "$(rootpath //platform/go/cmd/platform)"},
     main = "prepare_drill.py",
     deps = [":prepare_library"],
+)
+
+# Newsletter's own tests run the program the drill starts in its image.
+exports_files(
+    ["newsletter_settings.py"],
+    visibility = ["//newsletter/tests:__pkg__"],
 )
 
 test_suite(
