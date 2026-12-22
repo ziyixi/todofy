@@ -69,14 +69,14 @@ function buildOfPage(): string {
 
 /**
  * The name an answer is kept under: its address, but a time in the query counts by its distance from now, so that the
- * last 24 hours are the last 24 hours tomorrow too.
+ * last 24 hours are the last 24 hours tomorrow too. A whole or half hour is where a day begins, and stays as it is.
  */
 export function keyOf(url: string, now: number): string {
   const [path = '', query] = url.split('?', 2);
   if (query === undefined) return path;
   const parameters = new URLSearchParams(query);
   for (const [name, value] of [...parameters]) {
-    if (!/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(value)) continue;
+    if (!/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(value) || /:[03]0:00(?:\.0+)?Z$/.test(value)) continue;
     parameters.set(name, `now${String(Math.round((Date.parse(value) - now) / 60_000))}`);
   }
   return `${path}?${parameters.toString()}`;

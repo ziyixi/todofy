@@ -179,11 +179,19 @@ describe('the first read of a page load', () => {
 
 describe('what is kept', () => {
   it('counts a time in the address by its distance from now', () => {
-    const day = (now: number): string =>
-      `${NOTES}?start_time=${encodeURIComponent(new Date(now - 86_400_000).toISOString())}&size=5`;
-    expect(keyOf(day(NOW), NOW)).toBe(keyOf(day(NOW + 7_000_000), NOW + 7_000_100));
-    expect(keyOf(day(NOW), NOW)).not.toBe(keyOf(day(NOW - 86_400_000), NOW));
+    const now = NOW + 754_321;
+    const day = (end: number): string =>
+      `${NOTES}?start_time=${encodeURIComponent(new Date(end - 86_400_000).toISOString())}&size=5`;
+    expect(keyOf(day(now), now)).toBe(keyOf(day(now + 7_000_000), now + 7_000_100));
+    expect(keyOf(day(now), now)).not.toBe(keyOf(day(now - 86_400_000), now));
     expect(keyOf(`${NOTES}?day=2026-12-22`, NOW)).toBe(`${NOTES}?day=2026-12-22`);
+  });
+
+  it('knows the beginning of a day by itself, whatever the time is now', () => {
+    const since = (time: string): string => `${NOTES}?after=${encodeURIComponent(time)}`;
+    for (const time of ['2026-12-22T08:00:00Z', '2026-12-21T18:30:00.000Z'])
+      expect(keyOf(since(time), NOW + 754_321)).toBe(keyOf(since(time), NOW + 9_000_000));
+    expect(keyOf(since('2026-12-22T08:00:00Z'), NOW)).not.toBe(keyOf(since('2026-12-21T08:00:00Z'), NOW));
   });
 
   it('is not what the app leaves out, a refusal or a very long answer', async () => {
