@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 import copy
 import datetime
+import decimal
 import pathlib
 import re
 from typing import cast, Literal
@@ -22,10 +23,12 @@ import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
 import newsletter.contracts as contracts
 import newsletter.editor as newsletter_editor
 import newsletter.errors as errors
+import newsletter.figures as figures
 import newsletter.model_io as model_io
 import newsletter.model_schema as model_schema
 import newsletter.types as types
 import newsletter.usage as newsletter_usage
+import newsletter.workflow.brief_format as brief_format
 import newsletter.workflow.components as components
 import newsletter.workflow.feed_excerpts as feed_excerpts
 import newsletter.workflow.prompt_examples as prompt_examples
@@ -68,11 +71,11 @@ _WRITING_GUIDANCE = (
     "交代新证据改变了什么判断。\n"
     "deep的增量是讲透原理、对照和证据链，而不是扩写"
     "摘要、增加数字、术语或段数。\n"
-    "篇幅宁短勿长：brief两段合计约200至350字，每段约"
-    "180字以内；deep约4至6段、合计约600至1000字，每段"
-    "约200字以内；signal一段约150字以内。超出时先删背"
+    "篇幅宁短勿长：deep约4至6段、合计约600至1000字，每"
+    "段约200字以内；signal一段约80字以内。超出时先删背"
     "景铺垫、重复和次要数字，不删必要限制。\n"
-    "所有文字字段都是纯文本：不写<cite>等HTML或Markdo"
+    + brief_format.GUIDANCE
+    + "所有文字字段都是纯文本：不写<cite>等HTML或Markdo"
     "wn标记，来源只放在citations字段。\n"
     "在证据支持时自然交代谁做了研究/发布了报告及作"
     "者、研究单位、刊会或发表状态；一处说清，不堆履"
@@ -97,45 +100,34 @@ _WRITING_GUIDANCE = (
     "这些是写作目标，不是新增字数、术语或背景的审校"
     "阻断条件，也不能把低价值选题改写成重大进展。\n"
 )
-# Hard bounds behind the writing guidance's length targets (about 180 and
-# 200 characters a paragraph): only an outlier costs a correction turn.
-PARAGRAPH_LIMITS = {"brief": 2, "deep": 8}
+# Hard bounds behind the writing guidance's length targets (about 200
+# characters a deep paragraph): only an outlier costs a correction turn.
+PARAGRAPH_LIMITS = {"brief": brief_format.PARAGRAPHS, "deep": 8}
 PARAGRAPH_CHARS = {"brief": 300, "deep": 320}
 _CHART_GUIDANCE = (
-    "只针对可选chart：把它作为不看正文也能读懂的小"
-    "报道，不是正文的配图注脚。\n"
-    "question是简短独立图题，点明研究/事件对象、具"
-    "体场景和比较问题；不用“哪一层改善最大”等脱离主"
-    "题的标题。\n"
-    "优先用普通语言说明对象在做什么，模型名、组名不"
-    "能替代背景；不要把所有实验细节挤进长图题。\n"
-    "metric说明测的是什么；points.label用读者能懂的"
-    "组别/维度名，不只列缩写。比较基线是谁必须在图"
-    "内说清。\n"
-    "unit保留准确单位，period交代数据或实验时期；未"
-    "报告的时期如实说明，不拿发表日期冒充。\n"
-    "caption先说一个主要洞见，再用短句解释尺度怎么"
-    "读：数字大小/正负相对什么、意味着什么；不重复"
-    "图题和指标名。\n"
-    "如用Cohen's d等效应量，依据已读材料解释它是相"
-    "对哪组的标准化差异、零点及方向，不把它当百分比"
-    "或实际收益；\n"
-    "不自行加入“大/中/小效果”等统计阈值，也不默认数"
-    "越大越好。尺度解释与比较基线同样需要已有来源支"
-    "持。\n"
-    "alt_text用简短文字独立交代对象、比较和关键趋势"
-    "，图片看不到时仍有意义，不只写“柱状图”或“见正"
-    "文”。\n"
-    "limitations只留影响这张图结论的关键边界，例如"
-    "测的是录像理解而非实际驾驶安全；不堆审校过程。"
-    "\n"
-    "这些信息共同组成一张图卡，不必每字段重复；必要"
-    "背景和术语在图内短释，不能让读者去正文找定义。"
-    "\n"
-    "样本次数、作者阈值或AI数值表格不自动构成图表价"
-    "值；已有材料不足以支持自足比较就chart=null。\n"
-    "不造数据、对照组、尺度或因果含义，不为图增加模"
-    "型轮次；图被弃用仍保留独立成立的正文。\n"
+    "只针对可选chart。图的用处是让人一眼看出正文没有逐项写出的关系；把正文"
+    "说过的数字再画一遍就是重复，应给chart=null。\n"
+    "按要讲的关系从四种里选一种：\n"
+    "bar：2–6项同口径数字比大小。\n"
+    "share：2–4部分合起来正好是一个整体，看各占多少。\n"
+    "line：同一指标按时间排列的3–8个点；从零画起也看得出差别才用。\n"
+    "steps：规则、流程或因果怎么走，1–3行，每行一类对象，没有数字。label写成"
+    "“对象：步骤 → 步骤”，共2–4步，每步不超过24字；这次新变的那一步前面"
+    "加“新：”；每行都附出处。\n"
+    "前三种的每个点都要有decimal_value。\n"
+    "question是图题，直接说出图里的发现，不超过30字，不写成问句，也不照抄"
+    "新闻标题；陌生读者只看这张图也要知道说的是谁、在比什么。\n"
+    "points.label用读者能懂的短名，约10字以内，不只列缩写或代号。\n"
+    "caption一到两句、不超过80字：数字量的是什么、哪个时期、和谁比，以及会"
+    "改变理解的口径；不重复图题，不复述每个数。limitations留空字符串。\n"
+    "metric、unit、period照实写准，供核对；unit用短写法，如%、兆瓦、亿美元。"
+    "steps没有数字，unit写“步”。"
+    "未报告的时期如实说明，不拿发表日期冒充。\n"
+    "少用读者看不懂的统计量；非用不可时在caption解释零点和方向，不把效应量"
+    "当百分比，不自设统计阈值，也不默认数越大越好。\n"
+    "alt_text用一两句话独立交代对象、比较和主要发现，图片看不到时仍有意义。\n"
+    "样本次数、作者阈值或AI数值表格不自动构成图表价值。不造数据、对照组、"
+    "尺度或因果含义，不为图增加模型轮次；图被弃用仍保留独立成立的正文。\n"
 )
 # Only for a story that starts from frozen headline excerpts.
 _EXCERPT_WRITER_RULES = (
@@ -315,8 +307,18 @@ def story_writer_schema(
     for name in ("question", "metric", "unit", "period", "caption", "alt_text"):
         chart[name].update(minLength=1, maxLength=1000)
     chart["limitations"].update(maxLength=4000)
-    chart["points"].update(minItems=1, maxItems=32)
-    for variant in chart["points"]["items"]["anyOf"]:
+    chart["points"].update(minItems=1, maxItems=8)
+    variants = chart["points"]["items"]["anyOf"]
+    # A steps row is text and its citation, with neither number nor gap.
+    variants.append(
+        _strict(
+            {
+                name: copy.deepcopy(variants[0]["properties"][name])
+                for name in ("label", "citations")
+            }
+        )
+    )
+    for variant in variants:
         point = variant["properties"]
         point["label"].update(
             minLength=1, maxLength=120, pattern=r"^[^\u0000-\u001f\u007f]*$"
@@ -336,8 +338,10 @@ def story_writer_schema(
                     " chart.unit."
                 ),
             )
-        else:
+        elif "missing_reason" in point:
             point["missing_reason"].update(minLength=1, maxLength=500)
+        else:
+            point["citations"]["minItems"] = 1
     for name in components.OPTIONAL_COMPONENTS:
         story["properties"][name] = {
             "anyOf": [story["properties"][name], {"type": "null"}]
@@ -491,6 +495,19 @@ def validate_content(
         ):
             raise errors.EditorError("invalid_output")
     return content
+
+
+def _check_figure(chart: types.Payload, content: types.Payload) -> None:
+    """Drop a chart the mail cannot draw clearly, or that repeats the text."""
+    try:
+        figures.layout(chart)
+        repeats = figures.repeats_body(
+            chart, [part["text"] for part in content["paragraphs"]]
+        )
+    except (figures.FigureError, decimal.InvalidOperation) as error:
+        raise StoryOutputError(str(error) or "figure_number") from None
+    if repeats:
+        raise StoryOutputError("figure_repeats_body")
 
 
 def _rewrite_citations(content: types.Payload, remap: dict[str, str]) -> None:
@@ -821,7 +838,7 @@ class StoryEditor:
                 if repair
                 else (
                     "为一个选题制作可独立阅读的中文报道。brief模式"
-                    "正文最多2段，解释已证实的变化和为何重要；同时"
+                    "正文只写1段，把变化、来由和影响连成一气；同时"
                     "另写最多1段signal，只确认事件本身及尚待核实的"
                     "范围，不能靠免责声明发布未经证实事件。deep模式"
                     "主动搜索补查、比较证据、解释机制与局限，按解释"
@@ -879,19 +896,16 @@ class StoryEditor:
                 "主阅读链接；reason是自足的方法结果限制介绍，其"
                 "他事实出处放supporting_citations。chart和readi"
                 "ng是独立可删除组件，缺证据就null，不影响正文。"
-                "brief和deep都要检查是否有一个对非领域读者有价"
-                "值的比较问题：需要看清什么差异、用什么参照、理"
-                "解后意味着什么。只有数值图确实比文字更能解释这"
-                "个问题，并有本轮同一原始来源已读取的2–6个同口"
-                "径数据点支持时才给chart。仅有数字不构成制图理"
-                "由；作者自设门槛、运行次数不自动具有图表价值。"
-                "缺少解释价值就chart=null。优先同单位、同期间、"
-                "同总体的对比，例如同月各行业就业增减；只选已知"
+                "brief和deep都要想一下：有没有一层关系（谁大谁小"
+                "、各占多少、怎样随时间变化、规则或流程怎么走）"
+                "画出来比文字更快懂，而正文没有逐项写出。有就按"
+                "chart_guidance给一张chart，没有就chart=null。"
+                "仅有数字不构成制图理由。数据须来自本轮已读取的"
+                "同一原始来源，同单位、同期间、同总体；只选已知"
                 "子集时明确并非总量完整分解。不能把同比与环比、"
                 "不同版本、存量与流量混成可比序列；不得倒推出未"
-                "报告的分类值或为了有图拼数。chart只用已验证数"
-                "字并解释比较问题、时期、单位和局限；没有合适数"
-                "据就null，不额外开启研究轮次或强行制图。brief"
+                "报告的分类值或为了有图拼数，不额外开启研究轮次"
+                "。brief"
                 "无须推荐卡；signal绝无图卡且最多1段；deep以及r"
                 "epair必须signal=null，feed_excerpt_rules另行允"
                 "许的repair除外。brief初稿只要事件本身已"
@@ -963,6 +977,12 @@ class StoryEditor:
                 content = validate_content(
                     raw, all_packets, context["story_id"], limit
                 )
+                if (
+                    name == "content"
+                    and context["mode"] == "brief"
+                    and brief_format.too_long(content)
+                ):
+                    raise StoryOutputError("brief_too_long")
                 if name == "signal" and any(optional.values()):
                     raise StoryOutputError(
                         "signal_contains_optional_components"
@@ -985,6 +1005,8 @@ class StoryEditor:
                         rewritten = {key: candidate}
                         _rewrite_citations(rewritten, remap)
                         candidate = rewritten[key]
+                        if key == "chart":
+                            _check_figure(candidate, content)
                         validate_content(
                             {**content, key: candidate},
                             all_packets,
@@ -1119,6 +1141,7 @@ class StoryEditor:
                                 "结论误导时，只将chart标blocked并给具体"
                                 "原因；单纯措辞偏好留findings，"
                                 "不新增正文阻断、修图轮次或整题重跑。"
+                                "steps图逐步核对顺序、条件和出处。"
                                 "不存在的图仍not_present。"
                             )
                         }

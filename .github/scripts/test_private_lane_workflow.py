@@ -20,7 +20,19 @@ from workflow_sources import ROOT, evaluate, job_condition, success_gaps, workfl
 WORKFLOW = ROOT / ".github/workflows/private-deploy.yml"
 SHA = "d" * 40
 OTHER = "3" * 40
-JOBS = {"select", "source", "plan", "admit", "release", "home", "home-artifact", "home-deploy", "deferred", "settle"}
+LANE_JOBS = (
+    "select",
+    "source",
+    "plan",
+    "admit",
+    "release",
+    "home",
+    "home-artifact",
+    "home-deploy",
+    "deferred",
+    "settle",
+)
+JOBS = {*LANE_JOBS, "start-reconcile"}
 CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 # The files this change adds; the private-name scan below reads them directly, tracked or not.
 # The new sources. The new Markdown (the handoff and the docs section) is not in the audit tests' repository copy:
@@ -51,6 +63,7 @@ def event_context(event="workflow_run", **changes):
         "github.event.workflow_run.head_sha": SHA if run else None,
         "github.event.workflow_run.head_repository.full_name": "ziyixi/todofy" if run else None,
         "inputs.force_home": False if inputs else None,
+        "inputs.start_reconcile": False if inputs else None,
     }
     value.update(changes)
     return value
@@ -122,11 +135,17 @@ class Workflow(unittest.TestCase):
                 "workflow_run": {"workflows": [self.ci["name"]], "branches": ["main"], "types": ["completed"]},
                 # Daily at 07:23 PST / 08:23 PDT: picks up a release a busy lock deferred.
                 "schedule": [{"cron": "23 15 * * *"}],
-                # The one dispatch input; nothing else an operator types reaches the lane.
+                # The one input that reaches the lane's decisions, and Deploy's request for the reconcile after the run.
                 "workflow_dispatch": {
                     "inputs": {
                         "force_home": {
                             "description": "Treat Home's private inputs as changed, so Home's artifact is built",
+                            "type": "boolean",
+                            "default": "false",
+                        },
+                        "start_reconcile": {
+                            "description": "Start Personal cloud reconcile at the end (Deploy sets it; GitHub starts "
+                            "none after a job token's run)",
                             "type": "boolean",
                             "default": "false",
                         },
@@ -183,6 +202,7 @@ class Workflow(unittest.TestCase):
                 "home-deploy": self.deploy["jobs"]["dashboard-deploy"]["permissions"],
                 "deferred": {},
                 "settle": {"contents": "read"},
+                "start-reconcile": {"actions": "write"},
             },
         )
         self.assertEqual(self.jobs["plan"]["permissions"], {"contents": "read", "packages": "read"})
@@ -197,7 +217,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual([name for name, job in self.jobs.items() if "id-token" in job["permissions"]], ["release"])
         self.assertEqual(
             sorted(name for name, job in self.jobs.items() if "write" in job["permissions"].values()),
-            ["home-deploy", "release"],
+            ["home-deploy", "release", "start-reconcile"],
         )
         for name, job in self.jobs.items():
             if "steps" in job:
@@ -339,6 +359,7 @@ class Workflow(unittest.TestCase):
                 "revision": "${{ needs.select.outputs.revision }}",
                 "base": "${{ needs.select.outputs.shadow_base }}",
                 "verified": "true",
+                "release": "true",
                 "require_on_main": "true",
                 "forward": "required",
             },
@@ -1038,12 +1059,14 @@ class Workflow(unittest.TestCase):
             },
         )
         # The dispatch input reaches select's environment only, and the event its gate, the concurrency group and
-        # select's environment: not another job, step, with-dict, condition or script. No repository variable is read.
+        # select's environment: not another job, step, with-dict, condition or script. The other input is only the
+        # condition of the job that starts the reconcile. No repository variable is read.
         text = WORKFLOW.read_text()
         header, body = text.split("\njobs:\n", 1)
         group = self.workflow["concurrency"]["group"]
         self.assertIn(group.splitlines()[-1], header)
-        self.assertEqual(re.findall(r"\binputs\.[a-z_]+", text), ["inputs.force_home"])
+        self.assertEqual(re.findall(r"\binputs\.[a-z_]+", text), ["inputs.force_home", "inputs.start_reconcile"])
+        self.assertIn("&& inputs.start_reconcile", self.jobs["start-reconcile"]["if"])
         self.assertEqual(re.findall(r"\binputs\.[a-z_]+", json.dumps(step["env"])), ["inputs.force_home"])
         self.assertNotRegex(text, r"\bvars\.")
         self.assertEqual(
@@ -1066,6 +1089,69 @@ class Workflow(unittest.TestCase):
                 ]
             ),
         )
+
+    def test_a_run_deploy_started_starts_its_reconcile_whatever_it_concluded(self):
+        """GitHub starts no workflow after a run a job token dispatched, so such a run dispatches the reconcile that
+        every other lane run starts by completing. No other run does, or its reconcile would run twice."""
+        job = self.jobs["start-reconcile"]
+        self.assertEqual(job["needs"], list(LANE_JOBS))
+        started = {"inputs.start_reconcile": True}
+        for result in ("success", "failure", "cancelled", "skipped"):
+            results = {f"needs.{name}.result": result for name in LANE_JOBS}
+            for cancelled in (False, True):
+                with self.subTest(result=result, cancelled=cancelled):
+                    context = lane_context("workflow_dispatch", **results, **started)
+                    self.assertTrue(self.runs("start-reconcile", context, cancelled=cancelled))
+        for label, context in (
+            ("an operator's dispatch", lane_context("workflow_dispatch")),
+            ("after CI", lane_context()),
+            ("the daily run", lane_context("schedule")),
+            ("a rehearsal", rehearsal_context(**started)),
+        ):
+            with self.subTest(label=label):
+                self.assertFalse(self.runs("start-reconcile", context, cancelled=False))
+        # Deploy, the only workflow that starts the lane with its job token, sets the input.
+        [start] = self.deploy["jobs"]["private-deploy"]["steps"]
+        self.assertIn('"inputs[start_reconcile]=true"', start["run"])
+
+    def test_the_start_of_the_reconcile_names_the_run_and_never_fails_it(self):
+        [step] = self.steps("start-reconcile")
+        inputs = workflow_data(ROOT / ".github/workflows/personal-cloud-reconcile.yml")["on"]["workflow_dispatch"]
+        self.assertEqual(step["env"], {"GH_TOKEN": "${{ github.token }}"})
+        dispatch = (
+            "api -X POST repos/o/r/actions/workflows/personal-cloud-reconcile.yml/dispatches -f ref=main"
+            f" -f inputs[lane_run]=7 -f inputs[lane_sha]={SHA}"
+        )
+        self.assertLessEqual({"lane_run", "lane_sha"}, set(inputs["inputs"]))
+        # (the attempts that fail, the calls made, the log line)
+        for failures, calls, line in (
+            (0, 1, "PRIVATE_LANE_RECONCILE_STARTED run=7"),
+            (2, 3, "PRIVATE_LANE_RECONCILE_STARTED run=7"),
+            (3, 3, "::warning::PRIVATE_LANE_RECONCILE_NOT_STARTED"),
+        ):
+            with self.subTest(failures=failures), tempfile.TemporaryDirectory() as directory:
+                folder = Path(directory)
+                (folder / "sleep").write_text("#!/bin/sh\n")
+                (folder / "gh").write_text(
+                    f'#!/bin/sh\necho "$*" >> "{folder}/calls"\n[ "$(wc -l < "{folder}/calls")" -gt {failures} ]\n'
+                )
+                for name in ("sleep", "gh"):
+                    (folder / name).chmod(0o755)
+                result = subprocess.run(
+                    ["bash", "-e", "-c", step["run"]],
+                    env={
+                        "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}",
+                        "GITHUB_REPOSITORY": "o/r",
+                        "GITHUB_RUN_ID": "7",
+                        "GITHUB_SHA": SHA,
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((folder / "calls").read_text().splitlines(), [dispatch] * calls)
+                self.assertEqual(result.stdout, line + "\n")
 
     def test_no_run_script_interpolates_an_expression(self):
         for name, job in self.jobs.items():
