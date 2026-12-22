@@ -196,6 +196,7 @@ describe('flow', () => {
     expect(names(host, 'img')).toEqual(['到信 到 要看，3 封', '到信 到 不看，7 封']);
     expect(names(host, 'button')).toEqual(['到信，10 封', '要看，3 封', '不看，7 封', '没来过，0 封']);
     const seen = host.querySelectorAll<SVGElement>('.pc-chart-stop')[1];
+    expect(seen?.textContent).toBe('要看 3');
     seen?.dispatchEvent(new MouseEvent('pointerenter'));
     expect([...host.querySelectorAll<SVGElement>('.pc-chart-ribbon')].map((each) => each.dataset.light)).toEqual([
       'on',
