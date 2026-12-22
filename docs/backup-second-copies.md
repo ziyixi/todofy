@@ -34,6 +34,7 @@ What each stateful public app declares (generated from its `[platform]` by
 | `links` | binding `BACKUPS` | `links-copies` | by storage |
 | `mail-hero` | binding `BACKUP_STORE` | `mail-hero-copies` | by storage |
 | `mailsort` | binding `BACKUPS` | `mailsort-copies` | by self |
+| `memory` | binding `BACKUPS` | `memory-copies` | by storage |
 | `model-router` | binding `BACKUPS` | one copy by design | by self |
 | `money` | binding `BACKUPS` | `money-copies` | by storage |
 | `newsletter` | job `platform-backup` | by storage | by storage |

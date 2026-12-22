@@ -1,0 +1,3 @@
+load("//tools/assistant:defs.bzl", "assistant_tools")
+
+assistant_tools(proto = "//proto/memory/ui/v1")

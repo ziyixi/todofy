@@ -483,6 +483,21 @@ const ENTRIES: readonly EntryDef[] = [
     app_only_signals: ['access_not_configured', 'maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
     order: 40,
   },
+  {
+    id: 'memory',
+    name: '记忆',
+    description: '个人助理的长期记忆：事实、偏好、决定与约定，可查可改',
+    domain: 'platform',
+    group: 'apps',
+    icon: 'notebook-pen',
+    accent: 'blue',
+    url: 'https://memory.ziyixi.science/',
+    access: true,
+    status: { type: 'ops_v1', binding: 'MEMORY', guard: false },
+    tile_metric: null,
+    app_only_signals: ['access_not_configured', 'maintenance_mode', 'memory_unread', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_missing', 'second_copy_stale'],
+    order: 41,
+  },
   // END service-catalog entries
   {
     // Not a monorepo app: the self-hosted VPS and home server keep their backups in the account's R2
@@ -529,6 +544,7 @@ const WORKERS: readonly WorkerDef[] = [
   { script: 'books', entry: 'books', role: '书架、翻页阅读与批注' },
   { script: 'piano', entry: 'piano', role: '练琴' },
   { script: 'api', entry: 'api', role: '程序入口' },
+  { script: 'memory', entry: 'memory', role: '个人助理的长期记忆' },
   // END service-catalog workers
 ];
 

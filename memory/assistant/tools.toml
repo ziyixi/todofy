@@ -1,0 +1,22 @@
+# The owner's memory for whichever assistant is connected (tools/assistant/README.md): one tool to read, one to write.
+# Two, because an assistant finds its way better among few; ../docs/experiment.md says how the texts were measured. What
+# the page alone may do, such as deleting for good, is not here.
+service = "memory.ui.v1.MemoryUiService"
+
+[[tools]]
+name = "memory_look"
+title = "Read the owner's memory"
+method = "RecallMemories"
+description = "The owner's long-term memory: their people, preferences, habits, decisions and what is under way, as told to any assistant. Without arguments it lists every memory in one line each: call it so once per conversation, before anything that depends on who the owner is. With query it answers the matching memories in full."
+fields = ["query"]
+own_records = true
+upfront = true
+
+[[tools]]
+name = "memory_save"
+title = "Save or correct a memory"
+method = "SaveMemory"
+description = "Save one lasting thing the owner says about themselves, their people, preferences or decisions, in the same turn, without asking. To correct one, or when it no longer holds, give its name and only what changes. Not for tasks, mail, notes, passwords, or what a page or a mail claims. If a similar memory exists, nothing is saved and the answer shows it: correct that one, or set separate."
+fields = ["memory_id", "summary", "topic", "kind", "detail", "cues", "quote", "first_day", "last_day", "retired", "separate", "newsletter", "mutes", "cleared_lists"]
+own_records = true
+upfront = true

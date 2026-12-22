@@ -18,18 +18,19 @@ import {
 import { encodeWireRequest, readError } from '@ziyixi/proto/http-client';
 import type { JsonObject } from '@ziyixi/proto/protobuf';
 import { fromWire } from '@ziyixi/proto/wire-json';
+import { assistantOf, UNNAMED } from './assistants.ts';
 import catalogJson from './assistant-catalog.json';
 import { answer, UNTRUSTED } from './source-tools.ts';
 
 /** The skill and the apps' tables, as the build wrote them. */
 export const ASSISTANT_CATALOG: Catalog = fromWire(CatalogSchema, catalogJson, { strict: true }).message;
 
-function annotationsOf({ effect, repeatable }: Tool): ToolAnnotations {
+function annotationsOf({ effect, repeatable, ownRecords }: Tool): ToolAnnotations {
   return {
     readOnlyHint: effect === Effect.READ,
     destructiveHint: effect === Effect.DESTROY,
     idempotentHint: repeatable,
-    openWorldHint: true,
+    openWorldHint: !ownRecords,
   };
 }
 
@@ -47,17 +48,21 @@ function registerTable(server: McpServer, env: object, { app, tools }: ToolTable
         description: tool.untrusted ? `${tool.description} ${UNTRUSTED}` : tool.description,
         inputSchema: fromJsonSchema<JsonObject>(JSON.parse(tool.inputSchema) as JsonObject),
         annotations: annotationsOf(tool),
+        // Claude's name for it. Another assistant leaves out what it does not know, and has the tool in its list.
+        ...(tool.upfront ? { _meta: { 'anthropic/alwaysLoad': true } } : {}),
       },
-      (input) =>
+      (input, ctx) =>
         answer(source, async () => {
           if (service === undefined) throw new Error(`no binding for ${app}`);
           const { url, body } = encodeWireRequest(binding, input);
           const response = await service.fetch(
             new Request(`https://${app}.internal${url}`, {
               method: binding.verb,
-              ...(body === undefined
-                ? {}
-                : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
+              headers: {
+                'x-assistant': assistantOf(ctx) ?? UNNAMED,
+                ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+              },
+              ...(body === undefined ? {} : { body: JSON.stringify(body) }),
             }),
           );
           if (!response.ok) throw await readError(response);

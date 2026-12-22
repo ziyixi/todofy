@@ -1,0 +1,49 @@
+/** Every bound of the memory (../../docs/design.md "Limits"); proto/memory/ui/v1 states the ones a caller meets. */
+
+/** The most memories the store holds, retired ones included. */
+export const MEMORIES_MAX = 1000;
+/** The most topics: the list is read by topic, so there are few. */
+export const TOPICS_MAX = 24;
+/** Text bounds of a memory, in characters. */
+export const SUMMARY_MAX = 200;
+export const TOPIC_MAX = 20;
+export const DETAIL_MAX = 4000;
+export const QUOTE_MAX = 500;
+export const CUES_MAX = 12;
+export const CUE_MAX = 40;
+export const MUTES_MAX = 20;
+export const MUTE_MAX = 120;
+/** How many revisions of one memory are kept, the newest. */
+export const REVISIONS_KEPT = 100;
+
+/** The largest list a reader is handed, in characters: about 250 memories. What does not fit is counted, not shown. */
+export const LIST_MAX_CHARS = 12_000;
+/** The most memories a search answers. */
+export const MATCHES_MAX = 8;
+/** A match that scores less than this share of the best one is left out. */
+export const MATCH_FLOOR = 0.2;
+/** Two memories that share this much of the shorter one's words are close: a new one is held back, two old ones are
+ * shown once a week. Measured on invented questions (../../docs/experiment.md). */
+export const SIMILAR = 0.28;
+export const SIMILAR_MAX = 3;
+/** How many lines each part of the weekly tidying has. */
+export const TIDY_MAX = 8;
+
+export const DAY_MS = 86_400_000;
+/** Something under way that nothing confirmed for this long is shown as old. */
+export const ONGOING_OLD_MS = 30 * DAY_MS;
+/** Something inferred that nothing confirmed for this long is shown once a week. */
+export const INFERRED_OLD_MS = 90 * DAY_MS;
+
+/** The largest and the default page of ListMemories and ListMemoryRevisions. */
+export const PAGE_MAX = 200;
+/** The longest range QueryMemoryUse reads, and how long the counts are kept, in days. */
+export const USE_DAYS_MAX = 401;
+/** Days without a read after which the connection of the assistants counts as broken: a scheduled run reads daily. */
+export const UNREAD_DAYS = 3;
+/** The largest request body. */
+export const MAX_BODY_BYTES = 64 * 1024;
+/** The backup's steps come at least this far apart. */
+export const ALARM_STEP_MS = 1000;
+/** After a step that failed. */
+export const ALARM_RETRY_MS = 60_000;

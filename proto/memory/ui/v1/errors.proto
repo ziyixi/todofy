@@ -1,0 +1,30 @@
+// The errors of MemoryUiService (AIP-193): a google.rpc.Status whose ErrorInfo.reason is a value name without its
+// prefix, of ErrorReason below, of common.errors.v1.CommonReason (the reasons every API shares) or, from BackupService,
+// of common.backup.v1.ErrorReason. The page branches on the reason only; one it does not know is shown with the
+// LocalizedMessage, never read as success. An assistant is told the reason and the message.
+
+syntax = "proto3";
+
+package memory.ui.v1;
+
+option java_multiple_files = true;
+option java_outer_classname = "ErrorsProto";
+option java_package = "science.ziyixi.memory.ui.v1";
+
+// The memory app's own reasons: ErrorInfo.reason is the value's name without `ERROR_REASON_`. The HTTP status follows
+// the google.rpc.Code listed for each value (the AIP-193 mapping).
+enum ErrorReason {
+  // Never sent.
+  ERROR_REASON_UNSPECIFIED = 0;
+  // INVALID_ARGUMENT (400): the text holds what looks like a password, a key, a token or a card number. Nothing was
+  // saved, and the message does not repeat it.
+  ERROR_REASON_LOOKS_SECRET = 1;
+  // INVALID_ARGUMENT (400): the memory's topic would be one too many; the message lists the ones there are.
+  ERROR_REASON_TOPICS_FULL = 2;
+  // FAILED_PRECONDITION (400): the store holds the most memories it may, retired ones included.
+  ERROR_REASON_MEMORIES_FULL = 3;
+  // ABORTED (409): the given etag is not the memory's current one: it changed since it was read.
+  ERROR_REASON_ETAG_MISMATCH = 4;
+  // NOT_FOUND (404): RollbackMemory to a revision the memory does not have.
+  ERROR_REASON_REVISION_NOT_FOUND = 5;
+}
