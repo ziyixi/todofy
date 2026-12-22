@@ -6,6 +6,7 @@
   "description": "The shared code of an owner-app Worker, compiled into each app that uses it: the front door (health, Access login and re-login, CSRF, body limit, the API forwarded to its Durable Object, static files, private headers, one log line per refusal), the Status responses of its own refusals, and the metered Durable Object SQLite store its object's store extends.",
   "exports": {
     ".": "./src/index.ts",
+    "./d1": "./src/d1.ts",
     "./dependency": "./src/dependency.ts",
     "./entrypoint": "./src/entrypoint.ts",
     "./file-parts": "./src/file-parts.ts",

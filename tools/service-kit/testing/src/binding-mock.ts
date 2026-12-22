@@ -31,12 +31,16 @@ export interface BindingCall {
   readonly args?: readonly unknown[];
 }
 
+/** Why the service never hears of a call that was carried out. */
+type Unheard = 'blackhole' | 'crash';
+
 interface WireCall extends BindingCall {
   readonly binding: string;
   /** Names the call when the service gives up on it, which the shim tells with `abandoned`. */
   readonly id: string;
   readonly abandoned?: boolean;
-  readonly done?: boolean;
+  /** The call was carried out, as a `real` decision with this `then` asked for. */
+  readonly then?: Unheard;
   readonly http?: {
     readonly method: string;
     readonly url: string;
@@ -47,7 +51,7 @@ interface WireCall extends BindingCall {
 
 /** What the shim does with a call. */
 type Decision =
-  | { readonly do: 'real'; readonly thenCrash: boolean }
+  | { readonly do: 'real'; readonly then?: Unheard }
   | { readonly do: 'reply'; readonly value: unknown }
   | { readonly do: 'fail'; readonly message: string }
   | {
@@ -90,10 +94,7 @@ export class BindingMocks {
 
   /** Answers the shim's question about one call; a black hole's answer comes when the test is over. */
   async decide(call: WireCall): Promise<Decision> {
-    if (call.done === true) {
-      await this.#host.crash();
-      return this.#hold();
-    }
+    if (call.then !== undefined) return this.#end(call.then);
     const { binding, http, id, abandoned, ...input } = call;
     if (abandoned === true) {
       const open = this.#open.get(id);
@@ -126,7 +127,9 @@ export class BindingMocks {
     return this.#carryOut(this.get(binding).receive(received), input);
   }
 
-  async #hold(): Promise<Decision> {
+  /** No answer comes any more. */
+  async #end(how: Unheard): Promise<Decision> {
+    if (how === 'crash') await this.#host.crash();
     await this.#closed.promise;
     return { do: 'fail', message: 'the test is over' };
   }
@@ -135,15 +138,13 @@ export class BindingMocks {
   async #carryOut(action: AnyAction, input: BindingCall, ready?: Decision): Promise<Decision> {
     switch (action.do) {
       case 'real':
-        return { do: 'real', thenCrash: false };
+        return { do: 'real' };
       case 'reply':
         return ready ?? { do: 'reply', value: await valueOf(action, input) };
       case 'fail':
         return { do: 'fail', message: action.message };
       case 'reset':
         return { do: 'fail', message: 'Network connection lost.' };
-      case 'blackhole':
-        return this.#hold();
       case 'delay':
         await Promise.race([sleep(action.ms, undefined, { ref: false }), this.#closed.promise]);
         return this.#carryOut(action.then, input, ready);
@@ -151,11 +152,11 @@ export class BindingMocks {
         return httpDecision(errorAnswer(action));
       case 'http':
         return httpDecision({ ...action, body: bytesOf(action.body) });
+      case 'blackhole':
       case 'crash':
-        if (action.then?.do === 'real') return { do: 'real', thenCrash: true };
+        if (action.then?.do === 'real') return { do: 'real', then: action.do };
         if (action.then !== undefined && ready === undefined) await valueOf(action.then, input);
-        await this.#host.crash();
-        return this.#hold();
+        return this.#end(action.do);
       case 'act':
       case 'cut':
         throw new Error('cutAfter is for HTTP, not for a binding');
