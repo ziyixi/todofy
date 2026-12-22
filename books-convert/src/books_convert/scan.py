@@ -9,14 +9,15 @@ import re
 import statistics
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from difflib import SequenceMatcher
 
 import pymupdf
-from PIL import Image
 from ziyixi_proto.books.convert.v1 import books_convert_service_pb as pb
 from ziyixi_proto.books.convert.v1.books_convert_service_pb import PageBlock_Kind as Kind
 
 from books_convert.book import Converted, Picture, outline_of
+from books_convert.cut import Ink
 from books_convert.flow import BULLETS, MARK, Outline, after_mark
 from books_convert.letters import key, plain
 from books_convert.model import Block, Box, Cell, is_cjk
@@ -38,6 +39,8 @@ _BODY = 10.0
 _ACROSS = 45
 # Lines longer than this were cut by the page's edge, shorter ones by the writer.
 _CUT_AT = {False: 45, True: 20}
+# A page's opening is looked for on the page before by its first letters, and no chance when this many are there.
+_OPENING, _NO_CHANCE = 8, 12
 
 _TAG = re.compile(r"(</?(?:b|i|sup|sub)>)")
 _NOTE = re.compile(r"^(?:<sup>)?([\d*∗†‡§¶①-⑳]{1,3}|\[\d{1,3}\]|[a-z](?=</sup>))(?:</sup>)?[.)]?\s*(?=\S)")
@@ -93,44 +96,6 @@ def markup(text: str) -> str:
     return out + "".join(f"</{name}>" for name in reversed(opened))
 
 
-def _settled(page: pymupdf.Page, box: Box) -> Box:
-    """The box with each side moved out to the next clear strip of the page, where there is one near: the model says
-    only about where a picture ends, and must not cut it."""
-    zoom = 500 / max(page.rect.width, 1)
-    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csGRAY, alpha=False)
-    drawn = Image.frombytes("L", (pix.width, pix.height), pix.samples)
-    # Old paper is no white: ink is what is clearly darker than the lighter part of the page.
-    paper = sorted(drawn.resize((40, 40)).tobytes())[1200]
-    dark = drawn.point(lambda v: 255 if v < paper - 40 else 0)
-    reach, sides = round(0.05 * pix.height), [round(v * zoom) for v in box]
-    x0, y0, x1, y1 = (min(max(v, 0), top) for v, top in zip(sides, (pix.width, pix.height) * 2, strict=True))
-
-    def ink(area: tuple[int, int, int, int], across: bool) -> list[int]:
-        """The share of dark, of 255, in each row or column of an area."""
-        size = (1, area[3] - area[1]) if across else (area[2] - area[0], 1)
-        return list(dark.crop(area).resize(size, Image.Resampling.BOX).tobytes()) if min(size) > 0 else []
-
-    def steps(strip_of: list[int]) -> int:
-        """How far out the first three clear lines begin."""
-        clear = (k for k in range(len(strip_of) - 2) if max(strip_of[k : k + 3]) < 3)
-        return next(clear, 0)
-
-    if x1 - x0 < 2 or y1 - y0 < 2:
-        return box
-    up = steps(ink((x0, max(0, y0 - reach), x1, y0), across=True)[::-1])
-    down = steps(ink((x0, y1, x1, min(pix.height, y1 + reach)), across=True))
-    y0, y1 = y0 - up, y1 + down
-    out_left = steps(ink((max(0, x0 - reach), y0, x0, y1), across=False)[::-1])
-    out_right = steps(ink((x1, y0, min(pix.width, x1 + reach), y1), across=False))
-    # A pixel more on each side, for what the rounding took.
-    return (
-        (x0 - out_left - 1) / zoom,
-        (y0 - 1) / zoom,
-        (x1 + out_right + 1) / zoom,
-        (y1 + 1) / zoom,
-    )
-
-
 @dataclass(slots=True)
 class _Pages:
     """Makes the blocks of one page after another."""
@@ -138,6 +103,13 @@ class _Pages:
     doc: pymupdf.Document
     joiner: Joiner
     pictures: list[Picture]
+    _ink: tuple[int, Ink] | None = None
+
+    def ink(self, number: int) -> Ink:
+        """What is dark on a page; its pieces ask for it one after another."""
+        if self._ink is None or self._ink[0] != number:
+            self._ink = (number, Ink(self.doc[number - 1]))
+        return self._ink[1]
 
     def crop(self, kind: str, number: int, box: Box, words: str = "") -> Block:
         """A part of the page as it was printed."""
@@ -160,7 +132,7 @@ class _Pages:
         if right - left < 0.01 or bottom - top < 0.004:
             return None
         width, height = page.rect.width, page.rect.height
-        return _settled(page, (left * width, top * height, right * width, bottom * height))
+        return (left * width, top * height, right * width, bottom * height)
 
     def _lines(self, text: str) -> str:
         """A paragraph; its line breaks stay where the writer made them, not the page's edge."""
@@ -196,13 +168,16 @@ class _Pages:
             return Block("table", number, 0, rows=cells)
         area = self._area(number, said)
         if area is not None:
-            return self.crop("fig", number, area, plain(strip(said.text.replace("\n", " "))))
+            return self.crop("fig", number, self.ink(number).figure(area), plain(strip(said.text.replace("\n", " "))))
         return Block("p", number, 0, html="<br>".join(" ".join(row) for row in rows), x=_BODY, size=_BODY)
 
     def _formula(self, number: int, said: pb.PageBlock) -> Block:
         words = plain(strip(said.text.replace("\n", " "))).strip()
-        area = self._area(number, said)
-        if area is None:
+        area, letters = self._area(number, said), 0.0
+        if area is not None:
+            area, letters = self.ink(number).formula(area)
+        # Where so much more is printed than the formula says, the model gave the wrong place: its words are right.
+        if area is None or letters > 2 * len("".join(words.split())) + 15:
             return Block("p", number, 0, html=markup(said.text.replace("\n", " ")), x=_BODY, size=_BODY)
         # The number is printed inside the picture already.
         return self.crop("math", number, area, _NUMBERED.sub("", words))
@@ -213,7 +188,8 @@ class _Pages:
         html = markup(said.text).strip()
         match said.kind:
             case Kind.PICTURE:
-                return area and self.crop("fig", number, area, plain(strip(html).replace("\n", " ")))
+                words = plain(strip(html).replace("\n", " "))
+                return area and self.crop("fig", number, self.ink(number).figure(area), words)
             case Kind.TABLE if html:
                 return self._table(number, said)
             case Kind.FORMULA if html:
@@ -273,6 +249,31 @@ def _ranked(blocks: list[Block], outline: Outline) -> bool:
     return True
 
 
+def _seen_only(said: pb.PageReading, after: pb.PageReading | None) -> pb.PageReading:
+    """The page without what the model wrote on from memory, for it knows many a book by heart: the opening of the next
+    page, where this one stops in the middle of a sentence."""
+    opening = strip("".join(b.text for b in after.blocks if b.kind == Kind.TEXT)) if after else ""
+    if len(opening) < _NO_CHANCE:
+        return said
+    again = ""
+    for n, block in reversed([*enumerate(said.blocks)]):
+        if block.kind != Kind.TEXT:
+            continue
+        at = block.text.rfind(opening[:_OPENING])
+        before = block.text[: max(at, 0)].rstrip()
+        if before and (before[-1].isalnum() or before[-1] in ",，、"):
+            again = strip(block.text[at:] + again)
+            alike = SequenceMatcher(None, again, opening[: len(again)], autojunk=False).ratio()
+            if len(again) < _NO_CHANCE or alike < 0.8:
+                return said
+            # A word the page's end cut in two keeps its hyphen.
+            cut = before[-1].isascii() and before[-1].isalpha() and len(before) == at
+            kept = replace(block, text=before + "-" * cut)
+            return replace(said, blocks=[*said.blocks[:n], kept, *(b for b in said.blocks[n:] if b.kind != Kind.TEXT)])
+        again = block.text + again
+    return said
+
+
 def convert_scan(
     doc: pymupdf.Document,
     reading: Callable[[int], pb.PageReading | None],
@@ -283,11 +284,13 @@ def convert_scan(
     pages = _Pages(doc, joiner, [])
     blocks: list[Block] = []
     votes: Counter[int] = Counter()
+    after = reading(1)
     for number in range(1, len(doc) + 1):
-        said = reading(number)
+        said, after = after, reading(number + 1) if number < len(doc) else None
         if said is None:
             blocks.append(pages.whole(number))
         else:
+            said = _seen_only(said, after)
             joiner.learn("\n".join(strip(b.text) for b in said.blocks))
             blocks += pages.blocks(number, said)
             running = [plain(strip(b.text)).strip() for b in said.blocks if b.kind == Kind.RUNNING]

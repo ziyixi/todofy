@@ -577,11 +577,10 @@ class DrillTests(unittest.TestCase):
             apply,
             ("apply", "--server-side", "--field-manager=personal-cloud-actions", "--dry-run=server", "-f", "-"),
         )
-        # Only the host port allowlist differs from the policy as written.
+        # Only the allowlist of claims differs from the policy as written.
         changed = {**written, "spec": {**written["spec"]}}
         changed["spec"]["variables"] = [
-            {**item, "expression": "[]"} if item["name"] == "hostPorts" else item
-            for item in written["spec"]["variables"]
+            {**item, "expression": "[]"} if item["name"] == "claims" else item for item in written["spec"]["variables"]
         ]
         self.assertNotEqual(changed, written)
         self.assertEqual(json.loads(body), changed)

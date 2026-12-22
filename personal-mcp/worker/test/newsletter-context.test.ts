@@ -50,7 +50,7 @@ it('lists the timed tasks and the real deadlines of the week and what is planned
     mutes: ['account.todofy.'],
   };
   const context = await newsletterContext(env, () => [settled], NOW);
-  expect(queries).toEqual(['next 8 days | (deadline after: 2031-03-11 & deadline before: 2031-03-20)']);
+  expect(queries).toEqual(['next 15 days | (deadline after: 2031-03-11 & deadline before: 2031-03-27)']);
   expect(context).toEqual({
     version: 1,
     as_of: NOW.toISOString(),

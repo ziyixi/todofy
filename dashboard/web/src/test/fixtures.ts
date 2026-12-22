@@ -573,7 +573,7 @@ function flowStates(options: { geminiWarning?: boolean; todofyDown?: boolean } =
       ],
       { freshness: { kind: 'content_check', at: ACTIVE_HOUR } },
     ),
-    // Todofy's personal items, then the engine (unseen in these fixtures); Notion is a backup copy, not a stage.
+    // Todofy's personal items, then the engine (unseen in these fixtures).
     flowState('daily-newsletter', 1, 2, [stage('report'), stage('fetch', { level: 'unmonitored' })]),
   ];
 }

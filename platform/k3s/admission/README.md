@@ -43,7 +43,7 @@ cover init and ephemeral containers too.
 | `ADMISSION_CLAIMS` | only the platform's own claims (the `claims` variable) |
 | `ADMISSION_HOST_PATHS` | only the listed host paths, each with its listed type (the `hostPaths` variable) |
 | `ADMISSION_HOST_PATH_MOUNTS` | host paths mounted whole (no `subPath` or `subPathExpr`), read-only when their entry (path and type) says so, and the system bus only by a container with the observer's AppArmor profile and a non-root uid |
-| `ADMISSION_HOST_PORTS` | host ports only those listed (`hostPorts`), each on `127.0.0.1` |
+| `ADMISSION_HOST_PORTS` | host ports only those listed (the `hostPorts` variable, empty today), each on `127.0.0.1` |
 
 The allowlists hold what the platform's workloads use today and nothing more; a test fails when one holds an unused
 entry. A change that needs a new allowance relaxes the policy in the same change or before it. Dropping a use takes

@@ -5,6 +5,7 @@ one of them but ClaimBook means the same the second time, and a claim whose answ
 """
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import re
@@ -28,6 +29,8 @@ WAITS = (wait(1), wait(3), wait(9), wait(27))
 _USUAL = httpx.Timeout(limit(60), connect=limit(10))
 # The shelf waits 110 seconds for the model that reads a page (books/app.toml).
 _READING = httpx.Timeout(limit(120), connect=limit(10))
+# The limits above are for each piece of an answer. This one is for all of it, however steadily the pieces drip in.
+WHOLE_SECONDS = limit(150)
 _ROUTES = {binding.request: (binding.path_template, binding.response) for binding in pb.HTTP_BINDINGS}
 
 
@@ -78,8 +81,9 @@ class Shelf:
         *,
         transport: httpx.BaseTransport | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        beat: Callable[[], None] = lambda: None,
     ) -> None:
-        self._tokens, self._sleep = list(tokens), sleep
+        self._tokens, self._sleep, self._beat = list(tokens), sleep, beat
         self._http = httpx.Client(
             base_url=origin,
             transport=transport,
@@ -91,6 +95,16 @@ class Shelf:
         """Let go of the connections."""
         self._http.close()
 
+    def _whole(self, request: httpx.Request) -> httpx.Response:
+        """The answer with all of its body, or a timeout after WHOLE_SECONDS."""
+        ends, body = time.monotonic() + WHOLE_SECONDS, bytearray()
+        with contextlib.closing(self._http.send(request, stream=True)) as answer:
+            for piece in answer.iter_bytes():
+                body += piece
+                if time.monotonic() > ends:
+                    raise httpx.ReadTimeout("the answer drips", request=request)
+        return httpx.Response(answer.status_code, content=bytes(body))
+
     def _once(
         self, method: str, path: str, headers: dict[str, str], body: bytes | None, *, slow: bool
     ) -> httpx.Response:
@@ -98,7 +112,9 @@ class Shelf:
             with call("books", alone=False) as attempt:
                 sent = {**headers, **attempt.headers, "authorization": f"Bearer {token}"}
                 timeout = _READING if slow else _USUAL
-                answer = self._http.request(method, PREFIX + path, content=body, headers=sent, timeout=timeout)
+                request = self._http.build_request(method, PREFIX + path, content=body, headers=sent, timeout=timeout)
+                self._beat()
+                answer = self._whole(request)
                 attempt.answered(answer.status_code)
             if answer.status_code != 401:
                 # The one that opened it goes first from now on.

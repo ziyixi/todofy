@@ -26,18 +26,6 @@ without a network; what was done there goes to the others when it can.
 The files' way in parts between page and bucket is shared code: `packages/worker-kit/src/file-parts.ts` and
 `packages/owner-client/src/parts.ts`.
 
-## Before its first real use
-
-1. Merge it. The first reconcile on `main` finds its Access application and the bucket `piano-backups` missing, and Infra
-   auto apply creates both; when it stops, run "Infra apply" by hand
-   ([infra/README.md "Adding an app"](../infra/README.md#adding-an-app)). Until the bucket is there the release fails
-   before it writes anything, and Deploy tries it again by itself.
-2. The Worker is out: every owner request is UNAVAILABLE, and Home shows `access_not_configured`. Record the
-   application's identities and commit `ACCESS_AUDIENCE`. That commit also raises `deploy/deploy-vars.mjs`'s guard to
-   `'strict'`, and the release then checks that Access answers on `/`.
-3. Record the object's namespace in `config/resources.toml` and take `piano` off `FIRST_DEPLOY_PENDING`
-   (`tools/service-catalog/inventory.py`).
-
 ## Checks
 
 `bazel test //piano:check`. The page alone: `bazel test //piano/web:check`.

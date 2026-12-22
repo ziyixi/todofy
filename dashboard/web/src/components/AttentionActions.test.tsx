@@ -139,7 +139,7 @@ describe('owner reminder actions', () => {
     renderApp('#/items');
     expect(await screen.findByRole('button', { name: '不再提醒这批 32 条记录' })).toBeInTheDocument();
     expect(
-      screen.getAllByText(/先在每日简报核对相关期刊的投递记录与 Notion 备份状态，再核对实际邮件，避免重复发送/).length,
+      screen.getAllByText(/先在每日简报核对相关期刊的投递记录，再核对实际邮件，避免重复发送/).length,
     ).toBeGreaterThan(0);
   });
 

@@ -289,6 +289,38 @@ func TestRunThatHangsEndsAtItsTimeoutAndRecordsNothingMore(t *testing.T) {
 	expect(t, "error", err, nil)
 }
 
+func TestAroundGivesEveryTryItsContext(t *testing.T) {
+	type key struct{}
+	w := newWorld(t, "2026-12-22T11:40:00Z")
+	options := w.options(new(bytes.Buffer))
+	var said []string
+	options.Around = func(ctx context.Context, job string, slot time.Time, try func(context.Context) error) error {
+		err := try(context.WithValue(ctx, key{}, job+" "+slotKey(slot)))
+		said = append(said, fmt.Sprint(err))
+		return err
+	}
+	tries := 0
+	handler := func(run *Run) (map[string]any, error) {
+		tries++
+		_, err := Step(run, "one", func(ctx context.Context) (string, error) {
+			said = append(said, fmt.Sprint(ctx.Value(key{})))
+			return "", nil
+		})
+		if tries == 1 {
+			err = StartOver()
+		}
+		return map[string]any{"rows": tries}, err
+	}
+	options.Extra = true
+	if code, err := Execute(daily, handler, options); code != 0 || err != nil {
+		t.Fatal(code, err)
+	}
+	want := []string{"daily 2026-12-22T11:40Z", "start over", "daily 2026-12-22T11:40Z", "<nil>"}
+	if !slices.Equal(said, want) {
+		t.Errorf("got %q, want %q", said, want)
+	}
+}
+
 func TestStartOverForgetsStepsAndFilesOnce(t *testing.T) {
 	w := newWorld(t, "2026-12-22T11:35:00Z")
 	fail := true

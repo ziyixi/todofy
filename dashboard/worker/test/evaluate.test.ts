@@ -490,7 +490,7 @@ describe('flows (stage chains)', () => {
       http_status: 200,
       latency_ms: 180,
     });
-    // Both stages observed. Notion is Newsletter's asynchronous backup copy, not a stage of the flow.
+    // Both stages observed.
     expect(flows['daily-newsletter']).toMatchObject({
       level: 'ok',
       partial: false,

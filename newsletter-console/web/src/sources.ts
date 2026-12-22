@@ -119,14 +119,13 @@ export function outcomeText(outcome: SourceOutcome | undefined, reference = fals
   return `${outcome.seed_count} 条线索${found}`;
 }
 
-/** The sources the newest run could not read; each opens its window. */
+/** The sources the newest run could not read, in a word why; each opens its window, which has the code and the rest. */
 export function failedSources(catalog: SourceCatalog, open: (source: FeedSource) => void): RecordGroup[] {
   const rows = (catalog.sources ?? []).filter(failing).map((source) => ({
     id: source.id ?? '',
     state: 'danger' as const,
     name: source.display_name || (source.id ?? ''),
-    text: outcomeText(latestOf(source)),
-    kind: directionName(source.direction_id),
+    text: sourceCode(latestOf(source)?.code).label,
     figures: [shortDate(latestOf(source)?.issue_date)],
     pick: () => open(source),
   }));

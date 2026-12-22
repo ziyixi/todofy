@@ -17,6 +17,10 @@ A scanned book has no letters to read. Its pages go to the shelf as pictures, wh
 ([scanned books](../books/docs/design.md#scanned-books)), and come back as the blocks of a page. While nobody can read
 them, the book goes back to wait.
 
+No call to the shelf takes longer than 150 seconds, however slowly its answer comes in. A program that gave no sign for
+four minutes hangs: `/healthz` fails and the cluster starts it again. It first says where it hangs, in its log and as a
+step `hangs.<module>.<function>` in the [traces](../traces/README.md).
+
 The conversion runs in a process of its own with a limit on memory (`apart.py`): a file made to break the PDF library
 ends that process, not the service. That process needs no network: it leaves the pictures of a scanned book in its folder,
 and the service has them read. Nothing of a book is logged.

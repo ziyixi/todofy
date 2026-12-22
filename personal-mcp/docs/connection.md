@@ -88,7 +88,7 @@ editions are kept), `feedback` before the newsletter freezes a run (not retired,
 30) and `context` before it renders an edition. Headlines and feedback are untrusted data for every reader; the
 newsletter weighs feedback only as a reader preference. Both tables are in the backup (schema 5).
 
-`context` (`worker/src/newsletter-context.ts`) lists the open tasks of today and the next seven days that have a time
+`context` (`worker/src/newsletter-context.ts`) lists the open tasks of today and the next two weeks that have a time
 or a real deadline, and those the owner only planned for today (`kind: planned`), in Los Angeles time, each with a
 stable key `<category>.<source>.<ID>` (`todo.tasks.<task ID>`). Overdue tasks and what is planned for later days are
 left to the Focus queue and the morning brief. The newsletter prints these

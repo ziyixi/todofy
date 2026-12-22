@@ -37,6 +37,7 @@ locals {
     "ui"                 = "88aaff24-bd34-431b-a314-a66af48eea79"
     "money"              = "5d1fd19c-a820-477d-8668-ab4df4780368"
     "books"              = "5c4f8324-f3a4-484f-a57a-95b5e5cf5d7a"
+    "piano"              = "527dde8d-3f70-4e33-9d0a-6199f50ab4ef"
   }
   d1_database_ids = {
     "mail-hero"    = "6c13e4c3-e239-42fb-a7a4-96810fa8d7dc"

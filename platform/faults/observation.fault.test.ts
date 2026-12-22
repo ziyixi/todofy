@@ -229,6 +229,8 @@ serviceTest('a report is one trace: what it read, the daemon beside it and Fleet
   const { service } = await observer(start);
   const traceparent = `00-${TRACE}-b7ad6b7169203331-01`;
   await service.fetch('/api/v1/workloads/kv-store', { headers: { traceparent } });
+  // As Deploy asks, every few seconds and without a trace: nothing of it is recorded.
+  expect((await service.fetch('/api/v1/nodeStatus')).status).toBe(200);
   succeeded(await service.run(['observer']));
   await service.stop();
 
@@ -243,6 +245,7 @@ serviceTest('a report is one trace: what it read, the daemon beside it and Fleet
   );
   expect(inside('GET.api.v1.workloads')).toEqual(new Set(['call.kubernetes', 'call.newsletter', 'call.services']));
   expect(traces.spans.filter(({ traceId }) => traceId === TRACE).length).toBeGreaterThan(2);
+  expect(traces.spans.filter(({ parentSpanId }) => !parentSpanId).map(({ name }) => name)).toEqual(['observer.report']);
   const report = traces.spans.find(({ name }) => name === 'observer.report');
   expect((await receipts.called()).input.headers['traceparent']).toContain(report?.traceId);
 });

@@ -80,7 +80,7 @@ describe('the engine and what it calls', () => {
   });
 
   it('says of an interface that was not called just that, and why one failed', () => {
-    const { rows } = interfaceRows(overview.dependencies ?? [], '外部接口');
+    const { rows } = interfaceRows(overview.dependencies ?? [], '外部接口', true);
     expect(rows.map(({ name, state, text }) => [name, state, text])).toEqual([
       ['订阅源 HTTP', 'warn', '失败 1 次（http_error）'],
       ['Model Router', 'ok', '正常'],
@@ -89,5 +89,7 @@ describe('the engine and what it calls', () => {
       ['思源笔记', 'warn', '失败 2 次（notes_archive_unavailable）'],
     ]);
     expect(rows[2]?.figures).toEqual(['', '']);
+    const short = interfaceRows(overview.dependencies ?? [], '外部接口', false);
+    expect(short.rows[0]?.text).toBe('失败 1 次');
   });
 });

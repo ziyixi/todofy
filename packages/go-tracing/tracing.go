@@ -6,6 +6,7 @@
 //	handler := tracing.Handler(mux)                               // a listener's requests
 //	declared.Storage.Open(key, tracing.Transport)                 // calls to another service
 //	err := tracing.Step(ctx, "backup.upload", []string{id}, run)  // a step of a piece of work
+//	durable.Options{Dir: dir, Around: tracing.Try}                // every try of the service's jobs
 package tracing
 
 import (
@@ -17,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -53,6 +55,8 @@ var (
 	// An opaque ID. Anything else, an address or a title above all, is left out.
 	workID     = regexp.MustCompile(`\A[A-Za-z0-9][A-Za-z0-9_:-]{7,79}\z`)
 	propagator = propagation.TraceContext{}
+	// unrecorded is a parent that is not sampled, so no step and no call below it is recorded either.
+	unrecorded = trace.NewSpanContext(trace.SpanContextConfig{TraceID: trace.TraceID{1}, SpanID: trace.SpanID{1}})
 )
 
 // derive makes the exporters' token from the Fleet report key, "" from anything else.
@@ -123,9 +127,10 @@ func start(service string, send sender) func() {
 func tracer() trace.Tracer { return otel.Tracer(scope) }
 
 // Handler records each request of a listener, under its route's pattern, as part of the caller's trace when it sent
-// one. The health page is left out: the cluster asks for it every few seconds.
-func Handler(next http.Handler) http.Handler {
-	return otelhttp.NewHandler(next, "request",
+// one. The health page is left out: the cluster asks for it every few seconds. So is, with all it does, a request
+// without a trace for one of the `polled` paths, which a program asks again and again until the answer changes.
+func Handler(next http.Handler, polled ...string) http.Handler {
+	recorded := otelhttp.NewHandler(next, "request",
 		otelhttp.WithPropagators(propagator),
 		otelhttp.WithMeterProvider(noop.NewMeterProvider()),
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
@@ -136,6 +141,13 @@ func Handler(next http.Handler) http.Handler {
 		}),
 		otelhttp.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/healthz" }),
 	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("traceparent") == "" && slices.Contains(polled, r.URL.Path) {
+			next.ServeHTTP(w, r.WithContext(trace.ContextWithSpanContext(r.Context(), unrecorded)))
+			return
+		}
+		recorded.ServeHTTP(w, r)
+	})
 }
 
 // Transport records each attempt of a call to another service and gives it the trace to go on with: a goservice.Wrap.
@@ -162,6 +174,29 @@ func Transport(called goservice.DependencySpec, next gojobkit.Transport) gojobki
 		}
 		return answer
 	}
+}
+
+// Within is Transport for a client that takes no context, such as go-jobkit's StorageObjects: its calls belong to the
+// step that ctx is of. When they end is still the client's to say.
+func Within(ctx context.Context) goservice.Wrap {
+	step := trace.SpanContextFromContext(ctx)
+	return func(called goservice.DependencySpec, next gojobkit.Transport) gojobkit.Transport {
+		send := Transport(called, next)
+		return func(spec gojobkit.RequestSpec) gojobkit.Response {
+			own := spec.Context
+			if own == nil {
+				own = context.Background()
+			}
+			spec.Context = trace.ContextWithSpanContext(own, step)
+			return send(spec)
+		}
+	}
+}
+
+// Try runs one try of a scheduled job as a step, for the Around of go-jobkit's durable.Options. The slot is the work's
+// ID, so the tries of one slot belong together.
+func Try(ctx context.Context, job string, slot time.Time, try func(context.Context) error) error {
+	return Step(ctx, "job."+job, []string{job + ":" + slot.UTC().Format("20060102T1504")}, try)
 }
 
 // Step runs one step of the work the IDs stand for in a span of its own and returns its error. Steps that share an ID

@@ -100,6 +100,33 @@ func post(handler http.Handler, path string) int {
 	return recorder.Code
 }
 
+func TestAPolledPathIsRecordedOnlyInItsCallersTrace(t *testing.T) {
+	store := &fakeStore{status: http.StatusOK}
+	stop := traced(t, store.send)
+	healthy := func(gojobkit.RequestSpec) gojobkit.Response { return gojobkit.Response{Status: http.StatusOK} }
+	handler := Handler(service(healthy), "/v1/items/polled")
+	alone := func(path string) {
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, path, http.NoBody))
+	}
+	alone("/v1/items/polled")
+	post(handler, "/v1/items/polled")
+	alone("/v1/items/other")
+	stop()
+
+	inCallers, others := 0, 0
+	for _, found := range store.spans(t) {
+		if found.TraceID == callerTrace {
+			inCallers++
+		} else {
+			others++
+		}
+	}
+	// Each recorded request has its step and its call.
+	if inCallers != 3 || others != 3 {
+		t.Errorf("%d spans in the caller's trace and %d in others, want 3 and 3", inCallers, others)
+	}
+}
+
 func TestRequestStepAndCallAreOneTrace(t *testing.T) {
 	store := &fakeStore{status: http.StatusOK}
 	stop := traced(t, store.send)
@@ -135,6 +162,53 @@ func TestRequestStepAndCallAreOneTrace(t *testing.T) {
 		if strings.Contains(strings.Join(store.bodies, ""), private) {
 			t.Errorf("an export holds %q", private)
 		}
+	}
+}
+
+func TestEachTryOfAJobIsAStepWithItsCalls(t *testing.T) {
+	store := &fakeStore{status: http.StatusOK}
+	stop := traced(t, store.send)
+	slot := time.Date(2026, 12, 22, 11, 20, 0, 0, time.UTC)
+	var deadline time.Time
+	for _, status := range []int{http.StatusBadGateway, http.StatusOK} {
+		_ = Try(t.Context(), "kv-store-backup", slot, func(ctx context.Context) error {
+			send := Within(ctx)(storage, func(spec gojobkit.RequestSpec) gojobkit.Response {
+				deadline, _ = spec.Context.Deadline()
+				return gojobkit.Response{Status: status}
+			})
+			own, cancel := context.WithDeadline(context.Background(), slot)
+			defer cancel()
+			send(gojobkit.RequestSpec{Context: own})
+			if send(gojobkit.RequestSpec{}).Status != http.StatusOK {
+				return errors.New("a message")
+			}
+			return nil
+		})
+	}
+	stop()
+
+	steps, calls := map[string]string{}, map[string]int{}
+	for _, found := range store.spans(t) {
+		if found.Name == "call.storage" {
+			calls[found.Parent]++
+			continue
+		}
+		for _, field := range found.Attributes {
+			if field.Key == string(workKey) {
+				steps[found.SpanID] = found.Name + " " + *field.Value.Text
+			}
+		}
+	}
+	if len(steps) != 2 || len(calls) != 2 {
+		t.Fatalf("want two steps with calls, got %v and %v", steps, calls)
+	}
+	for id, step := range steps {
+		if step != "job.kv-store-backup kv-store-backup:20261222T1120" || calls[id] != 2 {
+			t.Errorf("the step %q has %d calls", step, calls[id])
+		}
+	}
+	if !deadline.IsZero() {
+		t.Errorf("a call without a context got the deadline %v", deadline)
 	}
 }
 

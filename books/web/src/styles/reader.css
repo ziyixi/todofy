@@ -57,6 +57,18 @@
   will-change: transform;
 }
 
+/* The chapter runs on past the sheet, page after page, and so does its paper: pictures and marks blend with what lies
+   under them on the moved sheet, not with the page behind it. */
+.leaf::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: calc(100% * var(--across, 1));
+  height: calc(100% * var(--down, 1));
+  background: var(--paper);
+}
+
 .run {
   position: absolute;
   inset: 0 0 auto;

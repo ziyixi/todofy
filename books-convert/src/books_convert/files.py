@@ -16,9 +16,11 @@ from books_convert.model import is_cjk
 from books_convert.styles import strip
 
 # Bump when the same file would be written differently, so that a book can be converted again.
-FORMAT = 1
+FORMAT = 2
 _COVER = (480, 640)
 _WIDEST = 1800
+# How many pixels a whole page is wide, however small its paper.
+_ACROSS = 1240
 # Words that show a language, each common in one of them only.
 _TONGUES = {
     "en": "the and of that with which this",
@@ -68,14 +70,14 @@ def _crop(doc: pymupdf.Document, picture: Picture) -> bytes:
     box = pymupdf.Rect(picture.box) & page.rect
     if box.is_empty or box.width < 1 or box.height < 1:
         box = pymupdf.Rect(0, 0, 2, 2)
-    zoom = min(3.0, max(1.0, _WIDEST / box.width))
+    zoom = min(max(3.0, _ACROSS / max(page.rect.width, 1)), max(1.0, _WIDEST / box.width))
     return _webp(page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=box, alpha=False), 82)
 
 
 def _page(doc: pymupdf.Document, index: int) -> bytes:
     """A whole page as it was printed, to look at beside the text."""
     page = doc[index]
-    zoom = min(2.0, 1240 / max(page.rect.width, 1))
+    zoom = min(_ACROSS / max(page.rect.width, 1), 3 * _ACROSS / max(page.rect.height, 1))
     return _webp(page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False), 60, method=2)
 
 

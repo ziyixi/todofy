@@ -4,7 +4,7 @@ Branch: none
 Status: follow-up
 Updated: 2026-12-22
 Area: platform
-Check: file-absent: infra/platform_host_tunnel.tf
+Check: owner: none; done when the two retired tunnel addresses have left infra_state.py
 
 The owner decided on 2026-12-21 that Flux takes over the VPS releases from our own release daemon. How it works is in
 [platform/flux](../platform/flux/README.md), what Deploy publishes in [flux-release](../tools/flux-release/README.md).
@@ -23,16 +23,17 @@ The owner decided on 2026-12-21 that Flux takes over the VPS releases from our o
 - The running services were switched on 2026-12-22, one after the other. The host already ran the pinned K3s, so the next
   version is the first its Job installs there. Fleet reports a host older than the pin.
 - The release and host converge interfaces are removed ([retired messages](../proto/README.md)).
+- The retired host programs are removed from the server, and the former tunnel is no longer declared.
 
 ## Remaining
 
-1. **The host's leftovers.** An older host still runs its former connector and holds the units and files of its former
-   host agent. Stop and remove them there first (Cloudflare refuses to delete a tunnel that is connected), then retire the
-   tunnel and its configuration (`infra/platform_host_tunnel.tf`) as
-   [Retiring an app](../infra/README.md#retiring-an-app) describes, and drop `connector_token` and `tunnel_id` from the
-   `platform_bootstrap` export.
-2. **The admission policy's retiring port.** `18765` leaves `hostPorts` and `RETIRING` once the platform's release without
-   it is live.
+1. **Delete the former tunnel.** Its removal is a deletion, so Infra auto apply stops and the gated Infra apply does it
+   ([Retiring an app](../infra/README.md#retiring-an-app)).
+2. **The two addresses it leaves.** `cloudflare_zero_trust_tunnel_cloudflared.platform` and
+   `cloudflare_zero_trust_tunnel_cloudflared_config.platform` then leave `PLATFORM_OBJECTS` in
+   `infra/scripts/infra_state.py` and `.github/scripts/infra_guard.py`.
+3. **The report's spare name.** `cloudflared_platform` leaves the unit names of
+   `proto/fleet/telemetry/v1/host_report.proto` and its generated schema once no host reports it.
 
 ## Rules to keep
 

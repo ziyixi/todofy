@@ -76,15 +76,10 @@ const CONDITION_METRICS: Readonly<Record<string, readonly string[]>> = {
 /** Newsletter record batches: a new revision means new records, a lower count alone does not. */
 export const NEWSLETTER_BATCH_CODES: readonly string[] = ['newsletter_unknown', 'newsletter_side_effect_unknown'];
 /**
- * The Newsletter status counters of records that may hide an email, a packet or a Notion write: Fleet's side-effect
- * kinds (fleet/worker/src/health.ts DELIVERY_KINDS and NOTION_KINDS) as its `unknown_<kind>` counters.
+ * The Newsletter status counters of records that may hide an email or a packet: Fleet's side-effect kinds
+ * (fleet/worker/src/health.ts DELIVERY_KINDS) as its `unknown_<kind>` counters.
  */
-const SIDE_EFFECT_COUNTERS = [
-  'unknown_delivery',
-  'unknown_packets',
-  'unknown_notion_entities',
-  'unknown_notion_versions',
-] as const;
+const SIDE_EFFECT_COUNTERS = ['unknown_delivery', 'unknown_packets'] as const;
 /**
  * Whether a Newsletter batch's own records are gone, by the counters of a fresh status: the inbox's recovery of a batch
  * item (state.ts projectInbox). The strip keeps a dismissed batch through a zero count instead (state.ts

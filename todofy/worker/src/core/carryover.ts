@@ -1,7 +1,10 @@
 /**
- * The morning brief's carryover (runtime/reports.ts): older mail that still awaits a decision.
+ * The morning brief's carryover (runtime/reports.ts): the mails behind what the last list still has ahead, then older
+ * mail that still awaits a decision.
  */
-import type { ReportMail } from './report-mail.ts';
+import { RecommendationReportSchema } from '@ziyixi/proto/todofy/report/v1/report_pb';
+import { fromWire } from '@ziyixi/proto/wire-json';
+import { ownerDay, type ReportMail } from './report-mail.ts';
 
 export const DAY = 86_400;
 
@@ -12,6 +15,8 @@ export const MAX_CANDIDATES = 2000;
 export const CARRYOVER_READ_CHARS = 1024;
 export const CARRYOVER_LINE_BYTES = 1024;
 export const CARRYOVER_MAX_BYTES = 16 * 1024;
+/** Of the rows, how many the last list's dated items may take before the pending mail gets its share. */
+export const MAX_AHEAD_ROWS = 15;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8');
@@ -39,6 +44,17 @@ export interface CarryoverCandidate {
 
 export interface CarryoverSummaryRow extends CarryoverCandidate {
   readonly summary: string;
+}
+
+/**
+ * The mails of a stored list's items that fall today or later, in the list's order. A confirmed appointment asks for
+ * nothing, so its mail soon stops being pending: without this the next list would have forgotten it before its day.
+ */
+export function aheadMails(payloadJson: string, now: number): string[] {
+  const today = ownerDay(now).slice(0, 10);
+  const report = fromWire(RecommendationReportSchema, JSON.parse(payloadJson)).message;
+  const ids = report.tasks.filter((task) => (task.day ?? '') >= today).flatMap((task) => task.eventIds);
+  return [...new Set(ids)].slice(0, MAX_AHEAD_ROWS);
 }
 
 /**

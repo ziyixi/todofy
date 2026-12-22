@@ -1,9 +1,12 @@
-"""The browser host preparation drops only the unused package source, and only on a GitHub-hosted runner."""
+"""The browser host preparation: which package source it drops, and which packages one run keeps for the next."""
 
+import os
+import subprocess
 import tempfile
 import unittest
 from collections.abc import Sequence
 from pathlib import Path
+from unittest.mock import patch
 
 import install_dependencies
 
@@ -54,6 +57,54 @@ class DropUnusedSourcesTest(unittest.TestCase):
             [path.name for path in install_dependencies.unused_sources(self.directory)],
             ["azure-cli.sources", "microsoft-prod.list"],
         )
+
+
+class KeptPackagesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.archives, self.packages = Path(temporary.name, "archives"), Path(temporary.name, "kept")
+        self.archives.mkdir()
+        (self.archives / "of-the-image.deb").write_bytes(b"old")
+
+    def install(self, *, apt: int = 0) -> list[str]:
+        """The programs one run started, apt ending with `apt` and Playwright downloading two packages."""
+        started: list[str] = []
+
+        def run(command: Sequence[str], check: bool) -> subprocess.CompletedProcess:
+            started.append(" ".join(command))
+            if command[0] == "playwright":
+                (self.archives / "liba.deb").write_bytes(b"a")
+                (self.archives / "libb.deb").write_bytes(b"b")
+            return subprocess.CompletedProcess(command, 0 if check else apt)
+
+        with (
+            patch.object(subprocess, "run", side_effect=run),
+            patch.object(install_dependencies, "ARCHIVES", self.archives),
+            patch.dict(os.environ, {"BROWSER_PACKAGES": str(self.packages), "RUNNER_ENVIRONMENT": ""}),
+            patch("builtins.print"),
+        ):
+            install_dependencies.main(["playwright", "chromium"])
+        return started
+
+    def kept(self) -> list[str]:
+        return sorted(path.name for path in self.packages.iterdir())
+
+    def test_the_first_run_downloads_and_keeps_what_it_downloaded(self) -> None:
+        self.assertEqual(self.install(), ["playwright install-deps chromium"])
+        self.assertEqual(self.kept(), ["liba.deb", "libb.deb"])
+
+    def test_the_next_run_installs_those_files_and_asks_no_mirror(self) -> None:
+        self.install()
+        files = f"{self.packages}/liba.deb {self.packages}/libb.deb"
+        self.assertEqual(self.install(), [f"sudo apt-get install -y --no-install-recommends {files}"])
+
+    def test_packages_apt_refuses_are_downloaded_again(self) -> None:
+        self.packages.mkdir()
+        (self.packages / "cut-short.deb").write_bytes(b"")
+        started = self.install(apt=100)
+        self.assertEqual([command.split()[0] for command in started], ["sudo", "playwright"])
+        self.assertEqual(self.kept(), ["liba.deb", "libb.deb"])
 
 
 if __name__ == "__main__":
