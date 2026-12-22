@@ -6,6 +6,7 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   create,
   type DescMessage,
@@ -81,10 +82,12 @@ type AnyMock = MockMethod<unknown, unknown>;
 const BODY_LIMIT = 64 * 1024 * 1024;
 /** The header with the id a Worker's shim gave the call (../shim/shim.js); a VPS program's call has none. */
 const CALL_ID = 'service-test-call';
+/** Between two bytes of a `trickle`: far below any limit of a service, whose first second no test shortens. */
+export const TRICKLE_MS = 100;
 const utf8 = new TextEncoder();
 export const bytesOf = (body: string | Uint8Array): Uint8Array => (typeof body === 'string' ? utf8.encode(body) : body);
 
-/** The action at the end of delay, cut, blackhole and crash. */
+/** The action at the end of delay, cut, trickle, blackhole and crash. */
 export function last(action: AnyAction): AnyAction {
   return 'then' in action && action.then !== undefined ? last(action.then) : action;
 }
@@ -126,8 +129,26 @@ export function errorAnswer(action: AnyAction & { do: 'error' }): Answer {
   };
 }
 
+/** How an answer goes out other than whole: its first `cut` bytes, or byte by byte without an end. */
+interface Manner {
+  readonly cut?: number;
+  readonly trickle?: boolean;
+}
+
+/** Writes an answer's body a byte at a time and line breaks after it, until the caller leaves. */
+async function letTrickle(response: ServerResponse, { status, headers, body }: Answer): Promise<void> {
+  // Without its length: there is more to come than the answer holds.
+  const open = Object.entries(headers).filter(([name]) => name.toLowerCase() !== 'content-length');
+  response.writeHead(status, Object.fromEntries(open));
+  for (let at = 0; !response.destroyed; at += 1) {
+    response.write(at < body.byteLength ? body.subarray(at, at + 1) : '\n');
+    await sleep(TRICKLE_MS);
+  }
+}
+
 /** Writes an answer; with `cut`, its headers and first bytes, then drops the connection. */
-async function write(response: ServerResponse, answer: Answer, cut: number | undefined): Promise<void> {
+async function write(response: ServerResponse, answer: Answer, { cut, trickle }: Manner): Promise<void> {
+  if (trickle === true) return letTrickle(response, answer);
   const { promise, resolve } = Promise.withResolvers<undefined>();
   const done = (): void => {
     resolve(undefined);
@@ -328,7 +349,7 @@ export class HttpFake {
     action: AnyAction,
     answer: Answer | undefined,
     caller: { readonly response: ServerResponse; readonly id: string },
-    cut?: number,
+    manner: Manner = {},
   ): Promise<void> {
     const { response, id } = caller;
     const { held } = this.#host.mocks;
@@ -341,20 +362,24 @@ export class HttpFake {
         return;
       case 'delay':
         held.add(id);
-        await new Promise((resolve) => setTimeout(resolve, action.ms));
+        await sleep(action.ms);
         held.delete(id);
-        return this.#carryOut(action.then, answer, caller, cut);
+        return this.#carryOut(action.then, answer, caller, manner);
       case 'cut':
-        return this.#carryOut(action.then, answer, caller, action.bytes);
+        return this.#carryOut(action.then, answer, caller, { cut: action.bytes });
+      case 'trickle':
+        // A Worker that workerd serves by itself gets an answer whole (./self-hosted.ts): this one is silence to it.
+        held.add(id);
+        return this.#carryOut(action.then, answer, caller, { trickle: true });
       case 'crash': // `decide` has already done what `after` asks for; the service never hears of it.
         return this.#host.crash();
       case 'http':
-        return write(response, { ...action, body: bytesOf(action.body) }, cut);
+        return write(response, { ...action, body: bytesOf(action.body) }, manner);
       case 'error':
-        return write(response, errorAnswer(action), cut);
+        return write(response, errorAnswer(action), manner);
       case 'reply':
         if (answer === undefined) throw new Error('nothing to reply with');
-        return write(response, answer, cut);
+        return write(response, answer, manner);
       case 'act':
       case 'fail':
       case 'real':

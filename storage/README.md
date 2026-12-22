@@ -112,6 +112,13 @@ the provider's 206, Content-Range and 416 semantics. An upstream 200 remains 200
 ETag carries the quoted Dropbox revision. Content hashes follow Dropbox's 4 MiB block-hash algorithm;
 they are not plain SHA256. An optional `X-Storage-Content-Hash` upload header asks Dropbox to verify that hash.
 
+### Time limits
+
+Dropbox has 30 seconds for every answer, the whole of it: one that begins and then drips or breaks off ends in a
+retryable 503 like an outage, the token that every call waits for included. The bytes of a file Storage reads for itself
+(copies, drills, manifests) or hands an app over `BackupObjects` have 30 seconds and 10 more for each megabyte. A GET's
+bytes go straight to the client, which keeps its own limit.
+
 ### Write queue
 
 Dropbox locks the whole App folder for every commit and refuses commits made at the same time, so writes from

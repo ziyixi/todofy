@@ -26,7 +26,8 @@ such as its files, as it does for `ownerService`: the same function, whose conte
 is the credential and there is no page to prove.
 
 `@ziyixi/worker-kit/dependency` (`src/dependency.ts`): `outbound` calls another service within the limits app.toml
-declares, `within` limits one call of a binding that takes no signal, and `limited` every method of one; `limitedD1`
+declares, `within` limits one call of a binding that takes no signal, and `limited` every method of one (`outbound`, and the
+`fetch` of a `limited` binding, the body of the answer too); `limitedD1`
 (`@ziyixi/worker-kit/d1`) is a database whose statements and batches all have the limit. `ownerApi` answers their
 `DependencyTimeout` as UNAVAILABLE.
 

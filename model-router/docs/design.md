@@ -127,7 +127,7 @@ Newsletter 先登记一个随机 context name，再发送平铺的创建参数�
 turn 不续期。同一个 context 顺序执行，仍能补问一次，并取得实际 search/open observations。没有查询会话、
 供应商通用聊天历史或跨重启恢复。Router 的短期归属与截止时间放在现有 DO storage。
 
-Codex context 的 SDK thread 留在 VPS。关闭会等待执行清理；失败时 Newsletter 继续保留自己已有的排空记录。
+Codex context 的 SDK thread 留在 VPS。开启和关闭各至多等网关 120 秒，网关不回答或回答迟迟不完时返回可重试的 `UNAVAILABLE`。关闭会等待执行清理；失败时 Newsletter 继续保留自己已有的排空记录。
 到期时网关按同一截止时间自行关闭 SDK context，Router 只删除自己的归属记录，不再调用 VPS。私有 SSE heartbeat
 仅用于保持 Tunnel 请求存活，应用收到最终 JSON。
 
