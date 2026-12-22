@@ -6,8 +6,7 @@ observed state into the orphan branch `deploy-state` of this repository, so both
 can put them side by side ([CI/CD](../../docs/ci-cd.md#desired-and-observed-state)).
 
 - `state.py`: the job. It reads GitHub's own records only, never Cloudflare or the VPS.
-- `history.py`: the releases of the last two weeks, which `releases.json` alone would forget; `history-seed.json` is
-  where its first record started.
+- `history.py`: the releases of the last two weeks, which `releases.json` alone would forget.
 - `desired.py` and `.github/workflows/deploy.yml`: what production should run ([Desired state](#desired-state)).
 - `rollout.py`: the VPS releases Deploy signed for the VPS release daemon, which pulls them ([The VPS rollout](#the-vps-rollout)).
 - `.github/workflows/deploy-state.yml`: runs it on `main` after each CI, private lane, reconcile, Infra apply and Infra

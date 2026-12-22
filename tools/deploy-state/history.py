@@ -7,8 +7,6 @@ and, after failed ones, at which attempt. A private sub-unit goes by its opaque 
 before the job ran is missing; the job runs after every CI, Deploy and private lane run.
 
 A commit's two times are read once, when its first release is added. One that GitHub does not answer stays null.
-history-seed.json holds the two weeks before the first record, read from the same receipts; the first record takes it
-over, and it can go once the branch has a file of its own.
 """
 
 from __future__ import annotations
@@ -18,13 +16,11 @@ import json
 import re
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 from api import Reader, ReleaseError, http_status
 
 FILE = "history.json"
 FORMAT = "release-history-v1"
-SEED = Path(__file__).with_name("history-seed.json")
 DAYS = 15  # a page of 14 days and today's
 COMMITS_MAX = 600  # newest kept; Home reads the file whole (dashboard/worker/src/release-ledger.ts)
 LOOKUPS_MAX = 20  # new commits whose times one record reads; any others keep null
@@ -38,10 +34,10 @@ def _instant(value: object) -> str | None:
 
 
 def read(api: Reader, repository: str, held: Mapping[str, str]) -> dict[str, dict]:
-    """The commits of the branch's file (`held`: its files' blob identities) by SHA; the seed's before the first
-    record, and none from a file of another format."""
+    """The commits of the branch's file (`held`: its files' blob identities) by SHA; none before the first record or
+    from a file of another format."""
     if FILE not in held:
-        return parse(SEED.read_text()) if SEED.is_file() else {}
+        return {}
     blob = api.call(f"/repos/{repository}/git/blobs/{held[FILE]}")
     try:
         return parse(base64.b64decode(blob["content"]).decode()) if isinstance(blob, dict) else {}
