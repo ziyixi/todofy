@@ -72,6 +72,25 @@ describe('task sort_order creation and sibling placement', () => {
   });
 });
 
+test('a list by name pages past the longest title', async () => {
+  await resetOrderingDb(harness.db);
+  for (const title of ['一'.repeat(500), '二'.repeat(500)]) {
+    const response = await harness.mutate('POST', `/api/tasks/v1/tasks?request_id=${randomUUID()}`, { title });
+    expect(response.status, await response.clone().text()).toBe(200);
+  }
+  const titles: string[] = [];
+  let token = '';
+  do {
+    const query = new URLSearchParams({ view: 'all', order_by: 'title', page_size: '1', page_token: token });
+    const response = await harness.fetch(`/api/tasks/v1/tasks?${query.toString()}`);
+    expect(response.status, await response.clone().text()).toBe(200);
+    const page = await response.json<{ tasks: { title: string }[]; next_page_token?: string }>();
+    titles.push(...page.tasks.map((task) => task.title.slice(0, 1)));
+    token = page.next_page_token ?? '';
+  } while (token);
+  expect(titles).toEqual(['一', '二']);
+});
+
 describe('batch task reorder', () => {
   beforeAll(async () => {
     await resetOrderingDb(harness.db);
