@@ -544,7 +544,9 @@ def platform_block(data: dict, app: str) -> dict | None:
         note = chinese(note, OPT_OUT_NOTE_MAX, f"{field} note")
     capabilities = {name: capability(raw[name], name, app) for name in CAPABILITIES if name in raw}
     stores = data_stores(raw["data"], f"{field}.data") if "data" in raw else None
-    vps = vps_block(raw.get("vps"), stores, raw["profile"], f"{field}.vps")
+    # An app whose manifests are made from its [deployment] has a workload, with a volume or without.
+    declared = [] if stores is None and "deployment" in data else stores
+    vps = vps_block(raw.get("vps"), declared, raw["profile"], f"{field}.vps")
     only = raw.get("cloudflare_only", {})
     require((isinstance(only, dict) and data["target"] == "cloudflare") or not only, f"{field}.cloudflare_only")
     held = raw.get("held_credentials", [])

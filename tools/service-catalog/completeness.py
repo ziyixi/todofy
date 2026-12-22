@@ -686,6 +686,10 @@ def cloudflare_only_findings(app: str, platform: dict, configs: list[dict]) -> l
     ]
 
 
+def binds_storage(platform: dict, configs: list[dict]) -> bool:
+    return bool(stores(configs) or (platform["vps"] or {}).get("volumes"))
+
+
 def undeclared_findings(app: str, platform: dict, configs: list[dict]) -> list[Finding]:
     """What a public app's Worker configs hold that its declaration cannot leave out: a backup bucket and a Storage
     copy binding are declared capabilities, and a stateless app that binds storage says why."""
@@ -703,7 +707,7 @@ def undeclared_findings(app: str, platform: dict, configs: list[dict]) -> list[F
         if not by_job and (backup is None or backup["form"] != "binding" or backup["name"] != binding)
     ]
     findings.extend(undeclared_copies(app, copy, configs))
-    if platform["state"] == "stateless" and platform["note"] is None and (stores(configs) or platform["vps"]):
+    if platform["state"] == "stateless" and platform["note"] is None and binds_storage(platform, configs):
         findings.append(
             Finding(
                 "PLATFORM_STATE_NOTE_MISSING",
@@ -1060,7 +1064,7 @@ def private_evidence(app: str, platform: dict, domain: object, configs: list[dic
         if backup is None
     )
     findings.extend(undeclared_copies(app, copy, configs))
-    if platform["state"] == "stateless" and platform["note"] is None and (stores(configs) or platform["vps"]):
+    if platform["state"] == "stateless" and platform["note"] is None and binds_storage(platform, configs):
         findings.append(
             Finding("PLATFORM_STATE_NOTE_MISSING", app, "", "绑定了存储却声明 stateless：在 [platform] 写 note")
         )

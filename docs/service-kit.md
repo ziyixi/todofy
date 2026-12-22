@@ -71,6 +71,11 @@ byte, as the hand-written build files gave.
 
 ## A Go program
 
+`python3 tools/new_app.py <id> … --target vps` writes a service on the VPS that is complete in the same way: a program
+of one file with a health page, its image, its manifests and its release through Flux, its jobs in CI and Deploy, its
+line in Home's catalog and a test with faults. It refuses every call until `Authorize` in its `main.go` says who may
+call it.
+
 [`tools/service-kit/go.bzl`](../tools/service-kit/go.bzl) and [`packages/go-service`](../packages/go-service/README.md);
 the KV store is the example. How it runs is [below](#releasing-to-the-vps).
 

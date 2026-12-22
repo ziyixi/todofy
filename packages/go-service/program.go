@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -49,6 +50,29 @@ func run(commands Commands, args []string, out io.Writer) (int, error) {
 	slices.Sort(known)
 	return 1, errors.New("name one command: " + strings.Join(known, ", "))
 }
+
+// Probe is a `probe` command for a service without a better one: its health page answers in this image, as it is.
+func Probe(handler http.Handler) error {
+	request, err := http.NewRequest(http.MethodGet, "/healthz", http.NoBody)
+	if err != nil {
+		return err
+	}
+	answer := recorder{header: http.Header{}}
+	handler.ServeHTTP(&answer, request)
+	if answer.status != http.StatusOK {
+		return fmt.Errorf("/healthz answers %d", answer.status)
+	}
+	return nil
+}
+
+type recorder struct {
+	header http.Header
+	status int
+}
+
+func (r *recorder) Header() http.Header               { return r.header }
+func (r *recorder) WriteHeader(status int)            { r.status = status }
+func (r *recorder) Write(content []byte) (int, error) { return len(content), nil }
 
 // BuildInfoPath is the file baked into an image beside its program; SERVICE_BUILD_INFO names another one for a test.
 func BuildInfoPath() string {

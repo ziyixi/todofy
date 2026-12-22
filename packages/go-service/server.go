@@ -34,7 +34,8 @@ type Options struct {
 	ReasonPrefix string
 	// MaxBodyBytes bounds a JSON body; a larger one is refused before it is parsed.
 	MaxBodyBytes int
-	// Authorize runs before any byte of the body is read. The context it returns reaches the handler.
+	// Authorize runs before any byte of the body is read. The context it returns reaches the handler. Without one, every
+	// call but the health page is refused.
 	Authorize func(*http.Request) (context.Context, error)
 	// MapError turns the application's own errors into answers. nil answers INTERNAL, which no caller repeats.
 	MapError func(error) *Error
@@ -47,7 +48,14 @@ type Mux struct {
 }
 
 // NewMux returns an empty Mux.
-func NewMux(options Options) *Mux { return &Mux{options: options} }
+func NewMux(options Options) *Mux {
+	if options.Authorize == nil {
+		options.Authorize = func(*http.Request) (context.Context, error) {
+			return nil, NewError(PermissionDenied, options.ReasonPrefix+"NO_CALLERS", "This service names no callers")
+		}
+	}
+	return &Mux{options: options}
+}
 
 // Unary registers one rpc of a proto service; generated code calls it.
 func Unary[Q, A proto.Message](m *Mux, pattern string, newRequest func() Q, call func(context.Context, Q) (A, error)) {

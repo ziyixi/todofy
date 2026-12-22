@@ -2,7 +2,10 @@ package goservice
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,6 +32,28 @@ func TestRunFindsTheCommandAndKeepsItsExitCode(t *testing.T) {
 		if _, err := run(commands, args, nil); err == nil || !strings.Contains(err.Error(), "identity, job, probe, serve") {
 			t.Fatalf("%v: %v", args, err)
 		}
+	}
+}
+
+func TestProbeAsksTheHealthPageAndAMuxWithoutCallersRefusesThem(t *testing.T) {
+	var fault error
+	mux := NewMux(Options{Name: "notes", Domain: "notes.example"})
+	mux.Health(func() (map[string]any, error) { return map[string]any{"ok": true}, fault })
+	mux.Raw(RawRoute{Pattern: "GET /raw", Serve: func(context.Context, *http.Request, []byte) (*Raw, error) {
+		t.Fatal("a caller nobody named got through")
+		return nil, nil
+	}})
+	if err := Probe(mux); err != nil {
+		t.Fatal(err)
+	}
+	fault = NewError(Unavailable, "NOT_READY", "not ready")
+	if err := Probe(mux); err == nil || !strings.Contains(err.Error(), "503") {
+		t.Fatalf("a failing health page: %v", err)
+	}
+	refused := httptest.NewRecorder()
+	mux.ServeHTTP(refused, httptest.NewRequest(http.MethodGet, "/raw", http.NoBody))
+	if refused.Code != http.StatusForbidden {
+		t.Fatalf("no callers: %d", refused.Code)
 	}
 }
 
