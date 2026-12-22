@@ -71,7 +71,7 @@ INTERFACES = {
     "TaskInbox": "tasks.inbox.v1.TaskInboxService",
     "TasksApi": "tasks.ui.v1.TasksUiService",
     "TracesApi": "traces.query.v2.TracesQueryService",
-    "VpsOps": "platform.ops.v1.OpsCommandService",
+    "VpsOps": "ops.v1.OpsService",
     "WatchApi": "watch.ui.v1.WatchUiService",
     "WebsiteSync": "website.sync.v1.WebsiteSyncService",
 }

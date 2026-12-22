@@ -13,8 +13,8 @@ Check: owner: observe the next real re-login, a passkey-protected action and the
   Keep any follow-up for a private client in its own repository.
 - Review the recorded Access and tunnel changes against the intended in-place updates before considering any
   further apply. Check GitHub sign-in, the hosted connector tool list, an extension upload and the release probe.
-  Confirm the recorded gateway client digest matches the image's configuration, inference works through the
-  Router and Fleet has no `ops_channel_invalid`.
+  Confirm the recorded gateway client digest matches the image's configuration and inference works through the
+  Router.
 
 ## Passkeys and credentials
 

@@ -1,7 +1,7 @@
 /**
- * The operation queue's tests' fixture (op-queue.test.ts): a synthetic registry with Mail Hero's and a VPS app's
- * operations, the synthetic policy, fake apps and a fake HomeState part, and the queue over HomeState's real schema with
- * the ledger's queued runs.
+ * The operation queue's tests' fixture (op-queue.test.ts): a synthetic registry with Mail Hero's operations, the
+ * synthetic policy, fake apps and a fake HomeState part, and the queue over HomeState's real schema with the ledger's
+ * queued runs.
  */
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { Ledger, type LedgerRow, type NewLedgerRow } from '../src/guardrails/ledger.ts';
@@ -10,7 +10,6 @@ import { ItemStore } from '../src/items/store.ts';
 import type { ReadRows } from '../src/items/audit.ts';
 import { OpQueue, type HomeOperation, type HomeOperations, type RunOutcome } from '../src/op-queue.ts';
 import { parseOpsPolicy, POLICY_MISSING, type PolicyState } from '../src/ops-policy.ts';
-import type { PlatformOps } from '../src/platform-ops-client.ts';
 import { REGISTRY } from '../src/registry.ts';
 import type { OperationDef, RegistryDef } from '../src/registry-types.ts';
 import { homeStore } from './backup-fixture.ts';
@@ -21,29 +20,11 @@ export const MINUTE = 60_000;
 export const HOUR = 3_600_000;
 export const STATUS = { capabilities: ['canary_producer', 'guard', 'op_catalog'] };
 
-/** A synthetic operation of Newsletter's that the deployment daemon runs (method `platform_op`). */
-const platformOp = (id: string, tier: 'T1' | 'T2'): OperationDef => ({
-  entry: 'newsletter',
-  id,
-  title: '合成操作',
-  description: '测试用的合成操作。',
-  method: 'platform_op',
-  tier,
-  undo: tier === 'T1' ? 'idempotent' : 'manual',
-  until_max_hours: null,
-  effect_mode: null,
-  target: null,
-  per_utc_day: null,
-  via: null,
-  cost: { source_requests: 10, storage_requests: null, model_microusd: 0 },
-  expected_signals: [],
-});
-
-/** Synthetic declarations beside the real registry's: a timed pause of Mail Hero's, and the daemon's two operations. */
+/** Synthetic declarations beside the real registry's: a timed pause of Mail Hero's. */
 export const REG: RegistryDef = {
   ...REGISTRY,
   operations: [
-    ...REGISTRY.operations.filter((op) => op.entry !== 'newsletter'),
+    ...REGISTRY.operations,
     {
       entry: 'mail-hero',
       id: 'synthetic_pause',
@@ -60,15 +41,7 @@ export const REG: RegistryDef = {
       cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
       expected_signals: [{ source: 'mail-hero', code: 'synthetic_paused' }],
     } satisfies OperationDef,
-    platformOp('newsletter_notion_reconcile', 'T1'),
-    platformOp('newsletter_notion_retry', 'T2'),
   ],
-};
-
-/** A signed client that is never reached: a test without the daemon. */
-const NO_PLATFORM: PlatformOps = {
-  run: () => Promise.reject(new Error('unexpected platform call')),
-  get: () => Promise.reject(new Error('unexpected platform call')),
 };
 
 /**
@@ -82,17 +55,6 @@ export async function policyState(edit: (value: JsonObject) => void = () => unde
       value.status = 'approved';
       for (const op of ['refresh', 'canary_run', 'website_sync'])
         listAt(value, 'ops').push({ agent_per_day: 7, app: 'home', effects: [], op, tier: 'T1', undo: 'idempotent' });
-      listAt(value, 'ops').push(
-        {
-          agent_per_day: 5,
-          app: 'newsletter',
-          effects: [],
-          op: 'newsletter_notion_reconcile',
-          tier: 'T1',
-          undo: 'idempotent',
-        },
-        { agent_per_day: 4, app: 'newsletter', effects: [], op: 'newsletter_notion_retry', tier: 'T2', undo: 'manual' },
-      );
       edit(value);
     }),
     REG,
@@ -158,7 +120,6 @@ export function setup(
   homeOps = home(),
   status: unknown = STATUS,
   policy: PolicyState = basePolicy(),
-  platform: PlatformOps = NO_PLATFORM,
 ) {
   const store = homeStore();
   const readRows: ReadRows = <T extends Record<string, SqlStorageValue>>(
@@ -184,7 +145,6 @@ export function setup(
     inbox,
     status: (name) => (name === 'mail-hero' ? (status as never) : null),
     home: homeOps.ops,
-    platform,
     policy: () => policy,
     switches,
   });

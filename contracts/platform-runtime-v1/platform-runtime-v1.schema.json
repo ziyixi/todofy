@@ -218,9 +218,6 @@
           "items": {
             "$ref": "#/$defs/WorkloadStatus"
           }
-        },
-        "ops_channel": {
-          "const": "invalid"
         }
       },
       "additionalProperties": false

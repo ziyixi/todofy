@@ -49,7 +49,7 @@ async function server(start: (options?: StartOptions) => Promise<RunningService>
   const written = read(database);
   database.close();
   const env = {
-    BACKUP_DATABASES: `newsletter=${file},platform=${join(service.dataDir, 'releases.sqlite3')}`,
+    BACKUP_DATABASES: `newsletter=${file}`,
     RESTORE_DATABASES: 'newsletter',
     TMPDIR: service.dataDir,
   };

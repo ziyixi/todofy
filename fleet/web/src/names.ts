@@ -115,7 +115,6 @@ const CHANGES: Readonly<Record<string, string>> = {
   newsletter_paused: '每日简报暂停接收',
   newsletter_unavailable: '每日简报引擎不可用',
   newsletter_unknown: '每日简报有结果待确认',
-  ops_channel_invalid: '运维通道设置无效',
   release_failed: '发布失败',
   release_held: '发布暂停',
   release_in_progress: '正在发布',

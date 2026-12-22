@@ -48,13 +48,22 @@ MANUAL = {
 # it here, or that Worker's next release stops; retired.py checks it on a branch. Remove an entry in a later change,
 # after a verified release.
 # Secrets never go here: deploy keeps unnamed secrets, so retire those separately before release.
-RETIRED_BINDINGS: dict[str, set[str]] = {}
+RETIRED_BINDINGS: dict[str, set[str]] = {
+    # The retired operations channel to the VPS.
+    "home": {"PLATFORM_OPS_ORIGIN"},
+}
 # Secrets no code reads any more that a Worker may still hold: allowed live, never required, in no secret manifest. The
 # preflight names the ones its Worker no longer holds (RETIRED_SECRETS_GONE); remove those here.
 RETIRED_SECRETS: dict[str, tuple[str, ...]] = {
     **dict.fromkeys(
-        ("home", "links", "watch", "recall", "tasks", "todofy", "model-router"),
+        ("links", "watch", "recall", "tasks", "todofy", "model-router"),
         ("CSRF_SIGNING_KEY",),
+    ),
+    "home": (
+        "CSRF_SIGNING_KEY",
+        "PLATFORM_OPS_TOKEN",
+        "PLATFORM_OPS_ACCESS_CLIENT_ID",
+        "PLATFORM_OPS_ACCESS_CLIENT_SECRET",
     ),
     "mailsort": (
         "CSRF_SIGNING_KEY",

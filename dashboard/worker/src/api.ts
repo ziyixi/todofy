@@ -31,7 +31,6 @@ import {
   OverrideGuardResponseSchema,
   PasskeyPurposeSchema,
   PasskeyStatusSchema,
-  PlatformOpsKeySchema,
   RemovePasskeyResponseSchema,
   RequestWebsiteSyncResponseSchema,
   RunCanaryResponseSchema,
@@ -72,10 +71,8 @@ import {
   type FinishRegistrationOutcome,
   type GuardOverrideOutcome,
   type HomeState,
-  type PlatformOpsKeyView,
   type RemovePasskeyOutcome,
   type RestoreBackupOutcome,
-  type RotatePlatformOpsKeyOutcome,
   type StartAssertionOutcome,
   type StartCanaryOutcome,
   type StartRegistrationOutcome,
@@ -582,31 +579,6 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     };
     const view: RequestWork = { name: request.name, work: storeAnswer(await readWork(ctx.env, asked)) };
     return new PreEncoded(JSON.stringify(view));
-  },
-
-  async getPlatformOpsKey(request, ctx) {
-    if (request.name !== 'platformOpsKey') throw dashboardError('NOT_FOUND');
-    const key = await callHome(
-      () => home(ctx.env).platformOpsKey(requestNow(ctx.env)) as unknown as Promise<PlatformOpsKeyView>,
-    );
-    return ownAnswer(PlatformOpsKeySchema, key);
-  },
-
-  /** Only Home takes it, with a proof of the owner's passkey for replacing exactly the stored key. */
-  async rotatePlatformOpsKey(request, ctx) {
-    if (request.name !== 'platformOpsKey') throw dashboardError('NOT_FOUND');
-    const requestId = requiredRequestId(request.requestId);
-    const result = await callHome(
-      () =>
-        home(ctx.env).rotatePlatformOpsKey(
-          request.proof,
-          requestId,
-          requestNow(ctx.env),
-        ) as unknown as Promise<RotatePlatformOpsKeyOutcome>,
-    );
-    if (!result.ok)
-      throw result.code === 'request_id_reused' ? dashboardError('BAD_REQUEST') : passkeyError(result.code);
-    return ownAnswer(PlatformOpsKeySchema, result.key);
   },
 
   async getPasskeyStatus(request, ctx) {

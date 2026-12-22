@@ -646,17 +646,6 @@ describe('Newsletter outcome receipt boundary', () => {
   });
 });
 
-describe('the deployment daemon operations channel', () => {
-  const channel = (ops_channel?: string) => ({ ...fixture, runtime: { ...fixture.runtime, ops_channel } });
-  it('warns on Fleet when the daemon refused its operations settings, and is quiet otherwise', () => {
-    expect(reportCodes(read(fixture))).not.toContain('ops_channel_invalid');
-    expect(reportCodes(read(channel('invalid')))).toContain('ops_channel_invalid');
-    const signals = snapshot('fleet', read(channel('invalid'))).signals;
-    expect(signals).toContainEqual(raised('ops_channel_invalid', 'warning'));
-    expect(() => read(channel('on'))).toThrow('invalid_report');
-  });
-});
-
 describe('pinned host components', () => {
   const host = (host_components?: { component: string; state: string }[]) => ({ ...fixture, host_components });
   it('warns on Fleet when a host component is older than the pin, and is quiet when current or unknown', () => {

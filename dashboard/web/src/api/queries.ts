@@ -63,11 +63,6 @@ export function createQueryClient(): QueryClient {
   });
 }
 
-/** The public key of Home's VPS operations signing key: read once per page load while Home's own page (应用 › 个人控制台) is shown. */
-export function usePlatformOpsKey() {
-  return useQuery({ queryKey: ['platformOpsKey'], queryFn: () => api.platformOpsKey(), staleTime: Infinity });
-}
-
 /** The registry is static per build: fetched once per page load. */
 export function useRegistry() {
   return useQuery({ queryKey: REGISTRY_KEY, queryFn: () => api.registry(), staleTime: Infinity, gcTime: Infinity });

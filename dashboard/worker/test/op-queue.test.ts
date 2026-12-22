@@ -3,11 +3,9 @@
  * queued runs sent from the Alarm's step, read again with a growing interval until they end, a lost answer read and
  * sent again only when the app has no such run and within the hour, the app's refusals and Home's own before any call,
  * the bounds of one step, the agent's runs refused before they are sent once it may not act, Home's own operations and
- * the guard's runs handed to HomeState (a fake here, the real one in test/runtime/op-queue.test.ts), a VPS app's runs
- * through the deployment daemon's signed method (Home's real client, a fake daemon: test/platform-daemon.ts), the
- * results in the audit and on the item, a restore's end, and the verdicts of src/guardrails/verify.ts. Apps are plain
- * objects with the methods of ops.catalog.v1; all values are synthetic, the policy's the fixture's
- * (test/fixtures/ops-policy.json).
+ * the guard's runs handed to HomeState (a fake here, the real one in test/runtime/op-queue.test.ts), the results in the
+ * audit and on the item, a restore's end, and the verdicts of src/guardrails/verify.ts. Apps are plain objects with the
+ * methods of ops.catalog.v1; all values are synthetic, the policy's the fixture's (test/fixtures/ops-policy.json).
  */
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { MAX_WORKER_CALLS } from '../src/api-types.ts';
@@ -30,14 +28,11 @@ import {
   SENDS_MAX,
 } from '../src/op-queue.ts';
 import { POLICY_MISSING, type PolicyState } from '../src/ops-policy.ts';
-import { platformOps, REQUEST_TTL_MS } from '../src/platform-ops-client.ts';
-import { PlatformOpsKey } from '../src/platform-ops-key.ts';
 import { outboundPerRefresh, workerCallsPerRefresh } from '../src/registry.ts';
-import { closeStores, homeStore } from './backup-fixture.ts';
+import { closeStores } from './backup-fixture.ts';
 import { contractErrors } from './contract.ts';
 import { NOW } from './items-fixture.ts';
 import { listAt, type JsonObject } from './ops-policy-fixture.ts';
-import { CONFIG, FakeDaemon } from './platform-daemon.ts';
 import {
   app,
   basePolicy,
@@ -48,7 +43,6 @@ import {
   opRun,
   policyState,
   queued,
-  REG,
   results,
   row,
   setup,
@@ -360,183 +354,6 @@ describe("an app's run over ops.catalog.v1", () => {
     ] as const)
       expect(row(t, entry.run_id)).toMatchObject({ state: 'refused', code });
     expect(t.mailHero.calls).toEqual([]);
-  });
-});
-
-describe("a VPS app's run through the deployment daemon's signed method", () => {
-  /** The queue with Home's real signed client, a fresh key of its own and a fake daemon that holds the key's public part. */
-  async function daemonSetup(config: typeof CONFIG | Record<string, never> = CONFIG) {
-    let clock = NOW;
-    const daemon = new FakeDaemon(() => clock);
-    const store = homeStore();
-    const key = new PlatformOpsKey(store.storage);
-    const made = await key.current(NOW);
-    await daemon.install(made.key_id, made.public_key);
-    const t = setup(
-      app(),
-      home(),
-      STATUS,
-      basePolicy(),
-      platformOps({ config, signer: key, registry: REG, fetcher: daemon.fetch }),
-    );
-    const at = (when: number) => {
-      clock = when;
-      return t.queue.step(when);
-    };
-    return { t, daemon, at };
-  }
-  const notion = { app: 'newsletter', op: 'newsletter_notion_reconcile' } as const;
-
-  it("signs it with the run's id as its nonce, reads the receipt back with a growing interval, and keeps its counts", async () => {
-    const { t, daemon, at } = await daemonSetup();
-    const run = queued(t, { ...notion, rule_id: 'R-synthetic-notion' });
-    expect(await at(NOW)).toEqual({ due: 1, ended: 0, waiting: 1, deferred: 0, calls: 1 });
-    const [sent] = daemon.runs();
-    expect(sent).toMatchObject({
-      op_id: 'newsletter_notion_reconcile',
-      params: {},
-      nonce: run.run_id.slice(3),
-      expires_at: '2026-11-28T12:05:00Z',
-    });
-    expect(Date.parse(sent?.expires_at ?? '') - NOW).toBe(REQUEST_TTL_MS);
-    expect(row(t, run.run_id)).toMatchObject({
-      state: 'running',
-      calls: 1,
-      sends: 1,
-      next_at: NOW + MINUTE,
-      started_at: NOW,
-    });
-    expect(await at(NOW + MINUTE)).toMatchObject({ calls: 1, waiting: 1 });
-    daemon.finish(run.run_id.slice(3), 'succeeded', null, {
-      checked: 4,
-      confirmed: 3,
-      absent: 1,
-      retried: 0,
-      conflict: 0,
-      unavailable: 0,
-      remaining: 1,
-    });
-    expect(await at(NOW + 3 * MINUTE)).toMatchObject({ calls: 1, ended: 1 });
-    expect(daemon.received.map((request) => request.method)).toEqual(['POST', 'GET', 'GET']);
-    expect(row(t, run.run_id)).toMatchObject({
-      state: 'succeeded',
-      code: null,
-      next_at: null,
-      finished_at: NOW + MINUTE,
-      counters: { checked: 4, confirmed: 3, absent: 1, retried: 0, conflict: 0, unavailable: 0, remaining: 1 },
-    });
-    expect(results(t)).toEqual([
-      {
-        via: 'ops',
-        lease_id: 'l-1',
-        request_id: null,
-        item: null,
-        rule_id: 'R-synthetic-notion',
-        op: 'run_result',
-        params: JSON.stringify({ run_id: run.run_id, op: 'newsletter_notion_reconcile' }),
-        result: 'ok',
-      },
-    ]);
-  });
-
-  it('reads a lost answer and never runs it twice: sent again, signed afresh, only while the daemon holds none', async () => {
-    // The first request reached the daemon, its answer did not: the next Alarm finds the operation and only reads it.
-    const landed = await daemonSetup();
-    const first = queued(landed.t, notion);
-    landed.daemon.lose = 1;
-    await landed.at(NOW);
-    expect(row(landed.t, first.run_id)).toMatchObject({ state: 'sent', sends: 1 });
-    await landed.at(NOW + MINUTE);
-    expect(landed.daemon.received.map((request) => request.method)).toEqual(['POST', 'GET']);
-    expect(row(landed.t, first.run_id)).toMatchObject({ state: 'running', sends: 1 });
-    expect(landed.daemon.operations.size).toBe(1);
-    // The first request never reached it: sent again with the same nonce and a new expiry, then held.
-    const lost = await daemonSetup();
-    const second = queued(lost.t, notion);
-    lost.daemon.overrides.push(() => new Response('', { status: 502 }));
-    await lost.at(NOW);
-    await lost.at(NOW + MINUTE);
-    expect(lost.daemon.received.map((request) => request.method)).toEqual(['POST', 'GET', 'POST']);
-    const [again, accepted] = lost.daemon.runs();
-    expect(accepted?.nonce).toBe(again?.nonce);
-    expect(accepted?.expires_at).toBe('2026-11-28T12:06:00Z');
-    expect(row(lost.t, second.run_id)).toMatchObject({ state: 'running', sends: 2 });
-    // Both sent, the first one landing late: the daemon refuses the second (`nonce_reused`), and the run is read again.
-    const late = await daemonSetup();
-    const third = queued(late.t, notion);
-    late.daemon.lose = 1;
-    await late.at(NOW);
-    late.daemon.overrides.push(() =>
-      Response.json(
-        {
-          error: {
-            code: 404,
-            status: 'NOT_FOUND',
-            message: 'synthetic',
-            details: [
-              {
-                '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
-                reason: 'OPERATION_NOT_FOUND',
-                domain: 'platform.ziyixi.science',
-              },
-            ],
-          },
-        },
-        { status: 404 },
-      ),
-    );
-    await late.at(NOW + MINUTE);
-    expect(row(late.t, third.run_id)).toMatchObject({ state: 'sent', sends: 2, code: null, next_at: NOW + 5 * MINUTE });
-    await late.at(NOW + 5 * MINUTE);
-    expect(row(late.t, third.run_id)).toMatchObject({ state: 'running', sends: 2 });
-    expect(late.daemon.operations.size).toBe(1);
-  });
-
-  it("ends a run with the daemon's refusal or failure, and one Home cannot send with its own code and no request", async () => {
-    const { t, daemon, at } = await daemonSetup();
-    daemon.keys.clear();
-    const unsigned = queued(t, notion);
-    await at(NOW);
-    expect(row(t, unsigned.run_id)).toMatchObject({ state: 'refused', code: 'signature_invalid', next_at: null });
-    const busy = await daemonSetup();
-    const open = queued(busy.t, notion);
-    const second = queued(busy.t, {
-      ...notion,
-      op: 'newsletter_notion_retry',
-      tier: 'T2',
-      undo: 'manual',
-      ...byOwner('r-9'),
-    });
-    await busy.at(NOW);
-    expect(row(busy.t, open.run_id)).toMatchObject({ state: 'running' });
-    expect(row(busy.t, second.run_id)).toMatchObject({ state: 'refused', code: 'busy' });
-    busy.daemon.finish(open.run_id.slice(3), 'failed', 'notion_unavailable', {
-      checked: 1,
-      unavailable: 1,
-      remaining: 5,
-    });
-    await busy.at(NOW + MINUTE);
-    expect(row(busy.t, open.run_id)).toMatchObject({
-      state: 'failed',
-      code: 'notion_unavailable',
-      counters: { checked: 1, unavailable: 1, remaining: 5 },
-    });
-    expect(outcomes(busy.t)).toEqual(['busy', 'notion_unavailable']);
-    const bare = await daemonSetup({});
-    const unconfigured = queued(bare.t, notion);
-    await bare.at(NOW);
-    expect(row(bare.t, unconfigured.run_id)).toMatchObject({ state: 'refused', code: 'not_configured' });
-    expect(bare.daemon.received).toEqual([]);
-  });
-
-  it(`makes at most ${String(QUEUE_CALLS_PER_ALARM)} requests an Alarm; the rest wait`, async () => {
-    const { t, daemon, at } = await daemonSetup();
-    const runs = Array.from({ length: QUEUE_CALLS_PER_ALARM + 2 }, (_, index) =>
-      queued(t, { ...notion, ...byOwner(`r-${String(index)}`) }),
-    );
-    const step = await at(NOW);
-    expect(step).toMatchObject({ due: runs.length, calls: QUEUE_CALLS_PER_ALARM, deferred: 2 });
-    expect(daemon.received).toHaveLength(QUEUE_CALLS_PER_ALARM);
   });
 });
 
@@ -859,11 +676,10 @@ describe("the ledger's runs", () => {
     const done = [
       byHand(t, 'mailsort', 'mode_live'),
       byHand(t, 'storage', 'restore_trash'),
-      byHand(t, 'newsletter', 'newsletter_notion_retry'),
       byHand(t, 'home', 'switch_quota_plan'),
     ];
     expect(inEffect(t, NOW + MINUTE)).toEqual([]);
-    expect(done.map((id) => t.ledger.holds(row(t, id), NOW + MINUTE))).toEqual([false, false, false, false]);
+    expect(done.map((id) => t.ledger.holds(row(t, id), NOW + MINUTE))).toEqual([false, false, false]);
   });
 });
 

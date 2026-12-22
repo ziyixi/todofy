@@ -64,11 +64,11 @@ PLATFORM_OBJECTS = frozenset(
         "cloudflare_zero_trust_access_service_token.personal_mcp_automation",
         "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
         "cloudflare_zero_trust_access_service_token.platform_deploy",
-        "cloudflare_zero_trust_access_service_token.platform_ops",
         "cloudflare_zero_trust_access_service_token.tasks_mac",
         # Declared no more: only their deletion is allowed. They go with the apply that deletes them.
         "cloudflare_zero_trust_tunnel_cloudflared.platform",
         "cloudflare_zero_trust_tunnel_cloudflared_config.platform",
+        "cloudflare_zero_trust_access_service_token.platform_ops",
         "cloudflare_dns_record.platform",
         "cloudflare_zero_trust_tunnel_cloudflared.platform_services",
         "cloudflare_zero_trust_tunnel_cloudflared_config.platform_services",

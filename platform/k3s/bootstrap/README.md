@@ -38,14 +38,14 @@ Five static PV/PVC pairs prebind the exact existing single-node directories:
 | Claim | Path below configured state root | Use |
 | --- | --- | --- |
 | `observer-state` | `<state_root>/observer` | observer sequence and frozen pending receipt |
-| `platform-state` | `<state_root>/platform` | daemon SQLite ledger of operations |
+| `platform-state` | `<state_root>/platform` | the backup job's record and unfinished copy |
 | `newsletter-data` | `<state_root>/newsletter/data` | Newsletter's existing persistent state |
 | `newsletter-auth` | `<state_root>/newsletter/auth` | Codex gateway's subscription login (the claim keeps its original name) |
 | `newsletter-config` | `<state_root>/newsletter/config` | public content configuration; writable by config sync, read-only in engine |
 
 `hostPath.type: Directory` makes a missing directory fail instead of silently creating an empty
 replacement. The installer prepares paths and preserves existing data before Pods start. Runtime
-files belong to UID/GID 10001; separate PVC mounts keep observer state apart from the daemon ledger.
+files belong to UID/GID 10001; separate PVC mounts keep observer state apart from the platform's.
 The observer runs as a non-root CronJob from the platform image; its bounded host metadata
 mounts and system-bus policy boundary are described in [host boundary](../../systemd/README.md). `Retain`, explicit `volumeName` and an
 empty storage class prevent automatic volume provisioning or removal. The nominal storage requests

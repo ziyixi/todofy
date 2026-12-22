@@ -15,7 +15,7 @@ The owner decided on 2026-12-21 that Flux takes over the VPS releases from our o
   `ghcr.io/ziyixi/todofy-platform:release-<service>`, attests it and waits for the running Pod. `rollout.json` and
   `platform/intent.toml` are gone; `reconcile` only checks the VPS.
 - Newsletter finishes its running step when its Pod stops ([drain](../newsletter/docs/deployment-drain.md)).
-- The Platform daemon keeps its status API and its operations channel; it releases nothing.
+- The Platform daemon keeps its status API; it releases nothing.
 - K3s is upgraded by its own upgrade image ([K3s](../platform/flux/README.md#k3s)); every version first moves a
   throwaway machine in the clean-host drill.
 - The runtime API and the Kubernetes API are reached through the cluster's tunnel. The host's connector serves nothing.
