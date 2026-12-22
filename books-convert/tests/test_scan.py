@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pymupdf
 from PIL import Image
+from ziyixi_proto.books.convert.v1 import books_convert_service_pb as pb
 from ziyixi_proto.books.convert.v1.books_convert_service_pb import PageBlock_Kind as Kind
 
 from books_convert.book import Converted
@@ -125,6 +126,29 @@ class Words(unittest.TestCase):
             page = scans.pb.PageReading(blocks=[scans.block(Kind.TEXT, said)])
             book = convert_scan(doc, lambda _, page=page: page)
             self.assertIn(shown, book.blocks[0].html)
+
+    def test_a_page_does_not_end_with_the_next_one_from_memory(self) -> None:
+        opening = "有年代，歪歪斜斜的每葉上都寫着幾個字。我橫豎睡不着，仔細看了半夜，纔看出字來。"
+        recited = opening.replace("纔", "才").replace("葉", "頁")
+        for ends, begins, kept in (
+            (["翻開歷史一查，這歷史沒" + recited], opening, "翻開歷史一查，這歷史沒"),
+            (["翻開歷史一查，這歷史沒" + recited[:19], recited[19:]], opening, "翻開歷史一查，這歷史沒"),
+            (["The keeper won"], "derful boats", "The keeper won"),
+            (["The keeper wonderful boats came by at n"], "derful boats came by at night.", "The keeper won-"),
+            (["Row on, row on, my boat."], "Row on, row on, my boat.", "Row on, row on, my boat."),
+            (
+                ["They sang. Row on, row on, my boat."],
+                "Row on, row on, my boat.",
+                "They sang. Row on, row on, my boat.",
+            ),
+        ):
+            pages = [pb.PageReading(blocks=[scans.block(Kind.TEXT, t) for t in page]) for page in (ends, [begins])]
+            doc = pymupdf.open()
+            doc.new_page()
+            doc.new_page()
+            book = convert_scan(doc, lambda number, pages=pages: pages[number - 1])
+            said = "".join(strip(b.html) for b in book.blocks)
+            self.assertEqual(re.sub(r"[-\s]", "", said), re.sub(r"[-\s]", "", kept + begins))
 
 
 if __name__ == "__main__":

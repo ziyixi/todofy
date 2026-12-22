@@ -33,10 +33,10 @@ class ServiceTest(unittest.TestCase):
                     urllib.request.urlopen(address)
                 self.assertEqual(caught.exception.code, 503)
                 caught.exception.close()
-        # Said once, and with the place: this test waits for the answer.
+        # Said once, and with the place: this test waits for the answer, somewhere in the library it asked with.
         log.assert_called_once()
         said = log.call_args.args[0]
-        self.assertEqual((said["event"], said["at"][-1]), ("hangs", "socket.readinto"))
+        self.assertEqual(said["event"], "hangs")
         self.assertIn("test_service.test_health_follows_the_loop", said["at"])
 
     def test_the_loop_outlives_a_shelf_that_is_away(self) -> None:

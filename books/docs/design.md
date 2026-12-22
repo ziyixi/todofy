@@ -46,8 +46,18 @@ without a word in it ends as pictures only.
 
 A page costs about 0.08 cent, a book of 300 pages about 0.25 US dollars, and such a book takes four to five minutes
 (measured on December 22, 2026 with gpt-6-luna: 281 English pages with formulas for 0.21 dollars, 132 pages of vertical
-Chinese for 0.11). In 1,000 words of the English book, compared with its true text, none was wrong. The settings page
-says what was spent, from the table `readings`. A book with a text of its own asks no model.
+Chinese for 0.11). The settings page says what was spent, from the table `readings`. A book with a text of its own asks
+no model.
+
+| Compared with the true text | Wrong |
+| --- | --- |
+| English of 1910, 1,000 words | none |
+| Simplified Chinese in two typefaces, 327 characters on pages made for the test | none |
+| Traditional Chinese of 1918, vertical, 2,391 characters | about 2 in 100, with other spellings of a character counted |
+
+gpt-6.1-terra makes about 0.7 mistakes in 100 of the last, at ten times the price; a higher effort, wider pictures and
+half pages do not help. The model knows famous books by heart: it once wrote on past the end of a page. The prompt
+forbids that, and the converter takes off a page's end that the next page opens with.
 
 ## Storage
 
