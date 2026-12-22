@@ -205,7 +205,7 @@ class Workflow(unittest.TestCase):
                 "start-reconcile": {"actions": "write"},
             },
         )
-        self.assertEqual(self.jobs["plan"]["permissions"], {"contents": "read", "packages": "read"})
+        self.assertEqual(self.jobs["plan"]["permissions"], {"contents": "read"})
         self.assertEqual(self.jobs["release"]["permissions"], self.deploy["jobs"]["observer-access"]["permissions"])
         self.assertEqual(
             self.jobs["release"]["permissions"],

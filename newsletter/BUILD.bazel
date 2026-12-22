@@ -498,6 +498,7 @@ test_suite(
     tests = [
         "//newsletter/tests:test_config_values",
         "//newsletter/tests:test_content_config",
+        "//newsletter/tests:test_edition_layout",
         "//newsletter/tests:test_news_first_policy",
         "//newsletter/tests:test_researcher",
         "//newsletter/tests:test_researcher_nodes",

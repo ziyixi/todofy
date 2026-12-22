@@ -359,6 +359,17 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "newsletter-context_test",
+    config = "//personal-mcp/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "personal-mcp/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":newsletter-context.test.ts"],
+    deps = ["//personal-mcp/worker/src:newsletter-context"],
+)
+
+proto_vitest_test(
     name = "newsletter-notes_test",
     config = "//personal-mcp/worker:test_config",
     data = COMMON_TEST_DATA,

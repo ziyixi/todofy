@@ -4,11 +4,12 @@ import type { Coordinator } from './coordinator.ts';
 /** Bindings, vars and secrets of the gateway Worker, read the way the Python `config.py` read them. */
 /**
  * Personal MCP's NewsletterBridge entrypoint: the newsletter's notes for the owner's assistants. The hooks host relays
- * the newsletter's two Basic-authenticated calls to it (hooks.ts); absent until the binding is configured.
+ * the newsletter's Basic-authenticated calls to it (hooks.ts); absent until the binding is configured.
  */
 export interface NewsletterNotes {
   putEdition(input: unknown): Promise<{ issue_date: string; stored: true }>;
   feedback(): Promise<{ feedback: unknown[] }>;
+  context(): Promise<unknown>;
 }
 
 /**

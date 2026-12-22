@@ -24,9 +24,9 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Rules of the links app:
   `{request_id, status, reason}` for a refused owner request and the backup's step, next time, prefixes, counts and
   error names. Tests and fixtures use synthetic links only; never commit
   the owner's real links, an export file or a screenshot of real data.
-- **Workers Free.** 10 ms of CPU per request (the owner API is bounded by `src/limits.ts`: LINKS_MAX, a page of 100 or
+- **Small and bounded.** Little CPU per request (the owner API is bounded by `src/limits.ts`: LINKS_MAX, a page of 100 or
   250, an import of 100 lines), and D1 writes stay minimal (`test/runtime/budget.test.ts`: two rows per create or edit).
-  No KV and no cron trigger (Workers Free has five per account; the other apps use four); one SQLite Durable Object,
+  No KV and no cron trigger; one SQLite Durable Object,
   `LinksBackup`, whose Alarm runs the daily backup and whose SQLite holds the run ledger of Home's `backup_now`
   (ops.catalog.v1). A redirect never reaches it: only Ops.status(), Ops.runOp()/getOpRun() and the owner's half do.
 - **Backups** ([`docs/backup.md`](docs/backup.md)): every table and column of `migrations/` goes into the daily backup

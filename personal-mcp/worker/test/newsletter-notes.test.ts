@@ -54,6 +54,19 @@ it('keeps the newest editions the newsletter shares and reads the newest or a gi
   }
 });
 
+it('remembers which reminders the newest edition showed, and never shows the keys as headlines', async () => {
+  const { store, call } = setup();
+  expect(store.reminded()).toBeNull();
+  const keys = ['todo.tasks.synthetic-1', 'account.todofy.synthetic_2'];
+  store.putEdition({ ...edition('2026-11-16'), reminders: keys });
+  store.putEdition(edition('2026-11-15'));
+  expect(store.reminded()).toEqual({ issue_date: '2026-11-16', keys });
+  expect((await call('newsletter_today', {})).result?.structuredContent).not.toHaveProperty('edition.reminders');
+  store.putEdition(edition('2026-11-17'));
+  expect(store.reminded()).toEqual({ issue_date: '2026-11-17', keys: [] });
+  expect(() => store.putEdition({ ...edition('2026-11-18'), reminders: ['Synthetic words'] })).toThrow('invalid_input');
+});
+
 it("records the owner's feedback idempotently, serves the active ones, and retires one on request", async () => {
   const { store, call } = setup();
   const now = Date.parse('2026-12-08T16:00:00Z');

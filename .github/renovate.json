@@ -335,6 +335,15 @@
       "addLabels": ["deps:auto"]
     },
     {
+      "description": "Flux's vendored install, its two image digests and the Private administration apply move together (platform/flux/README.md); the weekly run does them.",
+      "matchFileNames": ["platform/flux/**"],
+      "groupName": "Flux",
+      "groupSlug": "flux",
+      "automerge": false,
+      "addLabels": ["deps:pass"],
+      "dependencyDashboardApproval": true
+    },
+    {
       "description": "Host bootstrap tool pins in platform/versions.json carry SHA-256 checksums that Renovate cannot recompute; the weekly run updates checksums and verifies Clean VPS drill.",
       "matchFileNames": ["platform/versions.json"],
       "groupName": "VPS host binaries",
