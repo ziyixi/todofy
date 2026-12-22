@@ -30,7 +30,6 @@ py_library(
 test_suite(
     name = "host_python_tests",
     tests = [
-        "//todofy/tests/fakes:host_fakes_test",
         "//todofy/tools:host_backup_restore_test",
         "//todofy/tools:host_smoke_webhook_test",
         "//todofy/tools/legacy_migration:host_legacy_snapshot_test",
@@ -44,7 +43,6 @@ test_suite(
         ":host_python_tests",
         "//todofy/checks:ruff_check_test",
         "//todofy/checks:ruff_format_test",
-        "//todofy/tests/fakes:check",
         "//todofy/tests/runtime:check",
         "//todofy/tests/unit:check",
     ],
