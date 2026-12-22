@@ -9,9 +9,7 @@ import collections
 import copy
 import dataclasses
 import hashlib
-import importlib.resources as resources
 import json
-import pathlib
 import sqlite3
 import urllib.parse as parse
 
@@ -38,9 +36,8 @@ import newsletter.worker as worker
 import newsletter.workflow.definition as newsletter_workflow_definition
 import newsletter.workflow.pipeline as pipeline
 import newsletter.workflow.repository as newsletter_workflow_repository
-import newsletter.workflow.state as state
+import tests.support.content as sample
 import tests.support.notion_content as notion_content
-import tests.support.story_pipeline as story_pipeline
 
 DAY = "2026-09-07"
 KEY = "material:offline-fixture"
@@ -1109,9 +1106,7 @@ async def test_scan_imports_real_artifact_timestamp_once_and_restart_is_a_no_op(
 ):
     repository = newsletter_workflow_repository.WorkflowRepository(rig.store)
     definition = newsletter_workflow_definition.load_definition(
-        pathlib.Path(
-            str(resources.files("newsletter").joinpath("workflows/daily.yaml"))
-        )
+        sample.SAMPLE / "workflow.yaml"
     )
     repository.start("offline-candidate-run", definition, {"issue_date": DAY})
     with rig.store.transaction():
@@ -1240,8 +1235,10 @@ def test_old_journal_schema_gains_progress_column_once(tmp_path):
 
 @pytest.fixture
 def live_settings(tmp_path):
+    sample.install(tmp_path / "content-config")
     return newsletter_settings.Settings(
         data_dir=tmp_path / "live",
+        content_config_dir=tmp_path / "content-config",
         mode="live",
         editor_backend="codex",
         workflow_backend="dag",
@@ -1467,22 +1464,6 @@ def test_status_missing_database_never_creates_it(tmp_path):
     with pytest.raises(sqlite3.OperationalError):
         notion_cli.status(path)
     assert not path.exists()
-
-
-def test_retired_whole_edition_recipe_is_rejected_before_freezing(
-    live_settings, tmp_path
-):
-    retired = dataclasses.replace(
-        live_settings, workflow_file=story_pipeline.LEGACY_RECIPE
-    )
-    with_store = newsletter_store.Store(tmp_path / "source.sqlite3", "live")
-    try:
-        with pytest.raises(newsletter_workflow_definition.DefinitionError):
-            pipeline.freeze_workflow(
-                retired, state.WorkflowState(with_store), "2026-09-07"
-            )
-    finally:
-        with_store.close()
 
 
 async def test_unknown_create_retries_only_after_24h_confirmed_absent(rig):

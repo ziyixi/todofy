@@ -4,9 +4,7 @@ Small SQLite tables hold public synthetic artifacts without booting a pipeline.
 Existing Store tables and the real importer and journal run as-is.
 """
 
-import importlib.resources as resources
 import json
-import pathlib
 
 import pytest
 import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
@@ -20,6 +18,7 @@ import newsletter.workflow.engine as engine
 import newsletter.workflow.researcher as researcher
 import newsletter.workflow.sources as sources
 import newsletter.workflow.story_nodes as story_nodes
+import tests.support.content as sample
 import tests.support.notion_content as notion_content
 import tests.support.researcher as researcher_fake
 import tests.support.workflow_content as workflow_content
@@ -965,9 +964,7 @@ def researcher_config():
 async def researcher_pool(tmp_path):
     """Run the real feeds and pool nodes offline; return the pool artifact."""
     definition = newsletter_workflow_definition.load_definition(
-        pathlib.Path(
-            str(resources.files("newsletter").joinpath("workflows/daily.yaml"))
-        )
+        sample.SAMPLE / "workflow.yaml"
     )
     store = newsletter_store.Store(tmp_path / "engine.sqlite3", "mock")
     try:

@@ -231,13 +231,7 @@ async def service_lifespan(
                 newsletter_workflow_pipeline.DagPipeline(
                     runs,
                     settings.data_dir / "collection-jobs",
-                    editor=newsletter_editor.ModelEditor(
-                        model_client.configured_client(settings),
-                        model=settings.model,
-                        writing_model=settings.writing_model,
-                        efforts=dict(settings.efforts),
-                        timeout_seconds=settings.collection_timeout_seconds,
-                    ),
+                    client=model_client.configured_client(settings),
                     packet_projection=not notion_v2,
                 )
                 if live

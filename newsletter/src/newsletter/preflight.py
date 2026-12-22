@@ -33,7 +33,6 @@ import newsletter.content_config as content_config
 import newsletter.diagnostics as diagnostics
 import newsletter.model_client as model_client
 import newsletter.notion_api as notion_api
-import newsletter.rendering as rendering
 import newsletter.schema_compat as schema_compat
 import newsletter.settings as newsletter_settings
 import newsletter.todofy as todofy
@@ -136,15 +135,6 @@ def check_proto_dependency() -> None:
 
 def _check_resources() -> None:
     check_proto_dependency()
-    package = resources.files("newsletter")
-    for filename in ("story-editorial.md", "reader-profile.md"):
-        if (
-            not package.joinpath("policy", filename)
-            .read_text(encoding="utf-8")
-            .strip()
-        ):
-            raise PreflightError("EDITOR_POLICY_UNAVAILABLE")
-    rendering.load_template()
     font = charts.load_font(24)
     glyphs = [bytes(font.getmask(character)) for character in ("中", "文")]
     if not all(any(glyph) for glyph in glyphs) or glyphs[0] == glyphs[1]:
@@ -164,22 +154,25 @@ def _check_resources() -> None:
         raise PreflightError("RENDERER_UNAVAILABLE")
 
 
-def _active_content(
+def _chosen_models(
     settings: newsletter_settings.Settings,
-) -> newsletter_types.Payload | None:
-    """The active content bundle, or None before its first installation."""
-    if settings.content_config_dir is None:
-        return None
+) -> content_config.RunModels:
+    """The models the active bundle names; config-sync installs it first."""
     try:
-        return content_config.load_active(settings.content_config_dir)
+        if settings.content_config_dir is None:
+            raise content_config.ContentConfigError()
+        return content_config.run_models(
+            content_config.load_active(settings.content_config_dir)
+        )
     except content_config.ContentConfigError:
-        return None
+        raise PreflightError("CONTENT_CONFIG_UNAVAILABLE") from None
 
 
 async def _check_model_router(
     settings: newsletter_settings.Settings,
     client: models.ModelClient | None,
 ) -> None:
+    chosen = _chosen_models(settings)
     client = client or model_client.configured_client(settings)
     async with asyncio.timeout(MODEL_TIMEOUT):
         catalog = await client.list_models()
@@ -188,7 +181,6 @@ async def _check_model_router(
         for item in catalog.models
         if item.configured and item.kind == "text"
     }
-    chosen = content_config.run_models(settings, _active_content(settings))
     if not {chosen.model, chosen.writing_model} <= available:
         raise PreflightError("MODEL_UNAVAILABLE")
 
@@ -377,7 +369,7 @@ async def preflight(
         checks.append("sqlite_wal_write_and_integrity")
         stage = "RESOURCES"
         _check_resources()
-        checks.append("proto_policy_template_cjk_png")
+        checks.append("proto_cjk_png")
         if settings.editor_backend == "codex":
             stage = "MODEL"
             await _check_model_router(settings, model_router)

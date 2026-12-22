@@ -8,18 +8,9 @@ import pathlib
 import uuid
 import zoneinfo
 
-# The Router model ID Newsletter uses unless NEWSLETTER_MODEL names another:
-# the Codex subscription's Sol 6.2 for every stage (owner, 2026-12-12), run by
-# the VPS Codex gateway on the existing ChatGPT login, never an API key.
-DEFAULT_MODEL = "gpt-6.2-sol"
-# Story writing (writer and repair_writer) uses this one unless
-# NEWSLETTER_WRITING_MODEL names another; discovery, selection and review keep
-# DEFAULT_MODEL.
-DEFAULT_WRITING_MODEL = "gpt-6.2-sol"
-# Reasoning effort per editorial job (NEWSLETTER_EFFORTS, comma-separated
-# purpose=effort pairs such as "discovery=medium,writer=high"); a job it does
-# not name keeps the model's own default. The jobs are usage.PURPOSES, the
-# efforts those every Router caller may ask for. Frozen into each run.
+# The jobs and reasoning efforts content-config/models.yaml may name; the
+# models and efforts themselves live only there. The jobs are usage.PURPOSES,
+# the efforts those every Router caller may ask for.
 EFFORT_PURPOSES = frozenset(
     {
         "discovery",
@@ -40,24 +31,6 @@ def efforts_valid(efforts: tuple[tuple[str, str], ...]) -> bool:
         job in EFFORT_PURPOSES and effort in EFFORT_LEVELS
         for job, effort in efforts
     )
-
-
-def _efforts_env(name: str) -> tuple[tuple[str, str], ...]:
-    pairs = []
-    for item in os.getenv(name, "").split(","):
-        if not item.strip():
-            continue
-        job, separator, effort = item.partition("=")
-        if not separator:
-            raise ValueError(f"Set purpose=effort pairs for {name}")
-        pairs.append((job.strip(), effort.strip()))
-    efforts = tuple(sorted(pairs))
-    if not efforts_valid(efforts):
-        raise ValueError(
-            f"Set {name} as purpose=effort pairs of known jobs, each once, "
-            "with low, medium or high"
-        )
-    return efforts
 
 
 def _number_env[Number: (int, float)](
@@ -115,10 +88,6 @@ class Settings:
     from_email: str = ""
     model_router_url: str = ""
     model_router_token: str = dataclasses.field(default="", repr=False)
-    model: str = DEFAULT_MODEL
-    writing_model: str = DEFAULT_WRITING_MODEL
-    # (purpose, effort) pairs, sorted; empty keeps every model default.
-    efforts: tuple[tuple[str, str], ...] = ()
     # Research turns through the provider's batch API at half the token
     # price (NEWSLETTER_BATCH); a turn still queued after the patience reruns
     # streamed. Frozen into each run like the models.
@@ -137,12 +106,9 @@ class Settings:
     # The topic DAG is the only backend. The setting remains so a deployment
     # that still names the removed legacy backend fails startup visibly.
     workflow_backend: str = "dag"
-    workflow_file: pathlib.Path = (
-        pathlib.Path(__file__).parent / "workflows" / "daily.yaml"
-    )
-    discovery_dir: pathlib.Path = (
-        pathlib.Path(__file__).parent / "instructions" / "discovery"
-    )
+    # The published editorial configuration (config_sync.py): the workflow,
+    # prompts, policy, template, models and efforts of every live run. The
+    # offline fixture flow has none.
     content_config_dir: pathlib.Path | None = None
     workflow_timeout_seconds: float = 5400
     # The owner console's read-only listener (console_api.py); 0 is off.
@@ -183,11 +149,6 @@ class Settings:
             from_email=os.getenv("NEWSLETTER_FROM_EMAIL", ""),
             model_router_url=os.getenv("NEWSLETTER_MODEL_ROUTER_URL", ""),
             model_router_token=os.getenv("NEWSLETTER_MODEL_ROUTER_TOKEN", ""),
-            model=os.getenv("NEWSLETTER_MODEL", DEFAULT_MODEL),
-            writing_model=os.getenv(
-                "NEWSLETTER_WRITING_MODEL", DEFAULT_WRITING_MODEL
-            ),
-            efforts=_efforts_env("NEWSLETTER_EFFORTS"),
             batch=_boolean_env("NEWSLETTER_BATCH"),
             batch_patience_seconds=_number_env(
                 "NEWSLETTER_BATCH_PATIENCE_SECONDS", "2700", float
@@ -209,12 +170,6 @@ class Settings:
                 "NEWSLETTER_COLLECTION_TIMEOUT_SECONDS", "600", float
             ),
             workflow_backend=os.getenv("NEWSLETTER_WORKFLOW", "dag"),
-            workflow_file=pathlib.Path(os.environ["NEWSLETTER_WORKFLOW_FILE"])
-            if os.getenv("NEWSLETTER_WORKFLOW_FILE")
-            else pathlib.Path(__file__).parent / "workflows" / "daily.yaml",
-            discovery_dir=pathlib.Path(os.environ["NEWSLETTER_DISCOVERY_DIR"])
-            if os.getenv("NEWSLETTER_DISCOVERY_DIR")
-            else pathlib.Path(__file__).parent / "instructions" / "discovery",
             content_config_dir=pathlib.Path(
                 os.environ["NEWSLETTER_CONTENT_CONFIG_DIR"]
             )
@@ -258,11 +213,6 @@ class Settings:
         ):
             raise ValueError(
                 "Content configuration requires a dedicated directory"
-            )
-        if not efforts_valid(self.efforts):
-            raise ValueError(
-                "NEWSLETTER_EFFORTS must name known jobs once each with low, "
-                "medium or high"
             )
         if (
             not math.isfinite(self.batch_patience_seconds)
@@ -453,3 +403,8 @@ class Settings:
         if not 1024 <= self.max_body_bytes <= 8 * 1024 * 1024:
             raise ValueError("Invalid request body limit")
         zoneinfo.ZoneInfo(self.time_zone)
+        if self.mode == "live" and self.content_config_dir is None:
+            raise ValueError(
+                "Live mode requires NEWSLETTER_CONTENT_CONFIG_DIR, the "
+                "published editorial configuration"
+            )

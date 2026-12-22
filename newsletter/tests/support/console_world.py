@@ -39,6 +39,7 @@ import newsletter.workflow.publication as publication
 import newsletter.workflow.repository as workflow_repository
 import newsletter.workflow.state as workflow_state
 import newsletter.workflow.story_replay_repository as replays
+import tests.support.content as content
 
 Payload = dict[str, Any]
 NOW = datetime.datetime(2026, 10, 29, 16, 30, tzinfo=datetime.UTC)
@@ -570,7 +571,6 @@ def recipe(selection: int) -> Payload:
 
 def bundle() -> Payload:
     """A valid synthetic content-config bundle at NEW_REVISION."""
-    packaged = content_config.packaged_snapshot()["files"]
     files = {
         "editorial.yaml": "max_public_items: 6\nmax_research_items: 1\n"
         "max_deep: 1\nmax_research_candidates: 10\n",
@@ -579,8 +579,10 @@ def bundle() -> Payload:
         "policy/reader-profile.md": "合成读者画像。\n",
         "prompts/discovery.md": "合成搜集提示。\n",
         "prompts/selection.md": "合成选题提示。\n",
-        # The one packaged file: a template must pass the renderer's checks.
-        "templates/edition.html.j2": packaged["templates/edition.html.j2"],
+        "models.yaml": "model: gpt-6.2-sol\nwriting_model: gpt-6.2-sol\n"
+        "efforts: {}\n",
+        # The one sample file: a template must pass the renderer's checks.
+        "templates/edition.html.j2": content.template(),
         "researcher.yaml": REGISTRY,
         **{f"discovery/{key}.md": text for key, text in DIRECTIONS.items()},
     }

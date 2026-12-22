@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import copy
 import errno
 import json
 import pathlib
@@ -16,34 +15,30 @@ import pytest
 
 import newsletter.config_sync as config_sync
 import newsletter.content_config as content_config
-import newsletter.contracts as contracts
+import tests.support.content as sample
 
 SHA = "a" * 40
+FIRST = "b" * 40
 SECRET = "synthetic-github-read-token-not-a-live-credential"
 
 
 def bundle(revision: str = SHA) -> dict:
-    value = copy.deepcopy(content_config.packaged_snapshot())
-    value["revision"] = revision
-    value["digest"] = contracts.content_hash(
-        {
-            "schema_version": value["schema_version"],
-            "revision": revision,
-            "files": value["files"],
-        }
-    )
-    return content_config.validate_snapshot(value)
+    return sample.snapshot(revision)
 
 
 @pytest.fixture
 def seeded(tmp_path: pathlib.Path) -> config_sync.ConfigSync:
-    sync = config_sync.ConfigSync(config_sync.SyncSettings(tmp_path))
-    sync.seed()
+    """A volume whose first install took the published release FIRST."""
+    sync = config_sync.ConfigSync(
+        config_sync.SyncSettings(tmp_path),
+        source_for(bundle(FIRST), commit=FIRST),
+    )
+    sync.initialize()
     return sync
 
 
 def source_for(
-    value: dict, requests: list | None = None
+    value: dict, requests: list | None = None, *, commit: str = SHA
 ) -> config_sync.GitHubSource:
     def handle(request: httpx.Request) -> httpx.Response:
         if requests is not None:
@@ -51,10 +46,10 @@ def source_for(
         assert "authorization" not in request.headers
         if request.url.path.endswith("/git/ref/heads/published"):
             return httpx.Response(
-                200, json={"object": {"type": "commit", "sha": SHA}}
+                200, json={"object": {"type": "commit", "sha": commit}}
             )
         assert request.url.path.endswith("/contents/bundle.json")
-        assert request.url.params["ref"] == SHA
+        assert request.url.params["ref"] == commit
         assert request.headers["accept"] == "application/vnd.github.raw+json"
         return httpx.Response(200, json=value)
 
@@ -107,9 +102,7 @@ def test_an_active_commit_is_not_downloaded_again(
         "published"
     ]
     # Another active release (a pin that was lifted) is replaced again.
-    content_config.install_snapshot(
-        seeded.root, content_config.packaged_snapshot()
-    )
+    content_config.install_snapshot(seeded.root, bundle(FIRST))
     requests.clear()
     assert seeded.once()["active_revision"] == SHA
     assert len(requests) == 2
@@ -159,7 +152,7 @@ def test_transport_failure_preserves_baseline(seeded: config_sync.ConfigSync):
         "ziyixi/newsletter", httpx.MockTransport(handle)
     )
     assert seeded.once()["error"] == "CONFIG_GITHUB_NETWORK_ERROR"
-    assert content_config.load_active(seeded.root)["revision"] == "packaged"
+    assert content_config.load_active(seeded.root)["revision"] == FIRST
 
 
 @pytest.mark.parametrize(
@@ -179,8 +172,8 @@ def test_invalid_bundle_never_activates(
     report = seeded.once()
     assert report["error"] == "CONFIG_BUNDLE_INVALID"
     assert report["wanted_commit"] == SHA
-    assert report["last_success"] is None
-    assert content_config.load_active(seeded.root)["revision"] == "packaged"
+    assert report["last_success"] < report["last_attempt"]
+    assert content_config.load_active(seeded.root)["revision"] == FIRST
 
 
 @pytest.mark.parametrize(
@@ -255,7 +248,7 @@ def test_pin_rolls_back_and_survives_restart_without_any_github_request(
     old_digest = content_config.load_active(seeded.root)["digest"]
     seeded.source = source_for(bundle())
     seeded.once()
-    assert seeded.pin(old_digest)["active_revision"] == "packaged"
+    assert seeded.pin(old_digest)["active_revision"] == FIRST
     restarted = config_sync.ConfigSync(
         config_sync.SyncSettings(seeded.root),
         mock.Mock(side_effect=AssertionError("no network")),
@@ -301,7 +294,7 @@ def test_pin_requires_existing_validated_local_release(
     assert not (seeded.root / "pin.json").exists()
 
 
-def test_missing_baseline_requires_explicit_seed(tmp_path: pathlib.Path):
+def test_missing_baseline_is_never_polled_into_place(tmp_path: pathlib.Path):
     sync = config_sync.ConfigSync(
         config_sync.SyncSettings(tmp_path), mock.Mock()
     )
@@ -311,27 +304,58 @@ def test_missing_baseline_requires_explicit_seed(tmp_path: pathlib.Path):
         sync.once()
     sync.source.resolve.assert_not_called()
     assert not (tmp_path / "active.json").exists()
-    sync.seed()
-    with pytest.raises(
-        config_sync.SyncError, match="CONFIG_ALREADY_INITIALIZED"
-    ):
-        sync.seed()
 
 
-def test_initialize_seeds_only_an_empty_volume_without_provider_calls(
+def test_initialize_installs_the_published_release_in_an_empty_volume(
     tmp_path: pathlib.Path, monkeypatch
 ):
     denied = mock.Mock(side_effect=AssertionError("no service operations"))
     monkeypatch.setattr(sqlite3, "connect", denied)
     monkeypatch.setattr(subprocess, "Popen", denied)
-    monkeypatch.setattr(httpx.Client, "send", denied)
-    sync = config_sync.ConfigSync(config_sync.SyncSettings(tmp_path))
-    assert sync.initialize()["active_revision"] == "packaged"
-    assert (
-        content_config.load_active(tmp_path)
-        == content_config.packaged_snapshot()
+    requests: list[httpx.Request] = []
+    sync = config_sync.ConfigSync(
+        config_sync.SyncSettings(tmp_path), source_for(bundle(), requests)
     )
+    report = sync.initialize()
+    assert report["active_revision"] == report["wanted_commit"] == SHA
+    assert report["error"] is None and report["last_success"]
+    assert content_config.load_active(tmp_path) == bundle()
+    assert len(requests) == 2
+    # The first poll then finds nothing new with one small request.
+    requests.clear()
+    assert sync.once()["error"] is None
+    assert len(requests) == 1
+    assert not list(tmp_path.rglob("*.sqlite3"))
     denied.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "answer,code",
+    [
+        (
+            lambda request: httpx.Response(503),
+            "CONFIG_GITHUB_UNAVAILABLE",
+        ),
+        (
+            lambda request: httpx.Response(200, json={}),
+            "CONFIG_PUBLISHED_REF_INVALID",
+        ),
+    ],
+)
+def test_a_failed_first_install_leaves_the_volume_empty_to_try_again(
+    tmp_path: pathlib.Path, answer, code
+):
+    sync = config_sync.ConfigSync(
+        config_sync.SyncSettings(tmp_path),
+        config_sync.GitHubSource(
+            "ziyixi/newsletter", httpx.MockTransport(answer)
+        ),
+    )
+    with pytest.raises(config_sync.SyncError, match=code):
+        sync.initialize()
+    assert not list(tmp_path.iterdir())
+    sync.source = source_for(bundle())
+    assert sync.initialize()["active_revision"] == SHA
 
 
 def test_initialize_validates_an_existing_snapshot_without_any_writes(
@@ -354,7 +378,7 @@ def test_initialize_validates_an_existing_snapshot_without_any_writes(
     denied = mock.Mock(side_effect=AssertionError("no initialization writes"))
     monkeypatch.setattr(config_sync, "_writer_lock", denied)
     monkeypatch.setattr(content_config, "install_snapshot", denied)
-    assert seeded.initialize()["active_revision"] == "packaged"
+    assert seeded.initialize()["active_revision"] == FIRST
     after = {
         path.relative_to(seeded.root): (
             path.read_bytes(),
@@ -375,7 +399,7 @@ def test_initialize_refuses_nonempty_missing_or_corrupt_state_without_writes(
 ):
     (tmp_path / filename).write_bytes(b"synthetic preserved bytes")
     sync = config_sync.ConfigSync(config_sync.SyncSettings(tmp_path))
-    denied = mock.Mock(side_effect=AssertionError("no fallback seed"))
+    denied = mock.Mock(side_effect=AssertionError("no fallback install"))
     monkeypatch.setattr(content_config, "install_snapshot", denied)
     before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
     with pytest.raises(
@@ -393,7 +417,7 @@ def test_initialize_refuses_a_corrupt_existing_release_without_replacing_it(
 ):
     snapshot = next(seeded.root.glob("releases/*/bundle.json"))
     snapshot.write_text("{}")
-    denied = mock.Mock(side_effect=AssertionError("no fallback seed"))
+    denied = mock.Mock(side_effect=AssertionError("no fallback install"))
     monkeypatch.setattr(content_config, "install_snapshot", denied)
     with pytest.raises(
         config_sync.SyncError, match="CONFIG_BASELINE_MISSING_OR_INVALID"
@@ -408,8 +432,11 @@ def test_initialize_cli_uses_the_volume_boundary(
 ):
     monkeypatch.setenv("NEWSLETTER_CONTENT_CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(config_sync.sys, "argv", ["config-sync", "initialize"])
+    monkeypatch.setattr(
+        config_sync.ConfigSync, "_source", lambda self: source_for(bundle())
+    )
     config_sync.main()
-    assert json.loads(capsys.readouterr().out)["active_revision"] == "packaged"
+    assert json.loads(capsys.readouterr().out)["active_revision"] == SHA
 
 
 def test_initialize_rechecks_empty_state_under_the_writer_lock(
@@ -424,9 +451,11 @@ def test_initialize_rechecks_empty_state_under_the_writer_lock(
             yield
 
     monkeypatch.setattr(config_sync, "_writer_lock", racing_writer)
-    denied = mock.Mock(side_effect=AssertionError("no raced fallback seed"))
+    denied = mock.Mock(side_effect=AssertionError("no raced install"))
     monkeypatch.setattr(content_config, "install_snapshot", denied)
-    sync = config_sync.ConfigSync(config_sync.SyncSettings(tmp_path))
+    sync = config_sync.ConfigSync(
+        config_sync.SyncSettings(tmp_path), source_for(bundle())
+    )
     with pytest.raises(
         config_sync.SyncError, match="CONFIG_INITIALIZATION_CONFLICT"
     ):
@@ -448,30 +477,12 @@ def test_status_is_read_only_and_does_not_call_providers(
         mock.Mock(side_effect=AssertionError("no writes")),
     )
     seeded.source = mock.Mock()
-    assert seeded.status()["active_revision"] == "packaged"
+    assert seeded.status()["active_revision"] == FIRST
     after = {
         str(path): path.stat().st_mtime_ns for path in seeded.root.rglob("*")
     }
     assert after == before
     seeded.source.resolve.assert_not_called()
-
-
-def test_seed_does_not_open_sqlite_launch_models_or_call_http(
-    tmp_path: pathlib.Path, monkeypatch
-):
-    denied = mock.Mock(
-        side_effect=AssertionError(
-            "configuration must not run service operations"
-        )
-    )
-    monkeypatch.setattr(sqlite3, "connect", denied)
-    monkeypatch.setattr(subprocess, "Popen", denied)
-    monkeypatch.setattr(httpx.Client, "send", denied)
-    sync = config_sync.ConfigSync(config_sync.SyncSettings(tmp_path))
-    assert sync.seed()["active_revision"] == "packaged"
-    assert sync.status()["active_revision"] == "packaged"
-    assert not list(tmp_path.rglob("*.sqlite3"))
-    denied.assert_not_called()
 
 
 def test_concurrent_writer_does_not_race_pin_or_activation(
@@ -488,7 +499,7 @@ def test_concurrent_writer_does_not_race_pin_or_activation(
 def test_health_requires_initialized_store_and_recent_poll(
     seeded: config_sync.ConfigSync, monkeypatch
 ):
-    assert not seeded.health()
+    assert seeded.health()
     seeded.source = source_for(bundle())
     monkeypatch.setattr(config_sync.time, "time", lambda: 1000.0)
     seeded.once()
@@ -545,10 +556,14 @@ def test_symlinked_store_and_journal_are_rejected(tmp_path: pathlib.Path):
     with pytest.raises(
         config_sync.SyncError, match="CONFIG_DIRECTORY_REQUIRED"
     ):
-        config_sync.ConfigSync(config_sync.SyncSettings(link)).seed()
+        config_sync.ConfigSync(config_sync.SyncSettings(link)).initialize()
+    config_sync.ConfigSync(
+        config_sync.SyncSettings(real), source_for(bundle())
+    ).initialize()
+    (real / ".sync.lock").unlink()
     (real / ".sync.lock").symlink_to(tmp_path / "outside")
     with pytest.raises(OSError, match=r"\.sync\.lock") as failure:
-        config_sync.ConfigSync(config_sync.SyncSettings(real)).seed()
+        config_sync.ConfigSync(config_sync.SyncSettings(real)).unpin()
     assert failure.value.errno == errno.ELOOP
     assert not (tmp_path / "outside").exists()
 
@@ -557,7 +572,10 @@ def test_cli_error_does_not_dump_arbitrary_exception(
     tmp_path: pathlib.Path, monkeypatch, capsys
 ):
     monkeypatch.setenv("NEWSLETTER_CONTENT_CONFIG_DIR", str(tmp_path))
-    monkeypatch.setattr(config_sync.sys, "argv", ["config-sync", "seed"])
+    monkeypatch.setattr(config_sync.sys, "argv", ["config-sync", "initialize"])
+    monkeypatch.setattr(
+        config_sync.ConfigSync, "_source", lambda self: source_for(bundle())
+    )
     monkeypatch.setattr(
         content_config,
         "install_snapshot",

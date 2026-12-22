@@ -187,7 +187,6 @@ py_library(
 py_library(
     name = "content_config",
     srcs = ["content_config.py"],
-    data = [":package_resources"],
     imports = [".."],
     deps = [
         ":contracts",
@@ -197,7 +196,6 @@ py_library(
         ":settings",
         ":types",
         "//newsletter/src/newsletter/collection:instructions",
-        "//newsletter/src/newsletter/workflow:content",
         "//newsletter/src/newsletter/workflow:definition",
         "//newsletter/src/newsletter/workflow:researcher",
         "//newsletter/src/newsletter/workflow:story_recipe",
@@ -286,7 +284,6 @@ py_library(
         "schema_compat.py",
         "//newsletter/src/newsletter/workflow:story_editor.py",
     ],
-    data = [":package_resources"],
     imports = [".."],
     deps = [
         ":contracts",
@@ -318,7 +315,6 @@ py_library(
 py_library(
     name = "email_templates",
     srcs = ["email_templates.py"],
-    data = [":templates"],
     imports = [".."],
     deps = [
         ":contracts",
@@ -589,7 +585,6 @@ py_library(
 py_library(
     name = "preflight",
     srcs = ["preflight.py"],
-    data = [":package_resources"],
     imports = [".."],
     deps = [
         ":adapters",
@@ -601,7 +596,6 @@ py_library(
         ":model_client",
         ":notion_api",
         ":package",
-        ":rendering",
         ":settings",
         ":todofy",
         ":types",
@@ -644,7 +638,6 @@ py_library(
 py_library(
     name = "rendering",
     srcs = ["rendering.py"],
-    data = [":templates"],
     imports = [".."],
     deps = [
         ":charts",
@@ -654,7 +647,6 @@ py_library(
         ":package",
         ":types",
         ":usage",
-        "@python_deps//jinja2",
         "@python_deps//ziyixi_protos",
     ],
 )
@@ -664,6 +656,7 @@ py_library(
     srcs = ["schema_smoke.py"],
     imports = [".."],
     deps = [
+        ":content_config",
         ":contracts",
         ":editor",
         ":errors",
@@ -807,25 +800,9 @@ py_library(
 )
 
 filegroup(
-    name = "discovery_instructions",
+    name = "instructions",
     srcs = glob(
-        ["instructions/**/*.md"],
-        allow_empty = True,
-    ),
-)
-
-filegroup(
-    name = "templates",
-    srcs = glob(
-        ["templates/**"],
-        allow_empty = True,
-    ),
-)
-
-filegroup(
-    name = "workflows",
-    srcs = glob(
-        ["workflows/**"],
+        ["instructions/*.md"],
         allow_empty = True,
     ),
 )
@@ -834,10 +811,7 @@ filegroup(
     name = "package_resources",
     srcs = glob(
         [
-            "instructions/**/*.md",
-            "templates/**",
-            "workflows/**",
-            "policy/**",
+            "instructions/*.md",
             "fixtures/*.json",
         ],
         allow_empty = True,

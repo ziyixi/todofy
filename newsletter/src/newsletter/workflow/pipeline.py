@@ -9,9 +9,10 @@ import logging
 import pathlib
 import time
 
+import model_router_client as models
+
 import newsletter.collection.instructions as newsletter_collection_instructions
 import newsletter.collection.repository as repository
-import newsletter.collection.source_guides as source_guides
 import newsletter.content_config as content_config
 import newsletter.contracts as contracts
 import newsletter.diagnostics as diagnostics
@@ -46,40 +47,18 @@ def freeze_workflow(
     (reader_notes.valid_feedback); it is frozen only when there is some, so a
     run without feedback freezes the same inputs as before.
     """
-    configuration = (
-        content_config.load_active(settings.content_config_dir)
-        if settings.content_config_dir
-        else None
-    )
-    definition = (
-        content_config.config_definition(configuration)
-        if configuration
-        else newsletter_workflow_definition.load_definition(
-            settings.workflow_file
-        )
-    )
-    # Only topic recipes run; the whole-edition legacy recipe was retired.
-    story_recipe.validate_story_recipe(definition)
-    instructions = (
-        content_config.config_instructions(configuration["files"])
-        if configuration
-        else source_guides.load_discovery_instructions(settings.discovery_dir)
-    )
-    policy = {}
-    for name in ("editorial.md", "reader-profile.md"):
-        if configuration:
-            policy[name] = configuration["files"]["policy/" + name]
-            continue
-        filename = "story-editorial.md" if name == "editorial.md" else name
-        path = newsletter_editor.POLICY_DIR / filename
-        if (
-            path.is_symlink()
-            or not path.is_file()
-            or path.stat().st_size > 100_000
-        ):
-            raise ValueError("Invalid editorial policy")
-        policy[name] = path.read_text(encoding="utf-8")
-    models = content_config.run_models(settings, configuration)
+    if settings.content_config_dir is None:
+        raise ValueError("A run needs the published content configuration")
+    configuration = content_config.load_active(settings.content_config_dir)
+    # Validation holds every bundle to the topic recipe, the only one that
+    # runs; the whole-edition legacy recipe was retired.
+    definition = content_config.config_definition(configuration)
+    instructions = content_config.config_instructions(configuration["files"])
+    policy = {
+        name: configuration["files"]["policy/" + name]
+        for name in ("editorial.md", "reader-profile.md")
+    }
+    chosen = content_config.run_models(configuration)
     editions = [
         {
             "issue_date": e["issue_date"],
@@ -117,9 +96,9 @@ def freeze_workflow(
             ),
             "started_at": datetime.datetime.now(datetime.UTC).isoformat(),
             "timeout_seconds": settings.workflow_timeout_seconds,
-            "model": models.model,
-            "writing_model": models.writing_model,
-            **({"efforts": dict(models.efforts)} if models.efforts else {}),
+            "model": chosen.model,
+            "writing_model": chosen.writing_model,
+            **({"efforts": dict(chosen.efforts)} if chosen.efforts else {}),
             **(
                 {
                     "batch": True,
@@ -128,7 +107,7 @@ def freeze_workflow(
                 if settings.batch
                 else {}
             ),
-            **({"content_config": configuration} if configuration else {}),
+            "content_config": configuration,
         },
     }
 
@@ -157,12 +136,12 @@ class DagPipeline:
         runs: repository.RunRepository,
         workspace: pathlib.Path,
         *,
-        editor: newsletter_editor.ModelEditor,
+        client: models.ModelClient,
         packet_projection: bool = True,
     ) -> None:
         self.runs = runs
         self.workspace = workspace
-        self.editor = editor
+        self.client = client
         # False when the worker skips per-packet projection (dual-database
         # Notion), so a pending packet projection will never be resolved.
         self.packet_projection = packet_projection
@@ -323,7 +302,7 @@ class DagPipeline:
             # Runs frozen before the writing model existed use one model.
             batch = snapshot["inputs"].get("batch", False)
             editor = newsletter_editor.ModelEditor(
-                self.editor.client,
+                self.client,
                 model=snapshot["inputs"]["model"],
                 writing_model=snapshot["inputs"].get("writing_model"),
                 # Runs frozen before efforts existed send none.

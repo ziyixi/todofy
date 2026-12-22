@@ -31,7 +31,7 @@ newsletter-trigger = "newsletter.trigger:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-newsletter = ["templates/*", "policy/*", "instructions/*.md", "instructions/discovery/*.md", "instructions/discovery/_sources/*.md", "workflows/*.yaml", "fixtures/*.json"]
+newsletter = ["instructions/*.md", "fixtures/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

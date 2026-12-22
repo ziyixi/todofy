@@ -24,7 +24,7 @@ py_library(
 py_library(
     name = "instructions",
     srcs = ["instructions.py"],
-    data = ["//newsletter/src/newsletter:discovery_instructions"],
+    data = ["//newsletter/src/newsletter:instructions"],
     imports = ["../.."],
     deps = [
         ":package",
@@ -62,17 +62,6 @@ py_library(
 )
 
 py_library(
-    name = "source_guides",
-    srcs = ["source_guides.py"],
-    imports = ["../.."],
-    deps = [
-        ":instructions",
-        ":package",
-        "//newsletter/src/newsletter:contracts",
-    ],
-)
-
-py_library(
     name = "library",
     deps = [
         ":collector",
@@ -80,7 +69,6 @@ py_library(
         ":package",
         ":pipeline",
         ":repository",
-        ":source_guides",
     ],
 )
 

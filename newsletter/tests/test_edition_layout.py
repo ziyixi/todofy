@@ -5,7 +5,6 @@ import pathlib
 import pytest
 
 import newsletter.contracts as contracts
-import newsletter.rendering as newsletter_rendering
 import tests.support.rendering as rendering
 
 ISSUE_DATE = "2026-12-20"
@@ -135,7 +134,7 @@ DIGEST = {
 
 @pytest.fixture(scope="module")
 def rendered(source):
-    return newsletter_rendering.render_edition(
+    return rendering.render_edition(
         draft(KINDS),
         [packet(number) for number in range(len(KINDS))],
         ISSUE_DATE,
@@ -188,7 +187,7 @@ def test_the_personal_block_opens_the_mail_and_subjects_are_named_once(
 
 def test_an_ordinary_issue_leaves_no_empty_block(source):
     packets = [{**packet(0), "is_fixture": False}]
-    html = newsletter_rendering.render_edition(
+    html = rendering.render_edition(
         draft(["world"]), packets, ISSUE_DATE, template_source=source
     )["html"]
     visible = body_text(html)

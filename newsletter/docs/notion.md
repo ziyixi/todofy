@@ -35,7 +35,7 @@ NOTION_EDITIONS_DATA_SOURCE_ID=<editions-data-source-id>
 NEWSLETTER_NOTION_ARCHIVE_PRIVATE=false
 ```
 
-`NOTION_TOKEN` 沿用私有环境中的值。双库 ID 必须同时配置、有效且不同；单独配置一个会拒绝启动。默认使用打包的 daily DAG；自定义 DAG 也必须支持 `publish` 尾部，不可切换回仍依赖旧 Notion 投影屏障的流程。
+`NOTION_TOKEN` 沿用私有环境中的值。双库 ID 必须同时配置、有效且不同；单独配置一个会拒绝启动。流程来自内容配置的 `workflow.yaml`，改它也必须支持 `publish` 尾部，不可切换回仍依赖旧 Notion 投影屏障的流程。
 
 若用户已明确允许把私人事件保存在档案数据库中，再设置：
 

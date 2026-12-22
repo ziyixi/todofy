@@ -2,20 +2,18 @@
 
 import copy
 import dataclasses
-import importlib.resources as resources
 
 import pytest
 
 import newsletter.workflow.definition as newsletter_workflow_definition
 import newsletter.workflow.story_recipe as story_recipe
+import tests.support.content as sample
 import tests.support.story_pipeline as story_pipeline
 
 
 def recipe():
     return newsletter_workflow_definition.load_definition(
-        resources.files("newsletter")
-        .joinpath("workflows/daily.yaml")
-        .read_bytes()
+        (sample.SAMPLE / "workflow.yaml").read_bytes()
     ).snapshot()
 
 

@@ -17,15 +17,18 @@ import newsletter.schema_compat as schema_compat
 import newsletter.settings as newsletter_settings
 import newsletter.store as newsletter_store
 import newsletter.workflow.story_editor as story_editor
+import tests.support.content as sample
 
 
 @pytest.fixture
 def live(settings, tmp_path):
     home = tmp_path / "isolated-auth"
     home.mkdir()
+    sample.install(tmp_path / "content-config")
     return dataclasses.replace(
         settings,
         mode="live",
+        content_config_dir=tmp_path / "content-config",
         editor_backend="codex",
         model_router_url="https://models.example.test",
         model_router_token="synthetic-token",
@@ -33,10 +36,11 @@ def live(settings, tmp_path):
 
 
 @pytest.fixture
-def router(monkeypatch, live):
+def router(monkeypatch):
+    chosen = content_config.run_models(sample.snapshot())
     state = types.SimpleNamespace(
         requests=[],
-        models=[live.model, live.writing_model],
+        models=[chosen.model, chosen.writing_model],
         fail=False,
         hang=False,
     )
@@ -75,7 +79,7 @@ async def test_mock_checks_real_resources_without_provider_calls(
     assert report.checks == (
         "model_output_schema_subset",
         "sqlite_wal_write_and_integrity",
-        "proto_policy_template_cjk_png",
+        "proto_cjk_png",
     )
     assert not report.limitations
     assert list(settings.data_dir.iterdir()) == []
@@ -125,28 +129,41 @@ async def test_live_reads_router_capabilities_without_inference(live, router):
     assert "model_router_capabilities" in report.checks
 
 
-async def test_the_active_bundle_names_the_models_the_router_must_have(
-    live, router, tmp_path
-):
-    client, state = router
-    root = tmp_path / "content-config"
-    live = dataclasses.replace(live, content_config_dir=root)
-    # Before the first installation the service's own models are checked.
-    await preflight.preflight(live, model_router=client)
+def activate_models(live, *, model, writing_model):
+    """Make another revision current that names these models."""
     files = {
-        **content_config.packaged_snapshot()["files"],
+        **sample.snapshot()["files"],
         content_config.MODELS_FILE: (
-            "model: models/next\nwriting_model: models/writer\nefforts: {}\n"
+            f"model: {model}\nwriting_model: {writing_model}\nefforts: {{}}\n"
         ),
     }
     content_config.install_snapshot(
-        root, content_config.build_snapshot(files, "a" * 40)
+        live.content_config_dir, content_config.build_snapshot(files, "a" * 40)
     )
+
+
+async def test_the_active_bundle_names_the_models_the_router_must_have(
+    live, router
+):
+    client, state = router
+    await preflight.preflight(live, model_router=client)
+    activate_models(live, model="models/next", writing_model="models/writer")
     with pytest.raises(preflight.PreflightError) as error:
         await preflight.preflight(live, model_router=client)
     assert error.value.code == "MODEL_UNAVAILABLE"
     state.models = ["models/next", "models/writer"]
     await preflight.preflight(live, model_router=client)
+
+
+async def test_live_startup_needs_an_installed_configuration(
+    live, router, tmp_path
+):
+    client, state = router
+    empty = dataclasses.replace(live, content_config_dir=tmp_path / "empty")
+    with pytest.raises(preflight.PreflightError) as error:
+        await preflight.preflight(empty, model_router=client)
+    assert error.value.code == "CONTENT_CONFIG_UNAVAILABLE"
+    assert state.requests == []
 
 
 @pytest.mark.parametrize(
@@ -158,10 +175,11 @@ async def test_router_startup_failures_are_safe(live, router, failure):
     if failure == "missing-model":
         state.models = ["models/missing"]
     if failure == "missing-writing-model":
-        # The defaults name one model for both roles; a separate writer must
+        # The sample names one model for both roles; a separate writer must
         # be in the catalog too.
-        live = dataclasses.replace(live, writing_model="models/writer")
-        state.models = [live.model]
+        activate_models(
+            live, model=state.models[0], writing_model="models/writer"
+        )
     with pytest.raises(preflight.PreflightError):
         await preflight.preflight(live, model_router=client)
 

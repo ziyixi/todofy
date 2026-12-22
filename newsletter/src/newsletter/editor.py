@@ -27,7 +27,6 @@ import newsletter.settings as newsletter_settings
 import newsletter.types as types
 import newsletter.usage as newsletter_usage
 
-POLICY_DIR = pathlib.Path(__file__).parent / "policy"
 _FORMAT_CORRECTION = (
     "上一次回复未通过原定 JSON Schema 校验。请依据同一会话中已取得的材料，"
     "按原 schema 重新返回完整 JSON，不输出 Markdown 围栏或额外说明。"
@@ -507,7 +506,7 @@ class ModelEditor:
     def __init__(
         self,
         client: models.ModelClient,
-        model: str = newsletter_settings.DEFAULT_MODEL,
+        model: str,
         *,
         writing_model: str | None = None,
         efforts: Mapping[str, str] | None = None,

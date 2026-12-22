@@ -580,6 +580,7 @@ EDITIONS = "22345678-1234-1234-1234-123456789abc"
 def live(tmp_path):
     return newsletter_settings.Settings(
         data_dir=tmp_path / "data",
+        content_config_dir=tmp_path / "content-config",
         mode="live",
         editor_backend="codex",
         workflow_backend="dag",
@@ -825,9 +826,7 @@ def test_shared_atomic_write_keeps_previous_file_before_replace(
 
 
 @pytest.mark.parametrize("encoded", ["null", "[]", "42", '"private marker"'])
-def test_corrupt_frozen_inputs_never_select_packaged_template(
-    tmp_path, encoded
-):
+def test_corrupt_frozen_inputs_never_select_another_template(tmp_path, encoded):
     database = store.Store(tmp_path / "newsletter.sqlite3", "live")
     try:
         consumer = worker.Worker(

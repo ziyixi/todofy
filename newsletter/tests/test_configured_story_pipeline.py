@@ -24,6 +24,7 @@ import newsletter.worker as newsletter_worker
 import newsletter.workflow.pipeline as newsletter_workflow_pipeline
 import newsletter.workflow.researcher as researcher
 import newsletter.workflow.story_editor as story_editor
+import tests.support.content as sample
 import tests.support.news_first_policy as news_first_policy
 import tests.support.publication as publication
 import tests.support.workflow_content as workflow_content
@@ -42,9 +43,7 @@ def test_live_lifespan_checks_active_configuration_before_advertising_readiness(
 ):
     root = tmp_path / "config"
     if state != "missing":
-        content_config.install_snapshot(
-            root, content_config.packaged_snapshot()
-        )
+        content_config.install_snapshot(root, sample.snapshot())
         if state == "corrupt":
             (root / "active.json").write_text("{}")
     settings = newsletter_settings.Settings(
@@ -108,8 +107,15 @@ async def test_frozen_config_drives_pipeline_despite_midrun_switch(
     tmp_path, monkeypatch, excess_research
 ):
     config_root = tmp_path / "config"
-    packaged = content_config.packaged_snapshot()
-    first_files = dict(packaged["files"])
+    first_files = dict(sample.snapshot()["files"])
+    first_files["editorial.yaml"] = yaml.safe_dump(
+        {
+            "max_public_items": 6,
+            "max_research_items": 1,
+            "max_deep": 1,
+            "max_research_candidates": 10,
+        }
+    )
     first_files["prompts/discovery.md"] += "\nDISCOVERY CONFIG A"
     first_files["prompts/selection.md"] += "\nSELECTION CONFIG A"
     first_files["policy/editorial.md"] += "\nWRITING CONFIG A"
@@ -264,7 +270,7 @@ async def test_frozen_config_drives_pipeline_despite_midrun_switch(
         pipeline = newsletter_workflow_pipeline.DagPipeline(
             runs,
             tmp_path / "collection",
-            editor=editor.ModelEditor(tmp_path / "nonexistent-auth"),
+            client=None,
         )
         settings = newsletter_settings.Settings(
             workflow_backend="dag", content_config_dir=config_root

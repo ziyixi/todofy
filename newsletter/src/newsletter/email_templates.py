@@ -1,7 +1,7 @@
 """Bounded, offline templates with no loader or ambient application objects.
 
 Templates are reviewed configuration, not general-purpose Jinja programs. The
-small supported language keeps the packaged layout useful while excluding
+small supported language keeps the published layout useful while excluding
 imports, arbitrary calls, recursive macros and allocation-heavy expressions.
 """
 
