@@ -1,0 +1,148 @@
+"""An app's service sections and what its plugins need of it: synthetic manifests show what is taken and refused."""
+
+import json
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
+from service_check import check
+from service_sections import SectionError, check_dependencies, go_source, service_sections
+
+SCRIPTS = Path(__file__).absolute().parents[1]
+MANIFEST = """
+id = "notes"
+target = "cloudflare"
+[[workers]]
+config = "notes/wrangler.toml"
+manual_secrets = ["TOKEN"]
+[[access]]
+kind = "owner"
+[[dependencies]]
+id = "router"
+app = "model-router"
+service = "modelrouter.inference.v1.ModelService"
+via = "binding"
+name = "ROUTER"
+attempt_ms = 130000
+deadline_ms = 130000
+attempts = 1
+[plugins.ai]
+[platform]
+profile = "owner-app"
+state = "stateless"
+[platform.switcher]
+group = "daily"
+order = 1
+"""
+CONFIG = """
+name = "notes"
+[vars]
+MODE = "on"
+[[services]]
+binding = "ROUTER"
+service = "model-router"
+entrypoint = "Models"
+"""
+BUNDLE = "export {\n  Notes as Ops,\n  handler as default\n};\n"
+AI = {"plugin": "ai", "dependencies": [{"app": "model-router", "attempt_ms": 130000, "attempts": 1}]}
+
+
+def problems(*needs: dict, manifest: str = MANIFEST) -> list[str]:
+    return check(tomllib.loads(manifest), tomllib.loads(CONFIG), BUNDLE, list(needs))
+
+
+class Needs(unittest.TestCase):
+    def test_an_app_may_use_one_plugin_more_than_once(self):
+        self.assertEqual(problems(AI, AI), [])
+
+    def test_every_need_that_is_met(self):
+        resources = [
+            {"kind": "service", "name": "ROUTER", "entrypoint": "Models"},
+            {"kind": "var", "name": "MODE"},
+            {"kind": "secret", "name": "TOKEN"},
+        ]
+        needs = AI | {"resources": resources, "exports": ["Ops"], "access": "owner", "platform": ["switcher"]}
+        self.assertEqual(problems(needs), [])
+
+    def test_every_need_that_is_not_met_is_named(self):
+        cases = {
+            "attempt_ms 小于": {"dependencies": [{"app": "model-router", "attempt_ms": 130001}]},
+            "attempts 要等于 2": {"dependencies": [{"app": "model-router", "attempts": 2}]},
+            "依赖 tasks": {"dependencies": [{"app": "tasks"}]},
+            "unknown fields ['url']": {"dependencies": [{"app": "tasks", "url": "x"}]},
+            "名为 DB 的 database 绑定": {"resources": [{"kind": "database", "name": "DB"}]},
+            "entrypoint 要是 Other": {"resources": [{"kind": "service", "name": "ROUTER", "entrypoint": "Other"}]},
+            "没有 OTHER": {"resources": [{"kind": "secret", "name": "OTHER"}]},
+            "kind 只能是": {"resources": [{"kind": "d1", "name": "DB"}]},
+            "没有导出 Tools": {"exports": ["Tools"]},
+            'kind = "machine"': {"access": "machine"},
+            "[platform.backup]": {"platform": ["backup"]},
+            "needs 的字段不对": {"provider": "x"},
+        }
+        for expected, need in cases.items():
+            with self.subTest(expected):
+                found = problems({"plugin": "ai"} | need)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(expected, found[0])
+
+    def test_the_build_file_and_app_toml_name_the_same_plugins(self):
+        for needs, manifest in (((), MANIFEST), ((AI,), MANIFEST.replace("[plugins.ai]", ""))):
+            found = problems(*needs, manifest=manifest)
+            self.assertEqual(len(found), 1, found)
+            self.assertIn("两边要一样", found[0])
+
+    def test_a_capability_the_profile_needs_is_not_forgotten(self):
+        found = problems(AI, manifest=MANIFEST.replace('state = "stateless"', 'state = "stateful"'))
+        for capability in ("backup", "second_copy", "restore_drill"):
+            self.assertTrue(any(f"PLATFORM_CAPABILITY_MISSING {capability}" in line for line in found), found)
+
+    def test_the_command_fails_without_writing_its_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "app.toml").write_text(MANIFEST)
+            (root / "need.json").write_text(json.dumps(AI | {"exports": ["Tools"]}))
+            command = [sys.executable, SCRIPTS / "service_check.py", root / "app.toml", "--needs", root / "need.json"]
+            result = subprocess.run([*command, "--out", root / "ok"], capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("没有导出 Tools", result.stderr)
+            self.assertFalse((root / "ok").exists())
+
+
+class Sections(unittest.TestCase):
+    def test_a_section_that_is_wrong_is_refused_without_its_value(self):
+        changes = {
+            'via = "binding"': 'via = "pipe"',
+            'name = "ROUTER"': 'name = "secret-value"',
+            "attempts = 1": "attempts = 99",
+            "attempt_ms = 130000": "attempt_ms = 130001",
+            "[plugins.ai]": "[plugins.Secret-Value]",
+        }
+        for old, new in changes.items():
+            with self.subTest(new), self.assertRaises(SectionError) as caught:
+                service_sections(tomllib.loads(MANIFEST.replace(old, new, 1)), "notes")
+            self.assertNotIn("ecret-", str(caught.exception))
+
+    def test_a_worker_declares_every_service_binding_or_none(self):
+        router = {"dependencies": [], "plugins": {}, "settings": []}
+        config = {"name": "notes", "services": [{"binding": "ROUTER", "service": "model-router"}]}
+        configs = {"notes": [config], "model-router": [{"name": "model-router"}]}
+        sections = {"notes": service_sections(tomllib.loads(MANIFEST), "notes"), "model-router": router}
+        check_dependencies(sections, configs)
+        config["services"].append({"binding": "HOME", "service": "dashboard"})
+        with self.assertRaisesRegex(SectionError, "undeclared service bindings"):
+            check_dependencies(sections, configs)
+
+    def test_go_gets_the_dependencies_it_calls_over_http(self):
+        manifest = tomllib.loads(MANIFEST.replace('via = "binding"', 'via = "http"'))
+        source = go_source("notes", "declared", service_sections(manifest, "notes"))
+        self.assertIn("var Router = goservice.DependencySpec{", source)
+        self.assertIn('OriginVariable: "ROUTER"', source)
+        self.assertIn("Attempt:        130000 * time.Millisecond", source)
+
+
+if __name__ == "__main__":
+    unittest.main()

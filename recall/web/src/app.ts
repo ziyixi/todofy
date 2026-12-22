@@ -3,14 +3,15 @@
  * status line (the latest upload and the Dropbox backup, or the problem in the warning color), a toast, and a router
  * over the page's paths, whose URL always holds the state (reload and back work):
  *
- *   /, /day/<YYYY-MM-DD>   时间线: a day's hours and sessions (/ is today; ?hour=9 opens at that hour)
+ *   /                      时间线: two weeks as charts over today's diary (?site=<host> opens that site's window)
+ *   /day/<YYYY-MM-DD>      a day's hours and sessions (?hour=9 opens at that hour; / with ?hour= or ?device= is today's)
  *   /search?q=…&site=…     搜索: words and filters (query.ts)
  *   /pages/<id>?q=…        a page's detail, over the tab it came from (the tab stays marked)
  *   /settings              设置: devices, the extension's token, the Dropbox backup, storage, the denylist
  *
  * `/` anywhere focuses the search box. Back returns to where the owner was: each history entry keeps its scroll
  * position and what its view kept of itself (the search's results, the timeline's open session), in memory, and the
- * view draws itself from that instead of asking again. Mobile first, light and dark from the system (the shared tokens), plain DOM (no
+ * view draws itself from that instead of asking again. Mobile first, plain DOM (no
  * framework), and nothing but the page's own API.
  */
 import type { ServiceStatus } from '@ziyixi/proto/recall/ui/v1/status_pb';
@@ -20,6 +21,7 @@ import { emptyState } from './components.ts';
 import { parseDay } from './day.ts';
 import { confirmMessage, el, toastRegion, typing, type ConfirmOptions } from '@ziyixi/ui-dom';
 import { statusParts } from './health.ts';
+import { renderOverview } from './views/overview.ts';
 import { renderPage } from './views/page.ts';
 import { renderSearch } from './views/search.ts';
 import { renderSettings } from './views/settings.ts';
@@ -63,8 +65,8 @@ export interface ViewContext {
   readonly go: (path: string) => Promise<void>;
   /** Puts a view's own state into the current entry's URL, without rendering again (the search as it changes). */
   readonly replace: (path: string) => void;
-  /** Leaves a page's detail for the page it was opened from (after its deletion). */
-  readonly back: () => void;
+  /** Leaves a page's detail for the page it was opened from; `changed`: what the views kept no longer holds. */
+  readonly back: (changed?: boolean) => void;
   /** The service status of this page view (the header's), loaded once per navigation, and again after a failure. */
   readonly status: () => Promise<ServiceStatus>;
   /** Runs `cleanup` when the page is left (a view's document listeners). */
@@ -98,7 +100,10 @@ function route(
   path: string,
   query: URLSearchParams,
 ): { readonly tab: Tab; readonly render: (ctx: ViewContext) => Promise<void> } | null {
-  if (path === '/') return { tab: 'timeline', render: (ctx) => renderTimeline(ctx, null) };
+  if (path === '/') {
+    const day = query.has('hour') || query.has('device');
+    return { tab: 'timeline', render: day ? (ctx) => renderTimeline(ctx, null) : renderOverview };
+  }
   const day = /^\/day\/([0-9-]+)$/.exec(path);
   if (day !== null) {
     const key = parseDay(day[1] ?? '');
@@ -184,6 +189,8 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
     snapshot = null;
     restoring = restore ? kept.get(entryKey()) : undefined;
     readStatus();
+    // A page's text reads best in a narrow column; everything else takes the shared full width.
+    main.classList.toggle('wide', !window.location.pathname.startsWith('/pages/'));
     const found = route(window.location.pathname, new URLSearchParams(window.location.search));
     current = found?.tab ?? null;
     bar.paint();
@@ -214,7 +221,8 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
     replace: (path) => {
       window.history.replaceState(window.history.state, '', path);
     },
-    back: () => {
+    back: (changed = false) => {
+      if (changed) for (const [key, { scrollY }] of kept) kept.set(key, { scrollY, view: undefined });
       if ((window.history.state as { from?: unknown } | null)?.from != null) window.history.back();
       else void go('/');
     },

@@ -391,9 +391,7 @@ class NodeReport(unittest.TestCase):
             patch.object(
                 collector,
                 "systemd_snapshot",
-                return_value={
-                    name: {"state": "active"} for name in ("k3s", "cloudflared", "ssh", "cloudflared_platform")
-                },
+                return_value={name: {"state": "active"} for name in ("k3s", "cloudflared", "ssh")},
             ),
             patch.object(collector, "node_metrics", return_value=None) as read,
         ):

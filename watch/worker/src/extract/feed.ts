@@ -12,37 +12,67 @@ import { decodeEntities } from './entities.ts';
 export interface FeedItem {
   readonly key: string;
   readonly text: string;
+  /** Whether the key is the feed's own (a guid, id or link), not the item's text. */
+  readonly named: boolean;
 }
 
-export type FeedResult = { readonly ok: true; readonly items: FeedItem[] } | { readonly ok: false };
+export type FeedResult =
+  /** `truncated`: more items than ITEMS_MAX, the rest were dropped. */
+  { readonly ok: true; readonly items: FeedItem[]; readonly truncated: boolean } | { readonly ok: false };
 
 const SUMMARY_MAX = 300;
 
+/**
+ * The next element of one of `names` in `text` from `from` (namespace prefixes allowed): its raw text, and where the
+ * search goes on. Null when there is none, or the first one never closes: then no later one is looked for, so a body of
+ * unclosed tags costs one scan.
+ */
+function nextElement(
+  text: string,
+  names: string,
+  from: number,
+): { readonly content: string; readonly end: number } | null {
+  const open = new RegExp(`<(?:[A-Za-z0-9_-]{1,40}:)?(${names})(?:\\s[^<>]*)?>`, 'gi');
+  open.lastIndex = from;
+  for (let match = open.exec(text); match !== null; match = open.exec(text)) {
+    if (match[0].endsWith('/>')) continue;
+    const close = new RegExp(`</(?:[A-Za-z0-9_-]{1,40}:)?${match[1] ?? ''}\\s{0,9}>`, 'gi');
+    close.lastIndex = open.lastIndex;
+    const end = close.exec(text);
+    return end === null ? null : { content: text.slice(open.lastIndex, end.index), end: close.lastIndex };
+  }
+  return null;
+}
+
+/** `raw` with its CDATA sections unwrapped. */
+function withoutCdata(raw: string): string {
+  return raw
+    .split('<![CDATA[')
+    .map((part, i) => (i === 0 ? part : part.replace(']]>', '')))
+    .join('');
+}
+
 /** XML text: CDATA unwrapped, references decoded, tags of escaped HTML removed, whitespace collapsed. */
 export function xmlText(raw: string): string {
-  const unwrapped = raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
   // Decoded once for the XML escaping; an escaped HTML summary (`&lt;p&gt;`) then becomes tags, which are dropped.
-  const decoded = decodeEntities(unwrapped.replace(/<[^>]*>/g, ' '));
-  return decodeEntities(decoded.replace(/<[^>]*>/g, ' '))
+  const decoded = decodeEntities(withoutCdata(raw).replace(/<[^<>]*>/g, ' '));
+  return decodeEntities(decoded.replace(/<[^<>]*>/g, ' '))
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-/** The first `<name ...>...</name>` inside `block` (namespace prefixes allowed), as raw text, or null. */
+/** The first `<name ...>...</name>` inside `block`, trying the names in order, as raw text, or null. */
 function element(block: string, names: readonly string[]): string | null {
   for (const name of names) {
-    const match = new RegExp(
-      `<(?:[A-Za-z0-9_-]+:)?${name}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[A-Za-z0-9_-]+:)?${name}\\s*>`,
-      'i',
-    ).exec(block);
-    if (match?.[1] !== undefined) return match[1];
+    const found = nextElement(block, name, 0);
+    if (found !== null) return found.content;
   }
   return null;
 }
 
 /** The href of an Atom `<link>` (rel alternate or none), or null. */
 function atomLink(block: string): string | null {
-  for (const tag of block.matchAll(/<(?:[A-Za-z0-9_-]+:)?link\b([^>]*)\/?>/gi)) {
+  for (const tag of block.matchAll(/<(?:[A-Za-z0-9_-]{1,40}:)?link\b([^<>]*)>/gi)) {
     const attributes = tag[1] ?? '';
     const rel = /\brel\s*=\s*["']([^"']*)["']/i.exec(attributes)?.[1];
     const href = /\bhref\s*=\s*["']([^"']*)["']/i.exec(attributes)?.[1];
@@ -61,14 +91,12 @@ function line(title: string, link: string, summary: string | null): string {
 }
 
 /** An XML feed's items (RSS `<item>`, Atom `<entry>`), or null when the text is no feed. */
-function xmlFeed(text: string, includeSummaries: boolean): FeedItem[] | null {
-  if (!/<(?:[A-Za-z0-9_-]+:)?(?:rss|RDF|feed)\b/i.test(text.slice(0, 4096))) return null;
+function xmlFeed(text: string, includeSummaries: boolean): { items: FeedItem[]; truncated: boolean } | null {
+  if (!/<(?:[A-Za-z0-9_-]{1,40}:)?(?:rss|RDF|feed)\b/i.test(text.slice(0, 4096))) return null;
   const items: FeedItem[] = [];
-  for (const match of text.matchAll(
-    /<(?:[A-Za-z0-9_-]+:)?(item|entry)\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_-]+:)?\1\s*>/gi,
-  )) {
-    if (items.length >= ITEMS_MAX) break;
-    const block = match[2] ?? '';
+  for (let next = nextElement(text, 'item|entry', 0); next !== null; next = nextElement(text, 'item|entry', next.end)) {
+    if (items.length >= ITEMS_MAX) return { items, truncated: true };
+    const block = next.content;
     const title = xmlText(element(block, ['title']) ?? '');
     const rssLink = element(block, ['link']);
     const link = rssLink !== null && rssLink.trim() !== '' ? xmlText(rssLink) : (atomLink(block) ?? '');
@@ -76,13 +104,17 @@ function xmlFeed(text: string, includeSummaries: boolean): FeedItem[] | null {
     const summary = includeSummaries ? xmlText(element(block, ['description', 'summary', 'content']) ?? '') : null;
     const key = id !== '' ? id : link !== '' ? link : title;
     if (key === '') continue;
-    items.push({ key: key.slice(0, LINE_MAX), text: line(title, link, summary) });
+    items.push({
+      key: key.slice(0, LINE_MAX),
+      text: line(title, link, summary),
+      named: id !== '' || link !== '',
+    });
   }
-  return items;
+  return { items, truncated: false };
 }
 
 /** A JSON Feed's items, or null when the text is no JSON Feed. */
-function jsonFeed(text: string, includeSummaries: boolean): FeedItem[] | null {
+function jsonFeed(text: string, includeSummaries: boolean): { items: FeedItem[]; truncated: boolean } | null {
   let document: unknown;
   try {
     document = JSON.parse(text);
@@ -103,14 +135,15 @@ function jsonFeed(text: string, includeSummaries: boolean): FeedItem[] | null {
     const key = id !== '' ? id : link !== '' ? link : text('title');
     if (key === '') continue;
     const summary = includeSummaries ? text('summary') || text('content_text') : null;
-    out.push({ key: key.slice(0, LINE_MAX), text: line(text('title'), link, summary) });
+    const named = id !== '' || link !== '';
+    out.push({ key: key.slice(0, LINE_MAX), text: line(text('title'), link, summary), named });
   }
-  return out;
+  return { items: out, truncated: items.length > ITEMS_MAX };
 }
 
 /** The items of a feed body, or `ok: false` when it is neither an XML feed nor a JSON Feed. */
 export function parseFeed(text: string, includeSummaries: boolean): FeedResult {
   const trimmed = text.trimStart();
-  const items = trimmed.startsWith('{') ? jsonFeed(trimmed, includeSummaries) : xmlFeed(trimmed, includeSummaries);
-  return items === null ? { ok: false } : { ok: true, items };
+  const feed = trimmed.startsWith('{') ? jsonFeed(trimmed, includeSummaries) : xmlFeed(trimmed, includeSummaries);
+  return feed === null ? { ok: false } : { ok: true, ...feed };
 }

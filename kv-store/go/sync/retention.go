@@ -457,11 +457,12 @@ func emitDropboxCleanupLocked(storage *gojobkit.StorageObjects, ts float64, data
 			incompleteBases = append(incompleteBases, key)
 			continue
 		}
-		raw, readErr := storage.Read(key, MaxManifestBytes)
-		var parsed *parsedRemoteManifest
-		if readErr == nil {
-			parsed = parseRemoteManifest(raw)
+		// A manifest that could not be read may well be complete: this run plans nothing, the next one tries again.
+		raw, err := storage.Read(key, MaxManifestBytes)
+		if err != nil {
+			return cleanupResult{}, err
 		}
+		parsed := parseRemoteManifest(raw)
 		if isBase {
 			if parsed == nil || parsed.kind != "base" {
 				incompleteBases = append(incompleteBases, key)

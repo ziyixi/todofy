@@ -47,6 +47,8 @@ export const TRIGGER_LABELS: Readonly<Record<TriggerKind, string>> = {
   new_item: '新条目',
   number: '数值',
   availability: '供货状态',
+  date: '日期',
+  picture: '画面',
 };
 const KIND_ORDER = Object.keys(TRIGGER_LABELS);
 

@@ -18,6 +18,7 @@ exit 2: a read or the commit failed (nothing published).
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -32,14 +33,12 @@ from typing import Protocol
 
 import history
 from api import Api, Reader, ReleaseError, http_status
-from deployments import release_units
+from deployments import VPS_UNITS, release_units
 
 ROOT = Path(__file__).resolve().parents[2]
 DECLARED = ROOT / "config" / "github-variables.toml"
 BRANCH = "deploy-state"
 FORMAT = "deploy-state-v1"
-# The VPS receipts tools/cloud-release/vps_record.py writes, beside the Cloudflare release units of the app manifests.
-VPS_UNITS = ("platform", "codex-gateway", "kv-store")
 # The assets-only website has no Worker script: website-release.yml writes its own receipt (task website-release).
 WEBSITE = "website"
 RECEIPTS = 10  # receipts read per unit, newest first
@@ -66,7 +65,6 @@ LANE_SETTLED, LANE_DEFERRED, LANE_ADMIT = "Private lane settled", "Private lane 
 LANE_FAILED = frozenset({"failure", "timed_out", "startup_failure"})
 # A CI release job: "<unit> deploy" or "<unit> deploy / <variant>", the unit in words ("KV store", "Model Router").
 DEPLOY_JOB = re.compile(r"(?P<unit>[A-Za-z][A-Za-z -]*?) deploy(?: / .+)?")
-JOB_UNITS = {"vps": "platform"}  # the job names that are not their unit's own
 # Of a unit's jobs in one run (a reusable workflow's receipt-only and release variants), the one that says most.
 JOB_RANK = ("failure", "timed_out", "cancelled", "success", "skipped")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -83,9 +81,15 @@ PRIVATE_UNITS_MAX = 16
 PRIVATE_WORKFLOWS_MAX = 16
 PRIVATE_DURATION_MAX = 86400
 ENV_PREFIX = "DEPLOY_STATE_VAR_"
-# The files the Deploy workflow writes (desired.py, rollout.py); a record of what runs carries them over unchanged.
-ROLLOUT_FILE = "rollout.json"
-DESIRED_FILES = frozenset({"desired.json", ROLLOUT_FILE})
+# The file the Deploy workflow writes (desired.py); a record of what runs carries it over unchanged.
+DESIRED_FILES = frozenset({"desired.json"})
+# A setting in a new format waits for the release that reads it (docs/ci-cd.md, Settings): when the version that a
+# setting's reader runs changes, the workflow that publishes the setting runs again. Each names that version's path in
+# releases.json.
+SETTINGS_WORKFLOWS = {
+    "content-config.yml": ("newsletter", "images", "newsletter"),
+    "settings.yml": ("model-router", "source"),
+}
 README = """# deploy-state
 
 Production state of this repository, written only by two workflows (`tools/deploy-state/` on `main`): what runs, by
@@ -95,8 +99,6 @@ change of either side; nothing else writes here and nothing is built from here.
 
 - `desired.json` (Deploy): the commit each release unit should run, folded from main's green CI runs and the holds,
   and per unit whether production runs it (`converged`, `due`, `held`, `unknown`, `untracked`).
-- `rollout.json` (Deploy): the newest VPS release of each VPS unit that Deploy authorized, signed with the deploy
-  credential; the VPS release daemon reads it and releases what it has not released yet.
 - `releases.json`: each release unit's running source commit and when it was verified, from the release receipts;
   for `private`, the parent commit the private lane last settled.
 - `history.json`: the releases of the last two weeks by the `main` commit they were built from: when it was merged and
@@ -475,7 +477,6 @@ def deploy_jobs(api: Reader, repository: str, run: dict, known: set[str]) -> dic
         if match is None or conclusion not in JOB_RANK:
             continue
         unit = match["unit"].lower().replace(" ", "-")
-        unit = JOB_UNITS.get(unit, unit)
         current = found.get(unit)
         if unit in known and (current is None or JOB_RANK.index(conclusion) < JOB_RANK.index(current)):
             found[unit] = conclusion
@@ -626,10 +627,42 @@ def publish(
     raise StateError("DEPLOY_STATE_PUBLISH_FAILED")
 
 
+def recorded_units(api: Reader, repository: str) -> dict:
+    """The units of the branch's releases.json; none before the first record or when it has another shape."""
+    _, held = branch_head(api, repository)
+    if "releases.json" not in held:
+        return {}
+    blob = api.call(f"/repos/{repository}/git/blobs/{held['releases.json']}")
+    try:
+        if not isinstance(blob, dict):
+            raise TypeError(blob)
+        found = json.loads(base64.b64decode(blob["content"]))["units"]
+    except (KeyError, TypeError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _running(units: dict, path: tuple[str, ...]) -> object:
+    value: object = units
+    for key in path:
+        value = value.get(key) if isinstance(value, dict) else None
+    return value
+
+
+def settings_to_publish(before: dict, now: dict) -> list[str]:
+    """The settings workflows whose reader runs another version than the branch says."""
+    return [
+        workflow
+        for workflow, path in SETTINGS_WORKFLOWS.items()
+        if _running(now, path) is not None and _running(now, path) != _running(before, path)
+    ]
+
+
 def _arguments(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--variables", action="store_true", help="compare DEPLOY_STATE_VAR_<NAME> with the file")
     parser.add_argument("--publish", action="store_true", help="commit the record to the deploy-state branch")
+    parser.add_argument("--github-output", type=Path, help="write the settings workflows to run again here")
     return parser.parse_args(argv)
 
 
@@ -668,6 +701,7 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None) -
             records, drift = observe_variables(load_declared(), environ, datetime.now(UTC))
             files["variables.json"] = render({"format": FORMAT, "variables": records})
         _summary(json.loads(files["releases.json"]), drift)
+        settings = settings_to_publish(recorded_units(api, repository), found["units"])
         if arguments.publish:
             _, held = branch_head(api, repository)
             kept = history.read(api, repository, held)
@@ -677,6 +711,9 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None) -
             message = "Record what production runs (main " + source[:12] + ")\n\nDeploy-State-Source: " + source + "\n"
             commit = publish(api, repository, files, message, keep=DESIRED_FILES)
             print("DEPLOY_STATE_PUBLISHED " + commit if commit else "DEPLOY_STATE_UNCHANGED", flush=True)
+        if arguments.github_output:
+            with arguments.github_output.open("a") as output:
+                output.write("settings=" + " ".join(settings) + "\n")
     except (StateError, ReleaseError) as error:
         print("DEPLOY_STATE_ERROR " + str(error), flush=True)
         return 2

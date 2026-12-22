@@ -1,4 +1,4 @@
-import { en } from 'chrono-node';
+import { en, type ParsedComponents } from 'chrono-node';
 import * as recurrenceLibrary from 'rrule';
 import type { Options, RRule as RecurrenceRule } from 'rrule';
 // rrule publishes ESM for Worker bundlers and a CommonJS default for Node import tools.
@@ -221,6 +221,24 @@ export function clampMonthEnd(recurrence: string, dueDate: string): string {
     : `RRULE:FREQ=YEARLY;${every};BYMONTH=${Number(dueDate.slice(5, 7))};BYMONTHDAY=${day},-1;BYSETPOS=1`;
 }
 
+/** Whether the rule names the days it falls on, so its interval counts whole weeks, months or years between them. */
+function namesDays({ origOptions: options }: RecurrenceRule): boolean {
+  return [options.byweekday, options.bymonthday, options.bymonth].some((days) => days !== undefined && days !== null);
+}
+
+/**
+ * The date a repeating task's interval counts from once its due date moved from `from` to `dueDate`, or '' when it is
+ * the due date. A rule that names its days ("every 2 weeks on Friday") keeps its rhythm when one occurrence moves to
+ * another day, such as an overdue one to today; a move to a day the rule names starts the interval there. Any other
+ * rule ("every 2 weeks") counts from the new date. An interval of one has no rhythm to lose.
+ */
+export function recurrenceAnchor(recurrence: string, from: string, dueDate: string): string {
+  if (!recurrence || !from || !dueDate) return '';
+  const { rule, afterCompletion } = recurrenceRule(recurrence, dueDate);
+  if (afterCompletion || (rule.origOptions.interval ?? 1) === 1 || !namesDays(rule)) return '';
+  return rule.after(calendar(dueDate), true)?.getTime() === dayTime(dueDate) ? '' : from;
+}
+
 function wallParts(instant: Date, zone: string): string {
   const parts = formatter(zone).formatToParts(instant);
   const part = (key: string) => parts.find((p) => p.type === key)?.value ?? '';
@@ -241,7 +259,20 @@ export function zonedInstant(wall: string, zone: string): string {
   throw new TaskDateError('This local time does not exist in the selected timezone');
 }
 
-export function previewDate(text: string, referenceDate: string, zone: string): TaskDate {
+/** English text as one complete date, read at `instant`, a local wall clock written as UTC. */
+function parseDate(text: string, instant: Date): ParsedComponents {
+  const result = en.casual.parse(text, { instant, timezone: 0 }, { forwardDate: true });
+  const [only] = result;
+  if (result.length !== 1 || !only || only.index !== 0 || only.text.trim() !== text.trim() || only.end)
+    throw new TaskDateError('Enter one complete date');
+  return only.start;
+}
+
+/**
+ * The date `text` names on `referenceDate`. Text that counts from this moment ("in 2 hours", "now") needs `now`, on
+ * the reference day in `zone`; any other text reads the same at every hour of that day.
+ */
+export function previewDate(text: string, referenceDate: string, zone: string, now?: number): TaskDate {
   if (!validDate(referenceDate) || !validTimezone(zone) || !text.trim() || text.length > 200)
     throw new TaskDateError('Invalid date input');
   if (
@@ -258,11 +289,13 @@ export function previewDate(text: string, referenceDate: string, zone: string): 
       recurrence: text.trim(),
     };
   }
-  const result = en.casual.parse(text, { instant: calendar(referenceDate), timezone: 0 }, { forwardDate: true });
-  const [only] = result;
-  if (result.length !== 1 || !only || only.index !== 0 || only.text.trim() !== text.trim() || only.end)
-    throw new TaskDateError('Enter one complete date');
-  const parsed = only.start;
+  let parsed = parseDate(text, calendar(referenceDate));
+  const tags = parsed.tags();
+  if (tags.has('result/relativeDateAndTime') || tags.has('casualReference/now')) {
+    const clock = now === undefined ? '' : wallParts(new Date(now), zone);
+    if (!clock.startsWith(referenceDate)) throw new TaskDateError('This text counts from the current time');
+    parsed = parseDate(text, new Date(`${clock}Z`));
+  }
   const dueDate = `${String(parsed.get('year'))}-${String(parsed.get('month')).padStart(2, '0')}-${String(parsed.get('day')).padStart(2, '0')}`;
   if (!validDate(dueDate)) throw new TaskDateError('Invalid date');
   if (!parsed.isCertain('hour')) return { dueDate, dueDatetime: '', dueTimezone: '', recurrence: '' };
@@ -275,11 +308,20 @@ export function previewDate(text: string, referenceDate: string, zone: string): 
   };
 }
 
-export function nextOccurrence(current: TaskDate, completedAt: number, accountZone: string): TaskDate {
+/** `anchor` is the date the rule's interval counts from: recurrenceAnchor's, or the due date when it gave none. */
+export function nextOccurrence(
+  current: TaskDate,
+  completedAt: number,
+  accountZone: string,
+  anchor = current.dueDate,
+): TaskDate {
   if (!current.recurrence) throw new TaskDateError('Task is not recurring');
   const today = localDate(completedAt, current.dueTimezone || accountZone);
-  const anchored = recurrenceRule(current.recurrence, current.dueDate);
-  const rule = anchored.afterCompletion ? recurrenceRule(current.recurrence, today).rule : anchored.rule;
+  const anchored = recurrenceRule(current.recurrence, anchor);
+  // From the 29th on, a rule that counts from completion takes a short month's last day too (clampMonthEnd).
+  const rule = anchored.afterCompletion
+    ? recurrenceRule(clampMonthEnd(current.recurrence.replace('!', ''), today), today).rule
+    : anchored.rule;
   const reference = anchored.afterCompletion ? today : current.dueDate > today ? current.dueDate : today;
   const next = rule.after(calendar(reference), false);
   if (!next) throw new TaskDateError('Recurrence has no next occurrence');

@@ -16,6 +16,9 @@ The rules these files carry are registered, with the checks that enforce them, i
 - [`tsconfig.web-react.json`](tsconfig.web-react.json): those flags plus React's JSX and Testing Library's matchers.
   The React UIs of Home, Fleet and Newsletter console extend it. `tools/bazel/web.bzl` gives both bases to the type
   check (`:web_config`) and the lint; the bundle reads no tsconfig, so a change here leaves every web bundle the same.
+- [`eslint.mjs`](eslint.mjs): the ESLint presets (`worker`, `web`, `scripts`). [`shared-promise.mjs`](shared-promise.mjs) is
+  the repository's own rule in the `worker` preset, `house/no-shared-promise`: no module or factory variable keeps a
+  promise that one request started for the requests after it.
 
 Personal MCP and Model Router keep their own Worker flags; Tasks', Mail Hero's, Model Router's and Todofy's web UIs keep
 their own web flags (they differ). Those packages still see the bases, because `worker_package` and `web_package` give

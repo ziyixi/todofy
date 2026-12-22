@@ -123,6 +123,13 @@ service MailHeroUiService {
     option (google.api.method_signature) = "";
   }
 
+  // What the other two mail apps know of some messages: Mailsort's tier, Todofy's one-sentence brief and whether a task
+  // was made (AIP-136). Read from them now, never stored; the page's list does not wait for a neighbour that is slow
+  // (the call answers without it after a few seconds).
+  rpc AnnotateMessages(AnnotateMessagesRequest) returns (AnnotateMessagesResponse) {
+    option (google.api.http) = {get: "/api/v2/messages:annotate"};
+  }
+
   // A message (AIP-131). Was the `message` of GET /api/v1/messages/{id}.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
@@ -480,6 +487,25 @@ message ListMessagesResponse {
   repeated Message messages = 1;
   // The next page's token; empty on the last page.
   string next_page_token = 2;
+}
+
+// Input of AnnotateMessages.
+message AnnotateMessagesRequest {
+  // 1 to 100 distinct messages/{message}, a page of ListMessages; one that does not exist is left out of the answer.
+  repeated string names = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "mail-hero.ziyixi.science/Message"
+  ];
+}
+
+// Output of AnnotateMessages.
+message AnnotateMessagesResponse {
+  // The messages a neighbour knows something of, in the request's order.
+  repeated MessageNote notes = 1;
+  // Mailsort answered: a message without a tier has none yet. False: nothing is known about any tier.
+  bool tiers_known = 2;
+  // Todofy answered: a message without a brief has none. False: nothing is known about any brief.
+  bool briefs_known = 3;
 }
 
 // Input of GetMessage.

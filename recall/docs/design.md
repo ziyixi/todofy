@@ -117,6 +117,10 @@ a 32×32 preview skip another image. Comparison is with the last saved image, so
 There is no daily capture cap.
 
 Capture reads at most 64 KiB UTF-8 text and checks URL, document, password fields and focus around screenshot capture.
+Password, card, one-time-code and secret-shaped fields are looked for in shadow roots and in the page's frames too; one
+that shows means no text and no screenshot. On desktop every loaded frame answers for itself; when one does not answer
+within five seconds, only the text is kept. Orion's top-frame script reads the frames of the page's own origin; while a
+frame of another origin is in the viewport, the phone keeps the text without a screenshot.
 Native WebP or verified native JPEG uses quality 0.75, longest edge 1920 and at most 384 KiB. Screenshot failure can
 still save text, and an image-only snapshot is supported. No OCR, full-page stitching or pixel redaction runs.
 
@@ -132,10 +136,13 @@ bounds for older clients.
 ### 3.6 Scrub
 
 `shared/scrub.ts` owns linear secret patterns and URL rules. Recognized tokens, private keys, credentials, card/SSN
-shapes, user-info and secret assignments become `[redacted]`. Query names are normalized for case, hyphens and
-underscores; secret/capability parameters are redacted. `t` and `k` are redacted only for token-shaped values so video
-timestamps survive. High-entropy capability paths are scrubbed; approved Google Docs/Drive links keep document IDs.
-The synthetic corpus and hostile-input tests protect these rules. Notices remain in `shared/NOTICE`.
+shapes, user-info and secret assignments become `[redacted]`. A number that starts with 2 is a card only with a
+Mastercard or Mir prefix and 16 digits, so post IDs and `YYYYMMDD…` times in URLs survive. A title that is its page's
+own address (what a browser shows for a page without one) is recorded as empty, and the UI shows the scrubbed URL.
+Query names are normalized for case, hyphens and underscores; secret/capability parameters are redacted. `t` and `k`
+are redacted only for token-shaped values so video timestamps survive. High-entropy capability paths are scrubbed;
+approved Google Docs/Drive links keep document IDs. The synthetic corpus and hostile-input tests protect these rules.
+Notices remain in `shared/NOTICE`.
 
 ### 3.7 Denylist
 
@@ -154,8 +161,9 @@ from the root. Personal banks/sites do not enter the public repository.
 ### 3.8 Outbox and upload
 
 IndexedDB keeps documents and each visit's newest revision. The ordinary tick flushes after five minutes, at 25 items,
-at startup or explicit 立即上传. A batch has at most 50 items and 1 MiB JSON, gzip via `CompressionStream`, no cookies,
-and a 25-second request timeout. Mobile durably queues changed captures/ended visits before immediate upload.
+while the outbox holds more than one batch takes (a few screenshots fill one), at startup or explicit 立即上传. A batch
+has at most 50 items and 1 MiB JSON, gzip via `CompressionStream`, no cookies, and a 25-second request timeout.
+Mobile durably queues changed captures/ended visits before immediate upload.
 
 | Response | Queue behavior |
 | --- | --- |
@@ -199,8 +207,9 @@ installation is explicit and has no unpacked-folder self-update.
 
 `recall.ingest.v1` defines gzip batch/device/visit/document wire JSON. The object bounds decompressed data at 4 MiB,
 uses the strict shared codec, re-scrubs/re-filters, computes focus totals and applies idempotency. Older visit revisions,
-unchanged snapshots and pre-tombstone records are accepted without duplicate writes. Device clock skew translates
-tombstone comparisons to the Recall clock; items are not rejected merely for age or string length. Invalid data,
+unchanged snapshots and pre-tombstone records are accepted without duplicate writes, and so is a later revision of a
+visit whose site became site-only after it was stored: recall keeps what it has and adds nothing. Device clock skew
+translates tombstone comparisons to the Recall clock; items are not rejected merely for age or string length. Invalid data,
 conflicting document identity and newer unsupported fields/kinds have separate rejection codes.
 
 Blob bytes go to R2 with digest checks before the row transaction. New/changed rows, seqs and index state commit
@@ -239,6 +248,7 @@ Workers Free limits are shared across the account. Recall's own source-enforced 
 | --- | --- |
 | Uploaded SQLite writes | 20,000 rows/UTC day, then 429 until next UTC midnight plus bounded jitter |
 | Maintenance writes | Stop at 10,000 daily rows, preserving upload allowance |
+| Activity reads | At most 15 days back and the newest 20,000 visits an answer |
 | Feed reads | Stop at 1,000,000 daily rows with Retry-After |
 | Search reads | Stop at 1,500,000 daily rows with SEARCH_OVER_BUDGET |
 | Indexed text | At most first 32 KiB/page; demote oldest text beyond 500 MiB or 850 MiB database |
@@ -361,6 +371,14 @@ The generated owner API uses typed resources, etags/update masks and request-id 
 detail and settings provide explicit loading/error/empty states. UI-only labels never become persistent device or
 credential identity. Settings owns token creation/rename/revocation, protected connection cleanup, private site lists,
 Dropbox authorization, retention and bounded usage/status. Delete confirmations explain archive copies.
+
+The first page draws one read, `GetActivity`: seconds of focus for each hour since a local midnight the UI names (two
+weeks back), for all devices together, for each device and for the sites read longest, and the latest visits. It is
+computed from the visits on the timeline's index, not stored: two devices at the same moment count once in the totals,
+deleted pages are not in it, and the read stops at its bound (§5.3). `record_start_time` says from when the counts are
+complete; the charts leave what is before it, and the hours to come, empty instead of drawing 0. The buckets are whole
+hours after the start, so the browser adds them up to the owner's own days. A tap opens one window, its chart first,
+which reads that hour's visits or one site's pages; `/?site=<host>` opens the page with a site's window.
 
 The UI's responsive layout and focus/keyboard behavior are checked with synthetic content. Search chips preserve
 editable invalid input, highlight text safely and report coverage/budget caps. Snapshot details retain metadata when

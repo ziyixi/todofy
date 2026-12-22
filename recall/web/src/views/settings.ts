@@ -78,6 +78,18 @@ function retentionName(days: number | null): string {
 /** The settings two cards change (the lists and the retention window): one etag, the latest answer of either. */
 interface SettingsBox {
   current: Settings;
+  /** Draws each card again from `current`, after a refused change showed that it was out of date. */
+  readonly repaint: (() => void)[];
+}
+
+/** After a refused change (another tab changed the settings, or the network): both cards show what is stored now. */
+async function reload(shared: SettingsBox): Promise<void> {
+  try {
+    shared.current = await api.getSettings({ name: 'settings' });
+  } catch {
+    // Painted as it was.
+  }
+  for (const paint of shared.repaint) paint();
 }
 
 /** What the browser came back from Dropbox with (/settings?dropbox=<outcome>). */
@@ -100,19 +112,43 @@ export async function renderSettings(ctx: ViewContext): Promise<void> {
   }
   await frame(ctx.main, '设置', async (body) => {
     const [status, settings] = await Promise.all([ctx.status(), api.getSettings({ name: 'settings' })]);
-    const shared: SettingsBox = { current: settings };
+    const shared: SettingsBox = { current: settings, repaint: [] };
     const denylist = el('div', { class: 'denylist' });
     paintDenylist(denylist, shared);
+    shared.repaint.push(() => {
+      // What is typed and not added yet stays, the focus in it too.
+      const typed = denylist.querySelector('input')?.value ?? '';
+      paintDenylist(denylist, shared, denylist.contains(document.activeElement));
+      const field = denylist.querySelector('input');
+      if (field !== null) field.value = typed;
+    });
     const tokens = el('div', { class: 'tokens' });
     paintTokens(ctx, tokens, status.machineTokens);
+    // Two columns on a wide screen: where the records come from and go to, then what is kept.
     fill(
       body,
-      devicesCard(ctx, status, now),
-      captureDiagnosticCard(status.captureDiagnostic, status.devices, now),
-      card('插件口令', '', tokens),
-      backupCard(ctx, status, now),
-      storageCard(ctx, status, shared),
-      card('网站名单', `${String(settings.siteOnlyPatterns.length + settings.denylistPatterns.length)} 条`, denylist),
+      el(
+        'div',
+        { class: 'settings-board' },
+        el(
+          'div',
+          { class: 'stack' },
+          devicesCard(ctx, status, now),
+          captureDiagnosticCard(status.captureDiagnostic, status.devices, now),
+          card('插件口令', '', tokens),
+          backupCard(ctx, status, now),
+        ),
+        el(
+          'div',
+          { class: 'stack' },
+          storageCard(ctx, status, shared),
+          card(
+            '网站名单',
+            `${String(settings.siteOnlyPatterns.length + settings.denylistPatterns.length)} 条`,
+            denylist,
+          ),
+        ),
+      ),
       status.build === '' ? null : el('p', { class: 'meta build' }, `版本 ${status.build.slice(0, 7)}`),
     );
   });
@@ -347,18 +383,15 @@ function retentionBlock(ctx: ViewContext, status: ServiceStatus, shared: Setting
       next === null ? '正文和截图会一直留在云端' : `正文和截图在云端保留 ${retentionName(next)}`,
       () => undefined,
     );
-    if (saved !== null) shared.current = saved;
-    else {
-      // Refused (another tab changed the settings, or the network): the toast said why; show what is stored now.
-      try {
-        shared.current = await api.getSettings({ name: 'settings' });
-      } catch {
-        // Painted as it was.
-      }
+    if (saved === null) {
+      await reload(shared);
+      return;
     }
+    shared.current = saved;
     paint();
   };
   paint();
+  shared.repaint.push(paint);
   return box;
 }
 
@@ -490,6 +523,10 @@ function paintDenylist(box: HTMLElement, shared: SettingsBox, focusField = false
     el('div', { class: 'actions' }, textField(field), choice, kitButton('添加', add)),
     builtinLists(settings),
   );
+  box
+    .closest('.pc-card')
+    ?.querySelector('.pc-card-meta')
+    ?.replaceChildren(`${String(lists.siteOnly.length + lists.noText.length)} 条`);
   if (focusField) field.focus();
 }
 
@@ -516,21 +553,12 @@ async function saveLists(
     done,
     () => undefined,
   );
-  let shown = saved;
-  if (shown === null) {
-    // Refused (another tab changed the lists, or the network): the toast said why; show what is stored now.
-    try {
-      shown = await api.getSettings({ name: 'settings' });
-    } catch {
-      return;
-    }
+  if (saved === null) {
+    await reload(shared);
+    return;
   }
-  shared.current = shown;
+  shared.current = saved;
   paintDenylist(box, shared, keepFocus, view.list);
-  box
-    .closest('.pc-card')
-    ?.querySelector('.pc-card-meta')
-    ?.replaceChildren(`${String(shown.siteOnlyPatterns.length + shown.denylistPatterns.length)} 条`);
 }
 
 /** The 加到 switch, which picks the list an addition goes to. */

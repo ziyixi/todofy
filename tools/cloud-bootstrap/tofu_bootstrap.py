@@ -226,12 +226,6 @@ def run(
         if mode == "extend":
             return inventory, {}
         credentials = output(session, "platform_bootstrap")
-        connector = fetch(
-            token, "/accounts/" + values["account_id"] + "/cfd_tunnel/" + credentials["tunnel_id"] + "/token"
-        )
-        if not isinstance(connector, str) or not connector:
-            raise BootstrapError("CONNECTOR_OUTPUT_INVALID")
-        credentials["connector_token"] = connector
         services_bootstrap = output(session, "platform_services_bootstrap")
         services_tunnel_id = services_bootstrap.get("tunnel_id")
         if not isinstance(services_tunnel_id, str) or not services_tunnel_id:

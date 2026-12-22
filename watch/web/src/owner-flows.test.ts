@@ -15,10 +15,13 @@ import { button, buttons, change, FakeServer, mount, NOW, settle, until, watch }
 
 const text = (root: HTMLElement) => root.textContent ?? '';
 
-describe('the add-from-phone link (/new#u=<url>)', () => {
+describe('the link that carries a URL (/new/whole#u=<url>)', () => {
   it('fills the box and shows the host, previews nothing until 预览 is tapped, and clears the fragment', async () => {
     const server = new FakeServer();
-    const root = await mount(server, `/new#u=${encodeURIComponent('https://tracker.example.com/beacon?id=owner')}`);
+    const root = await mount(
+      server,
+      `/new/whole#u=${encodeURIComponent('https://tracker.example.com/beacon?id=owner')}`,
+    );
     for (let i = 0; i < 20; i += 1) await settle();
     expect(root.querySelector<HTMLInputElement>('input[type="url"]')?.value).toBe(
       'https://tracker.example.com/beacon?id=owner',
@@ -26,7 +29,7 @@ describe('the add-from-phone link (/new#u=<url>)', () => {
     expect(root.querySelector('.shared strong')?.textContent).toBe('tracker.example.com');
     expect(server.mutations(':preview')).toEqual([]);
     expect(window.location.hash).toBe('');
-    expect(window.location.pathname).toBe('/new');
+    expect(window.location.pathname).toBe('/new/whole');
   });
 });
 
@@ -38,7 +41,7 @@ describe('saving a new watch', () => {
         fetch: { httpStatus: 200, robotsAllowed: true },
         normalizedLines: ['Price 100'],
       });
-    const root = await mount(server, '/new');
+    const root = await mount(server, '/new/whole');
     const uri = root.querySelector<HTMLInputElement>('input[type="url"]');
     if (uri === null) throw new Error('no url box');
     uri.value = 'https://shop.example.com/item';
@@ -251,7 +254,7 @@ describe('accessibility', () => {
         blocks: [{ selector: 'nav', tag: 'nav', text: 'Menu', lineCount: 1, counted: false, landmark: true }],
         normalizedLines: ['Price 100', 'Stock 3'],
       });
-    const root = await mount(server, `/new#u=${encodeURIComponent('https://shop.example.com/item')}`);
+    const root = await mount(server, `/new/whole#u=${encodeURIComponent('https://shop.example.com/item')}`);
     button(root, '预览').click();
     await until(() => text(root).includes('将比较的内容'));
     expect(root.querySelector('section.preview')?.hasAttribute('aria-live')).toBe(false);

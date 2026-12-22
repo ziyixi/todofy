@@ -3,6 +3,7 @@ syntax = "proto3";
 package fleet.ui.v1;
 
 import "fleet/telemetry/v1/host_report.proto";
+import "fleet/ui/v1/history.proto";
 import "fleet/ui/v1/node.proto";
 import "google/api/annotations.proto";
 import "google/api/client.proto";
@@ -14,6 +15,8 @@ option java_multiple_files = true;
 option java_outer_classname = "FleetUiServiceProto";
 option java_package = "science.ziyixi.fleet.ui.v1";
 // A single personal host, with no remote command surface.
+// (-- api-linter: core::0121::resource-must-support-get=disabled
+//     aip.dev/not-precedent: a run has nothing beyond its row in ListJobRuns; a Get would answer the same bytes. --)
 service FleetUiService {
   option (google.api.default_host) = "fleet.ziyixi.science";
   // Snapshot with age computed at read time, and at most 32 latest state changes.
@@ -35,6 +38,12 @@ service FleetUiService {
   // A node's metrics over a range ending at `end_time`, at most 300 steps per series (AIP-136).
   rpc SummarizeNodeMetrics(SummarizeNodeMetricsRequest) returns (SummarizeNodeMetricsResponse) {
     option (google.api.http) = {get: "/api/v1/{name=nodes/*}:summarizeMetrics"};
+  }
+  // Runs of one scheduled job, or of every job the latest report names (`jobs/-`), newest first within each job
+  // (AIP-132, AIP-159; one page, no tokens).
+  rpc ListJobRuns(ListJobRunsRequest) returns (ListJobRunsResponse) {
+    option (google.api.http) = {get: "/api/v1/{parent=jobs/*}/runs"};
+    option (google.api.method_signature) = "parent";
   }
 }
 // Request the singleton snapshot.
@@ -69,6 +78,9 @@ message FleetStatus {
   repeated Change changes = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
   // This monitor's released code.
   string build_sha = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // At most 64 recent releases of the runtime's workloads, newest first; the first one of a workload is what it ran
+  // when the record began.
+  repeated Release releases = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 // An observed status transition, not a log entry.
 message Change {
@@ -145,4 +157,27 @@ message SummarizeNodeMetricsResponse {
   int32 step_seconds = 5;
   // Series with at least one point, in metric order, then by label.
   repeated MetricSeries series = 6;
+}
+// Input of ListJobRuns.
+// (-- api-linter: core::0132::request-unknown-fields=disabled
+//     aip.dev/not-precedent: a start time is the only filter a chart of runs has; no expression language is needed. --)
+message ListJobRunsRequest {
+  // jobs/{job}, a job's public workload alias; `jobs/-` is every job the latest report names, at most 24.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "fleet.ziyixi.science/JobRun"
+  ];
+  // At most this many runs of each job: 0 means 400, a larger value is read as 400.
+  int32 page_size = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Reserved for paging; always empty, as what is kept of a job fits one page.
+  string page_token = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Only runs scheduled at or after this time; unset reads everything kept (90 days).
+  google.protobuf.Timestamp start_time = 4 [(google.api.field_behavior) = OPTIONAL];
+}
+// Output of ListJobRuns.
+message ListJobRunsResponse {
+  // Runs by job, newest first within each.
+  repeated JobRun job_runs = 1;
+  // Always empty.
+  string next_page_token = 2;
 }

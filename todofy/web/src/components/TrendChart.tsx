@@ -78,7 +78,7 @@ function dashOf(index: number): string | undefined {
 
 /**
  * A small inline-SVG trend with a legend, a text summary for screen readers and the numbers as a
- * table. Colours come from the --series-N tokens, so it follows the light and dark themes; lines
+ * table. Colours come from the --series-N tokens; lines
  * also differ by dash, stacked bar segments are separated by a thin gap. Pass at most
  * SERIES_COLORS series with distinct colours.
  */

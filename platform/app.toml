@@ -1,13 +1,14 @@
 # Public metadata for the independently released personal-cloud runtime package.
 version = 1
 id = "platform"
+domain = "platform"
 target = "vps"
 image = "ghcr.io/ziyixi/todofy-platform"
 
 [[entries]]
 id = "platform-runtime"
 name = "平台运行时"
-description = "k3s 发布与运行状态 API；由 Fleet 展示状态"
+description = "运行状态 API 与运维通道；由 Fleet 展示状态"
 group = "hidden"
 icon = "server"
 accent = "slate"
@@ -27,6 +28,20 @@ note = "发布记录与运行状态由服务器监控上报"
 profile = "vps-service"
 state = "stateful"
 
+[[platform.data]]
+name = "VPS 发布状态"
+kind = "table"
+where = "volume:platform-state"
+loss = "irreplaceable"
+max_gb = 1
+
+[[platform.data]]
+name = "VPS 观测上报状态"
+kind = "files"
+where = "volume:observer-state"
+loss = "rebuildable"
+max_gb = 0.0625
+
 [platform.backup]
 job = "platform-backup"
 
@@ -35,6 +50,3 @@ by = "storage"                 # Storage copies each daily backup from vps-copie
 
 [platform.restore_drill]
 by = "storage"
-
-[platform.vps]
-volumes = ["observer-state", "platform-state"]

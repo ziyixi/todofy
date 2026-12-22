@@ -15,15 +15,16 @@ worker_artifact(
     name = "storage",
     srcs = [
         ":config", "//storage/worker:application_sources", "//storage/worker:backup_kit_types_link", "//storage/worker:edge_auth_types_link", "//storage/worker:ops_kit_types_link", "//storage/worker:proto_types_link",
-        "//storage/worker:ui_kit_types_link", "//storage/worker:ui_shell_types_link", "//storage/worker:ui_tokens_types_link", "//storage/worker/src:lib",
+        "//storage/web:bundle", "//storage/worker:ui_shell_types_link", "//storage/worker/src:lib",
     ],
     tool = "//storage/worker:wrangler",
+    web = "//storage/web:bundle",
     bundle_visibility = ["//storage:__subpackages__"],
     visibility = ["//visibility:public"],
 )
 # The test app.toml names as `operations_test`, read by the catalog's own check (tools/service-catalog).
 filegroup(name = "operations_test", srcs = ["//storage/worker/test:ops.test.ts"], visibility = ["//tools/service-catalog:__subpackages__"])
-test_suite(name = "check", tests = ["//storage/deploy:check", "//storage/worker:check"], visibility = ["//visibility:public"])
+test_suite(name = "check", tests = ["//storage/deploy:check", "//storage/web:check", "//storage/worker:check"], visibility = ["//visibility:public"])
 source_audit_files(
     patterns = [
         "*",
@@ -31,6 +32,7 @@ source_audit_files(
     ],
     deps = [
         "//storage/deploy:source_audit_files",
+        "//storage/web:source_audit_files",
         "//storage/worker:source_audit_files",
     ],
 )

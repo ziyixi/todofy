@@ -1,0 +1,24 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//proto:__subpackages__", "//mail-hero:__subpackages__", "//mailsort:__subpackages__"])
+
+proto_library(
+    name = "proto",
+    srcs = ["tiers.proto"],
+    strip_import_prefix = "/proto",
+    deps = [
+        "//proto/common/wire/v1:proto",
+        "@googleapis//:google_api_field_behavior_proto",
+        "@protobuf//:timestamp_proto",
+    ],
+)
+
+alias(
+    name = "ts",
+    actual = "//proto/ts:mailsort_tiers_v1_ts",
+)
+
+exports_files(["tiers.proto"])
+
+source_audit_files()

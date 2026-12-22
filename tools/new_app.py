@@ -2,7 +2,7 @@
 """Make a new owner app from tools/new-app/template, then regenerate everything that follows from its files.
 
     python3 tools/new_app.py <id> --name 名称 --description "一句话说明"
-        [--group daily|ops] [--icon NAME] [--accent HUE]
+        --domain work|mail|info|money|platform [--icon NAME] [--accent HUE]
 
 It writes `<id>/` (a Worker on `<id>.<zone>` that answers the owner's page behind Access and an `Ops` entrypoint Home
 reads; README.md there says what comes next), then runs the generators, which write every file outside that directory:
@@ -34,7 +34,8 @@ FIELD = re.compile(r"\{\{([a-z_]+)\}\}")
 APP_ID = re.compile(r"[a-z][a-z0-9-]{0,28}[a-z0-9]")
 # Plain text for a TOML string, a TypeScript template literal and an HTML text node alike.
 PLAIN = re.compile(r"[^\"'`\\$<>&{}\x00-\x1f\x7f]{1,80}")
-SWITCHER_GROUPS = ("daily", "ops")
+# The catalog's DOMAINS (tools/service-catalog/catalog.py, which refuses any other; the acceptance test compares them).
+DOMAINS = ("work", "mail", "info", "money", "platform")
 # Each generator, run from the repository root in this order (the catalog reads the configs generate.py writes).
 GENERATORS = (
     ["tools/cloud-config/generate.py"],
@@ -81,7 +82,7 @@ def hue_names(root: Path) -> set[str]:
 
 
 def fields(
-    root: Path, app: str, *, name: str, description: str, role: str, group: str, icon: str, accent: str
+    root: Path, app: str, *, name: str, description: str, role: str, domain: str, icon: str, accent: str
 ) -> dict[str, str]:
     """Every value the template names, from the arguments and the next free places in the existing manifests."""
     if not APP_ID.fullmatch(app):
@@ -89,8 +90,8 @@ def fields(
     for label, value in (("name", name), ("description", description), ("role", role)):
         if not PLAIN.fullmatch(value) or "{{" in value:
             raise NewAppError(f"{label}: 1 to 80 characters, none of \" ' ` \\ $ < > & {{ }}")
-    if group not in SWITCHER_GROUPS:
-        raise NewAppError("group: one of " + ", ".join(SWITCHER_GROUPS))
+    if domain not in DOMAINS:
+        raise NewAppError("domain: one of " + ", ".join(DOMAINS))
     if icon not in icon_names(root):
         raise NewAppError("icon: one of " + ", ".join(sorted(icon_names(root))))
     if accent not in hue_names(root):
@@ -108,10 +109,11 @@ def fields(
         entry.get("status", {}).get("binding") for entry in entries
     }:
         raise NewAppError(f"{app} is already a Home entry or binding")
-    switcher = [
-        manifest["platform"]["switcher"]
+    # The places taken in its domain's part of the switcher.
+    places = [
+        manifest["platform"]["switcher"]["order"]
         for manifest in existing
-        if "order" in manifest.get("platform", {}).get("switcher", {})
+        if manifest["domain"] == domain and "order" in manifest.get("platform", {}).get("switcher", {})
     ]
     dates = sorted(config["compatibility_date"] for config in configs if "compatibility_date" in config)
     return {
@@ -119,6 +121,7 @@ def fields(
         "name": name,
         "description": description,
         "role": role,
+        "domain": domain,
         "icon": icon,
         "accent": accent,
         "binding": binding,
@@ -126,8 +129,7 @@ def fields(
         "worker_position": str(max(worker["position"] for worker in workers) + 1),
         "entry_position": str(max(entry["position"] for entry in entries) + 1),
         "entry_order": str(max([entry["order"] for entry in entries if entry["group"] == "apps"], default=0) + 1),
-        "switcher_group": group,
-        "switcher_order": str(max([item["order"] for item in switcher if item.get("group") == group], default=0) + 1),
+        "switcher_order": str(max(places, default=0) + 1),
         "compatibility_date": dates[-1],
         # generate.py writes the host again from the zone and the label; the route needs one to start from.
         "host": app + "." + tomllib.loads((root / "config/cloud.toml").read_text())["zone"],
@@ -204,7 +206,9 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
     parser.add_argument("--name", required=True, help="its display name (Home's tile and the switcher)")
     parser.add_argument("--description", required=True, help="one sentence for Home's tile and the page")
     parser.add_argument("--role", help="the Worker's role in the catalog (default: the name)")
-    parser.add_argument("--group", default="daily", help="its switcher group: daily or ops")
+    parser.add_argument(
+        "--domain", required=True, help="which of the owner's five domains it belongs to: " + ", ".join(DOMAINS)
+    )
     parser.add_argument("--icon", default="globe", help="an icon both the switcher and Home draw")
     parser.add_argument("--accent", default="slate", help="an accent another entry uses (a ui-tokens hue)")
     parser.add_argument("--no-lock", action="store_true", help="leave pnpm-lock.yaml to a later lock update")
@@ -216,7 +220,7 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
             name=args.name,
             description=args.description,
             role=args.role or args.name,
-            group=args.group,
+            domain=args.domain,
             icon=args.icon,
             accent=args.accent,
         )

@@ -7,6 +7,7 @@ import { routes } from './routes';
 import '@ziyixi/ui-tokens/tokens.css';
 import '@ziyixi/ui-shell/shell.css';
 import '@ziyixi/ui-kit/kit.css';
+import '@ziyixi/ui-charts/charts.css';
 import './styles/tokens.css';
 import './styles/app.css';
 

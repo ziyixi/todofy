@@ -17,11 +17,14 @@ final class PlanningModel {
     var focusTasks: [String: TasksApi.FocusTask] = [:]
     var timer = TasksApi.FocusTimer()
     var today = ""
+    /// The week chosen in Plan, by its Sunday; empty for the current week, which follows the date (`shownWeek`).
     var week = ""
     var loading = false
     var error = ""
     var busy: Set<String> = []
-    private var requests: [String: String] = [:]
+    /// One request ID per identical write until it is answered (once in planning-ui's api.ts). A key that names no etag
+    /// holds for five minutes only: the same record or move made later is the owner's next one.
+    @ObservationIgnored private var requests = KeptRequests()
     /// The app's planRevision this model last read for (follow).
     @ObservationIgnored private var readRevision = 0
     /// Start's timer kind, shared by Focus and the menu bar and kept on this Mac: a pomodoro's seconds, 0 counts up.
@@ -31,9 +34,12 @@ final class PlanningModel {
 
     var byId: [String: TaskItem] { Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) }
 
+    /// The first day (a Sunday) of the week Plan shows.
+    var shownWeek: String { PlanLogic.shownWeek(week, today: today) }
+
     /// Steps queued and not done on a day of the week Plan shows: an outcome card's "· N planned".
     var plannedThisWeek: Set<String> {
-        let start = week.isEmpty ? plan.weekStart : week
+        let start = shownWeek
         let end = TaskDates.shift(start, days: 6)
         var result = Set<String>()
         for day in days where day.day >= start && day.day <= end {
@@ -54,7 +60,8 @@ final class PlanningModel {
         await load(week: tasks.isEmpty ? "" : week)
     }
 
-    /// GetPlan, every open task (at most 20 pages of 100), the timer and the week's days, together.
+    /// GetPlan, every open task (at most 20 pages of 100), the timer and the week's days, together; then today's day,
+    /// which Focus shows, when the week is another one (as planning-ui's load).
     func load(week requested: String = "") async {
         loading = true
         error = ""
@@ -63,14 +70,18 @@ final class PlanningModel {
             async let plan = api.getPlan(.with { $0.name = "plan" })
             async let listed = loadTasks()
             async let timer = api.getFocusTimer(.with { $0.name = "focusTimer" })
-            async let shown = readDays(requested, requested.isEmpty ? "" : TaskDates.shift(requested, days: 6))
+            async let shown = readWeek(requested)
             let (planValue, tasksValue, timerValue, daysValue) = try await (plan, listed, timer, shown)
+            let day = daysValue.today
+            var current: TasksApi.ListFocusDaysResponse?
+            if !day.isEmpty, !daysValue.days.contains(where: { $0.day == day }) { current = try await readDays(day, day) }
             self.plan = planValue
             tasks = tasksValue
             self.timer = timerValue
             apply(daysValue)
-            today = daysValue.today.isEmpty ? planValue.today : daysValue.today
-            week = requested.isEmpty ? (days.first?.day ?? planValue.weekStart) : requested
+            if let current { apply(current) }
+            today = day.isEmpty ? planValue.today : day
+            week = PlanLogic.chosenWeek(requested, today: today)
             NativeSurfaces.shared.timer = timerValue
         } catch {
             self.error = describeError(error)
@@ -93,6 +104,11 @@ final class PlanningModel {
         try await api.listFocusDays(.with { $0.startDay = start; $0.endDay = end })
     }
 
+    /// The seven days from `start`; empty reads Tasks' current week.
+    private func readWeek(_ start: String) async throws -> TasksApi.ListFocusDaysResponse {
+        try await readDays(start, start.isEmpty ? "" : TaskDates.shift(start, days: 6))
+    }
+
     private func apply(_ range: TasksApi.ListFocusDaysResponse) {
         for day in range.days {
             if let index = days.firstIndex(where: { $0.day == day.day }) { days[index] = day } else { days.append(day) }
@@ -104,19 +120,24 @@ final class PlanningModel {
         if !range.today.isEmpty { today = range.today }
     }
 
-    /// One day (Focus' day navigation reads it alone when it is outside the loaded week).
+    /// One day (Focus' day navigation reads it alone when it is outside the loaded week, and today is read every few
+    /// minutes). Once it says that a new week has begun, the plan and its week are read again.
     func loadDay(_ day: String) async {
+        let before = GtdLogic.planningWeekStart(today)
         do {
             apply(try await readDays(day, day))
         } catch {
             self.error = describeError(error)
+            return
         }
+        if !tasks.isEmpty, GtdLogic.planningWeekStart(today) != before { await load(week: week) }
     }
 
+    /// Shows the week from `start`, a Sunday; empty goes back to the current week.
     func loadWeek(_ start: String) async {
-        week = start
+        week = PlanLogic.chosenWeek(start, today: today)
         do {
-            apply(try await readDays(start, TaskDates.shift(start, days: 6)))
+            apply(try await readWeek(week))
         } catch {
             self.error = describeError(error)
         }
@@ -163,8 +184,7 @@ final class PlanningModel {
         if source == destination, before == taskId { return true }
         guard CatalogDrag.isTask(taskId) else { return true }
         let key = "move:\(taskId):\(source):\(destination):\(before)"
-        let requestId = requests[key] ?? TasksConnection.requestId()
-        requests[key] = requestId
+        let requestId = requests.next(key).requestId
         busy.insert(taskId)
         defer { busy.remove(taskId) }
         do {
@@ -175,7 +195,7 @@ final class PlanningModel {
                 $0.destinationDay = destination
                 $0.beforeTaskId = before
             })
-            requests[key] = nil
+            requests.done(key)
             for day in result.days {
                 if let index = days.firstIndex(where: { $0.day == day.day }) { days[index] = day } else { days.append(day) }
             }
@@ -196,14 +216,18 @@ final class PlanningModel {
         }
     }
 
+    /// The day the step being dropped on a day leaves (PlanLogic.dragSource).
+    func dragSource(_ id: String) -> String {
+        PlanLogic.dragSource(id, card: KitDrag.shared.day(of: id), days: days, today: today)
+    }
+
     // MARK: Timer (CommandFocusTimer)
 
     // feature: focus.timer
     func timerCommand(_ action: TasksApi.CommandFocusTimerRequest.Action, taskId: String, target: Int = 0) async {
         let area = effectiveArea(taskId)
         let key = "timer:\(action.rawValue):\(taskId):\(timer.etag):\(target):\(area)"
-        let requestId = requests[key] ?? TasksConnection.requestId()
-        requests[key] = requestId
+        let requestId = requests.next(key, whileUnchanged: true).requestId
         busy.insert("timer")
         defer { busy.remove("timer") }
         do {
@@ -218,7 +242,7 @@ final class PlanningModel {
                     $0.area = area
                 }
             })
-            requests[key] = nil
+            requests.done(key)
             if let value = result.timer { timer = value }
             if let entry = result.entry { upsert(entry) }
             NativeSurfaces.shared.timer = timer
@@ -236,8 +260,7 @@ final class PlanningModel {
         let current = NativeSurfaces.shared.timer ?? timer
         let taskId = current.taskId
         let key = "idle:\(action.rawValue):\(taskId):\(current.etag):\(at.map { WireTimestamp.format($0) } ?? "now")"
-        let requestId = requests[key] ?? TasksConnection.requestId()
-        requests[key] = requestId
+        let requestId = requests.next(key, whileUnchanged: true).requestId
         do {
             let result = try await api.commandFocusTimer(.with {
                 $0.name = "focusTimer"
@@ -247,7 +270,7 @@ final class PlanningModel {
                 $0.taskId = taskId
                 $0.effectiveTime = at
             })
-            requests[key] = nil
+            requests.done(key)
             if let value = result.timer { timer = value }
             if let entry = result.entry { upsert(entry) }
             NativeSurfaces.shared.timer = timer
@@ -301,14 +324,13 @@ final class PlanningModel {
     func addEntry(taskId: String, day: String, seconds: Int) async {
         let area = effectiveArea(taskId)
         let key = "add:\(taskId):\(day):\(seconds):\(area)"
-        let requestId = requests[key] ?? TasksConnection.requestId()
-        requests[key] = requestId
+        let requestId = requests.next(key).requestId
         do {
             let saved = try await api.createFocusEntry(.with {
                 $0.requestId = requestId
                 $0.focusEntry = .with { $0.taskId = taskId; $0.day = day; $0.seconds = seconds; $0.area = area }
             })
-            requests[key] = nil
+            requests.done(key)
             upsert(saved)
         } catch {
             self.error = describeError(error)
@@ -399,8 +421,7 @@ final class PlanningModel {
     /// last on `day`. Answers the error to show, or nil once both writes are confirmed.
     func addStep(_ title: String, minutes: Int, parentId: String, day: String) async -> String? {
         let key = "add-step:\(title):\(minutes):\(parentId)"
-        let requestId = requests[key] ?? TasksConnection.requestId()
-        requests[key] = requestId
+        let requestId = requests.next(key).requestId
         do {
             let saved = try await api.createTask(.with {
                 $0.requestId = requestId
@@ -416,7 +437,7 @@ final class PlanningModel {
                     }
                 }
             })
-            requests[key] = nil
+            requests.done(key)
             tasks.append(saved)
             return await move(saved.id, from: "", to: day) ? nil : error
         } catch {
@@ -425,26 +446,34 @@ final class PlanningModel {
     }
 
     // feature: plan.add-steps
-    func addSteps(to parent: TaskItem, titles: [(String, Int)]) async {
-        do {
-            for (title, minutes) in titles {
-                let id = TasksConnection.requestId()
+    /// Adds the titles as steps of `parent`, in order, until one fails. Answers the titles not added: trying one again
+    /// is the same request, so it is never added twice.
+    func addSteps(to parent: TaskItem, titles: [String], minutes: Int) async -> [String] {
+        for (index, title) in titles.enumerated() {
+            let key = "add-steps:\(parent.id):\(minutes):\(title)"
+            let requestId = requests.next(key).requestId
+            do {
                 let saved = try await api.createTask(.with {
-                    $0.requestId = TasksConnection.requestId()
-                    $0.taskId = id
+                    $0.requestId = requestId
+                    $0.taskId = requestId
                     $0.task = .with { $0.title = title; $0.parentId = parent.id; $0.kind = "step"; $0.durationMinutes = minutes }
                 })
+                requests.done(key)
                 tasks.append(saved)
+            } catch {
+                self.error = describeError(error)
+                return Array(titles[index...])
             }
-        } catch {
-            self.error = describeError(error)
         }
+        return []
     }
 
     // MARK: Weekly bets
 
     // feature: plan.weekly-bets
-    func setBet(area: String, text: String, keyResultId: String? = nil, week: String = "") async {
+    /// Answers whether the bet was saved; the error says why not.
+    @discardableResult
+    func setBet(area: String, text: String, keyResultId: String? = nil, week: String = "") async -> Bool {
         let weekStart = week.isEmpty ? plan.weekStart : week
         let current = plan.weeklyBets.first { $0.area == area && $0.weekStart == weekStart }
         let paths = keyResultId == nil ? ["text"] : ["key_result_id"]
@@ -459,12 +488,14 @@ final class PlanningModel {
                 $0.etag = current?.etag ?? ""
             })
             plan.weeklyBets = plan.weeklyBets.filter { !($0.area == area && $0.weekStart == weekStart) } + [saved]
+            return true
         } catch let failure as RpcStatusError where failure.reason == "ETAG_MISMATCH" {
             error = "This goal changed elsewhere. It has been read again."
             if let value = try? await api.getPlan(.with { $0.name = "plan" }) { plan = value }
         } catch {
             self.error = describeError(error)
         }
+        return false
     }
 
     // MARK: Lane order (ReorderTasks)

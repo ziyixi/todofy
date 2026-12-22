@@ -2,15 +2,17 @@ import { useQuery } from '@tanstack/react-query';
 import type { SourceOutcome } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
 import type {
   ConfigRevision,
+  ConfigState,
   Direction,
   FeedSource,
   NodeBudget,
   SourceCatalog,
 } from '@ziyixi/proto/newsletter/ui/v1/source_catalog_wire';
-import { read } from './api.ts';
+import { sourceCatalogQuery } from './api.ts';
 import {
   SHAPES,
   budgetSeconds,
+  configState,
   count,
   editorialLimit,
   editorialOrder,
@@ -26,7 +28,6 @@ import {
   type Word,
 } from './format.ts';
 import { Mark } from './Mark.tsx';
-import { ConfigCard } from './Overview.tsx';
 
 /*
  * 来源 shows where each run's inputs come from: the content configuration, the researcher's feeds, the discovery
@@ -330,10 +331,53 @@ function Rules({ limits }: { limits: Readonly<Record<string, number>> }) {
   );
 }
 
+function ConfigCard({ config }: { config: ConfigState | undefined }) {
+  const state = configState(config?.state);
+  const revision = webUrl(config?.revision_url);
+  return (
+    <section className="card config" aria-labelledby="config-title">
+      <h2 id="config-title">内容配置</h2>
+      <p className="config-state">
+        <Mark word={state} />
+      </p>
+      <p className="muted small">{state.guidance} 每次运行开始时冻结当时生效的配置。</p>
+      <dl className="facts compact">
+        <div>
+          <dt>生效版本</dt>
+          <dd>
+            {revision ? (
+              <a href={revision} rel="noopener noreferrer">
+                <code>{short(config?.active_revision)}</code>
+              </a>
+            ) : (
+              <code>{short(config?.active_revision)}</code>
+            )}
+            {config?.pinned ? ' · 固定' : ''}
+          </dd>
+        </div>
+        <div>
+          <dt>上次检查目标</dt>
+          <dd>
+            <code>{short(config?.wanted_revision)}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>最近检查</dt>
+          <dd>{time(config?.last_sync_attempt_time, true)}</dd>
+        </div>
+        <div>
+          <dt>错误码</dt>
+          <dd>{config?.sync_error_code ? <code>{config.sync_error_code}</code> : '无错误记录'}</dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
 export function SourcesPage() {
-  const catalog = useQuery({ queryKey: ['sourceCatalog'], queryFn: read.sourceCatalog });
+  const catalog = useQuery(sourceCatalogQuery);
   if (catalog.isPending) return <p className="muted">正在读取来源…</p>;
-  if (catalog.isError) return <p className="notice">来源暂时读不到，稍后刷新。</p>;
+  if (catalog.data === undefined) return <p className="notice">来源暂时读不到，稍后刷新。</p>;
   const data = catalog.data;
   const directions = data.directions ?? [];
   const sources = data.sources ?? [];

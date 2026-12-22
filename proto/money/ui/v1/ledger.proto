@@ -1,0 +1,89 @@
+// The owner's ledger as the page reads it: one row per bank transaction, and how far the rows reach.
+
+syntax = "proto3";
+
+package money.ui.v1;
+
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+import "money/feed/v1/ledger_feed.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "LedgerProto";
+option java_package = "science.ziyixi.money.ui.v1";
+
+// The ledger as a whole: a singleton (AIP-156), `ledger`.
+message Ledger {
+  option (google.api.resource) = {
+    type: "money.ziyixi.science/Ledger"
+    pattern: "ledger"
+    singular: "ledger"
+    plural: "ledgers"
+  };
+
+  // Always `ledger`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The first day the ledger holds, YYYY-MM-DD; empty while it holds none.
+  string start_day = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The last day the ledger was given, YYYY-MM-DD; empty while it holds none.
+  string end_day = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How many transactions it holds.
+  int32 transaction_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the assistant last handed over days the app accepted; unset before the first time.
+  google.protobuf.Timestamp feed_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The last days the assistant handed over that the app refused, while nothing was accepted since; unset otherwise.
+  LedgerRefusal refusal = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The feed is late: it has worked before, and the last accepted days are more than two days old.
+  bool stale = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The ranges of days between start_day and end_day the ledger never received, oldest first, at most 20.
+  repeated DayRange missing_ranges = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A refused hand-over.
+message LedgerRefusal {
+  // When it was refused.
+  google.protobuf.Timestamp refuse_time = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Why.
+  money.feed.v1.ErrorCode code = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A range of days, both ends included.
+message DayRange {
+  // The first day, YYYY-MM-DD.
+  string start_day = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The last day, YYYY-MM-DD.
+  string end_day = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One transaction of the ledger, as the bank data's source reports it. It has no name: nothing addresses one alone.
+message Transaction {
+  // The day the source dates it, YYYY-MM-DD.
+  string day = 1 [(google.api.field_behavior) = REQUIRED];
+  // The merchant or description, 1 to 200 UTF-16 code units.
+  string merchant = 2 [(google.api.field_behavior) = REQUIRED];
+  // US cents: positive when money leaves an account, negative when it arrives (a refund, a paycheck).
+  int32 amount_cents = 3 [(google.api.field_behavior) = REQUIRED];
+  // Spending, income or a transfer between the owner's own accounts.
+  money.feed.v1.LedgerTransaction.Kind kind = 4 [(google.api.field_behavior) = REQUIRED];
+  // The category's name, at most 80 UTF-16 code units; empty when the source has none.
+  string category = 5 [(google.api.field_behavior) = OPTIONAL];
+  // The name of the category that holds `category`, at most 80 UTF-16 code units; empty for a top-level one.
+  string parent_category = 6 [(google.api.field_behavior) = OPTIONAL];
+  // The account's name, 1 to 80 UTF-16 code units.
+  string account = 7 [(google.api.field_behavior) = REQUIRED];
+  // The bank has not settled it yet.
+  bool pending = 8 [(google.api.field_behavior) = OPTIONAL];
+  // The source leaves its category out of the spending and income totals.
+  bool excluded = 9 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// What everything was worth on one day: the net worth is assets less debts.
+message NetWorthDay {
+  // The day, YYYY-MM-DD.
+  string day = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Everything owned, in US cents.
+  int32 assets_cents = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Everything owed, in US cents, positive.
+  int32 debts_cents = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

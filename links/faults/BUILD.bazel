@@ -1,0 +1,10 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//links:__subpackages__"])
+
+worker_faults(
+    d1 = "DB",
+    protos = ["//proto/links/ui/v1:ts"],
+    vars = {"PUBLIC_HOST": "s.example.com"},
+    web = "//links/web:bundle",
+)

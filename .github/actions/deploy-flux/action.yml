@@ -16,9 +16,6 @@ inputs:
   platform-access-client-secret:
     description: "platform access client secret"
     required: true
-  platform-deploy-token:
-    description: "platform deploy token"
-    required: true
 runs:
   using: composite
   steps:
@@ -34,7 +31,7 @@ runs:
       id: prepare
       env:
         GITHUB_TOKEN: ${{ github.token }}
-        PYTHONPATH: tools/cloud-release:tools/vps-release
+        PYTHONPATH: tools/cloud-release
         UNIT: ${{ inputs.unit }}
         SOURCE: ${{ inputs.source-sha }}
         IMAGE: ${{ inputs.image }}
@@ -132,7 +129,6 @@ runs:
       env:
         PLATFORM_ACCESS_CLIENT_ID: ${{ inputs.platform-access-client-id }}
         PLATFORM_ACCESS_CLIENT_SECRET: ${{ inputs.platform-access-client-secret }}
-        PLATFORM_DEPLOY_TOKEN: ${{ inputs.platform-deploy-token }}
         UNIT: ${{ inputs.unit }}
         SOURCE: ${{ inputs.source-sha }}
         IMAGE: ${{ inputs.image }}

@@ -1,8 +1,7 @@
 /*
  * The UI's design system (../docs/design.md §9) on the shared Personal Cloud tokens (@ziyixi/ui-tokens, imported first
- * in main.ts): warm paper surfaces, one ink-blue accent, hairline borders and no heavy shadows. The page opts in to the
- * shared night scheme (data-color-scheme="auto" in index.html), so light and dark both come from the shared tokens;
- * every component reads the names below, never a color of its own. No external font or image.
+ * in main.ts): warm paper surfaces, one ink-blue accent, hairline borders and no heavy shadows. Every component
+ * reads the names below, never a color of its own. No external font or image.
  */
 :root {
   --bg: var(--pc-bg);
@@ -21,7 +20,7 @@
   --warn-soft: var(--pc-warn-bg);
   --danger: var(--pc-danger);
   /* The flow diagram (flowchart.ts): the shared eight categorical slots in their fixed order (each at least 3:1 on the
-     surface in both schemes; every node is named in the diagram as well), the pipeline's own neutral nodes and links,
+     surface; every node is named in the diagram as well), the pipeline's own neutral nodes and links,
      and the zero skeleton. */
   --series-1: var(--pc-series-1);
   --series-2: var(--pc-series-2);

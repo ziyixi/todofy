@@ -18,7 +18,6 @@ function open(hash: string) {
 
 beforeEach(() => {
   localStorage.clear();
-  delete document.documentElement.dataset.scheme;
   delete document.documentElement.dataset.pointer;
 });
 
@@ -87,21 +86,16 @@ describe('the frame', () => {
     expect(within(nav).getByText('没有匹配的页面')).toBeInTheDocument();
   });
 
-  it('switches the whole page to night and touch sizes, and remembers both', async () => {
+  it('switches the whole page to touch sizes, and remembers it', async () => {
     const user = userEvent.setup();
     open('#/foundations/modes');
     await user.click(screen.getByRole('button', { name: '显示设置' }));
-    await user.click(screen.getByRole('menuitemradio', { name: '夜间' }));
-    expect(document.documentElement.dataset.scheme).toBe('night');
-    expect(document.documentElement.dataset.colorScheme).toBe('light');
-    await user.click(screen.getByRole('button', { name: '显示设置' }));
     await user.click(screen.getByRole('menuitemradio', { name: '触屏' }));
     expect(document.documentElement.dataset.pointer).toBe('touch');
-    expect([localStorage.getItem('ui.scheme'), localStorage.getItem('ui.pointer')]).toEqual(['night', 'touch']);
+    expect(localStorage.getItem('ui.pointer')).toBe('touch');
     await user.click(screen.getByRole('button', { name: '显示设置' }));
-    await user.click(screen.getByRole('menuitemradio', { name: '跟随系统' }));
-    expect(document.documentElement.dataset.scheme).toBeUndefined();
-    expect(document.documentElement.dataset.colorScheme).toBe('auto');
+    await user.click(screen.getByRole('menuitemradio', { name: '按设备' }));
+    expect(document.documentElement.dataset.pointer).toBeUndefined();
   });
 });
 

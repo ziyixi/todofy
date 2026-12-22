@@ -12,11 +12,13 @@ go_library(
     importpath = "github.com/ziyixi/todofy/kv-store/go/cmd/kv-store",
     deps = [
         "//kv-store/go/auth",
+        "//kv-store/go/declared",
         "//kv-store/go/engine",
         "//kv-store/go/server",
         "//kv-store/go/sync",
         "//packages/go-access",
         "//packages/go-jobkit",
+        "//packages/go-service",
     ],
 )
 

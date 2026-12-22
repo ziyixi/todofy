@@ -19,9 +19,12 @@ import {
   Message_DeliveryState,
   Message_ParseState,
   MessageContentSchema,
+  MessageNoteSchema,
+  MessageNote_Tier,
   MessageSchema,
   ReceiveMode,
   type Message,
+  type MessageNote,
 } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
 import {
   ActiveAlert_Severity,
@@ -36,6 +39,7 @@ import {
 } from '@ziyixi/proto/mailhero/ui/v2/settings_pb';
 import type { Row } from './api-common.ts';
 import type { ParsedRecord } from './api-messages.ts';
+import type { Note } from './api-notes.ts';
 
 /** The API's own paths (google.api.http bindings and the downloads next to them). */
 export const API_PREFIX = '/api/v2/';
@@ -103,6 +107,16 @@ export function toMessage(row: Row): Message {
   });
 }
 
+export function toNote({ id, tier, archived, brief, hasTask }: Note): MessageNote {
+  return create(MessageNoteSchema, {
+    message: `messages/${id}`,
+    tier: enumOf(MessageNote_Tier, tier),
+    archived,
+    brief,
+    hasTask,
+  });
+}
+
 /** The parsed record of message `id` as its MessageContent. The record is the parser's: shapes are checked loosely. */
 export function toContent(id: string, parsed: ParsedRecord): ReturnType<typeof create<typeof MessageContentSchema>> {
   const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
@@ -144,6 +158,9 @@ export function toContent(id: string, parsed: ParsedRecord): ReturnType<typeof c
 }
 
 export function toDelivery(row: Row): Delivery {
+  const state = enumOf(Delivery_State, row.state);
+  // The row keeps the time its last attempt computed; a delivery that has ended is never tried again.
+  const waits = state === Delivery_State.PENDING || state === Delivery_State.RETRY_WAIT;
   return create(DeliverySchema, {
     name: `deliveries/${text(row.event_id)}`,
     message: `messages/${text(row.message_id)}`,
@@ -152,11 +169,11 @@ export function toDelivery(row: Row): Delivery {
     endpointUri: text(row.endpoint_url),
     subject: text(row.subject),
     sender: text(row.from),
-    state: enumOf(Delivery_State, row.state),
+    state,
     effectiveState: enumOf(Delivery_State, row.effective_state),
     attemptCount: int(row.attempt_count),
     createTime: ts(row.created_at),
-    nextAttemptTime: ts(row.next_attempt_at),
+    nextAttemptTime: waits ? ts(row.next_attempt_at) : undefined,
     deliverTime: ts(row.delivered_at),
     lastError: text(row.last_error),
     generation: int(row.generation),

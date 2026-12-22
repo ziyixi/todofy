@@ -33,6 +33,7 @@ copied_source_files(
     srcs = [
         "backup.test.ts",
         "budget.test.ts",
+        "caller-names.test.ts",
         "claude-turns.test.ts",
         "executor.test.ts",
         "openai.test.ts",
@@ -50,6 +51,7 @@ copied_source_files(
         "runtime-left-calls.test.ts",
         "runtime-ops-catalog.test.ts",
         "runtime-spend.test.ts",
+        "runtime-usage.test.ts",
         "schema.test.ts",
         "settings.test.ts",
     ],
@@ -231,6 +233,21 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "caller-names_test",
+    config = "//model-router/worker:test_config",
+    data = [
+        "//model-router/worker:node_modules/vitest",
+        "//model-router/worker:package_json",
+        "//model-router/worker:runtime_ui_shell_link",
+    ],
+    project = "model-router/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":caller-names.test.ts"],
+    deps = ["//model-router/worker/src:caller-names"],
+)
+
+proto_vitest_test(
     name = "private-holds_test",
     config = "//model-router/worker:test_config",
     data = [
@@ -401,6 +418,23 @@ proto_vitest_test(
         "//model-router/worker/src:lib",
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ts:http-client",
+        "//proto/ts:rpc-status",
+    ],
+)
+
+proto_vitest_test(
+    name = "runtime_usage_test",
+    config = "//model-router/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "model-router/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":runtime-usage.test.ts"],
+    deps = [
+        "//model-router/worker/src:lib",
+        "//proto/modelrouter/inference/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:protobuf-wkt",
         "//proto/ts:rpc-status",
     ],
 )

@@ -22,8 +22,8 @@ and gzip behind a synthetic extension API bridge. The latter does not establish 
 
 Every web UI (Tasks too, beside its own suite) uses one shared check, `ui_check()` (in this module's `defs.bzl`): `tools/ui-check/ui.spec.mjs`
 serves the package's built bundle and the synthetic API answers of its `ui_check.json`, opens each page the config
-names at 1440 px, 390 px and 390 px in the dark scheme, and fails on a serious or critical axe violation (WCAG 2.1 A and
-AA), a page-wide horizontal scroll, a page or console error, or a request nothing answers. A screenshot of each view goes
+names at 1440 px and 390 px with the system set to dark, and fails on a page that turns dark, a serious or critical
+axe violation (WCAG 2.1 A and AA), a page-wide horizontal scroll, a page or console error, or a request nothing answers. A screenshot of each view goes
 to the test's outputs (`ui-check/<page>-<view>.png`). The config's `known` list freezes findings older than the check
 (only a new one fails). `.github/scripts/test_ui_check_coverage.py` holds every package that bundles a UI to having
 one. A service worker is blocked there; the app's own browser tests cover it.

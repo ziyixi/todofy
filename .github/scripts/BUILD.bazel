@@ -4,6 +4,25 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//visibility:public"])
 
+# The test modules that check the workflows, the actions and the scripts and tools they run. They read .github, tools,
+# config and the repository's root files, and nothing of an application: ci_test stages only those, so an
+# application's change does not select them. Every other test_*.py runs in audit_test, which stages the whole
+# repository (and python_types_test, below); bazel_test.py refuses a name here that no longer exists.
+CI_TESTS = [
+    "test_account_drill_workflow",
+    "test_bazel_ci",
+    "test_bazel_setup",
+    "test_own_changes",
+    "test_private_checkout",
+    "test_private_lane",
+    "test_private_release_workflow",
+    "test_private_revision",
+    "test_private_source",
+    "test_redispatch",
+    "test_target_determinator_setup",
+    "test_workflow_sources",
+]
+
 exports_files([
     "infra_guard.py",
     "private_catalog.py",
@@ -85,10 +104,88 @@ source_manifest(
     srcs = "//:repository_doc_files",
 )
 
+# What the modules of CI_TESTS read. packages/py-jobkit is imported by a tool they run.
+filegroup(
+    name = "ci_files",
+    srcs = [
+        "//:source_audit_files",
+        "//packages/py-jobkit:source_audit_files",
+        "//tools:source_audit_files",
+    ],
+    visibility = ["//visibility:private"],
+)
+
+source_manifest(
+    name = "ci_sources",
+    srcs = ":ci_files",
+)
+
+# What test_python_types.py reads: every package's Python, the pinned mypy's version, its configuration and the ledger.
+filegroup(
+    name = "python_types_files",
+    srcs = [
+        "python_types_baseline.json",
+        "//:pyproject.toml",
+        "//:repository_python_files",
+        "//tools/config:mypy.ini",
+    ],
+    visibility = ["//visibility:private"],
+)
+
+source_manifest(
+    name = "python_types_sources",
+    srcs = ":python_types_files",
+)
+
+py_test(
+    name = "ci_test",
+    srcs = ["bazel_test.py"],
+    args = [
+        "$(rootpath :ci_sources)",
+        "--partial",
+        "--only",
+    ] + CI_TESTS,
+    data = [
+        ":ci_sources",
+        "//tools/bazel/python:node_binary",
+    ],
+    env = {"BAZEL_NODE": "$(rootpath //tools/bazel/python:node_binary)"},
+    legacy_create_init = False,
+    main = "bazel_test.py",
+    # About 150 s of cases, a third of them waiting on retries and deadlines (bazel_test.py deals them).
+    shard_count = 4,
+    deps = [
+        ":audit_workspace",
+        "@python_deps//pyyaml",
+    ],
+)
+
+# mypy over every Python file takes about 30 s in one case, so only a change to a Python file selects it.
+py_test(
+    name = "python_types_test",
+    srcs = ["bazel_test.py"],
+    args = [
+        "$(rootpath :python_types_sources)",
+        "--only",
+        "test_python_types",
+    ],
+    data = [":python_types_sources"],
+    legacy_create_init = False,
+    main = "bazel_test.py",
+    deps = [
+        ":audit_workspace",
+        "@python_deps//mypy",
+    ],
+)
+
 py_test(
     name = "audit_test",
     srcs = ["bazel_test.py"],
-    args = ["$(rootpath :repository_sources)"],
+    args = [
+        "$(rootpath :repository_sources)",
+        "--except",
+        "test_python_types",
+    ] + CI_TESTS,
     data = [
         ":repository_sources",
         "//tools/bazel/go/goclean:go_check",
@@ -111,13 +208,10 @@ py_test(
     },
     legacy_create_init = False,
     main = "bazel_test.py",
-    # One serial run took about 190 s on CI and finished last in most branch runs; four shards share the runner's
-    # cores (bazel_test.py deals the cases).
+    # The shards share the runner's cores (bazel_test.py deals the cases).
     shard_count = 4,
     deps = [
         ":audit_workspace",
-        # test_python_types.py runs the pinned mypy in process over every tracked Python file.
-        "@python_deps//mypy",
         "@python_deps//pyyaml",
     ],
 )
@@ -222,10 +316,12 @@ test_suite(
     tests = [
         ":account_regeneration_test",
         ":audit_test",
+        ":ci_test",
         ":docs_test",
         ":generated_config_test",
         ":infra_guard_cases_test",
         ":private_name_contract_test",
+        ":python_types_test",
         ":worker_bindings_contract_test",
     ],
 )

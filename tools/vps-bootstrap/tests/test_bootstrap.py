@@ -1,7 +1,6 @@
 """Synthetic bootstrap boundaries. Never install a service or contact a cluster."""
 
 import contextlib
-import fcntl
 import io
 import json
 import os
@@ -15,13 +14,10 @@ from subprocess import CompletedProcess
 from unittest.mock import patch
 
 import yaml
-from personal_cloud.deployment.resources import Renderer
 from personal_cloud.status_daemon.config import configuration
-from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstrap"))
 
-import binaries
 import cluster
 import firewall
 import host
@@ -53,60 +49,33 @@ def newsletter_container(runtime):
 
 
 class BootstrapTests(unittest.TestCase):
-    def test_the_gateway_is_reported_but_not_installed_and_its_old_bearer_is_ignored(self):
-        # The bundle installs no gateway: Flux releases it, and the status API reports it from the first start.
-        runtime = prepare.render(ROOT, SHA, IMAGES)
-        self.assertEqual(len(runtime["items"]), 12)
-        self.assertNotIn("codex-gateway", {item["metadata"]["name"] for item in runtime["items"]})
-        configured = next(item for item in runtime["items"] if item["metadata"]["name"] == "platform-runtime-config")
+    def test_the_bundle_starts_the_engine_and_the_platform_and_leaves_the_others_to_flux(self):
+        runtime = prepare.runtime(ROOT, SHA, IMAGES)
         self.assertEqual(
+            {item["metadata"]["name"] for item in runtime["items"] if item["kind"] == "Deployment"},
+            {"newsletter", "newsletter-config-sync", "platform-runtime", "platform-services-tunnel"},
+        )
+        releases = config.read_json(self.bundle() / "flux-releases.json")["items"]
+        self.assertEqual(
+            {item["metadata"]["name"] for item in releases if item["kind"] == "Kustomization"},
+            {"codex-gateway", "k3s", "kv-store", "newsletter", "platform"},
+        )
+        (configured,) = [
+            item for item in runtime["items"] if item["metadata"]["name"].startswith("platform-runtime-config")
+        ]
+        self.assertLessEqual(
+            {"newsletter", "platform-runtime", "codex-gateway", "kv-store"},
             {item.key for item in configuration(configured["data"]["runtime.json"]).workloads},
-            {"newsletter", "platform-runtime", "codex-gateway"},
         )
-        path, private = self.private()
-        private["codex_gateway_env"] = {"CODEX_GATEWAY_TOKEN": "g" * 40}
-        path.write_text(json.dumps(private))
-        allowed = prepare.allowed_keys(ROOT)
-        accepted = config.credentials(path, allowed)
-        with patch.object(cluster, "apply") as apply:
-            cluster.secrets(
-                {"namespace": "personal-cloud", "fleet_host": "fleet.example.invalid"},
-                accepted,
-            )
-        self.assertNotIn(
-            "codex-gateway-settings",
-            {item["metadata"]["name"] for item in apply.call_args.args[0]["items"]},
-        )
-        self.assertNotIn("codex-gateway", allowed)
-        del private["codex_gateway_env"]
-        path.write_text(json.dumps(private))
-        self.assertEqual(config.credentials(path, allowed), private)
 
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.base = Path(self.temporary.name).resolve()
 
-    def bundle(self, helper: Path | None = None):
-        output = self.base / ("public-bundle" if helper is None else "public-bundle-with-helper")
-        deployment = yaml.safe_load((ROOT / "platform/k3s/newsletter/deployment.yaml").read_text())
-        for variable in deployment["spec"]["template"]["spec"]["containers"][0]["env"]:
-            if variable["name"] == "NEWSLETTER_BOOTSTRAP_DRAIN_KEY":
-                variable["value"] = "release-" + SHA
-        runtime = {
-            "apiVersion": "v1",
-            "kind": "List",
-            "items": [
-                deployment,
-                {
-                    "kind": "CronJob",
-                    "metadata": {"name": "newsletter-daily"},
-                    "spec": {},
-                },
-            ],
-        }
-        with patch.object(prepare, "render", return_value=runtime):
-            prepare.prepare(ROOT, SHA, IMAGES, output, helper=helper)
+    def bundle(self):
+        output = self.base / "public-bundle"
+        prepare.prepare(ROOT, SHA, IMAGES, output)
         return output
 
     def private(self):
@@ -123,9 +92,9 @@ class BootstrapTests(unittest.TestCase):
                 "NEWSLETTER_EDITOR_TOKEN": editor,
                 "NEWSLETTER_SEND_TOKEN": send,
             },
-            "platform_env": {"PLATFORM_DEPLOY_TOKEN": "p" * 40},
+            "platform_env": {},
             "fleet_key": "d" * 64,
-            "connector_token": "t" * 80,
+            "services_connector_token": "t" * 80,
             "old_paths": {},
         }
         path = self.base / "credentials.json"
@@ -133,60 +102,34 @@ class BootstrapTests(unittest.TestCase):
         path.chmod(0o600)
         return path, value
 
-    def test_prepare_accepts_only_verified_images_and_keeps_initial_runtime_held(self):
+    def test_the_bundle_holds_its_commit_with_the_daily_send_suspended(self):
         bundle = self.bundle()
         value = config.load_bundle(bundle)
-        self.assertEqual(value["source_sha"], SHA)
-        self.assertIn("installer/binaries.py", value["files"])
+        self.assertEqual((value["source_sha"], value["images"]), (SHA, IMAGES))
         self.assertEqual(
             value["files"]["installer/binaries.py"],
             config.checksum(bundle / "installer/binaries.py"),
         )
+        self.assertNotIn("installer/prepare.py", value["files"])
         runtime = config.read_json(bundle / "runtime.json")
-        self.assertTrue(runtime["items"][1]["spec"]["suspend"])
-        env = runtime["items"][0]["spec"]["template"]["spec"]["containers"][0]["env"]
-        variables = {item["name"]: item["value"] for item in env}
-        self.assertEqual(variables["NEWSLETTER_BOOTSTRAP_DRAIN_KEY"], "release-" + SHA)
-        self.assertNotIn("CODEX_HOME", variables)
+        suspended = {
+            item["metadata"]["name"]
+            for item in runtime["items"]
+            if item["kind"] == "CronJob" and item["spec"].get("suspend")
+        }
+        self.assertEqual(suspended, {"newsletter-daily"})
+        self.assertEqual(
+            {
+                item["data"]["source_sha"]
+                for item in runtime["items"]
+                if item["metadata"]["name"] in {"newsletter-release", "platform-release"}
+            },
+            {SHA},
+        )
         k3s_unit = (bundle / "units/k3s.service").read_text()
         self.assertIn("iptables-restore --noflush", k3s_unit)
         self.assertIn("ip6tables-restore --noflush", k3s_unit)
-        self.assertNotIn("cloudflared.service", k3s_unit)
-        connector_unit = (bundle / "units/cloudflared-platform.service").read_text()
-        self.assertIn("Type=notify\n", connector_unit)
-        self.assertIn("TimeoutStartSec=15\n", connector_unit)
-        self.assertIn("DynamicUser=true", connector_unit)
-        self.assertIn(
-            "LoadCredential=connector-token:/etc/cloudflared/platform-token",
-            connector_unit,
-        )
-        self.assertIn("--token-file %d/connector-token", connector_unit)
-        self.assertNotIn("--token ", connector_unit)
-        self.assertEqual(
-            connector_unit.replace("@CLOUDFLARED@", str(binaries.CONNECTOR)).split("ExecStart=", 1)[1].splitlines()[0],
-            str(binaries.CONNECTOR) + " --no-autoupdate tunnel run --token-file %d/connector-token",
-        )
-
-    def test_unsupported_or_missing_connector_pin_is_refused(self):
-        bundle = self.bundle()
-        versions_path = bundle / "versions.json"
-        manifest_path = bundle / "manifest.json"
-        original = config.read_json(versions_path)
-        for connector in (
-            None,
-            {},
-            {"version": "2025.3.2", "linux_amd64_sha256": "a" * 64},
-            {"version": "2026.8.2", "linux_amd64_sha256": "not-a-checksum"},
-            {"version": "2026.8.2", "linux_amd64_sha256": "a" * 64, "url": "x"},
-        ):
-            with self.subTest(connector=connector):
-                versions = {**original, "cloudflared": connector}
-                versions_path.write_text(json.dumps(versions))
-                manifest = config.read_json(manifest_path)
-                manifest["files"]["versions.json"] = config.checksum(versions_path)
-                manifest_path.write_text(json.dumps(manifest))
-                with self.assertRaisesRegex(config.BootstrapError, "VERSIONS_INVALID"):
-                    config.load_bundle(bundle)
+        self.assertFalse([name for name in value["files"] if "cloudflared" in name])
 
     def test_k3s_runtime_metadata_preserves_older_bundle_compatibility(self):
         bundle = self.bundle()
@@ -224,7 +167,7 @@ class BootstrapTests(unittest.TestCase):
                     config.load_bundle(bundle)
 
     def test_rendered_daily_trigger_passes_the_real_client_configuration_contract(self):
-        runtime = prepare.render(ROOT, SHA, IMAGES)
+        runtime = prepare.runtime(ROOT, SHA, IMAGES)
         daily = next(
             item
             for item in runtime["items"]
@@ -283,112 +226,27 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("NEWSLETTER_SERVICE_URL must be a fixed HTTPS origin", result.stderr)
 
-    def test_bootstrap_and_daemon_keep_canonical_paths_under_another_host_state_root(
-        self,
-    ):
+    def test_the_state_lies_under_the_profiles_root_and_pods_keep_their_own_paths(self):
         root = self.base / "profile"
         (root / "config").mkdir(parents=True)
-        profile = (
-            (ROOT / "config/cloud.toml")
-            .read_text()
-            .replace('state_root = "/srv/todofy"', 'state_root = "/srv/alternate"')
-            .replace('repository = "ziyixi/todofy"', 'repository = "example/project"')
+        profile = (ROOT / "config/cloud.toml").read_text()
+        (root / "config/cloud.toml").write_text(
+            profile.replace('state_root = "/srv/todofy"', 'state_root = "/srv/alternate"')
         )
-        (root / "config/cloud.toml").write_text(profile)
         for directory in ("platform", "newsletter"):
             (root / directory).symlink_to(ROOT / directory, target_is_directory=True)
-        images = {
-            name: value.replace("ghcr.io/ziyixi/todofy-", "ghcr.io/example/project-") for name, value in IMAGES.items()
-        }
-        normal = prepare.render(root, SHA, images)
         bundle = self.base / "full-bundle"
-        prepare.prepare(root, SHA, images, bundle)
-        initial = config.read_json(bundle / "runtime.json")
-        runtime_config = next(
-            item["data"]["runtime.json"]
-            for item in normal["items"]
-            if item["metadata"]["name"] == "platform-runtime-config"
-        )
-        targets = tuple(
-            pb.ReleaseTarget(
-                workload_key="platform-runtime" if service == "platform" else service,
-                source_sha=SHA,
-                image_digest=images[service].split("@", 1)[1],
-                request_id=item["data"]["request_id"],
-            )
-            for service in ("newsletter", "platform")
-            for item in normal["items"]
-            if item["kind"] == "ConfigMap" and item["metadata"]["name"] == service + "-release"
-        )
-        applied = {
-            "items": Renderer(configuration(runtime_config), asset=normal).render(targets, targets[0].request_id)
-        }
-        for stage, runtime in (
-            ("normal", normal),
-            ("bootstrap", initial),
-            ("first_daemon_apply", applied),
-        ):
-            with self.subTest(stage=stage):
-                container = newsletter_container(runtime)
-                env = {item["name"]: item.get("value") for item in container["env"]}
-                self.assertEqual({key: env.get(key) for key in PATHS}, PATHS)
-                mounts = {item["name"]: item["mountPath"] for item in container["volumeMounts"]}
-                self.assertEqual(
-                    mounts,
-                    {
-                        "data": PATHS["NEWSLETTER_DATA_DIR"],
-                        "config": PATHS["NEWSLETTER_CONTENT_CONFIG_DIR"],
-                    },
-                )
-                sync = next(item for item in runtime["items"] if item["metadata"]["name"] == "newsletter-config-sync")[
-                    "spec"
-                ]["template"]["spec"]
-                initializer = sync["initContainers"][0]
-                self.assertEqual(initializer["image"], images["newsletter"])
-                self.assertEqual(sync["containers"][0]["image"], initializer["image"])
-                self.assertEqual(
-                    initializer["command"],
-                    ["python", "-m", "newsletter.config_sync", "initialize"],
-                )
-                self.assertEqual(
-                    {item["name"]: item["value"] for item in initializer["env"]},
-                    {
-                        "NEWSLETTER_CONFIG_REPOSITORY": "example/project",
-                        "NEWSLETTER_CONTENT_CONFIG_DIR": PATHS["NEWSLETTER_CONTENT_CONFIG_DIR"],
-                    },
-                )
-                self.assertEqual(initializer["volumeMounts"], sync["containers"][0]["volumeMounts"])
-                observer = next(item for item in runtime["items"] if item["metadata"]["name"] == "platform-observer")[
-                    "spec"
-                ]["jobTemplate"]["spec"]["template"]["spec"]
-                self.assertEqual(
-                    [
-                        item["image"]
-                        for item in (
-                            *observer["initContainers"],
-                            *observer["containers"],
-                        )
-                    ],
-                    [images["platform"], images["platform"]],
-                )
-                self.assertEqual(observer["initContainers"][0]["securityContext"]["runAsUser"], 65534)
-                self.assertEqual(
-                    observer["initContainers"][0]["env"],
-                    [
-                        {
-                            "name": "FLEET_EXPECTED_DAEMONS",
-                            "value": json.dumps(
-                                list(configuration(runtime_config).expected_daemons),
-                                separators=(",", ":"),
-                            ),
-                        }
-                    ],
-                )
-                self.assertFalse(observer["automountServiceAccountToken"])
-        foundation = config.read_json(bundle / "foundation.json")
-        for item in foundation["items"]:
+        prepare.prepare(root, SHA, IMAGES, bundle)
+        for item in config.read_json(bundle / "foundation.json")["items"]:
             if item["kind"] == "PersistentVolume":
                 self.assertTrue(item["spec"]["hostPath"]["path"].startswith("/srv/alternate/"))
+        container = newsletter_container(config.read_json(bundle / "runtime.json"))
+        env = {item["name"]: item.get("value") for item in container["env"]}
+        self.assertEqual({key: env.get(key) for key in PATHS}, PATHS)
+        self.assertEqual(
+            {item["name"]: item["mountPath"] for item in container["volumeMounts"]},
+            {"data": PATHS["NEWSLETTER_DATA_DIR"], "config": PATHS["NEWSLETTER_CONTENT_CONFIG_DIR"]},
+        )
 
     def test_unverified_image_is_refused_before_any_output_is_created(self):
         output = self.base / "rejected"
@@ -542,7 +400,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 }
             ],
         )
-        runtime = prepare.render(ROOT, SHA, IMAGES)["items"]
+        runtime = prepare.runtime(ROOT, SHA, IMAGES)["items"]
         self.assertFalse(any(item["kind"] in {"ClusterRole", "ClusterRoleBinding"} for item in runtime))
 
     def test_credentials_are_owner_only_and_precisely_scoped(self):
@@ -562,7 +420,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
 
     def test_monitor_has_a_distinct_identity_and_shared_trigger_auth_is_preserved(self):
         path, value = self.private()
-        value["newsletter_env"]["NEWSLETTER_MONITOR_TOKEN"] = value["platform_env"]["PLATFORM_DEPLOY_TOKEN"]
+        value["newsletter_env"]["NEWSLETTER_MONITOR_TOKEN"] = value["newsletter_env"]["NEWSLETTER_SEND_TOKEN"]
         path.write_text(json.dumps(value))
         with self.assertRaisesRegex(config.BootstrapError, "MONITOR_IDENTITY_NOT_DISTINCT"):
             config.credentials(path, prepare.allowed_keys(ROOT))
@@ -578,14 +436,11 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 "NEWSLETTER_EDITOR_CREDENTIAL_INVALID",
             ),
             ("editor_equals_send", "s" * 40, "NEWSLETTER_EDITOR_IDENTITY_NOT_DISTINCT"),
-            ("platform_equals_send", "s" * 40, "PLATFORM_IDENTITY_NOT_DISTINCT"),
         )
         for case, invalid, code in cases:
             with self.subTest(case=case):
                 path, value = self.private()
-                if case == "platform_equals_send":
-                    value["platform_env"]["PLATFORM_DEPLOY_TOKEN"] = invalid
-                elif invalid is None:
+                if invalid is None:
                     value["newsletter_env"].pop("NEWSLETTER_EDITOR_TOKEN")
                     value["trigger_env"].pop("NEWSLETTER_EDITOR_TOKEN")
                 else:
@@ -659,9 +514,9 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 "OPERATIONS_IDENTITY_NOT_DISTINCT",
             ),
             (
-                "platform_equals_deploy",
+                "platform_equals_send",
                 "PLATFORM_OPS_TOKEN",
-                "p" * 40,
+                "s" * 40,
                 "OPERATIONS_IDENTITY_NOT_DISTINCT",
             ),
             (
@@ -797,11 +652,22 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         )
         self.assertNotIn(private["fleet_key"], " ".join(args))
         payload = json.loads(kubectl.call_args.kwargs["data"])
-        self.assertEqual(len(payload["items"]), 4)
-        self.assertTrue(all(resource["kind"] == "Secret" for resource in payload["items"]))
+        self.assertEqual(
+            {(item["kind"], item["metadata"]["name"]) for item in payload["items"]},
+            {
+                ("Secret", name)
+                for name in (
+                    "newsletter-settings",
+                    "newsletter-trigger",
+                    "platform-settings",
+                    "fleet-observer-settings",
+                    "platform-services-tunnel",
+                )
+            },
+        )
 
     def test_restore_job_is_the_backup_pod_running_restore_for_newsletter_only(self):
-        runtime = prepare.render(ROOT, SHA, IMAGES)
+        runtime = prepare.runtime(ROOT, SHA, IMAGES)
         backup = next(
             item
             for item in runtime["items"]
@@ -844,7 +710,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
     def restore_run(self, statuses, log):
         bundle = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, bundle)
-        (bundle / "runtime.json").write_text(json.dumps(prepare.render(ROOT, SHA, IMAGES)))
+        (bundle / "runtime.json").write_text(json.dumps(prepare.runtime(ROOT, SHA, IMAGES)))
         calls = []
 
         def kubectl(args, *, data=None, timeout=60, check=True):
@@ -883,10 +749,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 self.assertEqual(self.restore_run(statuses, log)[0], "STATE_RESTORE_FAILED")
 
     INSTALL_STEPS = (
-        (install, "preflight", str(binaries.CONNECTOR)),
-        (host, "ensure_host_lock", None),
-        (host, "host_lock", contextlib.nullcontext()),
-        (binaries, "install_connector", None),
+        (install, "preflight", None),
         (host, "migrate", None),
         (host, "retire_legacy_runtime", None),
         (observer_policy, "install", None),
@@ -898,10 +761,10 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         (cluster, "foundation", None),
         (cluster, "secrets", None),
         (cluster, "restore_state", "nothing_recorded"),
-        (cluster, "held_runtime", None),
+        (cluster, "runtime", None),
         (node_address, "in_cluster_read", None),
         (node_address, "public_lookup", None),
-        (cluster, "services", None),
+        (cluster, "flux", None),
         (host, "complete_bootstrap", None),
     )
 
@@ -927,7 +790,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 stack.enter_context(patch.object(module, name, return_value=result))
         return [name for _, name, _ in steps if name not in skip]
 
-    def test_orchestration_verifies_inputs_before_writes_and_finishes_held(self):
+    def test_orchestration_verifies_inputs_before_writes_and_hands_over_to_flux_last(self):
         bundle = self.bundle()
         private_path, _ = self.private()
         order = []
@@ -939,60 +802,8 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 install.install(bundle, private_path)
         self.assertEqual(order, expected_order)
         events = [json.loads(line) for line in output.getvalue().splitlines()]
-        self.assertEqual(events[-1]["status"], "complete_held")
+        self.assertEqual(events[-1]["status"], "complete")
         self.assertTrue(all(set(event) == {"event", "phase", "status"} for event in events))
-
-    def test_the_install_holds_the_host_lock_and_a_busy_host_changes_nothing(self):
-        bundle = self.bundle()
-        private_path, _ = self.private()
-        lock = self.base / "lib/personal-cloud/host.lock"
-        held: list[bool] = []
-
-        def takable() -> bool:
-            descriptor = os.open(lock, os.O_RDONLY)
-            try:
-                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return False
-            finally:
-                os.close(descriptor)
-            return True
-
-        order: list[str] = []
-        with contextlib.ExitStack() as stack:
-            for target, name, value in (
-                (os, "geteuid", lambda: 0),
-                (os, "chown", lambda *args: None),
-                (os, "fchown", lambda *args: None),
-                (host, "HOST_LOCK", lock),
-                (host, "LOCK_UID", os.getuid()),
-            ):
-                stack.enter_context(patch.object(target, name, value))
-            # The real lock, and the first change inside it notes whether another party could take it then.
-            steps = self.patch_install_steps(
-                stack, skip=("ensure_host_lock", "host_lock", "install_connector"), record_order=order
-            )
-            stack.enter_context(
-                patch.object(binaries, "install_connector", side_effect=lambda versions: held.append(takable()))
-            )
-            with contextlib.redirect_stdout(io.StringIO()):
-                install.install(bundle, private_path)
-            # Made (root's empty 0644 file), held from the first change to the completion marker, let go after.
-            self.assertEqual((lock.read_bytes(), lock.stat().st_mode & 0o777), (b"", 0o644))
-            self.assertEqual((held, order), ([False], steps))
-            self.assertTrue(takable())
-            # Held elsewhere (a converge, recovery or the upgrade helper): refused once the inputs are verified, before
-            # the first change.
-            descriptor = os.open(lock, os.O_RDONLY)
-            self.addCleanup(os.close, descriptor)
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            order.clear()
-            with (
-                contextlib.redirect_stdout(io.StringIO()),
-                self.assertRaisesRegex(config.BootstrapError, "BOOTSTRAP_HOST_BUSY"),
-            ):
-                install.install(bundle, private_path)
-            self.assertEqual((held, order), ([False], ["bootstrap_completed", "preflight"]))
 
     def test_completed_bootstrap_is_a_noop_after_release_activation(self):
         bundle = self.bundle()
@@ -1015,7 +826,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             },
         )
 
-    def test_services_failure_does_not_mark_success_and_same_bundle_can_retry(self):
+    def test_a_failed_step_does_not_mark_success_and_the_same_bundle_can_retry(self):
         bundle = self.bundle()
         private_path, _ = self.private()
         with (
@@ -1024,315 +835,20 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             patch.object(host, "complete_bootstrap") as complete,
             patch.object(
                 cluster,
-                "services",
+                "flux",
                 side_effect=[config.BootstrapError("SYNTHETIC_FAILURE"), None],
-            ) as services,
+            ) as flux,
             contextlib.redirect_stdout(io.StringIO()),
         ):
-            self.patch_install_steps(stack, skip={"services", "complete_bootstrap"})
+            self.patch_install_steps(stack, skip={"flux", "complete_bootstrap"})
             with self.assertRaisesRegex(config.BootstrapError, "SYNTHETIC_FAILURE"):
                 install.install(bundle, private_path)
             complete.assert_not_called()
             install.install(bundle, private_path)
-        self.assertEqual(services.call_count, 2)
+        self.assertEqual(flux.call_count, 2)
         complete.assert_called_once_with(config.checksum(bundle / "manifest.json"))
 
-    def test_connector_ready_failure_prevents_marker_until_retry_succeeds(self):
-        bundle = self.bundle()
-        private_path, _ = self.private()
-        connector_directory = self.base / "cloudflared"
-        connector_directory.mkdir()
-
-        def path(value):
-            if value == "/etc/cloudflared":
-                return connector_directory
-            return Path(value)
-
-        with (
-            contextlib.ExitStack() as stack,
-            patch.object(os, "geteuid", return_value=0),
-            patch.object(host, "complete_bootstrap") as complete,
-            patch.object(cluster, "Path", side_effect=path),
-            patch.object(cluster, "directory"),
-            patch.object(cluster, "write_file"),
-            patch.object(
-                cluster,
-                "command",
-                side_effect=[
-                    None,
-                    config.BootstrapError("SYSTEM_COMMAND_FAILED"),
-                    None,
-                    None,
-                ],
-            ) as command,
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            self.patch_install_steps(stack, skip={"services", "complete_bootstrap"})
-            with self.assertRaisesRegex(config.BootstrapError, "SYSTEM_COMMAND_FAILED"):
-                install.install(bundle, private_path)
-            complete.assert_not_called()
-            startup = command.call_args_list[-1]
-            self.assertEqual(
-                startup.args[0],
-                [
-                    "systemctl",
-                    "enable",
-                    "--now",
-                    "cloudflared-platform@a.service",
-                    "cloudflared-platform-upgrade.path",
-                ],
-            )
-            self.assertGreater(startup.kwargs["timeout"], 15)
-            install.install(bundle, private_path)
-        complete.assert_called_once_with(config.checksum(bundle / "manifest.json"))
-
-    def test_fresh_install_writes_only_the_slot_connector_units(self):
-        bundle = self.bundle()
-        _, private = self.private()
-        connector_directory = self.base / "cloudflared"
-        connector_directory.mkdir()
-
-        def path(value):
-            return connector_directory if value == "/etc/cloudflared" else Path(value)
-
-        with (
-            patch.object(cluster, "Path", side_effect=path),
-            patch.object(cluster, "directory"),
-            patch.object(cluster, "write_file") as write_file,
-            patch.object(cluster, "command") as command,
-        ):
-            cluster.services(bundle, private, "/usr/local/libexec/personal-cloud/cloudflared")
-        units = [
-            Path(entry.args[0]).name
-            for entry in write_file.call_args_list
-            if Path(entry.args[0]).parent == Path("/etc/systemd/system")
-        ]
-        # The bundle keeps the legacy single unit for hosts installed before the slots; a fresh host never gets it.
-        self.assertTrue((bundle / "units/cloudflared-platform.service").is_file())
-        self.assertEqual(
-            units,
-            [
-                "cloudflared-platform@.service",
-                "cloudflared-platform-upgrade.path",
-                "cloudflared-platform-upgrade.service",
-            ],
-        )
-        self.assertEqual(
-            [entry.args[0] for entry in command.call_args_list],
-            [
-                ["systemctl", "daemon-reload"],
-                [
-                    "systemctl",
-                    "enable",
-                    "--now",
-                    "cloudflared-platform@a.service",
-                    "cloudflared-platform-upgrade.path",
-                ],
-            ],
-        )
-        # A bundle without the upgrade helper lays down no bridge.
-        self.assertFalse(any(Path(entry.args[0]).name == "protocol" for entry in write_file.call_args_list))
-
-    def test_the_bundle_cli_refuses_to_render_without_the_upgrade_helper_or_the_host_agent(self):
-        output = self.base / "cli-bundle"
-        argv = ["prepare.py", "--sha", SHA, "--newsletter-image", IMAGES["newsletter"]]
-        argv += ["--platform-image", IMAGES["platform"], "--output", str(output)]
-        helper, agent, units, policy = (
-            self.base / name for name in ("connector-upgrade", "host-agent", "units", "trust-policy.json")
-        )
-        inputs = {
-            "--connector-upgrade": str(helper),
-            "--host-agent": str(agent),
-            "--host-agent-units": str(units),
-            "--trust-policy": str(policy),
-            "--sequence": "4242",
-        }
-        for missing in inputs:
-            given = [part for flag, value in inputs.items() if flag != missing for part in (flag, value)]
-            with (
-                patch.object(sys, "argv", [*argv, *given]),
-                patch.object(prepare, "prepare") as render,
-                contextlib.redirect_stderr(io.StringIO()) as errors,
-                self.assertRaises(SystemExit) as stopped,
-            ):
-                prepare.main()
-            self.assertEqual(stopped.exception.code, 2)
-            self.assertIn(missing, errors.getvalue())
-            render.assert_not_called()
-        self.assertFalse(output.exists())
-        given = [part for item in inputs.items() for part in item]
-        with (
-            patch.object(sys, "argv", [*argv, *given]),
-            patch.object(prepare, "prepare") as render,
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            self.assertEqual(prepare.main(), 0)
-        self.assertEqual(
-            render.call_args.kwargs,
-            {"helper": helper, "agent": agent, "agent_units": units, "policy": policy, "sequence": 4242},
-        )
-        # A sequence that is not the define's form is refused before anything renders.
-        with (
-            patch.object(sys, "argv", [*argv, *given[:-1], "04242"]),
-            patch.object(prepare, "prepare") as render,
-            contextlib.redirect_stdout(io.StringIO()) as printed,
-        ):
-            self.assertEqual(prepare.main(), 1)
-        render.assert_not_called()
-        self.assertEqual(json.loads(printed.getvalue()), {"event": "bootstrap_prepare", "status": "failed"})
-
-    def test_fresh_install_lays_down_the_upgrade_bridge_once_its_watch_runs(self):
-        helper = self.base / "connector-upgrade"
-        helper.write_bytes(b"synthetic connector-upgrade helper")
-        bundle = self.bundle(helper)
-        self.assertEqual((bundle / "installer/connector-upgrade").stat().st_mode & 0o777, 0o755)
-        self.assertEqual(
-            config.read_json(bundle / "manifest.json")["files"]["installer/connector-upgrade"],
-            config.checksum(helper),
-        )
-        _, private = self.private()
-        connector_directory = self.base / "cloudflared"
-        connector_directory.mkdir()
-        steps = []
-
-        def path(value):
-            return connector_directory if value == "/etc/cloudflared" else Path(value)
-
-        def write_file(target, content, **options):
-            steps.append(("write", str(target), options.get("mode"), content))
-
-        def directory(target, **options):
-            steps.append(("directory", str(target), options.get("uid", 0), options.get("gid", 0), options["mode"]))
-
-        with (
-            patch.object(cluster, "Path", side_effect=path),
-            patch.object(cluster, "directory", side_effect=directory),
-            patch.object(cluster, "write_file", side_effect=write_file),
-            patch.object(cluster, "command", side_effect=lambda argv, **options: steps.append(("run", *argv[1:3]))),
-        ):
-            cluster.services(bundle, private, "/usr/local/libexec/personal-cloud/cloudflared")
-        written = {step[1]: step for step in steps if step[0] == "write"}
-        helper_path = "/usr/local/libexec/personal-cloud/connector-upgrade"
-        self.assertEqual(written[helper_path][2:], (0o755, b"synthetic connector-upgrade helper"))
-        control = "/var/lib/personal-cloud/connector-upgrade"
-        self.assertIn(("directory", control + "/request", 10001, 10001, 0o700), steps)
-        self.assertIn(("directory", control + "/status", 0, 10001, 0o750), steps)
-        self.assertIn(("directory", control + "/state", 0, 0, 0o700), steps)
-        # The history and then the marker, only once the slot and its watch run.
-        enabled = steps.index(("run", "enable", "--now"))
-        self.assertEqual(
-            [step[1] for step in steps[enabled + 1 :]],
-            [control + "/state/committed.json", control + "/status/protocol"],
-        )
-        pinned = config.read_json(bundle / "versions.json")["cloudflared"]
-        self.assertEqual(
-            json.loads(written[control + "/state/committed.json"][3]),
-            {
-                "committed": [{"sha256": pinned["linux_amd64_sha256"], "version": pinned["version"]}],
-                "protocol": "connector-upgrade-v1",
-            },
-        )
-        self.assertEqual(written[control + "/status/protocol"][2:], (0o644, b"connector-upgrade-v1\n"))
-
-    def test_upgrade_units_run_the_static_helper_sandboxed_and_bounded(self):
-        bundle = self.bundle()
-        watch = (bundle / "units/cloudflared-platform-upgrade.path").read_text()
-        service = (bundle / "units/cloudflared-platform-upgrade.service").read_text()
-        self.assertIn("PathChanged=/var/lib/personal-cloud/connector-upgrade/request/request.json\n", watch)
-        for line in (
-            "ExecStart=/usr/local/libexec/personal-cloud/connector-upgrade\n",
-            "TimeoutStartSec=480\n",
-            "StartLimitIntervalSec=600\n",
-            "StartLimitBurst=6\n",
-            "ProtectSystem=strict\n",
-            "NoNewPrivileges=true\n",
-            "ReadWritePaths=/usr/local/libexec/personal-cloud\n",
-            "ReadWritePaths="
-            + " ".join(f"/var/lib/personal-cloud/connector-upgrade/{d}" for d in ("status", "state"))
-            + "\n",
-        ):
-            self.assertIn(line, service)
-        # StartLimit belongs to [Unit]; the request directory is the daemon's and the helper only reads it.
-        self.assertLess(service.index("StartLimitBurst"), service.index("[Service]"))
-        self.assertNotIn("python3", service)
-        self.assertNotIn("connector-upgrade/request\n", service)
-        # A fixed PATH (its children are systemctl by absolute path), and the host lock left readable: no unit line
-        # hides /var/lib from the helper, which opens the lock read-only.
-        self.assertEqual(
-            [line for line in service.splitlines() if line.startswith("Environment=")],
-            ["Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin"],
-        )
-        for setting in ("InaccessiblePaths", "TemporaryFileSystem", "ProtectSystem=full", "StateDirectory"):
-            self.assertNotIn(setting, service)
-        self.assertEqual(host.HOST_LOCK, Path("/var/lib/personal-cloud/host.lock"))
-
-    def test_the_host_lock_is_created_once_and_held_read_only_without_waiting(self):
-        lock = self.base / "lib/personal-cloud/host.lock"
-        with (
-            patch.object(host, "HOST_LOCK", lock),
-            patch.object(host, "LOCK_UID", os.getuid()),
-            patch.object(os, "chown"),
-            patch.object(os, "fchown") as fchown,
-        ):
-            host.ensure_host_lock()
-            self.assertEqual((lock.read_bytes(), lock.stat().st_mode & 0o777), (b"", 0o644))
-            self.assertEqual(lock.parent.stat().st_mode & 0o777, 0o755)
-            self.assertEqual(fchown.call_args.args[1:], (os.getuid(), os.getuid()))
-            # One already there is left alone.
-            lock.chmod(0o600)
-            host.ensure_host_lock()
-            self.assertEqual(lock.stat().st_mode & 0o777, 0o600)
-            with host.host_lock("SYNTHETIC_BUSY") as descriptor:
-                # Read-only and close-on-exec: no child a run starts holds it.
-                self.assertEqual(os.get_inheritable(descriptor), False)
-                self.assertEqual(fcntl.fcntl(descriptor, fcntl.F_GETFL) & os.O_ACCMODE, os.O_RDONLY)
-                # Another holder (here this process's own second open, a separate lock) is refused at once.
-                with self.assertRaisesRegex(config.BootstrapError, "SYNTHETIC_BUSY"), host.host_lock("SYNTHETIC_BUSY"):
-                    pass
-                # A child process cannot take it either.
-                probe = "import fcntl as f, os, sys; f.flock(os.open(sys.argv[1], os.O_RDONLY), f.LOCK_EX | f.LOCK_NB)"
-                self.assertNotEqual(
-                    subprocess.run(
-                        [sys.executable, "-c", probe, str(lock)], capture_output=True, check=False
-                    ).returncode,
-                    0,
-                )
-            with host.host_lock("SYNTHETIC_BUSY"):
-                pass
-        # Missing, a symlink, a directory, a FIFO or another owner's file: never waited on, never followed.
-        other = self.base / "other"
-        other.write_bytes(b"")
-        cases = {
-            "missing": lambda: None,
-            "symlink": lambda: lock.symlink_to(other),
-            "directory": lambda: lock.mkdir(),
-            "fifo": lambda: os.mkfifo(lock),
-        }
-        for name, spoil in cases.items():
-            with self.subTest(name):
-                if lock.is_dir() and not lock.is_symlink():
-                    lock.rmdir()
-                elif lock.exists() or lock.is_symlink():
-                    lock.unlink()
-                spoil()
-                with (
-                    patch.object(host, "HOST_LOCK", lock),
-                    patch.object(host, "LOCK_UID", os.getuid()),
-                    self.assertRaises(config.BootstrapError) as raised,
-                    host.host_lock("SYNTHETIC_BUSY"),
-                ):
-                    pass
-                self.assertIn(str(raised.exception), {"HOST_LOCK_INVALID", "HOST_SYMLINK_REFUSED"})
-        other.chmod(0o644)
-        with (
-            patch.object(host, "HOST_LOCK", other),
-            patch.object(host, "LOCK_UID", os.getuid() + 1),
-            self.assertRaisesRegex(config.BootstrapError, "HOST_LOCK_INVALID"),
-            host.host_lock("SYNTHETIC_BUSY"),
-        ):
-            pass
-
-    def test_cluster_start_and_held_runtime_verify_kubeconfig_and_rollouts(self):
+    def test_the_cluster_starts_with_a_private_kubeconfig_and_the_runtime_rolls_out(self):
         bundle = self.bundle()
         kubeconfig = self.base / "k3s.yaml"
         kubeconfig.write_text("apiVersion: v1\n")
@@ -1389,19 +905,37 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             patch.object(cluster, "apply") as apply_mock,
             patch.object(cluster, "kubectl") as rollout_mock,
         ):
-            cluster.held_runtime(bundle, "personal-cloud")
-            apply_mock.assert_called_once()
-            rollout_mock.assert_called_once_with(
-                [
-                    "-n",
-                    "personal-cloud",
-                    "rollout",
-                    "status",
-                    "deployment/newsletter",
-                    "--timeout=300s",
-                ],
-                timeout=330,
-            )
+            cluster.runtime(bundle, "personal-cloud")
+        apply_mock.assert_called_once_with(config.read_json(bundle / "runtime.json"))
+        self.assertEqual(
+            {call.args[0][4] for call in rollout_mock.call_args_list},
+            {
+                "deployment/" + name
+                for name in ("newsletter", "newsletter-config-sync", "platform-runtime", "platform-services-tunnel")
+            },
+        )
+
+    def test_flux_gets_its_releases_once_its_controllers_run(self):
+        """Under the manager Private administration applies both with, so its next apply meets no conflict."""
+        bundle = self.bundle()
+        steps = []
+
+        def kubectl(args, *, data=None, timeout=60, check=True):
+            steps.append((args, json.loads(data)["items"] if data else None))
+            return CompletedProcess(args, 0, b"", b"")
+
+        with patch.object(cluster, "kubectl", side_effect=kubectl):
+            cluster.flux(bundle)
+        apply = ["apply", "--server-side", "--field-manager=" + cluster.DELIVERY_MANAGER, "-f", "-"]
+        self.assertEqual([index for index, (args, _) in enumerate(steps) if args == apply], [0, len(steps) - 1])
+        controllers, releases = steps[0][1], steps[-1][1]
+        self.assertEqual({item["kind"] for item in releases}, {"OCIRepository", "Kustomization"})
+        waited = {args[2] if args[0] == "wait" else args[4] for args, _ in steps[1:-1]}
+        self.assertEqual(
+            waited,
+            {"crd/" + item["metadata"]["name"] for item in controllers if item["kind"] == "CustomResourceDefinition"}
+            | {"deployment/source-controller", "deployment/kustomize-controller"},
+        )
 
     def test_completion_marker_is_atomic_root_owned_and_rejects_other_bundles(self):
         marker = self.base / "completion.json"
@@ -1440,100 +974,6 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 marker.chmod(0o644)
                 with self.assertRaisesRegex(config.BootstrapError, "BOOTSTRAP_COMPLETION_MARKER_INVALID"):
                     host.bootstrap_completed("a" * 64)
-
-    def test_optional_services_connector_token_writes_tunnel_secret_and_scales_runtime_deployment(self):
-        runtime = prepare.render(ROOT, SHA, IMAGES)
-        tunnels = [
-            item
-            for item in runtime["items"]
-            if item["kind"] == "Deployment" and item["metadata"]["name"] == "platform-services-tunnel"
-        ]
-        self.assertEqual(len(tunnels), 1)
-        deployment = tunnels[0]
-        self.assertEqual(deployment["metadata"]["namespace"], "personal-cloud")
-        self.assertEqual(deployment["spec"]["replicas"], 2)
-        self.assertEqual(deployment["spec"]["strategy"]["rollingUpdate"]["maxUnavailable"], 0)
-        container = deployment["spec"]["template"]["spec"]["containers"][0]
-        self.assertTrue(container["securityContext"]["readOnlyRootFilesystem"])
-        self.assertEqual(
-            container["env"][0]["valueFrom"]["secretKeyRef"],
-            {"name": "platform-services-tunnel", "key": "token", "optional": False},
-        )
-
-        allowed = prepare.allowed_keys(ROOT)
-        path, private = self.private()
-        accepted_without = config.credentials(path, allowed)
-        self.assertNotIn("services_connector_token", accepted_without)
-        with patch.object(cluster, "apply") as apply_mock:
-            cluster.secrets(
-                {"namespace": "personal-cloud", "fleet_host": "fleet.example.invalid"},
-                accepted_without,
-            )
-        self.assertNotIn(
-            "platform-services-tunnel",
-            {item["metadata"]["name"] for item in apply_mock.call_args.args[0]["items"]},
-        )
-
-        bundle = self.base / "tunnel-bundle"
-        with patch.object(prepare, "render", return_value=runtime):
-            prepare.prepare(ROOT, SHA, IMAGES, bundle)
-
-        with (
-            patch.object(cluster, "apply") as apply_mock,
-            patch.object(cluster, "kubectl") as rollout_mock,
-        ):
-            cluster.held_runtime(bundle, "personal-cloud", services_tunnel_enabled=False)
-            applied_tunnel = next(
-                item
-                for item in apply_mock.call_args.args[0]["items"]
-                if item["kind"] == "Deployment" and item["metadata"]["name"] == "platform-services-tunnel"
-            )
-            self.assertEqual(applied_tunnel["spec"]["replicas"], 0)
-            self.assertFalse(
-                any("deployment/platform-services-tunnel" in call.args[0] for call in rollout_mock.call_args_list)
-            )
-
-        private["services_connector_token"] = "s" * 80
-        path.write_text(json.dumps(private))
-        accepted_with = config.credentials(path, allowed)
-        self.assertEqual(accepted_with["services_connector_token"], "s" * 80)
-        with patch.object(cluster, "apply") as apply_mock:
-            cluster.secrets(
-                {"namespace": "personal-cloud", "fleet_host": "fleet.example.invalid"},
-                accepted_with,
-            )
-        tunnel_secrets = [
-            item
-            for item in apply_mock.call_args.args[0]["items"]
-            if item["metadata"]["name"] == "platform-services-tunnel"
-        ]
-        import base64
-
-        self.assertEqual(len(tunnel_secrets), 1)
-        self.assertEqual(
-            tunnel_secrets[0]["data"],
-            {"token": base64.b64encode(("s" * 80).encode()).decode()},
-        )
-
-        with (
-            patch.object(cluster, "apply") as apply_mock,
-            patch.object(cluster, "kubectl") as rollout_mock,
-        ):
-            cluster.held_runtime(bundle, "personal-cloud", services_tunnel_enabled=True)
-            applied_tunnel = next(
-                item
-                for item in apply_mock.call_args.args[0]["items"]
-                if item["kind"] == "Deployment" and item["metadata"]["name"] == "platform-services-tunnel"
-            )
-            self.assertEqual(applied_tunnel["spec"]["replicas"], 2)
-            self.assertTrue(
-                any("deployment/platform-services-tunnel" in call.args[0] for call in rollout_mock.call_args_list)
-            )
-
-        private["services_connector_token"] = "bad\ntoken"
-        path.write_text(json.dumps(private))
-        with self.assertRaisesRegex(config.BootstrapError, "SERVICES_CONNECTOR_CREDENTIAL_INVALID"):
-            config.credentials(path, allowed)
 
     def test_legacy_units_are_disabled_after_preservation_without_removing_state(self):
         responses = [

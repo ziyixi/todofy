@@ -14,6 +14,7 @@ import "google/api/resource.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/field_mask.proto";
 import "storage/ui/v1/client.proto";
+import "storage/ui/v1/history.proto";
 import "storage/ui/v1/overview.proto";
 
 option java_multiple_files = true;
@@ -22,7 +23,7 @@ option java_package = "science.ziyixi.storage.ui.v1";
 
 // Connection and namespace credentials for the Storage service.
 // (-- api-linter: core::0121::resource-must-support-get=disabled
-//     aip.dev/not-precedent: the small owner credential registry is listed as a bounded collection; individual lookup is unnecessary. --)
+//     aip.dev/not-precedent: the small owner credential registry is listed as a bounded collection, and a day has nothing beyond its row in ListNamespaceDays; individual lookup is unnecessary. --)
 // (-- api-linter: core::0121::resource-must-support-list=disabled
 //     aip.dev/not-precedent: the namespaces are read with the quota in the overview; a separate list is unnecessary. --)
 service StorageUiService {
@@ -118,6 +119,12 @@ service StorageUiService {
       body: "namespace"
     };
     option (google.api.method_signature) = "namespace,update_mask";
+  }
+
+  // What is kept of one namespace by UTC day, the newest day first (AIP-132; one page, no tokens).
+  rpc ListNamespaceDays(ListNamespaceDaysRequest) returns (ListNamespaceDaysResponse) {
+    option (google.api.http) = {get: "/api/v1/{parent=namespaces/*}/days"};
+    option (google.api.method_signature) = "parent";
   }
 }
 
@@ -236,4 +243,28 @@ message UpdateNamespaceRequest {
   // AIP-134: the one Namespace field to replace (a query parameter, `update_mask=tier` or
   // `update_mask=cleanup_enabled`); absent, empty, `*` or more than one is BAD_REQUEST.
   google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Input of ListNamespaceDays.
+message ListNamespaceDaysRequest {
+  // namespaces/{namespace}.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "storage.ziyixi.science/NamespaceDay"
+  ];
+  // At most this many days: 0 means 90, a larger value than 366 is read as 366.
+  int32 page_size = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Reserved for paging; always empty, as what is kept of a namespace fits one page.
+  string page_token = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Output of ListNamespaceDays.
+message ListNamespaceDaysResponse {
+  // Days with a record, the newest first.
+  repeated NamespaceDay namespace_days = 1 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).max_items = 366
+  ];
+  // Always empty.
+  string next_page_token = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }

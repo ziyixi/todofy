@@ -2,8 +2,6 @@
  * Tasks keeps its Todoist layout, shortcuts and priority and date colours; everything else reads the shared
  * --pc-* tokens (@ziyixi/ui-tokens, loaded first), so it shares the other apps' paper, ink and blue accent.
  * Tasks' own names below are aliases of those tokens; planning-ui reads the --product-library-* ones.
- * The page opts in to the shared night scheme (data-color-scheme="auto" in index.html): the tokens turn dark, and
- * the one night block at the end lifts the Todoist colours (--tasks-*) to the same contrast on the night paper.
  */
 /* A selector part inside :where() only scopes or places its rule and adds no weight: the rule ranks with the others
    for the same element, and their order decides between them (stylelint no-descending-specificity). */
@@ -79,8 +77,8 @@
   --plus-on-accent: var(--pc-on-accent);
   --plus-selected: var(--pc-accent-bg);
   --plus-selected-text: var(--pc-accent-fg);
-  /* Todoist's priority and date colours, as Todoist draws them by day; the shared tokens hold them (--pc-todo-*) and
-     their night lifts. Flags and date icons are marks; a date written in one of them is a word. */
+  /* Todoist's priority and date colours, as Todoist draws them; the shared tokens hold them (--pc-todo-*).
+     Flags and date icons are marks; a date written in one of them is a word. */
   --tasks-red: var(--pc-todo-red);
   --tasks-orange: var(--pc-todo-orange);
   --tasks-blue: var(--pc-todo-blue);
@@ -1381,43 +1379,4 @@ h1 {
 .task-properties input:focus {
   background: var(--pc-surface);
   border-color: var(--pc-focus);
-}
-
-/* Night (the shared scheme the page opts in to): Todoist's colours lifted to the same contrast on the night paper,
-   marks at least 3:1 and words 4.5:1 (night.test.ts measures them), and planning-ui's light fallbacks
-   replaced. The lifts live in the shared tokens' night block; each --tasks-* colour is named here again so this
-   block stays the list of what Tasks lifts, which night.test.ts and the Mac app's generator read. */
-@media (prefers-color-scheme: dark) {
-  :root[data-color-scheme='auto'] {
-    --tasks-red: var(--pc-todo-red);
-    --tasks-orange: var(--pc-todo-orange);
-    --tasks-blue: var(--pc-todo-blue);
-    --tasks-grey: var(--pc-todo-grey);
-    --tasks-green: var(--pc-todo-green);
-    --tasks-amber: var(--pc-todo-amber);
-    --tasks-violet: var(--pc-todo-violet);
-    --tasks-purple: var(--pc-todo-purple);
-    --tasks-overdue: var(--pc-todo-overdue);
-    --tasks-deadline: var(--pc-todo-deadline);
-    --tasks-p1: var(--pc-todo-p1);
-    --tasks-p2: var(--pc-todo-p2);
-    --tasks-p3: var(--pc-todo-p3);
-    --tasks-p4: var(--pc-todo-p4);
-    --tasks-finish-p1: var(--pc-todo-finish-p1);
-    --tasks-finish-p2: var(--pc-todo-finish-p2);
-    --tasks-finish-p3: var(--pc-todo-finish-p3);
-    --tasks-swipe-done: var(--pc-todo-swipe-done);
-    --product-library-priorities-p1-primary-idle-tint: var(--tasks-p1);
-    --product-library-priorities-p2-primary-idle-tint: var(--tasks-p2);
-    --product-library-priorities-p3-primary-idle-tint: var(--tasks-p3);
-    --product-library-priorities-p4-primary-idle-tint: var(--tasks-p4);
-    --product-library-schedule-overdue-tint: var(--tasks-overdue);
-    --product-library-shadow-raised-1: none;
-    --product-library-shadow-raised-2: var(--pc-shadow-overlay);
-    --product-library-shadow-raised-3: var(--pc-shadow-overlay);
-  }
-  /* planning-ui writes a Bet's goal alert in a fixed brown. */
-  :root[data-color-scheme='auto'] .plus-bet-goal > [role='alert'] {
-    color: var(--tasks-overdue);
-  }
 }

@@ -2,24 +2,22 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"net/http"
 	"os"
-	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
-	"time"
 
 	"github.com/ziyixi/todofy/kv-store/go/auth"
+	"github.com/ziyixi/todofy/kv-store/go/declared"
 	"github.com/ziyixi/todofy/kv-store/go/engine"
 	"github.com/ziyixi/todofy/kv-store/go/server"
 	kvsync "github.com/ziyixi/todofy/kv-store/go/sync"
 	gojobkit "github.com/ziyixi/todofy/packages/go-jobkit"
+	goservice "github.com/ziyixi/todofy/packages/go-service"
 )
 
 func resolveDataDir(arg string) string {
@@ -44,21 +42,37 @@ func envInt(name string, fallback int) int {
 	return val
 }
 
-func storageClient(required bool) (*gojobkit.StorageObjects, error) {
-	origin := strings.TrimRight(strings.TrimSpace(os.Getenv("KV_STORAGE_ORIGIN")), "/")
+// storageKey is the Storage application key of the kv-copies namespace, "" when neither it nor its source is set.
+func storageKey() (string, error) {
 	reportKey := strings.TrimSpace(os.Getenv("FLEET_REPORT_HMAC_KEY"))
 	key := strings.TrimSpace(os.Getenv("KV_BACKUP_KEY"))
-	if !required && (origin == "" || (key == "" && reportKey == "")) {
-		return nil, nil
+	if key != "" || reportKey == "" {
+		return key, nil
 	}
-	if key == "" {
-		derived, err := kvsync.KvStorageKey(reportKey)
-		if err != nil {
-			return nil, err
-		}
-		key = derived
+	return kvsync.KvStorageKey(reportKey)
+}
+
+// storageClient is for the sync jobs, which retry for minutes; a request reads blobs through blobSource instead.
+func storageClient() (*gojobkit.StorageObjects, error) {
+	key, err := storageKey()
+	if err != nil {
+		return nil, err
 	}
+	origin := strings.TrimRight(strings.TrimSpace(os.Getenv(declared.Storage.OriginVariable)), "/")
 	return gojobkit.NewStorageObjects(origin, key, gojobkit.StorageOptions{})
+}
+
+// blobSource reads evicted blobs while a caller waits; nil without Storage's origin or key.
+func blobSource() (server.FetchBlob, error) {
+	key, err := storageKey()
+	if err != nil || key == "" {
+		return nil, err
+	}
+	storage, err := declared.Storage.Open(key)
+	if err != nil || storage == nil {
+		return nil, err
+	}
+	return server.RemoteBlobs(storage), nil
 }
 
 func loadPolicy() (*auth.TokenPolicy, error) {
@@ -110,53 +124,20 @@ func runServe(args []string) error {
 	}
 	defer func() { _ = eng.Close() }()
 
-	storage, err := storageClient(false)
+	fetchBlob, err := blobSource()
 	if err != nil {
 		return err
 	}
-	var fetcher engine.BlobFetcher
-	if storage != nil {
-		fetcher = kvsync.MakeRemoteBlobFetcher(storage)
-	}
-	pubHandler := server.NewHandler(eng, policy, server.Options{RequireAccess: true, BlobFetcher: fetcher})
-	intHandler := server.NewHandler(eng, policy, server.Options{RequireAccess: false, BlobFetcher: fetcher})
-
-	pubSrv := &http.Server{
-		Addr:              fmt.Sprintf("0.0.0.0:%d", *publicPort),
-		Handler:           pubHandler,
-		ReadHeaderTimeout: 15 * time.Second,
-	}
-	intSrv := &http.Server{
-		Addr:              fmt.Sprintf("0.0.0.0:%d", *internalPort),
-		Handler:           intHandler,
-		ReadHeaderTimeout: 15 * time.Second,
-	}
-
-	errCh := make(chan error, 2)
-	go func() { errCh <- pubSrv.ListenAndServe() }()
-	go func() { errCh <- intSrv.ListenAndServe() }()
-
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-	defer signal.Stop(sigCh)
-
-	select {
-	case <-sigCh:
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		_ = pubSrv.Shutdown(ctx)
-		_ = intSrv.Shutdown(ctx)
-		return nil
-	case srvErr := <-errCh:
-		if errors.Is(srvErr, http.ErrServerClosed) {
-			return nil
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = pubSrv.Shutdown(ctx)
-		_ = intSrv.Shutdown(ctx)
-		return srvErr
-	}
+	return goservice.Serve(
+		goservice.Listener{
+			Port:    *publicPort,
+			Handler: server.NewHandler(eng, policy, server.Options{RequireAccess: true, FetchBlob: fetchBlob}),
+		},
+		goservice.Listener{
+			Port:    *internalPort,
+			Handler: server.NewHandler(eng, policy, server.Options{FetchBlob: fetchBlob}),
+		},
+	)
 }
 
 func runSyncCommand(cmd string, args []string) error {
@@ -165,8 +146,13 @@ func runSyncCommand(cmd string, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	dataDir := resolveDataDir(*dataDirFlag)
+	// Opening would create an empty kv.db, which an unfinished restore would then take for a restored one.
+	if _, err := os.Stat(filepath.Join(dataDir, "kv.db")); err != nil {
+		return fmt.Errorf("%s needs a restored or served kv.db: %w", cmd, err)
+	}
 	maxBlobMB := int64(envInt("KV_MAX_LOCAL_BLOB_MB", engine.DefaultMaxLocalBlobBytes/(1024*1024)))
-	eng, err := engine.Open(resolveDataDir(*dataDirFlag), engine.Options{
+	eng, err := engine.Open(dataDir, engine.Options{
 		MaxLocalBlobBytes: maxBlobMB * 1024 * 1024,
 	})
 	if err != nil {
@@ -174,7 +160,7 @@ func runSyncCommand(cmd string, args []string) error {
 	}
 	defer func() { _ = eng.Close() }()
 
-	storage, err := storageClient(true)
+	storage, err := storageClient()
 	if err != nil {
 		return err
 	}
@@ -197,7 +183,7 @@ func runRestore(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	storage, err := storageClient(true)
+	storage, err := storageClient()
 	if err != nil {
 		return err
 	}

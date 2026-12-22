@@ -259,28 +259,6 @@ STEPS = frozenset(
     }
 )
 STEP_OUTCOMES = frozenset({"ok", "failed"})
-# Host-arm closed contract codes (contracts/host-converge-v1/fixtures/codes.json side == "arm").
-HOST_ARM_CODES = frozenset(
-    {
-        "ARMED",
-        "REARMED",
-        "ARM_BASELINE_UNKNOWN",
-        "ARM_BOOTSTRAP_STATE_INVALID",
-        "ARM_BUNDLE_INVALID",
-        "ARM_COMPLETION_MARKER_INVALID",
-        "ARM_CONFIG_MISMATCH",
-        "ARM_CONVERGE_STATE_PRESENT",
-        "ARM_HOST_BUSY",
-        "ARM_HOST_LOCK_INVALID",
-        "ARM_HOST_STATE_INVALID",
-        "ARM_NODE_ADDRESS_REVIEW_REQUIRED",
-        "ARM_NODE_MISMATCH",
-        "ARM_OS_UNSUPPORTED",
-        "ARM_SYSTEMD_UNAVAILABLE",
-        "ARM_WRITE_FAILED",
-    }
-)
-HOST_ARM_MODES = frozenset({"first", "repair"})
 # One public diagnostic line: its area, its kind and its code.
 Observation = tuple[str, str, str]
 
@@ -342,17 +320,6 @@ def operation_step(event: dict) -> set[Observation]:
     return {("STEP", name.upper(), outcome.upper())}
 
 
-def host_arm(event: dict) -> set[Observation]:
-    code = event.get("code")
-    if not allowed(code, HOST_ARM_CODES):
-        return set()
-    result = {("HOST_ARM", "CODE", code)}
-    mode = event.get("mode")
-    if allowed(mode, HOST_ARM_MODES):
-        result.add(("HOST_ARM", "MODE", mode.upper()))
-    return result
-
-
 def observations(event: object) -> set[Observation]:
     if not isinstance(event, dict):
         return set()
@@ -364,8 +331,6 @@ def observations(event: object) -> set[Observation]:
         return cluster_access(event)
     if event.get("event") == "private_step":
         return operation_step(event)
-    if event.get("event") == "host_arm":
-        return host_arm(event)
     phase = event.get("phase")
     if not isinstance(phase, str) or phase not in PHASES:
         return set()

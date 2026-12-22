@@ -53,9 +53,10 @@ Paid monthly rows track the Workers Paid subscription billing cycle (anchored on
 | `r2_storage` | total (GB-month) | 10 GB-month (Standard storage only) | 10000000000 | no | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
 
 The dashboard uses decimal GB (10⁹ bytes). Usage/storage samples and their freshness come from their respective
-provider datasets; an absent dataset is unknown, not zero. Storage references and straight-line projections do not
-establish a bill or a hard spending cap. R2 operation classification follows `worker/src/usage.ts`: unclassified
-actions are conservatively counted as Class A and remain explicitly unclassified in the view.
+provider datasets; an absent dataset is unknown, not zero, and storage without a new sample shows its last reading
+with the time it was read. Storage references and straight-line projections do not establish a bill or a hard spending
+cap. R2 operation classification follows `worker/src/usage.ts`: unclassified actions are conservatively counted as
+Class A and remain explicitly unclassified in the view.
 
 ### R2 operation classification
 

@@ -165,7 +165,6 @@ class PureRules(unittest.TestCase):
             "website_relay_deploy": "true",
             "dashboard_deploy": "false",
             "recall_extension_publish": "true",
-            "platform_publish": "true",
         }
         self.assertEqual(metrics.selected_apps(outputs), ["tasks", "website-relay", "recall"])
         self.assertEqual(metrics.app_dir("website-relay"), "website")
@@ -302,9 +301,9 @@ class WorkflowContract(unittest.TestCase):
         self.assertFalse({"Private deploy", metrics.HOME_ARTIFACT} & names)
         self.assertFalse(any(name.startswith("Private deploy / ") for name in names))
         self.assertEqual(metrics.classify_job("Build artifact (${{ matrix.kind }}, ${{ matrix.app }})"), "artifact")
-        # Deploy's host converge job is a VPS job, as is the dispatch's of the same name.
-        self.assertIn("VPS host converge", self.job_names(".github/workflows/deploy.yml"))
-        self.assertEqual(metrics.classify_job("VPS host converge"), "vps")
+        for name in ("Newsletter deploy", "Platform deploy", "Codex gateway deploy", "KV store deploy"):
+            self.assertIn(name, self.job_names(".github/workflows/deploy.yml"))
+            self.assertEqual(metrics.classify_job(name), "vps")
 
     def test_step_names_the_metrics_rely_on_exist(self):
         def steps(relative):
@@ -639,7 +638,6 @@ class Collection(unittest.TestCase):
             {
                 "base": "c" * 40,
                 "newsletter_deploy": "true",
-                "platform_deploy": "true",
                 "recall_extension_publish": "true",
                 "website_relay_deploy": "true",
             },

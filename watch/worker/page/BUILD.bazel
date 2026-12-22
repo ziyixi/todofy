@@ -1,0 +1,95 @@
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_run_binary")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
+load("//tools/bazel:js.bzl", "copied_source_files", "ts_source_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+load("//tools/bazel/browser:defs.bzl", "browser_test")
+load("//tools/bazel/lint:defs.bzl", "eslint_test")
+
+# The program Watch runs inside a rendered page (index.ts), bundled to one script the Worker imports as text.
+package(default_visibility = ["//watch/worker:__subpackages__"])
+
+_PACKAGES = [
+    "//watch/worker:node_modules/@medv/finder",
+    "//watch/worker:node_modules/pixelmatch",
+]
+
+copied_source_files(
+    name = "sources",
+    srcs = glob(["*.ts"]),
+)
+
+ts_source_library(
+    name = "lib",
+    srcs = glob(["*.ts"]),
+    deps = _PACKAGES + ["//watch/worker/src:page-types"],
+)
+
+js_binary(
+    name = "builder",
+    data = ["//watch/worker:node_modules/esbuild"],
+    entry_point = "build.mjs",
+)
+
+js_run_binary(
+    name = "page",
+    srcs = [
+        "tsconfig.json",
+        ":lib",
+        "//tools/config:web_tsconfig_files",
+    ],
+    outs = ["page.txt"],
+    args = ["page/page.txt"],
+    chdir = "watch/worker",
+    include_types = True,
+    tool = ":builder",
+    # Resolve native esbuild from the builder's execution-platform runfiles when cross-building.
+    use_execroot_entry_point = False,
+)
+
+# The program as the Worker's sources import it (../src/state.ts).
+js_library(
+    name = "program",
+    srcs = [":page"],
+)
+
+ts_config(
+    name = "config",
+    src = "tsconfig.json",
+    deps = ["//tools/config:web_tsconfig"],
+)
+
+eslint_test(
+    name = "lint",
+    data = _PACKAGES + [
+        "tsconfig.json",
+        "//tools/config:web_tsconfig_files",
+        "//watch/worker:node_modules/typescript",
+        "//watch/worker/src:page-types",
+    ],
+    sources = glob([
+        "*.js",
+        "*.mjs",
+        "test/*.mjs",
+    ]) + [":sources"],
+)
+
+browser_test(
+    name = "browser_test",
+    config = "test/playwright.config.mjs",
+    data = [":page"] + glob(["test/pages/*.html"]),
+    playwright = "//:node_modules/@playwright/test",
+    spec = "test/page.spec.mjs",
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":browser_test",
+        ":lint",
+    ],
+)
+
+source_audit_files(
+    exclude = SOURCE_AUDIT_EXCLUDES,
+    patterns = ["**"],
+)

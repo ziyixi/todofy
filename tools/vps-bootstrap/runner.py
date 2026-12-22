@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from config import BootstrapError
 
 # Every child's whole environment (with LANG): the host's own programs only, nothing under /usr/local, and nothing the
-# caller's environment holds. contracts/connector-upgrade-v1 rule 9 fixes the same PATH for the upgrade helper.
+# caller's environment holds.
 FIXED_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 # systemctl by its absolute path (Ubuntu 24.04), for callers that name it so.
 SYSTEMCTL = "/usr/bin/systemctl"

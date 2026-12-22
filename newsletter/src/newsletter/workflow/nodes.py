@@ -247,7 +247,6 @@ class EditorialNodes:
         self, ctx: engine.NodeContext, path: pathlib.Path
     ) -> types.Payload:
         """Merge discoveries in frozen order and apply the candidate budget."""
-        date = ctx.run_inputs["issue_date"]
         history = self.one(
             ctx, "history", {"candidates": [], "editions": [], "watchlist": []}
         )
@@ -348,7 +347,6 @@ class EditorialNodes:
             )
             for candidate in candidates
         ]
-        self.state.remember(normalized, date)
         # Frozen headline excerpts travel on only for the pool's events.
         excerpts = feed_excerpts.covered(
             [group for value in feeds for group in value.get("excerpts", [])],
@@ -417,6 +415,9 @@ class EditorialNodes:
                 else {}
             ),
         )
+        # Only a pool that was judged becomes history: the next run must still
+        # offer the candidates of one whose selection failed.
+        self.state.remember(candidates, date)
         if not selected.research_tasks:
             raise engine.NodeError("no_findings")
         chosen = {

@@ -60,8 +60,8 @@ describe('the inbox', () => {
   });
 });
 
-describe('adding a watch', () => {
-  it('prefills the URL from the fragment (/new#u=…), previews, and the block picker builds selectors', async () => {
+describe('adding a watch of a whole page', () => {
+  it('prefills the URL from the fragment (/new/whole#u=…), previews, and the block list builds selectors', async () => {
     const server = new FakeServer();
     server.preview = (draft) =>
       create(PreviewWatchResponseSchema, {
@@ -81,7 +81,7 @@ describe('adding a watch', () => {
           ? ['Price 100']
           : ['Price 100', 'Advertisement'],
       });
-    const root = await mount(server, `/new#u=${encodeURIComponent('https://shop.example.com/item?x=1')}`);
+    const root = await mount(server, `/new/whole#u=${encodeURIComponent('https://shop.example.com/item?x=1')}`);
     expect(root.querySelector<HTMLInputElement>('input[type="url"]')?.value).toBe('https://shop.example.com/item?x=1');
     // Nothing is fetched until the owner taps 预览 (the link alone must not make the Worker request the URL).
     expect(server.mutations(':preview')).toEqual([]);
@@ -137,7 +137,7 @@ describe('adding a watch', () => {
         fetch: { httpStatus: 403, robotsAllowed: true },
         failure: FailureReason.CHALLENGE_PAGE,
       });
-    const root = await mount(server, `/new#u=${encodeURIComponent('https://blocked.example.com/')}`);
+    const root = await mount(server, `/new/whole#u=${encodeURIComponent('https://blocked.example.com/')}`);
     button(root, '预览').click();
     await until(() => text(root).includes('被拦截（人机验证页面）'));
   });

@@ -854,8 +854,17 @@ pre.pre {
 
 /* Digest */
 
-.report-text {
-  margin-top: var(--space-3);
+.digest-text {
+  line-height: 1.7;
+}
+
+/* The panel shows the start of the report; the window has all of it. */
+.digest-cut {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 13;
+  line-clamp: 13;
 }
 
 .ranked {

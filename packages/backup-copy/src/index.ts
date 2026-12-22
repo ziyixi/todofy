@@ -11,6 +11,7 @@ export {
   MAX_OBJECT_BYTES,
   MAX_OBJECTS,
   OBJECTS_PER_STEP,
+  OUTAGE_RETRY_MS,
   RETRY_MS,
   STEP_BYTES,
   newestOf,
@@ -39,4 +40,4 @@ export {
   type CopyStatus,
   type CopyWarning,
 } from './status.ts';
-export { copyDue, pullDue, pullHolds, PULL_KEY, runCopy, runPull, type PullState } from './pull.ts';
+export { copyDue, pullDue, pullHolds, PULL_KEY, pullWaits, runCopy, runPull, type PullState } from './pull.ts';

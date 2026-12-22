@@ -1,7 +1,8 @@
 /**
  * The app switcher: the current app's chip and name as a button in the app's own bar, or its suite's (suite.ts); it
  * opens the list of the suites and the apps outside them by group: the public list and the private apps' rows the page
- * was given (rows.ts), by group and order.
+ * was given (rows.ts), by group and order. A line parts two groups; a group's name is only spoken, because under it stand
+ * one or two rows.
  * Framework-free so the React apps and the plain-TS apps share one implementation: an app gives it an empty element
  * and calls the returned function to remove it. Keyboard: Enter/Space/ArrowDown open and focus the current app,
  * arrows and Home/End move, Escape or Tab out closes and returns focus to the button.
@@ -60,11 +61,8 @@ export function mountAppSwitcher(slot: HTMLElement, options: SwitcherOptions): (
   for (const group of GROUPS) {
     const members = rows.filter((row) => row.group === group.id);
     if (members.length === 0) continue;
-    const section = document.createElement('section');
-    const heading = document.createElement('h2');
-    heading.className = 'pc-switcher-group';
-    heading.textContent = group.name;
     const list = document.createElement('ul');
+    list.setAttribute('aria-label', group.name);
     for (const app of members) {
       const item = document.createElement('li');
       const link = document.createElement('a');
@@ -80,8 +78,7 @@ export function mountAppSwitcher(slot: HTMLElement, options: SwitcherOptions): (
       item.append(link);
       list.append(item);
     }
-    section.append(heading, list);
-    menu.append(section);
+    menu.append(list);
   }
   root.append(button, menu);
 

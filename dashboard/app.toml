@@ -1,6 +1,7 @@
 # Public metadata and relative host labels. Generated Wrangler configs own production bindings.
 version = 1
 id = "dashboard"
+domain = "platform"
 target = "cloudflare"
 # The test that holds the `[[operations]]` below equal to Home's own operation table (worker/src/op-queue.ts).
 operations_test = "dashboard/worker/test/home-operations.test.ts"
@@ -153,6 +154,27 @@ cost = { source_requests = 0, model_microusd = 0 }
 profile = "owner-app"
 state = "stateful"
 
+[[platform.data]]
+name = "Home 巡检与运维状态"
+kind = "table"
+where = "do:HomeState"
+loss = "irreplaceable"
+max_gb = 0.5
+
+[[platform.data]]
+name = "Home 运行时设置"
+kind = "table"
+where = "d1:DB"
+loss = "rebuildable"
+max_gb = 0.1
+
+[[platform.data]]
+name = "Home 备份"
+kind = "files"
+where = "r2:HOME_BACKUPS"
+loss = "rebuildable"
+max_gb = 0.2
+
 [platform.backup]
 binding = "HOME_BACKUPS"
 
@@ -163,5 +185,4 @@ namespace = "home-copies"
 by = "storage"
 
 [platform.switcher]
-group = "ops"
 order = 1

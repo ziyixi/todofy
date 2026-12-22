@@ -1,6 +1,5 @@
 /* The launcher's styles: mobile first, one column, on the shared Personal Cloud tokens (@ziyixi/ui-tokens, imported first
-   in main.ts). The page opts in to the shared night scheme (data-color-scheme="auto" in index.html), so light and dark
-   both come from the shared tokens; the names below point at them. No external font. */
+   in main.ts); the names below point at them. No external font. */
 :root {
   --bg: var(--pc-bg);
   --panel: var(--pc-surface);

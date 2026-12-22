@@ -93,6 +93,11 @@ service NewsletterUiService {
     option (google.api.method_signature) = "name";
   }
 
+  // The run of each of the last 14 issue dates, for charts over the days (AIP-136).
+  rpc SummarizeRecentDays(SummarizeRecentDaysRequest) returns (SummarizeRecentDaysResponse) {
+    option (google.api.http) = {get: "/api/v1/runs:summarizeRecentDays"};
+  }
+
   // A run's model calls, in the order they started (AIP-132; one page).
   rpc ListModelCalls(ListModelCallsRequest) returns (ListModelCallsResponse) {
     option (google.api.http) = {get: "/api/v1/{parent=runs/*}/modelCalls"};
@@ -192,6 +197,16 @@ message GetRunRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "news.ziyixi.science/Run"
   ];
+}
+
+// Input of SummarizeRecentDays. It takes nothing: the days are Overview.days'.
+message SummarizeRecentDaysRequest {}
+
+// Output of SummarizeRecentDays.
+message SummarizeRecentDaysResponse {
+  // The run Overview.days names for each issue date, the newest first; dates without a run are absent. Each is
+  // ListRuns' view plus `nodes`, `stories` without their reasons, and `funnel`.
+  repeated Run runs = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of ListModelCalls.

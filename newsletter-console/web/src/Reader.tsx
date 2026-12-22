@@ -339,7 +339,7 @@ function Rendering({ edition, view }: { edition: Edition; view: 'mail' | 'text' 
     staleTime: Infinity,
   });
   if (rendering.isPending) return <p className="muted">正在读取邮件原样…</p>;
-  if (rendering.isError) return <p className="notice">邮件原样暂时读不到，稍后刷新。</p>;
+  if (rendering.data === undefined) return <p className="notice">邮件原样暂时读不到，稍后刷新。</p>;
   const data = rendering.data;
   const mismatch = data.render_hash && edition.render_hash && data.render_hash !== edition.render_hash;
   return (
@@ -542,7 +542,7 @@ export function IssuePage({ id, view }: { id: string; view: ReaderView }) {
   const name = `editions/${id}`;
   const edition = useQuery({ queryKey: ['edition', name], queryFn: () => read.edition(name) });
   if (edition.isPending) return <p className="muted">正在读取这一期…</p>;
-  if (edition.isError) {
+  if (edition.data === undefined) {
     return (
       <div className="page issue">
         <p className="crumb">

@@ -3,11 +3,11 @@
   "window_tokens": 70,
   "lines": {
     "source": {
-      "dashboard": 160,
+      "dashboard": 159,
       "fleet": 86,
       "links": 111,
       "mail-hero": 69,
-      "mailsort": 153,
+      "mailsort": 136,
       "model-router": 63,
       "newsletter-console": 71,
       "packages/backup-kit": 9,
@@ -15,11 +15,11 @@
       "packages/worker-kit": 4,
       "personal-mcp": 43,
       "proto": 20,
-      "recall": 66,
+      "recall": 45,
       "storage": 47,
       "tasks": 95,
       "todofy": 79,
-      "watch": 162
+      "watch": 138
     },
     "test": {
       "dashboard": 286,

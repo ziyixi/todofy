@@ -17,13 +17,14 @@ secret, service or binding to another app; "Infra apply" created the bucket (`in
 - **Everything the store keeps but the push path.** Every table: `test_events`, `step_batches`, `own_changes`,
   `event_sources`, `work`, `work_entries`, `work_links`, `op_runs` (the operation run ledger, below), the private
   action and newsletter tables, the scheduled runs' reports `run_reports`, the assistant's schedule registry
-  (`scheduled_tasks`, `scheduled_runs`) and the owner's agreements (`agreements`, `agreement_versions`,
-  `agreement_reviews`), with each row's rowid; and every KV key (`last_tool_at`, `last_subscription_at`,
+  (`scheduled_tasks`, `scheduled_runs`, `task_texts`), which assistant is in charge (`assistant_terms`) and the owner's
+  agreements (`agreements`, `agreement_versions`, `agreement_reviews`), with each row's rowid; and every KV key (`last_tool_at`, `last_subscription_at`,
   `last_subscription_request`). A table added later is backed up without a change to the backup. A refused operation
   run is a row too, but no data: it never makes a store non-empty. Left out: the push path's `subscriptions` (each
   callback URL and signing secret) and `deliveries` (the bodies frozen for them), which a restore leaves empty (see
   [after a restore](#after-a-restore-subscriptions-and-reports)); and, because a restore rebuilds them or they are not
-  the app's data, `delivery_totals` (counts of deliveries by state),
+  the app's data, `delivery_totals` (counts of deliveries by state), `assistant_clients` (which clients reached which
+  connection: each one's next call writes it again),
   `sqlite_sequence` (SQLite's own; the restore sets the `work_entries` sequence, see below), Cloudflare's `_cf_*`
   tables, and the KV keys `backup`, `restore` and `verify` (this job's, a restore's and a verification's own state),
   `second_copy` (below), `own_restore_drill` (the [restore drill](#restore-drill)'s record) and `guard` (Home's shed,
@@ -122,11 +123,12 @@ account's R2 leaves a copy elsewhere ([second copies](../../docs/backup-second-c
   `second_copy_failed` (its code counted) and `second_copy_stale` (no copy of a backup from the last three days).
   Without the binding nothing is copied or reported. Its state is the KV key `second_copy`, which no backup holds and
   no restore writes; a restore never reads the copy.
-- **New account.** Before its first copy the object checks the namespace once (the package's
+- **New account.** Before its first copy the object checks the namespace (the package's
   [pull-back](../../packages/backup-copy/README.md#pull-back), state key `second_copy_pull`, kept out of backups
   like the copy's): when the bucket lacks the newest complete copy, as a new account's empty bucket does, it puts
   that copy back under the same keys, the manifest last, and points `latest.json` at it when the bucket has
-  none, so the restore below finds it. On an account that has its bucket the check is one listing and ends
+  none, so the restore below finds it. Until Storage has restored itself and is connected to Dropbox it tries again every hour
+  and `second_copy_failed` names what it waits for. On an account that has its bucket the check is one listing and ends
   `present`. Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and the newest one a drill proved, and retires older ones into the namespace's trash for 14 days; for an older copy, download its `backups/<job start>/` into a bucket and restore as below.
 
 ## Restore drill

@@ -1,11 +1,10 @@
 /*
  * The options page in recall's design language (../../docs/design.md §8.2): mailsort's tokens with recall's violet
- * accent, light and dark from the system setting, the 8 px scale, a 10 px radius, hairlines, no shadow. No external
- * font or image. The colours are the --pc-recall-options-* tokens in tokens.css (copied from @ziyixi/ui-tokens by the
- * build and linked first); their night values apply because options.html opts in with data-color-scheme="auto".
+ * accent, the 8 px scale, a 10 px radius, hairlines, no shadow. No external font or image. The colours are the
+ * --pc-recall-options-* tokens in tokens.css (copied from @ziyixi/ui-tokens by the build and linked first).
  */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: var(--pc-recall-options-bg);
   --surface: var(--pc-recall-options-surface);
   --sunken: var(--pc-recall-options-sunken);

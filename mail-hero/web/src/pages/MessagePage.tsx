@@ -28,7 +28,8 @@ import {
   type MessageContent,
 } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
 import { api, endpointName, enumName, idOf, loadMessage, messageName, newRequestId, timeOf } from '../api/client';
-import { endpointsQuery, settingsQuery } from '../api/queries';
+import { endpointsQuery, notesQuery, settingsQuery } from '../api/queries';
+import { LetterBrief } from '../components/LetterBrief';
 import { messageParseNotice, messageSender, messageSubject } from '../components/messageDisplay';
 import {
   Button,
@@ -129,7 +130,7 @@ export default function MessagePage() {
   const message = result.data?.message;
   const content = result.data?.content;
   const deliveries = result.data?.deliveries || [];
-  const latestDelivery = deliveries.at(-1);
+  const latestDelivery = deliveries[0];
   const liveEndpoints = useMemo(() => endpoints.data || [], [endpoints.data]);
   const activeEndpoint = liveEndpoints.find((endpoint) => idOf(endpoint.name) === endpointId);
 
@@ -323,6 +324,7 @@ function MessageSummary({
   const deliveryState = latest
     ? enumName(Delivery_State, latest.effectiveState)
     : enumName(Message_DeliveryState, message.deliveryState);
+  const notes = useQuery(notesQuery([message.name]));
   return (
     <Card>
       <div className="message-info-header">
@@ -333,6 +335,7 @@ function MessageSummary({
         </div>
         <time>{formatDate(timeOf(message.receiveTime))}</time>
       </div>
+      <LetterBrief note={notes.data?.notes[0]} />
       <dl className="info-grid">
         <InfoRow label="接收状态">
           <span className="plain-status">

@@ -11,13 +11,15 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | 接手进行中的工作 | [HANDOFF](HANDOFF.md)，再读 [handoff/](handoff/) 里相关的文件 |
 | 找文档、判断事实该写在哪里 | [文档导航](docs/README.md) |
 | 理解服务边界与数据流 | [架构](docs/architecture.md)、[服务目录](docs/service-catalog.md) |
+| 新建或改造服务、写故障测试 | [服务框架](docs/service-kit.md)；几个服务共用的功能是[插件](docs/service-plugins.md) |
 | 构建、检查与发布 | [Bazel](docs/bazel.md)、[CI/CD](docs/ci-cd.md) |
 | 查机器检查的规则与修法 | [tools/rules/rules.toml](tools/rules/rules.toml) |
+| 换模型或改提示词，先考一遍 | [考卷](tools/evals/README.md)（题目在私有仓库） |
 | 依赖与升级 | [依赖管理](docs/dependencies.md)、[依赖升级](docs/dependency-upgrades.md) |
 | 让文档跟上代码 | [文档整理](docs/doc-upkeep.md) |
 | 本项目的定时运行：有哪些、漏跑怎么补、每周整理 | [定时运行](docs/scheduled-runs.md)；各部分的手册是[规则巡检](docs/rules-audit.md)、[CI 健康](docs/ci-health.md)、[分支与 PR 清理](docs/branch-hygiene.md) |
 | 改接口、合同或鉴权 | [proto](proto/README.md)、[contracts](contracts/README.md)、[edge-auth SPEC](packages/edge-auth/SPEC.md) |
-| 改网页界面 | [组件库](packages/ui-kit/README.md)（展示站 [ui](ui/README.md)） |
+| 改网页界面 | [组件库](packages/ui-kit/README.md)、[图表](packages/ui-charts/README.md)（展示站 [ui](ui/README.md)） |
 | 云资源、重建与恢复 | [infra](infra/README.md)、[重建](docs/rebuild.md) |
 | 私有子模块 `private/` | [private/AGENTS.md](private/AGENTS.md)、[private/HANDOFF.md](private/HANDOFF.md)：私有应用的规则与交接只在那里 |
 
@@ -33,10 +35,11 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | mail-hero | [AGENTS](mail-hero/AGENTS.md) | 固定地址收件、归档与 webhook 投递 |
 | mailsort | [AGENTS](mailsort/AGENTS.md) | Gmail 按阅读时效分级与归档 |
 | model-router | [AGENTS](model-router/AGENTS.md) | 模型调用、请求记录与月度预算 |
+| money | [AGENTS](money/AGENTS.md) | 钱的流向：收账、对账与流向图 |
 | newsletter | [AGENTS](newsletter/AGENTS.md) | 每日简报引擎，VPS 容器 |
 | newsletter-console | [AGENTS](newsletter-console/AGENTS.md) | 每日简报的只读控制台 |
-| personal-mcp | [AGENTS](personal-mcp/AGENTS.md) | Claude 与 ChatGPT 的私人工具、工作记录和运维连接 |
-| platform | [README](platform/README.md) | k3s 发布与运行状态 API |
+| personal-mcp | [AGENTS](personal-mcp/AGENTS.md) | 个人助理（任何一家，可随时换）的私人工具、工作记录和运维连接 |
+| platform | [README](platform/README.md)、[Flux](platform/flux/README.md) | VPS 服务的 Flux 清单、运行状态 API 与运维通道 |
 | recall | [AGENTS](recall/AGENTS.md) | 浏览时间线、全文搜索与 Dropbox 归档 |
 | storage | [AGENTS](storage/AGENTS.md) | 应用文件与 Dropbox 连接 |
 | tasks | [AGENTS](tasks/AGENTS.md) | 任务与规划，网页端与 Mac 端 |
@@ -86,7 +89,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 私有子模块 `private/` 在公开提交信息、PR 标题、分支名、HANDOFF（含 `handoff/` 与存档）、文档和 Actions 日志里只用泛称
   （如“私有应用”），不写其应用名、目标名、ID、主机名、作业或数据集标识、额度读数和运行细节。它的进行中工作、发布证据
   与 owner 事项只记在私有仓库自己的 handoff 文件里（入口 `private/HANDOFF.md`，同样按分支拆分）；公开 HANDOFF 至多留一行指针。
-  私有仓库自己的提交标题和分支名同样只用泛称。
+  私有仓库自己的提交标题和分支名同样只用泛称。公开的分支名和标题一推就公开、改不回来：要动 `private` 指针的分支，
+  首次推送前先在本地跑一遍检查 [规则 PUBLIC-NAMES]。
 - 邮件、网页、附件、链接和响应均不可信。只用合成 fixture；日志只记 ID、状态、计数与安全错误码。
 - 区分本地检查、上传部署、公开 HTTP、消费者持久接管、外部业务成功与恢复验收；未做的检查不得写“通过”。
 - 账户是 owner 授权的 Workers Paid（2026-11-24 起，含量按订阅账期计）。新设计按 Paid 的限额做，不再为 Workers Free
@@ -105,6 +109,10 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 应用从不互相导入代码、配置或测试工具。允许共享的只有 `contracts/`、`proto/`、`packages/`；
   `tools/` 只供测试、构建、部署脚本和应用自己 `tools/` 下的 owner 本机工具使用，生产源码与包不得导入应用或这些工具
   [规则 ISOLATION]。
+- 每个应用在 `app.toml` 用 `domain` 写明属于哪一组：做事、邮件、信息、钱、平台（[服务目录](docs/service-catalog.md#domains)）。
+  平台组不依赖业务组，只经平台自己的或共用的合同（如 `ops.v1`）读业务应用；只有个人 MCP 例外，它的工作就是经各应用的
+  proto 接口替 owner 办事。两组之间只走 proto 接口，不读彼此的 D1、R2、KV、队列、Durable Object 或 VPS 卷。以前的例外记在
+  `tools/service-catalog/domain_baseline.json`，只减不增；新应用和新绑定不往里加 [规则 ISOLATION]。
 - 同一语言内第二个应用需要同一段代码时，把它移进 `packages/`（运行时）或 `tools/`（测试、构建、部署），不再复制；评审拒绝第三份副本，
   BUILD 标签不指向其他应用、共享代码不指向应用；跨语言实现（`wire-profile`、`access`、`jobkit`）由同一份共享 JSON 合同测试向量约束 [规则 SHARED-CODE]。
 - target 只对需要它的包可见（`//<app>:__subpackages__`、`//packages:__subpackages__`、`:__pkg__`）；`//visibility:public`
@@ -136,12 +144,14 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   新项目从严格底线起步 [规则 TS-FLOOR]。应用的 `eslint.config.js` 只导入 `tools/config/eslint.mjs` 的预设（`worker`、
   `web`、`scripts`），两个应用都要的规则加进预设，不在应用里各写一份；ESLint 及其插件只装在根 `package.json`
   （网站除外）；共享包用 `package_lint`，部署脚本与工具目录用 `scripts_lint` [规则 LINT-COVERAGE] [规则 LINT-TS]。
+  Worker 代码不把一个请求的 Promise 存在模块或工厂作用域给别的请求等：发起它的请求一断开，它就永远不会完成，
+  只缓存已经得到的值；确无请求 I/O 的写原因豁免 [规则 LINT-TS]。
 - 体量与复杂度有上限，TS/JS、Python 与 Go 同一把尺 [规则 SIZE]：超了就拆，不加禁用注释绕过。
 - 排版只由格式化工具决定，不手调：TS/JS 与 CSS 用 Prettier（根 `.prettierrc.yaml`，网站用自己的）[规则 FORMAT-TS]，
   Python 用 `ruff format` [规则 PY-STYLE]，Go 用锁定 SDK 的 `gofmt` 并由 `go_sdk.nogo` 覆盖公开与私有 Go 目标做编译期静态分析 [规则 GO-STYLE]。生成器逐字节核对的整份文件列进 `.prettierignore`，生成在字面量或顶层语句里的
   区段带 `// prettier-ignore`（`tools/service-catalog/catalog.py` 的做法）。
 - 颜色是设计令牌：CSS 只用 `@ziyixi/ui-tokens` 的令牌，十六进制、颜色名和颜色函数只在 `packages/ui-tokens/src/tokens.css`；
-  不用 `!important` 抢优先级 [规则 CSS]。
+  不用 `!important` 抢优先级；页面只有浅色，不跟随系统的深色设置（owner 2026-12-22 决定）[规则 CSS]。
 - Python 的 ruff 配置都 `extend` `tools/config/ruff.toml`（Newsletter 保留自己更严的一份；私有仓库 extend 它根目录下
   与之逐字节相同、由测试核对的副本，旧问题记在它自己的台账），不用 `select`/`ignore`
   去掉规则（单条确属有意的写 `# noqa: <code>` 加原因）；带 `requires-python` 的 pyproject 自己写 `target-version`
@@ -152,14 +162,15 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   （定时、用途、谁盯着）：新增、删除或改定时的同一改动里改它并运行 `python3 .github/scripts/github_workflows.py`，
   Home 按它读运行，失败、超时没跑和被停用都进运维事项。CI 只在 Linux 上跑审计测试，owner 也在 Mac 上跑，
   所以 private-check 里测试当真 shell 跑的步骤只用 GNU 与 BSD 工具都认的写法。
-- 每个网页界面都有 `ui_check()`：构建产物配合成 API，在 Chromium 里按 1440、390 和 390 深色查无障碍、横向滚动与报错；
+- 每个网页界面都有 `ui_check()`：构建产物配合成 API，在 Chromium 里按 1440 和 390 查无障碍、横向滚动与报错；
   页面要的 API 回答写进该界面的 `ui_check.json`，不连真实服务。新界面和新页面同时加进去 [规则 UI]。
 - Tasks 的网页端与 Mac 端同步（见 `tasks/AGENTS.md`）：功能两端都有 [规则 TASKS-PARITY]，同一界面两端一起改 [规则 TASKS-UI-PARITY]；Mac 端界面只用自绘组件，不新增系统控件 [规则 MAC-CONTROLS]，悬停亮起的地方整块可点 [规则 MAC-HIT-AREA]，视图的初始状态不在 onAppear 里设 [规则 MAC-APPEAR-STATE]。
 - 所有界面共用一套设计语言：网页控件出自组件库 `packages/ui-kit`（展示站 `ui/`），不新增浏览器自带的下拉框、日期框、
   勾选框和确认窗口 [规则 UI-KIT]；组件库缺的控件先加进组件库再用。应用里另画一份组件库已有的控件（自写按钮、菜单、
   弹层的 CSS）机器判断不了，由评审拒绝。
 - 新应用用 `tools/new_app.py` 生成；`app.toml` 的 `[platform]` 写全横切能力（备份、第二副本、恢复演练、监控），
-  不适用的写明豁免 [规则 PLATFORM]。
+  不适用的写明豁免；每个 D1、R2 桶、Durable Object 类和 VPS 卷用 `[[platform.data]]` 登记它存什么、丢了会怎样、
+  最多多大（[Data stores](docs/service-catalog.md#data-stores)）[规则 PLATFORM]。
 
 ## IDL 与合同
 
@@ -195,7 +206,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   所有 fixture 的 event_id/message.id（含 legacy）唯一；重试复用冻结事件身份、目标与字节。
 - 应用的 Ops 仅经同账户 service binding，不新增公共 HTTP 路由、不改默认 fetch/email/scheduled 行为。个人 MCP 的
   `/ops`、`/ops-owner` 是 Access 保护的运维入口，只转发到 Home 的 `OpsAgentApi`，由 Home 执行目录里的操作：Cloudflare
-  应用的经各自的 Ops 入口，VPS 应用（Newsletter）的经部署守护进程的签名 `platform.ops.v1` 方法，签名密钥只在 HomeState、
+  应用的经各自的 Ops 入口，VPS 应用（Newsletter）的经平台服务的签名 `platform.ops.v1` 方法，签名密钥只在 HomeState、
   不进备份。
   输出有界且无业务内容；shed 自动过期，不停止收件、解析、投递、重试或真实处理。
   会停止投递、处理、检查或采集的运行时暂停只作为 T2 操作：每次都带到期时间且不超过 app.toml 声明的上限，
@@ -217,7 +228,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   CI 只检查、构建并发布镜像（另把新版 Recall 扩展发布为 GitHub Release），不发布任何服务；
   全部 Worker、Home、网站与 VPS 服务由 Deploy 按 `deploy-state` 上的
   `desired.json`（main 的绿色运行与 `config/deploy.toml` 折叠而成，VPS 镜像按 digest 记录并核对来源）发布，落后就重试到收敛；
-  VPS 的发布另由 Deploy 用部署凭据签名写进 `deploy-state` 的 `rollout.json`，VPS daemon 自己读取、只认签名对的版本。
+  VPS 的发布是 Deploy 推到镜像仓库并签名的一份清单，集群里的 [Flux](platform/flux/README.md) 自己取，只认本仓库 `main` 的签名；
+  它一直重试，不自动退回旧版本。
   缺失/非法即拒绝；不能用普通 `wrangler deploy` 绕过包装器，否则未注入的 var 会被删除。
   部署变量是上限和硬停：应用可另存由操作目录写入的运行时状态，生效值取二者中更严格的一方；运行时状态只能收紧，
   从不解除或改写部署变量，恢复和维护仍依赖部署变量（[ops-v1 实现参考 §1](contracts/ops-v1/IMPLEMENTATION.md)）。

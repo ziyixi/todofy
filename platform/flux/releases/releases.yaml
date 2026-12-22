@@ -72,3 +72,94 @@ spec:
   wait: true
   prune: true
   deletionPolicy: Orphan
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: newsletter
+  namespace: flux-system
+spec:
+  interval: 1m
+  url: oci://ghcr.io/ziyixi/todofy-platform
+  ref:
+    tag: release-newsletter
+  verify:
+    provider: cosign
+    matchOIDCIdentity:
+      - issuer: ^https://token\.actions\.githubusercontent\.com$
+        subject: ^https://github\.com/ziyixi/todofy/\.github/workflows/deploy\.yml@refs/heads/main$
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: newsletter
+  namespace: flux-system
+spec:
+  serviceAccountName: personal-cloud
+  sourceRef:
+    kind: OCIRepository
+    name: newsletter
+  path: ./
+  targetNamespace: personal-cloud
+  interval: 10m
+  retryInterval: 1m
+  # The engine finishes its running step before it stops, which takes up to 28 minutes (../../k3s/newsletter).
+  timeout: 40m
+  wait: true
+  prune: true
+  deletionPolicy: Orphan
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: platform
+  namespace: flux-system
+spec:
+  interval: 1m
+  url: oci://ghcr.io/ziyixi/todofy-platform
+  ref:
+    tag: release-platform
+  verify:
+    provider: cosign
+    matchOIDCIdentity:
+      - issuer: ^https://token\.actions\.githubusercontent\.com$
+        subject: ^https://github\.com/ziyixi/todofy/\.github/workflows/deploy\.yml@refs/heads/main$
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: platform
+  namespace: flux-system
+spec:
+  serviceAccountName: personal-cloud
+  sourceRef:
+    kind: OCIRepository
+    name: platform
+  path: ./
+  targetNamespace: personal-cloud
+  interval: 10m
+  retryInterval: 1m
+  timeout: 5m
+  wait: true
+  prune: true
+  deletionPolicy: Orphan
+---
+# The host's K3s version, which travels with the platform's release (../../k3s/platform/host-upgrade, README.md#k3s).
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: k3s
+  namespace: flux-system
+spec:
+  serviceAccountName: host-upgrade
+  sourceRef:
+    kind: OCIRepository
+    name: platform
+  path: ./host-upgrade
+  targetNamespace: host-upgrade
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  wait: true
+  prune: true
+  deletionPolicy: Orphan

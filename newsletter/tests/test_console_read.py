@@ -1,6 +1,7 @@
 """The console reads one consistent story from Newsletter's own records."""
 
 import concurrent.futures
+import dataclasses
 import datetime
 import hashlib
 import json
@@ -82,6 +83,32 @@ def test_a_replacement_run_takes_over_its_date(world):
     assert overview.latest_run.name == "runs/" + console_world.RUN_29
     for run_id in (replacement, console_world.RUN_28):
         assert _run(world, run_id).trigger == run_pb.Run_Trigger.SCHEDULED
+
+
+def test_the_daily_runs_are_the_strips_runs_in_short(world):
+    overview = world.reader.overview(healthy=True)
+    daily = world.reader.summarize_recent_days().runs
+    assert [run.name for run in daily] == [
+        day.run for day in overview.days if day.run
+    ]
+    for short in daily:
+        full = world.reader.get_run(service_pb.GetRunRequest(name=short.name))
+        assert short == dataclasses.replace(
+            full,
+            stories=tuple(
+                dataclasses.replace(s, reason="") for s in full.stories
+            ),
+            dependencies=(),
+            headlines=(),
+            consensus_leads=(),
+            reference=None,
+            must_know_candidates=(),
+        )
+    ready = {run.issue_date: run for run in daily}["2026-10-27"]
+    assert [n.item_count for n in ready.nodes if n.node_id == "discovery"] == [
+        2
+    ]
+    assert [row.dropped_count for row in ready.funnel] == [7, 0]
 
 
 def test_10_28_reads_as_a_selection_budget_overrun(world):
@@ -552,6 +579,7 @@ def test_routes_are_the_generated_bindings_under_the_prefix(tmp_path):
         "/api/newsletter/v1/overview",
         "/api/newsletter/v1/runs",
         "/api/newsletter/v1/runs/{segment0}",
+        "/api/newsletter/v1/runs:summarizeRecentDays",
         "/api/newsletter/v1/runs/{segment0}/modelCalls",
         "/api/newsletter/v1/runs:summarizeModelUsage",
         "/api/newsletter/v1/editions",
@@ -593,6 +621,7 @@ def _every_answer(reader):
         reader.overview(healthy=True),
         reader.list_runs(service_pb.ListRunsRequest()),
         reader.get_run(service_pb.GetRunRequest(name=run)),
+        reader.summarize_recent_days(),
         reader.list_model_calls(service_pb.ListModelCallsRequest(parent=run)),
         reader.summarize_model_usage(
             service_pb.SummarizeModelUsageRequest(day_count=90)

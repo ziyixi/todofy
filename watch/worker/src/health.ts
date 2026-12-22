@@ -25,32 +25,75 @@ export type FailureCode =
   | 'PARSE_ERROR'
   | 'VALUE_MISSING'
   | 'BROWSER_UNAVAILABLE'
-  | 'INTERNAL_ERROR';
+  | 'INTERNAL_ERROR'
+  | 'EVIDENCE_UNAVAILABLE'
+  | 'BLOCK_LOST';
 
 /**
- * Text that only bot challenges and block pages carry (Cloudflare, Akamai, Imperva, PerimeterX, DataDome, AWS WAF, a
- * plain captcha). The Worker never tries to pass one: the check fails as CHALLENGE_PAGE and the UI says "blocked".
+ * Text that only bot challenges and block pages carry, whatever their status (Cloudflare, PerimeterX, DataDome). The
+ * Worker never tries to pass one: the check fails as CHALLENGE_PAGE and the UI says "blocked".
  */
 const CHALLENGE_MARKERS = [
-  /<title>\s*just a moment\.\.\.\s*<\/title>/i,
-  /\/cdn-cgi\/challenge-platform\//i,
+  /<title>\s{0,99}just a moment\.\.\.\s{0,99}<\/title>/i,
+  /\/cdn-cgi\/challenge-platform\/[^"'<>\s]{0,99}\/orchestrate\//i,
   /\bcf-chl-/i,
-  /attention required!\s*\|\s*cloudflare/i,
-  /_incapsula_resource/i,
+  /attention required!\s{0,9}\|\s{0,9}cloudflare/i,
   /\bpx-captcha\b/i,
   /captcha-delivery\.com/i,
+];
+/**
+ * Marks of the same products (and of Akamai, Imperva, AWS WAF, a plain captcha) that ordinary pages carry too: a
+ * detection script, a title that says "captcha". They tell a challenge only on an error answer, or on a page with
+ * hardly any text of its own.
+ */
+const PRODUCT_MARKERS = [
+  /\/cdn-cgi\/challenge-platform\//i,
+  /_incapsula_resource/i,
   /\bak_bmsc\b|\bbm-verify\b/i,
   /aws-waf-token|awswaf/i,
   /<title>[^<]{0,40}(?:captcha|access denied|are you a robot|人机验证|安全验证)[^<]{0,40}<\/title>/i,
 ];
+/** A challenge page's own words ("Checking your browser…", a request ID) stay under this many characters. */
+const CHALLENGE_TEXT_MAX = 300;
+/** Elements whose content is not text the page shows. */
+const UNSHOWN = ['script', 'style', 'noscript', 'title', 'template'];
 
-/** Whether an answer is a bot challenge or block page. Only the first 16 KiB are read (challenge pages are small). */
+/** Whether an HTML text shows fewer than `max` characters. Reads it once from start to end. */
+function showsLessThan(text: string, max: number): boolean {
+  const html = text.toLowerCase();
+  let shown = 0;
+  let at = 0;
+  while (at < html.length && shown < max) {
+    const open = html.indexOf('<', at);
+    shown += html
+      .slice(at, open < 0 ? html.length : open)
+      .replace(/\s+/g, ' ')
+      .trim().length;
+    if (open < 0) break;
+    const name = UNSHOWN.find((tag) => html.startsWith(tag, open + 1));
+    const close = html.startsWith('<!--', open)
+      ? html.indexOf('--', open + 4)
+      : name === undefined
+        ? open
+        : html.indexOf(`</${name}`, open);
+    const end = close < 0 ? -1 : html.indexOf('>', close);
+    if (end < 0) break;
+    at = end + 1;
+  }
+  return shown < max;
+}
+
+/** Whether an answer is a bot challenge or block page. Its markers are read in the first 16 KiB (such pages are small). */
 export function isChallenge(status: number, headers: Headers, body: Uint8Array): boolean {
   if ((headers.get('cf-mitigated') ?? '').toLowerCase() === 'challenge') return true;
-  if (body.byteLength > 256 * 1024 && status >= 200 && status < 300) return false;
+  const answered = status >= 200 && status < 300;
+  if (body.byteLength > 256 * 1024 && answered) return false;
   // UTF-8 without failing: the ASCII markers read the same in any ASCII-compatible charset, the Chinese ones in UTF-8.
-  const head = new TextDecoder('utf-8').decode(body.subarray(0, 16 * 1024));
-  return CHALLENGE_MARKERS.some((marker) => marker.test(head));
+  const decoder = new TextDecoder('utf-8');
+  const head = decoder.decode(body.subarray(0, 16 * 1024));
+  if (CHALLENGE_MARKERS.some((marker) => marker.test(head))) return true;
+  if (!PRODUCT_MARKERS.some((marker) => marker.test(head))) return false;
+  return !answered || showsLessThan(decoder.decode(body), CHALLENGE_TEXT_MAX);
 }
 
 /** The media types each source reads. A feed may come as XML of any label, a JSON Feed as JSON. */

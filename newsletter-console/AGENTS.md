@@ -18,6 +18,7 @@ Follow root `AGENTS.md`. The console is a read-only owner view of Newsletter, no
 - Model, feed and mail text is untrusted: render it as text, link only http and https URLs outside any frame, and
   show mail HTML only in a sandboxed frame with no scripts and no network. `dangerouslySetInnerHTML` is lint-banned.
 - Logs carry request IDs, method names, status classes and durations only: never a path value, query, body or token.
-- UI: Chinese text, the shared warm-paper tokens with their night scheme (`data-color-scheme="auto"`; no colours or
-  `prefers-color-scheme` of its own), every state a shape and a word; restrained and simple.
+- UI: Chinese text, the shared warm-paper tokens (no colours of its own), light only, every state a shape and a
+  word; restrained and simple. The first screen is charts from `packages/ui-charts` that fit 1440×900; a detail
+  opens in its one window, chart first, and clicking inside changes that window. No list of things to do: those are in Tasks.
 - Synthetic data only in tests; no production inputs. Deploy only through the authorized main Actions release (the Deploy workflow).

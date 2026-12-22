@@ -5,11 +5,11 @@ import TasksKit
 /// web's centred dialog: where the task sits; on the left the title with its rendered Markdown description, folded
 /// planning, steps and subtasks with progress and dependencies; on the right a tinted column of properties (project,
 /// dates, priority, labels, estimate) with kit controls; Delete / Close / Save at the foot. Save closes it, Enter in the
-/// name saves and stays, and every other way out but Cancel saves or keeps what it holds first (TaskEditing). A narrow dialog stacks the
-/// properties under the title. A paste of several lines into a new task's title offers one task per line. A step is
-/// a small one-column dialog: its title and description, its date with a time and its estimate, the goal it takes
-/// from its parent and what it depends on; it keeps its parent's project, deadline, priority and labels, so it shows
-/// none of them.
+/// name saves and stays, and every other way out but Cancel saves or keeps what it holds first, a step's name typed in
+/// its line too (TaskEditing). A narrow dialog stacks the properties under the title. A paste of several lines into a new
+/// task's title offers one task per line. A step is a small one-column dialog: its title and description, its date with a
+/// time and its estimate, the goal it takes from its parent and what it depends on; it keeps its parent's project,
+/// deadline, priority and labels, so it shows none of them.
 struct TaskEditorSheet: View {
     @Environment(AppModel.self) private var model
     let request: EditorRequest
@@ -122,7 +122,7 @@ struct TaskEditorSheet: View {
             VStack(alignment: .leading, spacing: 16) {
                 if !form.isStep {
                     // feature: task.children
-                    TaskChildrenSection(task: current) { childAdded = true }
+                    TaskChildrenSection(task: current, edit: edit) { childAdded = true }
                 }
                 // feature: task.dependencies
                 TaskDependenciesSection(task: current) { edit.adopt($0) }
@@ -135,7 +135,7 @@ struct TaskEditorSheet: View {
     private var sideProperties: some View {
         VStack(alignment: .leading, spacing: 0) {
             SideProperty(label: "Project") {
-                ProjectSectionPicker(projectId: $edit.form.draft.projectId, sectionId: $edit.form.draft.sectionId, plain: true)
+                ProjectSectionPicker(draft: $edit.form.draft, plain: true)
             }
             SideDivider()
             VStack(alignment: .leading, spacing: 16) {
@@ -351,7 +351,7 @@ struct TaskEditorSheet: View {
     @ViewBuilder
     private var properties: some View {
         PropertyRow(icon: "number", label: "Project") {
-            ProjectSectionPicker(projectId: $edit.form.draft.projectId, sectionId: $edit.form.draft.sectionId, plain: true)
+            ProjectSectionPicker(draft: $edit.form.draft, plain: true)
         }
         PropertyRow(icon: "calendar", label: "Date") { dateField }
         PropertyRow(icon: "flag.checkered", label: "Deadline") { deadlineField }
@@ -576,6 +576,7 @@ struct TaskEditorSheet: View {
     private func saveMany() async {
         guard let lines = pasted else { return }
         addingPasted = true
+        edit.error = ""
         defer { addingPasted = false }
         do {
             let value = try await form.resolved(model)
@@ -588,28 +589,28 @@ struct TaskEditorSheet: View {
             try await model.addTasks(drafts, planning: changes.paths.isEmpty ? nil : changes)
             model.editor = nil
         } catch {
-            pasted = nil
+            // The choice stays with each line's request ID: adding them again creates none twice.
             edit.error = describeError(error)
         }
     }
 }
 
-/// Subtasks and steps of a task (TaskChildren): read on open, add (a step takes an estimate), complete, delete.
+/// Subtasks and steps of a task (TaskChildren): read on open, add (a step takes an estimate), complete, delete. The
+/// dialog holds the line that adds one, so that saving or leaving adds what is typed there first (TaskEditing).
 struct TaskChildrenSection: View {
     @Environment(AppModel.self) private var model
     let task: TaskItem
+    @Bindable var edit: TaskEditing
     /// A subtask or step was added here, which `task`'s count does not have yet.
     let added: () -> Void
     @State private var children: [TaskItem] = []
     @State private var nextPage = ""
-    @State private var adding: String?
-    @State private var title = ""
-    @State private var minutes = 30
-    @State private var requestId = TasksConnection.requestId()
     @State private var error = ""
-    @State private var busy = false
+    @State private var working = false
     /// The step or subtask whose Delete asks to confirm under its row (the web's child-delete-confirm).
     @State private var deleting = ""
+
+    private var busy: Bool { edit.busy || working }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -632,8 +633,7 @@ struct TaskChildrenSection: View {
                         // A Standalone or Quick task is one action of its own: it takes no new steps (subtasks stay).
                         if kind == "task" || PlanLogic.takesSteps(task) {
                             Button {
-                                adding = kind
-                                title = ""
+                                edit.child.open(kind)
                             } label: {
                                 HStack(spacing: 5) {
                                     Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
@@ -666,20 +666,20 @@ struct TaskChildrenSection: View {
                             Task { await reorder(dragged, onto: child, after: after) }
                         }
                     }
-                    if adding == kind {
+                    if edit.child.adding == kind {
                         HStack(spacing: 6) {
-                            KitTextField(prompt: kind == "step" ? "Add an executable step" : "Add subtask", text: $title, height: 30,
-                                         autofocus: true) { Task { await add() } }
+                            KitTextField(prompt: kind == "step" ? "Add an executable step" : "Add subtask", text: newTitle, height: 30,
+                                         autofocus: true) { Task { await edit.addChild() } }
                             if kind == "step" {
-                                KitSelect(selection: $minutes, options: [15, 30, 60, 90].map { KitOption(value: $0, title: TaskDates.minutes($0)) },
+                                KitSelect(selection: $edit.child.minutes, options: [15, 30, 60, 90].map { KitOption(value: $0, title: TaskDates.minutes($0)) },
                                           width: 120)
                                     .frame(width: 82)
                                     .accessibilityLabel("Step estimate")
                             }
-                            Button("Add") { Task { await add() } }
+                            Button("Add") { Task { await edit.addChild() } }
                                 .buttonStyle(.kit(.primary, small: true))
-                                .disabled(busy || title.trimmingCharacters(in: .whitespaces).isEmpty)
-                            Button("Cancel") { adding = nil }.buttonStyle(.kit(.quiet, small: true))
+                                .disabled(busy || edit.child.form == nil)
+                            Button("Cancel") { edit.child.close() }.buttonStyle(.kit(.quiet, small: true))
                         }
                         .padding(.vertical, 6)
                     }
@@ -688,6 +688,16 @@ struct TaskChildrenSection: View {
             if !nextPage.isEmpty { Button("Load more") { Task { await load(page: nextPage) } }.buttonStyle(.kitLink) }
         }
         .task(id: task.id) { await load(page: "") }
+        .onChange(of: edit.newChild) { _, child in
+            guard let child else { return }
+            children = children.filter { $0.id != child.id } + [child]
+            added()
+        }
+    }
+
+    /// The line takes nothing while a write is on its way, which clears it.
+    private var newTitle: Binding<String> {
+        Binding(get: { edit.child.title }, set: { if !edit.busy { edit.child.title = $0 } })
     }
 
     /// Delete this step? under the row, with Keep and Delete step (the web's child-delete-confirm).
@@ -725,37 +735,9 @@ struct TaskChildrenSection: View {
         }
     }
 
-    private func add() async {
-        guard let adding, !title.trimmingCharacters(in: .whitespaces).isEmpty, !busy else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            let child = try await model.api.createTask(.with {
-                $0.requestId = requestId
-                $0.taskId = requestId
-                $0.task = .with {
-                    $0.title = title.trimmingCharacters(in: .whitespaces)
-                    $0.parentId = task.id
-                    $0.projectId = task.projectId
-                    $0.sectionId = task.sectionId
-                    $0.priority = 4
-                    $0.kind = adding
-                    $0.durationMinutes = adding == "step" ? minutes : 0
-                }
-            })
-            children.append(child)
-            title = ""
-            requestId = TasksConnection.requestId()
-            added()
-            model.childAdded()
-        } catch {
-            self.error = describeError(error)
-        }
-    }
-
     private func finish(_ child: TaskItem) async {
-        busy = true
-        defer { busy = false }
+        working = true
+        defer { working = false }
         if let failure = await model.complete(child) {
             error = failure
             return
@@ -766,8 +748,8 @@ struct TaskChildrenSection: View {
     }
 
     private func remove(_ child: TaskItem) async {
-        busy = true
-        defer { busy = false }
+        working = true
+        defer { working = false }
         do {
             try await model.deleteTask(child)
             children.removeAll { $0.id == child.id }
@@ -785,8 +767,8 @@ struct TaskChildrenSection: View {
             .sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }
         guard let sortOrder = TaskOrder.dropOrder(siblings, moving: id, target: target.id, after: after),
               sortOrder != moving.sortOrder else { return }
-        busy = true
-        defer { busy = false }
+        working = true
+        defer { working = false }
         do {
             let saved = try await model.api.updateTask(.with {
                 $0.requestId = TasksConnection.requestId()
@@ -877,26 +859,19 @@ private struct ChildRow: View {
     }
 }
 
-/// What a task waits for (TaskDependencyFields): each change writes the whole dependency list under the task's etag.
+/// What a task waits for (TaskDependencyFields): each change writes the whole dependency list under the task's etag. The
+/// list and the etag are the dialog's saved task's, which every save of the dialog replaces.
 struct TaskDependenciesSection: View {
     @Environment(AppModel.self) private var model
     let task: TaskItem
     let onSaved: (TaskItem) -> Void
-    @State private var edges: [TasksApi.TaskDependency]
-    @State private var etag: String
     @State private var picking = false
     @State private var query = ""
     @State private var results: [TaskItem] = []
     @State private var error = ""
     @State private var busy = false
 
-    init(task: TaskItem, onSaved: @escaping (TaskItem) -> Void) {
-        self.task = task
-        self.onSaved = onSaved
-        // Set as the view is made, not in onAppear, so the first draw already lists them (rule MAC-APPEAR-STATE).
-        _edges = State(initialValue: task.dependencies)
-        _etag = State(initialValue: task.etag)
-    }
+    private var edges: [TasksApi.TaskDependency] { task.dependencies }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -995,15 +970,13 @@ struct TaskDependenciesSection: View {
         do {
             let saved = try await model.api.updateTask(.with {
                 $0.requestId = TasksConnection.requestId()
-                $0.etag = etag
+                $0.etag = task.etag
                 $0.task = .with {
                     $0.name = task.name
                     $0.dependencies = ids.map { id in .with { $0.prerequisiteId = id } }
                 }
                 $0.updateMask = ["dependencies"]
             })
-            edges = saved.dependencies
-            etag = saved.etag
             query = ""
             onSaved(saved)
             model.taskChanged()

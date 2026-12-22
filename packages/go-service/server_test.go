@@ -1,0 +1,145 @@
+package goservice
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	kvstorev1 "github.com/ziyixi/todofy/proto/kvstore/v1"
+)
+
+var errUnknown = errors.New("a secret detail")
+
+// echo serves one rpc that answers what it was asked, and one binary route.
+func echo(t *testing.T, call func(context.Context, *kvstorev1.BatchGetRequest) (*kvstorev1.BatchGetRequest, error)) *httptest.Server {
+	t.Helper()
+	mux := NewMux(Options{
+		Name: "Echo", Domain: "echo.example.com", ReasonPrefix: "ECHO_", MaxBodyBytes: 64,
+		Authorize: func(r *http.Request) (context.Context, error) {
+			if r.Header.Get("Authorization") != "Bearer token" {
+				return nil, NewError(Unauthenticated, "ECHO_UNAUTHENTICATED", "Sign in")
+			}
+			return r.Context(), nil
+		},
+	})
+	Unary(mux, "POST /echo", func() *kvstorev1.BatchGetRequest { return new(kvstorev1.BatchGetRequest) }, call)
+	mux.Raw(RawRoute{
+		Pattern: "PUT /raw", ContentType: "application/octet-stream", MaxBodyBytes: 4,
+		Serve: func(_ context.Context, _ *http.Request, body []byte) (*Raw, error) { return &Raw{Body: body}, nil },
+	})
+	mux.Health(func() (map[string]any, error) { return map[string]any{"status": "ok"}, nil })
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	return server
+}
+
+type answered struct {
+	status int
+	reason string
+	body   string
+	header http.Header
+}
+
+func send(t *testing.T, request *http.Request) answered {
+	t.Helper()
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	raw, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body statusBody
+	reason := ""
+	if json.Unmarshal(raw, &body) == nil && len(body.Error.Details) == 1 {
+		reason = body.Error.Details[0].Reason
+	}
+	return answered{status: response.StatusCode, reason: reason, body: string(raw), header: response.Header}
+}
+
+func ask(t *testing.T, method, url, contentType, body string) *http.Request {
+	t.Helper()
+	request, err := http.NewRequest(method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer token")
+	request.Header.Set("Content-Type", contentType)
+	return request
+}
+
+func same(_ context.Context, asked *kvstorev1.BatchGetRequest) (*kvstorev1.BatchGetRequest, error) {
+	return asked, nil
+}
+
+func TestUnaryAnswersWireJSON(t *testing.T) {
+	server := echo(t, same)
+	answer := send(t, ask(t, "POST", server.URL+"/echo", "application/json; charset=utf-8", `{"keys":["a"]}`))
+	if answer.status != 200 || answer.body != `{"keys":["a"]}` {
+		t.Errorf("answered %+v", answer)
+	}
+	if answer.header.Get("Cache-Control") != "no-store" || answer.header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("headers %v", answer.header)
+	}
+}
+
+func TestMuxRefusesBeforeTheHandler(t *testing.T) {
+	server := echo(t, func(context.Context, *kvstorev1.BatchGetRequest) (*kvstorev1.BatchGetRequest, error) {
+		t.Error("the handler ran")
+		return nil, errUnknown
+	})
+	stranger := ask(t, "POST", server.URL+"/echo", "application/json", `{"keys":["a"]}`)
+	stranger.Header.Del("Authorization")
+	cases := map[string]struct {
+		request *http.Request
+		status  int
+	}{
+		"ECHO_UNAUTHENTICATED":      {stranger, 401},
+		"ECHO_INVALID_CONTENT_TYPE": {ask(t, "POST", server.URL+"/echo", "text/plain", "{}"), 400},
+		"ECHO_INVALID_REQUEST":      {ask(t, "POST", server.URL+"/echo", "application/json", "{"), 400},
+		"ECHO_BODY_TOO_LARGE":       {ask(t, "PUT", server.URL+"/raw", "application/octet-stream", "12345"), 400},
+	}
+	for reason, c := range cases {
+		if answer := send(t, c.request); answer.status != c.status || answer.reason != reason {
+			t.Errorf("%s: answered %+v", reason, answer)
+		}
+	}
+}
+
+func TestUnknownErrorsStayInside(t *testing.T) {
+	server := echo(t, func(context.Context, *kvstorev1.BatchGetRequest) (*kvstorev1.BatchGetRequest, error) {
+		return nil, errUnknown
+	})
+	answer := send(t, ask(t, "POST", server.URL+"/echo", "application/json", `{"keys":["a"]}`))
+	if answer.status != 500 || answer.reason != "ECHO_INTERNAL_ERROR" || strings.Contains(answer.body, "secret") {
+		t.Errorf("answered %+v", answer)
+	}
+}
+
+func TestRawAndHealth(t *testing.T) {
+	server := echo(t, same)
+	raw := send(t, ask(t, "PUT", server.URL+"/raw", "application/octet-stream", "1234"))
+	if raw.status != 200 || raw.body != "1234" || raw.header.Get("Content-Type") != "application/octet-stream" {
+		t.Errorf("raw %+v", raw)
+	}
+	request := ask(t, "GET", server.URL+"/healthz", "", "")
+	request.Header.Del("Authorization")
+	if health := send(t, request); health.status != 200 || health.body != `{"status":"ok"}` {
+		t.Errorf("health %+v", health)
+	}
+}
+
+func TestCodesHaveTheirHTTPStatus(t *testing.T) {
+	for code, status := range map[Code]int{Unavailable: 503, Aborted: 409, FailedPrecondition: 400, "NEW": 500} {
+		if got := code.HTTPStatus(); got != status {
+			t.Errorf("%s is %d", code, got)
+		}
+	}
+}

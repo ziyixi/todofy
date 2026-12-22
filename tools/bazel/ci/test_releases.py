@@ -100,13 +100,10 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(values["recall_deploy"], "false")
         self.assertEqual(values["tasks_deploy"], "false")
 
-    def test_newsletter_and_platform_keep_the_existing_paired_release(self):
-        result = select(self.catalog, [release("newsletter", "image")])
-        self.assertEqual({item["app"] for item in result}, {"newsletter", "platform"})
-        self.assertEqual(
-            select(self.catalog, [release("codex-gateway", "image")]),
-            [release("codex-gateway", "image")],
-        )
+    def test_each_vps_service_releases_alone(self):
+        for app in ("newsletter", "platform", "codex-gateway"):
+            with self.subTest(app=app):
+                self.assertEqual(select(self.catalog, [release(app, "image")]), [release(app, "image")])
 
     def test_dispatch_selects_only_the_requested_release(self):
         self.assertEqual(select(self.catalog, [], "tasks"), [release("tasks")])
@@ -116,14 +113,6 @@ class ReleaseTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             select(self.catalog, [], "unknown")
-
-    def test_resume_does_not_build_or_publish_new_images(self):
-        values = outputs(self.catalog, self.catalog, {}, resume="newsletter")
-        self.assertEqual(values["platform_deploy"], "true")
-        self.assertEqual(values["platform_publish"], "false")
-        self.assertEqual(values["newsletter_deploy"], "false")
-        self.assertEqual(values["has_artifacts"], "false")
-        self.assertEqual(values["artifact_matrix"], '{"include":[]}')
 
     def test_reused_artifacts_do_not_skip_deployment_selection(self):
         values = outputs(
@@ -457,7 +446,7 @@ class RecipeSelectionTests(unittest.TestCase):
                     sorted(app.replace("-", "_") for app in WORKERS),
                 )
                 self.assertEqual(values["recall_extension_publish"], "false")
-                self.assertEqual(values["platform_publish"], "false")
+                self.assertEqual(values["platform_deploy"], "false")
                 self.assertEqual(values["recipe_check"], "false")
                 self.assertEqual(values["recipe_check_matrix"], '{"include":[]}')
                 self.assertEqual(values["release_all"], "true")
@@ -485,20 +474,6 @@ class RecipeSelectionTests(unittest.TestCase):
                     plain,
                 )
                 self.assertEqual({item["app"] for item in plain}, expected)
-
-    def test_resume_publishes_no_check_and_no_release_all(self):
-        values = outputs(
-            self.catalog,
-            self.catalog,
-            {},
-            resume="newsletter",
-            checks=[release("links")],
-            release_all=True,
-        )
-        self.assertEqual(self.deploying(values), ["platform"])
-        self.assertEqual(values["recipe_check"], "false")
-        self.assertEqual(values["recipe_check_matrix"], '{"include":[]}')
-        self.assertEqual(values["release_all"], "false")
 
     def select_command(self, plan, *args):
         with tempfile.TemporaryDirectory() as temporary:
@@ -1349,13 +1324,14 @@ TREE_CATALOG = [
     release("platform", "image"),
     release("codex-gateway", "image"),
 ]
-# Two Workers, the paired images, the extension and the Website (which has no artifact).
+# Two Workers, two images, the extension and the Website (which has no artifact).
 TREE_SELECTED = select(
     TREE_CATALOG,
     [
         release("tasks"),
         release("recall"),
         release("newsletter", "image"),
+        release("platform", "image"),
         release("recall", "extension"),
         release("website", "website"),
     ],
@@ -1442,7 +1418,7 @@ class TreeArtifactReuseTests(unittest.TestCase):
             "tasks_deploy",
             "recall_deploy",
             "newsletter_deploy",
-            "platform_publish",
+            "platform_deploy",
             "recall_extension_publish",
             "website_deploy",
         ):
@@ -1576,16 +1552,6 @@ class TreeArtifactReuseTests(unittest.TestCase):
             outputs(TREE_CATALOG, TREE_SELECTED, {"id": "42", "url": "u"}, tree_reuse={})
         with self.assertRaises(ValueError):
             outputs(TREE_CATALOG, TREE_SELECTED, {}, tree_reuse={"website": {"id": "1", "url": "u"}})
-        # A resume builds nothing and reuses nothing whatever it is handed.
-        values = outputs(
-            TREE_CATALOG,
-            TREE_CATALOG,
-            {},
-            resume="newsletter",
-            tree_reuse={"worker": {"id": REUSE_RUN, "url": REUSE_URL}},
-        )
-        self.assertEqual((built(values), values["has_artifacts"]), ([], "false"))
-        self.assertEqual(run_ids(values), dict.fromkeys(run_ids(values), ""))
 
 
 # `releases.py select` before tree reuse, recorded from the exact-SHA implementation for TREE_SELECTED without reuse
@@ -1594,7 +1560,7 @@ class TreeArtifactReuseTests(unittest.TestCase):
 EXACT_SHA_BEFORE = {
     "": (
         "tasks_deploy=true\nrecall_deploy=true\nwebsite_deploy=true\nwebsite_relay_deploy=false\nnewsletter_deploy=true\n"
-        "platform_deploy=true\ncodex_gateway_deploy=false\nrecall_extension_publish=true\nplatform_publish=true\n"
+        "platform_deploy=true\ncodex_gateway_deploy=false\nrecall_extension_publish=true\n"
         "artifact_run_id=\nartifact_run_url=\nartifacts_reused=false\nhas_artifacts=true\n"
         'artifact_matrix={"include":[{"app":"recall","kind":"extension","target":"//recall:recall"},'
         '{"app":"newsletter","kind":"image","target":"//newsletter:newsletter"},'
@@ -1605,7 +1571,7 @@ EXACT_SHA_BEFORE = {
     ),
     "42": (
         "tasks_deploy=true\nrecall_deploy=true\nwebsite_deploy=true\nwebsite_relay_deploy=false\nnewsletter_deploy=true\n"
-        "platform_deploy=true\ncodex_gateway_deploy=false\nrecall_extension_publish=true\nplatform_publish=true\n"
+        "platform_deploy=true\ncodex_gateway_deploy=false\nrecall_extension_publish=true\n"
         "artifact_run_id=42\nartifact_run_url=https://github.com/owner/repo/actions/runs/42\nartifacts_reused=true\n"
         "has_artifacts=false\n"
         'artifact_matrix={"include":[{"app":"recall","kind":"extension","target":"//recall:recall"},'
@@ -1628,6 +1594,7 @@ class SelectCommandReuseTests(unittest.TestCase):
             release("tasks"),
             release("recall"),
             release("newsletter", "image"),
+            release("platform", "image"),
             release("recall", "extension"),
             release("website", "website"),
         ],
@@ -1648,7 +1615,7 @@ class SelectCommandReuseTests(unittest.TestCase):
                 mock.patch.object(releases, "bounded_reads", return_value=((world or ArtifactWorld()).get, None)),
                 contextlib.redirect_stdout(stdout),
             ):
-                releases.main(["select", "--plan", plan_path, "--app", "", "--resume-sha", "", *args])
+                releases.main(["select", "--plan", plan_path, "--app", "", *args])
             with open(output, encoding="utf-8") as handle:
                 return handle.read(), sha_rule
 

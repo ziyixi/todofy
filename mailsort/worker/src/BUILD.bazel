@@ -56,6 +56,8 @@ copied_source_files(
         "state.ts",
         "store.ts",
         "text.d.ts",
+        "tier-match.ts",
+        "tiers.ts",
         "unread.ts",
         "writes.ts",
     ],
@@ -321,6 +323,7 @@ ts_source_library(
         ":reasons",
         ":replay",
         ":second-copy",
+        ":tier-match",
         ":unread",
         "//packages/backup-copy:lib",
         "//packages/backup-kit:lib",
@@ -459,12 +462,36 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "tier-match",
+    srcs = [":tier-match.ts"],
+    deps = [
+        ":limits",
+        ":mask",
+        ":module_group_6",
+        "//proto/mailsort/tiers/v1:ts",
+        "//proto/ts:protobuf-wkt",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
+    name = "tiers",
+    srcs = [":tiers.ts"],
+    deps = [
+        ":module_group_17",
+        ":tier-match",
+        "//proto/mailsort/tiers/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "index",
     srcs = [":index.ts"],
     deps = [
         ":http",
         ":module_group_17",
         ":ops",
+        ":tiers",
     ],
 )
 
@@ -501,6 +528,8 @@ js_library(
         ":replay",
         ":second-copy",
         ":text_d",
+        ":tier-match",
+        ":tiers",
         ":unread",
     ],
 )

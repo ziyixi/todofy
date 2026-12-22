@@ -31,20 +31,25 @@ import {
   ConnectDropboxResponseSchema,
   DisconnectDropboxResponseSchema,
   ListClientsResponseSchema,
+  ListNamespaceDaysResponseSchema,
   type StorageUiService,
 } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
 import { patternList, updateKeys } from './access.ts';
 import { backupStatus, type BackupStorage } from './backup.ts';
 import type { BatchRow, Cleanup, Phase } from './cleanup.ts';
+import type { CopyFacts } from './copies.ts';
 import type { Dropbox, ProviderError, Space } from './dropbox.ts';
 import { MAX_CLIENTS } from './env.ts';
 import { badRequest, failure } from './errors.ts';
+import { FIXED_NAMESPACES } from './fixed-clients.ts';
 import { digest, namespace, randomText } from './keys.ts';
+import { copyMessage, dayMessages } from './owner-history.ts';
 import { MAX_QUOTA_BYTES, quotaState, type NamespaceRow, type Quota, type Tier } from './quota.ts';
 import { restoreProgress, restoreState, type StartedRestore } from './restore.ts';
 import { storedScan, type Scan, type Totals } from './scan.ts';
 import type { ClientRow, FailureRow, Store, UsageRow } from './store.ts';
 import { DAY_MS, OPERATIONS, OUTCOMES, utcDay } from './usage.ts';
+import type { WriteDays } from './write-days.ts';
 
 /** What the owner API asks the provider: its space, and to connect or disconnect. */
 export type OwnerDropbox = Pick<Dropbox, 'space' | 'connect' | 'disconnect'>;
@@ -53,6 +58,10 @@ export interface OwnerContext {
   readonly store: Store;
   readonly dropbox: OwnerDropbox;
   readonly quota: Quota;
+  /** What was written into each namespace by day. */
+  readonly writes: Pick<WriteDays, 'days' | 'firstCounted'>;
+  /** The second copies held and their drills. */
+  readonly copies: () => readonly CopyFacts[];
   readonly cleanup: Pick<Cleanup, 'batches'>;
   readonly redirectUri: string;
   /** Writes the pending in-memory counters, so an overview includes them. */
@@ -68,6 +77,10 @@ export interface OwnerContext {
 }
 
 const OVERVIEW_DAYS = 14;
+/** Days of history the overview's charts show. */
+const CHART_DAYS = 28;
+const MAX_CHART_ROWS = fieldRules(OverviewSchema.field.days).maxItems;
+const MAX_LISTED_DAYS = fieldRules(ListNamespaceDaysResponseSchema.field.namespaceDays).maxItems;
 const SHOWN_FOLDERS = fieldRules(NamespaceObjectsSchema.field.folders).maxItems;
 const MAX_USAGE_COUNTS = fieldRules(OverviewSchema.field.usage).maxItems;
 
@@ -288,7 +301,13 @@ export const handlers: ServiceHandlers<typeof StorageUiService.method, OwnerCont
     if (input.name !== 'overview') badRequest();
     context.flushUsage();
     const now = Date.now();
-    const counts = context.store.usage(utcDay(now - (OVERVIEW_DAYS - 1) * DAY_MS), MAX_USAGE_COUNTS + 1);
+    const counts = context.store.usage(
+      utcDay(now - (OVERVIEW_DAYS - 1) * DAY_MS),
+      MAX_USAGE_COUNTS + 1,
+      FIXED_NAMESPACES,
+    );
+    const firstDay = utcDay(now - (CHART_DAYS - 1) * DAY_MS);
+    const firstCounted = context.writes.firstCounted();
     const space = context.store.connection() === null ? null : await context.dropbox.space();
     const scan = storedScan(context.store);
     return create(OverviewSchema, {
@@ -302,7 +321,7 @@ export const handlers: ServiceHandlers<typeof StorageUiService.method, OwnerCont
         .filter((count) => count !== null),
       usageTruncated: counts.length > MAX_USAGE_COUNTS,
       recentFailures: context.store
-        .failures()
+        .failures(FIXED_NAMESPACES)
         .map(failureMessage)
         .filter((failed) => failed !== null),
       buildSha: context.buildSha,
@@ -312,6 +331,9 @@ export const handlers: ServiceHandlers<typeof StorageUiService.method, OwnerCont
       quota: quotaMessage(context.quota),
       backup: backupStatusMessage(context),
       cleanupBatches: context.cleanup.batches(SHOWN_BATCHES).map(batchMessage),
+      days: dayMessages(context.quota.days(firstDay), context.writes.days(firstDay)).slice(-MAX_CHART_ROWS),
+      ...(firstCounted === null ? {} : { firstCountedDay: firstCounted }),
+      copies: context.copies().map(copyMessage),
     });
   },
   listClients: (input, context) => {
@@ -425,6 +447,14 @@ export const handlers: ServiceHandlers<typeof StorageUiService.method, OwnerCont
     const tier = TIERS.name(value.tier);
     if (tier !== 'a' && tier !== 'b') badRequest();
     return Promise.resolve(namespaceMessage(context.quota.setTier(name, tier satisfies Tier)));
+  },
+  listNamespaceDays: (input, context) => {
+    if (input.pageSize < 0 || input.pageToken !== '' || !input.parent.startsWith('namespaces/')) badRequest();
+    const name = namespace(input.parent.slice('namespaces/'.length));
+    const limit = Math.min(input.pageSize || 90, MAX_LISTED_DAYS);
+    const first = utcDay(Date.now() - (limit - 1) * DAY_MS);
+    const days = dayMessages(context.quota.days(first, name), context.writes.days(first, name));
+    return Promise.resolve(create(ListNamespaceDaysResponseSchema, { namespaceDays: days.reverse().slice(0, limit) }));
   },
 };
 

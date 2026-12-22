@@ -43,9 +43,21 @@ function InlineEquation({ expression }: { expression: string }) {
   return <span dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
+/** Shift+Enter in Notion is a newline inside the text. */
+function withLineBreaks(text: string): ReactNode {
+  if (!text.includes("\n")) return text;
+  return text
+    .split("\n")
+    .flatMap((line, index) => (index === 0 ? [line] : [<br key={index} />, line]));
+}
+
 function RichText({ allowLinks = true, spans }: { allowLinks?: boolean; spans: RichTextSpan[] }) {
   return spans.map((span, index) => {
-    let content: ReactNode = span.equation ? <InlineEquation expression={span.text} /> : span.text;
+    let content: ReactNode = span.equation ? (
+      <InlineEquation expression={span.text} />
+    ) : (
+      withLineBreaks(span.text)
+    );
     if (span.code) content = <code>{content}</code>;
     if (span.bold) content = <strong>{content}</strong>;
     if (span.italic) content = <em>{content}</em>;
@@ -73,17 +85,14 @@ async function HighlightedCode({ block }: { block: CodeBlock }) {
 }
 
 function ListGroup({ items }: { items: ListItemBlock[] }) {
-  const Tag = items[0]?.style === "numbered" ? "ol" : "ul";
-  return (
-    <Tag>
-      {items.map((item) => (
-        <li key={item.id}>
-          <RichText spans={item.richText} />
-          {item.children.length > 0 ? <BlockSequence blocks={item.children} /> : null}
-        </li>
-      ))}
-    </Tag>
-  );
+  const entries = items.map((item) => (
+    <li key={item.id}>
+      <RichText spans={item.richText} />
+      {item.children.length > 0 ? <BlockSequence blocks={item.children} /> : null}
+    </li>
+  ));
+  if (items[0]?.style !== "numbered") return <ul>{entries}</ul>;
+  return <ol start={items[0].startIndex}>{entries}</ol>;
 }
 
 function BlockSequence({ blocks }: { blocks: ContentBlock[] }) {

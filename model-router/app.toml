@@ -1,5 +1,6 @@
 version = 1
 id = "model-router"
+domain = "platform"
 target = "cloudflare"
 # Compares the operations below with ops-catalog.ts and the Ops entrypoint's capabilities.
 operations_test = "model-router/worker/test/ops-catalog.test.ts"
@@ -77,6 +78,34 @@ expected_signals = [{ source = "model-router", code = "op_paused" }]
 profile = "owner-app"
 state = "stateful"
 
+[[platform.data]]
+name = "Model Router 请求元数据"
+kind = "table"
+where = "d1:DB"
+loss = "expires"
+max_gb = 1
+
+[[platform.data]]
+name = "Model Router 七天请求内容"
+kind = "files"
+where = "r2:REQUEST_BODIES"
+loss = "expires"
+max_gb = 0.5
+
+[[platform.data]]
+name = "Model Router 每日备份"
+kind = "files"
+where = "r2:BACKUPS"
+loss = "rebuildable"
+max_gb = 0.5
+
+[[platform.data]]
+name = "Model Router 任务进度"
+kind = "table"
+where = "do:RouterEngine"
+loss = "rebuildable"
+max_gb = 0.1
+
 [platform.backup]
 binding = "BACKUPS"
 
@@ -88,5 +117,4 @@ note = "请求日志属 B 级数据，不做第二份"
 by = "self"
 
 [platform.switcher]
-group = "ops"
 order = 3

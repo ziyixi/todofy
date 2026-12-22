@@ -1,5 +1,7 @@
 # 投递 Dashboard 的统计口径
 
+「邮件」套件的投递页（`/dashboard`）首屏是一张统合图：上面是所选时段的总数和从收取到备份的五步状态，中间是每小时或每天的尝试和按结果的占比，下面是一周里几点在投递和各目标的状态。悬停看数字；点一天、一个小时或一个结果，在弹出的窗口里看那一段的图和明细（`?day=`、`?hour=` 写在地址里，可以直接打开），再从那里进入投递记录。
+
 Dashboard 使用现有 Cloudflare Access owner 身份访问 Mail Hero API，读取 D1 中的 webhook 投递尝试记录；不读取邮件正文，也不引入图表服务或新的付费产品。
 
 `mailhero.ui.v2` 的 `SummarizeDeliveryAttempts`（`GET /api/v2/deliveries/-/attempts:summarize?start_time=<RFC 3339>&end_time=<RFC 3339>&granularity=hour|day&time_zone=<IANA 时区>`；下文的 `from`、`to`、`bucket`、`tz` 即这四个参数）使用半开区间 `[from, to)`，以尝试的 `finished_at` 按 `tz` 的本地小时或本地日期归桶。Dashboard 发送浏览器时区（`Intl.DateTimeFormat().resolvedOptions().timeZone`），区间、图表和明细表都按该时区显示并注明缩写（如 PDT/PST）；URL 与 API 中的 `from`、`to` 仍是精确的 UTC ISO 时刻，下钻链接不随查看者时区产生歧义。`tz` 最长 64 字符，只允许字母、数字和 `_+-/`，且须为 Worker Intl 可识别的时区，否则返回 400「时区无效」（原因 `INVALID_TIME_ZONE`）。浏览器每次计算区间时重新读取时区，打开的页面在系统时区变化后，下一个区间即按新时区计算；时段标签始终按响应中的 `time_zone` 显示，与 Worker 的归桶一致。浏览器报告的时区不符合上述规则（如 `+03:00` 偏移或 `Etc/Unknown`、为空）或被 Worker 以 `INVALID_TIME_ZONE` 拒绝时，Dashboard 改按 UTC 计算区间、发送 `tz=UTC` 并显示「浏览器时区无法用于统计，时间按 UTC 显示」，而不是整页报错。不带 `tz` 的请求按 UTC 统计。返回 `AttemptCounts`：按 `AttemptResult`（`delivery.proto`，下表）分的四个互斥计数 `succeeded_count`、`retried_count`、`failed_count`、`unknown_count`，以及同口径的时间桶。没有实际发出请求的 `not_sent`、尚未结束的尝试和投递创建前即失败的事件不计入该图。列表中的一条事件可以有多次尝试，因此 Dashboard 的尝试数不等于邮件数或事件数。

@@ -28,6 +28,7 @@ COMMON_TEST_DATA_2 = [
     "//todofy/web:node_modules/@vitejs/plugin-react",
     "//todofy/web:node_modules/jsdom",
     "//todofy/web:node_modules/vite",
+    "//todofy/web:ui_charts_links",
     "//:node_modules/vitest",
 ]
 
@@ -48,6 +49,7 @@ COMMON_TEST_DEPS = [
     ":src__components__StatusBanner",
     ":src__components__TrendChart",
     ":src__components__ui",
+    ":src__lib__digest",
     ":src__lib__format",
     ":src__lib__labels",
     ":src__pages__AttentionPage",
@@ -59,8 +61,10 @@ COMMON_TEST_DEPS = [
     ":src__pages__MorePage",
     ":src__pages__NotFoundPage",
     ":src__pages__ReconcileDialog",
+    ":src__pages__RecomputeDialog",
     ":src__pages__RouteError",
     ":src__pages__SetupPage",
+    ":src__pages__digestDetail",
     ":src__queryClient",
     ":src__routes",
     "//proto/todofy/report/v1:ts",
@@ -92,6 +96,7 @@ COMMON_TEST_DATA_4 = [
     "//todofy/web:node_modules/@vitejs/plugin-react",
     "//todofy/web:node_modules/jsdom",
     "//todofy/web:node_modules/vite",
+    "//todofy/web:ui_charts_links",
     "//:node_modules/vitest",
 ]
 
@@ -113,6 +118,7 @@ COMMON_TEST_DEPS_2 = [
     ":src__components__StatusBanner",
     ":src__components__TrendChart",
     ":src__components__ui",
+    ":src__lib__digest",
     ":src__lib__format",
     ":src__lib__labels",
     ":src__pages__AttentionPage",
@@ -124,8 +130,10 @@ COMMON_TEST_DEPS_2 = [
     ":src__pages__MorePage",
     ":src__pages__NotFoundPage",
     ":src__pages__ReconcileDialog",
+    ":src__pages__RecomputeDialog",
     ":src__pages__RouteError",
     ":src__pages__SetupPage",
+    ":src__pages__digestDetail",
     ":src__queryClient",
     ":src__routes",
     "//proto/todofy/report/v1:ts",
@@ -175,6 +183,8 @@ copied_source_files(
         "components/StatusBanner.tsx",
         "components/TrendChart.tsx",
         "components/ui.tsx",
+        "lib/digest.test.ts",
+        "lib/digest.ts",
         "lib/format.test.ts",
         "lib/format.ts",
         "lib/labels.test.ts",
@@ -189,8 +199,10 @@ copied_source_files(
         "pages/MorePage.tsx",
         "pages/NotFoundPage.tsx",
         "pages/ReconcileDialog.tsx",
+        "pages/RecomputeDialog.tsx",
         "pages/RouteError.tsx",
         "pages/SetupPage.tsx",
+        "pages/digestDetail.tsx",
         "pages/eventDetail.test.tsx",
         "pages/health.test.tsx",
         "pages/lists.test.tsx",
@@ -253,6 +265,7 @@ ts_source_library(
     srcs = [":components/StatusBanner.tsx"],
     deps = [
         ":src__api__types",
+        ":src__lib__format",
         "//todofy/web:node_modules/lucide-react",
         "//todofy/web:node_modules/react",
     ],
@@ -369,8 +382,18 @@ ts_source_library(
 )
 
 ts_source_library(
-    name = "src__pages__DigestPage",
-    srcs = [":pages/DigestPage.tsx"],
+    name = "src__lib__digest",
+    srcs = [":lib/digest.ts"],
+    deps = [
+        ":src__api__types",
+        ":src__lib__format",
+        "//todofy/web:node_modules/@ziyixi/ui-charts",
+    ],
+)
+
+ts_source_library(
+    name = "src__pages__RecomputeDialog",
+    srcs = [":pages/RecomputeDialog.tsx"],
     deps = [
         ":src__api__client",
         ":src__api__queries",
@@ -378,15 +401,49 @@ ts_source_library(
         ":src__api__useAction",
         ":src__components__Modal",
         ":src__components__ui",
-        ":src__lib__labels",
-        "//proto/todofy/report/v1:ts",
-        "//proto/ts:wire-json",
         "//todofy/web:node_modules/@tanstack/react-query",
         "//todofy/web:node_modules/@ziyixi/query-kit",
+        "//todofy/web:node_modules/@ziyixi/ui-kit",
+        "//todofy/web:node_modules/react",
+        "//todofy/web:node_modules/react-dom",
+    ],
+)
+
+ts_source_library(
+    name = "src__pages__digestDetail",
+    srcs = [":pages/digestDetail.tsx"],
+    deps = [
+        ":src__api__types",
+        ":src__components__ui",
+        ":src__lib__digest",
+        ":src__lib__format",
+        ":src__lib__labels",
+        ":src__pages__RecomputeDialog",
+        "//proto/todofy/report/v1:ts",
+        "//proto/ts:wire-json",
+        "//todofy/web:node_modules/@ziyixi/ui-charts",
+        "//todofy/web:node_modules/react",
+        "//todofy/web:node_modules/react-dom",
+    ],
+)
+
+ts_source_library(
+    name = "src__pages__DigestPage",
+    srcs = [":pages/DigestPage.tsx"],
+    deps = [
+        ":src__api__queries",
+        ":src__api__types",
+        ":src__components__ui",
+        ":src__lib__digest",
+        ":src__lib__format",
+        ":src__pages__RecomputeDialog",
+        ":src__pages__digestDetail",
+        "//todofy/web:node_modules/@ziyixi/ui-charts",
         "//todofy/web:node_modules/@ziyixi/ui-kit",
         "//todofy/web:node_modules/lucide-react",
         "//todofy/web:node_modules/react",
         "//todofy/web:node_modules/react-dom",
+        "//todofy/web:node_modules/react-router",
     ],
 )
 
@@ -549,6 +606,7 @@ js_library(
         ":src__queryClient",
         ":src__routes",
         "//todofy/web:node_modules/@tanstack/react-query",
+        "//todofy/web:node_modules/@ziyixi/ui-charts",
         "//todofy/web:node_modules/@ziyixi/ui-kit",
         "//todofy/web:node_modules/@ziyixi/ui-shell",
         "//todofy/web:node_modules/@ziyixi/ui-tokens",
@@ -572,6 +630,7 @@ js_library(
         ":src__components__StatusBanner",
         ":src__components__TrendChart",
         ":src__components__ui",
+        ":src__lib__digest",
         ":src__lib__format",
         ":src__lib__labels",
         ":src__main",
@@ -584,8 +643,10 @@ js_library(
         ":src__pages__MorePage",
         ":src__pages__NotFoundPage",
         ":src__pages__ReconcileDialog",
+        ":src__pages__RecomputeDialog",
         ":src__pages__RouteError",
         ":src__pages__SetupPage",
+        ":src__pages__digestDetail",
         ":src__queryClient",
         ":src__routes",
     ],
@@ -689,6 +750,30 @@ proto_vitest_test(
     deps = [
         ":src__api__types",
         ":src__components__StatusBanner",
+        "//proto/todofy/report/v1:ts",
+        "//proto/todofy/ui/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+        "//todofy/web:node_modules/@testing-library/jest-dom",
+        "//todofy/web:node_modules/@testing-library/react",
+        "//todofy/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__lib__digest_test",
+    config = "//todofy/web:test_config",
+    data = COMMON_TEST_DATA_3 + [
+        "//todofy/web:node_modules/@ziyixi/ui-kit",
+        "//todofy/web:ui_charts_links",
+    ],
+    project = "todofy/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":lib/digest.test.ts"],
+    deps = [
+        ":src__api__types",
+        ":src__lib__digest",
         "//proto/todofy/report/v1:ts",
         "//proto/todofy/ui/v1:ts",
         "//proto/ts:protobuf",

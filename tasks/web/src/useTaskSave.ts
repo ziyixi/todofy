@@ -1,7 +1,9 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { describeError, type Catalog, type Task, type TaskDraft } from './api';
+import type { ChildDraft } from './useChildDraft';
 import { planningChanges, planningDraft, type PlanningDraft } from './task-planning';
-import { sameContent, taskDraft, type KeptDraft } from './task-draft';
+import { sameContent, taskDraft, type KeptDraft, type TaskForm } from './task-draft';
+import { useRetriedWrite } from './useRetriedWrite';
 
 /** The dialog's busy flag and error line, which every write shares. */
 export interface Work {
@@ -24,6 +26,8 @@ export interface SaveProps {
     requestId?: string,
     planning?: ReturnType<typeof planningChanges>,
   ) => Promise<Task>;
+  /** A new task's form from when it was closed before it was added; the host's `defaults` go over it. */
+  kept?: KeptDraft;
   /** A new task's form closed before it was added, for the next Add task. */
   onKeep?: (kept: KeptDraft) => void;
 }
@@ -31,6 +35,11 @@ export interface SaveProps {
 /** The zone a timed draft is saved in: its own, or the catalog's; an all-day draft has none. */
 export function draftTimezone(draft: TaskDraft, timeZone: string) {
   return draft.dueDatetime ? draft.dueTimezone || timeZone : '';
+}
+
+/** The planning a form's write changes of `original`, or of a new task's; none for a form without planning. */
+export function formPlanning(form: TaskForm, original: Task | undefined) {
+  return form.planning && planningChanges(form.planning, planningDraft(original));
 }
 
 interface SaveState {
@@ -43,6 +52,8 @@ interface SaveState {
   setDraft: Dispatch<SetStateAction<TaskDraft>>;
   planning: { draft: PlanningDraft; setDraft: (draft: PlanningDraft) => void };
   work: Work;
+  /** The subtask or step being typed in the dialog. */
+  child: ChildDraft;
 }
 /** What a write saved, and the form it leaves. */
 interface Written {
@@ -51,11 +62,11 @@ interface Written {
   planning: PlanningDraft;
 }
 
-/** One write of the form's content and planning, under the task's etag and a request ID kept until it succeeds. */
+/** One write of the form's content and planning, under the task's etag; a lost answer is asked for again. */
 function useTaskWrite(state: SaveState) {
   const { props, currentTask, draft, planning, work } = state;
   const { task, catalog } = props;
-  const requestId = useRef(crypto.randomUUID());
+  const retried = useRetriedWrite<TaskForm, Task>(props.kept?.lost);
   /** The write that is on its way. */
   const writing = useRef<Promise<Written | undefined>>(undefined);
   const changes = planningChanges(planning.draft, planningDraft(currentTask));
@@ -69,13 +80,11 @@ function useTaskWrite(state: SaveState) {
     work.setBusy(true);
     work.setError('');
     try {
-      const saved = await props.onSave(
-        { ...content, dueTimezone: draftTimezone(draft, catalog.timeZone) },
+      const saved = await retried.write(
+        { draft: { ...content, dueTimezone: draftTimezone(draft, catalog.timeZone) }, planning: planning.draft },
         currentTask,
-        requestId.current,
-        changes,
+        (form, original, requestId) => props.onSave(form.draft, original, requestId, formPlanning(form, original)),
       );
-      requestId.current = crypto.randomUUID();
       const next = { saved, content: taskDraft(saved), planning: planningDraft(saved) };
       if (task) {
         // What was saved is the form's new baseline.
@@ -110,6 +119,7 @@ function useTaskWrite(state: SaveState) {
       draft,
       planning: changes.paths.length ? planning.draft : undefined,
       goalTitle: draft.keyResultId ? state.goalTitle : undefined,
+      lost: retried.lost(),
     }),
   };
 }
@@ -120,10 +130,11 @@ function useTaskWrite(state: SaveState) {
  * How the dialog saves. Save closes it (or returns to the task it came from). Enter in the name and Done under the
  * description save and stay: a saved task shows Saved until the form changes, a new one leaves its project, date and
  * the rest for the next. Every other way out (`leave`) saves a saved task's changes first and keeps a new one's form;
- * only the footer's Cancel and Discard changes give the form up.
+ * only the footer's Cancel and Discard changes give the form up. Save and `leave` first add the subtask or step whose
+ * name is typed and not entered yet.
  */
 export function useTaskSave(state: SaveState) {
-  const { props, draft, setDraft, planning, work } = state;
+  const { props, draft, setDraft, planning, work, child } = state;
   const { task, onClose } = props;
   const onSaveComplete: () => void | Promise<void> = props.onSaveComplete ?? onClose;
   const { write, pending, changed, kept } = useTaskWrite(state);
@@ -157,7 +168,7 @@ export function useTaskSave(state: SaveState) {
   }
   /** Saves and closes; at once when nothing changed since the last save. */
   async function saveAndClose() {
-    if (work.busy) return;
+    if (work.busy || (child.typed && !(await child.addTyped()))) return;
     if (!saveComplete) {
       setSavedDraft(undefined);
       if (!(await write())) return;
@@ -175,10 +186,11 @@ export function useTaskSave(state: SaveState) {
       if (written || (task && changed)) {
         if (!(await (written ?? write()))) return;
       } else if (!task) props.onKeep?.(kept());
+      if (child.typed && !(await child.addTyped())) return;
       proceed();
     } finally {
       leaving.current = false;
     }
   }
-  return { save, saveAndClose, leave, write, saveComplete, changed, added };
+  return { save, saveAndClose, leave, write, saveComplete, changed: changed || child.typed, added };
 }

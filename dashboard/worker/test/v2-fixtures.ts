@@ -42,6 +42,7 @@ export const LINK_ONLY_ENTRY: EntryDef = {
   id: 'link-demo',
   name: 'Link Demo',
   description: '仅链接的测试条目',
+  domain: 'work',
   group: 'apps',
   icon: 'calendar-clock',
   accent: 'teal',

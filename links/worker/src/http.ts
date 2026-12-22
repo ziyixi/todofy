@@ -25,11 +25,12 @@ import { STRICT_CSP, accessRelogin, withPrivateHeaders } from '@ziyixi/edge-auth
 import { HttpTranscoder, type RouteInfo } from '@ziyixi/proto/http-transcoder';
 import { LinksUiService } from '@ziyixi/proto/links/ui/v1/links_ui_service_pb';
 import { RpcError } from '@ziyixi/proto/rpc-status';
+import { within } from '@ziyixi/worker-kit/dependency';
 import { handlers, isReason, linksError, REASONS, type ApiContext } from './api.ts';
 import { authenticate, checkCsrf, isOwner } from './auth.ts';
 import type { Env } from './env.ts';
 import { parseShortPath, type ShortPath } from './keys.ts';
-import { MAX_BODY_BYTES, REST_MAX } from './limits.ts';
+import { MAX_BODY_BYTES, RESOLVE_MS, REST_MAX } from './limits.ts';
 import { NOT_FOUND_TEXT, previewPage, refusalText, ROBOTS_TXT } from './pages.ts';
 import { readResolvable, resolve, resolveForOwner, type Resolution } from './resolve.ts';
 
@@ -110,7 +111,7 @@ async function shortLink(request: Request, env: Env, url: URL): Promise<Response
   if (url.pathname === '/robots.txt') return text(ROBOTS_TXT, 200, head);
   const path = shortPath(url.pathname);
   if (path === null) return text(NOT_FOUND_TEXT, 404, head);
-  const row = await readResolvable(env.DB, path.key);
+  const row = await within('D1', RESOLVE_MS, readResolvable(env.DB, path.key));
   return answer(await resolve(path, row, Date.now(), () => isOwner(request, env)), head);
 }
 
@@ -177,7 +178,7 @@ async function owned(base: { request: Request; env: Env; url: URL; requestId: st
     if (url.pathname.startsWith('/_/k/')) {
       // The owner's continuation: the same path the short link had, after /_/k.
       const path = shortPath(url.pathname.slice('/_/k'.length));
-      const row = path === null ? null : await readResolvable(ctx.env.DB, path.key);
+      const row = path === null ? null : await within('D1', RESOLVE_MS, readResolvable(ctx.env.DB, path.key));
       const resolution = path === null ? null : resolveForOwner(path, row, ctx.now);
       return { response: resolution === null ? await launcher(ctx, head) : answer(resolution, head) };
     }

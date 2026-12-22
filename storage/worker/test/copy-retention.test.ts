@@ -12,6 +12,7 @@ import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { describe, expect, it } from 'vitest';
 import { MAX_ENTRIES, MAX_MANIFEST_BYTES, parseManifest, parseTarget } from '../src/cleanup.ts';
 import {
+  EMPTIED_PER_PLAN,
   FAILED_ERRORS,
   folders,
   folderTime,
@@ -286,6 +287,41 @@ describe('retentionStep', () => {
       'evidence/leaving',
     ]);
     expect(dropbox.calls.filter((call) => call === 'download')).toHaveLength(KEEP + 2);
+  });
+
+  it('deletes the backup folders a cleanup emptied, only where it may retire them, and never one with a file', async () => {
+    const dropbox = new MemoryDropbox();
+    const root = '/namespaces/tasks-copies/';
+    const name = (at: string) => root + at.slice(0, -1);
+    for (const listed of daily(12)) dropbox.add('tasks-copies', listed);
+    for (let day = 0; day < 12; day += 1) dropbox.folders.add(name(prefix(day)));
+    // Emptied by earlier cleanups: 25 old folders with their table folders. Not to be touched: an empty folder newer
+    // than the proven backup, one of another name, and an old one listed in another spelling than its files.
+    const emptied = Array.from({ length: 25 }, (_, index) => prefix(40 - index));
+    for (const at of emptied) for (const dir of [name(at), root + at + 'tables']) dropbox.folders.add(dir);
+    dropbox.folders.add(name(prefix(1, 3)));
+    dropbox.folders.add(root + 'backups/keep');
+    dropbox.folders.add(name(prefix(60)));
+    dropbox.add('tasks-copies', file(prefix(60).toLowerCase() + 'part'));
+    const kv = new MemoryKv();
+    const { value } = deps(dropbox, kv, { tasks: prefix(8) });
+    const tasks = { ...value, namespaces: new Map([['tasks-copies', 'tasks']]) };
+    const files = [...dropbox.files.keys()];
+    const left = () => emptied.filter((at) => dropbox.folders.has(name(at)));
+    await retentionStep(tasks, NOW);
+    expect(left()).toEqual(emptied.slice(EMPTIED_PER_PLAN));
+    await retentionStep(tasks, NOW + INTERVAL_MS);
+    expect(left()).toEqual([]);
+    expect([...dropbox.folders].sort()).toEqual(
+      [...Array.from({ length: 12 }, (_, day) => prefix(day)), prefix(1, 3), 'backups/keep/', prefix(60)]
+        .map(name)
+        .sort(),
+    );
+    expect([...dropbox.files.keys()]).toEqual(files);
+    // On hold (no drill passed) nothing is deleted.
+    dropbox.folders.add(name(prefix(30)));
+    await retentionStep({ ...tasks, proven: () => undefined }, NOW + 2 * INTERVAL_MS);
+    expect(dropbox.folders.has(name(prefix(30)))).toBe(true);
   });
 
   it('writes nothing on hold, follows a cut plan an hour later, retries a failure an hour later and forgets old names', async () => {

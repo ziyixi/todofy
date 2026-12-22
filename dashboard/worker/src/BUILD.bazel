@@ -95,6 +95,7 @@ copied_source_files(
         "resource-identities.ts",
         "restore.ts",
         "second-copy.ts",
+        "settings.ts",
         "shell-apps.ts",
         "shell-rows.ts",
         "stage-codes.json",
@@ -104,10 +105,12 @@ copied_source_files(
         "state-tick.ts",
         "state-views.ts",
         "status-days.ts",
+        "store-limits.ts",
         "system-map.ts",
         "system-overview.ts",
         "time.ts",
         "usage.ts",
+        "usage-carry.ts",
         "usage-history.ts",
         "vault-copy.ts",
         "view-body.ts",
@@ -295,6 +298,27 @@ ts_source_library(
         ":idl",
         ":limits",
         ":time",
+    ],
+)
+
+ts_source_library(
+    name = "usage-carry",
+    srcs = [":usage-carry.ts"],
+    deps = [
+        ":api-types",
+        ":docs",
+        ":time",
+        ":usage",
+    ],
+)
+
+ts_source_library(
+    name = "store-limits",
+    srcs = [":store-limits.ts"],
+    deps = [
+        ":registry",
+        ":registry-types",
+        ":usage",
     ],
 )
 
@@ -852,6 +876,15 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "settings",
+    srcs = [":settings.ts"],
+    deps = [
+        ":ops-policy",
+        ":registry-types",
+    ],
+)
+
+ts_source_library(
     name = "probe",
     srcs = [":probe.ts"],
     deps = [
@@ -948,11 +981,14 @@ ts_source_library(
         ":verify-due",
         ":restore",
         ":second-copy",
+        ":settings",
         ":status-days",
+        ":store-limits",
         ":system-map",
         ":system-overview",
         ":time",
         ":usage",
+        ":usage-carry",
         ":usage-history",
         ":vault-copy",
         ":capability-report",

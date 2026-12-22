@@ -9,6 +9,7 @@ import {
   linkWidth,
   monthEnd,
   providerName,
+  standing,
   stateRuns,
   stopText,
   stretches,
@@ -105,6 +106,14 @@ describe('a stop’s words', () => {
     expect([busy(null), busy(0), busy(1_000_000)]).toEqual([0, 0, 1]);
     expect(busy(9)).toBeCloseTo(1 / 3.5);
     expect(linkBusy({ last_day: null, last_week: 63 }, 'week')).toBeCloseTo(1 / 3.5);
+  });
+});
+
+describe('how several apps stand', () => {
+  it('names what is wrong and what is not known, and says all is well only when it is', () => {
+    expect(standing(3, undefined)).toBe('3 个');
+    expect(standing(3, ['ok', 'link', 'ok'])).toBe('3 个，都正常');
+    expect(standing(4, ['critical', 'warning', 'unknown', 'ok'])).toBe('4 个，1 个中断，1 个有小问题，1 个未知');
   });
 });
 

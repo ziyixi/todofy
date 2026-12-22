@@ -17,7 +17,7 @@ flowchart LR
 
 原件先保存，解析和投递随后进行。普通 Email Worker 保持短小，仍按 Workers Free 普通 handler 的 10ms CPU 预算设计；MIME 解析由 Durable Object Alarm 执行，不在请求内解析整封邮件。原件、解析正文、附件和冻结事件放在 R2，D1 保存查询字段、状态和去重记录。重试沿用同一事件 ID，消费者需要自行持久接管和去重。
 
-首次初始化时仅归档且强制暂停自动投递，不自动删除邮件。唯一收信地址通过 Worker 的 `RECEIVE_ADDRESS` 配置；没有地址管理平台，也不需要原邮箱密码。UI 支持邮件列表/正文/附件、解析状态、交付尝试、目标配置、重试和删除。消费者接入与转发验收见 [Mail Hero → Todofy](docs/todofy-integration.md)。
+首次初始化时仅归档且强制暂停自动投递，不自动删除邮件。唯一收信地址通过 Worker 的 `RECEIVE_ADDRESS` 配置；没有地址管理平台，也不需要原邮箱密码。UI 是「邮件」套件里的来信与投递两页：来信左边按 Mailsort 的分级分组，每封配 Todofy 的一句话，右边是打开的那封信；投递是一张按目标、按时段的统计图，点开一格看那段时间的尝试。正文、附件、解析状态、目标配置、重试和删除都在这两页里。消费者接入与转发验收见 [Mail Hero → Todofy](docs/todofy-integration.md)。
 
 ## Build and check
 

@@ -2,14 +2,46 @@
   "origin": "https://todofy.test",
   "now": "2026-09-28T12:05:00Z",
   "pages": [
-    {"name": "attention", "path": "/attention"},
-    {"name": "events", "path": "/events"},
-    {"name": "event", "path": "/events/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710001"},
-    {"name": "digest", "path": "/digest"},
-    {"name": "budget", "path": "/budget"},
-    {"name": "health", "path": "/health"},
-    {"name": "setup", "path": "/setup"},
-    {"name": "more", "path": "/more"}
+    {
+      "name": "attention",
+      "path": "/attention"
+    },
+    {
+      "name": "events",
+      "path": "/events"
+    },
+    {
+      "name": "event",
+      "path": "/events/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710001"
+    },
+    {
+      "name": "digest",
+      "path": "/digest"
+    },
+    {
+      "name": "digest-day",
+      "path": "/digest?day=2026-09-22"
+    },
+    {
+      "name": "digest-report",
+      "path": "/digest?open=summary"
+    },
+    {
+      "name": "budget",
+      "path": "/budget"
+    },
+    {
+      "name": "health",
+      "path": "/health"
+    },
+    {
+      "name": "setup",
+      "path": "/setup"
+    },
+    {
+      "name": "more",
+      "path": "/more"
+    }
   ],
   "api": {
     "GET /api/v1/serviceStatus": {
@@ -19,7 +51,10 @@
         "build": "0123456789abcdef0123456789abcdef01234567",
         "read_time": "2026-09-28T12:00:00Z",
         "switches": {},
-        "active_counts": {"pending_count": 1, "failed_summary_count": 1},
+        "active_counts": {
+          "pending_count": 1,
+          "failed_summary_count": 1
+        },
         "attention_count": 2,
         "received_last_day_count": 42,
         "next_alarm_time": "2026-09-28T12:00:01Z",
@@ -32,7 +67,11 @@
           "call_count": 41,
           "models": ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash-lite"]
         },
-        "todoist": {"window_seconds": 900, "window_call_count": 3, "window_call_limit": 1000},
+        "todoist": {
+          "window_seconds": 900,
+          "window_call_count": 3,
+          "window_call_limit": 1000
+        },
         "backup": {
           "state": "ok",
           "last_backup_time": "2026-09-27T10:00:41Z",
@@ -67,28 +106,41 @@
       "body": {
         "name": "latestReports",
         "summary": {
-          "summary": "今天有 3 封账单提醒。",
-          "task_count": 3,
+          "summary": "今天有 3 封账单提醒：水费和网费这周到期，信用卡账单已经出来，下周三前还。\n\n航空公司把周五的航班推迟了 40 分钟，登机口不变，不需要改签。\n\n学校的家长会定在下周二晚上七点，要先在网页上报名。其余是订阅的通讯和收据，周末再看就行。",
+          "task_count": 42,
           "time_window_hours": 24,
           "status": "ok",
           "model": "gemini-3.8-flash",
-          "computed_at": "2026-09-28T13:30:00Z",
-          "window_start": "2026-09-27T13:30:00Z",
-          "window_end": "2026-09-28T13:30:00Z"
+          "computed_at": "2026-09-28T11:30:00Z",
+          "window_start": "2026-09-27T11:30:00Z",
+          "window_end": "2026-09-28T11:30:00Z"
         },
         "recommendations": [
           {
             "tasks": [
-              {"rank": 1, "title": "缴纳季度税", "reason": "10 月 15 日截止"},
-              {"rank": 2, "title": "续订域名", "reason": "下周到期"}
+              {
+                "rank": 1,
+                "title": "交水费和网费",
+                "reason": "两张账单都在周四到期。"
+              },
+              {
+                "rank": 2,
+                "title": "报名家长会",
+                "reason": "报名周日截止，会在下周二。"
+              },
+              {
+                "rank": 3,
+                "title": "续订域名",
+                "reason": "下周到期，要先换掉过期的卡。"
+              }
             ],
             "model": "gemini-3.8-flash",
-            "task_count": 3,
+            "task_count": 42,
             "status": "ok",
             "top_n": 10,
-            "computed_at": "2026-09-28T13:30:00Z",
-            "window_start": "2026-09-27T13:30:00Z",
-            "window_end": "2026-09-28T13:30:00Z"
+            "computed_at": "2026-09-28T11:30:00Z",
+            "window_start": "2026-09-27T11:30:00Z",
+            "window_end": "2026-09-28T11:30:00Z"
           }
         ]
       }
@@ -140,69 +192,366 @@
           {
             "name": "metricDays/2026-09-27",
             "recorded": true,
-            "received_count": 70,
-            "completed_count": 61,
+            "received_count": 61,
+            "completed_count": 60,
             "failed_count": 1,
-            "latency_p50_seconds": 18,
-            "latency_p90_seconds": 240,
-            "gemini_call_count": 66,
-            "gemini_tokens": {"gemini-3.7-flash": 8120, "gemini-3.8-flash": 402113},
-            "todoist_create_count": 62,
-            "todoist_lookup_count": 1
+            "latency_p50_seconds": 14,
+            "latency_p90_seconds": 70,
+            "gemini_call_count": 64,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 378200,
+              "gemini-3.7-flash": 7930
+            }
           },
           {
             "name": "metricDays/2026-09-26",
             "recorded": true,
-            "received_count": 64,
-            "completed_count": 61,
-            "failed_count": 1,
-            "latency_p50_seconds": 18,
-            "latency_p90_seconds": 95,
-            "gemini_call_count": 66,
-            "gemini_tokens": {"gemini-3.7-flash": 8120, "gemini-3.8-flash": 402113},
-            "todoist_create_count": 62,
-            "todoist_lookup_count": 1
+            "received_count": 70,
+            "completed_count": 70,
+            "latency_p50_seconds": 21,
+            "latency_p90_seconds": 101,
+            "gemini_call_count": 73,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 434937,
+              "gemini-3.7-flash": 9100
+            }
           },
           {
             "name": "metricDays/2026-09-25",
             "recorded": true,
-            "received_count": 64,
-            "completed_count": 61,
-            "failed_count": 1,
-            "latency_p50_seconds": 18,
-            "latency_p90_seconds": 95,
-            "gemini_call_count": 66,
-            "gemini_tokens": {"gemini-3.7-flash": 8120, "gemini-3.8-flash": 402113},
-            "todoist_create_count": 62,
-            "todoist_lookup_count": 1
+            "received_count": 58,
+            "completed_count": 58,
+            "latency_p50_seconds": 19,
+            "latency_p90_seconds": 132,
+            "gemini_call_count": 61,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 361474,
+              "gemini-3.7-flash": 7540
+            }
           },
-          {"name": "metricDays/2026-09-24"},
-          {"name": "metricDays/2026-09-23"},
-          {"name": "metricDays/2026-09-22"},
-          {"name": "metricDays/2026-09-21"},
-          {"name": "metricDays/2026-09-20"},
-          {"name": "metricDays/2026-09-19"},
-          {"name": "metricDays/2026-09-18"},
-          {"name": "metricDays/2026-09-17"},
-          {"name": "metricDays/2026-09-16"},
-          {"name": "metricDays/2026-09-15"},
-          {"name": "metricDays/2026-09-14"},
-          {"name": "metricDays/2026-09-13"},
-          {"name": "metricDays/2026-09-12"},
-          {"name": "metricDays/2026-09-11"},
-          {"name": "metricDays/2026-09-10"},
-          {"name": "metricDays/2026-09-09"},
-          {"name": "metricDays/2026-09-08"},
-          {"name": "metricDays/2026-09-07"},
-          {"name": "metricDays/2026-09-06"},
-          {"name": "metricDays/2026-09-05"},
-          {"name": "metricDays/2026-09-04"},
-          {"name": "metricDays/2026-09-03"},
-          {"name": "metricDays/2026-09-02"},
-          {"name": "metricDays/2026-09-01"},
-          {"name": "metricDays/2026-08-31"},
-          {"name": "metricDays/2026-08-30"},
-          {"name": "metricDays/2026-08-29"}
+          {
+            "name": "metricDays/2026-09-24",
+            "recorded": true,
+            "received_count": 34,
+            "completed_count": 34,
+            "latency_p50_seconds": 17,
+            "latency_p90_seconds": 73,
+            "gemini_call_count": 37,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 213611,
+              "gemini-3.7-flash": 4420
+            }
+          },
+          {
+            "name": "metricDays/2026-09-23"
+          },
+          {
+            "name": "metricDays/2026-09-22",
+            "recorded": true,
+            "received_count": 66,
+            "completed_count": 66,
+            "latency_p50_seconds": 22,
+            "latency_p90_seconds": 135,
+            "gemini_call_count": 69,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 413885,
+              "gemini-3.7-flash": 8580
+            }
+          },
+          {
+            "name": "metricDays/2026-09-21",
+            "recorded": true,
+            "received_count": 72,
+            "completed_count": 71,
+            "failed_count": 1,
+            "latency_p50_seconds": 20,
+            "latency_p90_seconds": 76,
+            "gemini_call_count": 75,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 452022,
+              "gemini-3.7-flash": 9360
+            }
+          },
+          {
+            "name": "metricDays/2026-09-20",
+            "recorded": true,
+            "received_count": 75,
+            "completed_count": 75,
+            "latency_p50_seconds": 18,
+            "latency_p90_seconds": 107,
+            "gemini_call_count": 78,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 471559,
+              "gemini-3.7-flash": 9750
+            }
+          },
+          {
+            "name": "metricDays/2026-09-19",
+            "recorded": true,
+            "received_count": 63,
+            "completed_count": 63,
+            "latency_p50_seconds": 16,
+            "latency_p90_seconds": 138,
+            "gemini_call_count": 66,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 398096,
+              "gemini-3.7-flash": 8190
+            }
+          },
+          {
+            "name": "metricDays/2026-09-18",
+            "recorded": true,
+            "received_count": 60,
+            "completed_count": 60,
+            "latency_p50_seconds": 14,
+            "latency_p90_seconds": 79,
+            "gemini_call_count": 63,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 380433,
+              "gemini-3.7-flash": 7800
+            }
+          },
+          {
+            "name": "metricDays/2026-09-17",
+            "recorded": true,
+            "received_count": 31,
+            "completed_count": 31,
+            "latency_p50_seconds": 21,
+            "latency_p90_seconds": 110,
+            "gemini_call_count": 34,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 192570,
+              "gemini-3.7-flash": 4030
+            }
+          },
+          {
+            "name": "metricDays/2026-09-16",
+            "recorded": true,
+            "received_count": 27,
+            "completed_count": 27,
+            "latency_p50_seconds": 19,
+            "latency_p90_seconds": 141,
+            "gemini_call_count": 30,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 168707,
+              "gemini-3.7-flash": 3510
+            }
+          },
+          {
+            "name": "metricDays/2026-09-15",
+            "recorded": true,
+            "received_count": 69,
+            "completed_count": 69,
+            "latency_p50_seconds": 17,
+            "latency_p90_seconds": 82,
+            "gemini_call_count": 72,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 430044,
+              "gemini-3.7-flash": 8970
+            }
+          },
+          {
+            "name": "metricDays/2026-09-14"
+          },
+          {
+            "name": "metricDays/2026-09-13",
+            "recorded": true,
+            "received_count": 64,
+            "completed_count": 64,
+            "latency_p50_seconds": 22,
+            "latency_p90_seconds": 144,
+            "gemini_call_count": 67,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 400918,
+              "gemini-3.7-flash": 8320
+            }
+          },
+          {
+            "name": "metricDays/2026-09-12",
+            "recorded": true,
+            "received_count": 68,
+            "completed_count": 68,
+            "latency_p50_seconds": 20,
+            "latency_p90_seconds": 85,
+            "gemini_call_count": 71,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 426655,
+              "gemini-3.7-flash": 8840
+            }
+          },
+          {
+            "name": "metricDays/2026-09-11",
+            "recorded": true,
+            "received_count": 57,
+            "completed_count": 57,
+            "latency_p50_seconds": 18,
+            "latency_p90_seconds": 116,
+            "gemini_call_count": 60,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 359392,
+              "gemini-3.7-flash": 7410
+            }
+          },
+          {
+            "name": "metricDays/2026-09-10",
+            "recorded": true,
+            "received_count": 36,
+            "completed_count": 35,
+            "failed_count": 1,
+            "latency_p50_seconds": 16,
+            "latency_p90_seconds": 147,
+            "gemini_call_count": 39,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 230129,
+              "gemini-3.7-flash": 4680
+            }
+          },
+          {
+            "name": "metricDays/2026-09-09",
+            "recorded": true,
+            "received_count": 25,
+            "completed_count": 25,
+            "latency_p50_seconds": 14,
+            "latency_p90_seconds": 88,
+            "gemini_call_count": 28,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 162866,
+              "gemini-3.7-flash": 3250
+            }
+          },
+          {
+            "name": "metricDays/2026-09-08",
+            "recorded": true,
+            "received_count": 62,
+            "completed_count": 62,
+            "latency_p50_seconds": 21,
+            "latency_p90_seconds": 119,
+            "gemini_call_count": 65,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 393203,
+              "gemini-3.7-flash": 8060
+            }
+          },
+          {
+            "name": "metricDays/2026-09-07",
+            "recorded": true,
+            "received_count": 74,
+            "completed_count": 74,
+            "latency_p50_seconds": 19,
+            "latency_p90_seconds": 150,
+            "gemini_call_count": 77,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 459540,
+              "gemini-3.7-flash": 9620
+            }
+          },
+          {
+            "name": "metricDays/2026-09-06",
+            "recorded": true,
+            "received_count": 77,
+            "completed_count": 77,
+            "latency_p50_seconds": 17,
+            "latency_p90_seconds": 91,
+            "gemini_call_count": 80,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 479077,
+              "gemini-3.7-flash": 10010
+            }
+          },
+          {
+            "name": "metricDays/2026-09-05"
+          },
+          {
+            "name": "metricDays/2026-09-04",
+            "recorded": true,
+            "received_count": 59,
+            "completed_count": 59,
+            "latency_p50_seconds": 22,
+            "latency_p90_seconds": 153,
+            "gemini_call_count": 62,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 369351,
+              "gemini-3.7-flash": 7670
+            }
+          },
+          {
+            "name": "metricDays/2026-09-03",
+            "recorded": true,
+            "received_count": 33,
+            "completed_count": 33,
+            "latency_p50_seconds": 20,
+            "latency_p90_seconds": 94,
+            "gemini_call_count": 36,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 209088,
+              "gemini-3.7-flash": 4290
+            }
+          },
+          {
+            "name": "metricDays/2026-09-02",
+            "recorded": true,
+            "received_count": 28,
+            "completed_count": 28,
+            "latency_p50_seconds": 18,
+            "latency_p90_seconds": 125,
+            "gemini_call_count": 31,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 179025,
+              "gemini-3.7-flash": 3640
+            }
+          },
+          {
+            "name": "metricDays/2026-09-01",
+            "recorded": true,
+            "received_count": 70,
+            "completed_count": 70,
+            "latency_p50_seconds": 16,
+            "latency_p90_seconds": 156,
+            "gemini_call_count": 73,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 440362,
+              "gemini-3.7-flash": 9100
+            }
+          },
+          {
+            "name": "metricDays/2026-08-31",
+            "recorded": true,
+            "received_count": 68,
+            "completed_count": 68,
+            "latency_p50_seconds": 14,
+            "latency_p90_seconds": 97,
+            "gemini_call_count": 71,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 428899,
+              "gemini-3.7-flash": 8840
+            }
+          },
+          {
+            "name": "metricDays/2026-08-30",
+            "recorded": true,
+            "received_count": 64,
+            "completed_count": 64,
+            "latency_p50_seconds": 21,
+            "latency_p90_seconds": 128,
+            "gemini_call_count": 67,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 405036,
+              "gemini-3.7-flash": 8320
+            }
+          },
+          {
+            "name": "metricDays/2026-08-29",
+            "recorded": true,
+            "received_count": 72,
+            "completed_count": 72,
+            "latency_p50_seconds": 19,
+            "latency_p90_seconds": 159,
+            "gemini_call_count": 75,
+            "gemini_tokens": {
+              "gemini-3.8-flash": 446573,
+              "gemini-3.7-flash": 9360
+            }
+          }
         ],
         "next_page_token": "older"
       }
@@ -225,7 +574,11 @@
         "summary_model": "gemini-3.8-flash",
         "allowed_actions": ["retry_summary", "dismiss"],
         "transitions": [
-          {"transition_time": "2026-09-28T08:00:00Z", "state": "pending", "actor": "worker"},
+          {
+            "transition_time": "2026-09-28T08:00:00Z",
+            "state": "pending",
+            "actor": "worker"
+          },
           {
             "transition_time": "2026-09-28T08:00:20Z",
             "prior_state": "summarizing",
@@ -239,9 +592,20 @@
     "GET /api/v1/modelSettings": {
       "status": 200,
       "body": {
-        "settings": {"name": "modelSettings", "email_model": "gpt-6.1-sol", "report_model": "gemini-3.8-flash", "etag": "1"},
+        "settings": {
+          "name": "modelSettings",
+          "email_model": "gpt-6.1-sol",
+          "report_model": "gemini-3.8-flash",
+          "etag": "1"
+        },
         "models": [
-          {"id": "gpt-6.1-sol", "display_name": "Sol 6.1", "provider": "codex", "configured": true, "kind": "text"},
+          {
+            "id": "gpt-6.1-sol",
+            "display_name": "Sol 6.1",
+            "provider": "codex",
+            "configured": true,
+            "kind": "text"
+          },
           {
             "id": "openai/gpt-6.1-sol",
             "display_name": "Sol 6.1",
@@ -249,8 +613,18 @@
             "configured": true,
             "kind": "text"
           },
-          {"id": "gemini-3.8-flash", "provider": "google", "configured": true, "kind": "text"},
-          {"id": "openai/gpt-6-astra", "provider": "openai", "configured": false, "kind": "text"}
+          {
+            "id": "gemini-3.8-flash",
+            "provider": "google",
+            "configured": true,
+            "kind": "text"
+          },
+          {
+            "id": "openai/gpt-6-astra",
+            "provider": "openai",
+            "configured": false,
+            "kind": "text"
+          }
         ]
       }
     }

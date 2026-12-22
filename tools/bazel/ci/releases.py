@@ -246,9 +246,6 @@ def select(
             ),
         ]
     selected = {(item["kind"], item["app"]): item for item in affected}
-    if any(key in selected for key in (("image", "newsletter"), ("image", "platform"))):
-        for app in ("newsletter", "platform"):
-            selected[("image", app)] = next(item for item in catalog if item["kind"] == "image" and item["app"] == app)
     return [selected[key] for key in sorted(selected)]
 
 
@@ -1053,7 +1050,6 @@ def outputs(
     selected: list[Release],
     reused: dict,
     *,
-    resume: str = "",
     checks: Sequence[Release] = (),
     release_all: bool = False,
     tree_reuse: dict[str, dict] | None = None,
@@ -1070,20 +1066,7 @@ def outputs(
     for item in selected:
         key = "recall_extension_publish" if item["kind"] == "extension" else item["app"].replace("-", "_") + "_deploy"
         values[key] = "true"
-    values["platform_publish"] = values.get("platform_deploy", "false")
     artifacts = [item for item in selected if item["kind"] != "website"]
-    if resume:
-        if resume not in {"newsletter", "platform", "codex-gateway", "kv-store"}:
-            raise ValueError("Only an existing VPS release can be resumed")
-        values = {key: "false" for key in values}
-        target_output = {
-            "codex-gateway": "codex_gateway_deploy",
-            "kv-store": "kv_store_deploy",
-        }.get(resume, "platform_deploy")
-        values[target_output] = "true"
-        artifacts = []
-        checks, release_all = [], False
-        tree_reuse = {} if tree_reuse is not None else None
     if tree_reuse is None:
         # The exact-SHA rule: one run supplies every artifact or none, and the matrix lists them all either way.
         by_kind = dict.fromkeys(ARTIFACT_KINDS, reused) if reused else {}
@@ -1171,8 +1154,6 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("command", choices=("baseline", "select"))
     parser.add_argument("--plan", type=Path)
     parser.add_argument("--app", default="")
-    parser.add_argument("--resume", action="store_true")
-    parser.add_argument("--resume-sha", default="")
     parser.add_argument(
         "--shadow",
         action="store_true",
@@ -1231,14 +1212,6 @@ def main(argv: list[str] | None = None) -> None:
     else:
         if args.plan is None:
             parser.error("--plan is required for release selection")
-        if args.resume and (
-            os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
-            or os.environ.get("GITHUB_REF") != "refs/heads/main"
-            or not re.fullmatch(r"[0-9a-f]{40}", args.resume_sha)
-        ):
-            parser.error("Resume requires a main dispatch and the held release's full source SHA")
-        if args.resume_sha and not args.resume:
-            parser.error("--resume-sha only applies to an explicit resume")
         plan = json.loads(args.plan.read_text())
         # A dispatch keeps its named releases: no canary, no recipe check, no Release-All.
         recipes = [] if args.app else plan["recipes"]
@@ -1270,7 +1243,6 @@ def main(argv: list[str] | None = None) -> None:
                 plan["release_catalog"],
                 selected,
                 reused,
-                resume=args.app if args.resume else "",
                 checks=checks,
                 release_all=release_all,
                 tree_reuse=tree_reuse,

@@ -7,3 +7,5 @@ web/dist/
 worker/.wrangler/
 .dev.vars*
 !.dev.vars.example
+# The page program, which Bazel builds and `npm run dev` writes here (worker/page/build.mjs).
+/worker/page/page.txt

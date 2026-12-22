@@ -1,0 +1,15 @@
+# Rate limits after Storage's write queue
+
+Branch: none
+Status: follow-up
+Updated: 2026-12-22
+Area: storage, backup
+Check: owner: after three mornings, confirm on Storage's console that Dropbox refused at most three writes a day
+
+- The queue ([Storage README](../storage/README.md#write-queue)) should end the rate limits that nightly copies caused
+  each other. The target is at most three a day, over 2026-12-23, 12-24 and 12-25 after 11:45 UTC.
+- Read Storage's newest provider error with its time on the console, and the counts of `storage_writes_paused` and
+  `storage_write_refused` in its logs. Do not start a backup, a scan or a restore check to provoke traffic.
+- More than three a day means a writer outside the line: compare the times with the application key's own writes before
+  changing anything, and leave that path as it is.
+- The next complete copies of the VPS, the KV store and the notes must also be there, with their usual duration.

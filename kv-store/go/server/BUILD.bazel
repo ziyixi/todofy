@@ -5,18 +5,15 @@ package(default_visibility = ["//kv-store:__subpackages__"])
 
 go_library(
     name = "server",
-    srcs = [
-        "rpc_error.go",
-        "server.go",
-    ],
+    srcs = ["server.go"],
     importpath = "github.com/ziyixi/todofy/kv-store/go/server",
     deps = [
         "//kv-store/go/auth",
         "//kv-store/go/engine",
+        "//kv-store/go/kvstoreapi",
         "//packages/go-access",
-        "//proto/go/wirejson",
+        "//packages/go-service",
         "//proto/kvstore/v1:go",
-        "@org_golang_google_protobuf//proto",
     ],
 )
 

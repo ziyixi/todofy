@@ -38,7 +38,7 @@ export const QUOTA_RESOURCES: readonly QuotaResourceName[] = wireEnum(QuotaResou
 export const ICON_KEYS = fieldRules(RegistryEntrySchema.field.icon).allowed as readonly IconKey[];
 
 /**
- * Tile accents; each has light and dark tokens in web/src/styles (≥ 3:1 non-text contrast). Rose sits next to the
+ * Tile accents; each has its tokens in web/src/styles (≥ 3:1 non-text contrast). Rose sits next to the
  * danger colour (--danger-*), so no tile with a health level uses it (test/registry.test.ts).
  */
 export const ACCENTS = fieldRules(RegistryEntrySchema.field.accent).allowed as readonly Accent[];

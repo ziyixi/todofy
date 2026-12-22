@@ -151,7 +151,10 @@ filegroup(
 
 source_audit_files(
     patterns = ["*"],
-    deps = ["//kv-store/go:source_audit_files"],
+    deps = [
+        "//kv-store/faults:source_audit_files",
+        "//kv-store/go:source_audit_files",
+    ],
 )
 
 filegroup(
@@ -167,5 +170,8 @@ container_image_test(
 
 test_suite(
     name = "tests",
-    tests = ["//kv-store/go:tests"],
+    tests = [
+        "//kv-store/faults:check",
+        "//kv-store/go:tests",
+    ],
 )

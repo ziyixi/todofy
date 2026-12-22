@@ -24,17 +24,25 @@ export function rfc3339(moment: Date): string {
   );
 }
 
+const INCOMPLETE = '正文不完整：';
+const LONG = '正文较长：';
+
+/** Whether a line is one of contentNotice's disclosures, which say how the mail was read, never what it says. */
+export function isContentNotice(line: string): boolean {
+  return line.startsWith(INCOMPLETE) || line.startsWith(LONG);
+}
+
 /** Disclosure that Mail Hero cut the body, or that the summary read only its first SUMMARY_TEXT_MAX_BYTES. */
 export function contentNotice(event: MailEvent): string {
   const notices: string[] = [];
   if (event.textTruncated) {
     notices.push(
-      `正文不完整：原文 ${String(event.originalTextBytes)} bytes，` +
+      `${INCOMPLETE}原文 ${String(event.originalTextBytes)} bytes，` +
         `仅收到前 ${utf8Len(event.text)} bytes，摘要可能遗漏尾部内容。`,
     );
   }
   if (summaryTextCut(event)) {
-    notices.push(`正文较长：摘要只读取了前 ${SUMMARY_TEXT_MAX_BYTES} bytes，可能遗漏尾部内容。`);
+    notices.push(`${LONG}摘要只读取了前 ${SUMMARY_TEXT_MAX_BYTES} bytes，可能遗漏尾部内容。`);
   }
   return notices.join('\n');
 }

@@ -390,3 +390,55 @@ describe('changes', () => {
     expect(status.fetchCountToday).toBeGreaterThan(0);
   });
 });
+
+describe('activity', () => {
+  it('counts what the checks did, by the hour', async () => {
+    // Other suites' checks at these hours count too.
+    await h.clock(T0 + 24 * HOUR);
+    const before = await h.api.getActivity({ name: 'activity' });
+    await h.clock(T0);
+    const url = 'https://activity.example.com/p';
+    h.sites.html(url, page('A', '<p>Line one of the synthetic page.</p><p>Line two.</p>'));
+    await h.api.createWatch({
+      watchId: 'act',
+      requestId: op(),
+      watch: {
+        displayName: 'Activity',
+        uri: url,
+        stability: { skipConfirmation: true },
+        trigger: { anyChange: { minChangedLines: 3 } },
+      },
+    });
+    await h.run(T0);
+    // One line: suppressed. Three lines: confirmed. Then the page is gone.
+    h.sites.html(url, page('A', '<p>Line one of the synthetic page, edited.</p><p>Line two.</p>'));
+    await h.run(T0 + 8 * HOUR);
+    h.sites.html(url, page('A', '<p>All new text here.</p><p>And here.</p><p>And a third line.</p>'));
+    await h.run(T0 + 16 * HOUR);
+    h.sites.set(url, { status: 404, body: '', headers: {} });
+    await h.run(T0 + 24 * HOUR);
+    await h.clock(T0 + 24 * HOUR);
+    const activity = await h.api.getActivity({ name: 'activity' });
+    const last = 29 * 24;
+    expect(activity.watches.map((watch) => watch.watch)).toEqual(['watches/act']);
+    expect(
+      activity.watches[0]?.hours.map((hour) => [
+        hour.hourOffset - last,
+        hour.confirmedChangeCount,
+        hour.suppressedChangeCount,
+        hour.failedCheckCount,
+        hour.brokenCheckCount,
+      ]),
+    ).toEqual([
+      [-16, 0, 1, 0, 0],
+      [-8, 1, 0, 0, 0],
+      [0, 0, 0, 1, 0],
+    ]);
+    const total = (counts: readonly number[] | undefined) => (counts ?? []).reduce((sum, count) => sum + count, 0);
+    const direct = activity.reads[0];
+    expect(direct?.checkCounts).toHaveLength(last + 1);
+    expect(total(direct?.checkCounts) - total(before.reads[0]?.checkCounts)).toBe(4);
+    expect(total(direct?.failedCheckCounts) - total(before.reads[0]?.failedCheckCounts)).toBe(1);
+    expect(total(direct?.answerCounts) - total(before.reads[0]?.answerCounts)).toBe(3);
+  });
+});

@@ -173,16 +173,20 @@ function ModelUsage({ gemini }: { gemini: Gemini }) {
   const used = gemini?.usedTokens ?? 0;
   const reserved = gemini?.reservedTokens ?? 0;
   const budget = gemini?.tokenBudget ?? 0;
+  const held = gemini?.heldSummaryCount ?? 0;
   return (
     <Section title="模型用量" aside={<span className="muted small">UTC {gemini?.day}</span>}>
       <Meter
         label="今日 token"
         value={used + reserved}
         max={budget}
+        blocked={held > 0}
         detail={`${formatNumber(used)} 已用 + ${formatNumber(reserved)} 预留 / ${formatNumber(budget)}`}
       />
       <Facts
         items={[
+          ['摘要最多用到', `${formatNumber(gemini?.summaryTokenLimit ?? 0)}，其余留给日报`],
+          ['推迟到次日的摘要', `${formatNumber(held)} 封`],
           ['调用次数', formatNumber(gemini?.callCount ?? 0)],
           ['逐封邮件摘要模型顺序', <ModelOrder key="email" models={gemini?.emailModels} />],
           ['日报与推荐模型顺序', <ModelOrder key="reports" models={gemini?.models} />],

@@ -1,4 +1,3 @@
-import { Script } from 'node:vm';
 import { encodePageToken } from '@ziyixi/proto/page-token';
 import { Code } from '@ziyixi/proto/rpc-status';
 import { Client_Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
@@ -10,16 +9,21 @@ import { digest } from '../src/keys.ts';
 import { forgetMachineKeys, KEYS_CACHE_MS, KEYS_RECHECK_MS } from '../src/machine-gate.ts';
 import { handlers, type OwnerContext } from '../src/owner.ts';
 import type { Store } from '../src/store.ts';
-import { SCRIPT, page } from '../src/ui.ts';
 import { ownerParts, seedNamespaceAndKey, setupConnected, sqliteStore, TEST_ENV } from './sqlite.ts';
+
+const PAGE = '<!doctype html><title>Synthetic console</title>';
 
 function environment() {
   const get = vi.fn();
+  const assets = vi.fn(() =>
+    Promise.resolve(new Response(PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } })),
+  );
   const env: Env = {
     ...TEST_ENV,
+    ASSETS: { fetch: assets } as unknown as Env['ASSETS'],
     STORAGE: { idFromName: vi.fn(), get } as unknown as Env['STORAGE'],
   };
-  return { env, get };
+  return { env, get, assets };
 }
 
 function ownerContext(store: Store): OwnerContext {
@@ -62,7 +66,7 @@ describe('owner gates', () => {
     expect(fixture.get).not.toHaveBeenCalled();
   });
 
-  it('serves health, console HTML and script on GET/HEAD, blocks cf-ray local bypass, and answers 503 when unconfigured', async () => {
+  it('serves health and the console page and files on GET/HEAD, blocks cf-ray local bypass, and answers 503 when unconfigured', async () => {
     const fixture = environment();
     const health = await handleRequest(new Request('https://storage.example.test/health'), {
       ...fixture.env,
@@ -78,26 +82,18 @@ describe('owner gates', () => {
     );
     expect(spoofed.status).toBe(404);
 
-    const getPage = await handleRequest(new Request('http://127.0.0.1/'), devEnv);
-    expect(getPage.status).toBe(200);
-    expect(getPage.headers.get('content-type')).toBe('text/html; charset=utf-8');
-    expect(await getPage.text()).toBe(page('storage.example.test'));
-
-    const headPage = await handleRequest(new Request('http://127.0.0.1/', { method: 'HEAD' }), devEnv);
-    expect(headPage.status).toBe(200);
-    expect(await headPage.text()).toBe('');
-
-    const getScript = await handleRequest(new Request('http://127.0.0.1/assets/storage.js'), devEnv);
-    expect(getScript.status).toBe(200);
-    expect(getScript.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
-    expect(await getScript.text()).toBe(SCRIPT);
-
-    const headScript = await handleRequest(
-      new Request('http://127.0.0.1/assets/storage.js', { method: 'HEAD' }),
-      devEnv,
-    );
-    expect(headScript.status).toBe(200);
-    expect(await headScript.text()).toBe('');
+    for (const path of ['/', '/assets/index-synthetic.js']) {
+      const answer = await handleRequest(new Request('http://127.0.0.1' + path), devEnv);
+      expect(answer.status).toBe(200);
+      expect(await answer.text()).toBe(PAGE);
+      // The page and its files are the owner's alone: never cached, framed or sent a foreign script.
+      expect(answer.headers.get('cache-control')).toBe('no-store');
+      expect(answer.headers.get('content-security-policy')).toContain("script-src 'self'");
+    }
+    const head = await handleRequest(new Request('http://127.0.0.1/', { method: 'HEAD' }), devEnv);
+    expect(head.status).toBe(200);
+    expect(fixture.assets).toHaveBeenCalledTimes(3);
+    expect(fixture.get).not.toHaveBeenCalled();
 
     const unconfigured = await handleRequest(new Request('https://storage.example.test/api/v1/settings'), {
       ...fixture.env,
@@ -428,46 +424,21 @@ describe('machine gate', () => {
 });
 
 describe('owner console', () => {
-  it('ships a script that parses, reads only the overview and never polls', () => {
-    expect(() => new Script(SCRIPT)).not.toThrow();
-    const html = page('storage.example.test');
-    for (const tab of ['#overview', '#keys', '#activity']) expect(html).toContain('href="/' + tab + '"');
-    expect(SCRIPT.match(/api\('[a-z]+'\)/g)).toEqual(["api('overview')"]);
-    expect(SCRIPT).not.toMatch(/setInterval|setTimeout/);
-    // Revoking and disconnecting each need a second, explicit confirmation.
-    expect(SCRIPT).toContain('确认撤销');
-    expect(SCRIPT).toContain('立即收到 401');
-    expect(SCRIPT).toContain('确认断开');
-    // A full Dropbox is judged against the last successful write; counts say they are by UTC day.
-    expect(SCRIPT).toContain('last_write_success_time');
-    expect(SCRIPT).not.toContain('今日');
-    // The owner lowers the quota and sets a tier with a mask naming only that field; Recall's archive is not counted.
-    expect(SCRIPT).toContain("api('quota?update_mask=limit_bytes'");
-    expect(SCRIPT).toContain("api('namespaces/'+name+'?update_mask=tier'");
-    expect(SCRIPT).toContain('Recall 的归档用自己的 Dropbox 连接');
-    expect(SCRIPT).toContain('QUOTA_EXCEEDED');
-    // An append key: created with its update patterns, its refused replacement explained.
-    expect(SCRIPT).toContain("value:'append'");
-    expect(SCRIPT).toContain('update_keys');
-    expect(SCRIPT).toContain('WRITE_MODE_NOT_ALLOWED');
-  });
+  it('answers no page or file without the owner, and writes the private apps Home names into the page', async () => {
+    const { env, assets } = environment();
+    for (const path of ['/', '/assets/index-synthetic.js']) {
+      const refused = await handleRequest(new Request('https://storage.example.test' + path), env);
+      expect(refused.status).not.toBe(200);
+    }
+    expect(assets).not.toHaveBeenCalled();
 
-  it('wears the shared frame: tokens and shell styles first, the app bar with the switcher, links in its own zone', () => {
-    const html = page('storage.example.test');
-    const style = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
-    expect(style.indexOf('--pc-paper-0:')).toBeGreaterThan(0);
-    expect(style.indexOf('--pc-paper-0:')).toBeLessThan(style.indexOf('.pc-switcher-button'));
-    expect(style.indexOf('.pc-switcher-button')).toBeLessThan(style.indexOf('--bg:var(--pc-bg)'));
-    // The console's own rules name tokens, not colours, apart from the theme colour.
-    expect(style.slice(style.indexOf('--bg:var(--pc-bg)'))).not.toMatch(/#[0-9a-f]{3,8}\b/i);
-    expect(html).toContain('<div class="pc-suite"><header class="pc-appbar">');
-    expect(html).toContain('aria-label="个人控制台，切换应用"');
-    expect(html).toContain('<a class="pc-switcher-link" href="https://home.example.test/#/" aria-current="page">');
-    expect(html).toContain('<a class="pc-subtab" href="/#overview" aria-current="page">概览</a>');
-    expect(html).toContain('<a class="pc-subtab" href="https://home.example.test/#/backups">备份</a>');
-    expect(html).toContain('href="https://tasks.example.test/"');
-    expect(html).toContain('<title>存储 · 个人控制台</title>');
-    expect(SCRIPT).toContain("a.getAttribute('href')==='/#'+view");
-    expect(SCRIPT).toContain("e.key==='Escape'");
+    const privateApps = vi.fn(() => Promise.resolve([]));
+    const local: Env = {
+      ...env,
+      DEV_AUTH_BYPASS: 'true',
+      SHELL: { privateApps },
+    };
+    expect(await (await handleRequest(new Request('http://127.0.0.1/'), local)).text()).toContain('Synthetic console');
+    expect(privateApps).toHaveBeenCalledOnce();
   });
 });

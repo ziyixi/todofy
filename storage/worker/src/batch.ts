@@ -11,10 +11,11 @@ import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { canWrite } from './access.ts';
 import { insufficientSpace, recordOf, type Dropbox } from './dropbox.ts';
 import { MAX_OBJECT_BYTES } from './env.ts';
-import { badRequest, failure } from './errors.ts';
+import { badRequest, failure, WriteRefused } from './errors.ts';
 import { hex, objectKey, providerPath } from './keys.ts';
 import { objectMetadata } from './objects.ts';
 import type { ClientRow } from './store.ts';
+import type { Lane } from './write-queue.ts';
 
 type BatchPhase = 'start' | 'append' | 'finish' | 'verify';
 const DIAGNOSTIC_REASONS = new Set([
@@ -112,6 +113,8 @@ function incomplete(): RpcError {
 
 /** The answer to a failed batch; only a failure before finish is known to have committed nothing. */
 function failedBatch(error: unknown, finishing: boolean): RpcError {
+  // The write queue refused the finish before it was sent, so nothing is committed.
+  if (error instanceof WriteRefused) return error;
   // Definite answers; either may still follow partial commits of other items, so neither acknowledges the batch.
   if (error instanceof RpcError && (error.reason === 'REVISION_CONFLICT' || error.reason === 'INSUFFICIENT_SPACE'))
     return error;
@@ -295,7 +298,12 @@ async function streamFailureOf(pumping: Promise<void> | undefined): Promise<RpcE
   return undefined;
 }
 
-export async function batchCreate(request: Request, client: ClientRow, dropbox: Dropbox): Promise<BatchResult> {
+export async function batchCreate(
+  request: Request,
+  client: ClientRow,
+  dropbox: Dropbox,
+  lane: Lane = 'queue',
+): Promise<BatchResult> {
   const { manifest, length, body } = batchRequest(request, client);
 
   const controller = new AbortController();
@@ -346,18 +354,17 @@ export async function batchCreate(request: Request, client: ClientRow, dropbox: 
 
     phase = 'finish';
     finishing = true;
-    const finished = await dropbox.json('files/upload_session/finish_batch_v2', {
-      entries: manifest.objects.map((item, index) => ({
-        cursor: { session_id: sessions[index], offset: item.sizeBytes },
-        commit: {
-          path: providerPath(client.namespace, item.key),
-          mode: { '.tag': 'add' },
-          autorename: false,
-          strict_conflict: true,
-          mute: true,
-        },
-      })),
-    });
+    const commits = manifest.objects.map((item, index) => ({
+      cursor: { session_id: sessions[index], offset: item.sizeBytes },
+      commit: {
+        path: providerPath(client.namespace, item.key),
+        mode: { '.tag': 'add' },
+        autorename: false,
+        strict_conflict: true,
+        mute: true,
+      },
+    }));
+    const finished = await dropbox.json('files/upload_session/finish_batch_v2', { entries: commits }, lane);
     phase = 'verify';
     const objects: ObjectMetadata[] = [];
     let createdBytes = 0;

@@ -4,7 +4,12 @@ import { resolve, join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
-import { COMPATIBILITY_DATE, ownerMutationHeaders, workerBundler } from '../../../../tools/worker-test/worker-test.mts';
+import {
+  COMPATIBILITY_DATE,
+  ownerMutationHeaders,
+  readAtOnce,
+  workerBundler,
+} from '../../../../tools/worker-test/worker-test.mts';
 
 export { measuredReads } from '../../../../tools/worker-test/worker-test.mts';
 
@@ -200,13 +205,15 @@ export async function startHarness(
     await db.prepare('INSERT INTO d1_migrations(name) VALUES(?)').bind(file).run();
   }
   const fetch = (path: string, init?: RequestInit) =>
-    mf.dispatchFetch(new URL(path, url).href, {
-      ...init,
-      headers: {
-        ...(options.ownerToken ? { 'cf-access-jwt-assertion': options.ownerToken } : {}),
-        ...Object.fromEntries(new Headers(init?.headers).entries()),
-      },
-    } as never) as unknown as Promise<Response>;
+    readAtOnce(
+      mf.dispatchFetch(new URL(path, url).href, {
+        ...init,
+        headers: {
+          ...(options.ownerToken ? { 'cf-access-jwt-assertion': options.ownerToken } : {}),
+          ...Object.fromEntries(new Headers(init?.headers).entries()),
+        },
+      } as never),
+    );
   async function mutate(method: string, path: string, body?: unknown) {
     return fetch(path, {
       method,

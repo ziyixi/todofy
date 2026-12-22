@@ -7,12 +7,10 @@ export function RequestList({
   requests,
   selected,
   onSelect,
-  compact = false,
 }: {
   requests: readonly RequestRecord[];
   selected?: string;
   onSelect: (request: RequestRecord) => void;
-  compact?: boolean;
 }) {
   if (!requests.length)
     return (
@@ -23,13 +21,11 @@ export function RequestList({
       </div>
     );
   return (
-    <div className={`request-list ${compact ? 'is-compact' : ''}`}>
-      {!compact && (
-        <div className="request-list-heading" aria-hidden="true">
-          <span>请求 / 模型</span>
-          <span>用量 / 耗时</span>
-        </div>
-      )}
+    <div className="request-list">
+      <div className="request-list-heading" aria-hidden="true">
+        <span>请求 / 模型</span>
+        <span>用量 / 耗时</span>
+      </div>
       {requests.map((request) => (
         <button
           type="button"
@@ -57,7 +53,7 @@ export function RequestList({
               {totalTokens(request.generation)} <span className="muted small">token</span>
             </span>
             <span className="small muted">{duration(request.duration_ms)}</span>
-            {!compact && <span className="small muted">{cost(request.generation?.usage)}</span>}
+            <span className="small muted">{cost(request.generation?.usage)}</span>
           </span>
           <ChevronRight size={15} className="muted" aria-hidden="true" />
         </button>

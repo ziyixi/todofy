@@ -25,7 +25,8 @@ the toast or a meter lands once. No framework, text only ever as text (never HTM
     trigger carries the value, so `FormData` and `form.elements` read it.
   - `checkbox({ checked, onChange, text })`: the kit's box over a real input.
   - `dateField({ label, value, onChange, name?, min?, max?, clearable? })` and `timeField({ label, value, onChange })`:
-    a day from the kit's calendar panel (YYYY-MM-DD), a time as HH and MM boxes. `openDatePanel(anchor, options)`
+    a day from the kit's calendar panel (YYYY-MM-DD), a time as HH and MM boxes, where one digit counts only once Enter
+    or leaving the field ends it. `openDatePanel(anchor, options)`
     opens the same panel from a button of the app's own (Recall's day title).
   - `confirmDialog({ title, body?, confirmLabel?, danger? })`: the kit's question on a modal `<dialog>`, a promise of
     the answer; `confirmMessage(message, options)` takes one sentence and splits it at its first ？ into the title

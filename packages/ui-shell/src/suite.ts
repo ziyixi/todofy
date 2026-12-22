@@ -24,8 +24,8 @@ export interface SuiteTab extends SuitePage {
   readonly pages: readonly SuitePage[];
 }
 
-/** A suite, with the fields of the one switcher row it gives its apps. */
-export interface Suite extends Pick<ShellApp, 'id' | 'name' | 'icon' | 'hue' | 'group'> {
+/** A suite, with the fields of the one switcher row it gives its apps (whose group is theirs: groupOf). */
+export interface Suite extends Pick<ShellApp, 'id' | 'name' | 'icon' | 'hue'> {
   readonly tabs: readonly SuiteTab[];
 }
 
@@ -44,7 +44,6 @@ export const SUITES: readonly Suite[] = [
     name: '邮件',
     icon: 'mail',
     hue: 'blue',
-    group: 'daily',
     tabs: [
       tab('总览', 'chart-column', ['总览', 'mailsort', '/overview', '/review']),
       tab('来信', 'inbox', ['来信', 'mail-hero', '/inbox', '/messages']),
@@ -79,7 +78,6 @@ export const SUITES: readonly Suite[] = [
     name: '阅读',
     icon: 'newspaper',
     hue: 'amber',
-    group: 'daily',
     tabs: [
       tab(
         '每日简报',
@@ -107,7 +105,6 @@ export const SUITES: readonly Suite[] = [
     name: '个人控制台',
     icon: 'gauge',
     hue: 'slate',
-    group: 'ops',
     tabs: [
       tab(
         '总览',
@@ -115,6 +112,8 @@ export const SUITES: readonly Suite[] = [
         ['总览', 'home', '/#/'],
         ['应用', 'home', '/#/apps'],
         ['流程', 'home', '/#/flows'],
+        ['定时任务', 'home', '/#/schedules'],
+        ['约定', 'home', '/#/agreements'],
         ['事项', 'home', '/#/items'],
       ),
       tab('服务器', 'server', ['概览', 'fleet', '/#/'], ['资源', 'fleet', '/#/resources']),
@@ -150,6 +149,9 @@ const publicApp = (id: string): ShellApp => {
   return app;
 };
 
+/** A suite's group: its apps'. */
+const groupOf = (suite: Suite): ShellApp['group'] => publicApp((suite.tabs[0] as SuiteTab).app).group;
+
 /** Apps the switcher does not list: 个人控制台 › 应用 opens the component site. */
 const UNLISTED: ReadonlySet<string> = new Set(['ui']);
 
@@ -173,7 +175,7 @@ export function switcherRows(apps: readonly ShellApp[], here: { readonly hostnam
       name: row.name,
       icon: row.icon,
       hue: row.hue,
-      group: row.group,
+      group: app.group,
       href: first === undefined ? appUrl(app, here) : appUrl(publicApp(first.app), here, first.path),
     });
   }
@@ -184,7 +186,8 @@ export function switcherRows(apps: readonly ShellApp[], here: { readonly hostnam
 export function switcherCurrent(apps: readonly ShellApp[], app: string): Omit<SwitcherRow, 'href'> {
   const own = apps.find((candidate) => candidate.id === app);
   if (own === undefined) throw new Error(`unknown app ${app}`);
-  return suiteOf(app) ?? own;
+  const suite = suiteOf(app);
+  return suite === undefined ? own : { ...suite, group: groupOf(suite) };
 }
 
 export interface SuiteLink {

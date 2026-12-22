@@ -258,6 +258,74 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         await stream.aclose()
         self.assertTrue(cleaned.is_set())
 
+    async def post_then_leave(self, app, path, body, leave):
+        """POSTs `body` as uvicorn delivers it, reports the client gone once `leave` is set, and returns the stream."""
+        messages = [{"type": "http.request", "body": json.dumps(body).encode(), "more_body": False}]
+        sent = []
+
+        async def receive():
+            if messages:
+                return messages.pop()
+            await leave.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            sent.append(message.get("body", b""))
+            if b"event: result" in sent[-1]:
+                leave.set()
+
+        headers = {**access_headers(), "content-type": "application/json", "accept": "text/event-stream"}
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": path,
+            "raw_path": path.encode(),
+            "query_string": b"",
+            "headers": [(key.encode(), value.encode()) for key, value in headers.items()],
+        }
+        await asyncio.wait_for(app(scope, receive, send), 5)
+        return b"".join(sent).decode()
+
+    async def allow_close_later(self, sdk):
+        await sdk.close_started.wait()
+        await asyncio.sleep(0.01)
+        sdk.allow_close.set()
+
+    async def test_a_client_that_leaves_ends_its_running_call_and_only_that(self):
+        conversations = "/api/codex/v1/model/conversations"
+        for call in ("standalone", "turn", "create"):
+            with self.subTest(call=call):
+                turn = FakeTurn(block=True)
+                sdk = FakeSdk(turn)
+                executor = ModelExecutor(sdk=sdk)
+                app = create_app(model_executor=executor, access_verifier=verifier())
+                name = f"conversations/{uuid.uuid4()}"
+                running, path, body = turn.started, PATH, {"model": MODEL, "input": "x"}
+                if call == "turn":
+                    # A caller that leaves with its result has nothing running to end: the context stays open.
+                    created = {"name": name, "model": MODEL}
+                    answer = await self.post_then_leave(app, conversations, created, asyncio.Event())
+                    self.assertIn("event: result", answer)
+                    self.assertIn(name, executor.contexts)
+                    self.assertFalse(sdk.closed)
+                    body = {"conversation": name, "input": "x"}
+                elif call == "create":
+                    sdk.allow_open.clear()
+                    running, path, body = sdk.open_started, conversations, {"name": name, "model": MODEL}
+                # The SDK takes its time to close, and the call's end waits for it.
+                sdk.allow_close.clear()
+                allowed = asyncio.create_task(self.allow_close_later(sdk))
+                answer = await self.post_then_leave(app, path, body, running)
+                await allowed
+                self.assertNotIn("event: result", answer)
+                self.assertTrue(sdk.closed)
+                self.assertEqual(turn.interrupted, call != "create")
+                self.assertEqual(executor.contexts, {})
+                self.assertFalse(pathlib.Path(sdk.config.cwd).exists())
+
 
 class EnvironmentTests(unittest.TestCase):
     def test_pinned_runtime_accepts_and_disables_operational_features_offline(self):

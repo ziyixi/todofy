@@ -62,6 +62,7 @@ import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts'
 import { Budget, noteTokenOk, openSession } from './session.ts';
 import { readSettings, writeSettings } from './settings.ts';
 import { senderHashesToBackfill, Store, type RowMeter } from './store.ts';
+import { matchTiers, type LetterQuery, type LetterTier } from './tier-match.ts';
 
 /**
  * The transcoder's authorize hook: nothing left to check. Only the Worker's fetch handler reaches this object, after it
@@ -408,6 +409,12 @@ export class MailsortState extends DurableObject<Env> {
       copy: secondCopyFacts(this.env, this.kv),
       drill: drillRecord(this.kv),
     });
+  }
+
+  /** MailTiers (tiers.ts): the tiers of letters Mail Hero holds; nothing while a restore rewrites the tables. */
+  matchTiers(letters: readonly LetterQuery[]): LetterTier[] {
+    if (restoreUnfinished(this.kv)) throw new Error('unavailable');
+    return matchTiers(this.store, letters);
   }
 
   opsSetGuard(input: unknown): GuardOutcome {

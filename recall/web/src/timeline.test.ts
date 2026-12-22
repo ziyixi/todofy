@@ -224,6 +224,9 @@ describe('a day', () => {
       delete (Element.prototype as Partial<Element>).scrollIntoView;
     });
     await open(server(), '/');
+    // The first screen stays at its charts.
+    expect(scrolled).toEqual([]);
+    await open(server(), '/day/2026-10-09');
     expect(scrolled).toEqual(['session']);
     const fake = new FakeServer();
     fake.visits = [
@@ -255,12 +258,12 @@ describe('the day bar', () => {
     expect(window.location.pathname).toBe('/day/2026-10-08');
     press('t');
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(window.location.pathname).toBe('/');
+    expect(window.location.pathname).toBe('/day/2026-10-09');
     buttonNamed(root, '前一天').click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     buttonNamed(root, '今天').click();
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(window.location.pathname).toBe('/');
+    expect(window.location.pathname).toBe('/day/2026-10-09');
   });
 
   it('opens the kit’s date panel on the day shown, from the first recorded day to today', async () => {

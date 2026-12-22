@@ -115,6 +115,8 @@ struct MenuBarView: View {
     @State private var idle = IdleWatcher.shared
     @State private var gearAnchor = KitAnchorBox()
     @State private var showDone = false
+    /// Why a step could not be completed; the main window's notice may be out of sight.
+    @State private var message = ""
 
     private var today: String { planning.today.isEmpty ? TaskDates.today(surfaces.timeZone) : planning.today }
     private var day: TasksApi.FocusDay? { planning.day(today) }
@@ -141,6 +143,12 @@ struct MenuBarView: View {
             }
             .padding(.horizontal, 12)
             .padding(.top, 12)
+            if !message.isEmpty {
+                Text(message).font(.system(size: 12)).foregroundStyle(Palette.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+            }
             ScrollView {
                 steps.padding(.horizontal, 6).padding(.top, 6).padding(.bottom, 4)
             }
@@ -156,6 +164,7 @@ struct MenuBarView: View {
         .buttonStyle(.kitBare)
         .overlay { OverlayLayer() }
         .task {
+            message = ""
             await surfaces.refreshToday()
             if model.catalog.projects.isEmpty { _ = await model.loadCatalog() }
             // Every open task, for Complete, the area a session is logged under and Add step's tasks.
@@ -468,14 +477,25 @@ struct MenuBarView: View {
         }
     }
 
-    /// Complete a step from the day's queue; a session on it settles in the same write.
+    /// Complete a step from the day's queue; a session on it settles in the same write. The step is read first: the
+    /// plan's copy may be from before an edit, and its old etag would be refused at every press.
     private func complete(_ id: String) {
+        message = ""
         Task {
-            var task = planning.byId[id]
-            if task == nil { task = try? await TasksConnection.shared.getTask(.with { $0.name = "tasks/\(id)" }) }
-            guard let task else { return }
-            _ = await model.finishTask(task, requestId: TasksConnection.requestId(), focusDay: today)
-            if let index = planning.tasks.firstIndex(where: { $0.id == id }) { planning.tasks[index].completed = true }
+            do {
+                let task = try await TasksConnection.shared.getTask(.with { $0.name = "tasks/\(id)" })
+                // Completed elsewhere meanwhile: reading the day again settles it.
+                var failure: String?
+                if !task.completed {
+                    failure = await model.finishTask(task, requestId: TasksConnection.requestId(), focusDay: today)
+                }
+                message = failure ?? ""
+                if failure == nil, task.recurrence.isEmpty, let index = planning.tasks.firstIndex(where: { $0.id == id }) {
+                    planning.tasks[index].completed = true
+                }
+            } catch {
+                message = describeError(error)
+            }
             await planning.loadDay(today)
             await surfaces.refreshTimer()
         }

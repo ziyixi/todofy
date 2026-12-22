@@ -42,6 +42,18 @@ service ConsoleService {
     //     aip.dev/not-precedent: This owner query selects a bounded time range, without a singleton resource. --)
     option (google.api.method_signature) = "";
   }
+  // Returns what one opened chart shows beyond the summary: the costliest requests, failures and speed of a range.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // (-- api-linter: core::0131::response-message-name=disabled
+  //     aip.dev/not-precedent: This owner read returns a history or aggregate projection. --)
+  rpc GetUsageDetail(GetUsageDetailRequest) returns (UsageDetail) {
+    // (-- api-linter: core::0131::http-uri-name=disabled
+    //     aip.dev/not-precedent: This owner query selects a bounded time range, without a singleton resource. --)
+    option (google.api.http) = {get: "/api/model/v1/usage/detail"};
+    // (-- api-linter: core::0131::method-signature=disabled
+    //     aip.dev/not-precedent: This owner query selects a bounded time range, without a singleton resource. --)
+    option (google.api.method_signature) = "";
+  }
 }
 
 // Private trace metadata; input/output appear only on an explicit detail read.
@@ -80,6 +92,10 @@ message RequestRecord {
   google.protobuf.Timestamp content_expire_time = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Run through the provider's batch API at half the token price; it may stay running for hours.
   bool batch = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Calls this record adds up: an hour of a private caller's calls, or a private batch's entries. Zero is one call.
+  int32 call_count = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // A settled private batch's entries that did not succeed.
+  int32 failed_call_count = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Indexed bounded history query.
@@ -144,7 +160,32 @@ message GetUsageRequest {
   //     aip.dev/not-precedent: These typed filters select a bounded owner time-series query. --)
   string model = 3 [(google.api.field_behavior) = OPTIONAL];
 }
-// One time/model bucket; unavailable estimates stay absent.
+// Query of one opened chart: a range, optionally of one caller and one model.
+// (-- api-linter: core::0131::request-name-required=disabled
+//     aip.dev/not-precedent: This owner query selects a bounded time range, without a singleton resource. --)
+message GetUsageDetailRequest {
+  // Caller filter.
+  // (-- api-linter: core::0131::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: These typed filters select a bounded owner time-series query. --)
+  string app = 1 [(google.api.field_behavior) = OPTIONAL];
+  // Native model filter.
+  // (-- api-linter: core::0131::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: These typed filters select a bounded owner time-series query. --)
+  string model = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Inclusive start-time lower bound; 31 days before to_time when left out.
+  // (-- api-linter: core::0131::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: These typed filters select a bounded owner time-series query. --)
+  // (-- api-linter: core::0140::prepositions=disabled
+  //     aip.dev/not-precedent: These telemetry and Retry-After names match the existing owner interface. --)
+  google.protobuf.Timestamp from_time = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Exclusive start-time upper bound, at most 31 days later; now when left out.
+  // (-- api-linter: core::0131::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: These typed filters select a bounded owner time-series query. --)
+  // (-- api-linter: core::0140::prepositions=disabled
+  //     aip.dev/not-precedent: These telemetry and Retry-After names match the existing owner interface. --)
+  google.protobuf.Timestamp to_time = 4 [(google.api.field_behavior) = OPTIONAL];
+}
+// One time/caller/model bucket; unavailable estimates stay absent.
 message UsageBucket {
   // UTC hour/day start, selected from the requested range.
   // (-- api-linter: core::0142::time-field-names=disabled
@@ -156,11 +197,11 @@ message UsageBucket {
   string provider = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
   // api, subscription or platform_quota.
   string billing_kind = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Accepted requests.
+  // Accepted calls; a private caller's calls and batch entries count one by one.
   int32 request_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Successful requests.
+  // Successful calls.
   int32 success_count = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Failed, cancelled or interrupted requests.
+  // Failed, cancelled or interrupted calls.
   int32 failure_count = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Known input tokens.
   int32 input_tokens = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -172,10 +213,14 @@ message UsageBucket {
   int32 cache_write_tokens = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Known estimate subtotal; absent when no request in this bucket has an estimate.
   optional int32 estimated_cost_microusd = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Requests with complete token usage.
+  // Calls with complete token usage.
   int32 usage_available_count = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Requests with a known numeric cost estimate, including reported zero.
+  // Calls with a known numeric cost estimate, including reported zero.
   int32 cost_available_count = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Authenticated caller.
+  string app = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Some records add up an unknown number of calls (written before call_count), so the counts are lower bounds.
+  bool count_partial = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 // One effective UTC-month limit and the estimate counted toward it by the Router.
 message MonthlyBudget {
@@ -186,9 +231,52 @@ message MonthlyBudget {
   // Recorded estimate including reservations. Absent if the budget read failed.
   optional int32 estimated_cost_microusd = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
+// How fast and how reliably calls ran: of one caller, or in one time bucket.
+message CallSpeed {
+  // Caller, in the summary's list.
+  string app = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // UTC hour/day start, in a detail's series.
+  // (-- api-linter: core::0142::time-field-names=disabled
+  //     aip.dev/not-precedent: These owner telemetry keys retain their established names. --)
+  google.protobuf.Timestamp time = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Accepted calls.
+  int32 request_count = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Failed, cancelled or interrupted calls.
+  int32 failure_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Calls run through a provider's batch API, which has no meaningful speed.
+  int32 batch_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Median wall-clock milliseconds of successful text calls outside batches; absent without one.
+  // (-- api-linter: core::0142::time-field-type=disabled
+  //     aip.dev/not-precedent: This numeric field is a bounded relative duration with an explicit unit. --)
+  optional int32 median_ms = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The time 95 percent of those calls stay within.
+  // (-- api-linter: core::0142::time-field-type=disabled
+  //     aip.dev/not-precedent: This numeric field is a bounded relative duration with an explicit unit. --)
+  optional int32 slow_ms = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Acceptance time of the latest call.
+  google.protobuf.Timestamp last_start_time = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+// Calls that ended without a result, by why.
+message FailureCount {
+  // Error reason; the upper-case state when none was recorded.
+  string reason = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Calls.
+  int32 failure_count = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+// What one opened chart shows beyond the summary.
+message UsageDetail {
+  // Metadata of the requests with the largest API estimates, largest first.
+  repeated RequestRecord costliest = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Most frequent first.
+  repeated FailureCount failures = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // One per UTC hour of a range of at most a day, else one per UTC day; a bucket without calls is left out.
+  repeated CallSpeed speeds = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Hourly buckets, only for a range of at most a day; the summary holds the daily ones.
+  repeated UsageBucket buckets = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
 // Filtered time series and the owner's current budgets independent of those filters.
 message UsageSummary {
-  // Ordered UTC buckets grouped by native model.
+  // Ordered UTC buckets grouped by caller and native model.
   repeated UsageBucket buckets = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // UTC calendar month of the limits, as YYYY-MM.
   string budget_month = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -196,4 +284,8 @@ message UsageSummary {
   repeated MonthlyBudget provider_budgets = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Each caller's estimate over all limited providers, starting at its configured cap window.
   repeated MonthlyBudget caller_budgets = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The owner's total for the month over every caller, in millionths of a US dollar.
+  optional int32 total_cap_microusd = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Each caller's last seven UTC days, today included, whatever range the buckets cover.
+  repeated CallSpeed speeds = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 }

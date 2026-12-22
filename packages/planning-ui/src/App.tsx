@@ -102,7 +102,8 @@ export function App(props: PlanningAppProps) {
   // also when it ended while the window was opening.
   const { mini, toggleMini } = useMiniWindow(Boolean(data?.focus.timer) && !timerSettling, root, language);
   useReadTriggers({ ...store, actions, background, refreshRevision: props.refreshRevision, mini });
-  usePomodoroFinish({ confirmed, actions, busy, error, run });
+  const writeFailed = store.writeFailed && Boolean(error);
+  usePomodoroFinish({ confirmed, actions, busy, failed: writeFailed, run });
   const { spoken, away } = useAway(props, store);
   const question = away.question;
   const session = confirmed && Boolean(confirmed.focus.timer);
@@ -165,7 +166,7 @@ export function App(props: PlanningAppProps) {
           timerTask={timerTask}
           language={language}
           busy={settling}
-          failed={store.writeFailed && Boolean(error)}
+          failed={writeFailed}
           question={question}
           onTimer={commandTimer}
           onComplete={(task) => void complete(task)}

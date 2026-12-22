@@ -112,14 +112,12 @@ export class Quota {
     this.keptDay = day;
   }
 
-  /** The kept days since `first`, by day and namespace. */
-  days(first: string): NamespaceDay[] {
-    return this.sql
-      .exec<NamespaceDay>(
-        'SELECT day, namespace, bytes FROM namespace_days WHERE day >= ? ORDER BY day, namespace',
-        first,
-      )
-      .toArray();
+  /** The kept days since `first`, by day and namespace; `namespace` alone when given. */
+  days(first: string, namespace?: string): NamespaceDay[] {
+    const select = 'SELECT day, namespace, bytes FROM namespace_days WHERE day >= ?';
+    return namespace === undefined
+      ? this.sql.exec<NamespaceDay>(select + ' ORDER BY day, namespace', first).toArray()
+      : this.sql.exec<NamespaceDay>(select + ' AND namespace = ? ORDER BY day', first, namespace).toArray();
   }
 
   /** The owner's limit, MAX_QUOTA_BYTES until one is set. */

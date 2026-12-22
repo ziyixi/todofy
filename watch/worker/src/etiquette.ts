@@ -47,13 +47,17 @@ export function confirmAt(watchId: string, now: number, delayMinutes: number): n
   return now + delay + Math.round(delay * JITTER * unitHash(`${watchId}:confirm:${String(now)}`));
 }
 
-/** The earliest time a page may be fetched again, given its host's state and its own last fetch. */
+/**
+ * The earliest time a page may be fetched again, given its host's state and its own last fetch. `spacing`: how long after
+ * that fetch (REREAD_SPACING_MS for the one reread).
+ */
 export function earliestFetch(
   now: number,
   host: { readonly next_at: number; readonly backoff_until: number | null } | null | undefined,
   lastFetchAt: number | null,
+  spacing: number = URL_MIN_SPACING_MS,
 ): number {
-  return Math.max(now, host?.next_at ?? 0, host?.backoff_until ?? 0, (lastFetchAt ?? 0) + URL_MIN_SPACING_MS);
+  return Math.max(now, host?.next_at ?? 0, host?.backoff_until ?? 0, (lastFetchAt ?? 0) + spacing);
 }
 
 /** When the host may be asked again after a request that started at `start`. */

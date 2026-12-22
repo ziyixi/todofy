@@ -23,9 +23,8 @@ from ziyixi_proto.wire_json import from_wire, to_wire
 from ..deployment.kubernetes import Client, DependencyUnavailable
 from .discovery import MAX_JOBS, TIMESTAMP, discover
 from .host_components import host_components
-from .host_converge import host_converge_status
 from .metrics import WORKLOAD_KEY, host_disk_percent, host_memory, node_metrics
-from .newsletter_outcomes import configuration, outcomes
+from .newsletter_outcomes import configuration, daily_run, outcomes
 from .provenance import source_sha
 from .systemd_snapshot import configured_daemons, legacy_daemons
 from .systemd_snapshot import read as systemd_snapshot
@@ -141,6 +140,19 @@ def runtime_status(env: dict[str, str]) -> dict[str, object] | None:
         return None
 
 
+def newsletter_daily_run(token: str) -> dict[str, object] | None:
+    """How the newest scheduled run ended; an engine without the route, or any failure, leaves it out."""
+    try:
+        status, value = _request(
+            "http://newsletter:8080/internal/monitoring/daily-run",
+            headers={"Authorization": f"Bearer {token}"},
+            limit=1024,
+        )
+    except ObserverError:
+        return None
+    return daily_run(status, value)
+
+
 def newsletter(env: dict[str, str]) -> dict[str, object]:
     unknown: dict[str, object] = {
         "state": "unavailable",
@@ -194,6 +206,9 @@ def newsletter(env: dict[str, str]) -> dict[str, object]:
             config = configuration(value.get("config_sync"))
             if config is not None:
                 extra["config_sync"] = config
+            run = newsletter_daily_run(token)
+            if run is not None:
+                extra["daily_run"] = run
         return {
             **extra,
             "state": "healthy" if value["worker_healthy"] else "unavailable",
@@ -231,18 +246,10 @@ def telemetry(namespace: str, pods: object = None) -> dict[str, object] | None:
         return None
 
 
-def components(kubelet_versions: list[str], env: dict[str, str]) -> list[dict[str, str]] | None:
+def components(kubelet_versions: list[str]) -> list[dict[str, str]] | None:
     """The pinned host components' states; any failure leaves the heartbeat without them."""
     try:
-        return host_components(kubelet_versions, connector=env.get("FLEET_EXPECT_PLATFORM_TUNNEL") == "true")
-    except Exception:  # noqa: BLE001 — an optional observation never costs the heartbeat.
-        return None
-
-
-def converge_status() -> dict[str, Any] | None:
-    """Host converge observation from root's status directory; any failure leaves the heartbeat without it."""
-    try:
-        return host_converge_status()
+        return host_components(kubelet_versions)
     except Exception:  # noqa: BLE001 — an optional observation never costs the heartbeat.
         return None
 
@@ -313,11 +320,7 @@ def observe(env: dict[str, str], sequence: int) -> bytes:
         workload_inventory, pods = {"state": "unavailable", "workloads": []}, []
     disk, memory = resource_percentages()
     daemons = systemd_snapshot()
-    selected = {
-        name: daemons[name]
-        for name in configured_daemons(env)
-        if name != "cloudflared_platform" or env.get("FLEET_EXPECT_PLATFORM_TUNNEL") == "true"
-    }
+    selected = {name: daemons[name] for name in configured_daemons(env)}
     # The report as wire JSON, section by section; HostReport validates it when it is encoded.
     value: dict[str, Any] = {
         "version": "fleet-report-v1",
@@ -336,10 +339,9 @@ def observe(env: dict[str, str], sequence: int) -> bytes:
         "observer_source_sha": source_sha(),
         "metrics": telemetry(namespace, pods),
         "workload_inventory": workload_inventory,
-        "host_components": components(kubelet_versions, env),
-        "host_converge": converge_status(),
+        "host_components": components(kubelet_versions),
     }
-    for key in ("disk_used_percent", "memory_used_percent", "metrics", "host_components", "host_converge"):
+    for key in ("disk_used_percent", "memory_used_percent", "metrics", "host_components"):
         if value[key] is None:
             value.pop(key)
     for section in ("cluster", "newsletter"):

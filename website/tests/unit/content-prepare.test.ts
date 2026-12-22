@@ -2,14 +2,26 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { siteConfig } from "../../content/site.config";
 import { prepareContent } from "../../scripts/content/prepare";
 import { validatePreparedContent } from "../../scripts/content/validate";
 import { readContentBundle } from "../../src/lib/content/reader";
 import { emptyContentRegistry } from "../../src/lib/content/registry";
-import { ContentRegistrySchema } from "../../src/lib/content/schema";
+import { ContentRegistrySchema, type RedirectConfig } from "../../src/lib/content/schema";
+
+const configured = vi.hoisted(() => ({ redirects: [] as RedirectConfig[] }));
+vi.mock("../../src/lib/content/site-data", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/lib/content/site-data")>();
+  return {
+    ...actual,
+    readSiteData: async (...args: Parameters<typeof actual.readSiteData>) => {
+      const data = await actual.readSiteData(...args);
+      return { ...data, redirects: [...data.redirects, ...configured.redirects] };
+    },
+  };
+});
 
 const temporaryDirectories: string[] = [];
 
@@ -23,6 +35,7 @@ async function temporaryWorkspace() {
 }
 
 afterEach(async () => {
+  configured.redirects = [];
   await Promise.all(
     temporaryDirectories
       .splice(0)
@@ -158,6 +171,27 @@ describe("prepared content bundle", () => {
       kind: "absent",
       path: "/blog/reliable-content-pipelines",
     });
+  });
+
+  it("lets a configured redirect take over the address of a withdrawn article", async () => {
+    const paths = await temporaryWorkspace();
+    const published = await prepareContent({
+      source: "fixture",
+      baseline: emptyContentRegistry(),
+      ...paths,
+    });
+    const from = "/blog/reliable-content-pipelines";
+    configured.redirects = [{ from, to: "/blog" }];
+    const manifest = await prepareContent({
+      source: "empty",
+      baseline: published.candidateRegistry,
+      allowEmpty: true,
+      ...paths,
+    });
+
+    expect(manifest.routes.filter((route) => route.path === from)).toEqual([
+      { path: from, expectedStatus: 308, kind: "redirect", expectedLocation: "/blog" },
+    ]);
   });
 
   it("detects snapshot tampering through the manifest hash", async () => {

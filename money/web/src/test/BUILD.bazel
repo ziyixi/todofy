@@ -1,0 +1,120 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@npm//money/web:vitest/package_json.bzl", vitest = "bin")
+load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+
+package(default_visibility = ["//money:__subpackages__"])
+
+exports_files(
+    glob(
+        ["**"],
+        exclude = SOURCE_AUDIT_EXCLUDES,
+    ),
+    visibility = ["//money:__subpackages__"],
+)
+
+copied_source_files(
+    name = "application_sources_srcs",
+    srcs = glob(
+        ["*"],
+        exclude = ["BUILD.bazel"],
+        exclude_directories = 1,
+    ),
+)
+
+copied_source_files(
+    name = "typecheck_project_srcs",
+    srcs = glob([
+        "*.ts",
+        "*.tsx",
+    ]),
+)
+
+copied_source_files(
+    name = "lint_sources",
+    srcs = glob([
+        "*.ts",
+        "*.tsx",
+    ]),
+)
+
+# The invented ledger, for the tests of the sums, of the page and for ui_check.json.
+js_library(
+    name = "sample",
+    srcs = [":sample.ts"],
+    types = [":sample.ts"],
+    deps = [
+        "//money/web/src/model:lib",
+        "//proto/money/feed/v1:ts",
+        "//proto/money/ui/v1:ts",
+        "//proto/ts:protobuf",
+    ],
+)
+
+js_library(
+    name = "world",
+    srcs = [":world.tsx"],
+    types = [":world.tsx"],
+    deps = [
+        ":sample",
+        "//money/web:node_modules/@tanstack/react-query",
+        "//money/web:node_modules/@ziyixi/ui-kit",
+        "//money/web/src:lib",
+        "//proto/common/backup/v1:ts",
+        "//proto/money/ui/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
+        "//proto/ts:wire-json",
+    ],
+)
+
+_TEST_DATA = [
+    # @testing-library/jest-dom/vitest imports vitest from beside itself: the root workspace link.
+    "//:node_modules/vitest",
+    "//money/web:node_modules/@testing-library/dom",
+    "//money/web:node_modules/@testing-library/jest-dom",
+    "//money/web:node_modules/@testing-library/react",
+    "//money/web:node_modules/@vitejs/plugin-react",
+    "//money/web:node_modules/jsdom",
+    "//money/web:node_modules/react",
+    "//money/web:node_modules/react-dom",
+    "//money/web:node_modules/vite",
+    "//money/web:package_json",
+    "//money/web:test_config",
+    "//money/web:ui_charts_links",
+    "//money/web:application_sources",
+    "//money/web:source_index_html",
+    "//money/web/src:source_setup_ts",
+]
+
+proto_vitest_test(
+    name = "no-external_test",
+    config = "//money/web:test_config",
+    data = _TEST_DATA,
+    project = "money/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":no-external.test.ts"],
+    deps = ["//money/web:node_modules/vitest"],
+)
+
+source_audit_files(
+    exclude = SOURCE_AUDIT_EXCLUDES,
+    patterns = ["**"],
+    deps = [],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":no-external_test",
+    ],
+)
+
+test_suite(
+    name = "unit_tests",
+    tags = ["unit"],
+    tests = [
+        ":no-external_test",
+    ],
+)

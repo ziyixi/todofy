@@ -1,7 +1,7 @@
 # Model Router
 
 个人云的统一模型入口。应用使用根 `modelrouter.inference.v1`；供应商协议、连接、用量和估价集中在 Router。
-私人控制台（界面名「模型路由」）提供调用趋势、请求详情和试运行（Playground）。
+私人控制台（界面名「模型路由」）提供用量概览、请求详情和试运行（Playground）。
 
 ```sh
 bazel test //model-router:check
@@ -9,16 +9,19 @@ bazel build //model-router
 ```
 
 - `worker/`：鉴权、统一 API、供应商适配和 `RouterEngine`。
-- `web/`：用量、详情、试运行；共享的应用栏与切换器来自 `packages/ui-shell`，颜色来自 `packages/ui-tokens`。
+- `web/`：用量、详情、试运行；图表来自 `packages/ui-charts`，共享的应用栏与切换器来自 `packages/ui-shell`，颜色来自
+  `packages/ui-tokens`。
 - `migrations/`：D1 请求元数据；输入/输出放私有 R2。
 - VPS `codex-gateway/`：固定版本的官方 Codex SDK，保留既有订阅登录。
 
 Todofy、Mailsort 在各自设置页选择模型，无需重新发布。Codex 与 OpenAI API 的同名模型分开：
-`gpt-6.2-sol`、`gpt-6.1-sol` 使用订阅，`openai/gpt-6.2-sol`、`openai/gpt-6.1-sol` 使用 API。费用趋势也区分 API 估价与订阅参考价值。
+`gpt-6.2-sol`、`gpt-6.1-sol` 使用订阅，`openai/gpt-6.2-sol`、`openai/gpt-6.1-sol` 使用 API。
 模型目录和费率以代码为准，未报告的用量不按零计算。
 
-推理概览按 UTC 月展示各供应商与调用方的 API 费用估算和生效上限。额度读数含预留，不随图表的日期、
-模型或应用筛选改变。两组金额有重叠，不要相加。订阅参考价值单独列出。
+概览是一屏统合图表：本月费用花在哪（按应用或按模型，条是用掉了自己上限的多少，竖线是照最近 7 天的速度到月底的位置）、
+每天的费用（虚线是总额摊到每天），和每个应用的快慢与失败。点任何一处打开同一个细节窗口：应用、模型、某一天、快慢、预算或
+模型目录，再点里面的内容就换成那一项；窗口的内容写在地址里（`#/overview/app/<调用方>`），刷新和返回都有效。日期按 UTC 日，
+和预算的 UTC 月一致。应用与供应商两组金额有重叠，不要相加；订阅调用只计次数和参考价值，不算进费用。
 
 供应商 key 只在 Router secrets，不进 GitHub、客户端或 VPS。普通调用一次返回最终结果；应用保留自己的
 提示词、预算和业务重试。修改 Router 不会重算邮件、重发 Newsletter 或解除应用暂停。

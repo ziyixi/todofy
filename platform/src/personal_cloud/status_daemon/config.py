@@ -7,13 +7,13 @@ from dataclasses import dataclass
 from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
 from ziyixi_proto.wire_json import field_rules, format_matches
 
-DAEMON_ALIASES = ("k3s", "cloudflared", "ssh", "cloudflared_platform")
+DAEMON_ALIASES = ("k3s", "cloudflared", "ssh")
 
 
 def expected_daemons(values: object) -> tuple[str, ...]:
     if (
         not isinstance(values, (tuple, list))
-        or not 2 <= len(values) <= 4
+        or not 2 <= len(values) <= 3
         or any(not isinstance(value, str) or value not in DAEMON_ALIASES for value in values)
         or len(set(values)) != len(values)
         or not {"k3s", "ssh"} <= set(values)

@@ -7,7 +7,7 @@
  *
  * - an idle alarm pass, and the once-a-day sweep of every watch's bounds;
  * - a pass that checks watches (each check prunes only its own watch, through the (watch_id, state, id) index);
- * - the heaviest reads of the UI: ListWatches, the inbox (ListChanges state = NEW) and GetServiceStatus.
+ * - the heaviest reads of the UI: ListWatches, the inbox (ListChanges state = NEW), GetServiceStatus and GetActivity.
  *
  * The budgets are measured values with room (the comments give what was measured on 2026-10-01); design.md §8 turns
  * them into a day's worst case. Synthetic pages only.
@@ -129,7 +129,7 @@ describe('rows read and written (Workers Free: 5,000,000 read and 100,000 writte
     );
     expect(checks).toBeGreaterThan(10);
     expect(result.outcomes?.['unchanged']).toBe(checks);
-    // Measured ~30 read and ~7 written per check (the watch, its host, the URL's fetch time, their indexes).
+    // Measured ~30 read and ~8 written per check (the watch, its host, the URL's fetch time, their indexes).
     expect(pass.read / checks).toBeLessThan(100);
     expect(pass.written / checks).toBeLessThan(20);
   });
@@ -151,5 +151,24 @@ describe('rows read and written (Workers Free: 5,000,000 read and 100,000 writte
     expect(inbox.read).toBeLessThan(500);
     // The open changes counted per state (acknowledged ones are not): measured ~5,100.
     expect(status.read).toBeLessThan(10_000);
+    // Every way of reading in every hour, and a tenth of the watches failing every hour.
+    const hour = Math.floor(clock / HOUR);
+    await h.sql(`DELETE FROM check_hours`);
+    await h.sql(
+      `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < 864)
+       INSERT INTO check_hours (hour, method, checks) SELECT ? - n.i, m.value, 1 FROM n, json_each('["http","browser","api"]') m`,
+      hour,
+    );
+    await h.sql(
+      `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < 864)
+       INSERT OR IGNORE INTO watch_hours (hour, watch_id, failures, broken) SELECT ? - n.i, w.id, 1, 1
+       FROM n, (SELECT id FROM watches LIMIT 5) w`,
+      hour,
+    );
+    await h.rows();
+    await h.api.getActivity({ name: 'activity' });
+    const activity = await h.rows();
+    console.log(`rows: GetActivity read ${String(activity.read)}`);
+    expect(activity.read).toBeLessThan(8_000);
   });
 });

@@ -1169,7 +1169,11 @@ class PublicationRepository:
                         "reason": story["reason"],
                     }
                 )
-        return sorted(pending, key=lambda item: item["priority"])[:limit]
+        # The newest issues first: ranked by priority alone, the briefs of past
+        # weeks would keep every place and drop what was deferred yesterday.
+        pending.sort(key=lambda item: item["priority"])
+        pending.sort(key=lambda item: item["issue_date"], reverse=True)
+        return pending[:limit]
 
     def published_stories(
         self, issue_date: str, days: int

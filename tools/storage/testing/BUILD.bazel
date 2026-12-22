@@ -1,0 +1,4 @@
+load("//tools/service-kit:defs.bzl", "service_fakes")
+
+# Storage's fakes for its callers' fault tests: `import { fakeStorage } from '@ziyixi/service-test/storage'`.
+service_fakes()

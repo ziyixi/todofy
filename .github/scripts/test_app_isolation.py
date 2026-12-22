@@ -51,7 +51,7 @@ SHARED = {"proto", "contracts", "packages"}
 SHARED_FOR = {"website": {"proto"}}
 TOOLS = "tools"
 # Directories whose files never reach a bundle or an image: only these may import tools/.
-NOT_SHIPPED = {"test", "tests", "__tests__", "scripts", "deploy"}
+NOT_SHIPPED = {"test", "tests", "__tests__", "faults", "scripts", "deploy"}
 # An app's own top-level tools/ holds scripts the owner or a deploy runs on a machine (backup download and restore,
 # exports, deploy helpers): never in a bundle or an image either, so it may import tools/ too.
 # tools/config holds the shared tool configuration (compiler flags, lint presets), not shipped code: an app's own config
@@ -369,6 +369,7 @@ class AppIsolation(unittest.TestCase):
             "dashboard/deploy/bundle-size.mjs",
             "watch/worker/test/runtime/cpu.test.ts",
             "watch/deploy/bundle-size.mjs",
+            "storage/web/scripts/finish-dist.mjs",
             "watch/web/scripts/finish-dist.mjs",
         ):
             self.assertTrue(importers.get(name), name)

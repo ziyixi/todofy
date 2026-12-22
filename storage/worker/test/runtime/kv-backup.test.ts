@@ -198,4 +198,31 @@ it('returns x-storage-proven-backup on list and executes .storage-cleanup/ under
   expect(current.provider.files.has(trashedPath)).toBe(true);
   expect(current.provider.files.has(`/namespaces/kv-copies/objects/${oldHash}`)).toBe(false);
   expect(current.provider.files.has(`/namespaces/kv-copies/objects/${keptHash}`)).toBe(true);
+
+  // Moved back by the owner, the object stays: the next daily plan names it again, and its cleanup does not start.
+  const restored = await current.ops('runOp', {
+    run_id: `op-${new Date().toISOString().slice(0, 10)}-00000001`,
+    op: 'restore_trash',
+    target: 'kv-copies:' + cleanupId,
+    until: null,
+    reason: 'owner_decision',
+    via: 'owner_home',
+  });
+  expect(restored).toMatchObject({ ok: { state: 'running' } });
+  for (let attempt = 0; attempt < 100 && current.provider.files.has(trashedPath); attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  const secondId = 'kv-rolling-20261214t113500z';
+  const secondDoc = bytes(new TextDecoder().decode(cleanupDoc).replaceAll(cleanupId, secondId));
+  expect(
+    (await current.machine('content', KEY, batch([{ key: `.storage-cleanup/${secondId}.json`, data: secondDoc }])))
+      .status,
+  ).toBe(200);
+  const overview = await (
+    await current.owner('overview')
+  ).json<{ cleanup_batches?: { manifest_id: string; state: string }[] }>();
+  expect(overview.cleanup_batches?.map(({ manifest_id, state }) => [manifest_id, state])).toEqual([
+    [cleanupId, 'restored'],
+  ]);
+  expect(current.provider.files.has(`/namespaces/kv-copies/objects/${oldHash}`)).toBe(true);
 }, 120_000);

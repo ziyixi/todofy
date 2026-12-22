@@ -27,6 +27,7 @@ TYPES = {
     "runs": _OUTPUTS["ListRuns"],
     "run-blocked-selection-timeout": _OUTPUTS["GetRun"],
     "run-ready": _OUTPUTS["GetRun"],
+    "recent-days": _OUTPUTS["SummarizeRecentDays"],
     "model-calls": _OUTPUTS["ListModelCalls"],
     "model-usage-30d": _OUTPUTS["SummarizeModelUsage"],
     "editions": _OUTPUTS["ListEditions"],

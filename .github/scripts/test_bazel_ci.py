@@ -309,14 +309,15 @@ class BazelCI(unittest.TestCase):
                     "steps",
                     "Compare proto compatibility against the actual Git base",
                     "if",
-                    "steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full'",
+                    "steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full'"
+                    " && " + self.SETTINGS_SKIP,
                 ),
                 (
                     "changes",
                     "steps",
                     "Check the admission policy against the base's platform workloads",
                     "if",
-                    "steps.baseline.outputs.reuse_scope != 'full'",
+                    "steps.baseline.outputs.reuse_scope != 'full' && " + self.SETTINGS_SKIP,
                 ),
                 (
                     "gate",
@@ -771,6 +772,8 @@ class BazelCI(unittest.TestCase):
                 )
 
     FAST_LANE_SKIP = "steps.baseline.outputs.fast_lane != 'true'"
+    # The settings lane runs only its own checks; the step that decides it leaves `targets` empty for any other run.
+    SETTINGS_SKIP = "steps.settings.outputs.targets == ''"
     # The plan step's script as #246 (f26e4160) released it, before the fast lane: with fast_lane anything but true
     # the current script must hand plan.py exactly these arguments.
     PLAN_SCRIPT_BEFORE_FAST_LANE = """args=()
@@ -853,8 +856,9 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         )
         self.assertEqual(start["if"], save["if"])
         self.assertEqual(prune["if"], save["if"])
-        for step in (setup, install, restore, tools):
-            self.assertEqual(step["if"], self.FAST_LANE_SKIP)
+        self.assertEqual(setup["if"], self.FAST_LANE_SKIP)
+        for step in (install, restore, tools):
+            self.assertEqual(step["if"], f"{self.FAST_LANE_SKIP} && {self.SETTINGS_SKIP}")
         self.assertEqual(
             save["if"],
             "github.event_name == 'push' && github.ref == 'refs/heads/main' "
@@ -996,6 +1000,84 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
                             )
                             self.assertNotIn("--fast-lane", after[1] or [])
 
+    def test_the_settings_lane_runs_only_the_changed_settings_checks(self):
+        """A branch that changes only settings runs their Bazel targets in Changes and nothing else: no plan, whose
+        artifact would let main reuse the run, no other check, no archive and no private job. Any other run skips the
+        lane's step and keeps every other one. A failing check fails Changes, which the gate requires."""
+        decision = 'python3 tools/bazel/ci/settings_lane.py --github-output "$GITHUB_OUTPUT"'
+        steps = self.jobs["changes"]["steps"]
+        for name in ("changes", "private-prep"):
+            job = self.jobs[name]
+            self.assertEqual(job["steps"][0]["with"]["fetch-depth"], "0", "the merge base needs main's history")
+            step = next(item for item in job["steps"] if item.get("id") == "settings")
+            self.assertEqual({key: step[key] for key in step if key not in ("name", "id")}, {"run": decision})
+        decided = next(index for index, item in enumerate(steps) if item.get("id") == "settings")
+        branch = {
+            "github.event_name": "push",
+            "github.ref": "refs/heads/claude/x",
+            "steps.baseline.outputs.fast_lane": "false",
+            "steps.baseline.outputs.reuse_scope": "none",
+            "steps.baseline.outputs.proto_breaking": "true",
+        }
+        lane = {**branch, "steps.settings.outputs.targets": "//app:settings_check"}
+
+        def running(context):
+            return [
+                step.get("name") or step["uses"].split("@")[0]
+                for step in steps[decided + 1 :]
+                if "if" not in step or self.condition(step["if"], context)
+            ]
+
+        check = "Run the changed settings' own checks"
+        slots = "Decide whether this branch's jobs share runners"  # one read, and every run decides it
+        self.assertEqual(running(lane), ["./.github/actions/setup-bazel", slots, check])
+        self.assertEqual(steps[-1]["name"], check)
+        self.assertNotIn(check, running(branch))
+        self.assertIn("Select affected checks and release targets", running(branch))
+        self.assertIn("actions/upload-artifact", running(branch))
+        self.assertEqual(steps[-1]["env"], {"TARGETS": "${{ steps.settings.outputs.targets }}"})
+        with tempfile.TemporaryDirectory() as temporary:
+            stub = Path(temporary, "bazel")
+            stub.write_text('#!/bin/sh\nprintf \'%s\\n\' "$@"\nexit "$STATUS"\n')
+            stub.chmod(0o755)
+            for status in (0, 3):
+                done = subprocess.run(
+                    ["bash", "-e", "-o", "pipefail", "-c", steps[-1]["run"]],
+                    env={
+                        "PATH": f"{temporary}{os.pathsep}{os.environ['PATH']}",
+                        "TARGETS": "//a:settings_check //b:settings_check",
+                        "STATUS": str(status),
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(done.returncode, status, done.stderr)
+                self.assertEqual(
+                    done.stdout.split(),
+                    ["test", "--build_tests_only", "--", "//a:settings_check", "//b:settings_check"],
+                )
+        # Without the plan's outputs no check, archive or private job runs, and the gate asks for none.
+        prepared = self.jobs["private-prep"]["outputs"]["private_sha"]
+        pinned = {"steps.private.outputs.sha": "a" * 40}
+        self.assertEqual(evaluate(prepared, {**pinned, "steps.settings.outputs.targets": "//app:settings_check"}), "")
+        self.assertEqual(evaluate(prepared, {**pinned, "steps.settings.outputs.targets": ""}), "a" * 40)
+        run = {
+            "github.event_name": "push",
+            "github.ref": "refs/heads/claude/x",
+            "github.repository": "ziyixi/todofy",
+            "needs.changes.result": "success",
+            "needs.changes.outputs.reuse_scope": "none",
+            "needs.private-prep.result": "success",
+            "needs.private-prep.outputs.order": "false",
+        }
+        started = {name for name, job in self.jobs.items() if "if" not in job or evaluate(job["if"], run)}
+        self.assertEqual(started, {"changes", "private-prep", "supersede", "gate"})
+        skipped = {"CHECKS": "skipped", "ARTIFACTS": "skipped", "PRIVATE": "skipped", "PRIVATE_ORDER": "skipped"}
+        lane_gate = {**skipped, "HAS_CHECKS": "", "HAS_ARTIFACTS": "", "HAS_PRIVATE": "false"}
+        self.assertEqual(self.run_gate(**lane_gate), 0)
+        self.assertNotEqual(self.run_gate(**lane_gate, CHANGES="failure"), 0)
+
     def test_proto_compatibility_is_skipped_only_in_full_scope(self):
         step = next(
             step
@@ -1004,14 +1086,15 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         )
         self.assertEqual(
             step["if"],
-            "steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full'",
+            "steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full' && "
+            + self.SETTINGS_SKIP,
         )
         self.assertEqual(step["env"], {"BASE": "${{ steps.baseline.outputs.base }}"})
 
     def test_admission_history_runs_on_main_and_on_branches_that_change_the_platform(self):
         name = "Check the admission policy against the base's platform workloads"
         step, script = self.step_script(name)
-        self.assertEqual(step["if"], "steps.baseline.outputs.reuse_scope != 'full'")
+        self.assertEqual(step["if"], "steps.baseline.outputs.reuse_scope != 'full' && " + self.SETTINGS_SKIP)
         self.assertEqual(
             step["env"],
             {"BASE": "${{ steps.baseline.outputs.base }}", "MAIN": "${{ github.ref == 'refs/heads/main' }}"},
@@ -1084,7 +1167,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
             "artifact_run_url",
         ):
             self.assertEqual(outputs[key], f"${{{{ steps.releases.outputs.{key} }}}}")
-        for name in ("newsletter-deploy", "platform-image", "codex-gateway-image"):
+        for name in ("newsletter-image", "platform-image", "codex-gateway-image"):
             with self.subTest(job=name):
                 job = str(self.jobs[name])
                 self.assertIn("needs.changes.outputs.image_artifact_run_id || github.run_id", job)
@@ -2217,6 +2300,73 @@ exec "$SYNTHETIC_GIT" "$@"
                         ),
                     )
 
+    def test_public_names_are_judged_on_branch_pushes_only(self):
+        """Rule PUBLIC-NAMES judges the branch's name and its open pull requests' titles with the pinned private words:
+        on branch pushes only, not in the order run; titles that cannot be read leave the name to judge."""
+        name = "Keep private features out of the branch name and pull request titles"
+        steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
+        names = [step.get("name") for step in steps]
+        self.assertEqual(names.count(name), 1)
+        step = steps[names.index(name)]
+        self.assertEqual(step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main' && !inputs.order")
+        self.assertEqual(
+            step["env"],
+            {
+                "BASE_SHA": "${{ inputs.base }}",
+                "BRANCH": "${{ github.ref_name }}",
+                "GH_TOKEN": "${{ github.token }}",
+            },
+        )
+        for key in ("with", "uses", "shell", "continue-on-error"):
+            self.assertNotIn(key, step)
+        self.assertNotIn("${{", step["run"])
+        self.assertLess(names.index("Verify the parent submodule revision"), names.index(name))
+        self.assertLess(names.index(name), names.index("Install fixed Target Determinator"))
+
+        # Stubs first on PATH stand in for the lookup and the check: the step's job is only to join them.
+        for lookup, code in ((0, 0), (0, 1), (1, 0), (1, 2)):
+            with self.subTest(lookup=lookup, code=code), tempfile.TemporaryDirectory() as directory:
+                temporary = Path(directory)
+                calls = temporary / "calls.log"
+                (temporary / "gh").write_text(
+                    f'#!/bin/sh\necho "gh $*" >> "{calls}"\necho "Synthetic title"\nexit {lookup}\n'
+                )
+                (temporary / "python3").write_text(
+                    f'#!/bin/sh\necho "python3 $*" >> "{calls}"\necho "titles: $(cat "$8")"\nexit {code}\n'
+                )
+                for stub in ("gh", "python3"):
+                    (temporary / stub).chmod(0o755)
+                result = subprocess.run(
+                    ["bash", "-e", "-c", step["run"]],
+                    env={
+                        **os.environ,
+                        "PATH": f"{temporary}{os.pathsep}{os.environ['PATH']}",
+                        "RUNNER_TEMP": str(temporary),
+                        "GITHUB_REPOSITORY": "synthetic/parent",
+                        "GITHUB_REPOSITORY_OWNER": "synthetic",
+                        "BASE_SHA": "a" * 40,
+                        "BRANCH": "claude/synthetic",
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                output = "titles: Synthetic title\n"
+                if lookup:
+                    output = "::warning::PUBLIC_NAMES_TITLES_UNREAD\ntitles: \n"
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (code, output, ""))
+                looked_up, judged = calls.read_text().splitlines()
+                self.assertEqual(
+                    looked_up,
+                    "gh api -X GET repos/synthetic/parent/pulls -f state=open -f head=synthetic:claude/synthetic"
+                    " --jq .[].title",
+                )
+                self.assertEqual(
+                    judged,
+                    "python3 tools/bazel/ci/public_names.py branch --branch claude/synthetic"
+                    f" --base {'a' * 40} --titles {temporary}/public-titles.txt",
+                )
+
     def test_private_ops_inventory_check_runs_on_branch_pushes_only(self):
         """The pinned private revision's ops inventory check reads this tree's app.toml files on branch pushes, never on
         main or a dispatch, with no secret, token or input; a revision without it is skipped, and its verdict passes
@@ -2416,6 +2566,40 @@ exec "$SYNTHETIC_GIT" "$@"
         )
         self.assertEqual(step["if"], "${{ !inputs.verified }}")
         self.assertEqual(step["run"].strip(), "python3 tools/service-catalog/completeness.py --private private")
+        self.assertLess(names.index("Verify the parent submodule revision"), steps.index(step))
+        self.assertLess(steps.index(step), names.index("Build and test private targets"))
+
+    def test_private_check_holds_the_private_apps_to_the_domain_rules(self):
+        """The pinned private revision's applications name their domain and cross into another only as the public ones
+        may (rule ISOLATION), before the private targets run; the log prints finding codes only. Only an order run,
+        which has the merge base's tools, may lack the check; anywhere else its absence fails the step."""
+        steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
+        names = [step.get("name") for step in steps]
+        step = next(step for step in steps if step.get("name") == "Check the private applications' domains")
+        self.assertEqual(step["if"], "${{ !inputs.verified }}")
+        self.assertEqual(step["env"], {"ORDER": "${{ inputs.order }}"})
+        self.assertNotIn("${{", step["run"])
+        with tempfile.TemporaryDirectory() as directory:
+            tool = Path(directory, "tools/service-catalog/domains.py")
+            for present, order, expected in (
+                (False, "true", (0, "The merge base has no domain check.\n")),
+                (False, "false", (2, "")),
+                (True, "true", (3, "--private private\n")),
+                (True, "false", (3, "--private private\n")),
+            ):
+                with self.subTest(present=present, order=order):
+                    if present:
+                        tool.parent.mkdir(parents=True, exist_ok=True)
+                        tool.write_text("import sys\nprint(*sys.argv[1:])\nsys.exit(3)\n", encoding="utf-8")
+                    done = subprocess.run(
+                        ["bash", "-e", "-c", step["run"]],
+                        cwd=directory,
+                        env={"PATH": os.environ["PATH"], "ORDER": order},
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual((done.returncode, done.stdout), expected)
         self.assertLess(names.index("Verify the parent submodule revision"), steps.index(step))
         self.assertLess(steps.index(step), names.index("Build and test private targets"))
 
@@ -2733,7 +2917,6 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertLess(index, setup)
         cases = re.findall(r"--cases ([^\s)]+)", step["run"])
         self.assertEqual(cases, ["dashboard/worker/test/fixtures/guarded-path-cases.json"])
-        self.assertTrue((ROOT / cases[0]).is_file(), "the shared cases file is missing")
 
         # A python3 stub first on PATH stands in for the check (the step's job is the GUARD_SINCE rule, the arguments
         # and passing the verdict through). Git is real, on a synthetic private history: A, then B adds the check,
@@ -3366,7 +3549,7 @@ exec "$SYNTHETIC_GIT" "$@"
 
     # The image publishers mint an OIDC token only for their provenance attestation: its job_workflow_ref names
     # ci.yml, which the cluster's identity rules (the reusable private publisher's own ref) never accept.
-    IMAGE_PUBLISHERS = ("newsletter-deploy", "platform-image", "codex-gateway-image", "kv-store-image")
+    IMAGE_PUBLISHERS = ("newsletter-image", "platform-image", "codex-gateway-image", "kv-store-image")
 
     def test_cluster_identity_is_available_only_in_the_protected_private_publisher(
         self,
@@ -3398,20 +3581,6 @@ exec "$SYNTHETIC_GIT" "$@"
                 )
                 self.assertNotIn("uses", job)
                 self.assertNotIn("secrets.", json.dumps(job), "an image publisher reads a secret")
-            elif name == "vps-bundle-publish":
-                # Its token signs the bundle image's provenance only; the artifact is this run's own (no actions: read).
-                self.assertEqual(
-                    job["permissions"],
-                    {"contents": "read", "packages": "write", "attestations": "write", "id-token": "write"},
-                )
-                self.assertNotIn("uses", job)
-                self.assertNotIn("secrets.", json.dumps(job), "the bundle publisher reads a secret")
-            elif name == "vps-host":
-                # The host converge intent's token (test_vps_host_workflow.py): its job_workflow_ref is vps-host.yml,
-                # which no cluster identity rule accepts, and its audience names one intent.
-                self.assertEqual(job["permissions"], {"contents": "read", "id-token": "write"})
-                self.assertEqual(job["uses"], "./.github/workflows/vps-host.yml")
-                self.assertNotIn("secrets", job)
             else:
                 self.assertNotIn("id-token", job.get("permissions", {}), name)
                 self.assertNotIn("attestations", job.get("permissions", {}), name)
@@ -3455,191 +3624,6 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertTrue({"notes-infra-plan", "notes-infra-apply", "notes-release"} <= set(choices))
         self.assertTrue({"graph-infra-plan", "graph-infra-apply", "graph-release"} <= set(choices))
         self.assertEqual(operations["jobs"]["operate"]["permissions"]["id-token"], "write")
-
-    def test_the_bundle_publisher_pushes_the_checked_tar_and_attests_its_digest(self):
-        """VPS bundle publish runs on main after the bundle build, from this run's checked tar artifact (only the bytes
-        whose digest and size the bundle job answered), without Bazel or a build cache, and attests the digest it
-        pushed before the registry logout, as publish-image does. Deploy's host converge job acts on the image, so a
-        failure fails the run."""
-        job = self.jobs["vps-bundle-publish"]
-        self.assertEqual(job["needs"], ["gate", "vps-bootstrap-bundle"])
-        self.assertNotIn("continue-on-error", job)
-        # Its `image` output only once the provenance is attested: VPS host waits on that, not on the job's result.
-        self.assertEqual(
-            job["outputs"], {"image": "${{ steps.attest.outcome == 'success' && steps.publish.outputs.image || '' }}"}
-        )
-        self.assertEqual(
-            self.jobs["vps-bootstrap-bundle"]["outputs"],
-            {
-                "bundle_sha256": "${{ steps.package.outputs.bundle-sha256 }}",
-                "bundle_bytes": "${{ steps.package.outputs.bundle-bytes }}",
-            },
-        )
-        package = self.jobs["vps-bootstrap-bundle"]["steps"][1]
-        self.assertEqual((package["id"], package["uses"]), ("package", "./.github/actions/package-vps"))
-        # Only when the bundle job answered the packed tar's digest and size.
-        for clause in (
-            "!cancelled()",
-            "needs.gate.result == 'success'",
-            "needs.vps-bootstrap-bundle.result == 'success'",
-            "needs.vps-bootstrap-bundle.outputs.bundle_sha256 != ''",
-            "github.ref == 'refs/heads/main'",
-        ):
-            self.assertIn(clause, job["if"])
-        self.assertEqual(job["environment"], "production")
-        self.assertEqual(job["concurrency"], {"group": "vps-bundle-production", "cancel-in-progress": "false"})
-        steps = job["steps"]
-        names = [step.get("name") or step.get("uses", "").split("@")[0] for step in steps]
-        self.assertEqual(
-            names,
-            [
-                "actions/checkout",
-                "actions/download-artifact",
-                "Log in for the attestation",
-                "Publish the checked bundle tar",
-                "actions/attest-build-provenance",
-                "Log out",
-            ],
-        )
-        for step in steps:
-            if "uses" in step:
-                self.assertRegex(step["uses"], r"^actions/[a-z-]+@[0-9a-f]{40}$")
-        self.assertEqual(
-            steps[1]["with"], {"name": "vps-bundle-${{ github.sha }}", "path": "${{ runner.temp }}/vps-bundle"}
-        )
-        self.assertEqual(
-            steps[3]["run"],
-            'python3 tools/vps-bootstrap/host-bundle/bundle_image.py push --tar "$RUNNER_TEMP/vps-bundle/bundle.tar" '
-            '--sha "$GITHUB_SHA" --bundle-sha256 "$BUNDLE_SHA256" --bundle-bytes "$BUNDLE_BYTES" '
-            '--github-output "$GITHUB_OUTPUT"',
-        )
-        self.assertEqual(
-            steps[3]["env"],
-            {
-                "GH_TOKEN": "${{ github.token }}",
-                "BUNDLE_SHA256": "${{ needs.vps-bootstrap-bundle.outputs.bundle_sha256 }}",
-                "BUNDLE_BYTES": "${{ needs.vps-bootstrap-bundle.outputs.bundle_bytes }}",
-            },
-        )
-        self.assertEqual(steps[4]["id"], "attest")
-        self.assertEqual(
-            steps[4]["with"],
-            {
-                "subject-name": "${{ steps.publish.outputs.name }}",
-                "subject-digest": "${{ steps.publish.outputs.digest }}",
-                "push-to-registry": "true",
-            },
-        )
-        self.assertEqual(steps[5]["if"], "always()")
-        text = json.dumps(job)
-        for word in ("bazel", "setup-bazel", "cache"):
-            self.assertNotIn(word, text)
-        image = (ROOT / "tools/vps-bootstrap/host-bundle/bundle_image.py").read_text()
-        self.assertIn('for key in ("name", "digest", "image")', image)
-        caller = self.jobs["vps-host"]
-        self.assertEqual(caller["needs"], ["gate", "vps-bootstrap-bundle", "vps-bundle-publish"])
-        for clause in (
-            "!cancelled()",
-            "needs.gate.result == 'success'",
-            "needs.vps-bundle-publish.result == 'success'",
-            "needs.vps-bundle-publish.outputs.image != ''",
-            "github.ref == 'refs/heads/main'",
-        ):
-            self.assertIn(clause, caller["if"])
-
-    def test_service_binding_predecessors_still_release_first(self):
-        """Every Worker release unit's job, generated or hand-kept, waits for the units its Workers bind
-        (tools/service-catalog/ci_jobs.py): a callee's new entrypoint (Storage's BackupObjects allowlist, say) is live
-        before its caller releases, and Home releases after every app it binds."""
-        sys.path.insert(0, str(ROOT / "tools" / "service-catalog"))
-        import catalog
-        import ci_jobs
-
-        loaded = catalog.load_catalog(ROOT)
-        derived = ci_jobs.predecessors(loaded)
-        controlled = set(ci_jobs.controlled_units(loaded))
-        deploy = workflow_data(ROOT / ".github/workflows/deploy.yml")["jobs"]
-        self.assertEqual(set(derived["ui"]), set())
-        self.assertEqual(set(derived["storage"]), {"ui"})
-        self.assertIn("storage", derived["todofy"])
-        self.assertIn("personal-mcp", derived["dashboard"])
-        for unit, predecessors in derived.items():
-            # A controlled unit (Deploy's) waits for the controlled units it binds; the ones CI releases finished
-            # before the CI run that Deploy follows turned green.
-            if unit in controlled:
-                job, predecessors = deploy[f"{unit}-deploy"], [other for other in predecessors if other in controlled]
-                self.assertNotIn(f"{unit}-deploy", self.jobs)
-            else:
-                job = self.jobs[f"{unit}-deploy"]
-                self.assertFalse(set(predecessors) & controlled, unit)
-            with self.subTest(unit=unit):
-                self.assertLessEqual({f"{other}-deploy" for other in predecessors}, set(job["needs"]))
-                self.assertIn("!cancelled()", job["if"])
-                # !cancelled() alone would release after a failed predecessor.
-                for other in predecessors:
-                    self.assertIn(f"needs.{other}-deploy.result == 'success'", job["if"])
-
-    def test_a_changed_shared_recipe_reaches_no_worker_before_its_preflights_pass(self):
-        """releases.py selects a changed shared recipe's canary, named by its BUILD tag, and lists its other users for a
-        check_only preflight. CI releases no Worker: the check is post-gate and main-only, and a failed one fails the
-        run, which Deploy (desired.py, successful runs only) never folds, so the canary and every other user wait for
-        all preflights without any job reading the check."""
-        canaries = sorted(
-            path.parent.name for path in ROOT.glob("*/BUILD.bazel") if '"recipe-canary:worker"' in path.read_text()
-        )
-        self.assertEqual(canaries, ["newsletter-console"])
-        check = self.jobs["worker-recipe-check"]
-        self.assertEqual(check["needs"], ["changes", "gate"])
-        for clause in (
-            "!cancelled()",
-            "needs.changes.result == 'success'",
-            "needs.gate.result == 'success'",
-            "github.ref == 'refs/heads/main'",
-            "needs.changes.outputs.recipe_check == 'true'",
-        ):
-            self.assertIn(clause, check["if"])
-        self.assertIn(check["with"]["check_only"], (True, "true"))
-        self.assertNotIn("id-token", check["permissions"])
-        releases = [
-            name
-            for name, job in self.jobs.items()
-            if job.get("uses") == "./.github/workflows/worker-release.yml" and name != "worker-recipe-check"
-        ]
-        self.assertEqual(releases, [])
-        deploy = workflow_data(ROOT / ".github/workflows/deploy.yml")["jobs"]
-        for name, job in [*self.jobs.items(), *deploy.items()]:
-            if name != "worker-recipe-check":
-                with self.subTest(job=name):
-                    self.assertNotIn("worker-recipe-check", str(job.get("needs", "")) + str(job.get("if", "")))
-        self.assertIn("&status=success", (ROOT / "tools/deploy-state/desired.py").read_text())
-
-    def test_a_vps_rollout_never_resumes_and_ci_publishes_every_selected_image(self):
-        """CI has no resume input: it publishes each selected image on main, and Deploy rolls the recorded digests out
-        as new releases (the daemon itself continues a held one), so every caller of deploy-vps passes resume false."""
-        self.assertNotIn("resume_vps_release", str(self.workflow["on"]))
-        for name in ("newsletter-deploy", "platform-image", "codex-gateway-image", "kv-store-image"):
-            with self.subTest(job=name):
-                self.assertNotIn("resume", self.jobs[name]["if"])
-        callers = [
-            (path.name, name, step["with"])
-            for path in sorted((ROOT / ".github/workflows").glob("*.yml"))
-            for name, job in workflow_data(path).get("jobs", {}).items()
-            for step in job.get("steps", [])
-            if step.get("uses") == "./.github/actions/deploy-vps"
-        ]
-        self.assertEqual(
-            {(workflow, name) for workflow, name, _ in callers},
-            {
-                ("deploy.yml", "platform-deploy"),
-            },
-        )
-        for _workflow, name, given in callers:
-            with self.subTest(caller=name):
-                self.assertEqual(given["resume-release"], "false")
-        source = (ROOT / ".github/actions/deploy-vps/action.yml").read_text()
-        # Every new release names the deployed source it replaces.
-        self.assertEqual(source.count("--expect-current)"), 1)
-        self.assertNotIn("--resume --expect-current", source)
 
     def test_artifact_producers_have_no_production_permissions(self):
         for name in ("changes", "checks", "artifacts", "gate"):

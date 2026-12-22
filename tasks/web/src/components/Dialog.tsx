@@ -1,5 +1,6 @@
-import { useEffect, useRef, type MouseEvent, type ReactNode, type TouchEvent } from 'react';
+import { useEffect, useEffectEvent, useRef, type MouseEvent, type ReactNode, type TouchEvent } from 'react';
 import { X } from 'lucide-react';
+import { onScrimPress } from '@ziyixi/ui-kit/plain';
 import { isPhone } from '../phone';
 
 /** How far a sheet's header must be pulled down before a release closes it. */
@@ -77,20 +78,23 @@ export function Dialog({
       event.stopPropagation();
     }
   };
+  const dismiss = useEffectEvent(() => onClose());
   useEffect(() => {
     // Closing returns focus to whatever opened the dialog, so the keyboard keeps its place.
     const opener = document.activeElement;
-    ref.current?.showModal();
-    openedAt.current = performance.now();
     const dialog = ref.current;
-    dialog?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    if (!dialog) return;
+    dialog.showModal();
+    openedAt.current = performance.now();
+    dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    const stop = onScrimPress(dialog, () => dismiss());
     return () => {
-      dialog?.close();
+      stop();
+      dialog.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, []);
   return (
-    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- A click on the backdrop closes the modal dialog; Escape closes it through the native cancel event.
     <dialog
       ref={ref}
       className={`dialog ${className}`}
@@ -119,9 +123,6 @@ export function Dialog({
           event.currentTarget.querySelector('[data-popup-open]')
         )
           event.preventDefault();
-      }}
-      onClick={(event) => {
-        if (event.target === ref.current) onClose();
       }}
     >
       <div className="dialog-content">

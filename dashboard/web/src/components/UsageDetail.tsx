@@ -1,4 +1,4 @@
-/** The windows 用量's charts open: one allowance, one app's Workers, or one day (docs/design.md §20). */
+/** The windows 用量's charts open: one allowance, one group's apps, one app's Workers, or one day (docs/design.md §20). */
 import { bars, columns, type Share } from '@ziyixi/ui-charts';
 import { Chart, Detail, Legend } from '@ziyixi/ui-charts/react';
 import { Segmented } from '@ziyixi/ui-kit';
@@ -21,7 +21,7 @@ import { useUsageHistory } from '../api/queries';
 import { formatCpu, formatNumber, formatPercent, formatQuantity, formatTime, formatUtcDay } from '../lib/format';
 import { QUOTA, QUOTA_UNIT } from '../lib/labels';
 import { appHash, type Reg } from '../lib/registry';
-import { consumerName, OTHERS, requestsByApp, seriesByKind } from '../lib/usage';
+import { consumerName, OTHERS, requestsBy, seriesByKind } from '../lib/usage';
 import { httpsUrl } from '../lib/url';
 import { breakdownName, forecastOf, quotaNotes, quotaRemaining } from './Quotas';
 import { More, Notice } from './ui';
@@ -220,7 +220,7 @@ interface AppsProps {
 
 /** One app's requests today, by Worker. */
 function AppWindow({ reg, workers, name }: Omit<AppsProps, 'onPick'> & { name: string }) {
-  const app = useMemo(() => requestsByApp(reg, workers).find((each) => each.name === name), [reg, workers, name]);
+  const app = useMemo(() => requestsBy(reg, workers).find((each) => each.name === name), [reg, workers, name]);
   const drawing = useMemo(
     () => bars({ label: `${name}，今天每个 Worker 的请求`, parts: (app?.workers ?? []).map(workerShare) }),
     [name, app],
@@ -241,24 +241,38 @@ function AppWindow({ reg, workers, name }: Omit<AppsProps, 'onPick'> & { name: s
   );
 }
 
-/** The apps the ring shows as one part. */
-function OthersWindow({ reg, workers, onPick, named }: AppsProps & { named: ReadonlySet<string> }) {
+/** Several apps' requests today: a group's, or those the ring shows as one part (`named` have their own). */
+function AppsWindow({ reg, workers, name, named, onPick }: AppsProps & { name: string; named?: ReadonlySet<string> }) {
+  const apps = useMemo(
+    () =>
+      requestsBy(reg, workers).filter((app) =>
+        named === undefined
+          ? consumerName(reg, { app: app.entry, name: null }, 'domain') === name
+          : !named.has(app.name),
+      ),
+    [reg, workers, name, named],
+  );
   const drawing = useMemo(
     () =>
       bars({
-        label: '其他应用今天的请求',
-        parts: requestsByApp(reg, workers)
-          .filter((app) => !named.has(app.name))
-          .map((app) => ({
-            name: app.name,
-            value: app.requests,
-            text: `${formatNumber(app.requests)} 次`,
-            pick: () => onPick({ kind: 'app', name: app.name }),
-          })),
+        label: `${name}，今天每个应用的请求`,
+        parts: apps.map((app) => ({
+          name: app.name,
+          value: app.requests,
+          text: `${formatNumber(app.requests)} 次`,
+          pick: () => onPick({ kind: 'app', name: app.name }),
+        })),
       }),
-    [reg, workers, named, onPick],
+    [name, apps, onPick],
   );
-  return <Chart drawing={drawing} />;
+  return (
+    <>
+      <p>
+        今天（UTC）到现在 <strong>{formatNumber(apps.reduce((sum, app) => sum + app.requests, 0))}</strong> 次请求。
+      </p>
+      <Chart drawing={drawing} />
+    </>
+  );
 }
 
 /** One day of requests: how many, how that compares, and who made the most. */
@@ -291,7 +305,7 @@ function DayWindow({ reg, day }: { reg: Reg; day: UsageDay }) {
 
 function titleOf(pick: UsagePick): string {
   if (pick.kind === 'quota') return QUOTA[pick.id];
-  return pick.kind === 'app' ? pick.name : `${formatUtcDay(pick.day)}（UTC）`;
+  return pick.kind === 'day' ? `${formatUtcDay(pick.day)}（UTC）` : pick.name;
 }
 
 /** The window of whatever was picked on the board; a pick inside it changes it. */
@@ -326,10 +340,11 @@ export function UsageDetail({
       {row === undefined ? null : <QuotaWindow reg={reg} row={row} plan={plan} now={now} />}
       {day === undefined ? null : <DayWindow reg={reg} day={day} />}
       {pick.kind !== 'app' ? null : pick.name === OTHERS ? (
-        <OthersWindow reg={reg} workers={workers} named={named} onPick={onPick} />
+        <AppsWindow reg={reg} workers={workers} name={OTHERS} named={named} onPick={onPick} />
       ) : (
         <AppWindow reg={reg} workers={workers} name={pick.name} />
       )}
+      {pick.kind === 'domain' ? <AppsWindow reg={reg} workers={workers} name={pick.name} onPick={onPick} /> : null}
     </Detail>
   );
 }

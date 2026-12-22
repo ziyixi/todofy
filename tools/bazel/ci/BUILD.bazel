@@ -40,7 +40,9 @@ test_suite(
         ":private_order_test",
         ":private_target_index_test",
         ":private_test_summary_test",
+        ":public_names_test",
         ":release_tests",
+        ":settings_lane_test",
         ":tests",
     ],
     visibility = ["//visibility:public"],
@@ -141,7 +143,6 @@ py_test(
         "//.github/workflows:private-check.yml",
         "//.github/workflows:private-deploy.yml",
         "//.github/workflows:private-release.yml",
-        "//.github/workflows:vps-host.yml",
         "//.github/workflows:worker-release.yml",
     ],
     legacy_create_init = False,
@@ -231,6 +232,39 @@ py_test(
     legacy_create_init = False,
     main = "test_private_order.py",
     deps = [":private_order"],
+)
+
+# CI's Changes and private preparation jobs decide whether a branch changes only settings
+# (`python3 tools/bazel/ci/settings_lane.py`); the lane's checks are each app's settings_check.
+py_library(
+    name = "settings_lane",
+    srcs = ["settings_lane.py"],
+    imports = ["."],
+)
+
+py_test(
+    name = "settings_lane_test",
+    srcs = ["test_settings_lane.py"],
+    legacy_create_init = False,
+    main = "test_settings_lane.py",
+    deps = [":settings_lane"],
+)
+
+# Rule PUBLIC-NAMES: the Private Bazel plan job judges a branch's name and pull request titles against the private
+# words of the pinned private checkout (`python3 tools/bazel/ci/public_names.py branch`), and the weekly rules audit the
+# titles that landed on main (`... main`).
+py_library(
+    name = "public_names",
+    srcs = ["public_names.py"],
+    imports = ["."],
+)
+
+py_test(
+    name = "public_names_test",
+    srcs = ["test_public_names.py"],
+    legacy_create_init = False,
+    main = "test_public_names.py",
+    deps = [":public_names"],
 )
 
 # A failing Private Bazel job seals the output its steps kept (`python3 tools/bazel/ci/private_failure_logs.py seal`)

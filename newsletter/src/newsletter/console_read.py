@@ -111,17 +111,9 @@ _RUN_COLUMNS = (
     "LEFT JOIN collection_workflow_snapshots s ON s.run_id=c.id "
 )
 _RUN_ORDER = " ORDER BY issue_date DESC, c.rowid DESC"
-# Whether a run has one of its issue date's daily keys (trigger.daily_keys).
-_IS_SCHEDULED = (
-    "c.request_key IN ("
-    + ",".join(
-        f"'daily-'||json_extract(c.body,'$.issue_date')||'{suffix}'"
-        for suffix in trigger.DAILY_SUFFIXES
-    )
-    + ")"
-)
 _SCHEDULED_FIRST = (
-    f" ORDER BY {_IS_SCHEDULED} DESC, issue_date DESC, c.rowid DESC"
+    f" ORDER BY {monitoring_status.IS_SCHEDULED_SQL} DESC, "
+    "issue_date DESC, c.rowid DESC"
 )
 # A direction the latest run did not discover.
 _UNSEEN = (run_pb.RunNode_State.UNSPECIFIED, 0)
@@ -554,6 +546,23 @@ class ConsoleReader:
             ),
         )
 
+    def _run_summary(self, snap: Snapshot, run: _Run) -> run_pb.Run:
+        """The list view with the nodes, stories and funnel in short."""
+        discovery = views.node_of(run.definition, "discovery")
+        return dataclasses.replace(
+            self._run_message(snap, run),
+            nodes=tuple(self._run_nodes(snap, run)),
+            stories=tuple(
+                dataclasses.replace(story, reason="")
+                for story in self._stories(snap, run.id)
+            ),
+            funnel=tuple(
+                views.direction_funnel(
+                    self._funnel(snap, run), discovery, run.attempts, run.calls
+                )
+            ),
+        )
+
     @staticmethod
     def _dependency_run(run: _Run) -> dict[str, Any]:
         feeds = views.node_of(run.definition, "api_feed")
@@ -568,8 +577,8 @@ class ConsoleReader:
         }
 
     def _run_nodes(self, snap: Snapshot, run: _Run) -> list[run_pb.RunNode]:
-        # Items carry their frozen values (labels); only one run's body is
-        # read, for GetRun alone.
+        # Items carry their frozen values (labels), so this reads a run's whole
+        # node list: GetRun's one run and the 14 of SummarizeRecentDays only.
         nodes = run.nodes
         if snap.has("workflow_runs"):
             found = snap.one(
@@ -608,7 +617,7 @@ class ConsoleReader:
         return views.story_outcomes(coverage, plan, results)
 
     def _funnel(self, snap: Snapshot, run: _Run) -> views.Funnel:
-        """The artifacts the funnel reads, for GetRun alone.
+        """The artifacts the funnel reads, for GetRun and SummarizeRecentDays.
 
         Each is one bounded artifact subtree: the feeds' routed leads, notes,
         headline counts and reference, each direction's discovery output, the
@@ -1309,38 +1318,59 @@ class ConsoleReader:
                 repository = name
         return views.config_state(observed, repository, now)
 
-    def overview(self, *, healthy: bool) -> overview_pb.Overview:
-        """The first page: latest issue and run, 14 days, state, interfaces."""
-        now = self.clock()
+    def _recent_days(
+        self, snap: Snapshot, now: datetime.datetime
+    ) -> list[tuple[str, _Run | None]]:
+        """The last 14 issue dates up to today, newest first, with their runs.
+
+        Each date's newest scheduled run, or else its newest run.
+        """
         today = now.astimezone(self.zone).date()
         dates = [
             (today - datetime.timedelta(days=offset)).isoformat()
             for offset in range(STRIP_DAYS)
         ]
-        with self.snapshot() as snap:
-            # Each date's newest scheduled run, or else its newest run.
-            chosen: dict[str, sqlite3.Row] = {}
-            for row in self._run_rows(
-                snap,
-                "WHERE json_extract(c.body,'$.issue_date') BETWEEN ? AND ?",
-                [dates[-1], dates[0]],
-                limit=STRIP_DAYS * 8,
+        chosen: dict[str, sqlite3.Row] = {}
+        for row in self._run_rows(
+            snap,
+            "WHERE json_extract(c.body,'$.issue_date') BETWEEN ? AND ?",
+            [dates[-1], dates[0]],
+            limit=STRIP_DAYS * 8,
+        ):
+            date = str(row["issue_date"])
+            keys = trigger.daily_keys(date)
+            if date not in chosen or (
+                row["request_key"] in keys
+                and chosen[date]["request_key"] not in keys
             ):
-                date = str(row["issue_date"])
-                keys = trigger.daily_keys(date)
-                if date not in chosen or (
-                    row["request_key"] in keys
-                    and chosen[date]["request_key"] not in keys
-                ):
-                    chosen[date] = row
+                chosen[date] = row
+        return [
+            (
+                date,
+                self._load_run(snap, chosen[date]) if date in chosen else None,
+            )
+            for date in dates
+        ]
+
+    def summarize_recent_days(self) -> service_pb.SummarizeRecentDaysResponse:
+        """The runs of the overview's days, with what charts over days need."""
+        with self.snapshot() as snap:
+            runs = [
+                self._run_summary(snap, run)
+                for _, run in self._recent_days(snap, self.clock())
+                if run
+            ]
+        return service_pb.SummarizeRecentDaysResponse(runs=tuple(runs))
+
+    def overview(self, *, healthy: bool) -> overview_pb.Overview:
+        """The first page: latest issue and run, 14 days, state, interfaces."""
+        now = self.clock()
+        with self.snapshot() as snap:
             days = [
-                _day(
-                    date,
-                    self._run_message(snap, self._load_run(snap, chosen[date])),
-                )
-                if date in chosen
+                _day(date, self._run_message(snap, run))
+                if run
                 else overview_pb.DayStatus(issue_date=date)
-                for date in dates
+                for date, run in self._recent_days(snap, now)
             ]
             # The daily schedule's newest run, else the newest run: a later
             # manual or replayed run does not take over the first page.
@@ -1418,7 +1448,7 @@ class ConsoleReader:
     def _scheduled(self, snap: Snapshot) -> list[_Run]:
         rows = self._run_rows(
             snap,
-            f"WHERE {_IS_SCHEDULED}",
+            f"WHERE {monitoring_status.IS_SCHEDULED_SQL}",
             [],
             limit=RECENT_RUNS,
         )

@@ -40,7 +40,7 @@ import {
   type Tone,
 } from '../lib/labels';
 import { itemIdOf, RUN_STATE, runCodeLabel, TIER, undoLabel, VIA } from '../lib/ops-labels';
-import { appHash, entryOf, flowsOfEntry, resourceOf, type Reg } from '../lib/registry';
+import { appHash, domainOf, entryOf, flowsOfEntry, resourceOf, type Reg } from '../lib/registry';
 import { routeHash } from '../router';
 import { AttentionActions, SignalActions } from './AttentionActions';
 import { itemText } from './AttentionStrip';
@@ -49,6 +49,7 @@ import { GuardControl, GuardRule } from './GuardControls';
 import { NewsletterConfigDetails } from './NewsletterConfigDetails';
 import { ItemCard } from './OpsCards';
 import { PersonalMcpDetails } from './PersonalMcpDetails';
+import { keptReading } from './Quotas';
 import { LevelMark } from './status';
 import {
   Empty,
@@ -565,6 +566,12 @@ export function UsageSection({
   const workers = cloudflare?.workers.filter((row) => entry.scripts.includes(row.script)) ?? [];
   const resources = cloudflare?.resources.filter((row) => row.entry === entry.id) ?? [];
   const first = entry.scripts[0];
+  // Durable Objects have no size here, so only D1's and R2's can be an earlier reading.
+  const sizeOf = (row: ResourceRow): string => {
+    if (row.size_bytes === null || row.size_bytes === undefined) return '—';
+    const kept = keptReading(cloudflare?.usage.rows.find(({ id }) => id === `${row.kind}_storage`));
+    return `${formatBytesDecimal(row.size_bytes)}${kept === null ? '' : `（${kept}）`}`;
+  };
   return (
     <Section
       id="app-usage"
@@ -610,7 +617,7 @@ export function UsageSection({
               <span key="name">
                 {resourceOf(reg, row.resource)?.name ?? row.id} <span className="muted">· {KIND[row.kind]}</span>
               </span>,
-              row.size_bytes === null || row.size_bytes === undefined ? '—' : formatBytesDecimal(row.size_bytes),
+              sizeOf(row),
               resourceUse(row),
             ],
           }))}
@@ -654,16 +661,17 @@ export function ItemsSection({
 // ---- 关于 ------------------------------------------------------------------------------------------------------
 
 /**
- * What the registry says about the app: its group, where its status comes from, whether Cloudflare Access guards it,
+ * What the registry says about the app: its group and its kind, where its status comes from, whether Cloudflare Access guards it,
  * its Workers, its host and the flows it takes part in.
  */
 export function AboutSection({ reg, entry }: { reg: Reg; entry: RegistryEntry }) {
-  const group = reg.entry_groups.find((candidate) => candidate.id === entry.group);
+  const kind = reg.entry_groups.find((candidate) => candidate.id === entry.group);
   const flows = flowsOfEntry(reg, entry.id);
   return (
     <Section id="app-about" title="这个应用">
       <Facts>
-        <Fact label="分组">{group?.name ?? entry.group}</Fact>
+        <Fact label="组">{domainOf(reg, entry.id)?.name ?? '未分组'}</Fact>
+        <Fact label="类型">{kind?.name ?? entry.group}</Fact>
         <Fact label="状态来源">{STATUS_SOURCE[entry.status_type] ?? entry.status_type}</Fact>
         {entry.access ? <Fact label="登录">经 Cloudflare Access</Fact> : null}
         <Fact label="Worker">

@@ -32,6 +32,7 @@ copied_source_files(
         "newsletter-config.ts",
         "ops.ts",
         "receipt.ts",
+        "releases.ts",
         "report.ts",
         "runtime.ts",
         "state.ts",
@@ -69,7 +70,19 @@ ts_source_library(
 ts_source_library(
     name = "job-runs",
     srcs = [":job-runs.ts"],
-    deps = ["//proto/fleet/telemetry/v1:ts"],
+    deps = [
+        "//proto/fleet/telemetry/v1:ts",
+        "//proto/fleet/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "releases",
+    srcs = [":releases.ts"],
+    deps = [
+        "//proto/fleet/ui/v1:ts",
+        "//proto/platform/runtime/v1:ts",
+    ],
 )
 
 ts_source_library(
@@ -135,6 +148,7 @@ ts_source_library(
         ":health",
         ":job-runs",
         ":metrics",
+        ":releases",
         ":report",
         "//packages/ui-shell:lib",
         "//proto/fleet/ui/v1:ts",

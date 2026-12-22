@@ -1,5 +1,6 @@
 import type { ShellAppsSource } from '@ziyixi/ui-shell/inject';
 import type { BackupObjects } from '@ziyixi/backup-copy';
+import type { MailTiersService } from '@ziyixi/proto/mailsort/tiers/v1/tiers_wire';
 
 export interface Env {
   DB: D1Database;
@@ -11,6 +12,10 @@ export interface Env {
   ASSETS: Fetcher;
   /** Home's ShellApps entrypoint: the private apps' rows of the app switcher, for the page this Worker serves. */
   SHELL?: ShellAppsSource;
+  /** Mailsort's MailTiers entrypoint (api-notes.ts): the tier it gave a letter; unbound, tiers are unknown. */
+  TIERS?: MailTiersService;
+  /** Todofy's Mail entrypoint, read-only (api-notes.ts): its sentence about a mail; unbound, briefs are unknown. */
+  MAIL?: Pick<Fetcher, 'fetch'>;
   // RECEIVE_ADDRESS, ACCESS_OWNER and ACCESS_OWNER_ALIASES are Worker secrets in production (deploy/deploy-vars.mjs
   // --secrets-file) and .dev.vars entries locally; the Worker reads them like any var.
   RECEIVE_ADDRESS: string;
