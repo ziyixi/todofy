@@ -218,16 +218,15 @@ describe('Monthly spend limits and caller policies on the Router', () => {
 
   it('keeps no request or answer body for Mailsort and keeps them for Todofy', async () => {
     const mail = await harness.forCaller('mailsort').generate({ model: gemini, input: 'Synthetic masked mail' });
-    expect(await harness.owner.getRequest({ name: mail.name })).toMatchObject({
-      app: 'mailsort',
-      contentAvailable: false,
-    });
+    const masked = await harness.owner.getRequest({ name: mail.name });
+    expect(masked).toMatchObject({ app: 'mailsort', contentAvailable: false });
+    // Nothing was kept, so there is no time at which it goes.
+    expect(masked.contentExpireTime).toBeUndefined();
     expect((await harness.bucket.list()).objects).toHaveLength(0);
     const task = await harness.forCaller('todofy').generate({ model: gemini, input: 'Synthetic task text' });
-    expect(await harness.owner.getRequest({ name: task.name })).toMatchObject({
-      app: 'todofy',
-      contentAvailable: true,
-    });
+    const kept = await harness.owner.getRequest({ name: task.name });
+    expect(kept).toMatchObject({ app: 'todofy', contentAvailable: true });
+    expect(kept.contentExpireTime).toBeDefined();
     expect((await harness.bucket.list()).objects).toHaveLength(1);
   });
 

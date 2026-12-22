@@ -72,6 +72,27 @@ test('expired content is hidden even if an inconsistent response still contains 
   expect(screen.getByText('服务报告模型').nextElementSibling).toHaveTextContent('未提供');
 });
 
+test('a call whose texts are never kept says so instead of a time at which they went', async () => {
+  const { content_expire_time: _, ...own } = { ...record, app: 'mailsort', content_available: false };
+  renderApp(detailOf(generation.name!, mockApi({ getRequest: vi.fn().mockResolvedValue(own) })));
+  expect(await screen.findByText('这个应用的读入和写出不留，只记用量。')).toBeInTheDocument();
+  expect(screen.queryByText(/到期/)).toBeNull();
+  expect(screen.getByText('耗时')).toBeInTheDocument();
+});
+
+test('an hour of calls has no time of its own, and a batch has', async () => {
+  const hour = { ...record, app: 'private-app', call_count: 12, duration_ms: 2100 };
+  const read = vi.fn().mockResolvedValueOnce(hour);
+  read.mockResolvedValueOnce({ ...hour, batch: true, duration_ms: 3_600_000 });
+  const api = mockApi({ getRequest: read });
+  const view = renderApp(detailOf('requests/private-rollup-1797980400000-model-a-succeeded', api));
+  expect(await screen.findByText(/这一小时 12 次/)).toBeInTheDocument();
+  expect(screen.queryByText('耗时')).toBeNull();
+  view.rerender(detailOf('requests/batch', api));
+  expect(await screen.findByText(/一批 12 次/)).toBeInTheDocument();
+  expect(screen.getByText('耗时').nextElementSibling).toHaveTextContent('3600.0 s');
+});
+
 test('copy uses private retained inputs and preserves generic configuration', async () => {
   const user = userEvent.setup();
   const onCopy = vi.fn();

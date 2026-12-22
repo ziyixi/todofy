@@ -15,7 +15,7 @@ import {
   type RequestRecord,
   type ListRequestsRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
-import { PRIVATE_CALLER_APPS, providerFor } from './catalog.ts';
+import { keepsContent, PRIVATE_CALLER_APPS, providerFor } from './catalog.ts';
 import { capWindowStart, type Budget, type PremiseBreach, type PremiseKind, type SpendProvider } from './budget.ts';
 import { withoutFiles } from './pictures.ts';
 import { currentBudget } from './settings.ts';
@@ -110,6 +110,8 @@ export function record(row: RequestRow): RequestRecord {
     const value = fromWire(RequestRecordSchema, raw).message;
     return {
       ...value,
+      // Where nothing is ever kept, there is no time at which it goes.
+      contentExpireTime: value.contentAvailable || keepsContent(row.app) ? value.contentExpireTime : undefined,
       provider:
         value.provider === 'openai' && value.generation?.usage?.billingKind === 'subscription'
           ? 'codex'
