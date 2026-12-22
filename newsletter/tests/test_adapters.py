@@ -75,33 +75,6 @@ def forbid_network(monkeypatch):
     )
 
 
-async def test_disabled_notion_does_nothing(packet):
-    assert await adapters.DisabledNotion().project(packet) is None
-
-
-async def test_fake_notion_is_complete_stable_and_local(tmp_path, packet):
-    adapter = adapters.FakeNotion(tmp_path)
-    await adapter.project(packet)
-    await adapter.project(packet)
-    files = list(tmp_path.glob("*.json"))
-    assert len(files) == 1
-    assert json.loads(files[0].read_text()) == {
-        "simulated": True,
-        "packet": packet,
-    }
-    assert not list(tmp_path.glob(".pending-*"))
-
-
-async def test_fake_notion_cannot_overwrite_same_id(tmp_path, packet):
-    adapter = adapters.FakeNotion(tmp_path)
-    await adapter.project(packet)
-    packet["content"]["body"] = "Changed."
-    with pytest.raises(
-        adapters.AdapterError, match="FAKE_IDEMPOTENCY_CONFLICT"
-    ):
-        await adapter.project(packet)
-
-
 async def test_fake_mail_has_cid_png_and_exact_frozen_parts(tmp_path, edition):
     edition["is_fixture"] = True
     adapter = adapters.FakeMail(tmp_path)
@@ -331,15 +304,10 @@ def test_mail_configuration_requires_one_safe_recipient(recipient):
         adapters.Resend("fake-key", "sender@example.org", recipient)
 
 
-async def test_adapters_do_not_mutate_inputs(tmp_path, edition, packet):
-    original_edition, original_packet = (
-        copy.deepcopy(edition),
-        copy.deepcopy(packet),
-    )
+async def test_an_adapter_does_not_mutate_its_input(tmp_path, edition):
+    original = copy.deepcopy(edition)
     await adapters.FakeMail(tmp_path).send(edition, "immutable")
-    await adapters.FakeNotion(tmp_path).project(packet)
-    assert edition == original_edition
-    assert packet == original_packet
+    assert edition == original
 
 
 async def test_cid_in_plain_prose_does_not_require_chart(tmp_path, edition):

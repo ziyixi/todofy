@@ -21,12 +21,8 @@ export const DELIVERY_ZONE = 'America/Los_Angeles';
 export const DELIVERY_DUE_MINUTES = 9 * 60 + 30;
 /** A provider outcome still unknown after one run budget plus a margin will not settle by itself. */
 export const DELIVERY_UNSETTLED_MS = 2.5 * HOUR_MS;
-/**
- * Kinds whose unknown outcome may hide a real email or packet, or a Notion write; the rest are bookkeeping. Home offers
- * Newsletter's Notion operations only on a batch without the first two (dashboard/worker/src/ops-policy.ts).
- */
+/** Kinds whose unknown outcome may hide a real email or packet; the rest are bookkeeping. */
 const DELIVERY_KINDS = ['delivery', 'packets'] as const;
-const NOTION_KINDS = ['notion_entities', 'notion_versions'] as const;
 
 /** The workload key of the CronJob that starts the daily edition. */
 const DAILY_JOB = 'newsletter-daily';
@@ -91,15 +87,13 @@ function newsletterOutcomes({ newsletter, workload_inventory }: Report, now: num
       metrics: { unknown_count: unknownCount, ...revision },
     });
   const byKind = newsletter.unknown_by_kind;
-  const sum = (kinds: readonly string[]): number => kinds.reduce((total, kind) => total + (byKind?.[kind] ?? 0), 0);
-  // A legacy observer does not classify, so every unknown record may be a side effect, a delivery's as well.
-  const delivery = byKind ? sum(DELIVERY_KINDS) : unknownCount;
-  const notion = byKind ? sum(NOTION_KINDS) : 0;
-  if (delivery + notion > 0) {
+  // A legacy observer does not classify, so every unknown record may be a delivery's.
+  const delivery = byKind ? DELIVERY_KINDS.reduce((total, kind) => total + (byKind[kind] ?? 0), 0) : unknownCount;
+  if (delivery > 0) {
     signals.push({
       code: 'newsletter_side_effect_unknown',
       severity: Severity.WARNING,
-      metrics: { count: delivery + notion, delivery, notion, ...revision },
+      metrics: { count: delivery, delivery, ...revision },
     });
   }
   return signals;

@@ -6,11 +6,34 @@ name: Clean VPS drill
 # Flux's controllers run and may apply every release, and that every other VPS service starts, runs its jobs and stops,
 # and install a second time. Another runner installs the K3s version
 # before the pinned one and lets K3s's own upgrade Job, as the platform's release carries it, move the host to the
-# pinned one. Every input is synthetic and nothing reaches production: no secret, no registry push, no tunnel. It runs
-# when the install path changes, weekly, and on demand; Home reports a failed run on main.
+# pinned one. Every input is synthetic and nothing reaches production: no secret, no registry push, no tunnel.
+# A branch that changes a VPS service or the install path must pass it before it merges: ci.yml calls it and its CI
+# gate requires it (docs/ci-cd.md, "The clean VPS drill"). On main it runs when those paths change, weekly, and on
+# demand; Home reports a failed run there.
 on:
+  workflow_call:
+    inputs:
+      # The caller tries once more on fresh runners when a run breaks off without having judged this commit: then such a
+      # run only warns, so one bad runner never leaves a red job in a green run.
+      another_try:
+        type: boolean
+        required: false
+        default: false
+      # The runner slots a branch run's jobs share while many branches run (branch_slots.py), or empty.
+      slots:
+        type: string
+        required: false
+        default: ''
+    outputs:
+      passed:
+        description: Whether both machines passed
+        value: ${{ jobs.drill.outputs.verdict == 'passed' && jobs.k3s-upgrade.outputs.verdict == 'passed' }}
+      refused:
+        description: Whether a check refused this commit, which another try would not change
+        value: ${{ jobs.drill.outputs.verdict == 'refused' || jobs.k3s-upgrade.outputs.verdict == 'refused' }}
   push:
-    branches: ['**']
+    branches: [main]
+    # .github/scripts/vps_drill_needed.py reads this list too, for the branch runs ci.yml calls the drill from.
     paths:
       - .github/workflows/vps-drill.yml
       - config/cloud.toml
@@ -31,6 +54,8 @@ on:
       - tools/flux-release/**
       - tools/service-kit/**
       - tools/vps-bootstrap/**
+      # A document that an image holds changes that image, which the branch's plan sees.
+      - '!**/*.md'
   schedule:
     - cron: '17 10 * * 3'
   workflow_dispatch:
@@ -39,50 +64,23 @@ permissions:
   contents: read
 
 concurrency:
-  group: vps-drill-${{ github.ref }}
+  group: vps-drill-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # GitHub's filter above also starts this on a branch that only merged main's changes to these paths, which main's own
-  # run checks. Then the branch's drill is skipped.
-  inputs:
-    name: Check whether the branch changes the install path
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read # checkout
-      actions: read # counts the unfinished runs, to share runners between branches while many run
-    outputs:
-      own_changes: ${{ steps.own.outputs.own_changes }}
-      slots: ${{ steps.slots.outputs.drill_slots }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Compare the branch with its merge base on the paths above
-        id: own
-        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
-        run: python3 .github/scripts/own_changes.py --workflow .github/workflows/vps-drill.yml --github-output "$GITHUB_OUTPUT"
-      - name: Decide whether this branch's drill shares runners
-        id: slots
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 tools/bazel/ci/branch_slots.py drill --github-output "$GITHUB_OUTPUT"
-
   drill:
     name: Install a clean host and restore
-    needs: inputs
-    if: needs.inputs.outputs.own_changes != 'false'
     # While many branches run, their heavy jobs share a fixed number of runners (tools/bazel/ci/branch_slots.py).
     concurrency:
-      group: ${{ fromJSON(needs.inputs.outputs.slots || '[]')[0] || format('vps-drill-{0}', github.run_id) }}
+      group: ${{ fromJSON(inputs.slots || '[]')[0] || format('vps-drill-{0}', github.run_id) }}
       cancel-in-progress: false
       queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
       contents: read # checkout
+    outputs:
+      verdict: ${{ steps.verdict.outputs.verdict }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,6 +95,8 @@ jobs:
       # The images as the release builds them (tools/container-release/build.py), kept as OCI layouts: the drill's
       # local registry serves them by digest, so nothing is loaded into Docker or pushed.
       - name: Build this commit's images and the drill's synthetic inputs
+        id: images
+        continue-on-error: ${{ inputs.another_try == true }}
         run: |
           set -euo pipefail
           options=(--platforms=//tools/bazel/images:linux_amd64 "--embed_label=$GITHUB_SHA"
@@ -116,6 +116,9 @@ jobs:
           bazel run //tools/vps-bootstrap/drill:prepare_drill "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" -- \
             --work "$RUNNER_TEMP/drill" "${layouts[@]}"
       - name: Render the bootstrap bundle for these images
+        id: bundle
+        if: steps.images.outcome == 'success'
+        continue-on-error: ${{ inputs.another_try == true }}
         run: |
           set -euo pipefail
           images="$RUNNER_TEMP/drill/images.json"
@@ -128,21 +131,43 @@ jobs:
           cp -a "$bundle" "$RUNNER_TEMP/bundle"
       # The drill's last line lists each phase's seconds; the whole job must stay within its 90 minutes.
       - name: Install, restore, back up, check admission and Flux, start every service, and install again as root
+        id: run
+        if: steps.bundle.outcome == 'success'
+        continue-on-error: ${{ inputs.another_try == true }}
         run: >-
+          python3 tools/vps-bootstrap/drill/verdict.py run --github-output "$GITHUB_OUTPUT" --
           sudo /usr/bin/python3 -E -s tools/vps-bootstrap/drill/clean_host.py --work "$RUNNER_TEMP/drill"
           --bundle "$RUNNER_TEMP/bundle"
+      - name: Say whether this commit passed
+        id: verdict
+        if: always()
+        env:
+          ANSWER: ${{ steps.run.outputs.answer }}
+          ANOTHER_TRY: ${{ inputs.another_try == true }}
+        run: python3 tools/vps-bootstrap/drill/verdict.py say --github-output "$GITHUB_OUTPUT"
 
   k3s-upgrade:
     name: Upgrade K3s with its own upgrade Job
-    needs: inputs
-    if: needs.inputs.outputs.own_changes != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
       contents: read # checkout
+    outputs:
+      verdict: ${{ steps.verdict.outputs.verdict }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Move the host to the pinned K3s version as root
-        run: sudo /usr/bin/python3 -E -s tools/vps-bootstrap/drill/k3s_upgrade.py
+        id: run
+        continue-on-error: ${{ inputs.another_try == true }}
+        run: >-
+          python3 tools/vps-bootstrap/drill/verdict.py run --github-output "$GITHUB_OUTPUT" --
+          sudo /usr/bin/python3 -E -s tools/vps-bootstrap/drill/k3s_upgrade.py
+      - name: Say whether this commit passed
+        id: verdict
+        if: always()
+        env:
+          ANSWER: ${{ steps.run.outputs.answer }}
+          ANOTHER_TRY: ${{ inputs.another_try == true }}
+        run: python3 tools/vps-bootstrap/drill/verdict.py say --github-output "$GITHUB_OUTPUT"

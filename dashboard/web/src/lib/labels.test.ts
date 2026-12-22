@@ -359,13 +359,7 @@ describe('labels', () => {
     for (const code of ['newsletter_unavailable', 'newsletter_paused']) {
       expect(guide(code, 'newsletter').next, code).toContain('打开服务器');
     }
-    // Notion is the backup copy: its unknown writes are named as backup writes.
-    expect(guide('newsletter_side_effect_unknown', 'newsletter').explanation).toContain('Notion 备份写入');
-    expect(counterInfo('unknown_notion_entities').label).toBe('Notion 备份创建待核对');
-    expect(counterInfo('unknown_notion_versions').label).toBe('Notion 备份更新待核对');
-    // The unknown batch's split (delivery-related, Notion writes) reads in Chinese on the item and the app page.
     expect(counterInfo('delivery').label).toBe('投递相关');
-    expect(counterInfo('notion').label).toBe('Notion 写入');
   });
 
   it('names configuration states and gives warning actions without claiming a failed daily delivery', () => {

@@ -27,7 +27,7 @@ and actual physical image/provenance remain distinct; an absent actual identity 
 or null when unavailable; it does not come from an environment variable or the requested release.
 
 Exactly the k3s/cloudflared/ssh aliases are required; `configured_daemons` names the ones the host has. Kubernetes state, readiness, daemon state and Newsletter process/drain state are distinct. None proves
-Codex, Notion or email success. `unknown_count` means provider outcomes need reconciliation, not a retry permission.
+Codex or email success. `unknown_count` means provider outcomes need reconciliation, not a retry permission.
 Optional `newsletter.daily_run` is the newest run the schedule started: its `issue_date` and `state`, the `reason` a
 blocked or failed one ended with, and the error most of its failed steps ended with (`step_error`, `failed_steps` counts
 them all). They are the engine's fixed codes, never exception text; an engine without the route leaves the object out.

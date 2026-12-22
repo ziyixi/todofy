@@ -290,6 +290,14 @@ def owner_identity(value: dict, result: dict[str, str], *, generate: bool) -> No
         result.setdefault("MAIL_HERO_RECEIVE_ADDRESS", receive)
 
 
+RETIRED_NEWSLETTER_ENV = (
+    "NEWSLETTER_NOTION",
+    "NOTION_TOKEN",
+    "NOTION_MATERIALS_DATA_SOURCE_ID",
+    "NOTION_EDITIONS_DATA_SOURCE_ID",
+)
+
+
 def vps_credentials(value: dict, configured: dict[str, str], services_connector: str) -> dict:
     previous = value.get("vps", {})
     if not isinstance(previous, dict):
@@ -303,6 +311,9 @@ def vps_credentials(value: dict, configured: dict[str, str], services_connector:
     if required - set(configured):
         raise BootstrapError("VPS_EXISTING_KEYS_REQUIRED")
     newsletter = dict(previous.get("newsletter_env", {}))
+    # A private input written before Newsletter lost its Notion writer still holds that writer's settings.
+    for retired in RETIRED_NEWSLETTER_ENV:
+        newsletter.pop(retired, None)
     integration = value.get("integration_credentials", {})
     if integration:
         newsletter.setdefault("TODO_API_USER", integration["report_user"])

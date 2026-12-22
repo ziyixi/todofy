@@ -374,15 +374,8 @@ class DeploymentDrain:
                 f"(state='interrupted' AND EXISTS ({_OPEN_CONTEXTS}))",
             ),
             "editions": self._count("editions", "state='running'"),
-            "packets": self._count("packets", "projection='submitting'"),
             "workflow_attempts": self._count(
                 "workflow_attempts", "state='running'"
-            ),
-            "notion_entities": self._count(
-                "notion_entities", "create_state='creating'"
-            ),
-            "notion_versions": self._count(
-                "notion_versions", "state='appending'"
             ),
             "delivery": self._count(
                 "editions", "json_extract(body,'$.delivery_state')='submitting'"
@@ -395,12 +388,6 @@ class DeploymentDrain:
             "packets": self._count("packets", "projection='unknown'"),
             "workflow_attempts": self._count(
                 "workflow_attempts", "state='unknown'"
-            ),
-            "notion_entities": self._count(
-                "notion_entities", "create_state='unknown'"
-            ),
-            "notion_versions": self._count(
-                "notion_versions", "state='unknown'"
             ),
             "delivery": self._count(
                 "editions", "json_extract(body,'$.delivery_state')='unknown'"

@@ -8,8 +8,7 @@ Check: owner: check a natural edition
 
 ## Delivery
 
-- Confirm healthy journal mode on Home, zero unknown Notion outcomes and Notion backup off in the console.
-  Check for the edition and its materials in the notes archive without a Notion write.
+- The console's 备份 page shows the natural edition and its materials stored in the notes archive.
 - Check for `reader_feedback` in inputs frozen after feedback was added.
 
 ## Retrieval

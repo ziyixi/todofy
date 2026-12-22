@@ -2,12 +2,11 @@
  * The store over its own SQL on Node's SQLite (./fakes/sql.ts): label paths (nesting, the tree rule, the IDs and option
  * keys derived from a path), the schema's migrations (version 5 seeds the trusted domains from the rules and then drops
  * them, in one transaction; version 6 gives the replay its decision numbers), the trusted domains (a seeded one at any
- * time, a learned one from its time), the flow counters and the retention cleanup. Every address and
+ * time, a learned one from its time) and the retention cleanup. Every address and
  * domain is synthetic (example.* domains; the public mailbox providers only by their domain names, as the denylist
  * holds them).
  */
 import { describe, expect, it } from 'vitest';
-import { countFlow, readFlow } from '../src/flow.ts';
 import { DAY } from '../src/limits.ts';
 import { senderHash } from '../src/mask.ts';
 import {
@@ -35,6 +34,7 @@ import {
   SCHEMA_VERSION,
   senderHashesToBackfill,
   Store,
+  utcDay,
 } from '../src/store.ts';
 import { memorySql } from './fakes/sql.ts';
 
@@ -581,32 +581,20 @@ describe('the store', () => {
     expect(s.all(`SELECT * FROM decisions ORDER BY message_id`)).toEqual(repaired);
     expect(s.labels()).toEqual(labels);
   });
-
-  it('counts the flow per UTC day, never below zero, and reads a range of days', () => {
-    const s = store();
-    countFlow(s, T0, { stage: 'clef', outcome: 'archived', label: 'travel' });
-    countFlow(s, T0, { stage: 'clef', outcome: 'archived', label: 'travel' });
-    countFlow(s, T0 - DAY, { stage: 'clef', outcome: 'unsure' });
-    countFlow(s, T0 - 10 * DAY, { stage: 'clef', outcome: 'suggested', label: 'travel' });
-    countFlow(s, T0, { stage: 'clef', outcome: 'kept_in_inbox', label: 'travel' }, -1);
-    expect(readFlow(s, 1, T0).counts).toEqual(
-      [
-        { stage: 'clef', outcome: 'archived', label: 'travel', n: 2 },
-        { stage: 'clef', outcome: 'kept_in_inbox', label: 'travel', n: 0 },
-      ].filter((row) => row.n > 0),
-    );
-    expect(readFlow(s, 7, T0).counts).toHaveLength(2);
-    expect(readFlow(s, 30, T0).counts).toHaveLength(3);
-    const { start, end } = readFlow(s, 7, T0);
-    expect(end - start).toBe(7 * DAY);
-    expect(new Date(end).toISOString()).toBe('2026-10-07T00:00:00.000Z');
-    // Pruned after 400 days, with the usage.
-    s.prune(T0 + 401 * DAY);
-    expect(readFlow(s, 30, T0).counts).toEqual([]);
-  });
 });
 
 describe('retention', () => {
+  it('deletes the retired flow counters 400 days after their day', () => {
+    const s = store();
+    const count = (day: string): void => {
+      s.run(`INSERT INTO flow (day, stage, outcome, label, n) VALUES (?, 'claude', 'archived', 'p2', 1)`, day);
+    };
+    count(utcDay(T0));
+    count(utcDay(T0 + DAY));
+    s.prune(T0 + 401 * DAY);
+    expect(s.all(`SELECT day FROM flow`)).toEqual([{ day: utcDay(T0 + DAY) }]);
+  });
+
   it('drops a review item 14 days after its mail came, even when it was queued later', () => {
     const s = store();
     const queue = (id: string, receive: number, create: number): void => {

@@ -97,8 +97,6 @@ zone_id = "39163aaaa9eba38eca58f3ea969710bf"
 "cloudflare_zero_trust_access_policy.platform_deploy" = "8edb79e2-39a8-474b-9c3c-971912313d17"
 "cloudflare_zero_trust_access_service_token.codex_gateway" = "1bde37f7-02cf-4547-834c-8d8a7e5b5187"
 "cloudflare_zero_trust_access_service_token.platform_deploy" = "b477fa8b-0834-4134-83e4-a5f4df18d537"
-"cloudflare_zero_trust_tunnel_cloudflared.platform" = "c325dc94-eb22-4682-86be-da41a5042750"
-"cloudflare_zero_trust_tunnel_cloudflared_config.platform" = "c325dc94-eb22-4682-86be-da41a5042750"
 
 [referenced_policy_ids]
 "mail-hero-backup" = "e97edddb-7b26-4712-b8ee-67483bc59e70"

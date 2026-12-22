@@ -41,7 +41,6 @@ class EncryptedBootstrap(unittest.TestCase):
         self.value = {
             "client_id": "synthetic-id-" + "a" * 32,
             "client_secret": "synthetic-secret-" + "b" * 32,
-            "tunnel_id": "00000000-0000-4000-8000-000000000000",
         }
         self.connector = "syntheticconnector" + "c" * 64
         self.session = SimpleNamespace(
@@ -173,7 +172,7 @@ class EncryptedBootstrap(unittest.TestCase):
             check=False,
         )
         self.assertEqual(decrypted.returncode, 0, decrypted.stderr)
-        self.assertEqual(json.loads(decrypted.stdout), {**self.value, "connector_token": self.connector, "version": 1})
+        self.assertEqual(json.loads(decrypted.stdout), {**self.value, "version": 1})
 
     def test_legacy_rsa_certificate_is_refused_fail_closed(self):
         legacy = {
@@ -249,9 +248,8 @@ class EncryptedBootstrap(unittest.TestCase):
         ciphertext = target.read_bytes()
         self.assertEqual(target.stat().st_mode & 0o777, 0o600)
         self.assertNotIn(self.value["client_secret"].encode(), ciphertext)
-        self.assertNotIn(self.connector.encode(), ciphertext)
-        self.assertEqual(self.paths, ["/accounts/account/cfd_tunnel/" + self.value["tunnel_id"] + "/token"])
-        self.assertEqual(self.decrypt(target), {**self.value, "connector_token": self.connector, "version": 1})
+        self.assertEqual(self.paths, [])
+        self.assertEqual(self.decrypt(target), {**self.value, "version": 1})
         other_priv, other_pub = self.root / "other.priv.pem", self.root / "other.pub.pem"
         subprocess.run([self.hpke, "keygen", "--pub", str(other_pub), "--priv", str(other_priv)], check=True)
         wrong = subprocess.run(

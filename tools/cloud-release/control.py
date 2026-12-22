@@ -49,6 +49,22 @@ MANUAL = {
 # after a verified release.
 # Secrets never go here: deploy keeps unnamed secrets, so retire those separately before release.
 RETIRED_BINDINGS: dict[str, set[str]] = {}
+# Secrets no code reads any more that a Worker may still hold: allowed live, never required, in no secret manifest. The
+# preflight names the ones its Worker no longer holds (RETIRED_SECRETS_GONE); remove those here.
+RETIRED_SECRETS: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(
+        ("home", "links", "watch", "recall", "tasks", "todofy", "model-router"),
+        ("CSRF_SIGNING_KEY",),
+    ),
+    "mailsort": (
+        "CSRF_SIGNING_KEY",
+        "ANTHROPIC_API_KEY",
+        "CODEX_ENDPOINT_TOKEN",
+        "CODEX_ACCESS_CLIENT_ID",
+        "CODEX_ACCESS_CLIENT_SECRET",
+    ),
+    "todofy-core": ("GEMINI_API_KEY",),
+}
 
 
 def read_toml(path: Path) -> dict:
@@ -88,21 +104,7 @@ def release_inputs(source: Path, app: str) -> tuple[dict, dict, list[dict], dict
                 "type": "secret_text",
                 "optional": name in spec["optional"],
             }
-        # Only this retired secret may remain until owner deletion after the keyless rollout.
-        if config["name"] in {"home", "links", "watch", "mailsort", "recall", "tasks", "todofy", "model-router"}:
-            bindings.setdefault(
-                "CSRF_SIGNING_KEY", {"name": "CSRF_SIGNING_KEY", "type": "secret_text", "optional": True}
-            )
-        # Retained old model connections are tolerated only as live bindings through cutover.
-        for name in {
-            "todofy-core": ("GEMINI_API_KEY",),
-            "mailsort": (
-                "ANTHROPIC_API_KEY",
-                "CODEX_ENDPOINT_TOKEN",
-                "CODEX_ACCESS_CLIENT_ID",
-                "CODEX_ACCESS_CLIENT_SECRET",
-            ),
-        }.get(config["name"], ()):
+        for name in RETIRED_SECRETS.get(config["name"], ()):
             bindings.setdefault(name, {"name": name, "type": "secret_text", "optional": True})
         wanted["bindings"] = list(bindings.values())
     return profile, resources, configs, desired
@@ -449,7 +451,7 @@ def preflight(  # noqa: PLR0917
         if repair and (saved is None or saved.get("config_hash") != digest(config)):
             raise ReleaseError("REPAIR_CONFIG_CHANGED")
         try:
-            found = observe(
+            seen = observe(
                 cloud,
                 config,
                 desired[config["name"]],
@@ -458,7 +460,10 @@ def preflight(  # noqa: PLR0917
                 baseline=saved,
                 operational=operational_values(app, desired[config["name"]]),
                 tree=tree,
-            )["changes"]
+            )
+            found = seen["changes"]
+            if gone := set(RETIRED_SECRETS.get(config["name"], ())) - seen["names"]:
+                print("RETIRED_SECRETS_GONE", config["name"], *sorted(gone), file=sys.stderr)
         except ReleaseError as error:
             if str(error) != "PROVIDER_HTTP_404" or repair:
                 raise

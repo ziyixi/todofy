@@ -68,8 +68,6 @@ def test_monitor_is_separate_and_frozen_process_remains_healthy(tmp_path):
                     "interrupted_activities",
                     "packets",
                     "workflow_attempts",
-                    "notion_entities",
-                    "notion_versions",
                     "delivery",
                 ),
                 0,

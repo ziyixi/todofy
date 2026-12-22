@@ -9,7 +9,8 @@ defer tracing.Start("kv-store", declared.Traces)()           // once, in main: s
 handler := tracing.Handler(mux)                             // a listener's requests, named by their route's pattern
 storage, err := declared.Storage.Open(key, tracing.Transport) // each attempt of a call to another service
 err = tracing.Step(ctx, "backup.upload", []string{id}, run) // a step of a piece of work
-counts, err := tracedjob.Try(run, "kv-store-backup", …)     // a job's try, with its calls to Storage (tracedjob/)
+durable.Options{Dir: dir, Around: tracing.Try}              // every try of the service's jobs, a step each
+declared.Storage.OpenObjects(key, tracing.Within(ctx))      // a client that takes no context, in the step of ctx
 ```
 
 - It is the plugin `tracing` of a Go program ([service plugins](../../docs/service-plugins.md)):
@@ -19,7 +20,9 @@ counts, err := tracedjob.Try(run, "kv-store-backup", …)     // a job's try, wi
   `tracing.Prepare` writes in an init container of its own (`platform/k3s/platform/platform-runtime.yaml`). Without an
   origin or a token nothing is recorded, and a caller's trace still goes on to the next service.
 - A request that carries `traceparent` joins the caller's trace, as a Worker's
-  [`inject`](../tracing/README.md#use) sends it. `/healthz` is not recorded.
+  [`inject`](../tracing/README.md#use) sends it. `/healthz` is not recorded. A path that a program asks again and
+  again until the answer changes is named to `tracing.Handler(mux, "/api/v1/nodeStatus")`: it is recorded only in the
+  trace of a caller that sent one.
 - Spans leave in the background, a batch every five seconds, each sent once. A full queue, a store that refuses and a
   store that never answers all lose spans and nothing else; stopping waits three seconds at most.
 - `export.go` names the fields that leave: IDs, the service, the span's name, kind, times, whether it failed, the HTTP

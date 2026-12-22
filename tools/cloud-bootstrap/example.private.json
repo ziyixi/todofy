@@ -29,7 +29,6 @@
       "NEWSLETTER_EDITOR": "mock",
       "NEWSLETTER_MAIL": "fake",
       "NEWSLETTER_ALLOW_SEND": "false",
-      "NEWSLETTER_NOTION": "disabled",
       "NEWSLETTER_TODOFY": "disabled"
     }
   },

@@ -70,7 +70,7 @@ bootstrap 不启用 R2 计费或改收信子域 DNS；这些是主手册中的�
 
 网站内容读取凭据 `WEBSITE_NOTION_TOKEN` / `WEBSITE_NOTION_DATA_SOURCE_ID` 放在私有输入的 `github_secrets`，只交给 Actions。Relay 仅持有该仓库的 GitHub token，需 Actions Read/Write 和 Deployments Read；bootstrap 不代替正规授权。
 
-示例 Newsletter 使用 `mock`、禁真实发送。真实内容生成必须在它的专用 PVC 完成 Codex ChatGPT 登录；不是填写 API key。真实发送还需 Resend API key 和收发地址；Notion 集成可按需启用。相关步骤见主手册，mock 健康不代表真实内容生成或发信验收。
+示例 Newsletter 使用 `mock`、禁真实发送。真实内容生成必须在它的专用 PVC 完成 Codex ChatGPT 登录；不是填写 API key。真实发送还需 Resend API key 和收发地址。相关步骤见主手册，mock 健康不代表真实内容生成或发信验收。
 
 ## 全新账户
 

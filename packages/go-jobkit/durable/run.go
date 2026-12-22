@@ -42,6 +42,9 @@ type Options struct {
 	Extra bool
 	Out   io.Writer
 	Now   func() time.Time
+	// Around goes around each try of a slot, for tracing: it runs try with the context that the run is to have, and
+	// returns its error.
+	Around func(ctx context.Context, job string, slot time.Time, try func(context.Context) error) error
 }
 
 // Run is one slot being run.
@@ -276,7 +279,7 @@ func (s slotRunner) run(ctx context.Context, row Record) (fields map[string]any,
 		}
 		run = &Run{ctx: timed, log: s.log, record: row, dir: dir, now: s.opts.Now, named: map[string]bool{}}
 		var hung bool
-		counts, hung, failure = call(run, s.handler, s.opts.Grace)
+		counts, hung, failure = call(run, s.try, s.opts.Grace)
 		over = hung || ctx.Err() != nil
 		if !errors.As(failure, new(startOver)) || over {
 			break
@@ -312,13 +315,26 @@ func (s slotRunner) run(ctx context.Context, row Record) (fields map[string]any,
 	return fields, over, nil
 }
 
+// try runs the handler once, inside Options.Around.
+func (s slotRunner) try(run *Run) (counts map[string]any, err error) {
+	if s.opts.Around == nil {
+		return s.handler(run)
+	}
+	err = s.opts.Around(run.ctx, s.job.ID, run.Slot(), func(ctx context.Context) error {
+		run.ctx = ctx
+		counts, err = s.handler(run)
+		return err
+	})
+	return counts, err
+}
+
 // call runs the handler until it returns, or until grace after its context ended; then nothing more is recorded.
 func call(run *Run, handler Handler, grace time.Duration) (counts map[string]any, hung bool, err error) {
 	type outcome struct {
 		counts map[string]any
 		err    error
 	}
-	done := make(chan outcome, 1)
+	done, ended := make(chan outcome, 1), run.ctx.Done() // the handler may give the run a context of its own
 	go func() {
 		defer func() {
 			if recover() != nil {
@@ -331,7 +347,7 @@ func call(run *Run, handler Handler, grace time.Duration) (counts map[string]any
 	var result outcome
 	select {
 	case result = <-done:
-	case <-run.ctx.Done():
+	case <-ended:
 		select {
 		case result = <-done:
 		case <-time.After(grace):

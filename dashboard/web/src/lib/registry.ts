@@ -159,8 +159,8 @@ export function targetLabel(reg: Reg, target: Target, source: string): string {
 
 /**
  * Background services without pages of their own, read in another app's console: every Codex request is recorded by
- * the Model Router, and the Newsletter engine's runs, issues and Notion backup are read in the Newsletter console
- * (from the engine's own SQLite record).
+ * the Model Router, and the Newsletter engine's runs, issues and their copies in the notes are read in the Newsletter
+ * console (from the engine's own SQLite record).
  */
 const READ_IN: Readonly<Record<string, { readonly app: string; readonly what: string }>> = {
   'codex-gateway': { app: 'model-router', what: '在模型路由查看用量' },

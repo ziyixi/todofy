@@ -37,13 +37,14 @@ INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 
 
 class Observation(TypedDict):
-    """One deployed Worker as observe() reads it: its live version, what differs from the release, and the Durable
-    Object namespaces its bindings name."""
+    """One deployed Worker as observe() reads it: its live version, what differs from the release, the Durable Object
+    namespaces its bindings name, and every binding's name."""
 
     script: str
     version_id: str
     changes: list[dict[str, str]]
     namespaces: dict[str, object]
+    names: set[str]
 
 
 def read_back(api: Api, path: str) -> object:
@@ -255,6 +256,7 @@ def observe(
         "version_id": version,
         "changes": changes,
         "namespaces": namespaces,
+        "names": set(live),
     }
 
 

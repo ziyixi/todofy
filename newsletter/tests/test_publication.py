@@ -1,15 +1,11 @@
 """Test publication admission, stable checkpoints and next-day topic memory."""
 
 import copy
-import json
 import sqlite3
-import types
 
 import pytest
 import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
 
-import newsletter.adapters as adapters
-import newsletter.collection.pipeline as newsletter_collection_pipeline
 import newsletter.contracts as contracts
 import newsletter.editor as editor
 import newsletter.store as newsletter_store
@@ -836,7 +832,6 @@ def test_worker_renders_the_charts_frozen_with_the_publication(
     worker = newsletter_worker.Worker(
         repository.store,
         editor.MockEditor(),
-        adapters.DisabledNotion(),
         tmp_path / "jobs",
         10,
     )
@@ -1192,19 +1187,6 @@ def test_uncited_packets_are_not_added_to_adopted_material():
     )
 
 
-class UnavailableNotion:
-    def __init__(self, ambiguous=False):
-        self.calls = []
-        self.ambiguous = ambiguous
-
-    async def project(self, packet):
-        self.calls.append(packet["id"])
-        raise adapters.AdapterError(
-            "NOTION_UNKNOWN" if self.ambiguous else "NOTION_REJECTED",
-            self.ambiguous,
-        )
-
-
 def approval(edition, key="send"):
     return {
         "id": edition["id"],
@@ -1214,53 +1196,38 @@ def approval(edition, key="send"):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("ambiguous", [False, True])
-async def test_local_publication_survives_notion_failure_without_duplicate_send(
-    store, tmp_path, ambiguous
-):
-    edition, packet, _, _ = publication_delivery.queue(store)
-    notion = UnavailableNotion(ambiguous)
+async def test_a_publication_is_reserved_for_sending_once(store, tmp_path):
+    edition, _, _, _ = publication_delivery.queue(store)
     worker = newsletter_worker.Worker(
-        store, editor.MockEditor(), notion, tmp_path / "jobs", 10
+        store, editor.MockEditor(), tmp_path / "jobs", 10
     )
-    assert await worker.step()  # The frozen approved result renders first.
+    assert await worker.step()  # The frozen approved result renders.
     ready = store.get(edition["id"])
     assert ready["state"] == "ready"
-    assert not notion.calls
-    assert (
-        await worker.step()
-    )  # Background copy fails after local publication is ready.
-    assert store.db.execute("SELECT projection FROM packets").fetchone()[0] == (
-        "unknown" if ambiguous else "failed"
-    )
     assert store.reserve_send(approval(ready))[1]
     assert not store.reserve_send(approval(ready))[1]
     assert not store.reserve_send(approval(ready, "same-date-another-key"))[1]
     store.recover()
     assert not await worker.step()
-    assert notion.calls == [packet["id"]]
     assert store.db.execute("SELECT COUNT(*) FROM sends").fetchone()[0] == 1
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("projection_required", [None, True])
-async def test_legacy_or_explicit_notion_policy_still_requires_confirmation(
+async def test_a_legacy_policy_still_requires_confirmed_copies(
     store, tmp_path, projection_required
 ):
-    edition, packet, _, _ = publication_delivery.queue(
+    edition, _, _, _ = publication_delivery.queue(
         store, projection_required=projection_required
     )
     worker = newsletter_worker.Worker(
-        store, editor.MockEditor(), UnavailableNotion(), tmp_path / "jobs", 10
+        store, editor.MockEditor(), tmp_path / "jobs", 10
     )
     assert await worker.step()
-    assert await worker.step()
     ready = store.get(edition["id"])
-    with pytest.raises(
-        newsletter_store.StoreError, match="confirmed in Notion"
-    ):
+    with pytest.raises(newsletter_store.StoreError, match="must be confirmed"):
         store.reserve_send(approval(ready))
-    store.projection_result(packet["id"], "done")
+    store.db.execute("UPDATE packets SET projection='done'")
     assert store.reserve_send(approval(ready))[1]
 
 
@@ -1296,7 +1263,7 @@ def test_existing_database_migrates_without_weakening_legacy_bindings(tmp_path):
             == 1
         )
         with pytest.raises(
-            newsletter_store.StoreError, match="confirmed in Notion"
+            newsletter_store.StoreError, match="must be confirmed"
         ):
             store.assert_workflow_research("legacy")
     finally:
@@ -1312,7 +1279,7 @@ async def test_local_policy_does_not_relax_frozen_evidence_or_approval_checks(
 ):
     edition, packet, _, _ = publication_delivery.queue(store)
     worker = newsletter_worker.Worker(
-        store, editor.MockEditor(), UnavailableNotion(), tmp_path / "jobs", 10
+        store, editor.MockEditor(), tmp_path / "jobs", 10
     )
     assert await worker.step()
     ready = store.get(edition["id"])
@@ -1334,66 +1301,3 @@ async def test_local_policy_does_not_relax_frozen_evidence_or_approval_checks(
     with pytest.raises(newsletter_store.StoreError):
         store.reserve_send(requested)
     assert store.db.execute("SELECT COUNT(*) FROM sends").fetchone()[0] == 0
-
-
-@pytest.mark.asyncio
-async def test_story_work_precedes_notion_but_legacy_default_does_not(
-    store, tmp_path
-):
-    _, packet, _, _ = publication_delivery.queue(store)
-    # No edition is queued here, so only content-vs-projection ordering is
-    # tested.
-    store.db.execute("DELETE FROM editions")
-    calls = []
-
-    async def collect():
-        calls.append("content")
-        return True
-
-    pipeline_stub = types.SimpleNamespace(
-        advance=lambda: False,
-        has_priority_work=lambda: True,
-        collect_next=collect,
-    )
-    notion = UnavailableNotion()
-    worker = newsletter_worker.Worker(
-        store,
-        editor.MockEditor(),
-        notion,
-        tmp_path / "jobs",
-        10,
-        pipeline=pipeline_stub,
-    )
-    assert await worker.step()
-    assert calls == ["content"] and not notion.calls
-    assert (
-        store.db.execute("SELECT projection FROM packets").fetchone()[0]
-        == "pending"
-    )
-    pipeline_stub.has_priority_work = lambda: False
-    assert await worker.step()
-    assert notion.calls == [packet["id"]]
-    assert (
-        not newsletter_collection_pipeline.CollectionPipeline.has_priority_work(
-            pipeline_stub
-        )
-    )
-
-
-def test_local_snapshot_survives_reopen_even_when_projection_is_unknown(
-    store, tmp_path
-):
-    edition, packet, _, _ = publication_delivery.queue(store)
-    store.projection_result(packet["id"], "unknown")
-    peer = newsletter_store.Store(tmp_path / "newsletter.sqlite3", "mock")
-    try:
-        row = peer.db.execute(
-            "SELECT snapshot FROM editions WHERE id=?", (edition["id"],)
-        ).fetchone()
-        assert json.loads(row[0]) == [packet]
-        assert (
-            peer.db.execute("SELECT projection FROM packets").fetchone()[0]
-            == "unknown"
-        )
-    finally:
-        peer.close()

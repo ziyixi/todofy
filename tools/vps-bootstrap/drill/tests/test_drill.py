@@ -41,6 +41,7 @@ import prepare_drill
 import registry
 import rows
 import services_drill
+import verdict
 from jobkit import JobError, StorageObjects, storage_key
 
 import config
@@ -271,6 +272,59 @@ class DrillTests(unittest.TestCase):
         self.assertNotIn("no-such-work", output.getvalue())
         with self.assertRaises(clean_host.DrillError):
             clean_host.Phases().enter("elsewhere")
+
+    def test_a_check_refuses_the_commit_and_a_failed_install_or_a_broken_run_does_not_judge_it(self):
+        for step, error, code in (
+            ("services", clean_host.services_drill.ServicesDrillError("SERVICE_ENDS_AT_ITS_START"), verdict.REFUSED),
+            ("flux", clean_host.flux_drill.FluxDrillError("FLUX_RELEASE_REFUSED"), verdict.REFUSED),
+            ("restored_rows", clean_host.DrillError("RESTORED_ROWS_MISMATCH"), verdict.REFUSED),
+            ("install", clean_host.DrillError("INSTALL_FAILED"), 1),
+            ("services", OSError("a broken runner"), 1),
+        ):
+
+            def broken(_work, _bundle, phases, step=step, error=error):
+                phases.enter(step)
+                raise error
+
+            with (
+                self.subTest(step=step, error=type(error).__name__),
+                patch.object(sys, "argv", ["clean_host.py", "--work", "w", "--bundle", "b"]),
+                patch.object(clean_host, "drill", broken),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(clean_host.main(), code)
+
+    def test_the_verdict_is_the_programs_exit_code_and_only_a_broken_run_waits_for_another_try(self):
+        output = self.base / "output"
+
+        def called(*arguments, **environment):
+            output.write_text("")
+            with (
+                patch.object(sys, "argv", ["verdict.py", *arguments]),
+                patch.dict(os.environ, environment),
+                contextlib.redirect_stdout(io.StringIO()) as printed,
+            ):
+                code = verdict.main()
+            return code, output.read_text(), printed.getvalue().split("::")[1:2]
+
+        for code, answer in ((0, "passed"), (verdict.REFUSED, "refused"), (1, "broken"), (2, "broken")):
+            with self.subTest(code=code):
+                program = [sys.executable, "-E", "-s", "-c", f"raise SystemExit({code})"]
+                ran = called("run", "--github-output", str(output), "--", *program)
+                self.assertEqual(ran, (code, f"answer={answer}\n", []))
+        for answer, again, code, said, line in (
+            ("passed", "true", 0, "passed", []),
+            ("refused", "true", 1, "refused", ["error"]),
+            ("refused", "false", 1, "refused", ["error"]),
+            ("broken", "true", 0, "broken", ["warning"]),
+            ("broken", "false", 1, "broken", ["error"]),
+            # A step before the program failed, so the program never answered.
+            ("", "true", 0, "broken", ["warning"]),
+            ("", "false", 1, "broken", ["error"]),
+        ):
+            with self.subTest(answer=answer, again=again):
+                ran = called("say", "--github-output", str(output), ANSWER=answer, ANOTHER_TRY=again)
+                self.assertEqual(ran, (code, f"verdict={said}\n", line))
 
     def test_the_host_hands_the_storage_port_of_the_node_address_alone_to_the_stand_in(self):
         rules = [" ".join(rule) for rule in clean_host.storage_redirect("10.0.0.7")]

@@ -38,8 +38,6 @@ UNKNOWN_SOURCES = {
     "interrupted_activities": ("deployment_activities", "state='interrupted'"),
     "packets": ("packets", "projection='unknown'"),
     "workflow_attempts": ("workflow_attempts", "state='unknown'"),
-    "notion_entities": ("notion_entities", "create_state='unknown'"),
-    "notion_versions": ("notion_versions", "state='unknown'"),
     "delivery": ("editions", "json_extract(body,'$.delivery_state')='unknown'"),
 }
 # The newest settled real delivery. A constant so other read-only views report

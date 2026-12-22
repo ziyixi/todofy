@@ -179,7 +179,7 @@ def test_adopted_projection_must_be_done_before_send_reservation(
 ):
     source = workflow_state.packet(store, "adopted")
     edition = workflow_state.ready(store, "edition", [source])
-    store.projection_result(source["id"], projection)
+    workflow_state.copied(store, source["id"], projection)
     state = newsletter_workflow_state.WorkflowState(store)
     with pytest.raises(newsletter_store.StoreError):
         state.assert_publishable(edition["id"])
@@ -187,7 +187,7 @@ def test_adopted_projection_must_be_done_before_send_reservation(
         store.reserve_send(workflow_state.approval(edition))
     assert store.db.execute("SELECT COUNT(*) FROM sends").fetchone()[0] == 0
     assert store.get(edition["id"])["delivery_state"] == "not_requested"
-    store.projection_result(source["id"], "done")
+    workflow_state.copied(store, source["id"])
     state.assert_publishable(edition["id"])
     assert store.reserve_send(workflow_state.approval(edition))[1] is True
 
@@ -215,50 +215,20 @@ def test_unused_projection_does_not_block_adopted_confirmed_material(
     edition = workflow_state.ready(
         store, "edition", [adopted, unused], required=[adopted]
     )
-    store.projection_result(adopted["id"], "done")
-    store.projection_result(unused["id"], unused_state)
+    workflow_state.copied(store, adopted["id"])
+    workflow_state.copied(store, unused["id"], unused_state)
     newsletter_workflow_state.WorkflowState(store).assert_publishable(
         edition["id"]
     )
     assert store.reserve_send(workflow_state.approval(edition))[1] is True
 
 
-def test_legacy_binding_advance_ignores_unused_projection_failures(
-    store, tmp_path
-):
-    runs = repository.RunRepository(store)
-    run = runs.start(
-        {"request_key": "run", "issue_date": "2026-09-06"},
-        [],
-        workflow_snapshot={"fixture": "not executed by this state-only test"},
-    )
-    adopted, unused = (
-        workflow_state.packet(store, "adopted"),
-        workflow_state.packet(store, "unused"),
-    )
-    edition = workflow_state.ready(
-        store, "edition", [adopted, unused], required=[adopted], run=run["id"]
-    )
-    store.projection_result(adopted["id"], "done")
-    store.projection_result(unused["id"], "unknown")
-    runs.update(run["id"], state="editing", edition_id=edition["id"])
-    pipeline = newsletter_workflow_pipeline.DagPipeline(
-        runs,
-        tmp_path / "workspace",
-        client=None,
-    )
-    assert pipeline.advance()
-    assert runs.get(run["id"])["state"] == "ready"
-    assert store.db.execute("SELECT COUNT(*) FROM sends").fetchone()[0] == 0
-
-
-@pytest.mark.parametrize("projection", ["failed", "unknown"])
-def test_legacy_binding_advance_blocks_unconfirmed_adopted_projection(
+@pytest.mark.parametrize("projection", ["pending", "failed", "unknown"])
+def test_an_edition_of_the_retired_recipe_closes_its_run(
     store, tmp_path, projection
 ):
-    # Editions frozen by the retired whole-edition recipe still gate sending on
-    # their adopted packets; a failed or unknown projection must close the run
-    # without a retry and without reserving a send.
+    # Its adopted packets were to be copied before the send, and nothing makes
+    # those copies any more: the run closes without reserving a send.
     runs = repository.RunRepository(store)
     run = runs.start(
         {"request_key": "run", "issue_date": "2026-09-06"},
@@ -274,7 +244,7 @@ def test_legacy_binding_advance_blocks_unconfirmed_adopted_projection(
         ]
         is True
     )
-    store.projection_result(adopted["id"], projection)
+    workflow_state.copied(store, adopted["id"], projection)
     runs.update(run["id"], state="editing", edition_id=edition["id"])
     pipeline = newsletter_workflow_pipeline.DagPipeline(
         runs,
@@ -284,7 +254,9 @@ def test_legacy_binding_advance_blocks_unconfirmed_adopted_projection(
     assert pipeline.advance()
     blocked = runs.get(run["id"])
     assert blocked["state"] == "blocked"
-    assert blocked["error_code"] == "notion_projection_unconfirmed"
+    assert (
+        blocked["error_code"] == newsletter_workflow_pipeline.RETIRED_WORKFLOW
+    )
     with pytest.raises(newsletter_store.StoreError):
         store.reserve_send(workflow_state.approval(edition))
     assert store.db.execute("SELECT COUNT(*) FROM sends").fetchone()[0] == 0
@@ -294,62 +266,11 @@ def test_legacy_binding_advance_blocks_unconfirmed_adopted_projection(
     assert store.get(edition["id"])["state"] == "ready"
 
 
-def _pending_legacy_run(store, runs):
-    run = runs.start(
-        {"request_key": "run", "issue_date": "2026-09-06"},
-        [],
-        workflow_snapshot={"fixture": "not executed by this state-only test"},
-    )
-    adopted = workflow_state.packet(store, "adopted")
-    edition = workflow_state.ready(store, "edition", [adopted], run=run["id"])
-    runs.update(run["id"], state="editing", edition_id=edition["id"])
-    return run, edition
-
-
-def test_legacy_binding_closes_when_packet_projection_is_skipped(
-    store, tmp_path
-):
-    # Dual-database deployments never project packets, so the adopted packet
-    # stays pending forever; the run must close instead of waiting.
-    runs = repository.RunRepository(store)
-    run, edition = _pending_legacy_run(store, runs)
-    pipeline = newsletter_workflow_pipeline.DagPipeline(
-        runs,
-        tmp_path / "workspace",
-        client=None,
-        packet_projection=False,
-    )
-    assert pipeline.advance()
-    closed = runs.get(run["id"])
-    assert closed["state"] == "blocked"
-    assert closed["error_code"] == newsletter_workflow_pipeline.RETIRED_WORKFLOW
-    with pytest.raises(newsletter_store.StoreError):
-        store.reserve_send(workflow_state.approval(edition))
-    assert pipeline.advance() is False
-    assert runs.get(run["id"]) == closed
-
-
-def test_legacy_binding_waits_for_pending_projection_when_it_runs(
-    store, tmp_path
-):
-    # With packet projection enabled the worker will still resolve the
-    # pending packet, so the gate keeps waiting rather than closing early.
-    runs = repository.RunRepository(store)
-    run, _ = _pending_legacy_run(store, runs)
-    pipeline = newsletter_workflow_pipeline.DagPipeline(
-        runs,
-        tmp_path / "workspace",
-        client=None,
-    )
-    assert pipeline.advance() is False
-    assert runs.get(run["id"])["state"] == "editing"
-
-
 def test_same_date_new_edition_or_send_key_cannot_duplicate_reservation(store):
     source = workflow_state.packet(store, "adopted")
     first = workflow_state.ready(store, "edition-one", [source])
     second = workflow_state.ready(store, "edition-two", [source])
-    store.projection_result(source["id"], "done")
+    workflow_state.copied(store, source["id"])
     assert (
         store.reserve_send(workflow_state.approval(first, "first-send"))[1]
         is True
@@ -370,7 +291,7 @@ def test_same_date_new_edition_or_send_key_cannot_duplicate_reservation(store):
 def test_restart_unknown_send_is_not_reserved_again(store):
     source = workflow_state.packet(store, "adopted")
     edition = workflow_state.ready(store, "edition", [source])
-    store.projection_result(source["id"], "done")
+    workflow_state.copied(store, source["id"])
     assert store.reserve_send(workflow_state.approval(edition))[1] is True
     store.recover()
     assert store.get(edition["id"])["delivery_state"] == "unknown"

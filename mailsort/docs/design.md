@@ -94,7 +94,7 @@ breaker is removed: a stored breaker is ignored, and `Settings.breaker_tripped` 
 effort in the existing meta row. GetSettings returns the Router's current text catalog in output-only `available_models`;
 the catalog is never stored in settings or operation receipts. A model save requires a configured text route and a
 supported effort, and derives `classification_provider` from the catalog. Codex, OpenAI API, Claude and Gemini have
-separate provider identities in status and decision/flow history. Older provider-only settings retain Claude
+separate provider identities in status and decision history. Older provider-only settings retain Claude
 (`claude-opus-5-5`, medium) or Codex (`gpt-6.1-sol`, medium); no saved choice defaults to Codex. Every route uses the same
 saved prompt snapshot. The existing mask, etag and request-ID handling protects a switch; it preserves mode,
 write limits, prompt and Claude accounting history. The existing Alarm can resume pending work with the
@@ -217,7 +217,7 @@ is held to [mailsort-lifecycle-v1](../../contracts/mailsort-lifecycle-v1/README.
 The model does not perform a new post-call manual-edit concurrency check; this personal app retains its ordinary
 initial checks and established retry behavior.
 
-Gmail corrections update verdicts, the label report and flow counts. They create no example; a historical example
+Gmail corrections update verdicts and the label report. They create no example; a historical example
 stays until the owner deletes it (or withdraws the verdict it came from). The Workers AI embedding, weak-learning and replay code is removed. Old replay start calls return a
 clear retired-feature error; GET history remains readable. The prior initializer keeps its original identity and
 resume behavior. The label consolidation finished on 2026-10-11 and its code and Gmail operations are removed; its
@@ -238,7 +238,9 @@ neighbours. Hours, not days, because the Worker does not know the browser's zone
 `MailIntake` (binding `INTAKE`) and Todofy's Mail entry with read access (binding `MAIL`), asked at once for three
 seconds at most (`neighbours.ts`); one that does not answer is left out of the board and nothing of theirs is stored.
 `InspectMail` answers one click with at most one page of letters: masked sender, subject and the model's reason, which
-are cleared 14 days after the mail came, so an older day has its chart but no text.
+are cleared 14 days after the mail came, so an older day has its chart but no text. The daily counters of the former
+flow diagram (`GetMailFlow`) went with it on 2026-12-22: nothing writes the `flow` table any more, its rows stay in the
+backup and are deleted after 400 days.
 
 设置 also shows recorded monthly Claude cost/tokens and actual Claude cache reads/writes. While Codex is selected,
 Claude figures are labelled history and the card points to the Model Router console for usage.
@@ -300,9 +302,8 @@ do not come through that list query. An active manual unread batch keeps its fix
 reconciliation waits until their pending work finishes.
 
 Only old non-model skip records for not_inbox or before_install can be recovered in this bounded scope.
-Their old skipped flow count is withdrawn transactionally before enqueue; valid model decisions, write
+Their old skip record is deleted in the transaction that queues them again; valid model decisions, write
 ledger, history and unrelated labels are preserved. No new table, scheduler or retention policy is added.
-The flow UI has a separate outside_recent_window outcome, rather than calling it an installation failure.
 
 Gmail query semantics: [message search](https://developers.google.com/workspace/gmail/api/guides/filtering)
 and [supported operators](https://support.google.com/mail/answer/7190?hl=en).

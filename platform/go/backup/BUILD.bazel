@@ -16,7 +16,8 @@ go_library(
     deps = [
         "//packages/go-jobkit",
         "//packages/go-jobkit/durable",
-        "//packages/go-tracing/tracedjob",
+        "//packages/go-service",
+        "//packages/go-tracing",
         "//platform/go/declared",
         "@org_modernc_sqlite//:sqlite",
     ],

@@ -25,8 +25,8 @@ class ExportFailed(RuntimeError):
     """The export failed without revealing credentials."""
 
 
-# Each sensitive output's encrypted artifact (infra-apply.yml uploads each one). Every output but platform_bootstrap is
-# one machine identity: its service token with the Access application that admits it.
+# Each sensitive output's encrypted artifact (infra-apply.yml uploads each one): the deployment's service token, the
+# cluster's tunnel, and each machine identity's service token with the Access application that admits it.
 ARTIFACTS = {
     "platform_bootstrap": "platform-bootstrap.hpke",
     "platform_services_bootstrap": "platform-services-bootstrap.hpke",
@@ -162,27 +162,20 @@ def _read_bootstrap_output(
         raise ExportFailed("Bootstrap output unavailable")
     try:
         value = json.loads(result.stdout)
-        is_tunnel = output_name in {"platform_bootstrap", "platform_services_bootstrap"}
+        is_tunnel = output_name == "platform_services_bootstrap"
+        token = {"client_id": r"[\x21-\x7e]{24,512}", "client_secret": r"[\x21-\x7e]{24,512}"}
         expected = (
-            {"tunnel_id"}
-            if output_name == "platform_services_bootstrap"
-            else {"client_id", "client_secret", "tunnel_id"}
+            {"tunnel_id": r"[0-9a-f-]{36}"}
+            if is_tunnel
+            else token
             if output_name == "platform_bootstrap"
-            else {"client_id", "client_secret", "app_id", "audience"}
+            else {**token, "app_id": r"[0-9a-f-]{36}", "audience": r"[0-9a-f]{64}"}
         )
-        if set(value) != expected:
+        if set(value) != set(expected):
             raise ValueError
-        identifier = value["tunnel_id"] if is_tunnel else value["app_id"]
-        if not isinstance(identifier, str) or not re.fullmatch(r"[0-9a-f-]{36}", identifier):
-            raise ValueError
-        if not is_tunnel and (
-            not isinstance(value["audience"], str) or not re.fullmatch(r"[0-9a-f]{64}", value["audience"])
-        ):
-            raise ValueError
-        if output_name != "platform_services_bootstrap":
-            for name in ("client_id", "client_secret"):
-                if not isinstance(value[name], str) or not re.fullmatch(r"[\x21-\x7e]{24,512}", value[name]):
-                    raise ValueError
+        for name, pattern in expected.items():
+            if not isinstance(value[name], str) or not re.fullmatch(pattern, value[name]):
+                raise ValueError
     except (TypeError, ValueError, KeyError):
         raise ExportFailed("Invalid bootstrap output") from None
     if is_tunnel:

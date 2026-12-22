@@ -21,10 +21,11 @@ closed list and reads its outcome. The channel never reads or changes a Kubernet
 - Execution: one worker runs accepted operations in order, and a request while one is open is refused `busy`. A
   restart never starts an interrupted operation again (`interrupted`). `newsletter_notion_reconcile` and
   `newsletter_notion_retry` call Newsletter's `/internal/ops/notion/reconcile` and `/internal/ops/notion/retry` with
-  `NEWSLETTER_OPS_TOKEN`; Newsletter decides what to change ([Notion](../../../newsletter/docs/notion.md)).
-  Receipts (`ops_receipts`) keep fixed outcome codes and Newsletter's counts only. Newsletter answers at the latest
-  150 s after a call arrives and the daemon waits 180 s (`newsletter_ops` in `platform/app.toml`), so a slow Notion
-  gives a receipt with counts, not `newsletter_unavailable`. A receipt the ledger could not write is written again
+  `NEWSLETTER_OPS_TOKEN`; Newsletter answers both `notion_disabled`
+  ([why](../../../newsletter/docs/archive.md#已停用的两个运维操作)).
+  Receipts (`ops_receipts`) keep fixed outcome codes and Newsletter's counts only. The daemon waits at most
+  180 s for the answer (`newsletter_ops` in `platform/app.toml`); after that the receipt says
+  `newsletter_unavailable`. A receipt the ledger could not write is written again
   before the next operation is claimed, without calling Newsletter again.
 - Retention: spent nonces one day after they expire and finished receipts for 90 days, pruned on the next request,
   in the daemon's SQLite file.

@@ -1,4 +1,4 @@
-"""A branch that only merged main does not repeat main's drill or Mac build; one with its own change still runs it."""
+"""A branch that only merged main does not repeat main's Mac build; one with its own change still runs it."""
 
 import contextlib
 import io
@@ -13,13 +13,15 @@ import own_changes
 from workflow_sources import workflow_data
 
 ROOT = Path(__file__).absolute().parents[2]
-WORKFLOWS = {"vps-drill.yml": "drill", "tasks-mac.yml": "build"}
+WORKFLOWS = {"tasks-mac.yml": "build"}
+# vps_drill_needed.py reads the drill's paths, for the branch runs of ci.yml.
+READ = (*WORKFLOWS, "vps-drill.yml")
 PATHS = ["newsletter/**", "!newsletter/docs/**", "go.mod", "tools/bundle*"]
 
 
 class WorkflowsTest(unittest.TestCase):
     def test_the_reader_sees_the_paths_github_filters_on(self):
-        for name in WORKFLOWS:
+        for name in READ:
             with self.subTest(workflow=name):
                 path = ROOT / ".github/workflows" / name
                 self.assertEqual(

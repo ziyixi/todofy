@@ -60,7 +60,7 @@ func storageClient() (*gojobkit.StorageObjects, error) {
 		return nil, err
 	}
 	origin := strings.TrimRight(strings.TrimSpace(os.Getenv(declared.Storage.OriginVariable)), "/")
-	return gojobkit.NewStorageObjects(origin, key, gojobkit.StorageOptions{})
+	return gojobkit.NewStorageObjects(origin, key, gojobkit.StorageOptions{Transport: gojobkit.Send})
 }
 
 // blobSource reads evicted blobs while a caller waits; nil without Storage's origin or key.

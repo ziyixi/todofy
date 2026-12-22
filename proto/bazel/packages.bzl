@@ -93,7 +93,6 @@ API_PACKAGES = {
         files = [
             "consolidation",
             "errors",
-            "flow",
             "label",
             "mailsort_ui_service",
             "overview",

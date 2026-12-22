@@ -12,7 +12,6 @@ import fastapi.testclient as testclient
 import pytest
 import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
 
-import newsletter.adapters as adapters
 import newsletter.app as app
 import newsletter.cli as cli
 import newsletter.deployment_api as deployment_api
@@ -254,12 +253,11 @@ def test_one_process_and_immutable_target(settings):
         pass
 
 
-@pytest.mark.parametrize("backend", ["codex", "resend", "notion"])
+@pytest.mark.parametrize("backend", ["codex", "resend"])
 def test_mock_never_enables_real_adapters(settings, backend):
     changes = {
         "codex": {"editor_backend": "codex"},
         "resend": {"mail_backend": "resend"},
-        "notion": {"notion_backend": "notion"},
     }[backend]
     with pytest.raises(ValueError, match="Mock mode forbids"):
         app.create_app(dataclasses.replace(settings, **changes))
@@ -492,7 +490,6 @@ async def test_same_date_different_ready_edition_cannot_take_send_slot(
     worker = newsletter_worker.Worker(
         store,
         editor.MockEditor(),
-        adapters.DisabledNotion(),
         tmp_path / "jobs",
         10,
     )
@@ -518,7 +515,6 @@ async def test_cross_connection_send_reservation_has_one_winner(
     worker = newsletter_worker.Worker(
         store,
         editor.MockEditor(),
-        adapters.DisabledNotion(),
         tmp_path / "jobs",
         10,
     )
@@ -586,7 +582,6 @@ async def test_draft_cannot_cite_packets_outside_the_frozen_snapshot(
     worker = newsletter_worker.Worker(
         store,
         OutsideCitationEditor(),
-        adapters.DisabledNotion(),
         tmp_path / "jobs",
         10,
     )
@@ -596,54 +591,6 @@ async def test_draft_cannot_cite_packets_outside_the_frozen_snapshot(
     assert finished["error_code"] == "editor_invalid_result"
     assert finished["packet_ids"] == [original["id"]]
     assert [p["id"] for p in store.read_inbox()["packets"]] == [original["id"]]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("crash_before_result_saved", [False, True])
-async def test_ambiguous_notion_projection_not_retried_after_reopen_recovery(
-    packet_request, tmp_path, crash_before_result_saved
-):
-    class AmbiguousNotion:
-        calls = 0
-
-        async def project(self, packet):
-            self.calls += 1
-            raise adapters.AdapterError("NOTION_UNKNOWN", ambiguous=True)
-
-    notion = AmbiguousNotion()
-    database = tmp_path / "recovery.sqlite3"
-    first = newsletter_store.Store(database, "mock")
-    packet = first.put_packet(packet_request)
-    try:
-        if crash_before_result_saved:
-            claimed = first.claim_projection()
-            with pytest.raises(adapters.AdapterError):
-                await notion.project(claimed)
-        else:
-            worker = newsletter_worker.Worker(
-                first, editor.MockEditor(), notion, tmp_path / "jobs", 10
-            )
-            assert await worker.step()
-    finally:
-        first.close()
-
-    reopened = newsletter_store.Store(database, "mock")
-    try:
-        reopened.recover()
-        state = reopened.db.execute(
-            "SELECT projection FROM packets WHERE id=?", (packet["id"],)
-        ).fetchone()[0]
-        assert state == "unknown"
-        worker = newsletter_worker.Worker(
-            reopened, editor.MockEditor(), notion, tmp_path / "jobs", 10
-        )
-        assert await worker.step() is False
-        reopened.recover()
-        assert await worker.step() is False
-        assert notion.calls == 1
-        assert len(reopened.read_inbox()["packets"]) == 1
-    finally:
-        reopened.close()
 
 
 def test_background_worker_finishes_without_manual_steps(settings):
@@ -686,7 +633,6 @@ async def test_workspace_failure_isolated_to_one_edition(
     worker = newsletter_worker.Worker(
         store,
         editor.MockEditor(),
-        adapters.DisabledNotion(),
         tmp_path / "jobs",
         10,
     )

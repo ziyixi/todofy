@@ -1348,6 +1348,9 @@ class Workflow(unittest.TestCase):
                 "private",
                 # The pin's second private run, with the merge base's public files.
                 "private-order",
+                # A branch's clean VPS drill and its second try: synthetic inputs on throwaway machines, no secret.
+                "vps-drill",
+                "vps-drill-again",
                 "gate",
                 # The private lane's echo-only Home marker waits for Changes alone and holds nothing.
                 "home-lane-marker",
