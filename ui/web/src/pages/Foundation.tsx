@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import type { FoundationId } from '../routes.ts';
 import { Shape, Space, Type } from './Basics.tsx';
 import { Charts, Overviews } from './Charts.tsx';
+import { ManyRecords } from './ManyRecords.tsx';
 import { Colors } from './Colors.tsx';
 import { Icons, Writing } from './Guides.tsx';
 import { PageNav } from './PageNav.tsx';
@@ -22,6 +23,7 @@ const PAGES: Record<FoundationId, { lead: string; Body: ComponentType }> = {
   writing: { lead: '界面上的字和组件一样是设计的一部分。', Body: Writing },
   charts: { lead: '一套图，所有应用共用：同样的坐标、颜色、悬停、点开和键盘操作。', Body: Charts },
   overviews: { lead: '每个应用打开后的第一屏怎么拼。', Body: Overviews },
+  records: { lead: '越积越多的记录怎么看，很多个东西怎么换着看。', Body: ManyRecords },
 };
 
 /** A foundation page: its lead line and its body. */

@@ -23,6 +23,8 @@ export interface ColumnsOptions {
   readonly label: string;
   /** What stands under each column (12/21, 08). */
   readonly at: readonly string[];
+  /** What a column's tip calls it when that says more than what stands under it (12/21 周一). */
+  readonly title?: (index: number) => string;
   readonly series: readonly ColumnSeries[];
   readonly height?: number;
   readonly format?: (value: number) => string;
@@ -64,7 +66,7 @@ function columnTip(options: ColumnsOptions, index: number): Tip {
   const total = { name: '合计', value: format(sum(recorded, (each) => each.values[index] ?? 0)) };
   const note = recorded.length === 0 ? '没有记录' : options.note?.(index);
   return {
-    title: options.at[index] ?? '',
+    title: options.title?.(index) ?? options.at[index] ?? '',
     // What began and what ended have no sum.
     rows: rows.length > 1 && !series.some((each) => each.down) ? [...rows, total] : rows,
     ...(note === undefined ? {} : { note }),

@@ -17,6 +17,15 @@ export {
   type MatrixOptions,
   type MatrixRow,
 } from './grid.ts';
+export { history, type HistoryBins, type HistoryOptions } from './history.ts';
+export {
+  rangeBar,
+  records,
+  type RangeBarOptions,
+  type RecordGroup,
+  type RecordRow,
+  type RecordsOptions,
+} from './lists.ts';
 export { systemMap, type MapOptions, type MapRoute, type MapStop } from './map.ts';
 export {
   board,
@@ -35,6 +44,19 @@ export {
   type PanelOptions,
   type Step,
 } from './page.ts';
+export {
+  DAY,
+  dayWords,
+  HOUR,
+  rangeChoices,
+  rangeOf,
+  rangeSpan,
+  rangeWords,
+  READY_RANGES,
+  spanWords,
+  type ReadyRange,
+  type Span,
+} from './range.ts';
 export { bars, ring, split, type BarsOptions, type RingOptions, type Share, type SplitOptions } from './shares.ts';
 export { spark, type SparkOptions } from './spark.ts';
 export { draw, fitText, ink, rowName, SERIES_ORDER, seriesColour, textWidth, type Colour } from './svg.ts';
