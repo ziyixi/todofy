@@ -57,8 +57,8 @@ py_binary(
 )
 
 py_binary(
-    name = "kv_store_identity",
-    srcs = ["kv_store_identity.py"],
+    name = "service_identity",
+    srcs = ["service_identity.py"],
     legacy_create_init = False,
     deps = ["//packages/py-access:library"],
 )

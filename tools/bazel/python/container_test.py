@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import IO
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--service", choices=("newsletter", "platform", "codex-gateway", "kv-store"), required=True)
+parser.add_argument("--service", required=True)
 parser.add_argument("--image", type=Path, required=True)
 parser.add_argument("--manifest", type=Path, required=True)
 args = parser.parse_args()
@@ -119,53 +119,7 @@ elif args.service == "codex-gateway":
         ],
         source=(root / "codex-gateway/tests/image_probe.py").read_bytes(),
     )
-elif args.service == "kv-store":
-    identity = json.loads(
-        subprocess.check_output(
-            [
-                "docker",
-                "run",
-                "--rm",
-                "--platform",
-                "linux/amd64",
-                "--pull",
-                "never",
-                "--network",
-                "none",
-                image_id,
-                "identity",
-            ]
-        )
-    )
-    if identity["source_sha"] != sha:
-        raise ValueError("KV store's installed source identity differs from its declared archive")
-    run(
-        [
-            "docker",
-            "run",
-            "--rm",
-            "--platform",
-            "linux/amd64",
-            "--pull",
-            "never",
-            "--network",
-            "none",
-            "--read-only",
-            "--cap-drop",
-            "ALL",
-            "--security-opt",
-            "no-new-privileges",
-            "--tmpfs",
-            "/tmp:rw,size=67108864,uid=10001,gid=10001,mode=1777",
-            "--tmpfs",
-            "/data:rw,size=67108864,uid=10001,gid=10001,mode=0755",
-            "--env",
-            "EXPECTED_SHA=" + sha,
-            image_id,
-            "probe",
-        ]
-    )
-else:
+elif args.service == "platform":
     identity = json.loads(
         subprocess.check_output(
             [
@@ -230,4 +184,50 @@ else:
             "-",
         ],
         source=(root / "tools/platform-build/smoke_systemd.py").read_bytes(),
+    )
+else:  # a Go program: goservice.Main answers `identity`, and the program its own `probe`
+    identity = json.loads(
+        subprocess.check_output(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "--platform",
+                "linux/amd64",
+                "--pull",
+                "never",
+                "--network",
+                "none",
+                image_id,
+                "identity",
+            ]
+        )
+    )
+    if identity["source_sha"] != sha:
+        raise ValueError(f"{args.service}'s installed source identity differs from its declared archive")
+    run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--platform",
+            "linux/amd64",
+            "--pull",
+            "never",
+            "--network",
+            "none",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "--tmpfs",
+            "/tmp:rw,size=67108864,uid=10001,gid=10001,mode=1777",
+            "--tmpfs",
+            "/data:rw,size=67108864,uid=10001,gid=10001,mode=0755",
+            "--env",
+            "EXPECTED_SHA=" + sha,
+            image_id,
+            "probe",
+        ]
     )

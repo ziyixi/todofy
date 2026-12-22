@@ -27,7 +27,6 @@ type Options struct {
 	RequireAccess  bool
 	AccessVerifier *goaccess.Verifier
 	FetchBlob      FetchBlob
-	BuildInfoPath  string
 }
 
 // FetchBlob reads a blob the local cache dropped, for as long as the request's context lasts.
@@ -80,7 +79,7 @@ func NewHandler(eng *engine.Engine, policy *auth.TokenPolicy, opts Options) http
 		Serve:        h.putBlob,
 	})
 	mux.Raw(goservice.RawRoute{Pattern: "GET /api/kv/v1/blobs/{sha256}", Check: validDigest, Serve: h.getBlob})
-	mux.Health(h.health(auth.BakedSourceSHA(opts.BuildInfoPath)))
+	mux.Health(h.health(goservice.SourceSHA(goservice.BuildInfoPath())))
 	return mux
 }
 
@@ -104,7 +103,7 @@ func (h *handler) resolveVerifier() (*goaccess.Verifier, error) {
 	h.verifierMu.Lock()
 	defer h.verifierMu.Unlock()
 	if h.options.AccessVerifier == nil {
-		verifier, kvErr := auth.BakedAccessVerifier(h.options.BuildInfoPath)
+		verifier, kvErr := auth.BakedAccessVerifier(goservice.BuildInfoPath())
 		if kvErr != nil {
 			return nil, kvErr
 		}

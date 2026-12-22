@@ -235,6 +235,20 @@ there are from each `app.toml` or from `platform/k3s/`. A stale file fails `//.g
 must have is not a field and cannot be left out: no root, no extra capabilities, no service account token, limits, and a
 read-only root file system unless `writable_root = true` says otherwise.
 
+Its image takes one call in its `BUILD.bazel` ([image.bzl](../tools/service-kit/image.bzl)):
+
+```starlark
+go_service_image(
+    name = "notes",
+    binary = "//notes/go/cmd/notes",
+)
+```
+
+That makes the image of the static program, the commit and the Access policy baked into it, the release target CI and
+Deploy look for, and `container_test`, which runs the program's `identity` and `probe` commands in the finished image
+without a network. A service in another language makes its own `oci_image` and hands it to `service_image`, as the Codex
+gateway does.
+
 A release never deletes by omission: an object that is no longer generated must be named with its reason in
 `platform/k3s/<app>/removed.toml` ([flux-release](../tools/flux-release/README.md)).
 

@@ -25,6 +25,7 @@ import (
 	kvsync "github.com/ziyixi/todofy/kv-store/go/sync"
 	goaccess "github.com/ziyixi/todofy/packages/go-access"
 	gojobkit "github.com/ziyixi/todofy/packages/go-jobkit"
+	goservice "github.com/ziyixi/todofy/packages/go-service"
 )
 
 type probeSpyBody struct {
@@ -131,7 +132,7 @@ func mintProbeJWT(key *rsa.PrivateKey, issuer, audience string) (string, error) 
 }
 
 func probeAccessConfig() (string, string, error) {
-	raw, err := os.ReadFile(auth.ResolveBuildInfoPath())
+	raw, err := os.ReadFile(goservice.BuildInfoPath())
 	if err != nil {
 		return "", "", fmt.Errorf("read build-info.json: %w", err)
 	}
@@ -163,7 +164,7 @@ type probeContext struct {
 	bearer   string
 }
 
-func runProbe() error {
+func runProbe([]string) error {
 	issuer, audience, err := probeAccessConfig()
 	if err != nil {
 		return err

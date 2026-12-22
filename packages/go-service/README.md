@@ -7,6 +7,8 @@ The Go half of the [service kit](../../docs/service-kit.md): what every service 
   carries bytes; `Health` answers `/healthz`. `go_service_library` (`tools/service-kit/go.bzl`) generates the calls from a
   proto package.
 - `Serve` listens on the program's ports and finishes the requests under way when it is told to stop.
+- `Main` runs the command that the first argument names (`serve`, `restore`, `job`, `probe`). `identity`, which prints
+  the commit the image was built from, comes with it.
 - `Dependency` calls a service from app.toml's `[[dependencies]]` within its limits. A `Wrap` goes around every attempt.
 - `SERVICE_TIME_SCALE`, which only tests set, shortens those limits.
 
