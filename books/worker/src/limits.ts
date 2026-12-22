@@ -58,6 +58,15 @@ export const CONVERTED_FILES_MAX = 20_000;
 /** The converter's largest JSON request, and the largest picture of a scanned page. */
 export const CONVERT_BODY_BYTES = 64 * 1024;
 export const PAGE_PICTURE_BYTES = 1_500_000;
+/**
+ * A page of at least this many letters is read twice; from this share of different runs of three letters on, which is
+ * about one letter in thirty, a better model reads it as well.
+ */
+export const CHECKED_LETTERS = 60;
+export const APART = 0.1;
+export const CLOSER_MODEL = 'openai/gpt-6.1-terra';
+/** How long the usual model may look at a page, so that time is left for the better one; no look begins with less. */
+export const LOOK_MS = { usual: 45_000, least: 15_000 };
 /** A book whose scanned pages nobody could read just now waits this long before the converter gets it again. */
 export const READER_WAIT_MS = 10 * MINUTE_MS;
 

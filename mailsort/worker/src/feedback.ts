@@ -1,5 +1,5 @@
 /**
- * The owner's verdicts on decisions (../../docs/design.md §6): the report's corrections and the flow counters.
+ * The owner's verdicts on decisions (../../docs/design.md §6): the report's corrections.
  *
  * Verdicts come from two places. The review queue's choices; and Gmail itself, read from the history's
  * labelAdded/labelRemoved records on mails mailsort decided: the owned labels a mail carries now are compared with what
@@ -14,7 +14,6 @@
  */
 import { canonicalDecision, effectiveLedgerRow, isMergeFeedback } from './label-identity.ts';
 import { deleteExampleOf } from './examples.ts';
-import { countDecision } from './flow.ts';
 import type { DecisionRow, LedgerRow, Store } from './store.ts';
 import { PRIORITY_IDS, priorityStartedAt } from './priority.ts';
 
@@ -57,8 +56,6 @@ export function setVerdict(
     return;
   const predicted = row.label_id === null ? null : store.canonicalLabelId(row.label_id);
   const verdict = predicted === chosen ? 'confirmed' : 'corrected';
-  // The flow's corrections count decisions whose label the owner changed, once each, on the day it was decided.
-  countCorrection(store, row, (verdict === 'corrected' ? 1 : 0) - (row.verdict === 'corrected' ? 1 : 0));
   store.run(
     `UPDATE decisions SET verdict = ?, verdict_label = ?, verdict_source = ?, verdict_at = ? WHERE message_id = ?`,
     verdict,
@@ -85,15 +82,8 @@ export function setVerdict(
   }
 }
 
-/** Adds `delta` to the flow's corrections of a decision that had a label (an unsure one has nothing to correct). */
-function countCorrection(store: Store, row: DecisionRow, delta: number): void {
-  const original = store.decision(row.message_id) ?? row;
-  if (original.label_id !== null && original.outcome !== 'skipped') countDecision(store, original, 'corrected', delta);
-}
-
 /** Withdraws a verdict (the owner undid their own change in Gmail): no verdict, no historical example. */
 export function withdrawVerdict(store: Store, row: DecisionRow): void {
-  if (row.verdict === 'corrected') countCorrection(store, row, -1);
   store.run(
     `UPDATE decisions SET verdict = NULL, verdict_label = NULL, verdict_source = NULL, verdict_at = NULL WHERE message_id = ?`,
     row.message_id,

@@ -23,8 +23,8 @@ This file states, once, what each of those does to one mail, and proves what tha
 
 Times are the order of events: the test advances its clock before every call, so no two ledger rows share a time.
 The mail arrives in the Inbox with no user label; the Gmail write grant and the four linked labels are given. Not
-modelled: label merges and aliases, spam rescue, the unread batch, write limits, a Gmail failure other than the
-first write's, and the flow counters. Core library only.
+modelled: label merges and aliases, spam rescue, the unread batch, write limits, and a Gmail failure other than the
+first write's. Core library only.
 -/
 namespace Contracts.MailsortLifecycle
 

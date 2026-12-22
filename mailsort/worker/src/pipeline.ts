@@ -17,7 +17,6 @@ import { comparisonModel, recordComparison } from './comparison.ts';
 import { modelRouterBinding, modeCeiling, type Env, type ModeName } from './env.ts';
 import { applyFeedback } from './feedback.ts';
 import { dmarcAligned, securitySender } from './dmarc.ts';
-import { countFlow, skipOutcome, stageOf } from './flow.ts';
 import {
   GmailRefused,
   GoogleError,
@@ -142,10 +141,8 @@ async function compareBatch(pass: Pass, batch: Batch, model: string, primary: re
 
 function deferModel(store: Store, until: number, now: number, transact: PassDeps['transact']): number {
   return transact(() => {
-    const first = store.count(`SELECT count(*) AS n FROM pending WHERE not_before < ? AND deferred = 0`, until);
     const total = store.count(`SELECT count(*) AS n FROM pending WHERE not_before < ?`, until);
     store.run(`UPDATE pending SET deferred = ? WHERE not_before < ? AND deferred = 0`, now, until);
-    countFlow(store, now, { stage: 'deferred', outcome: 'deferred' }, first);
     store.setMeta('next_model_at', String(until));
     store.run(`UPDATE pending SET not_before = ? WHERE not_before < ?`, until, until);
     return total;
@@ -257,10 +254,8 @@ function enqueueRecent(store: Store, ids: readonly string[], now: number): void 
       prior.decider === 'skip' &&
       ['not_inbox', 'before_install'].includes(prior.unsure_reason) &&
       prior.label_id === null
-    ) {
-      countFlow(store, prior.decided_at, { stage: 'skipped', outcome: skipOutcome(prior.unsure_reason) }, -1);
+    )
       store.run(`DELETE FROM decisions WHERE message_id = ?`, id);
-    }
     store.enqueue(id, now);
   }
 }
@@ -389,15 +384,8 @@ function readFailed(ctx: MailContext, messageId: string, attempts: number, error
   return 'skipped';
 }
 
-/**
- * Takes a mail off the queue. A mail deferred for the budget was counted as waiting (延后) on the day of its first
- * deferral; it leaves that count now, in the transaction that counts where it went (a decision or a skip), so every
- * mail is in the flow exactly once. Run inside a transaction.
- */
+/** Takes a mail off the queue. Run inside the transaction that records where it went (a decision or a skip). */
 function finishPending(store: Store, messageId: string, unreadState: 'skipped' | 'failed' = 'skipped'): void {
-  const deferredAt =
-    store.one<{ deferred: number }>(`SELECT deferred FROM pending WHERE message_id = ?`, messageId)?.deferred ?? 0;
-  if (deferredAt > 0) countFlow(store, deferredAt, { stage: 'deferred', outcome: 'deferred' }, -1);
   store.run(`DELETE FROM pending WHERE message_id = ?`, messageId);
   finishUnread(store, messageId, unreadState);
 }
@@ -405,9 +393,9 @@ function finishPending(store: Store, messageId: string, unreadState: 'skipped' |
 /** A skipped mail as its decision records it. */
 type SkippedMail = Pick<ReadMessage, 'id' | 'threadId' | 'receivedAt'>;
 
-/** Records a skipped mail (and counts it once in the flow). Run inside a transaction. */
+/** Records a skipped mail. Run inside a transaction. */
 function recordSkip(store: Store, mail: SkippedMail, now: number, reason: string): void {
-  const recorded = store.run(
+  store.run(
     `INSERT OR IGNORE INTO decisions (message_id, thread_id, received_at, decided_at, outcome, decider, unsure_reason, content_cleared) VALUES (?, ?, ?, ?, 'skipped', 'skip', ?, 1)`,
     mail.id,
     mail.threadId,
@@ -415,7 +403,6 @@ function recordSkip(store: Store, mail: SkippedMail, now: number, reason: string
     now,
     reason,
   );
-  if (recorded > 0) countFlow(store, now, { stage: 'skipped', outcome: skipOutcome(reason) });
   finishPending(store, mail.id, reason === 'unreadable' ? 'failed' : 'skipped');
 }
 
@@ -564,11 +551,6 @@ async function applyClassification(
       modelReason: mask(result.reason, 300),
     });
     store.addUsage(utcDay(now), 'decided', 1);
-    countFlow(store, now, {
-      stage: stageOf(provider),
-      outcome: apply ? (archive ? 'archived' : 'kept_in_inbox') : 'suggested',
-      label: labelId,
-    });
     if (apply)
       intent.id = intend(store, { messageId: read.id, label, archive, origin: 'auto', labelIds: read.labelIds }, now);
     if (unread && intent.id !== null)
@@ -937,7 +919,6 @@ function modelFailed(
         });
         store.addUsage(utcDay(at), 'decided', 1);
         store.addUsage(utcDay(at), 'unsure', 1);
-        countFlow(store, at, { stage: 'no_model', outcome: 'unsure' });
         finishPending(store, item.read.id, 'failed');
       } else postpone(store, item.read.id, item.attempts, at);
     }

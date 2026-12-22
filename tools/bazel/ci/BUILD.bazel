@@ -155,6 +155,7 @@ py_test(
         "//.github/workflows:private-check.yml",
         "//.github/workflows:private-deploy.yml",
         "//.github/workflows:private-release.yml",
+        "//.github/workflows:vps-drill.yml",
         "//.github/workflows:worker-release.yml",
     ],
     legacy_create_init = False,
@@ -213,7 +214,7 @@ py_test(
 )
 
 # A crowded account's branch runs share a fixed number of runners, so main's jobs find free ones (`python3
-# tools/bazel/ci/branch_slots.py USE...`, in ci.yml and vps-drill.yml).
+# tools/bazel/ci/branch_slots.py USE...`, in ci.yml).
 py_library(
     name = "branch_slots",
     srcs = ["branch_slots.py"],

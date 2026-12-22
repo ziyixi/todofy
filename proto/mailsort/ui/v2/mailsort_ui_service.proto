@@ -51,7 +51,6 @@ import "google/protobuf/empty.proto";
 import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 import "mailsort/ui/v2/consolidation.proto";
-import "mailsort/ui/v2/flow.proto";
 import "mailsort/ui/v2/label.proto";
 import "mailsort/ui/v2/overview.proto";
 import "mailsort/ui/v2/prompt.proto";
@@ -64,11 +63,7 @@ option java_outer_classname = "MailsortUiServiceProto";
 option java_package = "science.ziyixi.mailsort.ui.v2";
 
 // The owner's mail sorting: labels with their descriptions and trusted domains, the review queue, examples, the
-// ledger of Gmail writes, the flow of mail through the pipeline, the label report, the replay evaluation, the
-// status and the settings.
-// (-- api-linter: core::0121::resource-must-support-list=disabled
-//     aip.dev/not-precedent: MailFlow has three fixed ranges (today, the last 7 and 30 days), named in its
-//     comment; a list of them would say nothing more. --)
+// ledger of Gmail writes, the label report, the replay evaluation, the status and the settings.
 service MailsortUiService {
   option (google.api.default_host) = "sort.ziyixi.science";
 
@@ -306,14 +301,6 @@ service MailsortUiService {
       post: "/api/v2/ledgerEntries:undo"
       body: "*"
     };
-  }
-
-  // The flow of mail through the pipeline over a fixed range of UTC days (AIP-131).
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc GetMailFlow(GetMailFlowRequest) returns (MailFlow) {
-    option (google.api.http) = {get: "/api/v2/{name=mailFlows/*}"};
-    option (google.api.method_signature) = "name";
   }
 
   // The suite's overview: the last 28 days of decided mail per hour, who wrote most, and today's counts of Mail Hero
@@ -718,15 +705,6 @@ message InspectMailResponse {
   repeated MailSeries series = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The first hour of `series`, as SummarizeMailResponse.start_time.
   google.protobuf.Timestamp series_start_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-}
-
-// Input of GetMailFlow.
-message GetMailFlowRequest {
-  // `mailFlows/today`, `mailFlows/last-7-days` or `mailFlows/last-30-days`.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "sort.ziyixi.science/MailFlow"
-  ];
 }
 
 // Input of GetExample.

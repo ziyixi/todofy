@@ -2,9 +2,13 @@
 
 A fresh Ubuntu 24.04 GitHub runner stands in for a new VPS. The [Clean VPS drill](../../../.github/workflows/vps-drill.yml)
 workflow builds this commit's image of every VPS service and the [bootstrap bundle](../README.md), then runs the bundle's
-own installer on the runner, as on a new server. It runs when the install path or a VPS service changes, weekly, and on
-demand; Home reports a failed run on `main`.
-A branch that only merged `main`'s changes to that path skips it, since `main`'s own run checks them.
+own installer on the runner, as on a new server. A branch that changes the install path or a VPS service must pass it
+before it merges: CI calls it and its gate requires it ([CI/CD](../../../docs/ci-cd.md#the-clean-vps-drill)). A branch that
+only merged `main`'s changes to that path skips it, since `main`'s own run checks them. On `main` it runs when that path
+changes, weekly, and on demand; Home reports a failed run there.
+
+[verdict.py](verdict.py) says what a run means. A check that failed refuses the commit. A run that broke off, because of
+the machine, a download or the install, has judged nothing, and CI tries it once more on fresh machines.
 
 ## What it proves
 
@@ -96,4 +100,5 @@ are the procedure; [clean_host.py](clean_host.py) prints its phases (each with i
 whose `phases` sums them up, and after a failure the cluster's state and logs (all synthetic). A failed run's line
 carries a fixed code: a check's own, or for an error no check names `DRILL_<STEP>_FAILED` with the error's type and innermost
 frames (never its message), the step being the part of the run it broke (`STEPS` in clean_host.py: inputs, certificates, bundle,
-host, stand_ins, install and on through the phases). The job's limit is 90 minutes. The offline parts are checked by `bazel test //tools/vps-bootstrap/drill:check`.
+host, stand_ins, install and on through the phases). It exits with 3 when a check refused the commit and with 1 when the
+run broke off or the install failed. The job's limit is 90 minutes. The offline parts are checked by `bazel test //tools/vps-bootstrap/drill:check`.

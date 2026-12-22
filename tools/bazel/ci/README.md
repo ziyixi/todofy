@@ -150,9 +150,8 @@ indexes the planner's selection against `bazel query 'tests(@private//:check)'` 
 with the private checkout's tree id), `decode` checks the list's digest and writes one shard's labels, and either
 prints only a fixed code when it fails.
 
-`branch_slots.py checks artifacts` (in Changes), `private private_order` (in Prepare private verification) and `drill`
-(in the clean VPS drill) decide whether a branch run's heavy jobs share runners, so main's jobs do not wait behind them:
-see [Runners for main](../../../docs/ci-cd.md#runners-for-main). It counts, among the newest 100 runs
+`branch_slots.py checks artifacts drill` (in Changes) and `private private_order` (in Prepare private verification)
+decide whether a branch run's heavy jobs share runners, so main's jobs do not wait behind them: see [Runners for main](../../../docs/ci-cd.md#runners-for-main). It counts, among the newest 100 runs
 and with one read, those queued or in progress and the branch runs whose jobs all wait for a slot, and writes
 `<use>_slots`, a JSON list of concurrency groups by job index, or an empty value.
 

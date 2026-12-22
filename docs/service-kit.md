@@ -85,7 +85,8 @@ one release archive and checks. `app.toml` stays one: it names both configuratio
 `python3 tools/new_app.py <id> … --target vps` writes a service on the VPS that is complete in the same way: a program
 of one file with a health page, its image, its manifests and its release through Flux, its jobs in CI and Deploy, its
 line in Home's catalog and a test with faults. It refuses every call until `Authorize` in its `main.go` says who may
-call it.
+call it. Before a change to any VPS service merges, CI starts them all in a new cluster
+([the clean VPS drill](ci-cd.md#the-clean-vps-drill)); a new service is in from its first commit.
 
 [`tools/service-kit/go.bzl`](../tools/service-kit/go.bzl) and [`packages/go-service`](../packages/go-service/README.md);
 the KV store is the example, and the [platform runtime](../platform/README.md) one with several commands and callers. How it runs is [below](#releasing-to-the-vps).

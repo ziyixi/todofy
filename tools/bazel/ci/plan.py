@@ -843,6 +843,8 @@ def main() -> None:
             )[0],
         )
         selector += "; " + MERGED_NOTE
+    # The releases a branch's own jobs still have to prove: without a verified ancestor, every affected one.
+    unproven = releases.keys() & selected
     if args.verified_ancestor:
         # Releases, recipes and main_always keep the full selection: main may reuse this plan as its own.
         try:
@@ -851,13 +853,14 @@ def main() -> None:
                 args.bazel,
                 args.determinator,
                 args.bazel_startup_option,
-                candidates=candidates,
-                before=baseline_targets(args.verified_ancestor, args.bazel, args.bazel_startup_option, False),
+                candidates=candidates | unproven,
+                before=baseline_targets(args.verified_ancestor, args.bazel, args.bazel_startup_option, True),
             )
         except Exception:  # noqa: BLE001 - only the saving is lost: every affected leaf runs.
             print(INCREMENTAL_FALLBACK)
         else:
             leaves = leaves & since
+            unproven = unproven & since
             selector += "; " + INCREMENTAL_NOTE.format(ancestor=args.verified_ancestor)
     groups = target_groups(xml, leaves)
     write_plan(
@@ -871,6 +874,9 @@ def main() -> None:
             "groups": groups,
             "release_catalog": [catalog[label] for label in sorted(catalog)],
             "releases": [releases[label] for label in sorted(releases) if label in selected],
+            # Those also affected since the verified ancestor, whose run passed the drill for the others
+            # (.github/scripts/vps_drill_needed.py).
+            "unproven_releases": [releases[label] for label in sorted(unproven)],
             # Affected shared recipes: releases.py really releases each one's canary and checks its other users.
             "recipes": [recipes[label] for label in sorted(recipes) if label in selected],
             "release_all": pushed and release_all(base),
