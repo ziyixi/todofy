@@ -254,6 +254,28 @@ func TestExtraRunIsOneMoreSlot(t *testing.T) {
 	}
 }
 
+func TestAskedRunThatFoundAnotherAtWorkIsMadeUpByTheNextLook(t *testing.T) {
+	w := newWorld(t, "2026-12-22T11:35:00Z")
+	w.look(daily, w.steps("a"))
+	unlock, err := lockScope(t.Context(), filepath.Join(w.dir, "locks"), daily.scope(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.now = at("2026-12-22T15:02:00Z")
+	var out bytes.Buffer
+	asked := w.options(&out)
+	asked.Extra = true
+	if code, _ := Execute(daily, w.steps("extra"), asked); code == 0 || !strings.Contains(out.String(), "job_busy") {
+		t.Fatalf("exit code %d: %s", code, out.String())
+	}
+	unlock()
+	for range 2 {
+		w.now = w.now.Add(time.Hour)
+		w.look(daily, w.steps("extra"))
+	}
+	w.want("12-22 a", "12-22 extra")
+}
+
 func TestFirstLookOwesNoPast(t *testing.T) {
 	w := newWorld(t, "2026-12-22T05:00:00Z")
 	expect(t, "look", w.look(daily, w.steps("a"))["state"], "nothing_owed")
