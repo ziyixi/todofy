@@ -62,12 +62,16 @@ export const api = createHttpClient(TasksUiService, send);
 export function changedElsewhere(reason: unknown): boolean {
   return reason instanceof RpcStatusError && reason.status.reason === 'ETAG_MISMATCH';
 }
-/** Such a refusal, once the page has read what it shows again. */
-export class ReadAgain extends Error {}
+/** Such a refusal, once the page has read what it shows again: its message says so to the owner. */
+export class ReadAgain extends Error {
+  constructor(message = 'This was changed on another device. It is up to date here now; try again.') {
+    super(message);
+  }
+}
 export function describeError(reason: unknown): string {
   if (isGone()) return 'Tasks was updated. Reload to continue.';
   if (reason instanceof NotReached) return 'Tasks could not be reached. Check your connection and try again.';
-  if (reason instanceof ReadAgain) return 'This was changed on another device. It is up to date here now; try again.';
+  if (reason instanceof ReadAgain) return reason.message;
   if (reason instanceof RpcStatusError) return reason.status.localizedMessage?.message || reason.status.message;
   if (reason instanceof HttpResponseError && (reason.httpStatus === 401 || reason.httpStatus === 403))
     return 'Your session needs attention. Refresh to sign in again.';

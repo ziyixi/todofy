@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { Check, Trash2 } from 'lucide-react';
 import type { Task, TaskDraft } from '../api';
-import { describeError } from '../api';
+import { describeError, ReadAgain } from '../api';
 import { Dialog } from './Dialog';
 import { TaskDialogHeading, TaskDialogMore } from './TaskDialogHeader';
 import { ConfirmCard } from './ConfirmCard';
@@ -221,7 +221,7 @@ function useTaskEnd({
 }: {
   currentTask: Task | undefined;
   child: ChildDraft;
-  saving: Pick<ReturnType<typeof useTaskSave>, 'changed' | 'write'>;
+  saving: Pick<ReturnType<typeof useTaskSave>, 'changed' | 'write' | 'readAgain'>;
   work: Work;
   props: Pick<TaskDialogProps, 'onComplete' | 'onDelete' | 'onClose'>;
 }) {
@@ -235,8 +235,10 @@ function useTaskEnd({
     setError('');
     try {
       const message = await onComplete(task);
-      if (message) setError(message);
-      else onClose();
+      if (!message) return onClose();
+      setError(message);
+      // It may have changed elsewhere: the next try goes over what it is now.
+      await saving.readAgain(task);
     } finally {
       setBusy(false);
     }
@@ -249,7 +251,7 @@ function useTaskEnd({
       await onDelete(currentTask);
       onClose();
     } catch (reason) {
-      setError(describeError(reason));
+      setError(reason instanceof ReadAgain ? await saving.readAgain(currentTask) : describeError(reason));
       setBusy(false);
     }
   }
@@ -376,7 +378,7 @@ function PlanningSection({ dialog, onClose }: { dialog: DialogState; onClose: ()
 
 /** A saved task's children (a Step has none) and its dependencies. */
 function RelatedSections({ task, dialog, props }: { task: Task; dialog: DialogState; props: TaskDialogProps }) {
-  const { isStep, child, busy, setBusy, setError, setCurrentTask, setChildrenChanged } = dialog;
+  const { isStep, child, busy, setBusy, setError, setCurrentTask, setChildrenChanged, readAgain } = dialog;
   const { catalog, onChildAdded, onOpen, onDelete, onComplete, onDoToday } = props;
   return (
     <>
@@ -407,6 +409,7 @@ function RelatedSections({ task, dialog, props }: { task: Task; dialog: DialogSt
           setCurrentTask(saved);
           onChildAdded();
         }}
+        onChangedElsewhere={() => readAgain(task)}
       />
     </>
   );

@@ -268,22 +268,28 @@ function useTaskWrites(context: ActionContext) {
       return original;
     }
     const task = original
-      ? await api.updateTask({
-          requestId,
-          etag: original.etag,
-          task: {
-            ...writable,
-            ...planned.values,
-            name: original.name,
+      ? await api
+          .updateTask({
+            requestId,
             etag: original.etag,
-          },
-          updateMask: {
-            paths: [
-              ...TASK_EDIT_FIELDS.filter((field) => field !== 'key_result_id' || draft.kind !== 'step'),
-              ...planned.paths,
-            ],
-          },
-        })
+            task: {
+              ...writable,
+              ...planned.values,
+              name: original.name,
+              etag: original.etag,
+            },
+            updateMask: {
+              paths: [
+                ...TASK_EDIT_FIELDS.filter((field) => field !== 'key_result_id' || draft.kind !== 'step'),
+                ...planned.paths,
+              ],
+            },
+          })
+          .catch((reason: unknown) => {
+            // The form puts its changes over what the task is now (task-merge.ts); the view behind it shows that too.
+            if (changedElsewhere(reason)) void context.readAgain();
+            throw reason;
+          })
       : await api.createTask({
           requestId,
           taskId: requestId,
