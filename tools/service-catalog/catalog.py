@@ -1511,6 +1511,19 @@ def app_table_region(catalog: Catalog) -> str:
     return "\n".join(rows)
 
 
+def agent_index_region(catalog: Catalog, document: str) -> str:
+    """AGENTS.md's row for every public app: what to read first and what it is. A row that is there stays as it is
+    written; a new app gets one from its app.toml, and a removed app loses its own."""
+    row = re.compile(r"^\| ([a-z0-9-]+)(?:（[^|]*）)? \| \[.*\|$", re.MULTILINE)
+    written = {match[1]: match[0] for match in row.finditer(document)}
+    entries = {entry["id"]: entry for entry in catalog.entries}
+    rows = ["| 应用 | 先读 | 是什么 |", "| --- | --- | --- |"]
+    for app, manifest in sorted(catalog.apps.items()):
+        first = entries[manifest["entries"][0]["id"]]["description"] if manifest.get("entries") else "—"
+        rows.append(written.get(app, f"| {app} | [README]({app}/README.md) | {cell(first)} |"))
+    return "\n".join(rows)
+
+
 def second_copy_table_region(catalog: Catalog) -> str:
     """docs/backup-second-copies.md's table: each stateful public app's backup, second copy and restore drill."""
     rows = ["| App | Backup | Second copy | Restore drill |", "| --- | --- | --- | --- |"]
@@ -1983,7 +1996,13 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
 
 
 # The documents generated_docs writes regions of.
-GENERATED_DOCS = ("README.md", "docs/backup-second-copies.md", "docs/ci-cd.md", "docs/service-catalog.md")
+GENERATED_DOCS = (
+    "AGENTS.md",
+    "README.md",
+    "docs/backup-second-copies.md",
+    "docs/ci-cd.md",
+    "docs/service-catalog.md",
+)
 
 
 def generated_docs(catalog: Catalog) -> dict[str, str]:
@@ -1992,6 +2011,7 @@ def generated_docs(catalog: Catalog) -> dict[str, str]:
     import ci_jobs  # here, not at the top: it imports this module
 
     regions = {
+        "AGENTS.md": {"agent-index": agent_index_region(catalog, (catalog.root / "AGENTS.md").read_text())},
         "README.md": {"app-table": app_table_region(catalog)},
         "docs/backup-second-copies.md": {"second-copy-table": second_copy_table_region(catalog)},
         "docs/ci-cd.md": {"release-table": ci_jobs.release_table_region(catalog)},
@@ -2010,12 +2030,19 @@ def generated_docs(catalog: Catalog) -> dict[str, str]:
 
 
 # The lists outside the apps' directories that name every app (docs/service-catalog.md "Generated outputs"): the pnpm
-# workspace's app packages, the audit roots, the catalog tests' data and the services Flux releases, each kept around
-# its region by hand for the members that are not apps. They are checked where the files are (a checkout, the audit
-# staging of //.github/scripts:generated_config_test), not in the catalog tests' runfiles, which hold no BUILD file and
-# not every package.json; test_dependency_workspaces and test_audit_sources still compare the whole lists with the
-# tracked files.
-REGISTRATION_FILES = ("pnpm-workspace.yaml", "BUILD.bazel", "tools/BUILD.bazel", "tools/flux-release/BUILD.bazel")
+# workspace's app packages, the audit roots, the catalog tests' data, the services Flux releases, the generated files
+# among those releases and the workloads the status API reports, each kept by hand for the members that are not apps.
+# They are checked where the files are (a checkout, the audit staging of //.github/scripts:generated_config_test), not
+# in the catalog tests' runfiles, which hold no BUILD file and not every package.json; test_dependency_workspaces and
+# test_audit_sources still compare the whole lists with the tracked files.
+REGISTRATION_FILES = (
+    "pnpm-workspace.yaml",
+    "BUILD.bazel",
+    "tools/BUILD.bazel",
+    "tools/flux-release/BUILD.bazel",
+    "platform/flux/releases/kustomization.yaml",
+    "platform/k3s/platform/runtime.json",
+)
 # An app's target in the catalog tests' data is its `config`, unless named here (the platform's holds no app.toml).
 TEST_DATA_TARGETS = {"platform": "static_deployment_inputs"}
 # Directories no package.json of an app's workspace is under.
@@ -2037,8 +2064,27 @@ def on_vps(catalog: Catalog, app: str) -> bool:
     return catalog.apps[app]["target"] == "vps"
 
 
+def observed_workloads(catalog: Catalog, runtime: dict) -> str:
+    """What the platform's status API reports: Deploy waits there until the released service runs. A service with a
+    `[deployment]` says on its own /healthz which release it is; the other rows are kept by hand."""
+    declared = {
+        app: {
+            "workload_key": app,
+            "deployment": app,
+            "container": app,
+            "release_configmap": f"{app}-release",
+            "adapter": "service",
+        }
+        for app in catalog.apps
+        if "deployment" in catalog.apps[app]
+    }
+    kept = {row["workload_key"]: row for row in runtime["workloads"] if row["adapter"] != "service"}
+    rows = [row for _, row in sorted({**kept, **declared}.items())]
+    return json.dumps({**runtime, "workloads": rows}, ensure_ascii=False, indent=2) + "\n"
+
+
 def registration_files(catalog: Catalog) -> dict[str, str]:
-    workspace, build, tools, flux = REGISTRATION_FILES
+    workspace, build, tools, flux, releases, runtime = REGISTRATION_FILES
     apps = sorted(catalog.apps)
     targets = [f"//{app}:{TEST_DATA_TARGETS.get(app, 'config')}" for app in apps]
     return {
@@ -2057,7 +2103,11 @@ def registration_files(catalog: Catalog) -> dict[str, str]:
         tools: replace_region(
             (catalog.root / tools).read_text(),
             "app-test-data",
-            "APP_TEST_DATA = [\n" + "".join(f'    "{target}",\n' for target in targets) + "]",
+            "APP_TEST_DATA = [\n"
+            + "".join(f'    "{target}",\n' for target in targets)
+            + "]\n\nVPS_APPS = [\n"
+            + "".join(f'    "//{app}",\n' for app in apps if on_vps(catalog, app))
+            + "]",
             "#",
         ),
         flux: replace_region(
@@ -2066,6 +2116,13 @@ def registration_files(catalog: Catalog) -> dict[str, str]:
             "_RELEASED = [\n" + "".join(f'    "{app}",\n' for app in apps if on_vps(catalog, app)) + "]",
             "#",
         ),
+        releases: replace_region(
+            (catalog.root / releases).read_text(),
+            "flux-releases",
+            "\n".join(f"  - {app}.yaml" for app in apps if "deployment" in catalog.apps[app]),
+            "  #",
+        ),
+        runtime: observed_workloads(catalog, json.loads((catalog.root / runtime).read_text())),
     }
 
 

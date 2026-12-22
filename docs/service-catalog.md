@@ -578,14 +578,16 @@ upper snake case, `cf-api-token` the deploy token, `required` the preflight's an
 literal inputs from the app's files (bundle-size check, D1, assets, `/` when a whole-host Access application gates it).
 Regenerating rewrites an action that starts with that line; remove the line to keep the action by hand.
 
-Four lists outside the apps' directories name the apps, each around a region with its other members kept by hand:
-the pnpm workspace's app packages ([`pnpm-workspace.yaml`](../pnpm-workspace.yaml) region `app-packages`: every
+Six lists outside the apps' directories name the apps, each with its other members kept by hand: the pnpm workspace's app packages ([`pnpm-workspace.yaml`](../pnpm-workspace.yaml) region `app-packages`: every
 directory under an app's own that holds a `package.json`), the repository audits' roots
 ([`BUILD.bazel`](../BUILD.bazel) `APP_ROOTS`, region `app-roots`), the catalog tests' data
 ([`tools/BUILD.bazel`](../tools/BUILD.bazel) `APP_TEST_DATA`, region `app-test-data`: each app's `config`, or the
-target `catalog.TEST_DATA_TARGETS` names) and the VPS services Flux releases
-([`tools/flux-release/BUILD.bazel`](../tools/flux-release/BUILD.bazel), region `released-services`). They are checked where those files are, a checkout and the audit staging of
-`//.github/scripts:generated_config_test`; `test_dependency_workspaces` and `test_audit_sources` still compare the
+target `catalog.TEST_DATA_TARGETS` names), the VPS services Flux releases
+([`tools/flux-release/BUILD.bazel`](../tools/flux-release/BUILD.bazel), region `released-services`), the generated files
+among [Flux's releases](../platform/flux/releases/kustomization.yaml) (region `flux-releases`) and the workloads the
+status API reports ([`runtime.json`](../platform/k3s/platform/runtime.json): a service made from `[deployment]` says on
+its own `/healthz` which release it is, and Deploy waits for that). They are checked where those files are, a checkout
+and the audit staging of `//.github/scripts:generated_config_test`; `test_dependency_workspaces` and `test_audit_sources` still compare the
 whole lists with the tracked files. After a new `package.json`, `pnpm install` writes its lock importer.
 
 The check above proves the repository consistent, not that a declared capability runs. Home closes that loop at run

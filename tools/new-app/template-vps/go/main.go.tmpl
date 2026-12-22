@@ -11,9 +11,7 @@ import (
 func newHandler() *goservice.Mux {
 	// Authorize says who may call it; until it does, every call but /healthz is refused.
 	mux := goservice.NewMux(goservice.Options{Name: "{{app}}", Domain: "{{host}}", MaxBodyBytes: 1 << 20})
-	mux.Health(func() (map[string]any, error) {
-		return map[string]any{"status": "ok", "source_sha": goservice.SourceSHA(goservice.BuildInfoPath())}, nil
-	})
+	mux.Health("{{app}}", nil)
 	return mux
 }
 

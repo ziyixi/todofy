@@ -38,7 +38,7 @@ func TestRunFindsTheCommandAndKeepsItsExitCode(t *testing.T) {
 func TestProbeAsksTheHealthPageAndAMuxWithoutCallersRefusesThem(t *testing.T) {
 	var fault error
 	mux := NewMux(Options{Name: "notes", Domain: "notes.example"})
-	mux.Health(func() (map[string]any, error) { return map[string]any{"ok": true}, fault })
+	mux.Health("notes", func() (map[string]any, error) { return map[string]any{"ok": true}, fault })
 	mux.Raw(RawRoute{Pattern: "GET /raw", Serve: func(context.Context, *http.Request, []byte) (*Raw, error) {
 		t.Fatal("a caller nobody named got through")
 		return nil, nil

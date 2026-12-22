@@ -4,7 +4,7 @@ The Go half of the [service kit](../../docs/service-kit.md): what every service 
 [KV store](../../kv-store/README.md) uses it.
 
 - `Mux` and `Unary` answer a proto method over HTTP: body limit, wire JSON, error answers. `Raw` is for a route that
-  carries bytes; `Health` answers `/healthz`. `go_service_library` (`tools/service-kit/go.bzl`) generates the calls from a
+  carries bytes; `Health` answers `/healthz` with the release that is running, which the platform's status API reads. `go_service_library` (`tools/service-kit/go.bzl`) generates the calls from a
   proto package.
 - `Serve` listens on the program's ports and finishes the requests under way when it is told to stop.
 - `Main` runs the command that the first argument names (`serve`, `restore`, `job`, `probe`). `identity`, which prints

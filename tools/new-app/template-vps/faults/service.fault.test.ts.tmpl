@@ -3,6 +3,6 @@ import { expect, serviceTest } from '@ziyixi/service-test';
 
 serviceTest('answers its health page and refuses callers nobody named', async ({ start }) => {
   const service = await start();
-  expect((await service.fetch('/healthz')).status).toBe(200);
+  expect(await (await service.fetch('/healthz')).json()).toMatchObject({ service: '{{app}}', status: 'ok' });
   expect((await service.fetch('/')).status).toBe(404);
 });

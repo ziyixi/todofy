@@ -744,14 +744,15 @@ class ReleaseTests(unittest.TestCase):
                     prepare(app, SHA, False, FakeApi([]))
 
     def test_release_units_are_the_validated_catalog_workers(self):
+        catalog = load_catalog(REPO)
         units = {}
-        for worker in load_catalog(REPO).workers:
+        for worker in catalog.workers:
             units.setdefault(worker["release"], set()).add(worker["config"])
         self.assertEqual(
             {unit: set(paths) for unit, paths in WORKERS.items()},
             {unit: paths for unit, paths in units.items() if unit != "website"},
         )
-        self.assertEqual(APPS, set(units) | {"codex-gateway", "kv-store", "newsletter", "platform"})
+        self.assertEqual(APPS, set(units) | {app for app, data in catalog.apps.items() if data["target"] == "vps"})
         # The application's root config comes first, so Todofy's receipt keeps its evidence order.
         self.assertEqual(WORKERS["todofy"], ["todofy/wrangler.toml", "todofy/gateway/wrangler.toml"])
         with tempfile.TemporaryDirectory() as directory:

@@ -31,6 +31,7 @@ ports = { http = 8080 }
 stop_seconds = 30
 cpu = ["50m", "500m"]
 memory = ["64Mi", "256Mi"]
+tmp = "16Mi"
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"). It holds no data yet: once it has a
 # volume, declare it in [[platform.data]], and [platform.backup], [platform.second_copy] and [platform.restore_drill]

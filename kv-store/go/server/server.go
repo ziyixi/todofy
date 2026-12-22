@@ -8,7 +8,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 
@@ -79,7 +78,7 @@ func NewHandler(eng *engine.Engine, policy *auth.TokenPolicy, opts Options) http
 		Serve:        h.putBlob,
 	})
 	mux.Raw(goservice.RawRoute{Pattern: "GET /api/kv/v1/blobs/{sha256}", Check: validDigest, Serve: h.getBlob})
-	mux.Health(h.health(goservice.SourceSHA(goservice.BuildInfoPath())))
+	mux.Health("kv-store", h.health)
 	return mux
 }
 
@@ -137,29 +136,16 @@ func (h *handler) authorize(r *http.Request) (context.Context, error) {
 	return context.WithValue(r.Context(), namespaceKey{}, namespace), nil
 }
 
-func (h *handler) health(sourceSHA string) func() (map[string]any, error) {
-	facts := map[string]any{"service": "kv-store", "status": "ok", "ingress": "internal", "source_sha": nil}
+func (h *handler) health() (map[string]any, error) {
+	dirty, flushed, err := h.engine.SeqPair()
+	if err != nil {
+		return nil, err
+	}
+	ingress := "internal"
 	if h.options.RequireAccess {
-		facts["ingress"] = "public"
+		ingress = "public"
 	}
-	if sourceSHA != "" {
-		facts["source_sha"] = sourceSHA
-	}
-	return func() (map[string]any, error) {
-		dirty, flushed, err := h.engine.SeqPair()
-		if err != nil {
-			return nil, err
-		}
-		answer := map[string]any{
-			"release_request_id": os.Getenv("KV_STORE_RELEASE_REQUEST_ID"),
-			"dirty_seq":          dirty,
-			"flushed_seq":        flushed,
-		}
-		for name, value := range facts {
-			answer[name] = value
-		}
-		return answer, nil
-	}
+	return map[string]any{"ingress": ingress, "dirty_seq": dirty, "flushed_seq": flushed}, nil
 }
 
 func itemsToProto(records []engine.EntryRecord) []*kvstorev1.KvItem {
