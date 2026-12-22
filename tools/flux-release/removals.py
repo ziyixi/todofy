@@ -8,6 +8,9 @@ the manifests, as `"<Kind>/<name>" = "<why>"`. The two inputs are `flux build ku
 out and of the one about to go out. An entry whose object the next release still holds contradicts itself and is refused
 too; once the object is gone, drop the entry.
 
+A ConfigMap or Secret that kustomize generates carries a hash of its content in its name, so changed settings are a new
+object in the place of the old one. That is no deletion as long as the next release holds the name with another hash.
+
 Output is fixed codes and object names of the public manifests only: `FLUX_REMOVALS_CHECKED <unit> removed=<n>`, or one
 `FLUX_REMOVAL_UNDECLARED <Kind>/<name>` or `FLUX_REMOVAL_STILL_THERE <Kind>/<name>` a line and
 `FLUX_RELEASE_ERROR <code>` (exit 2).
@@ -23,6 +26,8 @@ from pathlib import Path
 
 FILE = "removed.toml"
 OBJECT = re.compile(r"[A-Z][A-Za-z0-9]*/[a-z0-9]([-a-z0-9.:]*[a-z0-9])?")
+# The suffix of kustomize's configMapGenerator and secretGenerator: ten characters of its own alphabet.
+GENERATED = re.compile(r"((?:ConfigMap|Secret)/.+)-[2456789bcdfghkmt]{10}")
 
 
 class RemovalError(Exception):
@@ -61,12 +66,20 @@ def declared(directory: Path) -> set[str]:
     return set(entries)
 
 
+def generated(names: set[str]) -> dict[str, str]:
+    """The generated objects among `names`, and what each is called without the hash of its content."""
+    return {name: match[1] for name in names if (match := GENERATED.fullmatch(name))}
+
+
 def check(running: str, following: str, removed: set[str]) -> tuple[int, list[str]]:
     """How many objects the next release deletes, and one line for each reason to refuse it."""
     before, after = objects(running), objects(following)
-    refused = [f"FLUX_REMOVAL_UNDECLARED {name}" for name in sorted(before - after - removed)]
+    kept = set(generated(after).values())
+    replaced = {name for name, plain in generated(before).items() if plain in kept}
+    gone = before - after - replaced
+    refused = [f"FLUX_REMOVAL_UNDECLARED {name}" for name in sorted(gone - removed)]
     refused += [f"FLUX_REMOVAL_STILL_THERE {name}" for name in sorted(after & removed)]
-    return len(before - after), refused
+    return len(gone), refused
 
 
 def main(argv: list[str] | None = None) -> int:
