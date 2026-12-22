@@ -2,14 +2,14 @@
   "format": "vps-rollout-v1",
   "releases": {
     "runtime": {
-      "issued_at": "2026-12-22T06:51:01Z",
-      "mac": "37c1f91ff2d02a51b8cb1a0b87c294b3e21cc7728747e855f61b8dcf82ba8ee5",
-      "release_id": "42d9246f-ebc1-4a2f-b8ef-c30389e004f2",
-      "run": "50993786493",
-      "source_sha": "a9299385b155b3595866cb915fdaa9d9d837e7fa",
+      "issued_at": "2026-12-22T07:33:38Z",
+      "mac": "1559b36cfd5da812c141a79c880abd3fc229c0d1c7e534fab710ffa1e7bc6fd2",
+      "release_id": "cf729eea-c2ff-4480-bc4b-a88cb9e9ae3d",
+      "run": "51000941409",
+      "source_sha": "20c409b1147f6dd690be7ba3e3832042021521e9",
       "targets": {
-        "newsletter": "sha256:8b658d46c233816d19afb73e3a59a340502c11fb03fdb30ca843c0ee0d057873",
-        "platform-runtime": "sha256:701a51f6c1db8242cbb9eb38cafb0f520da9b7dddfe53788fc64c8ee4fb48219"
+        "newsletter": "sha256:f5220aaa475b504525a25e2266381deeb3f8c4c0f43a7769d2ef54a371cceea1",
+        "platform-runtime": "sha256:74075e666fc0a9d82e73cf8ae0f0365e725e625e3f0ae185ff50d823cca2d4bf"
       }
     }
   }
