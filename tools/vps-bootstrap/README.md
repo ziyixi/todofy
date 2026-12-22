@@ -39,8 +39,9 @@ installer asks again every minute, so connecting Dropbox meanwhile is all it tak
 stops the install before Newsletter starts (`STATE_RESTORE_FAILED`), and the same command goes on from there.
 
 A restored database takes only the settings it ran with: `vps.newsletter_env` must be live, with the old mail provider,
-sender and recipient. With the example's mock settings, or another sender or recipient, the engine refuses to start and
-the install stops at its rollout.
+sender and recipient. With the example's mock settings the installer stops before it starts the engine
+(`RESTORED_NEWSLETTER_NEEDS_LIVE_SETTINGS`); correct the private file and run the same command again. With another
+sender or recipient the engine refuses to start and the install stops at its rollout.
 
 The installer then starts Newsletter and Platform from the bundle, with Newsletter's daily trigger suspended, and
 applies Flux's controllers and releases last (`flux` `applied`). From then on Flux applies whatever Deploy published for

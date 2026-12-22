@@ -713,6 +713,26 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         self.assertEqual(flux.call_count, 2)
         complete.assert_called_once_with(config.checksum(bundle / "manifest.json"))
 
+    def test_a_restored_newsletter_starts_only_with_live_settings(self):
+        bundle = self.bundle()
+        private_path, value = self.private()
+        for mode, stopped in (("mock", True), ("live", False)):
+            with (
+                self.subTest(mode=mode),
+                contextlib.ExitStack() as stack,
+                patch.object(os, "geteuid", return_value=0),
+                patch.object(cluster, "restore_state", return_value="restored"),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.patch_install_steps(stack, skip={"restore_state", "runtime"})
+                runtime = stack.enter_context(patch.object(cluster, "runtime"))
+                value["newsletter_env"]["NEWSLETTER_MODE"] = mode
+                private_path.write_text(json.dumps(value))
+                refused = self.assertRaisesRegex(config.BootstrapError, "RESTORED_NEWSLETTER_NEEDS_LIVE_SETTINGS")
+                with refused if stopped else contextlib.nullcontext():
+                    install.install(bundle, private_path)
+                self.assertEqual(runtime.called, not stopped)
+
     def test_the_cluster_starts_with_a_private_kubeconfig_and_the_runtime_rolls_out(self):
         bundle = self.bundle()
         kubeconfig = self.base / "k3s.yaml"

@@ -151,7 +151,7 @@ gh run download <同一 run ID> -R "$cloud_repo" \
 
 重建时（Dropbox 里有旧备份）安装器在启动任何服务前取回 Newsletter 数据库，`state_restore` 一行应是 `restored`：
 - `vps.newsletter_env` 要在安装前就写成旧环境的 live 设置，发信服务、发件人和收件人都与原来相同：数据库认得它们，
-  用示例的 mock 设置或换了地址时引擎拒绝启动。
+  用示例的 mock 设置时安装器以 `RESTORED_NEWSLETTER_NEEDS_LIVE_SETTINGS` 停下，换了地址时引擎拒绝启动；改好私有文件重跑同一条命令。
 - Storage 还没发布或还没连接 Dropbox 时，安装器打印 `storage_unreachable` 或 `list_refused`，每分钟再试，最多等一小时；
   这期间在 Storage 控制台连接 Dropbox 即可，不用重跑。等过了头就再运行同一条命令。
 - `nothing_recorded` 表示连接的 Dropbox 里没有备份，Newsletter 会从空库开始：先核对连接的是不是原来的 App 文件夹。
