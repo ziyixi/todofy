@@ -170,7 +170,6 @@ def check_http(root: pathlib.Path, *, console_configured: bool) -> None:
         "NEWSLETTER_EDITOR": "mock",
         "NEWSLETTER_MAIL": "fake",
         "NEWSLETTER_ALLOW_SEND": "false",
-        "NEWSLETTER_NOTION": "fake",
         "NEWSLETTER_TODOFY": "fake",
         "NEWSLETTER_DATA_DIR": str(root / "data"),
         "NEWSLETTER_CONSOLE_PORT": str(console),

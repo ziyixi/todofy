@@ -223,7 +223,6 @@ async def test_child_reuses_inputs_without_provider_or_mail_replay(
     assert (
         contracts.content_hash(original_candidates) == original_candidate_hash
     )
-    assert not rig.notion.calls
     assert rig.store.db.execute("SELECT COUNT(*) FROM sends").fetchone()[0] == 0
     assert (
         rig.store.db.execute(

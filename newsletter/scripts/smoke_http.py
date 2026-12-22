@@ -50,7 +50,6 @@ def main() -> None:
             NEWSLETTER_MODE="mock",
             NEWSLETTER_EDITOR="mock",
             NEWSLETTER_MAIL="fake",
-            NEWSLETTER_NOTION="fake",
             NEWSLETTER_TODOFY="fake",
             NEWSLETTER_DATA_DIR=str(pathlib.Path(temporary) / "data"),
         )

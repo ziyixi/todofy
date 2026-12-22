@@ -36,28 +36,26 @@ provider = "fleet"
 binding = "NEWSLETTER"
 guard = false
 
-# The engine's two Notion operations (docs/notion.md "运维通道的两个操作"). Home runs them through the deployment daemon's
-# signed platform.ops.v1 method, which calls the route of the same id here; neither takes a parameter: the engine
-# settles each uncertain write by its stable sync key. Neither touches a delivery, packet or workflow attempt, whose
-# unknown outcomes stay the owner's, nor causes a signal of its own. A call reads Notion at most 322 times: one check of
-# the two data sources, then at most 16 reads of at most 20 pages each.
+# The two operations of the signed channel between Home and the VPS (platform.ops.v1): the deployment daemon calls the
+# route of the same id here. They settled uncertain writes to Notion, which Newsletter stopped writing to on 2026-12-09,
+# so both only answer notion_disabled; they go with the channel.
 [[operations]]
 id = "newsletter_notion_reconcile"
 title = "回读核对 Notion"
-description = "让引擎立即回读结果未知的 Notion 创建和追加：读到已落地的补记确认，其余保持待核对。不写 Notion，不碰投递、packet 和 workflow attempt；不带参数，结论由引擎按同步键得出。调用期间（至多 150 秒）后台 Notion 同步和部署排空等它结束。"
+description = "Newsletter 从 2026-12-09 起不再写 Notion，这个操作现在什么都不做，只回答未启用。"
 method = "platform_op"
 tier = "T1"
 undo = "idempotent"
-cost = { source_requests = 322, model_microusd = 0 }
+cost = { source_requests = 0, model_microusd = 0 }
 
 [[operations]]
 id = "newsletter_notion_retry"
 title = "强制重试 Notion 写入"
-description = "同样回读；读到未落地、且已待核对至少 30 分钟的写入立即交还后台同步重写，不等自动重试。不碰投递、packet 和 workflow attempt；不带参数。调用期间（至多 150 秒）后台 Notion 同步和部署排空等它结束。"
+description = "Newsletter 从 2026-12-09 起不再写 Notion，这个操作现在什么都不做，只回答未启用。"
 method = "platform_op"
 tier = "T2"
 undo = "manual"
-cost = { source_requests = 322, model_microusd = 0 }
+cost = { source_requests = 0, model_microusd = 0 }
 
 # The applications it asks (docs/service-kit.md), each with its longest limits (tests/test_dependencies_declared.py).
 [[dependencies]]
@@ -124,9 +122,6 @@ NEWSLETTER_CONTENT_CONFIG_DIR = "newsletter-config:/var/lib/newsletter-config:ro
 NEWSLETTER_BATCH = "false"
 NEWSLETTER_CONSOLE_PORT = "8081"
 NEWSLETTER_NOTES_ARCHIVE = "todofy"              # copies into the owner's notes, relayed by Todofy (notes_archive.py)
-# Owner, 2026-12-09: the notes copy replaces the Notion copy. The journal is still filled and nothing is written to
-# Notion; without this line it is again, and catches up.
-NEWSLETTER_NOTION = "journal"
 NEWSLETTER_WORKFLOW_TIMEOUT_SECONDS = "7200"
 
 # Installs each published content-config/ on the volume that the engine only reads.

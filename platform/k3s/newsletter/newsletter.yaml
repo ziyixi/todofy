@@ -82,8 +82,6 @@ spec:
               value: "8081"
             - name: NEWSLETTER_NOTES_ARCHIVE
               value: todofy
-            - name: NEWSLETTER_NOTION
-              value: journal
             - name: NEWSLETTER_WORKFLOW_TIMEOUT_SECONDS
               value: "7200"
             - name: NEWSLETTER_MODEL_ROUTER_URL

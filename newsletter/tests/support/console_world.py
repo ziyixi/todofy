@@ -631,8 +631,6 @@ def build(root: pathlib.Path, *, archive: bool = True) -> World:
         data_dir=data,
         mode="live",
         time_zone=TIME_ZONE,
-        notion_backend="journal" if archive else "disabled",
-        notion_archive_private=False,
         notes_archive="todofy" if archive else "disabled",
         todofy_backend="todofy",
         content_config_dir=config,
@@ -645,15 +643,7 @@ def build(root: pathlib.Path, *, archive: bool = True) -> World:
     publication.PublicationRepository(store)
     replays.StoryReplayRepository(store)
     notes_archive.NotesArchive(
-        notion_journal.NotionJournal(
-            store,
-            {
-                "materials": uid(9001),
-                "editions": uid(9002),
-                "include_personal": False,
-            },
-            clock=lambda: epoch("2026-10-29T15:00:00"),
-        ),
+        notion_journal.NotionJournal(store, include_personal=False),
         notes_archive.TodofyArchive(
             "https://todofy.example.test", "synthetic-user", "synthetic" * 4
         ),

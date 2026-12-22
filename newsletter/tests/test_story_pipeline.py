@@ -119,7 +119,6 @@ def test_terminal_deep_attempt_preserves_brief_and_dispositions(
     assert_partial_publication(rig)
     assert rig.publications.results(rig.run["id"]) == [checkpoint]
     assert rig.pipeline.repository.attempts(rig.run["id"]) == attempts
-    assert not rig.notion.calls
 
 
 @pytest.mark.asyncio
@@ -161,7 +160,7 @@ async def test_unverified_content_remains_blocked_without_mail(
 
 
 @pytest.mark.asyncio
-async def test_notion_failure_allows_local_publication_and_one_reserve(
+async def test_a_local_publication_is_reserved_once(
     rig_factory,
 ):
     rig = rig_factory(expired=True)
@@ -174,12 +173,6 @@ async def test_notion_failure_allows_local_publication_and_one_reserve(
     assert rig.pipeline.advance()
     run = rig.runs.get(rig.run["id"])
     assert run["state"] == "ready", run
-    assert not rig.notion.calls  # Projection was never a precondition.
-    assert await rig.worker.step()
-    assert (
-        rig.store.db.execute("SELECT projection FROM packets").fetchone()[0]
-        == "failed"
-    )
     requested = {
         "id": ready["id"],
         "request_key": "send-test",
@@ -227,21 +220,6 @@ async def test_frozen_publication_reentry_rejects_late_content(
             tests_support_publication.result(mode="deep"),
             issue_date=tests_support_publication.DAY,
         )
-
-
-@pytest.mark.parametrize("legacy", [False, True])
-@pytest.mark.parametrize(
-    "state",
-    ["queued", "collecting", "editing", "projecting", "blocked", "ready"],
-)
-def test_only_new_topic_collection_has_priority_over_background_projection(
-    rig_factory, legacy, state
-):
-    rig = rig_factory(legacy=legacy)
-    rig.runs.update(rig.run["id"], state=state)
-    assert rig.pipeline.has_priority_work() is (
-        not legacy and state in {"queued", "collecting"}
-    )
 
 
 @pytest.mark.asyncio
@@ -442,17 +420,13 @@ async def test_default_graph_freezes_briefs_before_deepening_and_render(
     assert "Synthetic result 1" in edition["rendered"]["text"]
     assert "Synthetic result 2" in edition["rendered"]["text"]
     assert "Synthetic result 3" in edition["rendered"]["text"]
-    assert not rig.notion.calls
     assert rig.store.db.execute("SELECT COUNT(*) FROM sends").fetchone()[0] == 0
     attempts = copy.deepcopy(rig.pipeline.repository.attempts(run["id"]))
     frozen = copy.deepcopy(rig.publications.get_publication(run["id"]))
-    while await rig.worker.step():
-        # Only background projections remain; none retries or edits the issue.
-        pass
+    assert not await rig.worker.step()
     assert len(calls) == 5
     assert rig.pipeline.repository.attempts(run["id"]) == attempts
     assert rig.publications.get_publication(run["id"]) == frozen
-    assert len(rig.notion.calls) == len(set(rig.notion.calls)) == 4
 
 
 @pytest.mark.asyncio
