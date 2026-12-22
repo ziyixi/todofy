@@ -92,7 +92,8 @@ Restore and backup use the same pod spec, as in production.
 
 ## Not covered
 
-The tunnel and its public routes (its Deployment is scaled to none), the real Storage and Dropbox, Fleet reports,
+The tunnel and its public routes (its Deployment is scaled to none), the real Storage (the
+[rebuild drill](../../rebuild-drill/README.md) runs the same backup and restore against it) and Dropbox, Fleet reports,
 Newsletter's first read of its published settings (`newsletter/tests/test_config_sync.py` checks that code), a
 release Flux fetches and verifies, the owner's private inputs and a migration from an old host (`old_paths`).
 [rebuild](../../../docs/rebuild.md) lists the remaining manual steps.

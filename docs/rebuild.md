@@ -148,6 +148,15 @@ gh run download <同一 run ID> -R "$cloud_repo" \
 ```
 
 成功结果：`complete`。K3s、Newsletter、平台服务与 Flux 已安装；Flux 还没有版本可取时先等着，不算失败。
+
+重建时（Dropbox 里有旧备份）安装器在启动任何服务前取回 Newsletter 数据库，`state_restore` 一行应是 `restored`：
+- `vps.newsletter_env` 要在安装前就写成旧环境的 live 设置，发信服务、发件人和收件人都与原来相同：数据库认得它们，
+  用示例的 mock 设置或换了地址时引擎拒绝启动。
+- Storage 还没发布或还没连接 Dropbox 时，安装器打印 `storage_unreachable` 或 `list_refused`，每分钟再试，最多等一小时；
+  这期间在 Storage 控制台连接 Dropbox 即可，不用重跑。等过了头就再运行同一条命令。
+- `nothing_recorded` 表示连接的 Dropbox 里没有备份，Newsletter 会从空库开始：先核对连接的是不是原来的 App 文件夹。
+- 最新备份之后才寄出的那一期不在库里（备份每天 18:20 UTC，在早晨那一期之后）；当天重建可能再出一期、再寄一次。
+
 示例 Newsletter 使用 mock 模式且禁真实发送，可先验收空服务。首次安装时要启用真实处理，先按
 [Newsletter 配置](../newsletter/README.md)准备 Router URL/独立口令及发信凭据，将私有输入的 `vps.newsletter_env`
 改为对应的 live/codex 设置。Codex 订阅登录属于 [Codex gateway](../codex-gateway/README.md)：用 `vps.old_paths.auth`
@@ -247,7 +256,9 @@ Infra apply 的 expect 只绑定动作计数和地址/动作指纹，不比较�
 - **K3s 升级：** 由 K3s 官方升级镜像在集群里完成（[K3s](../platform/flux/README.md#k3s)），没有自动回退，坏版本由下一个补丁版替换。
 - **主机没有响应：** 先在 VPS 商的控制台重启；K3s 随系统启动，服务从自己的 PVC 继续。
 - **磁盘丢失或系统损坏：** 换一台全新的 Ubuntu，重做[第 5 步](#5-一次性安装-vps)。安装器在任何服务启动前从 Storage 里最新的
-  每日备份恢复 Newsletter 数据库；Codex 登录要重新做。
+  每日备份恢复 Newsletter 数据库；KV store 由自己的 init 容器恢复到最近一小时；观测上报的序号从当前时间接着编，Fleet 直接收下。
+  要重新做的只有 Codex 登录：先在任一电脑登录，把登录目录放到 VPS 上、路径写进 `vps.old_paths.auth` 再安装。Newsletter 编辑配置重新取已发布的
+  版本，手动 `pin` 过的要再 pin 一次。
 
 安装包随 Actions artifact 保留 30 天，过期时按[固定 bundle 生成命令](../tools/vps-bootstrap/README.md#build-the-public-bundle)重新生成。
 
@@ -316,18 +327,19 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 | Watch | [每日 DO 与证据备份](../watch/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；恢复空对象，旧通知不重发 |
 | Links | [每日完整 D1 备份 / Time Travel](../links/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；逐行核对后切换。JSONL 导出不含完整恢复状态 |
 | Model Router | [每日数据库与请求正文备份](../model-router/docs/backup.md)，最近 7 份定时备份和最新 1 份手动备份；逐行核对后切换，不备份供应商凭据或恢复在途模型调用 |
-| Newsletter 与平台账本 | [每日 VPS 备份](../storage/docs/vps-backup.md)：两个 SQLite 的一致快照，按共享格式写进 Storage 的 `vps-copies` 命名空间（Dropbox）。新 VPS 安装时，安装器在任何服务启动前自动把最新一份恢复成 Newsletter 数据库（已有数据库则不动）；平台账本（运维操作记录）属于原主机，新安装另起，旧账本只按需离线恢复查看 |
+| Newsletter | [每日 VPS 备份](../storage/docs/vps-backup.md)：SQLite 的一致快照，按共享格式写进 Storage 的 `vps-copies` 命名空间（Dropbox）。新 VPS 安装时，安装器在任何服务启动前自动把最新一份恢复成 Newsletter 数据库（已有数据库则不动），寄出过的期刊仍记得寄过。平台自己没有要恢复的数据：备份进度与上报序号重新开始 |
+| KV store | [每小时与每日备份](../kv-store/README.md)：条目、全文索引和大文件写进 Storage 的 `kv-copies` 命名空间（Dropbox）。空磁盘上由 pod 的 init 容器自动恢复，Storage 没连接 Dropbox 时一直重试、服务不启动，不需要人操作 |
 | Todofy | [每日 D1 备份 / Time Travel](../todofy/docs/cloudflare-setup.md#7-backups-and-restore)，最新 7 份完整备份；恢复期间保持 `TODOFY_PROCESSING_PAUSED`，不含供应商 key 和 DO 运行状态 |
 | 请求追踪 | [每日索引备份](../traces/docs/storage.md)：近两周的明细在库里，更早的每天一个归档文件（保留一年），备份清单写明每个文件；新账户的空对象自动拉回第二副本并恢复 |
 | Storage | [每日 R2 备份](../storage/docs/backup.md)：只恢复进新的空存储对象；Dropbox 授权不在备份里，恢复后 owner 重新连接 |
-| 代码仓库 | [每日代码备份](../tools/code-backup/README.md)：两个仓库的全部 ref（git bundle，每周全量、每日增量）、本仓库的 PR/issue/评论记录与 Release 资产，写进 Storage 的 `code-copies` 命名空间（Dropbox），每次都从 Storage 读回演练恢复。GitHub 不可用时，用备份目录里的 `restore.py` 还原成裸仓库，再 `git push --mirror` 到新远端 |
+| 代码仓库 | [每日代码备份](../tools/code-backup/README.md)：两个仓库的全部 ref（git bundle，每周全量、每日增量）、本仓库的 PR/issue/评论记录与 Release 资产，写进 Storage 的 `code-copies` 命名空间（Dropbox），每次都从 Storage 读回演练恢复。GitHub 不可用时，用备份目录里的 `restore.py` 还原成裸仓库，再把分支和标签推到新远端（[命令](../tools/code-backup/README.md#restore)）；私有仓库的 PR 与评论不在备份里 |
 | Recall | [Dropbox 存档](../contracts/recall-archive-v1/README.md)只增不删；没有恢复回 Worker 的工具，存档本身就是历史 |
 | Home | [每日完整 DO 备份](../dashboard/docs/backup.md)，最近 30 份，最新一份另有第二副本；只恢复空对象，提醒序号跳过 1,000,000，保留网站同步回执（备份后的请求可能再次派发），守护覆盖、配额套餐、用量历史和预期用量窗口回到备份时（之后的用量日从下一天重新记） |
 
 [重建计划](#rebuild-plan)表里有账户外副本的应用，最新完整备份另有一份经 Storage 写到 Dropbox 的副本
 （[第二副本](backup-second-copies.md)，键与 R2 中相同）。新账户上不用手动搬，顺序是：
 1. 先按 [Storage 手册](../storage/docs/backup.md#step-by-step)恢复 Storage，再在它的控制台连接 Dropbox（没有 Storage 备份就直接连接）。
-   在此之前各应用和 VPS 作业的调用只会被拒绝，不影响 Storage 恢复；第 5 步的 VPS 恢复也要等连接好之后再做。
+   在此之前各应用和 VPS 作业的调用只会被拒绝，不影响 Storage 恢复；第 5 步的安装器和 KV store 等到连接好为止。
 2. Home、Tasks、Personal MCP、Links、Mailsort、Watch 首次复制前各查自己的命名空间；Storage 还没恢复或没连接 Dropbox 时每小时
    再试一次，不会放弃，期间不写新副本，Home 报 `second_copy_failed`（`storage_not_connected` 等）。连接后一小时内，桶里没有的
    最新完整副本自动拉回（同样的键，清单最后写，没有 `latest.json` 时补上指向它的一份；
