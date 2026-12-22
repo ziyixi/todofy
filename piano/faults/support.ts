@@ -9,8 +9,8 @@ import { expect, waitFor, type RunningService } from '@ziyixi/service-test';
 const HOUR = 3_600_000;
 export const FILE = '%PDF-1.7 an invented score';
 export const PIECE = 'pieces/invented-piece-1';
-const pieceId = PIECE.slice('pieces/'.length);
-const piece = { title: 'An Invented Minuet', kind: Kind.PDF, fileSizes: [FILE.length] };
+export const pieceId = PIECE.slice('pieces/'.length);
+export const piece = { title: 'An Invented Minuet', kind: Kind.PDF, fileSizes: [FILE.length] };
 
 export const page = (service: RunningService): HttpClient<ShapeOf<typeof PianoUiService>> =>
   service.client(PianoUiService, { headers: { 'content-type': 'application/json' } });

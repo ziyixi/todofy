@@ -12,8 +12,9 @@ vi.mock('cloudflare:workers', () => ({
   },
 }));
 
+import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { apiEntrypoint, type ApiEntrypointOptions } from '../src/entrypoint.ts';
-import type { FetchTarget } from '../src/front-door.ts';
+import type { FetchTarget, RouteContext } from '../src/front-door.ts';
 
 const URL_OF_IT = 'https://demo.internal/api/v1/things';
 
@@ -66,6 +67,26 @@ describe('an API behind a binding', () => {
     expect(await ask('read', get(), named, options)).toEqual([200, expect.stringMatching(/^[0-9a-f]{16}$/)]);
     expect((await ask('read', get(`${URL_OF_IT}:count`), named, options))[0]).toBe(200);
     expect((await ask('read', get(`${URL_OF_IT}/one`), named, options))[0]).toBe(404);
+  });
+
+  it("answers the page's files itself, without the proof a page has to bring", async () => {
+    const owner = vi.fn(({ url, bound, request, fail, methodNotAllowed }: RouteContext<FetchTarget>) => {
+      if (!url.pathname.startsWith('/files/')) return Promise.resolve(undefined);
+      if (request.method !== 'GET') return Promise.resolve(methodNotAllowed('GET'));
+      if (url.pathname.endsWith('/gone')) return Promise.resolve(fail(new RpcError(Code.NOT_FOUND, 'NOT_FOUND', '')));
+      return Promise.resolve({ response: Response.json({ bound }) });
+    });
+    const file = 'https://demo.internal/files/one';
+    expect(await ask('read', get(file), object, { owner })).toEqual([200, { bound: true }]);
+    expect(await ask('read', get(`${file}/gone`), object, { owner })).toEqual([404, 'NOT_FOUND']);
+    const sent = new Request(file, { method: 'PUT', body: 'x' });
+    expect(await ask('read-write', sent, object, { owner })).toEqual([405, 'METHOD_NOT_ALLOWED']);
+    expect((await ask('read', get(), object, { owner }))[0]).toBe(200);
+    // What the binding does not open does not reach it.
+    owner.mockClear();
+    expect((await ask('read', new Request(file, { method: 'PUT', body: 'x' }), object, { owner }))[0]).toBe(405);
+    expect((await ask(undefined, get(file), object, { owner }))[0]).toBe(401);
+    expect(owner).not.toHaveBeenCalled();
   });
 
   it('is unavailable while the object does not answer', async () => {

@@ -7,24 +7,32 @@ import { sha256Hex } from '@ziyixi/backup-kit';
 import { Effect } from '@ziyixi/proto/common/effect/v1/effect_pb';
 import { HTTP_STATUS } from '@ziyixi/proto/rpc-status';
 import { within } from '@ziyixi/worker-kit/dependency';
+import { PART_SHA256_HEADER } from '@ziyixi/worker-kit/file-parts';
 import { waitUntil } from 'cloudflare:workers';
 import type { Found } from './catalog.ts';
 import { apiState, appOf, type Env } from './env.ts';
 import { requestIdFor, type Caller } from './keys.ts';
 import type { KeptAnswer, Refused, Settlement } from './ledger.ts';
-import { ANSWER_BYTES, CALL_MS } from './limits.ts';
+import { ANSWER_BYTES, CALL_FILE_MS, CALL_MS } from './limits.ts';
 import { apiError } from './reasons.ts';
 
 /** The numbers a program may give its calls. */
 const NUMBER = /^[!-~]{8,128}$/;
 /** What a program hears of the app's own headers. */
-const PASSED_ON = ['content-type', 'etag', 'retry-after', 'allow'] as const;
+const PASSED_ON = ['content-type', 'content-disposition', 'etag', 'retry-after', 'allow'] as const;
+
+/** A file a call sends: its bytes as they arrive, how many there are, and the SHA-256 the app checks them against. */
+export interface SentFile {
+  readonly stream: ReadableStream;
+  readonly bytes: number;
+  readonly sha256: string;
+}
 
 export interface ProgramCall extends Found {
   readonly caller: Caller;
   /** The path and query of the app's own address. */
   readonly address: string;
-  readonly body: Uint8Array<ArrayBuffer> | null;
+  readonly body: Uint8Array<ArrayBuffer> | SentFile | null;
   readonly contentType: string | null;
   /** The program's own number of the call, for one that changes something. */
   readonly number: string | null;
@@ -47,7 +55,8 @@ function refuse({ refused, retryAfterSeconds }: Refused): never {
 /** What the call is, so that its number cannot stand for another one. */
 async function fingerprintOf({ method, address, body }: ProgramCall): Promise<string> {
   const head = new TextEncoder().encode(`${method.verb} ${address}\n`);
-  return sha256Hex(new Uint8Array(await new Blob([head, body ?? new Uint8Array()]).arrayBuffer()));
+  const sent = body === null || body instanceof Uint8Array ? body : new TextEncoder().encode(body.sha256);
+  return sha256Hex(new Uint8Array(await new Blob([head, sent ?? new Uint8Array()]).arrayBuffer()));
 }
 
 /** The body with a request_id, unless it has one or is none a method takes: the app then says what is wrong with it. */
@@ -61,9 +70,23 @@ function bodyWith(body: Uint8Array<ArrayBuffer> | null, requestId: string): Uint
   }
 }
 
+/** The request the app gets with a file: the bytes go through as they come, and the app hears how many there will be. */
+function requestWith(url: URL, { method, contentType }: ProgramCall, { stream, bytes, sha256 }: SentFile): Request {
+  const { readable, writable } = new FixedLengthStream(bytes);
+  // An app that refuses the file reads no more of it; one that is cut off sees that it is too short.
+  stream.pipeTo(writable).catch(() => undefined);
+  return new Request(url, {
+    method: method.verb,
+    headers: { 'content-type': contentType ?? 'application/octet-stream', [PART_SHA256_HEADER]: sha256 },
+    body: readable,
+  });
+}
+
 /** The request the app gets: the program's, with the request_id its number stands for where the method takes one. */
-async function requestTo({ app, method, address, body, contentType, caller, number }: ProgramCall): Promise<Request> {
+async function requestTo(call: ProgramCall): Promise<Request> {
+  const { app, method, address, body, contentType, caller, number } = call;
   const url = new URL(address, `https://${app.app}.internal`);
+  if (body !== null && !(body instanceof Uint8Array)) return requestWith(url, call, body);
   let sent = body;
   if (number !== null && method.takesRequestId) {
     const requestId = await requestIdFor(caller.id, number);
@@ -110,7 +133,8 @@ async function ask(env: Env, call: ProgramCall): Promise<Response | null> {
   const app = appOf(env, call.app.app);
   if (app === undefined) return null;
   try {
-    return await within(call.app.app, CALL_MS, app.fetch(await requestTo(call)));
+    const most = call.method.takesFile ? CALL_FILE_MS : CALL_MS;
+    return await within(call.app.app, most, app.fetch(await requestTo(call)));
   } catch {
     return null;
   }

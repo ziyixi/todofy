@@ -11,7 +11,7 @@
 import { withPrivateHeaders } from '@ziyixi/edge-auth';
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import { isMixin, newRequestId, type FetchTarget } from './front-door.ts';
+import { isMixin, newRequestId, type FetchTarget, type RouteContext, type Routed } from './front-door.ts';
 import { REQUEST_ID, type OwnerApiOptions } from './owner-service.ts';
 import { COMMON_REASONS, statusResponses } from './status.ts';
 
@@ -24,6 +24,8 @@ export interface ApiEntrypointOptions<E> extends OwnerApiOptions {
   readonly mixins?: readonly string[];
   /** The header the object reads the request ID from; objectApi's without it. */
   readonly requestIdHeader?: string;
+  /** The page's paths outside the API, such as its files, as the front door has them; undefined for any other. */
+  readonly owner?: (context: RouteContext<E>) => Promise<Routed | undefined>;
 }
 
 interface AccessProps {
@@ -36,16 +38,31 @@ type ApiEntrypoint<E> = new (
 ) => WorkerEntrypoint<E, AccessProps> & { fetch(request: Request): Promise<Response> };
 
 export function apiEntrypoint<E>(options: ApiEntrypointOptions<E>): ApiEntrypoint<E> {
-  const { domain, mixins, object, prefix = '/api/v1/', requestIdHeader = REQUEST_ID } = options;
+  const { domain, mixins, object, owner, prefix = '/api/v1/', requestIdHeader = REQUEST_ID } = options;
   const { errorResponse } = statusResponses(domain, { ...COMMON_REASONS, ...options.reasons });
   const refusal = (reason: keyof typeof COMMON_REASONS, message = COMMON_REASONS[reason].message): RpcError =>
     new RpcError(COMMON_REASONS[reason].code, reason, message);
-  const refusalOf = (access: unknown, request: Request): RpcError | null => {
+  const notAllowed = (allow: string, message?: string): RpcError => {
+    const entry = COMMON_REASONS.METHOD_NOT_ALLOWED;
+    const init = { httpStatus: 405, headers: { allow } };
+    return new RpcError(entry.code, 'METHOD_NOT_ALLOWED', message ?? entry.message, init);
+  };
+  const refusalOf = (access: unknown, { method }: Request): RpcError | null => {
     if (access !== 'read' && access !== 'read-write') return refusal('UNAUTHORIZED', 'the binding opens nothing');
-    if (access === 'read' && request.method !== 'GET')
-      return refusal('METHOD_NOT_ALLOWED', 'the binding opens reads only');
-    const { pathname } = new URL(request.url);
-    return pathname.startsWith(prefix) || isMixin(mixins, pathname) ? null : refusal('NOT_FOUND');
+    return access === 'read' && method !== 'GET' ? notAllowed('GET', 'the binding opens reads only') : null;
+  };
+  const answered = async (request: Request, env: E, requestId: string): Promise<Response> => {
+    const url = new URL(request.url);
+    const fail = (error: RpcError): Routed => ({ response: errorResponse(error, requestId), reason: error.reason });
+    const methodNotAllowed = (allow: string): Routed => fail(notAllowed(allow));
+    const head = request.method === 'HEAD';
+    const owned = await owner?.({ request, env, url, requestId, head, fail, methodNotAllowed, bound: true });
+    if (owned !== undefined) return owned.response;
+    if (!url.pathname.startsWith(prefix) && !isMixin(mixins, url.pathname))
+      return errorResponse(refusal('NOT_FOUND'), requestId);
+    const headers = new Headers(request.headers);
+    headers.set(requestIdHeader, requestId);
+    return object(env).fetch(new Request(request, { headers }));
   };
 
   return class extends WorkerEntrypoint<E, AccessProps> {
@@ -53,10 +70,8 @@ export function apiEntrypoint<E>(options: ApiEntrypointOptions<E>): ApiEntrypoin
       const requestId = newRequestId();
       const refused = refusalOf(this.ctx.props.access, request);
       if (refused !== null) return withPrivateHeaders(errorResponse(refused, requestId));
-      const headers = new Headers(request.headers);
-      headers.set(requestIdHeader, requestId);
       try {
-        return withPrivateHeaders(await object(this.env).fetch(new Request(request, { headers })));
+        return withPrivateHeaders(await answered(request, this.env, requestId));
       } catch {
         return withPrivateHeaders(errorResponse(refusal('UNAVAILABLE'), requestId));
       }

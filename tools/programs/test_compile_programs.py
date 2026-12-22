@@ -42,6 +42,43 @@ class CompileProgramsTest(unittest.TestCase):
         self.assertTrue(read["description"])
         self.assertEqual((compiled["app"], compiled["title"], compiled["personal"]), ("watch", "Watch", False))
 
+    def test_the_app_is_called_what_home_calls_it(self) -> None:
+        names = [{"id": "home", "name": "Console"}, {"id": "watch", "name": "Watch"}]
+        self.assertEqual(compile_programs.display_name({"id": "watch", "entries": names}), "Watch")
+        # Home's own entry is `home`, the only one of `dashboard`.
+        self.assertEqual(compile_programs.display_name({"id": "dashboard", "entries": names[:1]}), "Console")
+        for entries in ([], names):
+            with self.assertRaisesRegex(compile_programs.MethodsError, "no .* named dashboard"):
+                compile_programs.display_name({"id": "dashboard", "entries": entries})
+
+    def test_of_a_service_passed_on_in_part_only_the_named_methods_are_listed(self) -> None:
+        compiled = table("watch.ui.v1=GetWatch,DeleteWatch")
+        listed = [item["method"] for item in compiled["methods"]]
+        self.assertEqual(listed, [f"{WATCH}.GetWatch", f"{WATCH}.DeleteWatch"])
+        self.assertIn("watch.ui.v1.Watch", json.loads(compiled["schemas"]))
+        with self.assertRaisesRegex(compile_programs.MethodsError, "has no method Gone"):
+            table("watch.ui.v1=GetWatch,Gone")
+
+    def test_a_file_is_the_body_or_the_answer_and_no_message_has_it(self) -> None:
+        compiled = table("books.ui.v1")
+        methods = {item["method"].rpartition(".")[2]: item for item in compiled["methods"]}
+        upload, download, read = methods["UploadPart"], methods["DownloadOriginal"], methods["GetShelf"]
+        files = [(item["takes_file"], item["answers_file"], item["response"]) for item in (upload, download)]
+        self.assertEqual(files, [(True, False, ""), (False, True, "")])
+        self.assertEqual((read["takes_file"], read["answers_file"]), (False, False))
+        self.assertEqual((upload["verb"], upload["path"], upload["body"]), ("PUT", "/upload/{book}/{part}", "file"))
+        schemas = json.loads(compiled["schemas"])
+        self.assertEqual(list(schemas["books.ui.v1.UploadPartRequest"]["properties"]), ["book", "part"])
+        self.assertNotIn("common.file.v1.File", schemas)
+        elsewhere = {"field": [{"name": "file", "typeName": compile_programs.FILE}]}
+        with self.assertRaisesRegex(MethodsError, "the file of Send has to be its body"):
+            compile_programs.takes_file({"name": "Send"}, elsewhere, "*", "invented.Service")
+
+    def test_the_page_sends_the_parts_of_a_file_to_the_address_without_their_number(self) -> None:
+        books = table("books.ui.v1")
+        self.assertEqual(compile_programs.page_problems(books, {"page.tsx": "sendParts(`/upload/${id}`, file)"}), [])
+        self.assertIn("/upload", compile_programs.page_problems(books, {"page.tsx": "fetch('/upload')"})[0])
+
     def test_the_messages_refer_to_one_another_and_say_what_only_an_answer_has(self) -> None:
         schemas = json.loads(table()["schemas"])
         watch = schemas["watch.ui.v1.Watch"]
@@ -70,13 +107,14 @@ class CompileProgramsTest(unittest.TestCase):
 
     def test_a_method_that_changes_something_must_say_what_it_does(self) -> None:
         image = copy.deepcopy(IMAGE)
-        for file in image["file"]:
-            for service in file.get("service", []):
-                for method in service.get("method", []):
-                    if method["name"] == "PauseWatch":
-                        del method["options"][EFFECT]
+        services = [service for file in image["file"] for service in file.get("service", [])]
+        pause = next(method for service in services for method in service["method"] if method["name"] == "PauseWatch")
+        del pause["options"][EFFECT]
         with self.assertRaisesRegex(MethodsError, "PauseWatch"):
             table(image=image)
+        pause["options"][EFFECT] = "EFFECT_READ"
+        methods = {item["method"]: item["effect"] for item in table(image=image)["methods"]}
+        self.assertEqual(methods[f"{WATCH}.PauseWatch"], "read")
 
     def test_the_plugin_says_the_access_the_table_needs_and_nothing_else(self) -> None:
         with self.assertRaisesRegex(MethodsError, 'access = "read-write"'):
@@ -96,6 +134,7 @@ class CompileProgramsTest(unittest.TestCase):
     def test_a_page_sends_a_request_only_to_an_address_in_the_table(self) -> None:
         self.assertEqual(problems("fetch(`/api/v1/watches/${id}`)"), [])
         self.assertEqual(problems("<a href='/watches/1'>, navigate('/settings')"), [])
+        self.assertEqual(problems("/**\n * What is under `/api/mail/v1/*`,\n * and `/files/`.\n */\n// `/raw/`"), [])
         self.assertIn("/upload/x", problems("const to = `/upload/${id}`")[0])
         self.assertIn("/export", problems("fetch('/export?all=1')")[0])
 
