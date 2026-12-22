@@ -746,6 +746,27 @@ class Cloud(unittest.TestCase):
         imports = inventory.known_imports({"account_id": ACCOUNT, "zone_id": ZONE, "managed_ids": ids}, {})
         self.assertEqual({address: imports[address] for address in ids}, {a: f"{ACCOUNT}/{i}" for a, i in ids.items()})
 
+    def test_every_login_policy_and_machine_application_has_a_name_in_the_inventory(self):
+        """A new account's inventory is written from the plan's addresses. One the exporter does not know keeps its HCL
+        name, whose underscore config/resources.toml refuses, or is left out: only the New account drill would tell."""
+        declared = re.findall(
+            r'^resource "cloudflare_zero_trust_access_(policy|application)" "(\w+)"',
+            "".join(path.read_text() for path in sorted((ROOT / "infra").glob("*.tf"))),
+            re.MULTILINE,
+        )
+        self.assertGreater(len(declared), 10)
+        managed = {address.partition("[")[0] for address in inventory.MANAGED_ADDRESSES}
+        for kind, name in declared:
+            address = f"cloudflare_zero_trust_access_{kind}.{name}"
+            if address in managed or address == inventory.TABLES["access_app_ids"]:
+                continue
+            with self.subTest(address=address):
+                if kind == "application":
+                    self.assertIn(address, inventory.STANDALONE.values())
+                else:
+                    known = {hcl: key for key, hcl in inventory.POLICY_KEYS.items()}
+                    self.assertRegex(known.get(name, name), r"\A[a-z][a-z0-9-]*\Z")
+
     def test_the_inference_client_digest_is_exported_from_its_public_output(self):
         """The Codex gateway's image bakes config/resources.toml access_client_digests: the exporter takes it from the
         public output (a digest of the client ID; the ID and secret stay in the sensitive handoff output)."""
