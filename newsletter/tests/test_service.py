@@ -413,6 +413,7 @@ def test_http_surface_matches_shared_proto(settings):
         ("GET", "/internal/deployment/drain"),
         ("POST", "/internal/deployment/drain/{action}"),
         ("GET", "/internal/monitoring/status"),
+        ("GET", "/internal/monitoring/daily-run"),
         ("POST", "/internal/ops/notion/reconcile"),
         ("POST", "/internal/ops/notion/retry"),
     }

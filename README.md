@@ -16,7 +16,7 @@ flowchart TB
     Web["Web UI / PWA"]
     Mac["Tasks Mac 原生端"]
     Ext["Chrome / Orion 扩展"]
-    Agent["Claude / Duet · ChatGPT Dots"]
+    Agent["个人助理（可换：Claude Duet、ChatGPT Dot 等）"]
   end
 
   subgraph Edge["Cloudflare 业务应用层（Workers / DO / D1 / R2）"]
@@ -35,7 +35,7 @@ flowchart TB
     Storage["Storage（Dropbox 隔离存储 · 第二副本 · 演练）"]
   end
 
-  subgraph VPS["VPS k3s 层（无 SSH 类型化发布）"]
+  subgraph VPS["VPS k3s 层（无 SSH，Flux 发布）"]
     Platform["Platform Daemon + Observer + Backup"]
     Newsletter["Newsletter 引擎（每日简报）"]
     Codex["Codex Gateway（订阅制结构化推理）"]
@@ -86,7 +86,7 @@ flowchart TB
 
 - **严格服务隔离**：应用之间禁止互相导入代码或读写彼此的 D1/R2；共享代码只允许放在 `proto/`、`contracts/`、`packages/`（运行时）与 `tools/`（构建、测试与部署）。
 - **单一模型与存储出口**：供应商 API 密钥只保存在 `model-router`（月度预算由 Lean 契约证明不超支）；各应用备份的第二副本与月度恢复演练统一经 `storage` 隔离落地。
-- **零信任与无 SSH 发布**：所有 owner 页面由 Cloudflare Access + `@ziyixi/edge-auth` 保护；VPS 通过受限类型化守护进程 `platform` 接收固定镜像 digest 发布，GitHub Actions 不持有 SSH 密钥或集群管理员静态凭据。
+- **零信任与无 SSH 发布**：所有 owner 页面由 Cloudflare Access + `@ziyixi/edge-auth` 保护；VPS 上的 Flux 只取本仓库 `main` 签过名、镜像 digest 固定的版本，GitHub Actions 不持有 SSH 密钥或集群管理员静态凭据。
 - **机器验证优先**：跨服务不变量用 Lean 4 形式化证明并导出测试用例，仓库规范全部登记在 [tools/rules/rules.toml](tools/rules/rules.toml) 由 CI 自动守卫。
 
 ---
@@ -103,7 +103,7 @@ flowchart TB
    - **阅读与监视**：[Recall](recall/README.md) 通过 Chrome / Orion 扩展记录浏览时间线、全文搜索与截图，确认归档到 Dropbox 后再释放热存储；[Watch](watch/README.md) 确定性监视网页、订阅与 JSON 变化，保留正文与截图证据并按需向 Tasks 发出防注入通知。
    - **对外展示与导航**：[Website](website/README.md) 从 Notion 事务式构建纯静态个人站；[Links](links/README.md) 提供零写入、防枚举短链接与 owner 启动器。
 3. **AI 代理协作（[Personal MCP](personal-mcp/README.md)）**
-   - 通过托管 OAuth MCP 把 Tasks、Mail、Recall、Watch 与工作记忆接入 Claude（含每日晨报 Duet）及 ChatGPT Dots；另设独立 audience 的运维连接，按策略配合 Home 执行受控巡检与提案。
+   - 通过托管 OAuth MCP 把 Tasks、Mail、Recall、Watch 与工作记忆接入个人助理；助理可随时换（现在是 Claude 的 Duet，见[换一位助理](personal-mcp/docs/assistant-switch.md)）；另设独立 audience 的运维连接，按策略配合 Home 执行受控巡检与提案。
 4. **控制面、预算与数据安全**
    - [Home](dashboard/README.md) 每轮巡检所有服务健康、Cloudflare 用量、GitHub Actions 状态、凭证指纹与合成金丝雀，敏感审批由 WebAuthn Passkey 保护；[Fleet](fleet/README.md) 只读展示 VPS 节点、k3s 工作负载与真实发布状态；[Model Router](model-router/README.md) 与 [Storage](storage/README.md) 分别管理模型预算与全云备份/演练。
 
@@ -111,31 +111,31 @@ flowchart TB
 
 ## 全部应用
 
-下表由 `tools/service-catalog/catalog.py` 根据各应用的 `app.toml` 自动生成（名称和说明即 Home 上的卡片）：
+应用按「替你做什么」分成五组：做事、邮件、信息、钱和平台；组之间怎么依赖见[服务目录](docs/service-catalog.md#domains)。下表由 `tools/service-catalog/catalog.py` 根据各应用的 `app.toml` 自动生成（名称和说明即 Home 上的卡片）：
 
 <!-- BEGIN service-catalog app-table -->
-| 应用 | 名称 | 说明 | 运行在 |
-| --- | --- | --- | --- |
-| [codex-gateway](codex-gateway/README.md) | Codex 推理 | VPS Codex 结构化推理服务 | VPS（k3s） |
-| [dashboard](dashboard/README.md) | 个人控制台 | 本页面：巡检、用量、金丝雀与摘要 | Cloudflare |
-| [fleet](fleet/README.md) | 服务器 | k3s、系统 daemon 与后台服务状态 | Cloudflare |
-| [kv-store](kv-store/README.md) | KV 存储 | VPS 共享 KV、Blob 与全文检索存储服务 | VPS（k3s） |
-| [links](links/README.md) | 短链接 | s.ziyixi.science 短链接与启动器 | Cloudflare |
-| [mail-hero](mail-hero/README.md) | 邮件 › 收件 | 固定地址收件、归档与 webhook 投递 | Cloudflare |
-| [mailsort](mailsort/README.md) | 邮件 › 分拣 | Gmail 按阅读时效分级与归档 | Cloudflare |
-| [model-router](model-router/README.md) | 模型路由 | 模型调用、请求记录与试运行 | Cloudflare |
-| [money](money/README.md) | 钱的流向 | 钱从哪来、花到哪去、存进了哪里：每天收一次账，对上总数后画成一张流向图 | Cloudflare |
-| [newsletter](newsletter/README.md) | Newsletter 引擎 | 每日中文简报引擎：采编与投递；Notion 为异步备份 | VPS（k3s） |
-| [newsletter-console](newsletter-console/README.md) | 每日简报 | 期刊正文、运行、来源、模型调用与 Notion 备份 | Cloudflare |
-| [personal-mcp](personal-mcp/README.md) | 个人 MCP | ChatGPT 私有工具与事件订阅 | Cloudflare |
-| [platform](platform/README.md) | 平台运行时 | k3s 发布与运行状态 API；由 Fleet 展示状态 | VPS（k3s） |
-| [recall](recall/README.md) | 浏览记录 | 浏览时间线、读过内容的全文搜索与 Dropbox 归档 | Cloudflare |
-| [storage](storage/README.md) | 存储 | 应用文件与 Dropbox 连接 | Cloudflare |
-| [tasks](tasks/README.md) | 任务 | 个人任务与规划 | Cloudflare |
-| [todofy](todofy/README.md) | 邮件 › 摘要 | 邮件摘要与每日报告 | Cloudflare |
-| [ui](ui/README.md) | 组件库 | 统一的设计语言：令牌、组件和用法示例 | Cloudflare |
-| [watch](watch/README.md) | 网页监视 | 网页、订阅与接口的变化收件箱 | Cloudflare |
-| [website](website/README.md) | 个人网站 | ziyixi.science，内容来自 Notion | Cloudflare |
+| 组 | 应用 | 名称 | 说明 | 运行在 |
+| --- | --- | --- | --- | --- |
+| 做事 | [tasks](tasks/README.md) | 任务 | 个人任务与规划 | Cloudflare |
+| 邮件 | [mail-hero](mail-hero/README.md) | 邮件 › 收件 | 固定地址收件、归档与 webhook 投递 | Cloudflare |
+| 邮件 | [mailsort](mailsort/README.md) | 邮件 › 分拣 | Gmail 按阅读时效分级与归档 | Cloudflare |
+| 邮件 | [todofy](todofy/README.md) | 邮件 › 摘要 | 邮件摘要与每日报告 | Cloudflare |
+| 信息 | [newsletter](newsletter/README.md) | Newsletter 引擎 | 每日中文简报引擎：采编与投递；Notion 为异步备份 | VPS（k3s） |
+| 信息 | [newsletter-console](newsletter-console/README.md) | 每日简报 | 期刊正文、运行、来源、模型调用与 Notion 备份 | Cloudflare |
+| 信息 | [recall](recall/README.md) | 浏览记录 | 浏览时间线、读过内容的全文搜索与 Dropbox 归档 | Cloudflare |
+| 信息 | [watch](watch/README.md) | 网页监视 | 网页、订阅与接口的变化收件箱 | Cloudflare |
+| 钱 | [money](money/README.md) | 钱的流向 | 钱从哪来、花到哪去、存进了哪里：每天收一次账，对上总数后画成一张流向图 | Cloudflare |
+| 平台 | [codex-gateway](codex-gateway/README.md) | Codex 推理 | VPS Codex 结构化推理服务 | VPS（k3s） |
+| 平台 | [dashboard](dashboard/README.md) | 个人控制台 | 本页面：巡检、用量、金丝雀与摘要 | Cloudflare |
+| 平台 | [fleet](fleet/README.md) | 服务器 | k3s、系统 daemon 与后台服务状态 | Cloudflare |
+| 平台 | [kv-store](kv-store/README.md) | KV 存储 | VPS 共享 KV、Blob 与全文检索存储服务 | VPS（k3s） |
+| 平台 | [links](links/README.md) | 短链接 | s.ziyixi.science 短链接与启动器 | Cloudflare |
+| 平台 | [model-router](model-router/README.md) | 模型路由 | 模型调用、请求记录与试运行 | Cloudflare |
+| 平台 | [personal-mcp](personal-mcp/README.md) | 个人 MCP | 个人助理的工具、记录与事件订阅 | Cloudflare |
+| 平台 | [platform](platform/README.md) | 平台运行时 | 运行状态 API 与运维通道；由 Fleet 展示状态 | VPS（k3s） |
+| 平台 | [storage](storage/README.md) | 存储 | 应用文件与 Dropbox 连接 | Cloudflare |
+| 平台 | [ui](ui/README.md) | 组件库 | 统一的设计语言：令牌、组件和用法示例 | Cloudflare |
+| 平台 | [website](website/README.md) | 个人网站 | ziyixi.science，内容来自 Notion | Cloudflare |
 <!-- END service-catalog app-table -->
 
 ---
@@ -147,7 +147,7 @@ flowchart TB
 | `<app>/` | 独立应用目录：统一暴露 `//<app>`、`//<app>:check`、`:config`、`:release` 与 `app.toml` | [服务目录](docs/service-catalog.md) |
 | `proto/` | 单一 Buf v2 IDL 与自定义 Wire JSON 规范，由 Bazel 生成 TS / Python / Swift / Schema | [proto/README.md](proto/README.md) |
 | `contracts/` | 跨服务接口契约、冻结兼容性 fixture 与 Lean 4 形式化证明契约 | [contracts/README.md](contracts/README.md) |
-| `packages/` | 共享运行时包（`edge-auth`、`backup-kit`、`ops-kit`、`worker-kit`、`model-router-client`、`ui-tokens`、`ui-kit`、`ui-dom`、`ui-shell` 等） | [组件库](packages/ui-kit/README.md) · [edge-auth](packages/edge-auth/SPEC.md) |
+| `packages/` | 共享运行时包（`edge-auth`、`backup-kit`、`ops-kit`、`worker-kit`、`model-router-client`、`ui-tokens`、`ui-kit`、`ui-dom`、`ui-charts`、`ui-shell` 等） | [组件库](packages/ui-kit/README.md) · [edge-auth](packages/edge-auth/SPEC.md) |
 | `infra/` | OpenTofu 管理的 Cloudflare Access / D1 / R2 / Tunnel 配置，远端状态强制加密 | [infra/README.md](infra/README.md) |
 | `config/` | 公开部署身份（`cloud.toml`）与生成的资源 ID 登记（`resources.toml`），不含秘密 | [config/cloud.toml](config/cloud.toml) |
 | `tools/` | Bazel 规则宏、服务目录与配置生成器、新应用脚手架、机器检查规则与恢复演练工具 | [rules.toml](tools/rules/rules.toml) · [Bazel](docs/bazel.md) |
@@ -173,7 +173,7 @@ flowchart TB
 bazel build //tasks
 bazel test //tasks:check
 
-# 跑网页无障碍与多视口浏览器检查（1440 / 390 / 390 深色）
+# 跑网页无障碍与多视口浏览器检查（1440 / 390）
 bazel test //ui/web:ui_check
 
 # 跑 Lean 4 形式化契约证明与导出用例检查
@@ -200,7 +200,7 @@ bazel run //proto:write_schemas
 bazel test //proto:check
 
 # 用标准模板新建一个 owner 应用（内部复用 Bazel 锁定的 Python、Prettier 与 pnpm）
-bazel run //tools:new_app -- <app-id> --name 应用名称 --description "一句话说明"
+bazel run //tools:new_app -- <app-id> --name 应用名称 --description "一句话说明" --domain work|mail|info|money|platform
 ```
 
 本地启动单个 Worker 调试时，只使用本地绑定、`--local` D1 与应用自己的 `.dev.vars`（不碰 `--remote`），具体命令与 origin 固定要求见各应用 README 或 [todofy/docs/dev-notes.md](todofy/docs/dev-notes.md)。

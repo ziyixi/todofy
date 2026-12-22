@@ -1,0 +1,692 @@
+/* Picking a block on a page's picture: the picture with the glass on it, the panel beside it, and the same crops and
+   controls where a watched block is shown later. Everything lies on a white page, so the glass is light alone: the
+   picture itself, two rims that look further out, a shine under the pointer and a shadow. */
+:root {
+  --pick-line: var(--pc-series-1);
+  --pick-light: var(--pc-white);
+  --pick-shade: var(--pc-fg);
+}
+
+.kind-number {
+  --pick-kind: var(--pc-series-1);
+}
+
+.kind-date {
+  --pick-kind: var(--pc-series-2);
+}
+
+.kind-text {
+  --pick-kind: var(--pc-series-5);
+}
+
+.kind-picture {
+  --pick-kind: var(--pc-series-4);
+}
+
+#view:has(> .pick-body) {
+  max-width: 90rem;
+}
+
+@media (width > 52rem) {
+  #view:has(> .pick-body) {
+    padding-bottom: 1rem;
+  }
+}
+
+.pick-address {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  margin: 0.75rem 0;
+}
+
+.pick-address > .pc-field {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.pick-wait,
+.pick-refusal {
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
+  padding: 4rem 1rem;
+  text-align: center;
+}
+
+.pick-wait p,
+.pick-refusal p {
+  margin: 0;
+}
+
+/* ---- The page and the panel ---- */
+
+.pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 21.5rem;
+  gap: 1rem;
+  height: max(35rem, calc(100dvh - 11.5rem));
+}
+
+.pick-body:first-of-type > .pick {
+  margin-top: 0.75rem;
+}
+
+.pick-stage,
+.pick-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-l);
+  background: var(--pc-surface);
+}
+
+.pick-side,
+.pick-panel {
+  min-height: 0;
+  height: 100%;
+}
+
+.pick-about {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0.45rem 0.9rem;
+  border-bottom: 1px solid var(--pc-border);
+  color: var(--pc-muted);
+  font-size: var(--pc-text-s);
+}
+
+.pick-about > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pick-about > .pc-link {
+  flex: none;
+}
+
+.pick-view {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--pc-light-content);
+}
+
+/* ---- The glass ---- */
+
+.glass {
+  position: relative;
+  min-width: 48rem;
+  overflow: hidden;
+  touch-action: pan-x pan-y;
+  user-select: none;
+}
+
+.glass > * {
+  pointer-events: none;
+}
+
+.glass > img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.glass-shade {
+  position: absolute;
+  inset: 0;
+  background: var(--pick-shade);
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+
+.glass.on .glass-shade {
+  opacity: 0.085;
+}
+
+.glass-outlines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.3s;
+  mask: radial-gradient(
+    circle 210px at var(--light-x) var(--light-y),
+    var(--pick-shade),
+    color-mix(in srgb, var(--pick-shade) 60%, transparent) 45%,
+    transparent
+  );
+}
+
+.glass.on .glass-outlines {
+  opacity: 1;
+}
+
+.glass-outlines rect {
+  fill: none;
+  stroke: var(--pick-line);
+  stroke-opacity: 0.34;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.glass-lens {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: var(--round, 14px);
+  opacity: 0;
+  box-shadow:
+    0 30px 60px -18px color-mix(in srgb, var(--pick-shade) 50%, transparent),
+    0 12px 24px -8px color-mix(in srgb, var(--pick-shade) 28%, transparent),
+    0 2px 5px color-mix(in srgb, var(--pick-shade) 20%, transparent),
+    0 0 0 0.75px color-mix(in srgb, var(--pick-line) 40%, transparent);
+  transition: opacity 0.25s;
+  will-change: transform, width, height;
+}
+
+.glass.on .glass-lens {
+  opacity: 1;
+}
+
+.glass-lens > * {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.glass-middle,
+.glass-rim {
+  background-repeat: no-repeat;
+  background-origin: border-box;
+}
+
+/* A ring as wide as the padding: the box less its content. */
+.glass-rim,
+.glass-edge {
+  mask:
+    linear-gradient(var(--pick-shade) 0 0) content-box exclude,
+    linear-gradient(var(--pick-shade) 0 0);
+}
+
+.glass-rim {
+  padding: calc(11px * var(--thick, 1));
+  filter: brightness(1.05) saturate(1.25);
+}
+
+.glass-rim.outer {
+  padding: calc(5px * var(--thick, 1));
+  filter: brightness(1.12) saturate(1.5) blur(0.4px);
+}
+
+.glass-shine {
+  background:
+    radial-gradient(
+      170px 120px at var(--light-x) var(--light-y),
+      color-mix(in srgb, var(--pick-light) 18%, transparent),
+      transparent 70%
+    ),
+    linear-gradient(
+      158deg,
+      color-mix(in srgb, var(--pick-light) 32%, transparent),
+      transparent 26%,
+      transparent 78%,
+      color-mix(in srgb, var(--pick-light) 17%, transparent)
+    );
+  box-shadow:
+    inset 0 0 0 0.5px color-mix(in srgb, var(--pick-light) 69%, transparent),
+    inset 0 1px 14px color-mix(in srgb, var(--pick-light) 40%, transparent),
+    inset 0 -10px 18px -12px color-mix(in srgb, var(--pick-shade) 20%, transparent);
+}
+
+.glass-edge {
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--turn, 0rad),
+    var(--pick-light),
+    color-mix(in srgb, var(--pick-light) 25%, transparent) 14%,
+    color-mix(in srgb, var(--pc-series-1) 45%, var(--pick-light)) 27%,
+    var(--pick-light) 42%,
+    color-mix(in srgb, var(--pick-light) 20%, transparent) 58%,
+    color-mix(in srgb, var(--pc-series-3) 40%, var(--pick-light)) 70%,
+    color-mix(in srgb, var(--pick-light) 38%, transparent) 84%,
+    var(--pick-light)
+  );
+}
+
+.glass-wave {
+  overflow: hidden;
+}
+
+.glass-wave i {
+  position: absolute;
+  top: var(--light-y);
+  left: var(--light-x);
+  width: 20px;
+  height: 20px;
+  margin: -10px;
+  border: 2px solid var(--pick-light);
+  border-radius: 50%;
+  opacity: 0;
+}
+
+@keyframes glass-press {
+  30% {
+    scale: 0.975;
+  }
+}
+
+@keyframes glass-wave {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(26);
+  }
+}
+
+/* What the glass is over, in words. */
+.glass-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  max-width: 92%;
+  padding: 0.35rem 0.75rem 0.35rem 0.4rem;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--pc-fg) 92%, transparent);
+  box-shadow: var(--pc-shadow-overlay);
+  color: var(--pc-bg);
+  font-size: var(--pc-text-s);
+  line-height: 1.4;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.2s;
+  will-change: transform;
+}
+
+.glass.on .glass-tag {
+  opacity: 1;
+}
+
+.glass-tag em {
+  padding: 0.1rem 0.45rem;
+  border-radius: 7px;
+  background: var(--pick-kind);
+  color: var(--pc-surface);
+  font-size: var(--pc-text-xs);
+  font-style: normal;
+  font-weight: 600;
+}
+
+.glass-tag b,
+.glass-tag span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.glass-tag b {
+  font-weight: 600;
+}
+
+.glass-tag span {
+  max-width: 13rem;
+}
+
+.glass-tag .pc-btn {
+  display: none;
+}
+
+.glass-pin {
+  position: absolute;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--pick-kind) 7%, transparent);
+  box-shadow:
+    0 0 0 2px var(--pick-kind),
+    0 10px 24px -8px color-mix(in srgb, var(--pick-shade) 40%, transparent);
+}
+
+.glass-pin b {
+  position: absolute;
+  top: -10px;
+  left: -10px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--pick-kind);
+  color: var(--pc-surface);
+  font-size: var(--pc-text-xs);
+  font-weight: 600;
+  line-height: 24px;
+  text-align: center;
+}
+
+@keyframes glass-pin {
+  from {
+    opacity: 0;
+    scale: 1.04;
+  }
+}
+
+/* ---- Crops ---- */
+
+.crop {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background: var(--pc-light-content);
+}
+
+.crop canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.crop-ring {
+  position: absolute;
+  border-radius: 9px;
+  box-shadow:
+    0 0 0 2px var(--pick-kind),
+    0 8px 20px -6px color-mix(in srgb, var(--pick-shade) 35%, transparent);
+}
+
+.pick-fly {
+  position: fixed;
+  z-index: 40;
+  overflow: hidden;
+  border-radius: 14px;
+  box-shadow: var(--pc-shadow-lift);
+  pointer-events: none;
+}
+
+.pick-fly .crop {
+  height: 100%;
+}
+
+/* ---- The panel ---- */
+
+.pick-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-height: 0;
+  padding: 0.75rem;
+  overflow: auto;
+}
+
+.pick-list > * {
+  flex: none;
+}
+
+.pick-note {
+  margin: 0.25rem 0.25rem 0;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-s);
+}
+
+.pick-card,
+.pick-row {
+  overflow: hidden;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-l);
+  background: var(--pc-surface);
+}
+
+.pick-card {
+  display: grid;
+  gap: 0.6rem;
+  padding-bottom: 0.75rem;
+}
+
+.pick-card > :not(.pick-look) {
+  margin-inline: 0.75rem;
+}
+
+.pick-look {
+  position: relative;
+}
+
+.pick-look .crop {
+  height: 7.75rem;
+  border-bottom: 1px solid var(--pc-border);
+}
+
+.pick-look .pc-btn {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+}
+
+.pick-look .pc-btn:nth-last-child(2) {
+  right: 4.35rem;
+}
+
+.pick-name,
+.pick-row {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.pick-name .pc-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.pick-now {
+  margin-block: 0;
+  overflow: hidden;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pick-now b {
+  color: var(--pc-fg);
+  font-weight: 600;
+}
+
+.pick-fields {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.pick-fields .pc-seg,
+.pick-routine .pc-seg {
+  display: flex;
+}
+
+.pick-fields .pc-seg-option,
+.pick-routine .pc-seg-option {
+  flex: 1;
+  min-height: 1.875rem;
+  padding-inline: 0.35rem;
+}
+
+.pick-routine {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.6rem 0.75rem;
+  align-items: center;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-s);
+}
+
+.pick-line {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  min-width: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-m);
+  background: transparent;
+  text-align: start;
+}
+
+.pick-line:hover {
+  border-color: var(--pc-accent);
+  background: var(--pc-hover);
+}
+
+.pick-row .pick-line {
+  flex: 1;
+  border-color: transparent;
+}
+
+.pick-row .pc-icon-btn {
+  margin-right: 0.35rem;
+}
+
+.pick-line .crop {
+  flex: none;
+  width: 5.75rem;
+  height: 3.25rem;
+  border: 1px solid var(--pc-border);
+  border-radius: 8px;
+}
+
+.pick-row .crop {
+  border-color: var(--pick-kind);
+}
+
+.pick-line-words {
+  min-width: 0;
+}
+
+.pick-line-words > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pick-line-words b {
+  font-size: var(--pc-text-s);
+  font-weight: 600;
+}
+
+.pick-line-words small {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+}
+
+.pick-foot {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border-top: 1px solid var(--pc-border);
+}
+
+.pick-save {
+  justify-content: center;
+  min-height: 2.75rem;
+}
+
+/* ---- A finger: its second step is a button in the glass's label ---- */
+
+.glass.touch .glass-tag .pc-btn {
+  display: inline-flex;
+  pointer-events: auto;
+}
+
+/* ---- A watched block, later ---- */
+
+.block-picture:empty {
+  min-height: 1px;
+}
+
+.block-picture img,
+.change-pictures img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-m);
+  background: var(--pc-light-content);
+}
+
+.watch .block-picture img {
+  max-height: 6rem;
+  object-fit: contain;
+}
+
+.change-pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem;
+  min-height: 1px;
+}
+
+.change-pictures figure {
+  margin: 0;
+}
+
+.change-pictures figcaption {
+  margin-top: 0.25rem;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-s);
+}
+
+.block-settings {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 28rem;
+}
+
+/* A phone: the page above, twice as wide as the screen and dragged under the finger, the panel under it. */
+@media (width <= 52rem) {
+  .pick {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  .pick-view {
+    flex: none;
+    height: 62dvh;
+  }
+
+  .pick-panel {
+    height: auto;
+  }
+
+  .pick-list {
+    overflow: visible;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .glass-lens.press {
+    animation: glass-press 0.42s cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+
+  .glass-lens.press .glass-wave i {
+    animation: glass-wave 0.7s ease-out;
+  }
+
+  .glass-pin {
+    animation: glass-pin 0.45s cubic-bezier(0.2, 1.5, 0.4, 1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass * {
+    transition: none;
+  }
+}

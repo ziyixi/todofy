@@ -34,6 +34,7 @@ import {
   VIEW_BODY_PER_SOURCE,
   VIEW_BUDGET_SOURCES,
   VIEW_ROWS_READ,
+  type Domain,
   type EntryGroup,
   type FlowGroup,
   type Registry,
@@ -63,6 +64,18 @@ const FIRST_DEPLOY_TODO = '首次发布后由 bootstrap finalize 记录 DO names
 /** Every registry host is this zone or one of its subdomains. */
 export { OWNER_ZONE };
 
+/** The groups the owner manages the apps by, in order (docs/service-catalog.md "Domains"). */
+// prettier-ignore
+const DOMAINS: readonly Domain[] = [
+  // BEGIN service-catalog domains
+  { id: 'work', name: '做事' },
+  { id: 'mail', name: '邮件' },
+  { id: 'info', name: '信息' },
+  { id: 'money', name: '钱' },
+  { id: 'platform', name: '平台' },
+  // END service-catalog domains
+];
+
 const ENTRY_GROUPS: readonly EntryGroup[] = [
   { id: 'apps', name: '应用', order: 1 },
   { id: 'sites', name: '站点', order: 2 },
@@ -82,6 +95,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'mail-hero',
     name: '邮件 › 收件',
     description: '固定地址收件、归档与 webhook 投递',
+    domain: 'mail',
     group: 'apps',
     icon: 'mail',
     accent: 'blue',
@@ -96,6 +110,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'todofy',
     name: '邮件 › 摘要',
     description: '邮件摘要与每日报告',
+    domain: 'mail',
     group: 'apps',
     icon: 'list-checks',
     accent: 'green',
@@ -110,6 +125,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'links',
     name: '短链接',
     description: 's.ziyixi.science 短链接与启动器',
+    domain: 'platform',
     group: 'apps',
     icon: 'link',
     accent: 'slate',
@@ -129,6 +145,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'watch',
     name: '网页监视',
     description: '网页、订阅与接口的变化收件箱',
+    domain: 'info',
     group: 'apps',
     icon: 'eye',
     accent: 'blue',
@@ -143,6 +160,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'website',
     name: '个人网站',
     description: 'ziyixi.science，内容来自 Notion',
+    domain: 'platform',
     group: 'sites',
     icon: 'globe',
     accent: 'violet',
@@ -162,6 +180,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'notion-publish',
     name: '网站同步',
     description: '每日检查 Notion 内容并同步静态网站',
+    domain: 'platform',
     group: 'services',
     icon: 'upload-cloud',
     accent: 'slate',
@@ -176,6 +195,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'newsletter',
     name: 'Newsletter 引擎',
     description: '每日中文简报引擎：采编与投递；Notion 为异步备份',
+    domain: 'info',
     group: 'services',
     icon: 'newspaper',
     accent: 'amber',
@@ -190,6 +210,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'home',
     name: '个人控制台',
     description: '本页面：巡检、用量、金丝雀与摘要',
+    domain: 'platform',
     group: 'hidden',
     icon: 'gauge',
     accent: 'slate',
@@ -204,6 +225,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'fleet',
     name: '服务器',
     description: 'k3s、系统 daemon 与后台服务状态',
+    domain: 'platform',
     group: 'apps',
     icon: 'server',
     accent: 'slate',
@@ -217,7 +239,8 @@ const ENTRIES: readonly EntryDef[] = [
   {
     id: 'platform-runtime',
     name: '平台运行时',
-    description: 'k3s 发布与运行状态 API；由 Fleet 展示状态',
+    description: '运行状态 API 与运维通道；由 Fleet 展示状态',
+    domain: 'platform',
     group: 'hidden',
     icon: 'server',
     accent: 'slate',
@@ -232,6 +255,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'mailsort',
     name: '邮件 › 分拣',
     description: 'Gmail 按阅读时效分级与归档',
+    domain: 'mail',
     group: 'apps',
     icon: 'mail',
     accent: 'teal',
@@ -246,6 +270,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'recall',
     name: '浏览记录',
     description: '浏览时间线、读过内容的全文搜索与 Dropbox 归档',
+    domain: 'info',
     group: 'apps',
     icon: 'notebook-pen',
     accent: 'violet',
@@ -260,6 +285,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'tasks',
     name: '任务',
     description: '个人任务与规划',
+    domain: 'work',
     group: 'apps',
     icon: 'list-checks',
     accent: 'green',
@@ -273,7 +299,8 @@ const ENTRIES: readonly EntryDef[] = [
   {
     id: 'personal-mcp',
     name: '个人 MCP',
-    description: 'ChatGPT 私有工具与事件订阅',
+    description: '个人助理的工具、记录与事件订阅',
+    domain: 'platform',
     group: 'services',
     icon: 'server',
     accent: 'slate',
@@ -288,6 +315,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'codex-gateway',
     name: 'Codex 推理',
     description: 'VPS Codex 结构化推理服务',
+    domain: 'platform',
     group: 'services',
     icon: 'server',
     accent: 'slate',
@@ -302,6 +330,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'model-router',
     name: '模型路由',
     description: '模型调用、请求记录与试运行',
+    domain: 'platform',
     group: 'apps',
     icon: 'gauge',
     accent: 'green',
@@ -316,6 +345,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'newsletter-console',
     name: '每日简报',
     description: '期刊正文、运行、来源、模型调用与 Notion 备份',
+    domain: 'info',
     group: 'apps',
     icon: 'newspaper',
     accent: 'amber',
@@ -330,6 +360,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'storage',
     name: '存储',
     description: '应用文件与 Dropbox 连接',
+    domain: 'platform',
     group: 'apps',
     icon: 'database',
     accent: 'slate',
@@ -344,6 +375,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'ui',
     name: '组件库',
     description: '统一的设计语言：令牌、组件和用法示例',
+    domain: 'platform',
     group: 'apps',
     icon: 'notebook-pen',
     accent: 'teal',
@@ -358,6 +390,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'kv-store',
     name: 'KV 存储',
     description: 'VPS 共享 KV、Blob 与全文检索存储服务',
+    domain: 'platform',
     group: 'hidden',
     icon: 'server',
     accent: 'slate',
@@ -372,6 +405,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'money',
     name: '钱的流向',
     description: '钱从哪来、花到哪去、存进了哪里：每天收一次账，对上总数后画成一张流向图',
+    domain: 'money',
     group: 'apps',
     icon: 'gauge',
     accent: 'teal',
@@ -390,6 +424,7 @@ const ENTRIES: readonly EntryDef[] = [
     id: 'self-hosted',
     name: '自托管服务器',
     description: 'VPS 与家中服务器；只登记其 R2 备份桶，无磁贴',
+    domain: 'platform',
     group: 'hidden',
     icon: 'server',
     accent: 'slate',
@@ -554,6 +589,8 @@ const RESOURCES: readonly ResourceDef[] = [
     match: RESOURCE_IDENTITIES['home-state'] ?? null,
     todo: FIRST_DEPLOY_TODO,
   },
+  // The settings pushed without a release (settings.ts).
+  { id: 'home-db', kind: 'd1', name: 'Home 设置库', entry: 'home', match: RESOURCE_IDENTITIES['home-db'] ?? null },
   // Created for the links app's first deploy (L2, 2026-10-01).
   {
     id: 'links-db',
@@ -841,6 +878,7 @@ const FLOWS: readonly FlowDef[] = [
 ];
 
 export const REGISTRY: RegistryDef = {
+  domains: DOMAINS,
   entry_groups: ENTRY_GROUPS,
   flow_groups: FLOW_GROUPS,
   entries: ENTRIES,
@@ -871,6 +909,12 @@ export function operationOf(entry: string, id: string, registry: RegistryDef = R
 /** Script name → entry id, for the Worker table and the quota breakdowns; unknown → undefined (未登记). */
 export function entryOfScript(script: string, registry: RegistryDef = REGISTRY): string | undefined {
   return registry.workers.find((worker) => worker.script === script)?.entry;
+}
+
+/** The sources whose items count to a group: its entries, and for the platform Home's own and the account's too. */
+export function sourcesOf(registry: RegistryDef, domain: string): string[] {
+  const entries = registry.entries.filter((entry) => entry.domain === domain).map((entry) => entry.id);
+  return domain === 'platform' ? [...entries, 'dashboard', 'cloudflare'] : entries;
 }
 
 /** The scripts a stage runs on: its `workers`, or all of its entry's workers. */
@@ -1049,6 +1093,7 @@ export function registryView(build: string, registry: RegistryDef = REGISTRY): R
       status_type: entry.status.type,
       host: hostOf(entry.url),
       scripts: registry.workers.filter((worker) => worker.entry === entry.id).map((worker) => worker.script),
+      domain: entry.domain,
     })),
     workers: registry.workers.map(({ script, entry, role }) => ({
       script,
@@ -1077,6 +1122,7 @@ export function registryView(build: string, registry: RegistryDef = REGISTRY): R
               scope_note: flow.canary.scope_note,
             },
     })),
+    domains: registry.domains.map(({ id, name }): Domain => ({ id, name })),
   };
 }
 

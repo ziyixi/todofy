@@ -76,20 +76,6 @@ vitest_test(
 )
 
 vitest_test(
-    name = "markup_test",
-    data = [
-        "//packages/ui-shell:node_modules/@ziyixi/ui-tokens",
-        "//packages/ui-shell:node_modules/jsdom",
-        "//packages/ui-shell:package_metadata",
-        "//packages/ui-shell/src:lib",
-    ],
-    project = "packages/ui-shell",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":markup.test.ts"],
-)
-
-vitest_test(
     name = "rows_test",
     data = [
         "//packages/ui-shell:node_modules/@ziyixi/ui-tokens",
@@ -122,7 +108,6 @@ test_suite(
     tests = [
         ":apps_test",
         ":inject_test",
-        ":markup_test",
         ":rows_test",
         ":suite_bar_test",
         ":suite_test",
@@ -152,7 +137,6 @@ copied_source_files(
     srcs = [
         ":apps.test.ts",
         ":inject.test.ts",
-        ":markup.test.ts",
         ":rows.test.ts",
         ":suite.test.ts",
         ":suite-bar.test.tsx",

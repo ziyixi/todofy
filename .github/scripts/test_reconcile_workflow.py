@@ -146,7 +146,7 @@ class ReconcileWorkflow(unittest.TestCase):
         )
         self.assertIn("branches: [main]", triggers)
         self.assertIn("types: [completed]", triggers)
-        self.assertIn("options: [check, repair, resume, record]", triggers)
+        self.assertIn("options: [check, repair, record]", triggers)
         self.assertIn("default: check", triggers)
         for forbidden in (
             "pull_request",
@@ -167,28 +167,21 @@ class ReconcileWorkflow(unittest.TestCase):
         self.assertIn("enabled=false", guard)
         self.assertNotIn("secrets.", guard)
 
-    def test_default_checks_and_opt_in_repair_never_auto_resume(self):
+    def test_it_checks_by_default_and_repairs_only_when_opted_in(self):
         guard = job(self.text, "context")
         self.assertIn("operation=check", guard)
         self.assertIn("vars.PERSONAL_CLOUD_AUTO_REPAIR", guard)
         self.assertIn('elif [ "$AUTO_REPAIR" = true ]; then\n            operation=repair', guard)
         self.assertIn('if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$LANE_EVENT" != true ]; then', guard)
-        self.assertNotIn("operation=resume", guard)
-        for name in ("infra", "workers"):
-            self.assertIn("outputs.operation != 'resume'", job(self.text, name))
 
-    def test_runtime_jobs_take_the_existing_locks_and_recheck_main(self):
-        for name, group in (
-            ("infra", "infra-production"),
-            ("vps", "vps-production"),
-        ):
-            block = job(self.text, name)
-            self.assertIn("group: " + group, block)
-            self.assertIn("cancel-in-progress: false", block)
-            self.assertIn("ref: ${{ needs.context.outputs.source_sha }}", block)
-            self.assertIn('main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)', block)
-            self.assertIn('if [ "$EXPECTED_SOURCE" = "$main_sha" ]; then', block)
-            self.assertNotIn("git pull", block)
+    def test_the_infrastructure_comparison_takes_the_existing_lock_and_rechecks_main(self):
+        block = job(self.text, "infra")
+        self.assertIn("group: infra-production", block)
+        self.assertIn("cancel-in-progress: false", block)
+        self.assertIn("ref: ${{ needs.context.outputs.source_sha }}", block)
+        self.assertIn('main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)', block)
+        self.assertIn('if [ "$EXPECTED_SOURCE" = "$main_sha" ]; then', block)
+        self.assertNotIn("git pull", block)
 
     def test_infrastructure_inspection_captures_drift_without_approving_it(self):
         block = job(self.text, "infra")
@@ -250,12 +243,11 @@ class ReconcileWorkflow(unittest.TestCase):
             self.assertIn(token, step)
             self.assertTrue(step.endswith(run), step)
 
-    def test_infrastructure_result_runs_after_the_comparison_but_not_during_resume(self):
+    def test_infrastructure_result_runs_after_the_comparison(self):
         block = job(self.text, "infra-result")
         self.assertIn("needs: [context, infra]", block)
         self.assertIn("always()", block)
         self.assertIn("needs.context.outputs.enabled == 'true'", block)
-        self.assertIn("needs.context.outputs.operation != 'resume'", block)
         self.assertIn("INFRA_STATE: ${{ needs.infra.outputs.state }}", block)
         self.assertIn("INFRA_SUPERSEDED: ${{ needs.infra.outputs.superseded }}", block)
         self.assertIn("INFRA_RESULT: ${{ needs.infra.result }}", block)
@@ -370,127 +362,46 @@ class ReconcileWorkflow(unittest.TestCase):
         self.assertEqual(excluded, [])
         self.assertNotIn("        exclude:", matrix)
 
-    def test_vps_uses_only_typed_api_and_records_actual_evidence(self):
+    def test_the_vps_comparison_only_reads_what_flux_runs(self):
+        """It asks the platform's status API, changes nothing and so takes no lock: Flux itself puts back what differs
+        from a release."""
         block = job(self.text, "vps")
         self.assertIn("vars.VPS_DEPLOY_ENABLED == 'true'", block)
-        self.assertIn("reconcile_id", block)
-        self.assertIn("GITHUB_RUN_ATTEMPT", block)
-        self.assertIn('if [ "$operation" = check ]; then operation=plan; fi', block)
-        self.assertIn(
-            'if [ "$operation" = resume ]; then args+=(--release-name "$RESUME_RELEASE"); fi',
-            block,
+        self.assertIn("ref: ${{ needs.context.outputs.source_sha }}", block)
+        self.assertIn("run: bazel run //tools/flux-release:compare_cli\n", block)
+        self.assertEqual(
+            set(re.findall(r"secrets\.([A-Z0-9_]+)", block)),
+            {"PLATFORM_ACCESS_CLIENT_ID", "PLATFORM_ACCESS_CLIENT_SECRET"},
         )
-        self.assertIn('--request-id "$request_id"', block)
-        self.assertIn('--evidence-file "$RUNNER_TEMP/vps-release-evidence.json"', block)
-        self.assertIn('if [ -f "$RUNNER_TEMP/vps-release-evidence.json" ]; then', block)
-        self.assertIn("tools/cloud-release/vps_record.py", block)
-        for forbidden in (
-            "ssh ",
-            "sudo ",
-            "kubectl",
-            "KUBECONFIG",
-            "docker ",
-            "-i private",
-        ):
+        self.assertNotIn("concurrency:", block)
+        self.assertNotIn("write", block)
+        for forbidden in ("ssh ", "sudo ", "kubectl", "KUBECONFIG", "docker ", "-i private"):
             self.assertNotIn(forbidden, block)
 
-    def test_a_vps_release_comes_only_from_a_green_run_that_built_its_recovery_bundle(self):
-        """CI builds the recovery bundle whenever it publishes the paired images, so a run whose bundle failed is not
-        green; the Deploy workflow folds only green runs (desired.py) and releases the platform unit from them."""
-        text = (REPO / ".github/workflows/ci.yml").read_text()
-        bundle = job(text, "vps-bootstrap-bundle")
-        self.assertIn("needs.newsletter-deploy.result == 'success'", bundle)
-        self.assertIn("needs.platform-image.result == 'success'", bundle)
-        self.assertNotIn("VPS_DEPLOY_ENABLED", bundle)
-        self.assertNotIn("vps-deploy", text)
-        self.assertIn("&status=success", (REPO / "tools/deploy-state/desired.py").read_text())
-        deploy = job((REPO / ".github/workflows/deploy.yml").read_text(), "platform-deploy")
-        self.assertIn("needs.record.outputs.platform_deploy == 'true'", deploy)
-        self.assertIn("newsletter-image: ${{ needs.record.outputs.newsletter_image }}", deploy)
-
-    def test_the_recovery_bundle_carries_the_commits_place_on_main(self):
-        """The bundle's sequence.json is the commit's place on main's first-parent chain (contracts/host-converge-v1
-        "Intent"), counted in the full history the bundle job checks out; another ref passes an empty define, the
-        sentinel no host agent accepts. The commit must be on the first-parent chain of main's live tip, fetched into
-        its own ref: actions/checkout points origin/main at the commit itself, so a check against it always passes."""
-        checkout = workflow_data(REPO / ".github/workflows/ci.yml")["jobs"]["vps-bootstrap-bundle"]["steps"][0]
-        self.assertEqual(checkout["uses"], CHECKOUT)
-        self.assertEqual(checkout["with"], {"fetch-depth": "0", "persist-credentials": "false"})
-        action = (REPO / ".github/actions/package-vps/action.yml").read_text()
-        counted = action.index('if [ "$GITHUB_REF" = refs/heads/main ]; then')
-        for line in (
-            'test "$(git rev-parse --is-shallow-repository)" = false',
-            "git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main-tip",
-            'git rev-list --first-parent refs/remotes/origin/main-tip > "$RUNNER_TEMP/main-first-parent"',
-            'grep -qxF "$GITHUB_SHA" "$RUNNER_TEMP/main-first-parent"',
-            "sequence=$(git rev-list --count --first-parent HEAD)",
+    def test_the_installer_of_a_new_vps_carries_images_ci_published(self):
+        """CI renders the installer in a run that published both of its images, once the gate passed, and keeps it as
+        that run's artifact."""
+        ci = workflow_data(REPO / ".github/workflows/ci.yml")["jobs"]["vps-bootstrap-bundle"]
+        for clause in (
+            "needs.gate.result == 'success'",
+            "needs.newsletter-image.result == 'success'",
+            "needs.platform-image.result == 'success'",
         ):
-            self.assertGreater(action.index(line), counted)
-            counted = action.index(line)
-        # Never the ref actions/checkout reset to this commit.
-        self.assertNotIn("--first-parent origin/main ", action)
-        self.assertGreater(action.index('"--define=TODOFY_BUNDLE_SEQUENCE=$sequence"'), counted)
-        self.assertIn(
-            'ctx.var.get("TODOFY_BUNDLE_SEQUENCE", "")',
-            (REPO / "tools/bazel/python/bootstrap_bundle.bzl").read_text(),
-        )
-
-    def test_the_recovery_bundle_is_also_packed_as_the_one_tar_ci_publishes_and_signs(self):
-        """package-vps packs the bundle it copied out of Bazel into one tar (an uploaded directory loses the files'
-        modes) and uploads it as its own artifact, which VPS bundle publish pushes and the VPS host workflow signs;
-        the 30-day directory artifact stays as it was."""
-        action = workflow_data(REPO / ".github/actions/package-vps/action.yml")
-        steps = action["runs"]["steps"]
-        names = [step.get("name") or step.get("uses", "").split("@")[0] for step in steps]
-        pack = names.index("Pack the bundle as one tar")
-        copied = next(index for index, step in enumerate(steps) if 'cp -a "$bundle"' in step.get("run", ""))
-        self.assertGreater(pack, copied)
+            self.assertIn(clause, ci["if"])
+        checkout, package = ci["steps"]
+        self.assertEqual((checkout["uses"], checkout["with"]), (CHECKOUT, {"persist-credentials": "false"}))
+        self.assertEqual(package["uses"], "./.github/actions/package-vps")
+        steps = workflow_data(REPO / ".github/actions/package-vps/action.yml")["runs"]["steps"]
+        self.assertRegex(steps[-1]["uses"], r"^actions/upload-artifact@[0-9a-f]{40}$")
         self.assertEqual(
-            steps[pack]["run"],
-            'python3 tools/vps-bootstrap/host-bundle/bundle_tar.py --bundle "$RUNNER_TEMP/vps-bootstrap-bundle" '
-            '--out "$RUNNER_TEMP/vps-bundle/bundle.tar" --github-output "$GITHUB_OUTPUT"',
-        )
-        # The tar's digest and size are the action's (so the job's) outputs: the publisher and the signer take only
-        # these bytes from the artifact, which any job of the run could replace by name.
-        self.assertEqual(steps[pack]["id"], "pack")
-        self.assertEqual(
-            action["outputs"],
+            steps[-1]["with"],
             {
-                "bundle-sha256": {
-                    "description": "the bundle tar's SHA-256, lowercase hex",
-                    "value": "${{ steps.pack.outputs.bundle_sha256 }}",
-                },
-                "bundle-bytes": {
-                    "description": "the bundle tar's size in bytes",
-                    "value": "${{ steps.pack.outputs.bundle_bytes }}",
-                },
+                "name": "vps-bootstrap-${{ github.sha }}",
+                "path": "${{ runner.temp }}/vps-bootstrap-bundle",
+                "if-no-files-found": "error",
+                "retention-days": "30",
             },
         )
-        uploads = [step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")]
-        self.assertEqual(len({step["uses"] for step in uploads}), 1)
-        self.assertRegex(uploads[0]["uses"], r"^actions/upload-artifact@[0-9a-f]{40}$")
-        self.assertEqual(
-            [step["with"] for step in uploads],
-            [
-                {
-                    "name": "vps-bootstrap-${{ github.sha }}",
-                    "path": "${{ runner.temp }}/vps-bootstrap-bundle",
-                    "if-no-files-found": "error",
-                    "retention-days": "30",
-                },
-                {
-                    "name": "vps-bundle-${{ github.sha }}",
-                    "path": "${{ runner.temp }}/vps-bundle/bundle.tar",
-                    "if-no-files-found": "error",
-                    "retention-days": "7",
-                },
-            ],
-        )
-        self.assertGreater(steps.index(uploads[1]), pack)
-        # Deploy's host converge job acts on the image published from the tar: a failed pack or upload fails the job.
-        for step in steps:
-            self.assertNotIn("continue-on-error", step)
-            self.assertNotIn("if", step)
 
     def test_inputs_never_reach_shell_code_and_actions_stay_pinned(self):
         in_run = False
@@ -783,7 +694,6 @@ class ReconcileFollowsTheLane(unittest.TestCase):
             ("schedule", None, None, "true", "check", True),
             ("schedule", None, None, "true", "repair", True),
             ("workflow_dispatch", None, None, "true", "check", True),
-            ("workflow_dispatch", None, None, "true", "resume", False),
             ("workflow_dispatch", None, None, "true", "record", False),
         )
         for event, name, run_event, enabled, operation, expected in rows:
@@ -799,7 +709,7 @@ class ReconcileFollowsTheLane(unittest.TestCase):
             ("CI and deploy", "Private lane", "Synthetic other workflow"),
             ("push", "workflow_dispatch", "schedule", "workflow_run"),
             ("true", "false", ""),
-            ("check", "repair", "resume", "record"),
+            ("check", "repair", "record"),
         ):
             run = event == "workflow_run"
             name, run_event = (name, run_event) if run else (None, None)
@@ -1416,16 +1326,16 @@ def step_runs(step, values):
 
 
 class SupersededWhileWaiting(unittest.TestCase):
-    """Main moved on while a comparison job waited for its lock (infrastructure, the VPS, each Worker): the job records
+    """Main moved on while a comparison job waited for its lock (infrastructure, each Worker): the job records
     superseded=true, runs nothing more and succeeds, as the context job passes over a newer main before any lock; a
-    real failure still fails, and so does a lane failure that stands, a resume or a receipt completion."""
+    real failure still fails, and so does a lane failure that stands or a receipt completion."""
 
     @classmethod
     def setUpClass(cls):
         cls.jobs = workflow_data(WORKFLOW)["jobs"]
         cls.release = workflow_data(RELEASE)["jobs"]
 
-    def recheck(self, name, main_sha, *, expected=REVIEWED, operation="check", gh_exit=0):
+    def recheck(self, name, main_sha, *, expected=REVIEWED, gh_exit=0):
         """The job's recheck step under bash -e (Actions' default shell) with a stub `gh` that answers main's head:
         (exit code, outputs, summary, stdout)."""
         step = next(step for step in self.jobs[name]["steps"] if step.get("id") == "recheck")
@@ -1447,71 +1357,48 @@ class SupersededWhileWaiting(unittest.TestCase):
                     "GITHUB_STEP_SUMMARY": str(summary),
                     "GITHUB_REPOSITORY": REPOSITORY,
                     "EXPECTED_SOURCE": expected,
-                    "RECONCILE_OPERATION": operation,
                 },
             )
             outputs = dict(line.split("=", 1) for line in output.read_text().splitlines()) if output.exists() else {}
             return completed.returncode, outputs, summary.read_text() if summary.exists() else "", completed.stdout
 
-    def test_the_recheck_steps_mark_a_newer_main_superseded(self):
-        lock = {"infra": "infrastructure lock", "vps": "VPS lock"}
-        for name in ("infra", "vps"):
-            step = next(step for step in self.jobs[name]["steps"] if step.get("id") == "recheck")
-            self.assertEqual(step["env"]["EXPECTED_SOURCE"], "${{ needs.context.outputs.source_sha }}")
-            self.assertEqual(self.jobs[name]["steps"].index(step), 2)
-            for operation in ("check", "repair"):
-                with self.subTest(job=name, operation=operation):
-                    # Main is still the revision the run compares: the comparison goes on.
-                    self.assertEqual(
-                        self.recheck(name, REVIEWED, operation=operation), (0, {"superseded": "false"}, "", "")
-                    )
-                    # Main moved on: superseded, said in the summary.
-                    code, outputs, summary, _ = self.recheck(name, MOVED, operation=operation)
-                    self.assertEqual((code, outputs), (0, {"superseded": "true"}))
-                    self.assertIn("A newer main revision arrived while this job waited for the " + lock[name], summary)
-            # A real failure still fails, and never as superseded: an unreadable or failed read, or no source.
-            for main_sha, expected, gh_exit in (
-                (MOVED, REVIEWED, 1),
-                (REVIEWED, REVIEWED, 1),
-                ("null", REVIEWED, 0),
-                ("", REVIEWED, 0),
-                (MOVED.upper(), REVIEWED, 0),
-                (MOVED[:39], REVIEWED, 0),
-                (MOVED, "", 0),
-                (MOVED, REVIEWED.upper(), 0),
-            ):
-                with self.subTest(job=name, main=main_sha, expected=expected, gh_exit=gh_exit):
-                    code, outputs, summary, _ = self.recheck(name, main_sha, expected=expected, gh_exit=gh_exit)
-                    self.assertNotEqual(code, 0)
-                    self.assertEqual(outputs, {})
-                    self.assertNotIn("A newer main revision", summary)
-        # A resume the owner asked for fails when main moved on, so it is dispatched again; on the same main it goes on.
-        self.assertEqual(self.recheck("vps", REVIEWED, operation="resume"), (0, {"superseded": "false"}, "", ""))
-        code, outputs, summary, stdout = self.recheck("vps", MOVED, operation="resume")
-        self.assertEqual((code, outputs, stdout), (1, {}, "::error::RECONCILE_MAIN_CHANGED\n"))
-        self.assertIn("resume", summary)
-        self.assertEqual(
-            self.jobs["vps"]["steps"][2]["env"]["RECONCILE_OPERATION"], "${{ needs.context.outputs.operation }}"
-        )
+    def test_the_recheck_step_marks_a_newer_main_superseded(self):
+        step = next(step for step in self.jobs["infra"]["steps"] if step.get("id") == "recheck")
+        self.assertEqual(step["env"]["EXPECTED_SOURCE"], "${{ needs.context.outputs.source_sha }}")
+        self.assertEqual(self.jobs["infra"]["steps"].index(step), 2)
+        # Main is still the revision the run compares: the comparison goes on.
+        self.assertEqual(self.recheck("infra", REVIEWED), (0, {"superseded": "false"}, "", ""))
+        # Main moved on: superseded, said in the summary.
+        code, outputs, summary, _ = self.recheck("infra", MOVED)
+        self.assertEqual((code, outputs), (0, {"superseded": "true"}))
+        self.assertIn("A newer main revision arrived while this job waited for the infrastructure lock", summary)
+        # A real failure still fails, and never as superseded: an unreadable or failed read, or no source.
+        for main_sha, expected, gh_exit in (
+            (MOVED, REVIEWED, 1),
+            (REVIEWED, REVIEWED, 1),
+            ("null", REVIEWED, 0),
+            ("", REVIEWED, 0),
+            (MOVED.upper(), REVIEWED, 0),
+            (MOVED[:39], REVIEWED, 0),
+            (MOVED, "", 0),
+            (MOVED, REVIEWED.upper(), 0),
+        ):
+            with self.subTest(main=main_sha, expected=expected, gh_exit=gh_exit):
+                code, outputs, summary, _ = self.recheck("infra", main_sha, expected=expected, gh_exit=gh_exit)
+                self.assertNotEqual(code, 0)
+                self.assertEqual(outputs, {})
+                self.assertNotIn("A newer main revision", summary)
 
     def test_a_superseded_comparison_runs_nothing_after_its_recheck(self):
-        for name, values in (
-            ("infra", {"steps.reconcile.outcome": "skipped"}),
-            ("vps", {}),
-        ):
-            steps = self.jobs[name]["steps"]
-            later = steps[steps.index(next(step for step in steps if step.get("id") == "recheck")) + 1 :]
-            with self.subTest(job=name):
-                self.assertTrue(later)
-                for step in later:
-                    self.assertFalse(step_runs(step, {**values, "steps.recheck.outputs.superseded": "true"}), step)
-                    # Main is still the run's revision: every step runs as before.
-                    current = {
-                        **values,
-                        "steps.recheck.outputs.superseded": "false",
-                        "steps.reconcile.outcome": "success",
-                    }
-                    self.assertTrue(step_runs(step, current), step)
+        steps = self.jobs["infra"]["steps"]
+        later = steps[steps.index(next(step for step in steps if step.get("id") == "recheck")) + 1 :]
+        self.assertTrue(later)
+        superseded = {"steps.reconcile.outcome": "skipped", "steps.recheck.outputs.superseded": "true"}
+        # Main is still the run's revision: every step runs as before.
+        current = {"steps.reconcile.outcome": "success", "steps.recheck.outputs.superseded": "false"}
+        for step in later:
+            self.assertFalse(step_runs(step, superseded), step)
+            self.assertTrue(step_runs(step, current), step)
         # The infrastructure job hands the flag to Require resolved infrastructure drift.
         self.assertEqual(self.jobs["infra"]["outputs"]["superseded"], "${{ steps.recheck.outputs.superseded }}")
 

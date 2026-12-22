@@ -5,7 +5,7 @@
  * and a list written even when empty; and a service binding's arguments follow (common.wire.v1.method).positional.
  * test/python/test_wire_rules.py is the Python twin.
  */
-import { create, createFileRegistry } from '@bufbuild/protobuf';
+import { create, createFileRegistry, type DescMessage } from '@bufbuild/protobuf';
 import {
   FieldDescriptorProto_Label as L,
   FieldDescriptorProto_Type as T,
@@ -25,6 +25,7 @@ import {
   TrackRequestSchema,
 } from '../ts/prototest/v1/rules_pb.ts';
 import {
+  conformWire,
   fieldRules,
   formatMatches,
   fromWire,
@@ -34,7 +35,7 @@ import {
   toWireArguments,
   WireJsonError,
 } from '../ts/wire-json.ts';
-import { isRuleless } from '../ts/wire-rules.ts';
+import { isRuleless, ruledFields } from '../ts/wire-rules.ts';
 
 const sent = {
   status: Parcel_Status.SENT,
@@ -144,6 +145,9 @@ describe('non_null fields and closed enums', () => {
     const read = fromWire(LabelSchema, { ...toWire(LabelSchema, create(LabelSchema, label)), status: 'returned' });
     expect(read.unrecognized).toEqual(['status']);
     expect(() => toWire(LabelSchema, read.message, { lenient: true })).toThrow(new WireJsonError('status: required'));
+    expect(() =>
+      conformWire(LabelSchema, { ...toWire(LabelSchema, create(LabelSchema, label)), status: 'returned' }),
+    ).toThrow(new WireJsonError('status: required'));
   });
 
   test('a closed enum refuses an unknown name on every read', () => {
@@ -283,6 +287,14 @@ describe('a message type no rule reaches is not walked', () => {
       false,
       false,
     ]);
+  });
+
+  test('only the fields a rule can refuse are read: their own rule, or one their messages reach', () => {
+    const names = (desc: DescMessage): string[] => ruledFields(desc).map((field) => field.name);
+    expect(LabelSchema.fields.map((field) => field.name)).toEqual(['priority', 'status', 'line', 'previous']);
+    expect(names(LabelSchema)).toEqual(['priority', 'status', 'line']);
+    expect(names(wrapper)).toEqual(['lines', 'by_sku', 'inner']);
+    expect(names(BookSchema)).toEqual([]);
   });
 
   test('rules are checked through a type without rules of its own: a list, a map and a cycle', () => {

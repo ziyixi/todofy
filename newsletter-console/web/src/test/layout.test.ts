@@ -3,9 +3,8 @@ import { join } from 'node:path';
 
 // jsdom has no layout, so the breakpoints are pinned as CSS invariants: at 960 px an issue's record moves under it; at
 // 860 px the side-by-side cards, the issue cards and the source directions stack and the tiles take two columns; at
-// 600 px (phones) the day strip wraps into two weeks, the flow becomes a vertical list, the model calls become cards,
-// and nothing needs a horizontal page scroll. Screenshots at 1280 and 390 px were checked by eye when the pages were
-// built.
+// 600 px (phones) the model calls become cards, and nothing needs a horizontal page scroll. The first screen's frame is
+// @ziyixi/ui-charts's, which tests its own. Screenshots at 1440 and 390 px were checked by eye when the pages were built.
 const css = readFileSync(join(import.meta.dirname, '..', 'style.css'), 'utf8');
 
 /** The declarations of every `selector { ... }` block inside the media blocks whose query contains `query`. */
@@ -50,12 +49,6 @@ describe('at 860 px', () => {
 });
 
 describe('at 600 px', () => {
-  it('wraps the strip into weeks and turns the flow into a vertical list', () => {
-    expect(rulesIn('max-width: 600px', '.strip')).toMatch(/repeat\(7,/);
-    expect(rulesIn('max-width: 600px', '.chain')).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
-    expect(rulesIn('max-width: 600px', '.side-note')).toMatch(/position:\s*static/);
-  });
-
   it('shows each model call as a card instead of a wide table', () => {
     expect(rulesIn('max-width: 600px', '.call-table thead')).toMatch(/display:\s*none/);
     expect(css).toMatch(/\.call-table td::before\s*\{[^}]*content:\s*attr\(data-label\)/);

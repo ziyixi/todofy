@@ -227,6 +227,25 @@ it('creates with a request ID and edits with the masked fields and the etag', as
   expect((fake.firstCallOf('updateEndpoint')['endpoint'] as { credential: string }).credential).toBe('');
 });
 
+it('drops a credential typed for an address that was put back', async () => {
+  const fake = open({});
+  await screen.findByText('可用');
+  fireEvent.click(screen.getByRole('button', { name: '编辑目标' }));
+  const address = await screen.findByDisplayValue('https://consumer.example.test/hooks/mail');
+  fireEvent.change(address, { target: { value: 'https://other.example.test/hooks/mail' } });
+  const typed = await screen.findByLabelText(/^Bearer token/, { selector: 'input' });
+  fireEvent.change(typed, { target: { value: 'synthetic-other-token' } });
+  fireEvent.change(address, { target: { value: 'https://consumer.example.test/hooks/mail' } });
+  expect(screen.queryByLabelText(/^Bearer token/, { selector: 'input' })).toBeNull();
+  fireEvent.submit(address.closest('form')!);
+  await waitFor(() => expect(fake.callsOf('updateEndpoint')).toHaveLength(1));
+  const request = fake.firstCallOf('updateEndpoint') as {
+    endpoint: { credential: string };
+    updateMask: { paths: string[] };
+  };
+  expect([request.endpoint.credential, request.updateMask.paths.includes('credential')]).toEqual(['', false]);
+});
+
 it('shows no unblock action for a healthy target', async () => {
   open({});
   await screen.findByText('可用');

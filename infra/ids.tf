@@ -42,5 +42,6 @@ locals {
     "links"        = "2f8c5331-06ce-4347-8c0a-90fe51c82260"
     "tasks"        = "79a1f345-1183-46c3-bc6a-651be106f90c"
     "model-router" = "79388b2a-1d62-49ad-9536-fb4cacd6c777"
+    "home"         = "943403a8-a9be-48ac-9c10-e0f3e93789fc"
   }
 }

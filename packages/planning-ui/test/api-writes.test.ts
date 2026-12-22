@@ -1,10 +1,14 @@
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import type { HttpCall, HttpSend } from '@ziyixi/proto/http-client';
 import { createPlanningActions, planningTask } from '../src/api';
 import type { PlanningTask } from '../src/model';
 import { fakeActions, focusQueues, refused, requestUrl, sentJson, tasksStub } from './transport';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 /** A task as Plan holds it, with Tasks' order and etag. */
 const heldOrderTask = (task: { id: string; parent_id?: string; sort_order: number; etag: string }) =>
@@ -132,6 +136,34 @@ it('retries a move whose answer was lost with the same request ID', async () => 
   await api.moveTaskToDay('a', undefined, day('2026-10-14'));
   expect(ids[1]).toBe(ids[0]);
   expect(ids[2]).not.toBe(ids[0]);
+});
+
+it('makes the same move or record a new request once its lost answer is minutes old', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-13T12:00:00Z') });
+  const ids: string[] = [];
+  const api = fakeActions((input, init) => {
+    const { request_id: sent } = (sentJson(init?.body) ?? {}) as { request_id?: string };
+    ids.push(sent ?? requestUrl(input).searchParams.get('request_id') ?? '');
+    // Every first try of the two is lost.
+    if (ids.length % 3 === 1) return Promise.reject(new TypeError('Synthetic response loss'));
+    return Promise.resolve(
+      Response.json(
+        requestUrl(input).pathname.endsWith('/focusEntries')
+          ? { name: 'focusEntries/added', task_id: 'a', day: '2026-10-13', seconds: 900, source: 'manual', etag: '1' }
+          : { days: [{ day: '2026-10-13', task_ids: ['a'] }] },
+      ),
+    );
+  });
+  const move = () => api.moveTaskToDay('a', undefined, { date: '2026-10-13', taskIds: [], completedTaskIds: [] });
+  const add = () => api.addEntry({ taskId: 'a', date: '2026-10-13', seconds: 900, area: 'work' });
+  for (const write of [move, add]) {
+    ids.length = 0;
+    await expect(write()).rejects.toThrow();
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    await write();
+    await write();
+    expect(new Set(ids).size).toBe(3);
+  }
 });
 
 it('creates each new step in Tasks, in order, under IDs fixed for its add, and answers their IDs', async () => {

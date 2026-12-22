@@ -327,36 +327,14 @@ def check_affected(fixture: Fixture, baseline: str, scope: str) -> Affected:
     return Affected(selected_source, selected_doc, selected_release, image_selected, image_base)
 
 
-def check_dispatch(fixture: Fixture, graph: Graph, image_base: str) -> tuple[set[str], set[str]]:
-    """A Worker dispatch leaves the image checks out; a VPS resume keeps its source check and builds no image."""
+def check_dispatch(graph: Graph, fixture: Fixture) -> set[str]:
+    """A Worker dispatch leaves the image checks out."""
     worker_releases = plan.dispatch_releases(graph.releases, "app")
     worker_roots = plan.dispatch_check_roots(sorted(graph.roots), worker_releases, "app")
     worker_leaves = fixture.query(plan.leaf_query(worker_roots))
     if worker_leaves != EXPECTED_LEAVES - IMAGE_LEAVES:
         raise AssertionError(f"Worker dispatch selected unrelated image checks: {sorted(worker_leaves)}")
-
-    resumed = plan.dispatch_releases(graph.releases, "newsletter")
-    resume_roots = plan.dispatch_check_roots(sorted(graph.roots), resumed, "newsletter", True)
-    resume_leaves = fixture.query(plan.leaf_query(resume_roots, True))
-    resume_scope = "set(" + " ".join(sorted(resume_leaves)) + ")"
-    if any("container" in label for label in resume_leaves):
-        raise AssertionError(f"Resume selected container checks: {sorted(resume_leaves)}")
-    resume_selected = fixture.changed(image_base, resume_scope)
-    if resume_selected != {"//newsletter:source_test"}:
-        raise AssertionError(f"Resume did not retain its changed source check: {sorted(resume_selected)}")
-    # Each image action exits 99. These real tests can pass only when no image is built.
-    capture(
-        [
-            fixture.bazel,
-            *fixture.startup,
-            "test",
-            *sorted(resume_leaves),
-            "--lockfile_mode=off",
-            "--local_test_jobs=2",
-        ],
-        fixture.repo,
-    )
-    return worker_leaves, resume_selected
+    return worker_leaves
 
 
 def check_added(fixture: Fixture) -> tuple[set[str], list[dict]]:
@@ -465,7 +443,7 @@ def verify(bazel: str, determinator: str) -> dict:
             baseline = fixture.git("rev-parse", "HEAD")
             graph = check_graph(fixture)
             affected = check_affected(fixture, baseline, graph.scope)
-            worker_leaves, resume_selected = check_dispatch(fixture, graph, affected.image_base)
+            worker_leaves = check_dispatch(graph, fixture)
             added_checks, new_releases = check_added(fixture)
             container_plan, recipe_plan, manifest_plan, trailer_plan = check_release_inputs(fixture)
             return {
@@ -483,8 +461,6 @@ def verify(bazel: str, determinator: str) -> dict:
                 "release_catalog": list(graph.releases.values()),
                 "normal_image_change_candidates": sorted(affected.image),
                 "worker_dispatch_leaves": sorted(worker_leaves),
-                "resume_source_change_leaves": sorted(resume_selected),
-                "resume_images_built": False,
                 "added_check_leaves": sorted(added_checks),
                 "added_release_candidates": new_releases,
                 "container_change_main_always": container_plan["main_always"],

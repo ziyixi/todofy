@@ -59,7 +59,6 @@ describe('节点时间线 (Timeline)', () => {
           start_time: '2026-10-28T07:03:41Z',
           budget_seconds: 180,
           item_count: 2,
-          failed_item_count: 1,
           items: [
             {
               item_id: 'item-1',

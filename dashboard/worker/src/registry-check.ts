@@ -381,6 +381,10 @@ function checkEntry(c: Check, entry: EntryDef, entryGroups: ReadonlySet<string>,
   add(entry.name.length >= 1 && entry.name.length <= 16, `${where}: name length`);
   add(entry.description.length >= 1 && entry.description.length <= 40, `${where}: description length`);
   add(entryGroups.has(entry.group), `${where}: unknown group ${entry.group}`);
+  add(
+    c.registry.domains.some((domain) => domain.id === entry.domain),
+    `${where}: unknown domain ${entry.domain}`,
+  );
   add((ICON_KEYS as readonly string[]).includes(entry.icon), `${where}: unknown icon ${entry.icon}`);
   add((ACCENTS as readonly string[]).includes(entry.accent), `${where}: unknown accent ${entry.accent}`);
   if (entry.url !== null) for (const problem of httpsProblems(`${where} url`, entry.url, 'dir')) add(false, problem);

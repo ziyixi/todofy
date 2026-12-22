@@ -7,6 +7,7 @@ import {
   localDate,
   nextOccurrence,
   previewDate,
+  recurrenceAnchor,
   recurrenceRule,
   validDate,
   validTimezone,
@@ -25,6 +26,32 @@ test('plain dates remain calendar dates and timed input resolves the account tim
   );
   expect(validDate('2026-02-30')).toBe(false);
   expect(() => previewDate('meeting Friday plus nonsense', '2026-10-17', 'UTC')).toThrow();
+});
+test('text that counts from this moment uses the clock, on the reference day only', () => {
+  const now = Date.parse('2026-12-22T23:00:30Z'); // 15:00:30 in Los Angeles.
+  const at = (text: string, day = '2026-12-22', clock: number | undefined = now) =>
+    previewDate(text, day, 'America/Los_Angeles', clock);
+  expect(at('in 2 hours')).toEqual({
+    dueDate: '2026-12-22',
+    dueDatetime: '2026-12-23T01:00:00.000Z',
+    dueTimezone: 'America/Los_Angeles',
+    recurrence: '',
+  });
+  expect(at('in 30 minutes').dueDatetime).toBe('2026-12-22T23:30:00.000Z');
+  expect(at('now').dueDatetime).toBe('2026-12-22T23:00:00.000Z');
+  // Late in the evening it lands on the next day.
+  const late = Date.parse('2026-12-23T07:00:00Z');
+  expect(at('in 2 hours', '2026-12-22', late)).toMatchObject({
+    dueDate: '2026-12-23',
+    dueDatetime: '2026-12-23T09:00:00.000Z',
+  });
+  // Any other text reads the same at every hour of the day.
+  expect(at('9am').dueDatetime).toBe('2026-12-22T17:00:00.000Z');
+  expect(at('in 2 days')).toMatchObject({ dueDate: '2026-12-24', dueDatetime: '' });
+  expect(at('in 2 days at 5pm').dueDatetime).toBe('2026-12-25T01:00:00.000Z');
+  // Another day, or no clock, has no moment to count from.
+  expect(() => at('in 2 hours', '2026-12-30')).toThrow('This text counts from the current time');
+  expect(() => previewDate('in 2 hours', '2026-12-22', 'UTC')).toThrow('This text counts from the current time');
 });
 test('scheduled and completion-anchored intervals differ when completed late', () => {
   const base = {
@@ -179,6 +206,46 @@ test('month-end interval rules keep the last day instead of skipping short month
   expect(occurrences('quarterly', '2026-11-30', 1)).toEqual(['2027-02-28']);
   expect(occurrences('every year', '2028-02-29', 4)).toEqual(['2029-02-28', '2030-02-28', '2031-02-28', '2032-02-29']);
   expect(occurrences('yearly', '2028-02-29', 1)).toEqual(['2029-02-28']);
+});
+
+test('a completion-based month or year takes the last day of a shorter month instead of skipping it', () => {
+  const next = (recurrence: string, done: string) =>
+    nextOccurrence(
+      { dueDate: '2026-08-10', dueDatetime: '', dueTimezone: '', recurrence },
+      Date.parse(`${done}T12:00:00Z`),
+      'UTC',
+    );
+  expect(next('every! 1 month', '2027-01-31')).toMatchObject({ dueDate: '2027-02-28', recurrence: 'every! 1 month' });
+  expect(next('every! month', '2027-03-31').dueDate).toBe('2027-04-30');
+  expect(next('every! 3 months', '2026-11-30').dueDate).toBe('2027-02-28');
+  expect(next('every! 6 months', '2026-08-31').dueDate).toBe('2027-02-28');
+  expect(next('every! 1 year', '2028-02-29').dueDate).toBe('2029-02-28');
+  expect(next('every! 1 month', '2027-02-28').dueDate).toBe('2027-03-28');
+});
+
+test('a moved occurrence keeps the rhythm of a rule that names its days', () => {
+  /** The date after an occurrence due `due` that moved to `moved` and was done there. */
+  const next = (recurrence: string, due: string, moved: string) =>
+    nextOccurrence(
+      { dueDate: moved, dueDatetime: '', dueTimezone: '', recurrence },
+      Date.parse(`${moved}T12:00:00Z`),
+      'UTC',
+      recurrenceAnchor(recurrence, due, moved) || moved,
+    ).dueDate;
+  const quarterly = 'RRULE:FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=30,-1;BYSETPOS=1';
+  const fridays = 'RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=FR';
+  expect(next(quarterly, '2026-10-30', '2026-11-03')).toBe('2027-01-30');
+  expect(next(fridays, '2026-10-23', '2026-10-26')).toBe('2026-11-06');
+  expect(next('every 2 weeks Tue', '2026-10-20', '2026-10-21')).toBe('2026-11-03');
+  expect(next('every 2 weeks Tue', '2026-12-15', '2026-12-18')).toBe('2026-12-29');
+  // Pulled into the week before, it does not come back in that week.
+  expect(next(fridays, '2026-11-06', '2026-10-29')).toBe('2026-11-06');
+  // A day the rule names starts the interval there, as a rule without named days does on any day.
+  expect(next(fridays, '2026-10-23', '2026-10-30')).toBe('2026-11-13');
+  expect(next('every 2 weeks', '2026-10-23', '2026-10-26')).toBe('2026-11-09');
+  expect(recurrenceAnchor('every Fri', '2026-10-23', '2026-10-26')).toBe('');
+  expect(recurrenceAnchor('every! 2 weeks', '2026-10-23', '2026-10-26')).toBe('');
+  expect(recurrenceAnchor('', '2026-10-23', '2026-10-26')).toBe('');
 });
 
 test('other rules and earlier anchor days keep their text', () => {

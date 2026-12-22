@@ -40,7 +40,7 @@ class CountTest(unittest.TestCase):
 
     def test_only_interface_sources_count(self) -> None:
         self.assertTrue(check.counted("tasks/web/src/components/TaskRow.tsx"))
-        self.assertTrue(check.counted("storage/worker/src/ui.ts"))
+        self.assertTrue(check.counted("storage/web/src/views/keys.ts"))
         for name in (
             "packages/ui-kit/src/Select.tsx",
             "packages/ui-dom/src/components.ts",

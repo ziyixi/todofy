@@ -82,10 +82,9 @@ spec:
     - name: seccompProfiles
       expression: '[]'
     # Each host file a Pod may mount: its path, type, whether a mount may write (access) and the Localhost AppArmor
-    # profile a container must run under to mount it (profile; empty: none). The observer's read-only metadata, the
-    # host connector's upgrade bridge (contracts/connector-upgrade-v1): the request directory the release daemon writes
-    # and root's status directory, read-only, and the host converge's directory (contracts/host-converge-v1), whole:
-    # its children's owners and modes decide what the daemon may write there.
+    # profile a container must run under to mount it (profile; empty: none). The observer's read-only metadata; the
+    # entries below /usr/local/libexec and /var/lib/personal-cloud are the retired release daemon's and connector's
+    # (RETIRING in platform/checks/admission_cases.py).
     - name: hostPaths
       expression: >-
         [{'path': '/run/dbus/system_bus_socket', 'type': 'Socket', 'access': 'ro',

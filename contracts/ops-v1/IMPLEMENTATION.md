@@ -561,7 +561,9 @@ With the binding, `status()` also carries `second_copy_at_ms` (when the newest c
 and `second_copy_backup_at_ms` (when the backup it holds completed) once a copy completed, and two app-only warnings:
 `second_copy_failed` (metrics: the code of the last copy job that ended failed, while none completed after it:
 `storage_error`, `caller_not_allowed`, `quota_exceeded`, `object_too_large`, `bad_request`, `key_invalid`,
-`copy_conflict`, `part_missing`, `part_mismatch`, `manifest_missing`, `manifest_invalid` or `too_many_objects`) and
+`copy_conflict`, `part_missing`, `part_mismatch`, `manifest_missing`, `manifest_invalid` or `too_many_objects`; or what
+an app that fetches its copy back on a new account waits for, `caller_not_allowed`, `storage_not_connected`,
+`storage_restoring`, `list_failed` or `storage_error`) and
 `second_copy_stale` (`age_seconds`, `has_copy`: the backup the newest complete copy holds completed more than the
 app's `backup_stale` bound ago, three days, Mail Hero's 36 hours; or there is none that long after the copy found its
 binding); the TypeScript apps also `second_copy_missing` (`copy_missing`: the files of the last complete copy that a

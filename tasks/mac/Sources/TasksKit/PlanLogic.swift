@@ -278,4 +278,23 @@ public enum PlanLogic {
         let trimmed = value.trimmingCharacters(in: .whitespaces)
         return trimmed.isEmpty ? title : trimmed
     }
+
+    /// The first day of the week Plan shows: the chosen one, or the Sunday of the current week while none is chosen, so
+    /// that an app left open follows the date.
+    public static func shownWeek(_ chosen: String, today: String) -> String {
+        chosen.isEmpty ? GtdLogic.planningWeekStart(today) : chosen
+    }
+
+    /// What Plan keeps as its chosen week when it goes to the week from `start`: nothing for the current one.
+    public static func chosenWeek(_ start: String, today: String) -> String {
+        start == GtdLogic.planningWeekStart(today) ? "" : start
+    }
+
+    /// The day a dragged step leaves: its card's own day, or for one from Next steps or Quick tasks the first day from
+    /// today on that has it in its queue. Empty when none has: the drop adds it. A past day it was left open on keeps it.
+    // feature: plan.day-queue
+    public static func dragSource(_ id: String, card day: String, days: [TasksApi.FocusDay], today: String) -> String {
+        if !day.isEmpty { return day }
+        return days.first { $0.day >= today && $0.taskIds.contains(id) }?.day ?? ""
+    }
 }

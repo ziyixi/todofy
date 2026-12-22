@@ -1,7 +1,7 @@
 /**
  * The small pages the short-link side answers itself (../../docs/design.md §4): the preview of a link (`/<key>+`) and
  * plain-text refusals. No script, no external resource; the page's only style is inline (the strict CSP allows
- * inline styles, never inline scripts), light and dark. Everything shown is escaped.
+ * inline styles, never inline scripts). Everything shown is escaped.
  */
 import type { Resolvable } from './resolve.ts';
 import type { RestProblem } from './targets.ts';
@@ -20,8 +20,7 @@ export function escapeHtml(text: string): string {
 }
 
 const STYLE =
-  ':root{color-scheme:light dark;--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--line:#e7e5e4;--accent:#1d4ed8}' +
-  '@media (prefers-color-scheme:dark){:root{--bg:#1c1917;--fg:#f5f5f4;--muted:#a8a29e;--line:#44403c;--accent:#93c5fd}}' +
+  ':root{color-scheme:light;--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--line:#e7e5e4;--accent:#1d4ed8}' +
   'body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,sans-serif}' +
   'main{max-width:40rem;margin:0 auto;padding:2rem 1rem}h1{font-size:1.25rem;margin:0 0 1rem}' +
   '.k{font:600 1.5rem ui-monospace,SFMono-Regular,Menlo,monospace;margin:0 0 .25rem}' +

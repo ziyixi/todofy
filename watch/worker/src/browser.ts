@@ -2,8 +2,19 @@
  * navigation reaches the existing hop gate. Tests inject a synthetic launcher.
  */
 import puppeteer, { type Browser, type HTTPRequest, type HTTPResponse } from '@cloudflare/puppeteer';
-import type { SourceConfig } from './config.ts';
+import {
+  capturePage,
+  documentBytes,
+  readBlock,
+  untilQuiet,
+  type BlockReading,
+  type CaptureRequest,
+  type PageCapture,
+  type RenderPage,
+} from './browser-page.ts';
+import type { BlockRead, SourceConfig } from './config.ts';
 import { CAPTURE_SCREENSHOT_MAX, extractCapture, type CaptureDocument } from './evidence-extract.ts';
+import { mediaType } from './extract/charset.ts';
 import type { HopGate, HopRefusal, TransportFailure } from './fetcher.ts';
 import { BROWSER_DAILY_MS, BROWSER_RESERVE_MS, MAX_REDIRECTS, USER_AGENT } from './limits.ts';
 import { checkUri } from './url-policy.ts';
@@ -15,6 +26,10 @@ export interface RenderRequest {
   readonly allowHttp?: boolean;
   readonly source?: SourceConfig;
   readonly gate?: HopGate;
+  /** Read this block of the page, rather than all of it. */
+  readonly block?: BlockRead;
+  /** List the page's blocks and take its whole picture. */
+  readonly capture?: CaptureRequest;
 }
 
 export type RenderResult =
@@ -27,6 +42,11 @@ export type RenderResult =
       readonly evidence?: CaptureDocument;
       readonly headers?: Headers;
       readonly redirects?: number;
+      /** RenderRequest.block's answer; `html` is then the block alone. */
+      readonly block?: Pick<BlockReading, 'found' | 'raw' | 'difference'>;
+      readonly capture?: PageCapture;
+      /** A block or a capture was asked of an answer that is no HTML: `html` is its bytes as sent. */
+      readonly plain?: true;
     }
   | { readonly kind: 'quota' }
   | { readonly kind: 'refused'; readonly refusal: HopRefusal; readonly browserMs: number }
@@ -37,6 +57,15 @@ export interface BrowserRenderer {
 }
 
 export type BrowserLauncher = (binding: Fetcher) => Promise<Pick<Browser, 'newPage' | 'close'>>;
+
+export interface RendererOptions {
+  readonly maxBytes: number;
+  /** The program that runs inside a page (../page, built as text). */
+  readonly program: string;
+  readonly launch?: BrowserLauncher;
+  readonly now?: () => number;
+}
+
 const VIEWPORT = { width: 1280, height: 960, deviceScaleFactor: 1 };
 
 /** Only baseline/progressive JPEGs from our fixed viewport are accepted; no decoding or image library is needed. */
@@ -74,7 +103,6 @@ export function jpegDimensions(bytes: Uint8Array): { readonly width: number; rea
 }
 
 type RenderBrowser = Pick<Browser, 'newPage' | 'close'>;
-type RenderPage = Awaited<ReturnType<RenderBrowser['newPage']>>;
 
 /** One render while it runs: the request, what Watch's policy decided, and the navigations the hop gate holds. */
 interface RenderSession {
@@ -95,7 +123,7 @@ interface RenderSession {
   gateError: Error | null;
   /** Browser time the binding reported. */
   reportedMs: number;
-  /** The browser time to charge: at least the reserve, the reported time and the wall time so far. */
+  /** The browser time to charge: the reported time, and at least the wall time so far. */
   cost(): number;
 }
 
@@ -116,7 +144,7 @@ function newSession(request: RenderRequest, gate: HopGate, now: () => number): R
     failure: null,
     gateError: null,
     reportedMs: 0,
-    cost: () => Math.max(BROWSER_RESERVE_MS, session.reportedMs, Math.ceil(now() - started)),
+    cost: () => Math.max(session.reportedMs, Math.ceil(now() - started)),
   };
   return session;
 }
@@ -289,12 +317,61 @@ async function capture(
   };
 }
 
+const HTML_TYPES = new Set(['text/html', 'application/xhtml+xml', '']);
+
+/** The asked-for block of the loaded page, or its blocks and picture. */
+async function partsOf(
+  session: RenderSession,
+  page: RenderPage,
+  response: HTTPResponse | null,
+  { finalUrl, program }: { readonly finalUrl: string; readonly program: string },
+): Promise<RenderResult> {
+  const { block, capture: whole, source } = session.request;
+  const headers = response === null ? new Headers() : new Headers(response.headers());
+  const answer = (html: Uint8Array) => ({
+    kind: 'rendered' as const,
+    status: response?.status() ?? 0,
+    html,
+    browserMs: session.cost(),
+    finalUrl,
+    headers,
+    redirects: Math.max(0, session.navigations - 1),
+  });
+  const tooLarge = () => ({ kind: 'failed' as const, failure: 'TOO_LARGE' as const, browserMs: session.cost() });
+  const encoder = new TextEncoder();
+  if (!HTML_TYPES.has(mediaType(headers.get('content-type')))) {
+    const bytes = await documentBytes(response);
+    return bytes === null ? tooLarge() : { ...answer(bytes), plain: true };
+  }
+  if (block === undefined) {
+    const read = whole === undefined ? null : await capturePage(page, program, whole);
+    return read === null ? tooLarge() : { ...answer(encoder.encode(read.html)), capture: read.capture };
+  }
+  const { html, picture, ...read } = await readBlock(page, response, program, block);
+  if (html === null) return tooLarge();
+  const body = encoder.encode(html);
+  if (read.found.block === null) return { ...answer(body), block: read };
+  const text = await extractCapture({
+    body,
+    contentType: 'text/html; charset=utf-8',
+    finalUrl,
+    ...(source ? { source } : {}),
+  });
+  const evidence: CaptureDocument = {
+    ...text,
+    metadata: [...text.metadata, { name: 'screenshot_scope', content: 'block' }],
+    ...(picture === null
+      ? { errors: [...text.errors, 'screenshot_failed'] }
+      : { screenshot: { ...picture, mimeType: 'image/jpeg' as const } }),
+  };
+  return { ...answer(body), block: read, evidence };
+}
+
 /** Launches the browser, loads the request's URL under the policy and captures it, unless the policy ended it. */
 async function renderPage(
   session: RenderSession,
-  launch: BrowserLauncher,
   binding: Fetcher,
-  maxBytes: number,
+  { maxBytes, program, launch = (endpoint) => puppeteer.launch(endpoint) }: RendererOptions,
 ): Promise<RenderResult> {
   session.browser = await launch(meteredBinding(binding, session));
   if (session.stopped) {
@@ -302,9 +379,14 @@ async function renderPage(
     throw new Error('capture_stopped');
   }
   const page = await openPage(session, session.browser);
+  const { url, timeoutMs, block, capture: whole } = session.request;
+  const parts = block !== undefined || whole !== undefined;
   let response: HTTPResponse | null;
   try {
-    response = await page.goto(session.request.url, { waitUntil: 'networkidle2', timeout: session.request.timeoutMs });
+    // A block is read once the page program sees it settle; a whole page once its requests have.
+    if (parts) await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+    response = await page.goto(url, { waitUntil: parts ? 'domcontentloaded' : 'networkidle2', timeout: timeoutMs });
+    if (parts) await untilQuiet(page);
   } catch (error) {
     if (session.gateError !== null) throw session.gateError;
     if (session.refusal !== null) return { kind: 'refused', refusal: session.refusal, browserMs: session.cost() };
@@ -324,7 +406,9 @@ async function renderPage(
     checkedFinalUrl.href !== admitted.href
   )
     return { kind: 'failed', failure: session.failure ?? 'REDIRECT_REFUSED', browserMs: session.cost() };
-  return capture(session, page, response, finalUrl, maxBytes);
+  return parts
+    ? partsOf(session, page, response, { finalUrl, program })
+    : capture(session, page, response, finalUrl, maxBytes);
 }
 
 /** Closes the browser; CDP's default protocol timeout is longer than a check, so cleanup must not extend it by minutes. */
@@ -343,23 +427,18 @@ async function closeBrowser(browser: RenderBrowser, timeoutMs: number): Promise<
 }
 
 /** Official Puppeteer handles CDP; this adapter only applies Watch's request policy and captures bounded evidence. */
-export function puppeteerRenderer(
-  binding: Fetcher,
-  maxBytes: number,
-  launch: BrowserLauncher = (endpoint) => puppeteer.launch(endpoint),
-  now: () => number = Date.now,
-): BrowserRenderer {
+export function puppeteerRenderer(binding: Fetcher, options: RendererOptions): BrowserRenderer {
   return {
     async render(request) {
       const gate = request.gate;
       if (gate === undefined || checkUri(request.url, { allowHttp: request.allowHttp === true }) === null)
         return { kind: 'failed', failure: 'REDIRECT_REFUSED', browserMs: 0 };
-      const session = newSession(request, gate, now);
+      const session = newSession(request, gate, options.now ?? Date.now);
       let outcome: RenderResult;
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         outcome = await Promise.race([
-          renderPage(session, launch, binding, maxBytes),
+          renderPage(session, binding, options),
           new Promise<RenderResult>((resolve) => {
             timer = setTimeout(() => {
               session.timedOut = true;

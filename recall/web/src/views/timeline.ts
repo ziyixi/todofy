@@ -1,5 +1,6 @@
 /**
- * 时间线 (`/`, `/day/<date>`, ../../docs/design.md §8.4): what the owner did on one local day.
+ * The diary (`/day/<date>`, and today's under the charts of `/`, ../../docs/design.md §8.4): what the owner did on one
+ * local day.
  *
  * - The day bar: ‹ · the date as a button opening the kit's date panel (from the first recorded day to today)
  *   · ›, and 今天 when another day is shown. ← and → move a day, `t` returns to today.
@@ -7,8 +8,8 @@
  * - The hour grid: 24 cells shaded in five steps by the hour's focus, labeled for assistive technology; a cell scrolls
  *   the list to its hour. The grid is one Tab stop: ← → (Home, End) move between its hours.
  * - The list, oldest first like a diary: hour headings over sessions (sessions.ts), each one row that opens to its
- *   pages; sessions under 30 s fold into 还有 N 个短暂访问. A fresh visit of today opens scrolled to the latest
- *   session; back from a page returns to where the owner was, the session they opened open again.
+ *   pages; sessions under 30 s fold into 还有 N 个短暂访问. A fresh visit of today's own page opens scrolled to
+ *   the latest session; back from a page returns to where the owner was, the session they opened open again.
  * - A day without visits says so, with the nearest days that have some.
  *
  * The day's visits are ListVisits on `pages/-` over its two local midnights, 500 a page.
@@ -63,9 +64,9 @@ export function shade(seconds: number): number {
   return seconds <= 0 ? 0 : Math.min(5, Math.ceil(seconds / STEP_SECONDS));
 }
 
-async function dayVisits(day: string, deviceId: string): Promise<Visit[]> {
-  const startTime = timestampFromMs(dayStart(day));
-  const endTime = timestampFromMs(dayStart(addDays(day, 1)));
+/** The visits that overlap [start, end), oldest first; of one device, or of all ('' ). */
+export async function visitsBetween(start: number, end: number, deviceId: string): Promise<Visit[]> {
+  const [startTime, endTime] = [timestampFromMs(start), timestampFromMs(end)];
   return listAll(async (pageToken) => {
     const page = await api.listVisits({
       parent: 'pages/-',
@@ -100,15 +101,17 @@ async function nearestDays(
   return { before, after };
 }
 
-export async function renderTimeline(ctx: ViewContext, key: string | null): Promise<void> {
+/** The day `key`, or today; `above` stands over it on the first screen. */
+export async function renderTimeline(ctx: ViewContext, key: string | null, above?: HTMLElement): Promise<void> {
   const now = ctx.host.now();
   const today = dayKey(now);
   const day = key ?? today;
   const params = new URLSearchParams(window.location.search);
   const hour = params.get('hour');
   const deviceId = params.get('device') ?? '';
+  // Every day has its own page, today too: moving between days never brings the charts of `/` back over the diary.
   const path = (target: string, device: string) =>
-    `${target === today ? '/' : `/day/${target}`}${device === '' ? '' : `?device=${encodeURIComponent(device)}`}`;
+    `/day/${target}${device === '' ? '' : `?device=${encodeURIComponent(device)}`}`;
   const open = (target: string) => void ctx.go(path(target, deviceId));
 
   const { bar, setFirst, earlier, later } = dayBar(day, today, now, open);
@@ -139,7 +142,7 @@ export async function renderTimeline(ctx: ViewContext, key: string | null): Prom
   const content = el('div', { class: 'stack' });
   ctx.main.replaceChildren(
     el('h1', { class: 'visually-hidden' }, '时间线'),
-    el('div', { class: 'body' }, bar, deviceFilter, content),
+    el('div', { class: 'body' }, above ?? null, bar, deviceFilter, content),
   );
 
   const onKey = (event: KeyboardEvent) => {
@@ -165,8 +168,8 @@ export async function renderTimeline(ctx: ViewContext, key: string | null): Prom
   }));
 
   await loadInto(content, 6, async (box) => {
-    const start = dayStart(day);
-    const spans = daySpans(await dayVisits(day, deviceId), start, dayStart(addDays(day, 1)));
+    const [start, end] = [dayStart(day), dayStart(addDays(day, 1))];
+    const spans = daySpans(await visitsBetween(start, end, deviceId), start, end);
     if (spans.length === 0) {
       fill(box, await emptyDay(ctx, day, today, deviceId, open));
       return;
@@ -180,7 +183,7 @@ export async function renderTimeline(ctx: ViewContext, key: string | null): Prom
     const target =
       hour !== null && /^\d{1,2}$/.test(hour)
         ? headingFor(box, Number(hour))
-        : day === today
+        : day === today && above === undefined
           ? [...box.querySelectorAll('.session:not([hidden])')].pop()
           : undefined;
     target?.scrollIntoView?.({ block: hour === null ? 'end' : 'start' });
@@ -443,6 +446,12 @@ function sessionRow(
       { class: 'session-line' },
       siteBadge(session.site, slot),
       el('span', { class: 'session-site' }, session.site.replace(/^www\./, '')),
+      // On a wide screen, what was read there; the open row lists it.
+      el(
+        'span',
+        { class: 'meta session-titles' },
+        session.pages.map((page) => titleOf(page.title, page.url)).join('、'),
+      ),
       el('span', { class: 'meta session-time' }, `${clock(session.start)}–${clock(session.end)}`),
       session.deviceLabel === ''
         ? null

@@ -1,5 +1,6 @@
 version = 1
 id = "money"
+domain = "money"
 target = "cloudflare"
 
 # Every cross-cutting feature reads this file (docs/service-catalog.md): Home's tile and
@@ -53,9 +54,22 @@ session = "24h"
 profile = "owner-app"
 state = "stateful"
 
+[[platform.data]]
+name = "钱的流向账目"
+kind = "table"
+where = "do:MoneyState"
+loss = "irreplaceable"
+max_gb = 0.5
+
+[[platform.data]]
+name = "钱的流向备份"
+kind = "files"
+where = "r2:BACKUPS"
+loss = "rebuildable"
+max_gb = 0.3
+
 [platform.switcher]
-group = "daily"
-order = 9
+order = 2
 
 [platform.backup]
 binding = "BACKUPS"

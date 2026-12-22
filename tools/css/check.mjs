@@ -6,8 +6,9 @@
 // Rules: stylelint's recommended rules (mistakes: unknown properties, duplicate selectors, a later selector that an
 // earlier one overrides), plus the design system's: a colour is a token, so a raw colour (hex, a named colour, rgb(),
 // hsl(), oklch() and the other colour functions) belongs only in packages/ui-tokens/src/tokens.css, and `!important`
-// is not how a rule wins. Findings in files older than these rules are frozen per file and rule in
-// stylelint_baseline.json: a count that rises fails, one that falls passes and says so.
+// is not how a rule wins; and every page is light, so no file asks for prefers-color-scheme. Findings in files older
+// than these rules are frozen per file and rule in stylelint_baseline.json: a count that rises fails, one that falls
+// passes and says so.
 //
 //   bazel test //tools/css:check
 //   CSS_CHECK=format bazel run //tools/css:check     format every CSS file in the source tree (pnpm format does too)
@@ -33,6 +34,7 @@ export function rules(file) {
     'color-named': tokens ? null : 'never',
     'function-disallowed-list': tokens ? null : COLOUR_FUNCTIONS,
     'declaration-no-important': true,
+    'media-feature-name-disallowed-list': ['prefers-color-scheme'],
   };
 }
 

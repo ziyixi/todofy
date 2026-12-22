@@ -33,8 +33,11 @@ bazel build //personal-mcp
   `ledger_replace_net_worth`）。只写不读，MCP 自己不留；对不上来源总数的整批不收。
 - 每日简报：`day_brief` 一次读完今天的任务、要处理的邮件、服务提醒数和周期提醒，带 speak 级别，供助理晨报和轻读。
 
-具体工具与权限以目录及 [Plugin skill](plugin/skills/personal-cloud/SKILL.md)、[Claude skill](claude/skills/personal-cloud/SKILL.md)
-为准：两份内容完全相同，一起改（保持 `EVENTS_FROZEN = "true"` 纯定时轮询模式，不启用 Webhook 推送）。业务写入需要 owner 指令或明确
+- 换助理：任何一家的助理都能接手。`assistant_setup` 把技能、任务和步骤交给新助理，`assistant_check` 说还差什么，
+  `assistant_take_over` 由主人一句话生效，之后原来那位的定时任务会自己停下。见[换一位助理](docs/assistant-switch.md)。
+
+具体工具与权限以目录及 [skill](plugin/skills/personal-cloud/SKILL.md) 为准，只有这一份（保持 `EVENTS_FROZEN = "true"`
+纯定时轮询模式，不启用 Webhook 推送）。业务写入需要 owner 指令或明确
 授权的持续职责；日期、承诺、完成、删除由 owner 决定。不确定写入沿用原 request ID 和内容，不盲目再做一次。
 
 ## 订阅和继续工作
@@ -60,9 +63,9 @@ DO Alarm 只轮询有订阅的来源，冻结投递内容并保留原有有界�
 期间事件来源和 Work 的 Watch 动态改为每 15 分钟检查一次（有积压时照常续读到追上），变化稍后送达、不丢，工具调用和回调投递照常。正常发布走 main Actions（分支通过 `CI gate` 后按[合并绿色分支](../docs/ci-cd.md#merging-a-green-branch)合入），在来源入口就绪后发布。扩展工具目录
 后刷新现有私人插件，保留 App/OAuth 身份。连接路径与实际验收分别见：
 
-- [连接](docs/connection.md)、[助理的记录](docs/assistant-records.md)、[验收](docs/verification.md)
+- [连接](docs/connection.md)、[助理的记录](docs/assistant-records.md)、[换一位助理](docs/assistant-switch.md)、[验收](docs/verification.md)
 - [备份与恢复](docs/backup.md)、[协作规则](AGENTS.md)
 - [根构建/依赖](../docs/bazel.md)、[CI/CD](../docs/ci-cd.md)
 
 测试使用真实 workerd/SQLite 和本地签名回调，只含合成数据。构建、类型与测试脚本委托 Bazel；交互式本地开发不
-连接生产。一次投递或本地 fixture 不能代替真实 Dots 的继续工作证据。
+连接生产。一次投递或本地 fixture 不能代替助理真的接着做的证据。

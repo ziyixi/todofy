@@ -7,7 +7,6 @@
   "exports": {
     ".": "./src/index.ts",
     "./inject": "./src/inject.ts",
-    "./markup": "./src/markup.ts",
     "./react": "./src/react.tsx",
     "./rows": "./src/rows.ts",
     "./shell.css": "./src/shell.css"

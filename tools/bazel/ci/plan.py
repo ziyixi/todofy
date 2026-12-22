@@ -410,16 +410,13 @@ def ci_matrix(groups: dict[str, list[str]]) -> dict[str, list[dict[str, str]]]:
     }
 
 
-def leaf_query(roots: list[str], resume_vps_release: bool = False) -> str:
-    return test_leaves("set(" + " ".join(sorted(set(roots))) + ")", resume_vps_release)
+def leaf_query(roots: list[str]) -> str:
+    return test_leaves("set(" + " ".join(sorted(set(roots))) + ")")
 
 
-def test_leaves(roots: str, resume_vps_release: bool = False) -> str:
+def test_leaves(roots: str) -> str:
     leaves = f"tests({roots})"
-    query = rf'{leaves} except attr("tags", "\bmanual\b", {leaves})'
-    if resume_vps_release:
-        query += ' except attr("tags", "container", ' + leaves + ")"
-    return query
+    return rf'{leaves} except attr("tags", "\bmanual\b", {leaves})'
 
 
 def dispatch_releases(catalog: dict[str, dict[str, str]], app: str) -> dict[str, dict[str, str]]:
@@ -435,13 +432,10 @@ def dispatch_check_roots(
     roots: list[str],
     selected_releases: dict[str, dict[str, str]],
     app: str,
-    resume_vps_release: bool = False,
 ) -> list[str]:
     if not app or app == "all":
         return roots
     packages = {item["target"].split(":")[0] for item in selected_releases.values()}
-    if resume_vps_release and app == "codex-gateway":
-        packages.add("//platform")
     missing = packages - {root.split(":")[0] for root in roots}
     if missing:
         raise ValueError("Requested apps have no public :check facade: " + ", ".join(sorted(missing)))
@@ -472,16 +466,15 @@ def check_scope(
     bazel: str,
     startup: list[str],
     app: str = "",
-    resume_vps_release: bool = False,
     selected_releases: dict[str, dict[str, str]] | None = None,
 ) -> tuple[list[str], str, str]:
     roots = query_labels(bazel, startup, ROOTS_QUERY)
     if not roots:
         raise RuntimeError("No public :check facades were found")
-    roots = dispatch_check_roots(roots, selected_releases or {}, app, resume_vps_release)
+    roots = dispatch_check_roots(roots, selected_releases or {}, app)
     # Discover the leaf closure without configured analysis. The TD call receives
     # its literal candidates so excluded containers never enter cquery's universe.
-    query = leaf_query(roots, resume_vps_release)
+    query = leaf_query(roots)
     xml = query_xml(bazel, startup, query)
     return roots, query, xml
 
@@ -720,11 +713,6 @@ def main() -> None:
         default="",
         help="Dispatch all, both (Todofy/Mail Hero), or one release app",
     )
-    parser.add_argument(
-        "--resume-vps-release",
-        action="store_true",
-        help="Check source without building images for an explicit VPS continuation",
-    )
     parser.add_argument("--base", help="Use an explicit already-resolved baseline for local validation")
     parser.add_argument(
         "--release-input-query",
@@ -766,7 +754,7 @@ def main() -> None:
     if (args.verified_plan is None) != (args.verified_scope is None):
         parser.error("--verified-plan and --verified-scope go together")
     if (args.verified_plan is not None or args.merged_plans is not None) and (
-        args.app or args.resume_vps_release or args.release_input_query is None
+        args.app or args.release_input_query is None
     ):
         parser.error("a verified branch plan applies only to a push plan with the release catalog")
     if args.merged_plans is not None and (args.verified_plan is not None or args.verified_ancestor):
@@ -777,16 +765,9 @@ def main() -> None:
         not OBJECT_ID.fullmatch(args.verified_ancestor)
         or args.verified_plan is not None
         or args.app
-        or args.resume_vps_release
         or args.base is None
     ):
         parser.error("--verified-ancestor takes a commit ID, for a branch push plan with an explicit --base")
-    if args.resume_vps_release and args.app not in {
-        "newsletter",
-        "platform",
-        "codex-gateway",
-    }:
-        parser.error("--resume-vps-release requires one VPS application")
     # Read and shape-check the verified plan before any Bazel work.
     verified = verified_plan(args.verified_plan) if args.verified_plan else None
     merged = merged_plans(args.merged_plans) if args.merged_plans else None
@@ -826,12 +807,9 @@ def main() -> None:
         args.bazel,
         args.bazel_startup_option,
         args.app,
-        args.resume_vps_release,
         releases,
     )
     candidates = {rule.attrib["name"] for rule in ET.fromstring(xml).findall("rule")}
-    if args.resume_vps_release:
-        releases = {label: item for label, item in releases.items() if item["kind"] != "image"}
     # Compare only labels from both graphs. New leaves and release facades are affected by definition.
     before = baseline_targets(base, args.bazel, args.bazel_startup_option, args.release_input_query is not None)
     selected, selector = affected_targets(

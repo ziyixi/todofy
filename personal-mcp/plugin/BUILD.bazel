@@ -1,0 +1,13 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//visibility:private"])
+
+# The assistant's one skill, whichever assistant it is: Personal MCP serves this text (worker/src/assistant-tools.ts).
+js_library(
+    name = "skill",
+    srcs = ["skills/personal-cloud/SKILL.md"],
+    visibility = ["//personal-mcp:__subpackages__"],
+)
+
+source_audit_files(patterns = ["**"])

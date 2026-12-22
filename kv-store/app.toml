@@ -1,6 +1,7 @@
 # Public metadata for the shared VPS KV, content-addressed blob, and FTS5 storage service.
 version = 1
 id = "kv-store"
+domain = "platform"
 target = "vps"
 image = "ghcr.io/ziyixi/todofy-kv-store"
 
@@ -21,11 +22,29 @@ type = "none"
 reason = "via_fleet"
 note = "运行状态与备份作业由服务器监控上报"
 
+# The services it calls (docs/service-kit.md). Storage holds the blobs the local cache dropped, and the backups.
+[[dependencies]]
+id = "storage"
+app = "storage"
+service = "storage.objects.v1.ObjectStoreService"
+via = "http"
+name = "KV_STORAGE_ORIGIN"
+attempt_ms = 20000
+deadline_ms = 25000
+attempts = 3
+
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
 # needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.
 [platform]
 profile = "vps-service"
 state = "stateful"
+
+[[platform.data]]
+name = "KV、文件与全文索引"
+kind = "table"
+where = "volume:kv-store-data"
+loss = "irreplaceable"
+max_gb = 20
 
 [platform.backup]
 job = "kv-store-backup"
@@ -35,6 +54,3 @@ by = "storage"                 # Storage keeps create-only deduplicated kv-copie
 
 [platform.restore_drill]
 by = "storage"
-
-[platform.vps]
-volumes = ["kv-store-data"]

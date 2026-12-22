@@ -6,11 +6,8 @@ import concurrent.futures as futures
 import contextlib
 import copy
 import importlib.resources as resources
-import importlib.util as util
 import io
 import json
-import pathlib
-import subprocess
 import threading
 import types
 import urllib.error as url_error
@@ -26,7 +23,6 @@ import newsletter.drain as drain
 import newsletter.editor as editor
 import newsletter.notion_journal as notion_journal
 import newsletter.notion_sync as notion_sync
-import newsletter.ownership as ownership
 import newsletter.settings as settings
 import newsletter.store as storage
 import newsletter.worker as worker
@@ -79,23 +75,6 @@ def drain_history(database):
         ]
         for table in ("deployment_activities", "packets", "editions")
     }
-
-
-def repair_gate_at(tmp_path, monkeypatch):
-    path = pathlib.Path(__file__).resolve().parents[2]
-    path /= "tools/vps-bootstrap/repair_gate.py"
-    spec = util.spec_from_file_location("newsletter_test_repair_gate", path)
-    module = util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    monkeypatch.setattr(
-        module,
-        "Path",
-        lambda value: (
-            tmp_path if value == "/var/lib/newsletter" else pathlib.Path(value)
-        ),
-    )
-    monkeypatch.setattr(module.sys, "argv", ["repair-gate", "a" * 40, "b" * 40])
-    return module
 
 
 def test_duplicate_begin_freeze_resume_and_stale_key(store):
@@ -288,70 +267,6 @@ def test_resume_preserves_interrupted_history_across_releases_and_restart(
         assert drain_history(database) == previous
 
 
-def test_repair_gate_main_uses_real_store_without_replaying_history(
-    tmp_path, monkeypatch, capsys
-):
-    path = tmp_path / "newsletter.sqlite3"
-    with contextlib.closing(storage.Store(path, "live")) as database:
-        edition = queued(database, "historical")
-        database.finish(edition["id"], state="failed", delivery_state="unknown")
-        queued(database, "new-work")
-        database.db.execute("UPDATE packets SET projection='unknown'")
-        database.db.executemany(
-            "INSERT INTO deployment_activities VALUES (?,?,'interrupted')",
-            [(f"historical-{index}", "model") for index in range(32)],
-        )
-        database.deployment.begin("release-" + "a" * 40)
-        before = database.deployment.freeze("release-" + "a" * 40)
-        previous = drain_history(database)
-    repair = repair_gate_at(tmp_path, monkeypatch)
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("Repair must not spawn a provider or background worker")
-
-    monkeypatch.setattr(subprocess, "Popen", forbidden)
-    monkeypatch.setattr(asyncio, "create_task", forbidden)
-    repair.main()
-    receipt = json.loads(capsys.readouterr().out)
-    assert receipt == {
-        "version": 1,
-        "state": "frozen",
-        "request_key": "release-" + "b" * 40,
-        "unknown": before["unknown"],
-        "queued": before["queued"],
-    }
-    assert receipt["unknown"]["interrupted_activities"] == 32
-    assert receipt["queued"]["editions"] == 1
-    # The entry point closed its Store and released the actual service lock.
-    with (
-        ownership.exclusive_store(tmp_path),
-        contextlib.closing(storage.Store(path, "live")) as database,
-    ):
-        assert drain_history(database) == previous
-        assert database.deployment.status()["state"] == "frozen"
-    repair.main()
-    assert json.loads(capsys.readouterr().out) == receipt
-
-
-def test_repair_gate_main_refuses_an_existing_real_owner(
-    tmp_path, monkeypatch, capsys
-):
-    path = tmp_path / "newsletter.sqlite3"
-    with contextlib.closing(storage.Store(path, "live")) as database:
-        queued(database)
-        database.deployment.begin("release-" + "a" * 40)
-        before = database.deployment.freeze("release-" + "a" * 40)
-        previous = drain_history(database)
-    repair = repair_gate_at(tmp_path, monkeypatch)
-    with ownership.exclusive_store(tmp_path):
-        with pytest.raises(RuntimeError, match="Newsletter data is busy"):
-            repair.main()
-        assert capsys.readouterr().out == ""
-    with contextlib.closing(storage.Store(path, "live")) as database:
-        assert database.deployment.status() == before
-        assert drain_history(database) == previous
-
-
 def test_restart_keeps_gate_and_provider_ledgers_fail_closed(tmp_path):
     path = tmp_path / "newsletter.sqlite3"
     with contextlib.closing(storage.Store(path, "mock")) as database:
@@ -520,6 +435,116 @@ def test_cli_poll_retries_only_busy(monkeypatch):
     assert calls == ["freeze", "freeze"]
 
 
+@pytest.fixture
+def stopping(store, monkeypatch):
+    """The stop command against a real gate, on a clock its waits move."""
+    clock = types.SimpleNamespace(now=0.0, waits=[], on_wait=lambda: None)
+
+    def call(action, key):
+        if action == "status":
+            return store.deployment.status()
+        return getattr(store.deployment, action)(key)
+
+    def sleep(seconds):
+        clock.now += seconds
+        clock.waits.append(seconds)
+        clock.on_wait()
+
+    monkeypatch.setattr(client, "call", call)
+    monkeypatch.setattr(client.time, "monotonic", lambda: clock.now)
+    monkeypatch.setattr(client.time, "sleep", sleep)
+    return clock
+
+
+def stop_arguments(timeout=1680, key=None):
+    return argparse.Namespace(
+        action="stop", request_key=key, wait=False, timeout=timeout
+    )
+
+
+def test_stop_closes_admission_and_waits_for_running_work(store, stopping):
+    queued(store)
+    store.claim()
+    stopping.on_wait = lambda: (
+        store.db.execute("UPDATE editions SET state='ready'")
+        if stopping.now >= 900
+        else None
+    )
+    status = client.execute(stop_arguments())
+    assert (status["state"], status["busy"]) == ("draining", False)
+    assert status["request_key"].startswith(drain.STOP_PREFIX)
+    assert stopping.now == 900
+    with (
+        pytest.raises(drain.DrainError, match="deployment_draining"),
+        store.deployment.activity("admission"),
+    ):
+        pass
+    store.deployment.reopen_after_stop()
+    assert store.deployment.status()["state"] == "active"
+
+
+def test_stop_keeps_another_operations_gate(store, stopping):
+    store.deployment.begin("release")
+    status = client.execute(stop_arguments())
+    assert (status["request_key"], stopping.waits) == ("release", [])
+    store.deployment.reopen_after_stop()
+    assert store.deployment.status()["request_key"] == "release"
+
+
+def test_stop_closes_a_gate_reopened_while_it_waits(store, stopping):
+    queued(store)
+    store.claim()
+    store.deployment.begin("release")
+
+    def reopen_then_finish():
+        if stopping.now == 2:
+            store.deployment.resume("release")
+        elif stopping.now == 10:
+            store.db.execute("UPDATE editions SET state='ready'")
+
+    stopping.on_wait = reopen_then_finish
+    status = client.execute(stop_arguments())
+    assert status["request_key"].startswith(drain.STOP_PREFIX)
+
+
+def test_stop_leaves_a_lost_activity_to_the_next_process(store, stopping):
+    store.db.execute(
+        "INSERT INTO deployment_activities VALUES ('lost','worker','uncertain')"
+    )
+    status = client.execute(stop_arguments())
+    assert status["busy"] is True
+    assert stopping.now == client.LEFTOVER_SECONDS
+
+
+def test_stop_gives_up_on_work_that_outlasts_it(store, stopping):
+    queued(store)
+    store.claim()
+    with pytest.raises(TimeoutError, match="outlasted"):
+        client.execute(stop_arguments(timeout=60))
+    assert stopping.now == 60
+    with pytest.raises(ValueError, match="names its own"):
+        client.execute(stop_arguments(key="release"))
+
+
+def test_stop_survives_a_missed_read_but_not_a_dead_service(
+    store, stopping, monkeypatch
+):
+    answers = [OSError(), OSError(), store.deployment.status()]
+
+    def flaky(action, key):
+        if action != "status":
+            return store.deployment.begin(key)
+        answer = answers.pop(0) if answers else OSError()
+        if isinstance(answer, OSError):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(client, "call", flaky)
+    assert client.execute(stop_arguments())["state"] == "draining"
+    with pytest.raises(OSError):  # noqa: PT011
+        client.execute(stop_arguments())
+
+
 @pytest.mark.parametrize(
     "field,bad",
     [
@@ -636,6 +661,22 @@ async def test_notion_patch_is_tracked_even_without_submitting_row(store):
     store.deployment.freeze("release")
     assert not await consumer.step()
     assert calls == ["page"]
+
+
+def test_real_service_reopens_the_gate_its_predecessor_stopped_with(tmp_path):
+    configuration = settings.Settings(
+        data_dir=tmp_path,
+        editor_token="e" * 32,
+        send_token="s" * 32,
+    )
+    auth = {"Authorization": "Bearer " + "s" * 32}
+    path = "/internal/deployment/drain"
+    body = {"request_key": drain.STOP_PREFIX + "synthetic"}
+    with testclient.TestClient(application.create_app(configuration)) as http:
+        begun = http.post(path + "/begin", json=body, headers=auth)
+        assert begun.json()["state"] == "draining"
+    with testclient.TestClient(application.create_app(configuration)) as http:
+        assert http.get(path, headers=auth).json()["state"] == "active"
 
 
 def test_real_service_restart_keeps_frozen_gate(tmp_path):

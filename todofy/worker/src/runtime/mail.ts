@@ -2,8 +2,12 @@
  * Todofy's Mail entry, todofy.mail.v1 MailService (proto/todofy/mail/v1), inside TodofyCore.
  */
 import { create, type DescMessage, type Message } from '@ziyixi/proto/protobuf';
-import { timestampFromDate } from '@ziyixi/proto/protobuf/wkt';
+import { timestampFromDate, timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import {
+  BatchGetMailItemsRequestSchema,
+  BatchGetMailItemsResponseSchema,
+  CountMailItemsRequestSchema,
+  CountMailItemsResponseSchema,
   DeleteMailSummariesRequestSchema,
   DeleteMailSummariesResponseSchema,
   DismissMailItemsRequestSchema,
@@ -18,6 +22,10 @@ import {
   MarkMailConvertedRequestSchema,
   PollMailReadyRequestSchema,
   PollMailReadyResponseSchema,
+  type BatchGetMailItemsRequest,
+  type BatchGetMailItemsResponse,
+  type CountMailItemsRequest,
+  type CountMailItemsResponse,
   type DeleteMailSummariesRequest,
   type DeleteMailSummariesResponse,
   type DismissMailItemsRequest,
@@ -38,6 +46,7 @@ import { MAX_CARRYOVER_DAYS, utf8Cut } from '../core/carryover.ts';
 import * as mailbox from '../core/mailbox.ts';
 import { NO_SUBJECT } from '../core/render.ts';
 import * as sql from '../core/sql/mailbox.ts';
+import { LATEST_REPORT_TIME } from '../core/sql/reports.ts';
 import { flag, sourceId, type Env } from '../env.ts';
 import { holdsLedger } from './backup.ts';
 import { asStr, errorName, nowS } from './util.ts';
@@ -45,6 +54,10 @@ import { asStr, errorName, nowS } from './util.ts';
 export const DEFAULT_PAGE = 25;
 export const MAX_PAGE = 50;
 export const MAX_DELETE = 200;
+export const MAX_BATCH = 100;
+/** CountMailItems counts from at most this long ago, over at most this many summaries (a day has about seventy). */
+export const MAX_COUNT_SPAN = 8 * DAY;
+const MAX_COUNT_ROWS = 2000;
 export const MAX_SUMMARY_BYTES = 64 << 10;
 const MAX_CURSOR = 9_223_372_036_854_775_807n;
 const CURSOR = /^(?:0|[1-9][0-9]{0,18})$/;
@@ -103,7 +116,7 @@ async function toMailItem(row: Record<string, unknown>, includeSummary = false):
     name: COLLECTION + eventId,
     id: eventId,
     title: subject.trim() ? subject : NO_SUBJECT,
-    brief: briefRaw || mailbox.briefOf(head),
+    brief: mailbox.storedBrief(briefRaw, head),
     receiveTime: timestampFromDate(new Date(Math.trunc(Number(row['received_at'])) * 1000)),
     hasSummary: Boolean(row['has_summary']),
     etag,
@@ -146,6 +159,57 @@ async function handleGet(core: MailCore, request: GetMailItemRequest): Promise<M
   const row = await fetchRow(core, parseEventId(request.name));
   if (row === null) throw new MailError('NOT_FOUND');
   return await toMailItem(row, true);
+}
+
+async function handleBatchGet(core: MailCore, request: BatchGetMailItemsRequest): Promise<BatchGetMailItemsResponse> {
+  const ids = encodeEventIds(request.names.map(parseEventId), MAX_BATCH);
+  const rows = (await core.env.DB.prepare(sql.ITEMS_BY_ID.sql).bind(sourceId(core.env), ids).all()).results;
+  const items = new Map(
+    await Promise.all(
+      rows.map(async (row): Promise<[string, MailItem]> => [asStr(row['event_id']), await toMailItem(row)]),
+    ),
+  );
+  return create(BatchGetMailItemsResponseSchema, {
+    mailItems: request.names.map((name) => items.get(parseEventId(name))).filter((item) => item !== undefined),
+  });
+}
+
+/** The middle of sorted numbers (the lower of two), or undefined without any. */
+function median(sorted: readonly number[]): number | undefined {
+  return sorted[Math.floor((sorted.length - 1) / 2)];
+}
+
+/** The newest daily report: when it was made and from how much mail; nothing before the first. */
+function reportOf(row: Record<string, number> | undefined) {
+  if (row === undefined) return {};
+  const { computed_at: at = 0, task_count: mail = 0 } = row;
+  return { reportTime: timestampFromDate(new Date(at * 1000)), reportMailCount: mail };
+}
+
+async function handleCount(core: MailCore, request: CountMailItemsRequest): Promise<CountMailItemsResponse> {
+  const now = nowS();
+  const since = request.startTime === undefined ? Infinity : Math.floor(timestampMs(request.startTime) / 1000);
+  if (since > now || since < now - MAX_COUNT_SPAN) throw new MailError('BAD_REQUEST');
+  const db = core.env.DB;
+  const source = sourceId(core.env);
+  const [counted, written, reported] = await db.batch<Record<string, number>>([
+    db.prepare(sql.DAY_COUNTS.sql).bind(source, since),
+    db.prepare(sql.DAY_SUMMARIES.sql).bind(source, since, MAX_COUNT_ROWS),
+    db.prepare(LATEST_REPORT_TIME.sql),
+  ]);
+  // An aggregate without groups always answers one row.
+  const { received = 0, summarized = 0, failed = 0, waiting = 0 } = counted?.results[0] ?? {};
+  const summaries = written?.results ?? [];
+  const seconds = median(summaries.map((row) => Math.max(0, row['seconds'] ?? 0)).sort((a, b) => a - b));
+  return create(CountMailItemsResponseSchema, {
+    receivedCount: received,
+    summarizedCount: summarized,
+    failedCount: failed,
+    waitingCount: waiting,
+    convertedCount: summaries.filter((row) => row['converted'] === 1).length,
+    ...(seconds === undefined ? {} : { summaryMedianSeconds: seconds }),
+    ...reportOf(reported?.results[0]),
+  });
 }
 
 async function handleInbox(core: MailCore, request: GetMailInboxRequest): Promise<MailInbox> {
@@ -228,8 +292,8 @@ async function handleMarkConverted(core: MailCore, request: MarkMailConvertedReq
   throw new MailError('NOT_PENDING');
 }
 
-function encodeEventIds(ids: readonly string[]): string {
-  if (ids.length < 1 || ids.length > MAX_DELETE || new Set(ids).size !== ids.length) {
+function encodeEventIds(ids: readonly string[], max = MAX_DELETE): string {
+  if (ids.length < 1 || ids.length > max || new Set(ids).size !== ids.length) {
     throw new MailError('BAD_REQUEST');
   }
   return JSON.stringify(ids.map((id) => checkId(id)));
@@ -281,6 +345,16 @@ const METHODS: Readonly<Record<string, MethodEntry>> = {
     input: GetMailItemRequestSchema,
     output: MailItemSchema,
     run: (c, r) => handleGet(c, r as GetMailItemRequest),
+  },
+  BatchGetMailItems: {
+    input: BatchGetMailItemsRequestSchema,
+    output: BatchGetMailItemsResponseSchema,
+    run: (c, r) => handleBatchGet(c, r as BatchGetMailItemsRequest),
+  },
+  CountMailItems: {
+    input: CountMailItemsRequestSchema,
+    output: CountMailItemsResponseSchema,
+    run: (c, r) => handleCount(c, r as CountMailItemsRequest),
   },
   MarkMailConverted: {
     input: MarkMailConvertedRequestSchema,

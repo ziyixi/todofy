@@ -19,6 +19,7 @@ import {
 } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
 import { EndpointSchema, type Endpoint } from '@ziyixi/proto/mailhero/ui/v2/endpoint_pb';
 import {
+  AnnotateMessagesResponseSchema,
   CheckEndpointResponse_CheckResult,
   CheckEndpointResponseSchema,
   ListDeliveriesResponseSchema,
@@ -33,6 +34,7 @@ import {
   SummarizeDeliveryAttemptsResponseSchema,
   TestEndpointResponseSchema,
   UnblockEndpointResponseSchema,
+  type AnnotateMessagesResponse,
 } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import { MessageContentSchema, type Message, type MessageContent } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
 import {
@@ -56,6 +58,8 @@ export interface FakeState {
   overview: Overview;
   setup: SetupStatus;
   messages: Message[];
+  /** What the neighbours know of the messages; nobody answered when left out. */
+  notes: AnnotateMessagesResponse;
   contents: Map<string, MessageContent>;
   deliveries: Delivery[];
   attempts: Map<string, DeliveryAttempt[]>;
@@ -100,6 +104,7 @@ export function installFakeServer(initial: Partial<FakeState> = {}): FakeServer 
     overview: create(OverviewSchema, { name: 'overview' }),
     setup: create(SetupStatusSchema, { name: 'setupStatus' }),
     messages: [],
+    notes: create(AnnotateMessagesResponseSchema),
     contents: new Map(),
     deliveries: [],
     attempts: new Map(),
@@ -135,6 +140,7 @@ export function installFakeServer(initial: Partial<FakeState> = {}): FakeServer 
         confirmationToken: 'synthetic-confirmation',
       }),
     listMessages: () => create(ListMessagesResponseSchema, { messages: state.messages }),
+    annotateMessages: () => state.notes,
     getMessage: (request) => state.messages.find((item) => item.name === request.name) ?? notFound(),
     updateMessage: (request) => state.messages.find((item) => item.name === request.message?.name) ?? notFound(),
     getMessageContent: (request) =>

@@ -17,7 +17,6 @@ unittest_test(
     data = [
         "//platform:manifests",
         "//platform:pyproject.toml",
-        "//platform/src/personal_cloud/deployment:host_converge.py",
     ],
     imports = [
         "..",

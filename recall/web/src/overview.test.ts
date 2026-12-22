@@ -1,0 +1,158 @@
+/**
+ * The first screen against the fake API: its two reads, the facts, the charts' numbers, the search box, the windows (an
+ * hour, a day, a site: one at a time, changed by a pick inside, closed on leaving) and today's diary under it, also
+ * when the charts cannot be read.
+ */
+import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
+import { expect, it } from 'vitest';
+import { FakeServer, NOW, page, pageId, settle, visit } from './test/fakeServer.ts';
+import { buttonNamed, open, type } from './test/helpers.ts';
+
+const PHONE = { deviceId: '00000000-0000-4000-8000-0000000000bb', deviceLabel: 'iPhone' };
+
+/** Three days of synthetic reading, on two devices. */
+function server(): FakeServer {
+  const fake = new FakeServer();
+  fake.pages = [
+    page('pr', { site: 'code.example', title: 'Fix the alarm' }),
+    page('guide', { site: 'docs.example', title: '指南' }),
+  ];
+  fake.visits = [
+    visit('guide', [['2026-10-07 21:00', '2026-10-07 22:30']], { site: 'docs.example', title: '指南' }),
+    visit('pr', [['2026-10-08 10:00', '2026-10-08 10:30']], { site: 'code.example', title: 'Fix the alarm' }),
+    visit('guide', [['09:10', '09:40']], { site: 'docs.example', title: '指南' }),
+    visit('pr', [['09:30', '09:45']], { site: 'code.example', title: 'Fix the alarm', ...PHONE }),
+    visit('pr', [['14:00', '14:20']], { site: 'code.example', title: 'Fix the alarm' }),
+  ];
+  return fake;
+}
+
+const dialogs = () => [...document.querySelectorAll('dialog')];
+
+/** The one open window. */
+function opened(): HTMLElement {
+  expect(dialogs()).toHaveLength(1);
+  return dialogs()[0]!;
+}
+
+/** A chart's mark by its name. */
+function mark(root: ParentNode, name: string): Element {
+  const found = [...root.querySelectorAll('.pc-chart [role="button"]')].find((node) =>
+    node.getAttribute('aria-label')?.startsWith(name),
+  );
+  if (found === undefined) throw new Error(`no mark ${name}`);
+  return found;
+}
+
+function press(node: Element): void {
+  node.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+}
+
+const text = (node: Element | null | undefined) => node?.textContent ?? '';
+const chartPanel = (root: ParentNode, name: string) => root.querySelector(`.pc-panel[aria-label="${name}"]`);
+
+it('draws two weeks from one read of the hours, over today’s diary', async () => {
+  const fake = server();
+  const root = await open(fake, '/');
+  expect(fake.searches('/api/v1/activity').map((url) => url.searchParams.get('start_time'))).toEqual([
+    '2026-09-25T16:00:00Z',
+  ]);
+  expect(fake.searches('/api/v1/pages/-/visits')).toHaveLength(1);
+  // Today: 09:10 to 09:45 on two devices, and 20 minutes.
+  expect(text(root.querySelector('.overview'))).toContain('今天 55 分');
+  expect(text(root.querySelector('.overview'))).toContain('一共 1,234 页');
+  expect(text(chartPanel(root, '这一周都在什么时候看'))).toContain('合计 2 小时 55 分');
+  expect(mark(root, '10/9 周五 9 点').getAttribute('aria-label')).toContain('35 分');
+  expect(text(chartPanel(root, '每天看多久'))).toContain('从 10/7 开始记录');
+  expect(mark(chartPanel(root, '每天看多久')!, '10/9').getAttribute('aria-label')).toContain('iPhone 15 分');
+  // The latest visit of each page, linked to the page.
+  const recent = [...(chartPanel(root, '最近看过')?.querySelectorAll('a') ?? [])];
+  expect(recent.map((link) => link.getAttribute('href'))).toEqual([
+    `/pages/${pageId('pr')}`,
+    `/pages/${pageId('guide')}`,
+  ]);
+  expect(text(root.querySelector('.day-summary'))).toContain('2 个网站');
+});
+
+it('opens an hour minute by minute, and from it a site, in one window', async () => {
+  const fake = server();
+  const root = await open(fake, '/');
+  press(mark(root, '10/9 周五 9 点'));
+  await settle();
+  const window_ = opened();
+  expect(text(window_.querySelector('h2'))).toBe('10月9日 周五 09:00–10:00');
+  expect(text(window_)).toContain('看了 35 分，2 个网站，2 个页面');
+  const asked = fake.searches('/api/v1/pages/-/visits').at(-1);
+  expect(asked?.searchParams.get('start_time')).toBe('2026-10-09T01:00:00Z');
+  expect(asked?.searchParams.get('end_time')).toBe('2026-10-09T02:00:00Z');
+  press(mark(window_, '指南'));
+  await settle();
+  expect(text(opened().querySelector('h2'))).toBe('docs.example');
+  expect(text(window_)).toContain('这两周看了 2 小时');
+  expect(text(window_)).toContain('10/9 看过的页面');
+  // Another day of the same site.
+  press(mark(window_, '10/8'));
+  await settle();
+  expect(text(opened())).toContain('这天没有看过');
+});
+
+it('opens a day by device, and leaving for its page closes the window', async () => {
+  const root = await open(server(), '/');
+  press(mark(chartPanel(root, '每天看多久')!, '10/9'));
+  const window_ = opened();
+  expect(text(window_.querySelector('h2'))).toBe('10月9日 周五');
+  expect(text(window_)).toContain('看了 55 分');
+  expect(mark(window_, '9 点').getAttribute('aria-label')).toContain('MacBook · 工作 30 分');
+  buttonNamed(window_, '打开这一天').click();
+  await settle();
+  expect(dialogs()).toHaveLength(0);
+  expect(window.location.pathname).toBe('/day/2026-10-09');
+  expect(root.querySelector('.overview')).toBeNull();
+});
+
+it('opens a site from the address, with its pages and the way to all of them', async () => {
+  const root = await open(server(), '/?site=docs.example');
+  const link = opened().querySelector('a');
+  expect(text(link)).toContain('指南');
+  expect(link?.getAttribute('href')).toBe(`/pages/${pageId('guide')}`);
+  buttonNamed(opened(), '在查找里看全部').click();
+  await settle();
+  expect(dialogs()).toHaveLength(0);
+  expect(`${window.location.pathname}${window.location.search}`).toBe('/search?site=docs.example');
+  expect(root.querySelector('.results')).not.toBeNull();
+});
+
+it('searches from the box, an operator as a filter', async () => {
+  const root = await open(server(), '/');
+  const box = root.querySelector<HTMLInputElement>('.overview input[type="search"]')!;
+  type(box, 'alarm site:code.example');
+  box.form?.requestSubmit();
+  await settle();
+  expect(window.location.pathname).toBe('/search');
+  expect(new URLSearchParams(window.location.search).get('q')).toBe('alarm');
+  expect(new URLSearchParams(window.location.search).get('site')).toBe('code.example');
+});
+
+it('keeps the diary when the charts cannot be read, and shows none of them for one device or hour', async () => {
+  const fake = server();
+  fake.activityFails = true;
+  const root = await open(fake, '/');
+  expect(root.querySelector('.overview [role="alert"]')).not.toBeNull();
+  expect(text(root.querySelector('.day-summary'))).toContain('2 个网站');
+  fake.activityFails = false;
+  buttonNamed(root.querySelector('.overview')!, '重试').click();
+  await settle();
+  expect(chartPanel(root, '看得最久的网站')).not.toBeNull();
+  const device = await open(server(), `/?device=${PHONE.deviceId}`);
+  expect(device.querySelector('.overview')).toBeNull();
+  expect(text(device.querySelector('.day-summary'))).toContain('1 个网站');
+});
+
+it('says how the archive stands when nothing was uploaded yet', async () => {
+  const fake = server();
+  fake.backup = { ...fake.backup, connected: false };
+  delete fake.backup.lastUploadTime;
+  fake.status = { firstVisitTime: timestampFromMs(NOW - 1000) };
+  const root = await open(fake, '/');
+  expect(text(root.querySelector('.overview'))).toContain('归档 还没有');
+});

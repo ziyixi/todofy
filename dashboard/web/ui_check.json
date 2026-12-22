@@ -10,7 +10,9 @@
     {"name": "releases", "path": "/#/releases"},
     {"name": "backups", "path": "/#/backups"},
     {"name": "flows", "path": "/#/flows"},
-    {"name": "flow", "path": "/#/flows/mail-to-task"}
+    {"name": "flow", "path": "/#/flows/mail-to-task"},
+    {"name": "schedules", "path": "/#/schedules"},
+    {"name": "agreements", "path": "/#/agreements"}
   ],
   "api": {
     "GET /api/v1/registry": {
@@ -24,12 +26,20 @@
           {"id": "services", "name": "后台服务", "order": 3},
           {"id": "hidden", "name": "平台", "order": 9}
         ],
+        "domains": [
+          {"id": "work", "name": "做事"},
+          {"id": "mail", "name": "邮件"},
+          {"id": "info", "name": "信息"},
+          {"id": "money", "name": "钱"},
+          {"id": "platform", "name": "平台"}
+        ],
         "flow_groups": [{"id": "mail", "name": "邮件与任务", "order": 1}, {"id": "content", "name": "内容与发布", "order": 2}],
         "entries": [
           {
             "id": "mail-hero",
             "name": "邮件 › 收件",
             "description": "固定地址收件、归档与 webhook 投递",
+            "domain": "mail",
             "group": "apps",
             "icon": "mail",
             "accent": "blue",
@@ -52,6 +62,7 @@
             "id": "todofy",
             "name": "邮件 › 摘要",
             "description": "邮件摘要与每日报告",
+            "domain": "mail",
             "group": "apps",
             "icon": "list-checks",
             "accent": "green",
@@ -75,6 +86,7 @@
             "id": "links",
             "name": "短链接",
             "description": "s.ziyixi.science 短链接与启动器",
+            "domain": "platform",
             "group": "apps",
             "icon": "link",
             "accent": "slate",
@@ -91,6 +103,7 @@
             "id": "watch",
             "name": "网页监视",
             "description": "网页、订阅与接口的变化收件箱",
+            "domain": "info",
             "group": "apps",
             "icon": "eye",
             "accent": "blue",
@@ -115,6 +128,7 @@
             "id": "website",
             "name": "个人网站",
             "description": "ziyixi.science，内容来自 Notion",
+            "domain": "platform",
             "group": "sites",
             "icon": "globe",
             "accent": "violet",
@@ -131,6 +145,7 @@
             "id": "notion-publish",
             "name": "网站同步",
             "description": "每日检查 Notion 内容并同步静态网站",
+            "domain": "platform",
             "group": "services",
             "icon": "upload-cloud",
             "accent": "slate",
@@ -147,6 +162,7 @@
             "id": "newsletter",
             "name": "Newsletter 引擎",
             "description": "每日中文简报引擎：采编与投递；Notion 为异步备份",
+            "domain": "info",
             "group": "services",
             "icon": "newspaper",
             "accent": "amber",
@@ -170,6 +186,7 @@
             "id": "home",
             "name": "个人控制台",
             "description": "本页面：巡检、用量、金丝雀与摘要",
+            "domain": "platform",
             "group": "hidden",
             "icon": "gauge",
             "accent": "slate",
@@ -186,6 +203,7 @@
             "id": "fleet",
             "name": "服务器",
             "description": "k3s、系统 daemon 与后台服务状态",
+            "domain": "platform",
             "group": "apps",
             "icon": "server",
             "accent": "slate",
@@ -241,7 +259,8 @@
           {
             "id": "platform-runtime",
             "name": "平台运行时",
-            "description": "k3s 发布与运行状态 API；由 Fleet 展示状态",
+            "description": "运行状态 API 与运维通道；由 Fleet 展示状态",
+            "domain": "platform",
             "group": "hidden",
             "icon": "server",
             "accent": "slate",
@@ -258,6 +277,7 @@
             "id": "mailsort",
             "name": "邮件 › 分拣",
             "description": "Gmail 按阅读时效分级与归档",
+            "domain": "mail",
             "group": "apps",
             "icon": "mail",
             "accent": "teal",
@@ -281,6 +301,7 @@
             "id": "recall",
             "name": "浏览记录",
             "description": "浏览时间线、读过内容的全文搜索与 Dropbox 归档",
+            "domain": "info",
             "group": "apps",
             "icon": "notebook-pen",
             "accent": "violet",
@@ -297,6 +318,7 @@
             "id": "tasks",
             "name": "任务",
             "description": "个人任务与规划",
+            "domain": "work",
             "group": "apps",
             "icon": "list-checks",
             "accent": "green",
@@ -318,7 +340,8 @@
           {
             "id": "personal-mcp",
             "name": "个人 MCP",
-            "description": "ChatGPT 私有工具与事件订阅",
+            "description": "个人助理的工具、记录与事件订阅",
+            "domain": "platform",
             "group": "services",
             "icon": "server",
             "accent": "slate",
@@ -344,6 +367,7 @@
             "id": "codex-gateway",
             "name": "Codex 推理",
             "description": "VPS Codex 结构化推理服务",
+            "domain": "platform",
             "group": "services",
             "icon": "server",
             "accent": "slate",
@@ -366,6 +390,7 @@
             "id": "model-router",
             "name": "模型路由",
             "description": "模型调用、请求记录与试运行",
+            "domain": "platform",
             "group": "apps",
             "icon": "gauge",
             "accent": "green",
@@ -387,6 +412,7 @@
             "id": "newsletter-console",
             "name": "每日简报",
             "description": "期刊正文、运行、来源、模型调用与 Notion 备份",
+            "domain": "info",
             "group": "apps",
             "icon": "newspaper",
             "accent": "amber",
@@ -403,6 +429,7 @@
             "id": "storage",
             "name": "存储",
             "description": "应用文件与 Dropbox 连接",
+            "domain": "platform",
             "group": "apps",
             "icon": "database",
             "accent": "slate",
@@ -435,6 +462,7 @@
             "id": "self-hosted",
             "name": "自托管服务器",
             "description": "VPS 与家中服务器；只登记其 R2 备份桶，无磁贴",
+            "domain": "platform",
             "group": "hidden",
             "icon": "server",
             "accent": "slate",
@@ -1782,7 +1810,8 @@
               "guard_trigger": false,
               "truncated": false,
               "breakdown": [],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/"
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "measured_at": "2026-09-28T23:40:00.000Z"
             },
             {
               "id": "r2_storage",
@@ -1800,7 +1829,8 @@
                 {"name": "todofy-backups", "value": 52000000, "kind": "r2", "resource": "todofy-backups"},
                 {"name": "scratch-bucket", "value": 4000000, "kind": "r2"}
               ],
-              "source": "https://developers.cloudflare.com/workers/platform/limits/"
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "measured_at": "2026-09-28T23:40:00.000Z"
             }
           ],
           "unclassified_r2_operations": 0,
@@ -5374,6 +5404,277 @@
           }
         ],
         "anomalies": [{"quota": "do_requests", "day": "2026-09-28", "used": 12000, "baseline": 3100, "ratio": 3.9}]
+      }
+    },
+    "GET /api/v1/schedulesView": {
+      "status": 200,
+      "body": {
+        "name": "schedulesView",
+        "registry": {
+          "generated_at": "2026-09-29T17:00:00.000Z",
+          "last_sync_at": "2026-09-27T17:00:00.000Z",
+          "tasks": [
+            {
+              "task": "check",
+              "name": "上午检查",
+              "cron": "21 16 * * *",
+              "time_zone": "UTC",
+              "enabled": true,
+              "make_up": "rerun",
+              "grace_minutes": 30,
+              "valid_minutes": 579,
+              "watched_since": "2026-09-23T17:00:00.000Z",
+              "next_at": "2026-09-30T16:21:00.000Z",
+              "runs": [
+                {"due_at": "2026-09-24T16:21:00.000Z", "starts": 1, "started_at": "2026-09-24T18:41:00.000Z", "code": null, "state": "done", "made_up": true, "finished_at": "2026-09-24T18:49:00.000Z"},
+                {"due_at": "2026-09-25T16:21:00.000Z", "starts": 1, "started_at": "2026-09-25T16:22:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-25T16:30:00.000Z"},
+                {"due_at": "2026-09-26T16:21:00.000Z", "starts": 1, "started_at": "2026-09-26T16:22:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-26T16:30:00.000Z"},
+                {"due_at": "2026-09-27T16:21:00.000Z", "starts": 1, "started_at": "2026-09-27T16:22:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-27T16:30:00.000Z"},
+                {"due_at": "2026-09-28T16:21:00.000Z", "starts": 1, "started_at": "2026-09-28T16:22:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-28T16:30:00.000Z"},
+                {"due_at": "2026-09-29T16:21:00.000Z", "starts": 0, "started_at": null, "code": null, "made_up": false, "finished_at": null, "state": "owed"}
+              ],
+              "last_done_at": "2026-09-28T16:30:00.000Z",
+              "upcoming": ["2026-09-30T16:21:00.000Z"]
+            },
+            {
+              "task": "round",
+              "name": "巡查",
+              "cron": "30 5,18 * * *",
+              "time_zone": "UTC",
+              "enabled": true,
+              "make_up": "rerun_unstarted",
+              "grace_minutes": 30,
+              "valid_minutes": 40,
+              "watched_since": "2026-09-23T17:00:00.000Z",
+              "next_at": "2026-09-29T18:30:00.000Z",
+              "runs": [
+                {"due_at": "2026-09-23T18:30:00.000Z", "starts": 1, "started_at": "2026-09-23T18:31:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-23T18:45:00.000Z"},
+                {"due_at": "2026-09-24T05:30:00.000Z", "starts": 1, "started_at": "2026-09-24T05:31:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-24T05:45:00.000Z"},
+                {"due_at": "2026-09-24T18:30:00.000Z", "starts": 1, "started_at": "2026-09-24T18:31:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-24T18:45:00.000Z"},
+                {"due_at": "2026-09-25T05:30:00.000Z", "starts": 1, "started_at": "2026-09-25T05:31:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-25T05:45:00.000Z"},
+                {"due_at": "2026-09-25T18:30:00.000Z", "starts": 1, "started_at": "2026-09-25T18:31:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-25T18:45:00.000Z"},
+                {"due_at": "2026-09-26T05:30:00.000Z", "starts": 1, "started_at": "2026-09-26T05:31:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-26T05:45:00.000Z"},
+                {"due_at": "2026-09-26T18:30:00.000Z", "starts": 1, "started_at": "2026-09-26T18:31:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-26T18:45:00.000Z"},
+                {"due_at": "2026-09-27T05:30:00.000Z", "starts": 1, "started_at": "2026-09-27T05:31:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-27T05:45:00.000Z"},
+                {"due_at": "2026-09-27T18:30:00.000Z", "starts": 1, "started_at": "2026-09-27T18:31:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-27T18:45:00.000Z"},
+                {"due_at": "2026-09-28T05:30:00.000Z", "starts": 1, "started_at": "2026-09-28T05:31:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-28T05:45:00.000Z"},
+                {"due_at": "2026-09-28T18:30:00.000Z", "starts": 1, "started_at": "2026-09-28T18:31:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-28T18:45:00.000Z"},
+                {"due_at": "2026-09-29T05:30:00.000Z", "starts": 1, "started_at": "2026-09-29T05:31:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-29T05:45:00.000Z"}
+              ],
+              "last_done_at": "2026-09-29T05:45:00.000Z",
+              "upcoming": ["2026-09-29T18:30:00.000Z", "2026-09-30T05:30:00.000Z"]
+            },
+            {
+              "task": "pulse",
+              "name": "轻查",
+              "cron": "23 0,3,15,18,21 * * *",
+              "time_zone": "UTC",
+              "enabled": true,
+              "make_up": "none",
+              "grace_minutes": 30,
+              "valid_minutes": 60,
+              "watched_since": "2026-09-23T17:00:00.000Z",
+              "next_at": "2026-09-29T18:23:00.000Z",
+              "runs": [
+                {"due_at": "2026-09-23T18:23:00.000Z", "starts": 1, "started_at": "2026-09-23T18:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-23T18:28:00.000Z"},
+                {"due_at": "2026-09-23T21:23:00.000Z", "starts": 1, "started_at": "2026-09-23T21:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-23T21:28:00.000Z"},
+                {"due_at": "2026-09-24T00:23:00.000Z", "starts": 1, "started_at": "2026-09-24T00:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-24T00:28:00.000Z"},
+                {"due_at": "2026-09-24T03:23:00.000Z", "starts": 1, "started_at": "2026-09-24T03:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-24T03:28:00.000Z"},
+                {"due_at": "2026-09-24T15:23:00.000Z", "starts": 1, "started_at": "2026-09-24T15:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-24T15:28:00.000Z"},
+                {"due_at": "2026-09-24T18:23:00.000Z", "starts": 0, "started_at": null, "code": null, "made_up": false, "finished_at": null, "state": "missed"},
+                {"due_at": "2026-09-24T21:23:00.000Z", "starts": 1, "started_at": "2026-09-24T21:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-24T21:28:00.000Z"},
+                {"due_at": "2026-09-25T00:23:00.000Z", "starts": 1, "started_at": "2026-09-25T00:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-25T00:28:00.000Z"},
+                {"due_at": "2026-09-25T03:23:00.000Z", "starts": 1, "started_at": "2026-09-25T03:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-25T03:28:00.000Z"},
+                {"due_at": "2026-09-25T15:23:00.000Z", "starts": 1, "started_at": "2026-09-25T15:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-25T15:28:00.000Z"},
+                {"due_at": "2026-09-25T18:23:00.000Z", "starts": 1, "started_at": "2026-09-25T18:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-25T18:28:00.000Z"},
+                {"due_at": "2026-09-25T21:23:00.000Z", "starts": 1, "started_at": "2026-09-25T21:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-25T21:28:00.000Z"},
+                {"due_at": "2026-09-26T00:23:00.000Z", "starts": 1, "started_at": "2026-09-26T00:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-26T00:28:00.000Z"},
+                {"due_at": "2026-09-26T03:23:00.000Z", "starts": 1, "started_at": "2026-09-26T03:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-26T03:28:00.000Z"},
+                {"due_at": "2026-09-26T15:23:00.000Z", "starts": 1, "started_at": "2026-09-26T15:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-26T15:28:00.000Z"},
+                {"due_at": "2026-09-26T18:23:00.000Z", "starts": 1, "started_at": "2026-09-26T18:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-26T18:28:00.000Z"},
+                {"due_at": "2026-09-26T21:23:00.000Z", "starts": 1, "started_at": "2026-09-26T21:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-26T21:28:00.000Z"},
+                {"due_at": "2026-09-27T00:23:00.000Z", "starts": 1, "started_at": "2026-09-27T00:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-27T00:28:00.000Z"},
+                {"due_at": "2026-09-27T03:23:00.000Z", "starts": 1, "started_at": "2026-09-27T03:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-27T03:28:00.000Z"},
+                {"due_at": "2026-09-27T15:23:00.000Z", "starts": 1, "started_at": "2026-09-27T15:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-27T15:28:00.000Z"},
+                {"due_at": "2026-09-27T18:23:00.000Z", "starts": 1, "started_at": "2026-09-27T18:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-27T18:28:00.000Z"},
+                {"due_at": "2026-09-27T21:23:00.000Z", "starts": 1, "started_at": "2026-09-27T21:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-27T21:28:00.000Z"},
+                {"due_at": "2026-09-28T00:23:00.000Z", "starts": 1, "started_at": "2026-09-28T00:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-28T00:28:00.000Z"},
+                {"due_at": "2026-09-28T03:23:00.000Z", "starts": 1, "started_at": "2026-09-28T03:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-28T03:28:00.000Z"},
+                {"due_at": "2026-09-28T15:23:00.000Z", "starts": 1, "started_at": "2026-09-28T15:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-28T15:28:00.000Z"},
+                {"due_at": "2026-09-28T18:23:00.000Z", "starts": 1, "started_at": "2026-09-28T18:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-28T18:28:00.000Z"},
+                {"due_at": "2026-09-28T21:23:00.000Z", "starts": 1, "started_at": "2026-09-28T21:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-28T21:28:00.000Z"},
+                {"due_at": "2026-09-29T00:23:00.000Z", "starts": 1, "started_at": "2026-09-29T00:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-29T00:28:00.000Z"},
+                {"due_at": "2026-09-29T03:23:00.000Z", "starts": 1, "started_at": "2026-09-29T03:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-29T03:28:00.000Z"},
+                {"due_at": "2026-09-29T15:23:00.000Z", "starts": 1, "started_at": "2026-09-29T15:24:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-29T15:28:00.000Z"}
+              ],
+              "last_done_at": "2026-09-29T15:28:00.000Z",
+              "upcoming": ["2026-09-29T18:23:00.000Z", "2026-09-29T21:23:00.000Z", "2026-09-30T00:23:00.000Z", "2026-09-30T03:23:00.000Z", "2026-09-30T15:23:00.000Z"]
+            },
+            {
+              "task": "weekly",
+              "name": "每周小结",
+              "cron": "47 3 * * 1",
+              "time_zone": "UTC",
+              "enabled": true,
+              "make_up": "rerun",
+              "grace_minutes": 30,
+              "valid_minutes": 2880,
+              "watched_since": "2026-09-23T17:00:00.000Z",
+              "next_at": "2026-10-05T03:47:00.000Z",
+              "runs": [{"due_at": "2026-09-28T03:47:00.000Z", "starts": 1, "started_at": "2026-09-28T03:48:00.000Z", "code": null, "state": "done", "made_up": false, "finished_at": "2026-09-28T04:01:00.000Z"}],
+              "last_done_at": "2026-09-28T04:01:00.000Z",
+              "upcoming": []
+            }
+          ]
+        }
+      }
+    },
+    "GET /api/v1/agreementsView": {
+      "status": 200,
+      "body": {
+        "name": "agreementsView",
+        "records": {
+          "generated_at": "2026-09-29T17:00:00.000Z",
+          "agreements": [
+            {
+              "key": "length",
+              "title": "汇总多长",
+              "subject": "汇总",
+              "kind": "preference",
+              "state": "in_force",
+              "expires_on": null,
+              "audiences": ["assistant", "newsletter"],
+              "versions": [
+                {"text": "分节写全", "quote": "", "decided_on": "2026-08-13", "recorded_at": "2026-08-13T17:01:00.000Z", "ended_at": "2026-08-21T17:01:00.000Z", "source": "owner"},
+                {"text": "一屏以内", "quote": "", "decided_on": "2026-08-21", "recorded_at": "2026-08-21T17:01:00.000Z", "ended_at": "2026-09-15T17:01:00.000Z", "source": "owner"},
+                {"text": "一屏以内，每条带一个数", "quote": "还是一屏以内，不过每条最好带一个数字。", "decided_on": "2026-09-15", "recorded_at": "2026-09-15T17:01:00.000Z", "ended_at": null, "source": "owner"}
+              ]
+            },
+            {
+              "key": "weekend",
+              "title": "周末提醒",
+              "subject": "提醒",
+              "kind": "preference",
+              "state": "in_force",
+              "expires_on": null,
+              "audiences": ["assistant"],
+              "versions": [
+                {"text": "照常", "quote": "", "decided_on": "2026-08-14", "recorded_at": "2026-08-14T17:01:00.000Z", "ended_at": "2026-09-22T17:01:00.000Z", "source": "owner"},
+                {"text": "周末只在晚上提醒", "quote": "", "decided_on": "2026-09-22", "recorded_at": "2026-09-22T17:01:00.000Z", "ended_at": null, "source": "owner"}
+              ]
+            },
+            {
+              "key": "missed",
+              "title": "漏跑了怎么办",
+              "subject": "巡查",
+              "kind": "decision",
+              "state": "in_force",
+              "expires_on": null,
+              "audiences": ["assistant"],
+              "versions": [
+                {"text": "多跑几次", "quote": "", "decided_on": "2026-08-18", "recorded_at": "2026-08-18T17:01:00.000Z", "ended_at": "2026-09-06T17:01:00.000Z", "source": "owner"},
+                {"text": "登记以后只补一次", "quote": "", "decided_on": "2026-09-06", "recorded_at": "2026-09-06T17:01:00.000Z", "ended_at": null, "source": "owner"}
+              ]
+            },
+            {
+              "key": "report-count",
+              "title": "巡查汇总几次",
+              "subject": "巡查",
+              "kind": "decision",
+              "state": "in_force",
+              "expires_on": null,
+              "audiences": ["assistant"],
+              "versions": [
+                {"text": "每天 5 次", "quote": "", "decided_on": "2026-08-16", "recorded_at": "2026-08-16T17:01:00.000Z", "ended_at": "2026-09-01T17:01:00.000Z", "source": "owner"},
+                {"text": "每天 1 次，11 点", "quote": "", "decided_on": "2026-09-01", "recorded_at": "2026-09-01T17:01:00.000Z", "ended_at": null, "source": "owner"}
+              ]
+            },
+            {
+              "key": "time",
+              "title": "汇总几点发",
+              "subject": "汇总",
+              "kind": "preference",
+              "state": "in_force",
+              "expires_on": null,
+              "audiences": ["assistant"],
+              "versions": [
+                {"text": "早上 7 点", "quote": "", "decided_on": "2026-08-13", "recorded_at": "2026-08-13T17:01:00.000Z", "ended_at": "2026-08-28T17:01:00.000Z", "source": "owner"},
+                {"text": "早上 7 点半", "quote": "", "decided_on": "2026-08-28", "recorded_at": "2026-08-28T17:01:00.000Z", "ended_at": null, "source": "owner"}
+              ]
+            },
+            {
+              "key": "old-news",
+              "title": "旧消息",
+              "subject": "汇总",
+              "kind": "preference",
+              "state": "in_force",
+              "expires_on": null,
+              "audiences": ["assistant"],
+              "versions": [{"text": "只放当天的", "quote": "", "decided_on": "2026-08-31", "recorded_at": "2026-08-31T17:01:00.000Z", "ended_at": null, "source": "owner"}]
+            },
+            {
+              "key": "rebuild",
+              "title": "页面重做",
+              "subject": "在办的事",
+              "kind": "in_progress",
+              "state": "in_force",
+              "expires_on": "2026-10-09",
+              "audiences": ["assistant"],
+              "versions": [{"text": "按新样式逐页换", "quote": "", "decided_on": "2026-08-31", "recorded_at": "2026-08-31T17:01:00.000Z", "ended_at": null, "source": "owner"}]
+            },
+            {
+              "key": "new-task",
+              "title": "新任务放哪",
+              "subject": "任务清单",
+              "kind": "preference",
+              "state": "in_force",
+              "expires_on": null,
+              "audiences": ["assistant"],
+              "versions": [{"text": "先进收件箱，不猜日期", "quote": "", "decided_on": "2026-08-16", "recorded_at": "2026-08-16T17:01:00.000Z", "ended_at": null, "source": "owner"}]
+            },
+            {
+              "key": "who",
+              "title": "交给谁办",
+              "subject": "助理怎么说话",
+              "kind": "decision",
+              "state": "in_force",
+              "expires_on": null,
+              "audiences": ["assistant"],
+              "versions": [{"text": "日常事务交给一个助理", "quote": "", "decided_on": "2026-08-10", "recorded_at": "2026-08-10T17:01:00.000Z", "ended_at": null, "source": "owner"}]
+            },
+            {
+              "key": "tone",
+              "title": "说话的样子",
+              "subject": "助理怎么说话",
+              "kind": "preference",
+              "state": "in_force",
+              "expires_on": null,
+              "audiences": ["assistant"],
+              "versions": [{"text": "先说结论，不说客套话", "quote": "", "decided_on": "2026-08-19", "recorded_at": "2026-08-19T17:01:00.000Z", "ended_at": null, "source": "owner"}]
+            },
+            {
+              "key": "quiet",
+              "title": "年初少打扰",
+              "subject": "提醒",
+              "kind": "preference",
+              "state": "in_force",
+              "expires_on": "2026-10-03",
+              "audiences": ["assistant"],
+              "versions": [{"text": "只提醒当天的事", "quote": "", "decided_on": "2026-09-09", "recorded_at": "2026-09-09T17:01:00.000Z", "ended_at": null, "source": "owner"}]
+            },
+            {
+              "key": "mail",
+              "title": "哪些邮件要说",
+              "subject": "邮件",
+              "kind": "preference",
+              "state": "in_force",
+              "expires_on": null,
+              "audiences": ["assistant"],
+              "versions": [{"text": "只说要我回的", "quote": "", "decided_on": "2026-08-24", "recorded_at": "2026-08-24T17:01:00.000Z", "ended_at": null, "source": "owner"}]
+            }
+          ],
+          "reviews": [{"reviewed_at": "2026-09-26T17:00:00.000Z", "compared": 12, "added": 1, "changed": 0}]
+        }
       }
     }
   },

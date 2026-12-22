@@ -1,5 +1,5 @@
 # Bazel selects affected checks and declared release inputs. Actions publishes the checked artifacts: Worker archives,
-# the VPS images, the bootstrap bundle image (its host intent signed by VPS host, vps-host.yml) and the Recall extension.
+# the VPS images, the installer of a new VPS and the Recall extension.
 # It releases nothing: the Deploy workflow (deploy.yml) releases every unit from main's green runs, and the Private lane
 # the private application. The name stays for the workflows that follow it.
 name: CI and deploy
@@ -102,7 +102,7 @@ jobs:
       kv_store_deploy: ${{ steps.releases.outputs.kv_store_deploy }}
       dashboard_deploy: ${{ steps.releases.outputs.dashboard_deploy }}
       newsletter_deploy: ${{ steps.releases.outputs.newsletter_deploy }}
-      platform_publish: ${{ steps.releases.outputs.platform_publish }}
+      platform_deploy: ${{ steps.releases.outputs.platform_deploy }}
       recall_extension_publish: ${{ steps.releases.outputs.recall_extension_publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -175,12 +175,18 @@ jobs:
           BASE: ${{ steps.baseline.outputs.base }}
           BRANCH: ${{ github.ref_name }}
         run: python3 tools/handoff/merged.py --base "$BASE" --branch "$BRANCH"
+      # The settings lane: a branch push that changes only settings runs their own checks, in this job's last step, and
+      # nothing below plans, compares, archives or caches (settings_lane.py). It uploads no plan, so main checks the
+      # merge in full. `targets` is empty for every other run.
+      - name: Check whether the branch changes only settings
+        id: settings
+        run: python3 tools/bazel/ci/settings_lane.py --github-output "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-bazel
         if: steps.baseline.outputs.fast_lane != 'true'
       # Bounded retry of every HTTP error (GitHub's release download has answered 618, which plain --retry
       # never retries); only a verified download is installed, and exhaustion fails the job.
       - name: Install fixed Target Determinator
-        if: steps.baseline.outputs.fast_lane != 'true'
+        if: steps.baseline.outputs.fast_lane != 'true' && steps.settings.outputs.targets == ''
         run: |
           set -uo pipefail
           mkdir -p "$RUNNER_TEMP/bazel-tools"
@@ -196,7 +202,7 @@ jobs:
       # push plans with Target Determinator even after a full reuse decision (the plan step), so the save is complete.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: repository-cache
-        if: steps.baseline.outputs.fast_lane != 'true'
+        if: steps.baseline.outputs.fast_lane != 'true' && steps.settings.outputs.targets == ''
         with:
           path: ~/.cache/personal-cloud-bazel/repository
           key: bazel-9.4.0-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
@@ -206,7 +212,7 @@ jobs:
       # module. Bazel reuses the copy only while its recorded inputs match. Release jobs never restore it.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: go-tools
-        if: steps.baseline.outputs.fast_lane != 'true'
+        if: steps.baseline.outputs.fast_lane != 'true' && steps.settings.outputs.targets == ''
         with:
           path: ~/.cache/personal-cloud-bazel/repository/contents
           key: bazel-9.4.0-${{ runner.os }}-go-tools-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
@@ -231,6 +237,7 @@ jobs:
       # reuse of this run reads the same plan shape. A failed comparison runs every affected leaf.
       - name: Select affected checks and release targets
         id: plan
+        if: steps.settings.outputs.targets == ''
         env:
           BASE: ${{ steps.baseline.outputs.base }}
           REUSE_SCOPE: ${{ steps.baseline.outputs.reuse_scope }}
@@ -268,6 +275,7 @@ jobs:
       # another tree, so it supplies no archive and main builds them all.
       - name: Select independent publications and checked artifact reuse
         id: releases
+        if: steps.settings.outputs.targets == ''
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_APP: ${{ github.event_name == 'workflow_dispatch' && inputs.app || '' }}
@@ -277,7 +285,7 @@ jobs:
       # In full scope the reused branch run compared this same tree against this same base (its Changes job, which
       # its CI gate required, ran this step), so main does not repeat it. Partial and none compare here.
       - name: Compare proto compatibility against the actual Git base
-        if: steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full'
+        if: steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full' && steps.settings.outputs.targets == ''
         env:
           BASE: ${{ steps.baseline.outputs.base }}
         run: bazel run //proto:breaking "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" -- "$BASE"
@@ -285,7 +293,7 @@ jobs:
       # (platform/checks/admission_history.py). Full scope skips it as above. A branch that changes neither the
       # policy nor a manifest compares nothing new; main always runs it, and an empty base (a manual run) means HEAD~1.
       - name: Check the admission policy against the base's platform workloads
-        if: steps.baseline.outputs.reuse_scope != 'full'
+        if: steps.baseline.outputs.reuse_scope != 'full' && steps.settings.outputs.targets == ''
         env:
           BASE: ${{ steps.baseline.outputs.base }}
           MAIN: ${{ github.ref == 'refs/heads/main' }}
@@ -296,6 +304,7 @@ jobs:
           fi
           bazel run //platform/checks:admission_history "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" -- "$BASE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.settings.outputs.targets == ''
         with:
           name: bazel-plan-${{ steps.tree.outputs.tree }}
           path: bazel-plan.json
@@ -328,6 +337,15 @@ jobs:
         with:
           path: ~/.cache/personal-cloud-bazel/repository
           key: ${{ steps.repository-cache.outputs.cache-primary-key }}
+      # No cache: the Lean toolchain alone is larger than every entry above, and a cold run ends within the time a
+      # restore of them takes. (docs/ci-cd.md "Settings" has the measured times.)
+      - name: Run the changed settings' own checks
+        if: steps.settings.outputs.targets != ''
+        env:
+          TARGETS: ${{ steps.settings.outputs.targets }}
+        run: |
+          read -r -a targets <<< "$TARGETS"
+          bazel test --build_tests_only -- "${targets[@]}"
 
   checks:
     name: Bazel (${{ matrix.group }})
@@ -586,7 +604,8 @@ jobs:
       contents: read
       actions: read # reads the earlier runs the verification baseline comes from (releases.py baseline)
     outputs:
-      private_sha: ${{ steps.private.outputs.sha }}
+      # Empty on the settings lane, which no private check reads: Private Bazel and Private order do not run.
+      private_sha: ${{ steps.settings.outputs.targets == '' && steps.private.outputs.sha || '' }}
       base: ${{ steps.baseline.outputs.base }}
       private_verified: ${{ steps.baseline.outputs.private_verified }}
       private_ancestor: ${{ steps.baseline.outputs.private_ancestor }}
@@ -599,6 +618,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check whether the branch changes only settings
+        id: settings
+        run: python3 tools/bazel/ci/settings_lane.py --github-output "$GITHUB_OUTPUT"
       - name: Read the pinned private revision
         id: private
         run: |
@@ -699,7 +721,7 @@ jobs:
             *) exit 1 ;;
           esac
 
-  newsletter-deploy:
+  newsletter-image:
     name: Newsletter image publish
     outputs:
       image: ${{ steps.publish.outputs.image }}
@@ -741,7 +763,7 @@ jobs:
       && needs.changes.result == 'success'
       && needs.gate.result == 'success'
       && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.platform_publish == 'true' }}
+      && needs.changes.outputs.platform_deploy == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -835,115 +857,28 @@ jobs:
           service: kv-store
           artifact-run-id: ${{ needs.changes.outputs.image_artifact_run_id || github.run_id }}
 
+  # The installer of a new VPS for this commit (tools/vps-bootstrap/README.md), when the run published both of the
+  # images it carries: every dispatch of `all` does.
   vps-bootstrap-bundle:
     name: VPS bootstrap bundle
-    needs: [changes, newsletter-deploy, platform-image, gate]
+    needs: [changes, newsletter-image, platform-image, gate]
     if: >-
       ${{ !cancelled() && needs.gate.result == 'success'
       && needs.changes.result == 'success'
       && github.ref == 'refs/heads/main'
-      && needs.newsletter-deploy.result == 'success' && needs.platform-image.result == 'success' }}
+      && needs.newsletter-image.result == 'success' && needs.platform-image.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
-    # The packed tar's digest and size: the publisher and the signer take only these bytes from the artifact.
-    outputs:
-      bundle_sha256: ${{ steps.package.outputs.bundle-sha256 }}
-      bundle_bytes: ${{ steps.package.outputs.bundle-bytes }}
     steps:
-      # The full history: package-vps counts the commit's place on main's first-parent chain for the bundle.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - name: Run package-vps steps
-        id: package
-        uses: ./.github/actions/package-vps
+      - uses: ./.github/actions/package-vps
         with:
-          newsletter-image: ${{ needs.newsletter-deploy.outputs.image }}
+          newsletter-image: ${{ needs.newsletter-image.outputs.image }}
           platform-image: ${{ needs.platform-image.outputs.image }}
-
-  # The bundle tar package-vps packed, published without Bazel or Docker as the one uncompressed layer of the tag
-  # vps-bundle-<sha> in the public platform package (entrypoint: the host agent it carries), with build provenance for
-  # its digest. Deploy's host converge job pulls it by digest and checks that attestation (contracts/host-converge-v1
-  # "Bundle"; the read-back below pulls it too), so a failure here fails the run, and Deploy folds only successful
-  # runs. Its `image` output is set only once the provenance is attested. Ten minutes: the push gives up after its
-  # own eight (bundle_image.py PUSH_DEADLINE_SECONDS), so it ends with a code. The run ends, and Deploy can fold it,
-  # only after this job and VPS host's two (12 and 7 minutes): at most 29 minutes later (docs/ci-cd.md).
-  vps-bundle-publish:
-    name: VPS bundle publish
-    needs: [gate, vps-bootstrap-bundle]
-    if: >-
-      ${{ !cancelled() && needs.gate.result == 'success' && needs.vps-bootstrap-bundle.result == 'success'
-      && needs.vps-bootstrap-bundle.outputs.bundle_sha256 != ''
-      && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read # checks out this commit for the publish script
-      packages: write # pushes the vps-bundle-<sha> tag to the platform package
-      attestations: write # records the pushed digest's provenance attestation
-      id-token: write # the attestation is signed with this job's OIDC token
-    environment: production
-    concurrency:
-      group: vps-bundle-production
-      cancel-in-progress: false
-    outputs:
-      image: ${{ steps.attest.outcome == 'success' && steps.publish.outputs.image || '' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: vps-bundle-${{ github.sha }}
-          path: ${{ runner.temp }}/vps-bundle
-      - name: Log in for the attestation
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      # The tar must be the bytes the bundle job packed (its outputs), not just any artifact of that name.
-      - name: Publish the checked bundle tar
-        id: publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUNDLE_SHA256: ${{ needs.vps-bootstrap-bundle.outputs.bundle_sha256 }}
-          BUNDLE_BYTES: ${{ needs.vps-bootstrap-bundle.outputs.bundle_bytes }}
-        run: >-
-          python3 tools/vps-bootstrap/host-bundle/bundle_image.py push --tar "$RUNNER_TEMP/vps-bundle/bundle.tar"
-          --sha "$GITHUB_SHA" --bundle-sha256 "$BUNDLE_SHA256" --bundle-bytes "$BUNDLE_BYTES"
-          --github-output "$GITHUB_OUTPUT"
-      # Build provenance for the pushed digest, pushed beside it in the registry, as publish-image does for images.
-      - id: attest
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ${{ steps.publish.outputs.name }}
-          subject-digest: ${{ steps.publish.outputs.digest }}
-          push-to-registry: true
-      - name: Log out
-        if: always()
-        run: docker logout ghcr.io
-
-  # Signs this commit's host converge intent and reads it back with the published bundle's own host agent
-  # (vps-host.yml), only once the bundle image was published and attested (its `image` output). The bundle job's digest
-  # and size go along, so the signer signs only those bytes. Nothing reaches a host from this run: Deploy's host
-  # converge job takes the signed intent from the artifact the intent job uploads. A signing failure fails the run;
-  # the read-back is report-only.
-  vps-host:
-    name: VPS host
-    needs: [gate, vps-bootstrap-bundle, vps-bundle-publish]
-    if: >-
-      ${{ !cancelled() && needs.gate.result == 'success' && needs.vps-bundle-publish.result == 'success'
-      && needs.vps-bundle-publish.outputs.image != ''
-      && github.ref == 'refs/heads/main' }}
-    permissions:
-      contents: read # the called jobs check out this commit
-      id-token: write # the intent job asks for the OIDC token that signs the intent
-    uses: ./.github/workflows/vps-host.yml
-    with:
-      bundle_sha256: ${{ needs.vps-bootstrap-bundle.outputs.bundle_sha256 }}
-      bundle_bytes: ${{ needs.vps-bootstrap-bundle.outputs.bundle_bytes }}
 
   # A changed shared Worker recipe really releases only its canary, newsletter-console. Every other user of the recipe
   # that is not releasing runs the recipe's read-only check_only preflight against its live configuration here, so the

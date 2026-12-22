@@ -19,7 +19,8 @@
  * of them counts; text inside an exclude selector never does. A line ends at the start or end of a block element and
  * at `<br>`/`<hr>`.
  */
-import { LINE_MAX, LINES_MAX, PREVIEW_BLOCKS_MAX, PREVIEW_TEXT_MAX } from '../limits.ts';
+import { LINES_MAX, PREVIEW_BLOCKS_MAX, PREVIEW_TEXT_MAX } from '../limits.ts';
+import { longLines } from './long.ts';
 import { decodeEntities } from './entities.ts';
 
 export interface HtmlOptions {
@@ -252,7 +253,10 @@ class HtmlPass {
     const text = decodeEntities(this.raw).replace(/\s+/g, ' ').trim();
     this.raw = '';
     if (text === '') return;
-    const line = text.length > LINE_MAX ? text.slice(0, LINE_MAX) : text;
+    for (const line of longLines(text)) this.pushLine(line);
+  }
+
+  private pushLine(line: string): void {
     if (this.lineCounted) {
       if (this.lines.length < LINES_MAX) this.lines.push(line);
       else this.truncated = true;

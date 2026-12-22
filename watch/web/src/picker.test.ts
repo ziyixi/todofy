@@ -1,0 +1,390 @@
+/** The picker's rules (picker/) and its page (`/new`), against the fake owner API. Synthetic data only. */
+import { beforeEach, vi } from 'vitest';
+import { create, type MessageInitShape } from '@ziyixi/proto/protobuf';
+import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
+import { Change_TriggerKind } from '@ziyixi/proto/watch/ui/v1/change_pb';
+import { SnapshotImageSchema } from '@ziyixi/proto/watch/ui/v1/snapshot_pb';
+import {
+  BlockSource_Kind,
+  FailureReason,
+  TriggerSchema,
+  Watch_NotifyPolicy,
+  WatchHealthSchema,
+} from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { CapturePageResponseSchema, type CapturePageResponse } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
+import { conditionOf, conditionText, missing, triggerOf, WHENS, type Condition } from './picker/conditions.ts';
+import {
+  glassOf,
+  hit,
+  larger,
+  placing,
+  shotOf,
+  spring,
+  stay,
+  type Edge,
+  type Edges,
+  type Kind,
+} from './picker/geometry.ts';
+import { kindsOf, maskOf, narrowed, pickInit, pickOf, widened } from './picker/picks.ts';
+import { button, change, FakeServer, mount, NOW, settle, until, watch } from './test/fakeServer.ts';
+
+/** jsdom has no layout: nothing is ever resized, all is in view, there is nothing to scroll, and nobody wants motion. */
+beforeEach(() => {
+  class NeverResized {
+    observe = (): void => undefined;
+    disconnect = (): void => undefined;
+  }
+  class AlwaysSeen {
+    disconnect = (): void => undefined;
+    private readonly tell: (entries: readonly { readonly isIntersecting: boolean }[]) => void;
+    constructor(tell: AlwaysSeen['tell']) {
+      this.tell = tell;
+    }
+    observe(): void {
+      queueMicrotask(() => this.tell([{ isIntersecting: true }]));
+    }
+  }
+  vi.stubGlobal('ResizeObserver', NeverResized);
+  vi.stubGlobal('IntersectionObserver', AlwaysSeen);
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('prefers-reduced-motion') }));
+  Element.prototype.scrollTo = () => undefined;
+  Element.prototype.scrollIntoView = () => undefined;
+});
+
+const { NUMBER, DATE, TEXT, PICTURE } = BlockSource_Kind;
+type Place = readonly [left: number, top: number, width: number, height: number];
+
+const block = (
+  [left, top, width, height]: Place,
+  kind: BlockSource_Kind,
+  [title, text]: readonly [string, string],
+  parent?: number,
+) => ({
+  ...{ left, top, width, height, title },
+  ...(parent === undefined ? {} : { parent }),
+  source: { kind, text, fingerprint: `mark of ${text}`, selector: `#${title}` },
+});
+
+/** A page with a list of flats: the page's frame, a row with a price and a date, and a photo. */
+const PAGE: MessageInitShape<typeof CapturePageResponseSchema> = {
+  fetch: { httpStatus: 200, robotsAllowed: true, fetchTime: timestampFromMs(NOW - 60_000) },
+  title: 'Flats',
+  jpegBase64: '/9j/',
+  width: 1280,
+  height: 900,
+  blocks: [
+    block([0, 0, 1280, 880], TEXT, ['Flats', 'Flats']),
+    block([100, 100, 600, 80], TEXT, ['Lowest rent', 'Lowest rent 3,900 yuan 2027-01-10'], 0),
+    block([120, 120, 120, 30], NUMBER, ['Lowest rent', '3,900 yuan'], 1),
+    block([400, 120, 160, 30], DATE, ['Next viewing', '2027-01-10'], 1),
+    block([100, 300, 300, 200], PICTURE, ['Elm Road', ''], 0),
+  ],
+  likelyBlocks: [2, 3],
+};
+const [ROW, RENT, VIEWING] = [1, 2, 3];
+const page = (more: MessageInitShape<typeof CapturePageResponseSchema> = {}): CapturePageResponse =>
+  create(CapturePageResponseSchema, { ...PAGE, ...more } as MessageInitShape<typeof CapturePageResponseSchema>);
+const SHOT = shotOf(page());
+
+describe('where the glass goes', () => {
+  it('is over the smallest block at the pointer, and never over what is most of the page', () => {
+    expect(hit(SHOT, [130, 130])).toBe(RENT);
+    expect(hit(SHOT, [300, 130])).toBe(ROW);
+    expect(hit(SHOT, [900, 700])).toBe(-1);
+    expect(larger(SHOT, RENT)).toBe(ROW);
+    expect(larger(SHOT, ROW)).toBe(-1);
+  });
+
+  it('stays while the pointer leaves the letters but not the glass, and goes to a block beside at once', () => {
+    expect(stay(SHOT, RENT, ROW, [245, 135])).toBe(RENT);
+    expect(stay(SHOT, RENT, -1, [245, 135])).toBe(RENT);
+    expect(stay(SHOT, RENT, ROW, [300, 135])).toBe(ROW);
+    expect(stay(SHOT, RENT, VIEWING, [410, 130])).toBe(VIEWING);
+    expect(stay(SHOT, ROW, RENT, [130, 130])).toBe(RENT);
+  });
+
+  it('is large enough for a finger, and on the page', () => {
+    const tiny = shotOf(page({ blocks: [block([0, 0, 10, 10], TEXT, ['x', 'x'])] }));
+    const [left, top, right, bottom] = glassOf(tiny, 0);
+    expect([left, top]).toEqual([3, 3]);
+    expect([right, bottom]).toEqual([33, 26]);
+    const [l, t, r, b] = glassOf(SHOT, RENT);
+    expect([r - l, b - t]).toEqual([158, 58]);
+  });
+
+  it('gets there and rests; the edges in front are ahead on the way', () => {
+    const from = glassOf(SHOT, RENT);
+    const to = glassOf(SHOT, VIEWING);
+    let edges: Edge[] = from.map((at) => ({ at, speed: 0 }));
+    edges = spring(edges, to, 0.016);
+    for (let frame = 0; frame < 3; frame += 1) edges = spring(edges, to, 0.016);
+    const way = (index: 0 | 2) => ((edges[index]?.at ?? 0) - from[index]) / (to[index] - from[index]);
+    expect(way(2)).toBeGreaterThan(way(0));
+    for (let frame = 0; frame < 120; frame += 1) edges = spring(edges, to, 0.016);
+    expect(edges.map(({ at }) => at)).toEqual([...to] satisfies number[]);
+    expect(edges.every(({ speed }) => speed === 0)).toBe(true);
+  });
+
+  it('a crop shows the block in the middle and never past the page', () => {
+    const corner: Edges = [0, 0, 100, 40];
+    const box = { left: corner[0], top: corner[1], width: corner[2], height: corner[3] };
+    expect(placing(SHOT, box, [300, 120], { room: 30, most: 1 })).toEqual({ scale: 1, x: 0, y: 0 });
+    const middle = placing(SHOT, { left: 600, top: 400, width: 80, height: 40 }, [300, 120], { room: 30, most: 1 });
+    expect(middle).toEqual({ scale: 1, x: -490, y: -360 });
+  });
+});
+
+describe('when to tell', () => {
+  const told = (condition: Condition, text = '3,900 yuan') => {
+    const trigger = triggerOf(condition, text);
+    return trigger === undefined ? undefined : create(TriggerSchema, trigger);
+  };
+
+  it('every condition comes back from the trigger it is stored as', () => {
+    const args: Readonly<Record<string, string>> = {
+      reach: '3000',
+      before: '2027-01-05',
+      appears: 'let',
+      gone: 'free',
+    };
+    for (const kind of ['number', 'date', 'text', 'picture'] satisfies Kind[])
+      for (const [when, words] of WHENS[kind]) {
+        const condition = { kind, when, arg: args[when] ?? '' };
+        expect(conditionOf(kind, told(condition))).toEqual(condition);
+        expect(conditionText(condition)).toContain(words);
+      }
+  });
+
+  it('a number to reach is above or below the one of now', () => {
+    const at = (arg: string) => told({ kind: 'number', when: 'reach', arg })?.number;
+    expect(at('4,200')).toMatchObject({ upperThreshold: 4200 });
+    expect(at('4,200')?.lowerThreshold).toBeUndefined();
+    expect(at('3500.5')).toMatchObject({ lowerThreshold: 3500.5 });
+  });
+
+  it('says what is missing', () => {
+    const of = (when: Condition['when'], arg: string) => missing({ kind: 'number', when, arg }, '3,900 yuan');
+    expect(of('any', '')).toBeNull();
+    expect(of('reach', 'soon')).toBe('填一个数字');
+    expect(of('reach', '3900')).toBe('现在就是这个数，换一个');
+    expect(of('reach', '3000')).toBeNull();
+    expect(of('before', '')).toBe('选一天');
+    expect(of('gone', '  ')).toBe('填一个词');
+  });
+
+  it('a stored condition without words here is kept as it is', () => {
+    const stored = create(TriggerSchema, { number: { changePercent: 10 } });
+    const condition = conditionOf('number', stored);
+    expect(condition.when).toBeNull();
+    expect(triggerOf(condition, '1')).toBeUndefined();
+    expect(conditionText(condition)).toBe('按原来的条件');
+    expect(conditionOf('picture', create(TriggerSchema, { anyChange: {} })).when).toBe('slight');
+  });
+});
+
+describe('a picked block', () => {
+  it('made larger is still the number it was, while that comes first in the larger one', () => {
+    const rent = { ...pickOf(SHOT, RENT), condition: { kind: 'number', when: 'down', arg: '' } } as const;
+    const row = widened(SHOT, rent);
+    if (row === null) throw new Error('no larger block');
+    expect(row).toMatchObject({ index: ROW, condition: { kind: 'number', when: 'down' }, inner: [RENT] });
+    expect(kindsOf(SHOT, row)).toEqual(['number', 'text', 'picture']);
+    expect(widened(SHOT, row)).toBeNull();
+    expect(narrowed(SHOT, row)).toMatchObject({ index: RENT, condition: { when: 'down' }, inner: [] });
+    // The date is not the first number of the row, so a watch of the row would not read it.
+    const viewing = widened(SHOT, pickOf(SHOT, VIEWING));
+    expect(viewing?.condition.kind).toBe('text');
+  });
+
+  it('becomes the source as it came, watched as what the owner chose', () => {
+    const init = pickInit(SHOT, { ...pickOf(SHOT, RENT), condition: { kind: 'picture', when: 'clear', arg: '' } });
+    expect(init.source).toMatchObject({ block: { kind: PICTURE, fingerprint: 'mark of 3,900 yuan' } });
+    expect(init.trigger).toEqual({ picture: { minChangedPercent: 5 } });
+    expect(maskOf(init)).toEqual(['display_name', 'source', 'trigger', 'etag']);
+  });
+});
+
+/** Opens `/new` with a page in the box and presses 打开网页. */
+async function opened(server: FakeServer): Promise<HTMLElement> {
+  const root = await mount(server, `/new#u=${encodeURIComponent('https://flats.example.com/list')}`);
+  button(root, '打开网页').click();
+  await until(() => root.querySelector('.glass, .warn') !== null);
+  return root;
+}
+
+/** Clicks the page's picture at a point of the page (jsdom has no layout: one pixel is one pixel). */
+function clickPage(root: HTMLElement, clientX: number, clientY: number): void {
+  root.querySelector('.glass')?.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX, clientY }));
+}
+
+const toasted = (words: string) => (document.getElementById('toast')?.textContent ?? '').includes(words);
+const text = (root: ParentNode) => root.textContent ?? '';
+const named = (root: ParentNode) => root.querySelector<HTMLInputElement>('.pick-card input[aria-label="名字"]');
+const creates = (server: FakeServer) =>
+  server.mutations('/api/v1/watches').map(({ path, body }) => ({ id: path.split('request_id=')[1], body }));
+
+describe('picking on a page (/new)', () => {
+  it('opens nothing until 打开网页 is pressed, and the shared address leaves the address bar', async () => {
+    const server = new FakeServer();
+    const root = await mount(server, `/new#u=${encodeURIComponent('https://flats.example.com/list?id=1')}`);
+    for (let i = 0; i < 20; i += 1) await settle();
+    expect(root.querySelector<HTMLInputElement>('input[type="url"]')?.value).toBe(
+      'https://flats.example.com/list?id=1',
+    );
+    expect(root.querySelector('.shared strong')?.textContent).toBe('flats.example.com');
+    expect(server.mutations()).toEqual([]);
+    expect(window.location.href).not.toContain('flats');
+  });
+
+  it('makes a watch of each picked block, with its own condition', async () => {
+    const server = new FakeServer();
+    server.capture = () => page();
+    const root = await opened(server);
+    expect(text(root)).toContain('这一页里像是会变的');
+    expect(button(root, '开始盯').disabled).toBe(true);
+    clickPage(root, 130, 130);
+    expect(named(root)?.value).toBe('Lowest rent');
+    button(root, '变小了').click();
+    clickPage(root, 200, 400);
+    expect(root.querySelectorAll('.glass-pin')).toHaveLength(2);
+    expect(text(root)).toContain('数字，变小了');
+    button(root, '明显变了').click();
+    button(root, '每天').click();
+    button(root, '放进任务').click();
+    button(root, '开始盯这 2 块').click();
+    await until(() => window.location.pathname === '/watches');
+    expect(creates(server).map(({ body }) => body)).toMatchObject([
+      {
+        display_name: 'Lowest rent',
+        uri: 'https://flats.example.com/list',
+        source: { block: { kind: 'number', fingerprint: 'mark of 3,900 yuan', text: '3,900 yuan' } },
+        trigger: { number: { direction: 'down' } },
+        check_interval_minutes: 1440,
+        notify_policy: 'urgent',
+      },
+      { display_name: 'Elm Road', trigger: { picture: { min_changed_percent: 5 } } },
+    ]);
+  });
+
+  it('a block picked twice is one watch, one not finished is not saved, and one taken off is gone', async () => {
+    const server = new FakeServer();
+    server.capture = () => page();
+    const root = await opened(server);
+    clickPage(root, 130, 130);
+    clickPage(root, 130, 130);
+    expect(root.querySelectorAll('.glass-pin')).toHaveLength(1);
+    button(root, '到某个数').click();
+    button(root, '开始盯').click();
+    expect(toasted('还差一步：填一个数字')).toBe(true);
+    expect(creates(server)).toEqual([]);
+    root.querySelector<HTMLButtonElement>('button[aria-label="不盯这一块"]')?.click();
+    expect(root.querySelectorAll('.glass-pin')).toHaveLength(0);
+    expect(button(root, '开始盯').disabled).toBe(true);
+  });
+
+  it('a watch whose answer was lost is asked for again with the same request, and made once', async () => {
+    const server = new FakeServer();
+    server.capture = () => page();
+    const root = await opened(server);
+    clickPage(root, 410, 130);
+    server.loseNextResponse = '/api/v1/watches';
+    button(root, '开始盯').click();
+    await until(() => window.location.pathname.startsWith('/watches/w'));
+    const sent = creates(server);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]?.id).toBe(sent[1]?.id);
+    expect(server.watches.size).toBe(1);
+  });
+
+  it('says why there is no picture, and offers the page of whole pages with the address in it', async () => {
+    const server = new FakeServer();
+    server.capture = () => page({ failure: FailureReason.WRONG_CONTENT_TYPE, jpegBase64: '', blocks: [] });
+    const root = await opened(server);
+    expect(text(root)).toContain('不是网页，是一份数据');
+    button(root, '当成数据来盯').click();
+    await until(() => window.location.pathname === '/new/whole');
+    expect(root.querySelector<HTMLInputElement>('input[type="url"]')?.value).toBe('https://flats.example.com/list');
+  });
+});
+
+const FLAT = {
+  displayName: 'My flat',
+  uri: 'https://flats.example.com/list',
+  source: { block: { kind: NUMBER, fingerprint: 'mark of old', selector: '#old', text: '4,100 yuan' } },
+  trigger: { number: { direction: 2 } },
+  checkIntervalMinutes: 60,
+  notifyPolicy: Watch_NotifyPolicy.DIGEST,
+  latestSnapshot: 'watches/flat/snapshots/s1',
+} as const;
+
+describe('a watch of a picked block', () => {
+  it('is picked again where the page still has it, and keeps its name, condition and what was not touched', async () => {
+    const lost = create(WatchHealthSchema, { lastFailure: FailureReason.BLOCK_LOST });
+    const server = new FakeServer([watch('flat', { ...FLAT, health: lost })]);
+    server.capture = ({ watch: name }) =>
+      page(name === 'watches/flat' ? { foundBlocks: [RENT], blockFound: true } : {});
+    const root = await mount(server, '/watches/flat');
+    button(root, '重新选').click();
+    await until(() => named(root) !== null);
+    expect(named(root)?.value).toBe('My flat');
+    expect(root.querySelector('.pick-card [aria-pressed="true"]')?.textContent).toBe('数字');
+    expect(text(root)).not.toContain('像是会变的');
+    button(root, '就盯这一块').click();
+    await until(() => window.location.pathname === '/watches/flat');
+    const [saved] = server.mutations('/watches/flat');
+    expect(new URLSearchParams(saved?.path.split('?')[1]).get('update_mask')).toBe(
+      'check_interval_minutes,display_name,source,trigger,etag',
+    );
+    expect(server.watches.get('watches/flat')).toMatchObject({
+      displayName: 'My flat',
+      source: { block: { fingerprint: 'mark of 3,900 yuan' } },
+      notifyPolicy: Watch_NotifyPolicy.DIGEST,
+    });
+  });
+
+  it('offers the likely ones when the page has changed too much to be sure', async () => {
+    const server = new FakeServer([watch('flat', FLAT)]);
+    server.capture = () => page({ foundBlocks: [RENT, VIEWING], blockFound: false });
+    const root = await mount(server, '/new?watch=flat');
+    expect(text(root)).toContain('可能是这几块，点一下就接上');
+    expect(named(root)).toBeNull();
+    root.querySelector<HTMLButtonElement>('.pick-line')?.click();
+    expect(named(root)?.value).toBe('My flat');
+    clickPage(root, 200, 400);
+    expect(root.querySelectorAll('.glass-pin')).toHaveLength(1);
+    expect(root.querySelector('.pick-card [aria-label="什么时候说"] [aria-pressed="true"]')?.textContent).toBe(
+      '有一点变就说',
+    );
+  });
+
+  it('has its own settings: they save what they show, and never its block', async () => {
+    const server = new FakeServer([watch('flat', FLAT)]);
+    const root = await mount(server, '/watches/flat');
+    expect(text(root)).toContain('数字，选的时候是 4,100 yuan');
+    const settings = root.querySelector('.more-settings') ?? root;
+    expect(text(settings)).not.toContain('抓取方式');
+    button(settings, '变大了').click();
+    button(settings, '保存设置').click();
+    await until(() => toasted('已保存'));
+    const stored = server.watches.get('watches/flat');
+    expect(stored?.trigger?.number?.direction).toBe(1);
+    expect(stored?.source?.block?.fingerprint).toBe('mark of old');
+    expect(stored?.notifyPolicy).toBe(Watch_NotifyPolicy.DIGEST);
+  });
+
+  it('shows a changed picture as its two pictures', async () => {
+    const at = { beforeSnapshot: 'watches/flat/snapshots/s0', afterSnapshot: 'watches/flat/snapshots/s1' };
+    const server = new FakeServer(
+      [watch('flat', { ...FLAT, latestSnapshot: '' })],
+      [change('flat', 'c1', { triggerKind: Change_TriggerKind.PICTURE, summary: '画面变了约 18%', ...at })],
+    );
+    const image = { name: 'watches/flat/snapshots/s1/image', available: true, jpegBase64: '/9j/' };
+    server.images.set(image.name, create(SnapshotImageSchema, image));
+    const root = await mount(server, '/watches/flat');
+    await until(() => root.querySelector('.change-pictures img') !== null);
+    const [before, after] = root.querySelectorAll('.change-pictures figure');
+    expect(before?.textContent).toBe('图已经清掉了变化前');
+    expect(after?.querySelector('img')?.alt).toBe('变化后的样子');
+    expect(root.querySelector('.change .diff')).toBeNull();
+  });
+});

@@ -646,4 +646,27 @@ describe('restore_trash', () => {
     for (const entry of state.entries)
       expect(state.dropbox.files.get(path('sample', entry.key))?.revision).toBe(entry.revision);
   });
+
+  it('rests its namespace until the owner switches the cleanup on again, however old the batch is', async () => {
+    const state = world(1);
+    state.cleanup.start('sample', ID, 'retention', NOW);
+    await run(state, NOW);
+    const batch = state.cleanup.batch('sample', ID);
+    if (batch === null) throw new Error('no batch');
+    // Switched off alone, a plan may still start (and switches it on again).
+    state.store.quota.setCleanup('sample', false);
+    expect(state.cleanup.paused('sample')).toBe(false);
+    state.cleanup.startRestore(batch, 'op-2026-11-29-00000008', NOW + 60_000);
+    expect(state.cleanup.paused('sample')).toBe(true);
+    await run(state, NOW + 60_000);
+    expect(state.cleanup.batch('sample', ID)).toMatchObject({ phase: 'restored' });
+    expect(state.cleanup.paused('home')).toBe(false);
+    // Another namespace's batch a year later clears old finished batches, not the one that keeps this one at rest.
+    state.cleanup.start('home', ID, 'retention', NOW + 365 * 86_400_000);
+    expect(state.cleanup.paused('sample')).toBe(true);
+    state.store.quota.setCleanup('sample', true);
+    expect(state.cleanup.paused('sample')).toBe(false);
+    state.cleanup.start('sample', 'manifest-2026-11-30', 'retention', NOW + 366 * 86_400_000);
+    expect(state.cleanup.batch('sample', ID)).toBeNull();
+  });
 });

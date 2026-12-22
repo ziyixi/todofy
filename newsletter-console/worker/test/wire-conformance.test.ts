@@ -29,6 +29,7 @@ const CALLS = {
   runs: [methods.listRuns, { month: '2026-10' }],
   'run-blocked-selection-timeout': [methods.getRun, { name: RUN }],
   'run-ready': [methods.getRun, { name: 'runs/00000000-0000-4000-8000-000000002700' }],
+  'recent-days': [methods.summarizeRecentDays, {}],
   'model-calls': [methods.listModelCalls, { parent: 'runs/00000000-0000-4000-8000-000000002700' }],
   'model-usage-30d': [methods.summarizeModelUsage, { dayCount: 30 }],
   editions: [methods.listEditions, {}],

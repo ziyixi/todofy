@@ -1,6 +1,6 @@
 /**
- * The owner's operations connection (`/ops-owner`; docs/connection.md "Operations connections"): Duet's tools, each one
- * method of Home's OpsAgentApi on the binding `HOME_OPS_OWNER` (props role `owner`) and on no other binding
+ * The owner's operations connection (`/ops-owner`; docs/connection.md "Operations connections"): the assistant's tools,
+ * each one method of Home's OpsAgentApi on the binding `HOME_OPS_OWNER` (props role `owner`) and on no other binding
  * (ops-tools.ts). The reads need nothing; every write carries a request id, and Home answers its repeat with the first
  * result. `ops_decide` and `ops_command` act only through Home: a decision on an item, or a tightening command Home
  * checks against its whitelist and caps; what only Home takes answers Home's path. They are marked as writes that may be
@@ -9,6 +9,7 @@
  */
 import type { McpServer } from '@modelcontextprotocol/server';
 import type * as W from '@ziyixi/proto/dashboard/ops/v1/ops_agent_wire';
+import { assistantOf } from './assistants.ts';
 import { DATA, dispatch, OWNER_WRITE, READ, requestOf, SERVED } from './ops-tools.ts';
 import { type AssistantRecordStores, runStarted } from './schedule-tools.ts';
 import { answer } from './source-tools.ts';
@@ -50,10 +51,10 @@ export function registerOpsOwnerTools(server: McpServer, env: OpsOwnerToolEnv, r
       inputSchema: INPUTS.readBrief,
       annotations: READ,
     },
-    (input) =>
+    (input, ctx) =>
       answer('OPS', async () => {
         const brief = await dispatch(home, 'readBrief', input);
-        const schedule = input.mode === 'full' ? runStarted(records, 'ops_brief', Date.now()) : null;
+        const schedule = input.mode === 'full' ? runStarted(records, 'ops_brief', Date.now(), assistantOf(ctx)) : null;
         return schedule === null ? brief : { ...brief, schedule };
       }),
   );

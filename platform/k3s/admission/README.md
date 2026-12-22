@@ -75,13 +75,10 @@ that change is on `main`, a later one removes the entry from the policy and from
 A fresh install applies the policy with the [foundation](../bootstrap/README.md), right after the namespace and its
 identities and before the restore Job, so a rebuilt host has it from its install. It applies the policy and its binding
 under the field manager the release identity's server-side applies use (`personal-cloud-actions`), so a later delivery
-changes them without a field-ownership conflict. An installed host gets it from GitHub, with no step on the host: first
-from the Private administration `host-arm` operation, then from Deploy's Observer workload access job, under the release's
-own identity, before each platform release, which waits for it; a change to the policy alone selects a platform
-release. Both, with that wiring, come with later changes. A service [Flux](../../flux/README.md) releases does not wait
-for it.
+changes them without a field-ownership conflict.
 
-Until then a host keeps the policy it was installed with: none on a host installed before the policy, that commit's on
-one installed since. On the latter the API server refuses the new Pod templates of a release that needs a later
-relaxation (a new host file, port, claim or profile) until `host-arm` has applied the newer policy, so if a host is
-rebuilt in that window, the delivery lands before the next relaxation is released.
+An installed host keeps the policy it was installed with: none on a host installed before the policy. Nothing delivers a
+changed policy to it yet: that takes this directory in the private entry point's list of public directories (the
+Private administration `k3s-apply` operation, as for [Flux](../../flux/README.md#installing-and-changing-it)). A host
+that has the policy refuses the new Pod templates of a release that needs a later relaxation (a new host file, port,
+claim or profile), so the changed policy is delivered before that release.

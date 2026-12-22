@@ -193,7 +193,9 @@ describe('用量 on its first screen', () => {
     await showCloudflare(healthy());
     const ring = section('请求是谁用的');
     expect(ring).toHaveTextContent('712');
-    await userEvent.setup().click(within(ring).getByRole('button', { name: /^邮件 › 摘要，/ }));
+    const user = userEvent.setup();
+    await user.click(within(ring).getByRole('button', { name: '按应用' }));
+    await user.click(within(ring).getByRole('button', { name: /^邮件 › 摘要，/ }));
     const window_ = await screen.findByRole('dialog', { name: '邮件 › 摘要' });
     const workers = within(window_).getByRole('group', { name: '邮件 › 摘要，今天每个 Worker 的请求' });
     expect(
@@ -204,9 +206,20 @@ describe('用量 on its first screen', () => {
     expect(within(window_).getByRole('link', { name: '信号、操作和备份' })).toHaveAttribute('href', '#/apps/todofy');
   });
 
+  it("adds the requests up by group first, in both charts, and opens a group's apps, each leading to its Workers", async () => {
+    await showCloudflare({ ...healthy(), usageHistory: { ...usageHistory(), quota: 'workers_requests' } });
+    expect(await screen.findByRole('group', { name: '每天的请求，按组' })).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(within(section('请求是谁用的')).getByRole('button', { name: /^邮件，/ }));
+    const group = await screen.findByRole('dialog', { name: '邮件' });
+    await user.click(within(group).getByRole('button', { name: /^邮件 › 摘要/ }));
+    expect(await screen.findByRole('dialog', { name: '邮件 › 摘要' })).toBeInTheDocument();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
   it('opens a day of requests: how many, against its usual, and who made the most', async () => {
     await showCloudflare({ ...healthy(), usageHistory: { ...usageHistory(), quota: 'workers_requests' } });
-    const days = await screen.findByRole('group', { name: '每天的请求，按应用' });
+    const days = await screen.findByRole('group', { name: '每天的请求，按组' });
     await userEvent.setup().click(within(days).getByRole('button', { name: /^9\/28/ }));
     const window_ = await screen.findByRole('dialog', { name: '9月28日（UTC）' });
     expect(window_).toHaveTextContent('这一天 12,000 次请求，平时这个星期几约 3,100 次，偏高。');
@@ -222,6 +235,33 @@ describe('用量 on its first screen', () => {
     expect(await screen.findByText(/^读不到每天的用量：/)).toBeInTheDocument();
     expect(allowance('Workers 请求')).toBeInTheDocument();
     expect(calls.some((call) => call.path.startsWith(PATHS.usageHistory))).toBe(true);
+  });
+});
+
+describe('a storage reading kept from an earlier answer', () => {
+  const measured_at = '2026-09-28T23:40:00.000Z';
+  const kept = (): Scenario => withRows({ r2_storage: { measured_at }, do_storage: { measured_at } });
+
+  it('says when it was read, on the first screen and in its window', async () => {
+    await showCloudflare(kept());
+    expect(allowance('R2 存储')).toHaveTextContent('昨天 07:40 的读数');
+    expect(allowance('D1 存储（全部数据库）')).not.toHaveTextContent('的读数');
+    const window_ = await openAllowance('R2 存储');
+    expect(window_).toHaveTextContent('已用 837 MB');
+    expect(window_).toHaveTextContent('这是昨天 07:40 的读数：今天（UTC）还没有新的。');
+  });
+
+  it('says so in the plan and beside the sizes of the resources', async () => {
+    await showCloudflare(kept(), { part: '套餐' });
+    const row = within(section('套餐和额度')).getByRole('row', { name: /^R2 存储/ });
+    expect(row).toHaveTextContent('837 MB（昨天 07:40 的读数）');
+    await openPart('资源');
+    const resources = section('存储与资源');
+    expect(within(resources).getByRole('region', { name: 'R2 存储桶' })).toHaveTextContent('大小是昨天 07:40 的读数');
+    expect(within(resources).getByRole('region', { name: 'Durable Objects' })).toHaveTextContent(
+      '存储只有账户总量（12.4 MB，昨天 07:40 的读数）',
+    );
+    expect(within(resources).getByRole('region', { name: 'D1 数据库' })).not.toHaveTextContent('的读数');
   });
 });
 

@@ -13,14 +13,10 @@ export function Filters({
   filters,
   models,
   onChange,
-  showState = true,
-  utcDays = false,
 }: {
   filters: RequestFilters;
   models: readonly Model[];
   onChange: (value: RequestFilters) => void;
-  showState?: boolean;
-  utcDays?: boolean;
 }) {
   const [draft, setDraft] = useState(filters);
   function apply(event: FormEvent) {
@@ -41,10 +37,10 @@ export function Filters({
         showLabel
         value={draft.days}
         options={[
-          { value: 1, label: utcDays ? '今天（UTC）' : '最近 24 小时' },
-          { value: 7, label: utcDays ? '近 7 个 UTC 日' : '最近 7 天' },
-          { value: 30, label: utcDays ? '近 30 个 UTC 日' : '最近 30 天' },
-          { value: 90, label: utcDays ? '近 90 个 UTC 日' : '最近 90 天' },
+          { value: 1, label: '最近 24 小时' },
+          { value: 7, label: '最近 7 天' },
+          { value: 30, label: '最近 30 天' },
+          { value: 90, label: '最近 90 天' },
         ]}
         onChange={(days) => setDraft({ ...draft, days })}
       />
@@ -64,21 +60,19 @@ export function Filters({
         ]}
         onChange={(model) => setDraft({ ...draft, model })}
       />
-      {showState && (
-        <Select
-          label="状态"
-          showLabel
-          value={draft.state}
-          options={[
-            { value: '', label: '全部状态' },
-            ...['running', 'succeeded', 'failed', 'cancelled', 'interrupted'].map((value) => ({
-              value,
-              label: stateLabel(value),
-            })),
-          ]}
-          onChange={(state) => setDraft({ ...draft, state })}
-        />
-      )}
+      <Select
+        label="状态"
+        showLabel
+        value={draft.state}
+        options={[
+          { value: '', label: '全部状态' },
+          ...['running', 'succeeded', 'failed', 'cancelled', 'interrupted'].map((value) => ({
+            value,
+            label: stateLabel(value),
+          })),
+        ]}
+        onChange={(state) => setDraft({ ...draft, state })}
+      />
       <button type="submit">
         <Filter size={14} aria-hidden="true" />
         应用筛选

@@ -185,6 +185,11 @@
           "source": "config"
         },
         {
+          "name": "DB",
+          "type": "d1",
+          "source": "config"
+        },
+        {
           "name": "FLEET",
           "type": "service",
           "source": "config"
@@ -718,6 +723,11 @@
           "source": "config"
         },
         {
+          "name": "MAIL",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "MAIL_STORE",
           "type": "r2_bucket",
           "source": "config"
@@ -754,6 +764,11 @@
         },
         {
           "name": "SHELL",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "TIERS",
           "type": "service",
           "source": "config"
         },
@@ -1415,6 +1430,11 @@
           "type": "secret_text",
           "source": "deploy",
           "optional": true
+        },
+        {
+          "name": "ASSETS",
+          "type": "assets",
+          "source": "config"
         },
         {
           "name": "BACKUP_OBJECT_CALLERS",

@@ -116,6 +116,19 @@ it('reads source-owned watches through generated list and get routes without cha
   expect(client.work.list().works).toEqual([]);
 });
 
+it('answers a picked block without the fingerprint only Watch reads', async () => {
+  const block = { kind: 'number', selector: '#price', text: '3,900', fingerprint: '{"id":"only-for-watch"}' };
+  const picked = watch({ source: { block } });
+  const client = tools((request) =>
+    Response.json(request.path.endsWith('/synthetic-watch') ? picked : { watches: [picked], next_page_token: '' }),
+  );
+  const shown = { kind: 'number', selector: '#price', text: '3,900' };
+  const read = await client.call('watch_get', { name: WATCH });
+  expect(read.result?.structuredContent).toHaveProperty('source.block', expect.objectContaining(shown));
+  const list = await client.call('watch_list', {});
+  for (const reply of [read, list]) expect(JSON.stringify(reply)).not.toContain('only-for-watch');
+});
+
 it('recovers a lost create reply with the same native identity and attaches one owned NONE watch', async () => {
   const saved = new Map<string, ReturnType<typeof watch>>();
   let loseReply = true;

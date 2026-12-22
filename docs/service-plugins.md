@@ -1,0 +1,92 @@
+# Service plugins
+
+A plugin is a feature that two or more services use (a second backup copy, the owner's login, a model call, scheduled
+jobs), brought in with one line. The [service kit](service-kit.md) knows no plugin by name. Adding one to an app, or
+taking it out, changes that app's own files and nothing else. Business logic is never a plugin, and plugins do not
+import each other: the app passes one's result to the other.
+
+## Use one
+
+1. `app.toml` says so, with the plugin's own settings if it has any:
+
+   ```toml
+   [plugins.second_copy]
+   ```
+
+   and declares what the plugin needs, such as the [dependency](service-kit.md#calling-another-service) it calls.
+2. The build file brings it in: `plugins = ["//packages/backup-copy"]` in `worker_sources`, or in a Go program's
+   `go_service_declaration`. Code that imports a Go plugin also lists it in its `deps`; a Worker lists the package in
+   `package.json`.
+3. The app calls it where it needs it.
+
+Its tests join the app's checks and its fakes the app's fault tests. The release does not build while the build file and
+app.toml name different plugins, or while something the plugin needs is missing; the message says what.
+
+A generated catalog reads who uses a plugin without a list of apps: `PLUGIN_APPS` in `@plugin_apps//:apps.bzl` maps each
+plugin to the apps in this repository whose app.toml names it.
+
+## Write one
+
+The proto comes first: write the plugin's interface, let its users read it, then write the code. An existing package
+that fits is used as it is ([framework interfaces](../proto/README.md#framework-interfaces)).
+
+A plugin whose code is the same for every app is declared once, in its own package:
+
+```python
+load("//tools/service-kit:plugin.bzl", "service_plugin")
+
+service_plugin(
+    name = "notify-kit",
+    proto = "//proto/tasks/inbox/v1",
+    code = "//packages/notify-kit/src:lib",
+    fakes = "//tools/notify/testing",
+    needs = {
+        "plugin": "notifications",
+        "dependencies": [{"app": "tasks", "service": "tasks.inbox.v1.TaskInboxService", "attempts": 1}],
+        "exports": ["Ops"],
+    },
+    visibility = ["//visibility:public"],
+)
+```
+
+One that generates code for each use wraps `service_plugin` in a macro of its own, called in the app's package; `needs`
+is then a dict or a generated JSON file. An app may use such a plugin more than once.
+
+| Target | Holds |
+| --- | --- |
+| `:<name>` | The code the app imports |
+| `:<name>_needs` | What it needs of the app |
+| `:<name>_check` | Its tests of this use |
+| `:<name>_fakes` | Its fakes and ready fault tests |
+
+| `needs` | Meaning |
+| --- | --- |
+| `plugin` | The id in `[plugins.<id>]`; the only required field |
+| `dependencies` | `app`, and `service`, `via` or `name` where they matter. The app's `attempt_ms` and `deadline_ms` may be longer than the plugin's, not shorter; `attempts` is equal |
+| `resources` | `{"kind", "name"}`: `database`, `files`, `key_value`, `queue`, `single_instance`, `service` (with `entrypoint`), `var` or `secret`. Kinds are named for their use, not for Cloudflare's product |
+| `access` | The kind of `[[access]]` the app must have, such as `owner` |
+| `exports` | Classes the release bundle must export |
+| `platform` | Platform capabilities the app must have declared, such as `backup` |
+
+The code is plain functions: no registry, no life cycle, no base class. The app passes in bindings and settings; a
+plugin reads no `env`, does not import `cloudflare:workers` (the Ops entrypoint, which must extend its class, is the one
+exception) and names no Cloudflare type in its interface, only the methods it calls. Storage bindings are used as they
+are for now.
+
+| Where it connects | Worker | Go |
+| --- | --- | --- |
+| Around a request | A function that takes and returns a fetch handler | `func(http.Handler) http.Handler` |
+| Around a call | `outbound(…, { send })` | `declared.<Name>.Open(key, wrap)` |
+| Work of its own | A function the app calls in its alarm; it answers when it wants to run next | A subcommand's function |
+| Its own answers | An exported class, or routes the app adds | Routes on the app's `http.ServeMux` |
+
+Fakes live in `tools/<plugin>/testing/index.ts` with `service_fakes()` as the whole build file; tests import them as
+`@ziyixi/service-test/<plugin>`. Workers and Go programs use the same ones.
+
+## When it is done
+
+1. Added to an app and taken out again, `git diff --stat` shows that app's own files only. Two exceptions, both written by
+   tools: the app's lines in `pnpm-lock.yaml`, and a catalog generated from every app's declaration.
+2. With one thing it needs deleted from app.toml, `bazel build //<app>:release` fails and says what is missing.
+3. While what it calls is silent, the app's main work goes on: a fault test shows it.
+4. The app's old code for the feature is deleted in the same pull request.

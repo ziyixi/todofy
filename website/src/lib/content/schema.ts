@@ -220,6 +220,8 @@ export interface TableOfContentsBlock extends BaseBlock {
 export interface ListItemBlock extends BaseBlock {
   type: "listItem";
   style: "bulleted" | "numbered";
+  /** The number a numbered list starts with, on its first item; 1 when absent. */
+  startIndex?: number;
   richText: RichTextSpan[];
   children: ContentBlock[];
 }
@@ -371,6 +373,7 @@ export const ContentBlockSchema: z.ZodType<ContentBlock> = z.lazy(() =>
         id: SafeIdSchema,
         type: z.literal("listItem"),
         style: z.enum(["bulleted", "numbered"]),
+        startIndex: z.number().int().optional(),
         richText: z.array(RichTextSpanSchema),
         children: children(),
       })

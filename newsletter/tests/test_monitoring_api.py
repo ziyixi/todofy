@@ -6,6 +6,7 @@ import fastapi.testclient as clients
 import pytest
 
 import newsletter.app as application
+import newsletter.collection.repository as collection_repository
 import newsletter.config_sync as config_sync
 import newsletter.content_config as content_config
 import newsletter.monitoring_api as monitoring_api
@@ -18,6 +19,7 @@ import newsletter.workflow.repository as workflow_repository
 
 MONITOR = "m" * 32
 PATH = "/internal/monitoring/status"
+DAILY_PATH = "/internal/monitoring/daily-run"
 SHA = "a" * 40
 
 
@@ -309,3 +311,95 @@ def test_config_status_direct_missing_snapshot_fallback(tmp_path):
     assert all(
         value is None for key, value in fallback.items() if key != "error"
     )
+
+
+def _insert_run(store, key, issue_date, state, error_code="", steps=()):
+    """A run row with finished steps, as the engine's own tables hold them."""
+    body = {"issue_date": issue_date, "error_code": error_code}
+    store.db.execute(
+        "INSERT INTO collection_runs VALUES(?,?,?,?,?,?)",
+        (key, key, "hash", state, json.dumps(body), "[]"),
+    )
+    store.db.execute(
+        "INSERT INTO workflow_runs VALUES(?,?,?,?,?,?)",
+        (key, "hash", "{}", "hash", "{}", "{}"),
+    )
+    for index, (step_state, code) in enumerate(steps):
+        store.db.execute(
+            "INSERT INTO workflow_attempts(id,run_id,node_id,item_id,state,"
+            "input_hash,error_code,started_at) VALUES(?,?,?,?,?,?,?,?)",
+            (f"{key}-{index}", key, "write", str(index), step_state, "h", code)
+            + ("2026-01-02T14:00:00+00:00",),
+        )
+
+
+@pytest.fixture
+def run_store(tmp_path):
+    store = storage.Store(tmp_path / "runs.sqlite3", "live")
+    collection_repository.RunRepository(store)
+    workflow_repository.WorkflowRepository(store)
+    yield store
+    store.close()
+
+
+def test_daily_run_names_what_most_steps_failed_with(run_store):
+    _insert_run(run_store, "daily-2026-01-01", "2026-01-01", "ready")
+    _insert_run(
+        run_store,
+        "daily-2026-01-02",
+        "2026-01-02",
+        "blocked",
+        "no_publishable_content",
+        [
+            ("failed", "timeout"),
+            ("failed", "invalid_output"),
+            ("unknown", "invalid_output"),
+            ("succeeded", ""),
+        ],
+    )
+    # An owner's own run of a later date is not the schedule's.
+    _insert_run(run_store, "by-hand", "2026-01-03", "failed", "timeout")
+    assert monitoring.daily_run(run_store) == {
+        "issue_date": "2026-01-02",
+        "state": "blocked",
+        "reason": "no_publishable_content",
+        "step_error": "invalid_output",
+        "failed_steps": 3,
+    }
+
+
+def test_daily_run_prefers_the_replacement_and_drops_free_text(run_store):
+    _insert_run(
+        run_store, "daily-2026-01-02", "2026-01-02", "blocked", "timeout"
+    )
+    _insert_run(
+        run_store,
+        "daily-2026-01-02-2",
+        "2026-01-02",
+        "failed",
+        "Synthetic private exception text",
+    )
+    assert monitoring.daily_run(run_store) == {
+        "issue_date": "2026-01-02",
+        "state": "failed",
+        "reason": "",
+        "step_error": "",
+        "failed_steps": 0,
+    }
+
+
+def test_daily_run_without_any_run_or_table(run_store, tmp_path):
+    assert monitoring.daily_run(run_store) is None
+    empty = storage.Store(tmp_path / "empty.sqlite3", "live")
+    try:
+        assert monitoring.daily_run(empty) is None
+    finally:
+        empty.close()
+
+
+def test_daily_run_needs_the_monitor_token(configured_monitor):
+    client, _, _ = configured_monitor
+    assert client.get(DAILY_PATH).json() == {"version": 1, "run": None}
+    for token in ("", "e" * 32, "s" * 32):
+        headers = {"Authorization": "Bearer " + token}
+        assert client.get(DAILY_PATH, headers=headers).status_code == 401

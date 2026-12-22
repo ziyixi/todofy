@@ -1,3 +1,4 @@
+import { activityMessage } from './activity.ts';
 import { evidenceAddress, latestEvidence, readEvidence, readEvidenceImage } from './evidence.ts';
 /**
  * The owner API (proto/watch/ui/v1): one handler per rpc of WatchUiService, served by the shared transcoder inside
@@ -16,13 +17,14 @@ import { cursorOf } from '@ziyixi/worker-kit/status';
 import { create, type DescMessage, type MessageShape } from '@ziyixi/proto/protobuf';
 import { EmptySchema, timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
-import { WatchSchema, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { Watch_Fetcher, WatchSchema, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import {
   ListChangesResponseSchema,
   PollWatchEventsResponseSchema,
   WatchEvent_Kind,
   ListWatchesResponseSchema,
   ServiceStatusSchema,
+  type CapturePageResponse,
   type PreviewWatchResponse,
   type ServiceStatus,
   WatchUiService,
@@ -34,14 +36,18 @@ import { BackupStatusSchema, type BackupStatus } from '@ziyixi/proto/common/back
 import type { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import { backupFacts } from './backup.ts';
 import { secondCopyStale } from './second-copy.ts';
+import { readPlan } from './block-read.ts';
 import { browserAllowed } from './browser.ts';
+import type { PickedBefore } from './capture.ts';
 import {
   checkHash,
   readConfig,
   readHash,
   SETTINGS_FIELDS,
+  settingsWatch,
   settingsWire,
   type ConfigEnv,
+  type ReadConfig,
   type WatchConfig,
 } from './config.ts';
 import { earliestFetch, nextCheckAt, nextUtcMidnight, utcDay } from './etiquette.ts';
@@ -52,6 +58,7 @@ import {
   CHANGE_PAGE,
   FILTER_LITERALS_MAX,
   FILTER_MAX,
+  REREAD_SPACING_MS,
   SHADOW_PERIOD_MS,
   URL_MIN_SPACING_MS,
   WATCH_ID_PATTERN,
@@ -87,10 +94,11 @@ export interface ApiContext {
   readonly wake: () => Promise<void>;
   readonly alarmAt: () => Promise<number | null>;
   readonly preview: (
-    config: WatchConfig,
+    config: ReadConfig,
     refresh: boolean,
     comparison: Comparison | null,
   ) => Promise<PreviewWatchResponse>;
+  readonly capture: (config: ReadConfig, refresh: boolean, watch: PickedBefore | null) => Promise<CapturePageResponse>;
 }
 
 function bad(message = REASONS.BAD_REQUEST.message): never {
@@ -129,6 +137,13 @@ function configOf(watch: Watch, ctx: ApiContext): WatchConfig {
       ? new RpcError(REASONS.BAD_REQUEST.code, 'BAD_REQUEST', 'a value breaks its rule')
       : watchError(config);
   return config;
+}
+
+/** `config` as a page is fetched for the owner to look at: a picked block is read from CapturePage's page instead. */
+function pageConfig(config: WatchConfig): ReadConfig {
+  const { source } = config;
+  if (source.kind === 'block') throw watchError('INVALID_SOURCE');
+  return { ...config, source };
 }
 
 /** page_size (AIP-158): 0 means `max`, a larger value is read as `max`, a negative one is BAD_REQUEST. */
@@ -355,8 +370,11 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
       const found = ctx.store.watch(id);
       if (found !== undefined) throw watchError('WATCH_EXISTS', message(ctx, found));
       if (ctx.store.watchCount() >= WATCHES_MAX) throw watchError('WATCHES_FULL');
-      // A preview just fetched the URL: that fetch counts for its 15 minutes, so the first check comes after them.
+      // A preview just fetched the URL: that fetch counts for its 15 minutes, so the first check comes after them. A
+      // block's capture is its first look: the check a minute later is the one reread the etiquette allows.
       const fetchedAt = ctx.store.urlFetchedAt(config.uri, ctx.now);
+      const picked = config.source.kind === 'block' && fetchedAt !== null;
+      const spacing = picked ? REREAD_SPACING_MS : URL_MIN_SPACING_MS;
       ctx.store.insertWatch({
         id,
         settings,
@@ -368,7 +386,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
         create_time: ctx.now,
         update_time: ctx.now,
         shadow_end: shadowEnd(null, watch.shadowMode, ctx.now),
-        next_check_at: fetchedAt === null ? ctx.now : Math.max(ctx.now, fetchedAt + URL_MIN_SPACING_MS),
+        next_check_at: Math.max(ctx.now, ctx.store.urlNextAt(config.uri, ctx.now, spacing) ?? 0),
         check_requested: 0,
         last_fetch_at: fetchedAt,
         last_check_at: null,
@@ -389,6 +407,8 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
         baseline_id: null,
         baseline_read_hash: null,
         pending_change: null,
+        reads: null,
+        reread: picked ? 1 : 0,
       });
       return message(ctx, existing(ctx, id));
     });
@@ -428,8 +448,12 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
       const intervalChanged = (next.checkIntervalMinutes || 0) !== oldInterval;
       let nextCheck = current.next_check_at;
       if (current.state !== 'paused' && checkChanged) nextCheck = ctx.now;
-      else if (current.state !== 'paused' && intervalChanged)
-        nextCheck = nextCheckAt(id, ctx.now, config.intervalMinutes, current.last_fetch_at);
+      else if (current.state !== 'paused' && intervalChanged) {
+        const { intervalMinutes } = readPlan(ctx.store, { ...current, ...hashes }, config, ctx.now);
+        const regular = nextCheckAt(id, ctx.now, intervalMinutes, current.last_fetch_at);
+        // A pending change keeps its confirmation, which comes sooner than the page's regular checks.
+        nextCheck = current.pending_change === null ? regular : Math.min(regular, nextCheck ?? regular);
+      }
       // A pending change stays: its confirmation fetch evaluates it under the new settings, or, when what is read
       // changed, confirms it as it was seen with a note (pipeline.ts). It is never dropped unseen.
       ctx.store.updateWatch(id, {
@@ -440,6 +464,8 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
         update_time: ctx.now,
         shadow_end: shadowEnd(current, shadow, ctx.now),
         next_check_at: nextCheck,
+        // A block picked again was just captured, as for a new watch.
+        ...(config.source.kind === 'block' && hashes.read_hash !== current.read_hash ? { reread: 1 } : {}),
       });
       return message(ctx, existing(ctx, id));
     });
@@ -530,7 +556,17 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
       if (row?.baseline_id != null && row.baseline_read_hash === (await readHash(config)))
         comparison = { baselineId: row.baseline_id, seenId: row.seen_snapshot_id };
     }
-    return ctx.preview(config, request.refresh, comparison);
+    return ctx.preview(pageConfig(config), request.refresh, comparison);
+  },
+
+  async capturePage(request, ctx) {
+    ctx.writable();
+    const { uri, fetchPolicy, requestLocale } = request;
+    const page = { displayName: 'capture', uri, requestLocale, fetcher: Watch_Fetcher.BROWSER };
+    const config = configOf(create(WatchSchema, { ...page, ...(fetchPolicy ? { fetchPolicy } : {}) }), ctx);
+    const row = request.watch === '' ? null : existing(ctx, watchIdOf(request.watch));
+    const watch = row === null ? null : { row, config: configOf(settingsWatch(row.settings), ctx) };
+    return ctx.capture(pageConfig(config), request.refresh, watch);
   },
 
   getChange(request, ctx) {
@@ -586,6 +622,11 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
   getServiceStatus(request, ctx) {
     if (request.name !== 'serviceStatus') notFound();
     return serviceStatus(ctx);
+  },
+
+  getActivity(request, ctx) {
+    if (request.name !== 'activity') notFound();
+    return Promise.resolve(activityMessage(ctx.store, ctx.now));
   },
 };
 

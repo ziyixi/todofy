@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -183,7 +184,7 @@ func TestDualIngressRoundtripIsolationAndSlowBlobDoesNotBlockHealthz(t *testing.
 	release := make(chan struct{})
 	slowH := NewHandler(eng, policy, Options{
 		RequireAccess: false,
-		BlobFetcher: func(sha string) ([]byte, error) {
+		FetchBlob: func(context.Context, string) ([]byte, error) {
 			close(entered)
 			<-release
 			return blobRaw, nil

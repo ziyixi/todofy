@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "repository": "ziyixi/todofy",
+  "node_key": "vps",
+  "namespace": "personal-cloud",
+  "expected_daemons": [
+    "k3s",
+    "ssh",
+    "cloudflared"
+  ],
+  "workloads": [
+    {
+      "workload_key": "codex-gateway",
+      "deployment": "codex-gateway",
+      "container": "codex-gateway",
+      "release_configmap": "codex-gateway-release",
+      "adapter": "codex-gateway"
+    },
+    {
+      "workload_key": "kv-store",
+      "deployment": "kv-store",
+      "container": "kv-store",
+      "release_configmap": "kv-store-release",
+      "adapter": "kv-store"
+    },
+    {
+      "workload_key": "newsletter",
+      "deployment": "newsletter",
+      "container": "newsletter",
+      "release_configmap": "newsletter-release",
+      "adapter": "newsletter"
+    },
+    {
+      "workload_key": "platform-runtime",
+      "deployment": "platform-runtime",
+      "container": "platform-runtime",
+      "release_configmap": "platform-release",
+      "adapter": "personal-cloud"
+    }
+  ]
+}

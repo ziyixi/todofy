@@ -21,27 +21,10 @@ from pathlib import Path
 
 from api import Api, ReleaseError
 from control import forward_source, require_green_ci
-from release_identity import release_id, verified_images
+from manifests import fill
+from release_identity import UNITS, release_id, verified_image
 
 ROOT = Path(__file__).resolve().parents[2]
-# What Flux releases (platform/flux/releases/releases.yaml); the release daemon releases the other VPS units.
-UNITS = ("codex-gateway", "kv-store")
-FILE = "release.properties"
-
-
-def filled(text: str, values: Mapping[str, str]) -> str:
-    """`release.properties` with the release's own values; it declares each of them, and keeps every other line."""
-    lines = text.splitlines()
-    declared = [line.split("=", 1)[0] for line in lines]
-    if (
-        any("=" not in line for line in lines)
-        or not set(values) <= set(declared)
-        or len(declared) != len(set(declared))
-    ):
-        raise ReleaseError("RELEASE_FILE_INVALID")
-    return "".join(
-        f"{name}={values.get(name, line.split('=', 1)[1])}\n" for name, line in zip(declared, lines, strict=True)
-    )
 
 
 def prepare(
@@ -58,23 +41,23 @@ def prepare(
 ) -> tuple[bool, str]:
     """Whether to publish the release, and the log line."""
     try:
-        verified_images(root, source, {unit: image})
-        identity = release_id(source, standalone=unit)
+        verified_image(root, unit, image)
+        release_id(source, unit)
     except ValueError:
         raise ReleaseError("RELEASE_INPUT_INVALID") from None
     ci_green(github, repository, source)
     if not forward(github, repository, unit, source):
         return False, f"FLUX_RELEASE_SUPERSEDED {unit} source={source[:12]}"
-    path = directory / FILE
-    if path.is_symlink() or not path.is_file():
-        raise ReleaseError("RELEASE_FILE_INVALID")
-    path.write_text(filled(path.read_text(), {"source_sha": source, "image": image, "request_id": identity}))
+    try:
+        identity = fill(directory, unit=unit, source=source, image=image)
+    except ValueError:
+        raise ReleaseError("RELEASE_FILE_INVALID") from None
     return True, f"FLUX_RELEASE_PREPARED {unit} source={source[:12]} release={identity}"
 
 
 def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("--unit", choices=UNITS, required=True)
+    parser.add_argument("--unit", choices=sorted(UNITS), required=True)
     parser.add_argument("--source", required=True)
     parser.add_argument("--image", required=True)
     parser.add_argument("--directory", type=Path, required=True)

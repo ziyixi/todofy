@@ -136,6 +136,16 @@ describe('rows read on a synthetic two-year store', () => {
     expect((await h.rows()).read).toBeLessThan(300);
   });
 
+  it('answers two weeks of activity from about their own visits', async () => {
+    await h.rows();
+    const activity = await h.api.getActivity({ name: 'activity', startTime: ts(NOW - 14 * DAY) });
+    const { read } = await h.rows();
+    expect(activity.focusSeconds).toHaveLength(14 * 24);
+    expect(activity.recentVisits).toHaveLength(12);
+    // About 4,200 visits, each joined to its page; every load of the first page reads this.
+    expect(read).toBeLessThan(3 * 14 * Math.ceil(VISITS / 730) + 200);
+  });
+
   it('reads the status and ops-v1 with a few rows, however far behind an archive is', async () => {
     // Dropbox connected to the whole store at once: every change waits for it.
     const { authorizeUrl } = await h.api.connectDropboxBackup({

@@ -275,6 +275,10 @@ class BackupTests(unittest.TestCase):
         self.client.refresh_objects()
         index = backup.collect_snapshot(self.client, self.new_stage("construction-failure"))
         self.assertEqual(index["reference_validation"]["payloads"], 0)
+        # The owner dismissed it: still no payload to miss.
+        self.client.database.execute("UPDATE deliveries SET state='cancelled',last_error='cancelled_by_owner'")
+        index = backup.collect_snapshot(self.client, self.new_stage("construction-failure-cancelled"))
+        self.assertEqual(index["reference_validation"]["payloads"], 0)
         self.client.database.execute("UPDATE deliveries SET state='pending',last_error=NULL")
         with self.assertRaisesRegex(backup.BackupError, "backup_payloads_reference_missing"):
             backup.collect_snapshot(self.client, self.new_stage("missing-pending-payload"))

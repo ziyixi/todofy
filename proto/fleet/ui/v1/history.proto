@@ -1,0 +1,55 @@
+// What Fleet keeps of the scheduled jobs and the releases it saw in signed host reports. Read-only owner views.
+syntax = "proto3";
+package fleet.ui.v1;
+
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "HistoryProto";
+option java_package = "science.ziyixi.fleet.ui.v1";
+// One scheduled run of a job. A report names only each job's last run, so this is one row per run a report showed.
+message JobRun {
+  option (google.api.resource) = {
+    type: "fleet.ziyixi.science/JobRun"
+    pattern: "jobs/{job}/runs/{run}"
+    singular: "jobRun"
+    plural: "jobRuns"
+  };
+  // How a run stands or ended.
+  enum State {
+    // Never written.
+    STATE_UNSPECIFIED = 0;
+    // Its end was not seen yet.
+    STATE_RUNNING = 1;
+    // It ended well at `end_time`.
+    STATE_SUCCEEDED = 2;
+    // It failed; `end_time` is the first report that said so, at most one report late.
+    STATE_FAILED = 3;
+    // A later run was reported before this one's end: how it ended is not known.
+    STATE_UNSEEN = 4;
+  }
+
+  // jobs/{job}/runs/{run}: the job's public workload alias, and the scheduled time in Unix seconds.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // When it was scheduled.
+  google.protobuf.Timestamp schedule_time = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How it stands or ended.
+  State state = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it ended; absent while it runs and when its end was not seen.
+  google.protobuf.Timestamp end_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Why it failed, as the report names it: oom_killed, deadline_exceeded, evicted or error. Empty when not known.
+  string failure = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The failed container's exit code, when the report has one.
+  optional int32 exit_code = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+// A runtime workload whose verified running release changed between two reports.
+message Release {
+  // The first report that showed it, server receipt time.
+  google.protobuf.Timestamp observation_time = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The workload's public alias.
+  string workload = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The commit it runs since then.
+  string source_sha = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

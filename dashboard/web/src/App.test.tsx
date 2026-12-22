@@ -15,6 +15,7 @@ const OVERVIEW_READS = [
   PATHS.releaseHistory,
   PATHS.backupStatus,
   PATHS.backupOverview,
+  PATHS.schedules,
 ];
 
 describe('page shell', () => {
@@ -31,6 +32,8 @@ describe('page shell', () => {
       ['总览', '/#/', 'page'],
       ['应用', '/#/apps', null],
       ['流程', '/#/flows', null],
+      ['定时任务', '/#/schedules', null],
+      ['约定', '/#/agreements', null],
       ['事项', '/#/items', null],
     ]);
 
@@ -187,7 +190,7 @@ describe('page shell', () => {
     await screen.findByRole('region', { name: '整个系统现在怎么转' });
     const user = userEvent.setup();
     const order: string[] = [];
-    for (let n = 0; n < 13; n++) {
+    for (let n = 0; n < 15; n++) {
       await user.tab();
       const node = document.activeElement as HTMLElement;
       order.push(
@@ -210,6 +213,8 @@ describe('page shell', () => {
       '总览',
       '应用',
       '流程',
+      '定时任务',
+      '约定',
       '事项',
     ]);
   });

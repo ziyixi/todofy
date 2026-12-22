@@ -40,6 +40,9 @@ const MAIN_TOOLS = [
   'agreement_set',
   'agreements_list',
   'agreements_review',
+  'assistant_check',
+  'assistant_setup',
+  'assistant_take_over',
   'cloud_app_status',
   'cloud_status',
   'connection_status',
@@ -81,6 +84,8 @@ const MAIN_TOOLS = [
   'schedule_list',
   'schedule_start',
   'schedule_sync',
+  'schedule_text_get',
+  'schedule_text_set',
   'send_test_event',
   'tasks_add_steps',
   'tasks_complete',
@@ -188,6 +193,7 @@ beforeAll(async () => {
     conditions: ['workerd', 'worker', 'browser'],
     target: 'es2024',
     external: ['cloudflare:workers', 'node:*'],
+    loader: { '.md': 'text' },
     write: false,
     logLevel: 'silent',
   });
@@ -634,4 +640,17 @@ it("serves Home the assistant's records, with a round recorded from its check-in
   expect(await records('readAgreements')).toMatchObject({
     agreements: [{ key: 'rule', state: 'in_force', versions: [{ text: 'Synthetic rule.' }] }],
   });
+  // The same calls showed the server that this assistant reaches all three connections.
+  const check = (await callTool('main', owner, 'assistant_check', {})).result?.structuredContent as {
+    you: string;
+    checks: { id: string; state: string }[];
+  };
+  expect(check.you).toBe('synthetic-test');
+  expect(check.checks.filter(({ id }) => id.startsWith('connection_')).map(({ state }) => state)).toEqual([
+    'ok',
+    'ok',
+    'ok',
+  ]);
+  const setup = await callTool('main', owner, 'assistant_setup', { part: 'skill' });
+  expect((setup.result?.structuredContent as { text: string }).text).toContain('name: personal-cloud');
 });

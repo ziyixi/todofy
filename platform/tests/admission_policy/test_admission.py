@@ -7,6 +7,7 @@ import dataclasses
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -17,7 +18,6 @@ import admission
 import admission_cases
 import admission_history
 import cluster
-import repair
 import yaml
 
 ROOT = Path(__file__).absolute().parents[3]
@@ -212,18 +212,10 @@ class Workloads(unittest.TestCase):
         self.assertIn(("CronJob", "platform-observer"), names)
         self.assertEqual(admission.refused(POLICY, Rendered.all()), [])
 
-    def test_the_install_restore_job_and_the_repair_job_are_admitted(self):
+    def test_the_install_restore_job_is_admitted(self):
         runtime = {"items": [item for item in Rendered.all() if item.get("kind") in {"Deployment", "CronJob"}]}
         restore = cluster.restore_job(runtime, NAMESPACE)
         self.assertEqual(admission.denials(POLICY, restore), [])
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            (directory / "installer").mkdir()
-            (directory / "installer/repair_gate.py").write_text("print('synthetic')\n")
-            public = {"source_sha": "b" * 40, "profile": {"namespace": NAMESPACE}, "images": {"newsletter": IMAGE}}
-            for interrupted in (False, True):
-                job = repair.maintenance_job(directory, {"source_sha": "a" * 40}, public, interrupted=interrupted)
-                self.assertEqual(admission.denials(POLICY, job), [])
 
     def test_the_workloads_of_another_namespace_are_not_judged(self):
         (deployment,) = [item for item in Rendered.workloads() if item["metadata"]["name"] == "newsletter"]
@@ -411,12 +403,8 @@ class History(unittest.TestCase):
         git(self.repository, "commit", "-qm", "before the policy")
         self.before = git(self.repository, "rev-parse", "HEAD")
         (self.repository / "platform").mkdir()
-        for directory in ("admission", "newsletter"):
-            source = ROOT / "platform/k3s" / directory
-            target = self.repository / "platform/k3s" / directory
-            target.mkdir(parents=True)
-            for path in source.iterdir():
-                (target / path.name).write_text(path.read_text())
+        for directory in ("admission", "platform"):
+            shutil.copytree(ROOT / "platform/k3s" / directory, self.repository / "platform/k3s" / directory)
         git(self.repository, "add", ".")
         git(self.repository, "commit", "-qm", "with the policy")
         self.with_policy = git(self.repository, "rev-parse", "HEAD")
@@ -434,7 +422,7 @@ class History(unittest.TestCase):
         self.assertTrue(self.check("")[0].startswith("admitted: "))
 
     def test_a_base_workload_this_policy_refuses_fails_with_its_codes(self):
-        path = self.repository / "platform/k3s/newsletter/observer.yaml"
+        path = self.repository / "platform/k3s/platform/observer.yaml"
         path.write_text(re.sub(r"\n *supplementalGroupsPolicy: Strict\n", "\n", path.read_text()))
         git(self.repository, "commit", "-qam", "an older workload")
         lines = self.check(git(self.repository, "rev-parse", "HEAD"))

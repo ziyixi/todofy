@@ -39,6 +39,7 @@ import {
   patternText,
   SITE_ONLY_PATTERNS,
 } from '../../shared/denylist.ts';
+import { activityMessage } from './activity.ts';
 import type { DayBlob } from './archive.ts';
 import { DOCUMENT_MAX_BYTES } from '../../shared/url.ts';
 import { base64Of } from './screenshot.ts';
@@ -46,6 +47,8 @@ import { APP_KEY, backupMessage, startConnect } from './backup.ts';
 import { blobKey, readBounded, readText, sha256Hex } from './blobs.ts';
 import { DropboxError, pkceChallenge, randomText, type DropboxEndpoints } from './dropbox.ts';
 import {
+  ACTIVITY_DEFAULT_MS,
+  ACTIVITY_MAX_MS,
   DAILY_READ_BUDGET,
   DROPBOX_CONNECT_MS,
   MIN_FOCUS_MAX_SECONDS,
@@ -643,6 +646,13 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
   getServiceStatus(request, ctx) {
     if (request.name !== 'serviceStatus') fail('NOT_FOUND');
     return Promise.resolve(serviceStatus(ctx.store, ctx.now, ctx.build, ctx.secretTokens));
+  },
+
+  getActivity(request, ctx) {
+    if (request.name !== 'activity') fail('NOT_FOUND');
+    const start = request.startTime === undefined ? ctx.now - ACTIVITY_DEFAULT_MS : timestampMs(request.startTime);
+    if (start > ctx.now || ctx.now - start > ACTIVITY_MAX_MS) bad('start_time must be within the last 15 days');
+    return Promise.resolve(activityMessage(ctx.store, start, ctx.now));
   },
 
   async connectDropboxBackup(request, ctx) {

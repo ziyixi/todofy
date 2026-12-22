@@ -1,0 +1,117 @@
+/** The blocks picked on a page, and the watches they become. Pure functions. */
+import { create, type MessageInitShape } from '@ziyixi/proto/protobuf';
+import { BlockSourceSchema, Watch_NotifyPolicy, WatchSchema, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { conditionOf, firstWhen, KINDS_OF, missing, SOURCE_KIND, triggerOf, type Condition } from './conditions.ts';
+import type { Routine } from './fields.ts';
+import { blockAt, kindOf, larger, type Kind, type Shot } from './geometry.ts';
+
+export interface Pick {
+  readonly index: number;
+  readonly name: string;
+  /** The owner typed the name: another block keeps it. */
+  readonly named: boolean;
+  readonly condition: Condition;
+  /** The smaller blocks this one was made larger from, the last one last. */
+  readonly inner: readonly number[];
+}
+
+/** A block as it is first picked: named after its label, and told of at any change. */
+export function pickOf(shot: Shot, index: number): Pick {
+  const { kind, title } = blockAt(shot, index);
+  return { index, name: title, named: false, condition: { kind, when: firstWhen(kind), arg: '' }, inner: [] };
+}
+
+const fromDigit = (text: string) => text.slice(Math.max(0, text.search(/\d/)));
+
+/** What a pick can be watched as: also as the number or date it was made larger from, while that comes first in it. */
+export function kindsOf(shot: Shot, { index, inner }: Pick): readonly Kind[] {
+  const { kind, text } = blockAt(shot, index);
+  const [core] = inner.map((at) => blockAt(shot, at));
+  const kinds = KINDS_OF[kind];
+  if (core === undefined || (core.kind !== 'number' && core.kind !== 'date') || kinds.includes(core.kind)) return kinds;
+  return fromDigit(text).startsWith(fromDigit(core.text)) ? [core.kind, ...kinds] : kinds;
+}
+
+/** The same watch on another block: its name if the owner gave it, and its condition where that block has one. */
+export function moved(shot: Shot, pick: Pick, index: number, inner: readonly number[] = []): Pick {
+  const fresh = { ...pickOf(shot, index), inner };
+  const keeps = kindsOf(shot, fresh).includes(pick.condition.kind);
+  return {
+    ...fresh,
+    ...(pick.named ? { name: pick.name, named: true } : {}),
+    ...(keeps ? { condition: pick.condition } : {}),
+  };
+}
+
+/** One step up to the block around it; null: there is none. */
+export function widened(shot: Shot, pick: Pick): Pick | null {
+  const index = larger(shot, pick.index);
+  return index < 0 ? null : moved(shot, pick, index, [...pick.inner, pick.index]);
+}
+
+/** One step back down; null: it was not made larger. */
+export function narrowed(shot: Shot, pick: Pick): Pick | null {
+  const index = pick.inner.at(-1);
+  return index === undefined ? null : moved(shot, pick, index, pick.inner.slice(0, -1));
+}
+
+/** What a stored watch of a block is, to pick its block again. */
+export function storedPick(shot: Shot, watch: Watch, index: number): Pick {
+  const kind = watch.source?.block === undefined ? 'text' : kindOf(watch.source.block);
+  const stored: Pick = {
+    index,
+    name: watch.displayName,
+    named: true,
+    condition: conditionOf(kind, watch.trigger),
+    inner: [],
+  };
+  return moved(shot, stored, index);
+}
+
+/** What still stops a pick from being saved, in words; null: nothing. */
+export function unfinished(shot: Shot, { index, name, condition }: Pick): string | null {
+  if (name.trim() === '') return '起个名字';
+  return missing(condition, blockAt(shot, index).text);
+}
+
+export const FIRST_ROUTINE: Routine = { minutes: 60, task: false };
+
+/** How a stored watch is looked at and told of; what the choices do not cover is null and stays as it is. */
+export function routineOf({ checkIntervalMinutes, notifyPolicy }: Watch): Routine {
+  const minutes = checkIntervalMinutes === 0 ? 360 : checkIntervalMinutes;
+  const told = { [Watch_NotifyPolicy.NONE]: false, [Watch_NotifyPolicy.URGENT]: true } as Readonly<
+    Partial<Record<Watch_NotifyPolicy, boolean>>
+  >;
+  return { minutes: [60, 360, 1440].includes(minutes) ? minutes : null, task: told[notifyPolicy] ?? null };
+}
+
+type WatchInit = Omit<MessageInitShape<typeof WatchSchema>, '$typeName'>;
+
+/** The fields of a watch that a routine sets. */
+export function routineInit({ minutes, task }: Routine): WatchInit {
+  return {
+    ...(minutes === null ? {} : { checkIntervalMinutes: minutes }),
+    ...(task === null ? {} : { notifyPolicy: task ? Watch_NotifyPolicy.URGENT : Watch_NotifyPolicy.NONE }),
+  };
+}
+
+/** The fields of a watch that a pick sets; a condition that was kept as stored leaves the trigger out. */
+export function pickInit(shot: Shot, { index, name, condition }: Pick): WatchInit {
+  const block = blockAt(shot, index);
+  const trigger = triggerOf(condition, block.text);
+  const source = create(BlockSourceSchema, block.source);
+  source.kind = SOURCE_KIND[condition.kind];
+  return { displayName: name.trim(), source: { block: source }, ...(trigger === undefined ? {} : { trigger }) };
+}
+
+/** The update mask of exactly the fields in `init`, and the etag. */
+export function maskOf(init: WatchInit): string[] {
+  const names: Readonly<Record<string, string>> = {
+    displayName: 'display_name',
+    source: 'source',
+    trigger: 'trigger',
+    checkIntervalMinutes: 'check_interval_minutes',
+    notifyPolicy: 'notify_policy',
+  };
+  return [...Object.keys(init).flatMap((field) => names[field] ?? []), 'etag'];
+}

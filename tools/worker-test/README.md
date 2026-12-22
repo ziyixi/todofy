@@ -2,8 +2,9 @@
 
 The Workers' workerd test harnesses (`<app>/worker/test/runtime/harness.ts`) import
 [`worker-test.mts`](worker-test.mts) as test tooling: the Worker's esbuild bundle, Miniflare's log capture, an owner's
-mutation headers, D1 migrations as wrangler applies them, a probe Worker's calls, request IDs, Status reasons,
-rejections and D1's row meter. Each harness keeps what is its own: its Workers, bindings, fakes and the methods its
+mutation headers, an answer read as soon as it arrives (`readAtOnce`: a harness's `fetch` goes through it, or a test
+that waits for a second answer can lose the first one's body), D1 migrations as wrangler applies them, a probe Worker's
+calls, request IDs, Status reasons, rejections and D1's row meter. Each harness keeps what is its own: its Workers, bindings, fakes and the methods its
 tests call.
 
 It imports Node builtins only; a harness passes its own esbuild `build`. Runtime tests (`workerd_vitest_test`) and

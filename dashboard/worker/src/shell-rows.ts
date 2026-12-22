@@ -1,8 +1,8 @@
 /**
  * The private apps' rows of the shared app switcher (@ziyixi/ui-shell, src/rows.ts): one for each place the private
  * registration's `switcher` lists, which .github/scripts/private_catalog.py writes from each private app's
- * `[platform.switcher]` (its group and its order there) and names the app's page entry. The row takes that entry's
- * name, icon, accent and URL, as a public app's row takes its app.toml entry's. Home checks the rows here as the
+ * `[platform.switcher]` (its order in its group) and names the app's page entry. The row takes that entry's domain (the
+ * group), name, icon, accent and URL, as a public app's row takes its app.toml entry's. Home checks the rows here as the
  * switcher will (every icon Home's IDL allows is one the switcher draws: .github/scripts/test_ui_shell_apps.py), so a
  * registration whose rows a page would refuse is refused when Home is deployed. Imports nothing but types.
  */
@@ -20,8 +20,6 @@ export interface ShellRow {
   readonly order: number;
 }
 
-/** The switcher's groups (@ziyixi/ui-shell GROUPS ids, tools/service-catalog/catalog.py SWITCHER_GROUPS). */
-export const SHELL_GROUPS = ['daily', 'research', 'ops'] as const;
 /** At most this many rows (@ziyixi/ui-shell SHELL_ROWS_MAX) and this order inside a group (SHELL_ORDER_MAX). */
 export const SHELL_ROWS_MAX = 16;
 export const SHELL_ORDER_MAX = 99;
@@ -67,16 +65,16 @@ function inRange(order: unknown): order is number {
 
 /** One place's row, or undefined when the place or its entry would make a row the switcher refuses. */
 function row(place: unknown, entries: readonly EntryDef[], publicRows: PublicRows, zone: string): ShellRow | undefined {
-  if (!plain(place) || Object.keys(place).sort().join() !== 'entry,group,order') return undefined;
-  const { entry: id, group, order } = place;
+  if (!plain(place) || Object.keys(place).sort().join() !== 'entry,order') return undefined;
+  const { entry: id, order } = place;
   const entry = entries.find((candidate) => candidate.id === id);
-  if (entry === undefined || !(SHELL_GROUPS as readonly unknown[]).includes(group) || !inRange(order)) return undefined;
+  if (entry === undefined || !inRange(order)) return undefined;
   const target = page(entry.url, zone);
   const named = ID.test(entry.id) && NAME.test(entry.name);
   const own = !publicRows.ids.has(entry.id) && !publicRows.names.has(entry.name);
   if (target === undefined || !named || !own) return undefined;
-  const { name, icon, accent } = entry;
-  return { id: entry.id, name, group: group as string, icon, hue: accent, ...target, order };
+  const { name, icon, accent, domain } = entry;
+  return { id: entry.id, name, group: domain, icon, hue: accent, ...target, order };
 }
 
 /**

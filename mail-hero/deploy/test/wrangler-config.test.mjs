@@ -84,7 +84,7 @@ test('account, database, buckets and the Durable Object', () => {
   assert.deepEqual(config.migrations, [{ tag: 'v1', new_sqlite_classes: ['MailCoordinator'] }]);
 });
 
-test("two service bindings: the newest snapshot's second copy into Storage's Mail Hero namespace, and Home's app switcher rows", () => {
+test("the service bindings: the second copy into Storage's Mail Hero namespace, two read-only mail apps, Home's switcher rows", () => {
   assert.deepEqual(config.services, [
     {
       binding: 'BACKUP_COPIES',
@@ -92,6 +92,9 @@ test("two service bindings: the newest snapshot's second copy into Storage's Mai
       entrypoint: 'BackupObjects',
       props: { app: 'mail-hero', namespace: 'mail-hero-copies' },
     },
+    // The inbox's notes: a letter's tier, and its sentence through the Mail entry's GET methods only.
+    { binding: 'TIERS', service: 'mailsort', entrypoint: 'MailTiers' },
+    { binding: 'MAIL', service: 'todofy', entrypoint: 'Mail', props: { access: 'read' } },
     { binding: 'SHELL', service: 'home', entrypoint: 'ShellApps' },
   ]);
 });

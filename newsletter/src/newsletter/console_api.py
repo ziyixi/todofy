@@ -139,6 +139,8 @@ def _dispatch(
             return reader.list_runs(message)
         case service_pb.GetRunRequest():
             return reader.get_run(message)
+        case service_pb.SummarizeRecentDaysRequest():
+            return reader.summarize_recent_days()
         case service_pb.ListModelCallsRequest():
             return reader.list_model_calls(message)
         case service_pb.SummarizeModelUsageRequest():

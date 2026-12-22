@@ -329,17 +329,14 @@ def workload_usage(value: object, pods: object = None) -> list[dict[str, object]
 
 
 class MetricsClient(Client):
-    """The deployment client's identity and TLS settings, reading only labelled Pod metrics."""
+    """The status daemon client's identity and TLS settings, reading only labelled Pod metrics."""
 
     def pod_metrics(self, *, timeout: float = 8) -> object:
         try:
             return self._request(
                 "/apis/metrics.k8s.io/v1beta1/pods",
-                "GET",
                 query_params=[("labelSelector", WORKLOAD_LABEL), ("limit", 64)],
-                header_params={"Accept": "application/json"},
-                response_types_map={"200": "object"},
-                timeout=(3, timeout),
+                timeout=timeout,
             )
         except (ApiException, HTTPError, OSError, ValueError, TypeError):
             return None

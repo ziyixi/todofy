@@ -1,0 +1,216 @@
+/* Only what this console adds to the shared frame: the cards, charts, strips and windows are @ziyixi/ui-charts', the
+   controls @ziyixi/ui-kit's, the colours @ziyixi/ui-tokens'. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* `hidden` wins over every display rule: `:not(#a#b)` matches every element and weighs two ids. */
+[hidden]:not(#a#b) {
+  display: none;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--pc-bg);
+  color: var(--pc-fg);
+  font: var(--pc-text-m) / var(--pc-leading) var(--pc-font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+main {
+  max-width: var(--pc-content);
+  margin: 0 auto;
+  padding: 14px var(--pc-space-4) 40px;
+}
+
+code {
+  font-family: var(--pc-font-mono);
+  font-size: var(--pc-text-xs);
+  overflow-wrap: anywhere;
+}
+
+.updated,
+.loading {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-s);
+  white-space: nowrap;
+}
+
+/* A state's shape with its words. */
+.marked {
+  white-space: normal;
+}
+
+/* What the owner should know first in a window. */
+.notice {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: var(--pc-radius-m);
+  background: var(--pc-surface-2);
+  color: var(--pc-fg-2);
+}
+
+.notice[data-state='warn'] {
+  background: var(--pc-warn-bg);
+}
+
+.notice[data-state='danger'] {
+  background: var(--pc-danger-bg);
+}
+
+.notice p {
+  margin: 2px 0 0;
+  font-size: var(--pc-text-s);
+}
+
+.detail-more {
+  margin: 14px 0 0;
+}
+
+.setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 10px;
+}
+
+/* A field with its button at the end of the line. */
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin: 4px 0 8px;
+}
+
+.inline-form > .pc-form-row {
+  flex: 0 1 260px;
+}
+
+.stacked-form {
+  display: grid;
+  align-items: start;
+  justify-items: start;
+  gap: 16px;
+}
+
+.stacked-form > .pc-form-row {
+  width: 100%;
+}
+
+.issued {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--pc-warn-border);
+  border-radius: var(--pc-radius-m);
+  background: var(--pc-warn-bg);
+}
+
+.issued code {
+  flex: 1 1 20em;
+  min-width: 0;
+}
+
+/* The keys, a group for each app. */
+.key-group + .key-group {
+  margin-top: 14px;
+}
+
+.key-group h3 {
+  margin: 0 0 2px;
+  font-size: var(--pc-text-s);
+  font-weight: 650;
+}
+
+.key-group h3 code {
+  color: var(--pc-muted);
+  font-weight: 400;
+}
+
+.key-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--pc-radius-m);
+  background: none;
+  color: var(--pc-fg);
+  font: inherit;
+  font-size: var(--pc-text-s);
+  text-align: start;
+  cursor: pointer;
+}
+
+.key-line:hover {
+  background: var(--pc-surface-2);
+}
+
+.key-line:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: -2px;
+}
+
+.key-line b {
+  min-width: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.key-use {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+}
+
+/* The newest failures scroll in their own panel. */
+.failures {
+  max-height: 260px;
+  overflow: auto;
+}
+
+.failures:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+
+.pc-detail-rows small {
+  display: block;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+}
+
+@media (max-width: 600px) {
+  main {
+    padding: 12px 14px 32px;
+  }
+
+  .updated {
+    display: none;
+  }
+
+  .pc-detail-rows > li {
+    flex-wrap: wrap;
+    gap: 2px 12px;
+  }
+
+  /* A name keeps its line; the values that no longer fit beside it go under it. */
+  .pc-detail-rows > li > :first-child {
+    flex: 1 1 auto;
+  }
+}

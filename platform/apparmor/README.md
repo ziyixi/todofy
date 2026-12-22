@@ -38,10 +38,11 @@ is loaded again by the existing OS service after reboot.
 
 The controlled profile-only installer accepts only the compiled policy checksum, validates ownership and paths, and checks enforce mode. A matching retry reuses managed bytes; a file holding a release this one supersedes (`SUPERSEDED_SHA256` in `tools/vps-bootstrap/observer_policy.py`) is replaced in place and reloaded; any other state is refused. Host policy updates require separate owner authorization before a manifest can reference the profile.
 
-A fresh install loads the current release. An installed host keeps the release it has until the owner runs
-[recovery](../../docs/rebuild.md#宿主入口或运行资源损坏), the [converge](../../docs/rebuild.md#宿主组件收敛) (or the
-profile-only installer) with a bundle that carries the new one; no release or deploy changes host policy. `platform/tests/observer/test_systemd.py` checks that the profile's
-`Properties.Get` objects are exactly the units the probe reads, so a new probed unit cannot ship without its grant.
+A fresh install loads the current release. An installed host keeps the release it has until the owner runs the
+profile-only installer with a bundle that carries the new one; no release or deploy changes host policy.
+`platform/tests/observer/test_systemd.py` checks that the profile grants `Properties.Get` for every unit the probe
+reads, so a new probed unit cannot ship without its grant. It still grants the three units of the tunnel connector the
+host once ran, which nothing reads any more.
 
 `//platform:apparmor_test` needs Linux x86-64 with glibc 2.38 or newer. Bazel fetches the
 Ubuntu 24.04 AppArmor package pinned by SHA-256 in [MODULE.bazel](../../MODULE.bazel). The test uses its

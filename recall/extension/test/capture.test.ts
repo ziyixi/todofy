@@ -171,6 +171,77 @@ describe('what a capture keeps', () => {
     expect(h.browser.screenshotCalls).toBe(0);
   });
 
+  describe('beside a frame inside the page', () => {
+    const PICTURE = { base64: 'cGljdHVyZS0x', preview: '800x600:' + btoa('a'.repeat(4096)), width: 800, height: 600 };
+    /** Captures a page holding two frames that answer in turn, the first pair before the screenshot. */
+    async function captureWithFrames(...answers: unknown[]) {
+      const h = await harness();
+      h.browser.screenshot = 'data:image/png;base64,synthetic';
+      vi.mocked(compressScreenshot).mockResolvedValue(PICTURE);
+      const tab = h.browser.open('https://shop.example.com/checkout');
+      tab.frames = [{ documentId: 'pay' }, { documentId: 'broken', errorOccurred: true }, { documentId: 'note' }];
+      h.browser.script = ({ documentIds }) => {
+        if (documentIds?.[0] === tab.documentId) return pageText({ text: 'Order total' });
+        const answer = answers.shift();
+        if (answer instanceof Error) throw answer;
+        return answer;
+      };
+      await reconcile(h.ctx, T0);
+      const job = await captureDue(h.ctx, T0 + 10 * SECOND);
+      if (job !== null) await storeCapture(h.ctx, job, await readTab(h.ctx, job), T0 + 10 * SECOND);
+      return { h, documents: await queuedDocuments(h.ctx) };
+    }
+
+    it('without a sensitive field: the text and the screenshot, every loaded frame asked before and after it', async () => {
+      const { h, documents } = await captureWithFrames(false, false, false, false);
+      expect(documents).toMatchObject([{ text: 'Order total', screenshot_webp_base64: PICTURE.base64 }]);
+      expect(h.browser.scriptCalls.filter((call) => call.documentIds?.[0] === 'pay')).toEqual(
+        Array(2).fill({ tabId: 1, documentIds: ['pay', 'note'], files: ['capture.js'] }),
+      );
+    });
+
+    it('with a sensitive field: nothing, as for a field of the page itself', async () => {
+      const { h, documents } = await captureWithFrames(true, false);
+      expect(documents).toEqual([]);
+      expect(h.browser.screenshotCalls).toBe(0);
+    });
+
+    it.each([
+      ['that cannot be read', [new Error('No document with id pay in tab')], 0],
+      ['that answers something else', [false, undefined], 0],
+      ['that shows a sensitive field while the screenshot is taken', [false, false, true, false], 1],
+      ['that cannot be read after the screenshot', [false, false, new Error('No document with id pay in tab')], 1],
+    ])('%s: the text alone', async (_name, answers, screenshots) => {
+      const { h, documents } = await captureWithFrames(...answers);
+      expect(documents).toMatchObject([{ text: 'Order total' }]);
+      expect(documents[0]?.screenshot_webp_base64).toBeUndefined();
+      expect(h.browser.screenshotCalls).toBe(screenshots);
+    });
+
+    it('that never answers holds the capture for five seconds only', async () => {
+      const h = await harness();
+      const tab = h.browser.open('https://shop.example.com/checkout');
+      tab.frames = [{ documentId: 'busy' }];
+      h.browser.script = () => pageText();
+      const { executeScript } = h.browser.api.scripting;
+      Object.assign(h.browser.api.scripting, {
+        executeScript: (injection: Parameters<typeof executeScript>[0]) =>
+          injection.target.documentIds?.[0] === 'busy' ? new Promise(() => undefined) : executeScript(injection),
+      });
+      await reconcile(h.ctx, T0);
+      const job = await captureDue(h.ctx, T0 + 10 * SECOND);
+      vi.useFakeTimers();
+      try {
+        const reading = job && readTab(h.ctx, job);
+        await vi.advanceTimersByTimeAsync(5 * SECOND);
+        expect(await reading).toMatchObject({ kind: 'text', text: { unreadFrame: true, hasPasswordField: false } });
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(h.browser.screenshotCalls).toBe(0);
+    });
+  });
+
   it('the text scrubbed and cut again, with its truncation flag', async () => {
     const h = await harness();
     const secret = `ghp_${'a1B2'.repeat(9)}`;
@@ -272,6 +343,9 @@ function fakeDocument(options: {
   sensitiveFields?: boolean[];
   /** Inputs and textareas with their values and visibility. */
   inputs?: { value: string; visible: boolean }[];
+  /** Other elements: hosts of shadow roots and frames. */
+  elements?: object[];
+  view?: { innerWidth: number; innerHeight: number };
 }): Document {
   const fields = (options.passwordFields ?? []).map((visible) => ({ checkVisibility: () => visible }));
   const sensitive = (options.sensitiveFields ?? []).map((visible) => ({ checkVisibility: () => visible }));
@@ -279,14 +353,17 @@ function fakeDocument(options: {
   return {
     title: options.title ?? 'A page',
     location: { href: 'https://blog.example.com/a' },
+    defaultView: options.view ?? null,
     querySelectorAll: (selector: string) =>
-      selector.includes('type="password"')
-        ? fields
-        : selector.includes('autocomplete')
-          ? sensitive
-          : selector === 'input, textarea'
-            ? inputs
-            : [],
+      selector === '*'
+        ? (options.elements ?? [])
+        : selector.includes('type="password"')
+          ? fields
+          : selector.includes('autocomplete')
+            ? sensitive
+            : selector === 'input, textarea'
+              ? inputs
+              : [],
     querySelector: (selector: string) => {
       if (selector.startsWith('meta'))
         return options.description === undefined ? null : { getAttribute: () => options.description };
@@ -386,6 +463,48 @@ describe('readPage (the capture script)', () => {
       text: 'form',
       hasPasswordField: false,
     });
+  });
+
+  it('finds a sensitive field in an open or closed shadow root and in a frame of its own origin', () => {
+    const card = fakeDocument({ sensitiveFields: [true], view: { innerWidth: 700, innerHeight: 80 } });
+    const read = (element: object) => readPage(fakeDocument({ body: 'checkout', elements: [element] }), 'b1');
+    const frame = { localName: 'iframe', shadowRoot: null };
+    expect(read({ localName: 'div', shadowRoot: card })).toMatchObject({ text: '', hasPasswordField: true });
+    // A shadow root inside a frame.
+    const nested = fakeDocument({ elements: [{ localName: 'div', shadowRoot: card }] });
+    expect(read({ ...frame, contentDocument: nested })).toMatchObject({ text: '', hasPasswordField: true });
+    // A frame without a size shows nothing.
+    const collapsed = fakeDocument({ sensitiveFields: [true], view: { innerWidth: 0, innerHeight: 0 } });
+    expect(read({ ...frame, contentDocument: collapsed })).toMatchObject({ text: 'checkout', hasPasswordField: false });
+    const closed = { localName: 'pay-card', innerText: '', shadowRoot: null };
+    expect(read(closed)).toMatchObject({ hasPasswordField: false });
+    vi.stubGlobal('chrome', { dom: { openOrClosedShadowRoot: () => card } });
+    try {
+      expect(read(closed)).toMatchObject({ text: '', hasPasswordField: true });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('says when a frame in sight belongs to another origin, whose fields it cannot read', () => {
+    const ownerDocument = { defaultView: { innerWidth: 400, innerHeight: 700 } };
+    const frame = (left: number, top: number, width: number, height: number) => ({
+      localName: 'iframe',
+      shadowRoot: null,
+      contentDocument: null,
+      ownerDocument,
+      checkVisibility: () => true,
+      getBoundingClientRect: () => ({ left, top, width, height }),
+    });
+    const read = (element: object) => readPage(fakeDocument({ body: 'checkout', elements: [element] }), 'b1');
+    expect(read(frame(0, 600, 300, 200))).toMatchObject({
+      text: 'checkout',
+      hasPasswordField: false,
+      unreadFrame: true,
+    });
+    // Below the viewport, or a tracking pixel.
+    expect(read(frame(0, 700, 300, 200)).unreadFrame).toBeUndefined();
+    expect(read(frame(0, 0, 1, 1)).unreadFrame).toBeUndefined();
   });
 
   it('cuts the text to 64 KiB of UTF-8 at a character boundary, and reads a document without a body as empty', () => {

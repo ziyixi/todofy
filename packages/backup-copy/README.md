@@ -29,8 +29,10 @@ which the app keeps out of its own backups.
   the bucket holds it), each with its size: one bucket read and at most four `stat` calls a job. What is not counts
   until a later check finds none; a check whose call failed changes nothing.
 - A job that ended failed is tried again from where it stopped an hour later, three times at most for that backup;
-  then the copy waits for a newer backup. A backup whose retention deleted it while a newer one exists is left for
-  that one.
+  then the copy waits for a newer backup. After `storage_error`, `caller_not_allowed` or `quota_exceeded`, which say
+  nothing about the backup, it goes on every `OUTAGE_RETRY_MS` (3 hours): once a long Dropbox outage ends, every app
+  catches up within hours, not with its next daily backup. A backup whose retention deleted it while a newer one
+  exists is left for that one.
 - An object a source marks `shared` (Watch's evidence, Mail Hero's object files, which many backups name) is skipped
   when the manifest of the last complete copy named it too, so each is copied once.
 - An object may have a `target`, its key in the namespace when that is not its key in the bucket: Mail Hero's object
@@ -58,24 +60,33 @@ caller's own namespace), checks once, before its first copy, for a copy the buck
 `PULL_KEY`, beside `COPY_KEY` and kept out of backups the same way.
 
 - The check lists the namespace's root (`LIST_PAGE` objects a page, `OBJECTS_PER_STEP` pages a step) for the newest
-  complete copy: the greatest `<root><name>/` holding a manifest. The copy direction waits only while it lists, so a
+  complete copy: the greatest `<root><name>/` holding a manifest. The copy direction waits until it is listed, so a
   copy made meanwhile is never the one it finds. None ends it `none`; one whose manifest the bucket has ends it
   `present`: on an account that has its buckets the check is one listing and one metadata read.
+- Storage that cannot serve the namespace yet never ends the check or a pull. On a new account it always starts so: its
+  own restore comes first and Dropbox is connected after it. `NOT_CONFIGURED` (`storage_not_connected`),
+  `RESTORE_RUNNING` (`storage_restoring`), `CALLER_NOT_ALLOWED` and three failed steps in a row, `RETRY_MS` apart
+  (`list_failed`, in a pull `storage_error`), are tried again `FAILED_RETRY_MS` later, however often: an Alarm and a call
+  an hour. `pullWaits` is the code waited for, which the copy's status reports as `failed` and ops-v1 as
+  `second_copy_failed` (below).
 - Otherwise it puts that copy back into the bucket under the same keys, in bounded steps like a copy's (at most
   `OBJECTS_PER_STEP` objects or `STEP_BYTES`), the manifest last, and with a `pullLatest` key points the bucket's
   `latest.json` at it when the bucket has none. Each object is read through `get`, its size checked against the
   manifest and its Dropbox content hash against Storage's metadata; one the bucket holds with the same size counts as
   pulled, one with another size is `copy_conflict`. The app's own restore then finds the backup as it would have on
   the old account; starting it stays the owner's step.
-- A failed step is tried again `RETRY_MS` later from its object; three in a row end the check `list_failed` or the
-  pull `storage_error`. A pull that ended failed starts again from where it stopped `FAILED_RETRY_MS` later, three
-  times at most. Refusals end it at once. Either way the copies go on, and logs carry prefixes, counts and codes only.
+- Backups the new object made meanwhile are never replaced: a pull writes only absent keys under the copy's own prefix,
+  and a `latest.json` that is there keeps naming the newer backup, so the owner's restore then names the pulled one. A
+  pull whose parts such a backup's retention deleted (a prefix without its manifest) starts over.
+- A failed step is tried again `RETRY_MS` later from its object. A pull that found the copy itself wrong (a missing or
+  different part, an invalid manifest) starts again from where it stopped `FAILED_RETRY_MS` later, three times at most;
+  `BAD_REQUEST` ends the check at once. Either way the copies go on, and logs carry prefixes, counts and codes only.
 - One invocation takes at most one step, the check's or the copy's.
 
 ## Status
 
 `copyFacts` gives the closed status `not_configured`, `waiting`, `copying`, `ok` or `failed`, the newest complete
-copy's time and its backup's, and the failed job's code (`COPY_FAILURES`). `copyOps` gives ops-v1 the counters
+copy's time and its backup's, and the failed job's code or what the pull-back waits for (`COPY_FAILURES`). `copyOps` gives ops-v1 the counters
 `second_copy_at_ms` and `second_copy_backup_at_ms` and the warnings `second_copy_failed` (its code counted),
 `second_copy_missing` (`copy_missing`: the files the last check of a complete copy found gone or changed) and
 `second_copy_stale` (the copied backup older than the app's own `backup_stale` bound, or no copy that long after the

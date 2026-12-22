@@ -6,7 +6,8 @@ import json
 import sys
 import tempfile
 import unittest
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
@@ -32,9 +33,18 @@ class Cloudflare:
     """A fake `npx wrangler`: each Worker directory serves one version; `rollback` moves it unless refused."""
 
     def __init__(
-        self, serving: dict[str, str], refuse: Sequence[str] = (), stuck: Sequence[str] = (), anywhere: str = ""
+        self,
+        serving: dict[str, str],
+        refuse: Sequence[str] = (),
+        stuck: Sequence[str] = (),
+        *,
+        anywhere: str = "",
+        variables: Mapping[str, str] | None = None,
     ) -> None:
         self.serving = dict(serving)
+        self.lagging: dict[str, list[str]] = {}  # what a Worker's next status reads answer instead
+        self.unreadable = 0  # how many `versions view` calls fail first
+        self.variables = {"BUILD_SHA": "a" * 40, **(variables or {})}  # the previous version's
         self.anywhere = anywhere  # the version any other directory serves (`note` reads the current one)
         self.refuse = set(refuse)
         self.stuck = set(stuck)
@@ -44,7 +54,14 @@ class Cloudflare:
         name = cwd.name if cwd.name not in {"worker", "cloudflare", "gateway"} else cwd.parent.name
         self.calls.append((name, tuple(arguments)))
         if arguments[:2] == ["deployments", "status"]:
+            if self.lagging.get(name):
+                return status((self.lagging[name].pop(0), 100))
             return status((self.serving.get(name, self.anywhere), 100))
+        if arguments[:2] == ["versions", "view"]:
+            self.unreadable -= 1
+            bindings = [{"name": key, "type": "plain_text", "text": value} for key, value in self.variables.items()]
+            bindings.append({"name": "KEY", "type": "secret_text"})
+            return None if self.unreadable >= 0 else json.dumps({"resources": {"bindings": bindings}})
         if arguments[0] == "rollback":
             if name in self.refuse:
                 return None
@@ -66,8 +83,8 @@ class RollbackTests(unittest.TestCase):
         for entry in released:
             note(self.ledger, entry)
 
-    def roll(self, cloud: Cloudflare) -> tuple[list[str], bool]:
-        return roll_back_all(self.ledger, self.root, cloud, self.waits.append)
+    def roll(self, cloud: Cloudflare, variables: Mapping[str, str] | None = None) -> tuple[list[str], bool]:
+        return roll_back_all(self.ledger, self.root, cloud, self.waits.append, variables or {})
 
     def test_the_serving_version_is_the_one_version_at_full_traffic(self) -> None:
         self.assertEqual(serving_version(status((OLD, 100))), OLD)
@@ -145,6 +162,91 @@ class RollbackTests(unittest.TestCase):
             ],
         )
         self.assertTrue(settled)
+        # Only the same answer after every wait says that the deploy never went through.
+        self.assertEqual(self.waits, list(worker_rollback.WAITS))
+
+    def test_a_status_read_that_lags_does_not_pass_for_a_deploy_that_never_went_through(self) -> None:
+        """Right after a deploy Cloudflare can still answer with the version it served before."""
+        for lag in ([OLD], [OLD, OLD, OLD]):
+            with self.subTest(lag=lag):
+                self.ledger.unlink(missing_ok=True)
+                self.waits.clear()
+                self.noted(
+                    Released("todofy-core", "todofy", "wrangler.toml", OLD, migrated=False),
+                    Released("watch", "watch/worker", "../wrangler.toml", OLD, migrated=False),
+                )
+                cloud = Cloudflare({"todofy": NEW, "watch": NEW})
+                cloud.lagging["watch"] = list(lag)
+                lines, settled = self.roll(cloud)
+                self.assertEqual(
+                    lines, [f"WORKER_ROLLED_BACK watch version={OLD}", f"WORKER_ROLLED_BACK todofy-core version={OLD}"]
+                )
+                self.assertTrue(settled)
+                self.assertEqual(cloud.serving, {"todofy": OLD, "watch": OLD})
+                self.assertEqual(self.waits, list(worker_rollback.WAITS[: len(lag)]))
+        # A lagging answer for a migrated Worker does not let the Workers before it go back.
+        self.ledger.unlink()
+        self.noted(
+            Released("links", "links/worker", "../wrangler.toml", OLD, migrated=False),
+            Released("tasks", "tasks/worker", "../wrangler.toml", OLD, migrated=True),
+        )
+        cloud = Cloudflare({"links": NEW, "tasks": NEW})
+        cloud.lagging["tasks"] = [OLD]
+        lines, _ = self.roll(cloud)
+        self.assertEqual(lines[0], "WORKER_ROLLBACK_SKIPPED tasks reason=d1_migrated")
+        self.assertEqual(cloud.serving, {"links": NEW, "tasks": NEW})
+
+    def test_a_rollback_never_ends_a_stop_the_owner_has_set(self) -> None:
+        """A version keeps the variables it was deployed with: the one before a pause would run again."""
+        soon = (datetime.now(UTC) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        closed = {"DASHBOARD_PASSKEY_REGISTRATION_UNTIL": "closed", "DASHBOARD_PASSKEY_RECOVERY": ""}
+        shut = {"PASSKEY_REGISTRATION_UNTIL": "closed", "PASSKEY_RECOVERY": "off"}
+        for directory, now, before, kept in (
+            ("todofy", {"TODOFY_PROCESSING_PAUSED": "true"}, {"PROCESSING_PAUSED": "false"}, True),
+            ("todofy", {"TODOFY_PROCESSING_PAUSED": "true"}, {"PROCESSING_PAUSED": "true"}, False),
+            ("todofy", {"TODOFY_PROCESSING_PAUSED": "false"}, {"PROCESSING_PAUSED": "true"}, False),
+            # The gateway has no such switch, and another application's variable is not this Worker's.
+            ("todofy", {"TODOFY_PROCESSING_PAUSED": "true"}, {}, False),
+            ("mail-hero/cloudflare", {"TODOFY_MAINTENANCE_MODE": "true"}, {"MAINTENANCE_MODE": "false"}, False),
+            ("mail-hero/cloudflare", {"MAIL_HERO_MAINTENANCE_MODE": "true"}, {"MAINTENANCE_MODE": "false"}, True),
+            ("mailsort/worker", {"MAILSORT_MODE": "shadow"}, {"MODE": "live"}, True),
+            ("mailsort/worker", {"MAILSORT_MODE": "shadow"}, {"MODE": "off"}, False),
+            ("dashboard/worker", closed, shut, False),
+            ("dashboard/worker", closed, {**shut, "PASSKEY_REGISTRATION_UNTIL": "2026-12-01T10:00:00Z"}, False),
+            ("dashboard/worker", closed, {**shut, "PASSKEY_REGISTRATION_UNTIL": soon}, True),
+            ("dashboard/worker", closed, {**shut, "PASSKEY_RECOVERY": "reset"}, True),
+            ("dashboard/worker", {"DASHBOARD_PASSKEY_REGISTRATION_UNTIL": soon}, shut, False),
+        ):
+            with self.subTest(directory=directory, now=now, before=before):
+                self.ledger.unlink(missing_ok=True)
+                self.noted(Released("app", directory, "wrangler.toml", OLD, migrated=False))
+                name = directory.split("/")[0]
+                cloud = Cloudflare({name: NEW}, variables=before)
+                lines, settled = self.roll(cloud, now)
+                result = (
+                    "WORKER_ROLLBACK_SKIPPED app reason=owner_stop" if kept else f"WORKER_ROLLED_BACK app version={OLD}"
+                )
+                self.assertEqual(lines, [result])
+                self.assertTrue(settled)
+                self.assertEqual(cloud.serving[name], NEW if kept else OLD)
+
+    def test_a_previous_version_that_cannot_be_read_is_not_put_back_while_a_stop_is_set(self) -> None:
+        self.noted(Released("todofy-core", "todofy", "wrangler.toml", OLD, migrated=False))
+        paused = {"TODOFY_PROCESSING_PAUSED": "true"}
+        cloud = Cloudflare({"todofy": NEW}, variables={"PROCESSING_PAUSED": "true"})
+        cloud.unreadable = len(worker_rollback.WAITS) + 1
+        lines, settled = self.roll(cloud, paused)
+        self.assertEqual(lines, ["WORKER_ROLLBACK_FAILED todofy-core reason=previous_not_readable"])
+        self.assertFalse(settled)
+        cloud.unreadable = 1
+        lines, settled = self.roll(cloud, paused)
+        self.assertEqual(lines, [f"WORKER_ROLLED_BACK todofy-core version={OLD}"])
+        self.assertTrue(settled)
+        # Without a stop nothing is read, so nothing new can hold a rollback.
+        cloud = Cloudflare({"todofy": NEW})
+        cloud.unreadable = len(worker_rollback.WAITS) + 1
+        self.assertTrue(self.roll(cloud, {"TODOFY_PROCESSING_PAUSED": "false"})[1])
+        self.assertFalse([arguments for _, arguments in cloud.calls if arguments[0] == "versions"])
 
     def test_a_first_deploy_or_a_split_deployment_has_nothing_to_go_back_to(self) -> None:
         self.noted(Released("ui", "ui/worker", "../wrangler.toml", "", migrated=False))

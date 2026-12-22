@@ -35,7 +35,9 @@ const MORE_SOURCES = Math.max(0, viewSources() - VIEW_BUDGET_SOURCES);
  * Regression budget for the DO's first tick, in reference milliseconds. Durable reminder identities,
  * the extra SQLite projection and their IDL descriptors raised the Linux CI cold median to 16.57 ms
  * (2026-10-04); the capability clocks, second copies and restore drills since brought it to 20.1-20.2 ms
- * (2026-12-10, at the old 20 ms bound). Allow 22 ms for this documented work, and 0.5 ms more per source a new app
+ * (2026-12-10, at the old 20 ms bound). By 2026-12-21 14 of 76 CI runs read 90% or more of this bound; reading each
+ * stored document once a tick and checking an answer's rules once took about a twentieth off (nearly all of the rest is
+ * code running for the first time). Allow 22 ms for this documented work, and 0.5 ms more per source a new app
  * adds, rather than optimizing sub-ms runner differences. This invocation belongs to HomeState's 30-second DO limit;
  * it is not an HTTP-handler allowance.
  */

@@ -78,14 +78,8 @@ JOB_RULES = [
         (
             (
                 r"^(Observer workload access( / .*)?|Data-plane tunnel secret sync( / .*)?"
-                r"|Newsletter image publish|Platform image|Codex gateway image"
-                r"|KV store image|VPS bootstrap bundle|VPS deploy|Codex gateway deploy|KV store deploy"
-                # The bundle image and the host intent: signed and read back on main, nothing reaches a host.
-                r"|VPS bundle publish|VPS host( / .*)?"
-                # Deploy's host converge (and the converge-only dispatch's job of the same name).
-                r"|VPS host converge"
-                # Deploy's signing of the VPS releases onto deploy-state (rollout.json), which the daemon pulls.
-                r"|Authorize the VPS releases|Put the (platform|Codex gateway|KV store) release on the ledger)$"
+                r"|Newsletter image publish|(Platform|Codex gateway|KV store) image|VPS bootstrap bundle"
+                r"|(Newsletter|Platform|Codex gateway|KV store) deploy)$"
             ),
             "vps",
         ),
@@ -137,7 +131,7 @@ RECIPE_CHECK_MATRIX = (
 )
 LOG_OUTPUT = re.compile(
     r"^\S+ (base|tree|proto_breaking|private_verified|artifacts_reused|has_artifacts|artifact_run_id"
-    r"|reused_run_id|reuse_run_id|reuse_run_url|[a-z_]+_deploy|recall_extension_publish|platform_publish"
+    r"|reused_run_id|reuse_run_id|reuse_run_url|[a-z_]+_deploy|recall_extension_publish"
     r"|reuse_basis|reuse_scope|recipe_check|recipe_check_matrix|release_all)"
     r"=([0-9a-f]{40}|[0-9]+|true|false|" + REUSE_VALUES + "|" + RUN_URL + r"|" + RECIPE_CHECK_MATRIX + r"|)$"
 )
@@ -318,8 +312,7 @@ def sanitize_job(raw: dict) -> dict:
 
 def plan_selection(plan: dict) -> dict[str, str]:
     """Changes-style outputs from a plan artifact, after the additions releases.py select makes to a push's releases:
-    each affected recipe's canary, every Worker under Release-All, and the Newsletter/Platform pairing. A plan from
-    before recipes has neither key."""
+    each affected recipe's canary and every Worker under Release-All. A plan from before recipes has neither key."""
     base = plan.get("base") or ""
     values = {"base": base if HEX40.match(base) else ""}
     selected = {(item["kind"], item["app"]) for item in plan.get("releases", [])}
@@ -327,8 +320,6 @@ def plan_selection(plan: dict) -> dict[str, str]:
     if plan.get("release_all") is True:
         catalog = plan.get("release_catalog", [])
         selected |= {(item["kind"], item["app"]) for item in catalog if item["kind"] == "worker"}
-    if selected & {("image", "newsletter"), ("image", "platform")}:
-        selected |= {("image", "newsletter"), ("image", "platform")}
     for kind, app in sorted(selected):
         if kind == "extension":
             values["recall_extension_publish"] = "true"

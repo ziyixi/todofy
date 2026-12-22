@@ -12,7 +12,6 @@ DAEMON_UNITS = {
     "k3s": "k3s.service",
     "ssh": "ssh.service",
     "cloudflared": "cloudflared.service",
-    "cloudflared_platform": "cloudflared-platform.service",
 }
 MANAGED_ADDRESSES = frozenset(
     {
@@ -158,10 +157,10 @@ def load_profile(root: Path) -> dict:
     daemons = vps["expected_daemons"]
     require(
         isinstance(daemons, list)
-        and 3 <= len(daemons) <= 4
+        and 2 <= len(daemons) <= 3
         and all(isinstance(name, str) and name in DAEMON_UNITS for name in daemons)
         and len(set(daemons)) == len(daemons)
-        and {"k3s", "ssh", "cloudflared_platform"} <= set(daemons),
+        and {"k3s", "ssh"} <= set(daemons),
         "cloud.vps.expected_daemons",
     )
     return value

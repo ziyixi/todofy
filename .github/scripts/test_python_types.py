@@ -16,7 +16,8 @@ count that rises fails, one that falls passes and says so; `python3 .github/scri
 --write-baseline` records the counts that fell after a fix (it only lowers: a count never rises and a new file or code
 never joins).
 
-mypy is the version pinned in the root pyproject.toml (Bazel's @python_deps//mypy in audit_test); with another version
+mypy is the version pinned in the root pyproject.toml (Bazel's @python_deps//mypy in
+python_types_test); with another version
 or none the test is skipped outside Bazel and fails under it.
 """
 
@@ -179,7 +180,7 @@ class PythonTypesTest(unittest.TestCase):
         api = mypy_api()
         if api is None:
             if "TEST_SRCDIR" in os.environ:
-                self.fail(f"mypy {pinned_mypy()} is not importable under Bazel: audit_test must depend on it")
+                self.fail(f"mypy {pinned_mypy()} is not importable under Bazel: python_types_test must depend on it")
             self.skipTest(f"no mypy {pinned_mypy()}")
         up, down = risen(findings(api, tracked()), read_baseline())
         if down:

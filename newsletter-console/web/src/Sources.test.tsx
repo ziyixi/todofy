@@ -65,6 +65,22 @@ describe('来源', () => {
     expect(outcomeText(undefined)).toBe('尚无运行记录');
   });
 
+  it("shows the content configuration in Fleet's words", async () => {
+    serve(world());
+    show('#/sources');
+    const config = await section('内容配置');
+    expect(config.getByText('与上次检查目标一致')).toBeVisible();
+    expect(config.getByRole('link', { name: '89abcde' })).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('never links a configuration revision that is not http or https', async () => {
+    const catalog = fixture<{ config: Record<string, unknown> }>('source-catalog');
+    const config = { ...catalog.config, revision_url: 'javascript:alert(1)' };
+    serve(world({ '/api/v1/sourceCatalog': { ...catalog, config } }));
+    show('#/sources');
+    expect((await section('内容配置')).queryByRole('link')).toBeNull();
+  });
+
   it('never links a source URL that is not http or https', async () => {
     const catalog = fixture<{ sources: Record<string, unknown>[] }>('source-catalog');
     const sources = catalog.sources.map((source, index) =>

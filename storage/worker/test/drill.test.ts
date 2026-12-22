@@ -218,11 +218,11 @@ class MemoryScratch implements Scratch {
   }
 }
 
-/** The object's key-value storage: a value is stored as a copy, as the runtime serializes it. */
+/** The object's key-value storage: a value is stored and read as a copy, as the runtime serializes it. */
 function memoryKv() {
   const map = new Map<string, unknown>();
   const kv = {
-    get: (key: string) => map.get(key),
+    get: (key: string) => structuredClone(map.get(key)),
     put: (key: string, value: unknown) => {
       map.set(key, structuredClone(value));
     },
@@ -552,6 +552,30 @@ describe('a drill', () => {
     const drill = deps(fixture(), { breakKey: PREFIX + 'notes/00002.ndjson.gz' });
     await run(drill.value);
     expect(result(drill.state())).toMatchObject({ ok: true, rows: 4 });
+  });
+
+  it('loads the parts of a step that was cut off with the object once, not twice', async () => {
+    const drill = deps(fixture());
+    await drillStep(drill.value, NOW);
+    // The object is reset while the second part is awaited: the step never ends, so `next` stays stored as 0.
+    let reached = (): void => undefined;
+    const second = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const cutOff: DrillSource = {
+      newest: () => drill.from.newest(),
+      open: (key) => {
+        if (!key.endsWith('notes/00002.ndjson.gz')) return drill.from.open(key);
+        reached();
+        return new Promise(() => undefined);
+      },
+    };
+    void drillStep({ ...drill.value, source: () => cutOff }, NOW + CONTINUE_MS);
+    await second;
+    expect(drill.state()?.job?.next).toBe(0);
+    expect(drill.scratch.tables.get(0)).toHaveLength(2);
+    await run(drill.value, NOW + 2 * CONTINUE_MS);
+    expect(result(drill.state())).toMatchObject({ ok: true, reason: null, rows: 4 });
   });
 
   it('checks every file of a native snapshot, loading nothing, and finds a changed or missing one', async () => {

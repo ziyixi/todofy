@@ -50,6 +50,14 @@ new_sqlite_classes = ["HomeState"]
 binding = "HOME_BACKUPS"
 bucket_name = "home-backups"
 
+# The settings Home reads at run time (worker/src/settings.ts), written by .github/workflows/settings.yml without a
+# release. The release applies migrations/ before each deploy.
+[[d1_databases]]
+binding = "DB"
+database_name = "home"
+database_id = "943403a8-a9be-48ac-9c10-e0f3e93789fc"
+migrations_dir = "migrations"
+
 # contracts/ops-v1: each app's named WorkerEntrypoint "Ops" (same account only), and Fleet's adapters for the VPS
 # apps. Generated from each ops_v1 entry's app.toml status (tools/service-catalog/catalog.py): run it after adding one.
 # BEGIN service-catalog ops-bindings

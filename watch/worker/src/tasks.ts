@@ -15,26 +15,11 @@
  * a summary: page content is untrusted (a page could address an assistant that reads the owner's tasks), and the
  * watched URL stays in the object.
  *
- * Delivery: `take` freezes the CreateInboxTaskRequest, with a random request_id, in the `intents` table in the
- * transaction that marks its events delivered (notify.ts), and `flush` sends what is due, the digest first, at most
- * INTENT_SENDS_PER_ALARM calls, always with the frozen bytes: TaskInbox answers a repeated request_id with its first
- * answer, so a lost answer never makes a second task. `invalid_input` is final (refused); `daily_limit` waits for the
- * next UTC day; anything else is retried with a backoff. After INTENT_GIVE_UP_MS a task still not created is given up.
- * Every outcome is a row's state and code, counted in ops-v1 (`notify_unsettled`); logs carry row IDs, kinds, counts
- * and codes only.
- *
- * The rows keep their stored names: `intents`, and `recorded` for a created task.
+ * Delivery is the shared outbox (@ziyixi/notify-kit): `take` adds each task to it in the transaction that marks its
+ * events delivered (notify.ts), and `flush` sends what is due, the digest first, each task once whatever fails.
  */
-import {
-  CreateInboxTaskRequestSchema,
-  CreateInboxTaskResponseSchema,
-} from '@ziyixi/proto/tasks/inbox/v1/task_inbox_pb';
-import type {
-  CreateInboxTaskRequest,
-  InboxSubtask,
-  TaskInboxService,
-} from '@ziyixi/proto/tasks/inbox/v1/task_inbox_wire';
-import { fromWire, WireJsonError } from '@ziyixi/proto/wire-json';
+import { TaskOutbox, type NewTask, type TaskInbox } from '@ziyixi/notify-kit';
+import type { InboxSubtask, TaskInboxService } from '@ziyixi/proto/tasks/inbox/v1/task_inbox_wire';
 import type { TriggerKind } from './config.ts';
 import { utcDay } from './etiquette.ts';
 import {
@@ -42,10 +27,6 @@ import {
   DAY,
   DIGEST_UTC_HOUR,
   HOUR,
-  INTENT_GIVE_UP_MS,
-  INTENT_RETRY_BASE_MS,
-  INTENT_RETRY_MAX_MS,
-  INTENT_SENDS_PER_ALARM,
   INTENTS_PER_DAY,
   SUBTASKS_MAX,
   TASK_TITLE_MAX,
@@ -66,6 +47,8 @@ export const TRIGGER_LABELS: Readonly<Record<TriggerKind, string>> = {
   new_item: '新条目',
   number: '数值',
   availability: '供货状态',
+  date: '日期',
+  picture: '画面',
 };
 const KIND_ORDER = Object.keys(TRIGGER_LABELS);
 
@@ -158,12 +141,7 @@ export function orderLines(lines: readonly WatchLine[]): WatchLine[] {
 const watchLink = (host: string, watchId: string): string => `https://${host}/watches/${watchId}`;
 
 /** The digest of `day`: one task, one subtask per watch; past SUBTASKS_MAX watches the last subtask names the rest. */
-export function digestTask(
-  requestId: string,
-  day: string,
-  lines: readonly WatchLine[],
-  host: string,
-): CreateInboxTaskRequest {
+export function digestTask(day: string, lines: readonly WatchLine[], host: string): NewTask {
   const ordered = orderLines(lines);
   const subtask = (line: WatchLine): InboxSubtask => ({
     title: lineTitle(line),
@@ -180,7 +158,6 @@ export function digestTask(
           },
         ];
   return {
-    request_id: requestId,
     title: `网页监视 ${day} · ${String(ordered.length)} 个监视`,
     description: `只有名称、类型和次数；变化的内容请在网页监视中查看。\nhttps://${host}/`,
     subtasks,
@@ -188,74 +165,11 @@ export function digestTask(
 }
 
 /** An urgent change of one watch: its own task. */
-export function urgentTask(requestId: string, line: WatchLine, host: string): CreateInboxTaskRequest {
+export function urgentTask(line: WatchLine, host: string): NewTask {
   return {
-    request_id: requestId,
     title: lineTitle(line),
     description: `网页监视 · 紧急变化\n${watchLink(host, line.watchId)}`,
   };
-}
-
-/** TaskInbox's text rules (tasks/worker/src/inbox.ts), in UTF-16 code units: a title of 1 to 500 once trimmed. */
-function fits(title: string, description = ''): boolean {
-  const trimmed = title.trim();
-  return trimmed.length > 0 && trimmed.length <= 500 && description.length <= 16000;
-}
-
-/** The request's wire JSON, compact (the bytes frozen in `intents`); null when TaskInbox would refuse it. */
-export function freezeTask(request: CreateInboxTaskRequest): string | null {
-  try {
-    fromWire(CreateInboxTaskRequestSchema, request, { strict: true });
-  } catch (error) {
-    if (error instanceof WireJsonError) return null;
-    throw error;
-  }
-  const texts = [request, ...(request.subtasks ?? [])];
-  return texts.every((text) => fits(text.title, text.description)) ? JSON.stringify(request) : null;
-}
-
-// ---- answers ----------------------------------------------------------------------------------------------------------
-
-/** What one call means for the row: the task exists, it is refused for good, or it is sent again later. */
-export type Outcome =
-  | { readonly kind: 'done'; readonly code: string }
-  | { readonly kind: 'refused'; readonly code: string }
-  | { readonly kind: 'retry'; readonly code: string; readonly afterMs: number; readonly unrecorded: boolean };
-
-/** The retry after `attempts` failed calls: INTENT_RETRY_BASE_MS doubling up to INTENT_RETRY_MAX_MS. */
-export function backoffMs(attempts: number): number {
-  return Math.min(INTENT_RETRY_MAX_MS, INTENT_RETRY_BASE_MS * 2 ** Math.min(Math.max(attempts - 1, 0), 10));
-}
-
-/**
- * The outcome of the `attempts`-th call: an answer (read leniently: an output) is done, `replayed` too. TaskInbox's
- * codes: invalid_input is final, daily_limit (nothing was created) waits for the next UTC day, anything else (its
- * storage, a deploy, a lost answer) is retried with the same request.
- */
-export function outcomeOf(
-  result: { readonly answer: unknown } | { readonly error: unknown },
-  attempts: number,
-  now: number,
-): Outcome {
-  if ('answer' in result) {
-    try {
-      const answer = fromWire(CreateInboxTaskResponseSchema, result.answer).message;
-      return { kind: 'done', code: answer.replayed ? 'replayed' : 'created' };
-    } catch (error) {
-      if (!(error instanceof WireJsonError)) throw error;
-      return { kind: 'retry', code: 'unreadable', afterMs: backoffMs(attempts), unrecorded: false };
-    }
-  }
-  const message = result.error instanceof Error ? result.error.message : '';
-  if (message === 'invalid_input') return { kind: 'refused', code: 'invalid_input' };
-  if (message === 'daily_limit')
-    return {
-      kind: 'retry',
-      code: 'daily_limit',
-      afterMs: Math.max((Math.floor(now / DAY) + 1) * DAY - now, INTENT_RETRY_BASE_MS),
-      unrecorded: true,
-    };
-  return { kind: 'retry', code: 'unavailable', afterMs: backoffMs(attempts), unrecorded: false };
 }
 
 // ---- the sink -------------------------------------------------------------------------------------------------------
@@ -266,22 +180,8 @@ interface ChangeKindRow {
   [column: string]: SqlStorageValue;
 }
 
-interface DueRow {
-  intent_id: string;
-  kind: 'digest' | 'urgent';
-  payload: string;
-  events: number;
-  attempts: number;
-  [column: string]: SqlStorageValue;
-}
-
 function isTriggerKind(value: string): value is TriggerKind {
   return Object.hasOwn(TRIGGER_LABELS, value);
-}
-
-/** The start of the UTC day of `now`. */
-function dayStart(now: number): number {
-  return Math.floor(now / DAY) * DAY;
 }
 
 /** The start of `day`'s digest hour (UTC). */
@@ -291,25 +191,14 @@ function digestTime(now: number): number {
 
 export class TasksSink implements NotificationSink {
   private readonly store: Store;
-  private readonly tasks: Pick<TaskInboxService, 'createInboxTask'>;
+  private readonly outbox: TaskOutbox;
   private readonly host: string;
 
-  constructor(store: Store, tasks: Pick<TaskInboxService, 'createInboxTask'>, host: string) {
+  constructor(store: Store, tasks: TaskInbox, host: string) {
     this.store = store;
-    this.tasks = tasks;
+    // The digest first: it is the one task a day that must fit (urgent ones wait for a slot).
+    this.outbox = new TaskOutbox(store, tasks, { first: 'digest' });
     this.host = host;
-  }
-
-  /**
-   * The tasks of this source that are taken or may be taken today: the rows still open (of any day: each is created on
-   * the day it goes through, which a failure can push to today) and those created this UTC day (`recorded_at`). Two
-   * indexed counts.
-   */
-  private slotsTaken(now: number): number {
-    const open = this.store.one<{ n: number }>(`SELECT count(*) AS n FROM intents WHERE state = 'open'`)?.n ?? 0;
-    const created =
-      this.store.one<{ n: number }>(`SELECT count(*) AS n FROM intents WHERE recorded_at >= ?`, dayStart(now))?.n ?? 0;
-    return open + created;
   }
 
   private digestDone(day: string): boolean {
@@ -318,7 +207,7 @@ export class TasksSink implements NotificationSink {
 
   /** Urgent tasks that fit today: below INTENTS_PER_DAY with one slot kept for a digest not yet frozen. */
   private urgentRoom(now: number): number {
-    return INTENTS_PER_DAY - this.slotsTaken(now) - (this.digestDone(utcDay(now)) ? 0 : 1);
+    return INTENTS_PER_DAY - this.outbox.slotsTaken(now) - (this.digestDone(utcDay(now)) ? 0 : 1);
   }
 
   wants(now: number): SinkWants {
@@ -369,67 +258,22 @@ export class TasksSink implements NotificationSink {
     return { lines, taken };
   }
 
-  /** Freezes `request` with the outbox rows it took; false when TaskInbox would refuse it. */
-  private freeze(
-    { id, kind, day }: { readonly id: string; readonly kind: 'digest' | 'urgent'; readonly day: string },
-    request: CreateInboxTaskRequest,
-    eventIds: readonly number[],
-    now: number,
-  ): boolean {
-    const payload = freezeTask(request);
-    if (payload === null) {
-      console.log(JSON.stringify({ event: 'task_refused_locally', kind, intent: id, events: eventIds.length }));
-      return false;
-    }
-    this.store.run(
-      `INSERT OR IGNORE INTO intents (intent_id, kind, day, payload, event_ids, events, state, attempts, next_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'open', 0, ?, ?, ?)`,
-      id,
-      kind,
-      day,
-      payload,
-      JSON.stringify(eventIds),
-      eventIds.length,
-      now,
-      now,
-      now,
-    );
-    return true;
-  }
-
   take(events: readonly WatchEvent[], wants: SinkWants, now: number): readonly number[] {
     const day = utcDay(now);
     if (wants.digest) {
       // Open rows Tasks surely never created (never sent, or every answer was daily_limit) are folded into this digest:
       // their events join it and they end as superseded, so a day of refusals leaves one task to send, not ten. A row
       // whose answer was lost may have its task already: it is left alone (folding it could repeat a task).
-      const folded = this.store.all<{ intent_id: string; event_ids: string }>(
-        `SELECT intent_id, event_ids FROM intents WHERE state = 'open' AND known_unrecorded = 1 ORDER BY intent_id`,
-      );
+      const folded = this.outbox.unsent();
       const own = new Set(events.map((event) => event.id));
       const carried = eventsByIds(
         this.store,
-        folded.flatMap((row) => (JSON.parse(row.event_ids) as number[]).filter((id) => !own.has(id))),
+        folded.flatMap((row) => row.refs.filter((id) => !own.has(id))),
       );
       const { lines, taken } = this.lines([...events, ...carried]);
-      const frozen =
-        lines.length === 0 ||
-        this.freeze(
-          { id: `digest-${day}`, kind: 'digest', day },
-          digestTask(crypto.randomUUID(), day, lines, this.host),
-          taken,
-          now,
-        );
-      if (frozen) {
-        for (const row of folded) {
-          this.store.run(
-            `UPDATE intents SET state = 'superseded', payload = '', event_ids = '[]', last_code = ?, updated_at = ? WHERE intent_id = ? AND state = 'open'`,
-            `digest-${day}`,
-            now,
-            row.intent_id,
-          );
-        }
-      }
+      const id = `digest-${day}`;
+      if (lines.length === 0 || this.outbox.add({ id, kind: 'digest' }, digestTask(day, lines, this.host), now, taken))
+        this.outbox.supersede(folded, id, now);
       this.store.setMeta('digest_day', day);
       return taken.filter((id) => own.has(id));
     }
@@ -449,86 +293,18 @@ export class TasksSink implements NotificationSink {
       const [line] = lines;
       const first = watchEvents.map((event) => event.changeId ?? '').sort()[0];
       if (line !== undefined && first !== undefined)
-        this.freeze(
-          { id: `urgent-${first}`, kind: 'urgent', day },
-          urgentTask(crypto.randomUUID(), line, this.host),
-          ids,
-          now,
-        );
+        this.outbox.add({ id: `urgent-${first}`, kind: 'urgent' }, urgentTask(line, this.host), now, ids);
       taken.push(...ids);
     }
     return taken;
   }
 
-  async flush(now: number): Promise<void> {
-    this.store.run(
-      `UPDATE intents SET state = 'expired', payload = '', last_code = 'gave_up', updated_at = ? WHERE state = 'open' AND created_at <= ?`,
-      now,
-      now - INTENT_GIVE_UP_MS,
-    );
-    // The digest first: it is the one task a day that must fit (urgent ones wait for a slot).
-    const due = this.store.all<DueRow>(
-      `SELECT intent_id, kind, payload, events, attempts FROM intents
-       WHERE state = 'open' AND next_at <= ? ORDER BY kind = 'digest' DESC, next_at, intent_id LIMIT ?`,
-      now,
-      INTENT_SENDS_PER_ALARM,
-    );
-    for (const row of due) await this.send(row, now);
-  }
-
-  /** One call for a due row, with its frozen request. */
-  private async send(row: DueRow, now: number): Promise<void> {
-    const attempts = row.attempts + 1;
-    let result: { answer: unknown } | { error: unknown };
-    try {
-      result = { answer: await this.tasks.createInboxTask(JSON.parse(row.payload) as CreateInboxTaskRequest) };
-    } catch (error) {
-      result = { error };
-    }
-    const outcome = outcomeOf(result, attempts, now);
-    if (outcome.kind === 'retry') {
-      // Still open; once an answer may have created the task it is never folded into a digest.
-      this.store.run(
-        `UPDATE intents SET attempts = ?, next_at = ?, last_code = ?, known_unrecorded = known_unrecorded * ?, updated_at = ?
-         WHERE intent_id = ? AND state = 'open'`,
-        attempts,
-        now + outcome.afterMs,
-        outcome.code,
-        outcome.unrecorded ? 1 : 0,
-        now,
-        row.intent_id,
-      );
-    } else {
-      // The task exists (or will never be created): the owner's names leave this table.
-      this.store.run(
-        `UPDATE intents SET state = ?, payload = '', event_ids = '[]', attempts = ?, last_code = ?,
-           recorded_at = CASE WHEN ? THEN ? ELSE recorded_at END, updated_at = ? WHERE intent_id = ? AND state = 'open'`,
-        outcome.kind === 'done' ? 'recorded' : 'refused',
-        attempts,
-        outcome.code,
-        outcome.kind === 'done' ? 1 : 0,
-        now,
-        now,
-        row.intent_id,
-      );
-    }
-    // IDs, kinds, counts and codes only.
-    console.log(
-      JSON.stringify({
-        event: 'task',
-        intent: row.intent_id,
-        kind: row.kind,
-        events: row.events,
-        attempts,
-        outcome: outcome.kind,
-        code: outcome.code,
-      }),
-    );
+  flush(now: number): Promise<void> {
+    return this.outbox.flush(now);
   }
 
   nextAt(now: number): number | null {
-    const retry =
-      this.store.one<{ at: number | null }>(`SELECT min(next_at) AS at FROM intents WHERE state = 'open'`)?.at ?? null;
+    const retry = this.outbox.nextAt();
     const digest = this.digestDone(utcDay(now)) ? digestTime(now) + DAY : Math.max(digestTime(now), now);
     return retry === null ? digest : Math.min(retry, digest);
   }

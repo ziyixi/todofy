@@ -16,22 +16,31 @@
  *   changes, the next check evaluates its page even if the bytes did not change.
  */
 import {
+  BlockSource_Kind,
   EmbeddedSource_Kind,
+  NumberTrigger_Direction,
   Watch_Fetcher,
   Watch_NotifyPolicy,
   WatchSchema,
   type AnyChangeTrigger,
+  type BlockSource,
+  type DateTrigger,
   type HtmlSource,
   type NormalizeOptions,
   type NumberTrigger,
+  type PictureTrigger,
   type Trigger,
   type Watch,
   type WatchSource,
 } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
+import { readPrint } from './block-source.ts';
+import { isDay } from './extract/date.ts';
 import { parsePath } from './extract/jsonpath.ts';
 import {
   AI_INTENT_MAX,
+  BLOCK_SELECTOR_MAX,
+  BLOCK_TEXT_MAX,
   CHANGE_PERCENT_MAX,
   CONFIRM_DELAY,
   DEFAULT_LOCALE,
@@ -43,12 +52,15 @@ import {
   MIN_CHANGED_LINES_MAX,
   MIN_NEW_ITEMS_MAX,
   NUMBER_LABEL_MAX,
+  PICTURE_PERCENT_DEFAULT,
   SELECTOR_MAX,
   SELECTORS_MAX,
   TRIGGER_TEXT_MAX,
 } from './limits.ts';
+import type { Fingerprint } from './page-types.ts';
 import { checkUri } from './url-policy.ts';
 
+/** What is read of an answer. */
 export type SourceConfig =
   | {
       readonly kind: 'html';
@@ -61,6 +73,14 @@ export type SourceConfig =
   | { readonly kind: 'json'; readonly path: string }
   | { readonly kind: 'embedded'; readonly embedded: 'json_ld' | 'next_data'; readonly path: string };
 
+/** One block of a page: a check reads it as the `html` of a selector (block-read.ts), or as a picture. */
+export interface BlockSourceConfig {
+  readonly kind: 'block';
+  readonly picture: boolean;
+  readonly selector: string;
+  readonly print: Fingerprint;
+}
+
 export type TriggerConfig =
   | { readonly kind: 'any_change'; readonly minLines: number; readonly minPercent: number }
   | { readonly kind: 'text_appears' | 'text_disappears'; readonly text: string }
@@ -71,8 +91,13 @@ export type TriggerConfig =
       readonly lower: number | null;
       readonly changePercent: number;
       readonly label: string;
+      /** Only moves this way (absent: either way), and any of them when nothing else is set. */
+      readonly direction?: 'up' | 'down';
     }
-  | { readonly kind: 'availability'; readonly onlyWhenAvailable: boolean };
+  | { readonly kind: 'availability'; readonly onlyWhenAvailable: boolean }
+  /** `before`: a day, YYYY-MM-DD. */
+  | { readonly kind: 'date'; readonly earlier: boolean; readonly before: string | null }
+  | { readonly kind: 'picture'; readonly minPercent: number };
 
 export type TriggerKind = TriggerConfig['kind'];
 
@@ -87,7 +112,7 @@ export interface WatchConfig {
   /** The URL as fetched (normalized by url-policy.ts: no fragment). */
   readonly uri: string;
   readonly host: string;
-  readonly source: SourceConfig;
+  readonly source: SourceConfig | BlockSourceConfig;
   readonly normalize: NormalizeConfig;
   readonly trigger: TriggerConfig;
   /** The confirmation fetch: null when skipped (and always for a non-HTML source). */
@@ -99,6 +124,25 @@ export interface WatchConfig {
   readonly aiIntent: string;
   readonly allowHttp: boolean;
   readonly ignoreRobots: boolean;
+}
+
+/** The settings of one read: what to take from the answer, and which block it is (block-read.ts). */
+export interface ReadConfig extends Omit<WatchConfig, 'source'> {
+  readonly source: SourceConfig;
+  readonly block?: BlockRead;
+}
+
+/** A watched block as last found. */
+export interface BlockRead {
+  readonly selector: string;
+  readonly print: Fingerprint;
+  /** The pictures it is compared with (JPEGs in base64), or null when its text is read. */
+  readonly pictures: readonly string[] | null;
+}
+
+/** Whether a block's picture is compared, not its text. */
+export function readsPicture({ block }: ReadConfig): boolean {
+  return block !== undefined && block.pictures !== null;
 }
 
 /** Why a Watch cannot be saved: an ErrorReason of watch.ui.v1, or the common BAD_REQUEST. */
@@ -148,8 +192,9 @@ function setCount(message: object | undefined, fields: readonly string[]): numbe
   return fields.filter((field) => record[field] !== undefined).length;
 }
 
-function readSource(source: WatchSource | undefined, env: ConfigEnv): SourceConfig | ConfigProblem {
-  if (setCount(source, ['html', 'feed', 'json', 'embedded']) > 1) return 'INVALID_SOURCE';
+function readSource(source: WatchSource | undefined, env: ConfigEnv): WatchConfig['source'] | ConfigProblem {
+  if (setCount(source, ['html', 'feed', 'json', 'embedded', 'block']) > 1) return 'INVALID_SOURCE';
+  if (source?.block !== undefined) return readBlock(source.block);
   if (source?.feed !== undefined) return { kind: 'feed', includeSummaries: source.feed.includeSummaries };
   if (source?.json !== undefined) {
     if (parsePath(source.json.path) === null) return 'INVALID_SOURCE';
@@ -162,6 +207,17 @@ function readSource(source: WatchSource | undefined, env: ConfigEnv): SourceConf
     return { kind: 'embedded', embedded: kind, path };
   }
   return readHtml(source?.html, env);
+}
+
+/** A block's source: a fingerprint and a place as CapturePage gave them. */
+function readBlock({ kind, fingerprint, selector, text }: BlockSource): BlockSourceConfig | ConfigProblem {
+  const print = readPrint(fingerprint);
+  const place = selector.trim();
+  if (print === null || place === '' || place.length > BLOCK_SELECTOR_MAX || codePoints(text) > BLOCK_TEXT_MAX)
+    return 'INVALID_SOURCE';
+  const picture = kind === BlockSource_Kind.PICTURE;
+  // A block without a text of its own is only a picture.
+  return print.kind === 'picture' && !picture ? 'INVALID_SOURCE' : { kind: 'block', picture, selector: place, print };
 }
 
 /** A page's source (the default): its selectors, each one HTMLRewriter takes, and what it keeps. */
@@ -187,13 +243,15 @@ function finite(value: number | undefined): number | null | 'bad' {
   return Number.isFinite(value) ? value : 'bad';
 }
 
-/** A number trigger: finite bounds, a change percentage in range, and at least one of them. */
-function readNumber({
-  upperThreshold,
-  lowerThreshold,
-  changePercent,
-  label,
-}: NumberTrigger): TriggerConfig | ConfigProblem {
+const DIRECTION: Readonly<Partial<Record<NumberTrigger_Direction, 'up' | 'down'>>> = {
+  [NumberTrigger_Direction.UP]: 'up',
+  [NumberTrigger_Direction.DOWN]: 'down',
+};
+
+/** A number trigger: finite bounds, a change percentage in range, a direction, and at least one of them. */
+function readNumber(number: NumberTrigger): TriggerConfig | ConfigProblem {
+  const { upperThreshold, lowerThreshold, changePercent, label } = number;
+  const direction = DIRECTION[number.direction];
   const upper = finite(upperThreshold);
   const lower = finite(lowerThreshold);
   if (
@@ -204,9 +262,25 @@ function readNumber({
     changePercent > CHANGE_PERCENT_MAX
   )
     return 'INVALID_TRIGGER';
-  if (upper === null && lower === null && changePercent === 0) return 'INVALID_TRIGGER';
+  if (upper === null && lower === null && changePercent === 0 && direction === undefined) return 'INVALID_TRIGGER';
   if (codePoints(label) > NUMBER_LABEL_MAX) return 'INVALID_TRIGGER';
-  return { kind: 'number', upper, lower, changePercent, label: label.trim() };
+  const settings = { kind: 'number', upper, lower, changePercent, label: label.trim() } as const;
+  return direction === undefined ? settings : { ...settings, direction };
+}
+
+/** A date trigger: an earlier day, a day it comes before, or both. */
+function readDate({ earlier, beforeDate }: DateTrigger): TriggerConfig | ConfigProblem {
+  if (beforeDate === '') return earlier ? { kind: 'date', earlier, before: null } : 'INVALID_TRIGGER';
+  return isDay(beforeDate) ? { kind: 'date', earlier, before: beforeDate } : 'INVALID_TRIGGER';
+}
+
+/** What a picture is watched for: only how much of it looks different can be asked. */
+function readPicture(trigger: Trigger | undefined): TriggerConfig | ConfigProblem {
+  const picture: PictureTrigger | undefined = trigger?.picture;
+  if (trigger !== undefined && picture === undefined && setCount(trigger, TRIGGER_KINDS) > 0) return 'INVALID_TRIGGER';
+  const minPercent = picture?.minChangedPercent ?? 0;
+  if (minPercent < 0 || minPercent > 100) return 'INVALID_TRIGGER';
+  return { kind: 'picture', minPercent: minPercent === 0 ? PICTURE_PERCENT_DEFAULT : minPercent };
 }
 
 /** Any change (the default trigger), from at least as many lines and as much of the page as asked. */
@@ -217,10 +291,23 @@ function readAnyChange(any: AnyChangeTrigger | undefined): TriggerConfig | Confi
   return { kind: 'any_change', minLines: Math.max(1, minLines), minPercent };
 }
 
-function readTrigger(trigger: Trigger | undefined, source: SourceConfig): TriggerConfig | ConfigProblem {
+/** The fields of Trigger, one of which is set. */
+const TRIGGER_KINDS = [
+  'anyChange',
+  'textAppears',
+  'textDisappears',
+  'newItem',
+  'number',
+  'availability',
+  'date',
+  'picture',
+] as const;
+
+function readTrigger(trigger: Trigger | undefined, source: WatchConfig['source']): TriggerConfig | ConfigProblem {
+  if (setCount(trigger, TRIGGER_KINDS) > 1) return 'INVALID_TRIGGER';
+  if (source.kind === 'block' && source.picture) return readPicture(trigger);
   if (trigger === undefined) return readAnyChange(undefined);
-  if (setCount(trigger, ['anyChange', 'textAppears', 'textDisappears', 'newItem', 'number', 'availability']) > 1)
-    return 'INVALID_TRIGGER';
+  if (trigger.picture !== undefined) return 'INVALID_TRIGGER';
   const text = trigger.textAppears ?? trigger.textDisappears;
   if (text !== undefined) {
     const value = text.text.trim();
@@ -233,6 +320,7 @@ function readTrigger(trigger: Trigger | undefined, source: SourceConfig): Trigge
     return { kind: 'new_item', minItems: Math.max(1, min) };
   }
   if (trigger.number !== undefined) return readNumber(trigger.number);
+  if (trigger.date !== undefined) return readDate(trigger.date);
   if (trigger.availability !== undefined) {
     if (source.kind !== 'embedded' || source.embedded !== 'json_ld') return 'INVALID_TRIGGER';
     return { kind: 'availability', onlyWhenAvailable: trigger.availability.onlyWhenAvailable };
@@ -255,35 +343,45 @@ function readNormalize(normalize: NormalizeOptions | undefined): NormalizeConfig
   };
 }
 
-/** How the page is fetched: the confirmation delay (pages only), the fetcher, its interval and the request locale. */
-function readFetching(watch: Watch, source: SourceConfig) {
+/**
+ * The confirmation delay in minutes, or null for none. The confirmation fetch (a minute later by default) is for pages
+ * only: feeds and structured sources are what the site publishes.
+ */
+function readConfirmation(watch: Watch, source: WatchConfig['source']): number | null | 'BAD_REQUEST' {
   const delay = watch.stability?.confirmDelayMinutes ?? 0;
   if (delay !== 0 && (delay < CONFIRM_DELAY.min || delay > CONFIRM_DELAY.max)) return 'BAD_REQUEST';
+  if ((source.kind !== 'html' && source.kind !== 'block') || watch.stability?.skipConfirmation === true) return null;
+  return delay === 0 ? CONFIRM_DELAY.defaultMinutes : delay;
+}
+
+/** How the page is fetched: the confirmation delay (pages only), the fetcher, its interval and the request locale. */
+function readFetching(watch: Watch, source: WatchConfig['source']) {
+  const confirmDelayMinutes = readConfirmation(watch, source);
+  if (confirmDelayMinutes === 'BAD_REQUEST') return confirmDelayMinutes;
   if (
     watch.fetcher !== Watch_Fetcher.UNSPECIFIED &&
     watch.fetcher !== Watch_Fetcher.HTTP &&
     watch.fetcher !== Watch_Fetcher.BROWSER
   )
     return 'BAD_REQUEST';
-  const fetcher = watch.fetcher === Watch_Fetcher.BROWSER ? 'browser' : 'http';
+  // A block's fetcher is the Worker's choice (block-read.ts).
+  const fetcher = watch.fetcher === Watch_Fetcher.BROWSER && source.kind !== 'block' ? 'browser' : 'http';
   const range = INTERVAL[fetcher];
   const interval = watch.checkIntervalMinutes === 0 ? range.defaultMinutes : watch.checkIntervalMinutes;
   if (interval < range.min || interval > range.max) return 'INVALID_INTERVAL';
   const locale = watch.requestLocale.trim();
   if (locale.length > LOCALE_MAX || !LOCALE_PATTERN.test(locale)) return 'BAD_REQUEST';
-  // The confirmation fetch is for pages only: feeds and structured sources are what the site publishes.
-  const confirm =
-    source.kind === 'html' && watch.stability?.skipConfirmation !== true
-      ? delay === 0
-        ? CONFIRM_DELAY.defaultMinutes
-        : delay
-      : null;
   return {
-    confirmDelayMinutes: confirm,
+    confirmDelayMinutes,
     intervalMinutes: interval,
     fetcher,
     locale: locale === '' ? DEFAULT_LOCALE : locale,
   } as const;
+}
+
+function readNotify(policy: Watch_NotifyPolicy): WatchConfig['notify'] {
+  if (policy === Watch_NotifyPolicy.NONE) return 'none';
+  return policy === Watch_NotifyPolicy.URGENT ? 'urgent' : 'digest';
 }
 
 /** A Watch's settings as a WatchConfig, or the first rule they break. */
@@ -304,7 +402,8 @@ export function readConfig(watch: Watch, env: ConfigEnv): WatchConfig | ConfigPr
   const aiIntent = watch.ai?.intent ?? '';
   if (codePoints(watch.intent) > AI_INTENT_MAX || codePoints(aiIntent) > AI_INTENT_MAX) return 'BAD_REQUEST';
   if (watch.ai?.enabled === true) return 'AI_NOT_AVAILABLE';
-  if (fetching.fetcher === 'browser' && !env.browserEnabled) return 'BROWSER_NOT_AVAILABLE';
+  if ((fetching.fetcher === 'browser' || source.kind === 'block') && !env.browserEnabled)
+    return 'BROWSER_NOT_AVAILABLE';
   return {
     displayName: name,
     uri: url.href,
@@ -313,12 +412,7 @@ export function readConfig(watch: Watch, env: ConfigEnv): WatchConfig | ConfigPr
     normalize,
     trigger,
     ...fetching,
-    notify:
-      watch.notifyPolicy === Watch_NotifyPolicy.NONE
-        ? 'none'
-        : watch.notifyPolicy === Watch_NotifyPolicy.URGENT
-          ? 'urgent'
-          : 'digest',
+    notify: readNotify(watch.notifyPolicy),
     aiIntent,
     allowHttp,
     ignoreRobots: watch.fetchPolicy?.ignoreRobots === true,

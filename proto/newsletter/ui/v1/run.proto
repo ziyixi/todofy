@@ -21,6 +21,7 @@ option java_package = "science.ziyixi.newsletter.ui.v1";
 
 // One run. ListRuns and the overview answer every field but `nodes`, `stories`, `dependencies`, `funnel`,
 // `headlines`, `consensus_leads`, `reference` and `must_know_candidates`, which GetRun adds.
+// SummarizeRecentDays adds `nodes`, `stories` without their reasons, and `funnel`.
 message Run {
   option (google.api.resource) = {
     type: "news.ziyixi.science/Run"
@@ -109,13 +110,14 @@ message Run {
   int32 candidate_count = 20 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Research tasks the selection chose.
   int32 selected_count = 21 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The frozen graph's nodes, in its order, with their attempts (GetRun only).
+  // The frozen graph's nodes, in its order, with their attempts (GetRun and SummarizeRecentDays).
   repeated RunNode nodes = 22 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // What the run decided for each story it considered (GetRun only).
+  // What the run decided for each story it considered (GetRun; without the reasons in SummarizeRecentDays).
   repeated StoryOutcome stories = 23 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The external interfaces the run called (GetRun only).
   repeated Dependency dependencies = 24 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Each discovery direction's way from feed leads to the edition, in the graph's order (GetRun only).
+  // Each discovery direction's way from feed leads to the edition, in the graph's order (GetRun and
+  // SummarizeRecentDays).
   repeated DirectionFunnel funnel = 25 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The headline feeds of each direction that has them (GetRun only); empty for runs from before they were counted.
   repeated HeadlineSummary headlines = 26 [(google.api.field_behavior) = OUTPUT_ONLY];

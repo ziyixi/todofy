@@ -446,7 +446,7 @@ def test_bazel_smokes_native_amd64_and_ci_saves_one_build_without_rebuild():
     # The container test already probed this image's unstamped twin.
     assert "smoke_image.py" not in commands
     assert commands.index(builder) < commands.index("image.py save")
-    publication = jobs["newsletter-deploy"]
+    publication = jobs["newsletter-image"]
     assert "gate" in publication["needs"]
     assert "needs.gate.result == 'success'" in publication["if"]
     assert "github.ref == 'refs/heads/main'" in publication["if"]

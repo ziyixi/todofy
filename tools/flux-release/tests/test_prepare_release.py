@@ -1,15 +1,16 @@
-"""prepare_release.py: the last checks before Deploy publishes a release for Flux, and the manifests it publishes."""
+"""prepare_release.py and manifests.py: the last checks before Deploy publishes a release, and its manifests."""
 
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from shutil import copytree
 
+import manifests
 import prepare_release
+import removals
 import yaml
 from api import ReleaseError
-from release_identity import release_id
+from release_identity import UNITS, release_id, verified_image, workload_key
 
 ROOT = Path(__file__).absolute().parents[3]
 SOURCE = "1" * 40
@@ -21,8 +22,7 @@ class Prepare(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.directories = {
-            unit: Path(copytree(ROOT / "platform/k3s" / unit, Path(temporary.name) / unit))
-            for unit in prepare_release.UNITS
+            unit: Path(copytree(ROOT / "platform/k3s" / unit, Path(temporary.name) / unit)) for unit in UNITS
         }
         self.directory = self.directories["kv-store"]
         self.checked: list[tuple[str, ...]] = []
@@ -40,69 +40,102 @@ class Prepare(unittest.TestCase):
         values = {"unit": "kv-store", "source": SOURCE, "image": IMAGE, "directory": self.directory} | changes
         return prepare_release.prepare(None, "owner/repo", ci_green=ci_green, forward=on_history, **values)
 
-    def rendered(self, unit: str = "kv-store") -> dict[tuple[str, str], dict]:
-        text = subprocess.run(
-            ["kubectl", "kustomize", str(self.directories[unit])], capture_output=True, text=True, check=True
-        ).stdout
-        return {(item["kind"], item["metadata"]["name"]): item for item in yaml.safe_load_all(text) if item}
+    def rendered(self, unit: str) -> dict[tuple[str, str], dict]:
+        image = f"ghcr.io/ziyixi/todofy-{unit}@sha256:" + "d" * 64
+        objects = manifests.render(ROOT, unit, SOURCE, image)
+        self.assertEqual({item["metadata"]["namespace"] for item in objects}, {"personal-cloud"})
+        found = {(item["kind"], item["metadata"]["name"]): item for item in objects}
+        self.assertEqual(len(found), len(objects))
+        # What the status API compares the running Pod with; a commit of digits alone stays text.
+        self.assertEqual(
+            found["ConfigMap", unit + "-release"]["data"],
+            {"source_sha": SOURCE, "image": image, "request_id": release_id(SOURCE, unit), "phase": "activated"},
+        )
+        return found
 
-    def test_the_release_names_its_commit_image_and_request_in_every_object(self):
+    def test_no_service_marks_an_object_it_still_releases_for_deletion(self):
+        for unit, directory in self.directories.items():
+            with self.subTest(unit=unit):
+                names = {f"{kind}/{name}" for kind, name in self.rendered(unit)}
+                self.assertEqual(names & removals.declared(directory), set())
+
+    def test_the_release_is_checked_then_written_into_its_directory(self):
         publish, event = self.prepare()
-        identity = release_id(SOURCE, standalone="kv-store")
+        identity = release_id(SOURCE, "kv-store")
         self.assertTrue(publish)
         self.assertEqual(event, f"FLUX_RELEASE_PREPARED kv-store source={SOURCE[:12]} release={identity}")
         self.assertEqual(self.checked, [("ci", "owner/repo", SOURCE), ("forward", "owner/repo", "kv-store", SOURCE)])
-        found = self.rendered()
-        self.assertEqual({item["metadata"]["namespace"] for item in found.values()}, {"personal-cloud"})
-        # What the status API compares the running Pod with; a commit of digits alone stays text.
         self.assertEqual(
-            found["ConfigMap", "kv-store-release"]["data"],
-            {"source_sha": SOURCE, "image": IMAGE, "request_id": identity, "phase": "activated"},
+            (self.directory / manifests.FILE).read_text(),
+            f"source_sha={SOURCE}\nimage={IMAGE}\nrequest_id={identity}\nphase=activated\n",
         )
-        pods = {
-            name: item["spec"]["template"]["spec"]
-            if kind == "Deployment"
-            else item["spec"]["jobTemplate"]["spec"]["template"]["spec"]
-            for (kind, name), item in found.items()
-            if kind in {"Deployment", "CronJob"}
+
+    def test_every_pod_of_a_service_runs_its_image_and_its_process_names_the_request(self):
+        expected = {
+            "codex-gateway": {"codex-gateway"},
+            "kv-store": {"kv-store", "kv-store-flush", "kv-store-backup"},
+            "newsletter": {"newsletter", "newsletter-config-sync", "newsletter-daily"},
+            "platform": {"platform-runtime", "platform-backup", "platform-observer", "platform-services-tunnel"},
         }
-        self.assertEqual(set(pods), {"kv-store", "kv-store-flush", "kv-store-backup"})
-        for name, pod in pods.items():
-            for container in (*pod.get("initContainers", []), *pod["containers"]):
-                self.assertEqual(container["image"], IMAGE, name)
-        environment = {item["name"]: item.get("value") for item in pods["kv-store"]["containers"][0]["env"]}
-        self.assertEqual(environment["KV_STORE_RELEASE_REQUEST_ID"], identity)
+        for unit in UNITS:
+            found = self.rendered(unit)
+            image = found["ConfigMap", unit + "-release"]["data"]["image"]
+            pods = {
+                name: item["spec"]["template"]["spec"]
+                if kind == "Deployment"
+                else item["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+                for (kind, name), item in found.items()
+                if kind in {"Deployment", "CronJob"}
+            }
+            self.assertEqual(set(pods), expected[unit])
+            for name, pod in pods.items():
+                with self.subTest(unit=unit, pod=name):
+                    images = {item["image"] for item in (*pod.get("initContainers", []), *pod["containers"])}
+                    if name == "platform-services-tunnel":
+                        self.assertRegex(
+                            images.pop(), r"^docker.io/cloudflare/cloudflared:[0-9.]+@sha256:[0-9a-f]{64}$"
+                        )
+                    else:
+                        self.assertEqual(images, {image})
+            (container,) = pods[workload_key(unit)]["containers"]
+            environment = {item["name"]: item.get("value") for item in container["env"]}
+            variable = unit.upper().replace("-", "_") + "_RELEASE_REQUEST_ID"
+            self.assertEqual(environment[variable], release_id(SOURCE, unit))
 
     def test_the_gateway_mounts_only_its_login_volume(self):
-        image = "ghcr.io/ziyixi/todofy-codex-gateway@sha256:" + "e" * 64
-        self.prepare(unit="codex-gateway", image=image, directory=self.directories["codex-gateway"])
-        identity = release_id(SOURCE, standalone="codex-gateway")
         found = self.rendered("codex-gateway")
         self.assertEqual(
             set(found),
             {("Deployment", "codex-gateway"), ("Service", "codex-gateway"), ("ConfigMap", "codex-gateway-release")},
         )
-        self.assertEqual(
-            found["ConfigMap", "codex-gateway-release"]["data"],
-            {"source_sha": SOURCE, "image": image, "request_id": identity, "phase": "activated"},
-        )
         pod = found["Deployment", "codex-gateway"]["spec"]["template"]["spec"]
         self.assertFalse(pod["automountServiceAccountToken"])
         self.assertEqual(pod["volumes"], [{"name": "auth", "persistentVolumeClaim": {"claimName": "newsletter-auth"}}])
         (container,) = pod["containers"]
-        self.assertEqual(container["image"], image)
         self.assertEqual(container["volumeMounts"], [{"name": "auth", "mountPath": "/var/lib/newsletter-auth"}])
         # Its settings hold no secret and no Access identity: the image carries the audience it checks.
         self.assertEqual(
-            container["env"],
-            [
-                {"name": "CODEX_HOME", "value": "/var/lib/newsletter-auth"},
-                {"name": "CODEX_GATEWAY_RELEASE_REQUEST_ID", "value": identity},
-            ],
+            [item["name"] for item in container["env"]], ["CODEX_HOME", "CODEX_GATEWAY_RELEASE_REQUEST_ID"]
         )
 
+    def test_only_the_units_own_pinned_image_is_accepted(self):
+        for image in (
+            IMAGE.replace("ziyixi/", "other/"),
+            IMAGE.replace("kv-store", "platform"),
+            IMAGE[:-1],
+            "ghcr.io/ziyixi/todofy-kv-store:latest",
+        ):
+            with self.subTest(image=image), self.assertRaises(ValueError):
+                verified_image(ROOT, "kv-store", image)
+        requests = {release_id(SOURCE, unit) for unit in UNITS}
+        self.assertEqual(len(requests), len(UNITS))
+        self.assertEqual(release_id(SOURCE, "kv-store"), release_id(SOURCE, "kv-store"))
+        for sha, unit in (("main", "kv-store"), ("a" * 39, "kv-store"), ("A" * 40, "kv-store"), (SOURCE, "website")):
+            with self.subTest(sha=sha, unit=unit), self.assertRaises(ValueError):
+                release_id(sha, unit)
+
     def test_a_superseded_or_unchecked_commit_is_not_filled_in(self):
-        before = (self.directory / prepare_release.FILE).read_text()
+        before = (self.directory / manifests.FILE).read_text()
         publish, event = self.prepare(forward=False)
         self.assertEqual((publish, event), (False, f"FLUX_RELEASE_SUPERSEDED kv-store source={SOURCE[:12]}"))
         for code, changes in (
@@ -113,7 +146,7 @@ class Prepare(unittest.TestCase):
         ):
             with self.subTest(code=code, **changes), self.assertRaisesRegex(ReleaseError, f"^{code}$"):
                 self.prepare(**changes)
-        self.assertEqual((self.directory / prepare_release.FILE).read_text(), before)
+        self.assertEqual((self.directory / manifests.FILE).read_text(), before)
 
     def test_a_release_file_of_another_shape_is_refused(self):
         for text in (
@@ -122,17 +155,17 @@ class Prepare(unittest.TestCase):
             "source_sha\nimage=x\nrequest_id=y\n",
             "image=a\nimage=b\nsource_sha=c\nrequest_id=d\n",
         ):
-            (self.directory / prepare_release.FILE).write_text(text)
+            (self.directory / manifests.FILE).write_text(text)
             with self.subTest(text=text), self.assertRaisesRegex(ReleaseError, "^RELEASE_FILE_INVALID$"):
                 self.prepare()
-        (self.directory / prepare_release.FILE).unlink()
+        (self.directory / manifests.FILE).unlink()
         with self.assertRaisesRegex(ReleaseError, "^RELEASE_FILE_INVALID$"):
             self.prepare()
 
     def test_flux_converges_exactly_the_units_deploy_publishes(self):
         documents = yaml.safe_load_all((ROOT / "platform/flux/releases/releases.yaml").read_text())
         names = {item["metadata"]["name"] for item in documents if item["kind"] == "OCIRepository"}
-        self.assertEqual(names, set(prepare_release.UNITS))
+        self.assertEqual(names, set(UNITS))
 
 
 if __name__ == "__main__":

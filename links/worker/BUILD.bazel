@@ -1,28 +1,16 @@
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//links/worker:wrangler/package_json.bzl", wrangler = "bin")
-load("//tools/bazel:worker.bzl", "WORKER_PROTOS", "worker_package")
+load("//tools/service-kit:worker.bzl", "worker_code")
 
 package(default_visibility = ["//links:__subpackages__"])
 
 npm_link_all_packages(name = "node_modules")
 
-worker_package(
-    app = "links",
+worker_code(
     deps = ["//tools/backup-contract:types"],
-    kits = [
-        "backup-copy",
-        "backup-kit",
-        "edge-auth",
-        "ops-kit",
-        "ui-shell",
-    ],
     lint_data = ["//links/tools:restore_types"],
-    protos = WORKER_PROTOS + [
-        "//proto/links/ui/v1:ts",
-        "//proto/ts:filter",
-    ],
-    types_npm = ["smol-toml"],
     runtime_deps = ["//links/tools:restore_types"],
+    types_npm = ["smol-toml"],
     web_limits = True,
     wrangler = wrangler.wrangler_binary,
 )

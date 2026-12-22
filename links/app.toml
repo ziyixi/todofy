@@ -1,6 +1,7 @@
 # Public metadata and relative host labels. Generated Wrangler configs own production bindings.
 version = 1
 id = "links"
+domain = "platform"
 target = "cloudflare"
 # Compares the operations below with ops-catalog.ts and the Ops entrypoint's capabilities.
 operations_test = "links/worker/test/ops-catalog.test.ts"
@@ -53,6 +54,29 @@ name = "links"
 paths = ["/_/*", "/_"]
 session = "168h"
 
+# The services it calls (docs/service-kit.md): how long it waits for each and how often it asks. Its fault tests
+# (faults/) take them from here.
+[[dependencies]]
+id = "storage"
+app = "storage"
+via = "binding"
+name = "BACKUP_COPIES"
+attempt_ms = 120000
+deadline_ms = 120000
+attempts = 1
+
+[[dependencies]]
+id = "home"
+app = "dashboard"
+via = "binding"
+name = "SHELL"
+attempt_ms = 1500
+deadline_ms = 1500
+attempts = 1
+
+# The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.second_copy]
+
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"). No guard, so no shed.
 [[operations]]
 # ops.catalog.v1 (worker/src/ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md 3i): the daily backup's job, now.
@@ -71,6 +95,27 @@ cost = { source_requests = 0, model_microusd = 0 }
 profile = "owner-app"
 state = "stateful"
 
+[[platform.data]]
+name = "links 短链接库"
+kind = "table"
+where = "d1:DB"
+loss = "irreplaceable"
+max_gb = 0.1
+
+[[platform.data]]
+name = "links 备份"
+kind = "files"
+where = "r2:BACKUPS"
+loss = "rebuildable"
+max_gb = 0.1
+
+[[platform.data]]
+name = "links 备份进度"
+kind = "table"
+where = "do:LinksBackup"
+loss = "rebuildable"
+max_gb = 0.1
+
 [platform.backup]
 binding = "BACKUPS"
 
@@ -81,5 +126,4 @@ namespace = "links-copies"
 by = "storage"
 
 [platform.switcher]
-group = "daily"
 order = 8

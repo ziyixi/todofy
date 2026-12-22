@@ -3,8 +3,8 @@
 
 The shared tokens (packages/ui-tokens/src/tokens.css) and Tasks' own colours (tasks/web/src/styles.css) are the
 only source: the app never hard-codes a colour, so a palette change on the web reaches the app at its next build.
-Light values come from each file's first `:root` block, night values from the `:root[data-color-scheme='auto']`
-block under `prefers-color-scheme: dark`. Only semantic tokens are emitted (not the primitive `--pc-paper-*` ramp).
+Values come from each file's first `:root` block. Only semantic tokens are emitted (not the primitive `--pc-paper-*`
+ramp). There is one, light look: `NSRequiresAquaSystemAppearance` in Config/Info.plist keeps what macOS draws light too.
 
 The named colours projects and labels pick from come from tasks/shared/colors.ts.
 
@@ -25,7 +25,6 @@ HEX = re.compile(r"^#([0-9a-fA-F]{6})$")
 REFERENCE = re.compile(r"^var\(--([a-z0-9-]+)\)$")
 LENGTH = re.compile(r"^(\d+(?:\.\d+)?)(px|rem|ms)$")
 NAMED = re.compile(r"\{ key: '([a-z_]+)', name: '([^']+)', hex: '#([0-9a-f]{6})' \}")
-NIGHT = re.compile(r"@media \(prefers-color-scheme: dark\)\s*\{\s*:root\[data-color-scheme='auto'\]\s*\{")
 
 
 def block_after(text: str, start: int) -> str:
@@ -45,23 +44,20 @@ def declarations(body: str) -> dict[str, str]:
     return {name: " ".join(value.split()) for name, value in DECLARATION.findall(body)}
 
 
-def blocks(css: str) -> tuple[dict[str, str], dict[str, str]]:
+def root_tokens(css: str) -> dict[str, str]:
     text = COMMENT.sub("", css)
     root = re.search(r"(?m)^:root\s*\{", text)
     if not root:
         raise ValueError("no :root block")
-    light = declarations(block_after(text, root.end()))
-    night_match = NIGHT.search(text)
-    night = declarations(block_after(text, night_match.end())) if night_match else {}
-    return light, night
+    return declarations(block_after(text, root.end()))
 
 
-def resolve(name: str, table: dict[str, str], fallback: dict[str, str] | None = None) -> str:
+def resolve(name: str, table: dict[str, str]) -> str:
     seen: set[str] = set()
-    value = table.get(name) or (fallback or {}).get(name, "")
+    value = table.get(name, "")
     while (match := REFERENCE.match(value)) and match.group(1) not in seen:
         seen.add(match.group(1))
-        value = table.get(match.group(1)) or (fallback or {}).get(match.group(1), "")
+        value = table.get(match.group(1), "")
     return value
 
 
@@ -73,23 +69,16 @@ def camel(name: str) -> str:
 
 
 def render(tokens_css: str, tasks_css: str, colors_ts: str) -> str:
-    base_light, base_night = blocks(tokens_css)
-    tasks_light, tasks_night = blocks(tasks_css)
-    light = {**base_light, **tasks_light}
-    night_table = {**base_night, **tasks_night}
-    colours: list[tuple[str, str, str]] = []
+    tokens = {**root_tokens(tokens_css), **root_tokens(tasks_css)}
+    colours: list[tuple[str, str]] = []
     metrics: list[tuple[str, str]] = []
-    for name in light:
+    for name in tokens:
         if not name.startswith(("pc-", "tasks-")) or PRIMITIVE.match(name):
             continue
-        day = resolve(name, light)
-        if HEX.match(day):
-            # A night value may itself be a reference to another night token; unset ones keep the day colour.
-            night = resolve(name, {**light, **night_table}) if name in night_table else day
-            if not HEX.match(night):
-                night = day
-            colours.append((camel(name), day[1:].lower(), night[1:].lower()))
-        elif (length := LENGTH.match(day)) and name.startswith("pc-"):
+        value = resolve(name, tokens)
+        if HEX.match(value):
+            colours.append((camel(name), value[1:].lower()))
+        elif (length := LENGTH.match(value)) and name.startswith("pc-"):
             amount = float(length.group(1)) * (16 if length.group(2) == "rem" else 1)
             metrics.append((camel(name), f"{amount:g}"))
     lines = [
@@ -98,11 +87,11 @@ def render(tokens_css: str, tasks_css: str, colors_ts: str) -> str:
         "import AppKit",
         "import SwiftUI",
         "",
-        "/// The web's semantic colours, light and night (“暖纸墨蓝” and “夜间纸”).",
+        "/// The web's semantic colours (“暖纸墨蓝”).",
         "public enum Palette {",
     ]
-    for swift_name, day, night in colours:
-        lines.append(f"    public static let {swift_name} = Color(nsColor: .token(day: 0x{day}, night: 0x{night}))")
+    for swift_name, colour in colours:
+        lines.append(f"    public static let {swift_name} = Color(nsColor: .token(0x{colour}))")
     lines += [
         "}",
         "",
@@ -128,17 +117,13 @@ def render(tokens_css: str, tasks_css: str, colors_ts: str) -> str:
         "}",
         "",
         "extension NSColor {",
-        "    static func token(day: UInt32, night: UInt32) -> NSColor {",
-        "        NSColor(name: nil) { appearance in",
-        "            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua",
-        "            let value = dark ? night : day",
-        "            return NSColor(",
-        "                srgbRed: CGFloat((value >> 16) & 0xff) / 255,",
-        "                green: CGFloat((value >> 8) & 0xff) / 255,",
-        "                blue: CGFloat(value & 0xff) / 255,",
-        "                alpha: 1",
-        "            )",
-        "        }",
+        "    static func token(_ value: UInt32) -> NSColor {",
+        "        NSColor(",
+        "            srgbRed: CGFloat((value >> 16) & 0xff) / 255,",
+        "            green: CGFloat((value >> 8) & 0xff) / 255,",
+        "            blue: CGFloat(value & 0xff) / 255,",
+        "            alpha: 1",
+        "        )",
         "    }",
         "}",
         "",

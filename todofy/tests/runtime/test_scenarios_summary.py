@@ -5,7 +5,7 @@ from collections.abc import Callable
 
 import pytest
 
-from tests.core_constants import BEGIN, END, SUMMARY_EMAIL, brief_of, content_notice
+from tests.core_constants import BEGIN, END, SUMMARY_EMAIL, SUMMARY_TEXT_MAX_BYTES, brief_of, content_notice
 from tests.fakes.model_router_fake import ModelRouterFake, error_reply, text_reply
 from tests.fakes.server import retry_after_http_date, retry_after_seconds
 from tests.runtime.harness import Worker, mail_event, transitions
@@ -50,6 +50,19 @@ def test_truncated_mail_is_disclosed_to_the_model(worker: Worker, fresh_gemini: 
     notice = content_notice(text, text_truncated=True, original_text_bytes=300_000)
     assert notice.startswith("正文不完整：")
     assert call.user.index(notice) < call.user.index(f"\n{BEGIN}\n") < call.user.index(text)
+
+
+def test_long_mail_keeps_its_summary_line_as_the_brief(worker: Worker, fresh_gemini: ModelRouterFake) -> None:
+    event_id = str(uuid.uuid4())
+    text = f"长正文开头 marker {event_id}\n" + "a" * SUMMARY_TEXT_MAX_BYTES
+    _arrive(worker, event_id=event_id, text=text)
+
+    worker.wait_event(event_id, {"complete"})
+
+    # The summary says it read only the mail's start; the brief says what the mail is about.
+    [row] = worker.d1(f"SELECT summary, brief FROM summaries WHERE event_id = '{event_id}'")
+    assert row["summary"].startswith(content_notice(text) + "\n") and row["summary"].startswith("正文较长：")
+    assert row["brief"] == brief_of(row["summary"]) and row["brief"].startswith("合成摘要（model-a）")
 
 
 @pytest.mark.reaches("mail_needs_review")

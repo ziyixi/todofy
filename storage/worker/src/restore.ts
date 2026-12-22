@@ -3,9 +3,9 @@
  * apps' shared engine (@ziyixi/backup-kit `sqlRestore`, by primary key, without the KV family) with Storage's answers.
  * The owner starts it with RestoreBackup (owner.ts, behind Access, Origin and CSRF like every owner write), and only
  * into an empty store: a new object, which holds nothing but its own cursor-signing key and rows that are no data
- * (refused operation runs), which the start deletes. Until it is done, StorageState refuses every other request
- * (RESTORE_RUNNING), application requests and the Dropbox callback included, Ops answers no operation run
- * (`unavailable`), and its Alarm runs nothing else.
+ * (refused operation runs and what failed calls of backup clients leave), which the start deletes. Until it is done,
+ * StorageState refuses every other request (RESTORE_RUNNING), application requests and the Dropbox callback included,
+ * Ops answers no operation run (`unavailable`), and its Alarm runs nothing else.
  *
  * One bounded step per Alarm, a second apart: the next parts in the manifest's order, up to RESTORE_STEP_BYTES of rows
  * from at most RESTORE_STEP_PARTS parts. Each part is read from R2 and checked against the manifest's SHA-256 and row

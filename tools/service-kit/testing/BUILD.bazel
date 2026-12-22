@@ -1,0 +1,98 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@npm//tools/bazel/js-deps:vitest/package_json.bzl", vitest = "bin")
+load("//tools/bazel:js.bzl", "ts_source_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "eslint_test")
+load("//tools/service-kit:defs.bzl", "typecheck_test")
+
+package(default_visibility = ["//visibility:public"])
+
+js_library(
+    name = "vitest_config",
+    srcs = ["vitest-config.mjs"],
+)
+
+# Runs inside the Worker under test, as the text the library hands to workerd.
+js_library(
+    name = "shim",
+    srcs = glob(["shim/*.js"]),
+)
+
+ts_source_library(
+    name = "lib",
+    srcs = glob(["src/*.ts"]),
+    deps = [
+        ":shim",
+        "//proto/ts:http-client",
+        "//proto/ts:http-rule",
+        "//proto/ts:http-transcoder",
+        "//proto/ts:protobuf",
+        "//proto/ts:rpc-status",
+        "//proto/ts:wire-json",
+        "//tools/worker-test:lib",
+    ],
+)
+
+js_library(
+    name = "typecheck",
+    srcs = ["typecheck.mjs"],
+)
+
+ts_source_library(
+    name = "tests",
+    testonly = True,
+    srcs = glob(["test/*.test.ts"]),
+    deps = [
+        ":lib",
+        "//proto/storage/objects/v1:ts",
+    ],
+)
+
+vitest.vitest_test(
+    name = "test",
+    args = [
+        "run",
+        "--config",
+        "tools/service-kit/testing/test/vitest.config.mjs",
+    ],
+    data = [
+        "test/vitest.config.mjs",
+        ":tests",
+        ":vitest_config",
+        "//tools/bazel/js-deps:node_modules/miniflare",
+        "//tools/bazel/js-deps:node_modules/vitest",
+    ],
+)
+
+typecheck_test(
+    name = "types",
+    srcs = glob(["test/*.test.ts"]) + ["src/index.ts"],
+    data = [":tests"],
+)
+
+eslint_test(
+    name = "lint",
+    config = "//tools/service-kit:eslint_config",
+    sources = glob([
+        "*.mjs",
+        "shim/*.js",
+        "src/*.ts",
+        "test/*",
+    ]),
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":lint",
+        ":test",
+        ":types",
+    ],
+)
+
+source_audit_files(patterns = [
+    "*",
+    "shim/**",
+    "src/**",
+    "test/**",
+])

@@ -271,7 +271,7 @@ export function TaskQuickEdit({
     }
   }
   function onKeyDown(event: React.KeyboardEvent<HTMLElement>) {
-    if (event.nativeEvent.isComposing) return;
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     // A picker's own popup handles its keys; the editor only hears them when none is open.
     if (open) return;
     if (event.key === 'Escape') {

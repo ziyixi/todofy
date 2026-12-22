@@ -150,6 +150,19 @@ describe('A call whose caller left', () => {
       expect(harness.openaiBatch.cancelled).toHaveLength(1);
     }, 5_000);
   }, 30_000);
+
+  it('keeps the batch of a caller that named it, which reads it by that name', async () => {
+    const release = harness.holdOpenAI();
+    const batchId = crypto.randomUUID();
+    const batch = { entries: [{ id: 'e-1', request }], batch_id: batchId };
+    await leave(() => harness.caller(APP, '/api/model/v1/batches', batch, { 'x-synthetic-cut': '1' }));
+    release();
+    await vi.waitFor(async () => {
+      expect(await rows()).toMatchObject([{ id: batchId, state: 'running' }]);
+    }, 5_000);
+    expect(harness.openaiBatch.cancelled).toHaveLength(0);
+    expect((await harness.forCaller(APP).getBatch({ name: `batches/${batchId}` })).done).toBe(true);
+  }, 30_000);
 });
 
 it('does not send a private call whose caller left before it was admitted', async () => {

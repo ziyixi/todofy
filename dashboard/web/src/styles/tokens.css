@@ -1,8 +1,7 @@
 /* Home's token names (docs/design.md "Home's pages", "Styles"), each a reference to the shared Personal Cloud tokens
-   (@ziyixi/ui-tokens, "暖纸墨蓝", imported first in main.tsx). The page opts in to the shared night scheme
-   (data-color-scheme="auto" in index.html), so the dark values come from the shared tokens too. Status colours
+   (@ziyixi/ui-tokens, "暖纸墨蓝", imported first in main.tsx). Status colours
    appear only inside a shape + word mark; the *-text variants are the word colours and reach 4.5:1 on --surface and
-   --bg, the shape colours 3:1, in both schemes (styles/tokens.test.ts measures both through the shared values). No
+   --bg, the shape colours 3:1 (styles/tokens.test.ts measures both through the shared values). No
    gradients, no shadows beyond a hairline. The base components (base.css) and the pages use only these tokens. */
 :root {
   --bg: var(--pc-bg);

@@ -16,13 +16,27 @@ function answer(status: number, build?: string, message = '') {
 }
 
 it('marks the tab outdated when an answer comes from another build, and tells the app', async () => {
-  const { result } = renderHook(() => outdated.useOutdated());
+  const { result } = renderHook(() => outdated.useServed());
   await outdated.checkBuild(answer(200, 'unit-test-build'));
   await outdated.checkBuild(answer(404, 'unit-test-build', 'Resource does not exist'));
-  expect(result.current).toBe(false);
+  expect(result.current).toBe('current');
+  // The page and what is typed in it stay while its routes are still there.
   await act(() => outdated.checkBuild(answer(200, 'newer-build')));
-  expect(result.current).toBe(true);
+  expect(result.current).toBe('newer');
   expect(outdated.isOutdated()).toBe(true);
+  await act(() => outdated.checkBuild(answer(404, 'newer-build', 'Resource does not exist')));
+  expect(result.current).toBe('newer');
+});
+
+it('gives the page up once a newer build does not know one of its routes', async () => {
+  const { result } = renderHook(() => outdated.useServed());
+  await act(async () => {
+    await Promise.all([
+      outdated.checkBuild(answer(404, 'newer-build', UNKNOWN_ROUTE)),
+      outdated.checkBuild(answer(200, 'newer-build')),
+    ]);
+  });
+  expect(result.current).toBe('gone');
 });
 
 it('takes an unknown route for an update only when an answer names no build', async () => {

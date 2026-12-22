@@ -6,7 +6,8 @@
  * heading and list markers, images, HTML comments and raw tags, front matter and the separator rows of tables. A link
  * reads as its text, or `text <url>` with HtmlSource.keep_links (relative addresses resolved against the page).
  */
-import { LINE_MAX, LINES_MAX } from '../limits.ts';
+import { LINES_MAX } from '../limits.ts';
+import { longLines } from './long.ts';
 
 function resolve(href: string, base: string): string {
   try {
@@ -17,13 +18,25 @@ function resolve(href: string, base: string): string {
   }
 }
 
-/** One markdown line as text. */
+/** `text` without its HTML comments; an unclosed one stays as it is (and is looked for once). */
+function withoutComments(text: string): string {
+  let out = '';
+  let from = 0;
+  for (;;) {
+    const start = text.indexOf('<!--', from);
+    const end = start < 0 ? -1 : text.indexOf('-->', start + 4);
+    if (end < 0) return out + text.slice(from);
+    out += `${text.slice(from, start)} `;
+    from = end + 3;
+  }
+}
+
+/** One markdown line as text. No pattern reads past its own opening mark again, so a hostile line stays linear. */
 function inline(line: string, keepLinks: boolean, base: string): string {
-  return line
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<\/?[A-Za-z][^>]*>/g, ' ')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/\[([^\]]*)\]\(([^)\s]*)(?:\s+"[^"]*")?\)/g, (_, label: string, href: string) =>
+  return withoutComments(line)
+    .replace(/<\/?[A-Za-z][^<>]*>/g, ' ')
+    .replace(/!\[[^[\]]*\]\([^()]*\)/g, ' ')
+    .replace(/\[([^[\]]*)\]\(([^()\s]{0,2048})(?: {1,9}"[^"()]*")?\)/g, (_, label: string, href: string) =>
       keepLinks && href !== '' ? `${label} <${resolve(href, base)}>` : label,
     )
     .replace(/(\*\*|__|~~|`)/g, '')
@@ -63,11 +76,11 @@ export function markdownLines(
         .join(' | ');
     const out = inline(line, keepLinks, base);
     if (out === '') continue;
-    if (lines.length >= LINES_MAX) {
+    lines.push(...longLines(out));
+    if (lines.length > LINES_MAX) {
       truncated = true;
       break;
     }
-    lines.push(out.length > LINE_MAX ? out.slice(0, LINE_MAX) : out);
   }
-  return { lines, truncated };
+  return { lines: lines.slice(0, LINES_MAX), truncated };
 }

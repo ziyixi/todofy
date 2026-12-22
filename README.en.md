@@ -16,7 +16,7 @@ flowchart TB
     Web["Web UI / PWA"]
     Mac["Tasks Native Mac App"]
     Ext["Chrome / Orion Extension"]
-    Agent["Claude / Duet · ChatGPT Dots"]
+    Agent["Personal assistant (replaceable: Claude Duet, ChatGPT Dot, ...)"]
   end
 
   subgraph Edge["Cloudflare Everyday Apps (Workers / DO / D1 / R2)"]
@@ -86,7 +86,7 @@ Key boundaries (full details in [docs/architecture.md](docs/architecture.md)):
 
 - **Strict service isolation**: Apps never import each other or read each other's D1/R2 databases. Shared code lives only in `proto/`, `contracts/`, `packages/` (runtime), and `tools/` (build, test, deploy).
 - **Single model and backup gates**: Provider API keys live solely in `model-router` (monthly spend ceilings proved by a Lean contract); second backup copies and monthly restore drills flow through `storage`.
-- **Zero-trust & SSH-free releases**: Owner UIs sit behind Cloudflare Access + `@ziyixi/edge-auth`. GitHub Actions holds no SSH key or static cluster admin credential — VPS rollouts call the typed `platform` daemon with immutable image digests.
+- **Zero-trust & SSH-free releases**: Owner UIs sit behind Cloudflare Access + `@ziyixi/edge-auth`. GitHub Actions holds no SSH key or static cluster admin credential — Flux on the VPS pulls each release that this repository's `main` signed, with immutable image digests.
 - **Machine-checked invariants**: Cross-system rules are proved in Lean 4 and replayed as test fixtures; repository rules are registered in [tools/rules/rules.toml](tools/rules/rules.toml) and enforced in CI.
 
 ---
@@ -101,7 +101,7 @@ Key boundaries (full details in [docs/architecture.md](docs/architecture.md)):
    - **Browsing & monitoring**: [Recall](recall/README.md) captures browsing timelines, full-text search, and screenshots via Chrome and Orion extensions, moving hot blobs out of R2 only after confirmed Dropbox archiving. [Watch](watch/README.md) deterministically monitors pages, feeds, and JSON endpoints, storing evidence for review and sending prompt-injection-safe task notifications.
    - **Publishing & launcher**: [Website](website/README.md) exports a purely static personal site from Notion; [Links](links/README.md) runs a zero-write, anti-enumeration short link redirector and owner launcher.
 3. **AI agents ([Personal MCP](personal-mcp/README.md))**
-   - Managed OAuth MCP connects Claude (including Duet, the morning brief) and ChatGPT's Dots to Tasks, Mail, Recall, Watch, and work-continuation memory. Dedicated operations connections with separate Access audiences let Duet read and act on Home's operations inbox within policy guardrails.
+   - Managed OAuth MCP connects the personal assistant, which can be [changed at any time](personal-mcp/docs/assistant-switch.md) (today Claude's Duet), to Tasks, Mail, Recall, Watch, and work-continuation memory. Dedicated operations connections with separate Access audiences let it read and act on Home's operations inbox within policy guardrails.
 4. **Control plane, budgets & resilience**
    - [Home](dashboard/README.md) polls app Ops entrypoints, Cloudflare usage, GitHub Actions, credential vault fingerprints, and synthetic mail canaries, gating sensitive actions behind WebAuthn passkeys. [Fleet](fleet/README.md) renders read-only VPS/k3s health and release provenance. [Model Router](model-router/README.md) and [Storage](storage/README.md) centralize inference accounting and off-account backups/drills.
 
@@ -128,7 +128,7 @@ All public applications declared via `<app>/app.toml` (see [docs/service-catalog
 | [fleet](fleet/README.md) | Read-only VPS, k3s workload, host metrics, and release provenance view | Cloudflare |
 | [model-router](model-router/README.md) | Unified model inference gateway, request logs, playground, and monthly caps | Cloudflare |
 | [storage](storage/README.md) | Application-isolated Dropbox object gateway, second copies, and restore drills | Cloudflare |
-| [platform](platform/README.md) | Typed k3s release daemon, signed ops channel, observer, and VPS backup jobs | VPS (k3s) |
+| [platform](platform/README.md) | Flux manifests, status API, signed ops channel, observer, and VPS backup jobs | VPS (k3s) |
 | [codex-gateway](codex-gateway/README.md) | Sandboxed VPS Codex structured inference service | VPS (k3s) |
 | [ui](ui/README.md) | Design system showcase for `@ziyixi/ui-tokens` and `@ziyixi/ui-kit` | Cloudflare |
 
@@ -167,7 +167,7 @@ All external dependency versions and toolchains are pinned at the repository roo
 bazel build //tasks
 bazel test //tasks:check
 
-# Run Playwright Chromium accessibility & responsive UI checks (1440 / 390 / 390 dark)
+# Run Playwright Chromium accessibility & responsive UI checks (1440 / 390)
 bazel test //ui/web:ui_check
 
 # Verify a Lean 4 formal contract and its exported cases

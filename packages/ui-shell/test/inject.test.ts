@@ -6,8 +6,10 @@ import {
   SHELL_ROWS_TTL_MS,
   SHELL_ROWS_WAIT_MS,
   forgetShellApps,
+  keptAnswer,
   privateShellApps,
   shellAssets,
+  withPageMeta,
   withShellApps,
 } from '../src/inject.ts';
 import { pageApps } from '../src/page.ts';
@@ -16,7 +18,7 @@ import { SHELL_APPS_STORAGE_KEY } from '../src/rows.ts';
 const ROW = {
   id: 'lab',
   name: '实验',
-  group: 'research',
+  group: 'money',
   icon: 'database',
   hue: 'teal',
   host: 'lab',
@@ -97,6 +99,21 @@ describe('a Worker writing the rows into its page', () => {
       const response = page();
       expect(await withShellApps(response, source(answer))).toBe(response);
     }
+  });
+
+  it("writes another of Home's answers the same way", async () => {
+    const names = keptAnswer(
+      (home: { names(): unknown }) => home.names(),
+      (answer) => (typeof answer === 'string' ? answer : undefined),
+    );
+    const home = { names: vi.fn(() => Promise.resolve('"a" & <b>')) };
+    const html = await (await withPageMeta(page(), 'demo-names', () => names.read(home))).text();
+    expect(html).toContain('<meta name="demo-names" content="&#34;\\&#34;a\\&#34; &#38; &#60;b&#62;&#34;"></HEAD>');
+    await names.read(home);
+    expect(home.names).toHaveBeenCalledTimes(1);
+    names.forget();
+    await names.read(home);
+    expect(home.names).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the rows a few minutes per source, and the last ones when Home stops answering', async () => {

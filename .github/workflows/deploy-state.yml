@@ -79,6 +79,8 @@ jobs:
       contents: write # commit the record to the deploy-state branch through the Git Data API
       deployments: read # the release receipts
       actions: read # main's CI, reconcile and both Infra apply workflows' runs and the reconcile's jobs
+    outputs:
+      settings: ${{ steps.record.outputs.settings }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -90,6 +92,7 @@ jobs:
             /tools/cloud-release/
             /tools/deploy-state/
       - name: Record and compare
+        id: record
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PYTHONPATH: tools/cloud-release
@@ -112,4 +115,26 @@ jobs:
           DEPLOY_STATE_VAR_VPS_DEPLOY_ENABLED: ${{ vars.VPS_DEPLOY_ENABLED }}
           DEPLOY_STATE_VAR_WEBSITE_BOOTSTRAP_APPROVAL: ${{ vars.WEBSITE_BOOTSTRAP_APPROVAL }}
           DEPLOY_STATE_VAR_WEBSITE_LEGACY_REPOSITORY: ${{ vars.WEBSITE_LEGACY_REPOSITORY }}
-        run: python3 tools/deploy-state/state.py --variables --publish
+        run: python3 tools/deploy-state/state.py --variables --publish --github-output "$GITHUB_OUTPUT"
+
+  # A setting in a new format waits for the release that reads it (docs/ci-cd.md, Settings). Once the record names
+  # another running version of its reader, the workflow that publishes it looks again; it writes nothing when nothing
+  # waits. A variable that differs fails `record` after its commit, and does not hold a setting back.
+  settings:
+    name: Publish the settings that waited for a release
+    needs: record
+    if: ${{ !cancelled() && needs.record.outputs.settings != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # dispatches the workflows that publish settings
+    steps:
+      - name: Start each workflow on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOWS: ${{ needs.record.outputs.settings }}
+        run: |
+          for workflow in $WORKFLOWS; do
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/dispatches" -f ref=main
+            echo "SETTINGS_WORKFLOW_STARTED $workflow"
+          done

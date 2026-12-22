@@ -458,6 +458,12 @@ describe("the agent's verdicts and Home's own events", () => {
       ok: true,
       changes: { state: 'needs_owner', state_at: NOW, shelved_until: null },
     });
+    // Or before it, once the condition it set aside turned critical.
+    const risen = { kind: 'unshelve', risen: true } as const;
+    expect(judge(at('shelved', { shelved_until: NOW + 1 }), risen, 'system', NOW)).toEqual({
+      ok: true,
+      changes: { state: 'needs_owner', state_at: NOW, shelved_until: null },
+    });
   });
 
   it('closes an item as recovered only once its condition recovered, keeping its plan and approval as a record', () => {

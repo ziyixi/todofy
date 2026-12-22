@@ -17,14 +17,17 @@ import type { GenerateRequest, Generation, Model } from '@ziyixi/proto/modelrout
 
 import {
   ConsoleService,
+  GetUsageDetailRequestSchema,
   ListRequestsRequestSchema,
   ListRequestsResponseSchema,
   RequestRecordSchema,
+  UsageDetailSchema,
   UsageSummarySchema,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import type {
   ListRequestsResponse,
   RequestRecord,
+  UsageDetail,
   UsageSummary,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
 
@@ -36,11 +39,19 @@ export interface RequestFilters {
   state: string;
   toTime: string;
 }
+/** One opened chart: a range of at most 31 days, of one caller or model unless left out. */
+export interface DetailQuery {
+  from: number;
+  to: number;
+  app?: string;
+  model?: string;
+}
 export interface RouterApi {
   listModels: () => Promise<readonly Model[]>;
   listRequests: (filters: RequestFilters, pageToken?: string) => Promise<ListRequestsResponse>;
   getRequest: (name: string) => Promise<RequestRecord>;
-  getUsage: (days: TimeRange, app?: string, model?: string) => Promise<UsageSummary>;
+  getUsage: (days: number) => Promise<UsageSummary>;
+  getUsageDetail: (query: DetailQuery) => Promise<UsageDetail>;
   generate: (request: GenerateRequest) => Promise<Generation>;
 }
 
@@ -118,8 +129,17 @@ export const api: RouterApi = {
       return toWire(ListRequestsResponseSchema, await owner.listRequests(query));
     }),
   getRequest: (name) => request(async () => toWire(RequestRecordSchema, await owner.getRequest({ name }))),
-  getUsage: (days, app = '', modelName = '') =>
-    request(async () => toWire(UsageSummarySchema, await owner.getUsage({ days, app, model: modelName }))),
+  getUsage: (days) => request(async () => toWire(UsageSummarySchema, await owner.getUsage({ days }))),
+  getUsageDetail: ({ from, to, app = '', model: modelName = '' }) =>
+    request(async () => {
+      const query = fromWire(GetUsageDetailRequestSchema, {
+        app,
+        model: modelName,
+        from_time: new Date(from).toISOString(),
+        to_time: new Date(to).toISOString(),
+      }).message;
+      return toWire(UsageDetailSchema, await owner.getUsageDetail(query));
+    }),
   generate: (input) =>
     request(async () => toWire(GenerationSchema, await model.generate(fromWire(GenerateRequestSchema, input).message))),
 };

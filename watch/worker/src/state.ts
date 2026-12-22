@@ -29,6 +29,7 @@ import { backupHandlers, handlers, type ApiContext } from './api.ts';
 import type { DrillState } from '@ziyixi/backup-kit';
 import { backupDue, backupRunning, dropManual, manualFacts, manualProgress, queueManual, runBackup } from './backup.ts';
 import { puppeteerRenderer, type BrowserRenderer } from './browser.ts';
+import { capture } from './capture.ts';
 import {
   buildSha,
   devFetch,
@@ -50,6 +51,7 @@ import {
   MAX_BODY_BYTES,
   WAKE_MS,
 } from './limits.ts';
+import type { OwnerFetchDeps } from './owner-fetch.ts';
 import { PreviewCache, preview } from './preview.ts';
 import { API_DOMAIN, localize, REASONS, watchError } from './reasons.ts';
 import {
@@ -73,6 +75,7 @@ import { TasksSink } from './tasks.ts';
 import type { NotificationSink } from './notify.ts';
 import { setGuard, watchStatus, type GuardOutcome } from './ops-status.ts';
 import { OpRunStore } from './op-runs.ts';
+import program from '../page/page.txt';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { readOutcome, runOutcome, type OpRunOutcome } from '@ziyixi/ops-kit';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
@@ -169,7 +172,8 @@ export class WatchState extends DurableObject<Env> {
 
   /** Browser Run through the official client (the workerd tests override this with a synthetic launcher). */
   protected browser(): BrowserRenderer | null {
-    return this.env.BROWSER === undefined ? null : puppeteerRenderer(this.env.BROWSER, FETCH_MAX_BYTES);
+    if (this.env.BROWSER === undefined) return null;
+    return puppeteerRenderer(this.env.BROWSER, { maxBytes: FETCH_MAX_BYTES, program });
   }
 
   private transact = <T>(fn: () => T): T => this.ctx.storage.transactionSync(fn);
@@ -521,25 +525,24 @@ export class WatchState extends DurableObject<Env> {
       restore: (backup) => startRestore(this.restoreDeps(), backup, now),
       wake: () => this.wake(),
       alarmAt: () => this.ctx.storage.getAlarm(),
-      preview: (config, refresh, comparison) =>
-        preview(
-          {
-            store: this.store,
-            fetch: this.fetchFn(),
-            browser: this.browser(),
-            timeoutMs: this.timeoutMs(),
-            now: () => this.now(),
-            hosts: this.hosts,
-            sleep: (ms) => this.sleep(ms),
-          },
-          this.cache,
-          config,
-          refresh,
-          comparison,
-        ),
+      preview: (config, refresh, comparison) => preview(this.fetchDeps(), this.cache, config, refresh, comparison),
+      capture: (config, refresh, watch) => capture(this.fetchDeps(), config, refresh, watch),
     };
     const result = (await backupApi.handle(request, ctx, requestId)) ?? (await api.handle(request, ctx, requestId));
     return ownerResponse(result, api, REASONS.NOT_FOUND, requestId, request.method === 'HEAD');
+  }
+
+  /** What a page fetched for the owner needs (owner-fetch.ts). */
+  private fetchDeps(): OwnerFetchDeps {
+    return {
+      store: this.store,
+      fetch: this.fetchFn(),
+      browser: this.browser(),
+      timeoutMs: this.timeoutMs(),
+      now: () => this.now(),
+      hosts: this.hosts,
+      sleep: (ms) => this.sleep(ms),
+    };
   }
 
   /** Waits `ms`; under the test clock the wait only moves the clock. */

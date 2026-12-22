@@ -1,6 +1,6 @@
 /** Owner HTTP surface: authenticate first, then the shared, read-only IDL transcoder. */
 import { withShellApps } from '@ziyixi/ui-shell/inject';
-import { accessRelogin, createAccessVerifier, withPrivateHeaders, STRICT_CSP } from '@ziyixi/edge-auth';
+import { accessRelogin, createOwnerAppAuth, withPrivateHeaders, STRICT_CSP } from '@ziyixi/edge-auth';
 import {
   FleetUiService,
   SummarizeNodeMetricsRequest_Range as Range,
@@ -18,7 +18,8 @@ interface OwnerContext {
   readonly env: Env;
   readonly at: number;
 }
-const verifier = createAccessVerifier();
+/** The owner checks (edge-auth's owner-app preset), with one verifier per isolate. */
+const owner = createOwnerAppAuth<Env>((env) => env.PUBLIC_HOST || null);
 function error(code: Code, reason: string): RpcError {
   return new RpcError(code, reason, 'Fleet request failed.');
 }
@@ -36,6 +37,13 @@ const EARLIEST_END = Date.UTC(2020, 0, 1);
 
 function nodeKey(name: string): string {
   const match = /^nodes\/([a-z][a-z0-9_-]{0,31})$/.exec(name);
+  if (!match?.[1]) throw error(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
+  return match[1];
+}
+
+/** The job a parent names; `-` is every job of the latest report. */
+function jobKey(parent: string): string {
+  const match = /^jobs\/(-|[a-z][a-z0-9_-]{0,31})$/.exec(parent);
   if (!match?.[1]) throw error(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
   return match[1];
 }
@@ -81,6 +89,12 @@ const api = new HttpTranscoder<typeof FleetUiService.method, OwnerContext>(
       }
       return fromState(context, (stub) => stub.summarize(node, range, end, request.metrics));
     },
+    listJobRuns: (request, context) => {
+      const job = jobKey(request.parent);
+      if (request.pageSize < 0 || request.pageToken !== '') throw error(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
+      const since = request.startTime ? timestampMs(request.startTime) : 0;
+      return fromState(context, (stub) => stub.runs(job, request.pageSize, since));
+    },
   },
   {
     domain: 'fleet.ziyixi.science',
@@ -118,21 +132,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   if (url.pathname === REPORT_PATH) {
     return withPrivateHeaders(await handleReceipt(request, env, at));
   }
-  const auth = await verifier.verify(request, {
-    issuer: env.ACCESS_ISSUER,
-    audience: env.ACCESS_AUDIENCE,
-    owner: env.ACCESS_OWNER,
-    aliases: env.ACCESS_OWNER_ALIASES,
-    emailMatch: 'case-insensitive',
-    nbfLeewaySeconds: 60,
-    tokenSource: { emptyHeader: 'use-cookie', cookie: 'last' },
-    devBypass: {
-      enabled: env.DEV_AUTH_BYPASS === 'true',
-      hosts: 'loopback-http',
-      principal: env.ACCESS_OWNER ?? '',
-      whenNotLocal: 'refuse',
-    },
-  });
+  const auth = await owner.authenticate(request, env);
   if (!auth.ok) {
     // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
     const relogin = accessRelogin(request, auth, 'fleet-request');

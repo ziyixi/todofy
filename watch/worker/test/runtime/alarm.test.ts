@@ -37,8 +37,9 @@ describe('the alarm', () => {
       expect(checked.health?.lastCheckTime).toBeDefined();
       const next = await h.alarmAt();
       expect(next).not.toBeNull();
-      // The next alarm is the watch's next check (about 6 hours away), never sooner than a second.
-      expect((next ?? 0) - Date.now()).toBeGreaterThan(5 * 60 * MINUTE);
+      // The next alarm is the second read of the new watch's text, about a minute after the first.
+      expect((next ?? 0) - Date.now()).toBeGreaterThan(MINUTE / 2);
+      expect((next ?? 0) - Date.now()).toBeLessThan(2 * MINUTE);
       const last = await h.api.getServiceStatus({ name: 'serviceStatus' });
       expect(last.lastAlarmTime).toBeDefined();
     } finally {

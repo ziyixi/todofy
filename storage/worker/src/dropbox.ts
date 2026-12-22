@@ -1,9 +1,10 @@
 import { base64UrlEncode } from '@ziyixi/edge-auth';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import type { Env } from './env.ts';
-import { failure, readJson } from './errors.ts';
+import { failure, rateLimited, readJson } from './errors.ts';
 import { randomText } from './keys.ts';
 import type { Connection, PendingConnection, Store } from './store.ts';
+import { WriteQueue, type Lane } from './write-queue.ts';
 
 const DROPBOX = {
   authorize: 'https://www.dropbox.com',
@@ -20,6 +21,12 @@ const SPACE_TIMEOUT = 5_000;
 const SPACE_RETRY = 60_000;
 /** An object scan page; Dropbox's page limit is approximate, so it is bounded well above 1,000 entries. */
 const SCAN_PAGE_BYTES = 4 * 1024 * 1024;
+/** The JSON calls that commit, each under Dropbox's lock of the whole folder; an upload's sessions take no lock. */
+const COMMITS: ReadonlySet<string> = new Set([
+  'files/upload_session/finish_batch_v2',
+  'files/move_v2',
+  'files/delete_v2',
+]);
 
 export function endpoints(env: Pick<Env, 'DEV_AUTH_BYPASS' | 'DEV_DROPBOX_ORIGIN'>): {
   readonly authorize: string;
@@ -114,10 +121,7 @@ async function providerFailure(response: Response, upload = false): Promise<neve
     reason?.['.tag'] === 'too_many_write_operations' ||
     /^path\/(?:reason\/)?too_many_write_operations(?:\/|$)/.test(summary);
   if (response.status === 429 || (response.status === 409 && locked)) {
-    throw new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', 'Storage provider is temporarily unavailable.', {
-      httpStatus: 429,
-      headers: { 'retry-after': retryAfter(response, error) },
-    });
+    throw rateLimited(retryAfter(response, error));
   }
   const known = response.status === 409 ? conflictFailure(summary, error, reason, upload) : null;
   if (known !== null) throw known;
@@ -179,6 +183,7 @@ export class Dropbox {
   private spaceAttempt = 0;
   /** A repeat of the recorded reason within the write interval, written with the next counter flush. */
   private repeated: ProviderError | null = null;
+  private readonly writes = new WriteQueue();
 
   constructor(
     store: Pick<Store, 'get' | 'set' | 'delete' | 'connection'>,
@@ -518,14 +523,23 @@ export class Dropbox {
       | 'files/move_v2'
       | 'files/delete_v2',
     args: unknown,
+    lane: Lane = 'queue',
   ): Promise<Record<string, unknown>> {
-    const response = await this.fetch(this.origins.api + '/2/' + method, {
-      method: 'POST',
-      headers: { authorization: 'Bearer ' + (await this.token()), 'content-type': 'application/json' },
-      body: JSON.stringify(args),
-    });
-    if (!response.ok) return this.refused(response);
-    return record(await readJson(response, 512 * 1024));
+    const call = async (): Promise<Record<string, unknown>> => {
+      const response = await this.fetch(this.origins.api + '/2/' + method, {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + (await this.token()), 'content-type': 'application/json' },
+        body: JSON.stringify(args),
+      });
+      if (!response.ok) return this.refused(response);
+      return record(await readJson(response, 512 * 1024));
+    };
+    return COMMITS.has(method) ? this.commit(lane, call) : call();
+  }
+
+  /** One commit: in its turn (write-queue.ts), or at once for an application key's. */
+  private commit<T>(lane: Lane, write: () => Promise<T>): Promise<T> {
+    return lane === 'direct' ? this.writes.observe(write) : this.writes.run(write);
   }
 
   async appendBatch(args: unknown, body: ReadableStream): Promise<Record<string, unknown>> {
@@ -563,17 +577,19 @@ export class Dropbox {
     return { response, metadata };
   }
 
-  async upload(args: unknown, body: ReadableStream): Promise<Record<string, unknown>> {
-    const response = await this.fetch(this.origins.content + '/2/files/upload', {
-      method: 'POST',
-      headers: {
-        authorization: 'Bearer ' + (await this.token()),
-        'content-type': 'application/octet-stream',
-        'dropbox-api-arg': apiArg(args),
-      },
-      body,
+  upload(args: unknown, body: ReadableStream, lane: Lane = 'queue'): Promise<Record<string, unknown>> {
+    return this.commit(lane, async () => {
+      const response = await this.fetch(this.origins.content + '/2/files/upload', {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + (await this.token()),
+          'content-type': 'application/octet-stream',
+          'dropbox-api-arg': apiArg(args),
+        },
+        body,
+      });
+      if (!response.ok) return this.refused(response, true);
+      return record(await readJson(response));
     });
-    if (!response.ok) return this.refused(response, true);
-    return record(await readJson(response));
   }
 }

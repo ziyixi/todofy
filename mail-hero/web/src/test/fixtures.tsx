@@ -19,6 +19,16 @@ import {
 import { OverviewSchema, SettingsSchema } from '@ziyixi/proto/mailhero/ui/v2/settings_pb';
 import { timestamp } from '../api/client';
 
+// jsdom has no layout and no top layer: every page is wide, and a modal <dialog> is shown by its open attribute.
+if (!('matchMedia' in window))
+  Object.assign(window, { matchMedia: () => Object.assign(new EventTarget(), { matches: false }) });
+HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+  this.setAttribute('open', '');
+};
+HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+  this.removeAttribute('open');
+};
+
 export const MESSAGE_ID = '0b6b4c3e-1111-4222-8333-444455556666';
 export const EVENT_ID = '7d1c2b3a-5555-4666-8777-888899990000';
 export const ENDPOINT_ID = '3a2b1c0d-9999-4888-9777-666655554444';

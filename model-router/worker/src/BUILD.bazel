@@ -17,7 +17,9 @@ copied_source_files(
     srcs = [
         "backup.ts",
         "budget.ts",
+        "caller-names.ts",
         "catalog.ts",
+        "console-usage.ts",
         "engine.ts",
         "errors.ts",
         "executor.ts",
@@ -88,6 +90,12 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "caller-names",
+    srcs = [":caller-names.ts"],
+    deps = ["//packages/ui-shell:lib"],
+)
+
+ts_source_library(
     name = "module_group_2",
     srcs = [
         ":budget.ts",
@@ -96,6 +104,7 @@ ts_source_library(
         ":types.ts",
     ],
     deps = [
+        ":caller-names",
         ":errors",
         ":ops-catalog",
         "//packages/model-router-client:lib",
@@ -273,10 +282,23 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "console-usage",
+    srcs = [":console-usage.ts"],
+    deps = [
+        ":errors",
+        ":module_group_2",
+        ":store",
+        "//proto/modelrouter/inference/v1:ts",
+        "//proto/ts:protobuf",
+    ],
+)
+
+ts_source_library(
     name = "engine",
     srcs = [":engine.ts"],
     deps = [
         ":backup",
+        ":console-usage",
         ":errors",
         ":executor",
         ":generation",
@@ -302,6 +324,7 @@ ts_source_library(
     name = "http",
     srcs = [":http.ts"],
     deps = [
+        ":caller-names",
         ":errors",
         ":module_group_2",
         ":ops-catalog",
@@ -344,6 +367,8 @@ js_library(
     name = "lib",
     deps = [
         ":backup",
+        ":caller-names",
+        ":console-usage",
         ":engine",
         ":errors",
         ":executor",

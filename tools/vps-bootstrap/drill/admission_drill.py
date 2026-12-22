@@ -6,7 +6,6 @@ crafted cases of platform/checks/admission_cases.py, each by the code that case 
 - Every Deployment with replicas is ready (its Pods were admitted and run); every Pod template of the bundle and of
   this commit's service kustomizations (with what the drill bundle leaves out) is admitted in a server dry run.
 - One Job from each CronJob but platform-backup (whose Job already ran) starts its Pod; the Job is then deleted.
-- The repair Job the bundle's installer makes is admitted in a server dry run.
 - Every crafted case is admitted or refused first by its code (server dry runs, nothing is created), and a root
   ephemeral container is refused on a Pod that never runs.
 - A later policy applies over the installed one as a release delivers it (server-side, under the delivery's field
@@ -30,19 +29,14 @@ import admission_cases
 
 ROOT = Path(__file__).resolve().parents[3]
 POLICY = "platform-workload-security"
-# What the release daemon renders, and each service Flux applies (platform/flux/releases/releases.yaml).
-KUSTOMIZATIONS = ("newsletter", "codex-gateway", "kv-store")
+# Each service Flux applies to the namespace (platform/flux/releases/releases.yaml).
+KUSTOMIZATIONS = ("codex-gateway", "kv-store", "newsletter", "platform")
 KINDS = ("ReplicationController", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob")
 # The field manager a release's server-side apply of the policy uses (cluster.DELIVERY_MANAGER, which the install
 # applies the policy under).
 DELIVERY_MANAGER = "personal-cloud-actions"
 START_TIMEOUT = 5 * 60
 DENIAL = re.compile(r"denied request: (ADMISSION_[A-Z_]+):")
-# The bundle's repair Job, as the installer's repair.py makes it, run in the bundle's installer directory.
-REPAIR_JOB = (
-    "import json, config, repair; public = config.load_bundle('..'); "
-    "print(json.dumps(repair.maintenance_job('..', {'source_sha': public['source_sha']}, public)))"
-)
 
 Json = dict[str, Any]
 Kubectl = Callable[..., subprocess.CompletedProcess]
@@ -168,18 +162,6 @@ def cronjob_pods(
     return done
 
 
-def repair_job(kubectl: Kubectl, bundle: Path) -> str:
-    result = subprocess.run(
-        ["/usr/bin/python3", "-E", "-s", "-c", REPAIR_JOB],
-        cwd=bundle / "installer",
-        capture_output=True,
-        timeout=60,
-        check=False,
-    )
-    require(result.returncode == 0, "ADMISSION_REPAIR_JOB_UNREADABLE")
-    return dry_run(kubectl, json.loads(result.stdout))
-
-
 def cases(kubectl: Kubectl, namespace: str, image: str) -> dict[str, int]:
     """Every crafted case answered as it names, by server dry runs."""
     counts = {"admitted": 0, "refused": 0}
@@ -243,7 +225,7 @@ def delivery(kubectl: Kubectl) -> None:
     require(result.returncode == 0, "ADMISSION_DELIVERY_CONFLICT")
 
 
-def run(kubectl: Kubectl, bundle: Path, namespace: str, image: str, runtime: Sequence[Json]) -> Json:
+def run(kubectl: Kubectl, namespace: str, image: str, runtime: Sequence[Json]) -> Json:
     """The phase; answers its summary."""
     started_at = time.monotonic()
     policy_ready(kubectl, namespace)
@@ -252,7 +234,6 @@ def run(kubectl: Kubectl, bundle: Path, namespace: str, image: str, runtime: Seq
     refused = [pod["metadata"]["name"] for pod in templates if dry_run(kubectl, pod)]
     require(not refused, "ADMISSION_TEMPLATE_REFUSED")
     cronjobs = cronjob_pods(kubectl, namespace)
-    require(repair_job(kubectl, bundle) == "", "ADMISSION_REPAIR_JOB_REFUSED")
     counts = cases(kubectl, namespace, image)
     ephemeral(kubectl, namespace, image)
     delivery(kubectl)
@@ -260,7 +241,6 @@ def run(kubectl: Kubectl, bundle: Path, namespace: str, image: str, runtime: Seq
         "ready_deployments": len(ready),
         "template_pods": len(templates),
         "cronjob_pods": len(cronjobs),
-        "repair_job": "admitted",
         "cases_admitted": counts["admitted"],
         "cases_refused": counts["refused"],
         "ephemeral": "refused",

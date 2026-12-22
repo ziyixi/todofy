@@ -2,11 +2,21 @@
 // callers provide only relative keys. Stat/list use these wire JSON messages.
 // Content uses GET/HEAD/PUT /api/storage/v1/content with a binary stream, ETag and
 // conditional headers. size_bytes is bounded by the service's 32 MiB object limit.
+//
+// (-- api-linter: core::0132::http-body=disabled
+//     aip.dev/not-precedent: the path the service and its clients already use. --)
+// (-- api-linter: core::0132::http-method=disabled
+//     aip.dev/not-precedent: the path the service and its clients already use. --)
+// (-- api-linter: core::0136::http-uri-suffix=disabled
+//     aip.dev/not-precedent: the path the service and its clients already use. --)
+// (-- api-linter: core::0136::response-message-name=disabled
+//     aip.dev/not-precedent: a stat answers the object's metadata. --)
 syntax = "proto3";
 
 package storage.objects.v1;
 
 import "common/wire/v1/wire.proto";
+import "google/api/annotations.proto";
 import "google/api/field_behavior.proto";
 
 option java_multiple_files = true;
@@ -36,6 +46,29 @@ option (common.wire.v1.formats) = {
   max_length: 64
   description: "Dropbox's 4 MiB block content hash."
 };
+
+// The part of the transport that speaks wire JSON. Object bytes travel as binary bodies on
+// /api/storage/v1/content, which wire JSON has no form for, so that route stays outside the service.
+service ObjectStoreService {
+  // Reads one object's metadata.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc StatObject(StatObjectRequest) returns (ObjectMetadata) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (google.api.http) = {
+      post: "/api/storage/v1/stat"
+      body: "*"
+    };
+  }
+
+  // Reads one page of a prefix.
+  rpc ListObjects(ListObjectsRequest) returns (ListObjectsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (google.api.http) = {
+      post: "/api/storage/v1/list"
+      body: "*"
+    };
+  }
+}
 
 // Metadata always includes all four fields, including zero-byte objects.
 message ObjectMetadata {

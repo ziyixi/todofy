@@ -7,9 +7,26 @@ export type ReaderView = 'read' | 'mail' | 'text';
 /** The ranges the 模型 page sums, in issue dates (the API's `day_count`). */
 export type UsageRange = 7 | 30 | 90;
 
+const DETAIL_KINDS = [
+  'direction',
+  'node',
+  'day',
+  'drop',
+  'feeds',
+  'candidates',
+  'stories',
+  'review',
+  'delivery',
+] as const;
+/** What the first screen's one window shows: a part of its charts, with an ID where there are several of the kind. */
+export interface Opened {
+  readonly kind: (typeof DETAIL_KINDS)[number];
+  readonly id: string;
+}
+
 /** A page of the console, from the location hash: no Worker route per page, and a reload keeps the page. */
 export type Route =
-  | { readonly page: 'overview' }
+  | { readonly page: 'overview'; readonly open?: Opened }
   | { readonly page: 'issues'; readonly month: string; readonly filter: IssueFilter }
   | { readonly page: 'issue'; readonly id: string; readonly view: ReaderView }
   | { readonly page: 'runs'; readonly month: string }
@@ -27,6 +44,13 @@ const RANGES: readonly UsageRange[] = [7, 30, 90];
 /** A value of `allowed`, else the first: an unknown query value is never passed on. */
 function oneOf<T>(allowed: readonly T[], value: unknown): T {
   return allowed.find((item) => String(item) === value) ?? allowed[0]!;
+}
+
+/** The window in the hash (`day-2026-10-28`, `feeds`), or nothing when it names none. */
+function openedOf(value: string | null): Opened | undefined {
+  const [, name, id = ''] = /^([a-z]+)(?:-([a-z0-9_-]{1,64}))?$/.exec(value ?? '') ?? [];
+  const kind = DETAIL_KINDS.find((each) => each === name);
+  return kind === undefined ? undefined : { kind, id };
 }
 
 export function routeOf(hash: string): Route {
@@ -48,8 +72,10 @@ export function routeOf(hash: string): Route {
       return { page: 'models', days: oneOf(RANGES, params.get('days')) };
     case 'backup':
       return { page: 'backup' };
-    default:
-      return { page: 'overview' };
+    default: {
+      const open = openedOf(params.get('open'));
+      return open === undefined ? { page: 'overview' } : { page: 'overview', open };
+    }
   }
 }
 
@@ -66,12 +92,30 @@ export const issuesHref = (month = '', filter: IssueFilter = 'all'): string =>
   `#/issues${query({ month, show: filter === 'all' ? '' : filter })}`;
 export const modelsHref = (days: UsageRange): string => `#/models${query({ days: days === 7 ? '' : String(days) })}`;
 
+/** The first screen, with a window over it. */
+export const todayHref = (open?: Opened): string =>
+  `#/${query({ open: open === undefined ? '' : open.id === '' ? open.kind : `${open.kind}-${open.id}` })}`;
+
+/**
+ * Opens a window over the first screen, changes the one that is open, or closes it. Opening adds a step to the
+ * browser's history, so Back closes the window; the others replace that step.
+ */
+export function openToday(open?: Opened): void {
+  const route = routeOf(window.location.hash);
+  if (route.page === 'overview' && route.open !== undefined) window.location.replace(todayHref(open));
+  else window.location.hash = todayHref(open);
+}
+
 export function useRoute(): Route {
   const [route, setRoute] = useState(() => routeOf(window.location.hash));
   useEffect(() => {
+    let { page } = routeOf(window.location.hash);
     const update = () => {
-      setRoute(routeOf(window.location.hash));
-      window.scrollTo({ top: 0 });
+      const next = routeOf(window.location.hash);
+      // A window opening or closing over the first screen leaves the page where it stood.
+      if (page !== 'overview' || next.page !== 'overview') window.scrollTo({ top: 0 });
+      page = next.page;
+      setRoute(next);
     };
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);

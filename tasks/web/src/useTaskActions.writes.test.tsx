@@ -1,8 +1,11 @@
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { ProjectSchema, SectionSchema, TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import { FocusDaySchema } from '@ziyixi/proto/tasks/ui/v1/focus_pb';
+import { ListTasksResponseSchema } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
+import { RpcStatusError } from '@ziyixi/proto/http-client';
+import { parseStatus } from '@ziyixi/proto/rpc-status';
 import { api, EMPTY_CATALOG, type Task } from './api';
 import { newDraft } from './task-draft';
 import { useTaskActions } from './useTaskActions';
@@ -10,6 +13,7 @@ import { useTaskView } from './useTaskView';
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -170,4 +174,62 @@ it('keeps the actions Plan holds as the page and the day change, so that Plan do
   rerender({ page: 'focus', today: '2030-04-14' });
   expect(result.current.finishTask).toBe(finishTask);
   expect(result.current.planFromFocus).toBe(planFromFocus);
+});
+
+const inbox = { page: 'inbox' as const, id: '' };
+const listed = async (tasks: Task[]) => {
+  vi.spyOn(api, 'listTasks').mockResolvedValue(create(ListTasksResponseSchema, { tasks }));
+  const view = renderHook(() => {
+    const list = useTaskView(inbox, '', '', 'sort_order', false);
+    return { list, actions: useTaskActions(inbox, 'sort_order', list, '2030-10-17') };
+  });
+  await waitFor(() => expect(view.result.current.list.tasks).toHaveLength(tasks.length));
+  return view.result;
+};
+const row = (id: string, values: Pick<Partial<Task>, 'completed' | 'etag' | 'recurrence'> = {}) =>
+  create(TaskSchema, { id, name: `tasks/${id}`, title: `Synthetic ${id}`, etag: '1', ...values });
+
+it("ticks a daily task's next day on its own when the first day's answer was lost", async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2030-10-17T12:00:00Z') });
+  const daily = row('daily', { recurrence: 'every day' });
+  const complete = vi
+    .spyOn(api, 'completeTask')
+    .mockRejectedValueOnce(new TypeError('Synthetic lost answer'))
+    .mockResolvedValue(row('daily', { recurrence: 'every day', etag: '3' }));
+  const result = await listed([daily]);
+  await act(() => result.current.actions.complete(daily));
+  // The list was read again since: the first tick had landed, and its next day is what is ticked now.
+  vi.setSystemTime(new Date('2030-10-18T12:00:00Z'));
+  await act(() => result.current.actions.complete(row('daily', { recurrence: 'every day', etag: '2' })));
+  expect(complete.mock.calls[1]?.[0]).toMatchObject({ etag: '2' });
+  expect(complete.mock.calls[1]?.[0].requestId).not.toBe(complete.mock.calls[0]?.[0].requestId);
+});
+
+it('takes a task that was completed or deleted by itself out of the selection', async () => {
+  const [done, gone, kept] = [row('done'), row('gone'), row('kept')];
+  vi.spyOn(api, 'completeTask').mockResolvedValue(row('done', { completed: true, etag: '2' }));
+  vi.spyOn(api, 'deleteTask').mockResolvedValue({} as Awaited<ReturnType<typeof api.deleteTask>>);
+  const result = await listed([done, gone, kept]);
+  act(() => result.current.actions.setSelected(new Set(['done', 'gone', 'kept'])));
+  await act(() => result.current.actions.complete(done));
+  await act(() => result.current.actions.deleteTask(gone));
+  expect([...result.current.actions.selected]).toEqual(['kept']);
+});
+
+it('completes the rest of a selection when some of it is gone or was completed elsewhere', async () => {
+  const status = parseStatus(404, { error: { code: 404, status: 'NOT_FOUND', message: 'Task not found' } });
+  if (!status) throw new Error('Synthetic missing status is invalid');
+  const open = row('open');
+  vi.spyOn(api, 'getTask').mockImplementation((request) =>
+    request?.name === 'tasks/finished'
+      ? Promise.resolve(row('finished', { completed: true }))
+      : Promise.reject(new RpcStatusError(status)),
+  );
+  const complete = vi.spyOn(api, 'completeTask').mockResolvedValue(row('open', { completed: true, etag: '2' }));
+  const result = await listed([open]);
+  act(() => result.current.actions.setSelected(new Set(['deleted', 'finished', 'open'])));
+  await act(() => result.current.actions.batch('complete'));
+  expect(complete.mock.calls.map(([request]) => request?.name)).toEqual(['tasks/open']);
+  expect(result.current.actions.selected.size).toBe(0);
+  expect(result.current.actions.notice).not.toBe('Task not found');
 });

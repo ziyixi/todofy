@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import time
+from datetime import UTC, datetime
 from typing import TypedDict
 
 from api import Api, ReleaseError, http_status
@@ -29,6 +30,7 @@ DO_KEYS = {
 # so a mismatch or a 404 is read again before it fails the release. The waits match production.sh's (12-11: two releases
 # read the old and the new version in turn for more than 30 s).
 READBACK_WAITS = (5, 10, 15, 30, 30)
+INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 
 
 class Observation(TypedDict):
@@ -183,6 +185,21 @@ def binding_differences(
     return changes
 
 
+def past_instant(value: str) -> bool:
+    """Whether an owner's variable holds an RFC 3339 instant already past, a window that closed by itself (Home's
+    passkey registration window; config/github-variables.toml `past_instant`)."""
+    try:
+        return INSTANT.fullmatch(value) is not None and datetime.fromisoformat(value) <= datetime.now(UTC)
+    except ValueError:
+        return False
+
+
+def same_switch(live: object, value: str) -> bool:
+    """Whether the live switch is what the deploy wrapper sends for the owner's variable: the value itself, or `closed`
+    for a window whose instant has passed (an earlier release sent the instant while it was ahead)."""
+    return live == value or (live == "closed" and past_instant(value))
+
+
 def observe(
     api: Api,
     config: dict,
@@ -201,7 +218,7 @@ def observe(
     changes = binding_differences(config, desired, resources, bindings, sha, tree=tree)
     live = live_bindings(bindings)
     for name, value in (operational or {}).items():
-        if live.get(name, {}).get("text") != value:
+        if not same_switch(live.get(name, {}).get("text"), value):
             changes.append({"field": name, "reason": "OPERATIONAL_SWITCH_CHANGED"})
     schedules = api.call(base + "/schedules")
     rows = schedules.get("schedules") if isinstance(schedules, dict) else schedules

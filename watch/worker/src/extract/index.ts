@@ -25,7 +25,7 @@ export interface RawPage {
   readonly items: Item[] | null;
   /** The schema.org availability (JSON-LD), or null. */
   readonly availability: string | null;
-  /** Lines beyond LINES_MAX were dropped. */
+  /** Lines beyond LINES_MAX, or items beyond ITEMS_MAX, were dropped. */
   readonly truncated: boolean;
 }
 
@@ -139,7 +139,7 @@ async function extractAs(
         lines: structured.lines,
         items: structured.items,
         availability: structured.availability,
-        truncated: false,
+        truncated: structured.truncated,
       };
     }
     case 'feed': {
@@ -151,7 +151,7 @@ async function extractAs(
         lines: feed.items.map((item) => item.text),
         items: feed.items,
         availability: null,
-        truncated: false,
+        truncated: feed.truncated,
       };
     }
     case 'json': {
@@ -159,7 +159,7 @@ async function extractAs(
       const values = jsonValuesOf(parseJson(text), source.path);
       if (values === null || values.lines.length === 0) return 'PARSE_ERROR';
       if (isMojibake(values.lines.join('\n'))) return 'MOJIBAKE';
-      return { lines: values.lines, items: values.items, availability: null, truncated: false };
+      return { lines: values.lines, items: values.items, availability: null, truncated: values.truncated };
     }
   }
 }

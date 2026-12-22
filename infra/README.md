@@ -33,25 +33,27 @@ collision checks read only the bounded inventories needed to refuse an existing 
 The Kubernetes hostname has its own machine Access application, with its own service token's non-identity policy
 first; the deployment policy stays attached after it while the jobs that reach the Kubernetes API move to that token
 (`K3S_ACCESS_CLIENT_ID`/`_SECRET`, the deployment token while those are empty). The runtime application lists only the
-runtime host. The hostname's Tunnel route carries TCP to the local API with the Kubernetes application's audience
+runtime host. The hostname's Tunnel route carries TCP to the API's in-cluster address with the Kubernetes application's audience
 required; Kubernetes verifies the separate short-lived Actions identity. The Tunnel and DNS identities remain
 unchanged. Introducing this hostname, or an application destination for it, checks bounded DNS, Worker-domain and
 Access inventories before applying the saved plan (the two managed applications that may hold it are not conflicts).
 The token's credentials leave only through the encrypted one-time handoff (`k3s-api-bootstrap`).
 
-The deployment daemon's operations path (`/api/ops/v1/*` on the runtime host) has its own path application that
-admits only Home's service token. Its Tunnel rule sends the path to the same loopback daemon, but only with that
-application's audience; the release API keeps its own application and credential. The token's credentials leave only
+The Platform daemon's operations path (`/api/ops/v1/*` on the runtime host) has its own path application that
+admits only Home's service token. Its Tunnel rule sends the path to the same daemon, but only with that
+application's audience; its status API keeps its own application and credential. The token's credentials leave only
 through the encrypted one-time handoff, as the inference token's do.
 
 The KV store's machine API (`/api/kv/v1/*`) has its own path application, service token and non-identity policy, and
 its credentials leave only through the encrypted one-time handoff (`kv-store-bootstrap`).
 
-A dedicated data-plane K3s Tunnel (`platform_services`, CNAME on `platform_services_host`, credentials exported via
-`platform-services-bootstrap.hpke`) runs as an in-cluster Deployment (`platform/k3s/newsletter/services-tunnel.yaml`) and routes
+One Tunnel serves the cluster (`platform_services`, CNAME on `platform_services_host`, credentials exported via
+`platform-services-bootstrap.hpke`): it runs as an in-cluster Deployment (`platform/k3s/platform/services-tunnel.yaml`) and routes
 `/api/codex/v1/*`, `/api/kv/v1/*`, and `/api/newsletter/v1/*` directly to their in-cluster Services with the same
-application audiences, and those applications list only the data-plane host. The host-level Tunnel keeps only the
-control-plane routes (`/api/ops/v1/*`, the release daemon, and the Kubernetes API).
+application audiences, and those applications list only the data-plane host. The runtime host (the Platform daemon's status and
+`/api/ops/v1/*`) and the Kubernetes API use the same Tunnel, each rule with its own application's audience. The host's
+older Tunnel (`platform`) still runs, but no hostname points at it; it goes with the host's `cloudflared`. When the
+cluster's connector is down, the owner's separate SSH connector is the way in.
 
 The optional legacy Mail Hero backup Access app is frozen for existing accounts; new accounts omit it and use
 Worker-native backups. Its historical machine policy and token are not managed here. Shared owner policies can
@@ -129,8 +131,8 @@ new account's first bootstrap can plan, not that its names are free.
 
 There are three write paths for these resources, all on main and under the same infrastructure lock:
 
-1. Routine reconcile repairs only the dedicated runtime/API CNAMEs and authenticated loopback Tunnel ingress, preserving
-   the Tunnel target and exact route/audience policy in [reconcile_policy.py](scripts/reconcile_policy.py).
+1. Routine reconcile repairs only the dedicated runtime/API CNAMEs, back to the Tunnel this state owns
+   ([reconcile_policy.py](scripts/reconcile_policy.py)). The Tunnel's routes are left to the next path.
 2. [Infra auto apply](../.github/workflows/infra-auto-apply.yml) follows each reconcile run on main whose comparison
    found drift that the repair did not fix. It plans main's newest commit whose CI succeeded (never one behind the
    newest Infra apply dispatch) and applies the plan with every gate of Infra apply, its own counts and fingerprint as

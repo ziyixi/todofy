@@ -11,9 +11,19 @@ py_library(
         "catalog.py",
         "ci_jobs.py",
         "rebuild_order.py",
+        "service_sections.py",
+        "stores.py",
     ],
     imports = ["."],
     deps = ["//tools/cloud-config:cloud_profile"],
+)
+
+# Compiles one app.toml's service sections for tools/service-kit's rules.
+py_binary(
+    name = "service_sections",
+    srcs = ["service_sections.py"],
+    legacy_create_init = False,
+    main = "service_sections.py",
 )
 
 py_binary(
@@ -34,11 +44,33 @@ py_binary(
     deps = [":catalog"],
 )
 
+# Holds one app to what its platform profile and its plugins need, while the app is built (tools/service-kit/plugin.bzl).
+py_binary(
+    name = "service_check",
+    srcs = ["service_check.py"],
+    imports = ["."],
+    legacy_create_init = False,
+    main = "service_check.py",
+    deps = [":completeness"],
+)
+
 py_library(
     name = "completeness",
     srcs = ["completeness.py"],
     imports = ["."],
     deps = [":catalog"],
+)
+
+# The rules between the five domains (docs/service-catalog.md "Domains").
+py_library(
+    name = "domains",
+    srcs = ["domains.py"],
+    data = ["domain_baseline.json"],
+    imports = ["."],
+    deps = [
+        ":catalog",
+        ":completeness",
+    ],
 )
 
 # The private app directories' splits for Home's private catalogue (.github/scripts/private_catalog.py), with Home's
@@ -47,6 +79,17 @@ py_library(
     name = "fix_splits",
     srcs = ["fix_splits.py"],
     imports = ["."],
+)
+
+# The private apps' callers of the Model Router, by app, for the same catalogue.
+py_library(
+    name = "model_callers",
+    srcs = ["model_callers.py"],
+    imports = ["."],
+    deps = [
+        ":catalog",
+        ":completeness",
+    ],
 )
 
 py_binary(

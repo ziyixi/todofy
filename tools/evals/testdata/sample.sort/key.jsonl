@@ -1,0 +1,6 @@
+{"id": "a1", "answer": "today", "accept": ["today"], "unsure": false, "why": "closes today"}
+{"id": "a2", "answer": "never", "accept": ["never"], "unsure": false, "why": "advertising"}
+{"id": "b1", "answer": "today", "accept": ["today"], "unsure": false, "why": "an appointment today"}
+{"id": "b2", "answer": "never", "accept": ["never"], "unsure": false, "why": "advertising"}
+{"id": "b3", "answer": "later", "accept": ["later", "never"], "unsure": false, "why": "nice to know"}
+{"id": "b4", "answer": "later", "accept": ["later"], "unsure": true, "why": "says nothing"}

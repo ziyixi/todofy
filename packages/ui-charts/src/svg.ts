@@ -27,7 +27,7 @@ export function draw<K extends keyof SVGElementTagNameMap>(
 export type Colour = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 'ok' | 'ok-soft' | 'warn' | 'danger' | 'neutral' | 'quiet';
 
 /**
- * The order series take their colour in. Neighbours stay apart for colour-blind readers in both schemes, which is why
+ * The order series take their colour in. Neighbours stay apart for colour-blind readers, which is why
  * teal (slot 2, too close to green and slate) is left out and the two greys come last, for 其他.
  */
 export const SERIES_ORDER = [1, 4, 3, 5, 6, 8, 7] as const satisfies readonly Colour[];
@@ -79,10 +79,10 @@ export function fitText(text: string, room: number, size = 12): string {
  * A row's name in `room` pixels, as a group a mark can be: a name cut short is not read out, since its first half is not
  * the name; what the group is called says it whole.
  */
-export function rowName(svg: SVGElement, text: string, y: number, room: number): SVGGElement {
+export function rowName(svg: SVGElement, text: string, y: number, room: number, x = 0): SVGGElement {
   const group = draw(svg, 'g', { class: 'pc-chart-name' });
   const shown = fitText(text, room);
-  const drawn = draw(group, 'text', { x: 0, y }, shown);
+  const drawn = draw(group, 'text', { x, y }, shown);
   if (shown !== text) drawn.setAttribute('aria-hidden', 'true');
   return group;
 }

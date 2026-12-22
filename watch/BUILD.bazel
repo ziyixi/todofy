@@ -54,6 +54,7 @@ worker_artifact(
         "//watch/worker:application_sources",
         "//watch/worker:backup_copy_types_link",
         "//watch/worker:backup_kit_types_link",
+        "//watch/worker:notify_kit_types_link",
         "//watch/worker:ops_kit_types_link",
         "//watch/worker:edge_auth_types_link",
         "//watch/worker:ui_shell_types_link",

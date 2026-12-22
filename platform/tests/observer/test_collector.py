@@ -36,8 +36,7 @@ class CollectorInventoryTests(unittest.TestCase):
                     collector,
                     **{
                         "kube": lambda env, kubelet_versions=None: {"state": "unknown"},
-                        "host_components": lambda versions, connector: None,
-                        "host_converge_status": lambda: None,
+                        "host_components": lambda versions: None,
                         **overrides,
                     },
                     resource_percentages=lambda: (None, None),
@@ -92,49 +91,23 @@ class CollectorInventoryTests(unittest.TestCase):
     def test_host_components_reach_the_report_and_are_omitted_without_pins(self):
         seen = []
 
-        def components(versions, connector):
-            seen.append((list(versions), connector))
-            return [{"component": "k3s", "state": "outdated"}, {"component": "cloudflared", "state": "current"}]
+        def components(versions):
+            seen.append(list(versions))
+            return [{"component": "k3s", "state": "outdated"}]
 
         def kube(env, kubelet_versions=None):
             kubelet_versions.append("v1.36.0+k3s1")
             return {"state": "unknown"}
 
         report = self.observe(host_components=components, kube=kube)
-        self.assertEqual(seen, [(["v1.36.0+k3s1"], False)])
-        self.assertEqual(
-            report["host_components"],
-            [{"component": "k3s", "state": "outdated"}, {"component": "cloudflared", "state": "current"}],
-        )
+        self.assertEqual(seen, [["v1.36.0+k3s1"]])
+        self.assertEqual(report["host_components"], [{"component": "k3s", "state": "outdated"}])
         self.assertNotIn("host_components", self.observe())
 
-        def failing(versions, connector):
+        def failing(versions):
             raise OSError("synthetic")
 
         self.assertNotIn("host_components", self.observe(host_components=failing))
-
-    def test_host_converge_reaches_the_report_and_failures_leave_heartbeat_intact(self):
-        observation = {
-            "armed": True,
-            "agent": {
-                "state": "converged",
-                "code": "CONVERGED",
-                "request_id": "11111111-1111-4111-8111-111111111111",
-                "source_sha": "a" * 40,
-                "epoch": 1,
-                "sequence": 42,
-                "retry_streak": 0,
-                "update_time": "2026-12-15T00:00:00Z",
-            },
-        }
-        report = self.observe(host_converge_status=lambda: observation)
-        self.assertEqual(report["host_converge"], observation)
-        self.assertNotIn("host_converge", self.observe())
-
-        def failing():
-            raise OSError("synthetic")
-
-        self.assertNotIn("host_converge", self.observe(host_converge_status=failing))
 
     def test_legacy_report_without_inventory_still_decodes(self):
         path = Path(__file__).resolve().parents[3] / "contracts/fleet-report-v1/fixtures/healthy.json"
@@ -175,8 +148,7 @@ class CollectorInventoryTests(unittest.TestCase):
                     patch.multiple(
                         collector,
                         kube=lambda e, kubelet_versions=None: {"state": "unknown"},
-                        host_components=lambda versions, connector: None,
-                        host_converge_status=lambda: None,
+                        host_components=lambda versions: None,
                         resource_percentages=lambda: (None, None),
                         systemd_snapshot=dict,
                         configured_daemons=lambda e: (),

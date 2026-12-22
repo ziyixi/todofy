@@ -1,8 +1,8 @@
 /**
  * What the pipeline reads of a Gmail message (../../docs/design.md §4): a few headers, the snippet, and the first
- * text/plain part (else the first text/html part, its markup stripped), decoded with bounded work. Gmail's JSON is
- * untrusted: every field is checked for its type, the walk is bounded in parts and depth, and a body is decoded from
- * at most BODY_BASE64_MAX characters.
+ * text/plain part that is not blank (else the first text/html part, its markup stripped), decoded with bounded work.
+ * Gmail's JSON is untrusted: every field is checked for its type, the walk is bounded in parts and depth, and a body is
+ * decoded from at most BODY_BASE64_MAX characters.
  */
 import type { GmailMessage } from './gmail.ts';
 import { BODY_BASE64_MAX, MIME_DEPTH_MAX, MIME_PARTS_MAX } from './limits.ts';
@@ -93,7 +93,8 @@ export function tidy(text: string): string {
     .trim();
 }
 
-/** The first text/plain part's text, else the first text/html part's (stripped), depth-first and bounded. */
+/** The first text/plain part's text that is not blank, else the first text/html part's (stripped), depth-first and
+ * bounded. Some senders put only a line break in the text/plain part of a mail whose text is in its HTML part. */
 function extractBody(payload: unknown): { text: string; truncated: boolean } {
   const found: { plain: string | null; html: string | null } = { plain: null, html: null };
   let visited = 0;
@@ -106,8 +107,11 @@ function extractBody(payload: unknown): { text: string; truncated: boolean } {
     const data = typeof part.body?.data === 'string' ? part.body.data : '';
     // An attachment has no inline data in the fields read (attachmentId only).
     if (data !== '' && type === 'text/plain') {
-      found.plain = decodeBase64Url(data);
-      plainTruncated = data.length > BODY_BASE64_MAX;
+      const text = tidy(decodeBase64Url(data));
+      if (text !== '') {
+        found.plain = text;
+        plainTruncated = data.length > BODY_BASE64_MAX;
+      }
     } else if (data !== '' && type === 'text/html' && found.html === null) {
       found.html = decodeBase64Url(data);
       htmlTruncated = data.length > BODY_BASE64_MAX;
@@ -115,7 +119,7 @@ function extractBody(payload: unknown): { text: string; truncated: boolean } {
     if (Array.isArray(part.parts)) for (const child of part.parts as (Part | null)[]) walk(child ?? {}, depth + 1);
   };
   if (typeof payload === 'object' && payload !== null) walk(payload, 0);
-  if (found.plain !== null) return { text: tidy(found.plain), truncated: plainTruncated };
+  if (found.plain !== null) return { text: found.plain, truncated: plainTruncated };
   return { text: found.html === null ? '' : tidy(stripHtml(found.html)), truncated: htmlTruncated };
 }
 

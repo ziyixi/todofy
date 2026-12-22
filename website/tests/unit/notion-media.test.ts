@@ -3,6 +3,8 @@ import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import sharp from "sharp";
+
 import { ContentError } from "../../src/lib/content/errors";
 import {
   createMediaResolver,
@@ -286,5 +288,171 @@ describe("Notion media streaming limits", () => {
     ).rejects.toBe(originalError);
     expect(refreshUrl).not.toHaveBeenCalled();
     expect(fetchResponse).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Notion pictures", () => {
+  type Format = "jpeg" | "png" | "webp" | "avif" | "gif";
+  const XMP = "<x:xmpmeta xmlns:x='adobe:ns:meta/'>Camera notes</x:xmpmeta>";
+
+  /** Left half red, right half blue, so a lost or doubled rotation shows. */
+  function twoColours() {
+    const pixels = Buffer.alloc(60 * 40 * 3);
+    for (let index = 0; index < 60 * 40; index += 1) {
+      pixels[index * 3 + (index % 60 < 30 ? 0 : 2)] = 200;
+    }
+    return sharp(pixels, { raw: { width: 60, height: 40, channels: 3 } });
+  }
+
+  async function photo(format: Format, orientation: number): Promise<Buffer> {
+    return twoColours()
+      .withMetadata({ orientation, icc: "p3" })
+      .withExifMerge({
+        IFD0: { Make: "Camera", Model: "Phone 9" },
+        IFD3: { GPSLatitudeRef: "N", GPSLatitude: "1/1 2/1 3/1" },
+      })
+      .withXmp(XMP)
+      [format]()
+      .toBuffer();
+  }
+
+  async function publish(bytes: Uint8Array, mimeType: string, asFile = false) {
+    const publicDirectory = await mkdtemp(path.join(tmpdir(), "notion-picture-test-"));
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response(Uint8Array.from(bytes), { headers: { "content-type": mimeType } }),
+      );
+    try {
+      const resolver = createMediaResolver({ publicDirectory });
+      const source = { notionBlockId: "picture", url: "https://file.notion.so/picture" };
+      const { asset } = asFile
+        ? await resolver.resolveFile({ ...source, kind: "file" })
+        : await resolver(source);
+      return { asset, bytes: await readFile(path.join(publicDirectory, asset.path.slice(1))) };
+    } finally {
+      fetchSpy.mockRestore();
+      await rm(publicDirectory, { recursive: true, force: true });
+    }
+  }
+
+  const shown = (bytes: Uint8Array) => sharp(bytes).autoOrient().raw().toBuffer();
+
+  it.each<Format>(["jpeg", "png", "webp"])(
+    "publishes a %s with the same look and without its camera data",
+    async (format) => {
+      const original = await photo(format, 6);
+      const before = await sharp(original).metadata();
+      expect([before.exif, before.xmp].every(Boolean)).toBe(true);
+
+      const { asset, bytes } = await publish(original, `image/${format}`);
+      const after = await sharp(bytes).metadata();
+      expect(bytes.includes("Camera")).toBe(false);
+      expect(bytes.includes("Phone 9")).toBe(false);
+      // Only the orientation is left of the EXIF block.
+      expect(after.exif?.length).toBeLessThanOrEqual(32);
+      expect(after.xmp).toBeUndefined();
+      expect(after.orientation).toBe(6);
+      expect(after.icc).toEqual(before.icc);
+      expect(await shown(bytes)).toEqual(await shown(original));
+      expect(asset).toMatchObject({ width: 40, height: 60, sizeBytes: bytes.byteLength });
+      expect(asset.path).toContain(asset.sha256);
+    },
+  );
+
+  it.each<Format>(["jpeg", "png", "webp"])("leaves no EXIF in an upright %s", async (format) => {
+    const { asset, bytes } = await publish(await photo(format, 1), `image/${format}`);
+    const after = await sharp(bytes).metadata();
+    expect(after.exif).toBeUndefined();
+    expect(after.icc).toBeDefined();
+    expect(asset).toMatchObject({ width: 60, height: 40 });
+  });
+
+  it("re-encodes an AVIF only when it has camera data", async () => {
+    const original = await photo("avif", 6);
+    const { asset, bytes } = await publish(original, "image/avif");
+    const after = await sharp(bytes).metadata();
+    expect(after).toMatchObject({ format: "heif", compression: "av1" });
+    expect(after.exif).toBeUndefined();
+    expect(after.xmp).toBeUndefined();
+    expect(after.icc).toEqual((await sharp(original).metadata()).icc);
+    expect(asset).toMatchObject({ width: 40, height: 60 });
+    const [top, bottom] = await Promise.all(
+      [0, 59].map((row) =>
+        sharp(bytes).extract({ left: 20, top: row, width: 1, height: 1 }).raw().toBuffer(),
+      ),
+    );
+    expect(top![0]).toBeGreaterThan(150);
+    expect(bottom![2]).toBeGreaterThan(150);
+
+    const plain = await twoColours().avif().toBuffer();
+    expect((await publish(plain, "image/avif")).bytes).toEqual(plain);
+  });
+
+  it("drops what a phone appends after a JPEG and keeps every scan of a progressive one", async () => {
+    const picture = await twoColours().jpeg({ progressive: true }).toBuffer();
+    const comment = Buffer.from("\xff\xfe\x00\x08Camera", "latin1");
+    const original = Buffer.concat([
+      picture.subarray(0, 2),
+      comment,
+      picture.subarray(2),
+      Buffer.from("a short video with its own location"),
+    ]);
+    expect((await publish(original, "image/jpeg")).bytes).toEqual(picture);
+  });
+
+  it("drops PNG text and keeps the chunks the picture needs", async () => {
+    const picture = await sharp({
+      create: { width: 8, height: 4, channels: 4, background: "#ff000080" },
+    })
+      .png({ palette: true })
+      .toBuffer();
+    const text = Buffer.from("Camera\0Phone 9", "latin1");
+    const chunk = Buffer.concat([
+      Buffer.from([0, 0, 0, text.length]),
+      Buffer.from("tEXt"),
+      text,
+      Buffer.alloc(4),
+    ]);
+    const original = Buffer.concat([picture.subarray(0, 33), chunk, picture.subarray(33), chunk]);
+    const { bytes } = await publish(original, "image/png");
+    expect(bytes.includes("Phone 9")).toBe(false);
+    expect(bytes.includes("tRNS")).toBe(true);
+    expect(await shown(bytes)).toEqual(await shown(picture));
+  });
+
+  it("keeps an animated GIF moving, without comments, at the size of one frame", async () => {
+    const frames = await Promise.all(
+      ["red", "green", "blue"].map((background) =>
+        sharp({ create: { width: 20, height: 10, channels: 3, background } })
+          .png()
+          .toBuffer(),
+      ),
+    );
+    const picture = await sharp(frames, { join: { animated: true } })
+      .gif({ loop: 0, delay: [100, 200, 300] })
+      .toBuffer();
+    const comment = Buffer.from("\x21\xfe\x07Phone 9\0", "latin1");
+    const xmp = Buffer.from("\x21\xff\x0bXMP DataXMP\x06Camera\0", "latin1");
+    const original = Buffer.concat([
+      picture.subarray(0, picture.length - 1),
+      comment,
+      xmp,
+      picture.subarray(picture.length - 1),
+    ]);
+    const { asset, bytes } = await publish(original, "image/gif");
+    expect(bytes).toEqual(picture);
+    expect((await sharp(bytes, { animated: true }).metadata()).pages).toBe(3);
+    expect(asset).toMatchObject({ width: 20, height: 10 });
+  });
+
+  it("publishes a picture attached as a file the same way", async () => {
+    const { bytes } = await publish(await photo("jpeg", 1), "image/jpeg", true);
+    expect(bytes.includes("Phone 9")).toBe(false);
+  });
+
+  it("refuses a file that is not one of the picture formats it is named after", async () => {
+    const tiff = await twoColours().tiff().toBuffer();
+    await expect(publish(tiff, "image/jpeg")).rejects.toMatchObject({ code: "INVALID_IMAGE" });
   });
 });

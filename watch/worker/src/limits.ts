@@ -28,6 +28,12 @@ export const NUMBER_LABEL_MAX = 100;
 export const LOCALE_MAX = 100;
 export const AI_INTENT_MAX = 200;
 export const JSON_PATH_STEPS_MAX = 16;
+/** A BlockSource: its fingerprint, its selector and the text it had when it was picked, in characters. */
+export const BLOCK_PRINT_MAX = 4000;
+export const BLOCK_SELECTOR_MAX = 1000;
+export const BLOCK_TEXT_MAX = 300;
+/** The name CapturePage proposes for a watch of a block, in characters. */
+export const BLOCK_TITLE_MAX = 24;
 export const DEFAULT_LOCALE = 'zh-CN,zh;q=0.9,en;q=0.8';
 
 /** check_interval_minutes: default and range, for HTTP and for the browser (whose daily seconds are scarce). */
@@ -42,25 +48,43 @@ export const JITTER = 0.1;
 export const MIN_CHANGED_LINES_MAX = 1000;
 export const MIN_NEW_ITEMS_MAX = 100;
 export const CHANGE_PERCENT_MAX = 10_000;
+/** PictureTrigger's share of the picture when the owner sets none, in percent. */
+export const PICTURE_PERCENT_DEFAULT = 1;
 
-/** Stability: the confirmation fetch of HTML sources. */
-export const CONFIRM_DELAY = { defaultMinutes: 15, min: 15, max: 120 } as const;
-/** A pending change seen as a third version this many times is decided against its latest version. */
+/**
+ * Stability: how long after a page differs it is read again, in minutes. The default is the one read sooner than
+ * URL_MIN_SPACING_MS (docs/design.md §4); the owner may set a longer delay.
+ */
+export const CONFIRM_DELAY = { defaultMinutes: 1, min: 15, max: 120 } as const;
+/** A pending change whose confirmation shows another version this many times is decided against its latest version. */
 export const CONFIRM_ATTEMPTS_MAX = 3;
 /**
- * The confirmation window of a pending change, in confirmation delays from its detection (plus the URL's spacing):
+ * The confirmation window of a pending change, in confirmation delays (each at least the URL's spacing) from its
+ * detection, plus the URL's spacing:
  * within it a failed confirmation fetch is retried at the confirmation pace and A -> B -> A is a flicker; past it the
  * watch returns to its regular interval and the change is decided as it was seen.
  */
 export const CONFIRM_WINDOW_DELAYS = CONFIRM_ATTEMPTS_MAX + 1;
+
+/** The reads of a judged page that are remembered since its last report, the notified state included (reads.ts). */
+export const READS_KEPT = 8;
+/** A new notified state's own second read, a minute later, teaches what moves by itself; after this it is a check. */
+export const LEARNING_MS = 10 * MINUTE;
+/** A judged page interrupts at most this often within a day; what it reports after that waits for the digest. */
+export const URGENT_PER_DAY = 2;
 
 /** Shadow mode runs this long from the write that sets it. */
 export const SHADOW_PERIOD_MS = 7 * DAY;
 
 // ---- etiquette (docs/design.md §4) ------------------------------------------------------------------------------
 
-/** The same URL is never fetched again sooner than this (a confirmation fetch, an owner's check included). */
+/** The same URL is never fetched again sooner than this (an owner's check included), but for one reread. */
 export const URL_MIN_SPACING_MS = 15 * MINUTE;
+/**
+ * The one exception: a page that differs, or a watch's first text, is read once more this long after. Never twice in a
+ * row (`watches.reread` is cleared as the request is made), so a URL is asked at most twice in URL_MIN_SPACING_MS.
+ */
+export const REREAD_SPACING_MS = MINUTE;
 /** One request at a time per host, and this long between the starts of two requests to it. */
 export const HOST_SPACING_MS = 30 * SECOND;
 /** A 429 or 503 without a usable Retry-After backs off this long, doubling per repeat up to the cap. */
@@ -113,10 +137,13 @@ export const MOJIBAKE_RATIO = 0.01;
 export const BROKEN_AFTER_FAILURES = 3;
 /** A watch broken this long is paused by the Worker. */
 export const AUTO_PAUSE_AFTER_MS = 14 * DAY;
-/** The lines one snapshot keeps, each at most LINE_MAX characters; a snapshot is at most SNAPSHOT_MAX_GZIP bytes. */
+/**
+ * The lines one snapshot keeps, each at most LINE_MAX characters; a snapshot is at most SNAPSHOT_MAX_GZIP bytes, which
+ * holds the whole text of nearly every page of FETCH_MAX_BYTES (a row holds 2 MB at most).
+ */
 export const LINES_MAX = 5000;
 export const LINE_MAX = 2000;
-export const SNAPSHOT_MAX_GZIP = 64 * 1024;
+export const SNAPSHOT_MAX_GZIP = 512 * 1024;
 /** Snapshots kept per watch (the notified state and a pending candidate are always kept besides). */
 export const SNAPSHOTS_KEPT = 20;
 /** Feed and JSON items kept per snapshot. */
@@ -137,6 +164,12 @@ export const DIFF_JSON_MAX = 32 * 1024;
 export const SUPPRESSED_KEPT = 50;
 export const CHANGES_KEPT = 200;
 export const CONFIRMED_KEPT = 50;
+/**
+ * GetActivity answers this many days of hourly counts: 28 of the owner's days, wherever today began, and they are kept
+ * a week longer (activity.ts).
+ */
+export const ACTIVITY_SHOWN_MS = 29 * DAY;
+export const ACTIVITY_KEPT_MS = 36 * DAY;
 
 // ---- the browser (Browser Run, docs/design.md §4) -----------------------------------------------------------------
 
@@ -146,6 +179,20 @@ export const BROWSER_DAILY_MS = 480 * SECOND;
 export const BROWSER_RESERVE_MS = 15 * SECOND;
 /** Workers Free Browser Sessions allow one new browser every 20 seconds. */
 export const BROWSER_SPACING_MS = 20 * SECOND;
+/** A render that finds one block, or that lists a page's blocks, may take this much longer than a plain one. */
+export const BLOCK_EXTRA_MS = 10 * SECOND;
+export const CAPTURE_EXTRA_MS = 15 * SECOND;
+/**
+ * A block that a plain request reads is looked up in the browser again this long after the last time, sooner once its
+ * text has changed since; one that only the browser reads is tried by a plain request again after as long.
+ */
+export const BLOCK_LOOKUP_MS = 7 * DAY;
+export const BLOCK_CHANGED_LOOKUP_MS = DAY;
+/** CapturePage: the pixels of a page from its top, its blocks, and its JPEG (a row of the store holds 2 MB). */
+export const CAPTURE_HEIGHT_MAX = 10_000;
+export const CAPTURE_BLOCKS_MAX = 1000;
+export const CAPTURE_IMAGE_MAX = 1_600_000;
+export const CAPTURE_LIKELY_MAX = 6;
 
 // ---- the owner API -----------------------------------------------------------------------------------------------
 
@@ -182,20 +229,10 @@ export const DIGEST_UTC_HOUR = 14;
  * on a normal day. An urgent change past that waits for the digest, which is sent before any urgent task (tasks.ts).
  */
 export const INTENTS_PER_DAY = 10;
-/** Calls one alarm makes to Tasks (each a service binding call). */
-export const INTENT_SENDS_PER_ALARM = 3;
-/** A call that failed is tried again after this, doubling up to the maximum. */
-export const INTENT_RETRY_BASE_MS = 5 * MINUTE;
-export const INTENT_RETRY_MAX_MS = 6 * HOUR;
-/** A task still not created this long after it was frozen is given up (counted in ops-v1). */
-export const INTENT_GIVE_UP_MS = 7 * DAY;
 /** A task's title, and each subtask's, in code points (TaskInbox allows 500 UTF-16 code units). */
 export const TASK_TITLE_MAX = 200;
 /** Subtasks of the digest's task (TaskInbox's maximum). */
 export const SUBTASKS_MAX = 30;
-/** Rows of the sink (their IDs, states and codes; the request is cleared once it is settled) are kept this long. */
-export const INTENTS_KEPT_MS = 30 * DAY;
-
 /** Frozen evidence around changed lines, per side. */
 export const CONTEXT_LINES_MAX = 40;
 export const CONTEXT_JSON_MAX = 8 * 1024;

@@ -15,7 +15,7 @@ unittest_test(
     deps = ["//tools/deploy-state:state"],
 )
 
-# test_state.py's fake API, and the seed the first record takes over.
+# On test_state.py's fake API.
 unittest_test(
     name = "test_history",
     srcs = [
@@ -34,8 +34,7 @@ unittest_test(
 )
 
 # The same fake API, with zipped plans and a comparison that orders synthetic commits; the deploy config is the
-# repository's file. The bundle publisher's library only builds the manifest it pushes, so the refusal of that shape
-# cannot drift from it (a test-only dependency: desired.py never imports it).
+# repository's file.
 unittest_test(
     name = "test_desired",
     srcs = ["test_desired.py"],
@@ -44,41 +43,7 @@ unittest_test(
         "..",
     ],
     modules = ["test_desired"],
-    deps = [
-        "//tools/deploy-state:desired",
-        "//tools/vps-bootstrap/host-bundle:bundle_image",
-    ],
-)
-
-# A fake API and registry; the pushed manifest is the bundle publisher's own, so the layer check cannot drift from it.
-unittest_test(
-    name = "test_host_input",
-    srcs = ["test_host_input.py"],
-    imports = [
-        ".",
-        "..",
-    ],
-    modules = ["test_host_input"],
-    deps = [
-        "//tools/deploy-state:host_input",
-        "//tools/vps-bootstrap/host-bundle:bundle_image",
-        "//tools/vps-bootstrap/host-bundle:bundle_tar",
-    ],
-)
-
-# test_state.py's fake API; the profile and its image repositories are the repository's own config/cloud.toml.
-unittest_test(
-    name = "test_rollout",
-    srcs = [
-        "test_rollout.py",
-        "test_state.py",
-    ],
-    imports = [
-        ".",
-        "..",
-    ],
-    modules = ["test_rollout"],
-    deps = ["//tools/deploy-state:rollout"],
+    deps = ["//tools/deploy-state:desired"],
 )
 
 test_suite(
@@ -86,8 +51,6 @@ test_suite(
     tests = [
         ":test_desired",
         ":test_history",
-        ":test_host_input",
-        ":test_rollout",
         ":test_state",
     ],
 )

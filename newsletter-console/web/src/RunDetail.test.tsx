@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { routerHref } from './RunDetail.tsx';
 import { BLOCKED_RUN, READY_RUN, fixture, serve, show, world } from './test/world.tsx';
@@ -116,6 +116,39 @@ describe('a delivered run', () => {
     ]) {
       expect(routerHref(name)).toBeNull();
     }
+  });
+});
+
+describe('a run read again', () => {
+  const at = `/api/v1/${READY_RUN}`;
+  const refresh = async (): Promise<void> => {
+    fireEvent.click(await screen.findByRole('button', { name: '刷新' }));
+  };
+
+  it('keeps the page when a later read fails', async () => {
+    const answers = world();
+    const requested = serve(answers);
+    show(`#/${READY_RUN}`);
+    await section('节点时间线');
+    delete answers[at];
+    await refresh();
+    await waitFor(() => {
+      expect(requested.filter((url) => url === at)).toHaveLength(2);
+    });
+    expect(await section('节点时间线')).toBeDefined();
+    expect(screen.queryByText(/这次运行读不到/)).toBeNull();
+  });
+
+  it('reads the calls again when the run has ended', async () => {
+    const running = { ...fixture('run-ready'), state: 'running', end_time: undefined };
+    const answers = world({ [at]: running, [`${at}/modelCalls`]: {} });
+    serve(answers);
+    show(`#/${READY_RUN}`);
+    const calls = await section('模型调用');
+    expect(await calls.findByText('这次运行没有模型调用。')).toBeVisible();
+    Object.assign(answers, world());
+    await refresh();
+    expect((await calls.findAllByRole('row')).length).toBeGreaterThan(1);
   });
 });
 

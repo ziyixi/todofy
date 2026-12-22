@@ -19,6 +19,8 @@ import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb'
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import type { ErrorReason as BackupReason } from '@ziyixi/proto/common/backup/v1/errors_pb';
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
+import { AgreementsViewSchema, SchedulesViewSchema } from '@ziyixi/proto/dashboard/ui/v1/assistant_view_pb';
+import type { AgreementsView, SchedulesView } from '@ziyixi/proto/dashboard/ui/v1/assistant_view_wire';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
 import { CloudflareViewSchema } from '@ziyixi/proto/dashboard/ui/v1/cloudflare_view_pb';
 import {
@@ -72,6 +74,7 @@ import type {
   UsageHistory,
   VerifyPasskeyAssertionResponse,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type { Domain } from '@ziyixi/proto/dashboard/ui/v1/registry_wire';
 import type { ErrorReason } from '@ziyixi/proto/dashboard/ui/v1/errors_pb';
 import { FlowsViewSchema } from '@ziyixi/proto/dashboard/ui/v1/flows_view_pb';
 import { ReleaseHistorySchema } from '@ziyixi/proto/dashboard/ui/v1/release_history_pb';
@@ -250,6 +253,13 @@ export function newRequestId(): string {
 
 /** The state a list of the inbox's items is narrowed to; null: every open one. */
 export type ItemState = NonNullable<OpsItem['state']>;
+/** Which items a list shows: in one state (null: every open one), of one group's apps (null: every group's). */
+export interface ItemsShown {
+  readonly state: ItemState | null;
+  readonly domain: DomainId | null;
+}
+/** One of the owner's groups of apps (GetRegistry `domains`). */
+export type DomainId = Domain['id'];
 
 /** DecideOpsItem's fields but the item's name and the request id. */
 export type Decision = Omit<DecideOpsItemRequest, 'name' | 'request_id'>;
@@ -323,9 +333,14 @@ export const api = {
 
   // The incident inbox's pages (docs/design.md "Home's pages").
   opsInbox: (): Promise<OpsInbox> => wire(OpsInboxSchema, () => client.getOpsInbox({ name: 'opsInbox' })),
-  opsItems: (state: ItemState | null, pageToken = ''): Promise<ListOpsItemsResponse> =>
+  opsItems: ({ state, domain }: ItemsShown, pageToken = ''): Promise<ListOpsItemsResponse> =>
     wire(ListOpsItemsResponseSchema, () =>
-      client.listOpsItems({ pageSize: 50, pageToken, ...(state === null ? {} : { state }) }),
+      client.listOpsItems({
+        pageSize: 50,
+        pageToken,
+        ...(state === null ? {} : { state }),
+        ...(domain === null ? {} : { domain }),
+      }),
     ),
   opsItem: (id: string): Promise<OpsItem> => wire(OpsItemSchema, () => client.getOpsItem({ name: `opsItems/${id}` })),
   /** One owner decision; an approval carries its passkey proof. */
@@ -381,6 +396,12 @@ export const api = {
     wire(ReleaseHistorySchema, () => client.getReleaseHistory({ name: 'releaseHistory' })),
   systemOverview: (): Promise<SystemOverview> =>
     wire(SystemOverviewSchema, () => client.getSystemOverview({ name: 'systemOverview' })),
+
+  // What the assistant keeps in Personal MCP (docs/design.md §6.1): its scheduled tasks, and the owner's agreements.
+  schedulesView: (): Promise<SchedulesView> =>
+    wire(SchedulesViewSchema, () => client.getSchedulesView({ name: 'schedulesView' })),
+  agreementsView: (): Promise<AgreementsView> =>
+    wire(AgreementsViewSchema, () => client.getAgreementsView({ name: 'agreementsView' })),
 
   // The usage history (docs/design.md §20).
   usageHistory: (quota: QuotaResource, days: number): Promise<UsageHistory> =>

@@ -21,7 +21,7 @@ import { SERIES, HUES, contrast, parseTokens, resolveToken } from '@ziyixi/ui-to
   (`--pc-space-1..7`, 4 to 48 px), shape and size (`--pc-radius-s/m/l` 6/8/12 px, `--pc-control-h`, `--pc-touch`,
   `--pc-content-narrow` 768 px, `--pc-content` 1232 px), `--pc-shadow-overlay` (overlays only), `--pc-backdrop` and
   `--pc-motion-fast`/`--pc-motion` (0 under reduced motion). Two app-specific colour groups keep older palettes out of
-  app stylesheets: `--pc-light-content` (a white ground in both schemes, for content drawn for a white page) and
+  app stylesheets: `--pc-light-content` (a white ground, for content drawn for a white page) and
   `--pc-recall-options-*` (the recall extension's options page).
 - **Component kit** (used by [`@ziyixi/ui-kit`](../ui-kit/README.md) and, generated, by the Mac app): control
   heights `--pc-button-h`/`-s` (30/26 px), `--pc-field-h` (32), `--pc-row-h` (menu rows, 30), `--pc-tag-h` (22), larger
@@ -32,10 +32,8 @@ import { SERIES, HUES, contrast, parseTokens, resolveToken } from '@ziyixi/ui-to
 - **Density**: `data-density="compact"` on any element shrinks body text to 14 px and controls to 32 px for dense
   pages; it changes no colour.
 
-- **Night scheme**: a page that sets `data-color-scheme="auto"` on `<html>` follows the system's dark setting; the
-  semantic tokens (grounds, text, accent, status, hues, series, gain/loss, shadow) then take night values with the same
-  contrast rules. Pages without the attribute stay light. Apps that already had a dark mode opt in as they migrate;
-  the rest follow once every app is on these tokens.
+- **One look**: every page is light, whatever the system is set to. There is no dark mode: the stylesheet check
+  refuses `prefers-color-scheme`, and the browser check opens each page with the system set to dark.
 
 Rules: one accent, meaning "clickable / primary action"; status is a shape plus a word and colour only reinforces it;
 borders instead of shadows; no external fonts or URLs.

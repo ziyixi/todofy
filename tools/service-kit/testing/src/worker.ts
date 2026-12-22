@@ -1,0 +1,341 @@
+/**
+ * A Cloudflare Worker as the test sees it: its production bundle in workerd (Miniflare), started from its wrangler.toml
+ * with local D1, R2, KV and Durable Objects, reached over the loopback, killed and started again on the same storage.
+ */
+import { existsSync } from 'node:fs';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
+import { convertV4MiniflareOptions, Miniflare, type V4WorkerOptions } from 'miniflare';
+import { applyMigrations } from '../../../worker-test/worker-test.mts';
+import type { BindingKind, BindingMocks } from './binding-mock.ts';
+import type { StartOptions } from './process.ts';
+
+/** How the Worker is started (`worker_service` in defs.bzl writes it). */
+export interface WorkerLaunch {
+  readonly name: string;
+  /** What ../../worker-options.mjs read from wrangler.toml. */
+  readonly options: string;
+  /** The production bundle's directory. */
+  readonly bundle: string;
+  /** The built web interface; without it the assets binding answers one plain page. */
+  readonly web?: string;
+  /** D1 binding to its migrations' directory. */
+  readonly migrations: Readonly<Record<string, string>>;
+  /** Synthetic secrets and variables, over wrangler.toml's. */
+  readonly vars: Readonly<Record<string, string>>;
+}
+
+interface WranglerOptions {
+  readonly compatibilityDate: string;
+  readonly compatibilityFlags: readonly string[];
+  readonly bindings: Readonly<Record<string, unknown>>;
+  readonly d1Databases: Readonly<Record<string, { readonly id: string }>>;
+  readonly r2Buckets: Readonly<Record<string, { readonly id: string }>>;
+  readonly kvNamespaces: Readonly<Record<string, { readonly id: string }>>;
+  readonly ratelimits: Readonly<Record<string, unknown>>;
+  readonly durableObjects: Readonly<Record<string, { readonly className: string; readonly useSQLite?: boolean }>>;
+  readonly serviceBindings: Readonly<Record<string, { readonly name: string; readonly entrypoint?: string }>>;
+  readonly assets?: { readonly binding?: string };
+}
+
+/** Something of the Worker another Worker can call: a named entrypoint, or one object of a Durable Object binding. */
+export type Target = { readonly entrypoint: string } | { readonly binding: string; readonly object: string };
+
+/** How another Worker is bound to one of the service's entrypoints, as its wrangler.toml says. */
+export interface ServiceBinding {
+  readonly entrypoint: string;
+  readonly props?: Readonly<Record<string, unknown>>;
+}
+
+const SHIM = new URL('../shim/', import.meta.url);
+const DRIVER = 'service-test-driver';
+const OUTBOUND = 'service-test-outbound';
+const TYPES: Readonly<Record<string, 'ESModule' | 'CompiledWasm' | 'Data' | 'Text'>> = {
+  '.js': 'ESModule',
+  '.mjs': 'ESModule',
+  '.wasm': 'CompiledWasm',
+  '.bin': 'Data',
+  '.txt': 'Text',
+  '.html': 'Text',
+  '.sql': 'Text',
+};
+const PAGE = '<!doctype html><html><head></head><body>the built page</body></html>';
+
+export function readWranglerOptions(launch: WorkerLaunch): WranglerOptions {
+  return JSON.parse(readOnce(launch.options)) as WranglerOptions;
+}
+
+const read = new Map<string, string>();
+function readOnce(path: string): string {
+  const text = read.get(path) ?? process.getBuiltinModule('node:fs').readFileSync(path, 'utf8');
+  read.set(path, text);
+  return text;
+}
+
+/** The bindings a test can mock, by what they are. */
+export function bindingKinds(options: WranglerOptions): Record<string, BindingKind> {
+  const all = (bindings: Readonly<Record<string, unknown>>, kind: BindingKind) =>
+    Object.fromEntries(Object.keys(bindings).map((name) => [name, kind]));
+  return {
+    ...all(options.d1Databases, 'd1'),
+    ...all(options.r2Buckets, 'r2'),
+    ...all(options.kvNamespaces, 'kv'),
+    ...all(options.serviceBindings, 'service'),
+  };
+}
+
+/** The names the bundle exports: Wrangler's esbuild ends an ES module with one export list. */
+function exportsOf(source: string): string[] {
+  const list = /export \{([^{}]*)\};?\s*(?:\/\/# sourceMappingURL=.*\s*)?$/u.exec(source)?.[1];
+  if (list === undefined) throw new Error('the bundle has no export list');
+  return list
+    .split(',')
+    .map(
+      (item) =>
+        item
+          .trim()
+          .split(/\s+as\s+/u)
+          .at(-1) ?? '',
+    )
+    .filter((name) => name !== '');
+}
+
+/** The Worker's modules: the shim, the bundle as it is, and an entry that wraps each export of the bundle. */
+async function modulesOf(bundle: string) {
+  const files = (await readdir(bundle)).filter((name) => extname(name) in TYPES);
+  const source = await readFile(join(bundle, 'index.js'), 'utf8');
+  const entry = [
+    "import { ServiceTestControl, wrap } from './service-test-shim.js';",
+    "import * as service from './index.js';",
+    'export { ServiceTestControl };',
+    ...exportsOf(source).map((name) =>
+      name === 'default' ? 'export default wrap(service.default);' : `export const ${name} = wrap(service.${name});`,
+    ),
+  ].join('\n');
+  return [
+    { type: 'ESModule' as const, path: 'service-test-entry.js', contents: entry },
+    {
+      type: 'ESModule' as const,
+      path: 'service-test-shim.js',
+      contents: await readFile(new URL('shim.js', SHIM), 'utf8'),
+    },
+    ...(await Promise.all(
+      files.map(async (path) => ({
+        type: TYPES[extname(path)] as 'ESModule',
+        path,
+        contents: new Uint8Array(await readFile(join(bundle, path))),
+      })),
+    )),
+  ];
+}
+
+export interface WorkerParts {
+  readonly launch: WorkerLaunch;
+  readonly mocks: BindingMocks;
+  /** Origins of the dependencies reached over HTTP, by variable. */
+  readonly origins: Readonly<Record<string, string>>;
+  /** Workers the test runs behind service bindings, for `callReal()`: the binding to its module. */
+  readonly standIns: ReadonlyMap<string, string>;
+  /** Mocked hosts on the internet: the address the Worker asks to the fake's. */
+  readonly hosts: ReadonlyMap<string, string>;
+}
+
+export class WorkerService {
+  readonly #parts: WorkerParts;
+  readonly #logs: string[] = [];
+  #options: StartOptions = {};
+  #mf: Miniflare | undefined;
+  #url = '';
+  #clockOffsetMs = 0;
+  #storage = '';
+
+  constructor(parts: WorkerParts) {
+    this.#parts = parts;
+  }
+
+  async start(options: StartOptions = {}): Promise<void> {
+    this.#options = options;
+    const fresh = this.#storage === '';
+    if (fresh) this.#storage = await mkdtemp(join(tmpdir(), 'service-'));
+    const mf = new Miniflare(
+      convertV4MiniflareOptions({
+        host: '127.0.0.1',
+        port: 0,
+        resourcePersistencePath: this.#storage,
+        handleStructuredLogs: ({ message }) => {
+          this.#logs.push(message);
+        },
+        workers: await this.#workers(),
+      }),
+    );
+    this.#mf = mf;
+    this.#url = (await mf.ready).origin;
+    if (fresh)
+      for (const [binding, directory] of Object.entries(this.#parts.launch.migrations))
+        await applyMigrations(await mf.getD1Database(binding, this.#parts.launch.name), directory);
+  }
+
+  url(path: string): string {
+    return `${this.#url}${path}`;
+  }
+
+  get alive(): boolean {
+    return this.#mf !== undefined;
+  }
+
+  /** What the Worker logged, one entry per `console` call. */
+  get output(): string {
+    return this.#logs.join('\n');
+  }
+
+  /** Ends workerd at once: every request and object in memory is gone, storage stays. */
+  async kill(): Promise<void> {
+    const mf = this.#mf;
+    this.#mf = undefined;
+    await mf?.dispose();
+  }
+
+  async restart(options: StartOptions = this.#options): Promise<void> {
+    await this.kill();
+    await this.start(options);
+  }
+
+  /** Calls a method the way another Worker of the account does. */
+  async call(target: Target, method: string, ...args: unknown[]): Promise<unknown> {
+    const where =
+      'entrypoint' in target
+        ? { binding: `ENTRYPOINT_${target.entrypoint}` }
+        : { binding: target.binding, object: target.object };
+    const driver = await this.#running().getWorker(DRIVER);
+    const response = await driver.fetch('http://driver/', {
+      method: 'POST',
+      body: JSON.stringify({ ...where, method, args }),
+    });
+    const answer = (await response.json()) as { ok?: unknown; error?: string };
+    if (answer.error !== undefined) throw new Error(answer.error);
+    return answer.ok;
+  }
+
+  /** A request over another Worker's service binding. */
+  async fetchBound({ entrypoint, props = {} }: ServiceBinding, path: string, init: RequestInit): Promise<Response> {
+    const driver = await this.#running().getWorker(DRIVER);
+    const headers = new Headers(init.headers);
+    headers.set('service-test-entrypoint', entrypoint);
+    headers.set('service-test-props', JSON.stringify(props));
+    return (await driver.fetch(`http://service${path}`, { ...init, headers: [...headers] } as never)) as never;
+  }
+
+  /** Runs the cron trigger, as Cloudflare does at `at` (now by default). */
+  async cron(expression = '* * * * *', at = new Date(Date.now() + this.#clockOffsetMs)): Promise<string> {
+    const worker = await this.#running().getWorker(this.#parts.launch.name);
+    return (await worker.scheduled({ cron: expression, scheduledTime: at })).outcome;
+  }
+
+  /** Moves the Worker's clock forward (or back); an Alarm that comes due fires at once. */
+  async advanceClock(ms: number): Promise<void> {
+    this.#clockOffsetMs += ms;
+    await this.call({ entrypoint: 'ServiceTestControl' }, 'moveClock', this.#clockOffsetMs);
+  }
+
+  /** Runs one statement on the Worker's D1 database, past every mock. */
+  async sql(binding: string, query: string, ...params: unknown[]): Promise<Record<string, unknown>[]> {
+    const database = await this.#running().getD1Database(binding, this.#parts.launch.name);
+    return (
+      await database
+        .prepare(query)
+        .bind(...params)
+        .all<Record<string, unknown>>()
+    ).results;
+  }
+
+  async dispose(): Promise<void> {
+    await this.kill();
+    if (this.#storage !== '') await rm(this.#storage, { recursive: true, force: true });
+  }
+
+  #running(): Miniflare {
+    if (this.#mf === undefined) throw new Error('the service is not running');
+    return this.#mf;
+  }
+
+  async #workers(): Promise<V4WorkerOptions[]> {
+    const { launch, mocks, origins, standIns, hosts } = this.#parts;
+    const { assets, bindings, durableObjects, serviceBindings, ...options } = readWranglerOptions(launch);
+    const modules = await modulesOf(launch.bundle);
+    const entrypoints = exportsOf(await readFile(join(launch.bundle, 'index.js'), 'utf8')).filter(
+      (name) => name !== 'default' && !Object.values(durableObjects).some(({ className }) => className === name),
+    );
+    const web = launch.web !== undefined && existsSync(launch.web) ? launch.web : undefined;
+    const service = {
+      ...options,
+      name: launch.name,
+      modulesRoot: '/',
+      modules: modules.map((module) => ({ ...module, path: `/${module.path}` })),
+      durableObjects,
+      bindings: {
+        ...bindings,
+        ...launch.vars,
+        ...origins,
+        ...this.#options.env,
+        __SERVICE_TEST: {
+          kinds: bindingKinds(readWranglerOptions(launch)),
+          objects: Object.fromEntries(Object.entries(durableObjects).map(([name, { className }]) => [className, name])),
+          timeScale: this.#options.timeScale ?? 1,
+          clockOffsetMs: this.#clockOffsetMs,
+        },
+      },
+      serviceBindings: {
+        // A binding no stand-in is behind leads nowhere: the shim answers its calls before they leave.
+        ...Object.fromEntries(
+          Object.entries(serviceBindings).map(([name, target]) => [
+            name,
+            standIns.has(name)
+              ? { ...target, name: `stand-in-${name}` }
+              : () => new Response('no such Worker', { status: 599 }) as never,
+          ]),
+        ),
+        ...(assets?.binding === undefined || web !== undefined
+          ? {}
+          : { [assets.binding]: () => new Response(PAGE, { headers: { 'content-type': 'text/html' } }) as never }),
+        __SERVICE_TEST_CALLS: async (request: Request) =>
+          Response.json(await mocks.decide((await request.json()) as never)) as never,
+      },
+      ...(web === undefined ? {} : { assets: { ...assets, directory: web } }),
+      // Nothing leaves the machine: an outbound call is a dependency to declare.
+      outboundService: OUTBOUND,
+    } as unknown as V4WorkerOptions;
+    const driver = {
+      name: DRIVER,
+      modules: true,
+      script: await readFile(new URL('driver.js', SHIM), 'utf8'),
+      compatibilityDate: options.compatibilityDate,
+      serviceBindings: Object.fromEntries(
+        [...entrypoints, 'ServiceTestControl'].map((entrypoint) => [
+          `ENTRYPOINT_${entrypoint}`,
+          { name: launch.name, entrypoint },
+        ]),
+      ),
+      durableObjects: Object.fromEntries(
+        Object.entries(durableObjects).map(([name, object]) => [name, { ...object, scriptName: launch.name }]),
+      ),
+    } as unknown as V4WorkerOptions;
+    const outbound = {
+      name: OUTBOUND,
+      modules: true,
+      script: await readFile(new URL('outbound.js', SHIM), 'utf8'),
+      compatibilityDate: options.compatibilityDate,
+      bindings: { FAKES: Object.fromEntries([...Object.values(origins).map((origin) => [origin, origin]), ...hosts]) },
+    } as unknown as V4WorkerOptions;
+    const others = [...standIns].map(
+      ([name, script]) =>
+        ({
+          name: `stand-in-${name}`,
+          modules: true,
+          script,
+          compatibilityDate: options.compatibilityDate,
+        }) as unknown as V4WorkerOptions,
+    );
+    return [service, driver, outbound, ...others];
+  }
+}

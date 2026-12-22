@@ -168,6 +168,67 @@ ts_proto_library(
 )
 
 ts_proto_library(
+    name = "common_jobs_v1_ts",
+    outs = [
+        "common/jobs/v1/jobs_pb.ts",
+        "common/jobs/v1/jobs_wire.ts",
+    ],
+    proto_package = "common.jobs.v1",
+    protos = ["//proto/common/jobs/v1:proto"],
+    sources = ["common/jobs/v1/jobs.proto"],
+    deps = [
+        ":common_operations_v1_ts",
+        ":common_wire_v1_ts",
+        ":google_api_annotations_ts",
+        ":google_api_client_ts",
+        ":google_api_field_behavior_ts",
+        ":google_api_resource_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
+    name = "common_operations_v1_ts",
+    outs = [
+        "common/operations/v1/operations_pb.ts",
+        "common/operations/v1/operations_wire.ts",
+    ],
+    proto_package = "common.operations.v1",
+    protos = ["//proto/common/operations/v1:proto"],
+    sources = ["common/operations/v1/operations.proto"],
+    deps = [
+        ":common_wire_v1_ts",
+        ":google_api_annotations_ts",
+        ":google_api_client_ts",
+        ":google_api_field_behavior_ts",
+        ":google_api_resource_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
+    name = "common_settings_v1_ts",
+    outs = [
+        "common/settings/v1/settings_pb.ts",
+        "common/settings/v1/settings_wire.ts",
+    ],
+    proto_package = "common.settings.v1",
+    protos = ["//proto/common/settings/v1:proto"],
+    sources = ["common/settings/v1/settings.proto"],
+    deps = [
+        ":common_wire_v1_ts",
+        ":google_api_annotations_ts",
+        ":google_api_client_ts",
+        ":google_api_field_behavior_ts",
+        ":google_api_resource_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
     name = "common_errors_v1_ts",
     outs = ["common/errors/v1/errors_pb.ts"],
     proto_package = "common.errors.v1",
@@ -313,6 +374,8 @@ ts_proto_library(
     outs = [
         "fleet/ui/v1/fleet_ui_service_pb.ts",
         "fleet/ui/v1/fleet_ui_service_wire.ts",
+        "fleet/ui/v1/history_pb.ts",
+        "fleet/ui/v1/history_wire.ts",
         "fleet/ui/v1/node_pb.ts",
         "fleet/ui/v1/node_wire.ts",
     ],
@@ -320,6 +383,7 @@ ts_proto_library(
     protos = ["//proto/fleet/ui/v1:proto"],
     sources = [
         "fleet/ui/v1/fleet_ui_service.proto",
+        "fleet/ui/v1/history.proto",
         "fleet/ui/v1/node.proto",
     ],
     deps = [
@@ -378,6 +442,7 @@ ts_proto_library(
     sources = ["kvstore/v1/kvstore.proto"],
     deps = [
         ":common_wire_v1_ts",
+        ":google_api_annotations_ts",
         ":google_api_field_behavior_ts",
         ":node_modules/@bufbuild/protobuf",
         ":wire-json",
@@ -405,6 +470,22 @@ ts_proto_library(
         ":google_api_field_info_ts",
         ":google_api_resource_ts",
         ":node_modules/@bufbuild/protobuf",
+    ],
+)
+
+ts_proto_library(
+    name = "mailhero_intake_v1_ts",
+    outs = [
+        "mailhero/intake/v1/intake_pb.ts",
+        "mailhero/intake/v1/intake_wire.ts",
+    ],
+    proto_package = "mailhero.intake.v1",
+    protos = ["//proto/mailhero/intake/v1:proto"],
+    sources = ["mailhero/intake/v1/intake.proto"],
+    deps = [
+        ":google_api_field_behavior_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
     ],
 )
 
@@ -448,6 +529,23 @@ ts_proto_library(
         ":common_wire_v1_ts",
         ":google_api_field_behavior_ts",
         ":node_modules/@bufbuild/protobuf",
+    ],
+)
+
+ts_proto_library(
+    name = "mailsort_tiers_v1_ts",
+    outs = [
+        "mailsort/tiers/v1/tiers_pb.ts",
+        "mailsort/tiers/v1/tiers_wire.ts",
+    ],
+    proto_package = "mailsort.tiers.v1",
+    protos = ["//proto/mailsort/tiers/v1:proto"],
+    sources = ["mailsort/tiers/v1/tiers.proto"],
+    deps = [
+        ":common_wire_v1_ts",
+        ":google_api_field_behavior_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
     ],
 )
 
@@ -759,6 +857,7 @@ ts_proto_library(
 ts_proto_library(
     name = "recall_ui_v1_ts",
     outs = [
+        "recall/ui/v1/activity_pb.ts",
         "recall/ui/v1/errors_pb.ts",
         "recall/ui/v1/page_pb.ts",
         "recall/ui/v1/recall_ui_service_pb.ts",
@@ -767,6 +866,7 @@ ts_proto_library(
     proto_package = "recall.ui.v1",
     protos = ["//proto/recall/ui/v1:proto"],
     sources = [
+        "recall/ui/v1/activity.proto",
         "recall/ui/v1/errors.proto",
         "recall/ui/v1/page.proto",
         "recall/ui/v1/recall_ui_service.proto",
@@ -791,6 +891,7 @@ ts_proto_library(
     sources = ["storage/objects/v1/objects.proto"],
     deps = [
         ":common_wire_v1_ts",
+        ":google_api_annotations_ts",
         ":google_api_field_behavior_ts",
         ":node_modules/@bufbuild/protobuf",
     ],
@@ -801,6 +902,7 @@ ts_proto_library(
     outs = [
         "storage/ui/v1/client_pb.ts",
         "storage/ui/v1/errors_pb.ts",
+        "storage/ui/v1/history_pb.ts",
         "storage/ui/v1/overview_pb.ts",
         "storage/ui/v1/storage_ui_service_pb.ts",
     ],
@@ -809,6 +911,7 @@ ts_proto_library(
     sources = [
         "storage/ui/v1/client.proto",
         "storage/ui/v1/errors.proto",
+        "storage/ui/v1/history.proto",
         "storage/ui/v1/overview.proto",
         "storage/ui/v1/storage_ui_service.proto",
     ],
@@ -946,6 +1049,7 @@ ts_proto_library(
 ts_proto_library(
     name = "watch_ui_v1_ts",
     outs = [
+        "watch/ui/v1/activity_pb.ts",
         "watch/ui/v1/change_pb.ts",
         "watch/ui/v1/errors_pb.ts",
         "watch/ui/v1/snapshot_pb.ts",
@@ -955,6 +1059,7 @@ ts_proto_library(
     proto_package = "watch.ui.v1",
     protos = ["//proto/watch/ui/v1:proto"],
     sources = [
+        "watch/ui/v1/activity.proto",
         "watch/ui/v1/change.proto",
         "watch/ui/v1/errors.proto",
         "watch/ui/v1/snapshot.proto",
@@ -1120,6 +1225,9 @@ js_library(
         ":assistant_records_v1_ts",
         ":common_backup_v1_ts",
         ":common_errors_v1_ts",
+        ":common_jobs_v1_ts",
+        ":common_operations_v1_ts",
+        ":common_settings_v1_ts",
         ":common_wire_v1_ts",
         ":dashboard_mcp_v1_ts",
         ":dashboard_ops_v1_ts",
@@ -1140,8 +1248,10 @@ js_library(
         ":google_rpc_status_ts",
         ":kvstore_v1_ts",
         ":links_ui_v1_ts",
+        ":mailhero_intake_v1_ts",
         ":mailhero_ui_v2_ts",
         ":mailhero_webhook_v1_ts",
+        ":mailsort_tiers_v1_ts",
         ":mailsort_ui_v2_ts",
         ":modelrouter_inference_v1_ts",
         ":money_feed_v1_ts",

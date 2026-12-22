@@ -1,6 +1,6 @@
 /** The foundations of size: type, space and control sizes, corners and shadows. */
 import type { CSSProperties, ReactNode } from 'react';
-import { dayValue, namesWithPrefix, token } from '../tokens.ts';
+import { namesWithPrefix, token, tokenValue } from '../tokens.ts';
 
 function Table({ label, head, children }: { label: string; head: string[]; children: ReactNode }) {
   return (
@@ -167,7 +167,7 @@ export function Shape() {
             <li key={radius.name} className="shape">
               <span className="shape-box" style={box('borderRadius', radius.name)} />
               <code>--pc-{radius.name}</code>
-              <span className="mono">{dayValue(radius.name)}</span>
+              <span className="mono">{tokenValue(radius.name)}</span>
               <span className="shape-use">{radius.use}</span>
             </li>
           ))}

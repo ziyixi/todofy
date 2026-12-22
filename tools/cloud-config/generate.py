@@ -132,8 +132,8 @@ def worker_secret_manifests(root: Path) -> dict[str, dict]:
     strictly without reading the source's manifest. An assets-only Worker (no `main` script, the static website) runs
     no code, has no deploy wrapper and may declare no secret: it gets no manifest.
 
-    This lives here rather than in cloud_profile.py on purpose: cloud_profile is also an input of the VPS release
-    identity (tools/vps-release), so a change there would republish the gateway image, not only Workers."""
+    This lives here rather than in cloud_profile.py on purpose: cloud_profile is also an input of the VPS images'
+    configuration and the installer (tools/vps-bootstrap), so a change there would release more than Workers."""
     specs, owner_machine = worker_secret_specs(root), owner_machine_secrets(root)
     scripts = {}
     for relative in production_workers(root):
