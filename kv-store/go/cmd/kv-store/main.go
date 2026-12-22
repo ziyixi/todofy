@@ -18,6 +18,7 @@ import (
 	kvsync "github.com/ziyixi/todofy/kv-store/go/sync"
 	gojobkit "github.com/ziyixi/todofy/packages/go-jobkit"
 	goservice "github.com/ziyixi/todofy/packages/go-service"
+	tracing "github.com/ziyixi/todofy/packages/go-tracing"
 )
 
 func resolveDataDir(arg string) string {
@@ -68,11 +69,16 @@ func blobSource() (server.FetchBlob, error) {
 	if err != nil || key == "" {
 		return nil, err
 	}
-	storage, err := declared.Storage.Open(key)
+	storage, err := declared.Storage.Open(key, tracing.Transport)
 	if err != nil || storage == nil {
 		return nil, err
 	}
 	return server.RemoteBlobs(storage), nil
+}
+
+// record sends the command's spans to the trace store until the returned function is called.
+func record() (stop func()) {
+	return tracing.Start("kv-store", declared.Traces, tracing.Token(strings.TrimSpace(os.Getenv("FLEET_REPORT_HMAC_KEY"))))
 }
 
 func loadPolicy() (*auth.TokenPolicy, error) {
@@ -128,14 +134,15 @@ func runServe(args []string) error {
 	if err != nil {
 		return err
 	}
+	defer record()()
 	return goservice.Serve(
 		goservice.Listener{
 			Port:    *publicPort,
-			Handler: server.NewHandler(eng, policy, server.Options{RequireAccess: true, FetchBlob: fetchBlob}),
+			Handler: tracing.Handler(server.NewHandler(eng, policy, server.Options{RequireAccess: true, FetchBlob: fetchBlob})),
 		},
 		goservice.Listener{
 			Port:    *internalPort,
-			Handler: server.NewHandler(eng, policy, server.Options{FetchBlob: fetchBlob}),
+			Handler: tracing.Handler(server.NewHandler(eng, policy, server.Options{FetchBlob: fetchBlob})),
 		},
 	)
 }

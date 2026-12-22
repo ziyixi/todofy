@@ -72,6 +72,7 @@ attempts = 1
 [plugins.login]
 [plugins.second_copy]
 [plugins.status]
+[plugins.tracing]
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"). It holds the ledger the assistant hands
 # over and the years the owner imported once.

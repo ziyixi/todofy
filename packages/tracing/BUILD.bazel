@@ -1,0 +1,119 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_js//npm:defs.bzl", "npm_package")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "package_lint")
+load("//tools/service-kit:plugin.bzl", "service_plugin")
+
+package(default_visibility = ["//packages/tracing:__subpackages__"])
+
+exports_files(
+    [
+        "package.json",
+        "tsconfig.json",
+    ],
+    visibility = ["//packages/tracing:__subpackages__"],
+)
+
+npm_link_all_packages(name = "node_modules")
+
+npm_package(
+    name = "pkg",
+    srcs = [
+        ":package.json",
+        "//packages/tracing/src:lib",
+    ],
+    package = "@ziyixi/tracing",
+    visibility = ["//visibility:public"],
+)
+
+# The plugin `tracing` of a Worker: `plugins = ["//packages/tracing"]` (docs/service-plugins.md).
+service_plugin(
+    name = "tracing",
+    code = "//packages/tracing/src:lib",
+    needs = {
+        "plugin": "tracing",
+        "resources": [{
+            "kind": "span_export",
+            "name": "traces",
+        }],
+    },
+    visibility = ["//visibility:public"],
+    without_proto = "spans and their context are OpenTelemetry's own: OTLP and the W3C traceparent header",
+)
+
+alias(
+    name = "lib",
+    actual = "//packages/tracing/src:lib",
+    visibility = ["//visibility:public"],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":lint",
+        "//packages/tracing/test:check",
+    ],
+    visibility = ["//:__pkg__"],
+)
+
+source_audit_files(
+    patterns = [
+        "*",
+        "docs/**",
+    ],
+    deps = [
+        "//packages/tracing/src:source_audit_files",
+        "//packages/tracing/test:source_audit_files",
+    ],
+)
+
+js_library(
+    name = "package_metadata",
+    srcs = ["package.json"],
+)
+
+ts_config(
+    name = "compiler_config",
+    src = "tsconfig.json",
+)
+
+test_suite(
+    name = "unit_tests",
+    tags = ["unit"],
+    tests = ["//packages/tracing/test:unit_tests"],
+)
+
+test_suite(
+    name = "typecheck_tests",
+    tests = ["//packages/tracing/test:typecheck_tests"],
+)
+
+ts_project(
+    name = "types",
+    srcs = [
+        "//packages/tracing/src:typecheck_sources",
+        "//packages/tracing/test:typecheck_sources",
+    ],
+    no_emit = True,
+    tsconfig = "//packages/tracing:compiler_config",
+    deps = [
+        "//packages/tracing:node_modules/@cloudflare/workers-types",
+        "//packages/tracing:node_modules/@types/node",
+        "//packages/tracing:node_modules/vitest",
+    ],
+)
+
+alias(
+    name = "typecheck",
+    actual = ":types_typecheck",
+)
+
+package_lint(
+    deps = [
+        "//packages/tracing:node_modules/@cloudflare/workers-types",
+        "//packages/tracing:node_modules/@types/node",
+        "//packages/tracing:node_modules/vitest",
+    ],
+)

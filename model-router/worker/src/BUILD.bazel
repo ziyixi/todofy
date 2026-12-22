@@ -8,7 +8,10 @@ worker_sources(
         "//model-router/worker:node_modules/@anthropic-ai/sdk",
         "//model-router/worker:node_modules/@cfworker/json-schema",
     ],
-    plugins = ["//packages/settings-kit"],
+    plugins = [
+        "//packages/settings-kit",
+        "//packages/tracing",
+    ],
     protos = [
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ts:http-client",

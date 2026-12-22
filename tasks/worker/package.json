@@ -20,6 +20,7 @@
     "@ziyixi/ops-kit": "workspace:*",
     "@ziyixi/proto": "workspace:*",
     "@ziyixi/task-dates": "workspace:*",
+    "@ziyixi/tracing": "workspace:*",
     "@ziyixi/ui-shell": "workspace:*",
     "@ziyixi/worker-kit": "workspace:*"
   },

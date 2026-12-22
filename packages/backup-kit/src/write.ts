@@ -20,6 +20,7 @@
  * later steps (by rowid: up to the max rowid planned, so a row that moves to a new rowid is never read twice).
  */
 import {
+  type AroundStep,
   BACKUP_STEP_BYTES,
   type BackupJob,
   backupJob,
@@ -110,6 +111,7 @@ export interface SqlBackupConfig {
    * while a backup that stays names it. The app deletes its own bucket's.
    */
   evidence?: (sql: SqlStorage) => readonly BackupPart[];
+  around?: AroundStep;
 }
 
 /** A value as the parts hold it: text, numbers and NULL as they are, a blob as {"blob": "<base64>"}. */
@@ -415,6 +417,7 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
     step: (job, storage, bucket) => exportStep(config, job, storage, bucket),
     manifest: (job, now, storage) => manifestOf(config, storage.sql, job, now),
     parts: (job) => [...(job.tables ?? []).flatMap((table) => table.parts), ...(job.kv?.parts ?? [])],
+    around: config.around,
   };
   return {
     ...backupJob(source),

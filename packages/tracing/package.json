@@ -1,0 +1,22 @@
+{
+  "name": "@ziyixi/tracing",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Request tracing for the Workers, compiled into each app: names a step of the work an ID stands for and carries W3C trace context over calls the platform does not follow. Inert until the Worker's entry module installs the platform's tracer; it never throws and never waits.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./worker": "./src/worker.ts"
+  },
+  "scripts": {
+    "typecheck": "bazel test //packages/tracing:typecheck_tests",
+    "test": "bazel test //packages/tracing:unit_tests",
+    "check": "bazel test //packages/tracing:check"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -28,6 +28,7 @@ chunk a line and about 8 MiB of JSON a part, and the parts into `archive`.
   day. How many it had is read from `totals`, so counting a year needs no file.
 - After 365 days the index forgets a day. Its files go after 410, when no backup names them any more.
 - A step that fails is tried again after a minute, then up to an hour. No day leaves the object before it is archived.
+  `archive_late` warns when one has waited two days.
 
 ## Backup, second copy, drill
 

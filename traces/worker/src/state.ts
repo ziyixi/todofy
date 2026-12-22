@@ -8,6 +8,7 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 import type * as wire from '@ziyixi/proto/traces/query/v2/traces_query_service_wire';
+import { limited } from '@ziyixi/worker-kit/dependency';
 import { Archive } from './archive.ts';
 import { IndexBackup, type BackupReport } from './backup.ts';
 import type { Env } from './env.ts';
@@ -17,6 +18,11 @@ import { Store } from './store.ts';
 
 /** The Alarm's steps come at least this far apart. */
 const ALARM_STEP_MS = 1000;
+/**
+ * How long one call of the bucket is waited for. One that never answers would hold the Alarm, and with it every archive
+ * and backup, until the platform ends it 15 minutes later; a step that failed is tried again.
+ */
+const BUCKET_WAIT_MS = 30_000;
 const RECEIVED_KEY = 'received_at';
 
 /** What the Ops status reads (ops-status.ts). */
@@ -38,8 +44,9 @@ export class TracesState extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.store = new Store(ctx.storage);
-    this.archive = new Archive(ctx.storage, env.BACKUPS, this.store);
-    this.backup = new IndexBackup(ctx.storage, env.BACKUPS, env.BACKUP_COPIES);
+    const bucket = env.BACKUPS && limited('R2', env.BACKUPS, BUCKET_WAIT_MS);
+    this.archive = new Archive(ctx.storage, bucket, this.store);
+    this.backup = new IndexBackup(ctx.storage, bucket, env.BACKUP_COPIES);
     void ctx.blockConcurrencyWhile(async () => {
       this.store.migrate();
       // The first Alarm, and one that was lost: a running object always has its next one set.

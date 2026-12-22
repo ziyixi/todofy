@@ -12,3 +12,6 @@ export class WorkerEntrypoint<Env = unknown, Props = unknown> {
     this.env = env;
   }
 }
+
+/** No tracer in Node: packages/tracing is inert without one. */
+export const tracing = null;

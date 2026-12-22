@@ -22,6 +22,7 @@ go_library(
         "//packages/go-jobkit",
         "//packages/go-jobkit/durable",
         "//packages/go-service",
+        "//packages/go-tracing",
     ],
 )
 

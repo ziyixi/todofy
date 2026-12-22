@@ -5,7 +5,7 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it, vi } from 'vitest';
-import { d1Backup, BACKUP_ERROR_RETRY_MS, LATEST, MANIFEST, type BackupPart } from '../src/index.ts';
+import { d1Backup, BACKUP_ERROR_RETRY_MS, LATEST, MANIFEST, type AroundStep, type BackupPart } from '../src/index.ts';
 import { Bucket, NOW, objectStorage, PREFIX, runJob } from './helpers.ts';
 
 vi.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -34,7 +34,7 @@ function database() {
   return { db, control, d1: { prepare: statement } as unknown as D1Database };
 }
 
-const backupOf = (d1: D1Database) =>
+const backupOf = (d1: D1Database, around?: AroundStep) =>
   d1Backup(d1, {
     format: 'sample-backup-v1',
     section: 'sample',
@@ -47,6 +47,7 @@ const backupOf = (d1: D1Database) =>
       field: 'change_mark',
       read: async (db) => (await db.prepare('SELECT count(*) AS n FROM revisions').first<{ n: number }>())?.n,
     },
+    ...(around ? { around } : {}),
   });
 
 interface Manifest {
@@ -111,4 +112,22 @@ it('repeats a failed step from the parts stored, and reports a failure until a j
   await runJob(backup, storage, bucket, due + 1000);
   expect(backup.backupStatus(storage, bucket.bucket).facts).toMatchObject({ status: 'ok' });
   expect(backup.backupStatus(storage, bucket.bucket).facts).not.toHaveProperty('retrying');
+});
+
+it("runs each step inside the app's own, named by the backup, and counts what goes wrong there", async () => {
+  const { db, control, d1 } = database();
+  const { storage } = objectStorage('');
+  const bucket = new Bucket();
+  db.exec("INSERT INTO links VALUES ('a', 'x', 1)");
+  const steps: string[] = [];
+  const backup = backupOf(d1, async (step, job, run) => {
+    steps.push(`${step} ${job}`);
+    await run();
+  });
+  control.fail = 1;
+  await backup.runBackup(storage, bucket.bucket, NOW);
+  await runJob(backup, storage, bucket, NOW + BACKUP_ERROR_RETRY_MS);
+  expect(backup.backupStatus(storage, bucket.bucket).facts).toMatchObject({ status: 'ok', last_key: PREFIX });
+  const job = PREFIX.split('/')[1] ?? '';
+  expect(steps).toEqual([`export ${job}`, `export ${job}`, `finish ${job}`]);
 });

@@ -1,3 +1,4 @@
+import '@ziyixi/tracing/worker';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { connectionFor } from './connections.ts';
 import { STORE_OBJECT, type Env } from './env.ts';

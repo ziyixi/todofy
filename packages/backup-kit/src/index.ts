@@ -43,6 +43,7 @@ export {
   storePart,
   timestamp,
   TRIGGER,
+  type AroundStep,
   type BackupFacts,
   type BackupJob,
   type BackupPart,

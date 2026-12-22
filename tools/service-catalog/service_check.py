@@ -45,7 +45,7 @@ WORKER_RESOURCES = {
     "service": (("services",), "binding"),
     "single_instance": (("durable_objects", "bindings"), "name"),
 }
-KINDS = WORKER_RESOURCES.keys() | {"secret", "var"}
+KINDS = WORKER_RESOURCES.keys() | {"secret", "span_export", "var"}
 EXPORTS = re.compile(r"^export \{\n(.*?)^\};", re.MULTILINE | re.DOTALL)
 # What only the whole repository can say: a handoff that is still open, the app that covers for this one.
 REPOSITORY_WIDE = {"PLATFORM_PENDING_WITHOUT_HANDOFF", "PLATFORM_COVER_INVALID"}
@@ -102,6 +102,14 @@ def dependency_problem(need: dict, dependencies: list[dict]) -> str | None:
     return None
 
 
+def span_export_problem(name: str, config: dict) -> str | None:
+    """Why a Worker's spans do not go to the account's destination `name`, and nowhere else."""
+    wanted = {"enabled": True, "destinations": [name], "persist": False}
+    if config.get("observability", {}).get("traces") == wanted:
+        return None
+    return f'wrangler.toml 的 [observability.traces] 要写 enabled = true、destinations = ["{name}"]、persist = false'
+
+
 def resource_problem(need: dict, app: App) -> str | None:
     kind, name = need.get("kind"), need.get("name")
     if set(need) - {"kind", "name", "entrypoint"} or kind not in KINDS:
@@ -110,6 +118,8 @@ def resource_problem(need: dict, app: App) -> str | None:
         return None if name in app.config.get("vars", {}) else f"wrangler.toml 的 [vars] 没有 {name}"
     if kind == "secret":
         return None if name in app.secrets else f"app.toml 的 personal_secrets 和 manual_secrets 都没有 {name}"
+    if kind == "span_export":
+        return span_export_problem(str(name), app.config)
     path, field = WORKER_RESOURCES[kind]
     rows: object = app.config
     for key in path:

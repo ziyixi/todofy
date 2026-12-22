@@ -3,6 +3,7 @@
  * newsletter's notes for the owner's assistants, relayed to Personal MCP's NewsletterBridge (NEWSLETTER_NOTES), and the
  * newsletter's archive copies, relayed to the notes application's ArchiveDocument (NEWSLETTER_ARCHIVE).
  */
+import { extract, step } from '@ziyixi/tracing';
 import { within } from '@ziyixi/worker-kit/dependency';
 import { answer, type ReportKind } from './coordinator.ts';
 import { base64DecodeStrict, matchesAny, sha256Hex, utf8 } from './crypto.ts';
@@ -90,7 +91,8 @@ async function mail(ctx: Context): Promise<Response> {
   }
   const key = request.headers.get('idempotency-key');
   // The body is streamed unread: parsing, hashing and D1 writes run in the object (30 s of CPU).
-  return answer(ctx, (core) => core.ingest(key, request.body));
+  extract(request.headers);
+  return step('mail.accept', [key ?? ''], () => answer(ctx, (core) => core.ingest(key, request.body)));
 }
 
 async function basicOk(header: string, digests: readonly string[]): Promise<boolean> {

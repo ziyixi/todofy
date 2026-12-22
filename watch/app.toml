@@ -88,6 +88,7 @@ attempts = 1
 [plugins.assistant]
 entrypoint = "WatchApi"
 access = "read-write"
+[plugins.tracing]
 
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations").
 [[operations]]

@@ -127,6 +127,7 @@ ts_source_library(
     deps = [
         ":crypto",
         ":module_group_0",
+        "//packages/tracing:lib",
         "//packages/worker-kit:lib",
     ],
 )
@@ -196,6 +197,7 @@ ts_source_library(
         ":module_group_0",
         ":ops",
         ":owner",
+        "//packages/tracing:lib",
     ],
 )
 

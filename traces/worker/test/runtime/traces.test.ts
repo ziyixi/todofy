@@ -203,6 +203,7 @@ describe('the archive', () => {
     await h.settle();
     await expect(h.getWork({ trace_id: traceId(1) })).rejects.toThrow('not_found');
     expect(await workSteps(1, day.start_time)).toEqual(mailSteps);
+    expect(await codes()).toContain('ingest_silent');
   }, 90_000);
 
   it('is read a page at a time, one day of it at once', async () => {
@@ -288,7 +289,7 @@ describe('the backup', () => {
       app: 'traces',
       namespace: 'traces-copies',
     });
-    expect(await codes()).toEqual([]);
+    expect(await codes()).toEqual(['ingest_silent']);
   }, 90_000);
 
   it('restores itself into an object that lost everything, from the bucket or from the second copy', async () => {

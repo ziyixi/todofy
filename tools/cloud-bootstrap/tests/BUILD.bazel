@@ -29,6 +29,7 @@ unittest_test(
         "//tools/cloud-bootstrap:private_input",
         "//tools/cloud-bootstrap:state_imports",
         "//tools/cloud-bootstrap:tofu_bootstrap",
+        "//tools/cloud-bootstrap:trace_destination",
         "//tools/cloud-config:cloud_profile",
         "//tools/cloud-release:control",
     ],

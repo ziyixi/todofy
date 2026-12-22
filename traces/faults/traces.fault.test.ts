@@ -60,6 +60,19 @@ serviceTest('archives a closed day once R2 takes files again', async ({ binding,
   await service.logged(/"archive":\{"day"/u);
 });
 
+serviceTest('archives a closed day although R2 once never answered', async ({ binding, start }) => {
+  fakeBackupCopies(binding('BACKUP_COPIES'));
+  expectCall(binding('BACKUPS'), { method: 'put' }).willOnce(blackhole()).willRepeatedly(callReal());
+  const service = await start({ env, timeScale: 0.01 });
+  expect(await send(service, 1)).toBe(200);
+  await service.advanceClock(2 * DAY);
+  await binding('BACKUPS').called();
+  await service.advanceClock(MINUTE);
+  await service.logged(/"archive":\{"error":"archive"/u);
+  await service.advanceClock(10 * MINUTE);
+  await service.logged(/"archive":\{"day"/u);
+});
+
 statusFaults('traces', [], ({ binding }) => {
   fakeBackupCopies(binding('BACKUP_COPIES'));
 });

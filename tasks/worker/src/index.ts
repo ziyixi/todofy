@@ -1,3 +1,4 @@
+import '@ziyixi/tracing/worker';
 import { env, WorkerEntrypoint } from 'cloudflare:workers';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { MCP_METHODS } from './binding-access.ts';

@@ -5,6 +5,7 @@
  * (backup.ts). No cron trigger, no D1. The named entrypoint Ops answers
  * the dashboard (ops-v1), MailTiers answers Mail Hero's inbox (mailsort.tiers.v1).
  */
+import '@ziyixi/tracing/worker';
 import type { Env } from './env.ts';
 import { handleRequest } from './http.ts';
 
