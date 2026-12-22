@@ -147,14 +147,6 @@ oci.pull(
     image = "docker.io/library/python",
     platforms = ["linux/amd64"],
 )
-# The same Python with git and an SSH client, for a private image that reads its own repository over SSH.
-oci.pull(
-    name = "python_scm_base",
-    config = "//tools/bazel/images:docker-public.json",
-    digest = "sha256:e49d39abd1c4bea92dcd5ef3fc2d7af4428bddae392507ab0e9fcca47dbe50d4",
-    image = "docker.io/library/python",
-    platforms = ["linux/amd64"],
-)
 oci.pull(
     name = "distroless_static",
     config = "//tools/bazel/images:docker-public.json",
@@ -178,8 +170,6 @@ use_repo(
     "distroless_static_linux_amd64",
     "python_base",
     "python_base_linux_amd64",
-    "python_scm_base",
-    "python_scm_base_linux_amd64",
 )
 
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")

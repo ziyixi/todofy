@@ -134,8 +134,7 @@ push to it.
    - **Go:** `go_sdk.download` in `MODULE.bazel`, the `toolchain` line in `go.mod`, the module lock.
    - **Python:** `.python-version`, `python_version` and `minor_mapping` in `MODULE.bazel`, the
      python-build-standalone release in its URL with every platform's SHA-256, the `python_base` digest of
-     `python:<version>-slim-bookworm` and the `python_scm_base` digest of `python:<version>-bookworm`, and the
-     documents and tests that name the version. A new minor (3.15) also moves every `requires-python`: treat it as a
+     `python:<version>-slim-bookworm`, and the documents and tests that name the version. A new minor (3.15) also moves every `requires-python`: treat it as a
      major.
    - **Bazel and rules:** `.bazelversion` or `bazel_dep`, then the module lock (a Bazel bump also re-resolves
      protobuf's Rust crates).
