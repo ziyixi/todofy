@@ -137,6 +137,7 @@ class VpsReleaseTests(unittest.TestCase):
                 pod = spec["template"]["spec"]
                 self.assertEqual(spec["template"]["metadata"]["labels"]["fleet.ziyixi.science/workload"], name)
                 self.assertIs(pod["automountServiceAccountToken"], False)
+                self.assertIs(pod["enableServiceLinks"], False)
                 security = pod["securityContext"]
                 self.assertEqual((security["runAsNonRoot"], security["runAsUser"]), (True, 10001))
                 self.assertEqual(security["seccompProfile"], {"type": "RuntimeDefault"})
