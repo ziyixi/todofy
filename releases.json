@@ -171,25 +171,25 @@
           "action": "released",
           "desired": "16c518fc8c4180bd7bdd331150756984396c84fc",
           "reason": "changed",
-          "run_id": "51173473152",
+          "run_id": "51180622071",
           "source": "16c518fc8c4180bd7bdd331150756984396c84fc",
-          "verified_at": "2026-12-22T21:46:04Z"
+          "verified_at": "2026-12-22T22:11:44Z"
         },
         "c034e5e1c379cbd6": {
           "action": "released",
           "desired": "16c518fc8c4180bd7bdd331150756984396c84fc",
           "reason": "changed",
-          "run_id": "51173473152",
+          "run_id": "51180622071",
           "source": "16c518fc8c4180bd7bdd331150756984396c84fc",
-          "verified_at": "2026-12-22T21:46:04Z"
+          "verified_at": "2026-12-22T22:11:44Z"
         },
         "c27a5a9b5d99f1e1": {
           "action": "released",
           "desired": "16c518fc8c4180bd7bdd331150756984396c84fc",
           "reason": "changed",
-          "run_id": "51173473152",
+          "run_id": "51180622071",
           "source": "16c518fc8c4180bd7bdd331150756984396c84fc",
-          "verified_at": "2026-12-22T21:46:04Z"
+          "verified_at": "2026-12-22T22:11:44Z"
         }
       },
       "private_workflows": {
@@ -198,16 +198,10 @@
           "conclusion": "success"
         }
       },
-      "released_source": "4de81bfee84d5581589972f5661bbe7a14388e71",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51180477744",
-      "source": "af788a7ec184509db1963dbbe64710d0c9262d2e",
-      "unverified": {
-        "created_at": "2026-12-22T21:58:58Z",
-        "run_id": 51180622071,
-        "source": "8a48c1ea28275e350ea07ca616178634323e699b",
-        "state": "in_progress"
-      },
-      "verified_at": "2026-12-22T22:04:32Z"
+      "released_source": "8a48c1ea28275e350ea07ca616178634323e699b",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51180622071",
+      "source": "8a48c1ea28275e350ea07ca616178634323e699b",
+      "verified_at": "2026-12-22T22:30:56Z"
     },
     "recall": {
       "kind": "worker",
