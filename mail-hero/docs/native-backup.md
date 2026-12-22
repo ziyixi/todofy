@@ -116,6 +116,7 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
 | `GET /artifacts/list-v2-objects`、`GET/HEAD /artifacts/object` | 已鉴权下载，精确路径、no-store/nosniff |
 
 另有 `GET /writers` 列出 API 写入租约，`POST /reconcile-writer` 只在维护模式下按精确 ID 清理遗留租约。
+请求中断（浏览器关掉、对象重启）留下的租约不用手动清：快照等待写入排空时，超过 15 分钟的租约算遗留，直接删掉再继续。
 旧 v1 收集器的采集接口（begin、status、各导出、finish、cancel）已删除；快照导出只由 DO 内的执行器调用。
 
 [下载/恢复工具](../deploy/backup/README.md)把快照保存到新的私有目录，校验后恢复到隔离目录。

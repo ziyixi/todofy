@@ -643,12 +643,14 @@ export class NativeBackupRunner {
     }
     return rows.length < 100;
   }
-  /** A delivery's payload is in the snapshot, except a failed one that never stored a payload. */
+  /** A delivery's payload is in the snapshot, except when it never stored one: it failed as it was created, and the
+   * owner may have cancelled it since. */
   private async payloadReference(delivery: DeliveryRefs, emptyHash: string): Promise<void> {
+    const { state, last_error } = delivery;
     if (
       delivery.payload_key === null &&
-      delivery.state === 'failed' &&
-      (delivery.last_error === 'invalid_payload' || delivery.last_error === 'message_needs_review')
+      ((state === 'failed' && (last_error === 'invalid_payload' || last_error === 'message_needs_review')) ||
+        (state === 'cancelled' && last_error === 'cancelled_by_owner'))
     ) {
       if (delivery.payload_size_bytes !== 0 || delivery.payload_sha256 !== emptyHash)
         fail('native_backup_payload_reference_missing');

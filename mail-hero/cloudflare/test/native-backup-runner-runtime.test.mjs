@@ -616,6 +616,40 @@ test(
   },
 );
 
+test(
+  'a delivery that never stored a payload does not stop the snapshot once the owner cancels it',
+  { timeout: 120000 },
+  async () => {
+    const h = await harness();
+    try {
+      const mail = await seed(h);
+      await (await h.bucket('MAIL_STORE')).delete(mail.payloadKey);
+      const record = (state, error) =>
+        h.db
+          .prepare(
+            'UPDATE deliveries SET state=?,last_error=?,payload_key=NULL,payload_size_bytes=0,payload_sha256=? WHERE event_id=?',
+          )
+          .bind(state, error, hash(''), mail.eventID)
+          .run();
+      const snapshot = async () => {
+        await h.call('/backup/native/run', { version: 2, request_id: crypto.randomUUID() });
+        for (;;) {
+          const { native } = await h.call('/test/tick');
+          if (['complete', 'failed'].includes(native.phase)) return [native.phase, native.error];
+        }
+      };
+      await record('failed', 'message_needs_review');
+      assert.deepEqual(await snapshot(), ['complete', null]);
+      await record('cancelled', 'cancelled_by_owner');
+      assert.deepEqual(await snapshot(), ['complete', null]);
+      await record('cancelled', 'state_changed');
+      assert.deepEqual(await snapshot(), ['failed', 'native_backup_payload_reference_missing']);
+    } finally {
+      await h.close();
+    }
+  },
+);
+
 test('native snapshot rejects missing live attachments and an expired lease', { timeout: 120000 }, async () => {
   const h = await harness();
   try {
