@@ -631,7 +631,7 @@ class ReadOnlyApi:
 config = {"name": "watch", "vars": {}}
 desired = {"watch": {"bindings": []}}
 inputs = ({"repository": "example/cloud"}, {"account_id": "a" * 32, "zone_id": "b" * 32}, [config], desired)
-changes = {"changes": [{"field": "BUILD_SHA", "reason": "BUILD_IDENTITY_CHANGED"}]}
+changes = {"changes": [{"field": "BUILD_SHA", "reason": "BUILD_IDENTITY_CHANGED"}], "names": {"BUILD_SHA"}}
 with patch.object(control, "release_inputs", return_value=inputs), \\
      patch.object(control, "unreleased", return_value=False), \\
      patch.object(control, "verify_resources", return_value={}), \\

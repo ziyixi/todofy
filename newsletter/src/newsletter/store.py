@@ -546,10 +546,6 @@ class Store:
                     changed = True
                 if changed:
                     self._write(edition)
-            self.db.execute(
-                "UPDATE packets SET projection='unknown' WHERE "
-                "projection='submitting'"
-            )
 
     def interrupt_preparation(self, edition_id: str) -> None:
         """Apply the narrow local-only recovery policy on cancellation.
@@ -872,9 +868,9 @@ class Store:
     def assert_workflow_research(self, edition_id: str) -> None:
         """Enforce the frozen edition's policy, never the latest global setting.
 
-        Legacy editions retain their original Notion gate. Story publications
-        need an intact local evidence snapshot instead; a delayed summary copy
-        in Notion cannot invalidate independently checked local research.
+        Legacy editions retain their original gate: a confirmed copy of every
+        adopted packet, which nothing makes any more. Story publications need
+        an intact local evidence snapshot instead.
         """
         with self.lock:
             binding = self.db.execute(
@@ -900,8 +896,7 @@ class Store:
                 ):
                     raise StoreError(
                         "conflict",
-                        "Adopted research must be confirmed in Notion "
-                        "before sending",
+                        "Adopted research must be confirmed before sending",
                     )
                 return
             frozen = self.db.execute(
@@ -932,30 +927,6 @@ class Store:
                     "conflict",
                     "Publication references do not match frozen research",
                 ) from None
-
-    def claim_projection(self) -> types.Payload | None:
-        """Claim one pending packet for a single external projection attempt."""
-        with self.transaction():
-            row = self.db.execute(
-                "SELECT id,body FROM packets WHERE projection='pending' "
-                "ORDER BY seq LIMIT 1"
-            ).fetchone()
-            if not row:
-                return None
-            self.db.execute(
-                "UPDATE packets SET projection='submitting' WHERE id=?",
-                (row["id"],),
-            )
-            return cast(types.Payload, json.loads(row["body"]))
-
-    def projection_result(
-        self, packet_id: str, state: types.ProjectionState
-    ) -> None:
-        """Persist the known or explicitly unknown projection outcome."""
-        with self.transaction():
-            self.db.execute(
-                "UPDATE packets SET projection=? WHERE id=?", (state, packet_id)
-            )
 
     def recent_history(self) -> list[types.EditionRecord]:
         """Filter the newest 60 editions to accepted or unknown deliveries."""

@@ -1,4 +1,4 @@
-"""Offline frozen-artifact intake and durable journal, never Notion/model/mail.
+"""Offline frozen-artifact intake and durable journal, never model or mail.
 
 Small SQLite tables hold public synthetic artifacts without booting a pipeline.
 Existing Store tables and the real importer and journal run as-is.
@@ -27,17 +27,12 @@ import tests.support.workflow_content as workflow_content
 BOOTSTRAP = "2026-09-07T12:00:00+00:00"
 CURRENT = "2026-09-07T13:04:05.123456+00:00"
 OLD = "2026-09-06T13:04:05.123456+00:00"
-DESTINATION = {
-    "materials": "synthetic-materials",
-    "editions": "synthetic-editions",
-    "private": False,
-}
 
 
 @pytest.fixture
 def rig(tmp_path):
     with notion_content.make_intake_rig(
-        tmp_path / "newsletter.sqlite3", DESTINATION, BOOTSTRAP
+        tmp_path / "newsletter.sqlite3", BOOTSTRAP
     ) as value:
         yield value
 
@@ -157,6 +152,16 @@ def candidate_row(rig, candidate_id="candidate-fixture", run_id="run-one"):
     )[0]
 
 
+def entity(rig, key):
+    return rig.journal.rows(
+        "SELECT * FROM notion_entities WHERE key=?", (key,)
+    )[0]
+
+
+def import_errors(rig):
+    return rig.journal.rows("SELECT error FROM notion_imports WHERE error!=''")
+
+
 def properties(entity):
     return json.loads(entity["properties"])
 
@@ -185,7 +190,7 @@ def test_artifact_date_conversion_preserves_source_snapshot(
     saved = candidate_row(rig)
     assert saved["first_seen"] == CURRENT
     assert json.loads(saved["body"]) == source
-    assert rig.journal.summary()["import_errors"] == []
+    assert import_errors(rig) == []
 
 
 def test_only_top_level_deduplicate_output_creates_one_entity_per_candidate(
@@ -286,7 +291,7 @@ def test_research_keeps_metadata_and_complete_public_packets(
     assert research["content"]["body"] in notion_content.block_text(
         json.loads(versions[-1]["blocks"])
     )
-    assert rig.journal.summary()["import_errors"] == []
+    assert import_errors(rig) == []
 
 
 def matching_candidates():
@@ -392,7 +397,7 @@ def test_delivery_refresh_does_not_append_an_edition_version(
     )
     assert rig.intake.scan() > 0
     assert rig.journal.versions(key) == before
-    assert properties(rig.journal.entity(key))["delivery"] == {
+    assert properties(entity(rig, key))["delivery"] == {
         "select": {"name": "已提交"}
     }
     assert (
@@ -441,10 +446,10 @@ def test_same_date_editions_keep_keys_and_mark_manual_as_test(
         "edition:" + first["id"],
         "edition:" + second["id"],
     }
-    assert properties(rig.journal.entity("edition:" + first["id"]))[
+    assert properties(entity(rig, "edition:" + first["id"]))[
         "edition_type"
     ] == {"select": {"name": "日常"}}
-    assert properties(rig.journal.entity("edition:" + second["id"]))[
+    assert properties(entity(rig, "edition:" + second["id"]))[
         "edition_type"
     ] == {"select": {"name": "测试"}}
 
@@ -488,7 +493,7 @@ def test_different_dois_with_same_event_are_separate_materials(rig):
         candidate_row(rig, "one")["entity_key"]
         != candidate_row(rig, "two")["entity_key"]
     )
-    assert rig.journal.summary()["import_errors"] == []
+    assert import_errors(rig) == []
 
 
 def test_reports_sharing_a_thread_key_are_separate_materials(rig):
@@ -508,7 +513,7 @@ def test_reports_sharing_a_thread_key_are_separate_materials(rig):
     add_artifact(rig, reports)
     rig.intake.scan()
     assert len(entities(rig)) == 4
-    assert rig.journal.summary()["import_errors"] == []
+    assert import_errors(rig) == []
 
 
 @pytest.mark.parametrize("bad_index", [0, 1])
@@ -546,7 +551,7 @@ def test_one_invalid_candidate_is_diagnosed_without_losing_other_candidates(
         "valid-two",
     }
     assert len(entities(rig)) == 2
-    assert rig.journal.summary()["import_errors"]
+    assert import_errors(rig)
     assert rig.intake.scan() == 0
 
 
@@ -569,7 +574,7 @@ def test_snapshot_conflict_precedes_projection_mutation(
     assert entities(rig) == before_entities
     assert rig.journal.versions(key) == before_versions
     assert json.loads(candidate_row(rig)["body"]) == original
-    assert rig.journal.summary()["import_errors"]
+    assert import_errors(rig)
 
 
 def test_two_run_snapshots_share_material_but_do_not_overwrite_the_old_run_body(
@@ -607,7 +612,7 @@ def test_journal_property_only_update_invalid_frozen_edition_body_atomic(
         packets=[notion_content.packet()],
     )
     journal.enqueue("edition", accepted)
-    before = journal.entity(first.key)
+    before = entity(rig, first.key)
     assert len(journal.versions(first.key)) == 1
     changed = notion_content.edition()
     changed["draft"]["introduction"] = "An altered frozen edition body."
@@ -618,77 +623,18 @@ def test_journal_property_only_update_invalid_frozen_edition_body_atomic(
                 changed, packets=[notion_content.packet()]
             ),
         )
-    assert journal.entity(first.key) == before
+    assert entity(rig, first.key) == before
     assert len(journal.versions(first.key)) == 1
 
 
-def test_journal_relations_resolve_only_after_both_pages_are_known(rig):
-    material = notion_content.project_material()
-    archived = newsletter_notion_content.edition_projection(
-        notion_content.edition(), packets=[notion_content.packet()]
-    )
-    journal = rig.journal
-    journal.enqueue("material", material)
-    journal.enqueue("edition", archived)
-    journal.execute(
-        "INSERT INTO notion_links VALUES(?,?)", (archived.key, material.key)
-    )
-    assert journal.desired(journal.entity(archived.key))["material_ids"] == {
-        "relation": []
-    }
-    journal.execute(
-        "UPDATE notion_entities SET page_id='material-page' WHERE key=?",
-        (material.key,),
-    )
-    journal.execute(
-        "UPDATE notion_entities SET page_id='edition-page' WHERE key=?",
-        (archived.key,),
-    )
-    assert journal.desired(journal.entity(archived.key))["material_ids"] == {
-        "relation": [{"id": "material-page"}]
-    }
-    desired = journal.desired(journal.entity(material.key))
-    assert desired["edition_ids"] == {"relation": [{"id": "edition-page"}]}
-    assert desired["progress"] == {"select": {"name": "已刊出"}}
-
-
-def test_journal_restart_keeps_unknown_mutations_and_never_resets_them_to_new(
-    rig,
-):
-    journal = rig.journal
-    value = notion_content.project_material()
-    journal.enqueue("material", value)
-    journal.execute(
-        "UPDATE notion_entities SET create_state='creating' WHERE key=?",
-        (value.key,),
-    )
-    journal.execute(
-        "UPDATE notion_versions SET state='appending',pending_chunk='[]' "
-        "WHERE entity_key=?",
-        (value.key,),
-    )
-    reopened = notion_journal.NotionJournal(rig.store, DESTINATION)
-    assert reopened.entity(value.key)["create_state"] == "unknown"
-    assert reopened.versions(value.key)[0]["state"] == "unknown"
-    assert (
-        notion_journal.NotionJournal(rig.store, DESTINATION).entity(value.key)[
-            "create_state"
-        ]
-        == "unknown"
-    )
-
-
-def test_destination_or_privacy_change_requires_migration(
-    rig,
-):
+def test_another_audience_requires_migration(rig):
     value = notion_content.project_material()
     rig.journal.enqueue("material", value)
     before = entities(rig)
     with pytest.raises(ValueError, match="explicit migration"):
-        notion_journal.NotionJournal(
-            rig.store, {**DESTINATION, "private": True}
-        )
+        notion_journal.NotionJournal(rig.store, include_personal=True)
     assert entities(rig) == before
+    notion_journal.NotionJournal(rig.store, include_personal=False)
 
 
 def test_candidate_import_keeps_legacy_projection_receipts(
@@ -766,20 +712,7 @@ def test_unopened_researcher_seed_projects_attribution_and_lead_scope(rig):
         "研究员订阅源：Synthetic Geophysics Journal、Synthetic Preprints"
         "（仅元数据，未打开原文）"
     ) in text
-    assert rig.journal.summary()["import_errors"] == []
-    # Intake only queues local work: the drain's Notion in-flight and unknown
-    # counts (creating/appending/unknown) stay zero.
-    for table, column in (
-        ("notion_entities", "create_state"),
-        ("notion_versions", "state"),
-    ):
-        assert (
-            rig.store.db.execute(
-                f"SELECT COUNT(*) FROM {table} WHERE {column} IN "
-                "('creating','appending','unknown')"
-            ).fetchone()[0]
-            == 0
-        )
+    assert import_errors(rig) == []
 
 
 def test_raw_researcher_feed_artifact_is_never_projected(rig):
@@ -811,7 +744,7 @@ def test_raw_researcher_feed_artifact_is_never_projected(rig):
     assert rig.intake.scan() == 1
     assert entities(rig) == []
     assert rig.journal.rows("SELECT * FROM notion_candidates") == []
-    assert rig.journal.summary()["import_errors"] == []
+    assert import_errors(rig) == []
 
 
 ARXIV_PAPER = {
@@ -846,7 +779,7 @@ def test_arxiv_seed_shares_the_discovered_paper_material(rig, researcher_first):
     }
     assert keys == {material["key"]}
     assert len(rig.journal.rows("SELECT * FROM notion_candidates")) == 2
-    assert rig.journal.summary()["import_errors"] == []
+    assert import_errors(rig) == []
     directions = {
         item["name"]
         for item in properties(material)["direction"]["multi_select"]
@@ -873,7 +806,7 @@ def test_a_journal_doi_on_an_arxiv_seed_would_quarantine_it(rig):
         )
         == []
     )
-    assert rig.journal.summary()["import_errors"]
+    assert import_errors(rig)
 
 
 # End to end: synthetic feed bytes → researcher → pool node → Notion intake.
@@ -1125,7 +1058,7 @@ async def test_researcher_leads_reach_existing_materials_end_to_end(
     add_artifact(rig, leads, run_id="run-new", artifact_id="pool-new")
     rig.intake.scan()
 
-    assert rig.journal.summary()["import_errors"] == []
+    assert import_errors(rig) == []
     keys = {
         row["candidate_id"]: row["entity_key"]
         for row in rig.journal.rows(
@@ -1167,18 +1100,6 @@ async def test_researcher_leads_reach_existing_materials_end_to_end(
     assert {
         item["name"] for item in properties(shared)["direction"]["multi_select"]
     } == {"01-ai-ml", "08-llm-architectures"}
-    # Intake still only queues local work for the drain.
-    for table, column in (
-        ("notion_entities", "create_state"),
-        ("notion_versions", "state"),
-    ):
-        assert (
-            rig.store.db.execute(
-                f"SELECT COUNT(*) FROM {table} WHERE {column} IN "
-                "('creating','appending','unknown')"
-            ).fetchone()[0]
-            == 0
-        )
 
 
 def test_journal_lead_bridging_split_materials_changes_neither(rig):
@@ -1216,9 +1137,7 @@ def test_journal_lead_bridging_split_materials_changes_neither(rig):
     )
     add_artifact(rig, [bridge, sibling], run_id="run-two", artifact_id="new")
     rig.intake.scan()
-    assert rig.journal.summary()["import_errors"] == [
-        {"error": "notion_candidate_import_failed", "count": 1}
-    ]
+    assert import_errors(rig) == [{"error": "notion_candidate_import_failed"}]
     imported = {
         row["candidate_id"]
         for row in rig.journal.rows(

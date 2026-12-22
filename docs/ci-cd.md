@@ -98,14 +98,16 @@ Building a configuration target never applies infrastructure or changes a runnin
 
 The Changes job discovers public `:check` facades and tagged release inputs. Fixed Target Determinator compares their
 Bazel dependency graphs with the selected Git base. CI runs the affected **leaf tests**, grouped by Node, Python,
-browser (two shards), workerd (four shards; both balanced by recorded duration), CPU, container and generic checks. It does not run an
-entire app because one test file changed.
-A branch push whose recent branch commit (one of its last four first-parent commits not on `main`) already has a
-green branch run plans incrementally: it runs only the leaves also affected since that commit, which its run checked
-green. Releases, recipes and `main_always` leaves stay whole, so main's tree reuse below reads the same plan shape.
-Merging `main` into a branch (or fixing one test) then reruns only what the merge (or the fix) touched, so the branch
-catches up with a moving `main` quickly. The baseline step logs `INCREMENTAL ancestor=<sha> run=<id>` or
-`INCREMENTAL none reason=<code>`; a failed comparison logs `INCREMENTAL_FALLBACK` and runs every affected leaf.
+browser (up to two shards), workerd (up to four; both balanced by recorded duration), CPU, container and generic
+checks. A small selection takes one shard: another starts for every three minutes of recorded test time. It does not
+run an entire app because one test file changed.
+A branch push plans incrementally from the branch's nearest earlier commit (of its last twelve not on `main`) whose run
+passed a group, even when that run ended red or a newer push cancelled it: a leaf that run checked whose inputs are the
+same now does not run again, and every other affected leaf does. Releases, recipes and `main_always` leaves stay whole,
+so main's tree reuse below reads the same plan shape. Merging `main` into a branch, or fixing one test after a red run,
+then reruns only what the merge or the fix touched and what had not passed yet. The baseline step logs `INCREMENTAL
+ancestor=<sha> run=<id> groups=<passed>/<all> green=<sha|none>` or `INCREMENTAL none reason=<code>`, and the plan step
+`INCREMENTAL_REUSE head=<sha> known=<n> unchanged=<n> comparison=<outcome>`; a failed comparison runs every affected leaf.
 Private Bazel plans the same way from the branch's nearest commit whose run passed its private tests, even when that run
 is red because the pinned private commit was not on the private `main` yet (`PRIVATE_INCREMENTAL ancestor=<sha>`).
 On `main` it drops the leaves that a merged pull request's run already passed on the same inputs, as the `merged` scope
@@ -189,6 +191,22 @@ Tests use Bazel's cache, which only `main` pushes save. CPU checks always execut
 provider verification and live publication checks execute each time; cached unit tests do not substitute for them.
 Browser archives, Python/Node interpreters, generators, dependency resolutions and OCI bases are pinned.
 Ubuntu/Docker integration setup remains an explicit CI environment requirement.
+
+### The clean VPS drill
+
+A container that runs on a runner is no proof that it starts on the VPS: only a cluster sets its variables, volumes and
+Secrets. So a branch push that changes a VPS service must pass the [clean VPS drill](../tools/vps-bootstrap/drill/README.md),
+which starts every VPS service in a new cluster, before it merges. Changes decides it
+(`.github/scripts/vps_drill_needed.py`, one line `VPS_DRILL needed …` or `VPS_DRILL none reason=<code>`): it is needed
+when the plan holds a VPS image, which a shared package or a dependency changes too, or when the branch changes one of
+the paths of [vps-drill.yml](../.github/workflows/vps-drill.yml), documents excepted. After a green commit of the branch
+only what changed since then counts. Every other branch skips it, and its gate waits for nothing more.
+
+The drill takes about six minutes beside the other checks. A run whose own check refused the commit fails at once and is
+not repeated, so a program that starts only sometimes does not pass on a second try. A run that broke off without
+judging the commit (the runner, a download, the install) leaves a warning, and `Clean VPS drill, second try` runs it
+once more on fresh machines; that run has to pass. On `main` the drill is a workflow of its own (when those paths
+change, weekly, manual) and holds up neither CI nor Deploy; Home reports it when it fails.
 
 ### Settings
 
@@ -724,8 +742,8 @@ each. A Release-All run then takes one runner and one repository cache download 
 per Worker against the account's 20 concurrent jobs.
 Git identities enter terminal outputs; libraries and ordinary tests remain unstamped.
 
-The `CI gate` requires Changes and every selected check/artifact group to succeed. Failure, cancellation or a skipped
-required producer does not pass.
+The `CI gate` requires Changes, every selected check/artifact group and, for a branch that changes a VPS service, the
+[clean VPS drill](#the-clean-vps-drill) to succeed. Failure, cancellation or a skipped required producer does not pass.
 
 `main` runs queue in one concurrency group. A branch run's group is its own commit, and the next push's `Cancel
 superseded runs` job force-cancels the branch's older unfinished push runs, their always() jobs included. A run
@@ -870,7 +888,7 @@ Shared files are paths that both the branch (merge base to head) and `main` (mer
 Git merges them without a conflict: that is where two changes most often meet in one check (a capped registry, a
 lockfile, the same paragraph). After one catch-up the next move of `main` rarely touches the same files again, so a
 branch merges after at most one extra run instead of chasing `main`. That catch-up run plans incrementally from the
-branch's last green commit ([What runs](#what-runs)), so it reruns only the checks the merged `main` commits touched.
+branch's last run ([What runs](#what-runs)), so it reruns only the checks the merged `main` commits touched.
 
 `main` itself checks the merged tree. A push whose tree no green branch run had plans its cumulative diff from the last
 green `main` commit, minus the checks a merged pull request's green run already passed with the same inputs (scope

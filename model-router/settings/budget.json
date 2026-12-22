@@ -11,7 +11,7 @@
     "private-app": { "cap_usd": 8, "inflight": 2, "per_call_usd": 1 },
     "todofy": { "cap_usd": 5, "inflight": 4, "per_call_usd": 0.1, "counted_from": "2026-12-11T13:21:00Z" },
     "mailsort": { "cap_usd": 5, "inflight": 4, "per_call_usd": 0.05, "counted_from": "2026-12-11T13:21:00Z" },
-    "books": { "cap_usd": 5, "inflight": 8, "per_call_usd": 0.02 },
+    "books": { "cap_usd": 4.5, "inflight": 8, "per_call_usd": 0.08 },
     "console": { "cap_usd": 2, "inflight": 2, "per_call_usd": 0.5 }
   },
   "months": {

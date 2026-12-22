@@ -28,10 +28,8 @@ import newsletter.diagnostics as diagnostics
 import newsletter.editor as newsletter_editor
 import newsletter.model_client as model_client
 import newsletter.notes_archive as notes_archive
-import newsletter.notion_api as notion_api
 import newsletter.notion_intake as notion_intake
 import newsletter.notion_journal as notion_journal
-import newsletter.notion_sync as notion_sync
 import newsletter.ownership as ownership
 import newsletter.preflight as preflight
 import newsletter.reader_notes as newsletter_reader_notes
@@ -147,7 +145,6 @@ async def service_lifespan(
     *,
     settings: newsletter_settings.Settings,
     editor: newsletter_editor.Editor | None = None,
-    notion: adapters.NotionAdapter | None = None,
     mail: adapters.MailAdapter | None = None,
     todofy: newsletter_todofy.TodofyAdapter | None = None,
     collector: newsletter_collection_collector.Collector | None = None,
@@ -206,15 +203,6 @@ async def service_lifespan(
                 if settings.editor_backend == "mock"
                 else None
             )
-            # Real Notion writes go through the dual-database sync below. The
-            # worker's packet projection only serves the offline fixture. The
-            # journal-only mode keeps the sync's journal, without Notion.
-            notion_v2 = settings.notion_backend in {"notion", "journal"}
-            chosen_notion = notion or (
-                adapters.FakeNotion(settings.data_dir / "notion")
-                if settings.notion_backend == "fake"
-                else adapters.DisabledNotion()
-            )
             # The owner's assistant notes ride Todofy's relay with the
             # private digest's credential; without it there are none.
             app.state.reader_notes = (
@@ -248,7 +236,6 @@ async def service_lifespan(
                     runs,
                     settings.data_dir / "collection-jobs",
                     client=router,
-                    packet_projection=not notion_v2,
                 )
                 if router is not None
                 else newsletter_collection_pipeline.CollectionPipeline(
@@ -265,64 +252,38 @@ async def service_lifespan(
             worker = newsletter_worker.Worker(
                 store,
                 chosen_editor,
-                chosen_notion,
                 settings.data_dir / "editor-jobs",
                 settings.job_timeout_seconds,
                 todofy=todofy or todofy_factories[settings.todofy_backend](),
                 pipeline=pipeline,
-                skip_packet_projection=notion_v2,
             )
             app.state.store, app.state.worker = store, worker
             app.state.runs = runs
             app.state.workflow_state = workflow_state
-            sync = journal = intake = None
-            if notion_v2:
-                # Same destination pair in both modes: the journal's binding
-                # never changes, so either mode can follow the other.
+            intake = archive = None
+            if settings.notes_archive == "todofy":
                 journal = notion_journal.NotionJournal(
-                    store,
-                    {
-                        "materials": settings.notion_materials_data_source_id,
-                        "editions": settings.notion_editions_data_source_id,
-                        "include_personal": settings.notion_archive_private,
-                    },
+                    store, include_personal=settings.archive_private
                 )
-            if journal and settings.notion_backend == "notion":
-                sync = notion_sync.NotionSync(
-                    journal,
-                    notion_api.NotionWorkspace(
-                        settings.notion_token,
-                        settings.notion_materials_data_source_id,
-                        settings.notion_editions_data_source_id,
-                    ),
-                    include_personal=settings.notion_archive_private,
-                )
-            elif journal:
-                intake = notion_intake.NotionIntake(
-                    journal, include_personal=settings.notion_archive_private
-                )
-            app.state.notion_sync = sync
+                intake = notion_intake.NotionIntake(journal)
+                archive = notes_archive.configured(settings, journal)
             task = (
                 asyncio.create_task(_work(worker, store, router))
                 if start_worker
                 else None
             )
             app.state.worker_task = task
-            consumer = sync or intake
-            sync_task = (
-                asyncio.create_task(consumer.run())
-                if consumer and start_worker
+            intake_task = (
+                asyncio.create_task(intake.run())
+                if intake and start_worker
                 else None
             )
-            app.state.notion_sync_task = sync_task
-            archive = notes_archive.configured(settings, journal)
             app.state.notes_archive = archive
             archive_task = (
                 asyncio.create_task(archive.run())
                 if archive and start_worker
                 else None
             )
-            app.state.notes_archive_task = archive_task
             # An ended activity whose model context Close went unconfirmed
             # holds a release until the Router confirms it; keep retrying.
             close_task = (
@@ -354,10 +315,10 @@ async def service_lifespan(
                     archive_task.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
                         await archive_task
-                if sync_task:
-                    sync_task.cancel()
+                if intake_task:
+                    intake_task.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
-                        await sync_task
+                        await intake_task
                 if task:
                     task.cancel()
                     with contextlib.suppress(asyncio.CancelledError):

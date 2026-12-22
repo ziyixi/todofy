@@ -37,7 +37,9 @@ Docker, as the installer does on a new VPS.
 run: {"event": "clean_host_drill", "status": "ok", ...}, or "failed" with a fixed code, after diagnostics (cluster
 state and logs; every value in them is synthetic). An error no check names (a missing input, a host command that
 failed, a stand-in that broke) is DRILL_<STEP>_FAILED with the error's type and innermost frames, the step being the
-part of the run it broke (STEPS).
+part of the run it broke (STEPS). It exits with verdict.REFUSED when a check refused this commit, and with 1 when the
+run broke off: the install failed, which a download or the machine can cause as well as the commit, or an error no
+check names.
 """
 
 import argparse
@@ -67,6 +69,7 @@ import flux_drill
 import registry
 import rows
 import services_drill
+import verdict
 
 REGISTRY_PORT = 5055
 # Each caller's models in the Router, from the checkout the drill runs in.
@@ -549,7 +552,7 @@ def main() -> int:
         services_drill.ServicesDrillError,
     ) as error:
         log({"status": "failed", "code": str(error)})
-        return 1
+        return 1 if phases.step == "install" else verdict.REFUSED
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         # The step it broke, the error's type and innermost frames; never its message, which may carry paths and values.
         log({"status": "failed", "code": unexpected_code(phases.step), **where(error)})

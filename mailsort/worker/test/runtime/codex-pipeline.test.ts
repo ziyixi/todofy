@@ -2,7 +2,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
-import { MailFlow_Stage } from '@ziyixi/proto/mailsort/ui/v2/flow_pb';
 import { ClassificationPromptSchema } from '@ziyixi/proto/mailsort/ui/v2/prompt_pb';
 import { ClassificationProvider, Mode, SettingsSchema } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { PRIORITY_LABELS } from '../../src/priority.ts';
@@ -153,11 +152,11 @@ describe('Codex priority pipeline', () => {
   });
 
   it.each([
-    ['openai/gpt-6.1-sol', ClassificationProvider.OPENAI, 'openai', MailFlow_Stage.OPENAI],
-    ['gemini-3.8-flash', ClassificationProvider.GOOGLE, 'google', MailFlow_Stage.GOOGLE],
+    ['openai/gpt-6.1-sol', ClassificationProvider.OPENAI, 'openai'],
+    ['gemini-3.8-flash', ClassificationProvider.GOOGLE, 'google'],
   ] as const)(
     'uses the saved API route %s without changing Claude budget or Codex history',
-    async (model, provider, decider, stage) => {
+    async (model, provider, decider) => {
       await initialize();
       await select(ClassificationProvider.CODEX);
       const first = mail(93);
@@ -196,8 +195,6 @@ describe('Codex priority pipeline', () => {
       expect(await decision(h, second.id)).toMatchObject({ decider, model });
       expect(await decision(h, first.id)).toEqual(frozen);
       expect(await h.sql(`SELECT cost_micros FROM claude_usage`)).toEqual([{ cost_micros: 20000000 }]);
-      const flow = await h.api.getMailFlow({ name: 'mailFlows/today' });
-      expect(flow.counts.some((count) => count.stage === stage && count.mailCount === 1)).toBe(true);
       expect(await h.api.getServiceStatus({ name: 'serviceStatus' })).toMatchObject({
         classifier: { provider, model, effort: 'high', configured: true },
         claudeBudget: { spentUsd: 20, providerLimitReached: true },
@@ -257,7 +254,7 @@ describe('Codex priority pipeline', () => {
     expect(h.up.codex.calls.flat().map((email) => email.id)).toEqual([mail(91).id, mail(92).id]);
   });
 
-  it('applies all four priorities and records Codex flow', async () => {
+  it('applies all four priorities and records Codex as the decider', async () => {
     await initialize();
     await select(ClassificationProvider.CODEX);
     const owner = h.up.gmail.createUserLabel('Synthetic owner tag');
@@ -284,11 +281,6 @@ describe('Codex priority pipeline', () => {
     expect(h.up.codex.requests.every((request) => request.model === 'gpt-6.1-sol')).toBe(true);
     expect(h.up.claude.calls).toEqual([]);
     expect(await h.sql(`SELECT requests FROM claude_usage`)).toEqual([]);
-    const flow = await h.api.getMailFlow({ name: 'mailFlows/today' });
-    expect(
-      flow.counts.filter((row) => row.stage === MailFlow_Stage.CODEX).reduce((sum, row) => sum + row.mailCount, 0),
-    ).toBe(4);
-    expect(flow.counts.some((row) => row.stage === MailFlow_Stage.CLAUDE)).toBe(false);
     const status = await h.api.getServiceStatus({ name: 'serviceStatus' });
     expect(status.classifier).toMatchObject({
       provider: ClassificationProvider.CODEX,
@@ -352,13 +344,6 @@ describe('Codex priority pipeline', () => {
     expect(await h.step(T0 + 3 * MINUTE)).toMatchObject({ decided: 1, applied: 1 });
     expect(await decision(h, mail(21).id)).toMatchObject({ decider: 'codex', model: 'gpt-6.1-sol' });
     expect(await h.sql(`SELECT * FROM claude_usage`)).toEqual(usage);
-    const flow = await h.api.getMailFlow({ name: 'mailFlows/today' });
-    expect(
-      flow.counts.filter((row) => row.stage === MailFlow_Stage.DEFERRED).reduce((sum, row) => sum + row.mailCount, 0),
-    ).toBe(0);
-    expect(
-      flow.counts.filter((row) => row.stage === MailFlow_Stage.CODEX).reduce((sum, row) => sum + row.mailCount, 0),
-    ).toBe(1);
     await h.clock(T0 + 4 * MINUTE);
     await select(ClassificationProvider.CLAUDE);
     deliver(h, mail(22), T0 + 5 * MINUTE);

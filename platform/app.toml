@@ -42,9 +42,7 @@ attempt_ms = 10000
 deadline_ms = 10000
 attempts = 1
 
-# Newsletter answers an operation at the latest 150 s after the call arrives (OPS_DEADLINE_SECONDS in
-# newsletter/src/newsletter/notion_sync.py); this stays above it, so the receipt carries its counts. Change the two
-# together.
+# Both of the channel's operations only answer that they are off (newsletter/src/newsletter/ops_api.py).
 [[dependencies]]
 id = "newsletter_ops"
 app = "newsletter"

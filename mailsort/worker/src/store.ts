@@ -8,8 +8,8 @@
  *
  * Every table is bounded (limits.ts): LABELS_MAX labels, historical examples and trusted domains that only shrink;
  * decisions and the ledger for DECISIONS_KEPT_MS, their content (subject, sender, summary, the sender's domain) and the
- * review queue for CONTENT_KEPT_MS; the replay for REPLAY_KEPT_MS; the daily usage and flow counters for
- * FLOW_KEPT_DAYS; request IDs for a day; operation runs for op-runs.ts's retention, at most MAX_RUNS started and
+ * review queue for CONTENT_KEPT_MS; the replay for REPLAY_KEPT_MS; the daily usage and the retired flow counters for
+ * USAGE_KEPT_DAYS; request IDs for a day; operation runs for op-runs.ts's retention, at most MAX_RUNS started and
  * MAX_REFUSED refused ones. `prune` runs once per UTC day in every mode, off included (pipeline.ts
  * retain). Examples (masked summaries) and trusted domains are what the retired learning path kept: they stay until
  * deleted, never pruned. The sender of a decision is kept only as a salted hash (mask.ts senderHash).
@@ -25,9 +25,9 @@ import {
   DAY,
   DECISIONS_KEPT_MS,
   ERRORS_KEPT,
-  FLOW_KEPT_DAYS,
   REPLAY_KEPT_MS,
   REQUEST_ID_TTL_MS,
+  USAGE_KEPT_DAYS,
 } from './limits.ts';
 import { senderHash } from './mask.ts';
 import { PRIORITY_LABELS } from './priority.ts';
@@ -297,8 +297,8 @@ export const SCHEMA_V1: readonly string[] = [
  * conditions, their own keep-in-inbox and DMARC switches, the owner's evidence and notes, and the import entry they
  * came from (the unique key now includes the subject conditions, so one sender may have a carve-out and a plain rule
  * to the same label: SQLite cannot change a table's constraint, so the table is rebuilt); pending mail remembers a
- * deferral (counted once in the flow); decisions remember a rule's keep-in-inbox; deleted label IDs are retired; and
- * the daily flow counters (flow.ts).
+ * deferral; decisions remember a rule's keep-in-inbox; deleted label IDs are retired; and
+ * the daily flow counters (written until 2026-12-22).
  */
 export const SCHEMA_V2: readonly string[] = [
   `ALTER TABLE labels ADD COLUMN keep_in_inbox INTEGER NOT NULL DEFAULT 0`,
@@ -329,15 +329,14 @@ export const SCHEMA_V2: readonly string[] = [
   `ALTER TABLE rules_v2 RENAME TO rules`,
   `CREATE INDEX IF NOT EXISTS rules_match ON rules (state, kind, value)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS rules_import ON rules (import_id) WHERE import_id != ''`,
-  // The time (ms) a mail was first deferred for the model's budget, 0 if never: the flow counts it as waiting until
-  // it is decided or skipped, then moves it (pipeline.ts finishPending).
+  // The time (ms) a mail was first deferred for the model's budget, 0 if never (pipeline.ts deferModel).
   `ALTER TABLE pending ADD COLUMN deferred INTEGER NOT NULL DEFAULT 0`,
   // 1: the deciding rule kept the mail in the inbox (its own keep_in_inbox), so the owner's confirmation keeps it too.
   `ALTER TABLE decisions ADD COLUMN keep_in_inbox INTEGER NOT NULL DEFAULT 0`,
   // IDs of deleted labels: decisions, review items, the ledger and the flow counters still name them, so a new label
   // never gets one (paths.ts labelIdFor; Store.takenLabelIds). Pruned once nothing that names them is kept.
   `CREATE TABLE IF NOT EXISTS retired_labels (id TEXT PRIMARY KEY, retire_time INTEGER NOT NULL)`,
-  // One counter per UTC day, stage, outcome and label (flow.ts): a few hundred rows a day at most.
+  // One counter per UTC day, stage, outcome and label. Nothing has written it since 2026-12-22; its rows age out (prune).
   `CREATE TABLE IF NOT EXISTS flow (
     day TEXT NOT NULL,
     stage TEXT NOT NULL,
@@ -1061,15 +1060,16 @@ export class Store extends MeteredStore {
     const records = now - DECISIONS_KEPT_MS;
     this.run(`DELETE FROM decisions WHERE decided_at < ?`, records);
     this.run(`DELETE FROM ledger WHERE create_time < ? AND state IN ('applied', 'failed', 'undone')`, records);
-    this.run(`DELETE FROM usage WHERE day < ?`, utcDay(now - FLOW_KEPT_DAYS * DAY));
-    this.run(`DELETE FROM claude_usage WHERE day < ?`, utcDay(now - FLOW_KEPT_DAYS * DAY));
+    this.run(`DELETE FROM usage WHERE day < ?`, utcDay(now - USAGE_KEPT_DAYS * DAY));
+    this.run(`DELETE FROM claude_usage WHERE day < ?`, utcDay(now - USAGE_KEPT_DAYS * DAY));
     // Mailsort no longer writes codex_usage (Model Router records Codex usage); its older rows age out as before.
-    this.run(`DELETE FROM codex_usage WHERE day < ?`, utcDay(now - FLOW_KEPT_DAYS * DAY));
-    this.run(`DELETE FROM flow WHERE day < ?`, utcDay(now - FLOW_KEPT_DAYS * DAY));
+    this.run(`DELETE FROM codex_usage WHERE day < ?`, utcDay(now - USAGE_KEPT_DAYS * DAY));
+    // Nor the flow counters.
+    this.run(`DELETE FROM flow WHERE day < ?`, utcDay(now - USAGE_KEPT_DAYS * DAY));
     // A retired ID is free again once neither the decisions nor the flow counters can still name it.
     this.run(
       `DELETE FROM retired_labels WHERE retire_time < ?`,
-      now - Math.max(DECISIONS_KEPT_MS, (FLOW_KEPT_DAYS + 1) * DAY),
+      now - Math.max(DECISIONS_KEPT_MS, (USAGE_KEPT_DAYS + 1) * DAY),
     );
     this.run(`DELETE FROM requests WHERE at < ?`, now - REQUEST_ID_TTL_MS);
     this.run(`DELETE FROM replay WHERE create_time < ?`, now - REPLAY_KEPT_MS);

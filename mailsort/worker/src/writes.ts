@@ -31,7 +31,6 @@
 import { effectiveLedgerRow } from './label-identity.ts';
 import { priorityGmailIds, PRIORITY_IDS } from './priority.ts';
 import { setCurrentLabels } from './feedback.ts';
-import { countDecision } from './flow.ts';
 import {
   GmailRefused,
   GoogleError,
@@ -275,20 +274,11 @@ function fail(store: Store, row: LedgerRow, code: string): void {
   store.run(`UPDATE ledger SET state = 'failed', last_code = ? WHERE id = ?`, code, row.id);
   // An auto write that failed for good (in this pass or a later retry) leaves its decision only recorded, as in
   // shadow mode: the mail stays in the inbox as it is. The review queue holds uncertain mail only.
-  if (
-    row.origin === 'auto' &&
+  if (row.origin === 'auto')
     store.run(
       `UPDATE decisions SET outcome = 'suggested' WHERE message_id = ? AND outcome = 'applied'`,
       row.message_id,
-    ) > 0
-  ) {
-    // The flow counted the decision as written: it is only recorded now, on its own day.
-    const decision = store.decision(row.message_id);
-    if (decision !== undefined) {
-      countDecision(store, decision, row.archived === 1 ? 'archived' : 'kept_in_inbox', -1);
-      countDecision(store, decision, 'suggested', 1);
-    }
-  }
+    );
 }
 
 /**
@@ -320,17 +310,12 @@ export function abandonInFlight(store: Store, code: string): number {
  * Lowers an `intended` row from archive to keep when its label keeps its mail in the inbox now (归档 turned off since
  * the intent, for a write a 429 or 5xx left for a retry): keeping is the direction the owner just chose, and the safe
  * one, so the retry only adds the label. Never the other way: a row that keeps (a label that kept then, or before
- * 2026-10-11 a mail that asked the owner to act) never starts archiving. The flow's count of an automatic write moves with it. Answers the row as it is now.
+ * 2026-10-11 a mail that asked the owner to act) never starts archiving. Answers the row as it is now.
  * Run inside the gate's transaction, so the guard checks the modify against the flag the row now has.
  */
 function keepIfLabelKeeps(store: Store, row: LedgerRow): LedgerRow {
   if (row.archived !== 1 || store.label(row.label_id)?.keep_in_inbox !== 1) return row;
   store.run(`UPDATE ledger SET archived = 0 WHERE id = ? AND state = 'intended'`, row.id);
-  const decision = row.origin === 'auto' ? store.decision(row.message_id) : undefined;
-  if (decision !== undefined && decision.outcome === 'applied') {
-    countDecision(store, decision, 'archived', -1);
-    countDecision(store, decision, 'kept_in_inbox', 1);
-  }
   return { ...row, archived: 0 };
 }
 

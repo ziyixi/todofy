@@ -6,7 +6,6 @@ import jinja2.runtime as runtime
 import pytest
 import yaml
 
-import newsletter.adapters as adapters
 import newsletter.editor as editor
 import newsletter.email_templates as email_templates
 import newsletter.store as newsletter_store
@@ -391,7 +390,6 @@ async def test_worker_freezes_a_during_b_activation_and_keeps_old_ready_bytes(
         worker = newsletter_worker.Worker(
             store,
             editor.MockEditor(),
-            adapters.DisabledNotion(),
             tmp_path / "jobs",
             10,
         )
@@ -440,7 +438,6 @@ async def test_worker_invalid_frozen_template_does_not_substitute_other_html(
         worker = newsletter_worker.Worker(
             store,
             editor.MockEditor(),
-            adapters.DisabledNotion(),
             tmp_path / "jobs",
             10,
         )

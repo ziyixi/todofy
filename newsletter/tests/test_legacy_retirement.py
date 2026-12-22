@@ -7,7 +7,6 @@ import os
 
 import pytest
 
-import newsletter.adapters as adapters
 import newsletter.collection.repository as repository
 import newsletter.settings as newsletter_settings
 import newsletter.store as newsletter_store
@@ -56,7 +55,7 @@ async def test_collection_backend_run_is_retired_without_collecting(
 
 
 @pytest.mark.parametrize("state", ["projecting", "editing"])
-def test_collection_backend_run_waiting_on_projection_is_retired(
+def test_an_unfinished_collection_backend_run_is_retired(
     store, tmp_path, state
 ):
     run = legacy_run(store, state)
@@ -85,9 +84,7 @@ async def test_live_worker_fails_unbound_edition_without_an_editor(
             "packet_ids": [packet["id"]],
         }
     )
-    worker = newsletter_worker.Worker(
-        store, None, adapters.DisabledNotion(), tmp_path / "editor", 10
-    )
+    worker = newsletter_worker.Worker(store, None, tmp_path / "editor", 10)
     assert await worker.step()
     stored = store.get(edition["id"])
     assert (stored["state"], stored["error_code"]) == (
@@ -102,7 +99,7 @@ def test_programmatic_settings_defaults_equal_environment_defaults(
 ):
     for name in list(os.environ):
         if name.startswith(
-            ("NEWSLETTER_", "NOTION_", "TODO_API_", "RESEND_", "RECIPIENT_")
+            ("NEWSLETTER_", "TODO_API_", "RESEND_", "RECIPIENT_")
         ):
             monkeypatch.delenv(name)
     defaults = newsletter_settings.Settings()

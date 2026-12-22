@@ -25,16 +25,8 @@ import {
   type LedgerEntry,
   type ReviewItem,
 } from '@ziyixi/proto/mailsort/ui/v2/review_pb';
-import {
-  MailFlow_CountSchema,
-  MailFlow_Outcome,
-  MailFlow_Stage,
-  MailFlowSchema,
-  type MailFlow,
-} from '@ziyixi/proto/mailsort/ui/v2/flow_pb';
 import { Mode } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import type { ModeName } from './env.ts';
-import type { FlowCount, FlowOutcome, FlowStage } from './flow.ts';
 import { NONE } from './limits.ts';
 import type { ReplayCase, ReplaySummary } from './replay.ts';
 import type { ExampleRow, LabelRow, LedgerRow, ReviewRow } from './store.ts';
@@ -85,56 +77,6 @@ export function labelMessage(row: LabelRow, exampleCount: number, trustedDomains
         : row.problem === 'has_children'
           ? Label_Problem.HAS_CHILDREN
           : Label_Problem.UNSPECIFIED,
-  });
-}
-
-/** The stages of decisions before 2026-10-10 (`rule`, `neighbours`) have no value: their rows are left out. */
-const FLOW_STAGES: Readonly<Partial<Record<FlowStage, MailFlow_Stage>>> = {
-  claude: MailFlow_Stage.CLAUDE,
-  codex: MailFlow_Stage.CODEX,
-  openai: MailFlow_Stage.OPENAI,
-  google: MailFlow_Stage.GOOGLE,
-  skipped: MailFlow_Stage.SKIPPED,
-  clef: MailFlow_Stage.CLEF,
-  'clef-flash': MailFlow_Stage.CLEF_FLASH,
-  deferred: MailFlow_Stage.DEFERRED,
-  no_model: MailFlow_Stage.NO_MODEL,
-};
-
-const FLOW_OUTCOMES: Readonly<Record<FlowOutcome, MailFlow_Outcome>> = {
-  archived: MailFlow_Outcome.ARCHIVED,
-  kept_in_inbox: MailFlow_Outcome.KEPT_IN_INBOX,
-  suggested: MailFlow_Outcome.SUGGESTED,
-  no_label: MailFlow_Outcome.NO_LABEL,
-  unsure: MailFlow_Outcome.UNSURE,
-  unsure_shown: MailFlow_Outcome.UNSURE_SHOWN,
-  corrected: MailFlow_Outcome.CORRECTED,
-  not_inbox: MailFlow_Outcome.NOT_INBOX,
-  thread_sorted: MailFlow_Outcome.THREAD_SORTED,
-  before_install: MailFlow_Outcome.BEFORE_INSTALL,
-  outside_recent_window: MailFlow_Outcome.OUTSIDE_RECENT_WINDOW,
-  unreadable: MailFlow_Outcome.UNREADABLE,
-  deferred: MailFlow_Outcome.DEFERRED,
-};
-
-export function flowMessage(range: string, start: number, end: number, counts: readonly FlowCount[]): MailFlow {
-  return create(MailFlowSchema, {
-    name: `mailFlows/${range}`,
-    startTime: timestampFromMs(start),
-    endTime: timestampFromMs(end),
-    counts: counts.flatMap((count) => {
-      // A row of an older stage (rules, neighbours) is left out rather than answered as unspecified.
-      const stage = Object.hasOwn(FLOW_STAGES, count.stage) ? FLOW_STAGES[count.stage] : undefined;
-      if (stage === undefined || !Object.hasOwn(FLOW_OUTCOMES, count.outcome)) return [];
-      return [
-        create(MailFlow_CountSchema, {
-          stage,
-          outcome: FLOW_OUTCOMES[count.outcome],
-          label: labelRef(count.label),
-          mailCount: count.n,
-        }),
-      ];
-    }),
   });
 }
 

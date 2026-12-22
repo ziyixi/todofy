@@ -120,12 +120,12 @@ message ServiceState {
   // Records whose outcome is unknown (待核对), the sum of `unknown_category_counts`.
   int32 unknown_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Unknown records by category, with the monitoring snapshot's categories (`interrupted_activities`, `packets`,
-  // `workflow_attempts`, `notion_entities`, `notion_versions`, `delivery`), every one present.
+  // `workflow_attempts`, `delivery`), every one present.
   map<string, int32> unknown_category_counts = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Work the deployment gate holds as queued, Fleet's 排队: queued editions and collection runs not yet finished, with
   // the gate's own predicates, so the number is the one Fleet and Home show.
   int32 queued_count = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Work in flight that a release waits for, Fleet's 进行中: registered activities, running editions and attempts,
-  // submitting packets and deliveries, and the retired page writes, with the gate's own predicates.
+  // and submitting deliveries, with the gate's own predicates.
   int32 inflight_count = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
 }

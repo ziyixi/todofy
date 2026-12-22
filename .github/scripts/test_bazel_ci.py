@@ -22,6 +22,20 @@ ROOT = Path(__file__).absolute().parents[2]
 
 
 class BazelCI(unittest.TestCase):
+    # Every job whose result the CI gate reads.
+    PRODUCERS = frozenset(
+        {
+            "changes",
+            "private-prep",
+            "checks",
+            "artifacts",
+            "private",
+            "private-order",
+            "vps-drill",
+            "vps-drill-again",
+        }
+    )
+
     def setUp(self):
         self.workflow = workflow_data(ROOT / ".github/workflows/ci.yml")
         self.jobs = self.workflow["jobs"]
@@ -64,17 +78,16 @@ class BazelCI(unittest.TestCase):
             (self.jobs["artifacts"], "needs.changes.outputs.artifacts_slots", "'ci-{0}-artifacts-{1}', github.run_id"),
             (private["jobs"]["plan"], "inputs.slots", f"'private-check-{{0}}-{{1}}-plan', {own}"),
             (private["jobs"]["shards"], "inputs.slots", f"'private-check-{{0}}-{{1}}-shard-{{2}}', {own}"),
-            (drill["jobs"]["drill"], "needs.inputs.outputs.slots", "'vps-drill-{0}', github.run_id"),
+            (drill["jobs"]["drill"], "inputs.slots", "'vps-drill-{0}', github.run_id"),
         ):
             with self.subTest(slots=slots, fallback=fallback):
                 matrix = "strategy" in job
                 index, suffix = ("strategy.job-index", ", strategy.job-index") if matrix else ("0", "")
                 group = f"${{{{ fromJSON({slots} || '[]')[{index}] || format({fallback}{suffix}) }}}}"
                 self.assertEqual(job["concurrency"], {"group": group, "cancel-in-progress": "false", "queue": "max"})
-        for steps, uses, outputs, prefix in (
-            (self.jobs["changes"], "checks artifacts", self.jobs["changes"]["outputs"], ""),
-            (self.jobs["private-prep"], "private private_order", self.jobs["private-prep"]["outputs"], ""),
-            (drill["jobs"]["inputs"], "drill", drill["jobs"]["inputs"]["outputs"], "drill_"),
+        for steps, uses in (
+            (self.jobs["changes"], "checks artifacts drill"),
+            (self.jobs["private-prep"], "private private_order"),
         ):
             with self.subTest(uses=uses):
                 step = next(step for step in steps["steps"] if step.get("id") == "slots")
@@ -85,8 +98,7 @@ class BazelCI(unittest.TestCase):
                 self.assertEqual(step["env"], {"GH_TOKEN": "${{ github.token }}"})
                 self.assertEqual(steps["permissions"]["actions"], "read")
                 for use in uses.split():
-                    name = "slots" if prefix else f"{use}_slots"
-                    self.assertEqual(outputs[name], f"${{{{ steps.slots.outputs.{use}_slots }}}}")
+                    self.assertEqual(steps["outputs"][f"{use}_slots"], f"${{{{ steps.slots.outputs.{use}_slots }}}}")
 
     def test_plan_artifact_is_named_by_the_checked_out_code_tree(self):
         changes = self.jobs["changes"]
@@ -116,7 +128,7 @@ class BazelCI(unittest.TestCase):
     def test_the_gate_waits_for_every_producer_and_counts_the_order_run_when_required(self):
         self.assertEqual(
             set(self.jobs["gate"]["needs"]),
-            {"changes", "private-prep", "checks", "artifacts", "private", "private-order"},
+            self.PRODUCERS,
         )
         # The Private order run counts only when the preparation required it; then only its success passes.
         for required, result, expected in (
@@ -129,6 +141,97 @@ class BazelCI(unittest.TestCase):
         ):
             with self.subTest(order=required, result=result):
                 self.assertEqual(self.run_gate(PRIVATE_ORDER=result, HAS_PRIVATE_ORDER=required), expected)
+
+    def test_a_branch_that_changes_a_vps_service_passes_the_drill_before_it_merges(self):
+        """The decision step reads the plan; the drill runs from this workflow, once more on fresh machines when a run
+        broke off without a verdict, never when it refused the commit; the gate takes nothing but a pass."""
+        changes = self.jobs["changes"]
+        steps = {step["id"]: step for step in changes["steps"] if "id" in step}
+        decide = steps["drill"]
+        self.assertGreater(changes["steps"].index(decide), changes["steps"].index(steps["plan"]))
+        for event, ref, targets, runs in (
+            ("push", "refs/heads/claude/x", "", True),
+            ("push", "refs/heads/claude/x", "//app:settings_check", False),
+            ("push", "refs/heads/main", "", False),
+            ("workflow_dispatch", "refs/heads/claude/x", "", False),
+        ):
+            context = {"github.event_name": event, "github.ref": ref, "steps.settings.outputs.targets": targets}
+            self.assertIs(evaluate(decide["if"], context, strict=True), runs, (event, ref, targets))
+        self.assertEqual(decide["env"], {"VERIFIED_ANCESTOR": "${{ steps.baseline.outputs.verified_ancestor }}"})
+        self.assertEqual(
+            decide["run"],
+            "python3 .github/scripts/vps_drill_needed.py --plan bazel-plan.json "
+            '--ancestor "$VERIFIED_ANCESTOR" --github-output "$GITHUB_OUTPUT"',
+        )
+        self.assertEqual(changes["outputs"]["vps_drill"], "${{ steps.drill.outputs.vps_drill }}")
+
+        first, second = self.jobs["vps-drill"], self.jobs["vps-drill-again"]
+        for job in (first, second):
+            self.assertEqual(job["uses"], "./.github/workflows/vps-drill.yml")
+            self.assertEqual(job["permissions"], {"contents": "read"})
+            self.assertNotIn("secrets", job)
+            self.assertEqual(job["with"]["slots"], "${{ needs.changes.outputs.drill_slots }}")
+        self.assertEqual(first["with"]["another_try"], "true")
+        self.assertNotIn("another_try", second["with"])
+        self.assertEqual((first["needs"], second["needs"]), ("changes", ["changes", "vps-drill"]))
+        gate = self.jobs["gate"]["steps"][0]["env"]
+        self.assertEqual(gate["HAS_DRILL"], "${{ needs.changes.outputs.vps_drill }}")
+        self.assertEqual(gate["DRILL_PASSED"], "${{ needs.vps-drill.outputs.passed }}")
+        self.assertEqual(gate["DRILL_AGAIN"], "${{ needs.vps-drill-again.result }}")
+        # needed, the first run's outputs, whether a second runs, its result, whether the gate passes.
+        for needed, passed, refused, again, result, green in (
+            ("", "", "", False, "skipped", True),
+            ("false", "", "", False, "skipped", True),
+            ("true", "true", "false", False, "skipped", True),
+            ("true", "false", "true", False, "skipped", False),
+            ("true", "false", "false", True, "success", True),
+            ("true", "false", "false", True, "failure", False),
+            ("true", "false", "false", True, "cancelled", False),
+            # The machine itself was lost: the called workflow answered nothing.
+            ("true", "", "", True, "success", True),
+        ):
+            with self.subTest(needed=needed, passed=passed, refused=refused, result=result):
+                context = {
+                    "needs.changes.outputs.vps_drill": needed,
+                    "needs.vps-drill.outputs.passed": passed,
+                    "needs.vps-drill.outputs.refused": refused,
+                }
+                self.assertIs(evaluate(first["if"], context, strict=True), needed == "true")
+                self.assertIs(evaluate(second["if"], context, strict=True), again)
+                outcome = self.run_gate(HAS_DRILL=needed, DRILL_PASSED=passed, DRILL_AGAIN=result)
+                self.assertEqual(outcome == 0, green)
+
+    def test_a_drill_that_breaks_off_leaves_no_red_job_while_another_try_follows(self):
+        drill = workflow_data(ROOT / ".github/workflows/vps-drill.yml")
+        call = drill["on"]["workflow_call"]
+        self.assertEqual(call["inputs"]["another_try"], {"type": "boolean", "required": "false", "default": "false"})
+        jobs = drill["jobs"]
+        self.assertEqual(set(jobs), {"drill", "k3s-upgrade"})
+        verdicts = {name: f"jobs.{name}.outputs.verdict" for name in jobs}
+        for answers, passed, refused in (
+            (("passed", "passed"), True, False),
+            (("passed", "broken"), False, False),
+            (("passed", ""), False, False),
+            (("refused", "broken"), False, True),
+            (("passed", "refused"), False, True),
+        ):
+            with self.subTest(answers=answers):
+                context = dict(zip((verdicts["drill"], verdicts["k3s-upgrade"]), answers, strict=True))
+                self.assertIs(evaluate(call["outputs"]["passed"]["value"], context, strict=True), passed)
+                self.assertIs(evaluate(call["outputs"]["refused"]["value"], context, strict=True), refused)
+        for name, job in jobs.items():
+            with self.subTest(job=name):
+                self.assertEqual(job["outputs"], {"verdict": "${{ steps.verdict.outputs.verdict }}"})
+                *_, run, say = job["steps"]
+                self.assertEqual((run["id"], say["id"], say["if"]), ("run", "verdict", "always()"))
+                self.assertEqual(say["env"]["ANSWER"], "${{ steps.run.outputs.answer }}")
+                self.assertEqual(say["env"]["ANOTHER_TRY"], "${{ inputs.another_try == true }}")
+                # Each step after the set-up only warns while another try follows, and the next one needs its success.
+                own = [step for step in job["steps"] if "run" in step and step is not say]
+                for step in own:
+                    self.assertEqual(step["continue-on-error"], "${{ inputs.another_try == true }}", step["name"])
+                for before, step in itertools.pairwise(own):
+                    self.assertEqual(step["if"], f"steps.{before['id']}.outcome == 'success'")
 
     def test_reuse_mode_reaches_only_the_two_baseline_steps(self):
         """CI_REUSE_MODE (unset means tree, sha is the rollback) reaches `releases.py baseline` in Changes and
@@ -246,7 +349,7 @@ class BazelCI(unittest.TestCase):
         )
         self.assertEqual(
             set(self.jobs["gate"]["needs"]),
-            {"changes", "private-prep", "checks", "artifacts", "private", "private-order"},
+            self.PRODUCERS,
         )
         self.assertEqual(self.jobs["gate"]["name"], "CI gate")
         self.assertEqual(self.jobs["gate"]["if"], "always()")
@@ -421,8 +524,9 @@ class BazelCI(unittest.TestCase):
         step = next(step for step in self.jobs["changes"]["steps"] if step.get("name") == name)
         return step, step["run"]
 
-    def run_with_stub_python(self, script, environment):
-        """Run a Changes step's script with `python3` stubbed to record its arguments (never the system Python)."""
+    def run_with_stub_python(self, script, environment, *, earlier_plan=False):
+        """Run a Changes step's script with `python3` stubbed to record its arguments (never the system Python).
+        `earlier_plan` puts the file there that the baseline step writes for a branch push with an earlier run."""
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             stub = directory / "bin" / "python3"
@@ -432,6 +536,8 @@ class BazelCI(unittest.TestCase):
             stub.chmod(0o755)
             runner_temp = directory / "runner"
             runner_temp.mkdir()
+            if earlier_plan:
+                (runner_temp / "verified-plan.json").write_text("{}")
             result = subprocess.run(
                 ["bash", "-e", "-c", script],
                 cwd=directory,
@@ -495,12 +601,12 @@ class BazelCI(unittest.TestCase):
                 self.assertIsNone(arguments)
                 self.assertIn("::error::REUSE_SCOPE_INVALID", result.stdout)
 
-    def test_a_branch_push_with_a_verified_ancestor_plans_incrementally(self):
-        """The baseline step names a branch push's nearest green branch commit; plan.py then runs only the leaves
-        also affected since it. A dispatch (--app) or a main scope never pass it."""
+    def test_a_branch_push_with_an_earlier_run_plans_incrementally(self):
+        """The baseline step writes what a branch push's earlier runs proved; plan.py then drops those leaves with
+        unchanged inputs. A dispatch (--app) or a main scope never passes it."""
         step, script = self.step_script("Select affected checks and release targets")
-        self.assertEqual(step["env"]["VERIFIED_ANCESTOR"], "${{ steps.baseline.outputs.verified_ancestor }}")
-        base, ancestor = "b" * 40, "a" * 40
+        self.assertNotIn("VERIFIED_ANCESTOR", step["env"])
+        base = "b" * 40
         plain = [
             "tools/bazel/ci/plan.py",
             "--base",
@@ -510,25 +616,22 @@ class BazelCI(unittest.TestCase):
             "--release-input-query",
             'attr(tags, "release:", //...)',
         ]
-        common = {"BASE": base, "REPOSITORY_CACHE_HIT": "true", "VERIFIED_ANCESTOR": ancestor}
+        common = {"BASE": base, "REPOSITORY_CACHE_HIT": "true"}
         cases = {
-            "branch push": (
-                {"REUSE_SCOPE": "none", "RELEASE_APP": ""},
-                ["--verified-ancestor", ancestor],
-            ),
-            "no ancestor": (
-                {"REUSE_SCOPE": "none", "RELEASE_APP": "", "VERIFIED_ANCESTOR": ""},
-                [],
-            ),
-            "dispatch": ({"REUSE_SCOPE": "none", "RELEASE_APP": "tasks"}, ["--app", "tasks"]),
+            "branch push": ({"REUSE_SCOPE": "none", "RELEASE_APP": ""}, True, ["--earlier-runs"]),
+            "no earlier run": ({"REUSE_SCOPE": "none", "RELEASE_APP": ""}, False, []),
+            "dispatch": ({"REUSE_SCOPE": "none", "RELEASE_APP": "tasks"}, True, ["--app", "tasks"]),
         }
-        for name, (environment, extra) in cases.items():
+        for name, (environment, earlier, extra) in cases.items():
             with self.subTest(case=name):
-                result, arguments, _ = self.run_with_stub_python(script, {**common, **environment})
+                result, arguments, runner_temp = self.run_with_stub_python(
+                    script, {**common, **environment}, earlier_plan=earlier
+                )
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(arguments, plain + extra)
+                plans = [runner_temp + "/verified-plan.json"] if extra == ["--earlier-runs"] else []
+                self.assertEqual(arguments, plain + extra + plans)
         result, arguments, runner_temp = self.run_with_stub_python(
-            script, {**common, "REUSE_SCOPE": "partial", "RELEASE_APP": ""}
+            script, {**common, "REUSE_SCOPE": "partial", "RELEASE_APP": ""}, earlier_plan=True
         )
         self.assertEqual(
             arguments, [*plain, "--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", "partial"]
@@ -810,7 +913,7 @@ class BazelCI(unittest.TestCase):
         self.assertEqual(self.jobs["gate"]["if"], "always()")
         self.assertEqual(
             set(self.jobs["gate"]["needs"]),
-            {"changes", "private-prep", "checks", "artifacts", "private", "private-order"},
+            self.PRODUCERS,
         )
 
     def test_only_the_fast_lane_plans_full_scope_without_bazel(self):
@@ -3039,17 +3142,7 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertTrue((ROOT / "tools/cloud-release/retired.py").is_file())
         self.assertEqual(changes["permissions"], {"contents": "read", "actions": "read", "deployments": "read"})
         self.assertEqual(changes["steps"][0]["with"]["fetch-depth"], "0")
-        self.assertEqual(
-            set(self.jobs["gate"]["needs"]),
-            {
-                "changes",
-                "private-prep",
-                "checks",
-                "artifacts",
-                "private",
-                "private-order",
-            },
-        )
+        self.assertEqual(set(self.jobs["gate"]["needs"]), self.PRODUCERS)
 
     def cache_steps(self):
         private = workflow_data(ROOT / ".github/workflows/private-check.yml")

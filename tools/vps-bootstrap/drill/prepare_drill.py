@@ -27,7 +27,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import uuid
 from pathlib import Path
 
 import fake_storage
@@ -59,8 +58,7 @@ def credentials() -> dict:
     """The installer's private input (tools/vps-bootstrap/config.py credentials), all synthetic.
 
     The Newsletter settings mirror the production shape (live mode, the server editor, the notes archive through the
-    Todofy relay, the Notion journal): Newsletter validates them at start, so the drill fails if that shape stops
-    being enough to start it.
+    Todofy relay): Newsletter validates them at start, so the drill fails if that shape stops being enough to start it.
     """
     editor, send = token(), token()
     newsletter = {
@@ -75,8 +73,6 @@ def credentials() -> dict:
         "TODO_API_BASE": "https://todofy" + INVALID,
         "TODO_API_USER": "drill",
         "TODO_API_PASSWORD": token(),
-        "NOTION_MATERIALS_DATA_SOURCE_ID": str(uuid.uuid4()),
-        "NOTION_EDITIONS_DATA_SOURCE_ID": str(uuid.uuid4()),
     }
     return {
         "schema_version": 1,

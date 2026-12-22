@@ -1,6 +1,6 @@
 # 真实联调：凭据与验收边界
 
-当前离线测试不是完整的线上验收。联调分为「真实采编、暂不发信」和「批准后的真实投递」，不把收到 API 200 当成内容质量或收件成功。以下是可重复的准备步骤；仅阅读或执行工具链检查不会启动真实采编、Notion 写入或发信。登录和供应商验收的实际进度以当次验收报告为准。
+当前离线测试不是完整的线上验收。联调分为「真实采编、暂不发信」和「批准后的真实投递」，不把收到 API 200 当成内容质量或收件成功。以下是可重复的准备步骤；仅阅读或执行工具链检查不会启动真实采编、存档或发信。登录和供应商验收的实际进度以当次验收报告为准。
 
 ## 先统一运行环境
 
@@ -20,8 +20,7 @@ bazel build //newsletter --platforms=//tools/bazel/images:linux_amd64 --embed_la
 | 用途 | 当前代码读取的配置 | 获取与权限 |
 | --- | --- | --- |
 | 采集、总编及补查 | `NEWSLETTER_MODEL_ROUTER_URL`、`NEWSLETTER_MODEL_ROUTER_TOKEN`、`NEWSLETTER_CONTENT_CONFIG_DIR` | 使用 Newsletter 专用的 Router 机器 token；提供方登录不进入本应用。 |
-| Todofy 事件概述 | `TODO_API_BASE`、`TODO_API_USER`、`TODO_API_PASSWORD` | 使用现有 Todofy Basic Auth 用户，对应 Todofy 部署的 `ALLOWED_USERS`。不需要把 Todoist token 交给 newsletter。 |
-| Notion 双库 | `NOTION_TOKEN`、`NOTION_MATERIALS_DATA_SOURCE_ID`、`NOTION_EDITIONS_DATA_SOURCE_ID` | 专用 internal connection 只授权这两个数据库，需要 Read/Insert/Update content，关系目标均须可访问。无需用户资料或评论权限。 |
+| Todofy 事件概述 | `TODO_API_BASE`、`TODO_API_USER`、`TODO_API_PASSWORD` | 使用现有 Todofy Basic Auth 用户，对应 Todofy 部署的 `ALLOWED_USERS`。不需要把 Todoist token 交给 newsletter。同一凭据也转送[存档](archive.md)。 |
 | Resend 投递 | `RESEND_API_KEY`、`NEWSLETTER_FROM_EMAIL`、`RECIPIENT_EMAIL` | 可复用现有 key；新建时优先只允许 Sending access 并限制发件域名。发件地址使用已验证域名，收件人由用户明确确认。 |
 | 服务 HTTP 鉴权 | `NEWSLETTER_EDITOR_TOKEN`、`NEWSLETTER_SEND_TOKEN` | 完成 `make setup` 后，用 `.venv/bin/newsletter token` 分别在本机生成两个不同随机值（各至少24字符），无需第三方账号。只准备内容的触发器仅持 editor token；用户明确授权每日投递时，独立 cron 容器另持 send token，不获得供应商密钥。ingest 角色及其旧环境变量已退休。 |
 
@@ -37,12 +36,9 @@ Newsletter 和 Todofy 的模型调用都经 Router。读取事件概述可能触
 
 一次采编使用一个总期限固定的短会话，并在原期限内最多补查一轮。来源必须对应 Router 实际观测的打开 URL（校验仅忽略 fragment）；模型文字不能替代网页观察。唯一例外是只凭代码冻结的头条订阅源摘要写的一段观察短讯：按 sha256 核对冻结文字，仍须观测到搜索，见[内容配置](content-config.md#研究员订阅源)。退出时等待远端关闭确认；关闭失败会保留排空活动，重启后先核对远端清理，不能据本地进程退出推断模型已结束。
 
-## Notion：专用测试数据库
+## 存档
 
-按 [Notion说明](notion.md) 创建 internal connection、两个数据源并授权，再显式执行 schema setup。
-旧单库摘要适配器已移除；残留的 `NOTION_DATA_SOURCE_ID` 会被忽略。
-
-参考：[创建 internal connection](https://developers.notion.com/guides/get-started/internal-connections)、[权限范围](https://developers.notion.com/reference/capabilities)、[查找 data source ID](https://developers.notion.com/reference/retrieve-a-data-source)。整期入口 `POST /v1/runs` 在 live 配置要求启用 Notion；新选题DAG先将证据与已审版本持久化到SQLite，Notion作为后台镜像单独验收，不再是发信前置条件。旧冻结整期刊期的处理见[工作流说明](workflow.md)。内部fixture或直接调用编稿函数不能冒充整条指令采集链路通过。
+整期入口 `POST /v1/runs` 在 live 配置要求打开[存档](archive.md)（`NEWSLETTER_NOTES_ARCHIVE=todofy`）；选题 DAG 先将证据与已审版本持久化到 SQLite，存档在后台单独验收，不是发信前置条件。旧冻结整期刊期的处理见[工作流说明](workflow.md)。内部 fixture 或直接调用编稿函数不能冒充整条指令采集链路通过。
 
 ## Resend：最后才启用
 
@@ -60,9 +56,9 @@ Newsletter 和 Todofy 的模型调用都经 Router。读取事件概述可能触
 ## 分阶段验收
 
 1. **离线与 HTTP**：`make check`、公共 proto 生成一致性、`make build` 与 `make smoke`；覆盖类型、依赖锁、鉴权、恶意材料、坏 JSON、超时、去重、重启恢复和冻结 hash。不调用生产失败场景来制造错误。
-2. **真实连接预检**：启动读取 Router 的配置模型目录、Notion 数据源 schema 和 Todofy public health；不调用模型或发送邮件。账号、schema及本地运行依赖错误拒绝启动；Router、Notion 与 Todofy 的临时故障以degraded状态启动，实际内容和投影仍须单独验收。公开 health 不证明 Todofy Basic Auth 有效，Notion 可读不证明可写，模型目录不证明搜索工具可用；后续真实请求另验。只输出通过/失败，不回显敏感响应。
-3. **少量真实采编**：只发一次 `POST /v1/runs`，服务自行扫描指令目录并冻结快照，真实搜索/打开原文；再把同一幂等键重发，验证没有多次采集。观察各方向的完成/缺口、Notion 投影、总编补查和自足中文成稿；人工逐值核验图表及引用。AI/ML 与其他学科分别检查，Todofy 独立在文末，失败不拖垮公共稿件。不能由测试脚本手工投稿来替代此验收。
-4. **Notion 与服务韧性**：在专用数据库创建有限条材料、核对投影；本地验证重启后仍能取冻结预览、重复请求不多投影或重取 Todofy。Notion 结果不明时先核对，不自动重试；测试记录不自行删除。
+2. **真实连接预检**：启动读取 Router 的配置模型目录和 Todofy public health；不调用模型或发送邮件。账号及本地运行依赖错误拒绝启动；Router 与 Todofy 的临时故障以degraded状态启动，实际内容和存档仍须单独验收。公开 health 不证明 Todofy Basic Auth 有效，模型目录不证明搜索工具可用；后续真实请求另验。只输出通过/失败，不回显敏感响应。
+3. **少量真实采编**：只发一次 `POST /v1/runs`，服务自行扫描指令目录并冻结快照，真实搜索/打开原文；再把同一幂等键重发，验证没有多次采集。观察各方向的完成/缺口、存档、总编补查和自足中文成稿；人工逐值核验图表及引用。AI/ML 与其他学科分别检查，Todofy 独立在文末，失败不拖垮公共稿件。不能由测试脚本手工投稿来替代此验收。
+4. **存档与服务韧性**：在控制台备份页核对材料和简报都已送到；本地验证重启后仍能取冻结预览、重复请求不多存一份或重取 Todofy。
 5. **邮件预览**：HTML、纯文本、每条新闻的小图、长标题/长理由、无图、无 head 样式、桌面/手机；内容与最终批准 hash 一致。
 6. **一次真实投递（另行批准）**：核对 Resend 接受/送达状态及实际收件；检查用户使用的 Gmail / Apple Mail / Outlook 与手机。没有使用的客户端或未取得截图的项目明确标未验，不声称全客户端兼容。
 7. **部署验收（确认目标后）**：Bazel OCI 产物、只读根文件系统/非root运行、缺依赖时拒绝启动、持久化目录、TLS/服务鉴权、重启和日志脱敏。由外部调度器触发，服务无 cron；GitHub Actions 没有 newsletter 调度，只有集群内 `newsletter-daily` CronJob 触发。不为联调擅自部署或推送。

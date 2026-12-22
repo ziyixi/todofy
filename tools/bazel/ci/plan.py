@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -41,6 +42,9 @@ SHARDED = {"workerd": WORKERD_SHARDS, "browser": BROWSER_SHARDS, "node": NODE_SH
 # Median seconds per public workerd leaf on recent main runs (`metrics.py durations` rewrites it). A leaf
 # without a record, such as every Node one, weighs the median, so those deal round-robin.
 DURATIONS = Path(__file__).with_name("test_durations.json")
+# A shard beyond the first starts only for this many recorded seconds of its family's leaves: setting up one more
+# runner takes 40 to 90 seconds, and a small change dealt to every shard mostly paid for that (2026-12-22).
+SHARD_SECONDS = 180
 # Longest first by their job times in full runs. The matrix keeps this order, so when `max-parallel` holds some back it
 # is the short ones that wait.
 GROUPS = (*WORKERD_SHARDS, *NODE_SHARDS, *BROWSER_SHARDS, "python", "cpu", "container", "check")
@@ -55,12 +59,11 @@ TD_VERSION = "target-determinator v0.34.0"
 VERIFIED_SCOPES = ("full", "partial")
 FULL_SCOPE_SELECTOR = "verified branch plan of this tree and base (full scope)"
 PARTIAL_SCOPE_NOTE = "leaves the verified branch run checked are not rerun (partial scope)"
-# A branch push with a verified ancestor (`releases.py baseline`): leaves affected since the base but not since that
-# ancestor have the inputs its green run checked.
-INCREMENTAL_NOTE = "only leaves also affected since the verified ancestor {ancestor} (incremental)"
-INCREMENTAL_FALLBACK = (
-    "INCREMENTAL_FALLBACK: the comparison with the verified ancestor failed; every affected leaf runs"
-)
+# A branch push with an earlier run (`releases.py baseline`): a leaf that run checked whose inputs are the same at its
+# commit as here needs no new run. The run may be red or cancelled: only the groups that passed count. The clean VPS
+# drill needs a green one.
+INCREMENTAL_NOTE = "leaves the branch's run at {ancestor} checked at the same inputs are not rerun (incremental)"
+INCREMENTAL_PREFIX = "INCREMENTAL_REUSE "
 # Merged scope on a main push (`releases.py baseline`): no green branch run has this tree, but pull requests merged
 # since the base have one at their heads, newest first. A leaf such a run checked whose inputs are the same at that
 # head as here (Target Determinator from the head, over those leaves only) needs no new run; main_always leaves and
@@ -136,9 +139,11 @@ def pack(labels: Iterable[str], shards: Sequence[str], seconds: Mapping[str, int
     """Heaviest first onto the least loaded shard, the lower index on a tie; empty shards are omitted.
 
     Weights are integers and ties fall to the label and then the shard index, so the result depends only on
-    the label set and the recorded times, and equal weights deal the sorted labels round-robin.
+    the label set and the recorded times, and equal weights deal the sorted labels round-robin. Leaves for less than
+    SHARD_SECONDS a shard take fewer shards.
     """
     weight = weights(labels, seconds)
+    shards = shards[: max(1, math.ceil(sum(weight.values()) / SHARD_SECONDS))]
     loads = [0] * len(shards)
     members: list[list[str]] = [[] for _ in shards]
     for label in sorted(weight, key=lambda label: (-weight[label], label)):
@@ -213,6 +218,7 @@ def verified_document(document: object) -> dict:
         and grouped(document.get("groups"))
         and labels(document.get("main_always"))
         and grouped(document.get("main_always_groups", {}))
+        and labels(document.get("proven", []))
         and labels(document.get("check_roots"))
         and records(document.get("release_catalog"), RELEASE_KEYS)
         and records(document.get("releases"), RELEASE_KEYS)
@@ -220,6 +226,12 @@ def verified_document(document: object) -> dict:
     ):
         raise ValueError("The verified branch plan is not a push plan")
     return document
+
+
+def checked_leaves(document: dict) -> set[str]:
+    """Every leaf a run's plan proves at its tree: those its groups ran, and those it left out because an earlier run
+    of the branch had checked them at the same inputs."""
+    return {label for group in document["groups"].values() for label in group} | set(document.get("proven", []))
 
 
 def full_scope_plan(
@@ -322,35 +334,80 @@ def fast_lane_plan(verified: dict, *, tree: str, base: str, release_all: bool) -
 
 
 def unproven_leaves(selected: set[str], verified: dict, tree: str, main_always: list[str]) -> set[str]:
-    """Partial scope: drop the leaves the verified branch run checked green at this tree, except main_always ones.
+    """Partial scope: drop the leaves the verified branch run proved at this tree, except main_always ones.
 
-    Releases stay selected, and so does every leaf that run did not check (its base differed from main's)."""
+    Releases stay selected, and so does every leaf that run did not prove (its base differed from main's)."""
     if verified["tree"] != tree:
         raise ValueError("The verified branch plan has another code tree")
-    proven = {label for group in verified["groups"].values() for label in group}
-    return selected - (proven - set(main_always))
+    return selected - (checked_leaves(verified) - set(main_always))
+
+
+def verified_head(head: object) -> bool:
+    """Whether this is one commit with its run, as `releases.py baseline` writes it (the plan is checked apart)."""
+    return (
+        isinstance(head, dict)
+        and set(head) == MERGED_KEYS
+        and isinstance(head["head"], str)
+        and OBJECT_ID.fullmatch(head["head"]) is not None
+        and isinstance(head["run_id"], str)
+        and head["run_id"].isdigit()
+    )
 
 
 def merged_plans(path: Path) -> list[dict]:
     """Merged scope's heads as `releases.py baseline` wrote them, refused unless each has a push plan."""
     heads = json.loads(path.read_text(encoding="utf-8"))
-    if not (
-        isinstance(heads, list)
-        and 0 < len(heads) <= MERGED_LIMIT
-        and all(
-            isinstance(head, dict)
-            and set(head) == MERGED_KEYS
-            and isinstance(head["head"], str)
-            and OBJECT_ID.fullmatch(head["head"])
-            and isinstance(head["run_id"], str)
-            and head["run_id"].isdigit()
-            for head in heads
-        )
-    ):
+    if not (isinstance(heads, list) and 0 < len(heads) <= MERGED_LIMIT and all(map(verified_head, heads))):
         raise ValueError("The merged heads are not a list of verified heads")
     for head in heads:
         verified_document(head["plan"])
     return heads
+
+
+def earlier_runs(path: Path) -> dict:
+    """A branch push's earlier runs as `releases.py baseline` wrote them, refused unless each has a push plan."""
+    runs = json.loads(path.read_text(encoding="utf-8"))
+    if not (
+        isinstance(runs, dict)
+        and set(runs) == {"nearest", "green"}
+        and verified_head(runs["nearest"])
+        and (runs["green"] is None or verified_head(runs["green"]))
+    ):
+        raise ValueError("The branch's earlier runs are not a nearest and a green one")
+    for run in runs.values():
+        if run is not None:
+            verified_document(run["plan"])
+    return runs
+
+
+def unchanged_since_runs(
+    leaves: set[str],
+    releases: Mapping[str, dict[str, str]],
+    earlier: dict,
+    changed_since: Callable[[str, set[str]], set[str]],
+) -> set[str]:
+    """A branch push: the leaves its nearest run proved, and the affected releases its nearest green run knew (whose
+    drill stands for them), with the inputs they had there.
+
+    One comparison when both are one run, and one INCREMENTAL_REUSE line for each; what a failed one covers counts as
+    changed. Labels exist at that commit, since its plan lists them, so no baseline query runs."""
+    nearest, green = earlier["nearest"], earlier["green"]
+    compared = {nearest["head"]: leaves & checked_leaves(nearest["plan"])}
+    if green is not None:
+        known = {label for label, item in releases.items() if item in green["plan"]["release_catalog"]}
+        compared[green["head"]] = compared.get(green["head"], set()) | known
+    unchanged: set[str] = set()
+    for head, labels in compared.items():
+        outcome = "compared"
+        same: set[str] = set()
+        if labels:
+            try:
+                same = labels - changed_since(head, labels)
+            except Exception:  # noqa: BLE001 - only the saving is lost: those leaves and releases count as changed.
+                outcome = "failed"
+        unchanged |= same
+        print(f"{INCREMENTAL_PREFIX}head={head} known={len(labels)} unchanged={len(same)} comparison={outcome}")
+    return unchanged
 
 
 def merged_leaves(
@@ -359,16 +416,15 @@ def merged_leaves(
     main_always: Iterable[str],
     changed_since: Callable[[str, set[str]], set[str]],
 ) -> set[str]:
-    """Merged scope: drop each leaf a merged head's green run checked whose inputs are unchanged since that head.
+    """Merged scope: drop each leaf a merged head's green run proved whose inputs are unchanged since that head.
 
-    Heads go newest first, each over the leaves still left that its plan checked, main_always ones excepted;
+    Heads go newest first, each over the leaves still left that its plan proves, main_always ones excepted;
     `changed_since(head, labels)` names those whose inputs differ here (Target Determinator). One MERGED_REUSE line per
     head; a failed comparison keeps that head's leaves.
     """
     rerun = set(main_always)
     for head in heads:
-        checked = {label for group in head["plan"]["groups"].values() for label in group}
-        proven = (leaves & checked) - rerun
+        proven = (leaves & checked_leaves(head["plan"])) - rerun
         outcome = "compared"
         dropped: set[str] = set()
         if proven:
@@ -733,10 +789,10 @@ def main() -> None:
         help="full: rerun only the verified plan's main_always leaves; partial: drop the leaves it checked",
     )
     parser.add_argument(
-        "--verified-ancestor",
-        default="",
-        help="A branch push: an ancestor commit whose code tree has a green branch run (releases.py baseline); run"
-        " only the leaves affected both since the base and since it",
+        "--earlier-runs",
+        type=Path,
+        help="A branch push: the branch's nearest run that proved a leaf and its nearest green one, each with its"
+        " commit and what it proved (releases.py baseline); leaves with the same inputs there are not rerun",
     )
     parser.add_argument(
         "--merged-plans",
@@ -759,20 +815,18 @@ def main() -> None:
         args.app or args.release_input_query is None
     ):
         parser.error("a verified branch plan applies only to a push plan with the release catalog")
-    if args.merged_plans is not None and (args.verified_plan is not None or args.verified_ancestor):
-        parser.error("--merged-plans is its own scope, without --verified-plan or --verified-ancestor")
+    if args.merged_plans is not None and (args.verified_plan is not None or args.earlier_runs is not None):
+        parser.error("--merged-plans is its own scope, without --verified-plan or --earlier-runs")
     if args.app and args.release_input_query is None:
         parser.error("--app requires the release catalog from --release-input-query")
-    if args.verified_ancestor and (
-        not OBJECT_ID.fullmatch(args.verified_ancestor)
-        or args.verified_plan is not None
-        or args.app
-        or args.base is None
+    if args.earlier_runs is not None and (
+        args.verified_plan is not None or args.app or args.release_input_query is None
     ):
-        parser.error("--verified-ancestor takes a commit ID, for a branch push plan with an explicit --base")
+        parser.error("--earlier-runs applies only to a branch push plan with the release catalog")
     # Read and shape-check the verified plan before any Bazel work.
     verified = verified_plan(args.verified_plan) if args.verified_plan else None
     merged = merged_plans(args.merged_plans) if args.merged_plans else None
+    earlier = earlier_runs(args.earlier_runs) if args.earlier_runs else None
     base, reason = (args.base, "explicit baseline") if args.base is not None else baseline()
     if args.fast_lane and verified is not None:
         # The Changes job skipped the Bazel set-up and the repository cache for it, so no Bazel command runs here.
@@ -824,41 +878,28 @@ def main() -> None:
     )
     main_always = main_always_targets(xml, selected)
     tree = source_tree()
-    leaves = selected
+
+    def changed_since(head: str, labels: set[str]) -> set[str]:
+        return affected_targets(
+            head, args.bazel, args.determinator, args.bazel_startup_option, candidates=labels, before=labels
+        )[0]
+
+    leaves = set(selected)
+    proven: set[str] = set()
     if verified is not None:
         leaves = unproven_leaves(selected, verified, tree, main_always)
         selector += "; " + PARTIAL_SCOPE_NOTE
     if merged is not None:
-        leaves = merged_leaves(
-            leaves,
-            merged,
-            main_always,
-            lambda head, labels: affected_targets(
-                head,
-                args.bazel,
-                args.determinator,
-                args.bazel_startup_option,
-                candidates=labels,
-                before=labels,
-            )[0],
-        )
+        leaves = merged_leaves(leaves, merged, main_always, changed_since)
         selector += "; " + MERGED_NOTE
-    if args.verified_ancestor:
+    # The releases a branch's own jobs still have to prove: without an earlier green run, every affected one.
+    unproven = releases.keys() & selected
+    if earlier is not None:
         # Releases, recipes and main_always keep the full selection: main may reuse this plan as its own.
-        try:
-            since, _ = affected_targets(
-                args.verified_ancestor,
-                args.bazel,
-                args.determinator,
-                args.bazel_startup_option,
-                candidates=candidates,
-                before=baseline_targets(args.verified_ancestor, args.bazel, args.bazel_startup_option, False),
-            )
-        except Exception:  # noqa: BLE001 - only the saving is lost: every affected leaf runs.
-            print(INCREMENTAL_FALLBACK)
-        else:
-            leaves = leaves & since
-            selector += "; " + INCREMENTAL_NOTE.format(ancestor=args.verified_ancestor)
+        unchanged = unchanged_since_runs(leaves, {label: releases[label] for label in unproven}, earlier, changed_since)
+        proven = (leaves & unchanged) - releases.keys()
+        leaves, unproven = leaves - unchanged, unproven - unchanged
+        selector += "; " + INCREMENTAL_NOTE.format(ancestor=earlier["nearest"]["head"])
     groups = target_groups(xml, leaves)
     write_plan(
         args.output,
@@ -869,8 +910,12 @@ def main() -> None:
             "selector": selector,
             "check_roots": roots,
             "groups": groups,
+            "proven": sorted(proven),
             "release_catalog": [catalog[label] for label in sorted(catalog)],
             "releases": [releases[label] for label in sorted(releases) if label in selected],
+            # Those also affected since the branch's nearest green run, which passed the drill for the others
+            # (.github/scripts/vps_drill_needed.py).
+            "unproven_releases": [releases[label] for label in sorted(unproven)],
             # Affected shared recipes: releases.py really releases each one's canary and checks its other users.
             "recipes": [recipes[label] for label in sorted(recipes) if label in selected],
             "release_all": pushed and release_all(base),
