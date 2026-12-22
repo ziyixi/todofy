@@ -3,6 +3,7 @@
  * dashboard.ui.v1 is refused. (The views themselves are checked where they are built: views.test.ts, registry.test.ts
  * and the workerd suite.)
  */
+import { fromWire } from '@ziyixi/proto/wire-json';
 import { describe, expect, it } from 'vitest';
 import { registryBody } from '../src/registry-view.ts';
 import { nonConformance, VIEW_SCHEMAS } from './wire-conformance.ts';
@@ -34,8 +35,11 @@ describe('the conformance check', () => {
 
   it('refuses a value outside an allowed list and an enum name the IDL does not have', () => {
     const entries = value['entries'] as Record<string, unknown>[];
-    const icon = { ...value, entries: [{ ...entries[0], icon: 'rocket' }, ...entries.slice(1)] };
-    expect(nonConformance(VIEW_SCHEMAS.registry, JSON.stringify(icon))).toMatch(/refuses/);
+    const first = (change: object) =>
+      JSON.stringify({ ...value, entries: [{ ...entries[0], ...change }, ...entries.slice(1)] });
+    expect(nonConformance(VIEW_SCHEMAS.registry, first({ accent: 'neon' }))).toMatch(/refuses/);
+    // A page meets the icons of later releases (registry.proto); the registry's own check keeps to the list.
+    expect(() => fromWire(VIEW_SCHEMAS.registry, JSON.parse(first({ icon: 'rocket' })))).not.toThrow();
     const resources = value['resources'] as Record<string, unknown>[];
     const kind = { ...value, resources: [{ ...resources[0], kind: 'kv' }, ...resources.slice(1)] };
     expect(nonConformance(VIEW_SCHEMAS.registry, JSON.stringify(kind))).toMatch(/does not know/);
