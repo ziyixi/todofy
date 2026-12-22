@@ -1,6 +1,6 @@
 """Seal a failing private check's captured output so that only ciphertext leaves the runner.
 
-A failing Private Bazel step keeps Bazel's output (and the rollback drill's, and the logs of failed test attempts) in
+A failing Private Bazel step keeps Bazel's output (and the logs of failed test attempts) in
 a runner directory instead of printing it, since it names private targets and quotes private test output. The job's
 last step seals that directory:
 
