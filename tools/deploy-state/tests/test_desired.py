@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import ClassVar
 from unittest import mock
 
-import bundle_image
 import desired
 import state
 from api import ReleaseError
@@ -71,16 +70,6 @@ def chain(pairs: dict[tuple[str, str], bool]) -> desired.Ancestry:
     return ancestor
 
 
-# A service image: its base image's layers and its own (the bundle image has one uncompressed tar layer).
-SERVICE_MANIFEST = {
-    "mediaType": "application/vnd.oci.image.manifest.v1+json",
-    "layers": [
-        {"mediaType": "application/vnd.oci.image.layer.v1.tar+gzip", "digest": "sha256:" + "1" * 64, "size": 9},
-        {"mediaType": "application/vnd.oci.image.layer.v1.tar", "digest": "sha256:" + "2" * 64, "size": 9},
-    ],
-}
-
-
 class Config(unittest.TestCase):
     def test_the_repository_file_is_valid(self):
         config = desired.load_config(desired.CONFIG.read_text(), set(state.units()) | {"website"}, NOW)
@@ -130,7 +119,7 @@ class Config(unittest.TestCase):
 
 class Plans(unittest.TestCase):
     def test_units_are_receipt_units(self):
-        self.assertEqual(desired.unit_of({"kind": "image", "app": "newsletter"}), ("platform", "vps"))
+        self.assertEqual(desired.unit_of({"kind": "image", "app": "newsletter"}), ("newsletter", "vps"))
         self.assertEqual(desired.unit_of({"kind": "image", "app": "kv-store"}), ("kv-store", "vps"))
         self.assertEqual(desired.unit_of({"kind": "extension", "app": "recall"}), ("recall-extension", "extension"))
         self.assertEqual(desired.unit_of({"kind": "website", "app": "website"}), ("website", "website"))
@@ -141,7 +130,7 @@ class Plans(unittest.TestCase):
 
     def test_a_plan_releases_what_ci_selects(self):
         self.assertEqual(
-            desired.plan_units(plan(S0, T1, ["tasks", "newsletter"])), ({"tasks": "worker", "platform": "vps"}, set())
+            desired.plan_units(plan(S0, T1, ["tasks", "newsletter"])), ({"tasks": "worker", "newsletter": "vps"}, set())
         )
         released, checks = desired.plan_units(plan(S0, T1, ["website"], recipes=[RECIPE]))
         self.assertEqual(released, {"website": "website", "newsletter-console": "worker"})
@@ -160,7 +149,7 @@ class Fold(unittest.TestCase):
         "units": {
             "tasks": {"kind": "worker", "source": S0, "run": None},
             "todofy": {"kind": "worker", "source": S0, "run": None},
-            "platform": {"kind": "vps", "source": S0, "run": None},
+            "newsletter": {"kind": "vps", "source": S0, "run": None},
         },
     }
 
@@ -175,7 +164,7 @@ class Fold(unittest.TestCase):
             found["units"]["tasks"],
             {"kind": "worker", "source": S1, "run": "https://run/11", "check": {"source": S2, "run": "https://run/12"}},
         )
-        self.assertEqual(found["units"]["platform"]["source"], S2)
+        self.assertEqual(found["units"]["newsletter"]["source"], S2)
         self.assertEqual(found["units"]["newsletter-console"]["source"], S2)
         self.assertEqual(found["units"]["todofy"]["source"], S0)
         self.assertEqual(self.PREVIOUS["units"]["tasks"]["source"], S0)
@@ -305,7 +294,7 @@ class Dispatch(unittest.TestCase):
         )
         found = desired.dispatched(api, REPO, run(21, S2, T2), {"tasks", "todofy", "website-relay"})
         self.assertEqual(found, ["tasks", "website-relay"])
-        # A VPS image the dispatch built names its receipt unit (platform's covers the Newsletter image too).
+        # A VPS image the dispatch built names its unit.
         found = desired.dispatched(api, REPO, run(21, S2, T2), {"tasks", "platform"})
         self.assertEqual(found, ["platform", "tasks"])
         runs = [run(21, S2, T2) | {"created": "2026-12-15T10:00:00Z"}]
@@ -686,15 +675,12 @@ class ReleasePlan(unittest.TestCase):
         )
         self.assertEqual(events, [])
 
-    def test_a_vps_unit_releases_its_pinned_images_while_its_deploy_variables_allow_it(self):
-        images = {
-            "newsletter": f"ghcr.io/owner/cloud-newsletter@sha256:{'1' * 64}",
-            "platform": f"ghcr.io/owner/cloud-platform@sha256:{'2' * 64}",
-        }
+    def test_a_vps_unit_releases_its_pinned_image_while_its_deploy_variables_allow_it(self):
+        image = f"ghcr.io/owner/cloud-platform@sha256:{'2' * 64}"
         found = {
             "controller": "on",
             "units": {
-                "platform": {"kind": "vps", "source": S2, "images": images},
+                "platform": {"kind": "vps", "source": S2, "image": image},
                 "kv-store": {"kind": "vps", "source": S2},
                 "website": {"kind": "website", "source": S2},
             },
@@ -711,8 +697,7 @@ class ReleasePlan(unittest.TestCase):
             {
                 "platform_deploy": "true",
                 "platform_source": S2,
-                "newsletter_image": images["newsletter"],
-                "platform_image": images["platform"],
+                "platform_image": image,
                 "platform_gitlink": S3,
                 "kv_store_deploy": "false",
                 "website_deploy": "true",
@@ -759,7 +744,7 @@ class Images(unittest.TestCase):
     NEWSLETTER = f"ghcr.io/owner/cloud-newsletter@sha256:{'1' * 64}"
     PLATFORM = f"ghcr.io/owner/cloud-platform@sha256:{'2' * 64}"
 
-    def test_each_vps_unit_gets_the_images_of_its_commit_once(self):
+    def test_each_vps_unit_gets_the_image_of_its_commit_once(self):
         asked: list[tuple[str, str]] = []
 
         def find(service: str, source: str) -> str:
@@ -770,32 +755,28 @@ class Images(unittest.TestCase):
 
         found = {
             "units": {
-                "platform": {"kind": "vps", "source": S2},
-                "kv-store": {
-                    "kind": "vps",
-                    "source": S1,
-                    "images": {"kv-store": "ghcr.io/x/y-other@sha256:" + "3" * 64},
-                },
+                "newsletter": {"kind": "vps", "source": S1},
+                # The shape records had while the platform's release paired two images.
+                "platform": {"kind": "vps", "source": S2, "images": {"platform": self.PLATFORM}},
+                "kv-store": {"kind": "vps", "source": S1, "image": "ghcr.io/x/y-other@sha256:" + "3" * 64},
                 "tasks": {"kind": "worker", "source": S2},
             }
         }
         events = desired.attach_images(found, find)
-        self.assertEqual(
-            found["units"]["platform"]["images"], {"newsletter": self.NEWSLETTER, "platform": self.PLATFORM}
-        )
-        self.assertNotIn("images", found["units"]["kv-store"])
-        self.assertEqual(events, [f"DEPLOY_IMAGE_MISSING kv-store service=kv-store source={S1[:12]}"])
-        self.assertEqual(asked, [("newsletter", S2), ("platform", S2), ("kv-store", S1)])
+        self.assertEqual(found["units"]["newsletter"]["image"], self.NEWSLETTER)
+        self.assertEqual(found["units"]["platform"], {"kind": "vps", "source": S2, "image": self.PLATFORM})
+        self.assertNotIn("image", found["units"]["kv-store"])
+        self.assertEqual(events, [f"DEPLOY_IMAGE_MISSING kv-store source={S1[:12]}"])
+        self.assertEqual(asked, [("kv-store", S1), ("newsletter", S1), ("platform", S2)])
         # Pinned images stay; nothing is looked up again.
         asked.clear()
-        self.assertEqual(desired.attach_images(found, find)[1:], [])
+        self.assertEqual(len(desired.attach_images(found, find)), 1)
         self.assertEqual(asked, [("kv-store", S1)])
 
     def test_an_image_is_its_tag_pinned_by_digest_once_its_provenance_checks_out(self):
         digest = "sha256:" + "4" * 64
         checked: list[tuple[str, str, str]] = []
-        answer = (digest, SERVICE_MANIFEST)
-        with mock.patch.object(desired, "registry_manifest", return_value=answer) as lookup:
+        with mock.patch.object(desired, "registry_digest", return_value=digest) as lookup:
             find = desired.registry_images("Owner/Cloud", lambda *args: checked.append(args) or True)
             self.assertEqual(find("platform", S2), f"ghcr.io/owner/cloud-platform@{digest}")
             lookup.assert_called_once_with("owner/cloud-platform", "service-" + S2)
@@ -804,51 +785,7 @@ class Images(unittest.TestCase):
             with self.assertRaisesRegex(desired.DesiredError, "DEPLOY_IMAGE_UNVERIFIED"):
                 refused("platform", S2)
 
-    def test_the_bootstrap_bundle_s_image_behind_a_service_tag_is_unverified_whatever_its_provenance(self):
-        # The bundle image shares the platform package and main CI's provenance for the commit
-        # (tools/vps-bootstrap/host-bundle/bundle_image.py): a service-<commit> tag moved to it is refused.
-        bundle = {
-            "config": {"mediaType": "application/vnd.oci.image.config.v1+json", "digest": "sha256:" + "3" * 64},
-            "layers": [{"mediaType": "application/vnd.oci.image.layer.v1.tar", "digest": "sha256:" + "5" * 64}],
-            "mediaType": "application/vnd.oci.image.manifest.v1+json",
-            "schemaVersion": 2,
-        }
-        checked: list[tuple[str, str, str]] = []
-        with mock.patch.object(desired, "registry_manifest", return_value=("sha256:" + "4" * 64, bundle)):
-            find = desired.registry_images("owner/cloud", lambda *args: checked.append(args) or True)
-            with self.assertRaisesRegex(desired.DesiredError, "^DEPLOY_IMAGE_UNVERIFIED$"):
-                find("platform", S2)
-        self.assertEqual(checked, [])
-        self.assertTrue(desired.bundle_shaped(bundle))
-        self.assertFalse(desired.bundle_shaped(SERVICE_MANIFEST))
-        self.assertFalse(desired.bundle_shaped({"manifests": [{"digest": "sha256:" + "6" * 64}]}))
-
-    def test_the_manifest_the_bundle_publisher_pushes_is_the_shape_refused(self):
-        # The bytes bundle_image.py really puts at vps-bundle-<commit>, so the guard cannot drift from the publisher.
-        layer = "sha256:" + "7" * 64
-        pushed = json.loads(bundle_image.manifest(bundle_image.config(layer), layer, 4096))
-        self.assertEqual(pushed["layers"][0]["mediaType"], desired.BUNDLE_LAYER)
-        self.assertTrue(desired.bundle_shaped(pushed))
-        checked: list[tuple[str, str, str]] = []
-        with mock.patch.object(desired, "registry_manifest", return_value=("sha256:" + "4" * 64, pushed)):
-            find = desired.registry_images("owner/cloud", lambda *args: checked.append(args) or True)
-            with self.assertRaisesRegex(desired.DesiredError, "^DEPLOY_IMAGE_UNVERIFIED$"):
-                find("platform", S2)
-        self.assertEqual(checked, [])
-
-    def test_a_service_image_of_several_uncompressed_layers_is_not_the_bundle_s_shape(self):
-        # Only the one-layer shape is the bundle's: a service image whose layers are all uncompressed tars is pinned.
-        layers = [{"mediaType": desired.BUNDLE_LAYER, "digest": "sha256:" + digit * 64, "size": 9} for digit in "89"]
-        service = {"mediaType": "application/vnd.oci.image.manifest.v1+json", "layers": layers}
-        self.assertFalse(desired.bundle_shaped(service))
-        digest = "sha256:" + "4" * 64
-        checked: list[tuple[str, str, str]] = []
-        with mock.patch.object(desired, "registry_manifest", return_value=(digest, service)):
-            find = desired.registry_images("owner/cloud", lambda *args: checked.append(args) or True)
-            self.assertEqual(find("platform", S2), f"ghcr.io/owner/cloud-platform@{digest}")
-        self.assertEqual(checked, [("owner/cloud", f"ghcr.io/owner/cloud-platform@{digest}", S2)])
-
-    def test_the_registry_answers_a_manifest_and_its_digest_or_a_fixed_code(self):
+    def test_the_registry_answers_a_manifest_s_digest_or_a_fixed_code(self):
         class Answer(io.BytesIO):
             def __init__(self, body: bytes = b"", headers: dict | None = None) -> None:
                 super().__init__(body)
@@ -866,18 +803,18 @@ class Images(unittest.TestCase):
         def token() -> Answer:
             return Answer(json.dumps({"token": "t"}).encode())
 
-        body = json.dumps(SERVICE_MANIFEST).encode()
+        body = json.dumps({"layers": [{"digest": "sha256:" + "1" * 64, "size": 9}]}).encode()
         digest = "sha256:" + hashlib.sha256(body).hexdigest()
         for headers in ({"Docker-Content-Digest": digest}, {}):
             with self.subTest(headers=headers):
-                found = desired.registry_manifest(
+                found = desired.registry_digest(
                     "o/c-platform", "service-x", opener([token(), Answer(body, headers=headers)])
                 )
-                self.assertEqual(found, (digest, SERVICE_MANIFEST))
+                self.assertEqual(found, digest)
         # The longest manifest taken: the body padded with JSON whitespace to exactly the cap.
         longest = body + b" " * (desired.MAX_MANIFEST_BYTES - len(body))
-        found = desired.registry_manifest("o/c-platform", "service-x", opener([token(), Answer(longest)]))
-        self.assertEqual(found, ("sha256:" + hashlib.sha256(longest).hexdigest(), SERVICE_MANIFEST))
+        found = desired.registry_digest("o/c-platform", "service-x", opener([token(), Answer(longest)]))
+        self.assertEqual(found, "sha256:" + hashlib.sha256(longest).hexdigest())
 
         class Cut(Answer):
             def read(self, size: int | None = -1) -> bytes:
@@ -890,7 +827,7 @@ class Images(unittest.TestCase):
         }
         for code, answers in cases.items():
             with self.subTest(code=code), self.assertRaisesRegex(desired.DesiredError, code):
-                desired.registry_manifest("o/c-platform", "service-x", opener(answers))
+                desired.registry_digest("o/c-platform", "service-x", opener(answers))
         # A digest the body is not, a body that is not a manifest object, an answer cut short (http.client's own
         # exception, not an OSError), or one byte past the cap: still a manifest object once read, so only the length
         # refuses it.
@@ -905,7 +842,7 @@ class Images(unittest.TestCase):
                 self.subTest(answer=answer.getvalue()[:20]),
                 self.assertRaisesRegex(desired.DesiredError, "DEPLOY_IMAGE_UNREADABLE"),
             ):
-                desired.registry_manifest("o/c-platform", "service-x", opener([token(), answer]))
+                desired.registry_digest("o/c-platform", "service-x", opener([token(), answer]))
 
     def test_provenance_is_main_ci_s_build_of_the_commit(self):
         with mock.patch.object(desired.subprocess, "run") as run_:

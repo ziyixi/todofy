@@ -97,7 +97,7 @@ scheduled observation, canary/digest, usage and drift work; the edge Worker forw
 caching rules.
 Home may forward an operation of the catalog to its app, as its guardrails accept it (the ops agent's T1 run, the
 owner's approval or command): a Cloudflare app's through that app's Ops entrypoint, a VPS app's (Newsletter's) through
-the deployment daemon's signed `platform.ops.v1` method, whose key HomeState holds and no backup does. The app performs
+the platform runtime's signed `platform.ops.v1` method, whose key HomeState holds and no backup does. The app performs
 the operation itself, and Home keeps only the run's codes, numbers and ids, never business content.
 
 It never reads app D1/R2, private configuration or business bodies. Fleet projects VPS/Newsletter/Codex status,
@@ -132,7 +132,7 @@ Current UI, storage/job details and quotas are owned by [Home docs](../dashboard
 | Personal MCP | Work continuation, private app tools and event subscriptions in one DO. Bounded references/deliveries, no source-content database or server model. Callback acceptance is not Dot completion. |
 | Newsletter | Independent persistent VPS workflow, own SQLite and frozen send ledger; Notion is async backup. Models through Router, external legacy engine proto remains locked. |
 | Newsletter console | Read-only Worker/UI over the engine's owner-authenticated bounded listener; no storage or execution controls. |
-| Platform | Typed k3s release/status daemon with persistent release checkpoints, namespace/image allowlists and held releases that continue by themselves after the retry time `platform/intent.toml` declares (or at once on an explicit resume); a separate signed, whitelisted operations method for the VPS applications. |
+| Platform | Typed status API of the VPS services (what runs, from which commit, built and started for which release) and a separate signed, whitelisted operations method for the VPS applications. It changes no cluster object; [Flux](../platform/flux/README.md) applies releases. |
 | KV store | Shared VPS SQLite key-value, content-addressed blob and FTS5 service. Each Bearer token maps to one namespace; the public listener checks its own Access service token first, the in-cluster one serves jobs. Create-only deduplicated backups through Storage (`kv-copies`). |
 | Fleet | Read-only owner view of bounded signed observations, histories and release provenance; never proxies deployment commands. |
 
@@ -170,19 +170,10 @@ only), failing closed. The observer uses
 bounded read-only metadata; an in-cluster observer stopping cannot independently diagnose a lost node. Unreadable
 state remains unknown. Runtime allowlists and physical provenance remain separate from business delivery success.
 
-Actions holds no SSH key or Kubernetes admin credential. It invokes the bounded daemon API, waits for ready and fresh
-physical evidence, and records actual success. Repair uses the accepted release, etag/plan fingerprint and a separate
-drain transaction; a clean check does not restart Pods. Secrets, PVCs, ledgers, pauses and existing resource identities
-are preserved. Host-entry recovery uses the reviewed bootstrap flow in an owner session, not a general remote command
-API. Host changes otherwise come from GitHub through fixed file protocols. A release may change the connector's build
-([connector-upgrade-v1](../contracts/connector-upgrade-v1/README.md)): the daemon may only ask for its image's pinned
-build in a directory it owns; root's helper on the host decides (monotonic versions, an attempt budget, its own health
-gate), and keeps the build only after the release's own polls came through it. The host converge (connector layout,
-pinned K3s and connector, the upgrade helper and the host agent) has the same shape
-([host-converge-v1](../contracts/host-converge-v1/README.md)): after a platform release Deploy has the daemon store
-the intent CI signed (`SetHostIntent`) and, on an armed host with its releases settled, the daemon carries it with its
-token and the bundle it fetched by digest into a directory it owns (`StartHostConverge`), holding releases until
-root's agent answers or a deadline passes; it never interprets the token, and root's agent checks the token, the
-bundle and its own floor before converging. Private administration's `host-arm` operation arms a host from GitHub
-once, or repairs a locked one. The daemon reads root's answers through a read-only mount and reports them in its node
-status's host view; the observer reads the same status for Fleet.
+Nothing outside calls into the cluster to release. Deploy pushes a service's manifests, with its image digest and
+commit filled in, as an attested artifact; [Flux](../platform/flux/README.md) in the cluster takes only what Deploy on
+`main` attested, applies it as an identity limited to its namespace, and puts drift back by itself. Deploy waits for
+physical evidence (the running Pod's digest and its process's own commit and request) before it records success. Actions
+holds no SSH key. Secrets, PVCs, ledgers, pauses and existing resource identities are preserved. The host itself changes
+in two ways: the one-time install, in an owner session, and K3s's own upgrade Job, the only workload that holds the
+host, in a namespace whose policy admits nothing else ([K3s](../platform/flux/README.md#k3s)).

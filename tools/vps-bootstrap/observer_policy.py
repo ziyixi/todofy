@@ -15,7 +15,7 @@ from config import BootstrapError, require
 
 PROFILE = "personal-cloud-systemd-observer-v1"
 PROFILE_SHA256 = "8937cbf94e996bc6163559e2d3490c3eab946f1f202083a97c6182ab0d76bb24"
-# Earlier releases of this same profile, which an install or recovery replaces in place; any other file is foreign.
+# Earlier releases of this same profile, which an install replaces in place; any other file is foreign.
 # 4427...: before the A/B connector slots (no Properties.Get on cloudflared-platform@a/@b.service).
 SUPERSEDED_SHA256 = frozenset({"442721016b9ea0cb43076c58205db8f1aa15879f9737905c72d4e01f98fa06c7"})
 DESTINATION = Path("/etc/apparmor.d") / PROFILE
@@ -97,18 +97,9 @@ def preflight(bundle: str | Path) -> bytes:
 
 
 def load() -> None:
-    """The installed file into the kernel, enforcing (also a converge's rollback to the file it replaced)."""
+    """The installed file into the kernel, enforcing."""
     command([str(PARSER), "--replace", "--skip-cache", "--quiet", str(DESTINATION)])
     require(loaded() == PROFILE + " (enforce)", "OBSERVER_POLICY_NOT_ENFORCING")
-
-
-def unload() -> None:
-    """The profile out of the kernel: a converge's rollback on a host that had no profile file. A profile that never
-    loaded (its load failed) needs nothing, and the parser would refuse to remove it."""
-    if loaded() is None:
-        return
-    command([str(PARSER), "--remove", "--quiet", str(DESTINATION)])
-    require(loaded() is None, "OBSERVER_POLICY_STILL_LOADED")
 
 
 def install(bundle: str | Path) -> None:

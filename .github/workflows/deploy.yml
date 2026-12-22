@@ -1,18 +1,15 @@
 name: Deploy
 
 # The release controller (tools/deploy-state/README.md#desired-state). It folds main's green CI runs and the holds of
-# config/deploy.toml into the commit each release unit should run (and each VPS unit's images, pinned by digest once
-# their build provenance checks out), compares that with the release receipts, and records both on the deploy-state
-# branch (desired.json); the commit is made with this run's own token, so it starts no workflow. With
-# `controller = "on"` it then releases each unit that does not run what it should, forward only from the desired commit:
-# a Worker through the shared Worker release recipe from the archive CI built for that commit, the Codex gateway and the
-# KV store by publishing their attested manifests, which Flux takes (platform/flux/README.md), the platform unit by
-# signing its release of the recorded images onto the deploy-state branch (rollout.json), which the VPS daemon pulls by
-# itself, and asking the daemon for it, the website through its own workflow. Each waits for the units it binds,
-# every Worker for the `ui` canary, Model Router for the Codex gateway, the VPS release for Fleet, Model Router and its
-# cluster operations, and Newsletter console for the VPS release. After a platform release, the host converge job
-# hands the release daemon the host intent main's CI signed for that commit and follows root's converge; it never
-# fails the run. A failed release (its Workers went back) waits 1, 2, 4 … hours, at most a day, before the next run
+# config/deploy.toml into the commit each release unit should run (and each VPS unit's image, pinned by digest once its
+# build provenance checks out), compares that with the release receipts, and records both on the deploy-state branch
+# (desired.json); the commit is made with this run's own token, so it starts no workflow. With `controller = "on"` it
+# then releases each unit that does not run what it should, forward only from the desired commit: a Worker through the
+# shared Worker release recipe from the archive CI built for that commit, a VPS service by publishing its attested
+# manifests, which Flux takes (platform/flux/README.md), and following its Pods to them, the website through its own
+# workflow. Each waits for the units it binds, every Worker for the `ui` canary, Model Router for the Codex gateway,
+# the platform for Fleet, Model Router and its cluster operations, Newsletter for Model Router, and Newsletter console
+# for Newsletter. A failed release (its Workers went back) waits 1, 2, 4 … hours, at most a day, before the next run
 # (after every CI run on main, and hourly) tries the same commit again, and every run fails while it waits; a newer
 # commit releases at once. Home waits for its private source's release, which the private lane does first; while the
 # private application runs an older commit than main's newest green one, Deploy starts the private lane (a failed lane
@@ -98,13 +95,15 @@ jobs:
       dashboard_private_pending: ${{ steps.pending.outputs.pending }}
       # The units whose last release failed and that wait for their backoff (desired.py quarantine), space-separated.
       failed: ${{ steps.record.outputs.failed }}
-      # The VPS units (desired.py release_plan): whether each releases, from which commit and with which images, and
-      # the private commit the platform unit's cluster operations run from.
+      # The VPS units (desired.py release_plan): whether each releases, from which commit and with which image, and the
+      # private commit the platform unit's cluster operations run from.
       platform_deploy: ${{ steps.record.outputs.platform_deploy }}
       platform_source: ${{ steps.record.outputs.platform_source }}
       platform_gitlink: ${{ steps.record.outputs.platform_gitlink }}
-      newsletter_image: ${{ steps.record.outputs.newsletter_image }}
       platform_image: ${{ steps.record.outputs.platform_image }}
+      newsletter_deploy: ${{ steps.record.outputs.newsletter_deploy }}
+      newsletter_source: ${{ steps.record.outputs.newsletter_source }}
+      newsletter_image: ${{ steps.record.outputs.newsletter_image }}
       codex_gateway_deploy: ${{ steps.record.outputs.codex_gateway_deploy }}
       codex_gateway_source: ${{ steps.record.outputs.codex_gateway_source }}
       codex_gateway_image: ${{ steps.record.outputs.codex_gateway_image }}
@@ -513,12 +512,12 @@ jobs:
 
   newsletter-console-deploy:
     name: newsletter-console deploy
-    needs: [record, ui-deploy, platform-deploy]
+    needs: [record, ui-deploy, newsletter-deploy]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
       && (needs.ui-deploy.result == 'success' || needs.record.outputs.ui_deploy != 'true')
-      && (needs.platform-deploy.result == 'success' || needs.record.outputs.platform_deploy != 'true')
+      && (needs.newsletter-deploy.result == 'success' || needs.record.outputs.newsletter_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.record.outputs.newsletter_console_deploy == 'true' }}
     permissions:
@@ -640,13 +639,11 @@ jobs:
       TODOFY_PRIVATE_SSH_KEY: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
   # END service-catalog home-deploy
 
-  # The VPS releases, written by hand: the daemon (platform/src/personal_cloud/deployment) takes a typed release of the
-  # recorded images. vps-authorize signs it and <unit>-rollout puts it on the ledger, where the daemon pulls it by
-  # itself; <unit>-deploy then asks for the same release (one identity, so the two meet), forward from what runs
-  # (--expect-current), and records the physically verified receipt with the tools of the released commit's own tree.
-  # One VPS release at a time (vps-production). The platform unit first applies its two cluster operations through the
-  # private entry point pinned by that commit, one after the other: both take the private release lock, and the Private
-  # lane's admit counts them (private_lane.LOCK_JOBS).
+  # The VPS releases, written by hand: each `<unit>-deploy` publishes its commit's manifests with their image digest as
+  # an artifact this workflow attests, Flux takes it (platform/flux/README.md), and the job records the release once the
+  # cluster runs it. The platform unit first applies its two cluster operations through the private entry point pinned
+  # by that commit, one after the other: both take the private release lock, and the Private lane's admit counts them
+  # (private_lane.LOCK_JOBS).
   observer-access:
     name: Observer workload access
     needs: [record]
@@ -708,122 +705,82 @@ jobs:
       K3S_ACCESS_CLIENT_SECRET: ${{ secrets.K3S_ACCESS_CLIENT_SECRET }}
       K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
 
-  # Signs each VPS release this run releases (tools/deploy-state/rollout.py authorize): main's CI passed at its source,
-  # no newer verified release superseded it, and its images are the profile's, pinned. The MAC's key derives from the
-  # deploy credential the daemon holds, so the daemon creates only what this job signed, whoever else writes the
-  # public ledger branch. It writes nothing itself.
-  vps-authorize:
-    name: Authorize the VPS releases
-    needs: [record]
+  # The runtime's status API answers for every VPS release, and its release also carries the cluster's tunnel, the daily
+  # backup and K3s's own upgrade (platform/k3s/platform/).
+  platform-deploy:
+    name: Platform deploy
+    needs: [record, fleet-deploy, model-router-deploy, observer-access, services-tunnel-secret]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'
       && github.ref == 'refs/heads/main'
-      && needs.record.outputs.platform_deploy == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    environment: production
-    permissions:
-      contents: read # the signing tools, the profile and main's history
-      deployments: read # each unit's newest verified VPS release (forward only)
-      actions: read # main's CI run at each source
-    outputs:
-      platform_entry: ${{ steps.sign.outputs.platform_entry }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /config/cloud.toml
-            /tools/bazel/ci/
-            /tools/cloud-config/
-            /tools/cloud-release/
-            /tools/deploy-state/
-            /tools/vps-release/
-      - name: Sign the VPS releases
-        id: sign
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PYTHONPATH: tools/cloud-release:tools/bazel/ci:tools/vps-release
-          PLATFORM_DEPLOY_TOKEN: ${{ secrets.PLATFORM_DEPLOY_TOKEN }}
-          ROLLOUT_PLATFORM_DEPLOY: ${{ needs.record.outputs.platform_deploy }}
-          ROLLOUT_PLATFORM_SOURCE: ${{ needs.record.outputs.platform_source }}
-          ROLLOUT_NEWSLETTER_IMAGE: ${{ needs.record.outputs.newsletter_image }}
-          ROLLOUT_PLATFORM_IMAGE: ${{ needs.record.outputs.platform_image }}
-        run: python3 tools/deploy-state/rollout.py authorize --github-output "$GITHUB_OUTPUT"
-
-  # Each signed VPS release goes onto the ledger (rollout.json) once the units it waits for have released; the daemon
-  # reads it there and releases it itself (README "Convergence" of platform/src/personal_cloud/deployment). No secret.
-  platform-rollout:
-    name: Put the platform release on the ledger
-    needs: [record, vps-authorize, fleet-deploy, model-router-deploy, observer-access, services-tunnel-secret]
-    if: >-
-      ${{ !cancelled()
-      && needs.vps-authorize.result == 'success'
-      && needs.vps-authorize.outputs.platform_entry != ''
+      && needs.record.outputs.platform_deploy == 'true'
       && (needs.fleet-deploy.result == 'success' || needs.record.outputs.fleet_deploy != 'true')
       && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy != 'true')
       && needs.observer-access.result == 'success'
       && needs.services-tunnel-secret.result == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write # commits rollout.json to the deploy-state branch through the Git Data API
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /config/cloud.toml
-            /tools/bazel/ci/
-            /tools/cloud-config/
-            /tools/cloud-release/
-            /tools/deploy-state/
-            /tools/vps-release/
-      - name: Write the signed release
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PYTHONPATH: tools/cloud-release:tools/bazel/ci:tools/vps-release
-          ROLLOUT_ENTRY: ${{ needs.vps-authorize.outputs.platform_entry }}
-        run: python3 tools/deploy-state/rollout.py publish --unit platform
-
-  platform-deploy:
-    name: VPS deploy
-    needs: [record, platform-rollout]
-    if: >-
-      ${{ !cancelled()
-      && needs.platform-rollout.result == 'success'
-      && github.ref == 'refs/heads/main'
-      && needs.record.outputs.platform_deploy == 'true' }}
-    runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: production
     permissions:
-      contents: read # run the release client from this workflow's main revision
-      deployments: write # records the VPS deployment
+      contents: read # the release tools and the released commit's manifests
+      actions: read # main's CI run at the released commit
+      packages: write # pushes the release artifact beside the platform image
+      id-token: write # signs the artifact's provenance, which Flux checks
+      attestations: write # records that provenance on GitHub
+      deployments: write # reads the newest verified release and records this one
     concurrency:
-      group: vps-production
+      group: platform-production
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Release the Newsletter engine and the Platform runtime
-        uses: ./.github/actions/deploy-vps
+      - name: Release the platform runtime
+        uses: ./.github/actions/deploy-flux
         with:
+          unit: platform
+          source-sha: ${{ needs.record.outputs.platform_source }}
+          image: ${{ needs.record.outputs.platform_image }}
           platform-access-client-id: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           platform-access-client-secret: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-          platform-deploy-token: ${{ secrets.PLATFORM_DEPLOY_TOKEN }}
-          newsletter-image: ${{ needs.record.outputs.newsletter_image }}
-          platform-image: ${{ needs.record.outputs.platform_image }}
-          resume-release: 'false'
-          source-sha: ${{ needs.record.outputs.platform_source }}
 
-  # Released by Flux, not by the release daemon (platform/flux/README.md): each of these two jobs publishes its commit's
-  # manifests with their image digest as an artifact this workflow attests, and Flux takes it. Nothing else releases
-  # with it, so it holds no lock but its own.
+  # The old engine may take half an hour to finish its step before the new one starts.
+  newsletter-deploy:
+    name: Newsletter deploy
+    needs: [record, model-router-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.record.result == 'success'
+      && github.ref == 'refs/heads/main'
+      && needs.record.outputs.newsletter_deploy == 'true'
+      && (needs.model-router-deploy.result == 'success' || needs.record.outputs.model_router_deploy != 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    environment: production
+    permissions:
+      contents: read # the release tools and the released commit's manifests
+      actions: read # main's CI run at the released commit
+      packages: write # pushes the release artifact beside the platform image
+      id-token: write # signs the artifact's provenance, which Flux checks
+      attestations: write # records that provenance on GitHub
+      deployments: write # reads the newest verified release and records this one
+    concurrency:
+      group: newsletter-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Release the Newsletter engine
+        uses: ./.github/actions/deploy-flux
+        with:
+          unit: newsletter
+          source-sha: ${{ needs.record.outputs.newsletter_source }}
+          image: ${{ needs.record.outputs.newsletter_image }}
+          platform-access-client-id: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
+          platform-access-client-secret: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
+
   codex-gateway-deploy:
     name: Codex gateway deploy
     needs: [record, fleet-deploy]
@@ -858,7 +815,6 @@ jobs:
           image: ${{ needs.record.outputs.codex_gateway_image }}
           platform-access-client-id: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           platform-access-client-secret: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-          platform-deploy-token: ${{ secrets.PLATFORM_DEPLOY_TOKEN }}
 
   kv-store-deploy:
     name: KV store deploy
@@ -894,91 +850,6 @@ jobs:
           image: ${{ needs.record.outputs.kv_store_image }}
           platform-access-client-id: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           platform-access-client-secret: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-          platform-deploy-token: ${{ secrets.PLATFORM_DEPLOY_TOKEN }}
-
-  # The host converge (contracts/host-converge-v1, tools/vps-release/README.md#host-converge): once this run released
-  # the platform unit, the release daemon gets the host intent main's CI signed for that commit (vps-host.yml), with
-  # the Newsletter and platform-runtime images this run released, and root converges the host to it. host_input.py
-  # finds the intent and checks it, its token and the bundle image (one layer, main's provenance) again; a commit
-  # whose CI signed nothing skips the rest with a notice. After the store, it waits for the private release lock
-  # (private_lane.py host-lock, at most 10 minutes; PRIVATE_LANE_BUSY skips the attempt), then asks for one converge
-  # and follows it to root's answer or the daemon's deadline, trying retryable answers again after 30, 60, 120 and 240
-  # seconds. Each step ends with a notice or a warning and exits 0, and the job continues on error, so a host converge
-  # never fails Deploy; a broken connection is HOST_PENDING, never a success. It holds vps-production for at most 60
-  # minutes (55 of steps): with GitHub's one pending job per group, an older pending VPS job is replaced more often.
-  host-converge:
-    name: VPS host converge
-    needs: [record, platform-deploy, codex-gateway-deploy, kv-store-deploy]
-    if: >-
-      ${{ !cancelled()
-      && needs.platform-deploy.result == 'success'
-      && github.ref == 'refs/heads/main'
-      && needs.record.outputs.platform_deploy == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    continue-on-error: true
-    # The production environment's daemon credentials; `deployment: false` records no deployment, so the release
-    # receipts never see this job.
-    environment:
-      name: production
-      deployment: false
-    permissions:
-      contents: read # checks out this run's tools
-      actions: read # main's CI runs at the released commit and their intent artifact; the private lock's runs
-      attestations: read # the bundle image's build provenance
-    concurrency:
-      group: vps-production
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # One budget for every step: 55 minutes from here, inside the job's 60.
-      - name: Set the host converge deadline
-        id: clock
-        run: echo "deadline=$(($(date +%s) + 3300))" >> "$GITHUB_OUTPUT"
-      - name: Find and check the host intent CI signed for the released commit
-        id: input
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GITHUB_TOKEN: ${{ github.token }}
-          PLATFORM_SOURCE: ${{ needs.record.outputs.platform_source }}
-          PYTHONPATH: tools/cloud-release:tools/bazel/ci:tools/vps-bootstrap/host-bundle
-        run: >-
-          python3 tools/deploy-state/host_input.py --source "$PLATFORM_SOURCE" --out "$RUNNER_TEMP/vps-host-intent"
-          --github-output "$GITHUB_OUTPUT"
-      - if: steps.input.outputs.found == 'true'
-        uses: ./.github/actions/setup-bazel
-      - name: Store the intent with the images this run released
-        id: store
-        if: steps.input.outputs.found == 'true'
-        env:
-          PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
-          PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-          PLATFORM_DEPLOY_TOKEN: ${{ secrets.PLATFORM_DEPLOY_TOKEN }}
-          NEWSLETTER_IMAGE: ${{ needs.record.outputs.newsletter_image }}
-          PLATFORM_IMAGE: ${{ needs.record.outputs.platform_image }}
-          HOST_DEADLINE: ${{ steps.clock.outputs.deadline }}
-        run: >-
-          bazel run //tools/vps-release:host_converge_cli -- store --intent-dir "$RUNNER_TEMP/vps-host-intent"
-          --newsletter-image "$NEWSLETTER_IMAGE" --platform-image "$PLATFORM_IMAGE" --deadline "$HOST_DEADLINE"
-          --github-output "$GITHUB_OUTPUT"
-      - name: Wait for the private release lock
-        id: lock
-        if: steps.store.outputs.stored == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HOST_DEADLINE: ${{ steps.clock.outputs.deadline }}
-        run: python3 .github/scripts/private_lane.py host-lock --github-output "$GITHUB_OUTPUT"
-      - name: Converge the host to the stored intent
-        if: steps.lock.outputs.free == 'true'
-        env:
-          PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
-          PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-          PLATFORM_DEPLOY_TOKEN: ${{ secrets.PLATFORM_DEPLOY_TOKEN }}
-          HOST_ETAG: ${{ steps.store.outputs.etag }}
-          HOST_DEADLINE: ${{ steps.clock.outputs.deadline }}
-        run: bazel run //tools/vps-release:host_converge_cli -- start --etag "$HOST_ETAG" --deadline "$HOST_DEADLINE"
 
   # The static website: its own workflow builds and publishes main's site and writes its receipt, so this job only asks
   # for a release, and not while one is already queued or running (a slow one would otherwise be asked again each run).
@@ -1018,11 +889,10 @@ jobs:
   # The private application runs what the private lane last settled. While that is older than main's newest green
   # commit, this starts the lane (the only path that releases it) on main, unless a lane run is already queued or
   # running there; the lane works from the newest green commit itself. It waits for this run's own private release
-  # lock users (the VPS release's cluster operations) and its host converge, so the lane's admit does not defer behind
-  # them.
+  # lock users (the platform release's cluster operations), so the lane's admit does not defer behind them.
   private-deploy:
     name: Start the private lane
-    needs: [record, services-tunnel-secret, host-converge]
+    needs: [record, services-tunnel-secret]
     if: >-
       ${{ !cancelled()
       && needs.record.result == 'success'

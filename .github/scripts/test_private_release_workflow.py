@@ -163,21 +163,18 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                     self.assertEqual(need, unit.replace("_", "-") + "-deploy")
         self.assertGreater(pairs, 10)
 
-    def test_a_vps_rollout_does_not_pass_a_selected_fleet_deploy_that_did_not_succeed(self):
-        """The VPS rollouts wait for the Fleet consumer when Deploy releases it in the same run: a Fleet deploy that
-        failed, was cancelled or was skipped keeps their signed releases off the ledger the daemon pulls (and so holds
-        their releases), so a new observer never arrives before its receiver; Fleet not selected lets them go ahead."""
+    def test_a_vps_release_does_not_pass_a_selected_fleet_deploy_that_did_not_succeed(self):
+        """A VPS release waits for the Fleet consumer when Deploy releases it in the same run: a Fleet deploy that
+        failed, was cancelled or was skipped holds it, so a new observer never arrives before its receiver; Fleet not
+        selected lets it go ahead."""
         values = {
             "needs.record.outputs.codex_gateway_deploy": "true",
             "needs.record.outputs.kv_store_deploy": "true",
             "needs.record.outputs.fleet_deploy": "true",
-            "needs.vps-authorize.result": "success",
-            "needs.vps-authorize.outputs.platform_entry": "{}",
             "needs.observer-access.result": "success",
             "needs.services-tunnel-secret.result": "success",
         }
-        # The platform's signed release waits, and so do the jobs of the units Flux releases, which have no ledger job.
-        waiting = ("platform-rollout", "codex-gateway-deploy", "kv-store-deploy")
+        waiting = ("platform-deploy", "codex-gateway-deploy", "kv-store-deploy")
         for result, expected in (("success", True), ("failure", False), ("cancelled", False), ("skipped", False)):
             for job in waiting:
                 with self.subTest(fleet=result, job=job):
@@ -188,13 +185,6 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         for job in waiting:
             with self.subTest(fleet="not selected", job=job):
                 self.assertTrue(self.deployed(job, values=values))
-        # A release the signing job left out (superseded, or not released) stays off the ledger and is not asked for.
-        entry, signing = "needs.vps-authorize.outputs.platform_entry", "needs.vps-authorize.result"
-        self.assertFalse(self.deployed("platform-rollout", values=values | {entry: ""}))
-        self.assertFalse(self.deployed("platform-rollout", values=values | {signing: "failure"}))
-        for result, expected in (("success", True), ("skipped", False)):
-            given = values | {"needs.platform-rollout.result": result}
-            self.assertEqual(self.deployed("platform-deploy", values=given), expected)
 
     def test_a_private_only_selection_leaves_home_to_the_lane(self):
         """A private release input without a Home change deploys no Home in CI and builds no private Home archive:
@@ -224,7 +214,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
 
     def test_observer_access_precedes_every_selected_vps_publication(self):
         """Deploy applies the Observer workload access and syncs the tunnel secret from the platform release's own
-        commit and private pin before the VPS rollout; either one not succeeding holds it."""
+        commit and private pin before that release; either one not succeeding holds it."""
         access = self.deploy["observer-access"]
         self.assertEqual(set(access["needs"]), {"record"})
         self.assertEqual(access["uses"], "./.github/workflows/private-release.yml")
@@ -242,21 +232,19 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
         self.assertEqual(access["permissions"], publisher["permissions"])
         self.assertEqual(publisher["concurrency"]["cancel-in-progress"], "false")
-        rollout = self.deploy["platform-rollout"]
+        rollout = self.deploy["platform-deploy"]
         self.assertTrue({"fleet-deploy", "observer-access", "services-tunnel-secret"} <= set(rollout["needs"]))
         ready = {
             "needs.observer-access.result": "success",
             "needs.services-tunnel-secret.result": "success",
-            "needs.vps-authorize.result": "success",
-            "needs.vps-authorize.outputs.platform_entry": "{}",
         }
         self.assertTrue(self.deployed("observer-access"))
         self.assertTrue(self.deployed("services-tunnel-secret", values=ready))
-        self.assertTrue(self.deployed("platform-rollout", values=ready))
+        self.assertTrue(self.deployed("platform-deploy", values=ready))
         for job in ("observer-access", "services-tunnel-secret"):
             for status in ("failure", "cancelled", "skipped"):
                 with self.subTest(job=job, result=status):
-                    self.assertFalse(self.deployed("platform-rollout", values=ready | {f"needs.{job}.result": status}))
+                    self.assertFalse(self.deployed("platform-deploy", values=ready | {f"needs.{job}.result": status}))
         for field, value in (
             ("needs.record.result", "failure"),
             ("github.ref", "refs/heads/codex/synthetic"),
@@ -1032,7 +1020,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         )
         for step in (steps[seal], upload):
             self.assertEqual(step["if"], "failure()")
-        # The administration workflow's job ends with the same two failure steps, followed by the host-arm dispatch.
+        # The administration workflow's job ends with the same two failure steps.
         steps = workflow_data(ROOT / ".github/workflows/private-admin.yml")["jobs"]["administer"]["steps"]
         names = [step.get("name") for step in steps]
         seal_idx = names.index(ADMINISTRATION_STEP) + 1
@@ -1041,7 +1029,6 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             [
                 "Seal the kept private failure output",
                 "Preserve only the sealed private failure output",
-                "Dispatch VPS host converge after arm",
             ],
         )
         self.assertEqual(
@@ -1053,12 +1040,8 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             (steps[seal_idx + 1]["uses"], steps[seal_idx + 1]["with"]),
             (upload["uses"], upload["with"]),
         )
-        for step in steps[seal_idx : seal_idx + 2]:
+        for step in steps[seal_idx:]:
             self.assertEqual(step["if"], "failure()")
-        self.assertEqual(
-            steps[-1]["if"],
-            "inputs.operation == 'host-arm' && steps.administer.outputs.armed == 'true'",
-        )
 
     def test_private_history_fetches_only_pinned_ancestries_and_imports_a_divergent_base(self):
         check = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]
@@ -1445,7 +1428,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(set(workflow["on"]), {"workflow_dispatch"})
         self.assertEqual(
             workflow["on"]["workflow_dispatch"]["inputs"]["operation"]["options"],
-            ["k3s-check", "k3s-plan", "k3s-apply", "k3s-restart", "k3s-enable-kv-store", "host-arm"],
+            ["k3s-check", "k3s-plan", "k3s-apply", "k3s-restart", "k3s-enable-kv-store"],
         )
         self.assertEqual(set(workflow["on"]["workflow_dispatch"]["inputs"]), {"operation", "manifests", "workload"})
         # The administrator directories; the private code refuses any other.
@@ -1469,8 +1452,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             job["permissions"],
             {
                 "contents": "read",
-                "actions": "write",
-                "attestations": "read",
+                "actions": "read",
                 "checks": "read",
                 "id-token": "write",
             },
@@ -1505,13 +1487,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(entry["env"]["PRIVATE_K3S_MANIFESTS"], "${{ inputs.manifests }}")
         self.assertEqual(entry["env"]["PRIVATE_RELEASE_OPERATION"], "${{ inputs.operation }}")
         self.assertEqual(entry["env"]["PRIVATE_K3S_WORKLOAD"], "${{ inputs.workload }}")
-        self.assertEqual(entry["env"]["PRIVATE_HOST_ARM_IMAGE"], "${{ steps.bundle.outputs.image }}")
         self.assertEqual(entry["env"]["PRIVATE_PARENT_SHA"], "${{ steps.source.outputs.source }}")
         self.assertEqual(entry["env"]["PRIVATE_REVISION"], "${{ steps.source.outputs.revision }}")
         self.assertIn('GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py', entry["run"])
-        bundle = next(step for step in job["steps"] if step.get("id") == "bundle")
-        self.assertEqual(bundle["if"], "inputs.operation == 'host-arm'")
-        self.assertIn("python3 tools/deploy-state/host_input.py --latest-bundle", bundle["run"])
         private = next(step for step in job["steps"] if step.get("uses") == "./.github/actions/private-checkout")
         self.assertEqual(private["with"]["branch"], "main")
         self.assertEqual(private["with"]["revision"], "${{ steps.source.outputs.revision }}")
@@ -1525,45 +1503,25 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         private_output = (
             '{"event": "k3s_identity", "scope": "administration"}\n'
             '{"event":"k3s_operation","operation":"plan","rendered_sha256":"a","rendered_bytes":1,"changed":true}\n'
-            '{"event":"host_arm","code":"ARMED","detail":"","floor_epoch":1,"floor_sequence":42,"mode":"first","sequence":42}\n'
-            '{"event":"k3s_operation","operation":"host_arm","code":"ARMED","mode":"first","sequence":42,"floor_epoch":1,"floor_sequence":42}\n'
             '{"event":"synthetic","source":"synthetic-private-source"}\n'
         )
         options = {"workflow": "private-admin.yml", "job": "administer", "step": ADMINISTRATION_STEP}
         with tempfile.TemporaryDirectory() as directory:
-            for operation in ("k3s-check", "k3s-plan", "k3s-apply", "k3s-restart", "k3s-enable-kv-store", "host-arm"):
+            for operation in ("k3s-check", "k3s-plan", "k3s-apply", "k3s-restart", "k3s-enable-kv-store"):
                 for status in (0, 7):
                     with self.subTest(operation=operation, status=status):
-                        gh_out = Path(directory) / f"out-{operation}-{status}"
-                        gh_out.unlink(missing_ok=True)
-                        result, captured, left = self.operate(
-                            directory,
-                            operation,
-                            status,
-                            private_output,
-                            settings={"GITHUB_OUTPUT": str(gh_out)},
-                            **options,
-                        )
+                        result, captured, left = self.operate(directory, operation, status, private_output, **options)
                         self.assertEqual(result.returncode, status)
                         plan = "::notice::PRIVATE_K3S_PLAN_CHANGED\n" if operation == "k3s-plan" and not status else ""
-                        arm = "::notice::PRIVATE_HOST_ARM=ARMED\n" if operation == "host-arm" and not status else ""
-                        diags = (
-                            "::notice::PRIVATE_DIAGNOSTIC=HOST_ARM,CODE,ARMED\n"
-                            "::notice::PRIVATE_DIAGNOSTIC=HOST_ARM,MODE,FIRST\n"
-                            "::notice::PRIVATE_DIAGNOSTIC=K3S,SCOPE,ADMINISTRATION\n"
-                        )
+                        diagnostic = "::notice::PRIVATE_DIAGNOSTIC=K3S,SCOPE,ADMINISTRATION\n"
                         final = (
                             "::error::PRIVATE_OPERATION_FAILED\n"
                             if status
                             else "::notice::PRIVATE_OPERATION_COMPLETE\n"
                         )
-                        self.assertEqual(result.stdout + result.stderr, plan + arm + diags + final)
+                        self.assertEqual(result.stdout + result.stderr, plan + diagnostic + final)
                         self.assertNotIn("synthetic-private", result.stdout + result.stderr)
                         self.assertEqual((captured, left), (True, False))
-                        if operation == "host-arm" and not status:
-                            self.assertEqual(gh_out.read_text(), "armed=true\n")
-                        else:
-                            self.assertFalse(gh_out.exists())
             for operation in ("k3s-cutover", "release", "infra-apply", ""):
                 with self.subTest(operation=operation):
                     result, captured, left = self.operate(directory, operation, 0, private_output, **options)

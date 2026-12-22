@@ -225,7 +225,6 @@ def reuse_vps_secrets(value: dict, result: dict[str, str]) -> None:
         ):
             raise BootstrapError("VPS_PRIVATE_INPUT_INVALID")
         for name in (
-            "PLATFORM_DEPLOY_TOKEN",
             "NEWSLETTER_EDITOR_TOKEN",
             "NEWSLETTER_SEND_TOKEN",
             "NEWSLETTER_MONITOR_TOKEN",
@@ -259,7 +258,6 @@ def generate_missing(value: dict, result: dict[str, str]) -> None:
         hashlib.sha256((integration["report_user"] + ":" + integration["report_password"]).encode()).hexdigest(),
     )
     for name in (
-        "PLATFORM_DEPLOY_TOKEN",
         "NEWSLETTER_EDITOR_TOKEN",
         "NEWSLETTER_SEND_TOKEN",
         "NEWSLETTER_MONITOR_TOKEN",
@@ -292,12 +290,11 @@ def owner_identity(value: dict, result: dict[str, str], *, generate: bool) -> No
         result.setdefault("MAIL_HERO_RECEIVE_ADDRESS", receive)
 
 
-def vps_credentials(value: dict, configured: dict[str, str], connector: str, *, services_connector: str = "") -> dict:
+def vps_credentials(value: dict, configured: dict[str, str], services_connector: str) -> dict:
     previous = value.get("vps", {})
     if not isinstance(previous, dict):
         raise BootstrapError("VPS_PRIVATE_INPUT_INVALID")
     required = {
-        "PLATFORM_DEPLOY_TOKEN",
         "NEWSLETTER_EDITOR_TOKEN",
         "NEWSLETTER_SEND_TOKEN",
         "NEWSLETTER_MONITOR_TOKEN",
@@ -320,12 +317,10 @@ def vps_credentials(value: dict, configured: dict[str, str], connector: str, *, 
         "NEWSLETTER_SEND_TOKEN": newsletter["NEWSLETTER_SEND_TOKEN"],
     }
     platform = dict(previous.get("platform_env", {}))
-    platform.setdefault("PLATFORM_DEPLOY_TOKEN", configured["PLATFORM_DEPLOY_TOKEN"])
+    # A private input written before Flux released the services still holds the release daemon's credential.
+    platform.pop("PLATFORM_DEPLOY_TOKEN", None)
     fleet_key = previous.get("fleet_key", configured["FLEET_REPORT_HMAC_KEY"])
-    if (
-        platform["PLATFORM_DEPLOY_TOKEN"] != configured["PLATFORM_DEPLOY_TOKEN"]
-        or fleet_key != configured["FLEET_REPORT_HMAC_KEY"]
-    ):
+    if fleet_key != configured["FLEET_REPORT_HMAC_KEY"]:
         raise BootstrapError("VPS_SECRET_CONSUMER_MISMATCH")
     result = {
         "schema_version": 1,
@@ -333,8 +328,7 @@ def vps_credentials(value: dict, configured: dict[str, str], connector: str, *, 
         "trigger_env": trigger,
         "platform_env": platform,
         "fleet_key": fleet_key,
-        "connector_token": connector,
-        **({"services_connector_token": services_connector} if services_connector else {}),
+        "services_connector_token": services_connector,
         "old_paths": previous.get("old_paths", {}),
     }
     if "codex_gateway_env" in previous:

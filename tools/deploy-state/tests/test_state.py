@@ -324,7 +324,7 @@ class Releases(unittest.TestCase):
             root = Path(directory)
             (root / "tasks").mkdir()
             (root / "tasks/app.toml").write_text('id = "tasks"\n[[workers]]\nconfig = "tasks/wrangler.toml"\n')
-            self.assertEqual(state.units(root), ["codex-gateway", "kv-store", "platform", "tasks"])
+            self.assertEqual(state.units(root), ["codex-gateway", "kv-store", "newsletter", "platform", "tasks"])
 
 
 class Checks(unittest.TestCase):
@@ -351,10 +351,10 @@ class Checks(unittest.TestCase):
                         {"name": "Model Router deploy / model-router production release", "conclusion": "failure"},
                         {"name": "Model Router deploy / ${{ inputs.app }} receipt only", "conclusion": "skipped"},
                         {"name": "KV store deploy", "conclusion": "skipped"},
-                        {"name": "VPS deploy", "conclusion": "success"},
+                        {"name": "Platform deploy", "conclusion": "success"},
                         {"name": "Dashboard deploy", "conclusion": None},
                         {"name": "Elsewhere deploy", "conclusion": "success"},
-                        {"name": "VPS deploy bundle", "conclusion": "success"},
+                        {"name": "Platform deploy bundle", "conclusion": "success"},
                     ]
                 },
                 f"{BASE}/actions/workflows/ci.yml/runs?branch=main&per_page={state.PENDING_PAGE}": {

@@ -86,31 +86,6 @@ platform_image_identity = rule(
     },
 )
 
-def _platform_resources_impl(ctx):
-    output = ctx.actions.declare_file(ctx.label.name + ".json")
-    args = ctx.actions.args()
-    args.add("--kubectl", ctx.file.kubectl.path)
-    args.add_all(ctx.files.manifests, before_each = "--manifest")
-    args.add("--out", output)
-    ctx.actions.run(
-        executable = ctx.executable._tool,
-        arguments = [args],
-        inputs = ctx.files.manifests,
-        tools = [ctx.file.kubectl],
-        outputs = [output],
-        mnemonic = "PlatformManifestResources",
-    )
-    return [DefaultInfo(files = depset([output]))]
-
-platform_image_resources = rule(
-    implementation = _platform_resources_impl,
-    attrs = {
-        "manifests": attr.label_list(allow_files = True, mandatory = True),
-        "kubectl": attr.label(allow_single_file = True, mandatory = True, cfg = "exec"),
-        "_tool": attr.label(default = Label("//tools/bazel/images:platform_resources"), executable = True, cfg = "exec"),
-    },
-)
-
 def _newsletter_healthcheck_impl(ctx):
     output = ctx.actions.declare_directory(ctx.label.name)
     digest = ctx.actions.declare_file(ctx.label.name + ".digest")

@@ -43,15 +43,12 @@ class DiscoveryClient(Client):
         selector = f"status.phase={phase}" if phase is not None else "status.phase!=Succeeded,status.phase!=Failed"
         return self._request(
             path,
-            "GET",
             query_params=[
                 ("labelSelector", WORKLOAD_LABEL),
                 ("limit", MAX_OBJECTS),
             ]
             + ([("fieldSelector", selector)] if path == "/api/v1/pods" else []),
-            header_params={"Accept": "application/json"},
-            response_types_map={"200": "object"},
-            timeout=(3, timeout),
+            timeout=timeout,
         )
 
     def objects(self, *, timeout: float = 8) -> tuple[object, object, object, object, object]:

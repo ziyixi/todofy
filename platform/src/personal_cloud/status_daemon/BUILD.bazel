@@ -28,7 +28,6 @@ py_library(
     visibility = [
         "//platform:__subpackages__",
         "//tools/vps-bootstrap:__subpackages__",
-        "//tools/vps-release:__pkg__",
     ],
     deps = [
         ":package",
@@ -75,7 +74,6 @@ py_library(
         ":package",
         ":reader",
         "//platform/src/personal_cloud/deployment:ops_commands",
-        "//platform/src/personal_cloud/deployment:router",
         "//proto:python_runtime",
         "//proto/common/errors/v1:python",
         "//proto/platform/runtime/v1:python",

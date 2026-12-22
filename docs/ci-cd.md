@@ -10,9 +10,7 @@ credentials, production locks, deployment ordering and live verification.
 
 | Workflow | Runs when | What it does |
 | --- | --- | --- |
-| [CI and deploy](../.github/workflows/ci.yml) | Every push; manual dispatch with `app` | Selected checks and artifacts; on `main`, the selected VPS images, the bootstrap bundle image and the VPS host intent call, the recipe's check-only preflights and the Recall extension. It releases no Worker, website or VPS service |
-| [VPS host](../.github/workflows/vps-host.yml) | Called by CI on `main` after VPS bundle publish | Signs the commit's host converge intent with the job's OIDC token, uploads it for Deploy's host converge job and reads it back with the published bundle's own host agent (`verify`, a notice or warning). A signing failure fails CI; the read-back never does. Nothing reaches a host from it ([Checked artifacts](#checked-artifacts)) |
-| [VPS host converge](../.github/workflows/vps-host-converge.yml) | Private administration's `host-arm` after it armed the host; manual (on `main`) | Asks the release daemon for another converge of the host intent it stores, after the private release lock is free; signs and stores nothing and never fails ([Host converge](#host-converge)) |
+| [CI and deploy](../.github/workflows/ci.yml) | Every push; manual dispatch with `app` | Selected checks and artifacts; on `main`, the selected VPS images and the bootstrap bundle, the recipe's check-only preflights and the Recall extension. It releases no Worker, website or VPS service |
 | [Worker release](../.github/workflows/worker-release.yml) | Called by Deploy, by CI (check-only preflights), by reconcile and by the Private lane | One Worker's locked publication, verification and receipt |
 | [Private Bazel](../.github/workflows/private-check.yml), [Private release](../.github/workflows/private-release.yml) | Private Bazel: called by CI and by the Private lane. Private release: called by Deploy (the cluster-only operations before a VPS release), by the Private lane and by Private operations | Check and publish the pinned private source |
 | [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) | After each Private lane run on `main` (one Deploy started dispatches it itself) and each successful CI dispatch on `main`; daily (GitHub often starts it hours late); manual | Compares infrastructure, the VPS and resource registration, and in daily and manual runs (also after the lane's own daily run) every Worker; repairs only when asked or `PERSONAL_CLOUD_AUTO_REPAIR` is on; for any other infrastructure change, prints the Infra apply `expect`; fails for a failed lane run ([Reconciliation follows the lane](#reconciliation-follows-the-lane)) |
@@ -21,12 +19,12 @@ credentials, production locks, deployment ordering and live verification.
 | [Infra auto apply](../.github/workflows/infra-auto-apply.yml) | After each Personal cloud reconcile run on `main` that failed | When the comparison found drift the repair did not fix: applies main's newest green commit, unless the plan deletes, replaces, forgets or recreates a vanished object (held for Infra apply); then reconciles again as a check |
 | [Infra apply](../.github/workflows/infra-apply.yml) | Manual only | Applies one reviewed infrastructure plan, including what the automatic apply holds |
 | [Private operations](../.github/workflows/private-ops.yml) | Manual; monthly `restore-check` on the 3rd | Private infrastructure, k3s, publication and verification operations |
-| [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the chosen administrator directory (the private release scope, such as a new application's namespace, or [Flux](../platform/flux/README.md)'s `platform/flux/controllers` and `platform/flux/releases`), the break-glass `k3s-restart` of one declared workload (Newsletter, the Codex gateway or the KV store), `k3s-enable-kv-store`, which registers the KV store's volume and workload on an existing cluster (idempotent), and `host-arm`, which arms root's host agent from the newest signed bundle on `main` (or repairs a locked one) and then dispatches VPS host converge ([Rebuild](rebuild.md#宿主组件收敛)) |
+| [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, `k3s-plan`/`k3s-apply` of the chosen administrator directory (the private release scope, such as a new application's namespace, or [Flux](../platform/flux/README.md)'s `platform/flux/controllers` and `platform/flux/releases`), the break-glass `k3s-restart` of one declared workload (Newsletter, the Codex gateway or the KV store), and `k3s-enable-kv-store`, which registers the KV store's volume and workload on an existing cluster (idempotent) |
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; when Deploy finds the private application behind; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | Deploy's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
 | [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, Deploy, private lane, reconcile, Infra apply and Infra auto apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml` ([Desired and observed state](#desired-and-observed-state)) |
-| [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, then releases each unit that lags (every Worker, Home, the website, and the VPS services from the image digests it recorded), hands the daemon the host intent CI signed after a platform release and follows root's host converge ([Host converge](#host-converge)), and starts the Private lane when the private application lags, retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)); also dispatches each listed workflow whose schedule GitHub skipped (below) |
+| [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, then releases each unit that lags (every Worker, Home, the website, and the VPS services, through [Flux](../platform/flux/README.md), from the image digests it recorded), and starts the Private lane when the private application lags, retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)); also dispatches each listed workflow whose schedule GitHub skipped (below) |
 | [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason; the private repository runs the same script itself ([Branch hygiene](branch-hygiene.md#finished-branches)) |
 | [Secrets sync](../.github/workflows/secrets-sync.yml) | Hourly; when `config/github-secrets.toml` or the tool changes on `main`; manual with `mode` | Copies each changed 1Password item into its Actions secret, puts back a secret changed or deleted on GitHub, deletes retired ones; fails on any of those hand changes and on a secret the file does not name ([Secrets from 1Password](#secrets-from-1password)) |
 
@@ -50,7 +48,7 @@ the alarm when even that does not happen (at least six hours after `redispatch_h
 | Release normally | Push to `main`; nothing to press |
 | Republish one application | CI and deploy, `app=<name>` (`all` for every release, `both` for Todofy and Mail Hero): CI checks and builds it (its images too); Deploy, after that run, releases what it built again |
 | Release every Worker with a shared release recipe change | Push to `main` with `Release-All: true` (exactly; lowercase `true`) in the trailer block of the commit that lands there, the squash message for a squash merge; required when the change alters what other Workers deploy ([What runs](#what-runs)) |
-| See what production runs now | The branch `deploy-state` (`releases.json`, `checks.json`, `variables.json`; `desired.json` and `rollout.json` for what Deploy releases toward); its history is the history of what ran |
+| See what production runs now | The branch `deploy-state` (`releases.json`, `checks.json`, `variables.json`; `desired.json` for what Deploy releases toward); its history is the history of what ran |
 | See what production should run, and what lags | `desired.json` on `deploy-state`: each release unit's desired commit and `converged`, `due`, `held`, `unknown` or `untracked` |
 | Keep a release unit where it runs | A `[[hold]]` in `config/deploy.toml` (any unit but Home, `until` at most 30 days ahead, `why`); remove it once it expires. Rolling back (`source`) is refused while the controller is on |
 | Pause every Deploy release | `controller = "shadow"` in `config/deploy.toml`: Deploy only records |
@@ -60,11 +58,10 @@ the alarm when even that does not happen (at least six hours after `redispatch_h
 | Merge a green branch after `main` moved | `python3 tools/bazel/ci/merge_ready.py <head>`: merge now, or take `main` in once first ([Merging a green branch](#merging-a-green-branch)) |
 | Merge a private PR | `python3 tools/bazel/ci/merge_ready.py --private-pr <n> --pin-pr <m> --merge`: it merges only what it judged `PRIVATE_MERGE_READY` ([Public half first](#public-half-first)) |
 | Turn off main's tree reuse | repository variable `CI_REUSE_MODE=sha` (main then reuses only an exact-SHA green branch run; delete the variable to turn tree reuse back on, [Checked artifacts](#checked-artifacts)) |
-| Resume a held VPS release that Deploy started | Nothing: the daemon continues it by itself after the retry time in `platform/intent.toml` and restarts leftover Newsletter work (platform deployment README "Convergence") |
-| Clear a held VPS release when the daemon itself cannot (break-glass) | Private administration `k3s-restart`, first `workload=codex-gateway` when the activity's model context is still open, then `workload=newsletter` (each waits for its new Pod); the daemon then continues the held release |
-| Resume a held VPS repair that reconcile started | Personal cloud reconcile, `operation=resume` and its `resume_release` |
+| A VPS release does not come up | Nothing, or a fix or a revert on `main`: Flux keeps trying it, and Deploy tries the same commit again after its backoff |
+| Restart a VPS service by hand (break-glass) | Private administration `k3s-restart` with its `workload` (it waits for the new Pod) |
 | Check or repair cloud drift | Personal cloud reconcile, `check` or `repair` (Fleet links it) |
-| Converge the VPS host again to the intent the daemon stores | VPS host converge, dispatched on `main` ([Host converge](#host-converge)) |
+| Upgrade the VPS's K3s | Move the version in `platform/versions.json` and the upgrade Job's image together ([K3s](../platform/flux/README.md#k3s)) |
 | See the infrastructure plan | Personal cloud reconcile, `check`: its Infrastructure summary has the address table, the reason for each address it does not repair, and the Infra apply `expect` |
 | Apply an infrastructure change | Push it to `main`: once its CI passes and the reconcile finds the drift, Infra auto apply applies it |
 | Apply a held infrastructure change (delete, replace, forget, a vanished object) | Infra apply: `expect` from the Infrastructure summary of Personal cloud reconcile (it also prints the `gh workflow run` command with `expect` alone, to run only while `main` is still the summary's `Source`); `confirm_destructive` only for a reviewed delete, replace or forget; then reconcile `check` |
@@ -181,7 +178,7 @@ of history. A base older than the policy is skipped, saying so.
 A branch compares with its merge base against `origin/main`. A `main` push compares with the newest successful main
 workflow ancestor, so a failed publication remains in the next cumulative release diff. A manual dispatch checks the requested applications plus shared contract/tool/infrastructure roots, then selects
 the requested publications. `all` checks the full graph. `both` means Todofy and Mail Hero; `all` means all declared
-releases. Newsletter and Platform keep their paired image publication and VPS rollout.
+releases. Newsletter and Platform are separate releases; a change both use releases both.
 
 Tests use Bazel's cache, which only `main` pushes save. CPU checks always execute when selected. Container probes,
 provider verification and live publication checks execute each time; cached unit tests do not substitute for them.
@@ -308,10 +305,10 @@ Production secrets, credentials and private deployment outputs remain protected.
 Scheduled Personal cloud reconcile runs (and the one after each settled or deferred Private lane run) compare the live
 private sources with the pinned gitlink (or its newest settled release).
 
-Before each platform VPS release, Deploy's observer access job first checks and applies the canonical read-only
+Before each platform release, Deploy's observer access job first checks and applies the canonical read-only
 discovery grants through native Actions, from the release's own commit and its private pin; then the data-plane tunnel secret sync writes the tunnel's token. Both run
 through Private release, one after the other, so that while a release holds the `private-production` lock neither
-replaces the other as its one pending entry. The VPS rollout waits for both and for the Fleet consumer, so a new
+replaces the other as its one pending entry. The platform release waits for both and for the Fleet consumer, so a new
 observer does not arrive before its receiver or access is ready. A refused access plan preserves the running version.
 
 The private application is released only in the [Private lane](#private-lane), after CI. CI checks the pinned private
@@ -357,10 +354,7 @@ A run prints each distinct notice once however often it retried, so measure retr
 retries. The private cluster session reports the fixed scope it ran with as `PRIVATE_DIAGNOSTIC=K3S,SCOPE,<SCOPE>`
 (`ADMINISTRATOR`, `REHEARSAL` or `RELEASE`, described in the private repository's K3s README) and each failed cluster
 command as `PRIVATE_DIAGNOSTIC=K3S,FAILURE,<OPERATION>_<REASON>`, again from fixed words only (for example
-`PATCH_PERMISSION`); nothing appears until the pinned private revision reports them. Private administration's
-`host-arm` reports root's arm answer as `PRIVATE_DIAGNOSTIC=HOST_ARM,CODE,<CODE>` (`ARMED`, `REARMED` or one of the
-`ARM_*` refusals, the closed `arm` codes of [host-converge-v1](../contracts/host-converge-v1/README.md)) and its mode as
-`PRIVATE_DIAGNOSTIC=HOST_ARM,MODE,FIRST` or `REPAIR`. A private batch job's failure
+`PATCH_PERMISSION`); nothing appears until the pinned private revision reports them. A private batch job's failure
 code shows as the step `JOB_<CODE>`: every code of the shared job kit (`packages/py-jobkit` `FAILURE_CODES`) is
 accepted as the kit defines it, and a private job's own code only once it is listed in the script's
 `PRIVATE_JOB_CODES`.
@@ -518,10 +512,7 @@ release_required=<b> attempt=<n>`:
 - `busy`: a release is needed while something holds or waits for the private release lock: a Private operations run
   is queued, waiting, pending, requested or in progress, or a Deploy run in flight on `main` has reached its `Observer
   workload access` or `Data-plane tunnel secret sync` job (listed and not completed; `private_lane.LOCK_JOBS`). A
-  Deploy run that has not reached those jobs does not hold the lane back. A host converge in flight on `main` defers it
-  too: Deploy's `VPS host converge` job (listed and not completed) or a run of the converge-only dispatch
-  (`vps-host-converge.yml`), read from the plain run listing ([Host converge and the private
-  lock](#host-converge-and-the-private-lock)). It is `admit`'s only deferral.
+  Deploy run that has not reached those jobs does not hold the lane back. It is `admit`'s only deferral.
 - `ready`: go. A run whose plan selected no release is not held by a busy lock, so Home's redeploy is not either.
 
 On `ready`, the lane's `Private deploy` runs Private release with the source and its gitlink and CI's permissions and
@@ -590,31 +581,11 @@ redeploys Home (`owed` or `digest`); if only Home's deploy failed, the same disp
 redeploys Home.
 
 **Residual overlap.** `admit` defers only while a Deploy run on `main` has reached one of its two jobs that take the
-private release lock (`Observer workload access`, then `Data-plane tunnel secret sync`), a Private operations run is
-in flight or a host converge runs. Any other Deploy job, a VPS release included, can run while the lane's private
+private release lock (`Observer workload access`, then `Data-plane tunnel secret sync`), or a Private operations run
+is in flight. Any other Deploy job, a VPS release included, can run while the lane's private
 release rolls out; the two are not serialized. A Private operations release that lands between `admit` and the lane's
 release can make the in-lock forward check refuse the lane's older source; that run fails `Private lane settled` and
 the next run settles.
-
-#### Host converge and the private lock
-
-A host converge (root's agent replacing the host's files, contracts/host-converge-v1) drains Newsletter and holds the
-release daemon, so it and a private release do not overlap; the rule is `private_lane.py`'s, both ways, and neither
-side waits without a bound:
-
-- While Deploy's `VPS host converge` job or a run of the converge-only dispatch is in flight on `main`, `admit` defers
-  a needed private release (`busy`, `Private lane deferred`; a deferral is not a failure, so the reconcile that follows
-  stays green) and `private_lane.py source` refuses with `PRIVATE_HOST_CONVERGE_ACTIVE`, so Private operations and
-  Private administration fail at once instead of starting. Deploy starts the lane only after its own host converge.
-- Before it asks for an attempt, the converge job runs `private_lane.py host-lock`: it waits while a Private
-  operations or Private administration run is in flight, another Deploy run on `main` is at its lock jobs, or a lane
-  run is at `Admit the private release` or `Private deploy` (or admitted and its release not yet listed); an
-  unreadable listing counts as busy. It asks again after 30, 60, 120 and then every 240 seconds, for at most 10
-  minutes and never past the job's deadline less the 10 minutes an attempt needs. Still busy, it prints the notice
-  `PRIVATE_LANE_BUSY` and the job skips the attempt and succeeds; the daemon keeps the stored intent, and the next
-  platform release or a converge-only dispatch tries again.
-- Nothing private waits for `vps-production`, and the converge job waits for nothing private without a bound, so the
-  two cannot wait on each other.
 
 **Rolling back.** Revert the squash commit that made the lane the only path. The revert brings back CI's own private
 release behind the `PRIVATE_LANE` switch, which keeps the release in the lane while the variable is unset; the
@@ -625,8 +596,8 @@ docs/ci-cd.md it restores describes moving the release back to CI from there.
 Personal cloud reconcile follows each Private lane run on `main` that concluded `success`, `failure`, `timed_out`,
 `startup_failure` or `cancelled`, and each successful `CI and deploy` run on `main` the lane does not follow: a
 dispatch (one application's or every application's publication). Deploy's VPS release verifies the running identities
-itself, as CI's did; the VPS comparison checks the daemon's accepted release, never main's newer one, and waits for
-`vps-production`, so it never reads a release in flight. A CI push completion
+itself, as CI's did; the VPS comparison checks each service against the release its own objects name, never main's newer
+one, and waits for a service that is being replaced. A CI push completion
 is skipped; the completion of the lane run it starts is followed instead. Its `Select current main and requested
 operation` job decides that at job level, so every other completion concludes `skipped` and Home passes over it. It
 also runs daily and on a dispatch of its own.
@@ -832,36 +803,11 @@ attests that digest's build provenance (`actions/attest-build-provenance`, signe
 beside the image), so `gh attestation verify oci://<image>@<digest> --repo <owner>/<repo>` names the run and commit
 that published it; the cluster's identity rules never accept these jobs' tokens.
 
-The VPS bootstrap bundle job's package-vps also packs the bundle into one uncompressed tar
-([bundle_tar.py](../tools/vps-bootstrap/host-bundle/bundle_tar.py), the `vps-bundle-<sha>` artifact, kept 7 days) and
-answers its SHA-256 and size as job outputs. Only that job can set them, while any job of the run could replace an
-artifact by name, so the publisher and the signer take the downloaded tar only when it is exactly those bytes.
-**VPS bundle publish** pushes that tar, without Bazel or Docker, as the only layer of the tag `vps-bundle-<sha>`
-in the public platform package, entrypoint `/bundle/installer/host-agent`
-([bundle_image.py](../tools/vps-bootstrap/host-bundle/bundle_image.py); a config and manifest without times, so the same
-tar gives the same digest, and a tag that names another image is never moved), and attests that digest as the image
-publishers do. The bundle image shares the platform package and CI's provenance with the platform runtime image, so
-Deploy refuses it behind a `service-<sha>` tag by its shape (one uncompressed tar layer;
-[deploy-state](../tools/deploy-state/README.md)). CI then calls
-[VPS host](../.github/workflows/vps-host.yml) once the image is published and attested: its intent job
-([host_intent.py](../tools/vps-bootstrap/host-bundle/host_intent.py)) checks the run is on `main`, the commit is on the
-first-parent chain of `main`'s live tip and the tar's manifest, `sequence.json` and trust policy are this commit's, its
-place and the committed policy, and the manifest lists exactly the tar's files and digests, every path the host agent's
-target reads among them (as the agent checks a bundle), then asks for the job's OIDC token with the intent's audience
-([contracts/host-converge-v1](../contracts/host-converge-v1/README.md#intent)). The intent job uploads the intent and
-its token (which proves only that intent and is not secret) as the `vps-host-intent-<sha>` artifact, kept 30 days, for
-Deploy's host converge job ([Host converge](#host-converge)); neither is a job output, since GitHub drops a job output
-it takes for a secret, as it dropped the token on the first signed run. The converge job downloads that artifact, pulls
-the tag anonymously and runs the bundle's own `host-agent verify` against GitHub's published keys
-([host_verify.py](../tools/vps-bootstrap/host-bundle/host_verify.py)), printing its answer as a notice or warning. The publish and intent jobs, and package-vps's pack and tar upload steps, fail the
-run when they fail: a run whose bundle or intent did not publish is not green, so Deploy folds nothing from it. The
-read-back alone continues on error: it reads GitHub's keys live, and the host agent runs the same `verify` itself before
-it acts. These jobs delay the run's releases: the run ends, and Deploy can fold it, only once they end.
-Each job's `timeout-minutes` is its script's own deadline plus room for its checkout, download and attestation, so a
-slow registry or token service ends as a code rather than a cancelled job: publish 10 (the push gives up after 8
-minutes), intent 12 (its git, fetch and curl bounds come to at most 500 seconds), converge 7 (the pull and the agent
-end within 5). After the bundle job, the run's end, and the release of whatever it built, waits at most 29 minutes
-longer than without them. Recall publishes its
+The VPS bootstrap bundle job (package-vps) uploads the install's bundle as the `vps-bootstrap-<sha>` artifact, kept 30
+days. It runs when one run published both the Newsletter and the Platform image, as a dispatch with `app=all` does. Only
+a [new host](rebuild.md#5-一次性安装-vps) needs it.
+
+Recall publishes its
 already-built ZIP bytes after checking the Chrome/Orion manifests and source identity, unless only the stamped version
 differs from the latest release.
 
@@ -907,8 +853,8 @@ reuses each merged pull request's run check by check instead.
 
 ## Desired and observed state
 
-Desired state is `main`: `infra/` for the account's resources, each Worker's `wrangler.toml`, `platform/intent.toml` and
-the k3s manifests for the VPS, the app manifests, and `config/github-variables.toml` for the Actions variables every
+Desired state is `main`: `infra/` for the account's resources, each Worker's `wrangler.toml`, the k3s
+manifests for the VPS, the app manifests, and `config/github-variables.toml` for the Actions variables every
 deploy reads. Observed state is the orphan branch `deploy-state`, which only
 [Deploy state](../.github/workflows/deploy-state.yml) writes ([tools/deploy-state](../tools/deploy-state/README.md)):
 each release unit's newest verified receipt (its source commit, Worker versions or VPS release and images), the commit
@@ -937,78 +883,28 @@ failed check (a recipe check included) fails the run, so Deploy folds none of it
   commit and the archive CI built for that commit's tree, after the units it binds; Model Router also waits for the
   Codex gateway's release and the Newsletter console for the platform release (`ci_jobs.VPS_WAITS`). Home waits while
   its pinned private source is not released yet; the private lane then releases the private application and Home.
-- A VPS service (`platform`, which is the Newsletter engine and the Platform runtime, `codex-gateway`, `kv-store`) rolls
-  out the pinned image digests using the deployment client at the workflow's `main` revision. The recorded
-  source SHA still determines the release ID and the verified receipt. CI publishes each image as
-  `ghcr.io/ziyixi/todofy-<service>:service-<commit>` with build provenance; the record resolves the tag to its digest
-  (`DEPLOY_IMAGE_MISSING` when there is none) and checks that the provenance names this repository's CI on `main` at
-  that commit (`DEPLOY_IMAGE_UNVERIFIED` otherwise), and keeps the pinned digest until the unit's desired commit moves.
-  Deploy signs each release with a key derived from the deploy credential and writes it to `rollout.json` on
-  `deploy-state`; the VPS release daemon reads that file itself and creates each signed release it has not made, so the
-  VPS follows the same ledger even when Deploy's call cannot reach it, and nothing else that writes the public branch
-  can release there ([The VPS rollout](../tools/deploy-state/README.md#the-vps-rollout)). The signing job checks that
-  `main`'s CI passed at the source and that no newer verified release superseded it. Deploy then asks the daemon for the
-  same release and records the verified receipt. The platform release goes on the ledger after Fleet, Model Router, the
-  observer access and the tunnel secret. While `VPS_DEPLOY_ENABLED` (for the KV store also `KV_STORE_DEPLOY_ENABLED`) is
-  not `true`, the record prints `DEPLOY_VPS_DISABLED <unit>` and releases nothing there. One of the daemon's releases
-  runs at a time (`vps-production`), and the daemon itself continues a release it holds. After a platform release, the
-  run's host converge job follows in the same group ([Host converge](#host-converge)).
-
-  The Codex gateway and the KV store take no part in that: after Fleet, each one's job pushes and attests its manifests
-  at the source commit, [Flux](../platform/flux/README.md) applies them by itself, and the job waits for the running Pod
-  and records the same kind of receipt ([flux-release](../tools/flux-release/README.md); groups
-  `codex-gateway-production` and `kv-store-production`).
+- A VPS service (`newsletter`, `platform`, `codex-gateway`, `kv-store`) rolls out the pinned image digest through
+  [Flux](../platform/flux/README.md). CI publishes each image as `ghcr.io/ziyixi/todofy-<service>:service-<commit>` with
+  build provenance; the record resolves the tag to its digest (`DEPLOY_IMAGE_MISSING` when there is none) and checks
+  that the provenance names this repository's CI on `main` at that commit (`DEPLOY_IMAGE_UNVERIFIED` otherwise), and
+  keeps the pinned digest until the unit's desired commit moves. The unit's job checks that `main`'s CI passed at the
+  source and that no newer verified release superseded it, pushes and attests the service's manifests at that commit,
+  and waits until the cluster runs them; then it records the verified receipt
+  ([flux-release](../tools/flux-release/README.md)). Nothing outside calls into the cluster to release, and Flux takes
+  only what Deploy on `main` attested. The platform release follows Fleet, Model Router, the observer access and the
+  tunnel secret; Newsletter's follows Model Router. Each service has its own lock (`<unit>-production`) and holds no
+  other. While `VPS_DEPLOY_ENABLED` (for the KV store also `KV_STORE_DEPLOY_ENABLED`) is not `true`, the record prints
+  `DEPLOY_VPS_DISABLED <unit>` and releases nothing there.
 - The website runs its own release workflow, which Deploy asks for unless one is already queued or running.
 - The private application (`private`) should run the newest folded green commit and runs the one the
   [Private lane](#private-lane) last settled. While it is behind, Deploy starts the lane on `main`, after its own VPS
-  release's private lock users and its host converge, unless a lane run is queued or running; the lane picks its own
+  release's private lock users, unless a lane run is queued or running; the lane picks its own
   source.
 
 A variable whose live value differs from the file fails the run (`DEPLOY_STATE_VARIABLE_DRIFT <NAME>`) after it is
 recorded. `.github/scripts/test_deploy_state_workflow.py` holds the file to exactly the variables the workflows read and
 to the scopes a fresh account's bootstrap creates; the bootstrap keeps its own safe starting values (paused, deploys
 off), and the file holds the running account's.
-
-## Host converge
-
-Root's host converge agent replaces the VPS host's own files (installer, units, the daemon's code) with the bundle
-main's CI published, for the intent CI signed (contracts/host-converge-v1; the daemon's side is the platform deployment
-README "Host converge"). GitHub drives it in two places, both in `vps-production`, with the VPS release's credentials,
-and neither ever fails its run:
-
-- **Deploy's `VPS host converge` job** (`deploy.yml` `host-converge`) runs once the run's VPS releases end, when the run
-  released the platform unit (`platform-deploy` succeeded). Its steps share one deadline, 55 minutes after it starts,
-  inside a 60-minute timeout. [host_input.py](../tools/deploy-state/README.md#the-host-intent) finds the
-  `vps-host-intent-<commit>` artifact of main's green CI run at the released commit (Deploy reads nothing from the run
-  that triggered it) and checks it again: the intent canonical and for this commit and repository, the token's audience
-  the intent's, and the tag `vps-bundle-<commit>`, pulled anonymously, exactly the intent's one layer with main's CI
-  provenance (`gh attestation verify`). A commit whose CI signed nothing (`HOST_INTENT_NOT_FOUND`) ends the job with a
-  notice. Then `host_converge_cli store` hands the daemon the intent, its token and the Newsletter and platform-runtime
-  images the run released (SetHostIntent; `HOST_INTENT_UNSUPPORTED` from a daemon without it), the job waits for the
-  private release lock ([Host converge and the private lock](#host-converge-and-the-private-lock)), and
-  `host_converge_cli start` asks for one attempt (StartHostConverge with the stored intent's etag) and polls the host
-  view every 10 seconds until root's answer, the end of the daemon's hold or the deadline. A retryable answer is
-  tried again after 30, 60, 120 and 240 seconds while 10 minutes remain. It ends with a notice: `HOST_CONVERGED`,
-  `HOST_ALREADY_CONVERGED`, `HOST_PENDING` (the deadline, a broken connection or a hold the daemon did not end; never a
-  success, and the daemon carries on), `HOST_UNARMED`, `HOST_INTENT_UNSUPPORTED`, `HOST_INTENT_SUPERSEDED`,
-  `PRIVATE_LANE_BUSY`; or a warning with the code. The job also continues on error.
-- **The converge-only dispatch** ([VPS host converge](../.github/workflows/vps-host-converge.yml), `workflow_dispatch`
-  on `main` while `VPS_DEPLOY_ENABLED` is `true`) asks again for the intent the daemon already stores: the same lock
-  wait, then StartHostConverge against the stored etag (`HOST_INTENT_MISSING` when there is none). It signs and stores
-  nothing; CI's call of [VPS host](../.github/workflows/vps-host.yml) stays the only signer, and vps-host.yml keeps no
-  trigger of its own. It is for the first converge after root's agent is armed and for a manual retry.
-
-While a converge holds the daemon, a new VPS release waits: Deploy's release asks again every 30 seconds within its own
-window (`HOST_CONVERGE_IN_PROGRESS`), and a reconcile repair waits for the converge's answer within its budget or
-answers `not compared` ([A newer main under the lock](#a-newer-main-under-the-lock)).
-
-**The longer `vps-production` hold.** The converge job holds `vps-production` for up to an hour after the VPS releases.
-GitHub keeps one running and one pending job per concurrency group and cancels the pending one when another arrives,
-so an older pending VPS job is replaced more often than before: a platform release superseded this way waits for the
-next Deploy run that releases the platform unit (the next platform change, or the hourly run while the unit is still
-due). The Deploy run itself also lasts that much longer, and Deploy runs on `main` share one group too, so the next
-run's releases (Workers included) start only after it; GitHub again keeps only the newest pending run, which is the one
-that matters, since every run reads the desired state afresh.
 
 ## Secrets from 1Password
 
@@ -1056,12 +952,11 @@ standard one, which `catalog.py` writes from the app's files
 | `tasks` | `tasks-deploy`, generated | `todofy`, `storage`, `ui` | [`release-tasks`](../.github/actions/release-tasks/action.yml) |
 | `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage`, `ui` | [`release-personal-mcp`](../.github/actions/release-personal-mcp/action.yml) |
 | `model-router` | `model-router-deploy`, generated | `ui`, `codex-gateway` | [`release-model-router`](../.github/actions/release-model-router/action.yml) |
-| `newsletter-console` | `newsletter-console-deploy`, generated | `ui`, `platform` | [`release-newsletter-console`](../.github/actions/release-newsletter-console/action.yml) |
+| `newsletter-console` | `newsletter-console-deploy`, generated | `ui`, `newsletter` | [`release-newsletter-console`](../.github/actions/release-newsletter-console/action.yml) |
 | `storage` | `storage-deploy`, generated | `ui` | [`release-storage`](../.github/actions/release-storage/action.yml) |
 | `ui` | `ui-deploy`, generated | — | standard, generated |
 <!-- END service-catalog release-table -->
-Newsletter's independent image and Platform's image finish before their paired VPS release. The Codex gateway and the
-KV store each release independently; the KV store's release also needs the repository variable
+Each VPS service releases by itself once its image is published; the KV store's release also needs the repository variable
 `KV_STORE_DEPLOY_ENABLED=true` beside `VPS_DEPLOY_ENABLED`. Website keeps its own content/publication lock.
 
 The shared [Worker release recipe](../.github/workflows/worker-release.yml) selects source under the lock, compares
@@ -1083,10 +978,6 @@ comparison and the private release. Mail Hero deploys with `CF_DEPLOY_TOKEN` too
 read token. A release job never names `CF_API_TOKEN`, even as a fallback, because every secret a job references
 reaches its runner. The deploy token's exact permissions are in
 [Cloudflare initialization](../tools/cloud-bootstrap/README.md#cloudflare-token-权限).
-
-The daemon itself continues a held immutable VPS release; no workflow resumes it or publishes replacement images
-for it.
-The existing bootstrap, draining, admission and persistence rules continue to apply.
 
 After merging a green branch ([Merging a green branch](#merging-a-green-branch)), wait for the resulting `main` SHA's
 publication **and** its matching Personal cloud reconcile. A branch check, image build or upload alone does not prove
@@ -1122,31 +1013,28 @@ run fails while one waits (`DEPLOY_RELEASE_FAILED <unit> source=… failures=…
 merged) releases at once, and a successful release clears the count. Bound resources (D1 rows, Durable Object storage,
 R2, KV) are never rolled back.
 
-A VPS release verifies on the VPS itself: the daemon marks it ready only once the running digests, build and health
-match. When its images do not come up (it stopped again while installing, applying or verifying them after
-`rollback_after` continuations in `platform/intent.toml`), the daemon sends it back to the workloads' previous ready
-images, runs them through the same steps and ends ready on them
-([Convergence](../platform/src/personal_cloud/deployment/README.md#convergence)). The release then answers
-`RELEASE_ROLLED_BACK`, so Deploy's job fails with that code, the unit waits as above and that commit is never released
-again; the next commit that changes the unit is.
+A VPS release is recorded only once the running digest, build and health match
+([observe.py](../tools/flux-release/observe.py)). When its Pod does not come up, Deploy's job fails, Flux keeps trying
+the same release, and the unit waits as above. Nothing goes back by itself: a revert or a fix on `main` releases at
+once. The services run one Pod each and replace it, so a release that does not start leaves its service down until then.
 
 ### A newer main under the lock
 
-A comparison job (infrastructure, the VPS, each Worker) that reaches its production lock, which it may wait for behind
+A comparison job (infrastructure, each Worker) that reaches its production lock, which it may wait for behind
 a release or another reconcile, checks that `main` is still the revision the run compares. When `main` has moved on,
-the run compares nothing there, as the `context` job does for a newer `main` before any lock: the infrastructure and
-VPS jobs record `superseded=true`, say so in the run summary (`A newer main revision arrived while this job waited for
-the ... lock`) and skip every later step, and a Worker comparison's `prepare` answers `superseded=true`, so every step
+the run compares nothing there, as the `context` job does for a newer `main` before any lock: the infrastructure
+job records `superseded=true`, says so in the run summary (`A newer main revision arrived while this job waited for
+the ... lock`) and skips every later step, and a Worker comparison's `prepare` answers `superseded=true`, so every step
 that compares, builds, deploys or records skips (the source checkout and its tree read still run; only the
 selection step's log says so, with `reconcile_superseded`; the run summary has no
 line for it). Each concludes `success`, and Require resolved infrastructure drift passes only for that flag with no
 state at all. A plan the comparison reached is judged as before: `needs_manual` and `repairable` still fail it, and so
-does any failure of the job. The infrastructure and VPS rechecks fail with `RECONCILE_MAIN_UNVERIFIED` when either
+does any failure of the job. The infrastructure recheck fails with `RECONCILE_MAIN_UNVERIFIED` when either
 revision is not a full commit SHA, and a failed `gh api` read of `main` fails them before that with gh's own error.
 Require the private lane result still fails for a lane failure that stands.
 
 What a run passed over is compared again later, but not equally soon. The newer `main`'s own reconcile, after its CI
-or the lane run that follows it succeeds, compares infrastructure and the VPS. A Worker is compared only by the daily
+or the lane run that follows it succeeds, compares infrastructure. The VPS comparison takes no lock, so it is never passed over. A Worker is compared only by the daily
 run, the reconcile after the lane's own daily run and a manual `check` or `repair`, as the paragraph before this
 section says, so a Worker comparison passed over in one of them waits for the next. Home counts a passed-over run
 that GitHub started (daily, or after CI or the lane) as a successful reconcile, so it clears a standing
@@ -1154,18 +1042,8 @@ that GitHub started (daily, or after CI or the lane) as a successful reconcile, 
 lane's daily run would otherwise keep failing on. A green run is evidence of no drift only for the comparisons that
 ran: check the summary for the line above and each Worker job for a skipped comparison.
 
-**The host under the lock.** The reconcile never starts a host converge, and the host's state never makes it red. Its
-VPS `check` also reads the daemon's host view and prints it as one notice, `::notice title=VPS host::armed=<b>
-intent=<b> converge=<phase> code=<code> holding=<b> agent=<state> …` (or `read=<code>` when there is no view). A
-`repair` that finds a host converge holding the daemon (`HOST_CONVERGE_IN_PROGRESS`; the plan read is never held) waits
-for its answer, reading the host view every 30 seconds, and compares again; when the hold outlasts the job's budget less
-15 minutes it repairs nothing and answers `not compared` (`::notice title=VPS reconcile::not compared:
-HOST_CONVERGE_IN_PROGRESS`), and the job passes. An owner's `resume` waits the same way and fails when its budget ends.
-Deploy's host converge jobs hold `vps-production` themselves, so a reconcile meets a hold only when the daemon carries
-an attempt on after its job ended (`HOST_PENDING`).
-
-An owner's VPS `resume` and Worker `record` still fail with `RECONCILE_MAIN_CHANGED` there: they finish one held
-release or receipt, which the owner dispatches again on `main`. A release never takes this path: Deploy, the lane and the
+An owner's Worker `record` still fails with `RECONCILE_MAIN_CHANGED` there: it finishes one receipt, which the owner
+dispatches again on `main`. A release never takes this path: Deploy, the lane and the
 recipe check do not pass `expected_main_sha`, and a forward release whose source is no longer the newest is the
 Private lane's own `release_superseded`.
 

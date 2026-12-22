@@ -47,11 +47,11 @@ carries the git trailer `Release-All: true` exactly (key case and lowercase `tru
 `git log --format=%(trailers:only,unfold)` reads it; a body line does not count). A dispatch records neither.
 
 `releases.py` supplies the Actions decisions: cumulative successful-main base, explicit application dispatch, existing
-Newsletter/Platform pairing, held VPS resume, the tree reuse decision ([Tree reuse](#tree-reuse)), green branch artifact
+the tree reuse decision ([Tree reuse](#tree-reuse)), green branch artifact
 reuse and green branch private verification reuse (`private_verified`). On a push it also adds each affected recipe's canary to the releases,
 or every Worker when `release_all` is true, and publishes `recipe_check` and `recipe_check_matrix`
 (`{"include":[{"app":...}]}`): the recipe's other users that are not releasing, which ci.yml's `worker-recipe-check`
-runs check-only before the other Worker deploys. It also publishes `release_all`. A dispatch and a resume ignore
+runs check-only before the other Worker deploys. It also publishes `release_all`. A dispatch ignores
 recipes and Release-All. Artifact reuse requires all producers and their unexpired artifacts;
 private check reuse skips Private Bazel's checks and its plan (the Private lane compares the release inputs, releases the
 private application itself and builds Home's archive after its release), keeps its pin checks, and by itself never
@@ -131,10 +131,7 @@ Without `--base`, a local branch compares against its merge base with `origin/ma
 check the complete graph; cumulative main evidence is resolved only by `releases.py baseline` in CI.
 
 Manual dispatch uses `--app all`, `--app both` (Todofy and Mail Hero), or one catalog app. Its checks include that
-application's public root plus shared proto/contract/package/tool/audit/infra roots. Newsletter and Platform retain paired
-checks; a Codex gateway resume also checks Platform source. `--resume-vps-release` excludes container tests and image
-release facades before the TD comparison, so continuing a held release builds no replacement image. The full release
-catalog remains available to the publication helper.
+application's public root plus shared proto/contract/package/tool/audit/infra roots.
 
 For release selection, resolve a cumulative base and pass `--base COMMIT` plus
 `--release-input-query 'attr(tags, "release:", //...)'`. The root CI workflow contains the full invocation. A clean
@@ -169,12 +166,11 @@ fills such a directory: it writes the tail of the operation's runner log without
 values and secret variables become `***`) and prints nothing, or one fixed code.
 
 CI runs only the unit tests (`//tools/bazel/ci:check`): grouping, sharding, cache trimming, cumulative publication
-retry, paired images, resume and artifact reuse, and the drill's shard coverage and digests (`drill_shards_test`).
+retry, artifact reuse, and the drill's shard coverage and digests (`drill_shards_test`).
 `graph_test.py` is a separate manual fixture, not part of any check or CI run. It builds a synthetic repository and
 runs real Git, Bazel and Target Determinator over source-only,
-unused-document, release-input-only and image changes, new tests and releases, worker dispatch isolation, resume source checks
-and the recorded tree and `main_always` list (its container checks carry `no-cache`, like the real ones). Its image
-actions deliberately fail if built, so the resume case also proves that no image action ran. It also covers a
+unused-document, release-input-only and image changes, new tests and releases, worker dispatch isolation
+and the recorded tree and `main_always` list (its container checks carry `no-cache`, like the real ones). It also covers a
 recipe-only change (no release, the affected recipe with its users and canary), a change to one recipe user's own
 manifest and a `Release-All: true` trailer. Run it after changing the planner's queries or upgrading Bazel or Target
 Determinator:
@@ -263,8 +259,7 @@ step acts on it:
   push's first `INCREMENTAL_COMMITS` (4) first-parent ancestors that are not on `origin/main` whose code tree has a
   green branch run (`green_branch_runs`) with a push plan of that tree. It logs one line, `INCREMENTAL ancestor=<sha>
   run=<id>` or `INCREMENTAL none reason=<code>` (`NOT_BRANCH_PUSH`, `NO_BRANCH_ANCESTOR`, `NO_GREEN_ANCESTOR`,
-  `LOOKUP_FAILED`). The plan step passes it as `plan.py --verified-ancestor <sha>` (scope `none`, no `--app` or
-  resumed release): Target Determinator compares that commit with this one too, and only the leaves affected since
+  `LOOKUP_FAILED`). The plan step passes it as `plan.py --verified-ancestor <sha>` (scope `none`, no `--app`): Target Determinator compares that commit with this one too, and only the leaves affected since
   both the base and that commit run; the selector names the commit. A leaf unchanged since that commit was checked
   green by its run, or by the run that run built on; one unchanged since the base is main's to check, as on any branch
   run. Releases, recipes and `main_always` leaves keep the full selection, so main's `full` and `partial` reuse of

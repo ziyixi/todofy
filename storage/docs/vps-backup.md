@@ -1,8 +1,9 @@
 # The VPS backup
 
 The VPS keeps two SQLite databases that nothing else holds: Newsletter's database (its runs, editions, feedback and
-delivery ledger; Notion holds only a replica of some of it) and the release ledger of the deployment daemon. Once a day
-the `platform-backup` CronJob (`platform/k3s/newsletter/backup.yaml`) writes both, in the shared backup format, into
+delivery ledger; Notion holds only a replica of some of it) and the platform's own ledger (the operations channel's
+receipts, and the releases its daemon made before Flux did). Once a day
+the `platform-backup` CronJob (`platform/k3s/platform/backup.yaml`) writes both, in the shared backup format, into
 Storage's namespace `vps-copies`. Storage reports a missing backup, copies each one into its own R2 bucket (the second
 copy, below) and drills the newest one monthly, as it does for every other copy it holds.
 
@@ -69,7 +70,7 @@ once, before any workload starts, as a Job made from this CronJob's own pod (ima
 Newsletter's database is absent, it lists `vps-copies`, takes the newest `backups/<time>/` whose manifest is there,
 downloads the manifest and that database's parts (each checked by size and SHA-256), rebuilds the database next to its
 place and moves it in. A database that is there is never read or replaced; with no backup recorded the service starts
-empty; a WAL or journal without its database, or any failure, stops the install. The release ledger stays the new
+empty; a WAL or journal without its database, or any failure, stops the install. The platform's ledger stays the new
 host's own (restore it offline below only to read its history).
 
 **By hand**, download the newest complete `backups/<time>/` folder of `/namespaces/vps-copies/` from the Dropbox App folder, then

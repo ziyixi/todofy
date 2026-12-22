@@ -149,7 +149,7 @@ redispatch_hours = 40
 file = "vps-drill.yml"
 repository = "public"
 name = "vps_drill"
-purpose = "Weekly install of this commit on a clean Ubuntu runner, as on a new VPS."
+purpose = "Weekly install of this commit, and the pinned K3s upgrade, on clean Ubuntu runners, as on a new VPS."
 schedule = ["17 10 * * 3"]
 watch = "home"
 overdue_hours = 216
@@ -230,22 +230,6 @@ name = "worker_release"
 purpose = "The shared Worker release recipe, called by CI, Deploy and the reconcile."
 schedule = []
 watch = "call"
-
-[[workflow]]
-file = "vps-host.yml"
-repository = "public"
-name = "vps_host"
-purpose = "Signs main's host intent for Deploy's host converge job and reads it back; a signing failure fails CI."
-schedule = []
-watch = "call"
-
-[[workflow]]
-file = "vps-host-converge.yml"
-repository = "public"
-name = "vps_host_converge"
-purpose = "Asks the VPS release daemon for another host converge of the intent it stores; it signs nothing."
-schedule = []
-watch = "dispatch"
 
 [[workflow]]
 file = "branch-cleanup.yml"

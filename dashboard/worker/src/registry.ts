@@ -217,7 +217,7 @@ const ENTRIES: readonly EntryDef[] = [
   {
     id: 'platform-runtime',
     name: '平台运行时',
-    description: 'k3s 发布与运行状态 API；由 Fleet 展示状态',
+    description: '运行状态 API 与运维通道；由 Fleet 展示状态',
     group: 'hidden',
     icon: 'server',
     accent: 'slate',

@@ -241,8 +241,8 @@ def test_ci_requires_leaf_checks_and_artifacts_before_publication():
         step.get("run", "") for step in jobs["checks"]["steps"]
     )
     assert {"changes", "checks", "artifacts"} <= set(jobs["gate"]["needs"])
-    assert "needs.gate.result == 'success'" in jobs["newsletter-deploy"]["if"]
-    assert "github.ref == 'refs/heads/main'" in jobs["newsletter-deploy"]["if"]
+    assert "needs.gate.result == 'success'" in jobs["newsletter-image"]["if"]
+    assert "github.ref == 'refs/heads/main'" in jobs["newsletter-image"]["if"]
     checked_jobs = [job for job in jobs.values() if "steps" in job]
     checked_jobs.extend(workflows.load("worker-release.yml")["jobs"].values())
     assert all(

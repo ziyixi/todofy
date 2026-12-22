@@ -59,7 +59,6 @@
     "tools/platform-build": 1,
     "tools/service-catalog": 4,
     "tools/vps-bootstrap": 4,
-    "tools/vps-release": 4,
     "tools/web-controls": 1,
     "tools/worker-test": 4,
     "tools/workerd-cpu": 4,

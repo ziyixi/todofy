@@ -274,7 +274,7 @@ resource "cloudflare_dns_record" "platform" {
   }
 }
 
-# The cluster's connector (platform/k3s/newsletter/services-tunnel.yaml): two cloudflared Pods that roll without a gap
+# The cluster's connector (platform/k3s/platform/services-tunnel.yaml): two cloudflared Pods that roll without a gap
 # and reach every service, and the Kubernetes API, at its in-cluster address. Each rule requires the audience of the
 # Access application that guards its hostname or path.
 resource "cloudflare_zero_trust_tunnel_cloudflared" "platform_services" {

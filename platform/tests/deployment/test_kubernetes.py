@@ -83,134 +83,13 @@ class Kubernetes(unittest.TestCase):
         self.assertEqual(first[3], "Bearer first-synthetic-token-value")
         self.assertEqual(last[3], "Bearer rotated-synthetic-token-value")
         self.assertEqual(last[2]["_request_timeout"], (1, 1))
-        self.assertEqual(first[2]["response_types_map"], {"200": "object", "201": "object"})
+        self.assertEqual(first[2]["response_types_map"], {"200": "object"})
         self.assertEqual(first[4].host, "https://kubernetes.default.svc")
         self.assertTrue(first[4].verify_ssl)
         self.assertEqual(first[4].ssl_ca_cert, "synthetic-ca")
         self.assertIsNone(first[4].proxy)
         self.assertEqual(first[4].retries, 0)
         self.assertFalse(first[4].debug)
-
-    def test_manifests_and_operational_fields_use_separate_ssa_managers(self):
-        self.client.apply(
-            {
-                "apiVersion": "apps/v1",
-                "kind": "Deployment",
-                "metadata": {"namespace": "personal-cloud", "name": "newsletter"},
-            }
-        )
-        self.client.patch("CronJob", "newsletter-daily", {"spec": {"suspend": True}})
-        self.assertEqual(self.calls[0][1], "PATCH")
-        self.assertEqual(
-            self.calls[0][2]["header_params"]["Content-Type"],
-            "application/apply-patch+yaml",
-        )
-        self.assertEqual(
-            self.calls[0][2]["query_params"],
-            [("fieldManager", "personal-cloud"), ("force", "false")],
-        )
-        self.assertEqual(
-            self.calls[1][2]["header_params"]["Content-Type"],
-            "application/apply-patch+yaml",
-        )
-        self.assertEqual(
-            self.calls[1][2]["query_params"],
-            [("fieldManager", "personal-cloud-runtime-status"), ("force", "true")],
-        )
-        self.assertEqual(
-            self.calls[1][2]["body"],
-            {
-                "apiVersion": "batch/v1",
-                "kind": "CronJob",
-                "metadata": {"namespace": "personal-cloud", "name": "newsletter-daily"},
-                "spec": {"suspend": True},
-            },
-        )
-        with self.assertRaises(ValueError):
-            self.client.apply({"kind": "Deployment", "metadata": {"namespace": "foreign"}})
-        with self.assertRaises(ValueError):
-            self.client.apply({"kind": "Pod", "metadata": {"namespace": "personal-cloud"}})
-        self.assertEqual(len(self.calls), 2)
-
-    def test_plan_uses_official_server_side_dry_run_without_force(self):
-        value = self.client.dry_run(
-            {
-                "apiVersion": "apps/v1",
-                "kind": "Deployment",
-                "metadata": {"namespace": "personal-cloud", "name": "newsletter"},
-            },
-            timeout=2,
-        )
-        self.assertEqual(value["metadata"]["resourceVersion"], "123")
-        self.assertEqual(
-            self.calls[0][2]["query_params"],
-            [
-                ("fieldManager", "personal-cloud"),
-                ("force", "false"),
-                ("dryRun", "All"),
-            ],
-        )
-        self.assertEqual(self.calls[0][2]["_request_timeout"], (2, 2))
-
-    def test_forced_status_cannot_take_ownership_of_other_fields(self):
-        for kind, name, change in (
-            ("Deployment", "newsletter", {"spec": {"replicas": 0}}),
-            ("ConfigMap", "newsletter-release", {"data": {"phase": "ready"}}),
-            (
-                "ConfigMap",
-                "newsletter-release",
-                {"data": {"phase": "activated", "image": "other"}},
-            ),
-            (
-                "ConfigMap",
-                "newsletter-release",
-                {"metadata": {"labels": {}}, "data": {"phase": "applying"}},
-            ),
-            ("CronJob", "platform-observer", {"spec": {"suspend": True}}),
-            ("CronJob", "newsletter-daily", {"spec": {"suspend": 1}}),
-            (
-                "CronJob",
-                "newsletter-daily",
-                {"spec": {"suspend": True, "schedule": "* * * * *"}},
-            ),
-            ("CronJob", "newsletter-daily", {"spec": {"suspend": False}, "status": {}}),
-        ):
-            with self.subTest(kind=kind, change=change), self.assertRaises(ValueError):
-                self.client.patch(kind, name, change)
-        self.assertEqual(self.calls, [])
-
-    def test_a_convergence_restart_owns_one_template_annotation_of_a_declared_deployment(self):
-        self.client.restart("newsletter", "2026-12-12T16:00:00Z")
-        ((path, method, options, _, _),) = self.calls
-        self.assertEqual((path, method), ("/apis/apps/v1/namespaces/{namespace}/deployments/{name}", "PATCH"))
-        self.assertEqual(options["path_params"], {"namespace": "personal-cloud", "name": "newsletter"})
-        self.assertEqual(options["query_params"], [("fieldManager", "personal-cloud-convergence"), ("force", "true")])
-        self.assertEqual(options["header_params"]["Content-Type"], "application/apply-patch+yaml")
-        self.assertEqual(
-            options["body"],
-            {
-                "apiVersion": "apps/v1",
-                "kind": "Deployment",
-                "metadata": {"namespace": "personal-cloud", "name": "newsletter"},
-                "spec": {
-                    "template": {
-                        "metadata": {
-                            "annotations": {"personal-cloud.ziyixi.science/restarted-at": "2026-12-12T16:00:00Z"}
-                        }
-                    }
-                },
-            },
-        )
-        self.calls.clear()
-        for deployment, stamp in (
-            ("platform-runtime", "2026-12-12T16:00:00Z"),
-            ("newsletter-config-sync", "2026-12-12T16:00:00Z"),
-            ("newsletter", ""),
-            ("newsletter", "x" * 65),
-        ):
-            with self.subTest(deployment=deployment), self.assertRaises(ValueError):
-                self.client.restart(deployment, stamp)
-        self.assertEqual(self.calls, [])
 
     def test_host_origin_and_nodes_are_fixed_readonly_sdk_operations(self):
         host = Client(
@@ -232,10 +111,6 @@ class Kubernetes(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 Client("personal-cloud", origin=origin)
-        with self.assertRaises(ValueError):
-            host.patch("Node", "anything", {})
-        with self.assertRaises(ValueError):
-            host.apply({"kind": "Node", "metadata": {"name": "anything"}})
         self.assertEqual(len(self.calls), 1)
 
     def test_sdk_errors_preserve_missing_semantics_without_provider_text(self):
@@ -297,37 +172,6 @@ class KubernetesTransport(unittest.TestCase):
                         "Bearer rotated-synthetic-token-value",
                     ),
                 ],
-            )
-
-    def test_real_sdk_deserializes_created_apply_response(self):
-        with tempfile.TemporaryDirectory() as directory:
-            token = Path(directory) / "token"
-            token.write_text("first-synthetic-token-value")
-            active = Client("personal-cloud", token_file=str(token), ca_file="synthetic-ca")
-            self.addCleanup(active.close)
-            with patch(
-                "kubernetes.client.rest.urllib3.PoolManager.request",
-                autospec=True,
-                return_value=HTTPResponse(
-                    body=b'{"metadata":{"resourceVersion":"123"}}',
-                    status=201,
-                    headers={"Content-Type": "application/json"},
-                ),
-            ) as request:
-                active.apply(
-                    {
-                        "apiVersion": "apps/v1",
-                        "kind": "Deployment",
-                        "metadata": {
-                            "namespace": "personal-cloud",
-                            "name": "newsletter",
-                        },
-                    }
-                )
-            self.assertEqual(request.call_args.args[1], "PATCH")
-            self.assertEqual(
-                request.call_args.kwargs["headers"]["authorization"],
-                "Bearer first-synthetic-token-value",
             )
 
 

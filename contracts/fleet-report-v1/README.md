@@ -23,8 +23,8 @@ a diagnosis of the host. Optional fields remain unknown rather than guessed as z
 `GET /api/v1/nodeStatus`; observations older than sixty seconds are not forwarded as current evidence.
 The observer verifies node/workload aliases and unique, sorted configured workload keys. Desired release metadata
 and actual physical image/provenance remain distinct; an absent actual identity cannot prove deployment success.
-`current_release` is the daemon's durable, bounded operation summary. In-progress, held and failed phases remain
-visible independently of workload readiness. `observer_source_sha` is the observer image's baked build identity,
+`current_release` came from the daemon that released the services before Flux; an observer released since sends none.
+`observer_source_sha` is the observer image's baked build identity,
 or null when unavailable; it does not come from an environment variable or the requested release.
 
 Exactly k3s/cloudflared/ssh aliases are required; cloudflared_platform is optional and expected only when explicitly
@@ -69,12 +69,12 @@ alerts go to its app's status when Fleet provides one (contracts/ops-v1/IMPLEMEN
 fixtures remain frozen.
 
 Optional `host_components` (at most two) compares the host with the pins the observer image was built with
-(`platform/versions.json`): `k3s` from the node's kubelet version, `cloudflared` from the platform connector's binary
-against the pinned build's SHA-256. Each row carries only its `state`: `current` (the pin or newer), `outdated` (older
-than the pin, or another connector build) or `unknown` (unreadable). Fleet warns `host_component_outdated` on its own
+(`platform/versions.json`): `k3s` from the node's kubelet version. Each row carries only its `state`: `current` (the pin
+or newer), `outdated` (older than the pin) or `unknown` (unreadable). An older observer also sends `cloudflared`, the
+host's former connector. Fleet warns `host_component_outdated` on its own
 status while any row is `outdated`; an image without pins sends no rows.
 
-Optional `host_converge` reports the host converge agent's state read read-only from root's status directory
+Optional `host_converge` reported the retired host converge agent's state, read read-only from root's status directory
 ([host-converge-v1](../host-converge-v1/README.md)): `armed` (`status/protocol`), `agent` (`status/status.json`, without
 `root_nonce`), `arm` (`status/arm.json`) and `arm_refusal` (`status/arm-refusal.json`, categories and public digests
 only). Fleet raises `host_converge_locked` (critical) on a lockout or host error (`lockout`, `HOST_REVIEW_REQUIRED`,

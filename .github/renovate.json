@@ -86,8 +86,8 @@
     },
     {
       "customType": "regex",
-      "description": "In-cluster data-plane K3s cloudflared Deployment image tag and digest (platform/k3s/newsletter/services-tunnel.yaml); minor/patch/digest updates automerge after green CI so VPS deploy rolls it out with maxUnavailable: 0.",
-      "managerFilePatterns": ["/^platform/k3s/newsletter/services-tunnel\\.yaml$/"],
+      "description": "In-cluster data-plane K3s cloudflared Deployment image tag and digest (platform/k3s/platform/services-tunnel.yaml); minor/patch/digest updates automerge after green CI and roll out with the platform's release (maxUnavailable: 0).",
+      "managerFilePatterns": ["/^platform/k3s/platform/services-tunnel\\.yaml$/"],
       "matchStrings": [
         "image:\\s*(?<depName>docker\\.io/cloudflare/cloudflared):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
       ],
@@ -326,8 +326,8 @@
       "enabled": false
     },
     {
-      "description": "Data-plane K3s cloudflared image tag and digest updates automerge once CI is green; VPS deploy rolls the Deployment with maxUnavailable: 0.",
-      "matchFileNames": ["platform/k3s/newsletter/services-tunnel.yaml"],
+      "description": "Data-plane K3s cloudflared image tag and digest updates automerge once CI is green and roll out with the platform's release (maxUnavailable: 0).",
+      "matchFileNames": ["platform/k3s/platform/services-tunnel.yaml"],
       "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
       "groupName": "Data-plane cloudflared image",
       "groupSlug": "data-plane-cloudflared",
@@ -353,7 +353,7 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "The owner converge moves K3s forward one minor at a time (Kubernetes skips none), so each minor gets its own update rather than a jump to the newest. Out of the VPS host binaries group so each K3s minor has its own ungrouped dashboard entry (branch renovate/k3s-io-k3s-1.N.x; patches of the current minor share renovate/k3s-io-k3s-1.x) apart from the host cloudflared; inside the group separateMultipleMinor would also split each minor, as minor-1.N-vps-host-binaries. The converge's CONVERGE_K3S_VERSION_SKEW_REVIEW_REQUIRED is the guard; this only keeps the proposals one minor apart.",
+      "description": "K3s moves forward one minor at a time (Kubernetes skips none), so each minor gets its own update rather than a jump to the newest. Out of the VPS host binaries group so each K3s minor has its own ungrouped dashboard entry (branch renovate/k3s-io-k3s-1.N.x; patches of the current minor share renovate/k3s-io-k3s-1.x); inside the group separateMultipleMinor would also split each minor, as minor-1.N-vps-host-binaries. The weekly run moves the upgrade Job's image in platform/k3s/platform/host-upgrade/k3s.yaml with it (platform/flux/README.md#k3s).",
       "matchFileNames": ["platform/versions.json"],
       "matchDepNames": ["k3s-io/k3s"],
       "groupName": null,

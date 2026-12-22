@@ -23,6 +23,8 @@ REPO = Path(__file__).absolute().parents[2]
 WORKFLOW = REPO / ".github" / "workflows" / "deploy-state.yml"
 DECLARED = REPO / "config" / "github-variables.toml"
 READ = re.compile(r"(?<![\w./-])vars\.([A-Za-z_]\w*)")
+# The VPS services Flux releases (tools/cloud-release/deployments.py VPS_UNITS).
+VPS_UNITS = ("codex-gateway", "kv-store", "newsletter", "platform")
 
 
 def declared() -> dict[str, dict]:
@@ -214,8 +216,7 @@ class DeployWorkflow(unittest.TestCase):
             self.assertNotIn("environment", job)
             self.assertEqual(job["steps"][0]["with"]["persist-credentials"], "false")
         # Every other job is a release: through the shared recipe or the private publisher (each holds the production
-        # environment), a VPS release in the production environment (signed, put on the ledger, then asked for), the
-        # host converge after it (test_vps_host_converge_workflow.py), or the website's dispatch.
+        # environment), a VPS release in the production environment (published for Flux), or the website's dispatch.
         others = {
             name for name, job in self.jobs.items() if job.get("uses") != "./.github/workflows/worker-release.yml"
         }
@@ -226,12 +227,10 @@ class DeployWorkflow(unittest.TestCase):
                 "read",
                 "observer-access",
                 "services-tunnel-secret",
-                "vps-authorize",
-                "platform-rollout",
                 "platform-deploy",
+                "newsletter-deploy",
                 "codex-gateway-deploy",
                 "kv-store-deploy",
-                "host-converge",
                 "website-deploy",
                 "private-deploy",
                 "failed-releases",
@@ -247,58 +246,18 @@ class DeployWorkflow(unittest.TestCase):
         self.assertNotIn("uses", str(failed["steps"]))
         for name in ("observer-access", "services-tunnel-secret"):
             self.assertEqual(self.jobs[name]["uses"], "./.github/workflows/private-release.yml")
-        for name, group in (
-            ("platform-deploy", "vps-production"),
-            ("codex-gateway-deploy", "codex-gateway-production"),
-            ("kv-store-deploy", "kv-store-production"),
-        ):
-            self.assertEqual(self.jobs[name]["environment"], "production")
-            self.assertEqual(self.jobs[name]["concurrency"], {"group": group, "cancel-in-progress": "false"})
-
-    def test_only_the_signing_job_holds_the_deploy_credential_and_only_the_ledger_jobs_write(self):
-        """vps-authorize signs (tools/deploy-state/rollout.py authorize) in the production environment with the deploy
-        credential alone and writes nothing; each <unit>-rollout writes its unit's signed entry with no secret and no
-        environment; each VPS release asks the daemon only after its entry is on the ledger."""
-        sign = self.jobs["vps-authorize"]
-        self.assertEqual(sign["needs"], ["record"])
-        self.assertEqual(sign["environment"], "production")
-        self.assertEqual(sign["permissions"], {"contents": "read", "deployments": "read", "actions": "read"})
-        [step] = [step for step in sign["steps"] if "run" in step]
-        self.assertEqual(
-            step["run"], 'python3 tools/deploy-state/rollout.py authorize --github-output "$GITHUB_OUTPUT"'
-        )
-        self.assertEqual(re.findall(r"secrets\.([A-Z0-9_]+)", str(sign)), ["PLATFORM_DEPLOY_TOKEN"])
-        units = {"platform": "platform"}
-        self.assertEqual(set(sign["outputs"]), {key + "_entry" for key in units.values()})
-        for unit, key in units.items():
-            with self.subTest(unit=unit):
-                ledger, release = self.jobs[unit + "-rollout"], self.jobs[unit + "-deploy"]
-                self.assertEqual(ledger["permissions"], {"contents": "write"})
-                self.assertNotIn("environment", ledger)
-                self.assertNotIn("secrets.", str(ledger))
-                self.assertIn("vps-authorize", ledger["needs"])
-                self.assertIn(f"needs.vps-authorize.outputs.{key}_entry != ''", ledger["if"])
-                [write] = [step for step in ledger["steps"] if "run" in step]
-                self.assertEqual(write["run"], f"python3 tools/deploy-state/rollout.py publish --unit {unit}")
-                self.assertEqual(write["env"]["ROLLOUT_ENTRY"], f"${{{{ needs.vps-authorize.outputs.{key}_entry }}}}")
-                self.assertEqual(release["needs"], ["record", unit + "-rollout"])
-                self.assertIn(f"needs.{unit}-rollout.result == 'success'", release["if"])
-                checkout, deploy = release["steps"]
-                self.assertTrue(checkout["uses"].startswith("actions/checkout@"))
-                self.assertEqual(checkout["with"], {"persist-credentials": "false"})
-                self.assertEqual(deploy["uses"], "./.github/actions/deploy-vps")
-                self.assertEqual(deploy["with"]["source-sha"], f"${{{{ needs.record.outputs.{key}_source }}}}")
-                for job in (sign, ledger):
-                    self.assertEqual(job["steps"][0]["with"]["persist-credentials"], "false")
+        for unit in VPS_UNITS:
+            job = self.jobs[unit + "-deploy"]
+            self.assertEqual(job["environment"], "production")
+            self.assertEqual(job["concurrency"], {"group": unit + "-production", "cancel-in-progress": "false"})
 
     def test_a_flux_release_is_attested_before_flux_can_see_it(self):
-        """A Flux release's job asks no daemon and touches no ledger: it pushes the released commit's manifests under
-        the commit's own tag, attests them, and only then moves the tag Flux reads. Every step after the check runs
+        """A VPS release's job pushes the released commit's manifests under the commit's own tag, attests them, and only
+        then moves the tag Flux reads. Every step after the check runs
         only for a release the check did not find superseded."""
-        for unit, key in (("codex-gateway", "codex_gateway"), ("kv-store", "kv_store")):
+        for unit in VPS_UNITS:
             with self.subTest(unit=unit):
-                job = self.jobs[unit + "-deploy"]
-                self.assertEqual(job["needs"], ["record", "fleet-deploy"])
+                key, job = unit.replace("-", "_"), self.jobs[unit + "-deploy"]
                 self.assertEqual(
                     job["permissions"],
                     {
@@ -347,16 +306,15 @@ class DeployWorkflow(unittest.TestCase):
         for directory in ("tools/deploy-state", "tools/cloud-release", "tools/bazel/ci"):
             if str(REPO / directory) not in sys.path:
                 sys.path.insert(0, str(REPO / directory))
+        import deployments
         import desired
         import state
 
+        self.assertEqual(deployments.VPS_UNITS, VPS_UNITS)
         units = set(state.units()) | {state.WEBSITE, desired.PRIVATE}
-        vps = set(desired.UNIT_IMAGES)
+        vps = set(VPS_UNITS)
         keys = {f"{unit.replace('-', '_')}_{field}" for unit in units - vps for field in ("deploy", "source", "run")}
-        keys |= {f"{unit.replace('-', '_')}_{field}" for unit in vps for field in ("deploy", "source")}
-        keys |= {
-            f"{service.replace('-', '_')}_image" for services in desired.UNIT_IMAGES.values() for service in services
-        }
+        keys |= {f"{unit.replace('-', '_')}_{field}" for unit in vps for field in ("deploy", "source", "image")}
         keys |= {"platform_gitlink"}
         keys |= {"failed"}  # the units waiting after a failed release (desired.py main)
         outputs = self.jobs["record"]["outputs"]
@@ -365,9 +323,7 @@ class DeployWorkflow(unittest.TestCase):
             self.assertEqual(outputs[key], f"${{{{ steps.record.outputs.{key} }}}}")
         self.assertEqual(
             {name.removesuffix("-deploy") for name in self.jobs} - {"record", "read", "failed-releases", "schedules"},
-            units
-            | {"observer-access", "services-tunnel-secret", "vps-authorize", "host-converge"}
-            | {"platform-rollout"},  # Flux releases the other VPS units, with no ledger entry
+            units | {"observer-access", "services-tunnel-secret"},
         )
         pending = next(step for step in self.jobs["record"]["steps"] if step.get("id") == "pending")
         self.assertEqual(pending["if"], "steps.record.outputs.dashboard_deploy == 'true'")
@@ -377,12 +333,12 @@ class DeployWorkflow(unittest.TestCase):
         self.assertIn("needs.record.outputs.dashboard_private_pending == 'false'", self.jobs["dashboard-deploy"]["if"])
         sparse = self.jobs["record"]["steps"][0]["with"]["sparse-checkout"]
         self.assertIn("/.github/scripts/private_source.py", sparse.splitlines())
-        # The private application: Deploy only starts the private lane on main, after its own lock users and its host
-        # converge, with no secret, and never while a lane run is queued or running.
+        # The private application: Deploy only starts the private lane on main, after its own lock users, with no
+        # secret, and never while a lane run is queued or running.
         lane = self.jobs["private-deploy"]
         self.assertEqual(
             (lane["needs"], lane["permissions"]),
-            (["record", "services-tunnel-secret", "host-converge"], {"actions": "write"}),
+            (["record", "services-tunnel-secret"], {"actions": "write"}),
         )
         self.assertIn("needs.record.outputs.private_deploy == 'true'", lane["if"])
         self.assertIn("!cancelled()", lane["if"])

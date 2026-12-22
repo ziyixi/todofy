@@ -8,7 +8,9 @@ unittest_test(
     size = "small",
     srcs = ["test_flux.py"],
     data = [
+        "//config:cloud.toml",
         "//platform:flux_manifests",
+        "//platform:manifests",
         "//tools/bazel/python:test_cli_bin",
     ],
     env = {

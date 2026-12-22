@@ -36,7 +36,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | newsletter | [AGENTS](newsletter/AGENTS.md) | 每日简报引擎，VPS 容器 |
 | newsletter-console | [AGENTS](newsletter-console/AGENTS.md) | 每日简报的只读控制台 |
 | personal-mcp | [AGENTS](personal-mcp/AGENTS.md) | Claude 与 ChatGPT 的私人工具、工作记录和运维连接 |
-| platform | [README](platform/README.md) | k3s 发布与运行状态 API |
+| platform | [README](platform/README.md)、[Flux](platform/flux/README.md) | VPS 服务的 Flux 清单、运行状态 API 与运维通道 |
 | recall | [AGENTS](recall/AGENTS.md) | 浏览时间线、全文搜索与 Dropbox 归档 |
 | storage | [AGENTS](storage/AGENTS.md) | 应用文件与 Dropbox 连接 |
 | tasks | [AGENTS](tasks/AGENTS.md) | 任务与规划，网页端与 Mac 端 |
@@ -195,7 +195,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   所有 fixture 的 event_id/message.id（含 legacy）唯一；重试复用冻结事件身份、目标与字节。
 - 应用的 Ops 仅经同账户 service binding，不新增公共 HTTP 路由、不改默认 fetch/email/scheduled 行为。个人 MCP 的
   `/ops`、`/ops-owner` 是 Access 保护的运维入口，只转发到 Home 的 `OpsAgentApi`，由 Home 执行目录里的操作：Cloudflare
-  应用的经各自的 Ops 入口，VPS 应用（Newsletter）的经部署守护进程的签名 `platform.ops.v1` 方法，签名密钥只在 HomeState、
+  应用的经各自的 Ops 入口，VPS 应用（Newsletter）的经平台服务的签名 `platform.ops.v1` 方法，签名密钥只在 HomeState、
   不进备份。
   输出有界且无业务内容；shed 自动过期，不停止收件、解析、投递、重试或真实处理。
   会停止投递、处理、检查或采集的运行时暂停只作为 T2 操作：每次都带到期时间且不超过 app.toml 声明的上限，
@@ -217,7 +217,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   CI 只检查、构建并发布镜像（另把新版 Recall 扩展发布为 GitHub Release），不发布任何服务；
   全部 Worker、Home、网站与 VPS 服务由 Deploy 按 `deploy-state` 上的
   `desired.json`（main 的绿色运行与 `config/deploy.toml` 折叠而成，VPS 镜像按 digest 记录并核对来源）发布，落后就重试到收敛；
-  VPS 的发布另由 Deploy 用部署凭据签名写进 `deploy-state` 的 `rollout.json`，VPS daemon 自己读取、只认签名对的版本。
+  VPS 的发布是 Deploy 推到镜像仓库并签名的一份清单，集群里的 [Flux](platform/flux/README.md) 自己取，只认本仓库 `main` 的签名；
+  它一直重试，不自动退回旧版本。
   缺失/非法即拒绝；不能用普通 `wrangler deploy` 绕过包装器，否则未注入的 var 会被删除。
   部署变量是上限和硬停：应用可另存由操作目录写入的运行时状态，生效值取二者中更严格的一方；运行时状态只能收紧，
   从不解除或改写部署变量，恢复和维护仍依赖部署变量（[ops-v1 实现参考 §1](contracts/ops-v1/IMPLEMENTATION.md)）。

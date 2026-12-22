@@ -15,7 +15,7 @@ spec:
   # run at the next hour, newsletter.trigger.RUNS_PER_DATE a day at most. 20:00 still ends before midnight.
   schedule: 0 6-20 * * *
   timeZone: America/Los_Angeles
-  suspend: true
+  suspend: false
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 600
   successfulJobsHistoryLimit: 1

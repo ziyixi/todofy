@@ -109,7 +109,7 @@ class PrivateInput(unittest.TestCase):
         value = {
             "vps": {
                 "newsletter_env": {"SMTP_PASSWORD": "existing-smtp", "NEWSLETTER_EDITOR_TOKEN": "existing-editor"},
-                "platform_env": {"PLATFORM_DEPLOY_TOKEN": "existing-deploy"},
+                "platform_env": {"PLATFORM_OPS_TOKEN": "existing-operations", "PLATFORM_DEPLOY_TOKEN": "retired"},
                 "fleet_key": "existing-hmac",
             }
         }
@@ -117,20 +117,16 @@ class PrivateInput(unittest.TestCase):
         vps = private_input.vps_credentials(value, configured, "new-connector")
         self.assertEqual(vps["newsletter_env"]["SMTP_PASSWORD"], "existing-smtp")
         self.assertEqual(vps["newsletter_env"]["NEWSLETTER_EDITOR_TOKEN"], "existing-editor")
-        self.assertEqual(vps["platform_env"]["PLATFORM_DEPLOY_TOKEN"], "existing-deploy")
+        self.assertEqual(vps["platform_env"], {"PLATFORM_OPS_TOKEN": "existing-operations"})
         self.assertEqual(vps["fleet_key"], "existing-hmac")
-        self.assertNotIn("services_connector_token", vps)
-        vps_with_services = private_input.vps_credentials(
-            value, configured, "new-connector", services_connector="new-services-connector"
-        )
-        self.assertEqual(vps_with_services["services_connector_token"], "new-services-connector")
+        self.assertEqual(vps["services_connector_token"], "new-connector")
 
     def test_gateway_private_input_keeps_only_the_independent_inference_token(self):
         value = {"vps": {"codex_gateway_env": {"CODEX_GATEWAY_TOKEN": "existing-inference"}}}
         configured = private_input.generated_secrets(value)
         vps = private_input.vps_credentials(value, configured, "connector")
         self.assertEqual(vps["codex_gateway_env"], value["vps"]["codex_gateway_env"])
-        value["vps"]["codex_gateway_env"]["PLATFORM_DEPLOY_TOKEN"] = "forbidden"
+        value["vps"]["codex_gateway_env"]["NEWSLETTER_SEND_TOKEN"] = "forbidden"
         with self.assertRaisesRegex(BootstrapError, "VPS_PRIVATE_INPUT_INVALID"):
             private_input.vps_credentials(value, configured, "connector")
 

@@ -1017,7 +1017,7 @@ def test_workflow_permissions_and_event_isolation_are_least_privilege():
     probe = (ROOT.parent / "tools/bazel/python/container_test.py").read_text()
     assert '"newsletter/scripts/publish_content_config.py"' in probe
     assert '"validate"' in probe
-    publish_job = service["jobs"]["newsletter-deploy"]
+    publish_job = service["jobs"]["newsletter-image"]
     assert publish_job["name"] == "Newsletter image publish"
     assert "gate" in publish_job["needs"]
     assert "needs.gate.result == 'success'" in publish_job["if"]

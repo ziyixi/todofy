@@ -14,9 +14,8 @@ receive Kubernetes credentials or apply these RBAC, volume or Secret resources.
 
 Neither identity can read Secrets, create tokens, exec into Pods, change RBAC, delete resources,
 or edit other namespaces. Pod observations let the daemon verify actual imageIDs; declared targets
-alone do not prove a release. Namespace-scoped workload writes are powerful: the daemon's shared
-proto admission validates the configured resource names, images and safe Pod specification before
-using its controller identity. RBAC does not independently restrict the names of objects created.
+alone do not prove a release. The daemon writes no workload any more; `platform-controller`'s write verbs go with the
+change that removes the last release interfaces. RBAC does not independently restrict the names of objects created.
 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) documents this boundary.
 
 The foundation also carries the namespace's [workload admission policy](../admission/README.md), bound to the
@@ -40,7 +39,7 @@ Five static PV/PVC pairs prebind the exact existing single-node directories:
 | Claim | Path below configured state root | Use |
 | --- | --- | --- |
 | `observer-state` | `<state_root>/observer` | observer sequence and frozen pending receipt |
-| `platform-state` | `<state_root>/platform` | daemon SQLite release ledger |
+| `platform-state` | `<state_root>/platform` | daemon SQLite ledger of operations |
 | `newsletter-data` | `<state_root>/newsletter/data` | Newsletter's existing persistent state |
 | `newsletter-auth` | `<state_root>/newsletter/auth` | Codex gateway's subscription login (the claim keeps its original name) |
 | `newsletter-config` | `<state_root>/newsletter/config` | public content configuration; writable by config sync, read-only in engine |

@@ -18,23 +18,15 @@ Status. Unknown workload aliases and invalid queries fail before provider reads.
 - `evidence.py`: combines physical container digest, generation and process provenance. Desired
   specs and annotations cannot supply actual identity. Missing generation remains absent.
 - `server.py`: FastAPI/Uvicorn transport, thirty-second snapshot cache, sixty-second maximum fallback
-  age, generated read API and deployment router hook. Blocking reads/controller calls run in the
-  framework thread pool. Release summary is read fresh outside the snapshot cache. GetNodeStatus's
-  opt-in `view=host` adds the host converge's view through the deployment router, which authorizes the
-  release credential before any read ([deployment README](../deployment/README.md#host-converge)).
+  age, generated read API and the operations channel's handler. Blocking reads run in the framework thread pool.
   Automatic OpenAPI and documentation routes are disabled; shared protobuf bindings remain the sole API
   schema.
 
-The server listens on container port 8080. Status reads require the private ClusterIP transport or
-the host's loopback port 18765; the one exception is `GET /api/v1/nodeStatus?view=host`, which also
-needs the release credential (and counts as the authenticated machine request root's echo waits for).
-Actions uses the release API through Cloudflare Access and an independent release credential,
-without a kubeconfig, SSH key or Kubernetes token. The deployment router authorizes POST requests
-before FastAPI consumes their body stream. Bodies are bounded to 16 KiB and five seconds; the shared
-JSON decoder runs only after authentication. Uvicorn shutdown closes the controller and SDK clients
-through the application lifespan. Status and release authorization remain separate, but for that host
-view, which only the release credential reads; the operations prefix
-`/api/ops/` has its own credential and handler ([deployment README](../deployment/README.md#operations-channel)).
+The server listens on container port 8080. Status reads require the private ClusterIP transport, the host's loopback
+port 18765, or Cloudflare Access on the runtime host: Deploy and the reconcile read it there without a kubeconfig, SSH
+key or Kubernetes token. The operations prefix `/api/ops/` has its own credential and handler
+([operations channel](../deployment/README.md#operations-channel)), which authorizes a request before FastAPI consumes
+its body stream. Bodies are bounded to 16 KiB and five seconds; the shared JSON decoder runs only after authentication.
 
 `PLATFORM_RUNTIME_CONFIG` selects `/etc/personal-cloud/runtime.json` by default:
 
@@ -63,8 +55,7 @@ view, which only the release credential reads; the operations prefix
 }
 ```
 
-The current profile also registers the independent `codex-gateway` workload. Bootstrap generates
-this profile from public configuration; the fixed application resource names and private service URLs
+The current profile registers the four VPS services. It is generated from public configuration; the fixed application resource names and private service URLs
 remain part of the supported deployment boundary.
 
 Adapters are `newsletter`, `personal-cloud`, `codex-gateway` or `deployment`. The generic deployment adapter reports
@@ -74,8 +65,8 @@ private `http://newsletter:8080/internal/monitoring/status`; its only credential
 `personal_cloud/build-info.json` in the image. Kubernetes credentials use standard projected
 pod paths, optionally selected by `KUBERNETES_TOKEN_FILE` and `KUBERNETES_CA_FILE`.
 
-Each configured release ConfigMap has `request_id`, `source_sha`, immutable full `image` and `phase`
-(`target`, `applying`, `activated`). An actual receipt also needs the process's independently reported
+Each service's release ConfigMap, part of what Flux applies, has `request_id`, `source_sha`, immutable full `image` and
+`phase` (`activated`). An actual receipt also needs the process's independently reported
 build SHA/request ID and the running pod's manifest digest. Release `ready` requires physical rollout
 completion, matching identity, publisher activation, healthy process and resumed admission. A frozen
 healthy process is `paused`; past unknown business operations can make business health `degraded`

@@ -190,36 +190,10 @@ class SystemdTests(unittest.TestCase):
             self.assertEqual(systemd.daemon("k3s"), {"state": "unknown"})
         self.assertEqual(connection.send_and_get_reply.call_count, 1)
 
-    def test_cloudflared_platform_accepts_active_ab_slot_or_legacy_unit(self):
-        # Slot @a unloaded, slot @b active -> reports active without querying legacy unit.
-        connection = self.connection(
-            [
-                response((), error=systemd.BUS_NAME + ".NoSuchUnit"),
-                response(("/org/freedesktop/systemd1/unit/cloudflared_2dplatform_40b_2eservice",), signature="o"),
-                response((("s", "loaded"),), signature="v"),
-                response((("s", "active"),), signature="v"),
-            ]
-        )
-        with patch.object(systemd, "open_dbus_router") as open_bus:
-            open_bus.return_value.__enter__.return_value = connection
-            self.assertEqual(systemd.daemon("cloudflared_platform"), {"state": "active"})
-        # Both @a and @b unloaded, legacy cloudflared-platform.service active -> reports active.
-        legacy = self.connection(
-            [
-                response((), error=systemd.BUS_NAME + ".NoSuchUnit"),
-                response((), error=systemd.BUS_NAME + ".NoSuchUnit"),
-                response(("/org/freedesktop/systemd1/unit/cloudflared_2dplatform_2eservice",), signature="o"),
-                response((("s", "loaded"),), signature="v"),
-                response((("s", "active"),), signature="v"),
-            ]
-        )
-        with patch.object(systemd, "open_dbus_router") as open_bus:
-            open_bus.return_value.__enter__.return_value = legacy
-            self.assertEqual(systemd.daemon("cloudflared_platform"), {"state": "active"})
-
-    def test_apparmor_profile_permits_exactly_the_probed_unit_objects(self):
-        """Every unit the probe may read has a Properties.Get grant, and no other unit does: a candidate without one
-        is APPARMOR_DENIED on a real host, which the mocked bus above cannot show."""
+    def test_apparmor_profile_permits_every_probed_unit_object(self):
+        """Every unit the probe reads has a Properties.Get grant: one without it is APPARMOR_DENIED on a real host,
+        which the mocked bus above cannot show. The profile is a host file only an install changes, so it still grants
+        the three units of the tunnel connector the host once ran; no other unit is granted."""
 
         def object_path(unit):
             # systemd's bus_label_escape: an ASCII letter (or a digit after the first) stays, all else is _xx.
@@ -233,10 +207,9 @@ class SystemdTests(unittest.TestCase):
             r"dbus \(send\) bus=system path=(\S+)\s+interface=org\.freedesktop\.DBus\.Properties member=Get\s",
             profile,
         )
-        probed = {object_path(unit) for units in systemd.UNIT_CANDIDATES.values() for unit in units}
-        self.assertEqual(len(granted), len(set(granted)))
-        self.assertEqual(set(granted), probed)
-        self.assertIn("/org/freedesktop/systemd1/unit/cloudflared_2dplatform_40a_2eservice", probed)
+        probed = {object_path(unit) for unit in systemd.UNITS.values()}
+        retired = {object_path(f"cloudflared-platform{slot}.service") for slot in ("", "@a", "@b")}
+        self.assertEqual(sorted(granted), sorted(probed | retired))
 
 
 if __name__ == "__main__":
