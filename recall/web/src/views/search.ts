@@ -1,6 +1,6 @@
 /**
- * 查找 (`/search`, ../../docs/design.md §6.2, §8.5): what there is to search, the box, the four filter chips, the
- * results, and beside them the sites read longest, each a click from being the 网站 filter.
+ * 查找 (`/search`, ../../docs/design.md §6.2, §8.5): what there is to search, one card with the box, the four filter
+ * chips and the sort, then the results and, beside them, when they were read and on which sites (found.ts).
  *
  * - The box takes words, "phrases" and operators; an operator followed by a space or Enter becomes its chip and
  *   leaves the box (query.ts takeOperators), one that does not parse stays as text with one hint line, and nothing is
@@ -10,22 +10,22 @@
  * - The chips 时间, 网站, 类型, 停留: idle, a chip reads its name; set, its value in the accent with ✕. Each opens one
  *   small popover (one at a time; a choice, Escape or a click outside closes it and gives the focus back to its chip;
  *   on a phone a full-width panel under the chips).
- * - The line above the results (`10+ 个结果`, the exact count once the last page is in) and the sort 相关 · 最新, with
- *   相关 offered only when the box has words; a result: its title and snippet with the query's words marked, the site,
- *   the date of its latest visit within the range, its focus and visits; 加载更多 adds the next ten (the focus goes to
- *   the first of them). A capped search says which bound it reached. ↓ ↑ or j k move between results, Enter opens one.
+ * - The results are one card: their count, the sort 相关 · 最新 with words only, and by day when the newest stand first;
+ *   加载更多 adds the next ten (the focus goes to the first of them). A capped search says which bound it reached. ↓ from
+ *   the box goes to the first result, ↓ ↑ to the next ones, Enter opens one.
+ * - The charts beside them count every result the search reaches, not only those listed; a column or a site narrows the
+ *   search to it.
  * - Without words or chips: 最近读过. No results: 没有找到, a button per set chip to drop it, and what the index covers.
  * - Back from a page's detail shows the results as they were (the pages 加载更多 added included), without asking again.
  */
-import type { SearchResult } from '@ziyixi/proto/recall/ui/v1/page_pb';
 import { quoteLiteral } from '@ziyixi/proto/filter';
 import { api, ApiError, errorMessage } from '../api.ts';
-import { emptyState, errorLine, keys, picker, segmented, skeleton, type PickerOption } from '../components.ts';
+import { emptyState, errorLine, picker, segmented, skeleton, type PickerOption } from '../components.ts';
 import { addDays, dayKey, parseDay } from '../day.ts';
-import { bars, chartBox, facts, panel } from '@ziyixi/ui-charts';
+import { facts } from '@ziyixi/ui-charts';
 import { button, dateField, el, fill, kitButton, textField, typing } from '@ziyixi/ui-dom';
-import { count, dateText, duration, monthText, ms, shortWhen } from '../format.ts';
-import { highlightWords, loneCharactersHint, marked } from '../marks.ts';
+import { count, dateText, monthText, ms } from '../format.ts';
+import { loneCharactersHint } from '../marks.ts';
 import {
   clearFilter,
   DWELL_PRESETS,
@@ -46,26 +46,24 @@ import {
   type SearchState,
 } from '../query.ts';
 import type { ViewContext } from '../app.ts';
-import { titleOf } from './timeline.ts';
+import { countText, foundCharts, foundList, type Narrow, type Shown } from './found.ts';
 
-/** The most read sites charted beside the results. */
-const SITES_CHARTED = 10;
 /** The sites the 网站 picker loads once and filters as the owner types (ListSites' largest page). */
 const SITES_LOADED = 200;
-
-/** What a search showed: kept in the history entry, so back shows it again as it was. */
-interface Shown {
-  readonly asked: SearchState;
-  readonly results: readonly SearchResult[];
-  readonly next: string;
-  readonly capped: boolean;
-}
+/** The results a search reaches (the Worker's SEARCH_MAX_RESULTS). */
+const RESULTS_MOST = 200;
 
 /** The kept results of this entry, when they answer the search the URL holds. */
 function restoredResults(ctx: ViewContext, state: SearchState): Shown | null {
   const kept = ctx.restored() as Partial<Shown> | undefined;
   if (kept?.asked === undefined || !Array.isArray(kept.results) || toUrl(kept.asked) !== toUrl(state)) return null;
-  return { asked: kept.asked, results: kept.results, next: kept.next ?? '', capped: kept.capped === true };
+  return {
+    asked: kept.asked,
+    results: kept.results,
+    summary: kept.summary ?? null,
+    next: kept.next ?? '',
+    capped: kept.capped === true,
+  };
 }
 
 /** The line a capped search adds: which bound it reached (design §6.3). */
@@ -116,14 +114,12 @@ function pressCustom(popover: HTMLElement): void {
     node.setAttribute('aria-pressed', node.textContent === '自定义' ? 'true' : 'false');
 }
 
-/** The target of ↓ ↑ or j k among the results (↓ from the box goes to the first), or null when the key is not one. */
+/** The target of ↓ ↑ among the results (↓ from the box goes to the first), or null when the key is not one. */
 function resultTarget(event: KeyboardEvent, box: HTMLElement, index: number): number | null {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return null;
   if (event.target === box) return event.key === 'ArrowDown' ? 0 : null;
-  const arrow = event.key === 'ArrowDown' || event.key === 'ArrowUp';
-  // A result has the focus for ↑ ↓ and k; j from anywhere else starts at the first.
-  if (typing(event) || (!arrow && event.key !== 'j' && event.key !== 'k') || (index === -1 && event.key !== 'j'))
-    return null;
-  return index + (event.key === 'ArrowDown' || event.key === 'j' ? 1 : -1);
+  if (typing(event) || index === -1) return null;
+  return index + (event.key === 'ArrowDown' ? 1 : -1);
 }
 
 /** 搜索's state, elements and steps; each part of the page is a method. */
@@ -146,20 +142,18 @@ class SearchView {
     enterkeyhint: 'search',
     spellcheck: 'false',
   });
-  private readonly form = el('form', { class: 'search-form', role: 'search' }, textField(this.box, { icon: 'search' }));
+  private readonly form = el('form', { class: 'search-box', role: 'search' }, textField(this.box, { icon: 'search' }));
   private readonly hint = el('p', { class: 'hint op-hint', 'aria-live': 'polite', hidden: true });
   private readonly termsHint = el('p', { class: 'hint terms-hint', 'aria-live': 'polite', hidden: true });
   private readonly chips = el('div', { class: 'filters', role: 'group', 'aria-label': '条件' });
   private readonly popover = el('div', { class: 'popover', role: 'dialog', hidden: true });
-  // The line above the results stays while a search runs, so its sort keeps the focus.
-  private readonly count = el('span', { class: 'meta' });
+  // The sort stays while a search runs, so it keeps the focus.
   private readonly sort: HTMLElement;
-  private readonly line: HTMLElement;
+  private readonly count = el('p', { class: 'found-count', role: 'status' });
   private readonly results = el('div', { class: 'stack results-area' });
-  private list = el('ul', { class: 'results', 'aria-label': '结果' });
-  private readonly tail = el('div', { class: 'stack' });
+  private readonly tail = el('div', { class: 'found-tail' });
   private readonly facts = el('div', { class: 'search-facts' });
-  private readonly sites = el('div', { class: 'search-sites' });
+  private readonly charts = el('aside', { class: 'search-charts', 'aria-label': '这些页面' });
 
   constructor(ctx: ViewContext) {
     this.ctx = ctx;
@@ -181,29 +175,28 @@ class SearchView {
         void this.search();
       },
     );
-    this.line = el('div', { class: 'results-line', hidden: true }, this.count, this.sort);
+    this.sort.hidden = true;
     ctx.main.replaceChildren(
       el('h1', { class: 'visually-hidden' }, '搜索'),
       el(
         'div',
         { class: 'body' },
         this.facts,
-        this.form,
-        this.hint,
-        el('div', { class: 'filters-wrap' }, this.chips, this.popover),
-        this.termsHint,
         el(
           'div',
-          { class: 'search-board' },
+          { class: 'pc-card search-top' },
+          this.form,
           el(
             'div',
-            { class: 'stack' },
-            this.line,
-            this.results,
-            keys([['↓', '↑'], '选择'], [['Enter'], '打开'], [['Esc'], '清空']),
+            { class: 'search-tools' },
+            el('div', { class: 'filters-wrap' }, this.chips, this.popover),
+            this.sort,
           ),
-          this.sites,
         ),
+        this.hint,
+        this.termsHint,
+        this.count,
+        el('div', { class: 'search-board' }, this.results, this.charts),
       ),
     );
   }
@@ -222,26 +215,6 @@ class SearchView {
         ...(first === null ? [] : [{ name: '最早', value: dateText(first, this.now) }]),
         ...(oldest === null ? [] : [{ name: '正文能搜到', value: `${monthText(oldest)} 起` }]),
       ]),
-    );
-  }
-
-  /** The sites read longest: a click keeps the results of that one. Quiet when they cannot be read. */
-  async paintSites(): Promise<void> {
-    const answer = await api.listSites({ pageSize: SITES_CHARTED }).catch(() => null);
-    if (answer === null || answer.sites.length === 0) return;
-    const parts = answer.sites.map((site) => {
-      const host = site.name.replace(/^sites\//, '');
-      return {
-        name: host,
-        value: site.focusSeconds,
-        text: duration(site.focusSeconds),
-        sub: `${count(site.visitCount)} 次`,
-        pick: () => this.choose({ ...this.state, site: host }, false),
-      };
-    });
-    fill(
-      this.sites,
-      panel({ title: '看得最久的网站', note: '点一个只看它' }, chartBox(bars({ label: '看得最久的网站', parts }))),
     );
   }
 
@@ -542,12 +515,24 @@ class SearchView {
 
   // ---- the results ---------------------------------------------------------------------------------------------
 
-  private paintLine(asked: SearchState, total: number, more: boolean): void {
+  private paintCount(current: Shown): void {
+    const { asked } = current;
     const plain =
       !hasWords(asked) && FILTERS.every((filter) => filterValue(asked, filter, this.today, this.now) === null);
-    this.count.textContent = plain ? '最近读过' : `${String(total)}${more ? '+' : ''} 个结果`;
+    const total = countText(current, RESULTS_MOST);
+    fill(this.count, el('b', {}, plain ? '最近读过' : `${total} 个结果`), plain ? ` ${total} 页` : null);
+    this.count.hidden = false;
     this.sort.hidden = !hasWords(asked);
-    this.line.hidden = false;
+  }
+
+  /** When the results were read and on which sites, until the next search answers. */
+  private paintCharts(current: Shown): void {
+    fill(this.charts, ...foundCharts(current, this.now, (to) => this.narrow(to)));
+  }
+
+  /** A column or a site of the charts was picked: its chip shows it, and takes it back. */
+  private narrow(to: Narrow): void {
+    this.choose({ ...this.state, ...to }, false);
   }
 
   private paintTail(current: Shown): void {
@@ -567,21 +552,12 @@ class SearchView {
     );
   }
 
-  private row(result: SearchResult, asked: SearchState): HTMLLIElement {
-    return resultRow(this.ctx, result, asked, highlightWords(asked.q), this.now);
-  }
-
-  /** The results of `current`, drawn whole (a search's first page, or the kept results of back). */
+  /** The results of `current`, drawn whole. */
   private paintResults(current: Shown): void {
     this.shown = current;
-    this.list = el(
-      'ul',
-      { class: 'results', 'aria-label': '结果' },
-      ...current.results.map((result) => this.row(result, current.asked)),
-    );
-    this.paintLine(current.asked, current.results.length, current.next !== '');
+    this.paintCount(current);
     this.paintTail(current);
-    fill(this.results, this.list, this.tail);
+    fill(this.results, foundList(this.ctx, current), this.tail);
   }
 
   /** 加载更多: the next ten, added under the others; the focus goes to the first of them. */
@@ -601,18 +577,13 @@ class SearchView {
       return;
     }
     if (mine !== this.searches) return;
-    const added = answer.results.map((result) => this.row(result, current.asked));
-    const shown: Shown = {
+    this.paintResults({
       ...current,
       results: [...current.results, ...answer.results],
       next: answer.nextPageToken,
       capped: current.capped || answer.candidatesCapped,
-    };
-    this.shown = shown;
-    this.list.append(...added);
-    this.paintLine(shown.asked, shown.results.length, shown.next !== '');
-    this.paintTail(shown);
-    added[0]?.querySelector<HTMLElement>('a')?.focus();
+    });
+    this.results.querySelectorAll<HTMLElement>('.result-link')[current.results.length]?.focus();
   }
 
   private showTerms(asked: SearchState): void {
@@ -623,7 +594,8 @@ class SearchView {
   /** A failed search: a query of single Chinese characters, or a day's read budget spent, is not a failure to retry. */
   private searchFailed(error: unknown): void {
     this.shown = null;
-    this.line.hidden = true;
+    this.count.hidden = true;
+    fill(this.charts);
     if (error instanceof ApiError && (error.reason === 'QUERY_NOT_SEARCHABLE' || error.reason === 'SEARCH_OVER_BUDGET'))
       fill(this.results, el('p', { class: 'hint warn' }, error.message));
     else
@@ -657,12 +629,14 @@ class SearchView {
     const current: Shown = {
       asked,
       results: answer.results,
+      summary: answer.summary ?? null,
       next: answer.nextPageToken,
       capped: answer.candidatesCapped,
     };
+    this.paintCharts(current);
     if (current.results.length === 0) {
       this.shown = current;
-      this.line.hidden = true;
+      this.count.hidden = true;
       fill(this.results, await this.noResults(asked, current.capped));
       return;
     }
@@ -710,7 +684,7 @@ class SearchView {
     );
   }
 
-  // ↓ ↑ or j k between results, ↓ from the box to the first; Enter opens the focused one (it is a link).
+  // ↓ ↑ between results, ↓ from the box to the first; Enter opens the focused one (it is a link).
   private readonly onKey = (event: KeyboardEvent): void => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const links = [...this.results.querySelectorAll<HTMLElement>('.result-link')];
@@ -760,6 +734,7 @@ class SearchView {
     if (kept !== null && kept.results.length > 0) {
       this.showTerms(kept.asked);
       this.paintResults(kept);
+      this.paintCharts(kept);
       return;
     }
     if (this.ctx.host.desktop()) this.box.focus();
@@ -770,48 +745,5 @@ class SearchView {
 export async function renderSearch(ctx: ViewContext): Promise<void> {
   const view = new SearchView(ctx);
   view.listen();
-  await Promise.all([view.start(), view.paintFacts(), view.paintSites()]);
-}
-
-/** One result: title and snippet with the query's words marked; site, date, focus and visits. */
-function resultRow(
-  ctx: ViewContext,
-  result: SearchResult,
-  asked: SearchState,
-  words: readonly string[],
-  now: number,
-): HTMLLIElement {
-  const id = result.page.replace(/^pages\//, '');
-  const href = hasWords(asked) ? `/pages/${id}?q=${encodeURIComponent(asked.q.trim())}` : `/pages/${id}`;
-  const last = ms(result.lastVisitTime);
-  const meta = [
-    result.site,
-    last === null ? '' : shortWhen(last, now),
-    `停留 ${duration(result.focusSeconds)}`,
-    `${String(result.visitCount)} 次`,
-  ]
-    .filter((part) => part !== '')
-    .join(' · ');
-  const snippet =
-    result.snippet.length > 0
-      ? el(
-          'span',
-          { class: 'snippet' },
-          ...result.snippet.map((part) =>
-            part.highlighted ? el('mark', {}, part.text) : document.createTextNode(part.text),
-          ),
-        )
-      : el('span', { class: 'result-url mono' }, result.url);
-  const link = el(
-    'a',
-    { class: 'result-link', href },
-    el('span', { class: 'result-title' }, ...marked(titleOf(result.title, result.url), words)),
-    el('span', { class: 'result-meta' }, meta),
-    snippet,
-  );
-  link.addEventListener('click', (event) => {
-    event.preventDefault();
-    void ctx.go(href);
-  });
-  return el('li', { class: 'result' }, link);
+  await Promise.all([view.start(), view.paintFacts()]);
 }

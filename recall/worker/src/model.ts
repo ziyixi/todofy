@@ -8,16 +8,19 @@ import {
   DocumentSchema,
   FocusSpanSchema,
   PageSchema,
+  SearchSummarySchema,
   SiteSchema,
   VisitSchema,
   type Document,
   type Page,
+  type SearchSummary,
   type Site,
   type Visit,
 } from '@ziyixi/proto/recall/ui/v1/page_pb';
 import { blobKey } from './blobs.ts';
 import { spansOf } from './feed.ts';
-import { INDEXED_TEXT_MAX_BYTES } from './limits.ts';
+import { INDEXED_TEXT_MAX_BYTES, SEARCH_MAX_RESULTS } from './limits.ts';
+import { summaryOf, type ResultRow } from './search.ts';
 import { hostOfKey, type DocumentRow, type PageRow, type SiteRow, type VisitRow } from './store.ts';
 
 /** A timestamp, or undefined for a missing time (the field is then left unset). */
@@ -101,5 +104,19 @@ export function siteMessage(row: SiteRow): Site {
     lastVisitTime: time(row.last_visit_ms),
     visitCount: row.visit_count,
     focusSeconds: row.focus_seconds,
+  });
+}
+
+/** All the results a search reaches, for the charts beside its first page. */
+export function summaryMessage(found: readonly ResultRow[]): SearchSummary {
+  const rows = found.slice(0, SEARCH_MAX_RESULTS);
+  return create(SearchSummarySchema, {
+    resultCount: rows.length,
+    sites: summaryOf(rows).map(({ site, count, focusSeconds, lastVisits }) => ({
+      site,
+      resultCount: count,
+      focusSeconds,
+      lastVisitTimes: lastVisits.map(timestampFromMs),
+    })),
   });
 }

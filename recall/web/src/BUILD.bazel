@@ -27,6 +27,7 @@ COMMON_TEST_DEPS = [
     ":src__day",
     "//recall/web:node_modules/@ziyixi/ui-dom",
     ":src__format",
+    ":src__found",
     ":src__health",
     ":src__marks",
     ":src__query",
@@ -86,6 +87,8 @@ copied_source_files(
         "components.ts",
         "day.ts",
         "format.ts",
+        "found.test.ts",
+        "found.ts",
         "health.ts",
         "main.ts",
         "marks.ts",
@@ -103,6 +106,7 @@ copied_source_files(
         "views/common.ts",
         "views/devices.ts",
         "views/diagnostic.ts",
+        "views/found.ts",
         "views/overview.ts",
         "views/page.ts",
         "views/search.ts",
@@ -166,6 +170,16 @@ ts_source_library(
 ts_source_library(
     name = "src__activity",
     srcs = [":activity.ts"],
+    deps = [
+        ":src__day",
+        ":src__format",
+        "//proto/recall/ui/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "src__found",
+    srcs = [":found.ts"],
     deps = [
         ":src__day",
         ":src__format",
@@ -244,6 +258,7 @@ ts_source_library(
     srcs = [
         ":app.ts",
         ":views/devices.ts",
+        ":views/found.ts",
         ":views/overview.ts",
         ":views/page.ts",
         ":views/search.ts",
@@ -261,6 +276,7 @@ ts_source_library(
         "//recall/web:node_modules/@ziyixi/ui-charts",
         "//recall/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
+        ":src__found",
         ":src__health",
         ":src__marks",
         ":src__query",
@@ -302,6 +318,7 @@ js_library(
         ":src__day",
         "//recall/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
+        ":src__found",
         ":src__health",
         ":src__main",
         ":src__marks",
@@ -320,6 +337,17 @@ proto_vitest_test(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [":activity.test.ts"],
+    deps = COMMON_TEST_DEPS,
+)
+
+proto_vitest_test(
+    name = "src__found_test",
+    config = "//recall/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "recall/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":found.test.ts"],
     deps = COMMON_TEST_DEPS,
 )
 
@@ -499,6 +527,7 @@ test_suite(
         ":src__activity_test",
         ":src__app_test",
         ":src__check-layout_test",
+        ":src__found_test",
         ":src__overview_test",
         ":src__page_test",
         ":src__query_test",
@@ -519,6 +548,7 @@ test_suite(
         ":src__activity_test",
         ":src__app_test",
         ":src__check-layout_test",
+        ":src__found_test",
         ":src__overview_test",
         ":src__page_test",
         ":src__query_test",

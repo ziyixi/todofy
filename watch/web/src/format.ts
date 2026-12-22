@@ -8,6 +8,7 @@ import {
   Change_State,
   Change_SuppressionReason,
   Change_TriggerKind,
+  DiffLine_Kind,
   type Change,
 } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { timestampMs, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
@@ -83,7 +84,7 @@ export function watchState(watch: Pick<Watch, 'state' | 'pauseReason'>): {
   return { label: '正常', tone: 'ok' };
 }
 
-/** The group a watch's health belongs to in the health view, or null when it is fine. */
+/** What is wrong with a watch now, or null when it is fine. */
 export type HealthGroup = 'broken' | 'blocked' | 'robots' | 'rate_limited' | 'js_quota' | 'failing';
 
 export function healthGroup(watch: Watch): HealthGroup | null {
@@ -96,15 +97,6 @@ export function healthGroup(watch: Watch): HealthGroup | null {
   if (failure !== FailureReason.UNSPECIFIED) return 'failing';
   return null;
 }
-
-export const HEALTH_GROUPS: Readonly<Record<HealthGroup, string>> = {
-  broken: '失效（连续 3 次失败）',
-  blocked: '被拦截',
-  robots: 'robots.txt 不允许',
-  rate_limited: '网站要求放慢',
-  js_quota: '今日 JS 配额已用完',
-  failing: '最近一次失败',
-};
 
 /** Epoch milliseconds of a Timestamp, or null. */
 export function ms(timestamp: Timestamp | undefined): number | null {
@@ -160,6 +152,13 @@ export function watchIdOf(name: string): string {
 export function values(change: Pick<Change, 'previousValue' | 'currentValue'>): string {
   if (change.previousValue === '' && change.currentValue === '') return '';
   return `${change.previousValue === '' ? '（无）' : change.previousValue} → ${change.currentValue === '' ? '（无）' : change.currentValue}`;
+}
+
+/** A change in one line: what the rules said, then its values or the first line that differs. */
+export function changeText(change: Pick<Change, 'summary' | 'previousValue' | 'currentValue' | 'diffLines'>): string {
+  const line = change.diffLines.find(({ kind }) => kind === DiffLine_Kind.ADDED) ?? change.diffLines[0];
+  const detail = values(change) || (line?.text ?? '');
+  return [change.summary, detail].filter((part) => part !== '').join(' · ');
 }
 
 /** Check intervals the UI offers, in minutes, with their labels. */

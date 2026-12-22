@@ -48,19 +48,46 @@ body {
   max-width: var(--pc-content);
 }
 
-.list.changes {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
-  align-items: start;
+/* Their first screen ends with the window's. */
+@media (min-width: 960px) {
+  #view:has(> h1.visually-hidden) {
+    padding-bottom: 1.25rem;
+  }
 }
 
 .list.cards {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
 }
 
-/* Under the sticky app bar when the list is jumped to. */
-#unread {
-  margin-top: 2rem;
-  scroll-margin-top: 5rem;
+/* Every change by time (views/record.ts): the choice of the time, its chart and the lines under it. */
+.record {
+  display: grid;
+  gap: var(--pc-space-4);
+}
+
+.record-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pc-space-2) var(--pc-space-4);
+}
+
+/* The lines of the time before stay, paler, until the new ones are read. */
+.record [aria-busy='true'] .pc-records {
+  opacity: 0.55;
+}
+
+.more {
+  margin: var(--pc-space-3) 0 0;
+  text-align: center;
+}
+
+/* The name of the second chart in a panel. */
+.chart-name {
+  margin: var(--pc-space-3) 0 var(--pc-space-1);
+  color: var(--muted);
+  font-size: var(--pc-text-xs);
 }
 
 /* A change not read yet. */
@@ -253,12 +280,10 @@ button:disabled {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-.drawer,
 .more-settings {
   margin-top: 1.25rem;
 }
 
-.drawer > summary,
 .more-settings > summary {
   cursor: pointer;
   font-weight: 600;

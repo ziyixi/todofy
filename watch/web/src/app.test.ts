@@ -8,28 +8,43 @@ import { button, change, FakeServer, mount, NOW, until, watch } from './test/fak
 
 const text = (root: HTMLElement) => root.textContent ?? '';
 
-describe('the inbox', () => {
-  it('lists new changes across watches; 已读 acknowledges with a request ID and the CSRF token', async () => {
+/** The lines of every change by time (views/record.ts). */
+const lines = (root: HTMLElement) => [...root.querySelectorAll<HTMLButtonElement>('button.pc-record')];
+
+describe('every change by time', () => {
+  it('lists the changes across watches; opening one reads it, with a request ID and the CSRF token', async () => {
     const server = new FakeServer(
       [watch('kettle')],
       [
         change('kettle', '0mvg000000000001'),
         change('kettle', '0mvg000000000002', { state: Change_State.ACKNOWLEDGED }),
+        change('kettle', '0mvg000000000003', { state: Change_State.SUPPRESSED }),
+        // Before the week shown.
+        change('kettle', '0mvg000000000004', { detectTime: timestampFromMs(NOW - 9 * 24 * 3_600_000) }),
       ],
     );
-    const root = await mount(server, '/');
-    await until(() => root.querySelectorAll('article.change').length === 1);
-    expect(text(root)).toContain('Watch kettle');
-    expect(text(root)).toContain('Price 80');
-    button(root, '已读').click();
-    await until(() => root.querySelectorAll('article.change').length === 0);
+    const root = await mount(server, '/?range=7d');
+    expect(lines(root)).toHaveLength(2);
+    expect(lines(root).map((line) => line.querySelector('.pc-record-kind')?.textContent)).toEqual(['没读', '']);
+    expect(text(root)).toContain('新增 1 行，删除 1 行 · Price 80');
+    button(root, '没读').click();
+    await until(() => lines(root).length === 1);
+    expect(window.location.search).toBe('?range=7d&show=new');
+    lines(root)[0]?.click();
+    const dialog = document.querySelector('dialog');
+    expect(dialog?.querySelector('h2')?.textContent).toBe('Watch kettle');
+    expect(dialog?.querySelectorAll('article.change')).toHaveLength(1);
+    expect([...(dialog?.querySelectorAll('button') ?? [])].map(({ textContent }) => textContent)).not.toContain('已读');
+    await until(() => server.mutations(':acknowledge').length === 1);
     const [ack] = server.mutations(':acknowledge');
     expect(ack?.headers['x-csrf-token']).toBe('1');
     expect(ack?.body?.['request_id']).toMatch(/^[0-9a-f-]{36}$/);
-    expect(text(root)).toContain('没有新变化');
+    // The line stays where it is, read.
+    await until(() => lines(root)[0]?.querySelector('.pc-record-kind') === null);
+    expect(lines(root)).toHaveLength(1);
   });
 
-  it('the drawer shows suppressed changes with their reason; ignoring a line updates the watch with the etag, and undo removes it', async () => {
+  it('shows suppressed changes with their reason; ignoring a line updates the watch with the etag, and undo removes it', async () => {
     const server = new FakeServer(
       [watch('news')],
       [
@@ -40,13 +55,10 @@ describe('the inbox', () => {
         }),
       ],
     );
-    const root = await mount(server, '/');
-    const drawer = root.querySelector<HTMLDetailsElement>('details.drawer');
-    if (drawer === null) throw new Error('no drawer');
-    drawer.open = true;
-    drawer.dispatchEvent(new Event('toggle'));
-    await until(() => (drawer.textContent ?? '').includes('变化太小'));
-    button(drawer, '忽略这一行').click();
+    const root = await mount(server, '/?range=24h&show=noise');
+    expect(text(root)).toContain('变化太小');
+    lines(root)[0]?.click();
+    button(document.querySelector('dialog') ?? document.body, '忽略这一行').click();
     await until(() => server.mutations().length === 1);
     const [update] = server.mutations();
     expect(update?.method).toBe('PATCH');
@@ -144,7 +156,7 @@ describe('adding a watch of a whole page', () => {
 });
 
 describe('watches and health', () => {
-  it('lists watches with their health; the health view groups broken, blocked and JS-quota watches', async () => {
+  it('lists watches with their health; the health view has a row for each one that cannot be read, saying why', async () => {
     const failed = (failure: FailureReason, state: Watch_State = Watch_State.ACTIVE) =>
       ({
         state,
@@ -167,10 +179,15 @@ describe('watches and health', () => {
     expect(text(root)).toContain('网站返回错误（HTTP 500）');
     expect(text(root)).toContain('今日 JS 配额已用完');
     root.querySelector<HTMLAnchorElement>('nav a[href="/status"]')?.click();
-    await until(() => text(root).includes('失效（连续 3 次失败）（1）'));
-    expect(text(root)).toContain('被拦截（1）');
-    expect(text(root)).toContain('今日 JS 配额已用完（1）');
-    expect(root.querySelectorAll('section.group article.watch')).toHaveLength(3);
+    await until(() => root.querySelector('.pc-panel[aria-label="哪天没读到页面"]') !== null);
+    const grid = root.querySelector('.pc-panel[aria-label="哪天没读到页面"]');
+    expect(grid?.textContent).not.toContain('Watch fine');
+    const said = [...(grid?.querySelectorAll('[aria-label]') ?? [])].map((mark) => mark.getAttribute('aria-label'));
+    const today = (name: string) => said.filter((label) => label?.includes(name)).join(' ');
+    expect(today('Watch broken')).toContain('网站返回错误（HTTP 500）');
+    expect(today('Watch blocked')).toContain('被拦截');
+    expect(today('Watch spa')).toContain('今日 JS 配额已用完');
+    expect(root.querySelectorAll('article.watch')).toHaveLength(0);
   });
 
   it('shows the last backup; an empty store restores one and shows the restore and its verification', async () => {
@@ -178,7 +195,7 @@ describe('watches and health', () => {
     server.backup = { last: NOW - 3_600_000 };
     const root = await mount(server, '/status');
     await until(() => text(root).includes('1 小时前'));
-    expect([...root.querySelectorAll('.facts dt')].map((node) => node.textContent)).toContain('备份');
+    expect(root.querySelector('.pc-facts')?.textContent).toContain('备份 1 小时前');
     const input = root.querySelector<HTMLInputElement>('input[name="backup"]');
     if (input === null) throw new Error('no backup input');
     input.value = 'backups/2026-09-29T112300Z/';
