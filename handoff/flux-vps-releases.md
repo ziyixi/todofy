@@ -20,8 +20,8 @@ The owner decided on 2026-12-21 that Flux takes over the VPS releases from our o
   throwaway machine in the clean-host drill.
 - The runtime API and the Kubernetes API are reached through the cluster's tunnel. The host's connector serves nothing.
 - A new host is installed with Flux ([installer](../tools/vps-bootstrap/README.md)).
-- The running services were switched on 2026-12-22, one after the other. The first K3s Job found the host at its version
-  and changed nothing; the next version is the first real one.
+- The running services were switched on 2026-12-22, one after the other. The host already ran the pinned K3s, so the next
+  version is the first its Job installs there. Fleet reports a host older than the pin.
 - The release and host converge interfaces are removed ([retired messages](../proto/README.md)).
 
 ## Remaining
