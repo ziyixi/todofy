@@ -18,8 +18,8 @@
     },
     "dashboard": {
       "desired": "80baf50d96aac68182810aab125bdebfd2416096",
-      "observed": "a0ca6084a86f34390549bf4537059e55f24f4bad",
-      "state": "due"
+      "observed": "80baf50d96aac68182810aab125bdebfd2416096",
+      "state": "converged"
     },
     "fleet": {
       "desired": "80baf50d96aac68182810aab125bdebfd2416096",
@@ -89,8 +89,8 @@
     },
     "private": {
       "desired": "80baf50d96aac68182810aab125bdebfd2416096",
-      "observed": "a0ca6084a86f34390549bf4537059e55f24f4bad",
-      "state": "due"
+      "observed": "80baf50d96aac68182810aab125bdebfd2416096",
+      "state": "converged"
     },
     "recall": {
       "desired": "80baf50d96aac68182810aab125bdebfd2416096",
@@ -166,7 +166,6 @@
     "tree": "f62029c1b03e700e9b1b8692ff2275113e982594"
   },
   "holds": [],
-  "run": 51121949062,
   "units": {
     "books": {
       "kind": "worker",
