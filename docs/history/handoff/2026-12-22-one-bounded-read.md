@@ -1,4 +1,4 @@
-# One bounded read, and the retired mail's keys
+# One bounded read, and retired secrets
 
 Branch: claude/project-thread-4vltdq
 Status: merged
@@ -17,9 +17,12 @@ Two clean-ups left over from the read of the whole repository. Neither changes w
 - **Home's retired alert mail**: no code has read `ALERT_MAIL_API_KEY` and `ALERT_MAIL_FROM` since 2026-12-08. The workflows
   no longer pass them, `config/github-secrets.toml` lists them as retired, so Secrets sync deletes GitHub's copies, and
   each release of Home deletes them from its Worker (`Delete the retired mail's secrets` in `release-dashboard`).
+- **`PLATFORM_DEPLOY_TOKEN`**: the VPS services' move to Flux stopped using it, but GitHub kept its copy, so every Secrets
+  sync failed (`SECRETS_SYNC_UNMANAGED`). It is listed as retired too.
 
 ## After the merge
 
 - Once a release of Home has deleted the two secrets, remove their declaration (`dashboard/app.toml`) and that step.
   While they are declared, a Worker with or without them passes.
-- The two items in 1Password stay until the owner deletes them; nothing reads them.
+- The next Secrets sync passes and removes the three names from GitHub. Their items in 1Password stay until the owner
+  deletes them; nothing reads them.
