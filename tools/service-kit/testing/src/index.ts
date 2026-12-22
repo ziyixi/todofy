@@ -18,7 +18,7 @@ import { create, type DescService } from '@ziyixi/proto/protobuf';
 import { createHttpClient, type HttpClient } from '@ziyixi/proto/http-client';
 import type { ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { fromWire, toWireArguments } from '@ziyixi/proto/wire-json';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import { callReal, type HeaderMap } from './actions.ts';
 import { BindingMocks, type BindingMock } from './binding-mock.ts';
 import { HttpFake, type FakeHost, type MockService, type RawReply, type RawRequest } from './http-fake.ts';
@@ -33,6 +33,9 @@ export type { MockService, RawReply, RawRequest } from './http-fake.ts';
 export { succeeded, type Finished, type StartOptions } from './process.ts';
 export type { Target } from './worker.ts';
 export { expect } from 'vitest';
+
+/** Repeats an assertion until it holds. `expect.poll` fails here: the tests of a file run side by side. */
+export const { waitFor } = vi;
 
 interface Dependency {
   readonly id: string;

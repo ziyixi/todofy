@@ -64,9 +64,14 @@ async function ask(faults, call, signal) {
 }
 
 /** Lets the test decide about one call: carry it out (`real`), or answer or fail in its place. */
-async function gate(env, call, real, signal) {
+async function gate(env, about, real, signal) {
   const faults = env.__SERVICE_TEST_CALLS;
-  const decision = await ask(faults, call, signal);
+  const call = { ...about, id: crypto.randomUUID() };
+  const decision = await ask(faults, call, signal).catch(async (error) => {
+    // The service gave up on the call: the test hears after how long.
+    if (signal?.aborted) await ask(faults, { ...call, abandoned: true });
+    throw error;
+  });
   switch (decision.do) {
     case 'real': {
       const value = await real();

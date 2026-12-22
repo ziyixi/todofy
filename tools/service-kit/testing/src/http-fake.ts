@@ -54,7 +54,7 @@ export interface FakeHost {
   crash(): Promise<void>;
 }
 
-interface Answer {
+export interface Answer {
   readonly status: number;
   readonly headers: HeaderMap;
   readonly body: Uint8Array;

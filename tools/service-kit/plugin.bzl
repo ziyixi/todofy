@@ -56,7 +56,9 @@ def plugin_part(plugins, suffix):
     return [label.same_package_label(label.name + suffix) for label in labels]
 
 def use_plugins(plugins):
-    """A Worker app's side: `:plugin_needs`, `:plugin_fakes` and `:plugin_check`, one target each for all its plugins."""
+    """A Worker app's side, one target each for all its plugins: `:plugin_code`, `:plugin_needs`, `:plugin_fakes` and
+    `:plugin_check`."""
+    js_library(name = "plugin_code", deps = plugin_part(plugins, ""))
     native.filegroup(name = "plugin_needs", srcs = plugin_part(plugins, "_needs"))
     js_library(name = "plugin_fakes", testonly = True, deps = plugin_part(plugins, "") + plugin_part(plugins, "_fakes"))
     native.test_suite(name = "plugin_check", tags = [] if plugins else ["none"], tests = plugin_part(plugins, "_check"))

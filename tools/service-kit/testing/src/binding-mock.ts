@@ -5,8 +5,16 @@
  */
 import { setTimeout as sleep } from 'node:timers/promises';
 import { callReal } from './actions.ts';
-import { bytesOf, errorAnswer, last, valueOf, type AnyAction, type FakeHost, type HttpFake } from './http-fake.ts';
-import { MockMethod } from './mock.ts';
+import {
+  bytesOf,
+  errorAnswer,
+  valueOf,
+  type Answer,
+  type AnyAction,
+  type FakeHost,
+  type HttpFake,
+} from './http-fake.ts';
+import { MockMethod, type Call } from './mock.ts';
 
 export type BindingKind = 'd1' | 'r2' | 'kv' | 'service';
 
@@ -25,6 +33,9 @@ export interface BindingCall {
 
 interface WireCall extends BindingCall {
   readonly binding: string;
+  /** Names the call when the service gives up on it, which the shim tells with `abandoned`. */
+  readonly id: string;
+  readonly abandoned?: boolean;
   readonly done?: boolean;
   readonly http?: {
     readonly method: string;
@@ -54,6 +65,7 @@ export class BindingMocks {
   /** Bindings whose service is a proto over fetch: their HTTP fake answers. */
   readonly #http: ReadonlyMap<string, HttpFake>;
   readonly #closed = Promise.withResolvers<undefined>();
+  readonly #open = new Map<string, Call<unknown>>();
 
   constructor(kinds: Readonly<Record<string, BindingKind>>, http: ReadonlyMap<string, HttpFake>, host: FakeHost) {
     this.#host = host;
@@ -82,33 +94,36 @@ export class BindingMocks {
       await this.#host.crash();
       return this.#hold();
     }
-    const { binding, http, ...input } = call;
+    const { binding, http, id, abandoned, ...input } = call;
+    if (abandoned === true) {
+      const open = this.#open.get(id);
+      if (open !== undefined) open.abandonedAfterMs = performance.now() - open.at;
+      this.#host.mocks.arrived();
+      return { do: 'reply', value: undefined };
+    }
+    const at = performance.now();
     const fake = http === undefined ? undefined : this.#http.get(binding);
     if (http !== undefined && fake !== undefined) {
-      const { action, answer } = await fake.decide({
+      const {
+        action,
+        answer,
+        call: received,
+      } = await fake.decide({
         method: http.method,
         url: new URL(http.url),
         headers: new Headers(http.headers),
         body: Buffer.from(http.body, 'base64'),
-        at: performance.now(),
+        at,
       });
-      if (last(action).do === 'reply' && answer !== undefined)
-        return { do: 'http', ...answer, body: Buffer.from(answer.body).toString('base64') };
-      return this.#carryOut(action, input);
+      if (received !== undefined) this.#open.set(id, received);
+      return this.#carryOut(action, input, answer && httpDecision(answer));
     }
     const rpc = await this.#http.get(binding)?.decideRpc(input.method, call.args ?? []);
-    if (rpc) return last(rpc.action).do === 'reply' ? this.#replyWire(rpc) : this.#carryOut(rpc.action, input);
-    const at = performance.now();
-    return this.#carryOut(
-      this.get(binding).receive({ input, at, headers: new Headers(), abandonedAfterMs: undefined }),
-      input,
-    );
-  }
-
-  /** An answer of a proto service: the delays and crashes before it still happen. */
-  async #replyWire({ action, wire }: { readonly action: AnyAction; readonly wire: unknown }): Promise<Decision> {
-    const decision = await this.#carryOut(action, { method: '' });
-    return decision.do === 'reply' ? { do: 'reply', value: wire } : decision;
+    if (rpc)
+      return this.#carryOut(rpc.action, input, rpc.wire === undefined ? undefined : { do: 'reply', value: rpc.wire });
+    const received = { input, at, headers: new Headers(), abandonedAfterMs: undefined };
+    this.#open.set(id, received);
+    return this.#carryOut(this.get(binding).receive(received), input);
   }
 
   async #hold(): Promise<Decision> {
@@ -116,12 +131,13 @@ export class BindingMocks {
     return { do: 'fail', message: 'the test is over' };
   }
 
-  async #carryOut(action: AnyAction, input: BindingCall): Promise<Decision> {
+  /** `ready` is the answer of a proto service, made already when its fake decided. */
+  async #carryOut(action: AnyAction, input: BindingCall, ready?: Decision): Promise<Decision> {
     switch (action.do) {
       case 'real':
         return { do: 'real', thenCrash: false };
       case 'reply':
-        return { do: 'reply', value: await valueOf(action, input) };
+        return ready ?? { do: 'reply', value: await valueOf(action, input) };
       case 'fail':
         return { do: 'fail', message: action.message };
       case 'reset':
@@ -130,18 +146,14 @@ export class BindingMocks {
         return this.#hold();
       case 'delay':
         await Promise.race([sleep(action.ms, undefined, { ref: false }), this.#closed.promise]);
-        return this.#carryOut(action.then, input);
-      case 'error': {
-        const answer = errorAnswer(action);
-        return { do: 'http', ...answer, body: Buffer.from(answer.body).toString('base64') };
-      }
-      case 'http': {
-        const { status, headers, body } = action;
-        return { do: 'http', status, headers, body: Buffer.from(bytesOf(body)).toString('base64') };
-      }
+        return this.#carryOut(action.then, input, ready);
+      case 'error':
+        return httpDecision(errorAnswer(action));
+      case 'http':
+        return httpDecision({ ...action, body: bytesOf(action.body) });
       case 'crash':
         if (action.then?.do === 'real') return { do: 'real', thenCrash: true };
-        if (action.then !== undefined) await valueOf(action.then, input);
+        if (action.then !== undefined && ready === undefined) await valueOf(action.then, input);
         await this.#host.crash();
         return this.#hold();
       case 'act':
@@ -149,4 +161,8 @@ export class BindingMocks {
         throw new Error('cutAfter is for HTTP, not for a binding');
     }
   }
+}
+
+function httpDecision({ status, headers, body }: Answer): Decision {
+  return { do: 'http', status, headers, body: Buffer.from(body).toString('base64') };
 }

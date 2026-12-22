@@ -115,7 +115,14 @@ def worker_app(checks = [], web = None, operations_test = None):
 def worker_code(wrangler, **kwargs):
     """`<app>/worker/`: worker_package (tools/bazel/worker.bzl) with the workspace packages package.json names."""
     app = _app()
-    worker_package(app = app, kits = _kits(app), protos = kwargs.pop("protos", []), wrangler = wrangler, **kwargs)
+    worker_package(
+        app = app,
+        deps = kwargs.pop("deps", []) + [_worker(app) + "/src:plugin_code"],
+        kits = _kits(app),
+        protos = kwargs.pop("protos", []),
+        wrangler = wrangler,
+        **kwargs
+    )
 
 def worker_sources(protos = [], plugins = [], deps = [], web_limits = False):
     """`<app>/worker/src/`: every source file as one library.
@@ -144,7 +151,8 @@ def worker_sources(protos = [], plugins = [], deps = [], web_limits = False):
     _export_sources(app)
 
 def worker_tests(vitest, data = {}, npm = []):
-    """`<app>/worker/test/`: the unit tests (`*.test.ts`) and the tests in workerd (`runtime/*.test.ts`).
+    """`<app>/worker/test/`: the unit tests (`*.test.ts`), the tests in workerd (`runtime/*.test.ts`) and what they share
+    (any other file here or in a directory of its own).
 
     Args:
       vitest: the Worker package's `vitest.vitest_test`.
@@ -159,7 +167,7 @@ def worker_tests(vitest, data = {}, npm = []):
     common = {"config": worker + ":test_config", "project": app + "/worker", "runner": vitest, "tags": ["unit"]}
     unit_data = shared + [worker + ":package_json", worker + ":node_modules/vitest"] + [worker + ":node_modules/" + name for name in npm]
     files = native.glob(["*.test.ts"], allow_empty = True)
-    helpers = native.glob(["*.ts"], allow_empty = True, exclude = ["*.test.ts"])
+    helpers = native.glob(["**/*.ts"], allow_empty = True, exclude = ["**/*.test.ts", "runtime/**"])
     js_library(name = "test_support", srcs = helpers, types = helpers)
     groups = {"unit": [file for file in files if file not in data]}
     groups.update({file.removesuffix(".test.ts"): [file] for file in files if file in data})
@@ -202,7 +210,7 @@ def worker_tests(vitest, data = {}, npm = []):
     )
     js_library(name = "runtime_metadata", srcs = harness, deps = ["//tools/worker-test:lib"])
     js_library(name = "source_runtime_tsconfig_json", srcs = ["runtime/tsconfig.json"])
-    copied_source_files(name = "types_srcs", srcs = native.glob(["*.ts"]))
+    copied_source_files(name = "types_srcs", srcs = native.glob(["**/*.ts"], allow_empty = True, exclude = ["runtime/**"]))
     copied_source_files(name = "runtime_types_srcs", srcs = native.glob(["runtime/**/*.ts"]))
     copied_source_files(name = "lint_sources", srcs = native.glob(["**/*.ts"]))
     copied_source_files(name = "lint_data", srcs = ["runtime/tsconfig.json"])
@@ -211,8 +219,12 @@ def worker_tests(vitest, data = {}, npm = []):
     native.test_suite(name = "check", tests = unit_tests + runtime_tests)
     _export_sources(app)
 
-def worker_deploy():
-    """`<app>/deploy/`: the wrapper a release runs (deploy-vars.mjs), the tests of the configuration and the bundle guard."""
+def worker_deploy(data = {}):
+    """`<app>/deploy/`: the wrapper a release runs (deploy-vars.mjs), the tests of the configuration and the bundle guard.
+
+    Args:
+      data: a test file's further inputs, by its path here.
+    """
     app = _app()
     worker = _worker(app)
     own = ["//" + app + ":__subpackages__"]
@@ -251,14 +263,14 @@ def worker_deploy():
                 worker + "/test:runtime_metadata",
                 "//tools/cloud-config:worker-deploy",
                 "//tools/cloud-config/tests:app_cases",
-            ],
+            ] + data.get(test, []),
         )
         tests.append(":" + name)
     native.test_suite(name = "check", tests = tests)
     source_audit_files(patterns = ["*", "test/**"])
     scripts_lint()
 
-def worker_faults(protos = [], d1 = None, vars = {}, web = None):
+def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = []):
     """`<app>/faults/`: the running Worker with its dependencies mocked, tested by `*.fault.test.ts`.
 
     Args:
@@ -266,6 +278,7 @@ def worker_faults(protos = [], d1 = None, vars = {}, web = None):
       d1: the binding of the D1 database `<app>/migrations` belongs to.
       vars: synthetic secrets and variables beyond the common ones.
       web: the web UI's bundle.
+      fakes: the app's own fakes of what no plugin knows (a third party's API).
     """
     app = _app()
     worker_service(
@@ -279,10 +292,15 @@ def worker_faults(protos = [], d1 = None, vars = {}, web = None):
         web = web,
         worker = app,
     )
+    ts_source_library(
+        name = "support",
+        testonly = True,
+        srcs = native.glob(["*.ts"], allow_empty = True, exclude = ["*.fault.test.ts"]),
+    )
     service_test(
         name = "fault_test",
         srcs = native.glob(["*.fault.test.ts"]),
-        fakes = [_worker(app) + "/src:plugin_fakes"],
+        fakes = [":support", _worker(app) + "/src:plugin_fakes"] + fakes,
         service = ":service",
     )
     source_audit_files()

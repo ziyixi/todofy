@@ -319,9 +319,14 @@ export class WorkerService {
   /** The declared HTTP dependencies are on the loopback, and so are the mocked hosts; anything else is refused. */
   async #outbound(request: Request): Promise<Response> {
     const { origin, pathname, search } = new URL(request.url);
-    if (Object.values(this.#parts.origins).includes(origin)) return fetch(request);
-    const host = this.#parts.hosts.get(origin);
-    if (host !== undefined) return fetch(new Request(`${host}${pathname}${search}`, request));
+    const host = Object.values(this.#parts.origins).includes(origin) ? origin : this.#parts.hosts.get(origin);
+    if (host !== undefined) {
+      // Miniflare's Request is not Node's own, which is the only one this fetch takes.
+      const { method, headers, signal } = request;
+      const body = ['GET', 'HEAD'].includes(method) ? null : await request.arrayBuffer();
+      const url = `${host}${pathname}${search}`;
+      return fetch(url, { method, headers: [...headers], body, redirect: 'manual', signal });
+    }
     this.#logs.push(`service test: an undeclared request to ${origin} was refused`);
     return new Response('undeclared dependency', { status: 599 });
   }
