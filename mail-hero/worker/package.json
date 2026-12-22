@@ -1,0 +1,37 @@
+{
+  "name": "mail-hero-worker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "test": "bazel test //mail-hero/worker:unit_tests",
+    "test:cpu": "bazel test //mail-hero/worker:cpu_tests --nocache_test_results",
+    "contract:update": "node test/contract-fixtures.mjs --write",
+    "typecheck": "bazel test //mail-hero/worker:typecheck_tests",
+    "predev": "node ../../proto/tools/ensure.mjs",
+    "dev": "bazel build //mail-hero/web:bundle && wrangler dev --assets ../../bazel-bin/mail-hero/web/dist --config ../wrangler.toml --ip 127.0.0.1 --port 8787 --local-upstream 127.0.0.1:8787",
+    "check": "bazel test //mail-hero:check"
+  },
+  "dependencies": {
+    "@noble/hashes": "catalog:",
+    "@ziyixi/backup-copy": "workspace:*",
+    "@ziyixi/edge-auth": "workspace:*",
+    "@ziyixi/ops-kit": "workspace:*",
+    "@ziyixi/proto": "workspace:*",
+    "@ziyixi/ui-shell": "workspace:*",
+    "@ziyixi/worker-kit": "workspace:*",
+    "parse5": "catalog:",
+    "postal-mime": "catalog:"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "esbuild": "catalog:",
+    "jose": "catalog:",
+    "miniflare": "catalog:",
+    "smol-toml": "catalog:",
+    "typescript": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

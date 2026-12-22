@@ -1,42 +1,17 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@rules_python//python:defs.bzl", "py_test")
-load("//tools/bazel:cloudflare.bzl", "worker_artifact")
 load("//tools/bazel/lean:defs.bzl", "LEAN_COMPATIBLE_WITH")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:worker.bzl", "worker_app")
 
-package(default_visibility = ["//visibility:private"])
-
-filegroup(
-    name = "release",
-    srcs = [
-        ":model-router",
-        "//.github/actions:release-model-router/action.yml",
-        "//model-router/tools:connection_check",
-        "//model-router/tools:source_deploy_vars_mjs",
+worker_app(
+    checks = [
+        "//model-router/faults:check",
+        "//model-router/settings:check",
+        "//model-router/tools:check",
+        "//model-router/web:check",
     ],
-    tags = [
-        "artifact://model-router:model-router",
-        "recipe-user:worker",
-        "release:worker:model-router",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-js_library(
-    name = "config",
-    srcs = [
-        "app.toml",
-        "wrangler.toml",
-        "//model-router/migrations:all",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-# The test app.toml names as `operations_test`, read by the catalog's own check (tools/service-catalog).
-filegroup(
-    name = "operations_test",
-    srcs = ["//model-router/worker/test:ops-catalog.test.ts"],
-    visibility = ["//tools/service-catalog:__subpackages__"],
+    operations_test = "//model-router/worker/test:ops-catalog.test.ts",
+    release = ["//model-router/tools:connection_check"],
+    web = "//model-router/web:bundle",
 )
 
 # contracts/model-budget-v1's gate on settings/budget.json: every caller's cap + inflight × per_call adds up to at most the
@@ -67,48 +42,5 @@ test_suite(
         ":budget_gate_test",
         "//model-router/worker/test:settings_test",
     ],
-)
-
-test_suite(
-    name = "check",
-    tests = [
-        ":budget_gate_test",
-        "//model-router/tools:check",
-        "//model-router/web:check",
-        "//model-router/worker:check",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-worker_artifact(
-    name = "model-router",
-    srcs = [
-        ":config",
-        "//model-router/web:bundle",
-        "//model-router/worker:application_sources",
-        "//model-router/worker:edge_auth_types_link",
-        "//model-router/worker:model_router_client_types_link",
-        "//model-router/worker:ops_kit_types_link",
-        "//model-router/worker:ui_shell_types_link",
-        "//model-router/worker:proto_types_link",
-        "//model-router/worker/src:lib",
-    ],
-    bundle_visibility = ["//model-router:__subpackages__"],
-    tool = "//model-router/worker:wrangler",
-    visibility = ["//visibility:public"],
-    web = "//model-router/web:bundle",
-)
-
-source_audit_files(
-    patterns = [
-        "*",
-        "docs/**",
-    ],
-    deps = [
-        "//model-router/migrations:source_audit_files",
-        "//model-router/settings:source_audit_files",
-        "//model-router/tools:source_audit_files",
-        "//model-router/web:source_audit_files",
-        "//model-router/worker:source_audit_files",
-    ],
+    visibility = ["//model-router/settings:__pkg__"],
 )

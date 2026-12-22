@@ -31,11 +31,6 @@ preview_urls = false
 # it before every deploy). vars.PUBLIC_HOST names the same host.
 routes = [{ pattern = "sort.ziyixi.science", custom_domain = true }]
 
-[[rules]]
-type = "Text"
-globs = ["**/*.txt"]
-fallthrough = false
-
 # The Worker's own log lines (a refusal: request ID, status, reason; an alarm: counts and a code) are kept; the
 # invocation logs, which record every request's URL, are off, and so are traces. Nothing logs a subject, a sender, an
 # address or a label name.
@@ -88,6 +83,19 @@ binding = "BACKUP_COPIES"
 service = "storage"
 entrypoint = "BackupObjects"
 props = { app = "mailsort", namespace = "mailsort-copies" }
+
+# Today's counts of the two apps beside this one, for the overview (worker/src/neighbours.ts). Both read-only:
+# MailIntake has one method that changes nothing, and Todofy's Mail entry refuses writes with these props.
+[[services]]
+binding = "INTAKE"
+service = "mail-hero"
+entrypoint = "MailIntake"
+
+[[services]]
+binding = "MAIL"
+service = "todofy"
+entrypoint = "Mail"
+props = { access = "read" }
 
 # Home's named entrypoint "ShellApps": the private apps' rows of the shared app switcher, which this Worker writes
 # into its page (packages/ui-shell/src/inject.ts). Read-only: no props, and nothing of this app reaches Home.

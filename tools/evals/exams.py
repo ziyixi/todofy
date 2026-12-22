@@ -19,6 +19,9 @@ from pathlib import Path
 from typing import Any
 
 ADAPTER_SECONDS = 300
+HERE = Path(__file__).resolve().parent
+# What an adapter can import: adapter.py, and the ai_kit it reads declared features with.
+ADAPTER_CODE = (HERE, HERE.parents[1] / "packages" / "ai-kit" / "python" / "src")
 SPLITS = ("hold", "dev", "all")
 
 
@@ -93,7 +96,7 @@ def ask(exam: Exam, message: dict[str, Any], root: Path) -> dict[str, Any]:
             encoding="utf-8",
             timeout=ADAPTER_SECONDS,
             cwd=root,
-            env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parent)},
+            env={**os.environ, "PYTHONPATH": os.pathsep.join(map(str, ADAPTER_CODE))},
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as error:

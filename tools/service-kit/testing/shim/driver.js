@@ -7,7 +7,10 @@ export default {
     const { binding, object, method, args } = await request.json();
     const target = object === undefined ? env[binding] : env[binding].get(env[binding].idFromName(object));
     try {
-      const value = await target[method](...args);
+      // `streamed()` of ../src/worker.ts.
+      const value = await target[method](
+        ...args.map((arg) => (arg?.serviceTestStream ? new Response(arg.serviceTestStream).body : arg)),
+      );
       return Response.json({ ok: value === undefined ? null : value });
     } catch (error) {
       return Response.json({ error: error instanceof Error ? error.message : String(error) });

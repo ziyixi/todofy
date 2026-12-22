@@ -1,7 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +32,29 @@ class SettingError extends Error {
     super(`Invalid deploy field: ${name}`);
     this.setting = name;
   }
+}
+
+const merge = (worker, map, identity = {}) =>
+  mergeWorkerSecrets(worker, { [workerSecretSpec(worker).github_secret]: JSON.stringify(map) }, identity, SettingError);
+/** The refusal names the map's own setting and never a value from it. */
+const refuses = (worker, map, note) =>
+  assert.throws(
+    () => merge(worker, map),
+    (error) => error.setting === workerSecretSpec(worker).github_secret && !error.message.includes(privateValue),
+    note,
+  );
+const completeMap = (worker) =>
+  Object.fromEntries(workerSecretSpec(worker).required.map((name) => [name, privateValue]));
+const file = (path) => fileURLToPath(new URL(path, import.meta.url));
+const node = (env, ...args) =>
+  spawnSync(NODE_EXECUTABLE, ['--preserve-symlinks-main', ...args], { env, encoding: 'utf8' });
+const silent = (...results) => {
+  for (const result of results) assert.ok(!(result.stdout + result.stderr).includes(privateValue));
+};
+function scratch(t) {
+  const directory = mkdtempSync(join(tmpdir(), 'worker-secret-test-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  return directory;
 }
 
 for (const [app, worker] of Object.entries(applications)) {
@@ -55,7 +87,7 @@ for (const [app, worker] of Object.entries(applications)) {
   });
   test(`${worker}: complete maps add declared bindings and preserve validated personal input`, () => {
     const spec = workerSecretSpec(worker);
-    const complete = Object.fromEntries(spec.required.map((name) => [name, privateValue]));
+    const complete = completeMap(worker);
     const before = wrapper.generateSecrets(environment);
     const after = wrapper.generateSecrets({
       ...environment,
@@ -84,13 +116,8 @@ for (const [app, worker] of Object.entries(applications)) {
 }
 
 test('Mail Hero retains required keys while old Todofy maps lose only the retired core fields', () => {
-  const mail = workerSecretSpec('mail-hero');
-  assert.throws(
-    () => mergeWorkerSecrets('mail-hero', { [mail.github_secret]: '{}' }, {}, SettingError),
-    (error) => error.setting === mail.github_secret,
-  );
-  const core = workerSecretSpec('todofy-core');
-  assert.deepEqual(mergeWorkerSecrets('todofy-core', { [core.github_secret]: '{}' }, {}, SettingError), {});
+  refuses('mail-hero', {});
+  assert.deepEqual(merge('todofy-core', {}), {});
   const retired = [
     'GEMINI_API_KEY',
     'TODOIST_API_KEY',
@@ -100,24 +127,10 @@ test('Mail Hero retains required keys while old Todofy maps lose only the retire
   ];
   for (const name of retired) assert.equal(validWorkerSecrets('todofy-core', { [name]: privateValue }, false), false);
   for (const value of [privateValue, 7, '']) {
-    const legacy = Object.fromEntries(retired.map((name) => [name, value]));
-    assert.deepEqual(
-      mergeWorkerSecrets('todofy-core', { [core.github_secret]: JSON.stringify(legacy) }, {}, SettingError),
-      {},
-    );
+    assert.deepEqual(merge('todofy-core', Object.fromEntries(retired.map((name) => [name, value]))), {});
   }
   for (const name of ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY_EXTRA', 'gemini_api_key']) {
-    assert.throws(
-      () =>
-        mergeWorkerSecrets(
-          'todofy-core',
-          { [core.github_secret]: JSON.stringify({ GEMINI_API_KEY: privateValue, [name]: privateValue }) },
-          {},
-          SettingError,
-        ),
-      (error) => error.setting === core.github_secret && !error.message.includes(privateValue),
-      name,
-    );
+    refuses('todofy-core', { GEMINI_API_KEY: privateValue, [name]: privateValue }, name);
   }
 });
 
@@ -125,52 +138,21 @@ test('Router provider credentials cannot enter its GitHub deployment map', () =>
   const spec = workerSecretSpec('model-router');
   for (const name of ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY']) {
     assert.ok(![...spec.required, ...spec.optional].includes(name));
-    assert.throws(
-      () =>
-        mergeWorkerSecrets(
-          'model-router',
-          { [spec.github_secret]: JSON.stringify({ ACCESS_OWNER: 'owner@example.test', [name]: privateValue }) },
-          {},
-          SettingError,
-        ),
-      (error) => error.setting === spec.github_secret && !error.message.includes(privateValue),
-      name,
-    );
+    refuses('model-router', { ACCESS_OWNER: 'owner@example.test', [name]: privateValue }, name);
   }
 });
 
 test('keyless owner maps drop only the exact retired CSRF binding and preserve strict validation', () => {
   for (const worker of ['home', 'links', 'watch', 'mailsort', 'recall', 'tasks', 'todofy', 'model-router']) {
     const spec = workerSecretSpec(worker);
-    const complete = Object.fromEntries(spec.required.map((name) => [name, privateValue]));
-    const legacy = { ...complete, CSRF_SIGNING_KEY: 7 };
+    const legacy = { ...completeMap(worker), CSRF_SIGNING_KEY: 7 };
     const env = { [spec.github_secret]: JSON.stringify(legacy) };
-    assert.deepEqual(mergeWorkerSecrets(worker, env, {}, SettingError), complete, worker);
+    assert.deepEqual(mergeWorkerSecrets(worker, env, {}, SettingError), completeMap(worker), worker);
     assert.deepEqual(JSON.parse(env[spec.github_secret]), legacy);
     for (const extra of ['csrf_signing_key', 'CSRF_SIGNING_KEY_EXTRA', 'UNDECLARED']) {
-      assert.throws(
-        () =>
-          mergeWorkerSecrets(
-            worker,
-            { [spec.github_secret]: JSON.stringify({ ...legacy, [extra]: privateValue }) },
-            {},
-            SettingError,
-          ),
-        (error) => error.setting === spec.github_secret && !error.message.includes(privateValue),
-        `${worker}.${extra}`,
-      );
+      refuses(worker, { ...legacy, [extra]: privateValue }, `${worker}.${extra}`);
     }
-    assert.throws(
-      () =>
-        mergeWorkerSecrets(
-          worker,
-          { [spec.github_secret]: JSON.stringify({ ...legacy, [spec.required[0]]: 7 }) },
-          {},
-          SettingError,
-        ),
-      (error) => error.setting === spec.github_secret,
-      worker,
-    );
+    refuses(worker, { ...legacy, [spec.required[0]]: 7 }, worker);
   }
 });
 
@@ -199,30 +181,21 @@ test('the relay cutover strips exactly the three retired inputs and preserves it
   }
 });
 
-test('the relay CLI writes a complete private file without printing values or replacing an existing file', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'worker-secret-test-'));
-  try {
-    const worker = 'ziyixi-notion-publish';
-    const spec = workerSecretSpec(worker);
-    const path = join(directory, 'secrets.json');
-    const complete = Object.fromEntries(spec.required.map((name) => [name, privateValue]));
-    const cli = fileURLToPath(new URL('../worker-secrets.mjs', import.meta.url));
-    const invoke = () =>
-      spawnSync(NODE_EXECUTABLE, ['--preserve-symlinks-main', cli, 'secrets', worker, path], {
-        env: { [spec.github_secret]: JSON.stringify(complete), REQUIRE_COMPLETE_WORKER_SECRETS: 'true' },
-        encoding: 'utf8',
-      });
-    const first = invoke();
-    assert.equal(first.status, 0, first.stderr);
-    assert.equal(statSync(path).mode & 0o777, 0o600);
-    assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), complete);
-    const again = invoke();
-    assert.equal(again.status, 1);
-    assert.match(again.stderr, /already exists/);
-    for (const result of [first, again]) assert.ok(!(result.stdout + result.stderr).includes(privateValue));
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+test('the relay CLI writes a complete private file without printing values or replacing an existing file', (t) => {
+  const worker = 'ziyixi-notion-publish';
+  const path = join(scratch(t), 'secrets.json');
+  const env = {
+    [workerSecretSpec(worker).github_secret]: JSON.stringify(completeMap(worker)),
+    REQUIRE_COMPLETE_WORKER_SECRETS: 'true',
+  };
+  const first = node(env, file('../worker-secrets.mjs'), 'secrets', worker, path);
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(statSync(path).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), completeMap(worker));
+  const again = node(env, file('../worker-secrets.mjs'), 'secrets', worker, path);
+  assert.equal(again.status, 1);
+  assert.match(again.stderr, /already exists/);
+  silent(first, again);
 });
 
 test('on a runner each line of each map value is masked once, and nothing is printed anywhere else', () => {
@@ -249,106 +222,53 @@ test('on a runner each line of each map value is masked once, and nothing is pri
   assert.equal(masked(['owner@example.org'], {}), '');
 });
 
-test('the relay CLI masks each value on a runner before it writes the file', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'worker-secret-test-'));
-  try {
-    const worker = 'ziyixi-notion-publish';
-    const spec = workerSecretSpec(worker);
-    const path = join(directory, 'secrets.json');
-    const complete = Object.fromEntries(spec.required.map((name) => [name, privateValue]));
-    const cli = fileURLToPath(new URL('../worker-secrets.mjs', import.meta.url));
-    const result = spawnSync(NODE_EXECUTABLE, ['--preserve-symlinks-main', cli, 'secrets', worker, path], {
-      env: {
-        [spec.github_secret]: JSON.stringify(complete),
-        GITHUB_ACTIONS: 'true',
-        GITHUB_RUN_ID: '1',
-        RUNNER_TEMP: directory,
-      },
-      encoding: 'utf8',
-    });
-    assert.equal(result.status, 0, result.stderr);
-    const lines = result.stdout.split('\n');
-    assert.equal(lines[0], `::add-mask::${privateValue.replaceAll('%', '%25')}`);
-    assert.ok(lines.slice(1).every((line) => !line.includes(privateValue)));
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+test('the relay CLI masks each value on a runner before it writes the file', (t) => {
+  const worker = 'ziyixi-notion-publish';
+  const directory = scratch(t);
+  const env = {
+    [workerSecretSpec(worker).github_secret]: JSON.stringify(completeMap(worker)),
+    GITHUB_ACTIONS: 'true',
+    GITHUB_RUN_ID: '1',
+    RUNNER_TEMP: directory,
+  };
+  const result = node(env, file('../worker-secrets.mjs'), 'secrets', worker, join(directory, 'secrets.json'));
+  assert.equal(result.status, 0, result.stderr);
+  const lines = result.stdout.split('\n');
+  assert.equal(lines[0], `::add-mask::${privateValue}`);
+  assert.ok(lines.slice(1).every((line) => !line.includes(privateValue)));
 });
 
-test('the relay wrapper uploads one complete map and propagates the deployed source SHA', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'relay-deploy-test-'));
-  try {
-    const spec = workerSecretSpec('ziyixi-notion-publish');
-    const path = join(directory, 'secrets.json');
-    const output = join(directory, 'args.json');
-    const stub = join(directory, 'stub.mjs');
-    const complete = Object.fromEntries(spec.required.map((name) => [name, privateValue]));
-    const cli = fileURLToPath(new URL('../../../website/relay/deploy/deploy-vars.mjs', import.meta.url));
-    const config = fileURLToPath(new URL('../../../website/relay/wrangler.toml', import.meta.url));
-    const legacy = {
-      ...complete,
-      NOTION_TOKEN: privateValue,
-      NOTION_DATA_SOURCE_ID: privateValue,
-      NOTION_WEBHOOK_SECRET: privateValue,
-    };
-    const env = {
-      [spec.github_secret]: JSON.stringify(legacy),
-      REQUIRE_COMPLETE_WORKER_SECRETS: 'true',
-      GITHUB_SHA: 'a'.repeat(40),
-      BUILD_SOURCE_SHA: 'b'.repeat(40),
-    };
-    const prepare = spawnSync(NODE_EXECUTABLE, ['--preserve-symlinks-main', cli, 'secrets', path], {
-      env,
-      encoding: 'utf8',
-    });
-    assert.equal(prepare.status, 0, prepare.stderr);
-    assert.equal(statSync(path).mode & 0o777, 0o600);
-    assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), complete);
-    writeFileSync(
-      stub,
-      `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(output)}, JSON.stringify(process.argv.slice(2)))\n`,
-    );
-    const deploy = spawnSync(
-      NODE_EXECUTABLE,
-      [
-        '--preserve-symlinks-main',
-        cli,
-        'exec',
-        '--',
-        NODE_EXECUTABLE,
-        stub,
-        'deploy',
-        '--config',
-        config,
-        '--secrets-file',
-        path,
-      ],
-      { env, encoding: 'utf8' },
-    );
-    assert.equal(deploy.status, 0, deploy.stderr);
-    assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')).slice(-2), ['--var', `BUILD_SHA:${'b'.repeat(40)}`]);
-    const refused = spawnSync(
-      NODE_EXECUTABLE,
-      [
-        '--preserve-symlinks-main',
-        cli,
-        'exec',
-        '--',
-        NODE_EXECUTABLE,
-        stub,
-        'deploy',
-        '--config',
-        config,
-        '--env',
-        'preview',
-      ],
-      { env, encoding: 'utf8' },
-    );
-    assert.equal(refused.status, 2);
-    for (const result of [prepare, deploy, refused]) assert.ok(!(result.stdout + result.stderr).includes(privateValue));
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+test('the relay wrapper uploads one complete map and propagates the deployed source SHA', (t) => {
+  const directory = scratch(t);
+  const worker = 'ziyixi-notion-publish';
+  const path = join(directory, 'secrets.json');
+  const output = join(directory, 'args.json');
+  const stub = join(directory, 'stub.mjs');
+  const cli = file('../../../website/relay/deploy/deploy-vars.mjs');
+  const config = file('../../../website/relay/wrangler.toml');
+  const retired = ['NOTION_TOKEN', 'NOTION_DATA_SOURCE_ID', 'NOTION_WEBHOOK_SECRET'];
+  const legacy = { ...completeMap(worker), ...Object.fromEntries(retired.map((name) => [name, privateValue])) };
+  const env = {
+    [workerSecretSpec(worker).github_secret]: JSON.stringify(legacy),
+    REQUIRE_COMPLETE_WORKER_SECRETS: 'true',
+    GITHUB_SHA: 'a'.repeat(40),
+    BUILD_SOURCE_SHA: 'b'.repeat(40),
+  };
+  const prepare = node(env, cli, 'secrets', path);
+  assert.equal(prepare.status, 0, prepare.stderr);
+  assert.equal(statSync(path).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), completeMap(worker));
+  writeFileSync(
+    stub,
+    `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(output)}, JSON.stringify(process.argv.slice(2)))\n`,
+  );
+  const wrangler = [cli, 'exec', '--', NODE_EXECUTABLE, stub, 'deploy', '--config', config];
+  const deploy = node(env, ...wrangler, '--secrets-file', path);
+  assert.equal(deploy.status, 0, deploy.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')).slice(-2), ['--var', `BUILD_SHA:${'b'.repeat(40)}`]);
+  const refused = node(env, ...wrangler, '--env', 'preview');
+  assert.equal(refused.status, 2);
+  silent(prepare, deploy, refused);
 });
 
 test('a borrowed owner identity takes only the identity from its source map, which must be valid for the source', () => {
@@ -361,55 +281,31 @@ test('a borrowed owner identity takes only the identity from its source map, whi
     CF_ANALYTICS_TOKEN: privateValue,
     CSRF_SIGNING_KEY: privateValue,
   };
-  const env = { [spec.github_secret]: JSON.stringify(home) };
-  assert.deepEqual(mergeWorkerSecrets('newsletter-console', env, {}, SettingError), {
+  assert.deepEqual(merge('newsletter-console', home), {
     ACCESS_OWNER: 'owner@example.test',
     ACCESS_OWNER_ALIASES: 'alias@example.test',
   });
   // Identity secrets win over the map, as they do for the source itself; a partial source map is fine.
   assert.deepEqual(
-    mergeWorkerSecrets(
-      'newsletter-console',
-      { [spec.github_secret]: JSON.stringify({ CF_ANALYTICS_TOKEN: privateValue }) },
-      { ACCESS_OWNER: 'other@example.test' },
-      SettingError,
-    ),
+    merge('newsletter-console', { CF_ANALYTICS_TOKEN: privateValue }, { ACCESS_OWNER: 'other@example.test' }),
     { ACCESS_OWNER: 'other@example.test' },
   );
-  assert.deepEqual(JSON.parse(env[spec.github_secret]), home);
   for (const input of [
     { ...home, UNDECLARED: privateValue },
     { ...home, CF_ANALYTICS_TOKEN: 7 },
     { CF_ANALYTICS_TOKEN: privateValue },
   ]) {
-    assert.throws(
-      () => mergeWorkerSecrets('newsletter-console', { [spec.github_secret]: JSON.stringify(input) }, {}, SettingError),
-      (error) => error.setting === spec.github_secret && !error.message.includes(privateValue),
-    );
+    refuses('newsletter-console', input);
   }
   assert.equal(validWorkerSecrets('newsletter-console', { CF_ANALYTICS_TOKEN: privateValue }, false), false);
 });
 
 test('each Worker reads its own generated manifest, and a name that is not a plain Worker name reads nothing', () => {
-  for (const worker of [
-    'fleet',
-    'home',
-    'links',
-    'mail-hero',
-    'mailsort',
-    'model-router',
-    'newsletter-console',
-    'personal-mcp',
-    'recall',
-    'storage',
-    'tasks',
-    'todofy',
-    'todofy-core',
-    'watch',
-    'ziyixi-notion-publish',
-  ]) {
-    const manifest = JSON.parse(readFileSync(new URL(`../secrets/${worker}.json`, import.meta.url), 'utf8'));
-    assert.deepEqual(workerSecretSpec(worker), manifest, worker);
+  const manifests = readdirSync(file('../secrets')).filter((name) => name.endsWith('.json'));
+  assert.ok(manifests.includes('home.json') && !manifests.includes('ziyixi-website.json'));
+  for (const name of manifests) {
+    const manifest = JSON.parse(readFileSync(file(`../secrets/${name}`), 'utf8'));
+    assert.deepEqual(workerSecretSpec(name.replace(/\.json$/, '')), manifest, name);
   }
   // The assets-only website runs no script and has no manifest.
   for (const worker of [
@@ -449,7 +345,7 @@ test('each Worker reads its own generated manifest, and a name that is not a pla
   }
 });
 
-test('a borrowed identity validates the source map with the source names its own manifest carries', () => {
+test('a borrowed identity validates the source map with the source names its own manifest carries', (t) => {
   const home = workerSecretSpec('home');
   for (const worker of ['newsletter-console', 'storage']) {
     const spec = workerSecretSpec(worker);
@@ -457,40 +353,31 @@ test('a borrowed identity validates the source map with the source names its own
     assert.deepEqual(spec.source, { required: home.required, optional: home.optional }, worker);
   }
   // Only the Worker's own manifest is read: a copy of this loader beside storage's manifest alone deploys storage.
-  const directory = mkdtempSync(join(tmpdir(), 'worker-secrets-own-'));
-  try {
-    mkdirSync(join(directory, 'secrets'));
-    copyFileSync(
-      fileURLToPath(new URL('../worker-secrets.mjs', import.meta.url)),
+  const directory = scratch(t);
+  mkdirSync(join(directory, 'secrets'));
+  copyFileSync(file('../worker-secrets.mjs'), join(directory, 'worker-secrets.mjs'));
+  copyFileSync(file('../secrets/storage.json'), join(directory, 'secrets', 'storage.json'));
+  const path = join(directory, 'storage-secrets.json');
+  const map = { ACCESS_OWNER: 'owner@example.test', CF_ANALYTICS_TOKEN: privateValue, PRIVATE_CATALOG: privateValue };
+  const invoke = (worker, value) =>
+    node(
+      { DASHBOARD_WORKER_SECRETS: JSON.stringify(value) },
       join(directory, 'worker-secrets.mjs'),
+      'secrets',
+      worker,
+      path,
     );
-    copyFileSync(
-      fileURLToPath(new URL('../secrets/storage.json', import.meta.url)),
-      join(directory, 'secrets', 'storage.json'),
-    );
-    const cli = join(directory, 'worker-secrets.mjs');
-    const path = join(directory, 'storage-secrets.json');
-    const map = { ACCESS_OWNER: 'owner@example.test', CF_ANALYTICS_TOKEN: privateValue, PRIVATE_CATALOG: privateValue };
-    const invoke = (worker, value) =>
-      spawnSync(NODE_EXECUTABLE, ['--preserve-symlinks-main', cli, 'secrets', worker, path], {
-        env: { DASHBOARD_WORKER_SECRETS: JSON.stringify(value) },
-        encoding: 'utf8',
-      });
-    const written = invoke('storage', map);
-    assert.equal(written.status, 0, written.stderr);
-    assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { ACCESS_OWNER: 'owner@example.test' });
-    rmSync(path);
-    // The strict check of the borrowed map survives: a key Home does not declare is refused.
-    const undeclared = invoke('storage', { ...map, UNDECLARED: privateValue });
-    assert.equal(undeclared.status, 1);
-    assert.match(undeclared.stderr, /Invalid or missing deploy setting: DASHBOARD_WORKER_SECRETS/);
-    // Home's own manifest is not there, so Home's deploy cannot run from this copy.
-    const other = invoke('home', map);
-    assert.equal(other.status, 1);
-    assert.match(other.stderr, /Unable to prepare the Worker secrets file/);
-    for (const result of [written, undeclared, other])
-      assert.ok(!(result.stdout + result.stderr).includes(privateValue));
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+  const written = invoke('storage', map);
+  assert.equal(written.status, 0, written.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { ACCESS_OWNER: 'owner@example.test' });
+  rmSync(path);
+  // The strict check of the borrowed map survives: a key Home does not declare is refused.
+  const undeclared = invoke('storage', { ...map, UNDECLARED: privateValue });
+  assert.equal(undeclared.status, 1);
+  assert.match(undeclared.stderr, /Invalid or missing deploy setting: DASHBOARD_WORKER_SECRETS/);
+  // Home's own manifest is not there, so Home's deploy cannot run from this copy.
+  const other = invoke('home', map);
+  assert.equal(other.status, 1);
+  assert.match(other.stderr, /Unable to prepare the Worker secrets file/);
+  silent(written, undeclared, other);
 });

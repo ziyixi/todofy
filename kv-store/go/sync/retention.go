@@ -420,9 +420,9 @@ func marshalCompact(v any) []byte {
 }
 
 type cleanupResult struct {
-	Manifest *string
-	Entries  int
-	Skipped  string
+	Manifest *string `json:"manifest"`
+	Entries  int     `json:"entries"`
+	Skipped  string  `json:"skipped"`
 }
 
 func emitDropboxCleanupLocked(storage *gojobkit.StorageObjects, ts float64, dataDir string) (cleanupResult, error) {

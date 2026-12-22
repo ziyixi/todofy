@@ -42,9 +42,11 @@ import type {
   PasskeyStatus,
   UsageHistory,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
-import { REGISTRY, registryView } from '../../../worker/src/registry.ts';
+import { registryView } from '../../../worker/src/registry-view.ts';
+import { REGISTRY } from '../../../worker/src/registry.ts';
 import type { OverviewAnswers } from './overview-fixtures';
 import type { RecordAnswers } from './records-fixtures';
+import type { RequestAnswers } from './requests-fixtures';
 
 /** The fixed "now" of every test: 2026-09-29 17:00 UTC (01:00 on 9-30 in Asia/Shanghai). */
 export const NOW = new Date('2026-09-29T17:00:00.000Z');
@@ -711,7 +713,7 @@ export function guardActive(): GuardView {
 
 // ---- scenarios ------------------------------------------------------------------------------------
 
-export interface Scenario extends OverviewAnswers, RecordAnswers {
+export interface Scenario extends OverviewAnswers, RecordAnswers, RequestAnswers {
   registry: Registry;
   home: HomeView;
   flows: FlowsView;

@@ -1,10 +1,10 @@
 /**
  * Worker "links" (../../docs/design.md): the owner's short links on s.ziyixi.science and the owner API and launcher
  * under /_/. A redirect is one D1 read by primary key; everything else is the owner's (Workers Free: 10 ms of CPU per
- * request). The LinksBackup object's Alarm runs the daily backup a bounded step at a time (backup-alarm.ts); there is
+ * request). The LinksBackup object's Alarm runs the daily backup a bounded step at a time (backup-object.ts); there is
  * no cron trigger. The named entrypoint Ops answers Home through its service binding (ops-v1). No queue.
  */
-import { armBackup } from './backup-alarm.ts';
+import { backupObject } from './backup-object.ts';
 import type { Env } from './env.ts';
 import { handleRequest } from './http.ts';
 
@@ -18,7 +18,7 @@ export default {
     if (!armed && new URL(request.url).pathname.startsWith('/_/')) {
       armed = true;
       ctx.waitUntil(
-        armBackup(env).catch(() => {
+        Promise.resolve(backupObject(env)?.arm()).catch(() => {
           armed = false;
         }),
       );
@@ -27,5 +27,5 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
-export { LinksBackup } from './backup-alarm.ts';
+export { LinksBackup } from './backup-object.ts';
 export { Ops } from './ops.ts';

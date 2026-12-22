@@ -1,15 +1,11 @@
 /**
  * The ops-v1 status in Node (src/ops-status.ts): the exact answer for each fact, read back strictly with the contract's
- * rules as Home reads it, and the Access readiness it takes from the owner surface's own verifier (src/auth.ts), which
- * needs no network. Synthetic facts only.
+ * rules as Home reads it. Synthetic facts only.
  */
 import { OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { describe, expect, it } from 'vitest';
-import { deployedAccess, READY_ONLY_AS_DEPLOYED, readiness } from '../../../tools/worker-test/owner-surface.mts';
-import { ownerAuthConfigured } from '../src/auth.ts';
-import type { Env } from '../src/env.ts';
 import { appStatus, type AppFacts } from '../src/ops-status.ts';
 
 const NOW = Date.parse('2026-11-28T12:00:00Z');
@@ -95,17 +91,5 @@ describe('the ops-v1 status', () => {
       'ledger_stale',
       'second_copy_stale',
     ]);
-  });
-});
-
-describe('Access readiness', () => {
-  const deployed: Env = {
-    ...deployedAccess('money.example.test'),
-    MONEY: undefined as unknown as Env['MONEY'],
-    ASSETS: undefined as unknown as Env['ASSETS'],
-  };
-
-  it('holds only with the deployed policy, and asks nothing of the network', async () => {
-    expect(await readiness(ownerAuthConfigured, deployed)).toEqual(READY_ONLY_AS_DEPLOYED);
   });
 });

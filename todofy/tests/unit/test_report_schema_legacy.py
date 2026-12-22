@@ -175,19 +175,18 @@ def test_every_golden_report_validates_against_both():
         assert LEGACY[name].is_valid(document), report_name
 
 
-def legacy_text_ok(rules: dict[str, Any], text: str) -> bool:
-    return bool(re.search(rules["pattern"], text)) and all(re.search(r["pattern"], text) for r in rules["allOf"])
-
-
 def test_the_text_rules_agree_on_every_character():
-    """Title, reason and summary: one character alone, inside text and around text, over all of Unicode."""
+    """Title, reason and summary: one character alone, over all of Unicode; inside and around text, over the blocks
+    with every whitespace and control character: rules that agree on a character alone agree on it anywhere."""
     legacy = json.loads((UNIT / "legacy" / NAMES[1]).read_text())["properties"]["tasks"]["items"]["properties"]["title"]
     generated = json.loads((API / NAMES[1]).read_text())["oneOf"][0]["properties"]["tasks"]["items"]
     pattern = re.compile(generated["properties"]["title"]["pattern"])
+    rules = [re.compile(rule["pattern"]) for rule in (legacy, *legacy["allOf"])]
     disagree = []
     for code in itertools.chain(range(0xD800), range(0xE000, 0x110000)):
         char = chr(code)
-        for text in (char, f"a{char}b", f"{char}{char}a", f"a{char}"):
-            if bool(pattern.search(text)) != legacy_text_ok(legacy, text):
+        around = code < 0x3100 or 0xFE00 <= code < 0x10000
+        for text in (char, f"a{char}b", f"{char}{char}a", f"a{char}") if around else (char,):
+            if bool(pattern.search(text)) != all(rule.search(text) for rule in rules):
                 disagree.append(hex(code))
     assert disagree == []

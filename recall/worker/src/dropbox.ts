@@ -5,7 +5,8 @@
  * `auth/token/revoke`. Nothing here deletes a file. Every call has a timeout; every failure becomes a DropboxError
  * with a code the status shows (backup.ts) and, for 429, Dropbox's Retry-After. No token, path or body is logged.
  */
-import { hex, readBounded } from './blobs.ts';
+import { readCapped } from '@ziyixi/proto/read-capped';
+import { hex } from './blobs.ts';
 import { DROPBOX_TIMEOUT_MS } from './limits.ts';
 
 /** Dropbox's three hosts: the browser's authorization page, the RPC endpoints, the content endpoints. */
@@ -302,11 +303,9 @@ export async function downloadFile(
       headers: { ...bearer(token), 'dropbox-api-arg': apiArg({ path }) },
     });
     if (response.body === null) throw new DropboxError('dropbox_bad_response');
-    try {
-      return await readBounded(response.body, maxBytes);
-    } catch {
-      throw new DropboxError('archive_corrupt');
-    }
+    const bytes = await readCapped(response.body, maxBytes).catch(() => null);
+    if (bytes === null) throw new DropboxError('archive_corrupt');
+    return bytes;
   } catch (error) {
     if (error instanceof DropboxError && error.code === 'not_found') return null;
     throw error;

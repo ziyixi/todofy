@@ -1,5 +1,5 @@
 """tools/retired.py's `files`, `fields` and `methods` kinds on synthetic buf images (JSON form), next to the module's
-own self-test (scripts/rules-selftest.sh, which deletes real .proto files): a retired file stays out of the head,
+own self-test (scripts/rules_selftest.py, which deletes real .proto files): a retired file stays out of the head,
 leaves the base with everything it defines, and may not be imported by a file the base keeps; a retired field stays
 out of the head with its number and name reserved, and takes with it the import that only it used; a service whose
 every rpc is retired leaves the base with them.

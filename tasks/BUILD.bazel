@@ -1,103 +1,14 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("//tools/bazel:cloudflare.bzl", "worker_artifact")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:worker.bzl", "worker_app")
 
-package(default_visibility = ["//visibility:public"])
-
-filegroup(
-    name = "release",
-    srcs = [
-        ":tasks",
-        "//.github/actions:release-tasks/action.yml",
-        "//tasks/deploy:deploy_vars",
-    ],
-    tags = [
-        "artifact://tasks:tasks",
-        "recipe-user:worker",
-        "release:worker:tasks",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-filegroup(
-    name = "config",
-    srcs = [
-        "app.toml",
-        "wrangler.toml",
-    ] + glob(["migrations/*.sql"]),
-)
-
-# The test app.toml names as `operations_test`, read by the catalog's own check (tools/service-catalog).
-filegroup(
-    name = "operations_test",
-    srcs = ["//tasks/worker/test:op-runs.test.ts"],
-    visibility = ["//tools/service-catalog:__subpackages__"],
-)
-
-test_suite(
-    name = "check",
-    tests = [
-        "//tasks/deploy:check",
+worker_app(
+    checks = [
+        "//tasks/faults:check",
         "//tasks/mac:check",
         "//tasks/parity:check",
         "//tasks/shared:check",
         "//tasks/tools:check",
         "//tasks/web:check",
-        "//tasks/worker:check",
     ],
-)
-
-worker_artifact(
-    name = "tasks",
-    srcs = [
-        ":migrations",
-        ":public_config",
-        "//tasks/web:bundle",
-        "//tasks/worker:application_sources",
-        "//tasks/worker:node_modules/@ziyixi/backup-copy",
-        "//tasks/worker:node_modules/@ziyixi/backup-kit",
-        "//tasks/worker:ops_kit_types_link",
-        "//tasks/worker:ui_shell_types_link",
-        "//tasks/worker:node_modules/@ziyixi/edge-auth",
-        "//tasks/worker:node_modules/@ziyixi/task-dates",
-        "//tasks/worker:typecheck_proto_link",
-        "//tasks/worker/src:index",
-    ],
-    tool = "//tasks/worker:wrangler",
+    operations_test = "//tasks/worker/test:op-runs.test.ts",
     web = "//tasks/web:bundle",
-)
-
-js_library(
-    name = "public_config",
-    srcs = [
-        "app.toml",
-        "wrangler.toml",
-    ],
-)
-
-js_library(
-    name = "migrations",
-    srcs = glob(["migrations/*.sql"]),
-)
-
-exports_files([
-    "wrangler.toml",
-    "app.toml",
-])
-
-source_audit_files(
-    patterns = [
-        "*",
-        "docs/**",
-        "migrations/**",
-    ],
-    deps = [
-        "//tasks/deploy:source_audit_files",
-        "//tasks/mac:source_audit_files",
-        "//tasks/parity:source_audit_files",
-        "//tasks/shared:source_audit_files",
-        "//tasks/tools:source_audit_files",
-        "//tasks/web:source_audit_files",
-        "//tasks/worker:source_audit_files",
-    ],
 )

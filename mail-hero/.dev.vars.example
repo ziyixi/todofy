@@ -1,7 +1,7 @@
 # Local development only. Copy to mail-hero/.dev.vars (gitignored; wrangler reads the .dev.vars next to
-# wrangler.toml) and run `npm --prefix cloudflare run dev`. Synthetic values only: never a real address,
+# wrangler.toml) and run `npm --prefix worker run dev`. Synthetic values only: never a real address,
 # owner email or production key. `wrangler dev` without --remote uses local D1, R2 and Durable Object state;
-# D1 commands always pass --local, e.g. from cloudflare/:
+# D1 commands always pass --local, e.g. from worker/:
 #   npx wrangler d1 migrations apply DB --local --config ../wrangler.toml
 #
 # The values CI adds at deploy (deploy/deploy-vars.mjs; in production the first three are Worker secrets):

@@ -134,6 +134,7 @@ flowchart TB
 | 平台 | [personal-mcp](personal-mcp/README.md) | 个人 MCP | 个人助理的工具、记录与事件订阅 | Cloudflare |
 | 平台 | [platform](platform/README.md) | 平台运行时 | 运行状态 API 与运维通道；由 Fleet 展示状态 | VPS（k3s） |
 | 平台 | [storage](storage/README.md) | 存储 | 应用文件与 Dropbox 连接 | Cloudflare |
+| 平台 | [traces](traces/README.md) | 请求追踪 | 每个请求经过哪些服务、每步多久、有没有出错；近两周随时可查，更早的按天归档一年 | Cloudflare |
 | 平台 | [ui](ui/README.md) | 组件库 | 统一的设计语言：令牌、组件和用法示例 | Cloudflare |
 | 平台 | [website](website/README.md) | 个人网站 | ziyixi.science，内容来自 Notion | Cloudflare |
 <!-- END service-catalog app-table -->
@@ -147,7 +148,7 @@ flowchart TB
 | `<app>/` | 独立应用目录：统一暴露 `//<app>`、`//<app>:check`、`:config`、`:release` 与 `app.toml` | [服务目录](docs/service-catalog.md) |
 | `proto/` | 单一 Buf v2 IDL 与自定义 Wire JSON 规范，由 Bazel 生成 TS / Python / Swift / Schema | [proto/README.md](proto/README.md) |
 | `contracts/` | 跨服务接口契约、冻结兼容性 fixture 与 Lean 4 形式化证明契约 | [contracts/README.md](contracts/README.md) |
-| `packages/` | 共享运行时包（`edge-auth`、`backup-kit`、`ops-kit`、`worker-kit`、`model-router-client`、`ui-tokens`、`ui-kit`、`ui-dom`、`ui-charts`、`ui-shell` 等） | [组件库](packages/ui-kit/README.md) · [edge-auth](packages/edge-auth/SPEC.md) |
+| `packages/` | 共享运行时包（`edge-auth`、`backup-kit`、`ops-kit`、`worker-kit`、`model-router-client`、`ai-kit`、`ui-tokens`、`ui-kit`、`ui-dom`、`ui-charts`、`ui-shell` 等） | [组件库](packages/ui-kit/README.md) · [edge-auth](packages/edge-auth/SPEC.md) |
 | `infra/` | OpenTofu 管理的 Cloudflare Access / D1 / R2 / Tunnel 配置，远端状态强制加密 | [infra/README.md](infra/README.md) |
 | `config/` | 公开部署身份（`cloud.toml`）与生成的资源 ID 登记（`resources.toml`），不含秘密 | [config/cloud.toml](config/cloud.toml) |
 | `tools/` | Bazel 规则宏、服务目录与配置生成器、新应用脚手架、机器检查规则与恢复演练工具 | [rules.toml](tools/rules/rules.toml) · [Bazel](docs/bazel.md) |

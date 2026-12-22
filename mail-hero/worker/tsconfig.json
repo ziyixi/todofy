@@ -1,0 +1,5 @@
+{
+  // The Workers' shared flags: ../../tools/config/tsconfig.worker.json. The tests are plain Node files.
+  "extends": "../../tools/config/tsconfig.worker.json",
+  "include": ["src"]
+}

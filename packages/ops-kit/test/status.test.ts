@@ -8,6 +8,7 @@ import {
   GUARD_KEYS,
   guardAnswer,
   HOUR_MS,
+  joinParts,
   normalGuard,
   setGuardRows,
   statusSignal,
@@ -58,6 +59,7 @@ describe('the status pieces', () => {
     expect(uiUrl('synthetic.example.com')).toBe('https://synthetic.example.com/');
     expect(uiUrl('Synthetic.Example.com')).toBeUndefined();
     expect(uiUrl(null)).toBeUndefined();
+    expect(uiUrl('synthetic.example.com', '/_/')).toBe('https://synthetic.example.com/_/');
   });
 
   it('orders signals critical, warning, info, each by code', () => {
@@ -100,6 +102,45 @@ describe('writeStatus', () => {
     });
     expect(status.signals).toHaveLength(16);
     expect(status.signals[0]?.code).toBe('synthetic_late');
+  });
+
+  it("joins what the app's parts say, and writes where its UI lies and its clock's milliseconds when asked to", () => {
+    const status = writeStatus({ ...FRAME, uiPath: '/_/', milliseconds: true }, () => ({
+      modes: { maintenance: false },
+      ...joinParts(
+        { counters: { synthetic_ready: 1 }, lastBackupAt: null },
+        {
+          counters: { synthetic_age: 5 },
+          signals: [{ code: 'synthetic_late', severity: Severity.WARNING, since: '2026-11-28T11:00:00Z' }],
+          lastBackupAt: '2026-11-28T03:00:00Z',
+        },
+        { signals: [{ code: 'synthetic_lost', severity: Severity.CRITICAL, metrics: { hours: 1 } }] },
+        {},
+      ),
+    }));
+    fromWire(OpsStatusSchema, status as never, { strict: true });
+    expect(status).toMatchObject({
+      generated_at: '2026-11-28T12:00:00.987Z',
+      ui_url: 'https://synthetic.example.com/_/',
+      counters: { synthetic_ready: 1, synthetic_age: 5 },
+      last_backup_at: '2026-11-28T03:00:00Z',
+      signals: [
+        { code: 'synthetic_lost', metrics: { hours: 1 } },
+        { code: 'synthetic_late', since: '2026-11-28T11:00:00Z' },
+      ],
+    });
+    expect(joinParts()).toEqual({ signals: [], counters: {}, lastBackupAt: undefined });
+  });
+
+  it('is down while the app refuses every request, and still says what it read', () => {
+    const status = writeStatus(FRAME, () => ({
+      modes: { maintenance: true },
+      down: true,
+      signals: [statusSignal('maintenance_mode', Severity.CRITICAL, {})],
+      counters: { synthetic_count: 4 },
+    }));
+    fromWire(OpsStatusSchema, status as never, { strict: true });
+    expect(status).toMatchObject({ health: 'down', modes: { maintenance: true }, counters: { synthetic_count: 4 } });
   });
 
   it('is ok with information only, and leaves out a URL the contract refuses and a backup never made', () => {

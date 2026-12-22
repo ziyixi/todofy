@@ -24,7 +24,6 @@
 // deploy-vars-inputs exec: GITHUB_SHA
 // deploy-vars-inputs secrets: DASHBOARD_ACCESS_OWNER DASHBOARD_ACCESS_OWNER_ALIASES
 // deploy-vars-inputs secrets: DASHBOARD_CF_ANALYTICS_TOKEN DASHBOARD_GITHUB_ACTIONS_TOKEN DASHBOARD_OPS_FIX_GRANT_KEY
-// deploy-vars-inputs secrets: DASHBOARD_ALERT_MAIL_API_KEY DASHBOARD_ALERT_MAIL_FROM
 import { BUILD_SHA, SettingError, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs';
 import { fitsWorkerSecret } from './worker-secret-size.mjs';
 
@@ -32,9 +31,6 @@ import { fitsWorkerSecret } from './worker-secret-size.mjs';
 const GITHUB_TOKEN = /^[A-Za-z0-9_]{20,255}$/;
 // The Ed25519 signing seed for Ops-Fix-Grant trailers (worker/src/guardrails/fix-grant.ts): 32 bytes as 64 lowercase hex.
 const OPS_FIX_GRANT_KEY = /^[0-9a-f]{64}$/;
-// The fallback mail's sender (worker/src/alert-mail.ts): a Resend key and `addr@domain` or `Name <addr@domain>`.
-const ALERT_MAIL_KEY = /^re_[A-Za-z0-9_]{8,200}$/;
-const ALERT_MAIL_FROM = /^(?=[\x20-\x7e]{3,200}$)(?:[^<>]{0,64} ?<)?[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>?$/;
 
 /** The longest registration window a deploy opens (passkeys.ts): the owner registers within it, and it closes by itself. */
 export const PASSKEY_WINDOW_MAX_HOURS = 2;
@@ -94,21 +90,6 @@ const deploy = workerDeploy(import.meta.url, {
     { name: 'GITHUB_ACTIONS_TOKEN', from: 'DASHBOARD_GITHUB_ACTIONS_TOKEN', pattern: GITHUB_TOKEN, optional: true },
     // Optional (docs/setup.md): 64-hex Ed25519 signing seed for Ops-Fix-Grant trailers (guardrails/fix-grant.ts).
     { name: 'OPS_FIX_GRANT_KEY', from: 'DASHBOARD_OPS_FIX_GRANT_KEY', pattern: OPS_FIX_GRANT_KEY, optional: true },
-    // Optional (design §5.6): the owner's fallback mail, both or neither. Unset or empty sends nothing, like the token.
-    {
-      name: 'ALERT_MAIL_API_KEY',
-      from: 'DASHBOARD_ALERT_MAIL_API_KEY',
-      pattern: ALERT_MAIL_KEY,
-      optional: true,
-      group: 'mail',
-    },
-    {
-      name: 'ALERT_MAIL_FROM',
-      from: 'DASHBOARD_ALERT_MAIL_FROM',
-      pattern: ALERT_MAIL_FROM,
-      optional: true,
-      group: 'mail',
-    },
   ],
   // A value the map carries over Cloudflare's per-variable bound fails here, not at the upload (worker-secret-size.mjs).
   fits: fitsWorkerSecret,

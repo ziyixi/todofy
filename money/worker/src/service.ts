@@ -5,7 +5,7 @@
  */
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import type * as wire from '@ziyixi/proto/money/feed/v1/ledger_feed_wire';
-import { MONEY_OBJECT, type Env } from './env.ts';
+import { moneyState, type Env } from './env.ts';
 import type { FeedAnswer } from './feed.ts';
 import type { MoneyState } from './state.ts';
 
@@ -25,7 +25,7 @@ export class LedgerFeed extends WorkerEntrypoint<Env, FeedProps> implements wire
     if (!SOURCES.includes(this.ctx.props.source)) throw refusal('invalid_input');
     let answer: FeedAnswer<T>;
     try {
-      answer = await call(this.env.MONEY.get(this.env.MONEY.idFromName(MONEY_OBJECT)));
+      answer = await call(moneyState(this.env));
     } catch {
       throw refusal('unavailable');
     }

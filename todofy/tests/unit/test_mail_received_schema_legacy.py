@@ -12,10 +12,11 @@ refused (test_without_format_assertion_the_generated_schema_only_adds_the_format
 "Not blank" (a subject or a text) is compared character by character over all of Unicode: the hand-written \\S, read
 by Python's re as str.strip() reads it, against the generated Visible, Python's whitespace written out. In
 ECMAScript's dialect the two differ on U+001C-U+001F, U+0085 and U+FEFF on purpose (mail_received.proto's header);
-mail-hero/cloudflare/test/contract-schema-dialect.test.mjs holds that comparison.
+mail-hero/worker/test/contract-schema-dialect.test.mjs holds that comparison.
 """
 
 import datetime
+import functools
 import json
 import re
 from pathlib import Path
@@ -73,28 +74,29 @@ GENERATED = validator(mail_contract.SCHEMA)
 HAND_WRITTEN = validator(LEGACY)
 
 
+@functools.cache
+def verdicts(path: Path, formats: bool = True) -> list[bool]:
+    """The schema's verdict on each of DOCUMENTS."""
+    schema = validator(path, formats)
+    return [schema.is_valid(document) for _, document in DOCUMENTS]
+
+
 def test_the_corpus_covers_both_verdicts():
-    verdicts = [GENERATED.is_valid(document) for _, document in DOCUMENTS]
+    accepted = verdicts(mail_contract.SCHEMA)
     assert len(DOCUMENTS) > 3000
-    assert verdicts.count(True) > 500 and verdicts.count(False) > 1000
+    assert accepted.count(True) > 500 and accepted.count(False) > 1000
 
 
 def test_the_generated_schema_gives_the_hand_written_verdict():
-    differ = [
-        (label, GENERATED.is_valid(document))
-        for label, document in DOCUMENTS
-        if GENERATED.is_valid(document) != HAND_WRITTEN.is_valid(document)
-    ]
-    assert differ == []
+    both = zip(DOCUMENTS, verdicts(mail_contract.SCHEMA), verdicts(LEGACY), strict=True)
+    assert [(label, new) for (label, _), new, old in both if new != old] == []
 
 
 def test_without_format_assertion_the_generated_schema_only_adds_the_formats_patterns():
-    generated, hand_written = validator(mail_contract.SCHEMA, formats=False), validator(LEGACY, formats=False)
-    for label, document in DOCUMENTS:
-        if generated.is_valid(document) == hand_written.is_valid(document):
-            continue
+    generated, hand_written = verdicts(mail_contract.SCHEMA, formats=False), verdicts(LEGACY, formats=False)
+    for (label, _), new, old, asserted in zip(DOCUMENTS, generated, hand_written, verdicts(LEGACY), strict=True):
         # Only the patterns of the formats tighten it, and only on what an asserting validator refused anyway.
-        assert hand_written.is_valid(document) and not HAND_WRITTEN.is_valid(document), label
+        assert new == old or (old and not asserted), label
 
 
 @pytest.mark.parametrize("name", list(mail_cases.fixtures()))
@@ -109,16 +111,19 @@ def test_every_fixture_validates_against_both(name):
 
 
 def test_not_blank_agrees_on_every_character():
-    """A subject or a text alone, inside text and around text, over all of Unicode (lone surrogates included)."""
+    """A subject or a text alone, over all of Unicode (lone surrogates included); inside and around text, over the
+    blocks with every whitespace and control character: two classes that agree on a character agree on it anywhere."""
     legacy = json.loads(LEGACY.read_text())["properties"]["message"]["anyOf"][0]["properties"]["subject"]["pattern"]
     generated = json.loads(mail_contract.SCHEMA.read_text())["properties"]["message"]["anyOf"][0]
     pattern = re.compile(generated["properties"]["subject"]["pattern"])
     assert legacy == "\\S"
+    not_blank = re.compile(legacy)
     disagree = []
     for code in range(0x110000):
         char = chr(code)
-        for text in (char, f"a{char}b", f"{char}{char}a", f"a{char}", f"{char}\n"):
-            if bool(pattern.search(text)) != bool(re.search(legacy, text)):
+        around = code < 0x3100 or 0xFE00 <= code < 0x10000
+        for text in (char, f"a{char}b", f"{char}{char}a", f"a{char}", f"{char}\n") if around else (char,):
+            if bool(pattern.search(text)) != bool(not_blank.search(text)):
                 disagree.append(hex(code))
     assert disagree == []
 

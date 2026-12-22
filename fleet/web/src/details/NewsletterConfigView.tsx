@@ -1,6 +1,6 @@
 import type { NewsletterConfigSync } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
 import type { State } from '@ziyixi/ui-charts';
-import { configState, type ConfigState } from '../../../worker/src/newsletter-config.ts';
+import { configState, type ConfigState } from '../../../worker/src/limits.ts';
 import { time } from '../format.ts';
 import { Rows, type Row } from './shared.tsx';
 

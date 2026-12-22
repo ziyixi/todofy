@@ -12,4 +12,9 @@ js_library(
 
 exports_files(["budget.json"])
 
+test_suite(
+    name = "check",
+    tests = ["//model-router:settings_check"],
+)
+
 source_audit_files(patterns = ["*"])

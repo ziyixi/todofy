@@ -207,8 +207,8 @@ class RollbackTests(unittest.TestCase):
             ("todofy", {"TODOFY_PROCESSING_PAUSED": "false"}, {"PROCESSING_PAUSED": "true"}, False),
             # The gateway has no such switch, and another application's variable is not this Worker's.
             ("todofy", {"TODOFY_PROCESSING_PAUSED": "true"}, {}, False),
-            ("mail-hero/cloudflare", {"TODOFY_MAINTENANCE_MODE": "true"}, {"MAINTENANCE_MODE": "false"}, False),
-            ("mail-hero/cloudflare", {"MAIL_HERO_MAINTENANCE_MODE": "true"}, {"MAINTENANCE_MODE": "false"}, True),
+            ("mail-hero/worker", {"TODOFY_MAINTENANCE_MODE": "true"}, {"MAINTENANCE_MODE": "false"}, False),
+            ("mail-hero/worker", {"MAIL_HERO_MAINTENANCE_MODE": "true"}, {"MAINTENANCE_MODE": "false"}, True),
             ("mailsort/worker", {"MAILSORT_MODE": "shadow"}, {"MODE": "live"}, True),
             ("mailsort/worker", {"MAILSORT_MODE": "shadow"}, {"MODE": "off"}, False),
             ("dashboard/worker", closed, shut, False),

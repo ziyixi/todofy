@@ -92,6 +92,8 @@ describe('an HTTP fake', { concurrent: false }, () => {
         headers: { 'content-type': 'application/json' },
         body,
       });
+    // Mocked twice, as by a helper and by the test: one set of mocks.
+    expect(fake.service(ObjectStoreService)).toBe(store);
     expectCall(store.listObjects, { pageSize: 2 }).willOnce(reply({ nextCursor: 'more' }));
     expect(await (await list('{"page_size":2}')).json()).toMatchObject({ next_cursor: 'more' });
     mocks.verify();

@@ -1,0 +1,4 @@
+load("//tools/service-kit:defs.bzl", "service_fakes")
+
+# The ready fault tests of an app's status: `@ziyixi/service-test/status`.
+service_fakes(deps = ["//proto/ops/v1:ts"])

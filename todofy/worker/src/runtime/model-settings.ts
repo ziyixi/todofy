@@ -10,7 +10,7 @@ import {
 import { Reason, UiError } from '../core/owner-ui.ts';
 import type { Env } from '../env.ts';
 import { Claim, findAction } from './ledger.ts';
-import { listModels } from './model.ts';
+import { modelCatalog } from './model.ts';
 import { nowS, sha256Text } from './util.ts';
 
 const REPORT_FALLBACKS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'] as const;
@@ -49,7 +49,7 @@ export async function getModelSettings(env: Env): Promise<ModelSettings> {
 }
 
 export async function catalogModelSettings(env: Env): Promise<GetModelSettingsResponse> {
-  const models = await listModels(env);
+  const models = await modelCatalog(env);
   return create(GetModelSettingsResponseSchema, {
     settings: await getModelSettings(env),
     models: [...models],
@@ -77,7 +77,7 @@ export async function updateModelSettings(
   const current = await getModelSettings(env);
   if (request.etag !== current.etag) throw new UiError(Reason.ETAG_MISMATCH);
   const available = new Set(
-    (await listModels(env)).filter((item) => item.configured && item.kind === 'text').map((item) => item.id),
+    (await modelCatalog(env)).filter((item) => item.configured && item.kind === 'text').map((item) => item.id),
   );
   const email = mask.has('email_model') ? desired.emailModel : current.emailModel;
   const report = mask.has('report_model') ? desired.reportModel : current.reportModel;

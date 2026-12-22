@@ -84,7 +84,7 @@ TEST_CONFIGS = {
     "todofy/wrangler.test.toml",
     "todofy/gateway/wrangler.test.toml",
     "todofy/gateway/wrangler.test-auth.toml",
-    # mailsort's local development and smoke run (no AI binding, no routes, no account).
+    # mailsort's local development (no AI binding, no routes, no account).
     "mailsort/wrangler.test.toml",
     # recall's local development (no routes, no account).
     "recall/wrangler.test.toml",
@@ -214,7 +214,10 @@ def load(path: str) -> dict:
 NO_TILE = {
     "home": "the dashboard itself (dashboard/docs/design-v2.md Q11)",
     "personal-mcp": "private MCP endpoint; monitored under services without a launcher URL",
+    "traces": "machine endpoint of the exporters; monitored under services without a launcher URL",
 }
+# The NO_TILE Workers Home shows under its services, without a link.
+SERVICE_TILES = {"personal-mcp", "traces"}
 
 
 def registry_workers(registry: str) -> dict[str, str]:
@@ -443,10 +446,13 @@ class Files(unittest.TestCase):
                     list(prod.get("compatibility_flags", [])),
                 )
 
+        # A literal date, or the one the shared harness gives (tools/worker-test).
         date_re = re.compile(
             r"""(?:compatibilityDate|["']?compatibility_date["']?)"""
-            r"""\s*(?::|(?<![=!<>])=(?!=))\s*['"](\d{4}-\d{2}-\d{2})['"]"""
+            r"""\s*(?::|(?<![=!<>])=(?!=))\s*(?:['"](\d{4}-\d{2}-\d{2})['"]|COMPATIBILITY_DATE\b)"""
         )
+        harness = (REPO / "tools/worker-test/worker-test.mts").read_text()
+        [shared_date] = re.findall(r"^export const COMPATIBILITY_DATE = '([\d-]+)';$", harness, re.MULTILINE)
         flags_re = re.compile(
             r"""(?:compatibilityFlags|["']?compatibility_flags["']?)"""
             r"""\s*(?::|(?<![=!<>])=(?!=))\s*\[([^\]]*)\]"""
@@ -468,7 +474,7 @@ class Files(unittest.TestCase):
             for match in date_re.finditer(text):
                 seen_workers.add(worker)
                 with self.subTest(path=rel_path, worker=worker, kind="compatibility_date"):
-                    self.assertEqual(match.group(1), expected_date)
+                    self.assertEqual(match.group(1) or shared_date, expected_date)
             for match in flags_re.finditer(text):
                 flags = quoted_re.findall(match.group(1))
                 with self.subTest(path=rel_path, worker=worker, kind="compatibility_flags"):
@@ -476,8 +482,10 @@ class Files(unittest.TestCase):
         self.assertLessEqual(
             {
                 "fleet",
+                "home",
                 "mail-hero",
                 "model-router",
+                "money",
                 "newsletter-console",
                 "personal-mcp",
                 "tasks",
@@ -547,9 +555,9 @@ class Files(unittest.TestCase):
         self.assertIn(binding["script_name"], PRODUCTION)
         self.assertEqual(binding["script_name"], "todofy-core")
         # Home reaches every app through its Ops entrypoint and the website relay also through its WebsiteSync, and
-        # Storage also through BackupObjects for its own backup's second copy, and Personal MCP also through the
-        # read-only AssistantRecords for the assistant's two pages. It creates no task in Tasks, so no binding reaches
-        # Tasks' TaskInbox.
+        # Storage also through BackupObjects for its own backup's second copy, Personal MCP also through the read-only
+        # AssistantRecords for the assistant's two pages, and the trace store also through the read-only TracesApi. It
+        # creates no task in Tasks, so no binding reaches Tasks' TaskInbox.
         for service in load(PRODUCTION["home"])["services"]:
             with self.subTest(worker="home", service=service["binding"]):
                 self.assertIn(service["service"], PRODUCTION)
@@ -562,6 +570,7 @@ class Files(unittest.TestCase):
                         "WEBSITE_SYNC": "WebsiteSync",
                         "BACKUP_COPIES": "BackupObjects",
                         "ASSISTANT_RECORDS": "AssistantRecords",
+                        "TRACES": "TracesApi",
                     }.get(service["binding"], "Ops")
                 )
                 self.assertEqual(service["entrypoint"], expected)
@@ -571,6 +580,8 @@ class Files(unittest.TestCase):
                     self.assertEqual(service["service"], "ziyixi-notion-publish")
                 if expected == "AssistantRecords":
                     self.assertEqual(service["service"], "personal-mcp")
+                if expected == "TracesApi":
+                    self.assertEqual(service["service"], "traces")
         # The watch app parses untrusted pages: it reaches Tasks only through the create-only TaskInbox, bound to its
         # own source, never through TasksApi or Ops (until 2026-10-21 it bound Todofy's Intents, now deleted), and
         # Storage only through BackupObjects for its backup's second copy; Home only through the read-only ShellApps.
@@ -1163,7 +1174,7 @@ class LocalDev(unittest.TestCase):
         # The scripted entry points of each app are all found (the scan still sees them).
         self.assertLessEqual(
             {
-                "mail-hero/cloudflare/package.json",
+                "mail-hero/worker/package.json",
                 "dashboard/worker/package.json",
                 "links/worker/package.json",
                 "watch/worker/package.json",
@@ -1282,8 +1293,8 @@ class Hosts(unittest.TestCase):
                 if worker in NO_TILE:
                     self.assertTrue(hosts, f"{worker} has no Custom Domain, drop its NO_TILE exemption")
                     entry = entries[workers[worker]]
-                    self.assertEqual(entry["group"], "services" if worker == "personal-mcp" else "hidden")
-                    if worker == "personal-mcp":
+                    self.assertEqual(entry["group"], "services" if worker in SERVICE_TILES else "hidden")
+                    if worker in SERVICE_TILES:
                         self.assertIsNone(entry["url"])
                     continue
                 if not hosts:

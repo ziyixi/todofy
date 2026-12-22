@@ -163,6 +163,8 @@ function message(ctx: ApiContext, row: WatchRow, counts = newCounts(ctx)): Watch
     ctx.now,
   );
   result.latestSnapshot = latestEvidence(ctx.store, row.id);
+  // Up to 4,000 characters that only Watch can read: another app's caller gets the block without them.
+  if (ctx.privateApi === true && result.source?.block !== undefined) result.source.block.fingerprint = '';
   return result;
 }
 

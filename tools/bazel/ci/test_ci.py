@@ -38,6 +38,8 @@ class GroupsTest(unittest.TestCase):
                     ("worker4", "js_test", ["workerd"]),
                     ("container", "py_test", ["container"]),
                     ("node", "js_test", []),
+                    ("node2", "js_test", []),
+                    ("node3", "js_test", []),
                     ("python", "py_test", []),
                     ("go", "go_test", []),
                     ("check", "build_test", []),
@@ -58,6 +60,8 @@ class GroupsTest(unittest.TestCase):
                 "worker4",
                 "container",
                 "node",
+                "node2",
+                "node3",
                 "python",
                 "go",
                 "check",
@@ -72,6 +76,7 @@ class GroupsTest(unittest.TestCase):
             self.assertEqual(groups[f"workerd-{index}"], [f"//a:worker{index}"])
         self.assertEqual(groups["browser-1"], ["//a:browser"])
         self.assertEqual(groups["browser-2"], ["//a:browser2"])
+        self.assertEqual([groups[shard] for shard in plan.NODE_SHARDS], [["//a:node"], ["//a:node2"], ["//a:node3"]])
         self.assertNotIn("//a:manual", [label for group in groups.values() for label in group])
 
     def test_workerd_shards_share_one_cache_and_omit_empty_shards(self):
@@ -81,17 +86,19 @@ class GroupsTest(unittest.TestCase):
         )
         groups = plan.target_groups(xml, {"//a:worker"})
         self.assertEqual(groups, {"workerd-1": ["//a:worker"]})
-        shards = {shard: [] for shard in (*plan.BROWSER_SHARDS, *plan.WORKERD_SHARDS)}
+        shards = {shard: [] for shard in (*plan.BROWSER_SHARDS, *plan.NODE_SHARDS, *plan.WORKERD_SHARDS)}
         # The matrix starts the longest groups first, whatever order the plan lists them in.
         self.assertEqual(
-            plan.ci_matrix({"check": [], "node": [], **shards}),
+            plan.ci_matrix({"check": [], **shards}),
             {
                 "include": [
                     {"group": "workerd-1", "cache": "workerd"},
                     {"group": "workerd-2", "cache": "workerd"},
                     {"group": "workerd-3", "cache": "workerd"},
                     {"group": "workerd-4", "cache": "workerd"},
-                    {"group": "node", "cache": "node"},
+                    {"group": "node-1", "cache": "node"},
+                    {"group": "node-2", "cache": "node"},
+                    {"group": "node-3", "cache": "node"},
                     {"group": "browser-1", "cache": "browser"},
                     {"group": "browser-2", "cache": "browser"},
                     {"group": "check", "cache": "check"},
@@ -161,7 +168,7 @@ class GroupsTest(unittest.TestCase):
                     plan.target_groups("<query>" + "".join(order) + "</query>", selected, seconds),
                     expected,
                 )
-        self.assertEqual(set(expected), {"node", *plan.WORKERD_SHARDS})
+        self.assertEqual(set(expected), {"node-1", *plan.WORKERD_SHARDS})
         self.assertEqual(
             sorted(label for shard in plan.WORKERD_SHARDS for label in expected[shard]),
             sorted([*seconds, "//a:new"]),
@@ -221,7 +228,7 @@ class GroupsTest(unittest.TestCase):
             command = runner.command("bazel", group, "/tmp/targets.txt", Path("/tmp/cache"))
             self.assertEqual(command[:2], ["bazel", "test"])
             self.assertEqual("--nocache_test_results" in command, group == "cpu")
-            parallel = group in ("node", "python", "check")
+            parallel = group in (*plan.NODE_SHARDS, "python", "check")
             self.assertIn("--local_test_jobs=" + ("4" if parallel else "1"), command)
             self.assertIn("--target_pattern_file=/tmp/targets.txt", command)
             self.assertNotIn("--keep_going", command)
@@ -254,7 +261,7 @@ class GroupsTest(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()),
                 self.assertRaises(SystemExit),
             ):
-                runner.main(["--plan", str(path), "--group", "node", "--keep-going"])
+                runner.main(["--plan", str(path), "--group", "node-1", "--keep-going"])
             run.assert_not_called()
 
 
@@ -1196,7 +1203,7 @@ class VerifiedPlanTest(unittest.TestCase):
             "groups": {
                 "container": ["//platform:image_test"],
                 "cpu": ["//tasks:bound_test"],
-                "node": ["//tasks:clock_test", "//tasks:unit_test"],
+                "node-1": ["//tasks:clock_test", "//tasks:unit_test"],
                 "workerd-1": ["//tasks:runtime_test"],
             },
             "release_catalog": [self.CATALOG[label] for label in sorted(self.CATALOG)],
@@ -1292,7 +1299,7 @@ class VerifiedPlanTest(unittest.TestCase):
                 "groups": {
                     "container": ["//platform:image_test"],
                     "cpu": ["//tasks:bound_test"],
-                    "node": ["//tasks:clock_test"],
+                    "node-1": ["//tasks:clock_test"],
                 },
                 "release_all": False,
             },
@@ -1306,7 +1313,7 @@ class VerifiedPlanTest(unittest.TestCase):
         mocks["recipe_scope"].assert_called_once()
         mocks["release_all"].assert_called_once_with(self.BASE)
         self.assertIn(
-            'matrix={"include":[{"group":"node","cache":"node"},{"group":"cpu","cache":"cpu"},'
+            'matrix={"include":[{"group":"node-1","cache":"node"},{"group":"cpu","cache":"cpu"},'
             '{"group":"container","cache":"container"}]}',
             written,
         )
@@ -1356,7 +1363,7 @@ class VerifiedPlanTest(unittest.TestCase):
             ("main_always without a group", self.branch_plan(main_always=["//tasks:other_test"]), {}, "in one group"),
             (
                 "main_always in two groups",
-                self.branch_plan(main_always_groups={"cpu": self.ALWAYS, "node": ["//tasks:clock_test"]}),
+                self.branch_plan(main_always_groups={"cpu": self.ALWAYS, "node-1": ["//tasks:clock_test"]}),
                 {},
                 "in one group",
             ),
@@ -1375,7 +1382,7 @@ class VerifiedPlanTest(unittest.TestCase):
             ("list", ["not", "a", "plan"]),
             ("short tree", self.branch_plan(tree="d" * 39)),
             ("unknown group", self.branch_plan(groups={"shell": ["//a:b"]})),
-            ("label", self.branch_plan(groups={"node": ["//a:b; rm -rf /"]})),
+            ("label", self.branch_plan(groups={"node-1": ["//a:b; rm -rf /"]})),
             ("main_always group", self.branch_plan(main_always_groups={"shell": ["//a:b"]})),
             ("relative label", self.branch_plan(main_always=["a:b"])),
             ("release keys", self.branch_plan(releases=[{"app": "tasks"}])),
@@ -1410,7 +1417,8 @@ class VerifiedPlanTest(unittest.TestCase):
             {
                 "container": ["//platform:image_test"],
                 "cpu": ["//tasks:bound_test"],
-                "node": ["//tasks:clock_test", "//tasks:new_test"],
+                "node-1": ["//tasks:clock_test"],
+                "node-2": ["//tasks:new_test"],
             },
         )
         # Releases and main_always come from main's own selection, never from the branch plan.
@@ -1456,7 +1464,7 @@ class VerifiedPlanTest(unittest.TestCase):
         main_always, no release, no recipe (its own trailer is never read on main)."""
         return self.branch_plan(
             **{
-                "groups": {"node": ["//tasks:unit_test"], "workerd-1": ["//tasks:runtime_test"]},
+                "groups": {"node-1": ["//tasks:unit_test"], "workerd-1": ["//tasks:runtime_test"]},
                 "main_always": [],
                 "releases": [],
                 "recipes": [],
@@ -1882,7 +1890,7 @@ class IncrementalPlanTest(unittest.TestCase):
         )
         self.assertEqual(before.call_args_list[1].args[0], self.ANCESTOR)
         self.assertIs(before.call_args_list[1].args[3], False)
-        self.assertEqual(result["groups"], {"container": ["//platform:image_test"], "node": ["//tasks:clock_test"]})
+        self.assertEqual(result["groups"], {"container": ["//platform:image_test"], "node-1": ["//tasks:clock_test"]})
         self.assertEqual(
             {key: result[key] for key in ("releases", "main_always", "recipes", "release_catalog", "base", "tree")},
             {key: full[key] for key in ("releases", "main_always", "recipes", "release_catalog", "base", "tree")},
@@ -1896,13 +1904,17 @@ class IncrementalPlanTest(unittest.TestCase):
         full, _, _, _ = self.run_plan()
         # The last push touched one test. The runner-dependent leaves passed at the ancestor, so no group has them.
         branch, _, _, _ = self.run_plan("--verified-ancestor", self.ANCESTOR, since={"//tasks:unit_test"})
-        self.assertEqual(branch["groups"], {"node": ["//tasks:unit_test"]})
+        self.assertEqual(branch["groups"], {"node-1": ["//tasks:unit_test"]})
         self.assertEqual(branch["main_always_groups"], full["main_always_groups"])
         for verified in (branch, full):
             result, _, _, _ = VerifiedPlanTest().run_plan(verified, "--verified-scope", "full")
             self.assertEqual(
                 result["groups"],
-                {"container": ["//platform:image_test"], "cpu": ["//tasks:bound_test"], "node": ["//tasks:clock_test"]},
+                {
+                    "container": ["//platform:image_test"],
+                    "cpu": ["//tasks:bound_test"],
+                    "node-1": ["//tasks:clock_test"],
+                },
             )
             self.assertEqual(result["releases"], full["releases"])
 
@@ -1960,7 +1972,7 @@ class MergedPlanTest(unittest.TestCase):
                 self.NEWER,
                 {
                     "cpu": ["//tasks:bound_test"],
-                    "node": ["//tasks:clock_test", "//tasks:unit_test"],
+                    "node-1": ["//tasks:clock_test", "//tasks:unit_test"],
                     "workerd-1": ["//tasks:runtime_test"],
                 },
             ),
@@ -2033,7 +2045,7 @@ class MergedPlanTest(unittest.TestCase):
         self.assertEqual([call.args[0] for call in before.call_args_list], [self.BASE])
         self.assertEqual(
             result["groups"],
-            {"container": ["//platform:image_test"], "cpu": ["//tasks:bound_test"], "node": ["//tasks:clock_test"]},
+            {"container": ["//platform:image_test"], "cpu": ["//tasks:bound_test"], "node-1": ["//tasks:clock_test"]},
         )
         self.assertEqual([item["app"] for item in result["releases"]], ["platform", "tasks"])
         self.assertEqual(result["main_always"], ["//platform:image_test", "//tasks:bound_test", "//tasks:clock_test"])
@@ -2047,12 +2059,14 @@ class MergedPlanTest(unittest.TestCase):
         )
 
     def test_a_failed_comparison_or_nothing_proven_keeps_the_leaves(self):
-        full = {"container", "cpu", "node", "workerd-1"}
+        full = {"container", "cpu", "node-1", "node-2", "workerd-1"}
         result, compared, _, stdout = self.run_plan(
             self.heads(), raised=subprocess.CalledProcessError(1, "target-determinator")
         )
         self.assertEqual(set(result["groups"]), full)
-        self.assertIn("//tasks:unit_test", result["groups"]["node"])
+        self.assertIn(
+            "//tasks:unit_test", [test for shard in plan.NODE_SHARDS for test in result["groups"].get(shard, [])]
+        )
         self.assertIn(f"MERGED_REUSE head={self.NEWER} run=71 proven=2 dropped=0 comparison=failed", stdout)
         # A head whose run checked none of the leaves left compares nothing.
         result, compared, _, stdout = self.run_plan([self.head(self.NEWER, {"cpu": ["//tasks:bound_test"]})])

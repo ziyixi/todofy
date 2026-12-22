@@ -9,6 +9,7 @@
  * not the app's own).
  */
 import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
+import { readCapped } from '@ziyixi/proto/read-capped';
 import { PROBE_MIN_INTERVAL_SECONDS, PROBE_TIMEOUT_MS } from './api-types.ts';
 import { NO_STATUS, type ProbeDoc, type StatusDoc } from './docs.ts';
 import type { FetchLike } from './usage.ts';
@@ -111,27 +112,9 @@ async function readStatus(
   response: Response,
   conform: (value: unknown) => OpsStatus | null,
 ): Promise<OpsStatus | null> {
-  if (response.body === null) return null;
-  const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > PROBE_BODY_MAX_BYTES) {
-        await reader.cancel();
-        return null;
-      }
-      chunks.push(value);
-    }
-    const bytes = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
+    const bytes = await readCapped(response.body, PROBE_BODY_MAX_BYTES);
+    if (bytes === null) return null;
     return conform(JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)));
   } catch {
     return null;

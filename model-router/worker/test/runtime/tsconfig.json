@@ -1,0 +1,11 @@
+{
+  // Node runs these tests and starts the Router in Miniflare; the Workers types are for the Router's own files that
+  // the tests import.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024"],
+    "types": ["node", "@cloudflare/workers-types"]
+  },
+  "include": ["."],
+  "exclude": []
+}

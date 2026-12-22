@@ -1,0 +1,15 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//fleet:__subpackages__"])
+
+worker_faults(
+    data = ["//contracts:fleet-report-v1/fixtures/healthy.json_data"],
+    protos = ["//proto/fleet/ui/v1:ts"],
+    vars = {
+        "HOST_KEY": "vps",
+        "PUBLIC_HOST": "fleet.example.com",
+        # Synthetic, as faults/fleet.fault.test.ts signs its reports.
+        "REPORT_HMAC_KEY": "d" * 64,
+    },
+    web = "//fleet/web:bundle",
+)

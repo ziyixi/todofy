@@ -100,7 +100,7 @@ function text(value: JsonValue | undefined, where: string): string {
 }
 
 /** Removes and returns the value at a field path of a wire object (undefined when absent). */
-function take(wire: JsonObject, path: readonly string[]): JsonValue | undefined {
+export function take(wire: JsonObject, path: readonly string[]): JsonValue | undefined {
   let node: JsonObject = wire;
   for (const name of path.slice(0, -1)) {
     const child = node[name];
@@ -241,7 +241,8 @@ export type HttpClient<S extends GenServiceMethods> = {
   readonly [K in keyof S]: (request: InitOf<S[K]['input']>) => Promise<MessageOf<S[K]['output']>>;
 };
 
-async function readError(response: Response): Promise<Error> {
+/** What a response that is not a success says: its google.rpc.Status, or that it has none. */
+export async function readError(response: Response): Promise<Error> {
   let json: unknown;
   try {
     json = JSON.parse(await response.text());

@@ -1,38 +1,10 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("//tools/bazel:cloudflare.bzl", "worker_artifact")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/service-kit:worker.bzl", "worker_app")
 
-package(default_visibility = ["//visibility:private"])
-
-js_library(name = "config", srcs = ["app.toml", "wrangler.toml"], visibility = ["//visibility:public"])
-filegroup(
-    name = "release",
-    srcs = [":storage", "//.github/actions:release-storage/action.yml", "//storage/deploy:source_deploy_vars_mjs"],
-    tags = ["artifact://storage:storage", "recipe-user:worker", "release:worker:storage"],
-    visibility = ["//visibility:public"],
-)
-worker_artifact(
-    name = "storage",
-    srcs = [
-        ":config", "//storage/worker:application_sources", "//storage/worker:backup_kit_types_link", "//storage/worker:edge_auth_types_link", "//storage/worker:ops_kit_types_link", "//storage/worker:proto_types_link",
-        "//storage/web:bundle", "//storage/worker:ui_shell_types_link", "//storage/worker/src:lib",
+worker_app(
+    checks = [
+        "//storage/faults:check",
+        "//storage/web:check",
     ],
-    tool = "//storage/worker:wrangler",
+    operations_test = "//storage/worker/test:ops.test.ts",
     web = "//storage/web:bundle",
-    bundle_visibility = ["//storage:__subpackages__"],
-    visibility = ["//visibility:public"],
-)
-# The test app.toml names as `operations_test`, read by the catalog's own check (tools/service-catalog).
-filegroup(name = "operations_test", srcs = ["//storage/worker/test:ops.test.ts"], visibility = ["//tools/service-catalog:__subpackages__"])
-test_suite(name = "check", tests = ["//storage/deploy:check", "//storage/web:check", "//storage/worker:check"], visibility = ["//visibility:public"])
-source_audit_files(
-    patterns = [
-        "*",
-        "docs/**",
-    ],
-    deps = [
-        "//storage/deploy:source_audit_files",
-        "//storage/web:source_audit_files",
-        "//storage/worker:source_audit_files",
-    ],
 )

@@ -38,7 +38,7 @@ import { FIXED_NAMESPACES } from './fixed-clients.ts';
 import { digest, hex, objectKey } from './keys.ts';
 import { list, listObjects, readContent, readObject, stat, statObject, writeContent, writeObject } from './objects.ts';
 import { OPERATION_TABLE, OpRunStore, opsError, parseRunOpInput, type OperationId, type OpHost } from './op-runs.ts';
-import { buildOpsStatus } from './ops-status.ts';
+import { storageStatus, type StatusFacts } from './ops-status.ts';
 import { backupHandlers, handlers, type OwnerContext } from './owner.ts';
 import { Quota } from './quota.ts';
 import { noteRefused, refusedState } from './refusals.ts';
@@ -861,46 +861,50 @@ export class StorageState extends DurableObject<Env> {
     };
   }
 
-  /**
-   * ops-v1 status(): StorageState's own facts, read from its SQLite without a provider call, and the fingerprint of the
-   * Dropbox grant it holds (VAULT_CREDENTIALS), never the grant.
-   */
-  async opsStatus(): Promise<wire.OpsStatus> {
-    const connection = this.store.connection();
-    const connected = connection !== null;
+  /** Its own facts for the status, read from its SQLite without a provider call. */
+  private statusFacts(): StatusFacts {
+    const { kv } = this.ctx.storage;
     const time = (key: string) => {
       const value = this.store.get(key);
       return typeof value === 'number' ? value : 0;
     };
-    const status = buildOpsStatus({
+    return {
       restoring: restoreUnfinished(this.ctx.storage),
       backup: backupStatus(this.ctx.storage, this.env.STORAGE_BACKUPS).facts,
-      connected,
+      connected: this.store.connection() !== null,
       providerError: this.store.get('provider_error') as ProviderError | null,
       lastSuccess: time('last_success'),
       lastWriteSuccess: time('last_write_success'),
       quota: this.quota.facts(),
-      uiUrl: this.env.PUBLIC_HOST === undefined ? null : 'https://' + this.env.PUBLIC_HOST + '/',
       ...(this.drills()
         ? {
             drill: {
-              state: drillState(this.ctx.storage.kv),
+              state: drillState(kv),
               apps: this.drillApps(),
-              ...(this.env.STORAGE_BACKUPS !== undefined ? { own: ownDrillRecord(this.ctx.storage.kv) } : {}),
+              ...(this.env.STORAGE_BACKUPS !== undefined ? { own: ownDrillRecord(kv) } : {}),
             },
           }
         : {}),
-      refused: refusedState(this.ctx.storage.kv),
-      ...(this.env.VPS_BACKUP_KEY === undefined ? {} : { vps: vpsState(this.ctx.storage.kv) }),
-      ...(this.env.KV_BACKUP_KEY === undefined ? {} : { kv: kvState(this.ctx.storage.kv) }),
-      ...(this.env.CODE_BACKUP_KEY === undefined ? {} : { code: codeState(this.ctx.storage.kv) }),
-      ...(this.copies() ? { vpsCopy: copyState(this.ctx.storage.kv) } : {}),
-      ...(this.kvCopies() ? { kvCopy: kvCopyState(this.ctx.storage.kv) } : {}),
-      ...(this.plannedNamespaces().size > 0 ? { retention: retentionState(this.ctx.storage.kv) } : {}),
-    });
+      refused: refusedState(kv),
+      ...(this.env.VPS_BACKUP_KEY === undefined ? {} : { vps: vpsState(kv) }),
+      ...(this.env.KV_BACKUP_KEY === undefined ? {} : { kv: kvState(kv) }),
+      ...(this.env.CODE_BACKUP_KEY === undefined ? {} : { code: codeState(kv) }),
+      ...(this.copies() ? { vpsCopy: copyState(kv) } : {}),
+      ...(this.kvCopies() ? { kvCopy: kvCopyState(kv) } : {}),
+      ...(this.plannedNamespaces().size > 0 ? { retention: retentionState(kv) } : {}),
+    };
+  }
+
+  /**
+   * ops-v1 status(), with the fingerprint of the Dropbox grant it holds (VAULT_CREDENTIALS), never the grant.
+   */
+  async opsStatus(): Promise<wire.OpsStatus> {
+    const status = storageStatus(this.env.PUBLIC_HOST ?? null, () => this.statusFacts());
     return withCredentials(
       status,
-      await credentialFingerprints(VAULT_CREDENTIALS, { dropbox_refresh_token: connection?.refreshToken }),
+      await credentialFingerprints(VAULT_CREDENTIALS, {
+        dropbox_refresh_token: this.store.connection()?.refreshToken,
+      }),
     );
   }
 

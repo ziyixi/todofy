@@ -24,6 +24,7 @@ import {
   HOUR,
   MINUTE,
   op,
+  privateClient,
   reasonOf,
   rejection,
   resetWatches,
@@ -428,6 +429,13 @@ describe('CapturePage', () => {
     });
     expect(await next('answered')).toEqual(BY_BROWSER);
     expect((await health('answered'))?.lastFailure).toBe(FailureReason.UNSPECIFIED);
+    // Another app's caller, the owner's assistant say, is told which block it is but not the fingerprint.
+    const watches = [
+      await privateClient(h).getWatch({ name: 'watches/answered' }),
+      ...(await privateClient(h).listWatches({})).watches,
+    ];
+    for (const { source: seen } of watches) expect(seen?.block).toEqual({ ...source, fingerprint: '' });
+    expect((await h.api.getWatch({ name: 'watches/answered' })).source?.block?.fingerprint).toBe(source.fingerprint);
   });
 
   it('says where the block of a watch is now, for that watch only', async () => {

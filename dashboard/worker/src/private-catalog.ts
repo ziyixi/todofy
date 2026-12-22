@@ -5,7 +5,8 @@ import { CAPABILITY_REPORTS, REPORTED_CAPABILITIES, type CapabilityReport } from
 import { DESIRED, type DesiredState } from './drift.ts';
 import { isScopePath } from './items/schema.ts';
 import { validateRegistry } from './registry-check.ts';
-import { OWNER_ZONE, REGISTRY, registryView } from './registry.ts';
+import { registryView } from './registry-view.ts';
+import { OWNER_ZONE, REGISTRY } from './registry.ts';
 import type { RegistryDef } from './registry-types.ts';
 import { shellRows, type ShellRow } from './shell-rows.ts';
 import { PUBLIC_MAP, isMapPart, joinMap, type SystemMap } from './system-map.ts';

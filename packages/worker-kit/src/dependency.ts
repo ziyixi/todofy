@@ -23,8 +23,25 @@ export async function within<T>(dependency: string, limitMs: number, call: Promi
   try {
     return await Promise.race([call, late]);
   } finally {
-    clearTimeout(timer);
+    if (timer !== undefined) clearTimeout(timer);
   }
+}
+
+/**
+ * A binding whose every call answers a promise (an R2 bucket, a KV namespace, another Worker) with each call within
+ * `limitMs`. A Durable Object gives its bindings to its code this way: an alarm that waits for a silent one does nothing
+ * else until the platform ends it 15 minutes later.
+ */
+export function limited<T extends object>(dependency: string, binding: T, limitMs: number): T {
+  return new Proxy(binding, {
+    get(target, name) {
+      const member: unknown = Reflect.get(target, name);
+      if (typeof member !== 'function') return member;
+      // A method of another Worker has no `apply` of its own: it would name a method called apply.
+      return (...args: unknown[]) =>
+        within(dependency, limitMs, Reflect.apply(member, target, args) as PromiseLike<unknown>);
+    },
+  });
 }
 
 /** The limits app.toml's `[[dependencies]]` declares: of one attempt, of all of them with the waits between, how many. */

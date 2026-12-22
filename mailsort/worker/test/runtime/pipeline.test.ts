@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Mode } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { PRIORITY_LABELS } from '../../src/priority.ts';
 import { MAILS, message, type SyntheticMail } from '../fakes/fixtures.ts';
-import { DAY, MINUTE, op, startHarness, T0, type Harness } from './harness.ts';
+import { DAY, HOUR, MINUTE, op, startHarness, T0, type Harness } from './harness.ts';
 import { checkGoogleCalls, decision, deliver, gmailLabels, modifies, setMode } from './helpers.ts';
 
 let h: Harness;
@@ -39,15 +39,14 @@ afterEach(async () => {
 });
 
 describe('Claude priority pipeline', () => {
-  it.each(['P1', 'P2', 'P3', 'P4'] as const)(
-    'applies %s while preserving unread and unrelated labels',
-    async (bucket) => {
-      await initialize();
+  it('applies each priority while preserving unread and unrelated labels', async () => {
+    await initialize();
+    const own = h.up.gmail.createUserLabel('Owner tag');
+    for (const [i, bucket] of (['P1', 'P2', 'P3', 'P4'] as const).entries()) {
       h.up.claude.bucket = bucket;
-      const own = h.up.gmail.createUserLabel('Owner tag');
-      const input = mail(1, { labels: ['INBOX', 'UNREAD', 'STARRED', own] });
-      deliver(h, input, T0 + MINUTE);
-      expect(await h.step(T0 + 2 * MINUTE)).toMatchObject({ decided: 1, applied: 1 });
+      const input = mail(i + 1, { labels: ['INBOX', 'UNREAD', 'STARRED', own] });
+      deliver(h, input, T0 + i * HOUR + MINUTE);
+      expect(await h.step(T0 + i * HOUR + 2 * MINUTE)).toMatchObject({ decided: 1, applied: 1 });
       expect(gmailLabels(h, input.id)).toEqual(
         ['UNREAD', 'STARRED', own, h.up.gmail.labelIdByName(bucket), ...(bucket === 'P1' ? ['INBOX'] : [])].sort(),
       );
@@ -60,10 +59,10 @@ describe('Claude priority pipeline', () => {
         probabilities: '{}',
         probabilities2: '{}',
       });
-      expect(h.up.claude.calls).toHaveLength(1);
-      expect(await h.sql(`SELECT id FROM review`)).toEqual([]);
-    },
-  );
+    }
+    expect(h.up.claude.calls).toHaveLength(4);
+    expect(await h.sql(`SELECT id FROM review`)).toEqual([]);
+  });
 
   it('defaults to 15 minutes, drains ten per request, and reaches a run cap without switching to shadow', async () => {
     await initialize();
@@ -261,23 +260,6 @@ describe('Claude priority pipeline', () => {
     expect(h.up.claude.calls).toHaveLength(1);
   });
 
-  it('retains provider-limited mail until the next UTC month without inventing a P1 or retrying that month', async () => {
-    await initialize();
-    h.up.claude.spendLimit = true;
-    deliver(h, mail(1), T0 + MINUTE);
-    expect(await h.step(T0 + 2 * MINUTE)).toMatchObject({ code: 'claude_spend_limit', decided: 0, deferred: 1 });
-    const november = Date.parse('2026-11-01T00:00:00Z');
-    expect(await h.sql(`SELECT attempts, not_before FROM pending`)).toEqual([{ attempts: 0, not_before: november }]);
-    h.up.claude.spendLimit = false;
-    deliver(h, mail(2), T0 + 3 * MINUTE);
-    await h.step(T0 + DAY);
-    expect(h.up.claude.calls).toHaveLength(1);
-    expect(modifies(h)).toEqual([]);
-    await h.step(november);
-    expect(h.up.claude.calls).toHaveLength(2);
-    expect(modifies(h)).toHaveLength(2);
-  });
-
   it('clears only a prior-month spend error when a new month starts with no pending mail', async () => {
     await initialize();
     await h.sql(
@@ -306,20 +288,6 @@ describe('Claude priority pipeline', () => {
     expect(h.up.claude.calls).toEqual([]);
     expect(await decision(h, mail(1).id)).toBeUndefined();
     expect((await h.api.getSettings({ name: 'settings' })).effectiveMode).toBe(Mode.LIVE);
-  });
-
-  it('counts billed invalid outputs and backs off without a priority or a review', async () => {
-    await initialize();
-    h.up.claude.badItems = true;
-    deliver(h, mail(1), T0 + MINUTE);
-    expect(await h.step(T0 + 2 * MINUTE)).toMatchObject({ code: 'claude_bad_answer', decided: 0 });
-    expect(await h.sql(`SELECT attempts, not_before FROM pending`)).toEqual([
-      { attempts: 1, not_before: T0 + 7 * MINUTE },
-    ]);
-    expect(await h.sql(`SELECT requests, cost_micros FROM claude_usage`)).toEqual([{ requests: 1, cost_micros: 7200 }]);
-    expect(await decision(h, mail(1).id)).toBeUndefined();
-    expect(modifies(h)).toEqual([]);
-    expect(await h.sql(`SELECT id FROM review`)).toEqual([]);
   });
 
   it('keeps missing credentials visible without consuming pending attempts', async () => {

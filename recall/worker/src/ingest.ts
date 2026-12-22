@@ -39,6 +39,7 @@ import {
 } from '@ziyixi/proto/recall/ingest/v1/ingest_pb';
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampMs } from '@ziyixi/proto/protobuf/wkt';
+import { readCapped } from '@ziyixi/proto/read-capped';
 import { fieldRules, fromWire, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import { denyLevel, routePaths, type DenyLevel, type OwnerPatterns } from '../../shared/denylist.ts';
 import { scrubText, scrubTitle, scrubUrl } from '../../shared/scrub.ts';
@@ -189,26 +190,18 @@ class BatchError extends Error {
 
 /** The gzipped body as text, at most BATCH_MAX_JSON_BYTES once decompressed. */
 async function decompress(body: ArrayBuffer): Promise<string> {
-  const reader = new Blob([body]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
+  let bytes: Uint8Array | null;
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > BATCH_MAX_JSON_BYTES) {
-        await reader.cancel();
-        throw new BatchError('PAYLOAD_TOO_LARGE');
-      }
-      chunks.push(value);
-    }
-  } catch (error) {
-    if (error instanceof BatchError) throw error;
+    bytes = await readCapped(
+      new Blob([body]).stream().pipeThrough(new DecompressionStream('gzip')),
+      BATCH_MAX_JSON_BYTES,
+    );
+  } catch {
     throw new BatchError('BAD_REQUEST');
   }
+  if (bytes === null) throw new BatchError('PAYLOAD_TOO_LARGE');
   try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(await new Blob(chunks).arrayBuffer());
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
   } catch {
     throw new BatchError('BAD_REQUEST');
   }

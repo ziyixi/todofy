@@ -17,7 +17,6 @@ import { MoneyUiService } from '@ziyixi/proto/money/ui/v1/money_ui_service_pb';
 import { build } from 'esbuild';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import {
-  COMPATIBILITY_DATE,
   logCapture,
   ownerMutationHeaders,
   probeCaller,
@@ -60,7 +59,7 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
           name: 'money',
           modules: true,
           script: await workerBundle(backups ? 'test/runtime/test-worker.ts' : 'src/index.ts'),
-          compatibilityDate: COMPATIBILITY_DATE,
+          compatibilityDate: '2026-09-29',
           durableObjects: { MONEY: { className: 'MoneyState', useSQLite: true } },
           ...(backups
             ? {
@@ -87,7 +86,7 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
         {
           name: 'probe',
           modules: true,
-          compatibilityDate: COMPATIBILITY_DATE,
+          compatibilityDate: '2026-09-29',
           serviceBindings: {
             OPS: { name: 'money', entrypoint: 'Ops' },
             FEED: { name: 'money', entrypoint: 'LedgerFeed', props: { source: 'personal-mcp' } },
@@ -111,7 +110,7 @@ export async function startHarness({ backups = false } = {}): Promise<Harness> {
               {
                 name: 'storage',
                 modules: true,
-                compatibilityDate: COMPATIBILITY_DATE,
+                compatibilityDate: '2026-09-29',
                 script: FAKE_BACKUP_OBJECTS_SCRIPT,
               },
             ]

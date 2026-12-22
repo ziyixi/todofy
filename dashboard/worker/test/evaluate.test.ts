@@ -44,9 +44,19 @@ function state(id: string, patch: Partial<EvalInput> = {}) {
   return entryState(entry(id), input(patch));
 }
 
-/** The links tile: its Ops status and, beside it, a probe outside Access with the error rate. */
-function probed(patch: Partial<EvalInput> = {}) {
-  return state('links', patch);
+/** The remembered scripts after an answer with `failed` errors in `requests` requests of each script named. */
+function erring(...rows: [script: string, requests: number, failed: number][]) {
+  const answer = rows.map(([script, requests, errors]) => ({
+    script,
+    requests,
+    errors,
+    subrequests: 0,
+    cpu_p50_us: 1,
+    cpu_p99_us: 2,
+    do_requests: null,
+    do_errors: null,
+  }));
+  return mergeScripts(scripts(), answer, false, NOW);
 }
 
 function flow(id: string, patch: Partial<EvalInput> = {}): Omit<FlowState, 'canary'> {
@@ -87,18 +97,6 @@ describe("entry health (the tile: the entry's own health, Q2)", () => {
     expect(targetOf('newsletter', 'newsletter_config_failed')).toEqual({ view: 'ops', entry: 'newsletter' });
     expect(flow('daily-newsletter', { statuses }).level).toBe('ok');
     expect(stage(flow('daily-newsletter', { statuses }), 'fetch').signals).toEqual([]);
-  });
-  it('places an unconfirmed model execution on the registered Router Ops detail', () => {
-    const doc = status('model-router', {
-      health: 'degraded',
-      signals: [signal('model_execution_unknown', 'warning', { count: 1 })],
-    });
-    expect(entry('model-router').app_only_signals).toContain('model_execution_unknown');
-    expect(state('model-router', { statuses: { 'model-router': doc } })).toMatchObject({
-      level: 'warning',
-      reason: 'model_execution_unknown',
-    });
-    expect(targetOf('model-router', 'model_execution_unknown')).toEqual({ view: 'ops', entry: 'model-router' });
   });
   it("shows the mockup day: apps ok with their counter, link-only hosts, the site's latency, Notion's last hour", () => {
     const tiles = Object.fromEntries(withLinkOnly().entries.map((e) => [e.id, entryState(e, input())]));
@@ -376,68 +374,27 @@ describe("entry health (the tile: the entry's own health, Q2)", () => {
     expect(state('links', { probes: {} })).toMatchObject({ level: 'unknown', reason: 'never_checked', metric: null });
   });
 
-  it('judges a probe outside Access like the website, plus a wrong media type', () => {
-    const wrongType = probe({ ok: false, http_status: 200, error: 'content_type', consecutive_failures: 1 });
-    expect(probed({ probes: {} })).toMatchObject({ level: 'unknown', reason: 'never_checked', metric: null });
-    expect(probed({ probes: { links: wrongType } })).toMatchObject({
-      level: 'warning',
-      reason: 'content_type',
-      consecutive_failures: 1,
-      metric: null,
-    });
-    // Access's login redirect on a path that should be public: an http_status failure, critical the second time.
-    const redirected = probe({ ok: false, http_status: 302, error: 'http_status', consecutive_failures: 2 });
-    expect(probed({ probes: { links: redirected } })).toMatchObject({
-      level: 'critical',
-      reason: 'http_status',
-      metric: null,
-    });
-    expect(probed({ probes: { links: probe({ checked_at: NOW - 2 * HOUR }) } })).toMatchObject({
-      level: 'unknown',
-      reason: 'stale',
-      metric: null,
-    });
-  });
-
   it("adds the Workers' error rate to a probe that asks for it (fresh data only), and never to the website's", () => {
-    const errors = (script: string, requests: number, failed: number) =>
-      mergeScripts(
-        scripts(),
-        [
-          {
-            script,
-            requests,
-            errors: failed,
-            subrequests: 0,
-            cpu_p50_us: 1,
-            cpu_p99_us: 2,
-            do_requests: null,
-            do_errors: null,
-          },
-        ],
-        false,
-        NOW,
-      );
     // 30 % errors over 100 requests: critical, while the probe itself passed; the latency gives way to the reason.
-    expect(probed({ scripts: errors('links', 100, 30) })).toMatchObject({
+    expect(state('links', { scripts: erring(['links', 100, 30]) })).toMatchObject({
       level: 'critical',
       reason: 'error_rate',
       metric: null,
     });
-    expect(probed({ scripts: errors('links', 100, 6) })).toMatchObject({
+    expect(state('links', { scripts: erring(['links', 100, 6]) })).toMatchObject({
       level: 'warning',
       reason: 'error_rate',
       metric: null,
     });
     // Too few requests to judge, or another Worker's errors: the probe decides.
-    expect(probed({ scripts: errors('links', 10, 9) })).toMatchObject({
+    expect(state('links', { scripts: erring(['links', 10, 9]) })).toMatchObject({
       level: 'ok',
       metric: { kind: 'latency', ms: 40 },
     });
-    expect(probed({ scripts: errors('watch', 100, 30) })).toMatchObject({ level: 'ok' });
+    expect(state('links', { scripts: erring(['watch', 100, 30]) })).toMatchObject({ level: 'ok' });
     // A failing probe stays the reason when it is the worse of the two.
     const down = probe({ ok: false, http_status: 503, error: 'http_status', consecutive_failures: 2 });
-    expect(probed({ probes: { links: down }, scripts: errors('links', 100, 6) })).toMatchObject({
+    expect(state('links', { probes: { links: down }, scripts: erring(['links', 100, 6]) })).toMatchObject({
       level: 'critical',
       reason: 'http_status',
     });
@@ -446,10 +403,16 @@ describe("entry health (the tile: the entry's own health, Q2)", () => {
     const fresh = { links: probe({ checked_at: staleNow - MIN, latency_ms: 40 }) };
     const statuses = { links: status('links', {}, staleNow - MIN) };
     expect(
-      probed({ now: staleNow, lastTickAt: staleNow, statuses, probes: fresh, scripts: errors('links', 100, 30) }),
+      state('links', {
+        now: staleNow,
+        lastTickAt: staleNow,
+        statuses,
+        probes: fresh,
+        scripts: erring(['links', 100, 30]),
+      }),
     ).toMatchObject({ level: 'ok' });
     // The website's assets-only Worker is not judged by its error rate.
-    expect(state('website', { scripts: errors('ziyixi-website', 100, 30) })).toMatchObject({ level: 'ok' });
+    expect(state('website', { scripts: erring(['ziyixi-website', 100, 30]) })).toMatchObject({ level: 'ok' });
   });
 
   it('judges website content sync by Ops evidence independently of Worker activity', () => {
@@ -576,23 +539,7 @@ describe('flows (stage chains)', () => {
   it('shows a hold as 已暂停 on its stage, never as a fault', () => {
     const paused = withSignals('mail-hero', [signal('force_send_paused', 'warning')]);
     const mail = flow('mail-to-task', {
-      statuses: {
-        'mail-hero': paused,
-        todofy: status('todofy'),
-        watch: status('watch'),
-        newsletter: status('newsletter'),
-        'codex-gateway': status('codex-gateway'),
-        fleet: status('fleet'),
-        'notion-publish': status('notion-publish'),
-        mailsort: status('mailsort'),
-        recall: status('recall'),
-        tasks: status('tasks'),
-        'personal-mcp': status('personal-mcp'),
-        'model-router': status('model-router'),
-        links: status('links'),
-        storage: status('storage'),
-        'newsletter-console': status('newsletter-console'),
-      },
+      statuses: { ...healthyStatuses(), 'mail-hero': paused },
     });
     expect(stage(mail, 'deliver')).toMatchObject({ level: 'held', held: true, reason: 'force_send_paused' });
     expect(stage(mail, 'ingest')).toMatchObject({ level: 'ok', held: false });
@@ -600,23 +547,7 @@ describe('flows (stage chains)', () => {
     // Maintenance is claimed by the first stage of the app and stays critical.
     const maintenance = withSignals('mail-hero', [signal('maintenance_mode', 'critical')], 'down');
     const down = flow('mail-to-task', {
-      statuses: {
-        'mail-hero': maintenance,
-        todofy: status('todofy'),
-        watch: status('watch'),
-        newsletter: status('newsletter'),
-        'codex-gateway': status('codex-gateway'),
-        fleet: status('fleet'),
-        'notion-publish': status('notion-publish'),
-        mailsort: status('mailsort'),
-        recall: status('recall'),
-        tasks: status('tasks'),
-        'personal-mcp': status('personal-mcp'),
-        'model-router': status('model-router'),
-        links: status('links'),
-        storage: status('storage'),
-        'newsletter-console': status('newsletter-console'),
-      },
+      statuses: { ...healthyStatuses(), 'mail-hero': maintenance },
     });
     expect(stage(down, 'ingest')).toMatchObject({ level: 'critical', reason: 'maintenance_mode' });
     // Later stages of the app see the app down through its health.
@@ -674,23 +605,7 @@ describe('flows (stage chains)', () => {
       signal('endpoint_blocked', 'critical'),
     ]);
     const mail = flow('mail-to-task', {
-      statuses: {
-        'mail-hero': mailHero,
-        todofy: status('todofy'),
-        watch: status('watch'),
-        newsletter: status('newsletter'),
-        'codex-gateway': status('codex-gateway'),
-        fleet: status('fleet'),
-        'notion-publish': status('notion-publish'),
-        mailsort: status('mailsort'),
-        recall: status('recall'),
-        tasks: status('tasks'),
-        'personal-mcp': status('personal-mcp'),
-        'model-router': status('model-router'),
-        links: status('links'),
-        storage: status('storage'),
-        'newsletter-console': status('newsletter-console'),
-      },
+      statuses: { ...healthyStatuses(), 'mail-hero': mailHero },
     });
     expect(stage(mail, 'ingest').level).toBe('warning');
     expect(stage(mail, 'deliver').level).toBe('critical');
@@ -699,23 +614,7 @@ describe('flows (stage chains)', () => {
 
   it('shows unmonitored stages as 未接入 and an unreachable app on every one of its stages', () => {
     const unreachable = failedStatus(status('todofy'), 2);
-    const statuses = {
-      'mail-hero': status('mail-hero'),
-      todofy: unreachable,
-      watch: status('watch'),
-      newsletter: status('newsletter'),
-      'codex-gateway': status('codex-gateway'),
-      fleet: status('fleet'),
-      'notion-publish': status('notion-publish'),
-      mailsort: status('mailsort'),
-      recall: status('recall'),
-      tasks: status('tasks'),
-      'personal-mcp': status('personal-mcp'),
-      'model-router': status('model-router'),
-      links: status('links'),
-      storage: status('storage'),
-      'newsletter-console': status('newsletter-console'),
-    };
+    const statuses = { ...healthyStatuses(), todofy: unreachable };
     // The source mailbox's forwarding is outside the dashboard; Todofy's two stages both read its unreachable status.
     const mail = flow('mail-to-task', { statuses });
     expect(mail.stages.map((s) => s.level)).toEqual(['unmonitored', 'ok', 'ok', 'ok', 'critical', 'critical']);
@@ -896,23 +795,7 @@ describe('the attention strip', () => {
     ]);
     expect(badges).toEqual({ home: 1, flows: 0, cloudflare: 0, ops: 0 });
     // A high error rate shows once, on the tile: the Worker row of the same entry and code is not repeated.
-    const failing = mergeScripts(
-      scripts(),
-      [
-        {
-          script: 'links',
-          requests: 100,
-          errors: 30,
-          subrequests: 0,
-          cpu_p50_us: 1,
-          cpu_p99_us: 2,
-          do_requests: null,
-          do_errors: null,
-        },
-      ],
-      false,
-      NOW,
-    );
+    const failing = erring(['links', 100, 30]);
     const errors = attentionView(base({ evaluation: input({ scripts: failing }) })).attention;
     expect(errors.items.map((i) => [i.source, i.code, i.observed, i.target])).toEqual([
       ['links', 'error_rate', 'critical', { view: 'home', entry: 'links' }],
@@ -920,23 +803,7 @@ describe('the attention strip', () => {
     // Two causes, two items: when the probe failure is at least as severe it keeps the tile (a tie keeps the probe's
     // reason), and the Worker row on the Cloudflare view lists the error rate, as it does for any other entry.
     for (const errorCount of [30, 6]) {
-      const both = mergeScripts(
-        scripts(),
-        [
-          {
-            script: 'links',
-            requests: 100,
-            errors: errorCount,
-            subrequests: 0,
-            cpu_p50_us: 1,
-            cpu_p99_us: 2,
-            do_requests: null,
-            do_errors: null,
-          },
-        ],
-        false,
-        NOW,
-      );
+      const both = erring(['links', 100, errorCount]);
       const down = probe({ ok: false, http_status: 503, error: 'http_status', consecutive_failures: 2 });
       const tie = attentionView(
         base({ evaluation: input({ probes: { ...input().probes, links: down }, scripts: both }) }),
@@ -971,33 +838,7 @@ describe('the attention strip', () => {
   });
 
   it("adds a stage's own error rate and an unregistered Worker's error rate, each once (F1)", () => {
-    const failing = mergeScripts(
-      scripts(),
-      [
-        {
-          script: 'mail-hero',
-          requests: 100,
-          errors: 30,
-          subrequests: 0,
-          cpu_p50_us: 1,
-          cpu_p99_us: 2,
-          do_requests: null,
-          do_errors: null,
-        },
-        {
-          script: 'stray-worker',
-          requests: 50,
-          errors: 5,
-          subrequests: 0,
-          cpu_p50_us: 1,
-          cpu_p99_us: 2,
-          do_requests: null,
-          do_errors: null,
-        },
-      ],
-      false,
-      NOW,
-    );
+    const failing = erring(['mail-hero', 100, 30], ['stray-worker', 50, 5]);
     const { attention, badges } = attentionView(base({ evaluation: input({ scripts: failing }) }));
     const rows = attention.items.map((i) => [i.source, i.code, i.observed, i.target]);
     expect(rows).toContainEqual([

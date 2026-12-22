@@ -143,6 +143,7 @@ describe('classification prompt editor', () => {
       '模式',
       '分类引擎',
       '自动分类间隔',
+      'Claude 模型与用量',
       '分类提示词',
       '撤销',
       '历史效果检查',

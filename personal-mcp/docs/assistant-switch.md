@@ -30,16 +30,17 @@ Anything the assistant uses follows these rules, so that it survives a change:
 | One assistant is in charge at a time | `assistant_take_over`; the others' scheduled runs stop |
 | What only one vendor can do is used only where the work is still done without it | An owed run is fired by its trigger where the scheduler can, and is done on the spot where it cannot |
 
-A new hand-over, such as an app that needs data from a service only the assistant can read, is a tool of that app on the
-main connection and a step in a task's text. It needs nothing from the vendor beyond MCP and its own connector to that
-service.
+An app gives the assistant a tool by naming one of its own API's methods in a table; there is no code to write
+([an app's tools](../../tools/assistant/README.md)). A new hand-over, such as an app that needs data from a service only
+the assistant can read, is such a tool and a step in a task's text. It needs nothing from the vendor beyond MCP and its
+own connector to that service.
 
 ## What is held where
 
 | What | Source | On a change |
 | --- | --- | --- |
 | Tasks, mail, notes, Watch, Recall, Work, plans | The apps, through the tools | Nothing to do |
-| The skill | [`plugin/skills/personal-cloud/SKILL.md`](../plugin/skills/personal-cloud/SKILL.md), served by `assistant_setup` (part `skill`) | Copied; `assistant_check` tells an old copy by its version line |
+| The skill | [`plugin/skills/personal-cloud/SKILL.md`](../plugin/skills/personal-cloud/SKILL.md) and each app's `assistant/guide.md`, joined by the build and served by `assistant_setup` (part `skill`) | Copied; `assistant_check` tells an old copy by its version line |
 | What the owner decided and prefers | `agreements` ([records](assistant-records.md)) | Copied into its memory |
 | Which tasks run, when, and their history | `scheduled_tasks`, `scheduled_runs` | Created again under the same key; the history goes on |
 | What each task does | `task_texts` (`schedule_text_get`, `schedule_text_set`) | Handed to the run by `schedule_start` as `work` |

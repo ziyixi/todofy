@@ -1,0 +1,10 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//newsletter-console:__subpackages__"])
+
+worker_faults(
+    data = ["//contracts:newsletter-ui-v1/fixtures"],
+    protos = ["//proto/newsletter/ui/v1:ts"],
+    vps = True,
+    web = "//newsletter-console/web:bundle",
+)

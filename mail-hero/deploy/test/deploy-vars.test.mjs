@@ -22,7 +22,7 @@ import {
 const NODE_EXECUTABLE = process.env.JS_BINARY__NODE_BINARY ?? process.execPath;
 
 const WRAPPER = fileURLToPath(new URL('../deploy-vars.mjs', import.meta.url));
-const CLOUDFLARE = fileURLToPath(new URL('../../cloudflare/', import.meta.url));
+const WORKER = fileURLToPath(new URL('../../worker/', import.meta.url));
 const SHA = 'c'.repeat(40);
 // The personal inputs, which reach the Worker only in the secrets file (never as a --var).
 const SECRETS = [
@@ -203,15 +203,15 @@ test('only a deploy of mail-hero/wrangler.toml with one valid --secrets-file, wi
     writeSecrets(secrets, environment());
     const deploy = ['npx', '--no-install', 'wrangler', 'deploy'];
     const file = ['--secrets-file', secrets];
-    assert.equal(refusal([...deploy, '--config', '../wrangler.toml', ...file], CLOUDFLARE), null);
+    assert.equal(refusal([...deploy, '--config', '../wrangler.toml', ...file], WORKER), null);
     assert.equal(
       refusal(
         [...deploy, '--dry-run', '--config=../wrangler.toml', '--outdir', '/tmp/x', `--secrets-file=${secrets}`],
-        CLOUDFLARE,
+        WORKER,
       ),
       null,
     );
-    assert.equal(refusal([...deploy, '-c', CONFIG, '--secrets-file', relative(CLOUDFLARE, secrets)], CLOUDFLARE), null);
+    assert.equal(refusal([...deploy, '-c', CONFIG, '--secrets-file', relative(WORKER, secrets)], WORKER), null);
     for (const argv of [
       [],
       deploy,
@@ -230,10 +230,10 @@ test('only a deploy of mail-hero/wrangler.toml with one valid --secrets-file, wi
       [...deploy, '--config', '../wrangler.toml', ...file, '--var', 'RECEIVE_ADDRESS:x@example.org'],
       ['npx', 'wrangler', 'd1', 'migrations', 'apply', 'DB', '--remote', '--config', '../wrangler.toml', ...file],
     ])
-      assert.notEqual(refusal(argv, CLOUDFLARE), null, argv.join(' '));
+      assert.notEqual(refusal(argv, WORKER), null, argv.join(' '));
   }));
 
-function runWrapper(args, env, cwd = CLOUDFLARE) {
+function runWrapper(args, env, cwd = WORKER) {
   return spawnSync(NODE_EXECUTABLE, ['--preserve-symlinks-main', WRAPPER, ...args], {
     cwd,
     env: { PATH: process.env.PATH, ...env },
@@ -250,7 +250,7 @@ test('exec runs the command unchanged plus the --var flags, and exits with its s
       `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(out)}, JSON.stringify(process.argv.slice(2)))\nprocess.exit(Number(process.env.STUB_STATUS ?? 0))\n`,
     );
     chmodSync(stub, 0o755);
-    const config = relative(CLOUDFLARE, CONFIG);
+    const config = relative(WORKER, CONFIG);
     const secrets = join(dir, 'secrets.json');
 
     const written = runWrapper(['secrets', secrets], environment());

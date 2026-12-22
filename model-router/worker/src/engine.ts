@@ -127,6 +127,8 @@ interface PendingTurn {
   spendMonthSuffix: string | null;
   batchId: string;
   checkedMs: number;
+  /** What the caller asked the turn for; a turn stored before it could say has none. */
+  feature?: string;
 }
 const BATCH_PREFIX = 'batch-turn:';
 /** A batch turn's provider state in the body bucket: the user input (for the request record) and the turn so far. */
@@ -252,10 +254,15 @@ async function bookAbandoned(store: Store): Promise<void> {
   for (let hold = privateHolds.abandoned(); hold; hold = privateHolds.abandoned()) {
     const { app, provider, until, most, trace } = hold;
     const started = millis(trace.startedAt);
+    const error = { code: Code.CANCELLED, reason: 'MODEL_CANCELLED', message: 'The caller left.' };
+    const ended = create(GenerationSchema, {
+      ...(trace.generation ?? create(GenerationSchema)),
+      error: create(ModelErrorSchema, error),
+    });
     const recorded = await store.finishPrivate(
       create(RequestRecordSchema, {
         ...trace,
-        generation: estimated(trace.generation ?? create(GenerationSchema), most),
+        generation: estimated(ended, most),
         state: 'cancelled',
         completedAt: timestamp(until),
         durationMs: until - started,
@@ -766,6 +773,7 @@ export class RouterEngine extends DurableObject<Env> {
             spendMonthSuffix: begun.spendMonthSuffix,
             batchId: step.batchId,
             checkedMs: 0,
+            feature: req.feature,
           } satisfies PendingTurn);
         } catch (error) {
           // A batch nobody can read back would only cost: stop it.
@@ -893,6 +901,7 @@ export class RouterEngine extends DurableObject<Env> {
         provider: route.provider,
         started: pending.startedMs,
         batch: true,
+        feature: pending.feature ?? '',
       }),
       // A submitted turn was admitted in a call before; nothing is counted in memory for it.
       release: () => undefined,

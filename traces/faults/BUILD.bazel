@@ -1,0 +1,9 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//traces:__subpackages__"])
+
+worker_faults(
+    fakes = ["//traces/worker/test:test_support"],
+    protos = ["//proto/traces/query/v1:ts"],
+    vps = True,
+)

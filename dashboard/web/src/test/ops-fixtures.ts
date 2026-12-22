@@ -135,7 +135,7 @@ export function opsItem(patch: Partial<OpsItem> = {}): OpsItem {
           op: '',
           target: 'mail-hero',
           params: {},
-          scope: ['mail-hero/cloudflare/src/native/pipeline.ts'],
+          scope: ['mail-hero/worker/src/pipeline.ts'],
           summary: '合成：把重试上限改为可配置。',
           op_title: null,
         }),

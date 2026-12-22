@@ -58,10 +58,16 @@ function discoverQueries(): [string, Query][] {
 
 const QUERIES = discoverQueries();
 
-function openDb(): DatabaseSync {
+function openDb(migrations = MIGRATIONS): DatabaseSync {
   const db = new DatabaseSync(':memory:');
-  for (const migration of MIGRATIONS) db.exec(migration.sql);
+  for (const migration of migrations) db.exec(migration.sql);
   return db;
+}
+
+function tables(db: DatabaseSync): string[] {
+  return (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(
+    (row) => row.name,
+  );
 }
 
 function tableSql(db: DatabaseSync, name: string): string {
@@ -280,5 +286,73 @@ describe('migrations and query plans', () => {
     if (!query.sortAllowed) {
       expect(plan.some((step) => step.includes('TEMP B-TREE'))).toBe(false);
     }
+  });
+});
+
+describe('migrations 0014 and 0015, which drop tables', () => {
+  const at = (name: string): number => MIGRATIONS.findIndex((migration) => migration.name === name);
+  const RETIRE = at('0014_retire_task_writes.sql');
+  const DROP_COPIED = at('0015_drop_copied_stores.sql');
+  const DROPPED = ['gtd_snapshot_tasks', 'gtd_snapshots', 'task_intent_tasks', 'task_intents'];
+  let db: DatabaseSync;
+
+  beforeEach(() => {
+    db = openDb(MIGRATIONS.slice(0, RETIRE));
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  const run = (index: number): void => {
+    db.exec(MIGRATIONS[index]?.sql ?? 'missing migration');
+  };
+  const insertIntent = (state: string): void => {
+    db.exec(
+      'INSERT INTO task_intents (source, intent_id, payload_sha256, mode, tasks_total, state, created_at, updated_at)' +
+        ` VALUES ('watch', 'i1', '${HASH}', 'subtasks', 1, '${state}', 1, 1)`,
+    );
+  };
+  const insertTask = (state: string, taskId = 'NULL'): void => {
+    db.exec(
+      'INSERT INTO task_intent_tasks (source, intent_id, n, request_id, state, todoist_id, started_at, updated_at)' +
+        ` VALUES ('watch', 'i1', 0, '${'0'.repeat(36)}', '${state}', ${taskId}, 1, 1)`,
+    );
+  };
+
+  it.each([
+    ['a summarized mail', 'mail', 'summarized'],
+    ['a mail with an unknown task', 'mail', 'todo_unknown'],
+    ['a pending intent', 'intent', 'pending'],
+    ['an intent task with an unknown outcome', 'task', 'unknown'],
+  ] as const)('0014 drops nothing while %s waits, and applies once it is settled', (_name, row, state) => {
+    if (row === 'mail') insertEvent(db, 'e1', state);
+    else if (row === 'intent') insertIntent(state);
+    else insertTask(state);
+    expect(() => {
+      run(RETIRE);
+    }).toThrow(/CHECK constraint failed/);
+    expect(tables(db)).toEqual(expect.arrayContaining(DROPPED));
+    db.exec(
+      "UPDATE mail_events SET state = 'ignored'; UPDATE task_intents SET state = 'failed';" +
+        " UPDATE task_intent_tasks SET state = 'failed'",
+    );
+    run(RETIRE);
+    expect(tables(db).filter((name) => [...DROPPED, '_release_guard'].includes(name))).toEqual([]);
+  });
+
+  it('0014 passes finished rows and 0015 keeps the mails and reminders', () => {
+    insertEvent(db, 'e1', 'complete');
+    insertIntent('failed');
+    insertTask('created', "'t1'");
+    db.exec(
+      'INSERT INTO mail_reminders (day, state, attention_count, created_at, updated_at)' +
+        " VALUES ('2026-10-20', 'created', 1, 1, 1)",
+    );
+    expect(DROP_COPIED).toBe(RETIRE + 1);
+    run(RETIRE);
+    run(DROP_COPIED);
+    expect(db.prepare('SELECT state FROM mail_events').all()).toEqual([{ state: 'complete' }]);
+    expect(db.prepare('SELECT day FROM mail_reminders').all()).toEqual([{ day: '2026-10-20' }]);
   });
 });

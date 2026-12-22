@@ -133,6 +133,14 @@ function quiet(result) {
   for (const value of VALUES) assert.ok(!(result.stdout + result.stderr).includes(value), 'a value was printed');
 }
 
+/** Asserts that `result` is the refusal, printing no value, with the secrets file still `secrets` when it had one. */
+function refused(result, secrets) {
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr.trim(), 'OPS_POLICY_INVALID');
+  assert.equal(result.stdout, '');
+  assert.deepEqual(result.file, secrets);
+}
+
 test('a valid policy is added to the owner-only secrets file without printing any value', () => {
   const result = attach(undefined, SECRETS, POLICY);
   assert.equal(result.status, 0, result.stderr);
@@ -160,9 +168,7 @@ test('a policy over one secret is compressed into parts of at most 4 KiB that jo
   assert.deepEqual(kept.file, result.file);
   // A policy that needs more than the twenty-four parts even compressed is refused.
   const over = attach(undefined, SECRETS, padded(300, true));
-  assert.equal(over.status, 1);
-  assert.equal(over.stderr.trim(), 'OPS_POLICY_INVALID');
-  assert.deepEqual(over.file, SECRETS);
+  refused(over, SECRETS);
 });
 
 test('a smaller policy overwrites every part of a larger one, the unused ones with a space', () => {
@@ -180,12 +186,8 @@ test('a secrets file with a value over the Worker variable bound is refused befo
   for (const secrets of [
     { ...SECRETS, PRIVATE_CATALOG: big },
     { ...SECRETS, ACCESS_OWNER_ALIASES: 'é'.repeat(2561) },
-  ]) {
-    const result = attach(undefined, secrets, POLICY);
-    assert.equal(result.status, 1);
-    assert.equal(result.stderr.trim(), 'OPS_POLICY_INVALID');
-    assert.deepEqual(result.file, secrets);
-  }
+  ])
+    refused(attach(undefined, secrets, POLICY), secrets);
   // At the bound it is kept.
   const fits = { ...SECRETS, ACCESS_OWNER_ALIASES: 'x'.repeat(WORKER_SECRET_MAX_BYTES) };
   assert.equal(attach(undefined, fits, POLICY).status, 0);
@@ -205,13 +207,8 @@ test('the selected source file replaces older environment and map values', () =>
 
 test('a missing, empty or invalid source file fails without using an older policy', () => {
   const secrets = { ...SECRETS, ...parts(POLICY) };
-  for (const file of [null, '', ' ', `${POLICY}\n`, '{"invalid":"synthetic-private-value"}']) {
-    const result = attach(POLICY, secrets, file);
-    assert.equal(result.status, 1);
-    assert.equal(result.stderr.trim(), 'OPS_POLICY_INVALID');
-    assert.equal(result.stdout, '');
-    assert.deepEqual(result.file, secrets);
-  }
+  for (const file of [null, '', ' ', `${POLICY}\n`, '{"invalid":"synthetic-private-value"}'])
+    refused(attach(POLICY, secrets, file), secrets);
 });
 
 test('no policy leaves the secrets file as it is', () => {
@@ -233,10 +230,7 @@ test("a policy Home's parser refuses fails the release step before the deploy", 
     rehash(PRIVATE_RULE),
   ]) {
     const result = attach(undefined, SECRETS, file);
-    assert.equal(result.status, 1);
-    assert.equal(result.stderr.trim(), 'OPS_POLICY_INVALID');
-    assert.equal(result.stdout, '');
-    assert.deepEqual(result.file, SECRETS);
+    refused(result, SECRETS);
     quiet(result);
   }
 });
@@ -247,9 +241,8 @@ test('the registry includes the private registration attached before it', () => 
   assert.equal(result.status, 0, result.stderr);
   written(result.file, secrets, rehash(PRIVATE_RULE));
   // An invalid registration refuses the policy too, with the policy's own code.
-  const broken = attach(undefined, { ...SECRETS, PRIVATE_CATALOG: '{"invalid":true}' }, POLICY);
-  assert.equal(broken.status, 1);
-  assert.equal(broken.stderr.trim(), 'OPS_POLICY_INVALID');
+  const broken = { ...SECRETS, PRIVATE_CATALOG: '{"invalid":true}' };
+  refused(attach(undefined, broken, POLICY), broken);
 });
 
 test("only Home's declared secrets file is rewritten", () => {
@@ -258,12 +251,8 @@ test("only Home's declared secrets file is rewritten", () => {
     { ...SECRETS, OTHER: 'synthetic-value' },
     { ...SECRETS, ACCESS_OWNER: '' },
     [],
-  ]) {
-    const result = attach(undefined, secrets, POLICY);
-    assert.equal(result.status, 1);
-    assert.equal(result.stderr.trim(), 'OPS_POLICY_INVALID');
-    assert.deepEqual(result.file, secrets);
-  }
+  ])
+    refused(attach(undefined, secrets, POLICY), secrets);
 });
 
 test('a policy the Worker secrets map carried is deployed as it is, so it is checked the same way', () => {
@@ -279,9 +268,7 @@ test('a policy the Worker secrets map carried is deployed as it is, so it is che
   ]) {
     const secrets = { ...SECRETS, ...carried };
     const result = attach(undefined, secrets);
-    assert.equal(result.status, 1);
-    assert.equal(result.stderr.trim(), 'OPS_POLICY_INVALID');
-    assert.deepEqual(result.file, secrets);
+    refused(result, secrets);
     assert.ok(!(result.stdout + result.stderr).includes('synthetic'));
   }
 });
@@ -297,12 +284,8 @@ test('the gate checks a compiled policy and its private registration without wri
     [rehash(PRIVATE_RULE), undefined],
     [POLICY, '{"invalid":true}'],
     [POLICY.replace('"lease":{"max_minutes":17}', '"lease":{"max_minutes":17,"extra":1}'), undefined],
-  ]) {
-    const result = check(file, catalog);
-    assert.equal(result.status, 1);
-    assert.equal(result.stderr.trim(), 'OPS_POLICY_INVALID');
-    assert.equal(result.stdout, '');
-  }
+  ])
+    refused(check(file, catalog));
   assert.equal(run(['--check']).status, 2);
   assert.equal(run([]).status, 2);
 });

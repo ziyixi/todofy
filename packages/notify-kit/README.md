@@ -36,6 +36,20 @@ An app with one SQLite Durable Object adds, in this order:
 4. `outboxOps(store, now)` in its status: the warning `notify_unsettled` and two counters. `pruneOutbox(store, now)` in
    its retention pass. `settleOutbox(store, now)` in the last step of a restore, so nothing old is sent again.
 
+On the [service kit](../../docs/service-kit.md) this is the plugin `notifications`: `[plugins.notifications]` and the
+dependency on Tasks in app.toml, and `"//packages/notify-kit"` in the build file's `plugins`. The release does not build
+without the binding or the dependency, and the app's fault tests get two ready ones: one task whatever Tasks answers, and
+an app that works on while Tasks is silent.
+
+```ts
+import { reminderFaults } from '@ziyixi/service-test/notify';
+
+// An owner's read that answers 200, and what gives the running app a reason for a reminder.
+reminderFaults('/api/v1/things', async (service) => {
+  await service.call({ binding: 'EXAMPLE', object: 'example-v1' }, 'importFailed');
+});
+```
+
 `store` is anything with `all(query, ...params)` and `run(query, ...params)`, such as `@ziyixi/worker-kit`'s
 `MeteredStore`. The package imports nothing of Cloudflare's.
 
@@ -43,6 +57,8 @@ An app with one SQLite Durable Object adds, in this order:
 
 - `flush` makes at most three calls, each with the bytes `add` froze and their random `request_id`. TaskInbox answers a
   repeated `request_id` with its first answer, so a lost answer makes no second task.
+- One call is waited for 10 seconds, so a silent Tasks never holds the app's alarm; then it is sent again as after a lost
+  answer.
 - `invalid_input` ends a reminder (refused). `daily_limit` waits for the next UTC day: Tasks takes 20 tasks a day of each
   app. Anything else is tried again after 5 minutes, doubling up to 6 hours, and given up after 7 days.
 - A settled row keeps its ID, state and code for 30 days, not its text. Logs carry IDs, kinds, counts and codes.

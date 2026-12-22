@@ -1,22 +1,25 @@
 """Acceptance of tools/new_app.py: a new app is its own directory plus files the generators write.
 
-On a staged copy of the public sources and documents (audit_workspace.stage), make the app `demo` (or the next free
-name), then:
+On a staged copy of the files the generators read and write (audit_workspace.stage), make the app `demo` (or the next
+free name), then:
 
-- every changed file outside its directory is a generator's output: put back as it was, the generators write it again
-  byte for byte from that directory alone, and nothing else changes;
+- new_app.py itself changes nothing outside the app's directory, before or after it runs the generators, so every
+  other changed file is a generator's output, written from that directory alone;
 - the release action, the CI release job, Home's binding and the registration lists name the app;
 - every check of those outputs passes (cloud-config, service catalog, inventory, rebuild plan, drift desired state,
   platform completeness).
 
-Usage (Bazel): test_new_app.py <repository_sources manifest> <repository_docs manifest>
+Usage (Bazel): test_new_app.py <staged file>...
 """
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from audit_workspace import stage
@@ -48,6 +51,23 @@ CHECKS = (
 )
 
 
+def place_app_sources(root: Path) -> None:
+    """What the generators look for in the existing apps' sources, which are not staged: a package.json in each of the
+    workspace's app packages and the one source that holds an app's vault-credentials region. The real ones are
+    checked by //.github/scripts:generated_config_test."""
+    sys.path.insert(0, str(root / "tools/service-catalog"))
+    import catalog
+
+    region = (root / "pnpm-workspace.yaml").read_text().split("service-catalog app-packages")[1]
+    for package in re.findall(r'^  - "(.+)"$', region, re.MULTILINE):
+        (root / package).mkdir(parents=True, exist_ok=True)
+        (root / package / "package.json").write_text(json.dumps({"name": package.replace("/", "-")}))
+    marker = f"service-catalog {catalog.VAULT_CREDENTIALS_REGION}"
+    for row in catalog.vault_checklist(catalog.load_catalog(root)):
+        if row["held_in"] in catalog.VAULT_REPORTED and row["app"] not in catalog.VAULT_REPORT_EXEMPT:
+            (root / row["app"] / "vault-credentials.ts").write_text(f"// BEGIN {marker}\n// END {marker}\n")
+
+
 def snapshot(root: Path) -> dict[str, bytes]:
     return {
         path.relative_to(root).as_posix(): path.read_bytes()
@@ -60,52 +80,57 @@ def changed(before: dict[str, bytes], after: dict[str, bytes]) -> list[str]:
     return sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
 
 
-def main(manifests: list[str]) -> int:
-    root = stage(*manifests)
+def check(root: Path, command: list[str]) -> str | None:
+    result = subprocess.run([sys.executable, *command], cwd=root, capture_output=True, text=True, check=False)
+    return f"{' '.join(command)} failed:\n{result.stdout}{result.stderr}" if result.returncode else None
+
+
+def main(files: list[str]) -> int:
+    manifest = Path(os.environ["TEST_TMPDIR"]) / "files.json"
+    manifest.write_text(json.dumps(files))
+    root = stage(str(manifest))
     app = next(name for name in NAMES if not (root / name).exists())
     # The generators run as scripts that import their neighbours; rules_python's safe path would drop the script's own
     # directory from their import path.
     os.environ.pop("PYTHONSAFEPATH", None)
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+    place_app_sources(root)
     sys.path.insert(0, str(root / "tools"))
     import new_app
 
+    # new_app.py writes the app's directory and then calls regenerate(): the tree just before and just after that call.
+    states = []
+    generators = new_app.regenerate
+
+    def regenerate(target: Path, lock: bool) -> None:
+        states.append(snapshot(target))
+        generators(target, lock)
+        states.append(snapshot(target))
+
+    new_app.regenerate = regenerate
     before = snapshot(root)
     arguments = ["--name", "示例", "--description", "tools/new_app.py 的示例应用", "--domain", "work", "--no-lock"]
     if new_app.main([app, *arguments], root=root):
         return 1
     after = snapshot(root)
-    problems = []
+    written, generated = states
     sys.path.insert(0, str(root / "tools/service-catalog"))
     import catalog
 
-    if tuple(catalog.DOMAINS) != new_app.DOMAINS:
-        problems.append("new_app.py DOMAINS is not the catalog's")
-    diff = changed(before, after)
-    removed = [path for path in diff if path not in after]
+    problems = [] if tuple(catalog.DOMAINS) == new_app.DOMAINS else ["new_app.py DOMAINS is not the catalog's"]
+    problems += [
+        f"{path}: new_app.py changes it, not a generator (edited by hand?)"
+        for path in changed(before, written) + changed(generated, after)
+        if not path.startswith(app + "/")
+    ]
+    removed = sorted(before.keys() - after.keys())
     if removed:
         problems.append(f"new_app.py removed {removed}")
-    outside = [path for path in diff if not path.startswith(app + "/") and path in after]
+    outside = [path for path in changed(before, after) if not path.startswith(app + "/")]
     expected = [path.format(app=app) for path in EXPECTED]
     problems += [f"{path} is not among the changed files" for path in expected if path not in outside]
-
-    # Put every file outside the app's directory back, then let the generators write them again.
-    for path in outside:
-        if path in before:
-            (root / path).write_bytes(before[path])
-        else:
-            (root / path).unlink()
-    new_app.regenerate(root, lock=False)
-    again = snapshot(root)
-    problems += [
-        f"{path}: the generators do not write it as new_app.py left it (edited by hand?)"
-        for path in changed(after, again)
-    ]
-
-    for command in CHECKS:
-        result = subprocess.run([sys.executable, *command], cwd=root, capture_output=True, text=True, check=False)
-        if result.returncode:
-            problems.append(f"{' '.join(command)} failed:\n{result.stdout}{result.stderr}")
+    with ThreadPoolExecutor(2) as pool:
+        problems += filter(None, pool.map(lambda command: check(root, command), CHECKS))
 
     print(f"{app}/ plus {len(outside)} generated files:", *outside, sep="\n  ")
     for problem in problems:

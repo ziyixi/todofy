@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Restore a daily backup of the links app (worker/src/backup-runner.ts; docs/backup.md) into a new, empty D1.
+ * Restore a daily backup of the links app (worker/src/backup.ts; docs/backup.md) into a new, empty D1.
  *
  *   download  fetch a backup's manifest and parts from R2 with `wrangler r2 object get` into a private directory
  *           outside the repository, and check every part (SHA-256, rows, columns). By default the newest backup of

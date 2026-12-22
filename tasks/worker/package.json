@@ -20,7 +20,8 @@
     "@ziyixi/ops-kit": "workspace:*",
     "@ziyixi/proto": "workspace:*",
     "@ziyixi/task-dates": "workspace:*",
-    "@ziyixi/ui-shell": "workspace:*"
+    "@ziyixi/ui-shell": "workspace:*",
+    "@ziyixi/worker-kit": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",

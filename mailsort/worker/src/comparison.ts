@@ -5,13 +5,18 @@
  * spend like any request. Nothing about a message is stored: per UTC day, counts only, in the meta key `comparison`,
  * for COMPARISON_DAYS days, which Ops reports over the last seven (`comparison_7d_*`).
  */
-import type { ClassificationItem } from './classification-result.ts';
 import { utcDay, type Store } from './store.ts';
 
 export const COMPARISON_KEY = 'comparison';
 /** Days of counts kept. */
 export const COMPARISON_DAYS = 14;
 const DAY_MS = 86_400_000;
+
+/** An answered mail, as the two models' answers are compared. */
+interface Answered {
+  readonly id: string;
+  readonly bucket: string;
+}
 
 /** One UTC day's counts. `failed` counts mail whose comparison request failed or left it unanswered. */
 export interface ComparisonDay {
@@ -64,8 +69,8 @@ export function recordComparison(
   store: Pick<Store, 'getMeta' | 'setMeta'>,
   at: number,
   model: string,
-  primary: readonly ClassificationItem[],
-  other: readonly ClassificationItem[] | null,
+  primary: readonly Answered[],
+  other: readonly Answered[] | null,
 ): void {
   const current = readComparison(store);
   const days: Record<string, ComparisonDay> = current.model === model ? { ...current.days } : {};

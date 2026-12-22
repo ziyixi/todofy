@@ -54,6 +54,66 @@ name = "Todofy"
 paths = [""]
 session = "24h"
 
+# The other applications it asks (docs/service-kit.md): first the core's, then the gateway's.
+[[dependencies]]
+id = "model_router"
+app = "model-router"
+service = "modelrouter.inference.v1.ModelService"
+via = "binding"
+name = "MODEL_ROUTER"
+attempt_ms = 190000
+deadline_ms = 190000
+attempts = 1
+
+[[dependencies]]
+id = "storage"
+app = "storage"
+via = "binding"
+name = "BACKUP_COPIES"
+attempt_ms = 120000
+deadline_ms = 120000
+attempts = 1
+
+[[dependencies]]
+id = "notes_archive"
+app = "external"
+via = "binding"
+name = "NOTES_ARCHIVE"
+attempt_ms = 30000
+deadline_ms = 30000
+attempts = 1
+
+[[dependencies]]
+id = "newsletter_notes"
+app = "personal-mcp"
+via = "binding"
+name = "NEWSLETTER_NOTES"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+[[dependencies]]
+id = "newsletter_archive"
+app = "external"
+via = "binding"
+name = "NEWSLETTER_ARCHIVE"
+attempt_ms = 60000
+deadline_ms = 60000
+attempts = 1
+
+[[dependencies]]
+id = "home"
+app = "dashboard"
+via = "binding"
+name = "SHELL"
+attempt_ms = 1500
+deadline_ms = 1500
+attempts = 1
+
+# The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.ai]
+[plugins.second_copy]
+
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations").
 [[operations]]
 # ops-v1's guard (contracts/ops-v1 IMPLEMENTATION.md 3), reached through setGuard.
@@ -118,6 +178,9 @@ kind = "table"
 where = "do:TodofyCore"
 loss = "rebuildable"
 max_gb = 0.1
+
+[platform.cloudflare_only]
+analytics_engine_datasets = "搬到 VPS 时调用统计改写进自己的数据库"
 
 [platform.backup]
 binding = "BACKUPS"

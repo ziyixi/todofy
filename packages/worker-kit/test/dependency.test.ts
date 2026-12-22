@@ -1,6 +1,6 @@
 /** The limit on a dependency's answer (src/dependency.ts). */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DependencyTimeout, outbound, within } from '../src/dependency.ts';
+import { DependencyTimeout, limited, outbound, within } from '../src/dependency.ts';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -14,6 +14,21 @@ it('answers what the call answers, and leaves no timer behind', async () => {
 it('gives up on a call that never answers', async () => {
   const waiting = within('D1', 5000, new Promise(() => undefined));
   const refused = expect(waiting).rejects.toThrow(new DependencyTimeout('D1', 5000));
+  await vi.advanceTimersByTimeAsync(5000);
+  await refused;
+});
+
+it('limits every call of a bucket, which still sees its own `this`', async () => {
+  class Bucket {
+    readonly name = 'evidence';
+    get(key: string): Promise<string> {
+      return key === 'silent' ? new Promise(() => undefined) : Promise.resolve(`${this.name}/${key}`);
+    }
+  }
+  const bucket = limited('R2', new Bucket(), 5000);
+  expect(bucket.name).toBe('evidence');
+  await expect(bucket.get('page')).resolves.toBe('evidence/page');
+  const refused = expect(bucket.get('silent')).rejects.toThrow(new DependencyTimeout('R2', 5000));
   await vi.advanceTimersByTimeAsync(5000);
   await refused;
 });

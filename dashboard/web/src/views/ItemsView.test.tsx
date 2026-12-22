@@ -157,7 +157,7 @@ describe('事项', () => {
     expect(within(plan).getByText(/<b>不是标记<\/b>/)).toBeInTheDocument();
     expect(plan.querySelector('b')).toBeNull();
     expect(within(plan).getAllByText('Agent 撰写')).toHaveLength(1);
-    expect(within(plan).getByText('mail-hero/cloudflare/src/native/pipeline.ts')).toBeInTheDocument();
+    expect(within(plan).getByText('mail-hero/worker/src/pipeline.ts')).toBeInTheDocument();
     expect(within(plan).getByRole('button', { name: '批准建议' })).toBeInTheDocument();
     expect(within(plan).getByRole('button', { name: '批准这个备选' })).toBeInTheDocument();
     const evidence = screen.getByRole('region', { name: '证据' });

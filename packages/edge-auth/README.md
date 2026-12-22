@@ -21,6 +21,17 @@ if (!result.ok) return accessRelogin(request, result, requestId) ?? appRefusal(r
 const mutation = await verifyCsrf(request, { allowedOrigins: ['https://app.example.com'] });
 ```
 
+On the [service kit](../../docs/service-kit.md) this is the plugin `login`: `[plugins.login]` in app.toml and
+`"//packages/edge-auth"` in the build file's `plugins`. The release then does not build without an owner's `[[access]]`,
+`ACCESS_ISSUER`, `ACCESS_AUDIENCE` and `ACCESS_OWNER`, and one line in the app's fault tests runs the login against an
+Access that is silent, answers nonsense or signs for somebody else:
+
+```ts
+import { loginFaults } from '@ziyixi/service-test/login';
+
+loginFaults('/api/v1/things'); // an owner's read
+```
+
 An app whose only visitor is the owner does not write a policy. It takes the owner-app preset (SPEC §5.4) and keeps only
 its own answers to a refusal:
 

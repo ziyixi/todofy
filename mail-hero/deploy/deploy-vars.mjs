@@ -18,7 +18,7 @@
 // (one upload carries the whole binding list with keep_bindings secret_text/secret_key, so the previous
 // plain_text bindings are dropped and there is no moment without the values). Never move them with
 // `wrangler secret put` or `secret bulk`: those are separate deployments next to the var of the same name,
-// not this atomic switch. Messages name the setting, never a value. The commands run from cloudflare/, where the
+// not this atomic switch. Messages name the setting, never a value. The commands run from worker/, where the
 // pinned wrangler lives.
 //
 // .github/scripts/test_wrangler_configs.py reads the next lines: every CI step that runs `exec` or `secrets`

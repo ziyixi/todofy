@@ -2,8 +2,7 @@
 import { chooseDay, chooseOption, kitTrigger, openOptions, shownValue } from '@ziyixi/ui-dom/testing';
 import { mountApp, type Host } from './app.ts';
 import { relative } from './format.ts';
-import { FakeServer, flowCount, label, ledgerEntry, NOW, reviewItem, settle } from './test/fakeServer.ts';
-import { MailFlow_Outcome, MailFlow_Stage } from '@ziyixi/proto/mailsort/ui/v2/flow_pb';
+import { FakeServer, label, ledgerEntry, NOW, reviewItem, settle } from './test/fakeServer.ts';
 import { ReplayEvaluation_State, ReplayEvaluationSchema } from '@ziyixi/proto/mailsort/ui/v2/replay_pb';
 import { Mode, ServiceStatus_AuthState } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { create } from '@ziyixi/proto/protobuf';
@@ -31,11 +30,10 @@ function buttonNamed(root: ParentNode, text: string, index = 0): HTMLButtonEleme
 }
 
 describe('the shell', () => {
-  it('uses P1-P4 names in review, charts, reports, undo options and replay results', async () => {
+  it('uses P1-P4 names in review, charts, undo options and replay results', async () => {
     const server = new FakeServer();
     server.labels = [label('p1', 'P1'), label('p2', 'P2'), label('p3', 'P3'), label('p4', 'P4')];
     server.reviewItems = [reviewItem('a')];
-    server.flow = [flowCount(MailFlow_Stage.CLEF, MailFlow_Outcome.ARCHIVED, 'labels/p2', 2)];
     server.replay = create(ReplayEvaluationSchema, {
       name: 'replayEvaluation',
       state: ReplayEvaluation_State.SUCCEEDED,
@@ -52,8 +50,7 @@ describe('the shell', () => {
       expect(root.textContent).not.toContain('旧主题');
     };
     await navigate('/overview');
-    expect(root.querySelector('.flow-legend')?.textContent).toContain('P2');
-    expect(root.querySelector('.report')?.textContent).toContain('P3');
+    expect(root.querySelector('.pc-legend')?.textContent).toContain('P2');
     await navigate('/labels');
     await navigate('/settings');
     kitTrigger(root, '分级').click();
@@ -77,7 +74,7 @@ describe('the shell', () => {
   it('opens overview by default without reading a review queue', async () => {
     const server = new FakeServer();
     const root = await open(server, '/');
-    expect(root.querySelector('h1')?.textContent).toBe('概览');
+    expect(root.querySelector('h1')?.textContent).toBe('总览');
     expect(root.querySelector('.pc-tabs a[aria-current="page"]')?.textContent).toBe('总览');
     expect(root.querySelector<HTMLElement>('.pc-subtabs')?.hidden).toBe(true);
     expect(server.calls.some((call) => call.path.includes('reviewItems'))).toBe(false);
@@ -152,7 +149,7 @@ describe('the shell', () => {
     root.querySelector<HTMLAnchorElement>('.pc-tabs a[href="/overview"]')?.click();
     await settle();
     expect(window.location.pathname).toBe('/overview');
-    expect(root.querySelector('h1')?.textContent).toBe('概览');
+    expect(root.querySelector('h1')?.textContent).toBe('总览');
   });
 });
 
@@ -188,6 +185,7 @@ describe('设置', () => {
       '模式',
       '分类引擎',
       '自动分类间隔',
+      'Claude 模型与用量',
       '分类提示词',
       '撤销',
       '历史效果检查',
@@ -269,6 +267,19 @@ describe('设置', () => {
     );
     expect(toastText(root)).toBe('已撤销 45 条');
     expect(root.textContent).not.toContain('确认撤销');
+  });
+
+  it('tries each entry of a range once: mail gone from Gmail counts once and does not hold up the rest', async () => {
+    const server = new FakeServer();
+    server.ledgerEntries = Array.from({ length: 50 }, (_, i) => ledgerEntry(`e${String(i).padStart(2, '0')}`));
+    for (const { name } of server.ledgerEntries.slice(0, 22)) server.refused.add(name);
+    const root = await open(server, '/settings');
+    buttonNamed(root, '预览').click();
+    await settle(10);
+    buttonNamed(root, '确认撤销').click();
+    await settle(20);
+    expect(toastText(root)).toBe('已撤销 28 条，22 条失败');
+    expect(server.calls.filter((call) => call.path === '/api/v2/ledgerEntries:undo')).toHaveLength(3);
   });
 
   it('undoes one label’s entries only when a label is chosen, and says so in the preview', async () => {

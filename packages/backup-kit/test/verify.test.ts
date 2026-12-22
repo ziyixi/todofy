@@ -37,6 +37,8 @@ class Bucket {
   readonly objects = new Map<string, Uint8Array<ArrayBuffer>>();
   readonly failing = new Set<string>();
   readonly reads: string[] = [];
+  /** The keys whose whole body was read into memory. */
+  readonly buffered: string[] = [];
   put(key: string, value: Uint8Array<ArrayBuffer> | string): void {
     this.objects.set(key, typeof value === 'string' ? new Uint8Array(new TextEncoder().encode(value)) : value);
   }
@@ -48,7 +50,10 @@ class Bucket {
     return Promise.resolve({
       size: data.byteLength,
       body: { cancel: () => Promise.resolve() },
-      arrayBuffer: () => Promise.resolve(data.slice().buffer),
+      arrayBuffer: () => {
+        this.buffered.push(key);
+        return Promise.resolve(data.slice().buffer);
+      },
       text: () => Promise.resolve(new TextDecoder().decode(data)),
     });
   }
@@ -140,7 +145,10 @@ it('checks a part by its size, SHA-256 and lines', async () => {
   bucket.put(good.entry.key, good.data);
   expect(await checkPart(bucket.bucket, good.entry)).toBeNull();
   expect(await checkPart(bucket.bucket, { ...good.entry, key: `${PREFIX}missing` })).toBe('part_missing');
+  // A part of another size than the manifest's is never read into memory.
+  bucket.buffered.length = 0;
   expect(await checkPart(bucket.bucket, { ...good.entry, bytes: good.entry.bytes + 1 })).toBe('sha256_mismatch');
+  expect(bucket.buffered).toEqual([]);
   expect(await checkPart(bucket.bucket, { ...good.entry, sha256: '0'.repeat(64) })).toBe('sha256_mismatch');
   expect(await checkPart(bucket.bucket, { ...good.entry, rows: 4 })).toBe('rows_mismatch');
   const plain = new Uint8Array(new TextEncoder().encode('[1]\n'));

@@ -133,7 +133,7 @@ test("a day's counts are written once, after 06:00 local time, with the carried 
 });
 
 test('without Todofy the day is counted with no mail count; the counts read a bounded number of rows', async () => {
-  todofy.failures.set('GetMailInbox', 1);
+  todofy.failures.set('GetMailInbox', 2);
   const { db, metrics } = measuredReads(harness.db);
   await collectDay(env(db), Date.parse('2026-10-22T14:00:00Z'));
   // On 2026-10-22 the second timed task is overdue too.
@@ -207,7 +207,7 @@ test("a legacy review reads with its completion, and a week without its own task
     create(GetWeeklyReviewRequestSchema, { name: 'weeklyReviews/2026-10-26' }),
   );
   expect(routed.reviewTaskId).not.toBe('');
-  todofy.failures.set('GetMailInbox', 1);
+  todofy.failures.set('GetMailInbox', 2);
   const noMail = await getWeeklyReview(
     env(),
     create(GetWeeklyReviewRequestSchema, { name: 'weeklyReviews/2026-10-19' }),

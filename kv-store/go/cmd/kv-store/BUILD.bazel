@@ -6,6 +6,7 @@ package(default_visibility = ["//kv-store:__subpackages__"])
 go_library(
     name = "kv_store_lib",
     srcs = [
+        "job.go",
         "main.go",
         "probe.go",
     ],
@@ -14,10 +15,12 @@ go_library(
         "//kv-store/go/auth",
         "//kv-store/go/declared",
         "//kv-store/go/engine",
+        "//kv-store/go/jobs",
         "//kv-store/go/server",
         "//kv-store/go/sync",
         "//packages/go-access",
         "//packages/go-jobkit",
+        "//packages/go-jobkit/durable",
         "//packages/go-service",
     ],
 )

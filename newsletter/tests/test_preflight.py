@@ -324,37 +324,6 @@ async def test_dual_notion_missing_or_wrong_schema_never_auto_migrates(
     assert len(calls) == 2
 
 
-@pytest.mark.parametrize("failure", [429, 500, 503, "timeout", "network"])
-async def test_dual_notion_transient_failures_degrade_without_legacy_gates(
-    dual_notion, router, monkeypatch, failure, caplog
-):
-    module, _ = router
-    monkeypatch.setattr(preflight, "HTTP_TIMEOUT", 0.01)
-    calls = []
-
-    async def handler(request):
-        calls.append(request)
-        assert request.method == "GET"
-        if failure == "timeout":
-            await asyncio.Event().wait()
-        if failure == "network":
-            raise httpx.ConnectError("private-provider-detail", request=request)
-        return httpx.Response(
-            failure, json={"message": "private-provider-detail"}
-        )
-
-    report = await preflight.preflight(
-        dual_notion,
-        model_router=module,
-        http_transport=httpx.MockTransport(handler),
-    )
-    assert len(calls) == 1
-    assert "notion_temporarily_unavailable" in report.checks
-    assert any("without blocking email" in item for item in report.limitations)
-    assert "Legacy projection" not in caplog.text
-    assert "private-provider-detail" not in repr(report) + caplog.text
-
-
 @pytest.mark.parametrize(
     "status,code",
     [
@@ -607,6 +576,9 @@ async def test_optional_provider_transient_failure_does_not_block_startup(
     )
     assert len(calls) == 1
     assert provider + "_temporarily_unavailable" in report.checks
+    assert (provider == "notion") == any(
+        "without blocking email" in item for item in report.limitations
+    )
     assert "private" not in repr(report)
     assert "private" not in caplog.text
     assert "startup check degraded" in caplog.text

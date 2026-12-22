@@ -1,0 +1,31 @@
+{
+  "name": "traces-worker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Worker \"traces\": the spans of every service, two weeks at hand and a year in the archive (TracesState, one SQLite Durable Object).",
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "typecheck": "bazel test //traces/worker:typecheck_tests",
+    "lint": "bazel test //traces/worker:lint",
+    "test": "bazel test //traces/worker:unit_tests",
+    "test:runtime": "bazel test //traces/worker:runtime_tests --nocache_test_results",
+    "check": "bazel test //traces:check"
+  },
+  "dependencies": {
+    "@ziyixi/backup-copy": "workspace:*",
+    "@ziyixi/backup-kit": "workspace:*",
+    "@ziyixi/edge-auth": "workspace:*",
+    "@ziyixi/ops-kit": "workspace:*",
+    "@ziyixi/proto": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "esbuild": "catalog:",
+    "miniflare": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

@@ -15,6 +15,7 @@ flowchart LR
   Hero -->|frozen webhook| Todofy
   Tasks -->|private Mail API| Todofy
   Hero -->|tiers, briefs: read only| Mailsort & Todofy
+  Mailsort -->|today's counts: read only| Hero & Todofy
   Todofy -->|machine reports| Newsletter
   Watch -->|create-only notification| Tasks
   Gmail <-->|own labels and Inbox only| Mailsort
@@ -40,6 +41,8 @@ flowchart LR
   Platform --> Newsletter
   Observer[Observer] -->|bounded signed report| Fleet
   Fleet -->|status projections| Home
+  Workers[Every Worker and VPS service] -->|spans, OTLP| Traces
+  Traces -->|request timelines| Home
 ```
 
 The apps form five [domains](service-catalog.md#domains): work, mail, info, money and platform. The platform serves the
@@ -142,6 +145,7 @@ Current UI, storage/job details and quotas are owned by [Home docs](../dashboard
 | Newsletter console | Read-only Worker/UI over the engine's owner-authenticated bounded listener; no storage or execution controls. |
 | Platform | Typed status API of the VPS services (what runs, from which commit, built and started for which release) and a separate signed, whitelisted operations method for the VPS applications. It changes no cluster object; [Flux](../platform/flux/README.md) applies releases. |
 | KV store | Shared VPS SQLite key-value, content-addressed blob and FTS5 service. Each Bearer token maps to one namespace; the public listener checks its own Access service token first, the in-cluster one serves jobs. Create-only deduplicated backups through Storage (`kv-copies`). |
+| Traces | The spans every service sends, kept in one SQLite DO for two weeks and as one archived file a day for a year. An allow-list keeps names, times, states and opaque IDs, never a URL, a query or content. No caller waits for it. |
 | Fleet | Read-only owner view of bounded signed observations, histories and release provenance; never proxies deployment commands. |
 
 Application READMEs link the actual contracts, security rules, backup/restore and verification records.

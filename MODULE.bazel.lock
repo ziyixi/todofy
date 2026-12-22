@@ -725,6 +725,11 @@
           "version": "v1.36.12"
         },
         {
+          "importpath": "github.com/robfig/cron/v3",
+          "sha256": "f895601ed42554966d2979f56420f655966b079254d92205b53828422298244f",
+          "version": "v3.0.1"
+        },
+        {
           "importpath": "modernc.org/sqlite",
           "sha256": "5cf7829e7f99853166f87a3d69aa2a2e57828dd8ae98352f00fcbab9bed70ad7",
           "version": "v1.64.0"
@@ -893,11 +898,6 @@
           "importpath": "github.com/rhysd/actionlint",
           "sha256": "858b82eb613822def66e73aefca4c97189cfea3a25706854be03b6737c818818",
           "version": "v1.7.12"
-        },
-        {
-          "importpath": "github.com/robfig/cron/v3",
-          "sha256": "f895601ed42554966d2979f56420f655966b079254d92205b53828422298244f",
-          "version": "v3.0.1"
         },
         {
           "importpath": "github.com/spf13/pflag",

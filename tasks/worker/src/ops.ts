@@ -7,6 +7,7 @@ import { toWire } from '@ziyixi/proto/wire-json';
 import { backupOps } from './backup-runner.ts';
 import { verifyOps } from './backup-verify.ts';
 import { secondCopyOps } from './second-copy.ts';
+import { withLimits } from './dependencies.ts';
 import type { Env } from './env.ts';
 import type { DayRow } from './gtd.ts';
 import { JOBS_OBJECT, type JobsStatus, type TaskJobs } from './jobs.ts';
@@ -72,7 +73,7 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
       uiUrl: `https://${this.env.PUBLIC_HOST}/`,
     };
     try {
-      const db = this.env.DB;
+      const db = withLimits(this.env).DB;
       const [jobs, [latest, days]] = await Promise.all([
         this.jobs(),
         db.batch([

@@ -44,6 +44,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | storage | [AGENTS](storage/AGENTS.md) | 应用文件与 Dropbox 连接 |
 | tasks | [AGENTS](tasks/AGENTS.md) | 任务与规划，网页端与 Mac 端 |
 | todofy | [README](todofy/README.md)、[开发约束](todofy/docs/dev-notes.md) | 邮件摘要与每日报告 |
+| traces | [AGENTS](traces/AGENTS.md) | 请求追踪：一个请求经过哪些服务、每步多久、有没有出错 |
 | ui | [README](ui/README.md) | 组件库展示站 |
 | watch | [AGENTS](watch/AGENTS.md) | 网页、订阅与接口的变化收件箱 |
 | website | [README](website/README.md) | 个人网站，内容来自 Notion |
@@ -202,7 +203,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   模型预算只在 Model Router 的 `settings/budget.json`，[model-budget-v1](contracts/model-budget-v1/README.md) 的 gate
   证明各调用方的上界之和不超过总额。
 - Mail Hero 拥有 `mail.received.v1`。改 IDL 后运行 `proto` 的 `npm run schema`；改 payload 构建器后运行
-  `mail-hero/cloudflare` 的 `npm run contract:update`，同提交更新合同并让消费者检查通过。
+  `mail-hero/worker` 的 `npm run contract:update`，同提交更新合同并让消费者检查通过。
   所有 fixture 的 event_id/message.id（含 legacy）唯一；重试复用冻结事件身份、目标与字节。
 - 应用的 Ops 仅经同账户 service binding，不新增公共 HTTP 路由、不改默认 fetch/email/scheduled 行为。个人 MCP 的
   `/ops`、`/ops-owner` 是 Access 保护的运维入口，只转发到 Home 的 `OpsAgentApi`，由 Home 执行目录里的操作：Cloudflare

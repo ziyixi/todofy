@@ -192,6 +192,30 @@ describe('fixed priority labels and owner corrections', () => {
     ).toBe(true);
   });
 
+  it('a range undo goes on below what it tried: twenty mails gone from Gmail do not hold up the one before them', async () => {
+    const id = 'abc0000000000219';
+    await classified(id, 'p3');
+    const p3 = h.up.gmail.labelIdByName('P3') ?? '';
+    for (let n = 0; n < 20; n++)
+      await h.sql(
+        `INSERT INTO ledger (id, message_id, label_id, gmail_label_id, archived, origin, state, create_time)
+         VALUES (?, ?, 'p3', ?, 1, 'auto', 'applied', ?)`,
+        `zz${String(n).padStart(2, '0')}`,
+        `def00000000002${String(n).padStart(2, '0')}`,
+        p3,
+        now,
+      );
+    const range = { label: 'labels/p3', startTime: timestampFromMs(T0 - DAY), endTime: timestampFromMs(T0 + 2 * DAY) };
+    const first = await h.api.undoLedgerEntries({ ...range, requestId: op() });
+    expect(first).toMatchObject({ undoneCount: 0, failedCount: 20 });
+    expect(first.remainingCount).toBeGreaterThan(0);
+    const next = await h.api.undoLedgerEntries({ ...range, resumeToken: first.nextResumeToken, requestId: op() });
+    expect(next).toMatchObject({ failedCount: 0, remainingCount: 0, nextResumeToken: '' });
+    expect(next.undoneCount).toBe(first.remainingCount);
+    expect(gmailLabels(h, id)).toContain('INBOX');
+    await h.sql(`DELETE FROM ledger WHERE id LIKE 'zz%'`);
+  });
+
   it('answers a repeated undo request with its first answer and no second write; a later undo is NOT_UNDOABLE', async () => {
     const id = 'abc0000000000207';
     await classified(id, 'p3');

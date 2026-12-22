@@ -43,7 +43,7 @@ async function ask<Answer>(
   } catch {
     return undefined;
   } finally {
-    clearTimeout(timer);
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 

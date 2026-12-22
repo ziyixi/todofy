@@ -9,18 +9,18 @@
 #   FORCE_SEND_PAUSED, MAINTENANCE_MODE                   operational state (GitHub environment variables): --var
 #   BUILD_SHA                                             the commit: --var
 # A plain `wrangler deploy` of this file DELETES the three --var values (the pauses lift). The wrapper refuses a
-# deploy without the secrets file. An emergency manual deploy uses the same wrapper, from cloudflare/:
+# deploy without the secrets file. An emergency manual deploy uses the same wrapper, from worker/:
 #   node ../deploy/deploy-vars.mjs secrets <file> && node ../deploy/deploy-vars.mjs exec -- \
 #     npx --no-install wrangler deploy --config ../wrangler.toml --secrets-file <file>
 # The other Worker secrets (CREDENTIAL_KEY, BACKUP_TOKEN, BACKUP_RECEIPT_KEY, ACCESS_CLIENT_ID, ACCESS_CLIENT_SECRET)
 # are set with `wrangler secret put --config ../wrangler.toml` and survive every deploy.
 #
-# Run wrangler from cloudflare/ (the pinned wrangler lives in cloudflare/node_modules) with
-# --config ../wrangler.toml. Local dev: `npm --prefix cloudflare run dev` with local bindings only and the
+# Run wrangler from worker/ (the pinned wrangler lives in worker/node_modules) with
+# --config ../wrangler.toml. Local dev: `npm --prefix worker run dev` with local bindings only and the
 # injected values in mail-hero/.dev.vars (see .dev.vars.example); D1 commands always pass --local.
 name = "mail-hero"
 account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
-main = "cloudflare/src/native/index.ts"
+main = "worker/src/index.ts"
 compatibility_date = "2026-09-07"
 workers_dev = false
 preview_urls = false
@@ -28,7 +28,7 @@ preview_urls = false
 routes = [{ pattern = "mail-hero.ziyixi.science", custom_domain = true }]
 
 [assets]
-directory = "uiassets/dist"
+directory = "web/dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
 run_worker_first = true
@@ -42,7 +42,7 @@ ACCESS_AUDIENCE = "688d6408f95a046a74f94a7fbbbc0241f22553436fcae394bfabb92657614
 WEBHOOK_ALLOWED_HOSTS = "daily.ziyixi.science"
 INGEST_DAILY_MESSAGE_LIMIT = "300"
 INGEST_DAILY_BYTE_LIMIT = "268435456"
-# What a mail's sender class does (cloudflare/src/native/sender-class.ts): "observe" only counts it; "enforce" also gives
+# What a mail's sender class does (worker/src/sender-class.ts): "observe" only counts it; "enforce" also gives
 # untrusted mail its own smaller daily share and refuses it for good once that is used (intake.ts).
 INGEST_SENDER_POLICY = "observe"
 # contracts/ops-v1 status() returns https://<PUBLIC_HOST>/ as ui_url; the same host as the route.
@@ -52,7 +52,7 @@ PUBLIC_HOST = "mail-hero.ziyixi.science"
 binding = "DB"
 database_name = "mail-hero"
 database_id = "6c13e4c3-e239-42fb-a7a4-96810fa8d7dc"
-migrations_dir = "cloudflare/migrations"
+migrations_dir = "migrations"
 
 [[r2_buckets]]
 binding = "MAIL_STORE"
@@ -77,7 +77,7 @@ service = "storage"
 entrypoint = "BackupObjects"
 props = { app = "mail-hero", namespace = "mail-hero-copies" }
 
-# The inbox's notes (cloudflare/src/native/api-notes.ts): the tier Mailsort gave a letter, and Todofy's sentence about it.
+# The inbox's notes (worker/src/api-notes.ts): the tier Mailsort gave a letter, and Todofy's sentence about it.
 # Both read-only: MailTiers has one method that changes nothing, and Todofy's Mail entry refuses writes with these props.
 [[services]]
 binding = "TIERS"

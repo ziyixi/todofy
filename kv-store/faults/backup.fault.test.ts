@@ -15,6 +15,8 @@ import {
 } from '@ziyixi/service-test';
 import { fakeStorage } from '@ziyixi/service-test/storage';
 
+const BACKUP = ['job', 'kv-store-backup', '--now'];
+const FLUSH = ['job', 'kv-store-flush', '--now'];
 const HEADERS = { authorization: `Bearer ${process.env['KV_TEST_TOKEN'] ?? ''}` };
 // Over the inline limit, so half of the records become blobs.
 const value = (key: string): string => Buffer.from(key.repeat(key.startsWith('big') ? 40_000 : 1)).toString('base64');
@@ -34,15 +36,15 @@ serviceTest('a backup killed after Storage took it loses nothing', async ({ mock
   const storage = fakeStorage(mockRoute);
   const service = await start();
   await put(service, 'a', 'big1');
-  succeeded(await service.run(['snapshot-base']));
+  succeeded(await service.run(BACKUP));
   await put(service, 'b', 'big2');
   // The power goes once the manifest is stored and before the program can note that it is.
   expectCall(storage.upload, ({ headers }) => (headers['x-storage-batch'] ?? '').includes('-delta.json')).willOnce(
     crash({ after: storage.accept }),
   );
-  expect((await service.run(['flush-delta'])).signal).toBe('SIGKILL');
+  expect((await service.run(FLUSH)).signal).toBe('SIGKILL');
   await service.restart();
-  succeeded(await service.run(['flush-delta']));
+  succeeded(await service.run(FLUSH));
   await service.kill();
   await rm(join(service.dataDir), { recursive: true });
   succeeded(await service.run(['restore']));
@@ -57,11 +59,11 @@ serviceTest(
     const service = await start();
     await put(service, 'a', 'big1');
     expectCall(storage.list).willOnce(garbage());
-    expect((await service.run(['snapshot-base'])).code).not.toBe(0);
+    expect((await service.run(BACKUP)).code).not.toBe(0);
     expectCall(storage.upload).willOnce(replyError('PERMISSION_DENIED'));
-    expect((await service.run(['snapshot-base'])).code).not.toBe(0);
+    expect((await service.run(BACKUP)).code).not.toBe(0);
     await put(service, 'b');
-    succeeded(await service.run(['flush-delta']));
+    succeeded(await service.run(FLUSH));
     await service.kill();
     await rm(service.dataDir, { recursive: true });
     succeeded(await service.run(['restore']));
@@ -74,9 +76,9 @@ serviceTest('a restore killed half way is not taken for a whole store', async ({
   const storage = fakeStorage(mockRoute);
   const service = await start();
   await put(service, 'a');
-  succeeded(await service.run(['snapshot-base']));
+  succeeded(await service.run(BACKUP));
   await put(service, 'b');
-  succeeded(await service.run(['flush-delta']));
+  succeeded(await service.run(FLUSH));
   await service.kill();
   await rm(service.dataDir, { recursive: true });
   // The delta's own bytes are the last thing a restore reads.
@@ -95,7 +97,7 @@ serviceTest('serves while a backup waits for Storage', async ({ mockRoute, start
   expectCall(storage.list).willRepeatedly(blackhole());
   const service = await start();
   await put(service, 'a');
-  const backup = service.run(['snapshot-base']);
+  const backup = service.run(BACKUP);
   await storage.list.called();
   await put(service, 'b');
   await expectAll(service, 'a', 'b');

@@ -4,7 +4,7 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
-import { BACKUP_KEY, type BackupState, type BackupStorage, type sqlBackup } from '../src/index.ts';
+import { BACKUP_KEY, type BackupJob, type BackupState, type BackupStorage } from '../src/index.ts';
 
 export const NOW = Date.UTC(2026, 10, 28, 5, 23, 0);
 export const PREFIX = 'backups/2026-11-28T052300Z/';
@@ -130,7 +130,7 @@ export class Bucket {
 }
 
 /** Runs steps from `now` until the job ends; answers the time after the last step. */
-export async function runJob(backup: ReturnType<typeof sqlBackup>, storage: BackupStorage, bucket: Bucket, now = NOW) {
+export async function runJob(backup: BackupJob, storage: BackupStorage, bucket: Bucket, now = NOW) {
   await backup.runBackup(storage, bucket.bucket, now);
   for (let step = 0; step < 50 && storage.kv.get<BackupState>(BACKUP_KEY)?.job; step++) {
     now = backup.backupStatus(storage, bucket.bucket).due;

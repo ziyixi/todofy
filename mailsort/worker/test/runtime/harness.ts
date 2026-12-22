@@ -8,6 +8,9 @@
  *     and Google token endpoint, in this Node process; nothing leaves it. MODEL_ROUTER is bound to the same fake.
  * DEV_MANUAL_ALARMS=true: no alarm is ever armed and the tests drive the passes with explicit clocks; the owner is
  * signed in over loopback http by the dev bypass. All data is synthetic.
+ *
+ * Starting workerd costs half a second, so a harness whose options are only bindings leaves its runtime to the file's
+ * next one with the same bindings: with a new, empty object, a new fake upstream and no log lines.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -15,6 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { afterAll } from 'vitest';
 import { FAKE_BACKUP_OBJECTS_SCRIPT } from '@ziyixi/backup-copy/testing';
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import { createHttpClient, type HttpCall, type HttpClient } from '@ziyixi/proto/http-client';
@@ -66,7 +70,7 @@ export const SYNTHETIC_BINDINGS: Readonly<Record<string, string>> = {
 export const TEST_PAGE =
   '<!doctype html><html><head><script type="module" src="/assets/app.js"></script></head><body><div id="app"></div></body></html>';
 
-export const workerBundle = workerBundler(build, ROOT, { loader: { '.txt': 'text' } });
+export const workerBundle = workerBundler(build, ROOT);
 
 export interface HarnessOptions {
   readonly bindings?: Record<string, string | undefined>;
@@ -131,23 +135,73 @@ export interface Harness {
   dispose(): Promise<void>;
 }
 
-export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
+interface Runtime {
+  readonly mf: Miniflare;
+  readonly temp: string;
+  readonly logs: string[];
+  /** Who answers the Worker's requests: each harness puts its own fake here. */
+  up: FakeUpstream;
+}
+
+const open = new Set<Runtime>();
+const idle = new Map<string, Runtime[]>();
+
+async function close(runtime: Runtime): Promise<void> {
+  open.delete(runtime);
+  await runtime.mf.dispose();
+  await rm(runtime.temp, { recursive: true, force: true });
+}
+
+afterAll(async () => {
+  for (const runtime of [...open]) await close(runtime);
+});
+
+/**
+ * The Worker's own bundle, with one more method on its object, for the probe only: `forget` drops all it stores and ends
+ * it without an answer, so the next call constructs a new, empty object.
+ */
+const ENTRY = `
+  import worker, { MailsortState as Real, Ops } from './worker.js';
+  export class MailsortState extends Real {
+    async forget() {
+      await this.ctx.storage.deleteAll();
+      await this.ctx.storage.sync();
+      this.ctx.abort('forgotten');
+    }
+  }
+  export { Ops };
+  export default worker;
+`;
+
+/** The object as new. Only a call that ended without an answer did it. */
+async function forget({ mf }: Runtime): Promise<void> {
+  const answer = await probeCaller(mf, 'probe')('forget', []).catch((error: unknown) => String(error));
+  if (answer !== 'Error: forget: forgotten') throw new Error(`not forgotten: ${String(answer)}`);
+}
+
+async function giveBack(key: string, runtime: Runtime): Promise<void> {
+  try {
+    await forget(runtime);
+  } catch (error) {
+    process.stderr.write(`a used runtime was closed, not reused: ${String(error)}\n`);
+    await close(runtime);
+    return;
+  }
+  runtime.logs.length = 0;
+  idle.set(key, [...(idle.get(key) ?? []), runtime]);
+}
+
+async function startRuntime(options: HarnessOptions, bindings: Record<string, string>): Promise<Runtime> {
   const temp = options.persistTo ?? (await mkdtemp(join(tmpdir(), 'mailsort-runtime-')));
   const script = await workerBundle();
-  const up = new FakeUpstream();
-  up.gmail.grants.set(REFRESH_TOKEN, SCOPE_MODIFY);
-  up.gmail.clock = () => T0;
   const { logs, handleStructuredLogs } = logCapture();
-  const outbound = async (request: Request) => options.routes?.get(request.url)?.() ?? up.handle(request);
-  const bindings = Object.fromEntries(
-    Object.entries({ ...SYNTHETIC_BINDINGS, ...options.bindings }).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
-    ),
-  );
+  const outbound = async (request: Request) => options.routes?.get(request.url)?.() ?? runtime.up.handle(request);
   const mailsort = (name: string, split: boolean) => ({
     name,
-    modules: true,
-    script,
+    modules: [
+      { type: 'ESModule' as const, path: 'entry.js', contents: ENTRY },
+      { type: 'ESModule' as const, path: 'worker.js', contents: script },
+    ],
     compatibilityDate: COMPATIBILITY_DATE,
     durableObjects: {
       MAILSORT: { className: 'MailsortState', useSQLite: true, ...(split ? { scriptName: OBJECT_WORKER } : {}) },
@@ -155,7 +209,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     ...(options.backups === true ? { r2Buckets: { BACKUPS: 'mailsort-backups' } } : {}),
     serviceBindings: {
       ASSETS: () => new Response(TEST_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } }),
-      MODEL_ROUTER: (request: Request) => up.handle(request),
+      MODEL_ROUTER: (request: Request) => runtime.up.handle(request),
       ...(options.copies === true
         ? {
             BACKUP_COPIES: {
@@ -209,6 +263,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
             try {
               if (op === 'step') return Response.json({ ok: await stub.step(args[0]) })
               if (op === 'tick') return Response.json({ ok: await stub.tick(args[0]) })
+              if (op === 'forget') return Response.json({ ok: await stub.forget() ?? null })
               if (op === 'kv') return Response.json({ ok: await stub.kvForTests(args[0]) })
               if (op === 'tick_of') {
                 const other = env.MAILSORT.get(env.MAILSORT.idFromName(args[0]))
@@ -231,7 +286,26 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       ],
     }),
   );
+  const runtime: Runtime = { mf, temp, logs, up: new FakeUpstream() };
   await mf.ready;
+  if (options.persistTo === undefined) open.add(runtime);
+  return runtime;
+}
+
+export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
+  const bindings = Object.fromEntries(
+    Object.entries({ ...SYNTHETIC_BINDINGS, ...options.bindings }).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined,
+    ),
+  );
+  const reusable = Object.keys(options).every((name) => name === 'bindings' || name === 'provider');
+  const key = JSON.stringify(bindings);
+  const runtime = (reusable ? idle.get(key)?.pop() : undefined) ?? (await startRuntime(options, bindings));
+  const up = new FakeUpstream();
+  up.gmail.grants.set(REFRESH_TOKEN, SCOPE_MODIFY);
+  up.gmail.clock = () => T0;
+  runtime.up = up;
+  const { mf, temp, logs } = runtime;
   const probe = probeCaller(mf, 'probe');
   up.plannedPaths = async () =>
     ((await probe('sql', ['SELECT display_name FROM labels'])) as { display_name: string }[]).map(
@@ -323,8 +397,9 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       return (await worker.fetch(`http://storage.internal${path}`, init as never)) as unknown as Response;
     },
     async dispose() {
-      await mf.dispose();
-      if (options.persistTo === undefined) await rm(temp, { recursive: true, force: true });
+      if (reusable) await giveBack(key, runtime);
+      else if (options.persistTo === undefined) await close(runtime);
+      else await mf.dispose();
     },
   };
   await harness.clock(T0);

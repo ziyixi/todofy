@@ -1,8 +1,9 @@
 /** Defaults for settings saved before the owner could choose a Router route. */
+import { classify } from '../ai/classify.ts';
 import type { ClassificationProviderName, SettingsValue } from './settings.ts';
 export const CODEX_MODEL = 'gpt-6.1-sol';
-export const CLAUDE_MODEL = 'claude-opus-5-5';
-export const CLASSIFICATION_EFFORT = 'medium';
+export const CLAUDE_MODEL = classify.model;
+export const CLASSIFICATION_EFFORT = classify.effort;
 export const CLASSIFIER_MODELS = { claude: CLAUDE_MODEL, codex: CODEX_MODEL } as const;
 
 export function classifierModel(
