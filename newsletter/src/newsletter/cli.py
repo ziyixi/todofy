@@ -53,7 +53,6 @@ async def demo(output: pathlib.Path) -> pathlib.Path:
         worker = newsletter_worker.Worker(
             store,
             editor.MockEditor(),
-            adapters.FakeNotion(output / "notion"),
             output / "jobs",
             30,
             todofy=todofy.FakeTodofy(),
@@ -131,7 +130,7 @@ def main() -> None:
             "demo-" + secrets.token_hex(4)
         )
         print(asyncio.run(demo(output)))
-        print("MOCK only: no model, Notion, or email network calls.")
+        print("MOCK only: no model or email network calls.")
     elif args.command == "admin":
         sys.exit(admin.main(args))
     else:

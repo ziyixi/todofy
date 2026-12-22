@@ -14,8 +14,7 @@ Newsletter 是一个可自托管的私人日报服务。它按你设定的方向
 - 关注世界大事、产业变化和科技进展，也保留有价值的 AI/ML 及跨学科研究。默认以新闻为主，最多 11 条，每条一段话，其中研究类最多 2 条；不为凑数填满版面。
 - 每期先读一遍登记的公开订阅源（arXiv、期刊、机构博客等），把新条目作为线索按方向交给搜集模型；线索只是起点，模型仍要自己搜索和打开原文（唯一例外：原文打不开时，多家头条同报的事件可以凭冻结的订阅源摘要写一段注明出处的观察短讯，见[内容配置](docs/content-config.md#研究员订阅源)）。
 - 每条新闻用一段话讲清楚；数字关系画出来更快懂时，在那条新闻下面配一张小图。参考链接留给想继续阅读的人。
-- 把候选材料和每日简报异步复制到两个 Notion 数据库，方便之后查阅；记录以 Newsletter 自己的 SQLite 为准，Notion 只是副本。
-- 同样的材料和简报再复制一份到 owner 的笔记应用（[思源笔记副本](docs/notion.md#思源笔记副本)），同为单向副本；也可以只留笔记副本、停写 Notion（[只留日志](docs/notion.md#只留日志不写-notion)）。
+- 把候选材料和每日简报异步复制到 owner 的笔记应用（[存档](docs/archive.md)），方便之后查阅；记录以 Newsletter 自己的 SQLite 为准，笔记只是单向副本。
 - 自带只读[控制台](docs/console.md)：完整期刊正文、运行与失败、来源、模型调用、投递、配置版本和思源存档的状态。
 - 可接入 Todofy，按日期挑出当天该提醒的事（邮件和带时间的任务，[规则](docs/workflow.md#当天的提醒)）；同一凭据经 Todofy 把已投递期刊的标题交给 owner 的助手，并在选题前读回 owner 通过助手留下的选题反馈（[工作流](docs/workflow.md#读者反馈与标题)）。
 - 通过配置调整关注方向、内容配比和邮件模板，不必每次都重新构建镜像。
@@ -43,7 +42,7 @@ make demo
 
 `make setup` 按仓库根 `uv.lock` 安装 Python 3.14.11 环境和 Newsletter 依赖；虚拟环境共用于根 `.venv/`。演示完成后，打开终端给出的 `preview.html` 路径即可查看样张；文件保存在 `.artifacts/` 下。
 
-**演示使用示例材料，不需要密钥，也不会调用模型、写 Notion 或发送邮件。** 生成的 `.eml` 只是本地邮件文件。
+**演示使用示例材料，不需要密钥，也不会调用模型、写笔记或发送邮件。** 生成的 `.eml` 只是本地邮件文件。
 
 ## 部署自己的日报服务
 
@@ -58,12 +57,11 @@ make demo
 | 项目 | 用途 |
 | --- | --- |
 | Model Router 地址和 Newsletter 专用 token | 搜集、写作和审校；提供方账号由 Router 执行层管理 |
-| Notion 集成授权和两个数据库 | 分别保存材料、简报档案 |
 | Resend key、发件地址和收件地址 | 投递邮件 |
 | 两个独立的服务 token | 一个用于启动采编，另一个用于批准发送 |
-| Todofy 地址和凭据（可选） | 获取个人事件；不需要向 Newsletter 提供 Todoist token |
+| Todofy 地址和凭据 | 获取个人事件，并把材料和简报转送到笔记应用；不需要向 Newsletter 提供 Todoist token |
 
-配置项见 [.env.example](.env.example)，账号准备和首次联调见 [接入指南](docs/live-acceptance.md)，Notion 建库步骤见 [Notion 配置](docs/notion.md)。应用不会自动加载 `.env`，应由部署工具传入环境变量；密钥、登录目录和真实数据请放在 Git 仓库及云同步目录之外。
+配置项见 [.env.example](.env.example)，账号准备和首次联调见 [接入指南](docs/live-acceptance.md)，材料和简报怎么存档见[存档](docs/archive.md)。应用不会自动加载 `.env`，应由部署工具传入环境变量；密钥、登录目录和真实数据请放在 Git 仓库及云同步目录之外。
 
 首次接入时，先生成一期并查看预览，确认收件地址和内容后再启用自动发送。**升级已有服务时保留原数据库**，不要按首次部署步骤换成空库。
 
@@ -104,7 +102,7 @@ newsletter-trigger --send --timeout 7200
 
 ## 开发与维护
 
-项目采用 Python、FastAPI 和 SQLite，使用 uv 管理依赖。SQLite 保存完整运行记录和发送账本，Notion 是便于阅读的副本，不会把手工修改同步回服务。
+项目采用 Python、FastAPI 和 SQLite，使用 uv 管理依赖。SQLite 保存完整运行记录和发送账本，思源笔记里的是便于阅读的副本，不会把手工修改同步回服务。
 Newsletter 只使用共享的 `modelrouter.inference.v1` Python 客户端，不安装模型 SDK，也不挂载登录目录。找题、选题、审校、写稿及其修订都用 Codex 订阅的 `gpt-6.2-sol`（owner 2026-12-12；值只写在 [models.yaml](content-config/models.yaml)，代码里没有默认模型），由 VPS 上的 Codex 网关用既有 ChatGPT 登录执行，不用 API key；两者都冻结进运行快照，早先的快照没有写稿模型时全程用同一个模型。同一文件按工作设 effort（只限 low/medium/high，同样冻结进快照）：找题用 `low`，选题、写稿、审校及其修订用 `medium`（2026-12-12 首次 Sol 6.2 运行里 `high` 的写稿常超过5分钟、最长14分钟不回，同一输入 `medium` 约1分钟）；没列出的工作不传 effort，由 Router 选默认值（Codex 保持模型自身默认 `low`，Claude 短会话为 `medium`）。一次采编调用可在同一短会话内纠正一轮格式或补查来源，合计最多两轮，使用 Router 返回的实际网页观察和逐次用量。`NEWSLETTER_BATCH=true`（只对 Claude 模型有效；2026-12-12 起 k3s 为 `false`）让这些会话走 Router 的 batch context：请求、搜索和抓取不变，token 半价，每轮提交后每20秒查一次结果；一轮排队超过 `NEWSLETTER_BATCH_PATIENCE_SECONDS`（默认2700）、运行到截止前2400秒、发布开始排空或连续3次查询失败时，关掉该会话并以普通流式会话重跑这次调用；单次查询失败只等下一次查询，调用方本身被拒（认证、权限、额度、参数）才直接失败。所以排队或丢一次查询只多花时间，不丢稿也不卡发布。batch 模式下同一 map 节点的条目一起提交（最多12个并行），节点不再按单次时限截断，由运行预算兜底。历史运行保留冻结输入，既有业务开关和发送账本保持原样。
 
 ```sh

@@ -112,25 +112,12 @@ class ObservingEditor:
         )
 
 
-class ObservingNotion:
-    def __init__(self):
-        self.packets = []
-
-    async def project(self, packet):
-        self.packets.append(copy.deepcopy(packet))
-
-
-def test_private_events_never_reach_editor_history_inbox_or_notion(settings):
-    editor, notion, todofy = (
-        ObservingEditor(),
-        ObservingNotion(),
-        PrivateTodofy(),
-    )
+def test_private_events_never_reach_editor_history_or_inbox(settings):
+    editor, todofy = ObservingEditor(), PrivateTodofy()
     with testclient.TestClient(
         app.create_app(
             settings,
             editor=editor,
-            notion=notion,
             todofy=todofy,
             start_worker=False,
         )
@@ -162,20 +149,16 @@ def test_private_events_never_reach_editor_history_inbox_or_notion(settings):
             pass
         inbox = client.app.state.store.read_inbox()
         assert len(inbox["packets"]) == 1
-        assert len(notion.packets) == 1
         assert PRIVATE not in json.dumps(editor.inputs)
         assert PRIVATE not in json.dumps(editor.history)
-        assert PRIVATE not in json.dumps(notion.packets)
         assert PRIVATE not in json.dumps(inbox)
         for workspace in editor.workspaces:
             for artifact in workspace.glob("*.json"):
                 assert PRIVATE not in artifact.read_text()
 
 
-def test_local_filter_stays_private_without_editor_or_notion(
-    settings,
-):
-    editor, notion = ObservingEditor(), ObservingNotion()
+def test_local_filter_stays_private_without_editor(settings):
+    editor = ObservingEditor()
     calls = []
     source = {
         "tasks": [
@@ -233,7 +216,6 @@ def test_local_filter_stays_private_without_editor_or_notion(
         app.create_app(
             settings,
             editor=editor,
-            notion=notion,
             todofy=private_adapter,
             start_worker=False,
         )
@@ -262,7 +244,6 @@ def test_local_filter_stays_private_without_editor_or_notion(
         for public in (
             editor.inputs,
             editor.history,
-            notion.packets,
             inbox,
             final["draft"],
         ):

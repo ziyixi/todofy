@@ -57,7 +57,6 @@ def _ready(database, directory, key):
     service_worker = worker.Worker(
         database,
         editor.MockEditor(),
-        adapters.DisabledNotion(),
         directory / "jobs",
         30,
     )

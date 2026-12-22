@@ -76,10 +76,7 @@ GATE_QUEUED = (
 GATE_INFLIGHT = (
     ("deployment_activities", "state IN ('active','uncertain','closing')"),
     ("editions", "state='running'"),
-    ("packets", "projection='submitting'"),
     ("workflow_attempts", "state='running'"),
-    ("notion_entities", "create_state='creating'"),
-    ("notion_versions", "state='appending'"),
     ("editions", "json_extract(body,'$.delivery_state')='submitting'"),
 )
 _READS = frozenset(
@@ -1090,7 +1087,7 @@ class ConsoleReader:
             personal_digest=views.personal_digest(
                 body.get("personal_digest"),
                 archive_included=self.archive_enabled
-                and self.settings.notion_archive_private,
+                and self.settings.archive_private,
             ),
             review_passed=bool(review.get("passed")),
             review_findings=tuple(
@@ -1160,7 +1157,7 @@ class ConsoleReader:
             generate_time=views.timestamp(self.clock().isoformat()),
             enabled=self.archive_enabled,
             includes_personal=self.archive_enabled
-            and self.settings.notion_archive_private,
+            and self.settings.archive_private,
             issue_counts=console_archive.counts(
                 issue.copy for issue in issues if issue.copy
             ),

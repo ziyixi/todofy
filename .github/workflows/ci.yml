@@ -245,16 +245,15 @@ jobs:
       # merged: the usual plan without each leaf a merged pull request's green run checked whose inputs are the same
       # at that head as here (Target Determinator from each head, over those leaves only); main_always leaves and
       # releases stay. A failed comparison keeps that head's leaves.
-      # A branch push whose recent branch commit already has a green run (the baseline step's verified_ancestor)
-      # runs only the leaves also affected since that commit; releases, recipes and main_always stay whole, so main's
-      # reuse of this run reads the same plan shape. A failed comparison runs every affected leaf.
+      # A branch push whose earlier commit has a run with a passed group (the baseline step's file), green or not, drops
+      # the leaves that run proved whose inputs are the same here; releases, recipes and main_always stay whole, so
+      # main's reuse of this run reads the same plan shape. A failed comparison runs every affected leaf.
       - name: Select affected checks and release targets
         id: plan
         if: steps.settings.outputs.targets == ''
         env:
           BASE: ${{ steps.baseline.outputs.base }}
           REUSE_SCOPE: ${{ steps.baseline.outputs.reuse_scope }}
-          VERIFIED_ANCESTOR: ${{ steps.baseline.outputs.verified_ancestor }}
           REPOSITORY_CACHE_HIT: ${{ steps.repository-cache.outputs.cache-hit }}
           FAST_LANE: ${{ steps.baseline.outputs.fast_lane }}
           RELEASE_APP: ${{ github.event_name == 'workflow_dispatch' && inputs.app || '' }}
@@ -274,8 +273,8 @@ jobs:
             scope=partial
           fi
           case "$scope" in
-            none) if [ -n "$VERIFIED_ANCESTOR" ] && [ -z "$RELEASE_APP" ]; then
-                    args+=(--verified-ancestor "$VERIFIED_ANCESTOR")
+            none) if [ -f "$RUNNER_TEMP/verified-plan.json" ] && [ -z "$RELEASE_APP" ]; then
+                    args+=(--earlier-runs "$RUNNER_TEMP/verified-plan.json")
                   fi ;;
             full|partial) args+=(--verified-plan "$RUNNER_TEMP/verified-plan.json" --verified-scope "$scope") ;;
             merged) args+=(--merged-plans "$RUNNER_TEMP/verified-plan.json") ;;

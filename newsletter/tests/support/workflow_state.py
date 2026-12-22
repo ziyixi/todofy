@@ -88,3 +88,13 @@ def approval(
         "request_key": key,
         "expected_render_hash": edition["rendered"]["render_hash"],
     }
+
+
+def copied(
+    store: newsletter_store.Store, packet_id: str, state: str = "done"
+) -> None:
+    """Record what a legacy edition's gate reads: its packet's copy."""
+    with store.transaction():
+        store.db.execute(
+            "UPDATE packets SET projection=? WHERE id=?", (state, packet_id)
+        )

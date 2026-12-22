@@ -910,8 +910,8 @@ function holds(condition: PolicyCondition, metrics: Readonly<Record<string, numb
 }
 
 /**
- * Newsletter's Notion operations (newsletter/app.toml; newsletter/docs/notion.md) read back, or hand back to the
- * consumer, writes of its Notion replica only. Home offers them, under whatever rule, only on an item that proves it
+ * Newsletter's Notion operations (newsletter/app.toml; newsletter/docs/archive.md) settled writes of its Notion
+ * replica only; both now answer that they are off. Home offers them, under whatever rule, only on an item that proves it
  * holds such writes alone: Fleet's `newsletter_side_effect_unknown` whose `notion` is above 0 and `delivery` 0
  * (fleet/worker/src/health.ts). An unknown delivery or packet outcome is never handled automatically
  * (newsletter/AGENTS.md): an item that reports one, or does not say, gets neither operation from any rule, and so

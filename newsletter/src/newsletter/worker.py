@@ -8,7 +8,6 @@ from typing import cast, Protocol
 import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
 import ziyixi_tracing
 
-import newsletter.adapters as adapters
 import newsletter.contracts as contracts
 import newsletter.diagnostics as diagnostics
 import newsletter.editor as newsletter_editor
@@ -33,38 +32,31 @@ class Pipeline(Protocol):
         """Move runs whose local barriers are satisfied; report progress."""
         ...
 
-    def has_priority_work(self) -> bool:
-        """Report runs whose deadline outranks optional projection work."""
-        ...
-
     async def collect_next(self) -> bool:
         """Advance one claimed collection run; report whether it worked."""
         ...
 
 
 class Worker:
-    """Prepare queued editions and advance local projection work serially."""
+    """Prepare queued editions and advance collection runs serially."""
 
     def __init__(
         self,
         store: newsletter_store.Store,
         editor: newsletter_editor.Editor | None,
-        notion: adapters.NotionAdapter,
         workspace: pathlib.Path,
         timeout: float,
         *,
         todofy: newsletter_todofy.TodofyAdapter | None = None,
         pipeline: Pipeline | None = None,
-        skip_packet_projection: bool = False,
     ) -> None:
-        self.store, self.editor, self.notion = store, editor, notion
+        self.store, self.editor = store, editor
         self.workspace, self.timeout = workspace, timeout
         self.wake = asyncio.Event()
         self.todofy: newsletter_todofy.TodofyAdapter = (
             todofy or newsletter_todofy.DisabledTodofy()
         )
         self.pipeline = pipeline
-        self.skip_packet_projection = skip_packet_projection
         self.workflow_state = state.WorkflowState(store)
 
     async def personal_digest(
@@ -125,7 +117,7 @@ class Worker:
         return frozen.get("figures", []) if frozen else []
 
     async def step(self) -> bool:
-        """Advance one queued job or projection and report whether it worked."""
+        """Advance one queued job and report whether it worked."""
         with self.store.deployment.activity(
             "worker", required=False
         ) as admitted:
@@ -141,41 +133,6 @@ class Worker:
                     work.append(binding["run_id"])
                 with ziyixi_tracing.step("edition.prepare", work):
                     await self.prepare(edition, packets)
-                return True
-            if (
-                self.pipeline
-                and self.pipeline.has_priority_work()
-                and await self.pipeline.collect_next()
-            ):
-                return True
-            # Project immutable DAG snapshots independently.
-            # Preserve receipts for writes that have actually completed.
-            packet = (
-                None
-                if self.skip_packet_projection
-                else self.store.claim_projection()
-            )
-            if packet:
-                try:
-                    async with asyncio.timeout(35):
-                        await self.notion.project(packet)
-                    self.store.projection_result(packet["id"], "done")
-                except adapters.AdapterError as exc:
-                    self.store.projection_result(
-                        packet["id"], "unknown" if exc.ambiguous else "failed"
-                    )
-                # Unclassified provider failures have uncertain results.
-                except Exception as exc:  # noqa: BLE001
-                    self.store.projection_result(packet["id"], "unknown")
-                    diagnostics.record_failure(
-                        logger,
-                        phase="packet_projection",
-                        error=exc,
-                        reference=packet["id"],
-                    )
-                except BaseException:
-                    self.store.projection_result(packet["id"], "unknown")
-                    raise
                 return True
             return (
                 await self.pipeline.collect_next() if self.pipeline else False
@@ -257,7 +214,7 @@ class Worker:
             # Separate bounded budget: a slow optional Todofy must not consume
             # the editor's remaining deadline and fail the whole newsletter.
             # Private events never enter prompts, packets or public search.
-            # The separate Notion edition archive requires an explicit opt-in.
+            # Their copy in the notes archive requires an explicit opt-in.
             if (
                 binding
                 and binding.get("projection_required") is False

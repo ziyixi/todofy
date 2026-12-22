@@ -1,6 +1,6 @@
 """Test config, workflow, storage and rendering behind a synthetic provider.
 
-No real API, research, Notion write or email is permitted. Unlike a node-only
+No real API, research or email is permitted. Unlike a node-only
 test, this exercises the installed bundle and the normal serialized worker.
 """
 
@@ -30,13 +30,6 @@ import tests.support.publication as publication
 import tests.support.workflow_content as workflow_content
 
 
-class ForbiddenNotion:
-    async def project(self, packet):
-        raise AssertionError(
-            "Configuration integration must never write to Notion"
-        )
-
-
 @pytest.mark.parametrize("state", ["missing", "corrupt", "valid"])
 def test_live_lifespan_checks_active_configuration_before_advertising_readiness(
     tmp_path, monkeypatch, state
@@ -54,7 +47,6 @@ def test_live_lifespan_checks_active_configuration_before_advertising_readiness(
         model_router_token="synthetic-token",
         workflow_backend="dag",
         content_config_dir=root,
-        notion_backend="disabled",
         mail_backend="fake",
         editor_token="e" * 32,
         send_token="s" * 32,
@@ -290,11 +282,9 @@ async def test_frozen_config_drives_pipeline_despite_midrun_switch(
         worker = newsletter_worker.Worker(
             store,
             None,
-            ForbiddenNotion(),
             tmp_path / "editor",
             10,
             pipeline=pipeline,
-            skip_packet_projection=True,
         )
         for _ in range(80):
             if runs.get(run["id"])["state"] in {"ready", "blocked", "failed"}:

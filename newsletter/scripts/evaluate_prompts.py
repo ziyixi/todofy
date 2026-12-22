@@ -1,4 +1,4 @@
-"""Opt-in local prompt trials; no service database, Notion, email or retries.
+"""Opt-in local prompt trials; no service database, archive, email or retries.
 
 Run with the repository's locked Python environment. Inputs and raw outputs stay
 in a new private directory outside any Git checkout and all Codex auth homes.

@@ -7,14 +7,14 @@ monorepo 新镜像为 `ghcr.io/ziyixi/todofy-newsletter`；源码与发布入口
 ## 排空的含义
 
 `begin` 在 SQLite 的同一写事务里关闭入口；每个新 HTTP run、发送、Worker
-step、Notion 投影和本地 Notion intake 在领取或写入前先登记活动。已登记的活动
+step、存档的日志导入和每一批副本在领取或写入前先登记活动。已登记的活动
 自然完成并写回原账本；后续 step 暂停。采编 DAG 可能跨多个 step，排空不要求整期
 跑完。queued 任务与已冻结输入、原 run/event/request key 保留，恢复后按原状态继续。
 
 `freeze` 同时核对活动账本和实际 submitting/running 账本，而非仅检查旧
-`admin status` 的 `busy=false`。需为零的记录包括：活动、运行中刊期、包投影、
-workflow attempt、Notion create/append，以及邮件 submitting。扫描、Notion
-PATCH、上传、模型等待和本地渲染由外围活动覆盖。冻结回执包含队列与 unknown 数量，
+`admin status` 的 `busy=false`。需为零的记录包括：活动、运行中刊期、
+workflow attempt，以及邮件 submitting。扫描、存档的导入和
+发送、模型等待和本地渲染由外围活动覆盖。冻结回执包含队列与 unknown 数量，
 不含邮件正文、提示词、模型输出、供应商响应或登录信息。
 
 正常结束但供应商结果为 unknown 的活动已经停止在本机执行，可以冻结；unknown
@@ -102,7 +102,7 @@ freeze 只有 `deployment_busy` 会重试，每次约 2 秒、受 timeout 限制
 本次升级时，先核对版本与对应 gate 再用同键 resume。`begin` 输出 resumed 表明
 操作键已经用过，发布器必须拒绝，不能把它当新 drain。
 
-SQLite schema 只增加三个 `deployment_*` 表，不重写采编、发送或 Notion 账本。
+SQLite schema 只增加三个 `deployment_*` 表，不重写采编、发送或存档账本。
 备份需包含整个既有 data、WAL/SHM、冻结材料与配置快照；恢复仍遵守原 unknown
 对账要求。回退前核对目标版本的 schema 兼容性。**旧版 c3d622d 没有 drain gate**，
 会忽略这些新增表；不能把 gate 当成旧版的暂停能力。首次从旧版升级或回退旧版时
@@ -115,7 +115,7 @@ K3s 停掉 Newsletter 的 Pod 之前先跑它的 `preStop`：`newsletter admin d
 自己解除前一个进程留下的 `stop-` gate，所以普通重启、换镜像和主机重启都不需要别人来恢复。
 
 - 别的操作（例如运维暂停）已经关着的 gate 不换键：只等它名下的在途工作结束，重启后它仍然关着。
-- 只剩残留活动（已经没有运行中的 edition、workflow attempt、packet、投递、Notion 写入或采集）时最多再等 120 秒，交给新进程的启动恢复。
+- 只剩残留活动（已经没有运行中的 edition、workflow attempt、投递或采集）时最多再等 120 秒，交给新进程的启动恢复。
 - 等满 1680 秒，或连续三次读不到状态，就直接退出。之后按本页的取消与恢复规则处理，不会重发或重放。Pod 的宽限期是
   1800 秒，留给进程退出的时间与以前相同。
 
@@ -126,7 +126,7 @@ K3s 停掉 Newsletter 的 Pod 之前先跑它的 `preStop`：`newsletter admin d
 `tests/test_deployment_drain.py` 使用合成 SQLite、mock editor/mail 与 HTTP transport，
 覆盖 admission/begin 竞态、排队保留、当前 step/send 完成、unknown、取消后禁止冻结、
 持久 gate 的重启恢复、重复/过时键、权限与严格 body、轮询和超时不恢复，以及 Pod 停止时的等待与新进程解除。
-这不证明生产远端模型清理、Notion、Resend、VPS 升级或真实恢复已经验收。
+这不证明生产远端模型清理、思源存档、Resend、VPS 升级或真实恢复已经验收。
 
 ## 远端模型活动
 
