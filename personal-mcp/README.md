@@ -23,6 +23,10 @@ bazel build //personal-mcp
 - Newsletter：`newsletter_today` 读最新一期的标题和每题一句话；owner 亲口说的选题反馈经 `newsletter_feedback_add`、
   `newsletter_feedback_remove` 记下，Newsletter 下次选题前当作读者偏好读取。
 - 定时运行报告：无人值守的定时运行（每周的依赖升级、规范巡检、CI 健康检查、分支和 PR 清理，每月的安全复查）改了东西时用 `run_report` 留一句话，由 `day_brief` 转给晨报。
+- 定时任务登记：助理自己的定时任务报开始、报做完（`schedule_*`），登记库按钟点算出哪次没跑，由下一个开始的任务补跑；
+  不管 Claude 项目的定时任务、GitHub 工作流和各应用自己的定时。
+- 约定：owner 定过的偏好、决定和在办的事只存一份（`agreement*`），每次改动留版本，每个定时任务开始时拿到。两样都见
+  [助理的记录](docs/assistant-records.md)。
 - 每日简报：`day_brief` 一次读完今天的任务、要处理的邮件、服务提醒数和周期提醒，带 speak 级别，供助理晨报和轻读。
 
 具体工具与权限以目录及 [Plugin skill](plugin/skills/personal-cloud/SKILL.md)、[Claude skill](claude/skills/personal-cloud/SKILL.md)
@@ -52,7 +56,7 @@ DO Alarm 只轮询有订阅的来源，冻结投递内容并保留原有有界�
 期间事件来源和 Work 的 Watch 动态改为每 15 分钟检查一次（有积压时照常续读到追上），变化稍后送达、不丢，工具调用和回调投递照常。正常发布走 main Actions（分支通过 `CI gate` 后按[合并绿色分支](../docs/ci-cd.md#merging-a-green-branch)合入），在来源入口就绪后发布。扩展工具目录
 后刷新现有私人插件，保留 App/OAuth 身份。连接路径与实际验收分别见：
 
-- [连接](docs/connection.md)、[验收](docs/verification.md)
+- [连接](docs/connection.md)、[助理的记录](docs/assistant-records.md)、[验收](docs/verification.md)
 - [备份与恢复](docs/backup.md)、[协作规则](AGENTS.md)
 - [根构建/依赖](../docs/bazel.md)、[CI/CD](../docs/ci-cd.md)
 

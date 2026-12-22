@@ -54,7 +54,9 @@ anything; the owner saves Bets with `plan_set_bet` when they choose.
 
 The full read also names the newest daily newsletter edition this Worker holds (`newsletter`: its issue date, title
 and topic count; see "Newsletter notes" below), read from the Durable Object itself, and relays the scheduled runs'
-reports left since `since` (`run_reports`, at most six, newest first; see "Scheduled run reports" below).
+reports left since `since` (`run_reports`, at most six, newest first; see "Scheduled run reports" below). It also
+records in the assistant's schedule registry that the morning task runs, and answers what that run needs as `schedule`
+([the assistant's records](assistant-records.md)).
 
 A private app may also send its weekly cycle with each `PrivateActionBridge.sync`: codes only (`cycle`, `state`,
 `pipeline_state`, `reason`, `late`, `blocker_groups`, `updated_at`; anything but codes is refused).
@@ -110,6 +112,13 @@ open-item summary; the owner reviews details via `inbox_list` and records decisi
 to `triaged` / `done`), `graph_review_*`, and read-only `cloud_status` / `cloud_app_status`, and are refused on
 `/owner/restore` and all personal data tools.
 
+## The assistant's records
+
+`schedule_start`, `schedule_finish`, `schedule_sync` and `schedule_list` keep the registry of the assistant's own
+scheduled tasks, and `agreements_list`, `agreement_set`, `agreement_retire` and `agreements_review` the owner's
+agreements ([the assistant's records](assistant-records.md)). They are on the main connection, and `schedule_finish` also
+on the owner's operations connection, for the ops brief's scheduled task; the automation callers have none of them.
+
 ## Operations connections
 
 Two further hosts of this Worker each serve a connection of their own. Each host has a whole-host Access application
@@ -120,7 +129,7 @@ with its own audience and the same Managed OAuth redirect allowlist described in
 | --- | --- | --- | --- |
 | main | `PUBLIC_HOST` | the owner (plus optional `AUTOMATION_ACCESS_SERVICE_TOKENS` confined to `run_report`, `inbox_*`, `graph_review_*`, `cloud_status`, `cloud_app_status`) | the tools above |
 | operations agent | `OPS_HOST` | the owner or an Access service token listed in `OPS_ACCESS_SERVICE_TOKENS` | `ops_checkin`, `ops_overview`, `ops_items_list`, `ops_item_get`, `ops_run`, `ops_item_update`, `ops_fix_list`, `ops_fix_report`, `ops_selftest` ([`ops-agent-tools.ts`](../worker/src/ops-agent-tools.ts)) |
-| owner's operations | `OPS_OWNER_HOST` | the owner | `ops_brief`, `ops_item_get`, `ops_decide`, `ops_command`, `ops_selftest` ([`ops-owner-tools.ts`](../worker/src/ops-owner-tools.ts)) |
+| owner's operations | `OPS_OWNER_HOST` | the owner | `ops_brief`, `ops_item_get`, `ops_decide`, `ops_command`, `ops_selftest` ([`ops-owner-tools.ts`](../worker/src/ops-owner-tools.ts)), `schedule_finish` ([the assistant's records](assistant-records.md)) |
 
 - The host alone decides the connection ([`connections.ts`](../worker/src/connections.ts)). An operations connection
   accepts a token only when its `aud` is exactly its own application's audience (`OPS_ACCESS_AUDIENCE`,
@@ -129,7 +138,7 @@ with its own audience and the same Managed OAuth redirect allowlist described in
   the owner's restore call stays on the main connection. A browser Origin must be the connection's own host.
 - Each connection has its own tool registry ([`ops-server.ts`](../worker/src/ops-server.ts) composes the two
   operations ones); the main connection lists no `ops_` tool, and neither operations connection serves events.
-- Each operations tool is one method of Home's `OpsAgentApi` (dashboard.ops.v1,
+- Each operations tool (`ops_*`) is one method of Home's `OpsAgentApi` (dashboard.ops.v1,
   [`ops_agent.proto`](../../proto/dashboard/ops/v1/ops_agent.proto); Home's
   [design](../../dashboard/docs/design.md#16-ops-entrypoints)) on its own connection's binding: `HOME_OPS_AGENT` with
   the props `role = "agent"`, `HOME_OPS_OWNER` with `role = "owner"`. Home takes the role only from those props and
