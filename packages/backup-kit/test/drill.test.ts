@@ -103,7 +103,7 @@ const ended = (phase: 'done' | 'failed', overrides: Partial<RestoreState> = {}):
   loaded: { items: 3, kv: 1 },
   errors: 0,
   error_code: '',
-  verification: [],
+  verification: [{ name: 'items', expected: 3, restored: 3, ok: true }],
   ...overrides,
 });
 
@@ -215,6 +215,14 @@ it('ends a drill that fails a verification or runs past its deadline', async () 
   let record = await drillTick(kv, scratch, NOW + DRILL_POLL_MS);
   expect(record.last).toMatchObject({ code: 'verification_failed', rows: 4 });
 
+  // A drill that compared nothing proves nothing.
+  for (const verification of [[], null]) {
+    scratch.state = ended('done', { verification });
+    await drillTick(kv, scratch, NOW + DAY / 2);
+    record = await drillTick(kv, scratch, NOW + DAY / 2 + DRILL_POLL_MS);
+    expect(record.last?.code).toBe('verification_failed');
+  }
+
   scratch.state = ended('failed', { error_code: '' });
   await drillTick(kv, scratch, NOW + DAY);
   record = await drillTick(kv, scratch, NOW + DAY + DRILL_POLL_MS);
@@ -230,7 +238,7 @@ it('ends a drill that fails a verification or runs past its deadline', async () 
   scratch.state = notDrill;
   record = await drillTick(kv, scratch, start + DRILL_DEADLINE_MS);
   expect(record).toMatchObject({ running: null, last: { started_at: start, code: 'drill_timeout' } });
-  expect(scratch.starts).toBe(3);
+  expect(scratch.starts).toBe(5);
 });
 
 it('tries a scratch that cannot be reached again in 5 minutes, without a failed drill', async () => {
