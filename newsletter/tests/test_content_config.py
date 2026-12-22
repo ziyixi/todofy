@@ -246,6 +246,72 @@ def test_frozen_run_keeps_whole_config_a_while_next_run_gets_b(
         store.close()
 
 
+MODELS = """\
+model: gpt-6.2-sol
+writing_model: claude-sonnet-5-5
+efforts:
+  writer: high
+  discovery: low
+"""
+
+
+def test_the_bundle_names_the_models_of_the_next_run(tmp_path, baseline):
+    root = tmp_path / "config"
+    settings = newsletter_settings.Settings(
+        workflow_backend="dag",
+        content_config_dir=root,
+        model="models/service",
+        writing_model="models/service-writer",
+        efforts=(("selection", "medium"),),
+    )
+    store = newsletter_store.Store(tmp_path / "state.sqlite3", "mock")
+    try:
+        state = newsletter_workflow_state.WorkflowState(store)
+        # Without the file the service's own settings apply.
+        content_config.install_snapshot(root, baseline)
+        _, before = pipeline.freeze_workflow(settings, state, "2026-09-08")
+        assert before["inputs"]["model"] == "models/service"
+        assert before["inputs"]["efforts"] == {"selection": "medium"}
+        files = {**baseline["files"], content_config.MODELS_FILE: MODELS}
+        content_config.install_snapshot(
+            root, content_config.build_snapshot(files, "c" * 40)
+        )
+        _, after = pipeline.freeze_workflow(settings, state, "2026-09-09")
+        assert after["inputs"]["model"] == "gpt-6.2-sol"
+        assert after["inputs"]["writing_model"] == "claude-sonnet-5-5"
+        assert after["inputs"]["efforts"] == {
+            "discovery": "low",
+            "writer": "high",
+        }
+        # The run already frozen keeps its own.
+        assert before["inputs"]["model"] == "models/service"
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        MODELS.replace("model: gpt-6.2-sol\n", "", 1),
+        MODELS + "batch: true\n",
+        MODELS + "model: gpt-6.1-sol\n",
+        MODELS.replace("  writer: high", "  writer: maximum"),
+        MODELS.replace("  writer: high", "  editor: high"),
+        MODELS.replace("  writer: high", "  writer: [high]"),
+        MODELS.replace("gpt-6.2-sol", "'gpt 6.2; rm'"),
+        MODELS.replace("gpt-6.2-sol", "&a gpt-6.2-sol"),
+        MODELS.split("efforts:", maxsplit=1)[0],
+        MODELS.split("efforts:", maxsplit=1)[0] + "efforts: high\n",
+        "- model\n",
+        "# nothing\n",
+    ],
+)
+def test_invalid_models_fail_before_activation(baseline, text):
+    baseline["files"][content_config.MODELS_FILE] = text
+    with pytest.raises(content_config.ContentConfigError):
+        content_config.validate_snapshot(resign(baseline))
+
+
 def test_no_config_uses_packaged_recipe_and_settings_reads_only_directory(
     tmp_path, monkeypatch
 ):

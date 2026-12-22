@@ -203,6 +203,42 @@ it('sends an empty today queue back to Plan instead of presenting another task p
   expect(screen.queryByRole('button', { name: 'Choose tasks' })).toBeNull();
 });
 
+it("offers today's due tasks while today is empty, and leaves planning them to the host", async () => {
+  const actions = createPrototype();
+  const { plan, focus } = await actions.load();
+  focus.taskIds = [];
+  for (const task of plan.tasks) task.due = '';
+  const parent = plan.tasks.find((task) => plan.tasks.some((child) => child.parentId === task.id))!;
+  parent.due = plan.today;
+  parent.title = 'Synthetic due outcome';
+  const planToday = vi.fn(() => Promise.resolve());
+  const editTask = vi.fn();
+  const props = {
+    plan,
+    focus,
+    language: 'en' as const,
+    busy: false,
+    editTask,
+    complete: vi.fn(),
+    onOpenPlan: vi.fn(),
+    onTimer: vi.fn(),
+    actions: { ...actions, planToday },
+    run: vi.fn(async (operation: () => Promise<unknown>) => Boolean(await operation()) || true),
+    onOpenTask: vi.fn(),
+  };
+  const { rerender } = render(<FocusView {...props} />);
+  const due = within(screen.getByRole('region', { name: 'Due today' }));
+  fireEvent.click(due.getByRole('button', { name: 'Do today: Synthetic due outcome' }));
+  // Plan holds a step of it, which is what goes in.
+  expect(planToday).toHaveBeenCalledWith(parent, true);
+  fireEvent.click(due.getByRole('button', { name: 'Synthetic due outcome' }));
+  expect(editTask).toHaveBeenCalledWith(parent);
+  // Nothing due, or another day, offers nothing.
+  parent.due = '';
+  rerender(<FocusView {...props} plan={{ ...plan }} />);
+  expect(screen.queryByRole('region', { name: 'Due today' })).toBeNull();
+});
+
 it('starts a step whose outcome has no area as unassigned, which Tasks keeps as no area', async () => {
   const { plan, focus } = await createPrototype().load();
   for (const task of plan.tasks) if (task.id === 'copy' || task.id === 'release') task.area = 'unassigned';

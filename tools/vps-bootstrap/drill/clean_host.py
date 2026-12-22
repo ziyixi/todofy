@@ -31,10 +31,10 @@ tunnel). Then:
    or a converge is in progress, and the bundle's converge must be refused while the drill holds that lock and refuse
    its own connector pin once the helper committed later builds.
 
-Newsletter starts only after its Router lists both of its models (its startup preflight), so a fourth stand-in answers
-that one route (fake_router.py) over HTTPS on the node address the synthetic settings name. The fake Storage answers
-over HTTPS there too, on port 443 (the backup code accepts an https origin without a port), with a certificate from
-the same CA made for the run.
+Newsletter starts only after its Router lists the models it will use (its startup preflight), so a fourth stand-in
+answers that one route (fake_router.py) over HTTPS on the node address the synthetic settings name. The fake Storage
+answers over HTTPS there too, on port 443 (the backup code accepts an https origin without a port), with a certificate
+from the same CA made for the run.
 
 The drill's copy of the bundle differs in runtime.json and foundation.json only: every CronJob suspended (nothing
 backs up or reports on a schedule), the observer's report URL a reserved `.invalid` name instead of the Fleet host
@@ -83,6 +83,8 @@ import registry
 import rows
 
 REGISTRY_PORT = 5055
+# Each caller's models in the Router, from the checkout the drill runs in.
+CALLER_MODELS = Path(__file__).resolve().parents[3] / "packages/model-router-client/src/caller-models.json"
 # The fake Storage's HTTPS port on the node address: the backup code accepts an https origin only without a port.
 STORAGE_PORT = 443
 # Newsletter's and the backup pod read the run's CA from this ConfigMap (in the drill's foundation), at CA_MOUNT.
@@ -226,12 +228,10 @@ def trust_drill_ca(pod: dict, code: str) -> None:
     pod.setdefault("volumes", []).append({"name": CA_VOLUME, "configMap": {"name": CA_CONFIG_MAP}})
 
 
-def router_models(runtime: dict) -> list[str]:
-    """The two models Newsletter's preflight requires, from its Deployment's environment."""
-    environment = {item["name"]: item.get("value") for item in newsletter_pod(runtime)["containers"][0].get("env", [])}
-    models = [environment.get("NEWSLETTER_MODEL"), environment.get("NEWSLETTER_WRITING_MODEL")]
-    named = [model for model in models if isinstance(model, str) and model]
-    require(len(named) == len(models), "BUNDLE_NEWSLETTER_MODELS_MISSING")
+def router_models() -> list[str]:
+    """Every model the Router opens to Newsletter: its preflight wants the ones its content configuration names."""
+    named = json.loads(CALLER_MODELS.read_text())["newsletter"]["generate"]
+    require(bool(named) and all(isinstance(model, str) and model for model in named), "NEWSLETTER_MODELS_MISSING")
     return named
 
 
@@ -243,12 +243,10 @@ def router_origin(url: str) -> tuple[str, int]:
     return parts.hostname, parts.port
 
 
-def start_router(
-    paths: dict[str, Path], runtime: dict, settings: dict
-) -> tuple[fake_router.Router, ThreadingHTTPServer]:
+def start_router(paths: dict[str, Path], settings: dict) -> tuple[fake_router.Router, ThreadingHTTPServer]:
     """The Router on every address with the run's certificate (`paths`, fake_router.certificates)."""
     _address, port = router_origin(settings["NEWSLETTER_MODEL_ROUTER_URL"])
-    router = fake_router.Router(settings["NEWSLETTER_MODEL_ROUTER_TOKEN"], router_models(runtime))
+    router = fake_router.Router(settings["NEWSLETTER_MODEL_ROUTER_TOKEN"], router_models())
     # Newsletter's pod reaches the node address, which the installer creates; listening on every address covers it.
     return router, fake_router.serve(router, "0.0.0.0", port, paths["certificate"], paths["key"])
 
@@ -508,7 +506,7 @@ def drill(work: Path, source_bundle: Path, agent_inputs: Path, phases: Phases) -
     pulls: dict[str, int] = {}
     layouts = registry.Layouts({item["repository"].split("/", 1)[1]: Path(item["layout"]) for item in images.values()})
     runtime = json.loads((bundle / "runtime.json").read_text())
-    router, router_server = start_router(paths, runtime, settings)
+    router, router_server = start_router(paths, settings)
     servers = [
         registry.serve(layouts, REGISTRY_PORT, pulls),
         fake_storage.serve(storage, STORAGE_PORT, (paths["certificate"], paths["key"])),

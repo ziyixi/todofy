@@ -41,6 +41,7 @@ import newsletter.monitoring_status as monitoring_status
 import newsletter.provenance as provenance
 import newsletter.rendering as rendering
 import newsletter.settings as newsletter_settings
+import newsletter.trigger as trigger
 import newsletter.workflow.researcher as researcher
 
 MONTH = re.compile(r"[0-9]{4}-(?:0[1-9]|1[0-2])\Z")
@@ -110,9 +111,17 @@ _RUN_COLUMNS = (
     "LEFT JOIN collection_workflow_snapshots s ON s.run_id=c.id "
 )
 _RUN_ORDER = " ORDER BY issue_date DESC, c.rowid DESC"
+# Whether a run has one of its issue date's daily keys (trigger.daily_keys).
+_IS_SCHEDULED = (
+    "c.request_key IN ("
+    + ",".join(
+        f"'daily-'||json_extract(c.body,'$.issue_date')||'{suffix}'"
+        for suffix in trigger.DAILY_SUFFIXES
+    )
+    + ")"
+)
 _SCHEDULED_FIRST = (
-    " ORDER BY c.request_key='daily-'||issue_date DESC,"
-    " issue_date DESC, c.rowid DESC"
+    f" ORDER BY {_IS_SCHEDULED} DESC, issue_date DESC, c.rowid DESC"
 )
 # A direction the latest run did not discover.
 _UNSEEN = (run_pb.RunNode_State.UNSPECIFIED, 0)
@@ -1309,7 +1318,7 @@ class ConsoleReader:
             for offset in range(STRIP_DAYS)
         ]
         with self.snapshot() as snap:
-            # Each date's scheduled run, or else its newest run.
+            # Each date's newest scheduled run, or else its newest run.
             chosen: dict[str, sqlite3.Row] = {}
             for row in self._run_rows(
                 snap,
@@ -1318,9 +1327,10 @@ class ConsoleReader:
                 limit=STRIP_DAYS * 8,
             ):
                 date = str(row["issue_date"])
+                keys = trigger.daily_keys(date)
                 if date not in chosen or (
-                    row["request_key"] == "daily-" + date
-                    and chosen[date]["request_key"] != "daily-" + date
+                    row["request_key"] in keys
+                    and chosen[date]["request_key"] not in keys
                 ):
                     chosen[date] = row
             days = [
@@ -1408,7 +1418,7 @@ class ConsoleReader:
     def _scheduled(self, snap: Snapshot) -> list[_Run]:
         rows = self._run_rows(
             snap,
-            "WHERE c.request_key='daily-'||json_extract(c.body,'$.issue_date')",
+            f"WHERE {_IS_SCHEDULED}",
             [],
             limit=RECENT_RUNS,
         )

@@ -18,12 +18,15 @@ import {
   SquareCheck,
   Sun,
   Sunrise,
+  Timer,
   Trash2,
 } from 'lucide-react';
 import type { Catalog, Task } from '../api';
 import { describeError } from '../api';
 import { dateLabel, shiftDate, todayDate } from '../dates';
 import { TASK_MENU_DATES, TASK_MENU_ITEMS, type TaskMenuDate, type TaskMenuItem } from '../ui-spec';
+import { typedSchedule, type TypedSchedule } from '../task-date-actions';
+import { isSchedulable } from '../task-planning';
 import type { useTaskActions } from '../useTaskActions';
 import { ProjectPicker } from './ProjectPicker';
 import { SchedulePicker } from './SchedulePicker';
@@ -33,9 +36,10 @@ export type TaskMenuProperty = 'date' | 'deadline' | 'move';
 export type TaskMenuActions = Pick<
   ReturnType<typeof useTaskActions>,
   | 'complete'
+  | 'doToday'
   | 'setPriority'
   | 'scheduleTask'
-  | 'parseTaskSchedule'
+  | 'saveTypedSchedule'
   | 'setDeadline'
   | 'moveTask'
   | 'duplicateTask'
@@ -216,6 +220,12 @@ function menuRows({
         {task.deadline && <span className="task-menu-detail">{dateLabel(task.deadline, today)}</span>}
       </Menu.Item>
     ),
+    'do-today': !task.completed && (
+      <Menu.Item className="task-menu-item" disabled={busy} onClick={() => void actions.doToday(task)}>
+        <Timer size={15} />
+        Do today in Focus
+      </Menu.Item>
+    ),
     complete: (
       <Menu.Item className="task-menu-item" disabled={busy} onClick={() => void actions.complete(task)}>
         <Check size={15} />
@@ -347,6 +357,11 @@ export function TaskMenuChooser({
   onClose: () => void;
 }) {
   const [text, setText] = useState('');
+  const [typed, setTyped] = useState<TypedSchedule>();
+  async function saveTyped(schedule: TypedSchedule, keepTime = false) {
+    await actions.saveTypedSchedule(task, schedule, keepTime);
+    onClose();
+  }
   if (property === 'move')
     return (
       <ProjectPicker
@@ -385,10 +400,20 @@ export function TaskMenuChooser({
       {...(!deadline
         ? {
             text,
-            onTextChange: setText,
+            onTextChange: (value: string) => {
+              setText(value);
+              setTyped(undefined);
+            },
+            // The menu writes at once, so a time that the task does not keep waits for the owner's choice.
             onParse: async () => {
-              await actions.parseTaskSchedule(task, text, catalog.timeZone);
-              onClose();
+              const schedule = await typedSchedule(text, catalog.timeZone, isSchedulable(task));
+              if (schedule.dropped) setTyped(schedule);
+              else await saveTyped(schedule);
+            },
+            typedTime: typed?.dropped && {
+              time: typed.dropped.time,
+              onKeep: () => saveTyped(typed, true),
+              onDateOnly: () => saveTyped(typed),
             },
           }
         : {})}

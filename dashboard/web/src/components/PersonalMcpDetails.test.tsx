@@ -26,7 +26,7 @@ describe('Personal MCP observations', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('shows the observed clocks and accepted/pending counts without claiming Dot completion', () => {
+  it('shows the observed clocks and accepted/pending counts without claiming the assistant finished', () => {
     const viewed = status({
       counters: {
         active_subscriptions: 2,

@@ -26,6 +26,8 @@ on:
       - '!contracts/host-converge-v1/README.md'
       - newsletter/**
       - '!newsletter/docs/**'
+      # Read at run time from the published branch, never part of the bundle.
+      - '!newsletter/content-config/**'
       - tools/bazel/images/**
       - tools/bazel/python/bootstrap_bundle*
       - tools/cloud-config/**

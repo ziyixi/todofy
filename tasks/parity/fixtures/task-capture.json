@@ -1,0 +1,419 @@
+{
+  "description": "Adding and closing tasks: what Add task fills in from its page, where the notice says a new task went, which new task's form is kept, what the Undo of a details save writes back, the groups of a list, and which of them offer Reschedule. Tasks, projects and sections hold only the wire fields a case needs.",
+  "today": "2026-12-21",
+  "pageDefaults": [
+    {
+      "page": "inbox",
+      "id": "",
+      "upcoming_date": "",
+      "expect": {}
+    },
+    {
+      "page": "project",
+      "id": "p1",
+      "upcoming_date": "",
+      "expect": {
+        "project_id": "p1"
+      }
+    },
+    {
+      "page": "label",
+      "id": "l1",
+      "upcoming_date": "",
+      "expect": {
+        "label_ids": [
+          "l1"
+        ]
+      }
+    },
+    {
+      "page": "filter",
+      "id": "f1",
+      "upcoming_date": "",
+      "expect": {}
+    },
+    {
+      "page": "today",
+      "id": "",
+      "upcoming_date": "",
+      "expect": {
+        "due_date": "2026-12-21"
+      }
+    },
+    {
+      "page": "upcoming",
+      "id": "",
+      "upcoming_date": "2026-12-28",
+      "expect": {
+        "due_date": "2026-12-28"
+      }
+    },
+    {
+      "page": "upcoming",
+      "id": "",
+      "upcoming_date": "2026-12-14",
+      "expect": {
+        "due_date": "2026-12-21"
+      }
+    }
+  ],
+  "addedNotice": {
+    "projects": [
+      {
+        "id": "in",
+        "title": "Inbox",
+        "inbox": true
+      },
+      {
+        "id": "p1",
+        "title": "Work"
+      }
+    ],
+    "sections": [
+      {
+        "id": "s1",
+        "project_id": "p1",
+        "title": "Drafts"
+      }
+    ],
+    "cases": [
+      {
+        "task": {},
+        "expect": "Added to Inbox"
+      },
+      {
+        "task": {
+          "project_id": "in"
+        },
+        "expect": "Added to Inbox"
+      },
+      {
+        "task": {
+          "project_id": "p1"
+        },
+        "expect": "Added to Work"
+      },
+      {
+        "task": {
+          "project_id": "p1",
+          "section_id": "s1"
+        },
+        "expect": "Added to Work › Drafts"
+      }
+    ]
+  },
+  "worthKeeping": [
+    {
+      "draft": {},
+      "expect": false
+    },
+    {
+      "draft": {
+        "title": "  ",
+        "due_date": "2026-12-21",
+        "project_id": "p1"
+      },
+      "expect": false
+    },
+    {
+      "draft": {
+        "title": "Call the plumber"
+      },
+      "expect": true
+    },
+    {
+      "draft": {
+        "description": "Two quotes"
+      },
+      "expect": true
+    }
+  ],
+  "restore": [
+    {
+      "before": {
+        "title": "Draft report"
+      },
+      "after": {
+        "title": "Draft report"
+      },
+      "expect": []
+    },
+    {
+      "before": {
+        "title": "Draft report"
+      },
+      "after": {
+        "title": "Final report"
+      },
+      "expect": [
+        "title"
+      ]
+    },
+    {
+      "before": {
+        "project_id": "p1",
+        "section_id": "s1"
+      },
+      "after": {
+        "project_id": "p2"
+      },
+      "expect": [
+        "project_id",
+        "section_id",
+        "parent_id"
+      ]
+    },
+    {
+      "before": {
+        "due_date": "2026-12-21"
+      },
+      "after": {
+        "due_date": "2026-12-22"
+      },
+      "expect": [
+        "due_date",
+        "due_datetime",
+        "due_timezone",
+        "recurrence"
+      ]
+    },
+    {
+      "before": {
+        "label_ids": [
+          "l1"
+        ],
+        "stage": "weekly"
+      },
+      "after": {
+        "label_ids": [
+          "l1",
+          "l2"
+        ],
+        "stage": "monthly",
+        "planning_flags": [
+          "waiting"
+        ]
+      },
+      "expect": [
+        "label_ids",
+        "stage",
+        "planning_flags"
+      ]
+    },
+    {
+      "before": {
+        "kind": "step"
+      },
+      "after": {
+        "kind": "step",
+        "key_result_id": "k1"
+      },
+      "expect": []
+    }
+  ],
+  "groups": [
+    {
+      "by": "section",
+      "sections": [
+        {
+          "id": "s2",
+          "title": "Later"
+        },
+        {
+          "id": "s1",
+          "title": "Drafts"
+        },
+        {
+          "id": "s3",
+          "title": "Old",
+          "archived": true
+        }
+      ],
+      "tasks": [
+        {
+          "id": "a",
+          "section_id": "s1"
+        },
+        {
+          "id": "b"
+        },
+        {
+          "id": "c",
+          "section_id": "s1"
+        }
+      ],
+      "expect": [
+        [
+          "",
+          [
+            "b"
+          ]
+        ],
+        [
+          "s2",
+          []
+        ],
+        [
+          "s1",
+          [
+            "a",
+            "c"
+          ]
+        ]
+      ]
+    },
+    {
+      "by": "section",
+      "sections": [
+        {
+          "id": "s1",
+          "title": "Drafts"
+        }
+      ],
+      "tasks": [
+        {
+          "id": "a",
+          "section_id": "s1"
+        }
+      ],
+      "expect": [
+        [
+          "s1",
+          [
+            "a"
+          ]
+        ]
+      ]
+    },
+    {
+      "by": "date",
+      "sections": [],
+      "tasks": [
+        {
+          "id": "a"
+        },
+        {
+          "id": "b",
+          "due_date": "2026-12-23"
+        },
+        {
+          "id": "c",
+          "due_date": "2026-12-20"
+        }
+      ],
+      "expect": [
+        [
+          "2026-12-20",
+          [
+            "c"
+          ]
+        ],
+        [
+          "2026-12-23",
+          [
+            "b"
+          ]
+        ],
+        [
+          "No date",
+          [
+            "a"
+          ]
+        ]
+      ]
+    },
+    {
+      "by": "today",
+      "sections": [],
+      "tasks": [
+        {
+          "id": "a",
+          "due_date": "2026-12-21"
+        },
+        {
+          "id": "b",
+          "due_date": "2026-12-20"
+        }
+      ],
+      "expect": [
+        [
+          "Overdue",
+          [
+            "b"
+          ]
+        ],
+        [
+          "Today",
+          [
+            "a"
+          ]
+        ]
+      ]
+    },
+    {
+      "by": "today",
+      "sections": [],
+      "tasks": [
+        {
+          "id": "a",
+          "due_date": "2026-12-21"
+        }
+      ],
+      "expect": [
+        [
+          "",
+          [
+            "a"
+          ]
+        ]
+      ]
+    }
+  ],
+  "overdueGroups": [
+    {
+      "by": "today",
+      "key": "Overdue",
+      "expect": true
+    },
+    {
+      "by": "today",
+      "key": "Today",
+      "expect": false
+    },
+    {
+      "by": "today",
+      "key": "",
+      "expect": false
+    },
+    {
+      "by": "date",
+      "key": "2026-12-20",
+      "expect": true
+    },
+    {
+      "by": "date",
+      "key": "2026-12-21",
+      "expect": false
+    },
+    {
+      "by": "date",
+      "key": "No date",
+      "expect": false
+    },
+    {
+      "by": "section",
+      "key": "2026-12-20",
+      "expect": false
+    }
+  ],
+  "rescheduledNotice": [
+    {
+      "count": 1,
+      "expect": "1 overdue task rescheduled"
+    },
+    {
+      "count": 12,
+      "expect": "12 overdue tasks rescheduled"
+    }
+  ]
+}

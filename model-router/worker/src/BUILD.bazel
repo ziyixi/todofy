@@ -28,6 +28,7 @@ copied_source_files(
         "ops.ts",
         "ops-catalog.ts",
         "private-batch.ts",
+        "private-holds.ts",
         "providers/claude.ts",
         "providers/common.ts",
         "providers/gemini.ts",
@@ -215,12 +216,19 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "private-holds",
+    srcs = [":private-holds.ts"],
+    deps = [":module_group_2"],
+)
+
+ts_source_library(
     name = "generation",
     srcs = [":generation.ts"],
     deps = [
         ":errors",
         ":executor",
         ":module_group_2",
+        ":private-holds",
         ":providers_claude",
         ":providers_common",
         ":providers_gemini",
@@ -263,6 +271,7 @@ ts_source_library(
         ":module_group_2",
         ":ops-catalog",
         ":private-batch",
+        ":private-holds",
         ":providers_claude",
         ":providers_usage",
         ":providers_workers-ai",
@@ -333,6 +342,7 @@ js_library(
         ":ops",
         ":ops-catalog",
         ":private-batch",
+        ":private-holds",
         ":providers_claude",
         ":providers_common",
         ":providers_gemini",

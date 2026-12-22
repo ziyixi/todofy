@@ -141,6 +141,15 @@ struct NoticeBar: View {
                     Button("Undo") { Task { await model.undo() } }
                         .buttonStyle(.kit(.tint, small: true))
                 }
+                // ui: shell/notice.open
+                if !model.noticeTask.isEmpty {
+                    Button("Open") {
+                        let id = model.noticeTask
+                        model.notice = ""
+                        Task { await model.openTask(id) }
+                    }
+                    .buttonStyle(.kit(.tint, small: true))
+                }
                 Button {
                     model.notice = ""
                 } label: {
