@@ -1,16 +1,20 @@
 """The table against real protos (watch.ui.v1), and the page's calls against the table."""
 
+import contextlib
 import copy
+import io
 import json
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
 import compile_programs
-from methods import EFFECT, MethodsError
+from methods import EFFECT, HTTP, MethodsError
 
 IMAGE = json.loads((Path(__file__).parent / "test.image.json").read_text(encoding="utf-8"))
 WATCH = "watch.ui.v1.WatchUiService"
+LEVEL = "idempotencyLevel"
 
 
 def manifest(**plugin: object) -> dict:
@@ -23,6 +27,15 @@ def manifest(**plugin: object) -> dict:
 
 def table(*packages: str, image: dict = IMAGE, **plugin: object) -> dict:
     return compile_programs.compiled_table(manifest(**plugin), list(packages or ["watch.ui.v1"]), image)
+
+
+def with_options(name: str, options: dict) -> dict:
+    """The image where the method of this name has these options too; None takes one away."""
+    image = copy.deepcopy(IMAGE)
+    services = [service for file in image["file"] for service in file.get("service", [])]
+    [method] = [method for service in services for method in service["method"] if method["name"] == name]
+    method["options"] = {key: value for key, value in {**method["options"], **options}.items() if value is not None}
+    return image
 
 
 def problems(source: str) -> list[str]:
@@ -39,7 +52,7 @@ class CompileProgramsTest(unittest.TestCase):
         self.assertEqual((update["effect"], update["body"], update["mask"]), ("change", "watch", "update_mask"))
         self.assertTrue(update["takes_request_id"])
         self.assertEqual((delete["effect"], delete["response"]), ("delete", ""))
-        self.assertTrue(read["description"])
+        self.assertRegex(delete["description"], "^Delete")
         self.assertEqual((compiled["app"], compiled["title"], compiled["personal"]), ("watch", "Watch", False))
 
     def test_the_app_is_called_what_home_calls_it(self) -> None:
@@ -116,9 +129,43 @@ class CompileProgramsTest(unittest.TestCase):
         methods = {item["method"]: item["effect"] for item in table(image=image)["methods"]}
         self.assertEqual(methods[f"{WATCH}.PauseWatch"], "read")
 
+    def test_a_methods_options_say_which_grant_opens_it_and_whether_it_is_sent_again(self) -> None:
+        for name, options, effect, repeatable in (
+            ("PauseWatch", {}, "change", True),  # It takes a request_id.
+            ("PreviewWatch", {}, "change", False),
+            ("PreviewWatch", {LEVEL: "IDEMPOTENT"}, "change", True),
+            ("PreviewWatch", {LEVEL: "NO_SIDE_EFFECTS", EFFECT: None}, "read", True),
+            ("PreviewWatch", {EFFECT: "EFFECT_PAGE_ONLY"}, "page_only", False),
+            ("GetWatch", {EFFECT: "EFFECT_PAGE_ONLY"}, "page_only", False),
+        ):
+            with self.subTest(name, **options):
+                methods = {item["method"]: item for item in table(image=with_options(name, options))["methods"]}
+                method = methods[f"{WATCH}.{name}"]
+                self.assertEqual((method["effect"], method["repeatable"]), (effect, repeatable))
+
+    def test_a_method_must_say_what_it_does_and_nothing_that_cannot_be(self) -> None:
+        for name, options, problem in (
+            ("PauseWatch", {EFFECT: None}, "say in the proto what PauseWatch does"),
+            ("GetWatch", {EFFECT: "EFFECT_DELETE"}, "GetWatch reads"),
+            ("PauseWatch", {LEVEL: "NO_SIDE_EFFECTS"}, "PauseWatch reads"),
+            (
+                "UpdateWatch",
+                {HTTP: {"patch": "/api/v1/{watch.name=watches/*}", "body": "*"}},
+                "UpdateWatch has a field",
+            ),
+            ("PauseWatch", {HTTP: {"post": "/api/v1/{name=watches/*}:resume", "body": "*"}}, "the same address"),
+        ):
+            with self.subTest(name, **options), self.assertRaisesRegex(MethodsError, problem):
+                table(image=with_options(name, options))
+
     def test_the_plugin_says_the_access_the_table_needs_and_nothing_else(self) -> None:
         with self.assertRaisesRegex(MethodsError, 'access = "read-write"'):
             table(access="read")
+        # What only the page may do asks for no more than reading.
+        reads = with_options("RestoreBackup", {EFFECT: "EFFECT_PAGE_ONLY"})
+        self.assertEqual(len(table("common.backup.v1", image=reads, access="read")["methods"]), 2)
+        with self.assertRaisesRegex(MethodsError, 'access = "read" is what it needs'):
+            table("common.backup.v1", image=reads)
         with self.assertRaisesRegex(MethodsError, "unknown host"):
             table(host="x")
         with self.assertRaisesRegex(MethodsError, "no method with a google.api.http binding"):
@@ -137,6 +184,18 @@ class CompileProgramsTest(unittest.TestCase):
         self.assertEqual(problems("/**\n * What is under `/api/mail/v1/*`,\n * and `/files/`.\n */\n// `/raw/`"), [])
         self.assertIn("/upload/x", problems("const to = `/upload/${id}`")[0])
         self.assertIn("/export", problems("fetch('/export?all=1')")[0])
+        self.assertIn("/watches/x/nothing", problems("fetch(`/api/v1/watches/${id}/nothing`)")[0])
+
+    def test_the_check_of_a_page_fails_the_build_on_a_problem(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            written, source, stamp = (Path(folder) / name for name in ("table.json", "page.tsx", "ok"))
+            written.write_text(json.dumps(table()), encoding="utf-8")
+            for code, result in (("fetch('/export')", 1), ("fetch('/api/v1/watches')", 0)):
+                source.write_text(code, encoding="utf-8")
+                with contextlib.redirect_stderr(io.StringIO()) as said:
+                    args = ["page", "--table", str(written), "--stamp", str(stamp), str(source)]
+                    self.assertEqual(compile_programs.main(args), result)
+                self.assertEqual(("/export" in said.getvalue(), stamp.exists()), (result == 1, result == 0))
 
     def test_the_catalog_holds_every_app_once_in_the_order_of_their_ids(self) -> None:
         other = {**table(), "app": "links"}
