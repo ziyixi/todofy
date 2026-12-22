@@ -62,6 +62,49 @@ bucket is empty too, look for the newest backup and restore it, so nobody has to
 - `start(named, now)` is the owner's restore of a backup by name, and `status(now)` the owner's view of it all.
   `storeBackupHandlers(error)` (`@ziyixi/backup-kit/store-api`) answers both as the shared API `common.backup.v1`.
 
+## A D1 database that restores itself
+
+An app whose rows are in D1 takes `d1StoreHost` in the object that keeps its clock. Links, Tasks and Todofy use it.
+
+```ts
+import { d1StoreHost } from '@ziyixi/backup-kit/d1-store';
+
+this.backup = d1StoreHost(ctx.storage, {
+  db: env.DB,
+  backup: LINKS_BACKUP, // what d1Backup takes
+  restore: LINKS_RESTORE, // optional: seeds, finish
+  bucket: env.BACKUPS,
+  copies: env.BACKUP_COPIES,
+  operations: OPERATION_TABLE,
+});
+```
+
+A database without a row is one that was lost: in a new account, or because the release points at a new one. The object
+fetches the newest second copy when the bucket is empty too, and restores the backup that `latest.json` names. It waits for
+Storage as a store does (above), without limit once Storage said that it has no Dropbox yet or restores itself. An empty
+database is never backed up, or the newest backup would be one of nothing.
+
+- `serves(now)` says whether the database may be used, and takes the steps that settle an empty one when they are quick.
+  The app refuses every call that reads or writes until then, in its Alarm too, or its row keeps the backup out for good. A
+  Worker beside the object asks through `d1Gate()`, which looks into the database once per isolate and asks the object
+  only about an empty one. The Alarm calls `step(now)` and sets itself for `due(now)`.
+- **Production is never written over.** A restore begins with one transaction (`src/d1-restore.ts`) that makes the table
+  `restore_running` and fails when any table of the database has a row, also one the backup does not know. Only a complete
+  backup whose parts are all in the bucket and whose tables, columns and newest migration this release has gets there.
+- Each step loads up to 20 parts or 4 MiB, a megabyte to a statement. The rows go in and are compared with their lines, value for
+  value, in one transaction, in which no trigger fires: what triggers wrote is in the backup too. A step whose answer was
+  lost runs again without harm, and `restore_running` names the backup, so an object that lost its state goes on with it.
+  Foreign keys hold at every step, so `tables` names a parent before its children.
+- The last transaction compares the counts, runs the app's `finish` (tables the backup leaves out because others tell what
+  is in them, rows of a moment later than the rest) and drops `restore_running`. AUTOINCREMENT sequences are at the highest
+  row by then; full-text tables are the app's to rebuild in `finish`, and none of the three has one.
+- `seeds` names the rows migrations write, as SQL that matches them unchanged: a database with nothing else is empty.
+- A migration that rewrites rows runs on the empty database before the restore. When it lands between a backup and its
+  restore the old rows come back as they were, so such a migration needs its work in `finish` too until every kept backup
+  is newer.
+- Under `wrangler dev` no Storage answers, so an empty local database serves after an hour. One row of any table opens it
+  at once.
+
 ## The daily backup
 
 The plugin `backup` ([service plugins](../../docs/service-plugins.md)). `src/job.ts` is the job, the same for every app:
@@ -71,7 +114,7 @@ retention, manual backups and what Ops hears. A source says what the rows are an
 | Source | Backs up | Used by |
 | --- | --- | --- |
 | `sqlBackup` (`src/write.ts`) | the object's own SQLite | Books, Home, Mailsort, Money, Personal MCP, Piano, Programs, Storage, Traces, Watch |
-| `d1Backup` (`src/d1.ts`) | a D1 database | Links, Model Router, Tasks |
+| `d1Backup` (`src/d1.ts`) | a D1 database | Links, Model Router, Tasks, Todofy |
 
 An app without the host calls four things: `runBackup` in its Alarm, `backupStatus` for its status and its next Alarm,
 and for manual backups `startManual` and `manualFacts`. The ready fault tests are `backupFaults()` of
@@ -117,7 +160,7 @@ copies read old and new backups alike.
 rowid at the job's start, and writes each row as the JSON array SQLite makes of it.
 The config names the `format`, the manifest's `section`, the `clock`, every table with its `columns` and `key`, and
 `changes`: a mark of the database (`read(db)`), read at the start and at the end and kept in the manifest under `field`.
-Edits go on meanwhile, so a restore warns when the two marks differ. A table's `where` leaves rows out (Model Router's
+Edits go on meanwhile, and the two marks then differ. A table's `where` leaves rows out (Model Router's
 running calls). `files` adds what the app keeps beside the database: `read(last, started)` gives the next page of lines, read
 after every table, stored under `<name>/` and listed in the manifest as `files` (Model Router's request texts from their
 own bucket).
