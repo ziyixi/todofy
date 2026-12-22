@@ -4,7 +4,7 @@ name: Private administration
 # binding. Routine releases (private-release.yml) run as the release user and keep only the release scope. This
 # workflow is dispatch-only, so no other workflow can call it, and it runs a fixed set of operations on the
 # administrator directories (the pinned private source's release scope and this repository's platform/flux), plus the
-# break-glass restart of one declared workload.
+# break-glass restart of one declared workload and the one-time removal of the host programs Flux replaced.
 on:
   workflow_dispatch:
     inputs:
@@ -19,6 +19,7 @@ on:
           - k3s-apply
           - k3s-restart
           - k3s-enable-kv-store
+          - host-retire
       manifests:
         description: For k3s-plan and k3s-apply only, the directory (the private code refuses any other)
         type: choice
@@ -100,7 +101,7 @@ jobs:
         # the public log shows the exit status, fixed codes and the bounded plan result.
         run: |
           case "$PRIVATE_RELEASE_OPERATION" in
-            k3s-check|k3s-plan|k3s-apply|k3s-restart|k3s-enable-kv-store) ;;
+            k3s-check|k3s-plan|k3s-apply|k3s-restart|k3s-enable-kv-store|host-retire) ;;
             *) echo "::error::PRIVATE_ADMINISTRATION_OPERATION_INVALID"; exit 1 ;;
           esac
           log="$RUNNER_TEMP/private-operation.log"
