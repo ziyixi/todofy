@@ -109,6 +109,7 @@ copied_source_files(
         "system-overview.ts",
         "time.ts",
         "usage.ts",
+        "usage-carry.ts",
         "usage-history.ts",
         "vault-copy.ts",
         "view-body.ts",
@@ -296,6 +297,17 @@ ts_source_library(
         ":idl",
         ":limits",
         ":time",
+    ],
+)
+
+ts_source_library(
+    name = "usage-carry",
+    srcs = [":usage-carry.ts"],
+    deps = [
+        ":api-types",
+        ":docs",
+        ":time",
+        ":usage",
     ],
 )
 
@@ -964,6 +976,7 @@ ts_source_library(
         ":system-overview",
         ":time",
         ":usage",
+        ":usage-carry",
         ":usage-history",
         ":vault-copy",
         ":capability-report",

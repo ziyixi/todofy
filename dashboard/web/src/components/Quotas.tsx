@@ -9,7 +9,7 @@ import {
   type QuotaPlan,
   type QuotaRow,
 } from '../../../worker/src/api-types.ts';
-import { formatPercent, formatQuantity } from '../lib/format';
+import { formatDayTime, formatPercent, formatQuantity } from '../lib/format';
 import { PERIODS, QUOTA, type Tone } from '../lib/labels';
 import { nameOf, resourceOf, unclassifiedLabel, unregisteredLabel, workerOf, type Reg } from '../lib/registry';
 import { Pill, Table } from './ui';
@@ -35,6 +35,11 @@ export function quotaTone(row: QuotaRow): { tone: Tone; label: string } {
   if (reaches(row, QUOTA_CRITICAL_PERCENT)) return { tone: 'danger', label: `超过 ${QUOTA_CRITICAL_PERCENT}%` };
   if (reaches(row, GUARD_SHED_PERCENT)) return { tone: 'warn', label: `超过 ${GUARD_SHED_PERCENT}%` };
   return { tone: 'ok', label: '正常' };
+}
+
+/** "昨天 16:45 的读数": a storage reading kept from an earlier answer; null for one of the newest answer. */
+export function keptReading(row: QuotaRow | undefined): string | null {
+  return row?.measured_at === undefined ? null : `${formatDayTime(row.measured_at)} 的读数`;
 }
 
 /**
@@ -74,8 +79,10 @@ export function forecastOf(row: QuotaRow, plan: QuotaPlan): ReactElement | null 
 
 /** What the plan says about a line, beside its numbers. */
 export function quotaNotes(row: QuotaRow, plan: QuotaPlan): string[] {
+  const kept = keptReading(row);
   return [
     ...(row.truncated ? ['已用是下限：查询结果已达行数上限。'] : []),
+    ...(kept === null ? [] : [`这是${kept}：今天（UTC）还没有新的。`]),
     ...(plan === 'paid' && row.id === 'ai_neurons' ? ['每天 1 万 neurons 以内免费，超出按量计费。'] : []),
     ...(plan === 'paid' && row.id === 'do_requests'
       ? ['已按命名空间归属剔除跨 Worker 的 Service Binding 调用；分析接口按 RPC 调用与闹钟计，账单按会话计。']
@@ -118,11 +125,15 @@ export function QuotaTables({ rows, plan }: { rows: readonly QuotaRow[]; plan: Q
         ]}
         rows={items.map((row) => {
           const { tone, label } = quotaTone(row);
+          const kept = keptReading(row);
           return {
             key: row.id,
             cells: [
               QUOTA[row.id],
-              row.used === null ? '无数据' : formatQuantity(row.used, row.unit),
+              <span key="used">
+                {row.used === null ? '无数据' : formatQuantity(row.used, row.unit)}
+                {kept === null ? null : <span className="muted">（{kept}）</span>}
+              </span>,
               formatQuantity(row.limit, row.unit),
               <span key="percent">
                 {row.percent === null ? '—' : formatPercent(row.percent)}{' '}

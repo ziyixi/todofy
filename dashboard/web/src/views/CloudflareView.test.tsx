@@ -238,6 +238,33 @@ describe('用量 on its first screen', () => {
   });
 });
 
+describe('a storage reading kept from an earlier answer', () => {
+  const measured_at = '2026-09-28T23:40:00.000Z';
+  const kept = (): Scenario => withRows({ r2_storage: { measured_at }, do_storage: { measured_at } });
+
+  it('says when it was read, on the first screen and in its window', async () => {
+    await showCloudflare(kept());
+    expect(allowance('R2 存储')).toHaveTextContent('昨天 07:40 的读数');
+    expect(allowance('D1 存储（全部数据库）')).not.toHaveTextContent('的读数');
+    const window_ = await openAllowance('R2 存储');
+    expect(window_).toHaveTextContent('已用 837 MB');
+    expect(window_).toHaveTextContent('这是昨天 07:40 的读数：今天（UTC）还没有新的。');
+  });
+
+  it('says so in the plan and beside the sizes of the resources', async () => {
+    await showCloudflare(kept(), { part: '套餐' });
+    const row = within(section('套餐和额度')).getByRole('row', { name: /^R2 存储/ });
+    expect(row).toHaveTextContent('837 MB（昨天 07:40 的读数）');
+    await openPart('资源');
+    const resources = section('存储与资源');
+    expect(within(resources).getByRole('region', { name: 'R2 存储桶' })).toHaveTextContent('大小是昨天 07:40 的读数');
+    expect(within(resources).getByRole('region', { name: 'Durable Objects' })).toHaveTextContent(
+      '存储只有账户总量（12.4 MB，昨天 07:40 的读数）',
+    );
+    expect(within(resources).getByRole('region', { name: 'D1 数据库' })).not.toHaveTextContent('的读数');
+  });
+});
+
 describe('用量 in 明细', () => {
   it('lists the allowances of the plan by period, with when each starts again and what the guard does', async () => {
     await showCloudflare(healthy(), { part: '套餐' });

@@ -214,6 +214,7 @@ copied_source_files(
         "status-days.test.ts",
         "system-overview.test.ts",
         "usage.test.ts",
+        "usage-carry.test.ts",
         "usage-history.test.ts",
         "v2-fixtures.ts",
         "vault-copy.test.ts",
@@ -1635,6 +1636,27 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":vault-copy.test.ts"],
     deps = ["//dashboard/worker/src:vault-copy"],
+)
+
+proto_vitest_test(
+    name = "usage-carry_test",
+    config = "//dashboard/worker:test_config",
+    data = [
+        ":cloudflare-workers.ts",
+        ":graphql-fixture.ts",
+        "//dashboard/worker:node_modules/vitest",
+        "//dashboard/worker:package_json",
+    ],
+    project = "dashboard/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":usage-carry.test.ts"],
+    deps = [
+        "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:docs",
+        "//dashboard/worker/src:usage",
+        "//dashboard/worker/src:usage-carry",
+    ],
 )
 
 proto_vitest_test(
