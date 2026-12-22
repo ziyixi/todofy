@@ -180,12 +180,31 @@ describe('the map', () => {
     expect(tracedCounters(PUBLIC_MAP).tasks).toBeUndefined();
   });
 
+  it('gives every stop a place of its own, moving a private row that a public app has taken', () => {
+    const places = (map: SystemMap) => map.stops.map(({ column, row }) => `${String(column)}/${String(row)}`);
+    expect(new Set(places(PUBLIC_MAP)).size).toBe(PUBLIC_MAP.stops.length);
+    const own = (id: string, column: number, row: number) => ({ id, title: '样例', entry: 'sample', column, row });
+    const joined = joinMap({
+      stops: [own('free', 2, 3), own('taken', 0, 5), own('beside', 1, 5), own('under', 0, 6)],
+      links: [
+        { source: 'pages', target: 'free', via: 3 },
+        { source: 'taken', target: 'beside', via: 5 },
+      ],
+      base: [],
+    });
+    const rows = Object.fromEntries(joined.stops.map((stop) => [stop.id, stop.row]));
+    expect(rows).toMatchObject({ accounts: 5, free: 3, taken: 6, beside: 6, under: 7 });
+    expect(joined.links.slice(-2).map((link) => link.via)).toEqual([3, 6]);
+    expect(new Set(places(joined)).size).toBe(joined.stops.length);
+  });
+
   it.each([
     ['an entry nobody registered', { ...part, stops: [{ ...part.stops[0], entry: 'nobody' }] }],
     ['a stop the public part has', { ...part, stops: [{ ...part.stops[0], id: 'watch' }] }],
     ['a link to no stop', { ...part, links: [{ source: 'pages', target: 'nowhere' }] }],
     ['a column off the map', { ...part, stops: [{ ...part.stops[0], column: 4 }] }],
     ['a field it does not know', { ...part, note: 'x' }],
+    ['no link at all', { ...part, stops: [{ ...part.stops[0], row: 0.5 }], links: [null] }],
   ])('refuses %s', (_, value) => {
     expect(isMapPart(value, entries)).toBe(false);
   });

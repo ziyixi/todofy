@@ -1425,7 +1425,8 @@ calls nothing and writes nothing.
   item's from its opening to its last sight, every other one as ok. An entry's last twelve episodes come from the same items.
 - **The map** ([`system-map.ts`](../worker/src/system-map.ts)): stops in columns, from the owner's sources to what comes out,
   the links between them, and the base under them. The public apps' stops are in that file; a private app's come with the
-  private registration (`private-catalog.ts` `map`), checked against the entries it may name. A stop names the ops-v1
+  private registration (`private-catalog.ts` `map`), checked against the entries it may name; where one stands on a row a
+  public app has taken since, its rows move under the public ones. A stop names the ops-v1
   counter its amount is read from (`MapReading`): one that counts up over a UTC day, one that is the app's own last 24
   hours, or a gauge. A link carries what the stop it reaches counts unless it names its own reading, or none.
 - **The amounts**: the last 24 hours, the last seven days, up to thirty days and the last 24 hours by the hour. Today's part
