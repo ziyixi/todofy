@@ -1,3 +1,4 @@
+import { readCappedMessage } from '@ziyixi/proto/read-capped';
 import type { Env } from './types.ts';
 import { coordinatorRequest } from './capacity.ts';
 import { HttpError, sha256 } from './security.ts';
@@ -74,31 +75,10 @@ export async function handleBackupAPI(request: Request, env: Env): Promise<Respo
   if (!/^\/(writers|reconcile-writer|native\/run|native\/status)$/.test(action))
     return new Response(null, { status: 404, headers });
   if (!['GET', 'POST'].includes(request.method)) return new Response(null, { status: 405, headers });
-  if (request.method === 'POST' && Number(request.headers.get('Content-Length') ?? 0) > 16 * 1024)
-    return new Response(null, { status: 413, headers });
   let body: string | undefined;
   if (request.method === 'POST') {
-    const reader = request.body?.getReader();
-    const chunks: Uint8Array[] = [];
-    let length = 0;
-    if (reader) {
-      for (;;) {
-        const next = await reader.read();
-        if (next.done) break;
-        length += next.value.byteLength;
-        if (length > 16 * 1024) {
-          await reader.cancel();
-          return new Response(null, { status: 413, headers });
-        }
-        chunks.push(next.value);
-      }
-    }
-    const raw = new Uint8Array(length);
-    let offset = 0;
-    for (const chunk of chunks) {
-      raw.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
+    const raw = await readCappedMessage(request, 16 * 1024);
+    if (raw === null) return new Response(null, { status: 413, headers });
     body = new TextDecoder().decode(raw);
   }
   const response = await env.COORDINATOR.get(env.COORDINATOR.idFromName('inbox-v1')).fetch(

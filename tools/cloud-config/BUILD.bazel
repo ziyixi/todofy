@@ -17,6 +17,17 @@ js_library(
     deps = [":worker-secrets"],
 )
 
+# The Workers' trace export: the traces app's deploy library derives its digest from it, and its release registers the
+# destination.
+js_library(
+    name = "trace-export",
+    srcs = ["trace-export.mjs"],
+    visibility = [
+        "//tools/cloud-config/tests:__pkg__",
+        "//traces/deploy:__pkg__",
+    ],
+)
+
 py_library(
     name = "cloud_profile",
     srcs = ["cloud_profile.py"],

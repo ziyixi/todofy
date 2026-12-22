@@ -5,14 +5,16 @@
  * over JS RPC (todofy/gateway/src/coordinator.ts).
  */
 import { DurableObject } from 'cloudflare:workers';
+import type { VarsOf } from '@ziyixi/ai-kit';
 import type { JsonObject } from '@ziyixi/proto/protobuf';
 import type * as catalogWire from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
+import { readCapped } from '@ziyixi/proto/read-capped';
+import { mailSummary } from '../../ai/mail-summary.ts';
 import { ApiError } from '../core/api-errors.ts';
 import {
   BACKOFF_BASE,
   DAY,
-  GEMINI_STEP_BUDGET,
   HOUR,
   MINUTE,
   postponeDelay,
@@ -27,7 +29,6 @@ import { stableJson } from '../core/notes-archive.ts';
 import * as catalogRules from '../core/op-catalog.ts';
 import * as opsRules from '../core/ops.ts';
 import type { EventDetailDict } from '../core/owner-ui.ts';
-import * as prompts from '../core/prompts.ts';
 import { cleanSummary, contentNotice } from '../core/render.ts';
 import * as views from '../core/sql/views.ts';
 import { allowedActions, Code, EventState, Reconcile } from '../core/vocab.ts';
@@ -47,12 +48,11 @@ import { handleOwnerUi, type UiAnswer } from './owner-ui.ts';
 import * as reports from './reports.ts';
 import { tickRetention } from './retention.ts';
 import * as secondCopy from './second-copy.ts';
-import { asStr, errorName, nowMs, nowS, optStr, readCapped, sha256Hex, sha256Text, utf8Prefix } from './util.ts';
+import { asStr, errorName, nowMs, nowS, optStr, sha256Hex, sha256Text, utf8Prefix } from './util.ts';
 
 export const DEFAULT_TOKEN_BUDGET = 3_000_000;
 export const DEFAULT_BACKOFF_BASE_MS = BACKOFF_BASE * 1000;
 export const DEFAULT_WATCHDOG_MS = WATCHDOG * 1000;
-export const OUTPUT_TOKEN_ALLOWANCE = 4096;
 export const SUMMARY_SHARE_PERCENT = 80;
 export const MAX_SUMMARY_BYTES = 64 << 10;
 export const REPORT_HOURLY_LIMIT = 30;
@@ -66,6 +66,7 @@ export const USAGE_KEEP_DAYS = 7;
 const CANARY_TRANSIENT: ReadonlySet<string> = new Set([Code.SUMMARY_FAILED, Code.LLM_QUOTA]);
 const NEWSLETTER_KINDS = new Set([reports.SUMMARY, reports.RECOMMENDATION]);
 const TICK_COLUMNS = ['next_report', 'next_maintenance'] as const;
+type SummaryResult = model.ModelResult<string>;
 type TickColumn = (typeof TICK_COLUMNS)[number];
 const SET_CONTROL: Readonly<Record<TickColumn, string>> = {
   next_report: 'UPDATE control SET next_report = ? WHERE id = 1',
@@ -264,7 +265,7 @@ export class TodofyCore extends DurableObject<Env> {
 
   runFitsBudget(now: number): boolean {
     const usage = this.usage(now);
-    return usage.reserved_tokens + usage.used_tokens + OUTPUT_TOKEN_ALLOWANCE <= this.runTokenLimit();
+    return usage.reserved_tokens + usage.used_tokens + model.OUTPUT_TOKEN_ALLOWANCE <= this.runTokenLimit();
   }
 
   usageFacts(now: number): {
@@ -742,10 +743,8 @@ export class TodofyCore extends DurableObject<Env> {
       attempt?.end('failed');
       return;
     }
-    const content = modelInput.summaryContent(event);
-    const preface = contentNotice(event);
-    const reserved =
-      Math.ceil(encoder.encode(prompts.SUMMARY_EMAIL + preface + content).byteLength / 2) + OUTPUT_TOKEN_ALLOWANCE;
+    const vars = { notice: contentNotice(event), content: modelInput.fenced(modelInput.summaryContent(event)) };
+    const reserved = model.reservation(mailSummary, vars);
     const limit = attempt === null ? this.summaryTokenLimit() : this.runTokenLimit();
     if (!this.reserveTokens(reserved, now, limit)) {
       if (attempt !== null) {
@@ -761,20 +760,19 @@ export class TodofyCore extends DurableObject<Env> {
       });
       return;
     }
-    await this.executeSummary({ row, event, canary, content, preface, reserved, now, attempt });
+    await this.executeSummary({ row, event, canary, vars, reserved, now, attempt });
   }
 
   private async executeSummary(input: {
     readonly row: ledger.EventRow;
     readonly event: MailEvent;
     readonly canary: boolean;
-    readonly content: string;
-    readonly preface: string;
+    readonly vars: VarsOf<typeof mailSummary>;
     readonly reserved: number;
     readonly now: number;
     readonly attempt: opCatalog.Attempt | null;
   }): Promise<void> {
-    const { row, event, canary, content, preface, reserved, now, attempt } = input;
+    const { row, event, canary, vars, reserved, now, attempt } = input;
     let used = 0;
     attempt?.begin(row.eventId, row.version);
     this.sql.exec(
@@ -785,7 +783,7 @@ export class TodofyCore extends DurableObject<Env> {
     );
     let running: ledger.EventRow | null;
     let started: number;
-    let result: model.ModelResult;
+    let result: SummaryResult;
     try {
       running = await ledger.transition(this.env.DB, row, EventState.SUMMARIZING, { actor: ledger.WORKER, now });
       if (running === null) {
@@ -795,11 +793,8 @@ export class TodofyCore extends DurableObject<Env> {
       used = reserved;
       started = nowMs();
       const selected = (await getModelSettings(this.env)).emailModel;
-      result = await model.generate(this.env, {
-        system: prompts.SUMMARY_EMAIL,
-        user: content,
-        preface,
-        deadlineMs: started + GEMINI_STEP_BUDGET * 1000,
+      result = await model.generate(this.env, mailSummary, {
+        vars,
         model: selected,
         fallbackModels: fallbackModels(selected),
       });
@@ -817,7 +812,7 @@ export class TodofyCore extends DurableObject<Env> {
     readonly running: ledger.EventRow;
     readonly event: MailEvent;
     readonly canary: boolean;
-    readonly result: model.ModelResult;
+    readonly result: SummaryResult;
     readonly started: number;
     readonly now: number;
     readonly attempt: opCatalog.Attempt | null;
@@ -825,12 +820,11 @@ export class TodofyCore extends DurableObject<Env> {
     const { row, running, event, canary, result, started, now, attempt } = input;
     const point = metrics.geminiPoint(canary ? Step.CANARY : Step.SUMMARY, result, nowMs() - started);
     const done = nowS();
-    const { verdict } = result;
     let moved: ledger.EventRow | null = null;
     if (canary) {
       await this.finishCanary(running, result, done);
-    } else if (verdict.ok) {
-      const summary = cleanSummary(utf8Prefix(result.text, MAX_SUMMARY_BYTES), event);
+    } else if (result.output !== null) {
+      const summary = cleanSummary(utf8Prefix(result.output, MAX_SUMMARY_BYTES), event);
       moved = await ledger.transition(this.env.DB, running, EventState.COMPLETE, {
         actor: ledger.WORKER,
         now: done,
@@ -838,11 +832,11 @@ export class TodofyCore extends DurableObject<Env> {
         columns: { summaryModel: result.model, attemptCount: 0, nextAttemptAt: 0 },
       });
     } else {
-      const code = verdict.code ?? Code.SUMMARY_FAILED;
+      const code = result.code ?? Code.SUMMARY_FAILED;
       const attempts = running.attemptCount;
       const giveUp = attempt !== null || summaryGivesUp(attempts, code, done - row.createdAt);
       const to = giveUp ? EventState.FAILED_SUMMARY : EventState.PENDING;
-      const nextAt = giveUp ? 0 : this.retryAt(attempts, verdict.retryAfter);
+      const nextAt = giveUp ? 0 : this.retryAt(attempts, result.retryAfter);
       moved = await ledger.transition(this.env.DB, running, to, {
         actor: ledger.WORKER,
         now: done,
@@ -851,12 +845,11 @@ export class TodofyCore extends DurableObject<Env> {
       });
     }
     this.recordStep(point, now);
-    attempt?.end(moved === null ? 'skipped' : verdict.ok ? 'completed' : 'failed');
+    attempt?.end(moved === null ? 'skipped' : result.output !== null ? 'completed' : 'failed');
   }
 
-  private async finishCanary(running: ledger.EventRow, result: model.ModelResult, done: number): Promise<void> {
-    const { verdict } = result;
-    if (verdict.ok) {
+  private async finishCanary(running: ledger.EventRow, result: SummaryResult, done: number): Promise<void> {
+    if (result.output !== null) {
       await ledger.transition(this.env.DB, running, EventState.COMPLETE, {
         actor: ledger.WORKER,
         now: done,
@@ -865,11 +858,11 @@ export class TodofyCore extends DurableObject<Env> {
       logFields({ canary: 'ok', event_id: running.eventId });
       return;
     }
-    const code = verdict.code ?? Code.SUMMARY_FAILED;
+    const code = result.code ?? Code.SUMMARY_FAILED;
     const attempts = running.attemptCount;
     const retry = CANARY_TRANSIENT.has(code) && attempts + 1 < CANARY_MAX_ATTEMPTS;
     const to = retry ? EventState.PENDING : EventState.IGNORED;
-    const nextAt = retry ? this.retryAt(attempts, verdict.retryAfter) : 0;
+    const nextAt = retry ? this.retryAt(attempts, result.retryAfter) : 0;
     await ledger.transition(this.env.DB, running, to, {
       actor: ledger.WORKER,
       now: done,

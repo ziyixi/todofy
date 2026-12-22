@@ -48,8 +48,6 @@ markerCase(app, [
   'DASHBOARD_CF_ANALYTICS_TOKEN',
   'DASHBOARD_GITHUB_ACTIONS_TOKEN',
   'DASHBOARD_OPS_FIX_GRANT_KEY',
-  'DASHBOARD_ALERT_MAIL_API_KEY',
-  'DASHBOARD_ALERT_MAIL_FROM',
 ]);
 buildCase(app, {
   CANARY_ENABLED: 'true',
@@ -159,26 +157,6 @@ for (const [what, secret, valid, other, malformed] of [
     for (const value of malformed) refused(setting, { [setting]: value });
   });
 }
-
-test('the fallback mail sender is sent only when both are set, and refused when malformed or half set', () => {
-  const key = 're_synthetic_' + 'k'.repeat(20);
-  const from = 'Home <home@example.org>';
-  const mail = (DASHBOARD_ALERT_MAIL_API_KEY, DASHBOARD_ALERT_MAIL_FROM) =>
-    withFields({ DASHBOARD_ALERT_MAIL_API_KEY, DASHBOARD_ALERT_MAIL_FROM });
-  const secrets = generateSecrets(mail(key, from));
-  assert.equal(secrets.ALERT_MAIL_API_KEY, key);
-  assert.equal(secrets.ALERT_MAIL_FROM, from);
-  const unset = generateSecrets(mail('', ''));
-  assert.ok(!Object.hasOwn(unset, 'ALERT_MAIL_API_KEY') && !Object.hasOwn(unset, 'ALERT_MAIL_FROM'));
-  for (const [name, ...values] of [
-    ['DASHBOARD_ALERT_MAIL_FROM', key, undefined],
-    ['DASHBOARD_ALERT_MAIL_API_KEY', undefined, from],
-    ['DASHBOARD_ALERT_MAIL_API_KEY', 'sk_not_resend_000000', from],
-    ['DASHBOARD_ALERT_MAIL_FROM', key, 'Home <home@example.org>\nBcc: x@example.org'],
-    ['DASHBOARD_ALERT_MAIL_FROM', key, 'not an address'],
-  ])
-    refused(name, mail(...values));
-});
 
 test("a value the Worker secrets map carries over Cloudflare's per-variable bound is refused, naming the map only", () => {
   const map = (value) => ({

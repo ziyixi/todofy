@@ -324,6 +324,19 @@
 
 /* ---- The windows the charts open ------------------------------------------------------------------------------------ */
 
+.pc-detail .request-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px var(--space-4);
+  margin-bottom: 10px;
+}
+
+.pc-detail .request-head > p {
+  margin: 0;
+}
+
 .pc-detail > section {
   margin-top: 18px;
 }

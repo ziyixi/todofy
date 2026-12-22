@@ -1,0 +1,17 @@
+load("//tools/service-kit:worker.bzl", "worker_faults")
+
+package(default_visibility = ["//recall:__subpackages__"])
+
+worker_faults(
+    data = [
+        "//recall/shared:url",
+        "//recall/worker/test:runtime_helpers",
+    ],
+    protos = ["//proto/recall/ui/v1:ts"],
+    vars = {
+        # The SHA-256 of the synthetic upload token in recall.fault.test.ts.
+        "INGEST_TOKEN_SHA256": "d38b7f1341a1fb96d085e3aacaba3cb873ad63d618530f53a482cde9eb69903d",
+        "PUBLIC_HOST": "recall.example.com",
+    },
+    web = "//recall/web:bundle",
+)

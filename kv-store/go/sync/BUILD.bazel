@@ -7,6 +7,8 @@ package(default_visibility = ["//kv-store:__subpackages__"])
 go_library(
     name = "sync",
     srcs = [
+        "backup_job.go",
+        "delta_job.go",
         "retention.go",
         "sync.go",
     ],
@@ -14,17 +16,24 @@ go_library(
     deps = [
         "//kv-store/go/engine",
         "//packages/go-jobkit",
+        "//packages/go-jobkit/durable",
     ],
 )
 
 go_test(
     name = "sync_test",
-    srcs = ["sync_test.go"],
+    srcs = [
+        "backup_job_test.go",
+        "delta_job_test.go",
+        "sync_test.go",
+    ],
     embed = [":sync"],
     pure = "on",
     deps = [
         "//kv-store/go/engine",
+        "//kv-store/go/jobs",
         "//packages/go-jobkit",
+        "//packages/go-jobkit/durable",
     ],
 )
 

@@ -73,6 +73,21 @@ it('treats a stream ending without its final receipt as an unknown execution', a
   });
 });
 
+it('treats a connection that breaks before the final receipt the same way', async () => {
+  const encoder = new TextEncoder();
+  const broken = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      controller.enqueue(encoder.encode('event: ready\ndata: {}\n\n'));
+    },
+    pull: (controller) => {
+      controller.error(new Error('Network connection lost.'));
+    },
+  });
+  await expect(
+    finalResponse(new Response(broken, { headers: { 'content-type': 'text/event-stream' } })),
+  ).rejects.toMatchObject({ reason: 'MODEL_EXECUTOR_INTERRUPTED' });
+});
+
 type ExecutorEnv = Parameters<typeof executorClient>[0];
 const configured = {
   CODEX_EXECUTOR_ORIGIN: 'https://executor.example.test',

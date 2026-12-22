@@ -1,169 +1,40 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm//fleet/worker:vitest/package_json.bzl", vitest = "bin")
-load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "workerd_vitest_test")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+load("//tools/service-kit:worker.bzl", "worker_tests")
 
 package(default_visibility = ["//fleet:__subpackages__"])
 
-exports_files(
-    glob(
-        ["**"],
-        exclude = SOURCE_AUDIT_EXCLUDES,
-    ),
-    visibility = ["//fleet:__subpackages__"],
-)
+HEALTHY = "//contracts:fleet-report-v1/fixtures/healthy.json_data"
 
-js_library(
-    name = "source_runtime_tsconfig_json",
-    srcs = ["runtime/tsconfig.json"],
-)
-
-copied_source_files(
-    name = "types_srcs",
-    srcs = glob(["*.ts"]),
-)
-
-copied_source_files(
-    name = "lint_sources",
-    srcs = glob(
-        ["**/*.ts"],
-        exclude = ["BUILD.bazel"],
-    ),
-)
-
-copied_source_files(
-    name = "lint_data",
-    srcs = ["runtime/tsconfig.json"],
-)
-
-copied_source_files(
-    name = "runtime_types_srcs",
-    srcs = glob(
-        ["runtime/**/*.ts"],
-        exclude = ["BUILD.bazel"],
-    ),
-)
-
-# The unit files share almost all of src/ and always rerun together, so they run in one Vitest process.
-proto_vitest_test(
-    name = "unit_test",
-    # Several unit tests share a CI runner. (A `cpu:` tag would also mark the copies of the sources, which the lint and
-    # type targets make too, as different actions.)
-    args = ["--maxWorkers=2"],
-    config = "//fleet/worker:test_config",
-    data = [
-        ":cloudflare-workers.ts",
-        "//fleet/worker:edge_auth_types_link",
-        "//fleet/worker:ui_shell_types_link",
-        "//fleet/worker:node_modules/vitest",
-        "//fleet/worker:package_json",
-    ],
-    project = "fleet/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":" + file for file in glob(["*.test.ts"])],
-    deps = [
-        "//contracts:fleet-report-v1/fixtures/healthy.json_data",
-        "//contracts:fleet-report-v1/fixtures/host_converge.json_data",
-        "//contracts:fleet-report-v1/fixtures/node_metrics.json_data",
-        "//contracts:fleet-report-v1/fixtures/workload_apps.json_data",
-        "//contracts:fleet-report-v1/fixtures/workload_inventory.json_data",
-        "//contracts:fleet-report-v1/fixtures/workload_job_failure.json_data",
-        "//fleet/worker/src:health",
-        "//fleet/worker/src:host-converge",
-        "//fleet/worker/src:http",
-        "//fleet/worker/src:metrics",
-        "//fleet/worker/src:module_group_5",
-        "//fleet/worker/src:newsletter-config",
-        "//fleet/worker/src:ops",
-        "//fleet/worker/src:receipt",
-        "//fleet/worker/src:report",
-        "//fleet/worker/src:runtime",
-        "//fleet/worker/src:status-apps",
-        "//packages/edge-auth:lib",
-        "//proto/common/errors/v1:ts",
-        "//proto/fleet/telemetry/v1:ts",
-        "//proto/fleet/ui/v1:ts",
-        "//proto/ops/v1:ts",
-        "//proto/platform/runtime/v1:ts",
-        "//proto/ts:http-transcoder",
-        "//proto/ts:protobuf",
-        "//proto/ts:protobuf-wkt",
-        "//proto/ts:rpc-status",
-        "//proto/ts:wire-json",
-    ],
-)
-
-js_library(
-    name = "runtime_helpers",
-    # The harness bundles src/index.ts, which serves the page through @ziyixi/ui-shell/inject.
-    data = ["//fleet/worker:ui_shell_types_link"],
-    srcs = [
-        ":runtime/harness.ts",
-        ":runtime/tsconfig.json",
-    ],
-    types = glob(
-        ["runtime/**/*.ts"],
-        exclude = [
-            "**/*.test.ts",
-            "BUILD.bazel",
+worker_tests(
+    data = {
+        "daily-run.test.ts": [HEALTHY],
+        "failed-jobs.test.ts": [
+            HEALTHY,
+            "//contracts:fleet-report-v1/fixtures/workload_apps.json_data",
+            "//contracts:fleet-report-v1/fixtures/workload_job_failure.json_data",
         ],
-    ),
-    deps = ["//tools/worker-test:lib"],
-)
-
-workerd_vitest_test(
-    name = "runtime_test",
-    data = [
-        ":test_support",
-        "//contracts:fleet-report-v1/fixtures/healthy.json_data",
-        "//contracts:fleet-report-v1/fixtures/node_metrics.json_data",
-    ],
-    project = "fleet/worker",
-    runner = vitest.vitest_test,
-    tests = [":" + file for file in glob(["runtime/*.test.ts"])],
-)
-
-js_library(
-    name = "test_support",
-    srcs = glob(
-        ["**"],
-        exclude = [
-            "runtime/**",
-            "smoke/**",
-            "**/*.test.ts",
-            "BUILD.bazel",
+        "host-converge.test.ts": [
+            HEALTHY,
+            "//contracts:fleet-report-v1/fixtures/host_converge.json_data",
         ],
-    ),
-    types = glob(
-        ["**/*.ts"],
-        exclude = [
-            "runtime/**",
-            "smoke/**",
-            "**/*.test.ts",
-            "BUILD.bazel",
+        "metrics.test.ts": [
+            HEALTHY,
+            "//contracts:fleet-report-v1/fixtures/node_metrics.json_data",
         ],
-    ),
-)
-
-js_library(
-    name = "runtime_metadata",
-    srcs = [":runtime/harness.ts"],
-)
-
-source_audit_files(
-    exclude = SOURCE_AUDIT_EXCLUDES,
-    patterns = ["**"],
-)
-
-test_suite(name = "check")
-
-test_suite(
-    name = "runtime_tests",
-    tags = ["workerd"],
-)
-
-test_suite(
-    name = "unit_tests",
-    tags = ["unit"],
+        "report.test.ts": [
+            HEALTHY,
+            "//contracts:fleet-report-v1/fixtures/workload_apps.json_data",
+            "//contracts:fleet-report-v1/fixtures/workload_inventory.json_data",
+        ],
+        "runtime/metrics.test.ts": [
+            HEALTHY,
+            "//contracts:fleet-report-v1/fixtures/node_metrics.json_data",
+        ],
+        "runtime/receipt.test.ts": [HEALTHY],
+        "state-http.test.ts": [
+            HEALTHY,
+            "//contracts:fleet-report-v1/fixtures/workload_inventory.json_data",
+        ],
+    },
+    vitest = vitest.vitest_test,
 )

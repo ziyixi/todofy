@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -29,11 +30,12 @@ const (
 	bbPrevReportKey = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 )
 
-func goBinaryPath(t *testing.T) string {
+// runfile is the absolute path of a file that Bazel names in an environment variable.
+func runfile(t *testing.T, name string) string {
 	t.Helper()
-	raw := os.Getenv("KV_STORE_BIN")
+	raw := os.Getenv(name)
 	if raw == "" {
-		t.Fatalf("KV_STORE_BIN is required")
+		t.Fatalf("%s is required", name)
 	}
 	if !filepath.IsAbs(raw) {
 		if srcdir, ws := os.Getenv("TEST_SRCDIR"), os.Getenv("TEST_WORKSPACE"); srcdir != "" && ws != "" {
@@ -42,7 +44,7 @@ func goBinaryPath(t *testing.T) string {
 	}
 	abs, err := filepath.Abs(raw)
 	if err != nil {
-		t.Fatalf("abs binary path: %v", err)
+		t.Fatalf("abs path of %s: %v", name, err)
 	}
 	return abs
 }
@@ -229,6 +231,13 @@ func runCLICommand(t *testing.T, bin string, env []string, args ...string) map[s
 	return doc
 }
 
+func runJobCommand(bin, dataDir string, env []string, args ...string) (string, error) {
+	cmd := exec.Command(bin, append([]string{"job"}, args...)...)
+	cmd.Env = append(slices.Clone(env), "KV_DATA_DIR="+dataDir)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
 func postJSON(t *testing.T, url, bearer string, body []byte) (int, []byte) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
@@ -249,7 +258,7 @@ func postJSON(t *testing.T, url, bearer string, body []byte) (int, []byte) {
 }
 
 func TestBlackboxCLIServeSyncRestoreAndProbe(t *testing.T) {
-	bin := goBinaryPath(t)
+	bin := runfile(t, "KV_STORE_BIN")
 	storageKey, err := kvsync.KvStorageKey(bbReportKey)
 	if err != nil {
 		t.Fatalf("storage key: %v", err)
@@ -301,15 +310,16 @@ func TestBlackboxCLIServeSyncRestoreAndProbe(t *testing.T) {
 	}
 	stop()
 
-	baseRes := runCLICommand(t, bin, env, "snapshot-base", "--data-dir", srcDir)
-	if baseRes["status"] != "base_uploaded" {
-		t.Fatalf("snapshot-base: %+v", baseRes)
+	if out, err := runJobCommand(bin, srcDir, env, "kv-store-backup", "--now"); err != nil ||
+		!strings.Contains(out, `"state":"done"`) {
+		t.Fatalf("job kv-store-backup: %v\n%s", err, out)
 	}
-	for _, job := range []string{"flush-delta", "snapshot-base"} {
-		early := exec.Command(bin, job, "--data-dir", dstDir)
-		early.Env = env
-		if out, err := early.CombinedOutput(); err == nil {
-			t.Fatalf("%s before the restore must fail, got %s", job, string(out))
+	if out, err := runJobCommand(bin, srcDir, env, "no-such-job"); err == nil {
+		t.Fatalf("an unknown job must fail, got %s", out)
+	}
+	for _, args := range [][]string{{"kv-store-flush"}, {"kv-store-backup", "--now"}} {
+		if out, err := runJobCommand(bin, dstDir, env, args...); err == nil {
+			t.Fatalf("job %v before the restore must fail, got %s", args, out)
 		}
 	}
 	restoreRes := runCLICommand(t, bin, env, "restore", "--data-dir", dstDir)

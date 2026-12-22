@@ -38,7 +38,7 @@ export { atLeast, atMost, between, expectCall, onCall, type Call, type MockMetho
 export type { BindingCall, BindingMock } from './binding-mock.ts';
 export type { MockService, RawReply, RawRequest } from './http-fake.ts';
 export { succeeded, type Finished, type StartOptions } from './process.ts';
-export type { ServiceBinding, Target } from './worker.ts';
+export { streamed, type ServiceBinding, type Target } from './worker.ts';
 export { expect } from 'vitest';
 
 /** Repeats an assertion until it holds. `expect.poll` fails here: the tests of a file run side by side. */
@@ -66,7 +66,8 @@ type Launch = {
 export interface RunningService {
   /**
    * A request to it, any status. `listener` picks another port than a program's main one; `binding` sends it over another
-   * Worker's service binding.
+   * Worker's service binding; a full `https://…` address reaches a Worker as if it came in there, for one that answers
+   * only at its own host.
    */
   fetch(path: string, init?: RequestInit & Way): Promise<Response>;
   /** A typed client of one of its proto services: over HTTP, or as another Worker calls its `entrypoint`. */
@@ -151,13 +152,12 @@ function running(program: Program): RunningService {
     if (!right) throw new Error(`only a ${kind === 'process' ? 'VPS program' : 'Worker'} has this`);
     return program as K extends 'process' ? ProcessService : WorkerService;
   };
-  const fetchService: RunningService['fetch'] = (path, { listener, binding, ...init } = {}) =>
-    binding === undefined
-      ? fetch(program instanceof ProcessService ? program.url(path, listener) : program.url(path), {
-          redirect: 'manual',
-          ...init,
-        })
-      : only('worker').fetchBound(binding, path, init);
+  const fetchService: RunningService['fetch'] = (path, { listener, binding, ...init } = {}) => {
+    if (binding !== undefined) return only('worker').fetchBound(binding, path, init);
+    return program instanceof ProcessService
+      ? fetch(program.url(path, listener), { redirect: 'manual', ...init })
+      : program.fetch(path, { redirect: 'manual', ...init });
+  };
   return {
     fetch: fetchService,
     client: (service, options = {}) =>

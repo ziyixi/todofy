@@ -21,6 +21,8 @@ import tomllib
 from pathlib import Path
 
 SECTIONS = {"dependencies", "plugins", "settings"}
+# Service bindings catalog.py writes for `[plugins.assistant]` of other apps (tools/assistant/README.md).
+PLUGIN_BINDINGS = "ASSISTANT_"
 NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
 APP = re.compile(r"[a-z][a-z0-9-]{0,39}")
 SERVICE = re.compile(r"[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)*\.[A-Z][A-Za-z0-9]*")
@@ -124,7 +126,8 @@ def check_dependencies(sections: dict[str, dict], configs: dict[str, list[dict]]
     """The dependencies of every app against the other apps and the Wrangler configs of its own Workers.
 
     A Worker app that declares any dependency declares all of them: a service binding without an entry has no agreed
-    deadline and no mock, so it fails here instead of being forgotten.
+    deadline and no mock, so it fails here instead of being forgotten. A binding the catalog writes for another app's
+    plugin (PLUGIN_BINDINGS) is that app's to declare.
     """
     owners = {config["name"]: app for app, items in configs.items() for config in items}
     for app, declared in sections.items():
@@ -139,7 +142,8 @@ def check_dependencies(sections: dict[str, dict], configs: dict[str, list[dict]]
             _require(item["name"] in bindings, f"{where}.name")
             _require(owners.get(bindings[item["name"]], EXTERNAL) == item["app"], f"{where}.app")
         if configs.get(app) and declared["dependencies"]:
-            missing = sorted(set(bindings) - {item["name"] for item in declared["dependencies"]})
+            written = {name for name in bindings if name.startswith(PLUGIN_BINDINGS)}
+            missing = sorted(set(bindings) - written - {item["name"] for item in declared["dependencies"]})
             if missing:
                 raise SectionError(f"{app}.dependencies: undeclared service bindings {missing}")
 

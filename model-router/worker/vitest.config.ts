@@ -1,10 +1,6 @@
 import { defineConfig } from 'vitest/config';
+
+// Unit tests run in Node. The tests in workerd have their own config: vitest.runtime.config.ts.
 export default defineConfig({
-  test: {
-    include: ['test/**/*.test.ts'],
-    environment: 'node',
-    // The runtime files start workerd for each case, which can pass Vitest's 5 s and 10 s defaults on a busy runner.
-    testTimeout: 30_000,
-    hookTimeout: 60_000,
-  },
+  test: { include: ['test/**/*.test.ts'], exclude: ['test/runtime/**', 'node_modules/**'], environment: 'node' },
 });

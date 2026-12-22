@@ -1,5 +1,6 @@
 """Newsletter reports: daily precompute, on-demand computation, owner recompute and the newsletter contract."""
 
+import json
 import uuid
 
 import pytest
@@ -7,7 +8,7 @@ from ziyixi_proto.todofy.ui.v1 import reports_pb
 from ziyixi_proto.todofy.ui.v1 import todofy_ui_service_pb as pb
 
 from tests.core_constants import EMPTY_WINDOW_SUMMARY, SUMMARY_RANGE
-from tests.fakes.model_router_fake import ModelRouterFake, text_reply
+from tests.fakes.model_router_fake import ModelRouterFake, pick, text_reply
 from tests.runtime.conftest import Launch
 from tests.runtime.harness import (
     REPORT_PASSWORD,
@@ -85,7 +86,7 @@ def test_recommendation_asks_for_json_and_never_pads(worker: Worker, gemini: Mod
 
 
 def test_unusable_model_output_is_reported_not_passed_through(worker: Worker, gemini: ModelRouterFake) -> None:
-    gemini.queue_generate(text_reply("Here are your tasks: 1. do it"))
+    gemini.queue_generate(text_reply(json.dumps([pick(3, "第三项", "超过上限")])))
 
     report = _recompute(worker, "recommendation", top_n=2)
 

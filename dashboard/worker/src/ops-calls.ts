@@ -17,8 +17,10 @@
  *   WINDOW_MAX_MS back). The activity lists the successful writes only, refusals counted by code, on every item but
  *   Home's self-test one, the security class's included.
  * - The owner's ops_item_get shows every item in full, the security class's too, with the agent's view of it beside
- *   (its evidence, times, attempts, rule and newest runs): the owner reads through Duet all that the agent reads.
- * - The fix runs' tools answer `not_yet_available` only where FIX_RUNS_OPEN is not passed (tests); Home passes it, true.
+ *   (its evidence, times, attempts, rule and newest runs): the owner reads through the assistant all that the agent
+ *   reads.
+ * - The fix runs' tools answer `not_yet_available` only where FIX_RUNS_OPEN is not passed (tests); Home passes it,
+ *   true.
  * - A reserved app's report (OpsReportApi) is stored whole as `report:<app>` in HomeState's `state` and feeds the
  *   brief's headline; it answers the operations waiting for that app, none while no reserved app has an operation.
  */

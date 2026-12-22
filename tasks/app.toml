@@ -41,6 +41,38 @@ name = "tasks"
 paths = [""]
 session = "168h"
 
+# What it calls, and for how long it waits (docs/service-kit.md "Calling another service").
+[[dependencies]]
+id = "todofy"
+app = "todofy"
+service = "todofy.mail.v1.MailService"
+via = "binding"
+name = "MAIL"
+attempt_ms = 10000
+deadline_ms = 15000
+attempts = 2
+
+[[dependencies]]
+id = "storage"
+app = "storage"
+via = "binding"
+name = "BACKUP_COPIES"
+attempt_ms = 120000
+deadline_ms = 120000
+attempts = 1
+
+[[dependencies]]
+id = "home"
+app = "dashboard"
+via = "binding"
+name = "SHELL"
+attempt_ms = 1500
+deadline_ms = 1500
+attempts = 1
+
+# The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.second_copy]
+
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"), ops.catalog.v1 as
 # worker/src/op-runs.ts and backup-runner.ts run them (contracts/ops-v1 IMPLEMENTATION.md 3g).
 [[operations]]

@@ -20,6 +20,7 @@ API token 通过 `cloudflare_api_token_file` 读取现有正规凭据文件：�
 | Account | Workers Scripts Read / Write | 创建、部署并核对 Worker、DO 和 bindings |
 | Account | D1 Read / Write | 创建数据库、执行 migration、核对 ID |
 | Account | Workers R2 Storage Read / Write | 创建桶、读取身份、访问加密 IaC state |
+| Account | Workers Observability Write | 登记各 Worker 的追踪发到哪里（`tools/cloud-config/trace-export.mjs`） |
 | Account | Access: Apps and Policies Read / Write | 应用与精确 policy |
 | Account | Access: Identity Providers Read / Write | GitHub 和一次性邮箱验证码 IdP |
 | Account | Access: Service Tokens Read / Write | 专用机器身份 |
@@ -42,6 +43,7 @@ API token 通过 `cloudflare_api_token_file` 读取现有正规凭据文件：�
 | Account | Workers Scripts Edit | 部署已有 Worker、版本、secrets、cron 和 DO migration，读 Custom Domains |
 | Account | D1 Edit | 执行 migration、核对 ID |
 | Account | Workers R2 Storage Read | 核对桶身份 |
+| Account | Workers Observability Edit | 发布请求追踪时登记追踪发到哪里；缺了只给警告，发布照常 |
 | Zone | Zone Read | 核对域名与所属账户 |
 | Zone | Workers Routes Edit | Worker 自定义域名与 routes |
 | Zone | DNS Read | hostname guard 检查新自定义域名的现有记录 |

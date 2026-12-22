@@ -10,6 +10,7 @@ import {
   type TaskChange,
 } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { PollMailReadyResponseSchema } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
+import assistantCatalog from '../../src/assistant-catalog.json' with { type: 'json' };
 import { COMPATIBILITY_DATE } from '../../../../tools/worker-test/worker-test.mts';
 import {
   call,
@@ -57,7 +58,7 @@ function start(persist: string, received: unknown[], options: RuntimeOptions = {
     services: {
       ...(options.tasks ? { TASKS: options.tasks } : {}),
       ...(options.mail ? { TODOFY_MAIL: options.mail } : {}),
-      ...(options.watch ? { WATCH: options.watch } : {}),
+      ...(options.watch ? { WATCH: options.watch, ASSISTANT_WATCH: options.watch } : {}),
     },
     ...(options.home ? { home: options.home } : {}),
     bindings: { DEV_AUTH_BYPASS: 'true', ...(options.eventsFrozen ? { EVENTS_FROZEN: 'true' } : {}) },
@@ -500,9 +501,11 @@ it('discovers tools/events and preserves the subscription across a restart, then
     'work.attention',
   ]);
   const tools = await call<{ tools: { name: string }[] }>(first, 'tools/list');
-  expect(tools.tools).toHaveLength(76);
+  const declared = assistantCatalog.tables.flatMap((table) => table.tools.map((tool) => tool.name));
+  expect(tools.tools).toHaveLength(72 + declared.length);
   expect(tools.tools.map((tool) => tool.name)).toEqual(
     expect.arrayContaining([
+      ...declared,
       'action_notice_get',
       'action_notice_confirm',
       'inbox_add',
@@ -517,7 +520,6 @@ it('discovers tools/events and preserves the subscription across a restart, then
       'work_get',
       'work_checkpoint',
       'work_report',
-      'watch_preview',
       'watch_create',
       'watch_control',
       'watch_read',
@@ -653,6 +655,22 @@ it('keeps Step identities across restart after a partial native write and report
     counters: { active_subscriptions: 0, pending_deliveries: 0 },
   });
   expect(JSON.stringify(ops)).not.toContain('Synthetic');
+});
+
+it('checks and sends a declared tool in the Workers runtime, which allows no compiled validator', async () => {
+  const asked: string[] = [];
+  const mf = await start(await temporary(), [], {
+    watch: ({ url }) => {
+      asked.push(new URL(url).pathname);
+      return Response.json({ name: 'watches/synthetic' });
+    },
+  });
+  const read = (args: Record<string, unknown>) => ({ name: 'watch_get', arguments: args });
+  const answered = await call<ToolReply>(mf, 'tools/call', read({ name: 'watches/synthetic' }));
+  expect(answered.structuredContent).toEqual({ name: 'watches/synthetic' });
+  for (const args of [{}, { name: 'watches/one/two' }, { name: 'watches/synthetic', more: true }])
+    expect(await (await mcp(mf, 'tools/call', read(args))).text()).toMatch(/invalid/i);
+  expect(asked).toEqual(['/api/v1/watches/synthetic']);
 });
 
 it('lists no events and refuses subscriptions while the push path is frozen, with tools and unsubscribe unchanged', async () => {

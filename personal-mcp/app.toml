@@ -65,6 +65,123 @@ name = "Personal MCP owner operations"
 host = "mcp-owner"
 session = "24h"
 
+# What it calls, and for how long it waits (docs/service-kit.md "Calling another service"; worker/src/dependencies.ts). The
+# apps whose tools are declared (`ASSISTANT_*` in wrangler.toml) come with their own `[plugins.assistant]`.
+[[dependencies]]
+id = "tasks"
+app = "tasks"
+service = "tasks.ui.v1.TasksUiService"
+via = "binding"
+name = "TASKS"
+attempt_ms = 30000
+deadline_ms = 30000
+attempts = 1
+
+[[dependencies]]
+id = "mail"
+app = "todofy"
+service = "todofy.mail.v1.MailService"
+via = "binding"
+name = "TODOFY_MAIL"
+attempt_ms = 30000
+deadline_ms = 30000
+attempts = 1
+
+[[dependencies]]
+id = "recall"
+app = "recall"
+service = "recall.ui.v1.RecallUiService"
+via = "binding"
+name = "RECALL"
+attempt_ms = 30000
+deadline_ms = 30000
+attempts = 1
+
+[[dependencies]]
+id = "home"
+app = "dashboard"
+via = "binding"
+name = "HOME"
+attempt_ms = 30000
+deadline_ms = 30000
+attempts = 1
+
+[[dependencies]]
+id = "notes"
+app = "external"
+via = "binding"
+name = "NOTES"
+attempt_ms = 30000
+deadline_ms = 30000
+attempts = 1
+
+[[dependencies]]
+id = "graph"
+app = "external"
+via = "binding"
+name = "GRAPH"
+attempt_ms = 30000
+deadline_ms = 30000
+attempts = 1
+
+[[dependencies]]
+id = "graph_review"
+app = "external"
+via = "binding"
+name = "GRAPH_REVIEW"
+attempt_ms = 30000
+deadline_ms = 30000
+attempts = 1
+
+[[dependencies]]
+id = "money"
+app = "money"
+via = "binding"
+name = "MONEY_FEED"
+attempt_ms = 30000
+deadline_ms = 30000
+attempts = 1
+
+[[dependencies]]
+id = "watch"
+app = "watch"
+service = "watch.ui.v1.WatchUiService"
+via = "binding"
+name = "WATCH"
+attempt_ms = 30000
+deadline_ms = 30000
+attempts = 1
+
+[[dependencies]]
+id = "home_ops_agent"
+app = "dashboard"
+via = "binding"
+name = "HOME_OPS_AGENT"
+attempt_ms = 60000
+deadline_ms = 60000
+attempts = 1
+
+[[dependencies]]
+id = "home_ops_owner"
+app = "dashboard"
+via = "binding"
+name = "HOME_OPS_OWNER"
+attempt_ms = 60000
+deadline_ms = 60000
+attempts = 1
+
+[[dependencies]]
+id = "storage"
+app = "storage"
+via = "binding"
+name = "BACKUP_COPIES"
+attempt_ms = 120000
+deadline_ms = 120000
+attempts = 1
+
+# The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
+[plugins.second_copy]
+
 # Runtime operations Home may ask of the Ops entrypoint (docs/service-catalog.md "Operations"), ops.catalog.v1 as
 # op-runs.ts and store.ts run them (contracts/ops-v1 IMPLEMENTATION.md 3h).
 [[operations]]

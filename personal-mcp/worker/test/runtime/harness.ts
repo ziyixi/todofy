@@ -28,8 +28,6 @@ const script = workerBundler(
     mainFields: [],
     conditions: ['workerd', 'worker', 'browser'],
     external: ['cloudflare:workers', 'node:*'],
-    // The skill's text, which src/assistant-tools.ts serves.
-    loader: { '.md': 'text' },
   },
 );
 
@@ -146,6 +144,7 @@ export async function startWorker(options: WorkerOptions): Promise<Miniflare> {
             TODOFY_MAIL: unavailable,
             RECALL: unavailable,
             WATCH: unavailable,
+            ASSISTANT_WATCH: unavailable,
             HOME: { name: 'home-fixture', entrypoint: 'HomeApi' },
             ...options.services,
           },
@@ -257,6 +256,7 @@ export async function startStore(more: { services?: Record<string, object>; work
             TODOFY_MAIL: unavailable,
             RECALL: unavailable,
             WATCH: unavailable,
+            ASSISTANT_WATCH: unavailable,
             HOME: unavailable,
             ...more.services,
           },

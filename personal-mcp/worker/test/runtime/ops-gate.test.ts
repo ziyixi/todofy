@@ -11,6 +11,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Miniflare } from 'miniflare';
 import { accessClaims, testIssuer, type TestIssuer } from '../../../../tools/worker-test/jwt.mts';
 import { COMPATIBILITY_DATE } from '../../../../tools/worker-test/worker-test.mts';
+import assistantCatalog from '../../src/assistant-catalog.json' with { type: 'json' };
 import { OPS_ANSWERS, OPS_INPUTS, OPS_METHODS } from '../ops-answers.ts';
 import { cleanUp, mcp, startWorker, temporary } from './harness.ts';
 
@@ -31,8 +32,9 @@ const AUDIENCES: Record<Role, string> = {
 const OWNER = 'owner@example.org';
 const SERVICE_TOKEN = 'synthetic-agent-client.access';
 const AUTOMATION_TOKEN = 'synthetic-automation-client.access';
-/** The main connection's tools, exactly: no operations tool ever joins them. */
+/** The main connection's tools, exactly: those the apps declare, and these. No operations tool ever joins them. */
 const MAIN_TOOLS = [
+  ...assistantCatalog.tables.flatMap((table) => table.tools.map((tool) => tool.name)),
   'action_notice_confirm',
   'action_notice_get',
   'agreement_retire',
@@ -96,11 +98,7 @@ const MAIN_TOOLS = [
   'watch_changes',
   'watch_control',
   'watch_create',
-  'watch_get',
-  'watch_list',
-  'watch_preview',
   'watch_read',
-  'watch_update',
   'watch_view',
   'work_checkpoint',
   'work_context',
@@ -109,7 +107,7 @@ const MAIN_TOOLS = [
   'work_get',
   'work_list',
   'work_report',
-];
+].sort();
 /** The operations agent's tools, exactly: the ops round's, the fix runs' and Home's self-test reset. */
 const AGENT_TOOLS = [
   'ops_checkin',

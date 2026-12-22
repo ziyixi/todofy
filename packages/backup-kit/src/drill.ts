@@ -18,7 +18,7 @@
  * drillTick() when drillDue() comes. Logs carry codes, counts and times only, never row content.
  */
 import type { RestoreState, SqlRestore } from './restore.ts';
-import type { BackupStorage } from './write.ts';
+import type { BackupStorage } from './job.ts';
 
 // Plain literals: a bundler keeps a computed top-level constant even in an app that never imports this module.
 /** The scratch object's name, in the app's own Durable Object namespace. */

@@ -1,0 +1,91 @@
+"""The table's checks against a real proto (watch.ui.v1), and what a tool takes from it."""
+
+import copy
+import json
+import re
+import unittest
+from pathlib import Path
+
+import compile_tools
+from compile_tools import ToolsError
+
+WRITES = "read-write"
+IMAGE = json.loads((Path(__file__).parent / "test.image.json").read_text(encoding="utf-8"))
+READ = {"name": "a_get", "title": "Read", "description": "Read it.", "method": "GetWatch", "fields": ["name"]}
+UPDATE = {
+    "name": "a_update",
+    "title": "Change",
+    "description": "Change it.",
+    "method": "UpdateWatch",
+    "fields": ["watch.name", "watch.intent", "request_id"],
+}
+DELETE = {**READ, "name": "a_delete", "method": "DeleteWatch", "destroys": True}
+
+
+def table(*tools: dict, access: str = "read", guide: str = "", **more: object) -> dict:
+    given = {"service": "watch.ui.v1.WatchUiService", **more, "tools": copy.deepcopy(list(tools))}
+    plugin = {"entrypoint": "WatchApi", "access": access}
+    return {"app": "watch", **compile_tools.compiled_table(plugin, given, guide, IMAGE)}
+
+
+class CompileToolsTest(unittest.TestCase):
+    def refuses(self, message: str, *tools: dict, **more: str) -> None:
+        with self.assertRaisesRegex(ToolsError, re.escape(message)):
+            table(*tools, **more)
+
+    def test_a_tool_takes_its_effect_its_binding_and_its_arguments_from_the_proto(self) -> None:
+        read, update, delete = table(READ, UPDATE, DELETE, access=WRITES)["tools"]
+        self.assertEqual((read["effect"], read["repeatable"]), ("read", True))
+        self.assertEqual(read["binding"], {"verb": "GET", "path": "/api/v1/{name=watches/*}", "body": "", "mask": ""})
+        self.assertEqual(read["method"], "watch.ui.v1.WatchUiService.GetWatch")
+        self.assertEqual((update["effect"], update["repeatable"]), ("write", True))
+        self.assertEqual(update["binding"]["mask"], "update_mask")
+        self.assertEqual(delete["effect"], "destroy")
+        schema = json.loads(update["input_schema"])
+        self.assertEqual(sorted(schema["properties"]), ["request_id", "watch"])
+        self.assertEqual(sorted(schema["properties"]["watch"]["properties"]), ["intent", "name"])
+        self.assertFalse(schema["properties"]["watch"]["additionalProperties"])
+        # An update names the watch and gives what changes, not all that a new watch needs.
+        self.assertEqual(schema["properties"]["watch"]["required"], ["name"])
+        self.assertNotIn("update_mask", update["input_schema"])
+        self.assertEqual(schema["properties"]["watch"]["properties"]["name"]["pattern"], "^watches/[^/]+$")
+        self.assertIn("watches/{watch}", json.loads(read["input_schema"])["properties"]["name"]["description"])
+
+    def test_it_refuses_what_the_proto_does_not_have(self) -> None:
+        self.refuses("no service watch.ui.v1.Nothing", READ, service="watch.ui.v1.Nothing")
+        self.refuses("has no method GetNothing", {**READ, "method": "GetNothing"})
+        self.refuses("no field nothing", {**READ, "fields": ["name", "nothing"]})
+        self.refuses("no field nothing", {**UPDATE, "fields": ["watch.nothing"]}, access=WRITES)
+        self.refuses("name has no fields", {**READ, "fields": ["name.part"]})
+
+    def test_it_refuses_a_table_that_leaves_something_out_or_says_too_much(self) -> None:
+        self.refuses("needs name: open it", {**READ, "fields": []})
+        self.refuses("do not open it", {**UPDATE, "fields": ["watch.name", "update_mask"]}, access=WRITES)
+        self.refuses("watch.etag is required but not open", {**UPDATE, "required": ["watch.etag"]}, access=WRITES)
+        self.refuses("both whole and in part", {**UPDATE, "fields": ["watch", "watch.name"]}, access=WRITES)
+        self.refuses("say destroys = true", {**DELETE, "destroys": False}, access=WRITES)
+        self.refuses("changes nothing", {**READ, "destroys": True})
+        self.refuses('access = "read-write"', UPDATE)
+        self.refuses('access = "read"', READ, access=WRITES)
+        self.refuses("unknown effect", {**READ, "effect": "read"})
+        self.refuses("description is missing", {**READ, "description": " "})
+        self.refuses("starts with a ## heading", READ, guide="No heading.")
+        self.refuses("0 tools")
+
+    def test_the_join_keeps_names_apart_and_versions_the_skill(self) -> None:
+        one = table(READ, guide="## Watches\n\nLook first.\n")
+        with self.assertRaisesRegex(ToolsError, "a_get is in watch and in other"):
+            compile_tools.joined([one, {**one, "app": "other"}])
+        base = "# Skill\n\n技能版本：00000000（原样留着）\n"
+        skill = compile_tools.composed_skill(base, [one, table(READ)])
+        self.assertTrue(skill.endswith("## Watches\n\nLook first.\n"))
+        self.assertRegex(skill, r"(?m)^技能版本：[0-9a-f]{8}（原样留着）$")
+        self.assertNotEqual(skill.split("\n")[2], compile_tools.composed_skill(base, []).split("\n")[2])
+        # What stands on the version line does not count, so the source may hold anything there.
+        self.assertEqual(skill, compile_tools.composed_skill(base.replace("00000000", ""), [one]))
+        with self.assertRaisesRegex(ToolsError, "exactly one line"):
+            compile_tools.composed_skill("# Skill\n", [])
+
+
+if __name__ == "__main__":
+    unittest.main()

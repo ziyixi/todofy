@@ -7,6 +7,7 @@ import type { BackupObjects } from '@ziyixi/backup-copy';
 import type { AssistantRecordsService } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
+import type { TracesQueryService } from '@ziyixi/proto/traces/query/v1/traces_query_service_wire';
 import type { WebsiteSyncService } from '@ziyixi/proto/website/sync/v1/sync_wire';
 import type { OpsBinding } from './api-types.ts';
 import type { OpsPolicySecrets } from './ops-policy.ts';
@@ -41,6 +42,7 @@ export interface LinksOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.Ops
 export interface StorageOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 export interface WebsiteSyncEntrypoint extends Rpc.WorkerEntrypointBranded, WebsiteSyncService {}
 export interface AssistantRecordsEntrypoint extends Rpc.WorkerEntrypointBranded, AssistantRecordsService {}
+export interface TracesEntrypoint extends Rpc.WorkerEntrypointBranded, TracesQueryService {}
 
 /**
  * The optional private registration and desired configuration arrive as the secrets PRIVATE_CATALOG and
@@ -83,6 +85,11 @@ export interface Env extends OpsPolicySecrets, PrivateCatalogSecrets, OpsBinding
    * their two pages alone (assistant-records.ts). Absent in tests without it: the pages say it is unavailable.
    */
   readonly ASSISTANT_RECORDS?: Service<AssistantRecordsEntrypoint>;
+  /**
+   * The trace store's TracesApi entrypoint: what the services ran, read for the page 请求 alone (requests.ts); names,
+   * times and states only. Absent in tests without it: the page says it is unavailable.
+   */
+  readonly TRACES?: Service<TracesEntrypoint>;
   /** Unified inference health and its operation runs (backup_now); no prompts, results or guard capability. */
   readonly MODEL_ROUTER?: Service<ModelRouterOpsEntrypoint>;
   /**
@@ -163,12 +170,6 @@ export interface Env extends OpsPolicySecrets, PrivateCatalogSecrets, OpsBinding
    * matching public key variable `OPS_FIX_GRANT_PUBLIC_KEY`. Never logged or served.
    */
   readonly OPS_FIX_GRANT_KEY?: string;
-  /**
-   * Retired with the fallback mail (docs/design.md §5.6): declared so a release accepts the Worker's existing values;
-   * nothing reads them and Home sends no mail.
-   */
-  readonly ALERT_MAIL_API_KEY?: string;
-  readonly ALERT_MAIL_FROM?: string;
   /**
    * Optional: the deployment daemon's operations bearer and Home's service token for the operations path's Access
    * application (infra/platform.tf), sent only with platform-ops-client.ts's requests to PLATFORM_OPS_ORIGIN under

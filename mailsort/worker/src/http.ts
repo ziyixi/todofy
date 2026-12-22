@@ -11,7 +11,7 @@
  * - GET /api/csrf: static compatibility token `1`, without a cookie (transport, not part of the service);
  * - any other /api path: NOT_FOUND;
  * - GET /health: the build, without data;
- * - POST /__dev/clock?now=<ms> and /__dev/step?now=<ms>: local development and the smoke test only (`wrangler dev` with
+ * - POST /__dev/clock?now=<ms> and /__dev/step?now=<ms>: local development only (`wrangler dev` with
  *   DEV_AUTH_BYPASS and DEV_MANUAL_ALARMS, a loopback request) move MailsortState's clock and run one alarm pass against
  *   the fake Gmail and fake Model Router; production never sets either variable, so these paths are the UI's there;
  * - everything else (GET and HEAD): the UI's static files, through the single-page fallback.

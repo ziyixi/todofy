@@ -8,6 +8,7 @@
 import { create } from '@ziyixi/proto/protobuf';
 import {
   CallSpeedSchema,
+  FeatureUsageSchema,
   FailureCountSchema,
   UsageBucketSchema,
   UsageDetailSchema,
@@ -28,6 +29,7 @@ const HOUR = 3_600_000;
 const SPEED_DAYS = 7;
 const DETAIL_DAYS = 31;
 const COSTLIEST = 8;
+const FEATURES = 20;
 
 const RESULT = `COALESCE(json_extract(generation_json,'$.generation'),generation_json)`;
 const CALLS = `COALESCE(json_extract(generation_json,'$.call_count'),(SELECT entry_count FROM batches WHERE batches.id = requests.id),1)`;
@@ -190,7 +192,7 @@ export async function usageDetail(db: D1Database, query: GetUsageDetailRequest):
   if (to <= from || to - from > DETAIL_DAYS * DAY) invalid('INVALID_RANGE', 'Choose a range of at most 31 days.');
   const chosen = range(from, to, query.app, query.model);
   const hourly = to - from <= DAY;
-  const [costliest, failures, speed, hours] = await db.batch([
+  const [costliest, failures, speed, features, hours] = await db.batch([
     db
       .prepare(
         `SELECT *, ${CALLS} AS calls FROM requests WHERE ${chosen.where}
@@ -207,6 +209,14 @@ export async function usageDetail(db: D1Database, query: GetUsageDetailRequest):
       )
       .bind(...chosen.values),
     speeds(db, chosen, hourly ? HOUR : DAY),
+    db
+      .prepare(
+        `SELECT COALESCE(json_extract(generation_json,'$.feature'),'') AS feature, sum(${CALLS}) AS calls,
+          sum(${FAILED}) AS failures, sum(CASE json_extract(${RESULT},'$.usage.billing_kind') WHEN 'subscription' THEN 0
+            ELSE COALESCE(json_extract(${RESULT},'$.usage.estimated_cost_microusd'),0) END) AS cost
+          FROM requests WHERE ${chosen.where} GROUP BY 1 ORDER BY 4 DESC, 2 DESC, 1 LIMIT ${String(FEATURES)}`,
+      )
+      .bind(...chosen.values),
     ...(hourly ? [buckets(db, chosen, HOUR)] : []),
   ]);
   return create(UsageDetailSchema, {
@@ -219,6 +229,15 @@ export async function usageDetail(db: D1Database, query: GetUsageDetailRequest):
       create(FailureCountSchema, { reason: row.reason, failureCount: row.failures }),
     ),
     speeds: ((speed?.results ?? []) as SpeedRow[]).map(toSpeed),
+    features: ((features?.results ?? []) as { feature: string; calls: number; failures: number; cost: number }[]).map(
+      ({ feature, calls, failures: failed, cost }) =>
+        create(FeatureUsageSchema, {
+          feature,
+          requestCount: calls,
+          failureCount: failed,
+          estimatedCostMicrousd: cost,
+        }),
+    ),
     buckets: ((hours?.results ?? []) as BucketRow[]).map(toBucket),
   });
 }

@@ -361,33 +361,3 @@ func (e *Engine) PruneOrphanBlobs(maxAgeMs int64) (int, error) {
 	}
 	return len(orphans), nil
 }
-
-// LiveBlobs returns all blobs referenced by live entries, ordered by SHA-256 ascending.
-func (e *Engine) LiveBlobs() ([]LiveBlob, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	rows, err := e.db.Query(
-		"SELECT b.sha256, b.size_bytes, b.local_path, b.uploaded FROM kv_blobs b " +
-			"WHERE EXISTS (SELECT 1 FROM kv_entries e WHERE e.blob_sha256 = b.sha256) " +
-			"ORDER BY b.sha256 ASC",
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []LiveBlob
-	for rows.Next() {
-		var b LiveBlob
-		var localPath sql.NullString
-		var uploaded int
-		if err := rows.Scan(&b.SHA256, &b.SizeBytes, &localPath, &uploaded); err != nil {
-			return nil, err
-		}
-		if localPath.Valid {
-			b.LocalPath = localPath.String
-		}
-		b.Uploaded = uploaded != 0
-		out = append(out, b)
-	}
-	return out, rows.Err()
-}

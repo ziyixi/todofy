@@ -1,6 +1,6 @@
 /**
  * The brief's items that scheduled loops take (src/items/brief.ts `handed_off`): which items it lists (set aside, their
- * rule naming a loop, not recovered), with what, how many, and that none makes Duet speak.
+ * rule naming a loop, not recovered), with what, how many, and that none makes the assistant speak.
  */
 import { describe, expect, it } from 'vitest';
 import { buildBrief, HANDED_OFF_MAX, SPEAK_REASONS, type BriefInput, type BriefPolicy } from '../src/items/brief.ts';

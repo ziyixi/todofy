@@ -23,6 +23,7 @@ DO_KEYS = {
     "TaskJobs": "tasks-jobs",
     "LinksBackup": "links-backup",
     "MoneyState": "money-state",
+    "TracesState": "traces-state",
 }
 # Seconds between the reads of a deployment that does not match yet. For a few seconds after a deploy, Cloudflare can
 # still answer with the version it served before (12-10: six releases failed 2 s after a good deploy and passed on the

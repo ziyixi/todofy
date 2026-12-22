@@ -178,6 +178,24 @@ unittest_test(
     deps = ["//tools/service-catalog:model_callers"],
 )
 
+unittest_test(
+    name = "test_scheduled_jobs",
+    srcs = ["test_scheduled_jobs.py"],
+    data = [
+        "//tools:repository_test_data",
+        "//tools/service-catalog:python_sources",
+    ],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_scheduled_jobs"],
+    deps = [
+        "//tools/service-catalog:catalog",
+        "//tools/service-catalog:scheduled_jobs",
+    ],
+)
+
 test_suite(
     name = "check",
     tests = [
@@ -188,6 +206,7 @@ test_suite(
         ":test_inventory",
         ":test_model_callers",
         ":test_rebuild_order",
+        ":test_scheduled_jobs",
         ":test_service_check",
     ],
 )

@@ -1,304 +1,37 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm//tasks/worker:vitest/package_json.bzl", vitest = "bin")
-load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "vitest_test", "workspace_link")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+load("//tools/service-kit:worker.bzl", "worker_tests")
 
 package(default_visibility = ["//tasks:__subpackages__"])
 
-RUNTIME_DATA = [
-    ":backup-copy_link",
-    ":backup-kit_link",
-    ":edge-auth_link",
-    ":ops-kit_link",
-    ":runtime_harness",
-    ":runtime_proto_link",
-    ":task-dates_link",
-    ":ui-shell_link",
-    "//tasks:migrations",
-    "//tasks/worker:package_json",
-    "//tasks/worker:runtime_test_config",
-    "//tools/worker-test:lib",
-]
-
-exports_files(
-    glob(
-        ["**"],
-        exclude = SOURCE_AUDIT_EXCLUDES,
-    ),
-    visibility = ["//tasks:__subpackages__"],
-)
-
-js_library(
-    name = "source_runtime_tsconfig_json",
-    srcs = ["runtime/tsconfig.json"],
-)
-
-copied_source_files(
-    name = "types_srcs",
-    srcs = glob(
-        ["*.ts"],
-        exclude = ["BUILD.bazel"],
-    ),
-)
-
-copied_source_files(
-    name = "lint_sources",
-    srcs = glob(
-        ["**/*.ts"],
-        exclude = ["BUILD.bazel"],
-    ),
-)
-
-copied_source_files(
-    name = "lint_data",
-    srcs = ["runtime/tsconfig.json"],
-)
-
-copied_source_files(
-    name = "runtime_types_srcs",
-    srcs = glob(
-        ["runtime/*.ts"],
-        exclude = ["BUILD.bazel"],
-    ),
-)
-
-# Holds the test tasks/app.toml names as `operations_test` (//tasks:operations_test), op-runs.test.ts.
-proto_vitest_test(
-    name = "unit_test",
-    config = "//tasks/worker:test_config",
-    data = [
-        ":backup-copy_link",
-        ":backup-kit_link",
-        ":cloudflare-workers.ts",
-        ":ops-kit_link",
-        ":task-dates_link",
-        ":ui-shell_link",
-        "//tasks/worker:node_modules/smol-toml",
-        "//tasks/worker:package_json",
-        "//tasks/worker:test_config",
-        "//tasks:public_config",
-    ],
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [
-        ":backup-verify.test.ts",
-        ":colors.test.ts",
-        ":filters.test.ts",
-        ":goal-model.test.ts",
-        ":goal-validation.test.ts",
-        ":inbox-routes.test.ts",
-        ":mac-app.test.ts",
-        ":mail.test.ts",
-        ":model.test.ts",
-        ":op-runs.test.ts",
-        ":ops.test.ts",
-        ":planning.test.ts",
-        ":receipts.test.ts",
-        ":review.test.ts",
-        ":schedule.test.ts",
-        ":second-copy.test.ts",
-        ":startup.test.ts",
-        ":task-validation.test.ts",
-        ":web-push.test.ts",
-    ],
-    deps = [
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ops/v1:ts",
-        "//proto/tasks/ui/v1:ts",
-        "//proto/todofy/mail/v1:ts",
-        "//proto/ts:protobuf",
-        "//proto/ts:rpc-status",
-        "//proto/ts:wire-json",
-        "//tasks/shared:colors",
-        "//tasks/worker/src:backup-runner",
-        "//tasks/worker/src:backup-verify",
-        "//tasks/worker/src:env",
-        "//tasks/worker/src:filters",
-        "//tasks/worker/src:goal-model",
-        "//tasks/worker/src:goal-validation",
-        "//tasks/worker/src:gtd",
-        "//tasks/worker/src:inbox-routes",
-        "//tasks/worker/src:jobs",
-        "//tasks/worker/src:mac-app",
-        "//tasks/worker/src:mac-app-api",
-        "//tasks/worker/src:mail",
-        "//tasks/worker/src:model",
-        "//tasks/worker/src:op-runs",
-        "//tasks/worker/src:ops",
-        "//tasks/worker/src:planning",
-        "//tasks/worker/src:receipts",
-        "//tasks/worker/src:review",
-        "//tasks/worker/src:schedule",
-        "//tasks/worker/src:second-copy",
-        "//tasks/worker/src:startup",
-        "//tasks/worker/src:task-validation",
-        "//tasks/worker/src:web-push",
-    ],
-)
-
-# The cleanup against contracts/backup-retention-v1's cases (tools/backup-contract; built by Lean, so Linux x86-64 only).
-proto_vitest_test(
-    name = "retention-contract_test",
-    config = "//tasks/worker:test_config",
-    data = [
-        ":backup-copy_link",
-        ":backup-kit_link",
-        ":cloudflare-workers.ts",
-        ":ops-kit_link",
-        "//tasks/worker:package_json",
-        "//tasks/worker:test_config",
-        "//tools/backup-contract:lib",
-    ],
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [":retention-contract.test.ts"],
-    deps = [
-        "//proto/ops/v1:ts",
-        "//tasks/worker/src:backup-runner",
-        "//tasks/worker/src:env",
-        "//tasks/worker/src:op-runs",
-    ],
-)
-
-workspace_link(
-    name = "backup-copy_link",
-    src = "//packages/backup-copy:pkg",
-    project = "tasks/worker",
-)
-
-workspace_link(
-    name = "backup-kit_link",
-    src = "//packages/backup-kit:pkg",
-    project = "tasks/worker",
-)
-
-workspace_link(
-    name = "ops-kit_link",
-    src = "//packages/ops-kit:pkg",
-    project = "tasks/worker",
-)
-
-workspace_link(
-    name = "task-dates_link",
-    src = "//packages/task-dates:pkg",
-    project = "tasks/worker",
-)
-
-workspace_link(
-    name = "ui-shell_link",
-    src = "//packages/ui-shell:pkg",
-    project = "tasks/worker",
-)
-
-js_library(
-    name = "runtime_harness",
-    srcs = glob(
-        ["runtime/*.ts"],
-        exclude = [
-            "runtime/*.test.ts",
-            "runtime/dev-server.ts",
-            "BUILD.bazel",
+worker_tests(
+    alone = ["runtime/lifecycle-contract.test.ts"],
+    data = {
+        "colors.test.ts": ["//tasks/shared:colors"],
+        # Cases built by Lean: Linux x86-64 only.
+        "retention-contract.test.ts": ["//tools/backup-contract:lib"],
+        "runtime/backup-runner.test.ts": [
+            "//tasks/tools:backup_restore",
+            "//tasks/worker:wrangler",
         ],
-    ),
-    deps = [
+        "runtime/lifecycle-contract.test.ts": ["//contracts/task-lifecycle-v2:js_cases"],
+    },
+    npm = ["smol-toml"],
+    vitest = vitest.vitest_test,
+)
+
+# This Worker in Miniflare, for the web app's browser tests (runtime/dev-server.ts) and the owner tools' tests (harness.ts).
+js_library(
+    name = "local_worker",
+    data = [
+        "//tasks:config",
         "//tasks/worker:application_sources",
         "//tasks/worker:node_modules/esbuild",
         "//tasks/worker:node_modules/miniflare",
-        "//tasks/worker:node_modules/vitest",
-        "//tasks/worker/src:index",
-        "//tools/workerd-cpu:lib",
+        "//tasks/worker:proto_types_link",
     ],
-)
-
-workspace_link(
-    name = "runtime_proto_link",
-    src = "//tasks/worker:runtime_proto",
-    project = "tasks/worker",
-)
-
-workspace_link(
-    name = "edge-auth_link",
-    src = "//packages/edge-auth:pkg",
-    project = "tasks/worker",
-)
-
-js_library(
-    name = "browser_server",
-    srcs = [":runtime/dev-server.ts"],
-    # The harness's shared pieces stay off :runtime_harness, which the Worker's release graph reaches (:runtime_proto).
     deps = [
-        ":runtime_harness",
-        "//tools/worker-test:lib",
+        ":runtime_helpers",
+        "//tasks/worker/src:lib",
     ],
-)
-
-source_audit_files(
-    exclude = SOURCE_AUDIT_EXCLUDES,
-    patterns = ["**"],
-)
-
-test_suite(name = "check")
-
-test_suite(
-    name = "runtime_tests",
-    tags = ["workerd"],
-)
-
-test_suite(
-    name = "unit_tests",
-    tags = ["unit"],
-)
-
-# Every runtime test but the two below runs whenever the Worker, its harness or a migration changes.
-vitest_test(
-    name = "runtime_test",
-    size = "large",
-    config = "//tasks/worker:runtime_test_config",
-    data = RUNTIME_DATA + [
-        "//tasks:public_config",
-        "//tasks/tools:backup_restore",
-        "//tasks/worker:wrangler",
-    ],
-    env = {"BAZEL_WRANGLER": "$(rootpath //tasks/worker:wrangler)"},
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["workerd"],
-    tests = glob(
-        ["runtime/*.test.ts"],
-        exclude = [
-            "runtime/cpu.test.ts",
-            "runtime/lifecycle-contract.test.ts",
-        ],
-    ),
-)
-
-# Its cases are built by Lean, so this test runs on Linux x86-64 only.
-vitest_test(
-    name = "runtime_lifecycle-contract_test",
-    size = "large",
-    config = "//tasks/worker:runtime_test_config",
-    data = RUNTIME_DATA + ["//contracts/task-lifecycle-v2:cases"],
-    env = {"TASK_LIFECYCLE_CASES": "$(rootpath //contracts/task-lifecycle-v2:cases)"},
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = ["workerd"],
-    tests = ["runtime/lifecycle-contract.test.ts"],
-)
-
-vitest_test(
-    name = "runtime_cpu_test",
-    size = "large",
-    config = "//tasks/worker:runtime_test_config",
-    data = RUNTIME_DATA,
-    project = "tasks/worker",
-    runner = vitest.vitest_test,
-    tags = [
-        "cpu",
-        "exclusive",
-        "external",
-        "workerd",
-    ],
-    tests = ["runtime/cpu.test.ts"],
 )

@@ -506,6 +506,10 @@ rules, field orders, enum names), so a Worker that constructs its transcoder at 
 startup, and an unsupported binding (`custom`, `response_body`, a body on GET or DELETE, a non-message body field)
 fails the Worker's startup, which is its deploy, instead of a request.
 
+**Any other body** whose size the app does not decide (another service's answer, a stored or decompressed object, a
+machine request) is read with `readCapped` or `readPrefix` (`ts/read-capped.ts`): the bytes are counted as they arrive
+and the rest is cancelled. The app gives a null its own error and keeps no copy of the loop.
+
 **The client** (`ts/http-client.ts`, `createHttpClient(Service, send)`): one typed method per rpc
 (`client.getWatch({ name: 'watches/w1' })` resolves to a `Watch`), laid out by the rpc's primary binding;
 `send` is the app's transport (credentials, CSRF header, retries). A request it cannot lay out throws

@@ -1,0 +1,210 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//tools/bazel:js.bzl", "copied_source_files", "ts_source_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+
+package(default_visibility = ["//traces:__subpackages__"])
+
+exports_files(
+    glob(
+        ["**"],
+        exclude = SOURCE_AUDIT_EXCLUDES,
+    ),
+    visibility = ["//traces:__subpackages__"],
+)
+
+copied_source_files(
+    name = "types_srcs",
+    srcs = [
+        "archive.ts",
+        "backup.ts",
+        "env.ts",
+        "index.ts",
+        "ingest.ts",
+        "ops-status.ts",
+        "ops.ts",
+        "otlp.ts",
+        "query.ts",
+        "rows.ts",
+        "service.ts",
+        "state.ts",
+        "store.ts",
+        "work.ts",
+    ],
+)
+
+copied_source_files(
+    name = "application_sources_srcs",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+)
+
+copied_source_files(
+    name = "lint_sources",
+    srcs = glob(
+        ["**/*.ts"],
+        allow_empty = True,
+        exclude = ["BUILD.bazel"],
+    ),
+)
+
+ts_source_library(
+    name = "archive",
+    srcs = [":archive.ts"],
+    deps = [
+        ":store",
+        "//packages/backup-kit:lib",
+    ],
+)
+
+ts_source_library(
+    name = "backup",
+    srcs = [":backup.ts"],
+    deps = [
+        ":store",
+        "//packages/backup-copy:lib",
+        "//packages/backup-kit:lib",
+        "//proto/ops/v1:ts",
+    ],
+)
+
+# The object and the bindings that name it import each other (types only).
+ts_source_library(
+    name = "env_state",
+    srcs = [
+        ":env.ts",
+        ":state.ts",
+    ],
+    deps = [
+        ":archive",
+        ":backup",
+        ":query",
+        ":rows",
+        ":store",
+        "//packages/backup-copy:lib",
+        "//proto/traces/query/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "index",
+    srcs = [":index.ts"],
+    deps = [
+        ":env_state",
+        ":ingest",
+        ":ops",
+        ":service",
+    ],
+)
+
+ts_source_library(
+    name = "ingest",
+    srcs = [":ingest.ts"],
+    deps = [
+        ":env_state",
+        ":otlp",
+        ":rows",
+        "//packages/backup-kit:lib",
+        "//packages/edge-auth:lib",
+    ],
+)
+
+ts_source_library(
+    name = "ops",
+    srcs = [":ops.ts"],
+    deps = [
+        ":env_state",
+        ":ingest",
+        ":ops_status",
+        "//packages/ops-kit:lib",
+    ],
+)
+
+ts_source_library(
+    name = "ops_status",
+    srcs = [":ops-status.ts"],
+    deps = [
+        ":backup",
+        ":env_state",
+        "//packages/ops-kit:lib",
+        "//proto/ops/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "otlp",
+    srcs = [":otlp.ts"],
+)
+
+ts_source_library(
+    name = "query",
+    srcs = [":query.ts"],
+    deps = [
+        ":archive",
+        ":otlp",
+        ":rows",
+        ":store",
+        ":work",
+        "//proto/traces/query/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
+    name = "rows",
+    srcs = [":rows.ts"],
+    deps = [":otlp"],
+)
+
+ts_source_library(
+    name = "service",
+    srcs = [":service.ts"],
+    deps = [
+        ":env_state",
+        ":query",
+        "//proto/traces/query/v1:ts",
+    ],
+)
+
+ts_source_library(
+    name = "store",
+    srcs = [":store.ts"],
+    deps = [
+        ":otlp",
+        ":rows",
+        "//packages/backup-kit:lib",
+    ],
+)
+
+ts_source_library(
+    name = "work",
+    srcs = [":work.ts"],
+    deps = [":otlp"],
+)
+
+js_library(
+    name = "lib",
+    deps = [
+        ":archive",
+        ":backup",
+        ":env_state",
+        ":index",
+        ":ingest",
+        ":ops",
+        ":ops_status",
+        ":otlp",
+        ":query",
+        ":rows",
+        ":service",
+        ":store",
+        ":work",
+    ],
+)
+
+source_audit_files(
+    exclude = SOURCE_AUDIT_EXCLUDES,
+    patterns = ["**"],
+)

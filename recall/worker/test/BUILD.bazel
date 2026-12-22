@@ -1,338 +1,36 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm//recall/worker:vitest/package_json.bzl", vitest = "bin")
-load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "workerd_vitest_test", "workspace_link")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+load("//tools/service-kit:worker.bzl", "worker_tests")
 
 package(default_visibility = ["//recall:__subpackages__"])
 
-ARCHIVE_FIXTURES = [
-    "//contracts:recall-archive-v1/fixtures/ArchiveState/synced.json_data",
-    "//contracts:recall-archive-v1/fixtures/Change/document.json_data",
-    "//contracts:recall-archive-v1/fixtures/Change/tombstone.json_data",
-    "//contracts:recall-archive-v1/fixtures/Change/visit.json_data",
-    "//contracts:recall-archive-v1/fixtures/ChangePage/caught-up.json_data",
-    "//contracts:recall-archive-v1/fixtures/ChangePage/first-page.json_data",
-    "//contracts:recall-archive-v1/fixtures/archive/VERSION_data",
-    "//contracts:recall-archive-v1/fixtures/archive/blobs/2026/10/7c2e9f41-3b6a-4d5e-8f10-2a9b4c6d8e01.txt.gz_data",
-    "//contracts:recall-archive-v1/fixtures/archive/changes/2026/10/10.jsonl_data",
-    "//contracts:recall-archive-v1/fixtures/archive/state.json_data",
-    "//contracts:recall-archive-v1/fixtures/future/Change/star.json_data",
-    "//contracts:recall-archive-v1/fixtures/future/blobs/2026/11/0d1e2f3a-4b5c-4d6e-8f70-819203a4b5c6.html.gz_data",
-    "//contracts:recall-archive-v1/fixtures/invalid/ArchiveState/negative-seq.json_data",
-    "//contracts:recall-archive-v1/fixtures/invalid/ArchiveState/without-feed-id.json_data",
-    "//contracts:recall-archive-v1/fixtures/invalid/Change/blob-other-encoding.json_data",
-    "//contracts:recall-archive-v1/fixtures/invalid/Change/blob-path-traversal.json_data",
-    "//contracts:recall-archive-v1/fixtures/invalid/Change/sha256-upper-case.json_data",
-    "//contracts:recall-archive-v1/fixtures/invalid/Change/tombstone-bad-target.json_data",
-    "//contracts:recall-archive-v1/fixtures/invalid/Change/visit-non-http-url.json_data",
-    "//contracts:recall-archive-v1/fixtures/invalid/Change/visit-with-blob.json_data",
-    "//contracts:recall-archive-v1/fixtures/invalid/Change/visit-without-body.json_data",
-    "//contracts:recall-archive-v1/fixtures/invalid/Change/visit-without-page-id.json_data",
-    "//contracts:recall-archive-v1/fixtures/invalid/ChangePage/other-version.json_data",
-    "//contracts:recall-archive-v1/fixtures/invalid/ChangePage/without-feed-id.json_data",
-]
+# The golden archive of contracts/recall-archive-v1.
+ARCHIVE = ["//contracts:recall-archive-v1/fixtures/" + path + "_data" for path in [
+    "ArchiveState/synced.json",
+    "Change/document.json",
+    "Change/tombstone.json",
+    "Change/visit.json",
+    "ChangePage/caught-up.json",
+    "ChangePage/first-page.json",
+    "archive/VERSION",
+    "archive/blobs/2026/10/7c2e9f41-3b6a-4d5e-8f10-2a9b4c6d8e01.txt.gz",
+    "archive/changes/2026/10/10.jsonl",
+    "archive/state.json",
+]]
 
-exports_files(
-    glob(
-        ["**"],
-        exclude = SOURCE_AUDIT_EXCLUDES,
-    ),
-    visibility = ["//recall:__subpackages__"],
-)
-
-js_library(
-    name = "source_runtime_tsconfig_json",
-    srcs = ["runtime/tsconfig.json"],
-)
-
-js_library(
-    name = "source_smoke_tsconfig_json",
-    srcs = ["smoke/tsconfig.json"],
-)
-
-copied_source_files(
-    name = "types_srcs",
-    srcs = [
-        "activity.test.ts",
-        "archive.test.ts",
-        "denylist.test.ts",
-        "dropbox.test.ts",
-        "feed.test.ts",
-        "golden/ops-v1.json",
-        "ops-catalog.test.ts",
-        "ops-golden.test.ts",
-        "retention.test.ts",
-        "screenshot.test.ts",
-        "scrub.test.ts",
-        "search.test.ts",
-        "smoke/tsconfig.json",
-        "sqlite.ts",
-        "tokens.test.ts",
-        "url.test.ts",
-        "validate.d.ts",
-    ],
-)
-
-copied_source_files(
-    name = "runtime_types_srcs",
-    srcs = glob(
-        [
-            "runtime/**/*.ts",
-            "runtime/**/*.mts",
+worker_tests(
+    data = {
+        "archive.test.ts": ARCHIVE,
+        "feed.test.ts": ARCHIVE,
+        "ops-golden.test.ts": [
+            ":golden/ops-v1.json",
+            "//contracts:ops-v1/fixtures/OpsStatus/recall-degraded.json_data",
+            "//contracts:ops-v1/fixtures/OpsStatus/recall-ok.json_data",
+            "//contracts:ops-v1/ops-v1.schema.json_data",
+            "//contracts:ops-v1/validate",
         ],
-        allow_empty = True,
-        exclude = ["BUILD.bazel"],
-    ),
-)
-
-copied_source_files(
-    name = "smoke_types_srcs",
-    srcs = glob(
-        [
-            "smoke/**/*.ts",
-            "smoke/**/*.mts",
-        ],
-        allow_empty = True,
-        exclude = ["BUILD.bazel"],
-    ),
-)
-
-copied_source_files(
-    name = "lint_sources",
-    srcs = glob(
-        [
-            "**/*.ts",
-            "**/*.mts",
-        ],
-        allow_empty = True,
-        exclude = ["BUILD.bazel"],
-    ),
-)
-
-copied_source_files(
-    name = "lint_data",
-    srcs = [
-        "runtime/tsconfig.json",
-        "smoke/tsconfig.json",
-    ],
-)
-
-# Holds the test recall/app.toml names as `operations_test` (//recall:operations_test), ops-catalog.test.ts.
-proto_vitest_test(
-    name = "unit_test",
-    config = "//recall/worker:test_config",
-    data = ARCHIVE_FIXTURES + [
-        ":fixtures/screenshot-1x1.jpg",
-        ":golden/ops-v1.json",
-        ":ops_kit_link",
-        ":sqlite.ts",
-        ":edge_auth_link",
-        ":worker_kit_link",
-        "//contracts:ops-v1/fixtures/OpsStatus/recall-degraded.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/recall-ok.json_data",
-        "//contracts:ops-v1/ops-v1.schema.json_data",
-        "//recall/worker:node_modules/smol-toml",
-        "//recall/worker:node_modules/vitest",
-        "//recall/worker:package_json",
-        "//recall:config",
-    ],
-    project = "recall/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-    tests = [
-        ":activity.test.ts",
-        ":archive.test.ts",
-        ":denylist.test.ts",
-        ":dropbox.test.ts",
-        ":feed.test.ts",
-        ":ops-catalog.test.ts",
-        ":ops-golden.test.ts",
-        ":retention.test.ts",
-        ":screenshot.test.ts",
-        ":scrub.test.ts",
-        ":search.test.ts",
-        ":tokens.test.ts",
-        ":url.test.ts",
-    ],
-    deps = [
-        "//contracts:ops-v1/validate",
-        "//proto/ops/catalog/v1:ts",
-        "//proto/recall/archive/v1:ts",
-        "//proto/recall/ingest/v1:ts",
-        "//proto/recall/ui/v1:ts",
-        "//proto/ts:protobuf",
-        "//proto/ts:protobuf-wkt",
-        "//proto/ts:wire-json",
-        "//recall/shared:denylist",
-        "//recall/shared:scrub",
-        "//recall/shared:segment",
-        "//recall/shared:url",
-        "//recall/worker/src:lib",
-    ],
-)
-
-workspace_link(
-    name = "ops_kit_link",
-    src = "//packages/ops-kit:pkg",
-    project = "recall/worker",
-)
-
-# store.ts and reasons.ts build on @ziyixi/worker-kit (its store and status entry points).
-workspace_link(
-    name = "worker_kit_link",
-    src = "//packages/worker-kit:pkg",
-    project = "recall/worker",
-)
-
-workspace_link(
-    name = "edge_auth_link",
-    src = "//packages/edge-auth:pkg",
-    project = "recall/worker",
-)
-
-js_library(
-    name = "runtime_helpers",
-    # The harness bundles src/index.ts, which imports the shared kits: their links must be in every runtime test's inputs.
-    data = [
-        "//recall/worker:ops_kit_types_link",
-        "//recall/worker:ui_shell_types_link",
-        "//recall/worker:worker_kit_types_link",
-    ],
-    srcs = [
-        ":runtime/data.ts",
-        ":runtime/fake-dropbox.ts",
-        ":runtime/harness.ts",
-        ":runtime/tsconfig.json",
-    ],
-    types = glob(
-        ["runtime/**/*.ts"],
-        exclude = [
-            "**/*.test.ts",
-            "BUILD.bazel",
-        ],
-    ),
-    deps = ["//tools/worker-test:lib"],
-)
-
-workerd_vitest_test(
-    name = "runtime_test",
-    data = ARCHIVE_FIXTURES + [
-        ":runtime_fixture_data",
-        ":test_support",
-        "//recall/shared:url",
-        "//tools/worker-test:lib",
-    ],
-    project = "recall/worker",
-    runner = vitest.vitest_test,
-    tests = [
-        ":runtime/api.test.ts",
-        ":runtime/archive.test.ts",
-        ":runtime/budget.test.ts",
-        ":runtime/connections.test.ts",
-        ":runtime/feed.test.ts",
-        ":runtime/ingest.test.ts",
-        ":runtime/ops-catalog.test.ts",
-        ":runtime/retention.test.ts",
-        ":runtime/scale.test.ts",
-        ":runtime/search.test.ts",
-        ":runtime/service.test.ts",
-        ":runtime/snapshots.test.ts",
-        ":runtime/tokens.test.ts",
-    ],
-    deps = [
-        "//proto/recall/ui/v1:ts",
-        "//proto/ts:http-client",
-        "//proto/ts:http-transcoder",
-        "//proto/ts:protobuf",
-        "//proto/ts:protobuf-wkt",
-        "//proto/ts:rpc-status",
-    ],
-)
-
-workerd_vitest_test(
-    name = "runtime_cpu_test",
-    data = [
-        ":runtime_fixture_data",
-        ":test_support",
-        "//recall/shared:segment",
-        "//recall/shared:url",
-        "//tools/worker-test:lib",
-        "//tools/workerd-cpu:lib",
-    ],
-    project = "recall/worker",
-    runner = vitest.vitest_test,
-    tags = [
-        "cpu",
-        "exclusive",
-        "external",
-        "workerd",
-    ],
-    tests = [":runtime/cpu.test.ts"],
-    deps = [
-        "//proto/recall/ui/v1:ts",
-        "//proto/ts:http-client",
-        "//proto/ts:http-transcoder",
-    ],
-)
-
-js_library(
-    name = "runtime_fixture_data",
-    srcs = glob(
-        ["fixtures/**"],
-        exclude = ["BUILD.bazel"],
-    ),
-)
-
-js_library(
-    name = "test_support",
-    srcs = glob(
-        ["**"],
-        exclude = [
-            "runtime/**",
-            "smoke/**",
-            "**/*.test.ts",
-            "BUILD.bazel",
-        ],
-    ),
-    types = glob(
-        ["**/*.ts"],
-        exclude = [
-            "runtime/**",
-            "smoke/**",
-            "**/*.test.ts",
-            "BUILD.bazel",
-        ],
-    ),
-)
-
-js_library(
-    name = "smoke_support",
-    srcs = glob(
-        ["smoke/**"],
-        exclude = ["BUILD.bazel"],
-    ),
-)
-
-js_library(
-    name = "runtime_metadata",
-    srcs = [":runtime/harness.ts"],
-    # The shared compatibility date of the harness's Workers.
-    deps = ["//tools/worker-test:lib"],
-)
-
-source_audit_files(
-    exclude = SOURCE_AUDIT_EXCLUDES,
-    patterns = ["**"],
-)
-
-test_suite(name = "check")
-
-test_suite(
-    name = "runtime_tests",
-    tags = ["workerd"],
-)
-
-test_suite(
-    name = "unit_tests",
-    tags = ["unit"],
+        "runtime/archive.test.ts": ARCHIVE,
+        "runtime/ingest.test.ts": ARCHIVE,
+    },
+    npm = ["smol-toml"],
+    vitest = vitest.vitest_test,
 )

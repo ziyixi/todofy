@@ -2,7 +2,8 @@ import type { OpsApp } from './api-types.ts';
 /**
  * The owner API (proto/dashboard/ui/v1): one handler per rpc of DashboardUiService, served by the shared transcoder
  * (proto/ts/http-transcoder.ts) from src/http.ts after authentication. No business logic: every call is one RPC to
- * HomeState (or none, for the registry, and one to Personal MCP for the assistant's two pages, assistant-records.ts),
+ * HomeState (or none, for the registry, one to Personal MCP for the assistant's two pages, assistant-records.ts, and
+ * the trace store's for 请求, requests.ts),
  * and the Worker never decodes a view of HomeState's. HomeState builds and serializes each
  * view once; a handler answers its bytes as PreEncoded with the view's ETag, or 304 when the request's If-None-Match
  * names it (Workers Free gives this handler 10 ms of CPU). The mutations' answers are small messages the transcoder
@@ -43,22 +44,26 @@ import {
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type { ErrorReason } from '@ziyixi/proto/dashboard/ui/v1/errors_pb';
 import type { AgreementsView, SchedulesView } from '@ziyixi/proto/dashboard/ui/v1/assistant_view_wire';
+import type { RequestsView, RequestTrace } from '@ziyixi/proto/dashboard/ui/v1/requests_view_wire';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
 import { QuotaPlan, QuotaPlanSchema, QuotaResource, QuotaResourceSchema } from '@ziyixi/proto/dashboard/ui/v1/usage_pb';
 import { PreEncoded, type ServiceHandlers, type ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { GuardLevel, GuardLevelSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import type { DescMessage, MessageShape } from '@ziyixi/proto/protobuf';
+import { timestampMs, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
 import { fromWire, toWire, wireEnum } from '@ziyixi/proto/wire-json';
 import { RESTORE_REFUSALS } from '@ziyixi/backup-kit';
 import { HISTORY_DAYS_DEFAULT, type ViewId } from './api-types.ts';
 import { readAgreements, readSchedules } from './assistant-records.ts';
 import { buildSha } from './config.ts';
 import type { Env } from './env.ts';
-import { registryBody } from './registry.ts';
+import { readRequests, readWork, type Stretch } from './requests.ts';
+import { registryBody } from './registry-view.ts';
 import { homeCatalog, joinPrivateCatalog } from './private-catalog.ts';
 import { fnv1a } from './views.ts';
 import type { PasskeyRefusal, PasskeyStatusView, ProofRefusal } from './passkeys.ts';
+import type { OpsCall } from './ops-client.ts';
 import type { HomeAnswer } from './ops-home.ts';
 import { RESTORE_RUNNING } from './restore.ts';
 import {
@@ -389,6 +394,28 @@ function requestIdOf(requestId: string): string | null {
   return requestId === '' ? null : requestId;
 }
 
+/** The stretch of time a request of the page 请求 names, as the trace store takes it. */
+function stretchOf({
+  startTime,
+  endTime,
+}: {
+  startTime?: Timestamp | undefined;
+  endTime?: Timestamp | undefined;
+}): Stretch {
+  const text = (time: Timestamp) => new Date(timestampMs(time)).toISOString();
+  return {
+    ...(startTime === undefined ? {} : { start_time: text(startTime) }),
+    ...(endTime === undefined ? {} : { end_time: text(endTime) }),
+  };
+}
+
+/** What the trace store answered, or its refusal; anything else is that it did not answer. */
+function storeAnswer<T>(read: OpsCall<T, 'invalid_input' | 'not_found'>): T {
+  if (read.ok) return read.value;
+  if (read.code === 'not_found') throw dashboardError('NOT_FOUND');
+  throw dashboardError(read.code === 'invalid_input' ? 'BAD_REQUEST' : 'UNAVAILABLE');
+}
+
 export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiContext> = {
   getRegistry(_request, ctx) {
     // Static per build: answered by the Worker from the string it serialized once, never by HomeState.
@@ -521,6 +548,21 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     const read = await readAgreements(ctx.env);
     if (!read.ok) throw dashboardError('UNAVAILABLE');
     const view: AgreementsView = { name: request.name, records: read.value };
+    return new PreEncoded(JSON.stringify(view));
+  },
+
+  async getRequestsView(request, ctx) {
+    if (request.name !== 'requestsView') throw dashboardError('NOT_FOUND');
+    const view: RequestsView = {
+      name: request.name,
+      ...storeAnswer(await readRequests(ctx.env, stretchOf(request))),
+    };
+    return new PreEncoded(JSON.stringify(view));
+  },
+
+  async getRequestTrace(request, ctx) {
+    const asked = { trace_id: request.name.slice('requestTraces/'.length), ...stretchOf(request) };
+    const view: RequestTrace = { name: request.name, work: storeAnswer(await readWork(ctx.env, asked)) };
     return new PreEncoded(JSON.stringify(view));
   },
 

@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { browserAllowed } from '../src/browser.ts';
-import { fetchPage, readCapped, type HopGate } from '../src/fetcher.ts';
+import { fetchPage, readBody, type HopGate } from '../src/fetcher.ts';
 import { HostLocks } from '../src/host-locks.ts';
 import { BROWSER_DAILY_MS, BROWSER_RESERVE_MS } from '../src/limits.ts';
 
@@ -30,13 +30,13 @@ function counted(
   return { stream, pulled: () => pulled };
 }
 
-describe('readCapped', () => {
+describe('readBody', () => {
   it('stops reading once the body is over the cap; with truncate it keeps the first bytes', async () => {
     const cap = 64 * 1024;
     const over = counted(64 * cap);
-    expect(await readCapped(new Response(over.stream), cap)).toBeNull();
+    expect(await readBody(new Response(over.stream), cap)).toBeNull();
     expect(over.pulled()).toBeLessThanOrEqual(cap + 2 * 16 * 1024);
-    const kept = await readCapped(new Response(counted(4 * cap).stream), cap, true);
+    const kept = await readBody(new Response(counted(4 * cap).stream), cap, true);
     expect(kept?.byteLength).toBe(cap);
   });
 });

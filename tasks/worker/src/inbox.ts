@@ -15,6 +15,7 @@ import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { CreateInboxTaskRequestSchema, type CreateInboxTaskRequest } from '@ziyixi/proto/tasks/inbox/v1/task_inbox_pb';
 import type * as wire from '@ziyixi/proto/tasks/inbox/v1/task_inbox_wire';
 import { fromWire, prepareWire } from '@ziyixi/proto/wire-json';
+import { withLimits } from './dependencies.ts';
 import type { Env } from './env.ts';
 import { invalid } from './errors.ts';
 import { routedProject } from './inbox-routes.ts';
@@ -113,7 +114,7 @@ export class TaskInbox extends WorkerEntrypoint<Env, InboxProps> implements wire
       throw new Error('invalid_input' satisfies wire.ErrorCode);
     }
     try {
-      return await createInboxTask(this.env.DB, source, request, Date.now());
+      return await createInboxTask(withLimits(this.env).DB, source, request, Date.now());
     } catch (error) {
       throw refusal(error);
     }

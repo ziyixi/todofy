@@ -27,7 +27,7 @@ export {
   type Newest,
   type SourceObject,
 } from './copy.ts';
-export { familyParts, isCount, isRecord, manifestJson, partObjects } from './manifest.ts';
+export { evidenceSource, familyParts, isCount, isRecord, manifestJson, partObjects } from './manifest.ts';
 export {
   COPY_FAILURES,
   COPY_STATUSES,

@@ -2,6 +2,7 @@
 
 PROTO_SOURCES = [
     "assistant/records/v1/records_service.proto",
+    "assistant/tools/v1/tools.proto",
     "common/backup/v1/backup.proto",
     "common/backup/v1/backup_service.proto",
     "common/backup/v1/errors.proto",
@@ -25,6 +26,7 @@ PROTO_SOURCES = [
     "dashboard/ui/v1/registry.proto",
     "dashboard/ui/v1/release_history.proto",
     "dashboard/ui/v1/releases_view.proto",
+    "dashboard/ui/v1/requests_view.proto",
     "dashboard/ui/v1/system_overview.proto",
     "dashboard/ui/v1/usage.proto",
     "fleet/telemetry/v1/host_report.proto",
@@ -109,6 +111,7 @@ PROTO_SOURCES = [
     "todofy/ui/v1/reports.proto",
     "todofy/ui/v1/status.proto",
     "todofy/ui/v1/todofy_ui_service.proto",
+    "traces/query/v1/traces_query_service.proto",
     "watch/ui/v1/activity.proto",
     "watch/ui/v1/change.proto",
     "watch/ui/v1/errors.proto",

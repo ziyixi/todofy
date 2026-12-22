@@ -14,6 +14,7 @@
  *
  * It never decides what the answer means beyond the transport: health.ts does. Nothing here logs.
  */
+import { readCappedMessage, readPrefix } from '@ziyixi/proto/read-capped';
 import { FETCH_MAX_BYTES, FETCH_TIMEOUT_MS, MAX_REDIRECTS, USER_AGENT } from './limits.ts';
 import { checkRedirect } from './url-policy.ts';
 
@@ -91,36 +92,8 @@ export type PageAnswer =
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
 /** The body of `response` up to `maxBytes`, or null when it is larger (with `truncate`: its first `maxBytes`). */
-export async function readCapped(response: Response, maxBytes: number, truncate = false): Promise<Uint8Array | null> {
-  const length = Number(response.headers.get('content-length') ?? '');
-  if (!truncate && Number.isFinite(length) && length > maxBytes) {
-    await response.body?.cancel();
-    return null;
-  }
-  if (response.body === null) return new Uint8Array(0);
-  const reader = response.body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (total + value.byteLength > maxBytes) {
-      await reader.cancel();
-      if (!truncate) return null;
-      chunks.push(value.subarray(0, maxBytes - total));
-      total = maxBytes;
-      break;
-    }
-    total += value.byteLength;
-    chunks.push(value);
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
+export function readBody(response: Response, maxBytes: number, truncate = false): Promise<Uint8Array | null> {
+  return truncate ? readPrefix(response.body, maxBytes) : readCappedMessage(response, maxBytes);
 }
 
 /** The request headers of a fetch. */
@@ -189,7 +162,7 @@ export async function fetchPage(fetchFn: FetchFn, page: PageRequest): Promise<Pa
     // Validators only on the first request: a redirect's target is another resource.
     const headers = requestHeaders({ ...page, conditional: redirects === 0 ? page.conditional : null });
     const result = await oneRequest(fetchFn, url, headers, timeoutMs, (response) =>
-      readCapped(response, maxBytes, page.truncate === true),
+      readBody(response, maxBytes, page.truncate === true),
     );
     page.gate?.leave(
       url,

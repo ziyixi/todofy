@@ -23,6 +23,12 @@ own Worker's name, or `private-app` for a private application. Tasks lists no ca
 here; `.github/scripts/ops_bindings.py` holds every config to its own name.
 Todofy does not bind Tasks.
 
+Nothing Tasks calls can hold it (`worker/src/dependencies.ts`; other services' limits are in `app.toml`): D1 has 15
+seconds a statement or batch, Todofy 15 for a read, asked twice, and 10 for a write, a push service 5 a push and the
+backup bucket 30 a call. A request then answers UNAVAILABLE, and the same `request_id` sent again finishes a write once.
+The jobs object goes on with its other work: a backup, a push or a mail count that got no answer never holds a reminder.
+`bazel test //tasks/faults:check` runs the production bundle while each of them never answers.
+
 Tasks is the only task source; no consumer reads or writes Todoist. Existing task IDs and planning internal
 IDs survived the cutover.
 

@@ -1,4 +1,5 @@
 /** Machine-only HTTP ingress. The exact raw bytes are authenticated before decoding. */
+import { readCapped } from '@ziyixi/proto/read-capped';
 import type { Env } from './env.ts';
 import { MAX_REPORT_BYTES, REPORT_KEY_ID, ReceiptError } from './report.ts';
 import { OBJECT_NAME } from './state.ts';
@@ -39,29 +40,6 @@ async function signedByAKey(keys: readonly string[], signature: Uint8Array, byte
   return false;
 }
 
-async function readBody(request: Request): Promise<Uint8Array | null> {
-  const reader = request.body?.getReader();
-  if (!reader) return null;
-  const bytes = new Uint8Array(MAX_REPORT_BYTES);
-  let length = 0;
-  try {
-    for (;;) {
-      const next = await reader.read();
-      if (next.done) break;
-      const chunk = next.value as Uint8Array;
-      if (chunk.length > MAX_REPORT_BYTES - length) {
-        await reader.cancel();
-        throw new ReceiptError('report_too_large', 413);
-      }
-      bytes.set(chunk, length);
-      length += chunk.length;
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return bytes.subarray(0, length);
-}
-
 /**
  * No owner cookie grants access to this route: its sole identity is the independently scoped HMAC key. While that key
  * changes, a report signed with REPORT_HMAC_KEY_PREVIOUS is accepted too; without a valid current key, none is.
@@ -80,8 +58,9 @@ export async function handleReceipt(request: Request, env: Env, at: number): Pro
   const keys = reportKeys(env);
   if (keys.length === 0) return reject('not_configured', 503);
   try {
-    const bytes = await readBody(request);
-    if (!bytes) return reject('invalid_report', 400);
+    if (request.body === null) return reject('invalid_report', 400);
+    const bytes = await readCapped(request.body, MAX_REPORT_BYTES);
+    if (bytes === null) return reject('report_too_large', 413);
     if (!(await signedByAKey(keys, hexBytes(signature), bytes))) return reject('unauthorized', 401);
     let text: string;
     try {

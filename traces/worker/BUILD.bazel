@@ -1,0 +1,25 @@
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@npm//traces/worker:wrangler/package_json.bzl", wrangler = "bin")
+load("//tools/bazel:worker.bzl", "worker_package")
+
+package(default_visibility = ["//traces:__subpackages__"])
+
+npm_link_all_packages(name = "node_modules")
+
+worker_package(
+    app = "traces",
+    kits = [
+        "backup-copy",
+        "backup-kit",
+        "edge-auth",
+        "ops-kit",
+    ],
+    protos = [
+        "//proto/ops/v1:ts",
+        "//proto/traces/query/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
+        "//proto/ts:wire-json",
+    ],
+    wrangler = wrangler.wrangler_binary,
+)

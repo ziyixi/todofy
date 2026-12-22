@@ -7,3 +7,5 @@ web/dist/
 worker/.wrangler/
 .dev.vars*
 !.dev.vars.example
+# Compiled from worker/ai/*.prompt (tools/ai/compile.mjs) for wrangler dev; Bazel builds its own copy
+worker/ai/*.ts

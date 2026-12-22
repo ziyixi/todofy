@@ -127,6 +127,7 @@ ts_source_library(
     deps = [
         ":crypto",
         ":module_group_0",
+        "//packages/worker-kit:lib",
     ],
 )
 

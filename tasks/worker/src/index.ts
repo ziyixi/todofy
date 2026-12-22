@@ -1,6 +1,7 @@
 import { env, WorkerEntrypoint } from 'cloudflare:workers';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { MCP_METHODS } from './binding-access.ts';
+import { withLimits } from './dependencies.ts';
 import { accountZone, type Env } from './env.ts';
 import { api, ownerRequest, serviceRequest } from './http.ts';
 import { warmUp } from './startup.ts';
@@ -19,10 +20,10 @@ interface AccessProps {
 export class TasksApi extends WorkerEntrypoint<Env, AccessProps> {
   override fetch(request: Request): Promise<Response> {
     const access = this.ctx.props.access;
-    if (access === 'mcp') return serviceRequest(request, this.env, this.ctx, MCP_METHODS);
+    if (access === 'mcp') return serviceRequest(request, withLimits(this.env), this.ctx, MCP_METHODS);
     if (access !== 'read' && access !== 'read-write') return Promise.resolve(this.forbidden());
     if (access === 'read' && request.method !== 'GET') return Promise.resolve(this.forbidden());
-    return serviceRequest(request, this.env, this.ctx);
+    return serviceRequest(request, withLimits(this.env), this.ctx);
   }
 
   private forbidden(): Response {
@@ -32,7 +33,9 @@ export class TasksApi extends WorkerEntrypoint<Env, AccessProps> {
     );
   }
 }
-export default { fetch: ownerRequest } satisfies ExportedHandler<Env>;
+export default {
+  fetch: (request, env, ctx) => ownerRequest(request, withLimits(env), ctx),
+} satisfies ExportedHandler<Env>;
 
 export { Ops } from './ops.ts';
 export { TaskInbox } from './inbox.ts';

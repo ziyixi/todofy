@@ -238,7 +238,7 @@ that `main`.
 | --- | --- |
 | `//tasks`, `//mailsort`, other Worker app roots | Compiled Worker, assets and deployment inputs in a release archive |
 | `//newsletter`, `//platform`, `//codex-gateway`, `//kv-store` | Independent Linux OCI image archives |
-| `//recall:worker_artifact` | Recall Worker/owner UI archive |
+| `//recall:recall` | Recall Worker/owner UI archive |
 | `//recall:extension_artifact` | Chrome and Orion builds and their ZIPs |
 | `//website` | Static export from an explicitly supplied prepared-content repository |
 | `//website:relay` | Independent relay Worker archive |

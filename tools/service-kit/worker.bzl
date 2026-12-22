@@ -69,6 +69,8 @@ def worker_app(checks = [], web = None, operations_test = None, release = []):
     native.exports_files(["app.toml", "wrangler.toml"], visibility = own)
     js_library(name = "config", srcs = ["app.toml", "wrangler.toml"] + migrations, visibility = public)
     native.filegroup(name = "migrations", srcs = migrations, visibility = own)
+    if native.glob(["wrangler.test.toml"], allow_empty = True):
+        js_library(name = "test_config", srcs = ["wrangler.test.toml"], visibility = own)
     worker_artifact(
         name = app,
         srcs = _links(app) + [
@@ -147,7 +149,7 @@ def worker_sources(protos = [], plugins = [], deps = [], web_limits = False):
         srcs = native.glob(["**/*.ts"]),
         deps = deps + plugin_part(plugins, "") + protos + WORKER_PROTOS + ["//packages/" + kit + ":lib" for kit in _kits(app) if kit not in _STYLES],
     )
-    js_library(name = "entry_metadata", srcs = ["index.ts"])
+    js_library(name = "entry_metadata", srcs = ["index.ts"] + native.glob(["env.ts"], allow_empty = True))
     if web_limits:
         copied_source_files(name = "web_limits_types_srcs", srcs = ["limits.ts"])
         js_library(name = "limits_web", srcs = ["limits.ts"], deps = [_worker(app) + ":web_limits_types"])
@@ -175,8 +177,9 @@ def _groups(directory, files, alone):
     return groups
 
 def worker_tests(vitest, data = {}, npm = [], alone = []):
-    """`<app>/worker/test/`: the unit tests (`*.test.ts`), the tests in workerd (`runtime/*.test.ts`) and what they share
-    (any other file here or in a directory of its own).
+    """`<app>/worker/test/`: the unit tests (`*.test.ts`), the tests in workerd (`runtime/*.test.ts`), the inputs of the
+    smoke run (`smoke/smoke.mts`, a target of worker_code's `smoke_test`) and what the tests share: `fixtures/` and any
+    other file here or in a directory of its own.
 
     The files share one target of each kind: every file reads the whole Worker, so they always rerun together, and
     starting a target of its own costs a file more than its cases do.
@@ -196,8 +199,8 @@ def worker_tests(vitest, data = {}, npm = [], alone = []):
     unit = native.glob(["*.test.ts"], allow_empty = True)
     runtime = native.glob(["runtime/*.test.ts"], allow_empty = True)
     helpers = native.glob(["**/*.ts"], allow_empty = True, exclude = ["**/*.test.ts", "runtime/**"])
-    js_library(name = "test_support", srcs = helpers, types = helpers)
-
+    fixtures = native.glob(["fixtures/**"], allow_empty = True, exclude = ["**/*.ts"])
+    js_library(name = "test_support", srcs = helpers + fixtures, types = helpers)
     unit_tests = []
     for name, tests in _groups("", unit, alone + [_CONTRACT_TEST]).items():
         if tests:
@@ -233,29 +236,38 @@ def worker_tests(vitest, data = {}, npm = [], alone = []):
             runtime_tests.append(":" + name)
 
     harness = native.glob(["runtime/*.ts"], allow_empty = True, exclude = ["runtime/*.test.ts"])
+    tsconfig = native.glob(["runtime/tsconfig.json"], allow_empty = True)
     js_library(
         name = "runtime_helpers",
-        srcs = harness + ["runtime/tsconfig.json"],
+        srcs = harness + tsconfig,
         data = _links(app),
         types = harness,
         deps = ["//tools/worker-test:lib"],
     )
     js_library(name = "runtime_metadata", srcs = harness, deps = ["//tools/worker-test:lib"])
-    js_library(name = "source_runtime_tsconfig_json", srcs = ["runtime/tsconfig.json"])
+    js_library(name = "source_runtime_tsconfig_json", srcs = tsconfig)
     copied_source_files(name = "types_srcs", srcs = native.glob(["**/*.ts"], allow_empty = True, exclude = ["runtime/**"]))
-    copied_source_files(name = "runtime_types_srcs", srcs = native.glob(["runtime/**/*.ts"]))
-    copied_source_files(name = "lint_sources", srcs = native.glob(["**/*.ts"]))
-    copied_source_files(name = "lint_data", srcs = ["runtime/tsconfig.json"])
+    copied_source_files(name = "runtime_types_srcs", srcs = native.glob(["runtime/**/*.ts"], allow_empty = True))
+    copied_source_files(name = "lint_sources", srcs = native.glob(["**/*.ts"]) + native.glob(["**/*.mts"], allow_empty = True))
+    copied_source_files(name = "lint_data", srcs = native.glob(["*/tsconfig.json"], allow_empty = True))
+    smoke = native.glob(["smoke/**"], allow_empty = True)
+    if smoke:
+        js_library(name = "source_smoke_tsconfig_json", srcs = ["smoke/tsconfig.json"])
+        js_library(name = "smoke_support", srcs = smoke)
+        copied_source_files(name = "smoke_types_srcs", srcs = native.glob(["smoke/**/*.mts"]))
     native.test_suite(name = "unit_tests", tests = unit_tests)
-    native.test_suite(name = "runtime_tests", tests = runtime_tests)
+
+    # An empty test_suite would mean every test of the package.
+    native.test_suite(name = "runtime_tests", tags = [] if runtime_tests else ["none"], tests = runtime_tests)
     native.test_suite(name = "check", tests = unit_tests + runtime_tests)
     _export_sources(app)
 
-def worker_deploy(data = {}):
+def worker_deploy(data = {}, steps = []):
     """`<app>/deploy/`: the wrapper a release runs (deploy-vars.mjs), the tests of the configuration and the bundle guard.
 
     Args:
       data: a test file's further inputs, by its path here.
+      steps: the other scripts the release's action runs from here (`check-access.mjs`).
     """
     app = _app()
     worker = _worker(app)
@@ -268,6 +280,7 @@ def worker_deploy(data = {}):
         name = "source_deploy_vars_mjs",
         srcs = ["deploy-vars.mjs"],
         visibility = own + ["//tools/cloud-config:__pkg__", "//tools/cloud-config/tests:__pkg__"],
+        data = steps,
         deps = ["//tools/cloud-config/secrets:" + app],
     )
     js_library(name = "source_bundle_size_mjs", srcs = ["bundle-size.mjs"], deps = ["//tools/bundle-size:library"])
@@ -293,6 +306,7 @@ def worker_deploy(data = {}):
                 worker + ":package_metadata",
                 worker + "/src:entry_metadata",
                 worker + "/test:runtime_metadata",
+                "//:cloud_profile_inputs",
                 "//tools/cloud-config:worker-deploy",
                 "//tools/cloud-config/tests:app_cases",
             ] + data.get(test, []),
@@ -302,7 +316,7 @@ def worker_deploy(data = {}):
     source_audit_files(patterns = ["*", "test/**"])
     scripts_lint()
 
-def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = []):
+def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = [], data = []):
     """`<app>/faults/`: the running Worker with its dependencies mocked, tested by `*.fault.test.ts`.
 
     Args:
@@ -311,6 +325,7 @@ def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = []):
       vars: synthetic secrets and variables beyond the common ones.
       web: the web UI's bundle.
       fakes: the app's own fakes of what no plugin knows (a third party's API).
+      data: further files the tests read (a contract's fixtures).
     """
     app = _app()
     worker_service(
@@ -333,6 +348,7 @@ def worker_faults(protos = [], d1 = None, vars = {}, web = None, fakes = []):
         name = "fault_test",
         srcs = native.glob(["*.fault.test.ts"]),
         fakes = [":support", _worker(app) + "/src:plugin_fakes"] + fakes,
+        data = data,
         service = ":service",
     )
     source_audit_files()

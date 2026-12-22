@@ -44,8 +44,12 @@ js_library(
         "//fleet/deploy:__pkg__",
         "//links/deploy:__pkg__",
         "//mailsort/deploy:__pkg__",
+        "//model-router/deploy:__pkg__",
         "//newsletter-console/deploy:__pkg__",
+        "//personal-mcp/deploy:__pkg__",
         "//recall/deploy:__pkg__",
+        "//tasks/deploy:__pkg__",
+        "//traces/deploy:__pkg__",
         "//watch/deploy:__pkg__",
     ],
 )
@@ -87,11 +91,24 @@ tsx.tsx_test(
     ],
 )
 
+tsx.tsx_test(
+    name = "trace-export_test",
+    args = [
+        "--test",
+        "tools/cloud-config/tests/trace-export.test.mjs",
+    ],
+    data = [
+        "trace-export.test.mjs",
+        "//tools/cloud-config:trace-export",
+    ],
+)
+
 test_suite(
     name = "check",
     tests = [
         ":lint",
         ":test_cloud_config",
+        ":trace-export_test",
         ":worker-deploy_test",
         ":worker-secrets_test",
     ],

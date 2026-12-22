@@ -15,7 +15,25 @@ py_library(
         "stores.py",
     ],
     imports = ["."],
-    deps = ["//tools/cloud-config:cloud_profile"],
+    deps = [
+        ":scheduled_jobs",
+        "//tools/cloud-config:cloud_profile",
+    ],
+)
+
+# The `[[jobs]]` of an app.toml: checked for the catalog, and compiled to the JSON a service embeds.
+py_library(
+    name = "scheduled_jobs",
+    srcs = ["scheduled_jobs.py"],
+    imports = ["."],
+)
+
+py_binary(
+    name = "scheduled_jobs_cli",
+    srcs = ["scheduled_jobs.py"],
+    imports = ["."],
+    legacy_create_init = False,
+    main = "scheduled_jobs.py",
 )
 
 # Compiles one app.toml's service sections for tools/service-kit's rules.
@@ -58,7 +76,10 @@ py_library(
     name = "completeness",
     srcs = ["completeness.py"],
     imports = ["."],
-    deps = [":catalog"],
+    deps = [
+        ":catalog",
+        ":scheduled_jobs",
+    ],
 )
 
 # The rules between the five domains (docs/service-catalog.md "Domains").

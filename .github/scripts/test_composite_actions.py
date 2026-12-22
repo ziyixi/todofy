@@ -304,7 +304,7 @@ class CompositeActions(unittest.TestCase):
 
     def test_home_checks_the_private_registration_it_deploys_before_the_deploy(self):
         """A registration Home's parser refuses fails the release, not Home's API: the step runs the bundle the archive
-        carries on the secrets file every wrangler command reads, after that file is written and before the first."""
+        carries on the secrets file every deploy command reads, after that file is written and before the first."""
         recipe = yaml.load(
             "steps:\n" + release_jobs()["dashboard-deploy"].split("    steps:\n", 1)[1], Loader=yaml.BaseLoader
         )["steps"]
@@ -316,8 +316,11 @@ class CompositeActions(unittest.TestCase):
         wrangler = [index for index, run in enumerate(runs) if "wrangler " in run]
         self.assertLess(written, check)
         self.assertLess(check, wrangler[0])
-        for index in wrangler:
+        # The last one names no file: it deletes the retired mail's secrets, which a deploy keeps, from what now runs.
+        *deploys, retired = wrangler
+        for index in deploys:
             self.assertIn('--secrets-file "$RUNNER_TEMP/home-secrets.json"', runs[index])
+        self.assertIn("wrangler secret bulk", runs[retired])
         for index in (written, check):
             self.assertEqual(recipe[index]["working-directory"], ".release-source/dashboard/worker")
         self.assertEqual(recipe[check]["env"], {"PRIVATE_CATALOG_FILE": "${{ runner.temp }}/private-catalog.json"})
@@ -562,16 +565,16 @@ class CompositeActions(unittest.TestCase):
         self.assertIn('choices=("newsletter", "platform", "codex-gateway", "kv-store")', image)
 
     def test_worker_smokes_declare_the_built_ui_and_run_in_workerd_group(self):
-        # The Worker's root package declares its smoke test through worker_package (tools/bazel/worker.bzl).
+        # The Worker's root package declares its smoke test through worker_package (tools/bazel/worker.bzl), itself or
+        # through the service kit's worker_code, which hands its arguments on.
         macro = (ROOT / "tools/bazel/worker.bzl").read_text()
         smoke = macro[macro.index('name = "smoke_test"') :]
         smoke = smoke[: smoke.index("\n        )\n")]
         self.assertIn('"//" + app + "/web:bundle"', smoke)
         self.assertIn('"workerd"', smoke)
-        for app in ("recall", "mailsort"):
-            build = (ROOT / app / "worker/BUILD.bazel").read_text()
-            self.assertIn("worker_package(", build)
-            self.assertIn("smoke_test = tsx.tsx_test", build)
+        build = (ROOT / "recall/worker/BUILD.bazel").read_text()
+        self.assertRegex(build, r"\bworker_(package|code)\(")
+        self.assertIn("smoke_test = tsx.tsx_test", build)
 
     def test_reader_follows_real_action_commands_and_refuses_missing_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:

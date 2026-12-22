@@ -136,6 +136,10 @@ export const usage: UsageSummary = {
 export const detail: UsageDetail = {
   costliest: [{ ...summary, app: 'todofy' }],
   failures: [{ reason: 'MODEL_TIMEOUT', failure_count: 2 }],
+  features: [
+    { feature: 'todofy.mail-summary', request_count: 20, failure_count: 2, estimated_cost_microusd: 1_200_000 },
+    { request_count: 4, estimated_cost_microusd: 80_000 },
+  ],
   speeds: [{ time: '2026-10-26T00:00:00Z', request_count: 10, failure_count: 1, median_ms: 1100, slow_ms: 4200 }],
   buckets: [{ ...bucket, time: '2026-10-26T09:00:00Z' }],
 };

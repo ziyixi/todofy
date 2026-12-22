@@ -1,86 +1,17 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm//storage/worker:vitest/package_json.bzl", vitest = "bin")
-load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "workerd_vitest_test", "workspace_link")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+load("//tools/service-kit:worker.bzl", "worker_tests")
 
 package(default_visibility = ["//storage:__subpackages__"])
-exports_files(glob(["**"], exclude = SOURCE_AUDIT_EXCLUDES), visibility = ["//storage:__subpackages__"])
-copied_source_files(name = "types_srcs", srcs = glob(["*.ts"]))
-copied_source_files(name = "runtime_types_srcs", srcs = glob(["runtime/*.ts"]) + ["backup-fixture.ts"])
-copied_source_files(name = "lint_sources", srcs = glob(["*.ts", "runtime/*.ts"]))
-js_library(name = "source_runtime_tsconfig_json", srcs = ["runtime/tsconfig.json"])
-js_library(name = "runtime_helpers", srcs = ["runtime/harness.ts", "runtime/tsconfig.json"], types = ["runtime/harness.ts"], deps = ["//tools/worker-test:lib"])
-js_library(name = "runtime_metadata", srcs = ["runtime/harness.ts"])
-js_library(name = "sqlite_helper", srcs = ["sqlite.ts"], deps = [
-    "//storage/worker/src:dropbox", "//storage/worker/src:env", "//storage/worker/src:fixed_clients", "//storage/worker/src:owner", "//storage/worker/src:quota", "//storage/worker/src:scan",
-    "//storage/worker/src:store", "//storage/worker/src:write_days",
-])
-js_library(name = "retention_fakes", srcs = ["retention-fakes.ts"], deps = ["//proto/ts:rpc-status", "//storage/worker/src:copy_retention"])
-js_library(name = "backup_fixture", srcs = ["backup-fixture.ts"], deps = [
-    "//storage/worker/src:backup", "//storage/worker/src:cleanup", "//storage/worker/src:fixed_clients", "//storage/worker/src:op_runs", "//storage/worker/src:quota",
-    "//storage/worker/src:store", "//storage/worker/src:write_days",
-])
-workspace_link(name = "unit_backup_kit_link", src = "//packages/backup-kit:pkg", project = "storage/worker")
-workspace_link(name = "unit_edge_auth_link", src = "//packages/edge-auth:pkg", project = "storage/worker")
-workspace_link(name = "unit_ops_kit_link", src = "//packages/ops-kit:pkg", project = "storage/worker")
-workspace_link(name = "unit_ui_shell_link", src = "//packages/ui-shell:pkg", project = "storage/worker")
-proto_vitest_test(
-    name = "unit_test",
-    config = "//storage/worker:test_config",
-    tests = [
-        ":keys.test.ts", ":dropbox.test.ts", ":objects.test.ts", ":batch.test.ts", ":http.test.ts", ":usage.test.ts", ":scan.test.ts",
-        ":backup.test.ts", ":restore.test.ts", ":quota.test.ts", ":ops.test.ts", ":cleanup.test.ts", ":backup-objects.test.ts", ":drill.test.ts",
-        ":vps-backup.test.ts", ":vps-copy.test.ts", ":kv-backup.test.ts", ":kv-copy.test.ts", ":code-backup.test.ts", ":copy-retention.test.ts",
-        ":code-retention.test.ts", ":write-days.test.ts", ":owner-history.test.ts", ":write-queue.test.ts",
-    ],
-    deps = ["//storage/worker/src:lib"],
-    data = [
-        ":backup_fixture", ":retention_fakes", ":sqlite_helper", ":unit_backup_kit_link", ":unit_edge_auth_link", ":unit_ops_kit_link", ":unit_ui_shell_link",
-        "//contracts/storage-objects-v1:js_fixtures", "//storage:config",
-        "//storage/worker:node_modules/smol-toml", "//storage/worker:node_modules/vitest", "//storage/worker:package_json",
-    ],
-    project = "storage/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
+
+FIXTURES = ["//contracts/storage-objects-v1:js_fixtures"]
+
+worker_tests(
+    data = {
+        "objects.test.ts": FIXTURES,
+        # The cases of contracts/backup-retention-v1, built by Lean: Linux x86-64 only.
+        "retention-contract.test.ts": ["//tools/backup-contract:lib"],
+        "runtime/batch.test.ts": FIXTURES,
+    },
+    npm = ["smol-toml"],
+    vitest = vitest.vitest_test,
 )
-# The cleanup against contracts/backup-retention-v1's cases (tools/backup-contract; built by Lean, so Linux x86-64 only).
-proto_vitest_test(
-    name = "retention_contract_test",
-    config = "//storage/worker:test_config",
-    tests = [":retention-contract.test.ts"],
-    deps = ["//storage/worker/src:lib"],
-    data = [
-        ":unit_backup_kit_link", ":unit_edge_auth_link", ":unit_ops_kit_link", ":unit_ui_shell_link",
-        "//storage/worker:node_modules/vitest", "//storage/worker:package_json", "//tools/backup-contract:lib",
-    ],
-    project = "storage/worker",
-    runner = vitest.vitest_test,
-    tags = ["unit"],
-)
-workerd_vitest_test(
-    name = "runtime_test",
-    tests = [
-        ":runtime/http.test.ts", ":runtime/batch.test.ts", ":runtime/usage.test.ts", ":runtime/scan.test.ts", ":runtime/backup.test.ts", ":runtime/ops.test.ts",
-        ":runtime/cleanup.test.ts", ":runtime/backup-objects.test.ts", ":runtime/drill.test.ts", ":runtime/vps-backup.test.ts",
-        ":runtime/write-queue.test.ts", ":runtime/kv-backup.test.ts", ":runtime/code-backup.test.ts", ":runtime/copy-retention.test.ts",
-    ],
-    project = "storage/worker",
-    runner = vitest.vitest_test,
-    data = [":backup_fixture", "//contracts/storage-objects-v1:js_fixtures", "//storage/worker:backup_kit_types_link", "//storage/worker:ops_kit_types_link", "//storage/worker:ui_shell_types_link"],
-    tags = ["workerd"],
-)
-workerd_vitest_test(
-    name = "runtime_cpu_test",
-    tests = [":runtime/cpu.test.ts"],
-    project = "storage/worker",
-    runner = vitest.vitest_test,
-    data = [":backup_fixture", "//storage/worker:backup_kit_types_link", "//storage/worker:ops_kit_types_link", "//storage/worker:ui_shell_types_link", "//tools/workerd-cpu:lib"],
-    tags = ["cpu", "exclusive", "external", "workerd"],
-)
-test_suite(name = "check", tests = [":unit_test", ":retention_contract_test", ":runtime_test", ":runtime_cpu_test"])
-# The conventional targets of a Worker's test package, read by the root's worker_package.
-js_library(name = "test_support", srcs = ["backup-fixture.ts", "sqlite.ts"], types = ["backup-fixture.ts", "sqlite.ts"])
-alias(name = "lint_data", actual = ":source_runtime_tsconfig_json")
-test_suite(name = "unit_tests", tests = [":unit_test", ":retention_contract_test"])
-test_suite(name = "runtime_tests", tests = [":runtime_test"])
-source_audit_files(exclude = SOURCE_AUDIT_EXCLUDES, patterns = ["**"])
