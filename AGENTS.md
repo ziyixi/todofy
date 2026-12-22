@@ -15,7 +15,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | 查机器检查的规则与修法 | [tools/rules/rules.toml](tools/rules/rules.toml) |
 | 依赖与升级 | [依赖管理](docs/dependencies.md)、[依赖升级](docs/dependency-upgrades.md) |
 | 让文档跟上代码 | [文档整理](docs/doc-upkeep.md) |
-| 每周巡检：规则、CI 健康、分支与 PR | [规则巡检](docs/rules-audit.md)、[CI 健康](docs/ci-health.md)、[分支与 PR 清理](docs/branch-hygiene.md) |
+| 本项目的定时运行：有哪些、漏跑怎么补、每周整理 | [定时运行](docs/scheduled-runs.md)；各部分的手册是[规则巡检](docs/rules-audit.md)、[CI 健康](docs/ci-health.md)、[分支与 PR 清理](docs/branch-hygiene.md) |
 | 改接口、合同或鉴权 | [proto](proto/README.md)、[contracts](contracts/README.md)、[edge-auth SPEC](packages/edge-auth/SPEC.md) |
 | 改网页界面 | [组件库](packages/ui-kit/README.md)（展示站 [ui](ui/README.md)） |
 | 云资源、重建与恢复 | [infra](infra/README.md)、[重建](docs/rebuild.md) |
@@ -55,22 +55,23 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 合并前最后一个提交把它移到 `docs/history/handoff/<日期>-<slug>.md`（`Status: merged`，放弃为 `abandoned`）；工作做完时
   归档随最后一次推送一起提交，不为归档单独再推一次、多等一轮 CI（CI 红了修完再推，归档留着）。仍待 owner
   或自然运行验收的事项写成 `Branch: none`、`Status: follow-up` 的文件并附 `Area:` 与 `Check:`（机器探针或 `owner: <最小动作>`），
-  做完或由每日文档整理运行 `tools/handoff/handoff_reap.py --apply` 自动核销归档。CI 拒绝描述已合并或已删除分支的文件
+  做完或由每周文档整理运行 `tools/handoff/handoff_reap.py --apply` 自动核销归档。CI 拒绝描述已合并或已删除分支的文件
   [规则 HANDOFF]。
   最新已验证发布以 main 的 `CI gate` 和同 SHA reconcile 为准，不写进 HANDOFF；不写 run ID 或 Worker version 账本。
-- 改代码的 PR 同时更新它说到的 README、docs 与 AGENTS；每日的[文档整理](docs/doc-upkeep.md)只补漏，不代替这一步。
+- 改代码的 PR 同时更新它说到的 README、docs 与 AGENTS；每周的[文档整理](docs/doc-upkeep.md)只补漏，不代替这一步。
   文档整理在同一次运行里开 PR、`CI gate` 通过后自己合并，记录写在 PR 说明与提交 trailer `Doc-Upkeep:`，不建 handoff 文件。
 - 设计请求只授权设计。读取个人内容、访问私有生产数据、写 VPS、部署、提交和推送须有当前任务的授权；不要扩大范围。
   可恢复的已授权工作自主完成，不重复索取已有授权。
 - 范围只限制改什么，不限制说什么。看到值得改、但本次任务、授权或 runbook 不许你改的地方（代码、规则、检查、提示词、
   预算、流程或别的应用），既不静默也不顺手改：最终汇报末尾写「超出范围的建议」一节，每条一句建议，附依据和本次没做的原因，
-  没有就写「无」。无人值守的定时运行（默认是 Claude 项目的定时任务，Codex 按需或定时运行时同样）把不是「无」的条目经
-  Personal MCP `inbox_add`（`kind: "suggestion"`）记入 `agent_inbox`（公开处与 MCP 均只用泛称），由助理晨报转告或后续线程
-  跟进（在 Claude 项目里运行时也可用 `message_coordinator`）；这不算问 owner，也不放宽任何写入范围。建议落进公开仓库或
+  没有就写「无」。无人值守的定时运行把不是「无」的条目交出去：Claude 项目的定时运行
+  （[清单与做法](docs/scheduled-runs.md)）用 `message_coordinator` 发给项目协调者；Codex 的运行经 Personal MCP
+  `inbox_add`（`kind: "suggestion"`）记入 `agent_inbox`，由助理晨报转告或后续线程跟进。这不算问 owner，也不放宽任何
+  写入范围。建议落进公开仓库或
   日志时同样只用泛称。
 - 这一节之后另写一行「规则候选：…」，多数时候是「无」：本次踩到或看到、一个检查本可拦下的坑，写一句规则、依据（哪个 PR、
-  哪次 CI 失败或事故）和机器怎么判断。不是「无」时写进 PR 说明末尾（公开仓库只用泛称）；无人值守的定时运行同时经
-  `inbox_add`（`kind: "rule_candidate"`）记入 `agent_inbox`。候选只由每周[规则巡检](docs/rules-audit.md)按门槛筛选后
+  哪次 CI 失败或事故）和机器怎么判断。不是「无」时写进 PR 说明末尾（公开仓库只用泛称）；无人值守的定时运行同时按
+  上一条的渠道交出去（Codex 的 `kind` 用 `"rule_candidate"`）。候选只由每周[规则巡检](docs/rules-audit.md)按门槛筛选后
   交 owner 挑，不直接写进规则登记：Claude 项目的运行交给项目协调者，Codex 的运行经 `inbox_add`
   （`kind: "rule_proposal"`）由助理转告。
 - 确认需要用户登录或人工处理后，立即说明卡点、最小步骤和继续方式；不要换渠道绕过。
