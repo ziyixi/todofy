@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { create, type MessageInitShape } from '@ziyixi/proto/protobuf';
+import { Code } from '@ziyixi/proto/rpc-status';
 import {
   Attachment_OmittedReason,
   Attachment_StorageState,
@@ -13,12 +14,13 @@ import {
 import { Delivery_State } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
 import { AnnotateMessagesResponseSchema } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import { timestamp } from '../api/client';
-import { installFakeServer, type FakeServer } from '../test/fakeServer';
+import { installFakeServer, rpcError, type FakeServer } from '../test/fakeServer';
 import { delivery, endpoint, ENDPOINT_ID, first, MESSAGE_ID, message, renderAt, settings } from '../test/fixtures';
 import MessagePage from './MessagePage';
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -55,6 +57,77 @@ it('goes back to the inbox as it was left', async () => {
   open({}, undefined, '?q=%E7%A7%9F%E7%BA%A6&range=all');
   const back = await screen.findByRole('link', { name: /返回收件箱/ });
   expect(back.getAttribute('href')).toBe('/inbox?q=%E7%A7%9F%E7%BA%A6&range=all');
+});
+
+it('says at the foot of the screen how an action ended, a refusal too', async () => {
+  const fake = open({});
+  fake.fail.updateMessage = rpcError(Code.UNAVAILABLE, 'UNAVAILABLE');
+  fireEvent.click(await screen.findByRole('button', { name: /标记为已读/ }));
+  const refused = await screen.findByText('服务端拒绝：UNAVAILABLE');
+  expect(refused.closest('.pc-toast')?.getAttribute('data-tone')).toBe('danger');
+  delete fake.fail.updateMessage;
+  await waitFor(() =>
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: /标记为已读/ }).disabled).toBe(false),
+  );
+  fireEvent.click(screen.getByRole('button', { name: /标记为已读/ }));
+  expect((await screen.findByText('已标记为已读。')).closest('.pc-toast')).toBeTruthy();
+});
+
+describe('a letter that is read', () => {
+  /** Lets the reads and the timers of `ms` run (the clock is the test's). */
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  let hidden = false;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    hidden = false;
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  /** The Worker's part: a message is marked as asked. */
+  function letter(read = false) {
+    const fake = open({ etag: '5', read });
+    fake.answer.updateMessage = (request) => {
+      fake.state.messages = [message({ etag: '6', read: request.message?.read })];
+      return first(fake.state.messages);
+    };
+    return fake;
+  }
+
+  it('is marked once its page has been in sight for a moment, and stays unread when the owner says so', async () => {
+    const fake = letter();
+    await pass(1000);
+    expect(fake.callsOf('updateMessage')).toEqual([]);
+    await pass(2000);
+    expect(fake.callsOf('updateMessage')).toHaveLength(1);
+    expect(fake.callsOf('updateMessage')[0]).toMatchObject({
+      message: { name: `messages/${MESSAGE_ID}`, read: true, etag: '5' },
+      updateMask: { paths: ['read', 'etag'] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /标记为未读/ }));
+    await pass(10_000);
+    expect(fake.callsOf('updateMessage').map((call) => (call['message'] as { read: boolean }).read)).toEqual([
+      true,
+      false,
+    ]);
+    expect(screen.getByRole('button', { name: /标记为已读/ })).toBeTruthy();
+  });
+
+  it('waits for a tab that is hidden, and asks nothing for a letter read before', async () => {
+    hidden = true;
+    const fake = letter();
+    await pass(10_000);
+    expect(fake.callsOf('updateMessage')).toEqual([]);
+    hidden = false;
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await pass(3000);
+    expect(fake.callsOf('updateMessage')).toHaveLength(1);
+    cleanup();
+    const before = letter(true);
+    await pass(10_000);
+    expect(before.callsOf('updateMessage')).toEqual([]);
+  });
 });
 
 it('makes incomplete body and omitted attachment visible without a broken download link', async () => {

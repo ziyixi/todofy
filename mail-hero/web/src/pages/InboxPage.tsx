@@ -172,6 +172,7 @@ export default function InboxPage() {
         {!narrow && (
           <LetterReader
             id={openName === null ? null : idOf(openName)}
+            picked={selected !== null}
             note={notes.data?.notes.find((note) => note.message === openName)}
           />
         )}

@@ -7,6 +7,7 @@ import { enumName, idOf, loadMessage, timeOf, type MessageView } from '../api/cl
 import { LetterBrief } from '../components/LetterBrief';
 import { messageParseNotice, messageSender, messageSubject } from '../components/messageDisplay';
 import { ErrorState, formatDate, Loading, Status } from '../components/UI';
+import { useMarkRead } from '../components/useMarkRead';
 
 function LetterText({ view }: { view: MessageView }) {
   const notice = messageParseNotice(view.message);
@@ -52,13 +53,22 @@ function Letter({ view, note }: { view: MessageView; note: MessageNote | undefin
   );
 }
 
-/** The open letter beside the list. */
-export function LetterReader({ id, note }: { id: string | null; note: MessageNote | undefined }) {
+/** The open letter beside the list; one the owner picked is read there, the first one only stands open. */
+export function LetterReader({
+  id,
+  picked,
+  note,
+}: {
+  id: string | null;
+  picked: boolean;
+  note: MessageNote | undefined;
+}) {
   const view = useQuery({
     queryKey: ['message', id, 'preview'],
     queryFn: () => loadMessage(id ?? '', 1),
     enabled: id !== null,
   });
+  useMarkRead(picked ? view.data?.message : undefined);
   return (
     <article className="pc-card letter-reader" aria-label="打开的信">
       {id === null ? (

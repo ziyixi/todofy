@@ -45,7 +45,9 @@ import {
   SectionTitle,
   Status,
 } from '../components/UI';
+import { useMarkRead } from '../components/useMarkRead';
 import { useNarrow } from '../components/useNarrow';
+import { useTell } from '../components/useTell';
 import { listSearch } from './inboxPlace';
 
 function addressText(value: readonly Address[] | string): string {
@@ -89,20 +91,19 @@ function HeaderDetails({ headers }: { headers: readonly Header[] }) {
 
 type ParseNotice = ReturnType<typeof messageParseNotice>;
 
-/** One action at a time on message `id`: its dialog, then its notice or error and fresh queries. */
+/** One action at a time on message `id`: its dialog with its error, or its error alone, then its notice and fresh queries. */
 function useActions(id: string) {
+  const tell = useTell();
   const queryClient = useQueryClient();
   const [modal, setModal] = useState<'send' | 'delete' | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
-  const [notice, setNotice] = useState('');
   async function act(work: () => Promise<unknown>, success: string) {
     setBusy(true);
     setActionError('');
-    setNotice('');
     try {
       await work();
-      setNotice(success);
+      tell(success);
       setModal(null);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['message', id] }),
@@ -111,13 +112,15 @@ function useActions(id: string) {
         queryClient.invalidateQueries({ queryKey: ['overview'] }),
       ]);
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : '操作失败，请重试');
+      const reason = error instanceof Error ? error.message : '操作失败，请重试';
+      if (modal === null) tell(reason, 'danger');
+      else setActionError(reason);
     } finally {
       setBusy(false);
     }
   }
 
-  return { modal, setModal, busy, actionError, setActionError, notice, act };
+  return { modal, setModal, busy, actionError, setActionError, act };
 }
 
 export default function MessagePage() {
@@ -126,10 +129,11 @@ export default function MessagePage() {
   const endpoints = useQuery(endpointsQuery);
   const settings = useQuery(settingsQuery);
   const [bodyTab, setBodyTab] = useState<'text' | 'html' | 'headers'>('text');
-  const { modal, setModal, busy, actionError, setActionError, notice, act } = useActions(id);
+  const { modal, setModal, busy, actionError, setActionError, act } = useActions(id);
   const [endpointId, setEndpointId] = useState('');
   const [requestId, setRequestId] = useState('');
   const message = result.data?.message;
+  useMarkRead(message);
   const content = result.data?.content;
   const deliveries = result.data?.deliveries || [];
   const latestDelivery = deliveries[0];
@@ -161,12 +165,7 @@ export default function MessagePage() {
   return (
     <>
       <MessageHead id={id} message={message} send={send} rawAvailable={rawAvailable} />
-      {notice && (
-        <div className="success-banner" role="status">
-          {notice}
-        </div>
-      )}
-      <MessageNotices message={message} content={content} rawAvailable={rawAvailable} error={actionError} />
+      {!deleted && <ParseNotes message={message} content={content} rawAvailable={rawAvailable} />}
       <div className="detail-grid">
         <div className="detail-main">
           <MessageSummary message={message} content={content} latest={deliveries[0]} />
@@ -226,30 +225,6 @@ export default function MessagePage() {
             void act(() => api.clearMessageContent({ name, etag: message.etag, requestId }), '邮件内容已删除。')
           }
         />
-      )}
-    </>
-  );
-}
-
-/** The parse's notes on a message that still has content, then the last action's error. */
-function MessageNotices({
-  message,
-  content,
-  rawAvailable,
-  error,
-}: {
-  message: Message;
-  content: MessageContent;
-  rawAvailable: boolean;
-  error: string;
-}) {
-  return (
-    <>
-      {!message.contentDeleteTime && <ParseNotes message={message} content={content} rawAvailable={rawAvailable} />}
-      {error && (
-        <div className="inline-error" role="alert">
-          {error}
-        </div>
       )}
     </>
   );

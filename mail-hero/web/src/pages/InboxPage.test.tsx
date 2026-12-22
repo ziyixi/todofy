@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useLocation } from 'react-router';
 import { create } from '@ziyixi/proto/protobuf';
 import { decodePageToken, encodePageToken } from '@ziyixi/proto/page-token';
@@ -220,6 +220,29 @@ it('opens a letter with the search and time of the list, for the way back', asyn
   cleanup();
   renderAt(withAddress, `/inbox?q=lease&selected=${MESSAGE_ID}`);
   await waitFor(() => expect(address()).toBe(`${letter}?q=lease`));
+});
+
+it('marks the letter the owner picked as read, not the one that stands open by itself', async () => {
+  vi.useFakeTimers();
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  try {
+    const picked = message({ name: `messages/${OTHER_ID}`, subject: 'Synthetic picked' });
+    const fake = installFakeServer({ messages: [message(), picked], overview: overview(), settings: settings() });
+    fake.answer.updateMessage = () => message({ name: picked.name, subject: picked.subject, read: true });
+    renderAt(<InboxPage />, '/inbox');
+    await pass(100);
+    expect(within(reader()).getByRole('heading', { name: 'Synthetic subject' })).toBeTruthy();
+    await pass(10_000);
+    expect(fake.callsOf('updateMessage')).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: /Synthetic picked/ }));
+    await pass(100);
+    await pass(3000);
+    expect(fake.callsOf('updateMessage')).toMatchObject([
+      { message: { name: picked.name, read: true, etag: '1' }, updateMask: { paths: ['read', 'etag'] } },
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('unfolds the rest of a long group', async () => {
