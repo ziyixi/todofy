@@ -436,9 +436,9 @@ job and `CI gate`). On `PRIVATE_MERGE_READY` the same call merges exactly the he
 `PRIVATE_MERGED ... commit=<sha>`, the commit to pin next; a commit pushed meanwhile gives
 `PRIVATE_MERGE_REFUSED reason=HEAD_MOVED` and nothing merges. It makes a merge commit; `--merge squash` squashes, and
 `--message-file` gives the commit's title and body when a trailer must survive. `PRIVATE_MERGE_WAIT` (no run yet, or
-still running) and `PRIVATE_MERGE_REFUSED` (a closed PR, a pin of another commit, a cancelled run, or failing jobs,
-listed one per line; `reason=PRIVATE_ORDER_FAILED` when the order run is among them) exit 1. Never merge a private PR
-another way: a commit pushed after a separate `READY` answer would reach the private `main` without any run, and the
+still running) and `PRIVATE_MERGE_REFUSED` (a closed PR, a pin of another commit, a cancelled run, a run in which no
+private check passed, or failing jobs, listed one per line; `reason=PRIVATE_ORDER_FAILED` when the order run is among
+them) exit 1. Never merge a private PR another way: a commit pushed after a separate `READY` answer would reach the private `main` without any run, and the
 private repository has no checks of its own to stop it. The weekly [CI health](ci-health.md) run checks the week's
 private merges against this rule after the fact (`tools/bazel/ci/private_merge_audit.py`).
 
