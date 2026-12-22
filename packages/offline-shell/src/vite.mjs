@@ -1,0 +1,131 @@
+/**
+ * The build's half of an app that starts without a network, a Vite plugin (README.md):
+ *
+ * - it writes the service worker (worker.ts) to dist/sw.js with the list of the built files in it and a version made of
+ *   their bytes, so a changed build is a new version and the same build the same bytes;
+ * - it copies files an npm package reads at run time to `/<to>-<the package's version>/`, where they are kept for good,
+ *   and gives the page that path as `import.meta.env.<env>`; the development server answers them too;
+ * - a script that comes as .mjs is emitted as .js, the one name every server here gives a script's type.
+ *
+ * Plain JavaScript, since Node reads it for vite.config.ts and takes no TypeScript from node_modules.
+ */
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { dirname, extname, join, relative } from 'node:path';
+
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+/** The service worker as a browser runs it: worker.ts without its types, after the build it is for. */
+export function workerScript(build) {
+  const code = stripTypeScriptTypes(readFileSync(new URL('./worker.ts', import.meta.url), 'utf8'));
+  return `const BUILD = ${JSON.stringify(build)};\n${code}`;
+}
+
+/** Every file under `dir`, relative, in one order everywhere. */
+function files(dir) {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => relative(dir, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
+    .sort();
+}
+
+/** An npm package's directory, as Node finds it from `root`. */
+function packageDir(root, name) {
+  for (let dir = root; ; dir = dirname(dir)) {
+    const found = join(dir, 'node_modules', name);
+    if (existsSync(join(found, 'package.json'))) return found;
+    if (dirname(dir) === dir) throw new Error(`offline-shell: ${name} is not installed for ${root}`);
+  }
+}
+
+/** One copy with its public path and its files: [the path under dist, where the bytes are]. */
+function resolveCopy(root, { package: name, to, env, directories, leaveOut = [] }) {
+  const from = packageDir(root, name);
+  const { version } = JSON.parse(readFileSync(join(from, 'package.json'), 'utf8'));
+  const base = `${to}-${version}/`;
+  const copied = Object.entries(directories).flatMap(([target, source]) =>
+    files(join(from, source))
+      .filter((file) => !leaveOut.some((pattern) => pattern.test(`${source}/${file}`)))
+      .map((file) => [`${base}${target}/${file}`, join(from, source, file)]),
+  );
+  return { env, path: `/${base}`, files: copied };
+}
+
+/** What no page asks for: the asset layer's own files, source maps, and the licences that go with the copies. */
+const UNASKED = [/^[_.]/, /\.map$/, /(?:^|\/)LICENSE[^/]*$/];
+
+/** What the service worker is told, from every file of the build and its digest. */
+export function buildOf(built, page, isLater) {
+  const paths = [...built.keys()]
+    .filter((name) => name !== 'index.html' && !UNASKED.some((pattern) => pattern.test(name)))
+    .sort();
+  const other = paths.find((name) => name.endsWith('.html'));
+  if (other !== undefined) throw new Error(`offline-shell: ${other}: only one page, index.html, is kept`);
+  const marks = [...page.matchAll(/\b(?:src|href)="(\/assets\/[^"]+)"/g)].map(([, path]) => path);
+  // Without one the worker could not tell the page from a login page.
+  if (marks.length === 0) throw new Error('offline-shell: index.html names no file under /assets/');
+  const all = paths.map((name) => encodeURI(`/${name}`));
+  return {
+    version: digest(JSON.stringify([...built].sort(([a], [b]) => (a < b ? -1 : 1)))).slice(0, 16),
+    marks,
+    first: ['/', ...all.filter((path) => !isLater(path))],
+    later: all.filter(isLater),
+  };
+}
+
+/** The names Vite gives emitted files, but a script is always .js. */
+const assetFileNames = ({ names }) =>
+  extname(names[0] ?? '') === '.mjs' ? 'assets/[name]-[hash].js' : 'assets/[name]-[hash][extname]';
+
+export function offlineShell({ later = [], copies = [] } = {}) {
+  let resolved = [];
+  let publicDir = '';
+  return {
+    name: 'offline-shell',
+    enforce: 'post',
+    config(config) {
+      resolved = copies.map((copy) => resolveCopy(config.root ?? process.cwd(), copy));
+      return {
+        define: Object.fromEntries(resolved.map(({ env, path }) => [`import.meta.env.${env}`, JSON.stringify(path)])),
+        build: { rolldownOptions: { output: { assetFileNames } } },
+      };
+    },
+    configResolved(config) {
+      if (config.base !== '/') throw new Error('offline-shell: the page must be at /, where the service worker is');
+      publicDir = config.publicDir;
+    },
+    configureServer(server) {
+      const served = new Map(resolved.flatMap((copy) => copy.files.map(([name, from]) => [`/${name}`, from])));
+      server.middlewares.use((request, response, next) => {
+        const from = served.get((request.url ?? '').split('?')[0]);
+        if (from === undefined) return next();
+        if (from.endsWith('.wasm')) response.setHeader('content-type', 'application/wasm');
+        response.end(readFileSync(from));
+      });
+    },
+    generateBundle: {
+      // After every other plugin has written its files.
+      order: 'post',
+      handler(_options, bundle) {
+        const built = new Map(
+          Object.values(bundle).map((file) => [file.fileName, digest(file.type === 'chunk' ? file.code : file.source)]),
+        );
+        if (publicDir !== '' && existsSync(publicDir))
+          for (const name of files(publicDir)) built.set(name, digest(readFileSync(join(publicDir, name))));
+        const copied = new Set();
+        for (const [fileName, from] of resolved.flatMap((copy) => copy.files)) {
+          const source = readFileSync(from);
+          this.emitFile({ type: 'asset', fileName, source });
+          built.set(fileName, digest(source));
+          copied.add(`/${fileName}`);
+        }
+        // The worker's own code is part of its version.
+        built.set('_worker', digest(workerScript(null)));
+        const isLater = (path) => copied.has(path) || later.some((pattern) => pattern.test(path));
+        const page = String(bundle['index.html']?.source ?? '');
+        this.emitFile({ type: 'asset', fileName: 'sw.js', source: workerScript(buildOf(built, page, isLater)) });
+      },
+    },
+  };
+}

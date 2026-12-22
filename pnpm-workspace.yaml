@@ -5,6 +5,7 @@ packages:
   - "packages/model-router-client"
   - "packages/edge-auth"
   - "packages/notify-kit"
+  - "packages/offline-shell"
   - "packages/ops-kit"
   - "packages/owner-client"
   - "packages/planning-ui"

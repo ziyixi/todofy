@@ -1,0 +1,192 @@
+/**
+ * The service worker: it starts the page without a network. The Vite plugin (vite.mjs) writes this file out as
+ * dist/sw.js with its types removed and BUILD in front, so nothing here may be imported at run time.
+ *
+ * - A version keeps the page and its files in a cache of its own while it installs. If one of them does not come as
+ *   itself, the install fails and the version before stays.
+ * - The page is answered from that cache at once, without asking the network. Only an address with `login` in its query
+ *   goes to the network, where Cloudflare Access can renew the login.
+ * - The later files go into one cache that outlives versions, the first time each is read or when the page asks.
+ * - What NETWORK_ONLY names, anything but a GET and other origins are left alone: never answered here, never kept.
+ */
+import type { Build, FetchEvent, MessageEventIn, ToWorker, WorkerScope } from './shapes.ts';
+
+declare const self: WorkerScope;
+declare const BUILD: Build;
+
+const PREFIX = 'offline-shell-';
+const MINE = PREFIX + BUILD.version;
+const LATER = `${PREFIX}later`;
+/** A version notes in its cache each window that shows its page, as this and the window's id. */
+const WINDOW = '/offline-shell/window/';
+/** The API, uploads and the owner's files; the login's and the service's own pages. */
+const NETWORK_ONLY = ['/api', '/upload', '/files', '/cdn-cgi', '/health'];
+const LANES = 6;
+
+const first = new Set(BUILD.first);
+const later = new Set(BUILD.later);
+/** The window that asked for this version. It loads its page again by itself, so it no longer counts as showing one. */
+let asker = '';
+
+/** Reads one file as this version needs it, or fails: a login page, a redirect or an error is never kept. */
+async function take(path: string): Promise<Response> {
+  // A path that changes with its content may come from the browser's own cache; any other must be today's.
+  const lasting = later.has(path) || path.startsWith('/assets/');
+  const response = await fetch(path, { redirect: 'error', cache: lasting ? 'default' : 'reload' });
+  if (!isFile(response, path === '/')) throw new Error(`${path} did not come as itself`);
+  if (path === '/') {
+    const page = await response.clone().text();
+    if (!BUILD.marks.every((mark) => page.includes(mark))) throw new Error('the page is of another version');
+  }
+  return response;
+}
+
+/** A plain 200 of this origin. A server that does not know a path answers it with the page, so HTML is no file. */
+function isFile(response: Response, page: boolean): boolean {
+  const html = (response.headers.get('content-type') ?? '').startsWith('text/html');
+  return response.status === 200 && response.type === 'basic' && !response.redirected && html === page;
+}
+
+async function install(): Promise<void> {
+  const cache = await caches.open(MINE);
+  await Promise.all(
+    BUILD.first.map(async (path) => {
+      // There already after an install that broke off, or when an older version comes back.
+      if ((await cache.match(path)) === undefined) await cache.put(path, await take(path));
+    }),
+  );
+}
+
+async function activate(): Promise<void> {
+  const versions = await kept();
+  const known = new Set((await Promise.all(versions.map(windowsOf))).flat());
+  // A window no version gave its page to has it from the network: the first visit, just before this version was read.
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  await Promise.all(windows.filter(({ id }) => !known.has(id)).map(({ id }) => shownIn(id)));
+  await sweep();
+  await self.clients.claim();
+}
+
+/** The names of the caches that hold a version. */
+async function kept(): Promise<string[]> {
+  return (await caches.keys()).filter((name) => name.startsWith(PREFIX) && name !== LATER);
+}
+
+async function shownIn(id: string): Promise<void> {
+  await (await caches.open(MINE)).put(WINDOW + id, new Response());
+}
+
+async function windowsOf(version: string): Promise<string[]> {
+  const paths = (await (await caches.open(version)).keys()).map(({ url }) => new URL(url).pathname);
+  return paths.filter((path) => path.startsWith(WINDOW)).map((path) => path.slice(WINDOW.length));
+}
+
+/** Deletes each earlier version that no window shows any more: until then its page may still ask for its files. */
+async function sweep(): Promise<void> {
+  const versions = await kept();
+  // A newer version may have begun to fill its cache: that one sweeps when its turn comes.
+  if (self.registration.installing !== null || self.registration.waiting !== null) return;
+  const shown = await Promise.all(versions.map(isShown));
+  const gone = versions.filter((version, at) => version !== MINE && shown[at] === false);
+  await Promise.all(gone.map((version) => caches.delete(version)));
+  // Nothing but this version is left.
+  if (gone.length > 0 && gone.length === versions.length - 1) await dropLater();
+}
+
+/** Whether a window still shows a version's page; the notes of the closed ones go. */
+async function isShown(version: string): Promise<boolean> {
+  const cache = await caches.open(version);
+  let shown = false;
+  for (const id of await windowsOf(version)) {
+    if (id !== asker && (await self.clients.get(id)) !== undefined) shown = true;
+    else await cache.delete(WINDOW + id);
+  }
+  return shown;
+}
+
+async function isLeftBehind(id: string): Promise<boolean> {
+  const earlier = (await kept()).filter((version) => version !== MINE);
+  return (await Promise.all(earlier.map(windowsOf))).flat().includes(id);
+}
+
+/** The later files this version does not name go with the last version that did. */
+async function dropLater(): Promise<void> {
+  const cache = await caches.open(LATER);
+  for (const request of await cache.keys()) {
+    if (!later.has(new URL(request.url).pathname)) await cache.delete(request);
+  }
+}
+
+/** A kept file: this version's, else that of a version whose page is still open, else the network's. */
+async function file(request: Request, path: string): Promise<Response> {
+  const own = await (await caches.open(MINE)).match(path, { ignoreVary: true });
+  return own ?? (await caches.match(path, { ignoreVary: true })) ?? fetch(request);
+}
+
+async function laterFile(event: FetchEvent, path: string): Promise<Response> {
+  const cache = await caches.open(LATER);
+  const there = await cache.match(path, { ignoreVary: true });
+  if (there !== undefined) return there;
+  const response = await fetch(event.request);
+  // A full disk is no reason to fail the page.
+  if (isFile(response, false)) event.waitUntil(cache.put(path, response.clone()).catch(() => undefined));
+  return response;
+}
+
+/** Keeps every later file. Each lane stops at its first failure: without a network, no other would come either. */
+async function keepLater(): Promise<boolean> {
+  const cache = await caches.open(LATER);
+  const wanted = [...BUILD.later];
+  const lane = async (): Promise<boolean> => {
+    for (let path = wanted.shift(); path !== undefined; path = wanted.shift()) {
+      if ((await cache.match(path)) !== undefined) continue;
+      try {
+        await cache.put(path, await take(path));
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  };
+  const lanes = await Promise.all(Array.from({ length: LANES }, lane));
+  return lanes.every((whole) => whole);
+}
+
+function onFetch(event: FetchEvent): void {
+  const { request } = event;
+  const url = new URL(request.url);
+  const path = url.pathname;
+  // A part of a file would need an answer cut to size.
+  if (request.method !== 'GET' || request.headers.has('range')) return;
+  if (url.origin !== self.location.origin) return;
+  if (NETWORK_ONLY.some((root) => path === root || path.startsWith(`${root}/`))) return;
+  if (request.mode === 'navigate' && url.searchParams.has('login')) {
+    event.waitUntil(shownIn(event.resultingClientId));
+    return;
+  }
+  if (later.has(path)) {
+    event.respondWith(laterFile(event, path));
+  } else if (path !== '/' && (first.has(path) || path.startsWith('/assets/'))) {
+    event.respondWith(file(request, path));
+  } else if (request.mode === 'navigate') {
+    event.respondWith(file(request, '/'));
+    event.waitUntil(sweep().then(() => shownIn(event.resultingClientId)));
+  }
+}
+
+function onMessage(event: MessageEventIn): void {
+  const type = (event.data as Partial<ToWorker> | null)?.type;
+  const from = event.source?.id ?? '';
+  const answer = (value: boolean): void => event.ports[0]?.postMessage(value);
+  if (type === 'offline-shell:take-over') {
+    asker = from;
+    event.waitUntil(self.skipWaiting());
+  }
+  if (type === 'offline-shell:keep-later') event.waitUntil(keepLater().then(answer));
+  if (type === 'offline-shell:left-behind') event.waitUntil(isLeftBehind(from).then(answer));
+}
+
+self.addEventListener('install', (event) => event.waitUntil(install()));
+self.addEventListener('activate', (event) => event.waitUntil(activate()));
+self.addEventListener('fetch', onFetch);
+self.addEventListener('message', onMessage);
