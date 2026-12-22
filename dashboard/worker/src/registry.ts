@@ -115,7 +115,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'TODOFY', guard: true },
     tile_metric: { kind: 'counter', name: 'received_24h' },
-    app_only_signals: ['backup_stale', 'backup_failed', 'backup_disabled', 'backup_active', 'second_copy_failed', 'second_copy_stale'],
+    app_only_signals: ['backup_stale', 'backup_failed', 'backup_disabled', 'backup_active', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing'],
     order: 2,
   },
   {

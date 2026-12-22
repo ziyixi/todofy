@@ -10,9 +10,8 @@ import * as mailboxSql from '../core/sql/mailbox.ts';
 import * as views from '../core/sql/views.ts';
 import { ATTENTION_AGE_SECONDS } from '../core/vocab.ts';
 import { flag, sourceId, variable, type Env } from '../env.ts';
-import { backupStatusFacts, holdsLedger, lastBackupAt } from './backup.ts';
+import type { LedgerBackup } from './backup.ts';
 import { getEvent } from './ledger.ts';
-import { secondCopyFacts } from './second-copy.ts';
 import { asStr, optStr } from './util.ts';
 
 export const DO_SCHEMA = [
@@ -112,13 +111,16 @@ export function deferJobUntil(store: SqlStorage, job: core.Job, now: number): nu
   return core.deferUntil(readGuard(store), now, lastJobRun(store, job), core.JOB_BOUND[job] ?? 0);
 }
 
-export function backupDeferUntil(store: SqlStorage, now: number): number | null {
-  return core.deferUntil(readGuard(store), now, lastBackupAt(store), core.BACKUP_BOUND);
+/** Until when the guard puts off the next backup, given the time of the last complete one (all ms); null for not at all. */
+export function backupDeferUntil(store: SqlStorage, nowMs: number, lastMs: number | null): number | null {
+  const last = lastMs === null ? null : Math.floor(lastMs / 1000);
+  const until = core.deferUntil(readGuard(store), Math.floor(nowMs / 1000), last, core.BACKUP_BOUND);
+  return until === null ? null : until * 1000;
 }
 
 export async function opsCanary(
   env: Env,
-  store: SqlStorage,
+  coordinator: Pick<OpsCoordinatorView, 'sql' | 'backup'>,
   eventId: string,
   now: number,
 ): Promise<opsWire.CanaryResult> {
@@ -135,13 +137,14 @@ export async function opsCanary(
   return core.canaryResult(fields, {
     maintenance: flag(env, 'MAINTENANCE_MODE'),
     processingPaused: flag(env, 'PROCESSING_PAUSED'),
-    backupActive: holdsLedger(env, store, now),
-    opPaused: readPause(store, now * 1000) !== null,
+    backupActive: coordinator.backup.holdsLedger(),
+    opPaused: readPause(coordinator.sql, now * 1000) !== null,
   });
 }
 
 export interface OpsCoordinatorView {
   readonly sql: SqlStorage;
+  readonly backup: LedgerBackup;
   usageFacts(now: number): {
     readonly used_tokens: number;
     readonly reserved_tokens: number;
@@ -167,7 +170,6 @@ export async function readOpsStatus(
   ]);
   const [counts, attention, received, due, carried] = await within('d1', STATUS_D1_MS, read);
   const usage = coordinator.usageFacts(now);
-  const backupState = backupStatusFacts(env, store, now);
   const oldestRaw = due?.results[0]?.['at'];
   const sw = switches(env);
   const activeEvents = (counts?.results ?? []).reduce((sum, row) => sum + Math.trunc(Number(row['n'])), 0);
@@ -184,14 +186,10 @@ export async function readOpsStatus(
     geminiReserved: usage.reserved_tokens,
     geminiBudget: usage.token_budget,
     geminiCalls: usage.calls,
-    backupBound: backupState.bound,
-    backupActive: backupState.active,
-    backupStatus: backupState.status,
-    lastBackupAt: backupState.last_backup_at,
+    backup: coordinator.backup.report(),
     guard: readGuard(store),
     publicHost: variable(env, 'TODOFY_PUBLIC_HOST'),
     opPause: readPause(store, now * 1000),
-    secondCopy: secondCopyFacts(env, store),
   });
 }
 

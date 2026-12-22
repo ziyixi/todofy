@@ -43,7 +43,6 @@ import { Reason, UiError, type EventDetailDict } from '../core/owner-ui.ts';
 import { MAX_TOP_N } from '../core/report-schema.ts';
 import { flag, reportDefaultTop, type Env } from '../env.ts';
 import * as api from './api.ts';
-import { holdsLedger } from './backup.ts';
 import * as metrics from './metrics.ts';
 import { catalogModelSettings, updateModelSettings } from './model-settings.ts';
 import * as reports from './reports.ts';
@@ -353,7 +352,7 @@ export async function handleOwnerUi(input: {
     if (entry === undefined) throw new UiError(Reason.NOT_FOUND);
     const request = ui.readRequest(entry.input, requestJson) as Message;
     if (entry.writes && flag(env, 'MAINTENANCE_MODE')) throw new UiError(Reason.MAINTENANCE);
-    if (entry.writes && holdsLedger(env, coordinator.sql, nowS())) throw new UiError(Reason.UNAVAILABLE);
+    if (entry.writes && coordinator.backup.holdsLedger()) throw new UiError(Reason.UNAVAILABLE);
     const result = await entry.run({ env, coordinator, owner, request, cursor: cursorJson });
     return { ok: ui.answer(entry.output, result.message), next_cursor: result.nextCursor ?? null };
   } catch (error) {

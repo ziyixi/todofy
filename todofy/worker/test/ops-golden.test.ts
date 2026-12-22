@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { BackupFacts } from '@ziyixi/backup-kit';
 import {
   canaryResult,
   guardState,
@@ -21,6 +22,12 @@ const NOW = Date.UTC(2026, 8, 29, 15, 0, 0) / 1000;
 const NOW_MS = NOW * 1000;
 const HOUR = 3600;
 
+/** The backup as the kit's host reports it; `last` and `since` in seconds. */
+function backup(status: BackupFacts['status'], last: number | null, since = last): BackupFacts {
+  const ms = (seconds: number | null) => (seconds === null ? null : seconds * 1000);
+  return { status, last_backup_at: ms(last), last_key: '', since: ms(since) };
+}
+
 const FACTS: OpsFacts = {
   now: NOW,
   maintenance: false,
@@ -34,10 +41,7 @@ const FACTS: OpsFacts = {
   geminiReserved: 0,
   geminiBudget: 3_000_000,
   geminiCalls: 64,
-  backupBound: true,
-  backupActive: false,
-  backupStatus: 'ok',
-  lastBackupAt: NOW - 104_400,
+  backup: { backup: backup('ok', NOW - 104_400), verify: null, copy: null },
   guard: NORMAL_GUARD,
   publicHost: 'todofy.example.com',
 };
@@ -75,9 +79,7 @@ function cases(): Record<string, unknown> {
       oldestDueAt: NOW - 2 * HOUR,
       geminiUsed: 2_460_000,
       geminiReserved: 12_000,
-      lastBackupAt: NOW - 792_000,
-      backupStatus: 'failed',
-      backupActive: true,
+      backup: { ...FACTS.backup, backup: { ...backup('running', NOW - 792_000), retrying: true } },
       guard: SHED,
     }),
     'status/every-switch': opsStatus({
@@ -86,12 +88,15 @@ function cases(): Record<string, unknown> {
       processingPaused: true,
       geminiUsed: 2_990_000,
       geminiBudget: 3_000_000,
-      backupBound: false,
-      lastBackupAt: null,
+      backup: { ...FACTS.backup, backup: null },
       publicHost: '',
       carryoverOpen: 0,
     }),
-    'status/no-backup-yet': opsStatus({ ...FACTS, lastBackupAt: null, geminiBudget: 0 }),
+    'status/no-backup-yet': opsStatus({
+      ...FACTS,
+      backup: { ...FACTS.backup, backup: backup('never', null, NOW - 73 * HOUR) },
+      geminiBudget: 0,
+    }),
     'status/unavailable': unavailableStatus(NOW, switches, NORMAL_GUARD, 'todofy.example.com'),
     'status/unavailable-shed': unavailableStatus(NOW, switches, SHED, 'Bad Host'),
     'guard/normal': guardState(NORMAL_GUARD, NOW_MS),

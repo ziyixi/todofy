@@ -5,10 +5,9 @@ package(default_visibility = ["//todofy:__subpackages__"])
 
 worker_tests(
     data = {
-        # The cases of contracts/mail-events-v1 and backup-retention-v1, built by Lean: Linux x86-64 only.
+        # The cases of contracts/mail-events-v1, built by Lean: Linux x86-64 only.
         "mail-events-contract.test.ts": ["//contracts/mail-events-v1:js_cases"],
         "ops-golden.test.ts": ["//todofy/tests/unit:ops_v1_golden"],
-        "retention-contract.test.ts": ["//tools/backup-contract:lib"],
     },
     npm = ["smol-toml"],
     vitest = vitest.vitest_test,

@@ -31,7 +31,7 @@ service = "model-router"
 entrypoint = "Inference"
 props = { app = "todofy" }
 
-# The runtime tests bind it to a fake (tests/runtime/test_second_copy.py); without BACKUPS nothing is copied.
+# Unconnected in the runtime tests: without BACKUPS nothing is copied (faults/backup.fault.test.ts has the copy).
 [[services]]
 binding = "BACKUP_COPIES"
 service = "storage"

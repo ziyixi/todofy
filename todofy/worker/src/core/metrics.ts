@@ -7,7 +7,6 @@ import { EventState } from './vocab.ts';
 export const Step = {
   SUMMARY: 'summary',
   REPORT: 'report',
-  BACKUP: 'backup',
   CANARY: 'canary',
 } as const;
 export type Step = (typeof Step)[keyof typeof Step];

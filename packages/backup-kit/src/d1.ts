@@ -5,10 +5,11 @@
  *   backups/<job start>/<table>/<n:05d>.ndjson.gz  one gzip part per table and step; a line is one row as a JSON array
  *                                                  of its columns, in primary-key or rowid order
  *
- * The manifest holds the app's format and, in the app's own section, the newest applied migration, what the app reads to
- * tell that rows changed while the job ran (once when it plans, once when it ends) and each table with its columns, key
- * and parts, in the order a restore loads them; then, for an app whose rows name files in a bucket of its own, `files`:
- * their texts as one more family, read last, so every file of a row that was read is looked for.
+ * The manifest holds the app's format and, in the app's own section (Todofy's: in the manifest itself), the newest applied
+ * migration, what the app reads to tell that rows changed while the job ran (once when it plans, once when it ends) and
+ * each table with its columns, key and parts, in the order a restore loads them; then, for an app whose rows name files in
+ * a bucket of its own, `files`: their texts as one more family, read last, so every file of a row that was read is looked
+ * for.
  *
  * A D1 database has no snapshot a Worker could hold open, and the owner's edits go on while a job runs: a page reads the
  * rows after the last key stored, so each row is read once, and one written behind the cursor waits for the next day. With
@@ -37,6 +38,8 @@ export interface D1Table {
   readonly key: readonly string[];
   /** SQL a row must match to be in a backup; every row when absent. */
   readonly where?: string;
+  /** Rows a page reads, for a table of long rows: D1 holds a page's rows at once. PAGE_ROWS when absent. */
+  readonly pageRows?: number;
 }
 
 /** What one read of a table or of the files gives: whole lines, and where the next read goes on. */
@@ -61,8 +64,8 @@ export interface D1Files {
 export interface D1BackupConfig {
   /** The manifest's `format`, e.g. `links-backup-v1`. */
   readonly format: string;
-  /** The manifest's member that holds the schema version, the change marks and the tables. */
-  readonly section: string;
+  /** The manifest's member that holds the schema version, the change marks and the tables; the manifest when absent. */
+  readonly section?: string;
   readonly clock: BackupClock;
   /** In restore order: a table is read before the ones that refer to its rows. */
   readonly tables: readonly D1Table[];
@@ -76,8 +79,8 @@ export interface D1BackupConfig {
   readonly keep?: number;
   /** The rows or files may not outlive the kept backups (job.ts BackupSource). */
   readonly expires?: boolean;
-  /** The section's member with the change marks, and how one is read. */
-  readonly changes: { readonly field: string; readonly read: (db: D1Database) => Promise<unknown> };
+  /** The section's member with the change marks, and how one is read; absent when no row changes while a job runs. */
+  readonly changes?: { readonly field: string; readonly read: (db: D1Database) => Promise<unknown> };
   readonly around?: AroundStep;
 }
 
@@ -113,7 +116,7 @@ const PAGE_BYTES = 524_288; // 512 KiB
  * order and stops at the LIMIT; D1 counts each row it reads about three times (the table, the window, the subquery).
  */
 async function readPage(db: D1Database, cursor: Cursor, last: Cursor['last']): Promise<D1Page> {
-  const { name, columns, key, where, max_rowid: newestRow } = cursor;
+  const { name, columns, key, where, pageRows = PAGE_ROWS, max_rowid: newestRow } = cursor;
   const order = newestRow === undefined ? key : ['rowid'];
   const keys = order.join(',');
   const row = `json_array(${columns.join(',')})`;
@@ -129,7 +132,7 @@ async function readPage(db: D1Database, cursor: Cursor, last: Cursor['last']): P
       FROM ${name} ${range.length ? `WHERE ${range.join(' AND ')}` : ''}
       WINDOW w AS (ORDER BY ${keys} ROWS UNBOUNDED PRECEDING) ORDER BY ${keys} LIMIT ?) WHERE _n=1 OR _bytes<=?`,
     )
-    .bind(...(last ?? []), ...(newestRow === undefined ? [] : [newestRow]), PAGE_ROWS, PAGE_BYTES)
+    .bind(...(last ?? []), ...(newestRow === undefined ? [] : [newestRow]), pageRows, PAGE_BYTES)
     .all();
   const newest = results.at(-1);
   return {
@@ -156,7 +159,7 @@ async function plan(db: D1Database, config: D1BackupConfig, job: Job): Promise<C
     .prepare('SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1')
     .first<{ name: string }>();
   job.schema_version = migration?.name ?? '';
-  job.changes = await config.changes.read(db);
+  job.changes = (await config.changes?.read(db)) ?? null;
   const newest = await newestRows(db, config);
   return config.tables.map((table, index) => ({
     ...table,
@@ -199,32 +202,33 @@ async function exportStep(db: D1Database, config: D1BackupConfig, job: Job, buck
 const open = (job: Job): (Read | Cursor)[] => [...(job.tables ?? []), ...(job.files ? [job.files] : [])];
 
 async function manifestOf(db: D1Database, config: D1BackupConfig, job: Job, now: number): Promise<object> {
-  const end = await config.changes.read(db);
+  const { changes, section } = config;
+  const content = {
+    schema_version: job.schema_version,
+    ...(changes && { [changes.field]: { start: job.changes, end: await changes.read(db) } }),
+    tables: (job.tables ?? []).map(({ name, columns, key, max_rowid, parts }) => ({
+      name,
+      columns,
+      key,
+      ...(max_rowid === undefined ? {} : { max_rowid }),
+      rows: total(parts, 'rows'),
+      bytes: total(parts, 'bytes'),
+      parts,
+    })),
+    ...(job.files && {
+      files: {
+        name: job.files.name,
+        rows: total(job.files.parts, 'rows'),
+        bytes: total(job.files.parts, 'bytes'),
+        parts: job.files.parts,
+      },
+    }),
+  };
   return {
     format: config.format,
     started_at: timestamp(job.started_at),
     created_at: timestamp(now),
-    [config.section]: {
-      schema_version: job.schema_version,
-      [config.changes.field]: { start: job.changes, end },
-      tables: (job.tables ?? []).map(({ name, columns, key, max_rowid, parts }) => ({
-        name,
-        columns,
-        key,
-        ...(max_rowid === undefined ? {} : { max_rowid }),
-        rows: total(parts, 'rows'),
-        bytes: total(parts, 'bytes'),
-        parts,
-      })),
-      ...(job.files && {
-        files: {
-          name: job.files.name,
-          rows: total(job.files.parts, 'rows'),
-          bytes: total(job.files.parts, 'bytes'),
-          parts: job.files.parts,
-        },
-      }),
-    },
+    ...(section === undefined ? content : { [section]: content }),
   };
 }
 
@@ -232,7 +236,8 @@ export function d1Backup(db: D1Database, config: D1BackupConfig): BackupJob {
   return backupJob<Job>({
     format: config.format,
     families: (manifest) => {
-      const section = manifest[config.section] as { tables?: unknown; files?: unknown } | null | undefined;
+      const content = config.section === undefined ? manifest : manifest[config.section];
+      const section = content as { tables?: unknown; files?: unknown } | null | undefined;
       if (section?.files === undefined || !Array.isArray(section.tables)) return section?.tables;
       return [...(section.tables as unknown[]), section.files];
     },

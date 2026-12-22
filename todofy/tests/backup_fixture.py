@@ -1,6 +1,6 @@
 """Host backup table layout and gzip NDJSON part writer for Todofy's backup/restore tests.
 
-Mirrors `todofy/worker/src/core/backup.ts` and `todofy/worker/src/core/sql/backup.ts` so host SQLite
+Mirrors the tables of `todofy/worker/src/runtime/backup.ts` and the parts of `@ziyixi/backup-kit` so host SQLite
 tests (`tools/test_backup_restore.py`, `tests/runtime/test_backup.py`) can build synthetic backup
 archives without importing the retired Python Worker package.
 """

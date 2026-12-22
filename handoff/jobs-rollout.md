@@ -38,10 +38,17 @@ layout stay as long as before (the newest 30 count both layouts). Each app's `do
 one and the steps, which were run on 2026-12-22 with backups the released code wrote; delete those sections with the last
 such backup (Model Router a week after the release, the others 30 backups later).
 
+## After the release of Todofy's backup
+
+Its state starts anew (the core drops the tables `backup_state` and `second_copy_state`), so a backup follows at once and
+mail waits for it for a few seconds: `backup_age_seconds` starts again from 0, then `second_copy_at_ms` moves. The format
+is the former one: Storage's next drill and `tools/backup_restore.py` read both. Delete the two `DROP TABLE` lines in
+`todofy/worker/src/runtime/coordinator.ts` in the next change to the core.
+
 ## Remaining
 
-1. The daily backups that are still the app's own: Todofy's (in progress) and Mail Hero's (its deletion journal needs a
-   decision first). Recall archives all the time and Fleet stores nothing of its own, so neither has a job to move.
+1. Mail Hero's daily backup is still the app's own (its deletion journal needs a decision first). Recall archives all the
+   time and Fleet stores nothing of its own, so neither has a job to move.
 2. Every scheduled job declared where it is, its code reading the time from the declaration, and a catalog check for
    clock triggers without one.
 3. Home's page of all jobs (next run, last result, late, waiting for what) from `common.jobs.v1`, which nothing serves

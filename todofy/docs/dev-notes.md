@@ -131,10 +131,10 @@ ordering. The dated old-client responses were removed on 2026-12-11 ([history](.
 Daily backups freeze their column set, write table parts and the manifest last, and temporarily hold ledger writes.
 Restore into a new empty D1 and verify it before switching bindings under maintenance. Details and actual commands
 are in [setup/recovery](cloudflare-setup.md#7-backups-and-restore). The newest complete backup also goes to Dropbox:
-the core calls Storage's `BackupObjects` over JS RPC (`BACKUP_COPIES`, `worker/src/runtime/second-copy.ts`, using
-`@ziyixi/backup-copy`), never while a backup job holds the ledger and only in
-alarm invocations without a summary or run step: under the bucket's keys, the manifest last, never overwriting or
-deleting a copy, its state in the object's SQLite, never in D1. A change to the copy's rules changes both.
+the core calls Storage's `BackupObjects` over JS RPC (`BACKUP_COPIES`), never while a backup job holds the ledger and
+only in alarm invocations without a summary or run step. Job, copy and retention are the shared host's
+(`@ziyixi/backup-kit`); `worker/src/runtime/backup.ts` names the tables: a migration that adds one, or a column, adds it
+there.
 
 Analytics Engine is write-only from Workers and best-effort. Points contain route templates, safe codes, timings and
 counts, never subject/body/owner/URL. D1 `daily_metrics` supplies finished-day UI trends. Physical `gemini_*` keys and

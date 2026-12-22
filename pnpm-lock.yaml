@@ -2346,6 +2346,9 @@ importers:
       '@ziyixi/backup-copy':
         specifier: workspace:*
         version: link:../../packages/backup-copy
+      '@ziyixi/backup-kit':
+        specifier: workspace:*
+        version: link:../../packages/backup-kit
       '@ziyixi/model-router-client':
         specifier: workspace:*
         version: link:../../packages/model-router-client
@@ -2358,6 +2361,9 @@ importers:
       '@ziyixi/tracing':
         specifier: workspace:*
         version: link:../../packages/tracing
+      '@ziyixi/worker-jobs':
+        specifier: workspace:*
+        version: link:../../packages/worker-jobs
       '@ziyixi/worker-kit':
         specifier: workspace:*
         version: link:../../packages/worker-kit
