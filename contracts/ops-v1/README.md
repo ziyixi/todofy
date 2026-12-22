@@ -51,7 +51,7 @@ next to its unchanged default handlers:
 | App | Worker (script) | Exported from | Implementation |
 | --- | --- | --- | --- |
 | Mail Hero | `mail-hero` | `mail-hero/worker/src/index.ts` | in the Worker; state in the `MailCoordinator` object |
-| Todofy | `todofy` (the gateway) | `todofy/gateway/src/index.ts` | forwards to `TodofyCore` RPC methods in `todofy-core` |
+| Todofy | `todofy` (the gateway) | `todofy/gateway/worker/src/index.ts` | forwards to `TodofyCore` RPC methods in `todofy-core` |
 | the watch app | `watch` | `watch/worker/src/index.ts` | in the Worker; state in the `WatchState` object (its own SQLite only) |
 | mailsort | `mailsort` | `mailsort/worker/src/index.ts` | in the Worker; state in the `MailsortState` object (its own SQLite only) |
 | the links app | `links` | `links/worker/src/index.ts` | in the Worker: one D1 read and its backup's `state.json` (its own bucket) |

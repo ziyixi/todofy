@@ -168,13 +168,10 @@ def test_each_host_serves_only_its_own_routes(worker: Worker) -> None:
     expected = {"build": "test", "service": "todofy", "status": "healthy"}
     assert (health.status_code, {key: body[key] for key in expected}) == (200, expected)
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", body["timestamp"])
-    with worker.client("other.example") as other:
-        for path in ("/health", "/", "/api/v1/serviceStatus"):
-            assert other.get(path).status_code == 404
     assert worker.hooks.get("/api/v1/serviceStatus").status_code == 404
-    # Static assets answer on the public host; the webhook and health handlers never see the request.
+    # The owner host has a health of its own, for every app the same; the webhook's handler never sees a request there.
+    assert worker.owner.get("/health").json()["service"] == "todofy"
     assert worker.owner.post("/hooks/mail", headers=AUTH).status_code == 405
-    assert worker.owner.get("/health").headers["content-type"].startswith("text/html")
     assert worker.owner.get("/api/summary").status_code == 404
 
 

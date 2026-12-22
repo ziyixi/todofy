@@ -180,8 +180,8 @@ A held mail older than an hour raises `pending_stale`, the operation's second ex
 
 ## 3. Todofy
 
-Sources: `todofy/gateway/src/ops.ts`, `worker/src/runtime/ops.ts`, `core/ops.ts`, `core/op-catalog.ts`,
-`runtime/op-catalog.ts` and `runtime/coordinator.ts`.
+Sources: `todofy/gateway/worker/src/ops.ts`, `todofy/worker/src/runtime/ops.ts`, `core/ops.ts`,
+`core/op-catalog.ts`, `runtime/op-catalog.ts` and `runtime/coordinator.ts`.
 The gateway forwards the generated services to TodofyCore. The object stores only the guard, last completed job times
 and the operation runs; structured RPC inputs cross as JSON text, and the core returns a value or a bounded error
 code. Todofy creates no Tasks tasks and implements no `reportOps`/digest service.

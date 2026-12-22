@@ -18,7 +18,6 @@ import { loginFaults } from '@ziyixi/service-test/login';
 import { statusFaults } from '@ziyixi/service-test/status';
 import { mailEvent, modelWell, neighbours, SUMMARY } from '../../faults/core.ts';
 
-const OWNER = 'https://todofy.example.com';
 const HOOKS = 'https://hooks.example.com';
 const TOKEN = 'synthetic-mail-token';
 const REPORTS = 'newsletter:synthetic-password';
@@ -51,7 +50,7 @@ async function newsletter(service: RunningService, method: string, path: string,
 serviceTest('takes a mail from the webhook, and the owner reads its summary', async (context) => {
   modelWell(context);
   neighbours(context);
-  const service = await context.start({ env, host: OWNER });
+  const service = await context.start({ env });
   expect(await mailHero(service)).toBe(204);
   expect(await mailHero(service)).toBe(204);
   expect(await service.cron('*/10 * * * *')).toBe('ok');
@@ -69,7 +68,7 @@ serviceTest('takes a mail from the webhook, and the owner reads its summary', as
 serviceTest('tells Mail Hero to come again while D1 is silent', async (context) => {
   modelWell(context);
   neighbours(context);
-  const service = await context.start({ env, host: OWNER, timeScale: 0.05 });
+  const service = await context.start({ env, timeScale: 0.05 });
   expectCall(context.binding('DB'), { sql: /INSERT INTO mail_events/u })
     .willOnce(blackhole())
     .willRepeatedly(callReal());
@@ -102,10 +101,10 @@ serviceTest('serves the page without the switcher while Home is silent', async (
   neighbours(context);
   expectCall(context.binding('SHELL')).willRepeatedly(blackhole());
   const service = await context.start({ timeScale: 0.02 });
-  const answer = await service.fetch(`${OWNER}/`, { signal: AbortSignal.timeout(2000) });
+  const answer = await service.fetch('/', { signal: AbortSignal.timeout(2000) });
   expect(answer.status).toBe(200);
   expect(await answer.text()).toContain('<div id="root">');
 });
 
-loginFaults(`${OWNER}/api/v1/mailEvents`, neighbours);
+loginFaults('https://todofy.example.com/api/v1/mailEvents', neighbours);
 statusFaults('todofy', ['DB'], neighbours);

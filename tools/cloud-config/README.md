@@ -74,7 +74,7 @@ manifest whose Worker is gone, and generation removes it. Bootstrap validates pr
 values are written by this generator.
 
 Every deploy wrapper reads only its own Worker's manifest: `worker-secrets.mjs` loads `secrets/<worker>.json` for a
-plain Worker name (`[a-z][a-z0-9-]{0,63}`) and refuses any other name, and Todofy's `deploy_vars.py` reads its two.
+plain Worker name (`[a-z][a-z0-9-]{0,63}`) and refuses any other name.
 `tools/cloud-release/control.py` reads the manifest from the release source; a source without the Worker's manifest
 stops its release, check or repair with `WORKER_SECRETS_UNDECLARED`.
 
@@ -92,11 +92,11 @@ Both the normal release and a repair can therefore report the exact source they 
 `BUILD_TREE` (Tasks) reads only `BUILD_SOURCE_TREE`, the selected source's code tree that `worker-release.yml` exports,
 and requires the same 40-hex form; the release's preflight and record check that binding against the source's tree.
 
-`worker-deploy.mjs` is the deploy-vars core of every JavaScript wrapper (Todofy's is Python). A wrapper built on it
-declares only what differs (the options listed in `worker-deploy.mjs`: its Worker secret entry, the vars it injects,
-including one read at the deploy's time such as Home's passkey window, its owner or none, other personal inputs and
-which are optional or cleared while unset (a previous key slot), derived secrets, owner-only secrets, how each committed AUD or D1 id gates a deploy, whether `exec` needs a checked
---secrets-file as Mail Hero's does, a bound on every secret, and warnings). It re-exports the core's functions
+`worker-deploy.mjs` is the deploy-vars core of every wrapper. A wrapper built on it declares only what differs (the
+options listed in `worker-deploy.mjs`: its Worker secret entry, the vars it injects, including one read at the deploy's
+time such as Home's passkey window, its owner or none, other personal inputs and which are optional or cleared while
+unset (a previous key slot), derived secrets, owner-only secrets, how each committed AUD or D1 id gates a deploy, whether
+`exec` needs a checked --secrets-file as Mail Hero's does, a bound on every secret, and warnings). It re-exports the core's functions
 under its usual names, so CI, the app's tests and `drift_desired.py` still use the app's own `deploy/deploy-vars.mjs`.
 This core and `worker-secrets.mjs` belong to the shared Worker release recipe (`//tools/cloud-release:worker_recipe`),
 not to the wrappers' Bazel libraries: no wrapper library depends on them, and the tests that load a wrapper list them

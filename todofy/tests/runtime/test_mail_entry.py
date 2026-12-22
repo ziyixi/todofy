@@ -1,5 +1,5 @@
 """Todofy's Mail entry end to end in workerd: a Worker bound to the gateway's ``Mail`` entrypoint, as Tasks and the
-Personal MCP bind it, reaches the real TodofyCore and D1 through the shared transcoder (gateway/src/mail.ts,
+Personal MCP bind it, reaches the real TodofyCore and D1 through the shared transcoder (gateway/worker/src/mail.ts,
 runtime/mail.py). Every answer is read strictly as its todofy.mail.v1 message. Synthetic mail only."""
 
 import json

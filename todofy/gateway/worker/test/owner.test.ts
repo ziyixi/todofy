@@ -7,7 +7,9 @@ import {
   fakes,
   logged,
   OWNER,
+  OWNER_HOST,
   owner,
+  send,
   statusReason,
   uiOk,
   uiRefusal,
@@ -273,9 +275,9 @@ describe('task links', () => {
     expect(post.status).toBe(405);
     expect(post.headers.get('allow')).toBe('GET, HEAD');
     expect(await statusReason(await owner(fakes().env, '/task/abc'))).toBe('NOT_CONFIGURED');
-    const gated = await owner(
+    const gated = await send(
       fakes({ DEV_AUTH_BYPASS: undefined, TASKS_PUBLIC_URL: 'https://tasks.example.test' }).env,
-      '/task/abc',
+      `https://${OWNER_HOST}/task/abc`,
     );
     expect(gated.status).toBe(503);
     expect(gated.headers.get('location')).toBeNull();

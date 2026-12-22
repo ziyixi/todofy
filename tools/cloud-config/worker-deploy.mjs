@@ -2,8 +2,8 @@
  * The deploy-vars core of the standard Workers. An app's deploy/deploy-vars.mjs built on it declares only what differs
  * (its inputs, switches and committed-resource guard) and re-exports what workerDeploy returns, so ci.yml, the app's
  * tests and .github/scripts/drift_desired.py keep importing and running the app's own wrapper. Deploy tooling only: no
- * Worker imports it. Every JavaScript wrapper uses it (Todofy's is Python), so the refusals below (--env, --keep-vars,
- * the caller's own --var, another config) are written once.
+ * Worker imports it. Every wrapper uses it, so the refusals below (--env, --keep-vars, the caller's own --var, another
+ * config) are written once.
  *
  * A wrapper adds at deploy time the values never committed to the app's wrangler.toml:
  * - with `wrangler deploy --var NAME:value` (a plain_text var, exactly like a [vars] entry): the commit (BUILD_SHA), for

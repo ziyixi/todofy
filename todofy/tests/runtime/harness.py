@@ -34,8 +34,6 @@ import pytest
 from ziyixi_proto.todofy.ui.v1 import mail_event_pb, status_pb
 from ziyixi_proto.wire_json import from_wire
 
-from tests.fakes.server import FakeServer, Reply
-
 ROOT = Path(__file__).resolve().parents[2]
 WRANGLER = Path(os.environ.get("BAZEL_WRANGLER", ROOT / "node_modules" / ".bin" / "wrangler"))
 PROTO_ENSURE = ROOT.parent / "proto" / "tools" / "ensure.mjs"

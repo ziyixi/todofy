@@ -95,7 +95,7 @@ WRAPPERS = drift_desired.WRAPPERS
 
 
 def wrapper_calls(step: dict, line: str) -> list[tuple[str, str]]:
-    """The wrapper calls on a step's shell line: the wrapper's file, as the step's directory resolves it, and its mode."""
+    """The wrapper calls on a step's shell line: the wrapper's file, found from the step's directory, and its mode."""
     directory = REPO / step["working-directory"].strip("'\"")
     return [
         (os.path.relpath(os.path.normpath(directory / path), REPO), mode)
@@ -262,9 +262,7 @@ def tracked_files() -> list[str]:
 def markers(wrapper: str) -> dict[str, list[str]]:
     """The wrapper's `deploy-vars-inputs <mode>: NAMES` lines, by mode (a mode may take several lines)."""
     found: dict[str, list[str]] = {}
-    for mode, names in re.findall(
-        r"^// deploy-vars-inputs (\w+): (.+)$", (REPO / wrapper).read_text(), re.MULTILINE
-    ):
+    for mode, names in re.findall(r"^// deploy-vars-inputs (\w+): (.+)$", (REPO / wrapper).read_text(), re.MULTILINE):
         found.setdefault(mode, []).extend(names.split())
     return found
 

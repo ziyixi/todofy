@@ -152,8 +152,8 @@ migrations before the deploy (Links, Mail Hero, Model Router, Tasks), a deploy w
 Storage), `production: 'false'` and the private catalog step (Home), no bundle-size check or no Access paths (Personal MCP),
 the owner taken from the app's own secret map (`owner: null`, Tasks), the `zeros` and `required` guards (Links, Tasks,
 Watch; Mailsort, Recall, Personal MCP), `secrets` rows (Fleet), `ownerOnly` secrets (Mailsort, Recall), a toggle var
-(Mailsort), `BUILD_TREE` (Tasks), Durable Object migrations, and the Todofy release action, which uses neither shared
-action. When unsure, add the trailer. Without it those Workers keep their previous deployment until they
+(Mailsort), `BUILD_TREE` (Tasks), Durable Object migrations, a Worker without an owner (`owner: false`, Todofy's core)
+and a release of two Workers (Todofy). When unsure, add the trailer. Without it those Workers keep their previous deployment until they
 next release for a change of their own. A repair is no substitute: it runs only for a Worker that drifted, and it
 combines the last verified source's helpers, cf-guard and probes with current `main`'s workflow, actions, `control.py`
 and `assets-session-retry.sh`, so it would apply a changed action step or deploy flag to old source. Put the trailer in
@@ -1007,7 +1007,8 @@ recipe; it can rebuild that fixed source with Bazel without relying on an old Ac
 Each app's `release-<app>` action writes and removes its own secrets file and runs only the probes that app alone has.
 The steps the apps share (workspace install and config read in `worker-prepare`; dry run and bundle-size check, hostname
 guard, migrations and deploy, version and Access probes in `worker-deploy`) take the app's differences as literal
-inputs. Todofy's two Workers keep their own recipe, and the four VPS images share `publish-image`.
+inputs. Todofy's action deploys its two Workers with the same `worker-deploy`, the core before the gateway, and the four
+VPS images share `publish-image`.
 
 Cloudflare access is split by purpose. Worker and website releases, their checks and repairs, and the account
 inventory comparison use only the production `CF_DEPLOY_TOKEN` (Workers, their trace destination, D1, R2 read, the
