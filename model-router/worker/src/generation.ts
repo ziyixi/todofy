@@ -412,17 +412,21 @@ function spentMicrousd({ value, effective, route }: Begun): { cost: number; know
 }
 
 /**
- * The record of a call whose caller left before its usage was known: the most it should cost, marked as an estimate by
- * the usage that stays unavailable and by its error's message.
+ * The record of a private call whose usage stays unknown: the most it should cost, marked as an estimate by the usage
+ * that stays unavailable and, for a failed call, by its error's message.
  */
 export function estimated(value: Generation, most: number): Generation {
-  const { code, reason } = value.error ?? { code: Code.CANCELLED, reason: 'MODEL_CANCELLED' };
-  const message = 'The caller left before the usage was known. The cost is the reserved amount, an estimate.';
+  const { error } = value;
   return create(GenerationSchema, {
     ...value,
     usage: { ...(value.usage ?? create(UsageSchema)), estimatedCostMicrousd: most },
-    error: create(ModelErrorSchema, { code, reason, message }),
+    ...(error ? { error: { ...error, message: `${error.message} (cost: the reserved amount, an estimate)` } } : {}),
   });
+}
+
+/** Whether the provider surely ran an ended call of unknown usage: it answered, or the call's time was over first. */
+function ranUnreported(value: Generation): boolean {
+  return !value.error || value.error.code === Code.DEADLINE_EXCEEDED;
 }
 
 /** Records a settled ordinary call that cost more than its caller's per-call bound (budget.ts callOverBound). */
@@ -450,28 +454,30 @@ export async function completeGeneration(begun: Begun, store: Store, spendHooks:
   const { value, trace, app, limited, spendMonthSuffix } = begun;
   if (!spendHooks.books()) return value;
   const { cost, known } = spentMicrousd(begun);
-  // With the caller gone D1 is the only place left for the cost: its own row, at the reserved amount when unknown.
+  // A private call has only this isolate's memory beside D1: one that ran, or whose caller has gone, gets its own row at
+  // the reserved amount. Other failures of unknown usage, like an unavailable provider's, count in memory only.
   const gone = spendHooks.gone();
-  const ended = gone && !known ? estimated(value, cost) : value;
-  if (ended.error) {
-    ended.output = '';
-    trace.state = ended.error.code === Code.CANCELLED ? 'cancelled' : 'failed';
+  const estimate = !known && cost > 0 && privateCaller(app) !== null && (gone || ranUnreported(value));
+  if (value.error) {
+    value.output = '';
+    trace.state = value.error.code === Code.CANCELLED ? 'cancelled' : 'failed';
   } else {
     trace.state = 'succeeded';
   }
-  trace.generation = ended;
+  trace.generation = estimate ? estimated(value, cost) : value;
   trace.completedAt = timestamp(Date.now());
   trace.durationMs = Date.now() - begun.started;
   const recordedInD1 = privateCaller(app)
-    ? await store.finishPrivate(trace, gone)
+    ? await store.finishPrivate(trace, gone || estimate)
     : await store.finish(trace, begun.effective);
   if (limited && spendMonthSuffix !== null) {
-    if (cost > 0) await spendHooks.recordMonthCost(limited, spendMonthSuffix, cost, recordedInD1 && (known || gone));
+    if (cost > 0)
+      await spendHooks.recordMonthCost(limited, spendMonthSuffix, cost, recordedInD1 && (known || estimate));
     // contracts/model-budget-v1's per-call premise, on a known estimate only (a reserved amount
     // is a most, not a cost): a breach is evidence, never the call's fault.
     if (known && cost > 0) await recordOverBound(store, { app, cost, started: begun.started, month: spendMonthSuffix });
   }
-  return ended;
+  return value;
 }
 
 /** Runs one generation to its end under `controller`, which the generation's deadline aborts. */
