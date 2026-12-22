@@ -103,12 +103,13 @@ serviceTest('says a workload runs what was released', async ({ mockRoute, start 
   expect(await workload(service, 'codex-gateway')).toEqual(['running', 'unknown', 'unknown']);
 });
 
-serviceTest('answers in time that it does not know while the cluster hangs', async ({ mockRoute, start }) => {
+serviceTest('answers in time that it does not know while the cluster hangs', async ({ mockRoute, start, limits }) => {
   const { releases } = server(mockRoute);
   expectCall(releases).willRepeatedly(blackhole());
   const service = await start({ timeScale: 0.05 });
+  // It asks about one workload after the other; the observer, which waits for the answer, does so for this long.
   const status = await service
-    .client(RuntimeService, { signal: AbortSignal.timeout(5000) })
+    .client(RuntimeService, { signal: AbortSignal.timeout(limits('runtime').attempt_ms) })
     .getNodeStatus({ name: 'nodeStatus' });
   expect(status.state).toBe('unavailable');
   expect(new Set(status.workloads.map(({ processState }) => processState))).toEqual(new Set(['unknown']));

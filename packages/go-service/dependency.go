@@ -78,9 +78,15 @@ func (s DependencySpec) OpenObjects(key string, wraps ...Wrap) (*gojobkit.Storag
 
 func (s DependencySpec) scaled() (DependencySpec, error) {
 	scale, err := timeScale()
-	s.Attempt = time.Duration(float64(s.Attempt) * scale)
-	s.Deadline = time.Duration(float64(s.Deadline) * scale)
+	s.Attempt = shortened(s.Attempt, scale)
+	s.Deadline = shortened(s.Deadline, scale)
 	return s, err
+}
+
+// shortened keeps the first second of a limit: a busy machine needs it for a service that does answer.
+func shortened(limit time.Duration, scale float64) time.Duration {
+	kept := min(limit, time.Second)
+	return kept + time.Duration(float64(limit-kept)*scale)
 }
 
 func (s DependencySpec) sender(wraps []Wrap) gojobkit.Transport {
@@ -222,8 +228,8 @@ func pause(ctx context.Context, wait time.Duration) bool {
 	}
 }
 
-// timeScale lets a fault test wait milliseconds for limits of seconds: SERVICE_TIME_SCALE is above 0 and at most 1, so
-// it can shorten the declared limits and never extend them.
+// timeScale lets a fault test wait a second for limits of many: SERVICE_TIME_SCALE is above 0 and at most 1, so it can
+// shorten the declared limits and never extend them.
 func timeScale() (float64, error) {
 	raw := os.Getenv("SERVICE_TIME_SCALE")
 	if raw == "" {

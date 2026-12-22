@@ -205,6 +205,8 @@ export class Mocks {
   readonly #methods: { problems(): string[] }[] = [];
   readonly #failures: string[] = [];
   #waiting: (() => void)[] = [];
+  /** The calls the test leaves waiting on purpose, by the id a Worker's shim gave them. */
+  readonly held = new Set<string>();
 
   add(method: { problems(): string[] }): void {
     this.#methods.push(method);

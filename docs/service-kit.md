@@ -192,9 +192,10 @@ login bypass. To test the login itself, `start({ host: 'https://notes.example.co
 Worker's public address, where the bypass does not hold. `service.restart()` starts the program again on the same data,
 `advanceClock(ms)` moves a Worker's clock with its alarms, those from before a restart too, and `maxFileBytes` fills a
 program's disk. `timeScale` shortens the service's own limits, so that a test of a silent dependency need not wait 25 s;
-it changes no answer. In a Worker it leaves the first second of every limit alone, because a busy machine misses 0.3 s
-for a dependency that does answer: at 0.02 a limit of 25 s ends after 1.5 s. The test itself waits 5 s for an answer. In
-a VPS program it shortens the declared limits as a whole.
+it changes no answer. The first second of every limit stays, because a busy machine misses 0.3 s for a dependency that
+does answer: at 0.02 a limit of 25 s ends after 1.5 s. The test itself waits 5 s for an answer. A Worker's limit moreover
+ends early only for a dependency that the test holds back, with `blackhole` or `delay`: while any other call is under way
+it goes on, at most to its full length, however slow the machine is.
 
 A test must pass at any time of the day. `bazel test --test_env=SERVICE_TEST_TIME=23:58 //…/faults:fault_test` runs a
 Worker's tests as if it were that time (UTC) for the test and the service alike. Try the minutes around midnight and
