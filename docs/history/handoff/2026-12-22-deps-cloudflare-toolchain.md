@@ -10,10 +10,8 @@ Area: platform
   released with; esbuild stays at 0.28.2, the version wrangler pins.
 - Every Worker, its test config and its runtime test harness moved to compatibility date 2026-12-16. The private Workers
   keep their date on the new workerd; their own private pull request moves it and rides a later private pin.
-- pnpm 13 will not read `peerDependencyRules`: the three ESLint 10 exceptions are now `:peer` overrides, which change the
-  declared peer range and install nothing else.
-- Renovate: the TypeScript group waits for the weekly run (rules_ts refuses a version it does not list), and infra's
-  provider lock left the lock file maintenance, whose shared branch waited for approval because of it.
+- Links uses the runtime's URL class once while its isolate starts. Since workerd 1.20261216 that class is JavaScript,
+  compiled at its first use, which added about 0.5 ms to an isolate's first redirect.
 
 ## What the new date turns on
 
@@ -27,12 +25,13 @@ Area: platform
 
 ## Verification
 
-- Local: the workerd, CPU and config tests of every public Worker. The new workerd takes about half a millisecond longer
-  for an isolate's first request (measured on the same machine, same code, old and new), so the two tightest first-request
-  bounds are close on a slow machine; the CPU shard passes on GitHub's runners, and no bound was changed.
+- Links' first redirect, 40 fresh isolates each on one machine, in the CPU test's reference milliseconds: 1.97 on the old
+  workerd, 2.56 on the new one, 1.98 on the new one with the change above. It depends on the workerd build, not on the
+  compatibility date. No bound was changed.
+- Local: the lock, configuration, Links and Model Router tests.
 - CI: `CI gate`.
 
 ## After the merge
 
-- It merges last and alone. The canary Worker releases first, then the others; each release's own probes have to pass. The
+- It merges alone. The canary Worker releases first, then the others; each release's own probes have to pass. The
   first failure is undone by reverting this commit.
