@@ -907,7 +907,7 @@
      "completed_at": "2026-01-05T14:36:00Z",
      "steps": [
       {
-       "name": "Release tasks",
+       "name": "Deploy each Worker and read it back",
        "conclusion": "success"
       }
      ]
@@ -1072,7 +1072,7 @@
      "completed_at": "2026-01-05T15:12:00Z",
      "steps": [
       {
-       "name": "Release dashboard",
+       "name": "Deploy each Worker and read it back",
        "conclusion": "success"
       }
      ]

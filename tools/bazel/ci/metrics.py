@@ -108,7 +108,6 @@ PUBLIC_STEP_CATEGORIES = frozenset(
 GATE = "CI gate"
 CHANGES = "Changes"
 HOME_RELEASE = "Dashboard deploy / dashboard production release"
-HOME_RELEASE_STEP = "Release dashboard"
 HOME_ARTIFACT = "Build Home artifact for private publication"
 PRIVATE_PLAN = "Private Bazel / Plan and check private targets"
 PRIVATE_AGGREGATE = "Private Bazel / Build and test pinned private sources"
@@ -120,7 +119,9 @@ AGGREGATORS = frozenset({GATE, PRIVATE_AGGREGATE})
 EXTENSION_JOB = "Recall extension release"
 # A deploy job's release only: a recipe check calls the same recipe ("Recipe check (app) / app production release").
 WORKER_RELEASE_JOB = re.compile(r"^.+ deploy / [a-z][a-z-]* production release$")
-RELEASE_STEP = re.compile(r"^Release [a-z][a-z-]*$")
+RELEASE_STEP = "Deploy each Worker and read it back"
+# Until 2026-12-22 each application's release was a step of its own ("Release <app>"); the report still reads those.
+OWN_RELEASE_STEP = re.compile(r"^Release [a-z][a-z-]*$")
 FAILED = frozenset({"failure", "timed_out"})
 NOT_RUN = frozenset({None, "", "skipped"})
 PIN_CLASSES = ("pin-only", "pin+md", "pin+code", "no-pin")
@@ -256,6 +257,14 @@ def executed(jobs: Iterable[dict]) -> list[dict]:
             seen.add(key)
             result.append(job)
     return result
+
+
+def uploaded(job: dict) -> bool:
+    """Whether a release job deployed: one whose source production already ran skips the step."""
+    return any(
+        (step["name"] == RELEASE_STEP or OWN_RELEASE_STEP.match(step["name"])) and step.get("conclusion") == "success"
+        for step in job.get("steps", [])
+    )
 
 
 def final_attempt(run: dict) -> list[dict]:
@@ -469,10 +478,7 @@ def compute_releases(main: list[dict]) -> dict:
         for job in executed(run.get("jobs") or []):
             if WORKER_RELEASE_JOB.match(job["name"]):
                 release_jobs += 1
-                uploads += any(
-                    RELEASE_STEP.match(step["name"]) and step.get("conclusion") == "success"
-                    for step in job.get("steps", [])
-                )
+                uploads += uploaded(job)
             images += IMAGE_JOB.match(job["name"]) is not None
             extensions += job["name"] == EXTENSION_JOB
     return {
@@ -504,10 +510,7 @@ def compute_home(main: list[dict], dashboard_commits: int | None) -> dict:
             triggered_privately = any(job["name"] == HOME_ARTIFACT for job in ran)
         for job in home:
             jobs += 1
-            uploads += any(
-                step["name"] == HOME_RELEASE_STEP and step.get("conclusion") == "success"
-                for step in job.get("steps", [])
-            )
+            uploads += uploaded(job)
             private += triggered_privately
             own += not triggered_privately
     return {

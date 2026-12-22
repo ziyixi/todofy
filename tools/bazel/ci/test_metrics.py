@@ -313,11 +313,7 @@ class WorkflowContract(unittest.TestCase):
             return set(re.findall(r"^      - name: (.+)$", repo_file(relative).read_text(), re.MULTILINE))
 
         release = steps(".github/workflows/worker-release.yml")
-        self.assertIn(metrics.HOME_RELEASE_STEP, release)
-        for name in self.job_names():
-            if metrics.WORKER_RELEASE_JOB.match(name):
-                app = name.split(" / ", 1)[1].removesuffix(" production release")
-                self.assertIn(f"Release {app}", release)
+        self.assertIn(metrics.RELEASE_STEP, release)
         private = steps(".github/workflows/private-check.yml")
         self.assertLessEqual({metrics.VERIFIED_SKIP_STEP, metrics.PRIVATE_TEST_STEP}, private)
         self.assertLessEqual(metrics.VERIFIED_SKIP_STEPS, private)

@@ -175,7 +175,10 @@ test('reusing the deploy token as the analytics token is flagged, not refused', 
   assert.equal(generateSecrets({ ...environment(), CF_DEPLOY_TOKEN: token }).CF_ANALYTICS_TOKEN, token);
   assert.equal(deployTokenReused({ ...environment(), CF_DEPLOY_TOKEN: token }), true);
   assert.equal(deployTokenReused({ ...environment(), CF_DEPLOY_TOKEN: ` ${token}\n` }), true);
-  assert.equal(deployTokenReused({ ...environment(), CF_DEPLOY_TOKEN: 'synthetic-deploy-token-0000000000000000' }), false);
+  assert.equal(
+    deployTokenReused({ ...environment(), CF_DEPLOY_TOKEN: 'synthetic-deploy-token-0000000000000000' }),
+    false,
+  );
   assert.equal(deployTokenReused({ ...environment(), CF_DEPLOY_TOKEN: '' }), false);
   assert.equal(deployTokenReused(environment()), false);
   const env = { ...environment(), CF_DEPLOY_TOKEN: 'synthetic-deploy-token-0000000000000000' };
