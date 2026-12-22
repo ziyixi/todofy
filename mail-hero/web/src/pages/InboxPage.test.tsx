@@ -65,7 +65,7 @@ it('groups the letters by tier with their sentence, and opens the first beside t
   ).toBe(`/messages/${MESSAGE_ID}`);
   // The notes are asked for beside the list, by the same page of it.
   const { filter, pageSize, pageToken } = fake.firstCallOf('listMessages');
-  expect(fake.firstCallOf('annotateMessages')).toMatchObject({ names: [], filter, pageSize, pageToken });
+  expect(fake.firstCallOf('annotateMessagePage')).toMatchObject({ filter, pageSize, pageToken });
   fireEvent.click(invoice);
   await within(reader()).findByRole('heading', { name: 'Synthetic invoice' });
   expect(invoice.getAttribute('aria-current')).toBe('true');
@@ -240,7 +240,7 @@ it("shows the open letter's delivery state as its latest delivery's effective on
 
 it('keeps the letters in one list when the notes cannot be read', async () => {
   const fake = open(Message_ParseState.READY, '/inbox');
-  fake.answer.annotateMessages = () => {
+  fake.answer.annotateMessagePage = () => {
     throw new Error('synthetic');
   };
   expect(await screen.findByRole('button', { name: /（无主题）/ })).toBeTruthy();

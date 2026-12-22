@@ -183,7 +183,7 @@
         ]
       }
     },
-    "GET /api/v2/messages:annotate?page_size=100&filter=receive_time%20%3E%3D%20%222026-10-05T07%3A00%3A00.000Z%22%20AND%20receive_time%20%3C%20%222026-11-04T08%3A00%3A00.000Z%22": {
+    "GET /api/v2/messages:annotateMessagePage?page_size=100&filter=receive_time%20%3E%3D%20%222026-10-05T07%3A00%3A00.000Z%22%20AND%20receive_time%20%3C%20%222026-11-04T08%3A00%3A00.000Z%22": {
       "status": 200,
       "body": {
         "notes": [
@@ -326,7 +326,7 @@
         "briefs_known": true
       }
     },
-    "GET /api/v2/messages:annotate?page_size=100&filter=receive_time%20%3E%3D%20%222026-11-03T08%3A00%3A00.000Z%22%20AND%20receive_time%20%3C%20%222026-11-04T08%3A00%3A00.000Z%22": {
+    "GET /api/v2/messages:annotateMessagePage?page_size=100&filter=receive_time%20%3E%3D%20%222026-11-03T08%3A00%3A00.000Z%22%20AND%20receive_time%20%3C%20%222026-11-04T08%3A00%3A00.000Z%22": {
       "status": 200,
       "body": {
         "notes": [

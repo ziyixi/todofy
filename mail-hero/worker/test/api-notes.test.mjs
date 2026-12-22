@@ -110,39 +110,34 @@ test('the notes of a page of the list are asked for as that page', async () => {
     first.messages.map(({ name }) => name),
     [`messages/${newer}`],
   );
-  const { status, data } = await api('GET', `/messages:annotate?${page}`);
+  const { status, data } = await api('GET', `/messages:annotateMessagePage?${page}`);
   assert.deepEqual([status, data], [200, { tiers_known: true, briefs_known: true }]);
   assert.deepEqual(
     asked.letters.map(({ key }) => key),
     [newer],
   );
   const next = `${page}&page_token=${encodeURIComponent(first.next_page_token)}`;
-  assert.deepEqual((await api('GET', `/messages:annotate?${next}`)).data.notes, [
+  assert.deepEqual((await api('GET', `/messages:annotateMessagePage?${next}`)).data.notes, [
     { message: `messages/${old}`, brief: '账单周四到期。' },
   ]);
-  await api('GET', '/messages:annotate');
+  await api('GET', '/messages:annotateMessagePage');
   assert.deepEqual(
     asked.letters.map(({ key }) => key),
     [other, newer, old],
   );
-  // The token belongs to its filter, as in the list; and it is names or a page.
-  for (const wrong of [
-    `page_token=${encodeURIComponent(first.next_page_token)}`,
-    'filter=what%20=%20ever',
-    `names=messages/${old}&page_size=1`,
-    `names=messages/${old}&filter=bills`,
-  ]) {
-    const refused = await api('GET', `/messages:annotate?${wrong}`);
+  // The token belongs to its filter, as in the list.
+  for (const wrong of [`page_token=${encodeURIComponent(first.next_page_token)}`, 'filter=what%20=%20ever']) {
+    const refused = await api('GET', `/messages:annotateMessagePage?${wrong}`);
     assert.deepEqual([refused.status, reasonOf(refused.data)], [400, 'BAD_REQUEST'], wrong);
   }
 });
 
-test('annotate takes at most 100 message names', async () => {
+test('annotate needs 1 to 100 message names', async () => {
   const env = environment(),
     api = await session(env);
   neighbours(env);
   const many = Array.from({ length: 101 }, () => crypto.randomUUID());
-  for (const ids of [['not-an-id'], many]) {
+  for (const ids of [[], ['not-an-id'], many]) {
     const { status, data } = await annotate(api, ids);
     assert.deepEqual([status, reasonOf(data)], [400, 'BAD_REQUEST'], String(ids.length));
   }

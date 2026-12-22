@@ -22,6 +22,7 @@ import {
 import { Endpoint_AuthType, EndpointSchema } from '@ziyixi/proto/mailhero/ui/v2/endpoint_pb';
 import type { ErrorReason } from '@ziyixi/proto/mailhero/ui/v2/errors_pb';
 import {
+  AnnotateMessagePageResponseSchema,
   AnnotateMessagesResponseSchema,
   CheckEndpointResponse_CheckResult,
   CheckEndpointResponseSchema,
@@ -685,12 +686,15 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailHeroUiService>, Call> 
   },
 
   async annotateMessages(request, { env }) {
-    const { names, pageSize: size, pageToken, filter } = request;
-    const ids = [...new Set(names)].map((name) => idOf(name, 'messages'));
-    if (ids.length > MAX_PAGE || (ids.length > 0 && (size !== 0 || `${pageToken}${filter}` !== ''))) bad();
-    const { notes, tiersKnown, briefsKnown } =
-      ids.length > 0 ? await namedNotes(env, ids) : await pageNotes(env, messagePage(request));
-    return create(AnnotateMessagesResponseSchema, { notes: notes.map(toNote), tiersKnown, briefsKnown });
+    const ids = [...new Set(request.names)].map((name) => idOf(name, 'messages'));
+    if (ids.length === 0 || ids.length > MAX_PAGE) bad();
+    const { notes, ...known } = await namedNotes(env, ids);
+    return create(AnnotateMessagesResponseSchema, { notes: notes.map(toNote), ...known });
+  },
+
+  async annotateMessagePage(request, { env }) {
+    const { notes, ...known } = await pageNotes(env, messagePage(request));
+    return create(AnnotateMessagePageResponseSchema, { notes: notes.map(toNote), ...known });
   },
 
   async getMessage(request, { env }) {

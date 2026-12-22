@@ -32,7 +32,7 @@ export const lettersQuery = (page: LetterPage) => ({
  */
 export const letterNotesQuery = (page: LetterPage) => ({
   queryKey: ['message-notes', page],
-  queryFn: () => api.annotateMessages({ ...page, pageSize: LETTERS }),
+  queryFn: () => api.annotateMessagePage({ ...page, pageSize: LETTERS }),
   retry: false,
 });
 export const noteQuery = (name: string) => ({

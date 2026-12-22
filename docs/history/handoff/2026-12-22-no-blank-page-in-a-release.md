@@ -15,8 +15,8 @@ What the work on pages that open at once ([record](2026-12-22-pages-open-at-once
   Chromium with a real build: a script or stylesheet missing once, missing for good, and answered with the page. In the
   last case Chromium reports no error for a stylesheet, so the 404 is needed for it.
 - **The inbox** read its list and only then the notes of Mailsort and Todofy, which take longer than the list.
-  `AnnotateMessages` takes the list's own `filter`, `page_size` and `page_token` beside names, and the page asks for both
-  at once.
+  `AnnotateMessagePage`, a new method, takes the list's own `filter`, `page_size` and `page_token`, and the page asks for
+  both at once.
 - **A login that ran out** was not renewed by a page that opened out of sight (a tab in the background, a window
   behind another): it said that it could not reach its service until somebody looked at it. A page that was only just
   opened renews it now; one that has long been open still waits. All owner apps share this code.

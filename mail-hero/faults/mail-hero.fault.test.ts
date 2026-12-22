@@ -170,7 +170,7 @@ serviceTest('lists the inbox without the notes of neighbours that are silent or 
   for (const fault of [blackhole, fail]) {
     expectCall(context.binding('TIERS')).willRepeatedly(fault());
     expectCall(briefs).willRepeatedly(fault());
-    expect(await api.annotateMessages({ pageSize: 100 })).toMatchObject({
+    expect(await api.annotateMessagePage({})).toMatchObject({
       notes: [],
       tiersKnown: false,
       briefsKnown: false,
