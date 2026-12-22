@@ -119,6 +119,22 @@ def home_only_findings(configs: dict[str, dict], home: str | None) -> list[str]:
     return findings
 
 
+def inbox_source_findings(configs: dict[str, dict]) -> list[str]:
+    """What breaks the rule of Tasks' TaskInbox in this repository's configs: a binding of another service, or one whose
+    props are not exactly `source` its own Worker's name (Tasks takes any app and keeps no list of them, so the source
+    is as true as the binding)."""
+    findings = []
+    for path, config in configs.items():
+        for service in config.get("services", []):
+            if service.get("entrypoint") != "TaskInbox":
+                continue
+            if service.get("service") != "tasks":
+                findings.append(f"{path} {service.get('binding')}: not Tasks'")
+            elif service.get("props") != {"source": config.get("name")}:
+                findings.append(f"{path} {service.get('binding')}: props must be exactly source, its own Worker's name")
+    return findings
+
+
 def private_findings(configs: dict[str, dict]) -> list[str]:
     """What breaks the rule in private Worker configs: any OpsAgentApi binding (Personal MCP's alone); an OpsReportApi
     binding that is not Home's, with props other than exactly `app` its own Worker's name, or a second one; and what
