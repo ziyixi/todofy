@@ -322,6 +322,10 @@ async function pickNextManifest(source: KvCopySource, bucket: KvCopyBucket): Pro
   return null;
 }
 
+const notFound = (error: unknown) =>
+  typeof error === 'object' && error !== null && 'reason' in error && error.reason === 'NOT_FOUND';
+
+/** Every file directly in `subpath`; none when it is absent. A listing that was cut short is an error, never a list. */
 async function listDropboxFolderFiles(
   dropbox: Pick<Dropbox, 'json'>,
   namespace: string,
@@ -331,12 +335,13 @@ async function listDropboxFolderFiles(
   let answer: Record<string, unknown>;
   try {
     answer = await dropbox.json('files/list_folder', { path, recursive: false, include_deleted: false, limit: 2000 });
-  } catch {
-    return [];
+  } catch (error) {
+    if (notFound(error)) return [];
+    throw error;
   }
   const files: KvSourceFile[] = [];
   for (let page = 1; ; page += 1) {
-    if (!Array.isArray(answer.entries)) break;
+    if (!Array.isArray(answer.entries)) throw new Error('PROVIDER_RESPONSE_INVALID');
     for (const entry of answer.entries as unknown[]) {
       if (typeof entry !== 'object' || entry === null || (entry as Record<string, unknown>)['.tag'] !== 'file')
         continue;
@@ -348,7 +353,8 @@ async function listDropboxFolderFiles(
         contentHash: meta.contentHash,
       });
     }
-    if (answer.has_more !== true || page >= MAX_LIST_PAGES) break;
+    if (answer.has_more !== true) break;
+    if (page >= MAX_LIST_PAGES) throw new Error('TOO_MANY_OBJECTS');
     answer = await dropbox.json('files/list_folder/continue', { cursor: answer.cursor });
   }
   return files.sort((left, right) => (left.key < right.key ? -1 : left.key > right.key ? 1 : 0));
@@ -374,8 +380,7 @@ export function kvDropboxSource(dropbox: Pick<Dropbox, 'json' | 'download'>, nam
           })
         );
       } catch (error) {
-        if (typeof error === 'object' && error !== null && 'reason' in error && error.reason === 'NOT_FOUND')
-          return null;
+        if (notFound(error)) return null;
         throw error;
       }
     },
