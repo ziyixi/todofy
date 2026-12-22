@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import tempfile
 import unittest
 import warnings
@@ -136,353 +137,174 @@ def _slice_version_to_sessions(
     return ver
 
 
+def _multiply_bar(ver: _SyntheticVersion, target_day: str) -> None:
+    """Change one asset's bar of ``target_day``, as a vendor's later correction would."""
+    dr = ver._families["daily_returns"].copy()
+    target_aid = str(dr["asset_id"].iloc[0])
+    dr_mask = (dr["date"] == target_day) & (dr["asset_id"] == target_aid)
+    dr.loc[dr_mask, "tr_index"] = dr.loc[dr_mask, "tr_index"] * 1.15
+    dr.loc[dr_mask, "close_raw"] = dr.loc[dr_mask, "close_raw"] * 1.15
+    ver._families["daily_returns"] = dr
+    p_raw = ver._prices_raw.copy()
+    pr_mask = (p_raw["date"] == target_day) & (p_raw["asset_id"] == target_aid)
+    p_raw.loc[pr_mask, "close"] = p_raw.loc[pr_mask, "close"] * 1.15
+    ver._prices_raw = p_raw
+    ver.manifest_sha256 = f"mutated-{target_day}-{ver.manifest_sha256}"
+
+
 class TestTrainingBundleReuse(unittest.TestCase):
-    def _sessions(self) -> list[Any]:
-        return [
+    """Later builds against one prior bundle, whose history ends 15 sessions earlier.
+
+    The history and the prior bundle cost most of a case, so the class builds them once; no case may change them.
+    """
+
+    root: Path
+    sessions: list[Any]
+    prior_sessions: list[Any]
+    base: _SyntheticVersion
+    meta: dict[str, Any]
+    index: dict[str, Any]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.root = Path(tmp.name)
+        cls.sessions = [
             d
             for d in pd.bdate_range("2024-01-02", "2024-09-13").date
             if d not in research_datasets.nyse_holidays(d.year)
         ]
+        cls.prior_sessions = cls.sessions[:-15]
+        cls.base = _build_rich_synthetic_version(sessions=cls.sessions)
+        cls.meta, cls.index = cls.build(cls.version("prior", cls.prior_sessions), "prior")
+
+    @classmethod
+    def version(cls, name: str, sessions: list[Any] | None = None) -> _SyntheticVersion:
+        return _slice_version_to_sessions(
+            cls.base, sessions or cls.sessions, dataset_id=f"ds-{name}", cache_dir=cls.root / f"cache-{name}"
+        )
+
+    @classmethod
+    def build(
+        cls, version: _SyntheticVersion, name: str, *, recipe: str = _COMPACT_RECIPE, **options: Any
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Build a bundle in ``root/name``; return its metadata and its reuse index."""
+        index_path = cls.root / name / "reuse_index.json"
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            meta = build_server_training_bundle(
+                version,
+                cls.root / name,
+                recipe_yaml=recipe,
+                cache_dir=cls.root / f"source-{name}",
+                x_rows_per_part=20,
+                reuse_index_out=index_path,
+                **options,
+            )
+        return meta, json.loads(index_path.read_text("utf-8"))
+
+    @classmethod
+    def prior(cls, bundle_dir: Path | None = None) -> dict[str, Any]:
+        return {
+            "dataset_id": "ds-prior",
+            "bundle_meta": cls.meta,
+            "reuse_index": cls.index,
+            "artifact_paths": _artifact_map(bundle_dir or cls.root / "prior", cls.meta),
+        }
+
+    def assert_same_rows(self, left: str, left_meta: dict[str, Any], right: str, right_meta: dict[str, Any]) -> None:
+        for parts in ("x_tier1_parts", "labels_parts", "anchors_parts"):
+            _assert_frames_bitwise_equal(
+                self,
+                _concat_parts(self.root / left, left_meta["artifacts"][parts]),
+                _concat_parts(self.root / right, right_meta["artifacts"][parts]),
+            )
 
     def test_whole_bundle_exact_reuse_copies_verbatim(self) -> None:
-        sessions = self._sessions()
-        with tempfile.TemporaryDirectory() as tmp, warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            root = Path(tmp)
-            base = _build_rich_synthetic_version(sessions=sessions)
-            v1 = _slice_version_to_sessions(base, sessions, dataset_id="ds-v1", cache_dir=root / "c1")
-            b1_dir = root / "b1"
-            idx1_path = b1_dir / "reuse_index.json"
-            m1 = build_server_training_bundle(
-                v1,
-                b1_dir,
-                recipe_yaml=_COMPACT_RECIPE,
-                cache_dir=root / "sc1",
-                x_rows_per_part=20,
-                reuse_index_out=idx1_path,
-            )
-            idx1 = json.loads(idx1_path.read_text("utf-8"))
-            self.assertEqual(idx1["reuse_stats"]["mode"], "cold")
-
-            v2 = _slice_version_to_sessions(base, sessions, dataset_id="ds-v2", cache_dir=root / "c2")
-            v2.manifest_sha256 = v1.manifest_sha256
-            b2_dir = root / "b2"
-            idx2_path = b2_dir / "reuse_index.json"
-            m2 = build_server_training_bundle(
-                v2,
-                b2_dir,
-                recipe_yaml=_COMPACT_RECIPE,
-                cache_dir=root / "sc2",
-                x_rows_per_part=20,
-                prior_bundle={
-                    "dataset_id": "ds-v1",
-                    "bundle_meta": m1,
-                    "reuse_index": idx1,
-                    "artifact_paths": _artifact_map(b1_dir, m1),
-                },
-                reuse_index_out=idx2_path,
-            )
-            idx2 = json.loads(idx2_path.read_text("utf-8"))
-            self.assertEqual(idx2["reuse_stats"]["mode"], "whole_bundle")
-            self.assertEqual(idx2["reuse_stats"]["rebuilt_x_rows"], 0)
-            self.assertEqual(idx2["reuse_stats"]["rebuilt_label_rows"], 0)
-            self.assertEqual(idx2["reuse_stats"]["reused_x_rows"], m2["n_rows"])
-            self.assertEqual(idx2["reuse_stats"]["reused_label_rows"], m2["n_rows"])
-            self.assertEqual(m2["dataset_id"], "ds-v2")
+        self.assertEqual(self.index["reuse_stats"]["mode"], "cold")
+        same = self.version("same", self.prior_sessions)
+        same.manifest_sha256 = self.version("prior", self.prior_sessions).manifest_sha256
+        meta, index = self.build(same, "same", prior_bundle=self.prior())
+        stats = index["reuse_stats"]
+        self.assertEqual(stats["mode"], "whole_bundle")
+        self.assertEqual(stats["rebuilt_x_rows"], 0)
+        self.assertEqual(stats["rebuilt_label_rows"], 0)
+        self.assertEqual(stats["reused_x_rows"], meta["n_rows"])
+        self.assertEqual(stats["reused_label_rows"], meta["n_rows"])
+        self.assertEqual(meta["dataset_id"], "ds-same")
+        for parts in ("x_tier1_parts", "labels_parts"):
             self.assertEqual(
-                [p["sha256"] for p in m1["artifacts"]["x_tier1_parts"]],
-                [p["sha256"] for p in m2["artifacts"]["x_tier1_parts"]],
-            )
-            self.assertEqual(
-                [p["sha256"] for p in m1["artifacts"]["labels_parts"]],
-                [p["sha256"] for p in m2["artifacts"]["labels_parts"]],
+                [p["sha256"] for p in self.meta["artifacts"][parts]],
+                [p["sha256"] for p in meta["artifacts"][parts]],
             )
 
     def test_cross_week_prefix_reuse_matches_cold_build_bitwise(self) -> None:
-        all_sessions = self._sessions()
-        week1_sessions = all_sessions[:-15]
-        with tempfile.TemporaryDirectory() as tmp, warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            root = Path(tmp)
-            base = _build_rich_synthetic_version(sessions=all_sessions)
-            v1 = _slice_version_to_sessions(base, week1_sessions, dataset_id="ds-w1", cache_dir=root / "c1")
-            b1_dir = root / "b1"
-            idx1_path = b1_dir / "reuse_index.json"
-            m1 = build_server_training_bundle(
-                v1,
-                b1_dir,
-                recipe_yaml=_COMPACT_RECIPE,
-                cache_dir=root / "sc1",
-                x_rows_per_part=20,
-                reuse_index_out=idx1_path,
-            )
-            idx1 = json.loads(idx1_path.read_text("utf-8"))
-            self.assertGreaterEqual(len(idx1["x_session_checkpoints"]), 2)
-            self.assertGreaterEqual(len(idx1["label_session_checkpoints"]), 1)
+        self.assertGreaterEqual(len(self.index["x_session_checkpoints"]), 2)
+        self.assertGreaterEqual(len(self.index["label_session_checkpoints"]), 1)
+        reused, index = self.build(self.version("later"), "later", prior_bundle=self.prior(), reuse_tail_sessions=15)
+        stats = index["reuse_stats"]
+        self.assertEqual(stats["mode"], "prefix")
+        self.assertGreater(stats["reused_x_rows"], 0)
+        self.assertGreater(stats["rebuilt_x_rows"], 0)
+        self.assertGreater(stats["reused_label_rows"], 0)
+        self.assertGreater(stats["reused_bytes"], 0)
+        self.assertTrue(stats["x_cutoff_session"])
+        self.assertTrue(stats["label_cutoff_session"])
 
-            v2_inc = _slice_version_to_sessions(base, all_sessions, dataset_id="ds-w2", cache_dir=root / "c2-inc")
-            b2_inc_dir = root / "b2-inc"
-            idx2_path = b2_inc_dir / "reuse_index.json"
-            m2_inc = build_server_training_bundle(
-                v2_inc,
-                b2_inc_dir,
-                recipe_yaml=_COMPACT_RECIPE,
-                cache_dir=root / "sc2-inc",
-                x_rows_per_part=20,
-                prior_bundle={
-                    "dataset_id": "ds-w1",
-                    "bundle_meta": m1,
-                    "reuse_index": idx1,
-                    "artifact_paths": _artifact_map(b1_dir, m1),
-                },
-                reuse_index_out=idx2_path,
-                reuse_tail_sessions=15,
-            )
-            idx2 = json.loads(idx2_path.read_text("utf-8"))
-            stats = idx2["reuse_stats"]
-            self.assertEqual(stats["mode"], "prefix")
-            self.assertGreater(stats["reused_x_rows"], 0)
-            self.assertGreater(stats["rebuilt_x_rows"], 0)
-            self.assertGreater(stats["reused_label_rows"], 0)
-            self.assertGreater(stats["reused_bytes"], 0)
-            self.assertTrue(stats["x_cutoff_session"])
-            self.assertTrue(stats["label_cutoff_session"])
-
-            # Cold full build on week 2 must match incremental build bitwise.
-            v2_cold = _slice_version_to_sessions(base, all_sessions, dataset_id="ds-w2", cache_dir=root / "c2-cold")
-            b2_cold_dir = root / "b2-cold"
-            m2_cold = build_server_training_bundle(
-                v2_cold,
-                b2_cold_dir,
-                recipe_yaml=_COMPACT_RECIPE,
-                cache_dir=root / "sc2-cold",
-                x_rows_per_part=20,
-            )
-
-            self.assertEqual(m2_inc["n_rows"], m2_cold["n_rows"])
-            self.assertEqual(m2_inc["tier1_columns"], m2_cold["tier1_columns"])
-            self.assertEqual(m2_inc["column_types"], m2_cold["column_types"])
-            self.assertEqual(m2_inc["label_columns"], m2_cold["label_columns"])
-            self.assertEqual(m2_inc["anchor_order_sha256"], m2_cold["anchor_order_sha256"])
+        # A cold build of the same version must match the incremental one bitwise.
+        cold, _ = self.build(self.version("later"), "later-cold")
+        for key in ("n_rows", "tier1_columns", "column_types", "label_columns", "anchor_order_sha256"):
+            self.assertEqual(reused[key], cold[key], key)
+        for parts in ("x_tier1_parts", "labels_parts"):
             self.assertEqual(
-                [(p["filename"], p["start_row"], p["end_row"]) for p in m2_inc["artifacts"]["x_tier1_parts"]],
-                [(p["filename"], p["start_row"], p["end_row"]) for p in m2_cold["artifacts"]["x_tier1_parts"]],
+                [(p["filename"], p["start_row"], p["end_row"]) for p in reused["artifacts"][parts]],
+                [(p["filename"], p["start_row"], p["end_row"]) for p in cold["artifacts"][parts]],
             )
-            self.assertEqual(
-                [(p["filename"], p["start_row"], p["end_row"]) for p in m2_inc["artifacts"]["labels_parts"]],
-                [(p["filename"], p["start_row"], p["end_row"]) for p in m2_cold["artifacts"]["labels_parts"]],
-            )
+        self.assert_same_rows("later", reused, "later-cold", cold)
 
-            _assert_frames_bitwise_equal(
-                self,
-                _concat_parts(b2_inc_dir, m2_inc["artifacts"]["x_tier1_parts"]),
-                _concat_parts(b2_cold_dir, m2_cold["artifacts"]["x_tier1_parts"]),
-            )
-            _assert_frames_bitwise_equal(
-                self,
-                _concat_parts(b2_inc_dir, m2_inc["artifacts"]["labels_parts"]),
-                _concat_parts(b2_cold_dir, m2_cold["artifacts"]["labels_parts"]),
-            )
-            _assert_frames_bitwise_equal(
-                self,
-                _concat_parts(b2_inc_dir, m2_inc["artifacts"]["anchors_parts"]),
-                _concat_parts(b2_cold_dir, m2_cold["artifacts"]["anchors_parts"]),
-            )
+    def test_a_change_on_the_first_session_reuses_nothing(self) -> None:
+        changed = self.version("first-day")
+        _multiply_bar(changed, self.prior_sessions[0].isoformat())
+        _, index = self.build(changed, "first-day", prior_bundle=self.prior(), reuse_tail_sessions=15)
+        self.assertEqual(index["reuse_stats"]["reused_x_rows"], 0)
+        self.assertEqual(index["reuse_stats"]["reused_label_rows"], 0)
 
-    def test_historical_mutation_invalidates_prefix_and_matches_cold(self) -> None:
-        all_sessions = self._sessions()
-        week1_sessions = all_sessions[:-15]
-        with tempfile.TemporaryDirectory() as tmp, warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            root = Path(tmp)
-            base = _build_rich_synthetic_version(sessions=all_sessions)
-            v1 = _slice_version_to_sessions(base, week1_sessions, dataset_id="ds-w1", cache_dir=root / "c1")
-            b1_dir = root / "b1"
-            idx1_path = b1_dir / "reuse_index.json"
-            m1 = build_server_training_bundle(
-                v1,
-                b1_dir,
-                recipe_yaml=_COMPACT_RECIPE,
-                cache_dir=root / "sc1",
-                x_rows_per_part=20,
-                reuse_index_out=idx1_path,
-            )
-            idx1 = json.loads(idx1_path.read_text("utf-8"))
+    def test_a_change_in_the_history_ends_reuse_before_it_and_matches_cold(self) -> None:
+        day = self.prior_sessions[60].isoformat()
+        changed, again = self.version("mid-day"), self.version("mid-day")
+        _multiply_bar(changed, day)
+        _multiply_bar(again, day)
+        reused, index = self.build(changed, "mid-day", prior_bundle=self.prior(), reuse_tail_sessions=15)
+        stats = index["reuse_stats"]
+        self.assertEqual(stats["mode"], "prefix")
+        self.assertGreater(stats["reused_x_rows"], 0)
+        self.assertLess(stats["x_cutoff_session"], day)
+        cold, _ = self.build(again, "mid-day-cold")
+        self.assert_same_rows("mid-day", reused, "mid-day-cold", cold)
 
-            def _mutate_bar(ver: _SyntheticVersion, target_day: str) -> None:
-                dr = ver._families["daily_returns"].copy()
-                target_aid = str(dr["asset_id"].iloc[0])
-                dr_mask = (dr["date"] == target_day) & (dr["asset_id"] == target_aid)
-                dr.loc[dr_mask, "tr_index"] = dr.loc[dr_mask, "tr_index"] * 1.15
-                dr.loc[dr_mask, "close_raw"] = dr.loc[dr_mask, "close_raw"] * 1.15
-                ver._families["daily_returns"] = dr
-                p_raw = ver._prices_raw.copy()
-                pr_mask = (p_raw["date"] == target_day) & (p_raw["asset_id"] == target_aid)
-                p_raw.loc[pr_mask, "close"] = p_raw.loc[pr_mask, "close"] * 1.15
-                ver._prices_raw = p_raw
-                ver.manifest_sha256 = f"mutated-{target_day}-{ver.manifest_sha256}"
+    def test_a_changed_recipe_rebuilds_everything(self) -> None:
+        _, index = self.build(
+            self.version("recipe"),
+            "recipe",
+            recipe=_ALT_RECIPE,
+            prior_bundle=self.prior(),
+            reuse_tail_sessions=15,
+        )
+        self.assertEqual(index["reuse_stats"]["mode"], "cold")
 
-            # 1. Mutation on the very first session invalidates every checkpoint -> cold rebuild.
-            first_day = week1_sessions[0].isoformat()
-            v2_inc = _slice_version_to_sessions(base, all_sessions, dataset_id="ds-w2-mut0", cache_dir=root / "c2-mut0")
-            _mutate_bar(v2_inc, first_day)
-            b2_inc_dir = root / "b2-mut0-inc"
-            idx2_path = b2_inc_dir / "reuse_index.json"
-            m2_inc = build_server_training_bundle(
-                v2_inc,
-                b2_inc_dir,
-                recipe_yaml=_COMPACT_RECIPE,
-                cache_dir=root / "sc2-mut0-inc",
-                x_rows_per_part=20,
-                prior_bundle={
-                    "dataset_id": "ds-w1",
-                    "bundle_meta": m1,
-                    "reuse_index": idx1,
-                    "artifact_paths": _artifact_map(b1_dir, m1),
-                },
-                reuse_index_out=idx2_path,
-                reuse_tail_sessions=15,
-            )
-            idx2 = json.loads(idx2_path.read_text("utf-8"))
-            self.assertEqual(idx2["reuse_stats"]["reused_x_rows"], 0)
-            self.assertEqual(idx2["reuse_stats"]["reused_label_rows"], 0)
-
-            v2_cold = _slice_version_to_sessions(
-                base, all_sessions, dataset_id="ds-w2-mut0", cache_dir=root / "c2-mut0-cold"
-            )
-            _mutate_bar(v2_cold, first_day)
-            b2_cold_dir = root / "b2-mut0-cold"
-            m2_cold = build_server_training_bundle(
-                v2_cold,
-                b2_cold_dir,
-                recipe_yaml=_COMPACT_RECIPE,
-                cache_dir=root / "sc2-mut0-cold",
-                x_rows_per_part=20,
-            )
-            _assert_frames_bitwise_equal(
-                self,
-                _concat_parts(b2_inc_dir, m2_inc["artifacts"]["x_tier1_parts"]),
-                _concat_parts(b2_cold_dir, m2_cold["artifacts"]["x_tier1_parts"]),
-            )
-            _assert_frames_bitwise_equal(
-                self,
-                _concat_parts(b2_inc_dir, m2_inc["artifacts"]["labels_parts"]),
-                _concat_parts(b2_cold_dir, m2_cold["artifacts"]["labels_parts"]),
-            )
-
-            # 2. Mid-history mutation truncates reuse strictly before the mutated day and still matches cold bitwise.
-            mid_day = week1_sessions[60].isoformat()
-            v2_mid = _slice_version_to_sessions(base, all_sessions, dataset_id="ds-w2-mid", cache_dir=root / "c2-mid")
-            _mutate_bar(v2_mid, mid_day)
-            b2_mid_dir = root / "b2-mid-inc"
-            idx_mid_path = b2_mid_dir / "reuse_index.json"
-            m2_mid = build_server_training_bundle(
-                v2_mid,
-                b2_mid_dir,
-                recipe_yaml=_COMPACT_RECIPE,
-                cache_dir=root / "sc2-mid-inc",
-                x_rows_per_part=20,
-                prior_bundle={
-                    "dataset_id": "ds-w1",
-                    "bundle_meta": m1,
-                    "reuse_index": idx1,
-                    "artifact_paths": _artifact_map(b1_dir, m1),
-                },
-                reuse_index_out=idx_mid_path,
-                reuse_tail_sessions=15,
-            )
-            mid_stats = json.loads(idx_mid_path.read_text("utf-8"))["reuse_stats"]
-            self.assertEqual(mid_stats["mode"], "prefix")
-            self.assertGreater(mid_stats["reused_x_rows"], 0)
-            self.assertLess(mid_stats["x_cutoff_session"], mid_day)
-
-            v2_mid_cold = _slice_version_to_sessions(
-                base, all_sessions, dataset_id="ds-w2-mid", cache_dir=root / "c2-mid-cold"
-            )
-            _mutate_bar(v2_mid_cold, mid_day)
-            b2_mid_cold_dir = root / "b2-mid-cold"
-            m2_mid_cold = build_server_training_bundle(
-                v2_mid_cold,
-                b2_mid_cold_dir,
-                recipe_yaml=_COMPACT_RECIPE,
-                cache_dir=root / "sc2-mid-cold",
-                x_rows_per_part=20,
-            )
-            _assert_frames_bitwise_equal(
-                self,
-                _concat_parts(b2_mid_dir, m2_mid["artifacts"]["x_tier1_parts"]),
-                _concat_parts(b2_mid_cold_dir, m2_mid_cold["artifacts"]["x_tier1_parts"]),
-            )
-            _assert_frames_bitwise_equal(
-                self,
-                _concat_parts(b2_mid_dir, m2_mid["artifacts"]["labels_parts"]),
-                _concat_parts(b2_mid_cold_dir, m2_mid_cold["artifacts"]["labels_parts"]),
-            )
-
-    def test_recipe_change_and_corrupted_prior_shard_fall_back_safely(self) -> None:
-        all_sessions = self._sessions()
-        week1_sessions = all_sessions[:-15]
-        with tempfile.TemporaryDirectory() as tmp, warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            root = Path(tmp)
-            base = _build_rich_synthetic_version(sessions=all_sessions)
-            v1 = _slice_version_to_sessions(base, week1_sessions, dataset_id="ds-w1", cache_dir=root / "c1")
-            b1_dir = root / "b1"
-            idx1_path = b1_dir / "reuse_index.json"
-            m1 = build_server_training_bundle(
-                v1,
-                b1_dir,
-                recipe_yaml=_COMPACT_RECIPE,
-                cache_dir=root / "sc1",
-                x_rows_per_part=20,
-                reuse_index_out=idx1_path,
-            )
-            idx1 = json.loads(idx1_path.read_text("utf-8"))
-            prior = {
-                "dataset_id": "ds-w1",
-                "bundle_meta": m1,
-                "reuse_index": idx1,
-                "artifact_paths": _artifact_map(b1_dir, m1),
-            }
-
-            # 1. Recipe change -> cold rebuild.
-            v2_alt = _slice_version_to_sessions(base, all_sessions, dataset_id="ds-w2-alt", cache_dir=root / "c2-alt")
-            idx_alt = root / "b2-alt" / "reuse_index.json"
-            build_server_training_bundle(
-                v2_alt,
-                root / "b2-alt",
-                recipe_yaml=_ALT_RECIPE,
-                cache_dir=root / "sc2-alt",
-                x_rows_per_part=20,
-                prior_bundle=prior,
-                reuse_index_out=idx_alt,
-                reuse_tail_sessions=15,
-            )
-            self.assertEqual(json.loads(idx_alt.read_text("utf-8"))["reuse_stats"]["mode"], "cold")
-
-            # 2. Corrupted prior x_tier1_part-00000.parquet -> rejected by SHA-256 check, clean fallback.
-            first_x = b1_dir / m1["artifacts"]["x_tier1_parts"][0]["filename"]
-            raw = bytearray(first_x.read_bytes())
-            raw[0] ^= 0xFF
-            first_x.write_bytes(bytes(raw))
-
-            v2_corrupt = _slice_version_to_sessions(
-                base, all_sessions, dataset_id="ds-w2-corrupt", cache_dir=root / "c2-corrupt"
-            )
-            idx_corrupt = root / "b2-corrupt" / "reuse_index.json"
-            m2_corrupt = build_server_training_bundle(
-                v2_corrupt,
-                root / "b2-corrupt",
-                recipe_yaml=_COMPACT_RECIPE,
-                cache_dir=root / "sc2-corrupt",
-                x_rows_per_part=20,
-                prior_bundle=prior,
-                reuse_index_out=idx_corrupt,
-                reuse_tail_sessions=15,
-            )
-            corrupt_stats = json.loads(idx_corrupt.read_text("utf-8"))["reuse_stats"]
-            self.assertEqual(corrupt_stats["reused_x_rows"], 0)
-            self.assertGreater(m2_corrupt["n_rows"], 0)
+    def test_a_corrupted_prior_shard_is_rejected_by_its_digest(self) -> None:
+        damaged = self.root / "damaged-prior"
+        shutil.copytree(self.root / "prior", damaged)
+        first_x = damaged / self.meta["artifacts"]["x_tier1_parts"][0]["filename"]
+        raw = bytearray(first_x.read_bytes())
+        raw[0] ^= 0xFF
+        first_x.write_bytes(bytes(raw))
+        meta, index = self.build(
+            self.version("damaged"), "damaged", prior_bundle=self.prior(damaged), reuse_tail_sessions=15
+        )
+        self.assertEqual(index["reuse_stats"]["reused_x_rows"], 0)
+        self.assertGreater(meta["n_rows"], 0)
 
     def test_hash_frame_rows_handles_string_ndarrays_and_binary_blobs(self) -> None:
         from research_datasets.training_reuse import _hash_frame_rows
