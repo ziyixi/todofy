@@ -1196,6 +1196,7 @@ class VerifiedPlanTest(unittest.TestCase):
         ("//tasks:new_test", "js_test", []),
         ("//platform:image_test", "py_test", ["container", "no-cache"]),
     ]
+    ALWAYS: ClassVar[list[str]] = ["//platform:image_test", "//tasks:bound_test", "//tasks:clock_test"]
 
     def branch_plan(self, **changes):
         document = {
@@ -1215,9 +1216,16 @@ class VerifiedPlanTest(unittest.TestCase):
             "recipes": [self.RECIPES[self.RECIPE_LABEL]],
             # The branch's own commits carried the trailer; main reads its own range instead.
             "release_all": True,
-            "main_always": ["//platform:image_test", "//tasks:bound_test", "//tasks:clock_test"],
+            "main_always": list(self.ALWAYS),
+            "main_always_groups": {},
         }
         document.update(changes)
+        if "main_always_groups" not in changes:
+            always = {
+                group: [label for label in members if label in document["main_always"]]
+                for group, members in document["groups"].items()
+            }
+            document["main_always_groups"] = {group: members for group, members in always.items() if members}
         return document
 
     @classmethod
@@ -1357,7 +1365,13 @@ class VerifiedPlanTest(unittest.TestCase):
                 "outside this commit's catalog",
             ),
             ("recipe", self.branch_plan(), {"recipes": changed_recipe}, "recipes differ"),
-            ("unchecked main_always", self.branch_plan(main_always=["//tasks:other_test"]), {}, "did not check"),
+            ("main_always without a group", self.branch_plan(main_always=["//tasks:other_test"]), {}, "in one group"),
+            (
+                "main_always in two groups",
+                self.branch_plan(main_always_groups={"cpu": self.ALWAYS, "node": ["//tasks:clock_test"]}),
+                {},
+                "in one group",
+            ),
         ):
             with self.subTest(case=name):
                 with self.assertRaisesRegex(ValueError, message):
@@ -1374,6 +1388,7 @@ class VerifiedPlanTest(unittest.TestCase):
             ("short tree", self.branch_plan(tree="d" * 39)),
             ("unknown group", self.branch_plan(groups={"shell": ["//a:b"]})),
             ("label", self.branch_plan(groups={"node": ["//a:b; rm -rf /"]})),
+            ("main_always group", self.branch_plan(main_always_groups={"shell": ["//a:b"]})),
             ("relative label", self.branch_plan(main_always=["a:b"])),
             ("release keys", self.branch_plan(releases=[{"app": "tasks"}])),
             ("no recipes", {key: value for key, value in branch.items() if key != "recipes"}),
@@ -1889,6 +1904,20 @@ class IncrementalPlanTest(unittest.TestCase):
         # Nothing affected since the ancestor: no check group, the releases unchanged.
         empty, _, _, _ = self.run_plan("--verified-ancestor", self.ANCESTOR, since=set())
         self.assertEqual((empty["groups"], empty["releases"]), ({}, full["releases"]))
+
+    def test_main_reuses_an_incremental_plan_in_full_scope_with_every_main_always_leaf(self):
+        full, _, _, _ = self.run_plan()
+        # The last push touched one test. The runner-dependent leaves passed at the ancestor, so no group has them.
+        branch, _, _, _ = self.run_plan("--verified-ancestor", self.ANCESTOR, since={"//tasks:unit_test"})
+        self.assertEqual(branch["groups"], {"node": ["//tasks:unit_test"]})
+        self.assertEqual(branch["main_always_groups"], full["main_always_groups"])
+        for verified in (branch, full):
+            result, _, _, _ = VerifiedPlanTest().run_plan(verified, "--verified-scope", "full")
+            self.assertEqual(
+                result["groups"],
+                {"container": ["//platform:image_test"], "cpu": ["//tasks:bound_test"], "node": ["//tasks:clock_test"]},
+            )
+            self.assertEqual(result["releases"], full["releases"])
 
     def test_a_failed_ancestor_comparison_runs_every_affected_leaf(self):
         full, _, _, _ = self.run_plan()

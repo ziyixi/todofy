@@ -195,6 +195,9 @@ def verified_document(document: object) -> dict:
     def labels(value: object) -> bool:
         return isinstance(value, list) and all(isinstance(item, str) and LABEL.fullmatch(item) for item in value)
 
+    def grouped(value: object) -> bool:
+        return isinstance(value, dict) and set(value) <= set(GROUPS) and all(labels(group) for group in value.values())
+
     def records(value: object, keys: set[str] | None = None) -> bool:
         return isinstance(value, list) and all(
             isinstance(item, dict) and (keys is None or set(item) == keys) for item in value
@@ -205,10 +208,9 @@ def verified_document(document: object) -> dict:
         and isinstance(document.get("tree"), str)
         and OBJECT_ID.fullmatch(document["tree"])
         and isinstance(document.get("base"), str)
-        and isinstance(document.get("groups"), dict)
-        and set(document["groups"]) <= set(GROUPS)
-        and all(labels(group) for group in document["groups"].values())
+        and grouped(document.get("groups"))
         and labels(document.get("main_always"))
+        and grouped(document.get("main_always_groups", {}))
         and labels(document.get("check_roots"))
         and records(document.get("release_catalog"), RELEASE_KEYS)
         and records(document.get("releases"), RELEASE_KEYS)
@@ -253,23 +255,28 @@ def same_tree_and_base(verified: dict, tree: str, base: str) -> None:
 
 
 def main_always_plan(verified: dict, *, tree: str, base: str, release_all: bool) -> dict:
-    """The full-scope document: the verified plan with only its main_always leaves left to run."""
-    rerun = set(verified["main_always"])
-    if not rerun <= {label for group in verified["groups"].values() for label in group}:
-        raise ValueError("The verified branch plan lists main_always leaves it did not check")
-    groups = {group: [label for label in members if label in rerun] for group, members in verified["groups"].items()}
+    """The full-scope document: the verified plan with only its main_always leaves left to run.
+
+    Their groups come from `main_always_groups`, not from `groups`: an incremental branch plan leaves out of `groups`
+    the main_always leaves an earlier run of that branch checked. Only this tree's own plan.py wrote the plan, so the
+    field is always there.
+    """
+    groups = verified.get("main_always_groups", {})
+    if sorted(label for members in groups.values() for label in members) != sorted(verified["main_always"]):
+        raise ValueError("The verified branch plan does not place each of its main_always leaves in one group")
     return {
         "tree": tree,
         "base": base,
         "reason": "explicit baseline",
         "selector": FULL_SCOPE_SELECTOR,
         "check_roots": verified["check_roots"],
-        "groups": {group: members for group, members in groups.items() if members},
+        "groups": groups,
         "release_catalog": verified["release_catalog"],
         "releases": verified["releases"],
         "recipes": verified["recipes"],
         "release_all": release_all,
         "main_always": verified["main_always"],
+        "main_always_groups": groups,
     }
 
 
@@ -888,6 +895,7 @@ def main() -> None:
             "recipes": [recipes[label] for label in sorted(recipes) if label in selected],
             "release_all": pushed and release_all(base),
             "main_always": main_always,
+            "main_always_groups": target_groups(xml, set(main_always)),
         },
     )
 

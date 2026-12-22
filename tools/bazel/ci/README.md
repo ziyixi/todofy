@@ -10,7 +10,7 @@ to that package. Add a missing test to its owning suite or grant the root facade
 
 The plan also records the checked-out commit's code tree (`git rev-parse HEAD^{tree}`), which names its Actions
 artifact `bazel-plan-<tree>`, and `main_always`: the selected leaves tagged `main_always`, `cpu` or `container`, whose
-results depend on the runner as well as the source. Every such leaf in scope must also carry `external` or `no-cache`,
+results depend on the runner as well as the source, with `main_always_groups`, the group of each. Every such leaf in scope must also carry `external` or `no-cache`,
 so Bazel never answers it from a cache; planning fails otherwise. The tree and the list let main reuse a green branch
 run across a squash merge, whose new SHA keeps the branch's tree ([Tree reuse](#tree-reuse)).
 
@@ -230,8 +230,9 @@ step acts on it:
 - `plan.py --verified-plan <file> --verified-scope full` refuses a document without the shape of a push plan, then
   runs no Target Determinator and no baseline worktree. It still queries this commit's release catalog and recipes,
   and fails unless the branch plan's tree, base and catalog equal this commit's and its releases and recipes are among
-  them. The plan is the branch plan's groups restricted to its `main_always` leaves (which must be leaves it checked),
-  with its base, catalog, releases and recipes, and `release_all` read from main's own range (below).
+  them. The plan is the branch plan's `main_always_groups` (each `main_always` leaf in its group, also one an
+  incremental plan left out of `groups`), with its base, catalog, releases and recipes, and `release_all` read from
+  main's own range (below).
 - `--verified-scope partial` plans as usual, then drops the leaves the branch plan checked, except `main_always` ones.
   Releases and recipes come from the full selection, and the selector says so.
 - `--merged-plans <file>` (scope `merged`) refuses anything but one to `MERGED_LIMIT` (4) heads with a push plan
