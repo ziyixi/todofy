@@ -23,6 +23,14 @@ extension TaskItem {
         body.keyResultId = draft.keyResultId
     }
 
+    /// Puts a draft into `projectId`. A subtask that goes to another project leaves its parent, whose project it would
+    /// have to share (the web's TaskFields and TaskQuickEdit).
+    public mutating func place(projectId: String, sectionId: String) {
+        if projectId != self.projectId { parentId = "" }
+        self.projectId = projectId
+        self.sectionId = sectionId
+    }
+
     public static func sameContent(_ a: TaskItem, _ b: TaskItem) -> Bool {
         var left = TaskItem()
         var right = TaskItem()

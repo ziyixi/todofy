@@ -135,7 +135,7 @@ struct TaskEditorSheet: View {
     private var sideProperties: some View {
         VStack(alignment: .leading, spacing: 0) {
             SideProperty(label: "Project") {
-                ProjectSectionPicker(projectId: $edit.form.draft.projectId, sectionId: $edit.form.draft.sectionId, plain: true)
+                ProjectSectionPicker(draft: $edit.form.draft, plain: true)
             }
             SideDivider()
             VStack(alignment: .leading, spacing: 16) {
@@ -351,7 +351,7 @@ struct TaskEditorSheet: View {
     @ViewBuilder
     private var properties: some View {
         PropertyRow(icon: "number", label: "Project") {
-            ProjectSectionPicker(projectId: $edit.form.draft.projectId, sectionId: $edit.form.draft.sectionId, plain: true)
+            ProjectSectionPicker(draft: $edit.form.draft, plain: true)
         }
         PropertyRow(icon: "calendar", label: "Date") { dateField }
         PropertyRow(icon: "flag.checkered", label: "Deadline") { deadlineField }
@@ -576,6 +576,7 @@ struct TaskEditorSheet: View {
     private func saveMany() async {
         guard let lines = pasted else { return }
         addingPasted = true
+        edit.error = ""
         defer { addingPasted = false }
         do {
             let value = try await form.resolved(model)
@@ -588,7 +589,7 @@ struct TaskEditorSheet: View {
             try await model.addTasks(drafts, planning: changes.paths.isEmpty ? nil : changes)
             model.editor = nil
         } catch {
-            pasted = nil
+            // The choice stays with each line's request ID: adding them again creates none twice.
             edit.error = describeError(error)
         }
     }
@@ -877,26 +878,19 @@ private struct ChildRow: View {
     }
 }
 
-/// What a task waits for (TaskDependencyFields): each change writes the whole dependency list under the task's etag.
+/// What a task waits for (TaskDependencyFields): each change writes the whole dependency list under the task's etag. The
+/// list and the etag are the dialog's saved task's, which every save of the dialog replaces.
 struct TaskDependenciesSection: View {
     @Environment(AppModel.self) private var model
     let task: TaskItem
     let onSaved: (TaskItem) -> Void
-    @State private var edges: [TasksApi.TaskDependency]
-    @State private var etag: String
     @State private var picking = false
     @State private var query = ""
     @State private var results: [TaskItem] = []
     @State private var error = ""
     @State private var busy = false
 
-    init(task: TaskItem, onSaved: @escaping (TaskItem) -> Void) {
-        self.task = task
-        self.onSaved = onSaved
-        // Set as the view is made, not in onAppear, so the first draw already lists them (rule MAC-APPEAR-STATE).
-        _edges = State(initialValue: task.dependencies)
-        _etag = State(initialValue: task.etag)
-    }
+    private var edges: [TasksApi.TaskDependency] { task.dependencies }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -995,15 +989,13 @@ struct TaskDependenciesSection: View {
         do {
             let saved = try await model.api.updateTask(.with {
                 $0.requestId = TasksConnection.requestId()
-                $0.etag = etag
+                $0.etag = task.etag
                 $0.task = .with {
                     $0.name = task.name
                     $0.dependencies = ids.map { id in .with { $0.prerequisiteId = id } }
                 }
                 $0.updateMask = ["dependencies"]
             })
-            edges = saved.dependencies
-            etag = saved.etag
             query = ""
             onSaved(saved)
             model.taskChanged()

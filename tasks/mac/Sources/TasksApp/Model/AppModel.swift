@@ -834,11 +834,25 @@ final class AppModel {
         await scheduleTask(task, date: date)
     }
 
+    /// The task of a drag: a row's sibling, one of the list, or else read by its ID, as a subtask under its parent in
+    /// Inbox or a project is in neither.
+    func dragged(_ id: String, peers: [TaskItem] = []) async -> TaskItem? {
+        if let known = peers.first(where: { $0.id == id }) ?? tasks.first(where: { $0.id == id }) { return known }
+        do {
+            return try await api.getTask(.with { $0.name = "tasks/\(id)" })
+        } catch {
+            notice = describeError(error)
+            return nil
+        }
+    }
+
     /// Custom order: the task goes before or after `target`, or inside it as its first child (dropInList).
     // feature: task.drag.reorder
     func dropInList(_ task: TaskItem, target: TaskItem, position: DropPosition, peers: [TaskItem]) async {
         guard task.id != target.id else { return }
         let inside = position == .inside
+        // Before or after a row only among its kind, as the web's drop zones: a step has no place between tasks.
+        if !inside, (task.kind == "step") != (target.kind == "step") { return }
         let parentId = inside ? target.id : target.parentId
         let sameGroup = task.parentId == parentId && task.projectId == target.projectId && task.sectionId == target.sectionId
         if inside && sameGroup { return }
@@ -937,7 +951,7 @@ final class AppModel {
                     chosen.append(try await api.getTask(.with { $0.name = "tasks/\(id)" }))
                 }
             }
-            var byId = Dictionary(uniqueKeysWithValues: (tasks + chosen).map { ($0.id, $0) })
+            var byId = UndoPlan.byId(tasks + chosen)
             func ancestor(_ id: String) async throws -> TaskItem? {
                 if id.isEmpty { return nil }
                 if let known = byId[id] { return known }

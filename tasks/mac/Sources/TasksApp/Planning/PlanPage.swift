@@ -48,7 +48,7 @@ struct PlanPage: View {
 
     /// The header Focus shares: Plan, the planning week as "Week 50 · from Dec 6" and the time zone, and Refresh.
     private var header: some View {
-        let week = model.week.isEmpty ? model.plan.weekStart : model.week
+        let week = model.shownWeek
         return PlanningHeader(title: "Plan", subtitle: week.isEmpty ? "" : TaskDates.planWeekLabel(week, today: model.today),
                               timeZone: model.plan.timeZone.isEmpty ? app.timeZone : model.plan.timeZone, bottom: 0)
     }
@@ -351,10 +351,15 @@ struct WeeklyBets: View {
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.surface))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.line))
         .shadow(color: .black.opacity(0.04), radius: 8, y: 4)
+        .holdsUpdate(drafts.contains { area, text in text != (bet(area)?.text ?? "") })
+    }
+
+    private func bet(_ area: String) -> TasksApi.WeeklyBet? {
+        model.plan.weeklyBets.first { $0.area == area && $0.weekStart == shownWeek }
     }
 
     private func half(_ area: String, _ title: String, limit: Int) -> some View {
-        let bet = model.plan.weeklyBets.first { $0.area == area && $0.weekStart == shownWeek }
+        let bet = bet(area)
         let draft = drafts[area]
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 7) {
@@ -389,7 +394,8 @@ struct WeeklyBets: View {
     private func save(_ area: String) {
         guard let text = drafts[area] else { return }
         Task {
-            await model.setBet(area: area, text: text, week: shownWeek)
+            // A refusal keeps the draft, and so does typing on while it was saved.
+            guard await model.setBet(area: area, text: text, week: shownWeek), drafts[area] == text else { return }
             drafts[area] = nil
         }
     }
@@ -406,7 +412,7 @@ struct PlanWeek: View {
     let committed: [TaskItem]
 
     var body: some View {
-        let week = model.week.isEmpty ? model.plan.weekStart : model.week
+        let week = model.shownWeek
         let outcome = committed.first { $0.id == selected } ?? committed.first
         VStack(alignment: .leading, spacing: 16) {
             let layout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
@@ -437,8 +443,8 @@ struct PlanWeek: View {
                 .buttonStyle(.kitIcon(size: 28))
                 .help("Next week")
                 .accessibilityLabel("Next week")
-                if week != model.plan.weekStart {
-                    Button("This week") { Task { await model.loadWeek(model.plan.weekStart) } }
+                if !model.week.isEmpty {
+                    Button("This week") { Task { await model.loadWeek("") } }
                         .buttonStyle(.kit(.quiet, small: true))
                 }
             }
@@ -632,6 +638,7 @@ private struct AddStepRow: View {
             }
             .padding(.top, 4)
             .onExitCommand(perform: close)
+            .holdsUpdate(!text.isEmpty)
         } else {
             Button {
                 open = true
@@ -651,10 +658,18 @@ private struct AddStepRow: View {
     }
 
     private func add() {
-        let titles = PastedTasks.titles(text).map { ($0, minutes) }
+        let titles = PastedTasks.titles(text)
         guard !titles.isEmpty else { return close() }
+        let estimate = minutes
         text = ""
-        Task { await model.addSteps(to: outcome, titles: titles) }
+        Task {
+            let left = await model.addSteps(to: outcome, titles: titles, minutes: estimate)
+            guard !left.isEmpty else { return }
+            // What was not added comes back, above what was typed since.
+            text = (left + (text.isEmpty ? [] : [text])).joined(separator: "\n")
+            minutes = estimate
+            open = true
+        }
     }
 
     private func close() {
@@ -805,7 +820,7 @@ struct PlanDay: View {
         .dropDestination(for: String.self) { ids, _ in
             KitDrag.shared.end()
             guard let id = ids.first, day >= model.today else { return false }
-            let source = model.days.first { $0.taskIds.contains(id) }?.day ?? ""
+            let source = model.dragSource(id)
             Task { await model.move(id, from: source, to: day) }
             return true
         } isTargeted: { targeted = $0 && day >= model.today }
@@ -843,15 +858,16 @@ private struct DayItem: View {
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture { Task { await app.openTask(id) } }
-        .kitDraggableRow(id, radius: 7) { face.padding(.horizontal, 7) }
+        .kitDraggableRow(id, day: day, radius: 7) { face.padding(.horizontal, 7) }
         // A step dropped on a card goes above or below it, from this day, another day or Next steps (as on the web).
         .kitReorderDrop(id) { _ in day >= model.today } perform: { dragged, after in
-            Task { await place(dragged, after: after) }
+            let source = model.dragSource(dragged)
+            Task { await place(dragged, from: source, after: after) }
         }
     }
 
     /// MoveFocusStep with the card it now stands before ("" = the end of the day).
-    private func place(_ dragged: String, after: Bool) async {
+    private func place(_ dragged: String, from source: String, after: Bool) async {
         let queue = model.day(day)?.taskIds ?? []
         var before = id
         if after {
@@ -859,7 +875,6 @@ private struct DayItem: View {
             before = next < queue.count ? queue[next] : ""
         }
         guard before != dragged else { return }
-        let source = model.days.first { $0.taskIds.contains(dragged) }?.day ?? ""
         _ = await model.move(dragged, from: source, to: day, before: before)
     }
 
