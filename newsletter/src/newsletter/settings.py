@@ -5,7 +5,6 @@ import dataclasses
 import math
 import os
 import pathlib
-import uuid
 import zoneinfo
 
 # The jobs and reasoning efforts content-config/models.yaml may name; the
@@ -72,15 +71,13 @@ class Settings:
     max_body_bytes: int = 1_048_576
     max_packets: int = 20
     max_pending_jobs: int = 8
-    notion_backend: str = "disabled"
-    notion_token: str = dataclasses.field(default="", repr=False)
-    notion_materials_data_source_id: str = ""
-    notion_editions_data_source_id: str = ""
-    notion_archive_private: bool = False
-    # Copies of the Notion journal's materials and editions in the notes
-    # app's archive (notes_archive.py), sent through Todofy's hooks host with
-    # the private digest's credential: "disabled" or "todofy".
+    # Copies of the materials and editions in the notes app's archive
+    # (notes_archive.py), sent through Todofy's hooks host with the private
+    # digest's credential: "disabled" or "todofy".
     notes_archive: str = "disabled"
+    # Whether an archived edition holds its personal digest. The variable
+    # keeps its old name: its value lives in the production secret.
+    archive_private: bool = False
     mail_backend: str = "fake"
     allow_send: bool = False
     resend_api_key: str = dataclasses.field(default="", repr=False)
@@ -129,18 +126,8 @@ class Settings:
             job_timeout_seconds=_number_env(
                 "NEWSLETTER_JOB_TIMEOUT_SECONDS", "900", float
             ),
-            notion_backend=os.getenv("NEWSLETTER_NOTION", "disabled"),
-            notion_token=os.getenv("NOTION_TOKEN", ""),
-            notion_materials_data_source_id=os.getenv(
-                "NOTION_MATERIALS_DATA_SOURCE_ID", ""
-            ),
-            notion_editions_data_source_id=os.getenv(
-                "NOTION_EDITIONS_DATA_SOURCE_ID", ""
-            ),
-            notion_archive_private=_boolean_env(
-                "NEWSLETTER_NOTION_ARCHIVE_PRIVATE"
-            ),
             notes_archive=os.getenv("NEWSLETTER_NOTES_ARCHIVE", "disabled"),
+            archive_private=_boolean_env("NEWSLETTER_NOTION_ARCHIVE_PRIVATE"),
             mail_backend=os.getenv("NEWSLETTER_MAIL", "fake"),
             allow_send=os.getenv("NEWSLETTER_ALLOW_SEND", "false").lower()
             == "true",
@@ -181,20 +168,12 @@ class Settings:
             console_port=_number_env("NEWSLETTER_CONSOLE_PORT", "0", int),
         )
 
-    @property
-    def notion_v2(self) -> bool:
-        """Use the dual database adapter only with both destinations set."""
-        return bool(
-            self.notion_materials_data_source_id
-            and self.notion_editions_data_source_id
-        )
-
     def validate(self) -> None:
         """Reject invalid limits, mixed live/mock adapters and unsafe paths."""
         self._validate_workflow()
         self._validate_todofy()
+        self._validate_archive()
         self._validate_runtime()
-        self._validate_notion()
         self._validate_delivery_limits()
 
     def _validate_workflow(self) -> None:
@@ -257,18 +236,19 @@ class Settings:
             raise ValueError("Mock mode forbids real Todofy requests")
         if self.mode == "live" and self.todofy_backend == "fake":
             raise ValueError("Live mode forbids fake personal events")
+
+    def _validate_archive(self) -> None:
         if self.notes_archive not in {"disabled", "todofy"}:
             raise ValueError(
                 "NEWSLETTER_NOTES_ARCHIVE must be disabled or todofy"
             )
-        # The journal alone feeds only the notes archive: without it, the
-        # frozen records would be kept nowhere outside this disk.
-        if self.notion_backend == "journal" and (
-            self.notes_archive != "todofy" or self.todofy_backend != "todofy"
-        ):
+        if self.notes_archive == "todofy" and self.todofy_backend != "todofy":
             raise ValueError(
-                "NEWSLETTER_NOTION=journal requires "
-                "NEWSLETTER_NOTES_ARCHIVE=todofy and the Todofy relay"
+                "NEWSLETTER_NOTES_ARCHIVE=todofy requires the Todofy relay"
+            )
+        if type(self.archive_private) is not bool:
+            raise ValueError(
+                "NEWSLETTER_NOTION_ARCHIVE_PRIVATE must be a boolean"
             )
 
     def _validate_runtime(self) -> None:
@@ -293,10 +273,6 @@ class Settings:
             raise ValueError("NEWSLETTER_CONSOLE_PORT must be 0 or 1024..65535")
         if self.editor_backend not in {"mock", "codex"}:
             raise ValueError("NEWSLETTER_EDITOR must be mock or codex")
-        if self.notion_backend not in {"disabled", "fake", "notion", "journal"}:
-            raise ValueError(
-                "NEWSLETTER_NOTION must be disabled, fake, notion or journal"
-            )
         if self.mail_backend not in {"fake", "resend"}:
             raise ValueError("NEWSLETTER_MAIL must be fake or resend")
         tokens = [self.editor_token, self.send_token]
@@ -312,13 +288,9 @@ class Settings:
                 "Configure distinct machine tokens (24+ characters)"
             )
         if self.mode == "mock" and (
-            self.editor_backend != "mock"
-            or self.mail_backend != "fake"
-            or self.notion_backend == "notion"
+            self.editor_backend != "mock" or self.mail_backend != "fake"
         ):
-            raise ValueError(
-                "Mock mode forbids real model, Notion, and mail adapters"
-            )
+            raise ValueError("Mock mode forbids real model and mail adapters")
         if self.mode == "live" and self.editor_backend != "codex":
             raise ValueError(
                 "Live mode requires the Codex editor; no mock fallback"
@@ -331,51 +303,6 @@ class Settings:
                 "Configure NEWSLETTER_MODEL_ROUTER_URL and "
                 "NEWSLETTER_MODEL_ROUTER_TOKEN for the server editor"
             )
-
-    def _validate_notion(self) -> None:
-        if type(self.notion_archive_private) is not bool:
-            raise ValueError(
-                "NEWSLETTER_NOTION_ARCHIVE_PRIVATE must be a boolean"
-            )
-        if bool(self.notion_materials_data_source_id) != bool(
-            self.notion_editions_data_source_id
-        ):
-            raise ValueError(
-                "Set both NOTION_MATERIALS_DATA_SOURCE_ID and "
-                "NOTION_EDITIONS_DATA_SOURCE_ID"
-            )
-        if self.notion_v2:
-            try:
-                materials_id = uuid.UUID(self.notion_materials_data_source_id)
-                editions_id = uuid.UUID(self.notion_editions_data_source_id)
-            except (ValueError, TypeError, AttributeError):
-                raise ValueError(
-                    "Notion materials and editions require valid data "
-                    "source IDs"
-                ) from None
-            if materials_id == editions_id:
-                raise ValueError(
-                    "Notion materials and editions require different data "
-                    "sources"
-                )
-        if self.notion_backend == "journal" and not self.notion_v2:
-            # The journal stays bound to its destination pair, so a later
-            # return to Notion writes catches up without a migration.
-            raise ValueError(
-                "NEWSLETTER_NOTION=journal keeps "
-                "NOTION_MATERIALS_DATA_SOURCE_ID and "
-                "NOTION_EDITIONS_DATA_SOURCE_ID"
-            )
-        if self.notion_backend == "notion":
-            if not self.notion_token:
-                raise ValueError("Notion requires NOTION_TOKEN")
-            # The single-database projection was removed; only the
-            # materials/editions pair is supported.
-            if not self.notion_v2:
-                raise ValueError(
-                    "Notion requires NOTION_MATERIALS_DATA_SOURCE_ID and "
-                    "NOTION_EDITIONS_DATA_SOURCE_ID"
-                )
 
     def _validate_delivery_limits(self) -> None:
         if self.mail_backend == "resend" and (

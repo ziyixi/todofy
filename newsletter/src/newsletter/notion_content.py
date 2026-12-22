@@ -1,16 +1,18 @@
-"""Pure, lossless Notion projections of already frozen application content.
+"""Pure, lossless projections of already frozen application content.
 
-Property names are logical schema keys, not database-specific IDs. Relations
-(`edition_ids`, `material_ids`) are deliberately left to the persistence layer.
+The journal (notion_journal.py) keeps them, in the block and property format it
+got when a Notion workspace was the archive; notes_archive.py renders them as
+Markdown. The format is frozen: a changed projection has a new digest, so every
+stored copy would be sent again.
+
+Relations (`edition_ids`, `material_ids`) are left to the persistence layer.
 The digest covers body blocks and the frozen chart bytes, not mutable delivery,
-progress, relation or sync properties. A property-only update must not append a
-second copy of the body. There are no HTTP, database, model or rendering calls.
+progress or relation properties. There are no HTTP, database, model or
+rendering calls.
 
-``_newsletter_chart`` is an INTERNAL block type, never a Notion API payload.
-When present, ``Projection.chart_png`` holds the original frozen PNG bytes. The
-transport must replace that block with an uploaded image and its caption before
-submission. It must not drop the placeholder or send it directly to Notion.
-Top-level blocks may exceed 100; the transport owns durable batched submission.
+``_newsletter_chart`` marks where an edition's chart goes. When present,
+``Projection.chart_png`` holds the original frozen PNG bytes, which the copy
+puts in its place with the caption.
 """
 
 from __future__ import annotations

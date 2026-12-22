@@ -16,7 +16,6 @@ def accepted(
     review: types.ReviewResult,
 ) -> types.EditionRecord:
     """Record a known state with frozen results."""
-    store.projection_result("packet", "unknown")
     return store.finish(
         "edition", state="ready", rendered=rendered, review=review
     )
@@ -33,7 +32,6 @@ def misspelled_states(store: newsletter_store.Store) -> None:
     """Refuse a delivery word as a state and the reverse."""
     store.finish("edition", state="sent")  # type: ignore[arg-type]
     store.finish("edition", delivery_state="delivered")  # type: ignore[arg-type]
-    store.projection_result("packet", "retry")  # type: ignore[arg-type]
 
 
 def unfrozen_results() -> tuple[types.DeliveryResult, types.RenderResult]:

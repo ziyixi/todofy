@@ -42,7 +42,6 @@ def create_app(
     settings: newsletter_settings.Settings | None = None,
     *,
     editor: newsletter_editor.Editor | None = None,
-    notion: adapters.NotionAdapter | None = None,
     mail: adapters.MailAdapter | None = None,
     todofy: newsletter_todofy.TodofyAdapter | None = None,
     collector: newsletter_collection_collector.Collector | None = None,
@@ -69,7 +68,6 @@ def create_app(
             lifecycle.service_lifespan,
             settings=settings,
             editor=editor,
-            notion=notion,
             mail=mail,
             todofy=todofy,
             collector=collector,
@@ -116,14 +114,11 @@ def create_app(
                     editorial_pb2.CollectionRun,
                     202,
                 )
-            # The journal-only mode keeps its copy in the notes archive
-            # (settings require it there).
-            if settings.mode == "live" and settings.notion_backend not in {
-                "notion",
-                "journal",
-            }:
+            # Without it, the frozen records would be kept nowhere outside
+            # this disk.
+            if settings.mode == "live" and settings.notes_archive != "todofy":
                 raise fastapi.HTTPException(
-                    409, "Full live collection requires Notion persistence"
+                    409, "Full live collection requires the notes archive"
                 )
             try:
                 workflow_snapshot = None

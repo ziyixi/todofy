@@ -1,7 +1,7 @@
 """Copy the archive's materials and editions into the owner's notes.
 
-The Notion journal (notion_journal.py) already holds what the newsletter
-archives: material and edition identities, immutable body versions, frozen
+The journal (notion_journal.py) already holds what the newsletter archives:
+material and edition identities, immutable body versions, frozen
 chart bytes and which materials an edition used. This consumer renders each
 entity's newest body as Markdown and sends it, with its properties as
 attributes, to the notes application's ArchiveDocument, relayed by Todofy's
@@ -12,7 +12,7 @@ a bare lead keeps its latest research below the new lead.
 
 SQLite stays the record. The copy is a mirror: nothing is read back, an
 edit in the notes is replaced when the newsletter's content changes, and a
-failed or refused copy never touches editions, delivery or the Notion outbox.
+failed or refused copy never touches editions or delivery.
 Each copy's input fingerprint is kept in ``notes_archive``; an entity is sent
 again only when its fingerprint changes. Materials go first, so an edition's
 list of materials can link their documents.
@@ -86,7 +86,7 @@ def _plain(rich: object) -> str:
 
 
 def inline(rich: object) -> str:
-    """A Notion rich-text list as Markdown, links kept."""
+    """A journal rich-text list as Markdown, links kept."""
     parts = []
     for item in rich if isinstance(rich, list) else []:
         text = item.get("text", {}) if isinstance(item, dict) else {}
@@ -101,7 +101,7 @@ def inline(rich: object) -> str:
 
 
 def block_markdown(block: types.Payload) -> str:
-    """One projected Notion block as Markdown; empty when it has no text."""
+    """One projected block as Markdown; empty when it has no text."""
     kind = str(block.get("type", ""))
     body = block.get(kind, {})
     if not isinstance(body, dict):
@@ -140,7 +140,7 @@ def body_markdown(blocks: list[types.Payload]) -> str:
 
 
 def value(prop: object) -> str:
-    """A projected Notion property's value as text; empty when unset."""
+    """A projected property's value as text; empty when unset."""
     if not isinstance(prop, dict):
         return ""
     for kind in ("title", "rich_text"):
@@ -722,14 +722,9 @@ class NotesArchive:
 
 
 def configured(
-    settings: Any, journal: notion_journal.NotionJournal | None
-) -> NotesArchive | None:
-    """The archive consumer when enabled and its journal and relay exist."""
-    if getattr(settings, "notes_archive", "disabled") != "todofy":
-        return None
-    if journal is None or settings.todofy_backend != "todofy":
-        logger.warning("notes_archive_unconfigured")
-        return None
+    settings: Any, journal: notion_journal.NotionJournal
+) -> NotesArchive:
+    """The archive consumer, sending through the settings' Todofy relay."""
     return NotesArchive(
         journal,
         TodofyArchive(

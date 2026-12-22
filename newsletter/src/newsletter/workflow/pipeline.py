@@ -139,14 +139,10 @@ class DagPipeline:
         workspace: pathlib.Path,
         *,
         client: models.ModelClient,
-        packet_projection: bool = True,
     ) -> None:
         self.runs = runs
         self.workspace = workspace
         self.client = client
-        # False when the worker skips per-packet projection (dual-database
-        # Notion), so a pending packet projection will never be resolved.
-        self.packet_projection = packet_projection
         self.repository = newsletter_workflow_repository.WorkflowRepository(
             runs.store
         )
@@ -154,18 +150,6 @@ class DagPipeline:
         self.publications = workflow_publication.PublicationRepository(
             runs.store
         )
-
-    def has_priority_work(self) -> bool:
-        """Keep optional Notion mirroring outside publication deadlines."""
-        for run in self.runs.queued_collecting():
-            snapshot = self.runs.workflow_snapshot(run["id"])
-            if snapshot is not None and story_recipe.is_story_recipe(
-                newsletter_workflow_definition.parse_definition(
-                    snapshot["definition"]
-                )
-            ):
-                return True
-        return False
 
     def recover(self) -> None:
         """Recover interrupted attempts without replaying provider work."""
@@ -534,8 +518,7 @@ class DagPipeline:
         changed = False
         for run in self.runs.active():
             if self.runs.workflow_snapshot(run["id"]) is None:
-                # The retired collection backend gated these on legacy
-                # Notion projection. Close them instead of waiting forever.
+                # A run of the retired collection backend.
                 self.runs.update(
                     run["id"], state="blocked", error_code=RETIRED_WORKFLOW
                 )
@@ -570,35 +553,12 @@ class DagPipeline:
                     self.runs.update(run["id"], state="ready")
                 changed = True
                 continue
-            # Editions frozen by the retired whole-edition recipe still gate
-            # on the worker's per-packet projection of every adopted packet.
-            # No real Notion adapter remains for it: the disabled policy
-            # records each packet as done, and dual-database deployments skip
-            # the projection entirely.
-            states = self.runs.projection_states(
-                binding["required_packets"] if binding else []
+            # An edition of the retired whole-edition recipe waited for a copy
+            # of every adopted packet, which nothing makes any more.
+            self.runs.update(
+                run["id"], state="blocked", error_code=RETIRED_WORKFLOW
             )
-            if not states or any(
-                state in {"failed", "unknown"} for state in states
-            ):
-                self.runs.update(
-                    run["id"],
-                    state="blocked",
-                    error_code="notion_projection_unconfirmed",
-                )
-                changed = True
-            elif not self.packet_projection and any(
-                state == "pending" for state in states
-            ):
-                # Nothing will ever project these packets, so close the run
-                # like a snapshotless one instead of letting it wait forever.
-                self.runs.update(
-                    run["id"], state="blocked", error_code=RETIRED_WORKFLOW
-                )
-                changed = True
-            elif all(state == "done" for state in states):
-                self.runs.update(run["id"], state="ready")
-                changed = True
+            changed = True
         return changed
 
 

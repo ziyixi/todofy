@@ -102,10 +102,7 @@ def validate_response(
         {
             "activities",
             "editions",
-            "packets",
             "workflow_attempts",
-            "notion_entities",
-            "notion_versions",
             "delivery",
         },
     )
@@ -115,8 +112,6 @@ def validate_response(
             "interrupted_activities",
             "packets",
             "workflow_attempts",
-            "notion_entities",
-            "notion_versions",
             "delivery",
         },
     )

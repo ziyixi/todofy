@@ -1,6 +1,5 @@
 """Test offline projection contracts with synthetic Notion content."""
 
-import asyncio
 import base64
 import copy
 import dataclasses
@@ -605,108 +604,6 @@ def test_best_read_scope_keeps_dataset_boundaries(
     assert result.properties["access_scope"] == {"select": {"name": expected}}
 
 
-MATERIALS = "12345678-1234-1234-1234-123456789abc"
-EDITIONS = "22345678-1234-1234-1234-123456789abc"
-
-
-@pytest.fixture
-def live(tmp_path):
-    return newsletter_settings.Settings(
-        data_dir=tmp_path / "data",
-        content_config_dir=tmp_path / "content-config",
-        mode="live",
-        editor_backend="codex",
-        workflow_backend="dag",
-        editor_token="e" * 32,
-        send_token="s" * 32,
-        model_router_url="https://models.example.test",
-        model_router_token="synthetic-token",
-        notion_backend="notion",
-        notion_token="synthetic-provider-key",
-    )
-
-
-def test_dual_destinations_need_no_legacy_id(live):
-    settings = dataclasses.replace(
-        live,
-        notion_materials_data_source_id=MATERIALS,
-        notion_editions_data_source_id=EDITIONS,
-    )
-    settings.validate()
-    assert settings.notion_v2
-    assert not settings.notion_archive_private
-    assert "synthetic-provider-key" not in repr(settings)
-
-
-@pytest.mark.parametrize(
-    "changes,error",
-    [
-        (
-            {
-                "notion_materials_data_source_id": "",
-                "notion_editions_data_source_id": "",
-            },
-            "NOTION_MATERIALS_DATA_SOURCE_ID",
-        ),
-        (
-            {"notion_materials_data_source_id": ""},
-            "Set both NOTION_MATERIALS_DATA_SOURCE_ID",
-        ),
-        (
-            {"notion_editions_data_source_id": ""},
-            "Set both NOTION_MATERIALS_DATA_SOURCE_ID",
-        ),
-        (
-            {"notion_editions_data_source_id": MATERIALS},
-            "different data sources",
-        ),
-        (
-            {
-                "notion_editions_data_source_id": MATERIALS.replace(
-                    "-", ""
-                ).upper()
-            },
-            "different data sources",
-        ),
-        ({"notion_token": ""}, "NOTION_TOKEN"),
-        ({"notion_archive_private": "false"}, "must be a boolean"),
-        ({"workflow_backend": "legacy"}, "legacy backend was removed"),
-        ({"mode": "mock", "editor_backend": "mock"}, "Mock mode forbids"),
-    ],
-)
-def test_an_unusable_notion_configuration_is_refused(live, changes, error):
-    configured = {
-        "notion_materials_data_source_id": MATERIALS,
-        "notion_editions_data_source_id": EDITIONS,
-        **changes,
-    }
-    with pytest.raises(ValueError, match=error):
-        dataclasses.replace(live, **configured).validate()
-
-
-def test_invalid_uuid_does_not_echo_configured_value(live):
-    settings = dataclasses.replace(
-        live,
-        notion_materials_data_source_id="misplaced-private-key",
-        notion_editions_data_source_id=EDITIONS,
-    )
-    with pytest.raises(ValueError, match="valid data source IDs") as error:
-        settings.validate()
-    assert "misplaced-private-key" not in str(error.value)
-    assert error.value.__suppress_context__
-
-
-def test_dual_settings_read_exact_environment_names(monkeypatch):
-    monkeypatch.setenv("NOTION_MATERIALS_DATA_SOURCE_ID", MATERIALS)
-    monkeypatch.setenv("NOTION_EDITIONS_DATA_SOURCE_ID", EDITIONS)
-    monkeypatch.setenv("NEWSLETTER_NOTION_ARCHIVE_PRIVATE", "true")
-    settings = newsletter_settings.Settings.from_env()
-    assert settings.notion_v2
-    assert settings.notion_materials_data_source_id == MATERIALS
-    assert settings.notion_editions_data_source_id == EDITIONS
-    assert settings.notion_archive_private is True
-
-
 @pytest.mark.parametrize(
     "value,expected", [(None, False), ("false", False), ("TRUE", True)]
 )
@@ -716,10 +613,7 @@ def test_private_archive_requires_explicit_boolean(
     monkeypatch.delenv("NEWSLETTER_NOTION_ARCHIVE_PRIVATE", raising=False)
     if value is not None:
         monkeypatch.setenv("NEWSLETTER_NOTION_ARCHIVE_PRIVATE", value)
-    assert (
-        newsletter_settings.Settings.from_env().notion_archive_private
-        is expected
-    )
+    assert newsletter_settings.Settings.from_env().archive_private is expected
 
 
 def test_private_archive_invalid_boolean_is_safe_configuration_error(
@@ -739,8 +633,8 @@ def test_private_archive_invalid_boolean_is_safe_configuration_error(
 def test_bad_edition_shape_does_not_block_later_import(tmp_path, body, caplog):
     database = store.Store(tmp_path / "newsletter.sqlite3", "live")
     try:
-        journal = notion_journal.NotionJournal(database, {"target": "offline"})
-        intake = notion_intake.NotionIntake(journal, include_personal=False)
+        journal = notion_journal.NotionJournal(database, include_personal=False)
+        intake = notion_intake.NotionIntake(journal)
         valid = notion_content.edition(
             created_at="2026-09-07T13:00:00+00:00",
             updated_at="2026-09-07T13:00:00+00:00",
@@ -763,7 +657,10 @@ def test_bad_edition_shape_does_not_block_later_import(tmp_path, body, caplog):
         before = journal.rows("SELECT * FROM editions ORDER BY id")
         assert intake.scan() == 2
         assert journal.rows("SELECT * FROM editions ORDER BY id") == before
-        assert journal.entity("edition:" + valid["id"])["kind"] == "edition"
+        assert [
+            (row["key"], row["kind"])
+            for row in journal.rows("SELECT key,kind FROM notion_entities")
+        ] == [("edition:" + valid["id"], "edition")]
         errors = journal.rows(
             "SELECT * FROM notion_imports WHERE source_id='broken-edition'"
         )
@@ -774,52 +671,6 @@ def test_bad_edition_shape_does_not_block_later_import(tmp_path, body, caplog):
         assert "phase=notion_edition_import" in caplog.text
     finally:
         database.close()
-
-
-@pytest.mark.parametrize(
-    "failure", [asyncio.CancelledError, KeyboardInterrupt, SystemExit]
-)
-async def test_projection_termination_is_durable_and_propagates(
-    tmp_path, failure
-):
-    class InterruptedNotion:
-        calls = 0
-
-        async def project(self, packet):
-            self.calls += 1
-            raise failure("private provider message")
-
-    path = tmp_path / "newsletter.sqlite3"
-    database = store.Store(path, "live")
-    notion = InterruptedNotion()
-    try:
-        packet = notion_content.packet()
-        database.db.execute(
-            "INSERT INTO packets(id,principal,request_key,digest,body) "
-            "VALUES(?,'test','test','test',?)",
-            (packet["id"], contracts.canonical_json(packet)),
-        )
-        consumer = worker.Worker(
-            database, editor.MockEditor(), notion, tmp_path / "jobs", 30
-        )
-        with pytest.raises(failure):
-            await consumer.step()
-        assert (
-            database.db.execute("SELECT projection FROM packets").fetchone()[0]
-            == "unknown"
-        )
-    finally:
-        database.close()
-    reopened = store.Store(path, "live")
-    try:
-        reopened.recover()
-        consumer = worker.Worker(
-            reopened, editor.MockEditor(), notion, tmp_path / "jobs", 30
-        )
-        assert not await consumer.step()
-        assert notion.calls == 1
-    finally:
-        reopened.close()
 
 
 def test_diagnostics_only_include_phase_type_and_hashed_reference(caplog):
@@ -863,7 +714,7 @@ def test_corrupt_frozen_inputs_never_select_another_template(tmp_path, encoded):
     database = store.Store(tmp_path / "newsletter.sqlite3", "live")
     try:
         consumer = worker.Worker(
-            database, editor.MockEditor(), object(), tmp_path / "jobs", 30
+            database, editor.MockEditor(), tmp_path / "jobs", 30
         )
         binding = {"run_id": "run-frozen"}
         assert consumer.frozen_template(binding) is None
@@ -896,9 +747,7 @@ def test_a_landing_page_is_named_by_its_date_not_its_thread():
 
 
 def test_a_daily_run_is_known_by_its_request_key(store):
-    journal = notion_journal.NotionJournal(
-        store, {"materials": "m-1", "editions": "e-1", "private": False}
-    )
+    journal = notion_journal.NotionJournal(store, include_personal=False)
     # Before the collection tables exist every run counts as the daily one.
     assert journal.is_daily_run("r1", "2026-09-07") is True
     collection_repository.RunRepository(store)
@@ -919,9 +768,7 @@ def test_a_daily_run_is_known_by_its_request_key(store):
 
 
 def test_a_doi_that_disagrees_with_a_known_url_is_a_conflict(store):
-    journal = notion_journal.NotionJournal(
-        store, {"materials": "m-1", "editions": "e-1", "private": False}
-    )
+    journal = notion_journal.NotionJournal(store, include_personal=False)
     known = notion_content.candidate()
     key, aliases = journal.identity(known)
     projection = dataclasses.replace(
