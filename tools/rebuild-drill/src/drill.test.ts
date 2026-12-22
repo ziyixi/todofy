@@ -48,6 +48,13 @@ interface Note {
 }
 
 const dropbox = new Dropbox();
+/** Everything beyond the account, which its end does not touch. */
+const outside = [dropbox, ...apps.flatMap((app) => app.outside ?? [])];
+const world = () => ({
+  launches,
+  hosts: new Map(outside.flatMap(({ hosts }) => [...hosts])),
+  vars: Object.fromEntries(apps.map(({ name, vars = {} }) => [name, vars])),
+});
 const before = new Map<string, Tables>();
 const after = new Map<string, Tables>();
 const notes = new Map<string, Note>(apps.map(({ name }) => [name, {}]));
@@ -84,7 +91,7 @@ const copyOf = ({ namespace, newest = newestBackup }: AppRebuild) => newest([...
 
 /** A day of the old account, then its end: only Dropbox is left. */
 async function oldAccount(): Promise<number> {
-  const account = new Cloud({ folder: join(root, 'old'), launches, hosts: dropbox.hosts });
+  const account = new Cloud({ folder: join(root, 'old'), ...world() });
   old = account;
   await account.start();
   await connectDropbox(account);
@@ -132,7 +139,7 @@ async function follow(app: AppRebuild, minutes: number): Promise<boolean> {
 }
 
 async function newAccount(startsAt: number): Promise<void> {
-  fresh = new Cloud({ folder: join(root, 'new'), launches, hosts: dropbox.hosts, startsAt });
+  fresh = new Cloud({ folder: join(root, 'new'), ...world(), startsAt });
   await fresh.start();
   await fresh.pass(OWNER_NEEDS);
   await connectDropbox(fresh);
@@ -150,7 +157,7 @@ async function newAccount(startsAt: number): Promise<void> {
 }
 
 beforeAll(async () => {
-  await dropbox.open();
+  for (const one of outside) await one.open();
   root = await mkdtemp(join(tmpdir(), 'rebuild-'));
   const end = await oldAccount();
   await newAccount(end + HOUR);
@@ -158,9 +165,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await old?.stop();
-  await fresh.stop();
+  await fresh?.stop();
   for (const { end } of apps) await end?.();
-  await dropbox.close();
+  for (const one of outside) await one.close();
   await rm(root, { recursive: true, force: true });
 });
 

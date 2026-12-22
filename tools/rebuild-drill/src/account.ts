@@ -3,6 +3,7 @@
  * it works. The rows themselves the drill compares by its own means (state.ts).
  */
 import type { Cloud } from './cloud.ts';
+import type { Outside } from './outside.ts';
 import type { Tables } from './state.ts';
 
 export interface AppRebuild {
@@ -12,6 +13,10 @@ export interface AppRebuild {
   readonly namespace: string;
   /** Its bucket's binding, where its copy comes back to; `BACKUPS` when it says nothing. */
   readonly bucket?: string;
+  /** Variables of its Worker that a release sets, where its fault tests' own do not do. */
+  readonly vars?: Readonly<Record<string, string>>;
+  /** Whom it talks to beyond the account (a mailbox, a watched site); the drill opens and closes it. */
+  readonly outside?: Outside;
   /** Puts data in the way the app gets it: through its own interfaces, every value invented. */
   readonly fill: (account: Cloud) => Promise<unknown>;
   /**
