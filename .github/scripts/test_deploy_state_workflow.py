@@ -351,7 +351,8 @@ class DeployWorkflow(unittest.TestCase):
         keys = {f"{unit.replace('-', '_')}_{field}" for unit in units - vps for field in ("deploy", "source", "run")}
         keys |= {f"{unit.replace('-', '_')}_{field}" for unit in vps for field in ("deploy", "source", "image")}
         keys |= {"platform_gitlink"}
-        keys |= {"failed"}  # the units waiting after a failed release (desired.py main)
+        # Units waiting after a failed release (desired.py main); Workers without a release so far (release_plan).
+        keys |= {"failed", "unreleased"}
         outputs = self.jobs["record"]["outputs"]
         self.assertEqual(set(outputs), keys | {"dashboard_private_pending"})
         for key in keys:

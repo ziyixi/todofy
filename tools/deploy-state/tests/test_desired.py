@@ -656,6 +656,7 @@ class ReleasePlan(unittest.TestCase):
                 "dashboard_run": "51",
                 "dashboard_gitlink": S3,
                 "platform_gitlink": "",
+                "unreleased": "|dashboard|",
             },
         )
         self.assertEqual({outputs[key] for key in outputs if key.endswith("_image")}, {""})
@@ -673,7 +674,12 @@ class ReleasePlan(unittest.TestCase):
         outputs, events = desired.release_plan(FakeApi({}), REPO, self.desired("shadow"), self.UNITS)
         self.assertEqual(
             {key: value for key, value in outputs.items() if value},
-            {"tasks_deploy": "false", "todofy_deploy": "false", "dashboard_deploy": "false"},
+            {
+                "tasks_deploy": "false",
+                "todofy_deploy": "false",
+                "dashboard_deploy": "false",
+                "unreleased": "|dashboard|",
+            },
         )
         self.assertEqual(events, [])
 

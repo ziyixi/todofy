@@ -1,6 +1,6 @@
 """Deploy's order after a failed release: the record's real answers (tools/deploy-state/desired.py) read by the real
 job conditions of deploy.yml. A unit whose failed release waits for its retry holds the units that wait for it, as its
-failure does in the run it happens in; every other unit goes on."""
+failure does in the run it happens in; every other unit goes on. A new application's failed first release holds none."""
 
 import sys
 import unittest
@@ -53,6 +53,21 @@ class DeployOrderTest(unittest.TestCase):
             if job_condition(job, skipped | context):
                 started.add(unit)
         return started
+
+    def test_a_failed_first_release_holds_back_only_the_new_application(self) -> None:
+        """Until its first verified release the account has no such Worker, and the release of a unit that binds it
+        leaves a placeholder (worker-release.yml), so Home and Personal MCP go on, in the run it fails in and until its
+        retry. One that ran before holds them (the next test), and so does a VPS service, which has no placeholder."""
+        due = {"state": "due", "desired": NEW, "observed": OLD}
+        first = {"state": "unknown", "desired": NEW, "observed": None}
+        failure = {"source": NEW, "count": 1, "at": FAILED_AT, "run": 500}
+        for waiting in ("personal-mcp", "dashboard"):
+            with self.subTest(waiting=waiting):
+                verdicts = {"money": dict(first), waiting: dict(due)}
+                self.assertEqual(self.released(verdicts, {"money": failure}), {waiting})
+                self.assertEqual(self.released(verdicts, {}), {waiting, "money"})
+        gateway = {"codex-gateway": dict(first), "model-router": dict(due)}
+        self.assertNotIn("model-router", self.released(gateway, {"codex-gateway": failure}))
 
     def test_a_failed_release_holds_the_units_that_wait_for_it_until_its_retry(self) -> None:
         due = {"state": "due", "desired": NEW, "observed": OLD}
