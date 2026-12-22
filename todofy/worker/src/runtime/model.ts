@@ -1,10 +1,11 @@
 /** Model Router transport; business prompts and summary failure handling stay in Todofy. */
 import { createModelClient, instructions, modelRequest, type Model } from '@ziyixi/model-router-client';
 import { HttpResponseError, RpcStatusError } from '@ziyixi/proto/http-client';
+import { readCapped } from '@ziyixi/proto/read-capped';
 import { userTurn } from '../core/model-input.ts';
 import { Code } from '../core/vocab.ts';
 import { integer, type Env } from '../env.ts';
-import { nowMs, readCapped } from './util.ts';
+import { nowMs } from './util.ts';
 
 const MAX_ROUTER_RESPONSE_BYTES = 3 << 20;
 const LIST_MODELS_TIMEOUT_MS = 30_000;

@@ -105,6 +105,7 @@ ts_source_library(
     deps = [
         ":limits",
         ":paths",
+        "//proto/ts:read-capped",
     ],
 )
 

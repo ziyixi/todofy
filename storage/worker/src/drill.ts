@@ -22,6 +22,7 @@
  * reads. Logs and the status carry app ids, counts and codes, never row content.
  */
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
+import { readCapped } from '@ziyixi/proto/read-capped';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import {
   fileNames,
@@ -853,26 +854,9 @@ export function backupPrefix(value: unknown): string | null {
 
 /** A small JSON body (a manifest) read whole, at most `maxBytes`: one more byte is `too_large`. */
 export async function readBounded(body: ReadableStream<Uint8Array>, maxBytes: number): Promise<Uint8Array> {
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    length += value.byteLength;
-    if (length > maxBytes) {
-      await reader.cancel();
-      throw new DrillFailure('too_large');
-    }
-    chunks.push(value);
-  }
-  const all = new Uint8Array(length);
-  let at = 0;
-  for (const chunk of chunks) {
-    all.set(chunk, at);
-    at += chunk.byteLength;
-  }
-  return all;
+  const bytes = await readCapped(body, maxBytes);
+  if (bytes === null) throw new DrillFailure('too_large');
+  return bytes;
 }
 
 const emptyBody = (): ReadableStream<Uint8Array> =>

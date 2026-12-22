@@ -1,10 +1,11 @@
 /**
  * Test-only Worker that calls the upstream clients and the body reader directly (never shipped).
  */
+import { readCapped } from '@ziyixi/proto/read-capped';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import type { Env } from '../src/env.ts';
 import { generate } from '../src/runtime/model.ts';
-import { nowMs, readCapped } from '../src/runtime/util.ts';
+import { nowMs } from '../src/runtime/util.ts';
 
 function overlayEnv(env: Env, overrides: Record<string, unknown>): Env {
   return new Proxy(env, {

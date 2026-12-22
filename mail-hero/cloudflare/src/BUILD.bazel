@@ -207,6 +207,7 @@ js_library(
         ":native_native-backup-format",
         ":native_security",
         ":native_types",
+        "//proto/ts:read-capped",
     ],
 )
 
@@ -540,6 +541,7 @@ ts_source_library(
         ":native_native-backup-artifacts",
         ":native_native-backup-format",
         ":native_types",
+        "//proto/ts:read-capped",
     ],
 )
 

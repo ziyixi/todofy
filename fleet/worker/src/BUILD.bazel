@@ -173,6 +173,7 @@ ts_source_library(
     deps = [
         ":module_group_5",
         ":report",
+        "//proto/ts:read-capped",
     ],
 )
 

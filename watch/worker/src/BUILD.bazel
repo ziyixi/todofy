@@ -378,6 +378,7 @@ ts_source_library(
     deps = [
         ":limits",
         ":url-policy",
+        "//proto/ts:read-capped",
     ],
 )
 

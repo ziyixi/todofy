@@ -14,7 +14,7 @@ copied_source_files(name = "application_sources_srcs", srcs = glob(["*.ts"]))
 copied_source_files(name = "lint_sources", srcs = glob(["*.ts"]))
 
 ts_source_library(name = "env", srcs = [":env.ts"], deps = ["//proto/storage/objects/v1:ts", "//proto/ts:wire-json"])
-ts_source_library(name = "errors", srcs = [":errors.ts"], deps = [":env", "//proto/ts:rpc-status"])
+ts_source_library(name = "errors", srcs = [":errors.ts"], deps = [":env", "//proto/ts:read-capped", "//proto/ts:rpc-status"])
 ts_source_library(name = "keys", srcs = [":keys.ts"], deps = [":errors", "//packages/edge-auth:lib", "//proto/storage/objects/v1:ts", "//proto/storage/ui/v1:ts", "//proto/ts:rpc-status", "//proto/ts:wire-json"])
 ts_source_library(name = "access", srcs = [":access.ts"], deps = [":errors", ":store", "//proto/storage/ui/v1:ts", "//proto/ts:rpc-status", "//proto/ts:wire-json"])
 ts_source_library(name = "store", srcs = [":store.ts"], deps = [":env", ":errors", "//proto/storage/objects/v1:ts", "//proto/ts:rpc-status"])
@@ -39,7 +39,7 @@ ts_source_library(name = "cleanup", srcs = [":cleanup.ts"], deps = [
     "//proto/ts:rpc-status", "//proto/ts:wire-json",
 ])
 ts_source_library(name = "op_runs", srcs = [":op-runs.ts"], deps = ["//packages/ops-kit:lib"])
-ts_source_library(name = "drill", srcs = [":drill.ts"], deps = [":drill_snapshot", ":dropbox", ":keys", ":kv_backup", "//proto/ops/v1:ts", "//proto/ts:rpc-status"])
+ts_source_library(name = "drill", srcs = [":drill.ts"], deps = [":drill_snapshot", ":dropbox", ":keys", ":kv_backup", "//proto/ops/v1:ts", "//proto/ts:read-capped", "//proto/ts:rpc-status"])
 ts_source_library(name = "drill_snapshot", srcs = [":drill-snapshot.ts"], deps = [":dropbox", ":keys", "//proto/ts:rpc-status"])
 ts_source_library(name = "ops_status", srcs = [":ops-status.ts"], deps = [
     ":backup", ":code_backup", ":copy_retention", ":drill", ":dropbox", ":kv_backup", ":kv_copy", ":quota", ":refusals", ":vps_backup", ":vps_copy", "//proto/ops/v1:ts", "//proto/ts:protobuf", "//proto/ts:wire-json",

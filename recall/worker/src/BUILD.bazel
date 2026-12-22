@@ -151,6 +151,7 @@ ts_source_library(
     deps = [
         ":blobs",
         ":limits",
+        "//proto/ts:read-capped",
     ],
 )
 
@@ -331,6 +332,7 @@ ts_source_library(
         "//proto/ts:page-token",
         "//proto/ts:protobuf",
         "//proto/ts:protobuf-wkt",
+        "//proto/ts:read-capped",
         "//proto/ts:wire-json",
         "//recall/shared:denylist",
         "//recall/shared:url",
@@ -354,6 +356,7 @@ ts_source_library(
         "//proto/recall/ingest/v1:ts",
         "//proto/ts:protobuf",
         "//proto/ts:protobuf-wkt",
+        "//proto/ts:read-capped",
         "//proto/ts:wire-json",
         "//recall/shared:denylist",
         "//recall/shared:scrub",
@@ -448,6 +451,7 @@ ts_source_library(
         ":module_group_23",
         ":tokens",
         "//packages/edge-auth:lib",
+        "//proto/ts:read-capped",
     ],
 )
 

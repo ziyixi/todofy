@@ -42,6 +42,7 @@ ts_source_library(
         "//proto/ts:http-client",
         "//proto/ts:protobuf",
         "//proto/ts:protobuf-wkt",
+        "//proto/ts:read-capped",
         "//proto/ts:rpc-status",
         "//proto/ts:wire-json",
         "//todofy/worker/src:env",

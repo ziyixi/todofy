@@ -186,6 +186,7 @@ ts_source_library(
         ":module_group_2",
         ":providers_usage",
         "//proto/modelrouter/inference/v1:ts",
+        "//proto/ts:read-capped",
     ],
 )
 
