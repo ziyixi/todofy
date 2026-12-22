@@ -18,9 +18,9 @@
 // medians of three 5.0-7.1 ms (the faster runners the higher: their cold runs are relatively slower than the warm
 // calibration). Other calls' first runs at most 2.7 ms (runners 3.7); warm medians at most 2.2 ms (status() the
 // heaviest: six D1 reads and the coordinator's /ops/status). Before the move onto proto/ the first status() took
-// 3.1-5.2 ms. COLD_BOUND_MS is 9 ms, about a quarter above the runners' highest median, and an injected 5 ms more in
-// the first status() fails on the reference machine (tools/workerd-cpu/README.md): the isolate's first status() leaves
-// about 4 ms of Free's 10 ms on the reference machine, less than before the move (about half). runOp and getOpRun
+// 3.1-5.2 ms. On the service framework GitHub runners read medians of three 6.4-9.2 ms (18 runs of 2026-12-22, median
+// 7.5). COLD_BOUND_MS is 11 ms, a fifth above their highest: it keeps a regression out (5 ms more would fail on each of
+// those runs), and no longer stands for Free's 10 ms, as the account is on Workers Paid. runOp and getOpRun
 // (ops.catalog.v1, added 2026-11-28; locally, a loaded machine, medians of six isolates): first runs 1.4 and 0.2 ms
 // of reference time, warm medians about 0.3 ms. runOp of retry_failed_deliveries (added with it) is measured on its
 // refusal after the coordinator's D1 read; its pass is one more statement in the coordinator, not in the entrypoint.
@@ -37,7 +37,7 @@ import { bundle, DASHBOARD_WORKER, ENV, migrate, opsCaller, startIsolate } from 
 
 const COLD_LABEL = "status() as the isolate's first Ops call";
 /** The bound of the isolate's first status() (the median of COLD_ISOLATES isolates), in reference milliseconds. */
-const COLD_BOUND_MS = 0.9 * FREE_CPU_MS;
+const COLD_BOUND_MS = 1.1 * FREE_CPU_MS;
 /** The bound of every other call's first run, in reference milliseconds (today at most 2.7). */
 const FIRST_BOUND_MS = 0.8 * FREE_CPU_MS;
 /** The bound of a call's warm median, in reference milliseconds (today at most 2.2). */

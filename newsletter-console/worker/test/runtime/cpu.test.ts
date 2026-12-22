@@ -63,8 +63,10 @@ const WORST = rendering(MAX_ANSWER_BYTES, 120_000);
  * The isolate's first request, in reference milliseconds: the Access keys fetched and imported, then a verification
  * and the transcoder's first run (measured 3.8-4.5). GitHub runners read 4.0-6.3 in the week to 2026-12-21, while every
  * read allocated and cleared a buffer of the cap's size: about 0.8 of them (proto/ts/read-capped.ts's FIRST_BYTES).
+ * On the service framework 17 runs of 2026-12-22 read 4.0-6.0, median 5.0; the runners alone make that range, as
+ * Mail Hero's first Ops call is slow in the same runs. The bound is a quarter above their highest, and 5 ms more fail.
  */
-const COLD_BOUND_MS = 0.6 * FREE_CPU_MS;
+const COLD_BOUND_MS = 0.75 * FREE_CPU_MS;
 /** Small reads retain half the Free budget; one first-run sample varies more than a warm median on shared runners. */
 const READ_BOUND_MS = 0.5 * FREE_CPU_MS;
 /**

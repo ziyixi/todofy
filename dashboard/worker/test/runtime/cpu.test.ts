@@ -37,11 +37,12 @@ const MORE_SOURCES = Math.max(0, viewSources() - VIEW_BUDGET_SOURCES);
  * (2026-10-04); the capability clocks, second copies and restore drills since brought it to 20.1-20.2 ms
  * (2026-12-10, at the old 20 ms bound). By 2026-12-21 14 of 76 CI runs read 90% or more of this bound; reading each
  * stored document once a tick and checking an answer's rules once took about a twentieth off (nearly all of the rest is
- * code running for the first time). Allow 22 ms for this documented work, and 0.5 ms more per source a new app
- * adds, rather than optimizing sub-ms runner differences. This invocation belongs to HomeState's 30-second DO limit;
- * it is not an HTTP-handler allowance.
+ * code running for the first time). With four or five more sources 20 runs of 2026-12-22 read 17.8-24.0 ms, median 21.7.
+ * Allow 26 ms for this documented work, and 0.5 ms more per source a new app adds, about a fifth above the slowest
+ * runner, rather than optimizing sub-ms runner differences. This invocation belongs to HomeState's 30-second DO
+ * limit; it is not an HTTP-handler allowance.
  */
-const COLD_BOUND_MS = 2.2 * FREE_CPU_MS + 0.5 * MORE_SOURCES;
+const COLD_BOUND_MS = 2.6 * FREE_CPU_MS + 0.5 * MORE_SOURCES;
 /**
  * Per-service guard targets and reminder projection measured 4.51 ms in Linux CI (2026-10-04).
  * A 6 ms regression budget allows runner variation, and 0.2 ms more per added source; the DO still has its separate
