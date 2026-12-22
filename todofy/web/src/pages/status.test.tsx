@@ -57,6 +57,18 @@ describe('digest page', () => {
     expect(within(tasks).getByText('newsletter 收到的原始 JSON')).toBeInTheDocument();
   });
 
+  it('shows the first recommended tasks on the board and all of them in the window', async () => {
+    const user = userEvent.setup();
+    const tasks = [1, 2, 3, 4, 5].map((rank) => ({ rank, title: `样例 ${rank}`, reason: '样例理由' }));
+    const reports = { ...stored['GET /api/v1/latestReports'], recommendations: [recommendationReport({ tasks })] };
+    mockApi({ ...stored, 'GET /api/v1/latestReports': reports });
+    renderApp('/digest');
+    const panel = await screen.findByRole('region', { name: '推荐先做的' });
+    expect(within(panel).getAllByRole('listitem')).toHaveLength(3);
+    await user.click(within(panel).getByRole('button', { name: '全部 5 件' }));
+    expect(within(screen.getByRole('dialog')).getAllByText('样例理由')).toHaveLength(5);
+  });
+
   it('recomputes a recommendation with the chosen top and shows a rate limit', async () => {
     const user = userEvent.setup();
     const { calls } = mockApi({
