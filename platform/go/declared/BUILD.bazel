@@ -7,7 +7,10 @@ go_service_declaration(
     name = "declared",
     app = "//platform:app.toml",
     importpath = "github.com/ziyixi/todofy/platform/go/declared",
-    plugins = ["//platform/go/jobs"],
+    plugins = [
+        "//packages/go-tracing",
+        "//platform/go/jobs",
+    ],
 )
 
 source_audit_files()

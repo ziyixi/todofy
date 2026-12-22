@@ -13,6 +13,7 @@ dependencies = [
   "openai-codex",
   "ziyixi-proto",
   "ziyixi-access",
+  "ziyixi-tracing",
   "PyJWT[crypto]",
   "jsonschema",
 ]

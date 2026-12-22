@@ -20,12 +20,14 @@ import {
   type RawRequest,
   type RunningService,
 } from '@ziyixi/service-test';
+import { fakeTraces } from '@ziyixi/service-test/traces';
 
 type Route = MockMethod<RawRequest, RawReply>;
 type MockRoute = (id: string, method: string, path: string) => Route;
 
 const SHA = 'a'.repeat(40);
 const IMAGE = `ghcr.io/example/app@sha256:${'b'.repeat(64)}`;
+const TRACE = '0af7651916cd43dd8448eb211c80319c';
 const REQUEST = 'a233fd9a-19d5-4f61-960d-884e1a490b8a';
 const NAMESPACE = '/namespaces/personal-cloud';
 const RECEIPT = '/api/internal/fleet/v1/receipt';
@@ -84,7 +86,7 @@ function server(mockRoute: MockRoute) {
   onCall(pages).willByDefault(
     answer({ status: 'ok', service: 'kv-store', source_sha: SHA, release_request_id: REQUEST }),
   );
-  return { releases, deployments, running, engine, pages };
+  return { releases, deployments, running, engine, pages, traces: fakeTraces(mockRoute) };
 }
 
 async function workload(service: RunningService, key: string) {
@@ -138,7 +140,7 @@ serviceTest('a silent Newsletter costs only what it alone can say', async ({ moc
 
 /** What the observer reads, all of it empty, and the Fleet it reports to. */
 function fleet(mockRoute: MockRoute) {
-  const { engine } = server(mockRoute);
+  const { engine, traces } = server(mockRoute);
   const nothing = { metadata: {}, items: [] };
   for (const path of [
     '/api/v1/nodes',
@@ -159,7 +161,7 @@ function fleet(mockRoute: MockRoute) {
     json({ version: 'fleet-receipt-v1', accepted: true, sequence: reportOf(body).sequence }),
   );
   onCall(receipts).willByDefault(accept);
-  return { engine, nodes, runtime, receipts, accept };
+  return { engine, nodes, runtime, receipts, accept, traces };
 }
 
 const reportOf = (body: Uint8Array) =>
@@ -220,4 +222,38 @@ serviceTest('a full disk sends no report whose number could be used again', asyn
   await service.restart({ env: { FLEET_STATE_DIR: join(service.dataDir, 'observer') }, maxFileBytes: 512 });
   expect((await service.run(['observer'])).code).toBe(1);
   expect(receipts.calls).toHaveLength(0);
+});
+
+serviceTest('a report is one trace: what it read, the daemon beside it and Fleet', async ({ mockRoute, start }) => {
+  const { receipts, traces } = fleet(mockRoute);
+  const { service } = await observer(start);
+  const traceparent = `00-${TRACE}-b7ad6b7169203331-01`;
+  await service.fetch('/api/v1/workloads/kv-store', { headers: { traceparent } });
+  succeeded(await service.run(['observer']));
+  await service.stop();
+
+  const inside = (parent: string) => {
+    const spans = traces.spans.filter(({ name }) => name.startsWith(parent));
+    return new Set(
+      traces.spans.filter(({ parentSpanId }) => spans.some(({ spanId }) => spanId === parentSpanId)).map((s) => s.name),
+    );
+  };
+  expect(inside('observer.report')).toEqual(
+    new Set(['call.fleet', 'call.kubernetes', 'call.newsletter', 'call.runtime']),
+  );
+  expect(inside('GET.api.v1.workloads')).toEqual(new Set(['call.kubernetes', 'call.newsletter', 'call.services']));
+  expect(traces.spans.filter(({ traceId }) => traceId === TRACE).length).toBeGreaterThan(2);
+  const report = traces.spans.find(({ name }) => name === 'observer.report');
+  expect((await receipts.called()).input.headers['traceparent']).toContain(report?.traceId);
+});
+
+serviceTest('a silent trace store costs neither a report nor an answer', async ({ mockRoute, start }) => {
+  const { traces } = fleet(mockRoute);
+  expectCall(traces.exports).willRepeatedly(blackhole());
+  const { service } = await observer(start);
+  expect(await workload(service, 'kv-store')).toEqual(['running', 'healthy', 'ready']);
+  const at = performance.now();
+  succeeded(await service.run(['observer']));
+  expect((await service.stop()).code).toBe(0);
+  expect(performance.now() - at).toBeLessThan(9000);
 });

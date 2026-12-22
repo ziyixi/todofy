@@ -1,5 +1,6 @@
 import { accessRelogin, createOwnerAppAuth, STRICT_CSP, withPrivateHeaders } from '@ziyixi/edge-auth';
 import { Code } from '@ziyixi/proto/rpc-status';
+import { extract } from '@ziyixi/tracing';
 import { withShellApps } from '@ziyixi/ui-shell/inject';
 import { STATE_NAME, type Env } from './env.ts';
 import { errorResponse, failure } from './errors.ts';
@@ -52,6 +53,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     if (url.pathname.startsWith('/api/storage/v1/')) {
       // Machine routes bypass Access; a key the Worker does not know never reaches the Durable Object (machine-gate.ts).
       await machineGate(request, env, local);
+      extract(request.headers);
     } else {
       const answer = await ownerRequest(request, env, url, id);
       if (answer !== null) return answer;

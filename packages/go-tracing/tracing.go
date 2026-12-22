@@ -2,7 +2,7 @@
 // packages/tracing for the Workers, and the same promises. A span leaves the process as the few fields export.go names;
 // a store that is down, slow or not configured costs the service nothing.
 //
-//	defer tracing.Start("kv-store", declared.Traces, token)()     // once, in main
+//	defer tracing.Start("kv-store", declared.Traces)()            // once, in main
 //	handler := tracing.Handler(mux)                               // a listener's requests
 //	declared.Storage.Open(key, tracing.Transport)                 // calls to another service
 //	err := tracing.Step(ctx, "backup.upload", []string{id}, run)  // a step of a piece of work
@@ -15,6 +15,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -39,6 +40,8 @@ const (
 	stopGrace = 3 * time.Second
 	// tokenInfo separates the exporters' token from every other one derived from the same key.
 	tokenInfo = "todofy traces ingest v1"
+	reportKey = "FLEET_REPORT_HMAC_KEY"
+	tokenFile = "TRACES_TOKEN_FILE"
 
 	stepKey   = attribute.Key("todofy.step")
 	workKey   = attribute.Key("todofy.work")
@@ -52,10 +55,10 @@ var (
 	propagator = propagation.TraceContext{}
 )
 
-// Token derives the exporters' token from the Fleet report key, for a service whose deployment holds that key; ""
-// without one. tools/cloud-config/trace-export.mjs derives the same, and the store holds its digest.
-func Token(reportKey string) string {
-	key, err := hex.DecodeString(reportKey)
+// derive makes the exporters' token from the Fleet report key, "" from anything else.
+// tools/cloud-config/trace-export.mjs derives the same, and the store holds its digest.
+func derive(secret string) string {
+	key, err := hex.DecodeString(secret)
 	if err != nil || len(key) != sha256.Size {
 		return ""
 	}
@@ -66,10 +69,31 @@ func Token(reportKey string) string {
 	return "trc_" + base64.RawURLEncoding.EncodeToString(derived)
 }
 
+// token is the exporters' token of this process: the one its deployment prepared (Prepare), or its own from the Fleet
+// report key where the service holds that key anyway.
+func token() string {
+	if raw, err := os.ReadFile(os.Getenv(tokenFile)); err == nil {
+		return strings.TrimSpace(string(raw))
+	}
+	return derive(strings.TrimSpace(os.Getenv(reportKey)))
+}
+
+// Prepare is the command that writes the token into TRACES_TOKEN_FILE for a service that must not hold the Fleet report
+// key. It runs before that service, in a container of its own that alone has the key. A token that cannot be made or
+// written costs the service its traces, never its start.
+func Prepare([]string) error {
+	const readable = 0o444
+	if made := derive(strings.TrimSpace(os.Getenv(reportKey))); made != "" {
+		_ = os.WriteFile(os.Getenv(tokenFile), []byte(made), readable)
+	}
+	return nil
+}
+
 // Start records the process's spans under the service's name, sends them to the store app.toml declares and returns
 // the function that sends the last of them. Without the store's origin or a token nothing is recorded: tracing never
 // keeps a service from starting.
-func Start(service string, store goservice.DependencySpec, token string) (stop func()) {
+func Start(service string, store goservice.DependencySpec) (stop func()) {
+	token := token()
 	destination, err := store.Open(token)
 	if err != nil || destination == nil || token == "" {
 		return func() {}

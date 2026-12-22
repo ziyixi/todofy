@@ -22,6 +22,7 @@ import urllib.parse as parse
 import zoneinfo
 
 import httpx
+import ziyixi_tracing
 
 import newsletter.contracts as contracts
 import newsletter.reminders as reminders
@@ -361,6 +362,23 @@ class _UnreadableError(Exception):
         self.code = code
 
 
+async def _content(response: httpx.Response) -> bytes:
+    """A bounded JSON answer; raise _UnreadableError for any other."""
+    if response.status_code in {401, 403}:
+        raise _UnreadableError("todofy_auth_failed")
+    if response.status_code != 200:
+        raise _UnreadableError("todofy_unavailable")
+    kind = response.headers.get("content-type", "")
+    if kind.split(";", 1)[0].strip() != "application/json":
+        raise _UnreadableError("todofy_invalid_response")
+    content = bytearray()
+    async for chunk in response.aiter_bytes():
+        if len(content) + len(chunk) > _MAX_RESPONSE_BYTES:
+            raise _UnreadableError("todofy_invalid_response")
+        content.extend(chunk)
+    return bytes(content)
+
+
 class Todofy:
     """Read a private HTTPS digest once, without automatic retries."""
 
@@ -438,23 +456,15 @@ class Todofy:
     ) -> bytes:
         """One bounded GET; raise _UnreadableError instead of any detail."""
         try:
-            async with (
-                asyncio.timeout(seconds),
-                client.stream("GET", self._origin + path) as response,
-            ):
-                if response.status_code in {401, 403}:
-                    raise _UnreadableError("todofy_auth_failed")
-                if response.status_code != 200:
-                    raise _UnreadableError("todofy_unavailable")
-                kind = response.headers.get("content-type", "")
-                if kind.split(";", 1)[0].strip() != "application/json":
-                    raise _UnreadableError("todofy_invalid_response")
-                content = bytearray()
-                async for chunk in response.aiter_bytes():
-                    if len(content) + len(chunk) > _MAX_RESPONSE_BYTES:
-                        raise _UnreadableError("todofy_invalid_response")
-                    content.extend(chunk)
-                return bytes(content)
+            with ziyixi_tracing.call("todofy") as attempt:
+                async with (
+                    asyncio.timeout(seconds),
+                    client.stream(
+                        "GET", self._origin + path, headers=attempt.headers
+                    ) as response,
+                ):
+                    attempt.answered(response.status_code)
+                    return await _content(response)
         except (httpx.TimeoutException, TimeoutError):
             raise _UnreadableError("todofy_timeout") from None
         except httpx.HTTPError:

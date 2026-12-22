@@ -9,6 +9,7 @@ import type { BackupObjects } from '@ziyixi/backup-copy';
 import { sqlBackup, sqlRestore, type BackupStorage } from '@ziyixi/backup-kit';
 import { storeHost, type StoreHost } from '@ziyixi/backup-kit/store';
 import { Book_State as State } from '@ziyixi/proto/books/ui/v1/library_pb';
+import { step } from '@ziyixi/tracing';
 import { ScheduledJob } from '@ziyixi/worker-jobs';
 import { partKey } from './files.ts';
 import { JOBS } from './jobs.ts';
@@ -39,6 +40,7 @@ const job = sqlBackup({
   order: 'key',
   rowFilters: { meta: `key != '${EXCLUDED_META}'` },
   evidence: originals,
+  around: (name, id, run) => step(`backup.${name}`, [`books-${id}`], run),
 });
 const restore = sqlRestore(job, {
   // The converted files are not in the backup, nor is what the converter was doing.

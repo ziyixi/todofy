@@ -36,6 +36,7 @@ guard = false
 
 # The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones.
 [plugins.status]
+[plugins.tracing]
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"). It keeps nothing: what it reports is
 # GitHub's own record of the runs and releases.

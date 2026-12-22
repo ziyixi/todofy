@@ -28,6 +28,39 @@ spec:
         supplementalGroupsPolicy: Strict
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        - name: prepare
+          image: newsletter-release
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - "-m"
+            - ziyixi_tracing.exporter_token
+          env:
+            - name: TRACES_TOKEN_FILE
+              value: /run/prepared/traces-token
+            - name: FLEET_REPORT_HMAC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: fleet-observer-settings
+                  key: FLEET_REPORT_HMAC_KEY
+                  optional: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          volumeMounts:
+            - name: prepared
+              mountPath: /run/prepared
       containers:
         - name: newsletter
           image: newsletter-release
@@ -56,6 +89,10 @@ spec:
               value: https://models.ziyixi.science
             - name: TODO_API_BASE
               value: https://daily.ziyixi.science
+            - name: TRACES_ORIGIN
+              value: https://traces.ziyixi.science
+            - name: TRACES_TOKEN_FILE
+              value: /run/prepared/traces-token
             - name: NEWSLETTER_RELEASE_REQUEST_ID
               value: pending
           securityContext:
@@ -79,6 +116,9 @@ spec:
               readOnly: true
             - name: tmp
               mountPath: /tmp
+            - name: prepared
+              mountPath: /run/prepared
+              readOnly: true
           ports:
             - name: http
               containerPort: 8080
@@ -121,6 +161,10 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: "128Mi"
+        - name: prepared
+          emptyDir:
+            medium: Memory
+            sizeLimit: "1Mi"
 ---
 apiVersion: v1
 kind: Service

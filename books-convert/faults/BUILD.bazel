@@ -27,6 +27,7 @@ vps_service(
 service_test(
     name = "fault_test",
     srcs = ["books-convert.fault.test.ts"],
+    fakes = ["//tools/traces/testing"],
     service = ":service",
 )
 

@@ -8,6 +8,7 @@ load("@rules_python//python:packaging.bzl", "py_package")
 load("@rules_python//python:pip.bzl", "whl_filegroup")
 load("//tools/bazel/images:images.bzl", "image_identity", "python_runtime_tree")
 load("//tools/service-kit:image.bzl", "service_image")
+load("//tools/service-kit:plugin.bzl", "plugin_part", "service_check")
 
 _MANUAL = ["manual"]
 _LINUX = ["@platforms//os:linux", "@platforms//cpu:x86_64"]
@@ -37,6 +38,7 @@ def python_service_image(
         env = {},
         executables = [],
         layers = [],
+        plugins = [],
         ports = ["8080"],
         probe_sources = [],
         sources = [],
@@ -59,6 +61,8 @@ def python_service_image(
       env: variables besides those every Python image sets.
       executables: prefixes in site-packages whose files are programs.
       layers: further layers, such as fonts.
+      plugins: the plugins the program uses (docs/service-plugins.md); its release does not build while app.toml leaves
+        out what one of them needs. The code that calls one lists its `:<name>` in deps.
       ports: what it listens on.
       probe_sources: files `container_test` runs beside the image.
       sources: import roots of this repository that are unpacked into /opt/<name>/app, on the import path.
@@ -193,4 +197,5 @@ def python_service_image(
         user = _USER,
         workdir = "/" + home,
     )
-    service_image(name = name, probe_sources = probe_sources)
+    service_check(name = "declaration", app = "app.toml", needs = plugin_part(plugins, "_needs"))
+    service_image(name = name, probe_sources = probe_sources, release_inputs = [":declaration"])

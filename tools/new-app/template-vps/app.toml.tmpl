@@ -23,6 +23,20 @@ type = "none"
 reason = "via_fleet"
 note = "运行状态由服务器监控上报"
 
+# Where its spans go (the plugin `tracing`), in OpenTelemetry's own OTLP; the store being away costs it nothing.
+[[dependencies]]
+id = "traces"
+app = "traces"
+service = "opentelemetry.proto.collector.trace.v1.TraceService"
+via = "http"
+name = "TRACES_ORIGIN"
+attempt_ms = 10000
+deadline_ms = 10000
+attempts = 1
+
+# The framework's plugins it uses (docs/service-plugins.md); go/BUILD.bazel brings in the same ones.
+[plugins.tracing]
+
 # How it runs on the VPS (docs/service-kit.md "Releasing to the VPS"): its manifests, its Flux release and its release
 # jobs are made from this.
 [deployment]
@@ -32,6 +46,12 @@ stop_seconds = 30
 cpu = ["50m", "500m"]
 memory = ["64Mi", "256Mi"]
 tmp = "16Mi"
+
+# The trace store's token comes from the Fleet report key, which this service must not hold.
+[deployment.prepare]
+args = ["trace-token"]
+secrets = { FLEET_REPORT_HMAC_KEY = "fleet-observer-settings?" }
+files = { TRACES_TOKEN_FILE = "traces-token" }
 
 # Its place on the platform (docs/service-catalog.md "Platform capabilities"). It holds no data yet: once it has a
 # volume, declare it in [[platform.data]], and [platform.backup], [platform.second_copy] and [platform.restore_drill]

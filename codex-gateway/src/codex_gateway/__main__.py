@@ -7,7 +7,7 @@ import tempfile
 import time
 
 import uvicorn
-from fastapi import FastAPI
+from ziyixi_tracing import App, Traced, start
 
 from codex_gateway.app import create_app
 from codex_gateway.modelrouter import ModelExecutor
@@ -33,9 +33,10 @@ class Server(uvicorn.Server):
         return self.force_exit or not self.executor.contexts or time.monotonic() >= self.stop_at
 
 
-def serve(app: FastAPI, executor: ModelExecutor) -> None:
+def serve(app: App, executor: ModelExecutor) -> None:
     port = int(os.environ.get("CODEX_GATEWAY_PORT", "8080"))
-    server = Server(uvicorn.Config(app, host="0.0.0.0", port=port, access_log=False), executor)
+    traced = Traced(app, start("codex-gateway"))
+    server = Server(uvicorn.Config(traced, host="0.0.0.0", port=port, access_log=False), executor)
     server.run()
     if not server.started:
         sys.exit(1)

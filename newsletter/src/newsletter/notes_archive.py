@@ -29,6 +29,7 @@ import time
 from typing import Any
 
 import httpx
+import ziyixi_tracing
 
 import newsletter.contracts as contracts
 import newsletter.diagnostics as diagnostics
@@ -379,22 +380,29 @@ class TodofyArchive:
     async def archive(self, request: types.Payload) -> types.Payload:
         """Send one copy; answer its document ID and outcome."""
         try:
-            async with (
-                asyncio.timeout(self._timeout + 5),
-                httpx.AsyncClient(
-                    auth=self._auth,
-                    transport=self._transport,
-                    timeout=self._timeout,
-                    follow_redirects=False,
-                    trust_env=False,
-                    headers={"Accept": "application/json"},
-                ) as client,
-            ):
-                response = await client.post(
-                    self._origin + "/api/newsletter/archive",
-                    content=json.dumps(request, ensure_ascii=False).encode(),
-                    headers={"Content-Type": "application/json"},
-                )
+            with ziyixi_tracing.call("todofy") as attempt:
+                async with (
+                    asyncio.timeout(self._timeout + 5),
+                    httpx.AsyncClient(
+                        auth=self._auth,
+                        transport=self._transport,
+                        timeout=self._timeout,
+                        follow_redirects=False,
+                        trust_env=False,
+                        headers={"Accept": "application/json"},
+                    ) as client,
+                ):
+                    response = await client.post(
+                        self._origin + "/api/newsletter/archive",
+                        content=json.dumps(
+                            request, ensure_ascii=False
+                        ).encode(),
+                        headers={
+                            "Content-Type": "application/json",
+                            **attempt.headers,
+                        },
+                    )
+                attempt.answered(response.status_code)
         except (httpx.HTTPError, TimeoutError):
             raise ArchiveDeferredError("notes_archive_unavailable") from None
         status = response.status_code
@@ -633,7 +641,8 @@ class NotesArchive:
             request, current = prepared
             attempts = self._attempts(key) + 1
             try:
-                answer = await self.relay.archive(request)
+                with ziyixi_tracing.step("notes.archive"):
+                    answer = await self.relay.archive(request)
             except ArchiveRefusedError as exc:
                 self._record(
                     key,

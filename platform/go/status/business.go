@@ -7,6 +7,7 @@ import (
 	"time"
 
 	goservice "github.com/ziyixi/todofy/packages/go-service"
+	tracing "github.com/ziyixi/todofy/packages/go-tracing"
 	"github.com/ziyixi/todofy/platform/go/answer"
 	"github.com/ziyixi/todofy/platform/go/declared"
 	"github.com/ziyixi/todofy/platform/go/newsletter"
@@ -63,7 +64,7 @@ func openApplications(workloads []workload) (applications, error) {
 			continue
 		}
 		at := strings.ReplaceAll(origin, "{deployment}", item.Deployment)
-		if opened.services[item.Deployment], err = declared.Services.OpenAt(at, ""); err != nil {
+		if opened.services[item.Deployment], err = declared.Services.OpenAt(at, "", tracing.Transport); err != nil {
 			return opened, err
 		}
 	}

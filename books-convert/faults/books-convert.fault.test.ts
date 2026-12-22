@@ -18,6 +18,7 @@ import {
   type RunningService,
   type ServiceTestContext,
 } from '@ziyixi/service-test';
+import { fakeTraces, workOf } from '@ziyixi/service-test/traces';
 
 const LINE = 'The lamp stood by the window and the river ran below it all night long.';
 
@@ -55,7 +56,7 @@ function shelf({ mock, mockRoute }: ServiceTestContext) {
   onCall(books.reportProgress).willByDefault(reply({}));
   onCall(part).willByDefault(said(file));
   onCall(put).willByDefault(said());
-  return { books, part, put };
+  return { books, part, put, traces: fakeTraces(mockRoute) };
 }
 
 // The service's own waits, 30 s between two claims, end fifty times sooner.
@@ -88,6 +89,33 @@ serviceTest('stays well while the shelf is silent or answers nonsense, and asks 
   expect(await health(service)).toMatchObject({ status: 'ok' });
   // The same trouble is logged once, not at every try.
   expect(service.output.match(/shelf_away/g)?.length).toBeLessThanOrEqual(3);
+});
+
+serviceTest('a book is one trace, and an empty shelf is none', async (context) => {
+  const { books, part, traces } = shelf(context);
+  expectCall(books.claimBook).willOnce(claimed('lease-1'));
+  expectCall(books.finishBook, { lease: 'lease-1' });
+  const service = await start(context);
+  await books.finishBook.called();
+  await books.claimBook.called(4);
+  await service.stop();
+  const steps = traces.spans.filter((span) => workOf(span).includes('b-0123456789')).map(({ name }) => name);
+  expect(steps.toSorted()).toEqual(['book.convert', 'book.fetch', 'book.hand_over', 'book.turn']);
+  expect(new Set(traces.spans.map(({ traceId }) => traceId)).size).toBe(1);
+  expect(part.calls[0]?.input.headers['traceparent']).toContain(traces.spans[0]?.traceId);
+  expect(traces.bodies.join()).not.toMatch(/lamp|lease-1|bkc_/u);
+});
+
+serviceTest('a silent trace store holds up no book', async (context) => {
+  const { books, traces } = shelf(context);
+  expectCall(traces.exports).times(atLeast(1)).willRepeatedly(blackhole());
+  expectCall(books.claimBook).willOnce(claimed('lease-1'));
+  expectCall(books.finishBook, { lease: 'lease-1' });
+  const service = await start(context);
+  await books.finishBook.called();
+  const { code, tookMs } = await service.stop();
+  expect(code).toBe(0);
+  expect(tookMs).toBeLessThan(10_000);
 });
 
 serviceTest('sends again what did not arrive', async (context) => {

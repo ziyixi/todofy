@@ -14,6 +14,7 @@ import socket
 import fastapi
 import model_router_client as models
 import uvicorn
+import ziyixi_tracing
 
 import newsletter.adapters as adapters
 import newsletter.collection.collector as newsletter_collection_collector
@@ -90,10 +91,12 @@ def _start_console(
         return None
     server = _ConsoleServer(
         uvicorn.Config(
-            console_api.create_console_app(
-                console_read.ConsoleReader(settings),
-                console_access.load_policy(),
-                healthy,
+            ziyixi_tracing.Traced(
+                console_api.create_console_app(
+                    console_read.ConsoleReader(settings),
+                    console_access.load_policy(),
+                    healthy,
+                )
             ),
             lifespan="off",
             access_log=False,

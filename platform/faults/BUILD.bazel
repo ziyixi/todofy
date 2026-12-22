@@ -46,7 +46,10 @@ service_test(
         "testdata/service-account",
         ":runtime_config",
     ],
-    fakes = ["//tools/storage/testing"],
+    fakes = [
+        "//tools/storage/testing",
+        "//tools/traces/testing",
+    ],
     service = ":service",
 )
 

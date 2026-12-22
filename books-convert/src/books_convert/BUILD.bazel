@@ -8,6 +8,7 @@ py_library(
     srcs = glob(["*.py"]),
     imports = [".."],
     deps = [
+        "//packages/py-tracing",
         "//proto:python_runtime",
         "//proto/books/convert/v1:python",
         "@python_deps//httpx",

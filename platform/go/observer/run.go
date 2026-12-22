@@ -19,6 +19,7 @@ import (
 	"time"
 
 	goservice "github.com/ziyixi/todofy/packages/go-service"
+	tracing "github.com/ziyixi/todofy/packages/go-tracing"
 	"github.com/ziyixi/todofy/platform/go/answer"
 	"github.com/ziyixi/todofy/platform/go/declared"
 	"github.com/ziyixi/todofy/platform/go/kube"
@@ -63,7 +64,7 @@ func readSettings() (*settings, error) {
 	if !fleetPattern.MatchString(origin) {
 		return nil, errors.New("invalid_report_origin")
 	}
-	fleet, err := declared.Fleet.OpenAt(origin, "")
+	fleet, err := declared.Fleet.OpenAt(origin, "", tracing.Transport)
 	if err != nil {
 		return nil, errors.New("invalid_report_origin")
 	}
@@ -95,7 +96,7 @@ func readSettings() (*settings, error) {
 	if read.sources.Newsletter, err = newsletter.OpenMonitor(os.Getenv("NEWSLETTER_MONITOR_TOKEN")); err != nil {
 		return nil, err
 	}
-	if read.sources.Runtime, err = declared.Runtime.Open(""); err != nil {
+	if read.sources.Runtime, err = declared.Runtime.Open("", tracing.Transport); err != nil {
 		return nil, err
 	}
 	// A cluster that is not configured is reported as unavailable; the rest of the report still counts.

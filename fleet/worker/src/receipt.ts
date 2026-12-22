@@ -1,5 +1,6 @@
 /** Machine-only HTTP ingress. The exact raw bytes are authenticated before decoding. */
 import { readCapped } from '@ziyixi/proto/read-capped';
+import { extract } from '@ziyixi/tracing';
 import type { Env } from './env.ts';
 import { MAX_REPORT_BYTES, REPORT_KEY_ID, ReceiptError } from './report.ts';
 import { OBJECT_NAME } from './state.ts';
@@ -62,6 +63,7 @@ export async function handleReceipt(request: Request, env: Env, at: number): Pro
     const bytes = await readCapped(request.body, MAX_REPORT_BYTES);
     if (bytes === null) return reject('report_too_large', 413);
     if (!(await signedByAKey(keys, hexBytes(signature), bytes))) return reject('unauthorized', 401);
+    extract(request.headers);
     let text: string;
     try {
       text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);

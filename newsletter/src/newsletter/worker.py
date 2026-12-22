@@ -6,6 +6,7 @@ import pathlib
 from typing import cast, Protocol
 
 import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
+import ziyixi_tracing
 
 import newsletter.adapters as adapters
 import newsletter.contracts as contracts
@@ -135,7 +136,11 @@ class Worker:
             claimed = self.store.claim()
             if claimed:
                 edition, packets = claimed
-                await self.prepare(edition, packets)
+                work = [edition["id"]]
+                if binding := self.workflow_state.edition(edition["id"]):
+                    work.append(binding["run_id"])
+                with ziyixi_tracing.step("edition.prepare", work):
+                    await self.prepare(edition, packets)
                 return True
             if (
                 self.pipeline

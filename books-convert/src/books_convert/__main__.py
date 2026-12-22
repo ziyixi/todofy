@@ -16,6 +16,8 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from ziyixi_tracing import start, step
+
 from books_convert.limits import wait
 from books_convert.probe import probe
 from books_convert.shelf import Shelf, ShelfError, convert_token
@@ -102,7 +104,9 @@ def serve(shelf: Shelf, stop: threading.Event, pulse: Pulse) -> None:
             continue
         with tempfile.TemporaryDirectory(prefix="book-") as folder:
             try:
-                log(turn(shelf, book, Path(folder), stop=stop, beat=pulse.beat))
+                with step("book.turn", [book.book_id]):
+                    line = turn(shelf, book, Path(folder), stop=stop, beat=pulse.beat)
+                log(line)
             except ShelfError as error:
                 log({"event": "gave_up", "book": book.book_id, "code": error.code})
 
@@ -121,8 +125,10 @@ def run() -> int:
     for name in (signal.SIGTERM, signal.SIGINT):
         signal.signal(name, lambda *_: stop.set())
     server = health_server(pulse, int(os.environ.get("PORT", "8080")))
+    stop_traces = start("books-convert")
     with contextlib.closing(Shelf(os.environ["BOOKS_ORIGIN"], tokens)) as shelf:
         serve(shelf, stop, pulse)
+    stop_traces()
     server.shutdown()
     return 0
 

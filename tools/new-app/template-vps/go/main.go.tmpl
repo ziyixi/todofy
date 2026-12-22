@@ -5,7 +5,9 @@ import (
 	"os"
 	"strconv"
 
+	"github.com/{{repository}}/{{app}}/go/declared"
 	goservice "github.com/{{repository}}/packages/go-service"
+	tracing "github.com/{{repository}}/packages/go-tracing"
 )
 
 func newHandler() *goservice.Mux {
@@ -20,12 +22,14 @@ func serve([]string) error {
 	if err != nil {
 		port = 8080
 	}
-	return goservice.Serve(goservice.Listener{Port: port, Handler: newHandler()})
+	defer tracing.Start("{{app}}", declared.Traces)()
+	return goservice.Serve(goservice.Listener{Port: port, Handler: tracing.Handler(newHandler())})
 }
 
 func main() {
 	goservice.Main(goservice.Commands{
-		"serve": goservice.Command(serve),
-		"probe": goservice.Command(func([]string) error { return goservice.Probe(newHandler()) }),
+		"serve":       goservice.Command(serve),
+		"probe":       goservice.Command(func([]string) error { return goservice.Probe(newHandler()) }),
+		"trace-token": goservice.Command(tracing.Prepare),
 	})
 }

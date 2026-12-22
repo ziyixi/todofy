@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +28,8 @@ import (
 const (
 	callerTrace = "0af7651916cd43dd8448eb211c80319c"
 	callerSpan  = "b7ad6b7169203331"
+	// synthetic is the token of the key that is ab, 32 times.
+	synthetic = "trc_OZGzUAXV3uEAKesR3DNEtHN7e44pcPU1QE3K1VSldsg"
 )
 
 var storage = goservice.DependencySpec{ID: "storage"}
@@ -183,7 +186,7 @@ func TestAStoreThatRefusesOrNeverAnswersCostsNothing(t *testing.T) {
 }
 
 func TestStartSendsToTheDeclaredStoreWithTheToken(t *testing.T) {
-	asked := make(chan string, 1)
+	asked := make(chan string, 2)
 	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		asked <- strings.Join([]string{r.Method, r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("Content-Type")}, " ")
 	}))
@@ -195,28 +198,49 @@ func TestStartSendsToTheDeclaredStoreWithTheToken(t *testing.T) {
 	}
 	healthy := func(gojobkit.RequestSpec) gojobkit.Response { return gojobkit.Response{Status: http.StatusOK} }
 
-	for _, unset := range []func(){Start("kv-store", declared, ""), Start("kv-store", goservice.DependencySpec{}, "trc_synthetic")} {
+	record := func(store goservice.DependencySpec) {
+		stop := Start("kv-store", store)
 		post(Handler(service(healthy)), "/v1/items/1")
-		unset()
+		stop()
 	}
+	record(declared)
+	t.Setenv(reportKey, strings.Repeat("ab", 32))
+	record(goservice.DependencySpec{})
 	if len(asked) != 0 {
 		t.Fatal("sent an export without a token or an origin")
 	}
-	stop := Start("kv-store", declared, "trc_synthetic")
-	post(Handler(service(healthy)), "/v1/items/1")
-	stop()
-	if got, want := <-asked, "POST /v1/traces Bearer trc_synthetic application/json"; got != want {
-		t.Errorf("asked %q, not %q", got, want)
+	// The service that holds the report key, then one that has only the file its deployment prepared.
+	record(declared)
+	t.Setenv(tokenFile, filepath.Join(t.TempDir(), "token"))
+	if err := Prepare(nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(reportKey, "")
+	record(declared)
+	for range 2 {
+		if got, want := <-asked, "POST /v1/traces Bearer "+synthetic+" application/json"; got != want {
+			t.Errorf("asked %q, not %q", got, want)
+		}
+	}
+}
+
+func TestATokenThatCannotBePreparedKeepsNothingFromStarting(t *testing.T) {
+	for _, key := range []string{"", "ab", strings.Repeat("ab", 32)} {
+		t.Setenv(reportKey, key)
+		t.Setenv(tokenFile, filepath.Join(t.TempDir(), "missing", "token"))
+		if err := Prepare(nil); err != nil {
+			t.Error(err)
+		}
 	}
 }
 
 // The value tools/cloud-config/tests/trace-export.test.mjs holds the release to.
 func TestTokenIsTheOneTheStoreKnows(t *testing.T) {
-	if got := Token(strings.Repeat("ab", 32)); got != "trc_OZGzUAXV3uEAKesR3DNEtHN7e44pcPU1QE3K1VSldsg" {
+	if got := derive(strings.Repeat("ab", 32)); got != synthetic {
 		t.Errorf("derived another token")
 	}
 	for _, malformed := range []string{"", "ab", strings.Repeat("zz", 32)} {
-		if Token(malformed) != "" {
+		if derive(malformed) != "" {
 			t.Errorf("derived a token from %d characters that are no key", len(malformed))
 		}
 	}

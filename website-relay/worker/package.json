@@ -13,7 +13,8 @@
   },
   "dependencies": {
     "@ziyixi/ops-kit": "workspace:*",
-    "@ziyixi/proto": "workspace:*"
+    "@ziyixi/proto": "workspace:*",
+    "@ziyixi/tracing": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",

@@ -12,7 +12,9 @@ import (
 
 	"github.com/ziyixi/todofy/packages/go-jobkit/durable"
 	goservice "github.com/ziyixi/todofy/packages/go-service"
+	tracing "github.com/ziyixi/todofy/packages/go-tracing"
 	"github.com/ziyixi/todofy/platform/go/backup"
+	"github.com/ziyixi/todofy/platform/go/declared"
 	"github.com/ziyixi/todofy/platform/go/jobs"
 	"github.com/ziyixi/todofy/platform/go/ops"
 	"github.com/ziyixi/todofy/platform/go/reach"
@@ -37,6 +39,9 @@ func stateDirectory() string {
 	}
 	return "/var/lib/personal-cloud"
 }
+
+// record sends the command's spans to the trace store until the returned function is called.
+func record() (stop func()) { return tracing.Start("platform", declared.Traces) }
 
 func jobRecords() string { return filepath.Join(stateDirectory(), jobsFolder) }
 
@@ -69,7 +74,8 @@ func serve([]string) error {
 		node.OpsChannelInvalid()
 	}
 	defer commands.Close()
-	return goservice.Serve(goservice.Listener{Port: listen, Handler: routes(node, commands)})
+	defer record()()
+	return goservice.Serve(goservice.Listener{Port: listen, Handler: tracing.Handler(routes(node, commands))})
 }
 
 func routes(node *status.Service, commands *ops.Commands) http.Handler {
@@ -80,6 +86,7 @@ func routes(node *status.Service, commands *ops.Commands) http.Handler {
 }
 
 func job(args []string) (int, error) {
+	defer record()()
 	return durable.Main(args, jobs.Declared, jobs.Bind(platformJobs{}), durable.Options{Dir: jobRecords(), Out: os.Stdout})
 }
 
@@ -100,6 +107,7 @@ func main() {
 	goservice.Main(goservice.Commands{
 		"observer":         goservice.Command(observe),
 		"observer-systemd": goservice.Command(probeSystemd),
+		"trace-token":      goservice.Command(tracing.Prepare),
 		"status-daemon":    goservice.Command(serve),
 		"job":              job,
 		"restore":          goservice.Command(func([]string) error { return backup.Restore(os.Stdout, jobRecords()) }),

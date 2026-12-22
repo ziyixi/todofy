@@ -8,6 +8,7 @@ import (
 	"time"
 
 	gojobkit "github.com/ziyixi/todofy/packages/go-jobkit"
+	tracing "github.com/ziyixi/todofy/packages/go-tracing"
 	"github.com/ziyixi/todofy/platform/go/observer"
 	"github.com/ziyixi/todofy/platform/go/systemd"
 )
@@ -53,7 +54,12 @@ func report(event, ended string, err error) error {
 
 // observe sends one report to Fleet.
 func observe([]string) error {
-	snapshot, err := observer.Run(context.Background())
+	defer record()()
+	var snapshot systemd.ReadCode
+	err := tracing.Step(context.Background(), "observer.report", nil, func(ctx context.Context) (err error) {
+		snapshot, err = observer.Run(ctx)
+		return err
+	})
 	if err != nil {
 		termination{Code: "OBSERVER_FAILED", Snapshot: snapshot}.write()
 		return report("fleet_observer", "failed", err)

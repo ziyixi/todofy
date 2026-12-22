@@ -13,8 +13,10 @@ python_service_image(
         "books_convert",
     ],
     library = "//books-convert/src/books_convert:library",
+    plugins = ["//packages/py-tracing"],
     sources = [
         "books-convert/src",
+        "packages/py-tracing/src",
         "proto/python/src",
     ],
 )

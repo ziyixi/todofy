@@ -12,6 +12,8 @@ import dataclasses
 import logging
 from typing import Any
 
+import ziyixi_tracing
+
 import newsletter.diagnostics as diagnostics
 import newsletter.workflow.definition as newsletter_workflow_definition
 import newsletter.workflow.repository as newsletter_workflow_repository
@@ -223,7 +225,8 @@ class WorkflowEngine:
             handler = self.handlers.get(node.type)
             if handler is None:
                 raise NodeError("configuration")
-            output = await handler(context)
+            with ziyixi_tracing.step(f"workflow.{node.type}", [context.run_id]):
+                output = await handler(context)
             result = (
                 output if isinstance(output, NodeResult) else NodeResult(output)
             )

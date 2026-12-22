@@ -20,6 +20,7 @@ replacements:
           kind: Deployment
           name: newsletter
         fieldPaths:
+          - "spec.template.spec.initContainers.*.image"
           - "spec.template.spec.containers.*.image"
       - select:
           kind: Deployment

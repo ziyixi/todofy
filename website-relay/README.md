@@ -12,7 +12,7 @@ CSRF before accepting an immediate sync. Different requests enter the release qu
 another build runs. Home stores each request UUID before dispatch; a repeated or uncertain request
 only looks up its original run and never sends another dispatch.
 
-The relay is written on the [service kit](../docs/service-kit.md) with the plugin `status`. It keeps
+The relay is written on the [service kit](../docs/service-kit.md) with the plugins `status` and `tracing`. It keeps
 nothing: GitHub's runs and deployments are the record.
 
 ## Configuration

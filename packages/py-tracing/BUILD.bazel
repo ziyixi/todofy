@@ -1,6 +1,7 @@
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/python:tests.bzl", "ruff_test")
+load("//tools/service-kit:plugin.bzl", "service_plugin")
 
 package(default_visibility = ["//packages/py-tracing:__subpackages__"])
 
@@ -10,6 +11,24 @@ alias(
     name = "py-tracing",
     actual = "//packages/py-tracing/src/ziyixi_tracing:package",
     visibility = ["//visibility:public"],
+)
+
+# The plugin `tracing` of a Python program: `plugins = ["//packages/py-tracing"]` (docs/service-plugins.md).
+service_plugin(
+    name = "py-tracing",
+    fakes = "//tools/traces/testing",
+    needs = {
+        "plugin": "tracing",
+        "dependencies": [{
+            "app": "traces",
+            "service": "opentelemetry.proto.collector.trace.v1.TraceService",
+            "via": "http",
+            "name": "TRACES_ORIGIN",
+            "attempts": 1,
+        }],
+    },
+    visibility = ["//visibility:public"],
+    without_proto = "spans and their context are OpenTelemetry's own: OTLP and the W3C traceparent header",
 )
 
 alias(
@@ -34,7 +53,7 @@ py_wheel(
     strip_path_prefixes = ["packages/py-tracing/src"],
     tags = ["manual"],
     version = "0.1.0",
-    visibility = ["//visibility:public"],
+    visibility = ["//newsletter:__subpackages__"],
     deps = [":wheel_files"],
 )
 
