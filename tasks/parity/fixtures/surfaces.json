@@ -95,7 +95,7 @@
         "width": 296,
         "height": 637,
         "fields": [
-          ["text", "YYYY-MM-DD or tomorrow"],
+          ["text", "tomorrow, fri, jan 5"],
           ["item", "Today"],
           ["item", "Tomorrow"],
           ["item", "This weekend"],

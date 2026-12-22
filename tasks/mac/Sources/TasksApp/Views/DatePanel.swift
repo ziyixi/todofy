@@ -162,7 +162,7 @@ struct DatePanel: View {
 
     static let presets = UiSpec.datePanelTimes
     /// What the typed date accepts, under the field as on the web.
-    static let help = "YYYY-MM-DD, e.g. 2030-04-15, or tomorrow."
+    private var help: String { deadline ? "Also in 3 days or 2030-04-15." : "Also in 3 days, every day or 2030-04-15." }
 
     var body: some View {
         // A short window gets the same panel with a scrolling body instead of one that runs off the bottom.
@@ -178,10 +178,10 @@ struct DatePanel: View {
         let shown = month.isEmpty ? String(today.prefix(7)) + "-01" : month
         return VStack(alignment: .leading, spacing: 0) {
             // ui: date.panel/input
-            KitTextField(prompt: "YYYY-MM-DD or tomorrow", text: $text, icon: "calendar", height: 32, autofocus: false) { parse() }
+            KitTextField(prompt: "tomorrow, fri, jan 5", text: $text, icon: "calendar", height: 32, autofocus: false) { parse() }
                 .padding(2)
-                .accessibilityHint(Self.help)
-            Text(Self.help).font(.system(size: 11)).foregroundStyle(Palette.muted)
+                .accessibilityHint(help)
+            Text(help).font(.system(size: 11)).foregroundStyle(Palette.muted)
                 .padding(.horizontal, 11).padding(.top, 3).padding(.bottom, 5)
             answer
             // ui: date.panel/shortcuts

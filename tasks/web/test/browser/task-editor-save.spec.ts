@@ -370,13 +370,16 @@ test('saving unchanged task and planning fields writes nothing and does not relo
   expect(catalogReads).toBe(readsBefore);
 });
 
-const DATE_HELP = 'YYYY-MM-DD, e.g. 2030-04-15, or tomorrow.';
+const DATE_HELP = 'Also in 3 days, every day or 2030-04-15.';
+/** A deadline does not repeat. */
+const DEADLINE_HELP = 'Also in 3 days or 2030-04-15.';
 
 async function describedDateInput(picker: Locator, name: string) {
   const input = picker.getByRole('textbox', { name, exact: true });
-  await expect(input).toHaveAttribute('placeholder', 'YYYY-MM-DD or tomorrow');
-  await expect(input).toHaveAccessibleDescription(DATE_HELP);
-  await expect(picker.getByText(DATE_HELP, { exact: true })).toBeVisible();
+  await expect(input).toHaveAttribute('placeholder', 'tomorrow, fri, jan 5');
+  const help = name === 'Deadline text' ? DEADLINE_HELP : DATE_HELP;
+  await expect(input).toHaveAccessibleDescription(help);
+  await expect(picker.getByText(help, { exact: true })).toBeVisible();
   await expect(picker.getByRole('grid')).toBeVisible();
   await expect(picker.getByRole('button', { name: /^Tomorrow\b/ })).toBeVisible();
   return input;
