@@ -315,19 +315,17 @@ function random(seed: number): () => number {
   };
 }
 
+const zones = ['Europe/Berlin', 'America/New_York', 'Australia/Sydney', 'Asia/Tokyo'];
+/** A formatter per zone: building one costs far more than using it. */
+const formats = (locale: string, options: Intl.DateTimeFormatOptions) =>
+  new Map(zones.map((timeZone) => [timeZone, new Intl.DateTimeFormat(locale, { ...options, timeZone })]));
+const WALL = formats('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const OFFSET = formats('en-US', { timeZoneName: 'longOffset' });
+
 /** `zone`'s wall clock of `ms` as `HH:MM`. */
-function wall(zone: string, ms: number): string {
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone: zone,
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(ms);
-}
+const wall = (zone: string, ms: number) => WALL.get(zone)?.format(ms) ?? '';
 
 describe('properties', () => {
-  const zones = ['Europe/Berlin', 'America/New_York', 'Australia/Sydney', 'Asia/Tokyo'];
-
   it('puts every slot at its local wall time on every day around a daylight-saving change', () => {
     const window: CheckInWindow = {
       at: ['00:30', '02:30', '09:05', '23:55'],
@@ -520,8 +518,9 @@ describe('properties', () => {
 
 /** `zone`'s offset at `ms`, in minutes. */
 function offset(zone: string, ms: number): number {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' }).formatToParts(ms);
-  const name = parts.find((part) => part.type === 'timeZoneName')?.value ?? 'GMT';
-  const match = /GMT([+-])(\d{2}):(\d{2})/.exec(name);
+  const name = OFFSET.get(zone)
+    ?.formatToParts(ms)
+    .find((part) => part.type === 'timeZoneName')?.value;
+  const match = /GMT([+-])(\d{2}):(\d{2})/.exec(name ?? 'GMT');
   return match === null ? 0 : (match[1] === '-' ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3]));
 }
