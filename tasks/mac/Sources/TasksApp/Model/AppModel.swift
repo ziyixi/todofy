@@ -866,7 +866,7 @@ final class AppModel {
                     chosen.append(try await api.getTask(.with { $0.name = "tasks/\(id)" }))
                 }
             }
-            var byId = Dictionary(uniqueKeysWithValues: (tasks + chosen).map { ($0.id, $0) })
+            var byId = UndoPlan.byId(tasks + chosen)
             func ancestor(_ id: String) async throws -> TaskItem? {
                 if id.isEmpty { return nil }
                 if let known = byId[id] { return known }
