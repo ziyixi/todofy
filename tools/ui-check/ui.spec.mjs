@@ -5,7 +5,7 @@
 //   - the light scheme;
 //   - no serious or critical axe violation (WCAG 2.1 A and AA rules);
 //   - no page-wide horizontal scroll;
-//   - the app switcher on the same pixels as in every other app;
+//   - the app switcher on the same pixels and in the same size as in every other app;
 //   - no page error, no console error and no request the page answers nowhere: every request goes to the app's
 //     origin, a bundle file or an API answer the config records.
 //
@@ -42,10 +42,11 @@ const TYPES = {
   '.webmanifest': 'application/manifest+json',
   '.woff2': 'font/woff2',
 };
-// `switcher` is where the app's mark stands in the bar (packages/ui-shell/src/shell.css), from the window's corner.
+// `switcher` is where the app's mark stands in the bar (packages/ui-shell/src/shell.css), from the window's corner, and how
+// large the name beside it is: an app that sets its own size on the root makes every shared part smaller or larger.
 const VIEWS = [
-  { name: '1440', width: 1440, switcher: '23, 18' },
-  { name: '390', width: 390, switcher: '12, 14' },
+  { name: '1440', width: 1440, switcher: '23, 18 at 18px' },
+  { name: '390', width: 390, switcher: '12, 14 at 15px' },
 ];
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
@@ -156,11 +157,13 @@ async function switcherMoved(page, label, expected, fullscreen) {
   if (config.switcher === 'own' || fullscreen) return [];
   const stands = await page.evaluate(() => {
     const mark = globalThis.document.querySelector('.pc-appbar .pc-switcher .pc-chip')?.getBoundingClientRect();
-    return mark === undefined ? 'nowhere' : `${String(mark.x)}, ${String(mark.y)}`;
+    const name = globalThis.document.querySelector('.pc-appbar .pc-switcher-name');
+    if (mark === undefined || name === null) return 'nowhere';
+    return `${String(mark.x)}, ${String(mark.y)} at ${globalThis.getComputedStyle(name).fontSize}`;
   });
   return stands === expected
     ? []
-    : [{ key: `${label}: the app switcher is not where every app has it`, detail: `at ${stands}, not ${expected}` }];
+    : [{ key: `${label}: the app switcher is not where every app has it`, detail: `${stands}, not ${expected}` }];
 }
 
 for (const view of VIEWS) {
