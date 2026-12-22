@@ -1,6 +1,5 @@
 /** The overview while the two apps beside mailsort fail: it answers in time, with what the others counted. */
 import { MailsortUiService } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
-import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { MailService } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
 import { blackhole, expect, expectCall, onCall, reply, serviceTest } from '@ziyixi/service-test';
 import { mailbox } from './gmail.ts';
@@ -19,9 +18,10 @@ serviceTest('shows the overview without Todofy’s counts while Todofy is silent
   onCall(context.binding('INTAKE')).willByDefault(reply(COUNTED));
   expectCall(context.mock('todofy', MailService).countMailItems).willOnce(blackhole());
   const service = await context.start();
-  const summary = await service
-    .client(MailsortUiService)
-    .summarizeMail({ dayStartTime: timestampFromMs(Date.now() - 60_000) }, { signal: AbortSignal.timeout(5000) });
+  const dayStartTime = { seconds: BigInt(Math.floor(Date.now() / 1000) - 60) };
+  const asked = Date.now();
+  const summary = await service.client(MailsortUiService).summarizeMail({ dayStartTime });
+  expect(Date.now() - asked).toBeLessThan(5000);
   expect(summary.intake).toMatchObject({ receivedCount: 3, deliveredCount: 2 });
   expect(summary.digest).toBeUndefined();
 });
