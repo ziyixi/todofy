@@ -14,8 +14,9 @@ import {
 import { toWire } from '@ziyixi/proto/wire-json';
 import { describe, expect, it, vi } from 'vitest';
 import { handlers, type OwnerContext } from '../src/owner.ts';
-import { MAX_QUOTA_BYTES, quotaState } from '../src/quota.ts';
+import { DAYS_KEPT, MAX_QUOTA_BYTES, quotaState } from '../src/quota.ts';
 import type { Scan } from '../src/scan.ts';
+import { DAY_MS } from '../src/usage.ts';
 import { ownerParts, sqliteStore, unreachedDropbox } from './sqlite.ts';
 
 const NOW = Date.parse('2026-11-28T12:00:00Z');
@@ -49,6 +50,35 @@ function succeeded(id: string, namespaces: readonly [string, number][]): Scan {
 }
 
 describe('running totals and the limit', () => {
+  it("keeps each namespace's bytes at the first call of a UTC day, for the days kept", () => {
+    const { quota } = sqliteStore();
+    quota.add('sample', 1000);
+    quota.keepDay(NOW);
+    quota.add('sample', 500);
+    quota.add('home', 50);
+    quota.keepDay(NOW + 60_000);
+    quota.keepDay(NOW + DAY_MS);
+    expect(quota.days('2026-11-28')).toEqual([
+      { day: '2026-11-28', namespace: 'sample', bytes: 1000 },
+      { day: '2026-11-29', namespace: 'home', bytes: 50 },
+      { day: '2026-11-29', namespace: 'sample', bytes: 1500 },
+    ]);
+    // A restarted object asks again within the day: the opening total stays.
+    const again = sqliteStore();
+    again.quota.add('sample', 1);
+    again.quota.keepDay(NOW);
+    again.quota.add('sample', 1);
+    ownerParts(again.store).quota.keepDay(NOW);
+    expect(again.quota.days('2026-11-28')).toEqual([{ day: '2026-11-28', namespace: 'sample', bytes: 1 }]);
+    quota.keepDay(NOW + (DAYS_KEPT + 1) * DAY_MS);
+    expect(quota.days('2026-11-28').map((row) => row.day)).toEqual([
+      '2026-11-29',
+      '2026-11-29',
+      '2027-11-29',
+      '2027-11-29',
+    ]);
+  });
+
   it('adds a create and a replacement difference, never below zero, and sums every namespace by tier', () => {
     const { quota } = sqliteStore();
     quota.add('sample', 1000);

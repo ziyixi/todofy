@@ -53,6 +53,16 @@
       "heading": "文案"
     },
     {
+      "name": "foundation-charts",
+      "path": "/#/foundations/charts",
+      "heading": "图表"
+    },
+    {
+      "name": "foundation-overviews",
+      "path": "/#/foundations/overviews",
+      "heading": "总览页"
+    },
+    {
       "name": "component-button",
       "path": "/#/components/button",
       "heading": "按钮"

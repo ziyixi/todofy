@@ -51,6 +51,8 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
   - Built as a pure static `linux/amd64` Go binary on `gcr.io/distroless/static-debian12` (`user = 10001:10001`,
     read-only root filesystem, `/opt/kv-store/build-info.json` identity baked in, verified by `kv-store identity` and
     offline `kv-store probe` in `container_test`).
+  - Deploy hands each release to Flux, which applies [platform/k3s/kv-store](../platform/k3s/kv-store/kustomization.yaml)
+    ([flux-release](../tools/flux-release/README.md)).
 
 ## Verification
 

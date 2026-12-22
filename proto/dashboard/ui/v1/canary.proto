@@ -51,7 +51,8 @@ message CanaryView {
   CanaryRun today = 4 [(google.api.field_behavior) = REQUIRED];
   // The run in progress (at most one at a time).
   CanaryRun active = 5 [(google.api.field_behavior) = REQUIRED];
-  // At most 14 runs, newest first.
+  // Each UTC day's last run, newest first, for the newest 14 days that had one: several manual runs on one day never
+  // push another day out.
   repeated CanaryRun recent = 6 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 14

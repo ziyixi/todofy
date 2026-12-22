@@ -89,8 +89,9 @@ export const BACKUP_FORMAT = 'personal-mcp-backup-v1';
  * 9: cross-agent coordination inbox `agent_inbox` (agent-inbox.ts).
  * 10: the assistant's schedule registry `scheduled_tasks`, `scheduled_runs` (schedules.ts), and the owner's agreements
  *     `agreements`, `agreement_versions`, `agreement_reviews` (agreements.ts).
+ * 11: which assistant runs a scheduled task, `scheduled_tasks.assistant` (schedules.ts).
  */
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 /** Complete scheduled backups kept, the new one included; beside them, the newest complete manual one. */
 export const KEEP = BACKUP_KEEP;
 /** Row JSON a step reads before it stores its parts (at least one row per table it reaches). */

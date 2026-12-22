@@ -20,10 +20,11 @@ Storage's `BackupObjects`, for the second copy. "Infra apply" creates the bucket
 
 - **Every table.** `state`, `guard_applied`, `canary_runs`, `website_sync_requests`, `item_since`,
   `attention_occurrences`, `ops_items`, `ops_audit`, the guardrails' `ops_rounds`, `ops_runs`, `ops_requests` and
-  `ops_fix_locks`, and the usage history's `usage_days` and `usage_windows` ([usage history](design.md#20-usage-history)),
-  with each row's rowid (schema version 6; a version-1 backup restores with the inbox empty, a version-2 one with the
-  guardrails' tables empty, one before version 6 with no usage history, which starts again from the next day). A table
-  added later is backed up without a change to the backup;
+  `ops_fix_locks`, the usage history's `usage_days` and `usage_windows` ([usage history](design.md#20-usage-history)) and
+  the status history's `status_days` ([status history](design.md#21-status-history)), with each row's rowid (schema
+  version 7; a version-1 backup restores with the inbox empty, a version-2 one with the guardrails' tables empty, one
+  before version 6 with no usage history, which starts again from the next day, and one before version 7 with no status
+  history). A table added later is backed up without a change to the backup;
   `EXCLUDED_TABLES` in `backup.ts` names the tables a backup leaves out: the guardrails' one-time decision tokens
   (`ops_tokens`), which a restore must not bring back; the private key Home signs the VPS operations method with
   (`platform_ops_key`); and the owner's passkeys, `passkeys` and `passkey_challenges`

@@ -14,7 +14,7 @@
  * framework), and nothing but the page's own API.
  */
 import type { ServiceStatus } from '@ziyixi/proto/recall/ui/v1/status_pb';
-import { appName, mountAppSwitcher } from '@ziyixi/ui-shell';
+import { mountSuiteBar } from '@ziyixi/ui-shell';
 import { api } from './api.ts';
 import { emptyState } from './components.ts';
 import { parseDay } from './day.ts';
@@ -90,11 +90,8 @@ function scrollPage(y: number): void {
   scroller.scrollTop = y;
 }
 
-const TABS: readonly (readonly [Tab, string, string])[] = [
-  ['timeline', '/', '时间线'],
-  ['search', '/search', '搜索'],
-  ['settings', '/settings', '设置'],
-];
+/** The page of the suite's bar each view belongs to, as the path that marks it. */
+const TABS: Readonly<Record<Tab, string>> = { timeline: '/', search: '/search', settings: '/settings' };
 
 /** The view of a path and the tab it marks; null when the UI has no such page. */
 function route(
@@ -113,7 +110,8 @@ function route(
   if (page !== null) {
     // Over the tab it was opened from (kept in the history entry); a reloaded or shared link: 搜索 when it carries a query.
     const from = (window.history.state as { from?: unknown } | null)?.from;
-    const tab = TABS.some(([name]) => name === from) ? (from as Tab) : query.has('q') ? 'search' : 'timeline';
+    const tab =
+      typeof from === 'string' && Object.hasOwn(TABS, from) ? (from as Tab) : query.has('q') ? 'search' : 'timeline';
     return { tab, render: (ctx) => renderPage(ctx, page[1] ?? '') };
   }
   return null;
@@ -128,31 +126,25 @@ function entryKey(): string {
   return key;
 }
 
-/** The shared app bar (the app switcher in place of the name, the tabs, the status line), the view and the toast. */
-function mountShell(root: HTMLElement) {
+/** The 阅读 suite's bar (the status line at its right end), the view and the toast. */
+function mountShell(root: HTMLElement, route: () => string, go: (path: string) => void) {
   const main = el('main', { id: 'view' });
-  const nav = el('nav', { class: 'pc-tabs tabs', 'aria-label': '页面' });
   const line = el('p', { class: 'status-line' });
-  const brand = el('span', { class: 'pc-switcher' });
-  const header = el(
-    'header',
-    { class: 'pc-appbar top' },
-    el('div', { class: 'pc-appbar-inner' }, brand, nav, el('div', { class: 'pc-appbar-end' }, line)),
-  );
-  root.replaceChildren(header, main, toastRegion());
-  mountAppSwitcher(brand, { current: 'recall' });
+  const bar = mountSuiteBar({ app: 'recall', route, go });
+  bar.end.append(line);
+  root.replaceChildren(bar.element, main, toastRegion());
   // The sticky header's height, for what sticks under it (a page's find bar).
-  if (typeof ResizeObserver === 'function') {
+  const header = bar.element.querySelector<HTMLElement>('.pc-appbar');
+  if (typeof ResizeObserver === 'function' && header !== null) {
     new ResizeObserver(() => {
       document.documentElement.style.setProperty('--top-height', `${String(header.offsetHeight)}px`);
     }).observe(header);
   }
-  return { main, nav, line };
+  return { main, bar, line };
 }
 
 /** Mounts the UI into `root` and renders the current path; resolves when the first view has rendered. */
 export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<void> {
-  const { main, nav, line } = mountShell(root);
   window.history.scrollRestoration = 'manual';
 
   // Set by readStatus, which every render calls before its view.
@@ -164,25 +156,12 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
   let snapshot: (() => unknown) | null = null;
   let restoring: Kept | undefined;
 
-  // The tabs are built once and only marked afterwards, so a tab chosen by keyboard keeps the focus.
-  const tabs = TABS.map(([name, target, label]) => {
-    const link = el('a', { href: target, class: 'pc-tab' }, label);
-    link.addEventListener('click', (event) => {
-      event.preventDefault();
-      void go(target);
-    });
-    return [name, link] as const;
-  });
-  nav.append(...tabs.map(([, link]) => link));
-  const paintNav = () => {
-    for (const [name, link] of tabs) {
-      if (name === current) link.setAttribute('aria-current', 'page');
-      else link.removeAttribute('aria-current');
-    }
-    // "搜索 · 浏览记录": the page, then the app, as every app names its browser tab.
-    const page = TABS.find(([name]) => name === current)?.[2];
-    document.title = page === undefined ? appName('recall') : `${page} · ${appName('recall')}`;
-  };
+  // A page is marked under the view it was opened from, which its own path does not say; an unknown path marks nothing.
+  const { main, bar, line } = mountShell(
+    root,
+    () => (current === null ? window.location.pathname : TABS[current]),
+    (path) => void go(path),
+  );
 
   const readStatus = () => {
     statusFailed = false;
@@ -207,7 +186,7 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
     readStatus();
     const found = route(window.location.pathname, new URLSearchParams(window.location.search));
     current = found?.tab ?? null;
-    paintNav();
+    bar.paint();
     main.replaceChildren();
     if (found === null) {
       main.append(emptyState('找不到这个页面'));

@@ -1,6 +1,6 @@
 /** The shell has overview, fixed priority labels and settings; legacy review stays at /review. */
 import { Mode, ServiceStatus_AuthState, type ServiceStatus } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
-import { appName, mailSuite, mountAppSwitcher, type SuiteLink } from '@ziyixi/ui-shell';
+import { mountSuiteBar } from '@ziyixi/ui-shell';
 import { api } from './api.ts';
 import { chip, emptyState } from './components.ts';
 import { confirmMessage, el, toastRegion, type ConfirmOptions } from '@ziyixi/ui-dom';
@@ -69,71 +69,22 @@ function statusParts(status: ServiceStatus, now: number): HTMLElement[] {
 /** Mounts the UI into `root` and renders the current path; resolves when the first view has rendered. */
 export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<void> {
   const main = el('main', { id: 'view' });
-  const nav = el('nav', { class: 'pc-tabs tabs', 'aria-label': '主导航' });
-  // The current suite tab's pages, under the app bar (分拣: 概览 · 分级; 运行: each suite app's health and settings).
-  const pages = el('div', { class: 'pc-subtabs-inner' });
-  const subnav = el('nav', { class: 'pc-subtabs', hidden: true }, pages);
   const line = el('p', { class: 'status-line' });
-  // The shared app bar: the app switcher in place of the name, the tabs, the status line on the right.
-  const brand = el('span', { class: 'pc-switcher' });
-  root.replaceChildren(
-    el(
-      'header',
-      { class: 'pc-appbar top' },
-      el('div', { class: 'pc-appbar-inner' }, brand, nav, el('div', { class: 'pc-appbar-end' }, line)),
-    ),
-    subnav,
-    main,
-    toastRegion(),
-  );
-  mountAppSwitcher(brand, { current: 'mailsort' });
+  // The 邮件 suite's bar; the status line at its right end.
+  const here = () => (window.location.pathname === '/' ? '/overview' : window.location.pathname);
+  const bar = mountSuiteBar({ app: 'mailsort', route: here, go: (path) => go(path) });
+  bar.end.append(line);
+  root.replaceChildren(bar.element, main, toastRegion());
 
   // Set by refreshStatus, which every render calls before its view.
   let status!: Promise<ServiceStatus>;
   let leaving: (() => void)[] = [];
 
-  // The suite's links: this app's pages move without reloading, the other apps' open at their own address. The
-  // elements are kept and only marked, so keyboard focus survives navigation (the pages row is drawn again only when
-  // the tab changes).
-  const here = () => (window.location.pathname === '/' ? '/overview' : window.location.pathname);
-  const suiteLink = (link: SuiteLink, className: string) => {
-    const anchor = el('a', { href: link.href, class: className }, link.label);
-    if (link.sameApp) {
-      anchor.addEventListener('click', (event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-        event.preventDefault();
-        go(link.path);
-      });
-    }
-    return anchor;
-  };
-  const mark = (anchor: Element | undefined, current: boolean) => {
-    if (current) anchor?.setAttribute('aria-current', 'page');
-    else anchor?.removeAttribute('aria-current');
-  };
-  const tabs = mailSuite('mailsort', here(), window.location).tabs.map((link) => suiteLink(link, 'pc-tab'));
-  nav.append(...tabs);
-  let pagesOf: string | null | undefined;
-  const paintNav = () => {
-    const suite = mailSuite('mailsort', here(), window.location);
-    suite.tabs.forEach((link, index) => mark(tabs[index], link.current));
-    if (suite.tab !== pagesOf) {
-      pagesOf = suite.tab;
-      pages.replaceChildren(...suite.pages.map((link) => suiteLink(link, 'pc-subtab')));
-      subnav.hidden = suite.pages.length === 0;
-      subnav.setAttribute('aria-label', `${suite.tab ?? ''}的页面`);
-    }
-    suite.pages.forEach((link, index) => mark(pages.children[index], link.current));
-    // "概览 · 邮件 › 分拣": the page, then the app, as every app names its browser tab.
-    const page = TABS.find(([target]) => target === here())?.[1] ?? (here() === '/review' ? '待审记录' : null);
-    document.title = page === null ? appName('mailsort') : `${page} · ${appName('mailsort')}`;
-  };
   const refreshStatus = () => {
     status = api.getServiceStatus({ name: 'serviceStatus' });
     status.then(
       (answer) => {
         line.replaceChildren(...statusParts(answer, host.now()));
-        paintNav();
       },
       () => {
         line.replaceChildren(el('span', { class: 'problem' }, '状态读取失败'));
@@ -145,7 +96,7 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
     for (const cleanup of leaving) cleanup();
     leaving = [];
     refreshStatus();
-    paintNav();
+    bar.paint();
     main.replaceChildren();
     const path = window.location.pathname;
     const view =

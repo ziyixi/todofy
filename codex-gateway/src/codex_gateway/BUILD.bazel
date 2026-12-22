@@ -9,7 +9,9 @@ py_library(
     imports = [".."],
     deps = [
         ":app",
+        ":modelrouter",
         ":package",
+        "@python_deps//fastapi",
         "@python_deps//uvicorn",
     ],
 )

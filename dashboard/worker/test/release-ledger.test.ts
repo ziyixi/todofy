@@ -173,6 +173,7 @@ const ledger = (overrides: Partial<LedgerDoc> = {}): LedgerDoc => ({
     'desired.json': { listed: sha(14), read: sha(14) },
     'releases.json': { listed: sha(12), read: sha(12) },
     'variables.json': { listed: sha(13), read: sha(13) },
+    'history.json': { listed: sha(15), read: sha(15) },
   },
   checks: parseChecks(CHECKS),
   desired: parseDesired(DESIRED),
@@ -199,6 +200,7 @@ describe('reading the ledger', () => {
             'desired.json': sha(24),
             'releases.json': sha(22),
             'variables.json': sha(13),
+            'history.json': sha(15),
           }),
         ),
       () => json(CHECKS),
@@ -244,6 +246,7 @@ describe('reading the ledger', () => {
             'desired.json': sha(24),
             'releases.json': sha(22),
             'variables.json': sha(13),
+            'history.json': sha(15),
           }),
         ),
       () => json(CHECKS),
@@ -275,6 +278,20 @@ describe('reading the ledger', () => {
     const failed = await pollLedger(ENV, ledger({ tree_at: null }), NOW, broken.fetch, VIEW_BUDGET);
     expect(failed).toMatchObject({ calls: 2, outcome: 'tree+http_502' });
     expect(broken.calls).toHaveLength(2);
+  });
+
+  it("hands on the two weeks' history without keeping it in its own document", async () => {
+    const commits = [{ source: sha(1), merged_at: null, checked_at: null, units: { links: '2026-12-15T10:00:00Z' } }];
+    const { fetch } = fake(() => json({ format: 'release-history-v1', commits }));
+    const changed = ledger({ files: { ...ledger().files, 'history.json': { listed: sha(25), read: sha(15) } } });
+    const poll = await pollLedger(ENV, changed, NOW, fetch);
+    expect(poll).toMatchObject({ calls: 1, outcome: 'history.json' });
+    expect(Object.keys(poll.history ?? {})).toEqual(['2026-12-15']);
+    expect(poll.doc).toEqual({
+      ...changed,
+      checked_at: NOW,
+      files: { ...changed.files, 'history.json': { listed: sha(25), read: sha(25) } },
+    });
   });
 
   it('says the branch is missing on a 404, and reads it again later', async () => {

@@ -7,8 +7,7 @@ that fails is the answer, `refused` with its code; nothing is stored):
 1. no earlier attempt still runs or keeps Newsletter's gate closed (HOST_CONVERGE_IN_PROGRESS);
 2. the host is armed: root's marker `status/protocol` is there (UNARMED);
 3. no release is unfinished and the newest one is ready (RELEASE_ACTIVE), and the stored intent's Newsletter and
-   platform-runtime images are the ones the ledger's newest ready releases deploy (INTENT_NOT_CURRENT; a Codex gateway
-   or KV store release changes neither);
+   platform-runtime images are the ones the ledger's newest ready releases deploy (INTENT_NOT_CURRENT);
 4. when the last attempt ended HOST_AGENT_UNRESPONSIVE or HOST_CONVERGE_STALLED, the intent is another one or root
    showed a new sign of life since (its status or arm report changed); else that code again, and nothing is sent.
 

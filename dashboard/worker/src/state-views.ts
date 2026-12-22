@@ -180,7 +180,7 @@ export abstract class HomeViews extends HomeStore {
   // ---- v2 views -----------------------------------------------------------------------------------
 
   /** Everything the evaluation reads (evaluate.ts), from the tables. */
-  private evalInput(now: number): EvalInput {
+  protected evalInput(now: number): EvalInput {
     const meta = this.doc<MetaDoc>('meta') ?? NO_META;
     return {
       now,
@@ -519,7 +519,7 @@ export abstract class HomeViews extends HomeStore {
 
   private canaryView(now: number): CanaryState {
     const day = utcDay(now);
-    const recent = this.recentRuns();
+    const recent = this.recentDays();
     const active = this.activeRun();
     const today = recent.find((run) => run.day === day) ?? null;
     const hour = canaryHour(this.env);

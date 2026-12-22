@@ -1,0 +1,53 @@
+# UI charts
+
+The charts every owner UI's first screen is made of, and the frame around them: a facts line, a strip of steps, a board
+of panels, a detail window. Small [D3](https://d3js.org) modules compute positions; the SVG, the look, the hovering and
+the keyboard are here, once. Colours come only from [`@ziyixi/ui-tokens`](../ui-tokens/README.md), cards, buttons and
+the dialog from [`@ziyixi/ui-kit`](../ui-kit/README.md). The component site shows each chart (`图表`) and a page put
+together from them (`总览页`).
+
+```ts
+import '@ziyixi/ui-tokens/tokens.css';
+import '@ziyixi/ui-kit/kit.css';
+import '@ziyixi/ui-charts/charts.css';
+import { columns } from '@ziyixi/ui-charts';
+import { Chart, Panel } from '@ziyixi/ui-charts/react'; // or chartBox, panel from '@ziyixi/ui-charts' without React
+```
+
+A chart is a value: `columns({ label, at, series, pick })` returns a `Drawing`, and `mountChart` (or `chartBox`, or
+React's `<Chart drawing={…}>`) paints it at its host's width, again whenever the width or the drawing changes. Keep the
+drawing in `useMemo`: another value repaints. Zoom and focus survive a repaint.
+
+| Drawing    | For                                                               |
+| ---------- | ----------------------------------------------------------------- |
+| `columns`  | amounts by day or hour, stacked by series, with a dashed limit    |
+| `timeline` | lines (from zero, or from their lowest) over lanes of runs on one time axis; reading line, zoom |
+| `flow`     | where an amount went, column to column (a Sankey diagram)         |
+| `systemMap` | the parts of a system, how each stands now, and what flows between them |
+| `matrix`   | one row per thing, one cell per day, by state                     |
+| `heat`     | weekday by hour, light to dark                                    |
+| `ring`     | parts of a total with its number in the middle and a row each     |
+| `bars`     | a ranking, or how much of a limit is used and where it will stand |
+| `split`    | one thin line of parts against a limit                            |
+| `spark`    | one small line without axes                                       |
+
+## Rules
+
+- **Say what is known.** `null` is "nothing recorded": a gap, a short dash or an empty cell, never a zero.
+- **Hover names, a click opens.** Every mark has a tip; a mark with `pick` opens its detail. A finger taps for the same.
+  A detail opens in one window (`Detail`, `openDetail`) with its own chart first; picking inside changes that window.
+- **One tab stop per chart.** The arrow keys walk its marks by row and column, Enter opens, Escape hides the tip. A
+  line reads point by point as a slider.
+- **Colour.** A series takes the slots of `SERIES_ORDER` (seven, checked for colour-blind readers in both schemes); an
+  eighth part goes into 其他. Status colours (`ok`, `warn`, `danger`) never stand for a series, and a state also differs
+  in shape and in words.
+- **Narrow pages.** Columns, grids and lines fit a phone; `flow` scrolls sideways under 540 px, `systemMap` under 720.
+- **Motion says something.** Only `systemMap` moves by itself: dots all travel at one speed, closer together where more
+  went along, and none on a line nothing counts, to a broken stop, or for a reader who asked for less motion.
+- Labels are measured by a rule of thumb (`textWidth`), so a chart needs no canvas and paints the same in a test. Without
+  a layout engine it is 720 px wide.
+
+`lightweight-charts` stays for candlesticks; a chart only one app needs is drawn in that app with `draw` and
+`Frame.marks`, so it answers the pointer and the keyboard like the rest.
+
+`bazel test //packages/ui-charts:check` runs the type check, lint and tests.

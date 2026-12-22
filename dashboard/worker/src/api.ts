@@ -497,6 +497,17 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     return ownAnswer(ReleasesViewSchema, view);
   },
 
+  // Both are long lists, sent as HomeState serialized them (as the views are); the runtime tests hold them to the IDL.
+  async getReleaseHistory(request, ctx) {
+    if (request.name !== 'releaseHistory') throw dashboardError('NOT_FOUND');
+    return new PreEncoded(await callHome(() => home(ctx.env).releaseHistory(ctx.at)));
+  },
+
+  async getSystemOverview(request, ctx) {
+    if (request.name !== 'systemOverview') throw dashboardError('NOT_FOUND');
+    return new PreEncoded(await callHome(() => home(ctx.env).systemOverview(ctx.at)));
+  },
+
   async getSchedulesView(request, ctx) {
     if (request.name !== 'schedulesView') throw dashboardError('NOT_FOUND');
     const read = await readSchedules(ctx.env);

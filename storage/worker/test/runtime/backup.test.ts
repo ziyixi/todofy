@@ -15,7 +15,7 @@ import { HASH, harness } from './harness.ts';
 
 // The backup's layout, pinned here: bump the schema version (src/backup.ts) with any change of the tables below.
 const FORMAT = 'storage-backup-v1';
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const MANIFEST = 'manifest.json';
 const SLOT = Date.parse('2026-11-28T06:13:00Z');
 const PREFIX = 'backups/2026-11-28T061300Z/';
@@ -142,6 +142,7 @@ it('restores a backup into an empty Storage, then backs it up from its Alarm bes
       ['id'],
     ],
     ['metadata', ['key', 'value'], ['key']],
+    ['namespace_days', ['day', 'namespace', 'bytes'], ['day', 'namespace']],
     ['namespaces', ['namespace', 'tier', 'bytes', 'scan_written', 'reconcile_time', 'cleanup'], ['namespace']],
     [
       'op_runs',

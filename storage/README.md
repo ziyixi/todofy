@@ -125,8 +125,8 @@ the same reason within a minute is written with the counters, so its time stays 
 The console at `/` loads with one `GetOverview` call and never polls. It wears the shared frame: the shared tokens,
 shell and component-kit stylesheets (`@ziyixi/ui-tokens`, `@ziyixi/ui-shell`, `@ziyixi/ui-kit`) are inlined as text
 before its own rules (Wrangler's `Text` rule for `*.css`), its choices (a namespace's tier, the cleanup switch, a new
-key's access) are the kit's segmented control and switch (rule UI-KIT), and the app bar carries the server-written app switcher (`switcherHtml`, links built from
-`PUBLIC_HOST`'s zone) and the tabs 概览 · 密钥 · 活动; the tab title reads `页 · 存储`. 概览 shows the status, today's requests against
+key's access) are the kit's segmented control and switch (rule UI-KIT), and the bar is the 个人控制台 suite's, written by the server (`suiteBarHtml`, links built from
+`PUBLIC_HOST`'s zone), with 概览 · 密钥 · 活动 as the pages of its 存储 tab (备份, the fourth, is Home's). 概览 shows the status, today's requests against
 the account's Workers Paid inclusion of 1,000,000 Durable Objects requests a billing period (each request reaches the
 namespace's Durable Object; a full bar is a day's average share), writes and reads, a 14-day chart, namespace cards and the
 connection; 密钥 groups keys by namespace with their created and last-use times behind a collapsed create form; 活动
@@ -156,7 +156,8 @@ Counts accumulate in memory and are written in one transaction about 30 seconds 
 them, and before every overview: one row per changed day, key, operation and outcome rather than one per request, at
 most 2,880 writes a day. The pending timer keeps the object in memory until the write, so a burst can add up to about
 20 seconds of Durable Object duration; an alarm would wake a hibernated instance without the counts and cost a request.
-A deploy or eviction loses at most those 30 seconds. Daily counts are kept 90 days. Each key's last use and the
+A deploy or eviction loses at most those 30 seconds. Daily counts are kept 90 days. The first such write of a UTC day
+also keeps every namespace's byte total as that day's opening one (`namespace_days`, 365 days). Each key's last use and the
 connection's last success and last successful write are written with the counts; a success counted before a reconnect
 is not carried over to the new connection. `GetOverview` answers the settings, keys, 14 days of counts, recent
 failures, the Dropbox space and the newest object scan in one call.

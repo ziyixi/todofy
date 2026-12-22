@@ -36,9 +36,6 @@ import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { runVerify, verifyDue } from './backup-verify.ts';
 import { runSecondCopy } from './second-copy.ts';
 import { backupOverview } from './backup-overview.ts';
-import { actionsConfig } from './github-actions.ts';
-import { pollLedger, storedLedger, VIEW_BUDGET } from './release-ledger.ts';
-import { releasesView } from './releases-view.ts';
 import {
   backupStatusView,
   DRILL_OBJECT,
@@ -54,7 +51,6 @@ import {
 } from './restore.ts';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
-import type { ReleasesView } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
 import { NO_META, NO_USAGE, type MetaDoc, type UsageDoc } from './docs.ts';
 import { ownerOverride, type GuardOverrideDoc } from './guard.ts';
 import { withBreakdownResources } from './discovery.ts';
@@ -309,6 +305,7 @@ export class HomeState extends HomeTick {
       this.ctx.storage.sql.exec('DELETE FROM canary_runs WHERE created_at < ?', now - CANARY_RETENTION_MS);
       this.dropOrphanProbes();
       this.putDoc('meta', { ...meta, last_tick_at: now, last_tick_scheduled: now, rev: (meta.rev ?? 0) + 1 }, now);
+      this.recordStatuses(now);
       console.log(
         JSON.stringify({
           event: 'tick',
@@ -801,26 +798,6 @@ export class HomeState extends HomeTick {
   }
 
   /**
-   * GetReleasesView (releases-view.ts): the production ledger, read first when its tree's last read is over
-   * LEDGER_VIEW_FRESH_MS old (pollLedger with VIEW_BUDGET: the tree and each changed file, at most
-   * RELEASES_CALLS_PER_VIEW requests), so the page shows what the branch says now and not the tick's slower read. Refused
-   * while a restore is unfinished, one that started during the read too: its write would take a restored row's place.
-   */
-  async releasesView(at: number | null = null): Promise<ReleasesView> {
-    this.refuseWhileRestoring();
-    const now = at ?? Date.now();
-    const raw = this.doc<unknown>('release_ledger');
-    const result = await pollLedger(this.env, storedLedger(raw), now, undefined, VIEW_BUDGET);
-    this.refuseWhileRestoring();
-    if (JSON.stringify(result.doc) !== JSON.stringify(raw)) this.putDoc('release_ledger', result.doc, now);
-    const config = actionsConfig(this.env);
-    return releasesView(result.doc, config?.repository ?? null, now, {
-      releaseUnits: this.releaseUnits,
-      privateWorkflows: this.privateWorkflows,
-    });
-  }
-
-  /**
    * RestoreBackup: starts (or resumes) the restore of `backup` (empty: the newest) into this store, only while it holds
    * no row; the Alarm then runs it a step at a time. Serialized: no tick or write runs while it reads the manifest.
    */
@@ -970,11 +947,12 @@ export class HomeState extends HomeTick {
         return;
       }
     } else {
-      // The inbox's, the guardrails' and the usage history's retention run before each step (items/store.ts,
-      // guardrails/conditions.ts, usage-history.ts).
+      // The inbox's, the guardrails', the usage history's and the status history's retention run before each step
+      // (items/store.ts, guardrails/conditions.ts, usage-history.ts, status-days.ts).
       this.inbox.prune(now);
       pruneGuardrails(this.ctx.storage.sql, this.policyState ?? POLICY_MISSING, now);
       this.usageHistory.prune(now);
+      this.statusDays.prune(now);
       if (backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due <= now)
         await runBackup(this.ctx.storage, this.env.HOME_BACKUPS, now);
       else if (verifyDue(this.ctx.storage, this.env.HOME_BACKUPS) <= now)

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /* eslint-disable no-restricted-syntax -- these tests mount the HTML a server writes from switcherHtml */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mountAppSwitcher, switcherHtml, type ShellApp } from '../src/index.ts';
+import { mountAppSwitcher, mountSuiteBar, switcherHtml, type ShellApp } from '../src/index.ts';
+import { suiteBarHtml } from '../src/markup.ts';
 
 afterEach(() => document.body.replaceChildren());
 
@@ -36,7 +37,7 @@ describe('server-written switcher', () => {
         current,
       ]),
     });
-    expect(written.querySelector('a[aria-current="page"]')?.getAttribute('href')).toBe('https://storage.example.org/');
+    expect(written.querySelector('a[aria-current="page"]')?.getAttribute('href')).toBe('https://home.example.org/#/');
   });
 
   it('is a closed <details> that opens without a script', () => {
@@ -45,7 +46,7 @@ describe('server-written switcher', () => {
     const details = root.querySelector('details.pc-switcher');
     expect(details?.hasAttribute('open')).toBe(false);
     expect(details?.firstElementChild?.tagName).toBe('SUMMARY');
-    expect(details?.querySelectorAll('svg[aria-hidden="true"]').length).toBeGreaterThan(10);
+    expect(details?.querySelectorAll('svg[aria-hidden="true"]').length).toBeGreaterThan(5);
   });
 
   it('escapes names and adds extra apps in their group', () => {
@@ -63,5 +64,45 @@ describe('server-written switcher', () => {
     expect(root.querySelector('.pc-switcher-name')?.textContent).toBe('Lab <&> "x"');
     expect([...root.querySelectorAll('.pc-switcher-group')].map((heading) => heading.textContent)).toContain('研究');
     expect(() => switcherHtml({ current: 'nope', here: { hostname: 'x.example.org' } })).toThrow('unknown app nope');
+  });
+});
+
+describe('server-written bar', () => {
+  const links = (root: ParentNode) =>
+    [...root.querySelectorAll('.pc-tab, .pc-subtab')].map((link) => [
+      link.className,
+      link.textContent,
+      link.getAttribute('href')?.replace('localhost', 'example.org'),
+      link.getAttribute('aria-current'),
+      link.querySelector('svg') !== null,
+    ]);
+
+  it('has the tabs, the pages and the end the mounted bar has', () => {
+    const written = document.createElement('div');
+    written.innerHTML = suiteBarHtml({
+      current: 'storage',
+      route: '/#keys',
+      here: { hostname: 'storage.example.org' },
+      end: '<button type="button">刷新</button>',
+    });
+    const mounted = mountSuiteBar({ app: 'storage', route: () => '/#keys' });
+    expect(links(written)).toEqual(links(mounted.element));
+    expect(links(written).filter((link) => link[3] === 'page')).toEqual([
+      ['pc-tab', '存储', '/#overview', 'page', true],
+      ['pc-subtab', '密钥', '/#keys', 'page', false],
+    ]);
+    expect(written.querySelector('.pc-appbar-end button')?.textContent).toBe('刷新');
+    expect(written.querySelector<HTMLElement>('.pc-subtabs')?.hidden).toBe(false);
+  });
+
+  it('hides the pages row of a one-page tab', () => {
+    const written = document.createElement('div');
+    written.innerHTML = suiteBarHtml({
+      current: 'home',
+      route: '/#/usage',
+      here: { hostname: 'home.example.org' },
+      end: '',
+    });
+    expect(written.querySelector<HTMLElement>('.pc-subtabs')?.hidden).toBe(true);
   });
 });

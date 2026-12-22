@@ -8,6 +8,8 @@ import { FlowsViewSchema } from '@ziyixi/proto/dashboard/ui/v1/flows_view_pb';
 import { HomeViewSchema } from '@ziyixi/proto/dashboard/ui/v1/home_view_pb';
 import { OpsViewSchema } from '@ziyixi/proto/dashboard/ui/v1/ops_view_pb';
 import { RegistrySchema } from '@ziyixi/proto/dashboard/ui/v1/registry_pb';
+import { ReleaseHistorySchema } from '@ziyixi/proto/dashboard/ui/v1/release_history_pb';
+import { SystemOverviewSchema } from '@ziyixi/proto/dashboard/ui/v1/system_overview_pb';
 import type { DescMessage } from '@ziyixi/proto/protobuf';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import {
@@ -27,6 +29,7 @@ import {
   withCodex,
   type Scenario,
 } from './fixtures';
+import { releaseHistory, systemOverview } from './overview-fixtures';
 
 const SCENARIOS: Readonly<Record<string, () => Scenario>> = {
   healthy,
@@ -58,5 +61,10 @@ describe('the UI fixtures', () => {
     expect(unrecognized(FlowsViewSchema, scenario.flows)).toEqual([]);
     expect(unrecognized(CloudflareViewSchema, scenario.cloudflare)).toEqual([]);
     expect(unrecognized(OpsViewSchema, scenario.ops)).toEqual([]);
+  });
+
+  it('so are the two weeks 总览 and 发布 draw', () => {
+    expect(unrecognized(SystemOverviewSchema, systemOverview())).toEqual([]);
+    expect(unrecognized(ReleaseHistorySchema, releaseHistory())).toEqual([]);
   });
 });
