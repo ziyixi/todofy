@@ -69,8 +69,7 @@ export const sendPage = (service: RunningService, lease: string): Promise<Respon
   service.fetch(`/api/convert/v1/books/${BOOK}/pages/1:read`, {
     method: 'POST',
     headers: { ...machine, 'x-lease': lease, 'content-type': 'image/jpeg' },
-    // The head of a JPEG of 500 by 2000 pixels.
-    body: new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0x07, 0xd0, 0x01, 0xf4, 1, 1, 0x11, 0]),
+    body: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]),
   });
 
 /** Brings every file of the book and says it is done. */

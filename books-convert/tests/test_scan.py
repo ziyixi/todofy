@@ -55,11 +55,11 @@ class ScannedBook(unittest.TestCase):
         doc = pymupdf.open()
         for width, height in ((420, 595), (2480, 3508), (1200, 600), (100, 3000)):
             drawn = Image.open(io.BytesIO(picture(doc.new_page(width=width, height=height))))
-            squares = math.ceil(drawn.width / 28) * math.ceil(drawn.height / 28)
+            squares = math.ceil(drawn.width / 32) * math.ceil(drawn.height / 32)
             self.assertEqual((drawn.format, drawn.mode), ("JPEG", "L"))
-            self.assertLessEqual(max(drawn.size), 2576)
-            self.assertLessEqual(squares, 4784)
-            self.assertTrue(squares > 4600 or max(drawn.size) > 2520, (width, height, drawn.size))
+            self.assertLessEqual(max(drawn.size), 2048)
+            self.assertLessEqual(squares, 2500)
+            self.assertTrue(squares > 2350 or max(drawn.size) > 2000, (width, height, drawn.size))
 
     def test_the_shelf_gets_its_facts(self) -> None:
         facts = {key: self.about[key] for key in ("title", "lang", "pages", "offset")}

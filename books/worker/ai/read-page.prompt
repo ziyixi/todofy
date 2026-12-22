@@ -1,15 +1,11 @@
 ---
 name: books.read-page
 description: Reads one scanned page of a book off its picture, piece by piece in reading order.
-model: claude-haiku-5-5
+model: openai/gpt-6-luna
 config:
-  effort: low
+  effort: none
   timeoutMs: 100000
   maxOutputTokens: 8000
-input:
-  schema:
-    width: integer, how many pixels wide the picture is
-    height: integer
 output:
   format: json
   schema:
@@ -39,8 +35,8 @@ Each piece has a kind:
 - note: a footnote, its number or sign first.
 - running: the line at the head or foot of the page that belongs to the page and not to the text, with the page's number.
 
-level is 0 for every other kind. continued is true only for the first text of the page, when it goes on in the middle of a paragraph that began on the page before. box is where a table, formula or picture stands: its left, top, right and bottom in pixels of the picture, counted from the picture's upper left corner, the whole piece inside it. For every other kind box is empty.
+level is 0 for every other kind. continued is true only for the first text of the page, when it goes on in the middle of a paragraph that began on the page before. box is where a table, formula or picture stands: left, top, right and bottom, each from 0 to 1000 across the picture of the page, the whole piece inside it. For every other kind box is empty.
 
 Inside text, mark bold words as <b>…</b>, slanted ones as <i>…</i>, raised letters as <sup>…</sup> and lowered ones as <sub>…</sub>, and use no other tags. A heading or a whole paragraph in one style needs no marks. Write a formula, in a sentence or on its own line, in one line of ordinary signs and these tags, a fraction with a stroke: d<sup>2</sup>y/dx<sup>2</sup> = −n<sup>2</sup>y, or √(a<sup>2</sup> − x<sup>2</sup>)/(2a). Never use LaTeX or any other notation with backslashes. Write &, < and > as they are printed.
 {{role "user"}}
-The picture is {{width}} pixels wide and {{height}} pixels high. Copy the page in it.
+Copy the page in the picture.
