@@ -21,11 +21,6 @@
       "state": "match",
       "value": "closed"
     },
-    "KV_STORE_DEPLOY_ENABLED": {
-      "scope": "repository",
-      "state": "match",
-      "value": "true"
-    },
     "MAILSORT_MODE": {
       "scope": "repository",
       "state": "match",
