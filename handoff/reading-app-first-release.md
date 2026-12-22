@@ -8,15 +8,10 @@ Check: owner: none; an agent records the login application and the namespace, an
 
 ## Remaining
 
-1. The first deploy waits for the buckets `books-backups` and `books-files` and for the login application, which Infra
-   auto apply creates after the first reconcile that misses them.
-2. Record the login application's audience and the namespace of `BooksState`, as the money app's first release did:
-   `config/resources.toml`, `infra/ids.tf`, `books/wrangler.toml`, `books/deploy/deploy-vars.mjs` (guard `'strict'`), and
-   take `books` out of `FIRST_DEPLOY_PENDING` in `tools/service-catalog/inventory.py`.
-3. Apply `platform/flux/releases` once, so that Flux follows the new service
-   ([Flux](../platform/flux/README.md)). Until then a book waits on the shelf, and Home says `conversion_stuck` after
-   two hours.
-4. Add a real book on the live page, read it on a phone and a computer, and find a mark of the one on the other.
+1. The buckets, the owner's login application and the converter's are made and recorded; the service is in Flux.
+2. After the first release, record the namespace of `BooksState` in `config/resources.toml` from the release receipt, as
+   the money app did, and take `books` out of `FIRST_DEPLOY_PENDING` in `tools/service-catalog/inventory.py`.
+3. Add a real book on the live page, read it on a phone and a computer, and find a mark of the one on the other.
 
 ## After release
 

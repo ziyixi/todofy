@@ -10,10 +10,8 @@
 //   the key changes, CONVERT_TOKEN_SHA256_PREVIOUS is derived from the key being replaced, so the converter keeps its
 //   access until it has the new one; unset, that slot is cleared at the next deploy.
 //
-// The Access application's AUD is absent from ../wrangler.toml until "Infra apply" creates it, after the app's first
-// release: until then the Worker refuses every owner request, so a deploy without it is safe and only an all-zeros
-// placeholder is refused ('zeros'). The commit that records the AUD raises this to 'strict' (a real deploy then needs
-// it well formed; README.md "Before its first real use").
+// ../wrangler.toml holds the Access application's AUD: a real deploy is refused while it is missing, malformed or the
+// all-zeros placeholder; a `wrangler deploy --dry-run` (CI's bundle check) is always allowed.
 //
 // .github/scripts/test_wrangler_configs.py reads the next lines: every CI step that runs `exec` or `secrets` must set
 // each input of that mode (Actions sets GITHUB_* itself).
@@ -44,7 +42,7 @@ const deploy = workerDeploy(import.meta.url, {
   worker: 'books',
   injected: [BUILD_SHA],
   owner: 'BOOKS_ACCESS_OWNER',
-  guard: { ACCESS_AUDIENCE: 'zeros' },
+  guard: { ACCESS_AUDIENCE: 'strict' },
   derived: [
     { name: 'CONVERT_TOKEN_SHA256', from: 'FLEET_REPORT_HMAC_KEY', pattern: REPORT_KEY, derive: convertDigest },
     {
