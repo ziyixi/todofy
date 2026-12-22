@@ -70,7 +70,8 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 这一节之后另写一行「规则候选：…」，多数时候是「无」：本次踩到或看到、一个检查本可拦下的坑，写一句规则、依据（哪个 PR、
   哪次 CI 失败或事故）和机器怎么判断。不是「无」时写进 PR 说明末尾（公开仓库只用泛称）；无人值守的定时运行同时经
   `inbox_add`（`kind: "rule_candidate"`）记入 `agent_inbox`。候选只由每周[规则巡检](docs/rules-audit.md)按门槛筛选后
-  经 `inbox_add`（`kind: "rule_proposal"`）交 owner 在助理里挑，不直接写进规则登记。
+  交 owner 挑，不直接写进规则登记：Claude 项目的运行交给项目协调者，Codex 的运行经 `inbox_add`
+  （`kind: "rule_proposal"`）由助理转告。
 - 确认需要用户登录或人工处理后，立即说明卡点、最小步骤和继续方式；不要换渠道绕过。
   普通代码问题自行处理，区分已完成与受阻工作；不要要求把 token 或密码发到聊天。
 - 不覆盖其他 agent 或用户的变更；共享文件按内容合并，避免超长段落的 union merge 重复规则。

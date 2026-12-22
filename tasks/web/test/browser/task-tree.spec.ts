@@ -483,14 +483,17 @@ test("an expanded branch deletes subtasks and steps at once, updates the parent'
     })
     .click();
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
-  await page.getByRole('button', { name: 'Delete task', exact: true }).click();
   await expect(list.getByText(child.title, { exact: true })).toHaveCount(0);
   await expect(parentRow.getByText('0/1', { exact: true })).toBeVisible();
   expect((await request.get(`/api/tasks/v1/tasks/${child.id}`)).status()).toBe(404);
 
-  // Delete the step with its inline confirmation.
-  await list.getByRole('button', { name: `Delete step ${step.title}`, exact: true }).click();
-  await list.getByRole('button', { name: 'Delete step', exact: true }).click();
+  // Delete the step; Undo brings it back into the open branch.
+  const deleteStep = list.getByRole('button', { name: `Delete step ${step.title}`, exact: true });
+  await deleteStep.click();
+  await expect(list.getByText(step.title, { exact: true })).toHaveCount(0);
+  await page.locator('.notice').getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(list.getByText(step.title, { exact: true })).toBeVisible();
+  await deleteStep.click();
   await expect(list.getByText(step.title, { exact: true })).toHaveCount(0);
   await expect(list.getByText('No subtasks or steps yet.')).toBeVisible();
 

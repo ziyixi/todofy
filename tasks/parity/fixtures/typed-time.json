@@ -1,0 +1,16 @@
+{
+  "about": "A time typed with a task's date (\"tomorrow at 3pm\"). Only a step, a Standalone or a Quick task keeps one; any other task shows, under the date text, that it is not kept, with a button that makes it Standalone and keeps it (web task-date-actions.ts and isSchedulable, Mac TasksKit TypedTime and PlanLogic.isSchedulable). Where the date is written at once (a row's menu, several tasks), nothing is written until one of the buttons is chosen.",
+  "keeps": [
+    { "name": "an ordinary task", "kind": "task", "flags": ["active"], "expect": false },
+    { "name": "a step", "kind": "step", "flags": [], "expect": true },
+    { "name": "a Standalone action", "kind": "task", "flags": ["task"], "expect": true },
+    { "name": "a Quick action", "kind": "task", "flags": ["quick"], "expect": true }
+  ],
+  "text": {
+    "time": "15:00",
+    "one": "15:00 is not kept: only a step or a Standalone action has a time.",
+    "several": "15:00 is not kept: several tasks share only the date.",
+    "keep": "Make it Standalone and keep 15:00",
+    "dateOnly": "Use the date only"
+  }
+}

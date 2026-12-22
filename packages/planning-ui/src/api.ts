@@ -255,14 +255,14 @@ interface ActionContext {
 
 /**
  * Adapts Tasks' planning, Focus and weekly review API. The host supplies authentication and URL
- * routing, `updateEstimate` (an estimate is the task's duration in Tasks) and `completeTask`, which
- * completes in Tasks and settles Focus in the same write. A task write reads nothing first: it goes
+ * routing, `updateEstimate` (an estimate is the task's duration in Tasks), `completeTask`, which
+ * completes in Tasks and settles Focus in the same write, and `planToday`. A task write reads nothing first: it goes
  * under the etag Plan holds, which every confirmed task write answers anew, and a stale one is
  * refused, after which Plan reads again.
  */
 export function createPlanningActions(transports: {
   tasks: HttpSend;
-}): Omit<PlusActions, 'updateEstimate' | 'completeTask'> {
+}): Omit<PlusActions, 'updateEstimate' | 'completeTask' | 'planToday'> {
   const requests = new Map<string, string>();
   const built = new Map<string, unknown>();
   const context: ActionContext = {

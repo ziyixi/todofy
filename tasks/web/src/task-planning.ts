@@ -74,6 +74,16 @@ export function chooseExecution(
   return next;
 }
 
+/** The planning draft of the task (or a new one) made Standalone, and nothing else changed. */
+export function standaloneDraft(task?: Task): PlanningDraft {
+  const base = planningDraft(task);
+  return chooseExecution(base, 'standalone', base);
+}
+/** The planning write that makes the task (or a new one) Standalone. */
+export function standaloneChanges(task?: Task): ReturnType<typeof planningChanges> {
+  return planningChanges(standaloneDraft(task), planningDraft(task));
+}
+
 /**
  * The Stage selector's shown value: Quick has no planning stage; otherwise a parked task shows Parked, and any other
  * shows its saved stage. Matches Mac's PlanningDraft.stageChoice (tasks/parity/fixtures/execution.json stageChoice).
@@ -99,4 +109,11 @@ export function chooseStage(draft: PlanningDraft, choice: string): PlanningDraft
  */
 export function takesSteps(flags: readonly string[]): boolean {
   return !flags.includes('task') && !flags.includes('quick');
+}
+/**
+ * Whether the task is one action to do: a step, a Standalone or a Quick task. It goes into a day itself and keeps a
+ * time (PlanLogic.isSchedulable on the Mac).
+ */
+export function isSchedulable(task: Pick<Task, 'kind' | 'planningFlags'>): boolean {
+  return task.kind === 'step' || !takesSteps(task.planningFlags);
 }
