@@ -36,5 +36,5 @@ Area: traces, dashboard, links, fleet, recall, storage, mail-hero, mailsort, tod
 
 ## After release
 
-1. Home's page 请求 shows each of these services within a minute of a request to it.
+1. Home's page 请求追踪 shows each of these services within a minute of a request to it.
 2. Links' next daily backup (05:25 UTC) shows as one piece of work with the steps `backup.export` and `backup.finish`.

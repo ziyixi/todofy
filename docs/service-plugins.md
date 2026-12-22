@@ -32,7 +32,7 @@ plugin to the apps in this repository whose app.toml names it.
 | `notifications` | [`packages/notify-kit`](../packages/notify-kit/README.md) | Reminders for the owner, each one task in Tasks |
 | `backup` | [`packages/backup-kit`](../packages/backup-kit/README.md) | A daily backup of its rows into its own bucket, restorable |
 | `second_copy` | [`packages/backup-copy`](../packages/backup-copy/README.md) | A second copy of its backup in Dropbox |
-| `tracing` | [`packages/tracing`](../packages/tracing/README.md), Go [`packages/go-tracing`](../packages/go-tracing/README.md) | Its requests and jobs, step by step, on Home's page 请求 |
+| `tracing` | [`packages/tracing`](../packages/tracing/README.md), Go [`packages/go-tracing`](../packages/go-tracing/README.md) | Its requests and jobs, step by step, on Home's page 请求追踪 |
 
 ## Write one
 
