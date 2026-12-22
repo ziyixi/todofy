@@ -1,0 +1,6 @@
+# What Flux converges on this cluster (../README.md). A directory of its own: its kinds exist only once ../controllers is
+# applied.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - releases.yaml
