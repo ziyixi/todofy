@@ -373,7 +373,7 @@ const ENTRIES: readonly EntryDef[] = [
     name: '钱的流向',
     description: '钱从哪来、花到哪去、存进了哪里：每天收一次账，对上总数后画成一张流向图',
     group: 'apps',
-    icon: 'wallet',
+    icon: 'gauge',
     accent: 'teal',
     url: 'https://money.ziyixi.science/',
     access: true,

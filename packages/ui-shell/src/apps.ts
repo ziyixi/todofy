@@ -46,7 +46,7 @@ export const APPS: readonly ShellApp[] = [
   { id: 'recall', name: '浏览记录', group: 'daily', icon: 'notebook-pen', hue: 'violet', host: 'recall', path: '/', order: 6 },
   { id: 'watch', name: '网页监视', group: 'daily', icon: 'eye', hue: 'blue', host: 'watch', path: '/', order: 7 },
   { id: 'links', name: '短链接', group: 'daily', icon: 'link', hue: 'slate', host: 's', path: '/_/', order: 8 },
-  { id: 'money', name: '钱的流向', group: 'daily', icon: 'wallet', hue: 'teal', host: 'money', path: '/', order: 9 },
+  { id: 'money', name: '钱的流向', group: 'daily', icon: 'gauge', hue: 'teal', host: 'money', path: '/', order: 9 },
   { id: 'home', name: '个人控制台', group: 'ops', icon: 'gauge', hue: 'slate', host: 'home', path: '/', order: 1 },
   { id: 'fleet', name: '服务器', group: 'ops', icon: 'server', hue: 'slate', host: 'fleet', path: '/', order: 2 },
   { id: 'model-router', name: '模型路由', group: 'ops', icon: 'gauge', hue: 'green', host: 'models', path: '/', order: 3 },

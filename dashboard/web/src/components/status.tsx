@@ -11,7 +11,6 @@ import {
   Newspaper,
   NotebookPen,
   Server,
-  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -31,7 +30,6 @@ const ENTRY_ICONS: Readonly<Record<IconKey, LucideIcon>> = {
   gauge: Gauge,
   server: Server,
   database: Database,
-  wallet: Wallet,
   link: Link,
 };
 
