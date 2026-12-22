@@ -171,9 +171,16 @@ export interface SelftestInput {
   readonly token?: string;
 }
 
+/**
+ * An item's signal as Home last looked, beside its plan: the plan's words may describe an earlier cause, or a condition
+ * that is gone (`active` false, its evidence's `recovered` time says since when).
+ */
+export type ItemSignal = Pick<Item, 'app' | 'code' | 'opened_at' | 'active' | 'last_seen' | 'evidence'>;
+
 /** A fix plan handed to a fix run, with the item's lock: the approved option and the files it may touch. */
 export interface FixAssignment {
   readonly item: ItemRef;
+  readonly signal: ItemSignal;
   readonly approved: Pick<PlanOption, 'plan_id' | 'version' | 'fingerprint' | 'summary' | 'scope'>;
   readonly conclusion: FixPlan['conclusion'];
   readonly root_cause: FixPlan['root_cause'];
@@ -187,6 +194,7 @@ export interface FixAssignment {
  */
 export interface ExplainAssignment {
   readonly item: ItemRef;
+  readonly signal: ItemSignal;
   readonly app: string;
   readonly code: string;
   /** When the item opened (or opened again): a run compares it with the merges and branches of that time. */

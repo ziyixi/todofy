@@ -6,7 +6,7 @@ import {
   type ModelBinding,
   type Usage,
 } from '@ziyixi/model-router-client';
-import { RpcStatusError } from '@ziyixi/proto/http-client';
+import { HttpResponseError, RpcStatusError } from '@ziyixi/proto/http-client';
 import { Code } from '@ziyixi/proto/rpc-status';
 import {
   classificationItems,
@@ -17,6 +17,7 @@ import {
 import { classifierEffort, classifierModel } from './classifier-config.ts';
 import type { ClassificationProviderName, SettingsValue } from './settings.ts';
 import { DRAIN_MAX } from './limits.ts';
+import type { Refusal } from './model-error.ts';
 
 export interface ClassificationUsage {
   readonly inputTokens: number;
@@ -122,6 +123,8 @@ export class ClassificationError extends Error {
   readonly quota: boolean;
   /** The Router's Retry-After, 0 when it gave none. */
   readonly retryAfterMs: number;
+  /** What the Router said, for the status (model-error.ts). */
+  readonly refusal: Refusal;
   constructor(
     provider: ClassificationProviderName,
     reason: string,
@@ -130,6 +133,7 @@ export class ClassificationError extends Error {
       usage?: ClassificationUsage | undefined;
       retryAfterSeconds?: number;
       kind?: FailureKind;
+      httpStatus?: number;
     } = {},
   ) {
     const code = options.code ?? 2;
@@ -142,6 +146,11 @@ export class ClassificationError extends Error {
     this.spendLimited = reason === 'MODEL_SPEND_LIMIT' || reason === 'CALLER_SPEND_LIMIT';
     this.quota = reason === 'MODEL_QUOTA';
     this.retryAfterMs = Math.max(0, options.retryAfterSeconds ?? 0) * 1000;
+    this.refusal = {
+      reason,
+      rpcCode: code,
+      ...(options.httpStatus === undefined ? {} : { httpStatus: options.httpStatus }),
+    };
   }
 }
 
@@ -205,8 +214,12 @@ export async function classifyEmails(
     if (error instanceof RpcStatusError)
       throw new ClassificationError(provider, error.status.reason ?? '', {
         code: error.status.status === undefined ? 2 : Code[error.status.status],
+        httpStatus: error.status.httpStatus,
       });
-    throw new ClassificationError(provider, 'MODEL_UNAVAILABLE', { code: Code.UNAVAILABLE });
+    throw new ClassificationError(provider, 'MODEL_UNAVAILABLE', {
+      code: Code.UNAVAILABLE,
+      ...(error instanceof HttpResponseError ? { httpStatus: error.httpStatus } : {}),
+    });
   }
   const usage = usageOf(result.usage);
   const outcome = { usage };

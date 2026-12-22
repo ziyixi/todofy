@@ -5,6 +5,7 @@ import datetime as dt
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -2155,6 +2156,166 @@ class VerifiedAncestorTests(unittest.TestCase):
         )
         self.assertEqual(found, ("", "NO_GREEN_ANCESTOR"))
         self.assertEqual(listed.call_count, releases.INCREMENTAL_COMMITS)
+
+
+class PrivateAncestorTests(unittest.TestCase):
+    """A branch push names its nearest earlier commit whose run passed the private tests, though the run may be red."""
+
+    COMMITS: ClassVar[list[str]] = ["1" * 40, "2" * 40]
+
+    @staticmethod
+    def jobs(plan="success", shards=("success", "success"), check="success", **extra):
+        names = {releases.PRIVATE_PLAN: plan, releases.PRIVATE_CHECK: check, **extra}
+        names |= {f"{releases.PRIVATE_SHARDS}{index}": result for index, result in enumerate(shards)}
+        return [
+            {"name": name, "status": "completed" if result else "in_progress", "conclusion": result}
+            for name, result in names.items()
+        ]
+
+    def test_private_tests_passed(self):
+        placeholder = ("skipped",)
+        for name, jobs, expected in (
+            ("sharded", self.jobs(), True),
+            ("no shards", self.jobs(shards=placeholder), True),
+            # The pinned commit is not on the private main yet: the pin job and the check that gathers it fail.
+            ("only the pin failed", self.jobs(check="failure"), True),
+            ("a shard failed", self.jobs(shards=("success", "failure"), check="failure"), False),
+            ("a shard was cancelled", self.jobs(shards=("success", "cancelled"), check="failure"), False),
+            ("the plan failed", self.jobs(plan="failure", shards=placeholder, check="failure"), False),
+            ("cancelled before the shards were listed", self.jobs(shards=(), check="cancelled"), False),
+            ("no shard listed", self.jobs(shards=()), False),
+            ("still running", self.jobs(shards=("success", None), check=None), False),
+            ("no private access", [], False),
+            ("a listing cut short", self.jobs() * 200, False),
+        ):
+            with self.subTest(name):
+                self.assertIs(releases.private_tests_passed(jobs), expected)
+
+    def answers(self, runs, *, error=None, pulls=None):
+        """GitHub's answers and the list of reads: `runs` lists each commit's runs as (run fields, jobs), `pulls` each
+        main commit's pull requests."""
+        reads = []
+
+        def get(path):
+            reads.append(path)
+            if error is not None:
+                raise error
+            if path == f"/repos/{REPOSITORY}/actions/runs/{CURRENT}":
+                return {"workflow_id": 7}
+            if path.endswith("/pulls"):
+                return pulls[path.split("/")[-2]]
+            if "/workflows/7/runs?" in path:
+                sha = re.search(r"head_sha=([0-9a-f]{40})", path)[1]
+                return {
+                    "workflow_runs": [
+                        {
+                            "id": f"{sha[0]}{index}",
+                            "workflow_id": 7,
+                            "event": "push",
+                            "head_sha": sha,
+                            "head_branch": "x",
+                        }
+                        | fields
+                        for index, (fields, _) in enumerate(runs.get(sha, []))
+                    ]
+                }
+            run = re.search(r"/actions/runs/(\d+)/jobs", path)[1]
+            jobs = runs[run[0] * 40][int(run[1:])][1]
+            return {"jobs": jobs, "total_count": len(jobs)}
+
+        return get, reads
+
+    def find(self, runs, *, env=BRANCH_PUSH, commits=None, error=None):
+        get, reads = self.answers(runs, error=error)
+        with mock.patch.object(
+            releases, "branch_ancestors", return_value=self.COMMITS if commits is None else commits
+        ) as ancestors:
+            found = releases.private_ancestor({**env, "GITHUB_REPOSITORY": REPOSITORY, "GITHUB_RUN_ID": CURRENT}, get)
+        return found, reads, ancestors
+
+    def test_the_nearest_commit_whose_private_tests_passed(self):
+        first, second = self.COMMITS
+        failed = self.jobs(shards=("failure",), check="failure")
+        found, _, _ = self.find({first: [({}, failed)], second: [({}, self.jobs(check="failure"))]})
+        self.assertEqual(found, (second, "run=20"))
+        found, _, _ = self.find({first: [({}, failed), ({}, self.jobs())], second: [({}, self.jobs())]})
+        self.assertEqual(found, (first, "run=11"))
+
+    def test_another_workflow_event_commit_or_main_proves_nothing(self):
+        first = self.COMMITS[0]
+        for fields in (
+            {"workflow_id": 8},
+            {"event": "workflow_dispatch"},
+            {"head_sha": "9" * 40},
+            {"head_branch": "main"},
+            {"head_branch": None},
+        ):
+            with self.subTest(fields=fields):
+                self.assertEqual(self.find({first: [(fields, self.jobs())]})[0], ("", "NO_GREEN_ANCESTOR"))
+
+    def test_no_ancestor_means_a_full_plan(self):
+        self.assertEqual(self.find({}, commits=[])[0], ("", "NO_BRANCH_ANCESTOR"))
+        self.assertEqual(self.find({}, error=urllib.error.URLError("down"))[0], ("", "LOOKUP_FAILED"))
+        found, reads, ancestors = self.find({}, env=MAIN_PUSH)
+        self.assertEqual((found, reads), (("", "NOT_BRANCH_PUSH"), []))
+        ancestors.assert_not_called()
+
+    def merged(self, runs, pulls, *, env=MAIN_PUSH, verified="false", error=None):
+        get, reads = self.answers(runs, error=error, pulls=pulls)
+        with (
+            mock.patch.object(releases, "merged_commits", return_value=list(pulls)) as commits,
+            contextlib.redirect_stdout(io.StringIO()) as printed,
+        ):
+            heads = releases.private_merged(
+                {"CI_REUSE_MODE": "tree", **env, "GITHUB_REPOSITORY": REPOSITORY, "GITHUB_RUN_ID": CURRENT},
+                {"base": "b" * 40, "private_verified": verified},
+                get,
+            )
+        if commits.called:
+            commits.assert_called_once_with(env["GITHUB_SHA"], "b" * 40)
+        return heads, printed.getvalue(), reads
+
+    def test_a_main_push_names_the_merged_heads_whose_private_tests_passed(self):
+        commits = ["a" * 40, "c" * 40, "d" * 40, "e" * 40]
+        heads = ["1" * 40, "2" * 40, "3" * 40]
+        pulls = {
+            commit: [MergedScopeTests.pull(commit, number, head)]
+            for number, (commit, head) in enumerate(zip(commits, heads, strict=False), 1)
+        } | {commits[3]: []}
+        runs = {
+            heads[0]: [({}, self.jobs(check="failure"))],
+            heads[1]: [({}, self.jobs(shards=("failure",), check="failure"))],
+            heads[2]: [({}, self.jobs())],
+        }
+        found, printed, _ = self.merged(runs, pulls)
+        self.assertEqual(found, [heads[0], heads[2]])
+        self.assertEqual(printed, "PRIVATE_MERGED_HEADS commits=4 heads=2 lookup=complete\n")
+        found, printed, _ = self.merged(runs, pulls, error=urllib.error.URLError("down"))
+        self.assertEqual((found, printed), ([], "PRIVATE_MERGED_HEADS commits=4 heads=0 lookup=LOOKUP_FAILED\n"))
+        for name, options in (
+            ("a branch push", {"env": BRANCH_PUSH}),
+            ("sha mode", {"env": {**MAIN_PUSH, "CI_REUSE_MODE": "sha"}}),
+            ("already verified", {"verified": "true"}),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.merged(runs, pulls, **options), ([], "", []))
+
+    def test_only_the_private_preparation_asks(self):
+        values = {"base": "b" * 40}
+        for flags, expected in (((), []), (("--private-ancestor",), ["PRIVATE_INCREMENTAL ancestor=x run=1"])):
+            with (
+                self.subTest(flags=flags),
+                mock.patch.object(releases, "baseline_outputs", return_value=(values, {})),
+                mock.patch.object(releases, "report_shadow"),
+                mock.patch.object(releases, "private_ancestor", return_value=("x", "run=1")),
+                mock.patch.object(releases, "private_merged", return_value=["y", "z"]),
+                mock.patch.object(releases, "write_outputs") as written,
+                contextlib.redirect_stdout(io.StringIO()) as printed,
+            ):
+                releases.main(["baseline", *flags])
+            self.assertEqual(printed.getvalue().splitlines(), expected)
+            private = {"private_ancestor": "x", "private_merged": "y z"} if flags else {}
+            written.assert_called_once_with({**values, **private})
 
 
 class MergedScopeTests(unittest.TestCase):

@@ -59,6 +59,7 @@ const rule = (n: number, disposition: PolicyRule['disposition']): PolicyRule => 
   signals: [SELFTEST_CODE],
   conditions: [{ metric: SELFTEST_METRIC, op: 'eq', value: n }],
   explained_by: [],
+  explained_by_others: [],
   disposition,
 });
 
