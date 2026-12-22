@@ -6,22 +6,22 @@
     },
     "books": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51173473330",
-      "source": "4de81bfee84d5581589972f5661bbe7a14388e71",
-      "verified_at": "2026-12-22T21:36:13Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51177483238",
+      "source": "af788a7ec184509db1963dbbe64710d0c9262d2e",
+      "verified_at": "2026-12-22T21:46:38Z",
       "versions": {
-        "books": "e358ccd5-4fdb-4312-b46a-b808841cab41"
+        "books": "5370bf3e-1a75-456b-b13d-cbb8fe847632"
       }
     },
     "books-convert": {
       "images": {
-        "books-convert": "sha256:c3b883ecb1c9f3b6bb276b5675208836bec8b21d688d9a36a510a0e95d220883"
+        "books-convert": "sha256:f6cf7c5a8ec0670c9ee94a2e98b3d24308ed941c79797522ca6c043b80594357"
       },
       "kind": "vps",
-      "release": "releases/3a2eaae5-f131-482a-9d47-8bd717488f8b",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51164721826",
-      "source": "2632245e7417b271aea26956966a12b75abbac3e",
-      "verified_at": "2026-12-22T20:51:43Z"
+      "release": "releases/e39af1a0-ea50-416e-9bdf-a3066a0e3d0c",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51177483238",
+      "source": "af788a7ec184509db1963dbbe64710d0c9262d2e",
+      "verified_at": "2026-12-22T21:49:22Z"
     },
     "codex-gateway": {
       "images": {
