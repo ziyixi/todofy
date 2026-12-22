@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { startQuick } from '@ziyixi/offline-shell/quick';
 import { BrowserRouter } from 'react-router';
 import App from './app/App';
 import '@ziyixi/ui-tokens/tokens.css';
@@ -24,3 +25,5 @@ createRoot(document.getElementById('root')!).render(
     </QueryClientProvider>
   </StrictMode>,
 );
+// The page and its files alone: no mail is ever kept on the device (api/client.ts).
+startQuick();

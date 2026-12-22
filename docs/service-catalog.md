@@ -641,10 +641,9 @@ is the app's directory name or starts with it and a hyphen), read from the one e
 `restore_drill_age_hours` for its own drill. A private app without such an entry has nothing Home can watch; a status
 entry no app (or two) owns fails the generation. The same step adds each entry's app directory as the parent sees it
 (`fix_roots`, `completeness.private_fix_roots`: `private/<dir>`), which Home gives the ops round as the root of a code
-change's scope for that entry's items, and each such directory that a guarded path of the private ops policy touches,
-split around those paths as Home splits a public directory (`fix_splits`, `tools/service-catalog/fix_splits.py`: the
-untouched files and directories, at most 256 per directory and 384 in all), which Home serves as the paths that scope
-may name.
+change's scope for that entry's items. The paths that scope may name in a directory the private ops policy guards in
+part are no part of the catalogue: [Settings](ci-cd.md#settings) writes them (`fix_splits`,
+`tools/service-catalog/fix_splits.py`; [design §4.3](../dashboard/docs/design.md#43-repository-layout-for-fix-scopes)).
 
 [`dashboard/worker/src/registry.ts`](../dashboard/worker/src/registry.ts) receives the catalog's Home entries
 and Worker-to-entry mapping. [`registry-operations.ts`](../dashboard/worker/src/registry-operations.ts) supplies

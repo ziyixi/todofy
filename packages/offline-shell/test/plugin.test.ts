@@ -6,7 +6,7 @@ import { Script, runInNewContext } from 'node:vm';
 import { build, createServer } from 'vite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Build } from '../src/shapes.ts';
-import { offlineShell } from '../src/vite.mjs';
+import { offlineShell, type OfflineShellOptions } from '../src/vite.mjs';
 import { Browser, Site } from './browser.ts';
 
 const SOURCES = {
@@ -35,7 +35,7 @@ function write(files: Readonly<Record<string, string>>): void {
   }
 }
 
-const config = (base = '/') => ({
+const config = (base = '/', options: OfflineShellOptions = {}) => ({
   root,
   base,
   configFile: false as const,
@@ -53,13 +53,14 @@ const config = (base = '/') => ({
           leaveOut: [/^wasm\/.*_fallback\.js$/],
         },
       ],
+      ...options,
     }),
   ],
 });
 
 /** Builds the page: its files with their text, and what the worker was told of them. */
-async function built(): Promise<{ files: Map<string, string>; told: Build }> {
-  await build(config());
+async function built(...asked: Parameters<typeof config>): Promise<{ files: Map<string, string>; told: Build }> {
+  await build(config(...asked));
   const dist = join(root, 'dist');
   const names = readdirSync(dist, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
@@ -122,8 +123,29 @@ describe('a build', () => {
     expect(await worker.open('/')).toBe(files.get('/index.html'));
   });
 
+  it('of a page under a path names everything there', async () => {
+    const { told } = await built('/_/', { copies: [], later: [] });
+    expect(told.base).toBe('/_/');
+    expect(told.marks).toHaveLength(1);
+    expect(told.marks[0]).toMatch(/^\/_\/assets\/index-/);
+    expect(told.first[0]).toBe('/_/');
+    expect(told.first.every((path) => path.startsWith('/_/'))).toBe(true);
+  });
+
+  it("says whether it waits, and has the app's own script in the worker and in the version", async () => {
+    const before = await built();
+    expect(before.told.waits).toBe(true);
+    write({ 'push.js': "self.addEventListener('push', () => undefined);" });
+    const after = await built('/', { waits: false, more: 'push.js' });
+    expect(after.told.waits).toBe(false);
+    expect(after.files.get('/sw.js')).toContain("addEventListener('push'");
+    write({ 'push.js': '// Another one.' });
+    expect((await built('/', { waits: false, more: 'push.js' })).told.version).not.toBe(after.told.version);
+  });
+
   it('refuses a page it could not keep', async () => {
-    await expect(build(config('/app/'))).rejects.toThrow('the page must be at /');
+    await expect(build(config('/app/'))).rejects.toThrow('copies need the page at /');
+    await expect(build(config('https://files.test/', { copies: [] }))).rejects.toThrow('must be on this site');
     write({ 'public/second.html': '<p>' });
     await expect(built()).rejects.toThrow('second.html: only one page');
     rmSync(join(root, 'public/second.html'));

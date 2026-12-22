@@ -165,9 +165,6 @@ class PrivateCatalogue(unittest.TestCase):
             # Home lists its scheduled job with the public ones.
             jobs = json.loads(output.read_text())["jobs"]
             self.assertEqual([(job["id"], job["entry"]) for job in jobs], [("synthetic-snapshot", "synthetic")])
-            # Without the private ops policy no directory is split (tools/service-catalog/fix_splits.py), so Home
-            # approves nothing in one a guarded path touches.
-            self.assertNotIn("fix_splits", json.loads(output.read_text()))
             self.assertEqual(output.stat().st_mode & 0o777, 0o600)
             self.assertEqual(
                 sorted(path.name for path in output.parent.iterdir() if path.is_file()), ["catalogue.json"]

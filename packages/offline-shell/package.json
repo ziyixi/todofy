@@ -6,6 +6,7 @@
   "description": "Lets an app's page start and work without a network: a service worker, the Vite plugin that builds it and the page's half.",
   "exports": {
     ".": "./src/index.ts",
+    "./quick": "./src/quick.ts",
     "./vite": "./src/vite.mjs"
   },
   "scripts": {

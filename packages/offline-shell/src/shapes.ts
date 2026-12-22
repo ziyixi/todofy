@@ -7,7 +7,11 @@
 export interface Build {
   /** Made of every file's bytes and the worker's own code: another build is another version. */
   readonly version: string;
-  /** The files under /assets/ that the page names. An answer without them is another version's page, or a login's. */
+  /** The page's path, with its last slash: `/`, or the path under which the app has the page and all of its files. */
+  readonly base: string;
+  /** Whether a version waits until the page asks it to take over. */
+  readonly waits: boolean;
+  /** The files under `<base>assets/` that the page names. An answer without them is another version's page, or a login's. */
   readonly marks: readonly string[];
   /** The page and what it needs to start, kept when the version installs. */
   readonly first: readonly string[];
@@ -21,12 +25,13 @@ export interface Build {
 
 /**
  * What a page asks of a worker. The two can be of different versions, so these names stay. `make-way` goes to the running
- * worker and `take-over` to the one that waits. Two are questions, answered with a boolean on the port that comes with
+ * worker and `take-over` to the one that waits. Three are questions, answered with a boolean on the port that comes with
  * them: `keep-later` whether every later file is kept now, `left-behind` whether an earlier version gave the asking
- * window its page.
+ * window its page, `is-page` whether the page that names `files` is this version's.
  */
 export interface ToWorker {
-  readonly type: `offline-shell:${'make-way' | 'take-over' | 'keep-later' | 'left-behind'}`;
+  readonly type: `offline-shell:${'make-way' | 'take-over' | 'keep-later' | 'left-behind' | 'is-page'}`;
+  readonly files?: readonly string[];
 }
 
 interface Extendable {

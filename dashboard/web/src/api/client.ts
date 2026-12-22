@@ -14,6 +14,7 @@
  * - every failure becomes an ApiError with the copy the owner reads: the server's LocalizedMessage, else
  *   API_ERRORS, keyed by the ErrorInfo reason in lower case (`canary_active`).
  */
+import { keeping } from '@ziyixi/offline-shell/quick';
 import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
@@ -232,8 +233,12 @@ async function send(call: HttpCall): Promise<Response> {
   return response;
 }
 
-const client = createHttpClient(DashboardUiService, send);
-const backupClient = createHttpClient(BackupService, send);
+/** States and counts, which the page opens with as it showed them last. Items, agreements and requests are always asked. */
+const FIRST_SCREEN =
+  /\/(?:registry|(?:home|ops|cloudflare|flows|releases)View|(?:system|backup)Overview|backupStatus|releaseHistory|usageHistory)$/;
+const keptSend = keeping(send, { only: [FIRST_SCREEN] });
+const client = createHttpClient(DashboardUiService, keptSend);
+const backupClient = createHttpClient(BackupService, keptSend);
 
 /** Runs a call and writes its answer as the wire JSON the pages render; every failure is an ApiError. */
 async function wire<D extends DescMessage>(schema: D, run: () => Promise<MessageShape<D>>): Promise<WireOf<D>> {

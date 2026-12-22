@@ -2,6 +2,7 @@
  * Each action keeps its request_id; authorization failures are returned without automatic replay.
  */
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
+import { askingAlways } from '@ziyixi/offline-shell/quick';
 import {
   createHttpClient,
   HttpEncodeError,
@@ -106,8 +107,11 @@ function withApiErrors<C extends object>(client: C): C {
   return wrapped as C;
 }
 
-/** TodofyUiService: `todofy.getMailEvent({ name: mailEventName(id) })` resolves to a MailEvent. */
-export const todofy = withApiErrors(createHttpClient(TodofyUiService, send));
+/**
+ * TodofyUiService: `todofy.getMailEvent({ name: mailEventName(id) })` resolves to a MailEvent. The page opens from the
+ * device, so a login that ran out is found and renewed here; no answer is ever kept there.
+ */
+export const todofy = withApiErrors(createHttpClient(TodofyUiService, askingAlways(send)));
 
 /** A fresh AIP-155 request_id for one owner action; reuse it only to resend the identical request. */
 export function newRequestId(): string {

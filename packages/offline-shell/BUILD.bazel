@@ -24,7 +24,7 @@ npm_package(
         "//packages/offline-shell/src:lib",
     ],
     package = "@ziyixi/offline-shell",
-    visibility = ["//:__subpackages__"],
+    visibility = ["//visibility:public"],
 )
 
 test_suite(

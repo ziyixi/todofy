@@ -34,24 +34,24 @@ vitest_test(
     ),
 )
 
-# createAccessVerifier against contracts/access-admission-v1's cases (built by Lean, so Linux x86-64 only).
+# createAccessVerifier against contracts/access-admission-v2's cases (built by Lean, so Linux x86-64 only).
 vitest_test(
     name = "admission-contract_test",
     config = "//packages/edge-auth:vitest_config",
     data = [
         ":helpers.ts",
-        "//contracts/access-admission-v1:cases",
+        "//contracts/access-admission-v2:cases",
         "//packages/edge-auth:package_metadata",
         "//packages/edge-auth:vitest_config",
         "//packages/edge-auth/src:lib",
     ],
-    env = {"ACCESS_ADMISSION_CASES": "$(rootpath //contracts/access-admission-v1:cases)"},
+    env = {"ACCESS_ADMISSION_CASES": "$(rootpath //contracts/access-admission-v2:cases)"},
     project = "packages/edge-auth",
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = ["admission-contract.test.ts"],
     visibility = [
-        "//contracts/access-admission-v1:__pkg__",
+        "//contracts/access-admission-v2:__pkg__",
         "//packages/edge-auth:__subpackages__",
     ],
 )

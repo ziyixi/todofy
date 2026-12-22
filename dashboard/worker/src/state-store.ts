@@ -38,6 +38,7 @@ import type { LedgerRow } from './guardrails/ledger.ts';
 import { OpQueue, type HomeOperation, type HomeOperations, type RunOutcome } from './op-queue.ts';
 import { GUARD_SCHEMA } from './guardrails/schema.ts';
 import { Switches } from './guardrails/switches.ts';
+import type { FixSplits } from './fix-splits.ts';
 import { FIX_RUNS_OPEN, OpsCalls, REPORT_PREFIX, type StoredReport } from './ops-calls.ts';
 import { OpsHome } from './ops-home.ts';
 import { inboxPolicy, POLICY_INVALID, POLICY_MISSING, type PolicyState } from './ops-policy.ts';
@@ -45,7 +46,7 @@ import { ATTENTION_SCHEMA, AttentionState, migrateAttentionSequence } from './at
 import { OPS_APPS } from './ops-client.ts';
 import type { WebsiteSyncRequestResult } from './api-types.ts';
 import { probeStatusDoc, type ProbeTarget } from './probe.ts';
-import { policySetting, type PolicySetting } from './settings.ts';
+import { policySetting, splitsSetting, type PolicySetting, type SplitsSetting } from './settings.ts';
 import { REGISTRY, entryProbe, ownedDoNamespaces } from './registry.ts';
 import {
   homeCatalog,
@@ -313,6 +314,12 @@ export abstract class HomeStore extends DurableObject<Env> {
   /** The pushed policy (settings.ts). */
   protected readonly policySetting: PolicySetting;
 
+  /** The pushed splits of the private apps' directories (settings.ts), for the scope of a private item's fix. */
+  protected readonly splitsSetting: SplitsSetting;
+
+  /** The splits in force, none before the first serialized call (loadPolicy). */
+  private fixSplits: FixSplits = {};
+
   /** The owner's passkeys (passkeys.ts): the registration window and the host are the deployment's, fixed per instance. */
   protected readonly passkeys: Passkeys;
 
@@ -358,6 +365,7 @@ export abstract class HomeStore extends DurableObject<Env> {
     const catalog = homeCatalog(joinPrivateCatalog(env));
     this.registry = catalog.registry;
     this.policySetting = policySetting(env.DB, ctx.storage.kv, catalog.registry);
+    this.splitsSetting = splitsSetting(env.DB, ctx.storage.kv);
     this.desired = catalog.desired;
     this.capabilities = catalog.capabilities;
     this.jobs = catalog.jobs;
@@ -416,7 +424,7 @@ export abstract class HomeStore extends DurableObject<Env> {
       policy: () => this.policyState ?? POLICY_MISSING,
       registry: guarded,
       fixRoots: catalog.fixRoots,
-      fixSplits: catalog.fixSplits,
+      fixSplits: () => this.fixSplits,
       proofs: this.passkeys,
       fixGrantKey: env.OPS_FIX_GRANT_KEY,
       mergedScopeEnv: env,
@@ -663,10 +671,14 @@ export abstract class HomeStore extends DurableObject<Env> {
     });
   }
 
-  /** The ops policy, before a serialized call: the version in force (settings.ts), none only when none was ever accepted. */
+  /**
+   * The pushed settings, before a serialized call: the ops policy's version in force (settings.ts), none only when none
+   * was ever accepted, and the private apps' splits.
+   */
   private async loadPolicy(): Promise<void> {
-    const state =
-      (await this.policySetting.current()) ?? (this.policySetting.refusal ? POLICY_INVALID : POLICY_MISSING);
+    const [policy, splits] = await Promise.all([this.policySetting.current(), this.splitsSetting.current()]);
+    this.fixSplits = splits ?? {};
+    const state = policy ?? (this.policySetting.refusal ? POLICY_INVALID : POLICY_MISSING);
     if (state === this.policyState) return;
     this.policyState = state;
     this.policyBounds = inboxPolicy(state);

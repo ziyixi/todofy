@@ -34,7 +34,8 @@ Read the root rules, [README](README.md), [design](docs/design.md) and [verifica
   the main ones are measured in both clients against the same synthetic task (size, title, fields, buttons), so a new
   dialog or one that drifts fails. How to add a screen, element or surface, and how to picture both clients side by
   side: [parity/README.md](parity/README.md).
-- The installed PWA uses online task data. Do not add offline writes or private-data caching without a real need.
+- The page and its files open from the device (`@ziyixi/offline-shell`); task data is always read online. Do not add
+  offline writes or private-data caching without a real need.
 - Todoist is not a task source; no code reads or writes it.
 - Preserve imported IDs, archived state, history and source completion counts. API access and a green build
   do not prove complete migration. Keep private snapshots outside the public repository.

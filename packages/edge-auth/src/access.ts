@@ -12,7 +12,7 @@ import { readCookie } from './cookies.ts';
 export type AccessFailure =
   /** issuer, audience, owner, aliases or a numeric policy value invalid (checked before the token) */
   | 'not_configured'
-  /** devBypass.enabled, the request is not local, and whenNotLocal is 'refuse' */
+  /** devBypass.enabled, and the request is not local */
   | 'dev_bypass_refused'
   /** no token, an empty token, or one longer than ACCESS_MAX_TOKEN_CHARS */
   | 'missing_token'
@@ -65,15 +65,14 @@ export interface DevBypassPolicy {
   /** The app's own flag rule (for example DEV_AUTH_BYPASS === 'true'). */
   readonly enabled: boolean;
   /**
-   * `loopback-http`: an http: request URL whose hostname is localhost, 127.0.0.1 or [::1].
-   * `dot-localhost`: a request URL hostname ending in `.localhost` (any scheme).
-   * Either way, a request carrying `cf-ray` (it came through Cloudflare's edge) is never local.
+   * Which request is local, the only rule there is: an http: request URL whose hostname is localhost, 127.0.0.1 or
+   * [::1], and no `cf-ray` (which a request through Cloudflare's edge carries).
    */
-  readonly hosts: 'loopback-http' | 'dot-localhost';
+  readonly hosts: 'loopback-http';
   /** The owner returned for a bypassed request. */
   readonly principal: string;
-  /** Enabled but not local: refuse with `dev_bypass_refused`, or fall through to normal verification. */
-  readonly whenNotLocal: 'refuse' | 'verify';
+  /** Enabled but not local, the only answer there is: `dev_bypass_refused`, whatever token the request carries. */
+  readonly whenNotLocal: 'refuse';
 }
 
 export interface AccessPolicy {
@@ -99,8 +98,6 @@ export interface AccessPolicy {
   };
   /** Key cache: max age (default 600,000 ms) and the minimum age before an unknown kid refetches (default 60,000 ms). */
   readonly jwks?: { readonly ttlMs?: number; readonly refreshCooldownMs?: number };
-  /** Also accept `http://127.0.0.1:<port>` as the issuer (local runtime tests only). */
-  readonly loopbackIssuer?: boolean;
   readonly devBypass?: DevBypassPolicy;
   /**
    * `member` (default): `aud` is the audience or an array containing it. `exact`: `aud` is the audience
@@ -134,7 +131,6 @@ export const ACCESS_TOKEN_HEADER = 'cf-access-jwt-assertion';
 export const ACCESS_TOKEN_COOKIE = 'CF_Authorization';
 
 const ACCESS_ISSUER = /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/;
-const LOOPBACK_ISSUER = /^http:\/\/127\.0\.0\.1:\d{1,5}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /**
  * Owner, aliases and the token's `email` must be printable ASCII. Unicode case folding maps some
@@ -204,13 +200,9 @@ function requestUrl(request: Request): URL | null {
  * its policy from untyped configuration, and an unknown value must never bypass.
  */
 function isLocal(request: Request, hosts: unknown): boolean {
-  if (request.headers.has('cf-ray')) return false;
+  if (hosts !== 'loopback-http' || request.headers.has('cf-ray')) return false;
   const url = requestUrl(request);
-  if (url === null) return false;
-  if (hosts === 'loopback-http') return url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname);
-  if (hosts === 'dot-localhost')
-    return url.hostname.endsWith('.localhost') && url.hostname.length > '.localhost'.length;
-  return false;
+  return url !== null && url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname);
 }
 
 function inRange(value: unknown, max: number): value is number {
@@ -234,7 +226,6 @@ interface UncheckedPolicy {
   readonly nbfLeewaySeconds?: unknown;
   readonly tokenSource?: { readonly emptyHeader?: unknown; readonly cookie?: unknown } | null;
   readonly jwks?: { readonly ttlMs?: unknown; readonly refreshCooldownMs?: unknown } | null;
-  readonly loopbackIssuer?: unknown;
   readonly audienceMatch?: unknown;
   readonly serviceTokens?: unknown;
 }
@@ -251,8 +242,7 @@ function commaList(value: unknown, maxChars: number, item: (raw: string) => stri
 
 function checkedIssuer(policy: UncheckedPolicy): string | null {
   const issuer = trimmed(policy.issuer).replace(/\/+$/, '');
-  if (ACCESS_ISSUER.test(issuer) || (policy.loopbackIssuer === true && LOOPBACK_ISSUER.test(issuer))) return issuer;
-  return null;
+  return ACCESS_ISSUER.test(issuer) ? issuer : null;
 }
 
 interface Timings {
@@ -506,7 +496,7 @@ export function createAccessVerifier(options: AccessVerifierOptions = {}): Acces
           ? { ok: true, owner: bypass.principal, bypassed: true }
           : fail('not_configured');
       }
-      if (bypass.whenNotLocal !== 'verify') return fail('dev_bypass_refused');
+      return fail('dev_bypass_refused');
     }
 
     let config: Config | null;

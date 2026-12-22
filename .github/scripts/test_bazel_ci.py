@@ -2649,13 +2649,17 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertEqual(result.returncode == 0, failing == "", result.stderr)
                 logged = calls.read_text().splitlines() if calls.exists() else []
                 self.assertEqual(
-                    [line.split()[0] for line in logged], ["python3", "python3", "bazel", "node"] if present else []
+                    [line.split()[0] for line in logged],
+                    ["python3", "python3", "python3", "bazel", "node"] if present else [],
                 )
                 if present:
                     self.assertIn("private_catalog.py generate --source-root .", logged[0])
                     self.assertIn("private/ops/generate.py generate --output", logged[1])
-                    self.assertIn("//dashboard:ops_policy_cli", logged[2])
-                    self.assertIn("ops-policy.mjs --check", logged[3])
+                    self.assertIn("fix_splits.py --private private --output", logged[2])
+                    self.assertIn("//dashboard:ops_policy_cli", logged[3])
+                    self.assertRegex(
+                        logged[4], r"ops-policy\.mjs --check \S+/gate-ops-policy\S+ \S+private-catalog\S+ \S+fix-splits"
+                    )
                 self.assertEqual(list(temporary.glob("gate-*.json")), [])
 
     def test_the_order_run_checks_the_pin_with_the_merge_base_public_files(self):

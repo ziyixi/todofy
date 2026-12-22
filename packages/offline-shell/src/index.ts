@@ -14,8 +14,8 @@ export const LOOK_EVERY_MS = 60 * 60_000;
 export const TAKE_OVER_MS = 5_000;
 /** How long the later files may take in one go. */
 export const KEEP_LATER_MS = 5 * 60_000;
-/** How long the worker may take to say whether the page is an earlier version's. */
-const LEFT_BEHIND_MS = 5_000;
+/** How long the worker may take to say which version the page is of. */
+const ANSWER_MS = 5_000;
 
 export interface OfflineOptions {
   /** The page and its first files are kept: it would start without a network from now on. Once a page load. */
@@ -24,6 +24,15 @@ export interface OfflineOptions {
   readonly onUpdate?: () => void;
   /** In place of `location.reload()`. */
   readonly reload?: () => void;
+  /** The page's path when it is not `/`: Vite's `base`. */
+  readonly base?: string;
+  /**
+   * Look for a newer version as soon as the page is there; the browser itself takes a few seconds longer. `onUpdate` says
+   * nothing of one whose page this is already: the network gave it, after a login for example.
+   */
+  readonly lookNow?: boolean;
+  /** That look failed: there is no network, or the login has run out and the page would stay as it is. */
+  readonly onLookFailed?: () => void;
 }
 
 export interface Offline {
@@ -48,12 +57,12 @@ function dropLogin(): void {
   history.replaceState(history.state, '', address.href);
 }
 
-function tell(worker: ServiceWorker, type: ToWorker['type'], transfer: Transferable[] = []): void {
-  worker.postMessage({ type } satisfies ToWorker, transfer);
+function tell(worker: ServiceWorker, type: ToWorker['type']): void {
+  worker.postMessage({ type } satisfies ToWorker);
 }
 
 /** A worker's answer; false when none comes in time: the browser stopped it, or it does not know the question. */
-function ask(worker: ServiceWorker, type: ToWorker['type'], within: number): Promise<boolean> {
+function ask(worker: ServiceWorker, question: ToWorker, within: number): Promise<boolean> {
   return new Promise((resolve) => {
     const { port1, port2 } = new MessageChannel();
     const done = (answer: boolean): void => {
@@ -63,8 +72,15 @@ function ask(worker: ServiceWorker, type: ToWorker['type'], within: number): Pro
     };
     const late = setTimeout(() => done(false), within);
     port1.onmessage = (event: MessageEvent<boolean>) => done(event.data);
-    tell(worker, type, [port2]);
+    worker.postMessage(question, [port2]);
   });
+}
+
+/** Whether the page is that version's already. */
+function isPageOf(worker: ServiceWorker): Promise<boolean> {
+  const named = document.querySelectorAll('script[src], link[href]');
+  const files = [...named].map((each) => each.getAttribute(each.tagName === 'LINK' ? 'href' : 'src') ?? '');
+  return ask(worker, { type: 'offline-shell:is-page', files }, ANSWER_MS);
 }
 
 /** Calls `found` with every version that waits behind a running one. */
@@ -105,7 +121,7 @@ async function loaded(): Promise<void> {
 
 export function startOffline(options: OfflineOptions = {}): Offline {
   dropLogin();
-  const reload = options.reload ?? (() => location.reload());
+  const { base = '/', reload = () => location.reload() } = options;
   const workers = 'serviceWorker' in navigator ? navigator.serviceWorker : undefined;
   if (workers === undefined) return { apply: reload, keepLater: () => Promise.resolve(false) };
 
@@ -118,25 +134,28 @@ export function startOffline(options: OfflineOptions = {}): Offline {
     // Not registered again: that would wait for a look for a newer version that is under way, on a network that hangs.
     // Undefined from a test browser that blocks workers.
     const own: ServiceWorkerRegistration | undefined =
-      (await workers.getRegistration()) ?? (await workers.register('/sw.js', { scope: '/', updateViaCache: 'none' }));
+      (await workers.getRegistration()) ??
+      (await workers.register(`${base}sw.js`, { scope: base, updateViaCache: 'none' }));
     if (own === undefined) return;
     registration = own;
-    const newer = (worker: ServiceWorker): void => {
+    const newer = async (worker: ServiceWorker): Promise<void> => {
       if (worker === told) return;
       told = worker;
+      if (options.lookNow === true && (await isPageOf(worker))) return;
       options.onUpdate?.();
     };
     // Another window went over to a newer version, or this page was just loading as one took over.
     const compare = async (): Promise<void> => {
       const worker = own.active;
       if (worker === null || going) return;
-      if (await ask(worker, 'offline-shell:left-behind', LEFT_BEHIND_MS)) newer(worker);
+      if (await ask(worker, { type: 'offline-shell:left-behind' }, ANSWER_MS)) await newer(worker);
     };
-    watch(own, newer);
+    watch(own, (worker) => void newer(worker));
     lookAgain(own);
     workers.addEventListener('controllerchange', () => void compare());
     await workers.ready;
     options.onReady?.();
+    if (options.lookNow === true) own.update().catch(() => options.onLookFailed?.());
     await compare();
   };
   start().catch(() => undefined);
@@ -165,7 +184,7 @@ export function startOffline(options: OfflineOptions = {}): Offline {
     keepLater: async () => {
       const worker = registration?.active ?? (await workers.getRegistration())?.active ?? null;
       if (worker === null) return false;
-      return ask(worker, 'offline-shell:keep-later', KEEP_LATER_MS);
+      return ask(worker, { type: 'offline-shell:keep-later' }, KEEP_LATER_MS);
     },
   };
 }

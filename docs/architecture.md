@@ -74,6 +74,11 @@ Owner APIs use root proto descriptors, typed clients/transcoders and the wire JS
 mutation Origin/CSRF checks happen before body reads. Pages are bounded/indexed; raw attachment/blob streams remain
 outside JSON transcoding under the same authentication and private response rules.
 
+Every owner page opens from the owner's device ([offline shell](../packages/offline-shell/README.md)): the page and its
+files are kept there, and a login that ran out is renewed when the service refuses a read. The service still checks the
+login of every read. Pages of states, counts and public text also show the answers they were given last while they read
+again; the pages of mail, money, tasks, browsing and watched sites keep none.
+
 Fleet's owner API is read-only. Machine interfaces have their own narrow authentication; they never inherit owner
 permissions implicitly. Personal MCP uses the official managed-OAuth MCP handler and native private app clients.
 Platform only answers what runs: it accepts no command, YAML, path or URL, and starts nothing.

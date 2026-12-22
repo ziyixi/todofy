@@ -1,4 +1,4 @@
-# Access admission v1
+# Access admission v2
 
 Whom an Access token admits to a Worker. Every owner host is behind Cloudflare Access, and every Worker verifies
 Access's token again with the one shared verifier ([edge-auth](../../packages/edge-auth/SPEC.md) §2,
@@ -25,12 +25,8 @@ test runs the cases Lean exports.
   mode, ASCII letters are folded.
 - A token without an `email` is admitted only as a service token the policy lists (`common_name`), with `sub` absent
   or a string.
-- The development bypass applies only when its flag is on and the request is local:
-  - no `cf-ray` header;
-  - under `loopback-http`, an `http:` loopback host;
-  - under `dot-localhost`, a `*.localhost` name with something before the dot.
-
-  Otherwise the bypass refuses the request or verifies its token, as the policy says.
+- The development bypass applies only when its flag is on and the request is local: an `http:` loopback host and no
+  `cf-ray` header. With the flag on, every other request is refused. With the flag off, the token decides.
 
 ## Guarantees
 
@@ -45,8 +41,9 @@ Lean proofs over every policy and claim set:
   onto the owner's.
 - `service_token_listed`, `machine_only_admits_no_address`: a token without an address is admitted only as a listed
   service token, and a machine-only policy never admits an address.
-- `cf_ray_never_bypassed`, `bypass_needs_local`: a request that came through Cloudflare's edge is never bypassed. A
-  bypass needs the flag, no `cf-ray` and a host the policy names.
+- `cf_ray_never_bypassed`, `bypass_needs_local`, `flag_never_verifies`: a request that came through Cloudflare's edge is
+  never bypassed. A bypass needs the flag, no `cf-ray` and plain-http loopback. With the flag on, no token is read, so
+  what is not bypassed is refused.
 
 ## Cases
 
@@ -59,7 +56,7 @@ following cases (`cases`, then `bypass`):
   - pairs of failing claims, where the first check must win;
   - 400 random tokens;
   - an unconfigured policy.
-- 80 bypass cases: flag, hosts, refuse or verify, `cf-ray`, and five hosts.
+- 20 bypass cases: flag, `cf-ray`, and five hosts.
 
 `//packages/edge-auth/test:admission-contract_test` mints each token with the issuer's key and runs
 `createAccessVerifier` under each case's policy. The test writes in the case's addresses, in mixed case with spaces
@@ -67,7 +64,7 @@ under the case-insensitive mode. The non-ASCII address uses U+212A KELVIN SIGN f
 case's answer: the canonical owner, the listed service token, or `invalid_token` with that detail. The test also runs
 each bypass case without a token, and the request must be bypassed, refused or verified (`missing_token`).
 
-Before writing the cases, the exporter checks that they have teeth. It plants 23 broken verifiers (`Flaw`), and each
+Before writing the cases, the exporter checks that they have teeth. It plants 22 broken verifiers (`Flaw`), and each
 must answer differently on at least one case. They cover:
 
 - **Claims:** no issuer check; member audiences under `exact`; `exp` equal to now accepted; an inclusive `iat` skew;
@@ -76,9 +73,9 @@ must answer differently on at least one case. They cover:
 - **Service tokens:** unlisted service tokens; a service token with an address; any `sub` on a service token; the
   owner admitted under a machine-only policy.
 - **Check order:** audience or type checked first.
-- **Bypass:** `cf-ray` ignored; `https:` loopback; a bare `.localhost`; refuse and verify swapped.
+- **Bypass:** `cf-ray` ignored; `https:` loopback; a `*.localhost` name; the token verified instead of refused.
 
-`bazel test //contracts/access-admission-v1:check` runs the proofs and the verifier's test:
+`bazel test //contracts/access-admission-v2:check` runs the proofs and the verifier's test:
 
 - `contract_proofs`: warnings as errors, no declared axioms, and every theorem on `propext`, `Quot.sound` and
   `Classical.choice` only.
@@ -91,4 +88,7 @@ these.
 
 ## Versioning
 
-Changing a rule is a new contract version (`access-admission-v2`), with its own cases.
+Changing a rule is a new contract version (`access-admission-v3`), with its own cases. v2 replaced v1 (2026-12-22): the
+bypass lost its second host rule (`*.localhost`) and the choice to verify instead of refusing, which no application
+used. The 5,312 token cases and the 20 bypass cases that are left are v1's, with v1's answers, and `flag_never_verifies`
+is new.

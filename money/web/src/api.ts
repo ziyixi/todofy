@@ -4,14 +4,17 @@ import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { createHttpClient } from '@ziyixi/proto/http-client';
 import type { Ledger, NetWorthDay, Transaction } from '@ziyixi/proto/money/ui/v1/ledger_pb';
 import { MoneyUiService } from '@ziyixi/proto/money/ui/v1/money_ui_service_pb';
+import { askingAlways } from '@ziyixi/offline-shell/quick';
 import { listAll, newRequestId, sameOriginSend, withApiErrors, withRetry } from '@ziyixi/owner-client';
 import type { Part } from './model/export-file.ts';
 import type { DayRange } from './model/months.ts';
 
 export { ApiError, errorMessage } from '@ziyixi/owner-client';
 
-const api = withApiErrors(createHttpClient(MoneyUiService, sameOriginSend()));
-const backupApi = withApiErrors(createHttpClient(BackupService, sameOriginSend()));
+/** The page opens from the device, so a login that ran out is found and renewed here; no amount is ever kept there. */
+const send = askingAlways(sameOriginSend());
+const api = withApiErrors(createHttpClient(MoneyUiService, send));
+const backupApi = withApiErrors(createHttpClient(BackupService, send));
 
 const LEDGER = 'ledger';
 

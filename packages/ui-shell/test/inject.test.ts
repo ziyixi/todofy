@@ -138,6 +138,22 @@ describe('a Worker writing the rows into its page', () => {
     expect(await served.fetch(new Request('https://app.example/assets/a.js'))).toBe(script);
     expect(assets.fetch).toHaveBeenCalledTimes(2);
   });
+
+  it('asks for the rows while the page is read when a browser opens one, once', async () => {
+    const asked: string[] = [];
+    const rows = { privateApps: () => Promise.resolve(asked.push('rows') && [ROW]) };
+    const assets = {
+      fetch: async () => {
+        await Promise.resolve();
+        asked.push('page');
+        return page();
+      },
+    };
+    const opened = new Request('https://app.example/', { headers: { 'sec-fetch-mode': 'navigate' } });
+    expect(await (await shellAssets(assets, rows).fetch(opened)).text()).toContain('pc-shell-apps');
+    expect(asked).toEqual(['rows', 'page']);
+    expect(await (await shellAssets(assets, undefined).fetch(opened)).text()).toBe(PAGE);
+  });
 });
 
 describe('a page reading its rows', () => {

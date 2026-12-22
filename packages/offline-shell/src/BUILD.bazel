@@ -6,7 +6,9 @@ package(default_visibility = ["//packages/offline-shell:__subpackages__"])
 
 # vite.mjs reads worker.ts as text and writes it out as the service worker.
 _SOURCES = [
+    "answers.ts",
     "index.ts",
+    "quick.ts",
     "shapes.ts",
     "vite.d.mts",
     "vite.mjs",

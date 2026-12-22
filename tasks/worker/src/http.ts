@@ -1,4 +1,4 @@
-import { withShellApps } from '@ziyixi/ui-shell/inject';
+import { shellAssets } from '@ziyixi/ui-shell/inject';
 import { STRICT_CSP, accessRelogin, withPrivateHeaders } from '@ziyixi/edge-auth';
 import { HttpTranscoder } from '@ziyixi/proto/http-transcoder';
 import { TasksUiService } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
@@ -62,7 +62,7 @@ async function ownerRoute(request: Request, context: ApiContext, route: OwnerRou
   }
   if (request.method !== 'GET' && request.method !== 'HEAD')
     throw new RpcError(Code.UNIMPLEMENTED, 'METHOD_NOT_ALLOWED', 'Method not allowed', { httpStatus: 405 });
-  const response = await withShellApps(await env.ASSETS.fetch(request), env.SHELL);
+  const response = await shellAssets(env.ASSETS, env.SHELL).fetch(request);
   const immutable = response.status === 200 && /^\/assets\/[^/]+-[\w-]+\.(?:js|css)$/.test(path);
   return secure(response, build, immutable ? 'private, max-age=31536000, immutable' : 'private, no-store');
 }

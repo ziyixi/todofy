@@ -13,6 +13,7 @@
     "check": "bazel test //ui:check"
   },
   "dependencies": {
+    "@ziyixi/offline-shell": "workspace:*",
     "@ziyixi/ui-charts": "workspace:*",
     "@ziyixi/ui-kit": "workspace:*",
     "@ziyixi/ui-shell": "workspace:*",

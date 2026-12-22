@@ -1,4 +1,5 @@
 /** The owner API (proto/api/ui/v1) on this origin: Access cookies, JSON mutations with the CSRF header. */
+import { askingAlways } from '@ziyixi/offline-shell/quick';
 import { newRequestId, sameOriginSend, withApiErrors, withRetry } from '@ziyixi/owner-client';
 import { ApiUiService, type ListCallsResponse } from '@ziyixi/proto/api/ui/v1/api_ui_service_pb';
 import type { Directory, Program } from '@ziyixi/proto/api/ui/v1/program_pb';
@@ -7,7 +8,8 @@ import type { Draft } from './grants.ts';
 
 export { ApiError, errorMessage } from '@ziyixi/owner-client';
 
-const api = withApiErrors(createHttpClient(ApiUiService, sameOriginSend()));
+/** The page opens from the device; what programs may do is asked anew, and a new key is never kept there. */
+const api = withApiErrors(createHttpClient(ApiUiService, askingAlways(sameOriginSend())));
 
 export const getDirectory = (): Promise<Directory> => api.getDirectory({ name: 'directory' });
 

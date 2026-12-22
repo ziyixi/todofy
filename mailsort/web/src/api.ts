@@ -5,6 +5,7 @@ import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
 import { createHttpClient } from '@ziyixi/proto/http-client';
 import type { ErrorReason } from '@ziyixi/proto/mailsort/ui/v2/errors_pb';
 import { MailsortUiService } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
+import { askingAlways } from '@ziyixi/offline-shell/quick';
 import { sameOriginSend, withApiErrors } from '@ziyixi/owner-client';
 
 export { ApiError, errorMessage, listAll, newRequestId, withRetry } from '@ziyixi/owner-client';
@@ -21,5 +22,10 @@ const MESSAGES: Readonly<Partial<Record<Reason, string>>> = {
   REPLAY_ACTIVE: '已有回放正在运行，请等待完成',
 };
 
-/** MailsortUiService: `api.getLabel({ name: 'labels/newsletter' })` resolves to a Label. */
-export const api = withApiErrors(createHttpClient(MailsortUiService, sameOriginSend()), { messages: MESSAGES });
+/**
+ * MailsortUiService: `api.getLabel({ name: 'labels/newsletter' })` resolves to a Label. The page opens from the device,
+ * so a login that ran out is found and renewed here; no answer is ever kept there.
+ */
+export const api = withApiErrors(createHttpClient(MailsortUiService, askingAlways(sameOriginSend())), {
+  messages: MESSAGES,
+});

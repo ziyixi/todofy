@@ -342,11 +342,8 @@ function fresh(doc: LayoutDoc, key: string, now: number): LayoutEntry | null {
   return entry === undefined || checked === null || now - checked > LAYOUT_STALE_MS ? null : entry;
 }
 
-/** A private app directory's split as the private catalogue carries it (private-catalog.ts FixSplit). */
-export interface PrivateSplit {
-  readonly paths: readonly string[];
-  readonly truncated: boolean;
-}
+/** Paths a private app's scope serves (the agent's FixScope.paths max_items); its split holds them all (fix-splits.ts). */
+export const PRIVATE_SCOPE_PATHS_MAX = 256;
 
 /**
  * The fix scope of an item of `app` (its source): null without a policy, a fresh layout, or a top-level directory of
@@ -369,18 +366,23 @@ export function fixScopeOf(policy: OpsPolicy | null, doc: LayoutDoc, app: string
 
 /**
  * The fix scope of an item of a private app's entry: its directory (`root`, as the private catalogue names it) whole
- * when no guarded path touches it, nothing when one covers it, and otherwise the split the parent wrote into the
- * catalogue (`split`; Home reads no private tree), checked against the policy now as a public split is, so a path a
- * newer guarded entry touches is left out; without a split, nothing Home approves itself. Null without a policy.
+ * when no guarded path touches it, nothing when one covers it, and otherwise the split the parent wrote (`split`,
+ * fix-splits.ts; Home reads no private tree), checked against the policy now as a public split is, so a path a newer
+ * guarded entry touches is left out; without a split, nothing Home approves itself. Null without a policy.
  */
-export function privateFixScope(policy: OpsPolicy | null, root: string, split?: PrivateSplit): FixScope | null {
+export function privateFixScope(
+  policy: OpsPolicy | null,
+  root: string,
+  split: readonly string[] = [],
+): FixScope | null {
   if (policy === null) return null;
   if (guardedWhole(policy, root)) return { root, paths: [], truncated: false };
   if (!touchesGuarded(policy, [root])) return { root, paths: [root], truncated: false };
+  const paths = split.filter((path) => !touchesGuarded(policy, [path]));
   return {
     root,
-    paths: (split?.paths ?? []).filter((path) => !touchesGuarded(policy, [path])),
-    truncated: split?.truncated ?? false,
+    paths: paths.slice(0, PRIVATE_SCOPE_PATHS_MAX),
+    truncated: paths.length > PRIVATE_SCOPE_PATHS_MAX,
   };
 }
 

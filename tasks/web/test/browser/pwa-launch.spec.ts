@@ -200,7 +200,7 @@ test.describe('launchQueue', () => {
   });
 });
 
-test('desktop PWA meets Chrome install checks and shows an honest offline page', async () => {
+test('desktop PWA meets Chrome install checks, opens from the device and says when it is offline', async () => {
   // Installation is disabled in incognito. Use a disposable profile, never the owner's Chrome profile.
   const profile = await mkdtemp(join(tmpdir(), 'tasks-pwa-test-'));
   const context = await chromium.launchPersistentContext(profile, {
@@ -234,8 +234,17 @@ test('desktop PWA meets Chrome install checks and shows an honest offline page',
     await page.reload();
     await context.setOffline(true);
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Tasks is offline', exact: true })).toBeVisible();
-    expect(await page.evaluate(() => caches.keys())).toEqual([]);
+    await expect(page.getByRole('alert').filter({ hasText: 'Tasks could not be reached.' }).first()).toBeVisible();
+    // The page and its files are on the device, and nothing the service answered.
+    const kept = await page.evaluate(async () => {
+      const names = await caches.keys();
+      const paths = await Promise.all(
+        names.map(async (name) => (await (await caches.open(name)).keys()).map((r) => r.url)),
+      );
+      return { names, api: paths.flat().filter((url) => url.includes('/api/')) };
+    });
+    expect(kept.names.filter((name) => !name.startsWith('offline-shell-'))).toEqual([]);
+    expect(kept.api).toEqual([]);
     await context.setOffline(false);
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();

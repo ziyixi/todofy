@@ -37,6 +37,8 @@ import { readResolvable, resolve, resolveForOwner, type Resolution } from './res
 /** ErrorInfo.domain: the API's name (LinksUiService's default_host), whatever host serves it. */
 export const API_DOMAIN = 's.ziyixi.science';
 export const API_PREFIX = '/_/api/v1/';
+/** The launcher's service worker (packages/offline-shell); its path keeps every short link outside its scope. */
+const SERVICE_WORKER = '/_/sw.js';
 const CACHE_CONTROL = 'private, no-store';
 
 interface Context extends ApiContext {
@@ -169,6 +171,7 @@ async function owned(base: { request: Request; env: Env; url: URL; requestId: st
     }
     if (request.method !== 'GET' && !head) return fail(methodNotAllowed('GET, HEAD'));
     if (url.pathname === '/_/') return { response: await launcher(ctx, head) };
+    if (url.pathname === SERVICE_WORKER) return { response: await ctx.env.ASSETS.fetch(request) };
     if (url.pathname.startsWith('/_/k/')) {
       // The owner's continuation: the same path the short link had, after /_/k.
       const path = shortPath(url.pathname.slice('/_/k'.length));
