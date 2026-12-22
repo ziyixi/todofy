@@ -69,11 +69,11 @@
     },
     "links": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51180855474",
-      "source": "e50f7be254609a13577bd7d8ad76dd3972c880fe",
-      "verified_at": "2026-12-22T22:23:19Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51195605586",
+      "source": "5c0b450e163e0095959c8a41d6f6be04f955a18a",
+      "verified_at": "2026-12-22T23:20:27Z",
       "versions": {
-        "links": "951cfe51-19a2-4258-a9a1-d3aba00fdfd3"
+        "links": "08951ac4-79c8-4780-a0f8-327f5486c606"
       }
     },
     "mail-hero": {
@@ -105,11 +105,11 @@
     },
     "money": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51180855474",
-      "source": "e50f7be254609a13577bd7d8ad76dd3972c880fe",
-      "verified_at": "2026-12-22T22:23:04Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51195605586",
+      "source": "5c0b450e163e0095959c8a41d6f6be04f955a18a",
+      "verified_at": "2026-12-22T23:20:27Z",
       "versions": {
-        "money": "503bbbe5-dd37-4b84-ac30-577f598418ad"
+        "money": "4c946cfb-9d3f-46cb-b29f-438d4813e79d"
       }
     },
     "newsletter": {
@@ -142,11 +142,11 @@
     },
     "piano": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51180855474",
-      "source": "e50f7be254609a13577bd7d8ad76dd3972c880fe",
-      "verified_at": "2026-12-22T22:23:00Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51195605586",
+      "source": "5c0b450e163e0095959c8a41d6f6be04f955a18a",
+      "verified_at": "2026-12-22T23:20:27Z",
       "versions": {
-        "piano": "d2956662-a70e-48b4-9798-d17d3d8b56be"
+        "piano": "7f128b50-fd10-4aff-9775-9f8383556fce"
       }
     },
     "platform": {
@@ -181,10 +181,10 @@
       "run": "https://github.com/ziyixi/todofy/actions/runs/51193205915",
       "source": "a95dc8ad4e5a06c0656b1b4daa49c9fef7bff4ae",
       "unverified": {
-        "created_at": "2026-12-22T23:16:20Z",
-        "run_id": 51195605280,
+        "created_at": "2026-12-22T23:20:27Z",
+        "run_id": 51196373106,
         "source": "5c0b450e163e0095959c8a41d6f6be04f955a18a",
-        "state": "failure"
+        "state": "in_progress"
       },
       "verified_at": "2026-12-22T23:12:04Z"
     },
