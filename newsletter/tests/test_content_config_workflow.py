@@ -116,6 +116,7 @@ def api_fixture(
     [
         ("workflow_dispatch", {}),
         ("workflow_run", {"workflow_run": run_record(OLD)}),
+        ("push", {"ref": "refs/heads/main", "after": NEW}),
     ],
 )
 def test_config_only_publication_reuses_successful_ancestor_engine(
@@ -136,13 +137,14 @@ def test_config_only_publication_reuses_successful_ancestor_engine(
         {"filename": "newsletter/src/newsletter/service.py"},
         {
             "filename": "newsletter/content-config/copied.py",
-            "previous_filename": "scripts/program.py",
+            "previous_filename": "newsletter/src/newsletter/program.py",
         },
         {
             "filename": "newsletter/content-config/anything",
             "previous_filename": None,
         },
-        {"filename": "content-config-fake/editorial.yaml"},
+        {"filename": "newsletter/content-config-fake/editorial.yaml"},
+        {"filename": "newsletter/pyproject.toml"},
         None,
     ],
 )
@@ -240,12 +242,32 @@ def test_config_change_uses_latest_tested_source_for_compatibility(
     ] == [f"/compare/{NEW}...{PR}"]
 
 
+def test_other_files_of_the_monorepo_never_hold_a_configuration_back(release):
+    api = api_fixture(
+        differences={
+            f"/compare/{OLD}...{NEW}": {
+                "status": "ahead",
+                "files": [
+                    {"filename": "tasks/worker/src/index.ts"},
+                    {"filename": "newsletter/docs/content-config.md"},
+                    {"filename": "newsletter/content-config/models.yaml"},
+                ],
+            }
+        }
+    )
+    assert release.plan(api, "push", {"ref": "refs/heads/main"}) == {
+        "ready": "true",
+        "revision": NEW,
+        "engine_sha": OLD,
+    }
+
+
 def test_deferred_config_recovers_after_its_no_image_ci_succeeds(release):
     differences = {
         f"/compare/{OLD}...{PR}": {
             "status": "ahead",
             "files": [
-                {"filename": "docs/bazel.md"},
+                {"filename": "newsletter/src/newsletter/usage.py"},
                 {"filename": "newsletter/content-config/editorial.yaml"},
             ],
         }
@@ -366,13 +388,22 @@ def test_only_successful_main_push_service_ci_is_eligible(release, bad):
 
 
 @pytest.mark.parametrize(
-    "event_name", ["push", "pull_request", "pull_request_target", "schedule"]
+    "event_name,ref",
+    [
+        ("push", "refs/heads/feature"),
+        ("push", "refs/tags/main"),
+        ("pull_request", "refs/heads/main"),
+        ("pull_request_target", "refs/heads/main"),
+        ("schedule", "refs/heads/main"),
+    ],
 )
-def test_only_main_ci_or_manual_runs_can_plan_publication(release, event_name):
-    # Branch CI validates candidate configuration in its own image.
+def test_only_main_or_manual_runs_can_plan_publication(
+    release, event_name, ref
+):
+    # Branch CI validates candidate configuration itself.
     api = api_fixture()
     with pytest.raises(release.ReleaseError):
-        release.plan(api, event_name, {"ref": "refs/heads/main", "after": NEW})
+        release.plan(api, event_name, {"ref": ref, "after": NEW})
     api.request.assert_not_called()
 
 
@@ -415,6 +446,7 @@ def publisher(
     parent: str | None = PARENT,
     mains: list | None = None,
     published: object = None,
+    newer: object = "newsletter/content-config/editorial.yaml",
 ):
     calls = []
 
@@ -426,6 +458,8 @@ def publisher(
             if isinstance(published, Exception):
                 raise published
             return published or encoded({"revision": OLD, "synthetic": "old"})
+        if path == f"/compare/{NEW}...{PR}" and method == "GET":
+            return {"status": "ahead", "files": [{"filename": newer}]}
         if path == "/git/blobs":
             return {"sha": BLOB}
         if path == "/git/trees":
@@ -538,13 +572,24 @@ def test_unavailable_published_bundle_does_not_block_publication(
     assert api.calls[-1][:2] == ("PATCH", "/git/refs/heads/published")
 
 
-@pytest.mark.parametrize("mains", [[OLD], [NEW, OLD]])
-def test_main_advance_never_updates_visible_publication(
-    release, artifact, mains
+@pytest.mark.parametrize("mains", [[PR], [NEW, PR]])
+@pytest.mark.parametrize(
+    "newer", ["newsletter/content-config/editorial.yaml", None]
+)
+def test_a_newer_or_unknown_configuration_on_main_is_never_overwritten(
+    release, artifact, mains, newer
 ):
-    api = publisher(mains=mains)
+    api = publisher(mains=mains, newer=newer)
     assert not release.publish(api, NEW, artifact)
     assert not any(path.startswith("/git/refs") for _, path, *_ in api.calls)
+
+
+def test_a_commit_to_other_files_does_not_delay_the_configuration(
+    release, artifact
+):
+    api = publisher(mains=[PR, PR], newer="tasks/worker/src/index.ts")
+    assert release.publish(api, NEW, artifact)
+    assert api.calls[-1][:2] == ("PATCH", "/git/refs/heads/published")
 
 
 @pytest.mark.parametrize(
@@ -936,9 +981,14 @@ def test_workflow_permissions_and_event_isolation_are_least_privilege():
         "actions": "read",
     }
     assert config["jobs"]["publish"]["permissions"] == {"contents": "write"}
-    # Branch CI validates candidate configuration in its own image (below), so
-    # only a successful main CI or a manual run reaches publication.
-    assert set(config["on"]) == {"workflow_run", "workflow_dispatch"}
+    # Branch CI checked the configuration before it reached main, so only a
+    # main commit that changes it, a successful main CI (after an engine
+    # change) or a manual run reaches publication.
+    assert set(config["on"]) == {"push", "workflow_run", "workflow_dispatch"}
+    assert config["on"]["push"] == {
+        "branches": ["main"],
+        "paths": ["newsletter/content-config/**"],
+    }
     assert config["on"]["workflow_run"]["workflows"] == ["CI and deploy"]
     assert config["on"]["workflow_run"]["branches"] == ["main"]
     validate_if = config["jobs"]["validate"]["if"]
@@ -1060,16 +1110,16 @@ def test_image_job_listing_ends_at_a_short_page_or_the_job_bound(
     assert job_listings(api)[-1].endswith(f"&per_page=50&page={pages}")
 
 
-def test_direct_config_only_difference_and_already_published_helpers(release):
+def test_direct_engine_comparison_and_already_published_helpers(release):
     api = api_fixture()
-    assert release.config_only_difference(api, NEW, NEW) is True
-    assert release.config_only_difference(api, OLD, NEW) is True
+    assert release.engine_unchanged(api, NEW, NEW) is True
+    assert release.engine_unchanged(api, OLD, NEW) is True
 
     def raise_oversize(*args, **kwargs):
         raise release.ResponseTooLargeError("too large")
 
     api.request.side_effect = raise_oversize
-    assert release.config_only_difference(api, OLD, NEW) is False
+    assert release.engine_unchanged(api, OLD, NEW) is False
 
     pub_api = publisher(published=encoded(PREVIOUS))
     assert (
