@@ -74,9 +74,7 @@ class CompileProgramsTest(unittest.TestCase):
         self.assertEqual(problems("import { WatchUiService } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb'"), [])
         self.assertEqual(problems("import type { ApiUiService } from '@ziyixi/proto/api/ui/v1/api_ui_service_pb'"), [])
         found = problems("import { type Program, ApiUiService } from '@ziyixi/proto/api/ui/v1/api_ui_service_pb'")
-        self.assertEqual(
-            found, ["page.tsx: calls api.ui.v1.ApiUiService, which programs_api does not name"]
-        )
+        self.assertEqual(found, ["page.tsx: calls api.ui.v1.ApiUiService, which programs_api does not name"])
 
     def test_a_page_sends_a_request_only_to_an_address_in_the_table(self) -> None:
         self.assertEqual(problems("fetch(`/api/v1/watches/${id}`)"), [])

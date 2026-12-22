@@ -25,7 +25,7 @@ WILD = {"*": "[^/]+", "**": ".+"}
 
 
 class MethodsError(Exception):
-    """What an app declares does not fit its proto, or its proto leaves something out; the message says what to change."""
+    """What an app declares does not fit its proto, or its proto leaves something out; the message says the change."""
 
 
 def only_keys(given: dict[str, Any], allowed: set[str], where: str) -> None:
