@@ -182,8 +182,8 @@ def _private_obfuscation_maps(private_root: Path, entries: list[dict]) -> dict[s
 
 def add_capabilities(private_root: Path, output: Path) -> None:
     """Adds each entry's domain, the private applications' capability reports, their places in the shared app switcher,
-    their entries' app directories, those directories' splits, their callers of the Model Router and salted
-    release/workflow maps to the written catalogue, when it has any (a new 0600 file replaces it; nothing is printed)."""
+    their entries' app directories, those directories' splits, their callers of the Model Router and salted release and
+    workflow maps to the written catalogue, when it has any (a new 0600 file replaces it; nothing is printed)."""
     value = json.loads(output.read_text(encoding="utf-8"))
     entries = value.get("registry", {}).get("entries") if isinstance(value, dict) else None
     if not isinstance(entries, list):
