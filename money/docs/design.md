@@ -97,7 +97,12 @@ and averages count only the months the ledger has.
 - **Flow.** Income, what came in, where it was spent or saved, and the parts of that. Both sides are equal by
   construction: what no transfer explains stayed in the everyday account, or came out of it. The source mostly shows one
   side of a transfer, so its destination is the account its other side names when the ledger has it (the same amount
-  within five days), and otherwise what its own name says (`model/savings.ts`). A card payment is no saving. The chart
+  within five days), and otherwise what its own name says (`model/savings.ts`). A card payment is no saving, and
+  neither is pay that only passes through an account: an account that pays cards, or often pays for things, is an
+  everyday one, and what moves between everyday accounts and cards cancels out. A savings account counts by its net
+  change, with its interest and fees. Money taken out of one account and put into another runs past what came in,
+  straight to the savings, so what came in is the income and what goes on from it is the number the page says was saved;
+  only what was spent beyond the income comes in from the owner's own accounts. The chart
   has one height, so it names the fourteen largest parts, five places savings went to and six accounts; the others share
   one ribbon each, and nothing is left out of the sums.
 - **Why more or less.** The same months a year before, or the months right before; while the last month is running, the

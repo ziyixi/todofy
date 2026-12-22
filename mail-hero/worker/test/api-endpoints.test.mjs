@@ -230,6 +230,18 @@ test('setup does not claim real routing success; scheduler failure remains visib
   assert.ok(overview.data.warnings.some((item) => item.includes('alarm')));
   env.COORDINATOR.get = () => ({
     async fetch() {
+      return Response.json({ pending: 0, failed: 2, failed_recent: 0, oldest: 0, next_alarm: null });
+    },
+  });
+  const old = await api('GET', '/overview');
+  assert.equal(old.data.scheduler.failed_job_count, 2);
+  assert.ok(!old.data.warnings?.some((item) => item.includes('失败记录')));
+  assert.equal(
+    (await api('GET', '/setupStatus')).data.checks.find((item) => item.id === 'scheduler').result,
+    'warning',
+  );
+  env.COORDINATOR.get = () => ({
+    async fetch() {
       throw new Error('secret-internal-error');
     },
   });

@@ -861,7 +861,8 @@ test(
       let state;
       do {
         state = await h.call('/backup/native/status');
-        if (state.phase === 'complete') break;
+        // The next day is armed just after the snapshot reads complete.
+        if (state.phase === 'complete' && Date.parse(state.next_at) > Date.now()) break;
         assert.ok(!['failed', 'cleanup'].includes(state.phase), JSON.stringify(state));
         await new Promise((resolve) => setTimeout(resolve, 100));
       } while (Date.now() < deadline);

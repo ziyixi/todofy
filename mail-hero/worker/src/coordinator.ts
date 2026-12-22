@@ -29,6 +29,8 @@ import {
 } from './second-copy.ts';
 
 const DAY = 86400000;
+/** A job given up on is worth a line on every page this long; after that the setup page still counts it. */
+const FAILED_RECENT_MS = 7 * DAY;
 const WAIT = 30_000;
 interface StoredJob {
   [key: string]: SqlStorageValue;
@@ -535,8 +537,10 @@ export class MailCoordinator extends DurableObject<Env> {
     if (!this.capacity.snapshot().initialized) await this.capacityReady(5000);
     // sum() over no jobs is NULL.
     const stats = this.ctx.storage.sql
-      .exec<{ pending: number | null; failed: number | null; oldest: number | null }>(
-        `SELECT sum(CASE WHEN failed=0 THEN 1 ELSE 0 END) pending,sum(failed) failed,min(created) oldest FROM jobs`,
+      .exec<{ pending: number | null; failed: number | null; failed_recent: number | null; oldest: number | null }>(
+        `SELECT sum(CASE WHEN failed=0 THEN 1 ELSE 0 END) pending,sum(failed) failed,
+          sum(failed=1 AND created>=?) failed_recent,min(created) oldest FROM jobs`,
+        Date.now() - FAILED_RECENT_MS,
       )
       .one();
     const { policy: _policy, ...backup } = this.backup.status();
@@ -548,6 +552,7 @@ export class MailCoordinator extends DurableObject<Env> {
     return Response.json({
       pending: stats.pending ?? 0,
       failed: stats.failed ?? 0,
+      failed_recent: stats.failed_recent ?? 0,
       oldest: stats.oldest,
       next_alarm: nextAlarm,
       backup,

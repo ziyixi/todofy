@@ -255,7 +255,9 @@ function SavedDetail({ page, open }: Props<'saved'>) {
       <Section title={`${chosenName(page)}存到了哪里`}>
         <Ranking label="存到了哪里" parts={parts} />
       </Section>
-      <p className="quiet">去向按转账的名字认。还信用卡不算，转账没说清的部分算在「留在活期」里。</p>
+      <p className="quiet">
+        去向按转账的名字认。还信用卡不算，利息算在它进的那个账户里，转账没说清的部分算在「留在活期」里。
+      </p>
     </>
   );
 }
@@ -277,7 +279,7 @@ function PlaceDetail({ page, view: { name } }: Props<'place'>) {
       <Section title="每个月存进多少，掉到 0 以下就是从里面取了钱">
         <Months page={page} label={`每个月存进${name}多少`} name="存进" colour={SAVED} values={values} />
       </Section>
-      <Section title="最近几笔转账">
+      <Section title="最近几笔进出">
         <ul className="pc-detail-rows">
           {[...own]
             .reverse()

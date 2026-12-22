@@ -1,6 +1,6 @@
 import { SAMPLE_BOOK as book } from '../test/sample.ts';
 import { income, inRange, spending, type Row } from './book.ts';
-import { flowGraph, OTHER_ACCOUNTS, REST, shownGroup, shownGroups, type Graph } from './flow.ts';
+import { brief, flowGraph, OTHER_ACCOUNTS, REST, shownGroup, shownGroups, type Graph } from './flow.ts';
 import { monthOf } from './months.ts';
 import { moves } from './savings.ts';
 
@@ -35,6 +35,34 @@ describe('flowGraph', () => {
   it('shows what was taken back from a savings account as money coming in', () => {
     const names = flowGraph(book, { range: august, moves: all, by: 'category' }).stops.map((stop) => stop.name);
     expect(names).toContain('从券商账户取回');
+  });
+
+  /** What runs into a stop from the owner's own accounts, or from everything else. */
+  const into = (graph: Graph, to: string, own: boolean) =>
+    graph.links
+      .filter((link) => link.to === to && /^(?:back:|drawn)/.test(link.from) === own)
+      .reduce((cents, link) => cents + link.value, 0);
+  const savedName = ({ stops }: Graph) => stops.find(({ id }) => id === 'saved')?.name;
+
+  it('sends what only changed its account past the income, straight to the savings', () => {
+    const row = book.rows.find(({ month }) => month === year.from) as Row;
+    const changed = [
+      { row, place: '甲', cents: -100_000 },
+      { row, place: '乙', cents: 100_000 },
+    ];
+    const graph = flowGraph(book, { range: year, moves: [...all, ...changed], by: 'category' });
+    expect([into(graph, 'in', false), into(graph, 'in', true)]).toEqual([graph.income, 0]);
+    // What came in and was not spent: the number the page's first line has.
+    expect(into(graph, 'saved', false)).toBe(graph.income - graph.spending);
+    expect(into(graph, 'saved', true)).toBe(100_000);
+    expect(savedName(graph)).toBe('存进账户');
+    expect(savedName(flowGraph(book, { range: year, moves: all, by: 'category' }))).toBe('存下来');
+  });
+
+  it('lets money of the owner in only for what was spent beyond the income', () => {
+    const graph = flowGraph(book, { range: august, moves: all, by: 'category' });
+    expect(into(graph, 'in', true)).toBe(graph.spending - graph.income);
+    expect(into(graph, 'saved', false)).toBe(0);
   });
 
   it('opens something from every stop', () => {
@@ -93,6 +121,17 @@ describe('a crowded ledger', () => {
     const accounts = all.stops.filter(({ id }) => id.startsWith('account:')).map(({ name }) => name);
     expect(accounts).toHaveLength(7);
     expect(accounts).toContain(OTHER_ACCOUNTS);
+  });
+});
+
+describe('brief', () => {
+  it.each([
+    ['公司工资', '公司工资'],
+    ['Example Llc Payroll', 'Example…'],
+    ['Paymentservices', 'Paymentse…'],
+    ['某某有限公司的工资', '某某有限…'],
+  ])('writes %s as %s', (name, short) => {
+    expect(brief(name)).toBe(short);
   });
 });
 
