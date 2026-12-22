@@ -3,6 +3,7 @@
 Branch: claude/backup-facts-1797948500
 Status: merged
 Updated: 2026-12-22
+Archived: 2026-12-22
 
 ## Done
 
