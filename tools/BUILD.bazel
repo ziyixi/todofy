@@ -123,7 +123,6 @@ filegroup(
 _WRAPPER_PACKAGES = {
     "//codex-gateway": [],
     "//kv-store": [],
-    "//model-router": ["//model-router/tools"],
     "//newsletter": [],
     "//platform": [],
     "//website": ["//website/relay/deploy"],
