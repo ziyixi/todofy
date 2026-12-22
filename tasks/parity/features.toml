@@ -506,5 +506,5 @@ why = "The web is always the deployed version (app.outdated)."
 # --- API methods no client feature calls --------------------------------------------------------------------------
 
 [unused]
-rpcs = ["ListChanges", "MarkMailConverted", "DismissMailItems", "GetMailInbox", "PollMailReady"]
-why = "ListChanges is the incremental feed for machine readers; the other four are Todofy's mail API for its own UI and Home. Tasks converts mail with ConvertMailItem."
+rpcs = ["ListChanges", "MarkMailConverted", "DismissMailItems", "GetMailInbox", "PollMailReady", "BatchGetMailItems", "CountMailItems"]
+why = "ListChanges is the incremental feed for machine readers; the other six are Todofy's mail API for its own UI, Mail Hero and Home. Tasks converts mail with ConvertMailItem."

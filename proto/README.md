@@ -357,6 +357,31 @@ gzip 136.54 to 142.01 KiB; in local workerd without a memory snapshot, importing
 costs about 7 ms more than the hand-written version did). The protobuf-es runtime adds about 34 KB gzip to
 a TypeScript Worker that bundles it.
 
+## Framework interfaces
+
+Each capability of the [service kit](../docs/service-kit.md) has one interface, used by Workers, VPS services and the
+mocks of their tests. Use these before writing another.
+
+| Capability | Package |
+| --- | --- |
+| Model calls | `modelrouter.inference.v1` |
+| Health and usage of a service | `ops.v1` |
+| Operations a service offers Home | `ops.catalog.v1` |
+| Backup status and restore | `common.backup.v1` |
+| Something for the owner to do or read | `tasks.inbox.v1` |
+| Work that outlives its request: ask for its state, cancel it | `common.operations.v1` |
+| A service's scheduled jobs and their last runs | `common.jobs.v1` |
+| Settings pushed apart from a release: the version in use, and why the last one was refused | `common.settings.v1` |
+| Files of an application | `storage.objects.v1` |
+| Trace context and spans | OpenTelemetry's own OTLP and the W3C `traceparent` header, not a package here |
+
+- A capability gets a package here when a second service needs it; what stays inside one service is not in a proto.
+  Nothing is inherited: a package describes its own messages and methods.
+- A method that starts long work is the service's own and typed. It takes the caller's `request_id` (AIP-155), so a caller
+  that got no answer asks again with the same ID and starts nothing twice.
+- `google.api.http` with `get` means read-only. Only a `POST` that reads, or a write that may run twice, also states
+  `idempotency_level`; clients retry by it and the assistant's tools are sorted by it. A new annotation needs two readers.
+
 ## HTTP APIs
 
 Each app's UI API (the HTTP/JSON interface between its UI and its Worker) is a proto service here too, in

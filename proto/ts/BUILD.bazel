@@ -168,6 +168,67 @@ ts_proto_library(
 )
 
 ts_proto_library(
+    name = "common_jobs_v1_ts",
+    outs = [
+        "common/jobs/v1/jobs_pb.ts",
+        "common/jobs/v1/jobs_wire.ts",
+    ],
+    proto_package = "common.jobs.v1",
+    protos = ["//proto/common/jobs/v1:proto"],
+    sources = ["common/jobs/v1/jobs.proto"],
+    deps = [
+        ":common_operations_v1_ts",
+        ":common_wire_v1_ts",
+        ":google_api_annotations_ts",
+        ":google_api_client_ts",
+        ":google_api_field_behavior_ts",
+        ":google_api_resource_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
+    name = "common_operations_v1_ts",
+    outs = [
+        "common/operations/v1/operations_pb.ts",
+        "common/operations/v1/operations_wire.ts",
+    ],
+    proto_package = "common.operations.v1",
+    protos = ["//proto/common/operations/v1:proto"],
+    sources = ["common/operations/v1/operations.proto"],
+    deps = [
+        ":common_wire_v1_ts",
+        ":google_api_annotations_ts",
+        ":google_api_client_ts",
+        ":google_api_field_behavior_ts",
+        ":google_api_resource_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
+    name = "common_settings_v1_ts",
+    outs = [
+        "common/settings/v1/settings_pb.ts",
+        "common/settings/v1/settings_wire.ts",
+    ],
+    proto_package = "common.settings.v1",
+    protos = ["//proto/common/settings/v1:proto"],
+    sources = ["common/settings/v1/settings.proto"],
+    deps = [
+        ":common_wire_v1_ts",
+        ":google_api_annotations_ts",
+        ":google_api_client_ts",
+        ":google_api_field_behavior_ts",
+        ":google_api_resource_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
     name = "common_errors_v1_ts",
     outs = ["common/errors/v1/errors_pb.ts"],
     proto_package = "common.errors.v1",
@@ -381,6 +442,7 @@ ts_proto_library(
     sources = ["kvstore/v1/kvstore.proto"],
     deps = [
         ":common_wire_v1_ts",
+        ":google_api_annotations_ts",
         ":google_api_field_behavior_ts",
         ":node_modules/@bufbuild/protobuf",
         ":wire-json",
@@ -829,6 +891,7 @@ ts_proto_library(
     sources = ["storage/objects/v1/objects.proto"],
     deps = [
         ":common_wire_v1_ts",
+        ":google_api_annotations_ts",
         ":google_api_field_behavior_ts",
         ":node_modules/@bufbuild/protobuf",
     ],
@@ -1162,6 +1225,9 @@ js_library(
         ":assistant_records_v1_ts",
         ":common_backup_v1_ts",
         ":common_errors_v1_ts",
+        ":common_jobs_v1_ts",
+        ":common_operations_v1_ts",
+        ":common_settings_v1_ts",
         ":common_wire_v1_ts",
         ":dashboard_mcp_v1_ts",
         ":dashboard_ops_v1_ts",

@@ -24,6 +24,7 @@ if shutil.which("node") is None and os.environ.get("GITHUB_ACTIONS") != "true":
     raise unittest.SkipTest("test_drift_desired needs Node.js to import the JavaScript deploy-vars wrappers")
 
 import drift_desired
+from build_text import build_text
 from test_wrangler_configs import PRODUCTION
 
 # What the JSON may contain: names, flags and the config paths. Never an id, an address or a value.
@@ -97,8 +98,7 @@ class DesiredState(unittest.TestCase):
         """
         for app, wrapper in drift_desired.WRAPPERS.items():
             secrets = wrapper["secrets"]
-            build = (drift_desired.REPO / wrapper["file"]).parent / "BUILD.bazel"
-            text = build.read_text(encoding="utf-8")
+            text = build_text(os.path.dirname(wrapper["file"]))
             for worker in sorted(set(secrets.values()) if isinstance(secrets, dict) else {secrets}):
                 with self.subTest(app=app, worker=worker):
                     self.assertIn(f'"//tools/cloud-config/secrets:{worker}"', text)

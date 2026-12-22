@@ -163,7 +163,9 @@ func verifyRestoredState(t *testing.T, restoredDir string, storage *gojobkit.Sto
 	if len(hits) != 1 || hits[0].Key != "k2" {
 		t.Fatalf("restored fts5 mismatch: %+v", hits)
 	}
-	fetched, err := restored.GetBlob(bigSHA, "", MakeRemoteBlobFetcher(storage))
+	fetched, err := restored.GetBlob(bigSHA, "", func(digest string) ([]byte, error) {
+		return storage.Read("objects/"+digest, engine.MaxBlobBytes)
+	})
 	mustOK(t, "restored lazy fetch", err)
 	if !bytes.Equal(fetched, bigBlob) {
 		t.Fatalf("restored lazy fetch bytes mismatch")
