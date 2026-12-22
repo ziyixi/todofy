@@ -153,6 +153,29 @@ describe('the first read of a page load', () => {
     expect((await page.through(get(NOTES))).status).toBe(500);
   });
 
+  it('keeps what a slower read shows until that is there too, when another came to nothing', async () => {
+    service.set('/api/v1/people', 'nobody');
+    const before = load();
+    await Promise.all([before.read(), before.read('/api/v1/people')]);
+    await settle();
+    service.set(NOTES, 'new').set('/api/v1/unknown', 500).set('/api/v1/people', 500);
+    const page = load();
+    held = [];
+    const slow = page.read('/api/v1/unknown');
+    await settle(1);
+    const waiting = held;
+    held = null;
+    // This one alone would have the page read again.
+    expect(await page.read()).toBe('old');
+    expect(await page.read('/api/v1/people')).toBe('nobody');
+    await settle(200);
+    expect(page.onFresh).not.toHaveBeenCalled();
+    for (const go of waiting) go();
+    await slow;
+    await settle();
+    expect(page.onFresh).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
   it('is not one for a time that has moved on since the page opened', async () => {
     const since = (at: number): string => `${NOTES}?since=${encodeURIComponent(new Date(at).toISOString())}`;
     // Yesterday the page was open for a while: both distances from now are kept.
