@@ -1761,6 +1761,27 @@ def ops_bindings_region(catalog: Catalog) -> str:
     ).rstrip("\n")
 
 
+def assistant_bindings_region(catalog: Catalog) -> str:
+    """Personal MCP's binding to each app that declares tools for the owner's assistant (personal-mcp/wrangler.toml,
+    tools/assistant), apart from its bindings to the same apps for the tools written by hand."""
+    blocks = []
+    for app, data in catalog.apps.items():
+        if "assistant" not in data.get("plugins", {}):
+            continue
+        where = f"{app}.plugins.assistant"
+        plugin = fields(data["plugins"]["assistant"], {"entrypoint", "access"}, {"entrypoint", "access"}, where)
+        require(app in catalog.configs, f"{where}: a Worker named {app}")
+        require(
+            re.fullmatch(r"[A-Z][A-Za-z0-9]*", text(plugin["entrypoint"], where)) is not None, f"{where}.entrypoint"
+        )
+        require(plugin["access"] in ("read", "read-write"), f"{where}.access")
+        blocks.append(
+            f'[[services]]\nbinding = "ASSISTANT_{app.upper().replace("-", "_")}"\nservice = "{app}"\n'
+            f'entrypoint = "{plugin["entrypoint"]}"\nprops = {{ access = "{plugin["access"]}" }}'
+        )
+    return "\n\n".join(blocks)
+
+
 def fleet_status_apps_region(catalog: Catalog) -> str:
     """The VPS apps whose status Fleet provides (fleet/worker/src/status-apps.ts STATUS_APPS), by id."""
     return "\n".join(
@@ -1816,6 +1837,10 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     home_path, types_path = "dashboard/wrangler.toml", "dashboard/worker/src/api-types.ts"
     home = replace_region((catalog.root / home_path).read_text(), "ops-bindings", ops_bindings_region(catalog), "#")
     types = replace_region((catalog.root / types_path).read_text(), "ops-apps", ops_apps_region(catalog), "//")
+    assistant_path = "personal-mcp/wrangler.toml"
+    assistant = replace_region(
+        (catalog.root / assistant_path).read_text(), "assistant-bindings", assistant_bindings_region(catalog), "#"
+    )
     fleet_path = "fleet/web/src/apps.ts"
     fleet = replace_region((catalog.root / fleet_path).read_text(), "vps-apps", vps_apps_region(catalog), "  //")
     status_apps_path = "fleet/worker/src/status-apps.ts"
@@ -1872,6 +1897,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         storage_path: storage,
         switcher_path: switcher,
         home_path: home,
+        assistant_path: assistant,
         types_path: types,
         reports_path: reports,
         limits_path: limits,

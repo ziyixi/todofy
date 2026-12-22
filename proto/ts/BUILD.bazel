@@ -140,6 +140,22 @@ ts_proto_library(
 )
 
 ts_proto_library(
+    name = "assistant_tools_v1_ts",
+    outs = [
+        "assistant/tools/v1/tools_pb.ts",
+    ],
+    proto_package = "assistant.tools.v1",
+    protos = ["//proto/assistant/tools/v1:proto"],
+    sources = ["assistant/tools/v1/tools.proto"],
+    deps = [
+        ":common_wire_v1_ts",
+        ":google_api_field_behavior_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
     name = "common_backup_v1_ts",
     outs = [
         "common/backup/v1/backup_pb.ts",
@@ -1223,6 +1239,7 @@ js_library(
     name = "all_ts",
     deps = [
         ":assistant_records_v1_ts",
+        ":assistant_tools_v1_ts",
         ":common_backup_v1_ts",
         ":common_errors_v1_ts",
         ":common_jobs_v1_ts",

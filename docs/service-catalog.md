@@ -518,7 +518,9 @@ Worker binds that entrypoint as `SHELL` and writes the rows into its page ([ui-s
 so every app's switcher lists the same apps. The same script adds the catalogue's `callers`: the app behind each private
 caller of the Model Router (`props.app` of its `model-router` binding), which `ShellApps` names to the Router's Worker
 for its own page. Home's binding to each `ops_v1` entry's Ops
-entrypoint and its `OpsApp` type follow the entries the same way (regions `ops-bindings` and `ops-apps`). The plain
+entrypoint and its `OpsApp` type follow the entries the same way (regions `ops-bindings` and `ops-apps`), and so does
+Personal MCP's binding to each app that [declares tools for the assistant](../tools/assistant/README.md) with
+`[plugins.assistant]` (`personal-mcp/wrangler.toml` region `assistant-bindings`). The plain
 Worker release jobs follow the Workers and their bindings (from [`ci_jobs.py`](../tools/service-catalog/ci_jobs.py)),
 all in [`deploy.yml`](../.github/workflows/deploy.yml) (regions `controlled-deploys` and `controlled-outputs`,
 [desired state](../tools/deploy-state/README.md#desired-state)); [`ci.yml`](../.github/workflows/ci.yml) only uploads

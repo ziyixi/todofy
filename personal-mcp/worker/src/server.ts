@@ -17,6 +17,7 @@ import { registerActionNoticeTools, type ActionNoticeStore } from './private-act
 import { registerDayBrief } from './day-brief.ts';
 import { type AssistantRecordStores, registerAssistantRecordTools } from './schedule-tools.ts';
 import { registerAssistantTools } from './assistant-tools.ts';
+import { registerDeclaredTools } from './declared-tools.ts';
 import type { ConnectionHosts } from './connections.ts';
 
 export const TEST_EVENT_NAME = 'personal_cloud.test';
@@ -246,6 +247,7 @@ export function createServer(
     () => api.refreshWorkSources(),
     () => api.initializeWorkSources(),
   );
+  registerDeclaredTools(server, env);
   registerWatchTools(server, env, api.work, () => api.initializeWorkSources());
   registerActionNoticeTools(server, api.actions);
   registerNewsletterTools(server, api.newsletter);

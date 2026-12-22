@@ -2,6 +2,7 @@
 
 PROTO_SOURCES = [
     "assistant/records/v1/records_service.proto",
+    "assistant/tools/v1/tools.proto",
     "common/backup/v1/backup.proto",
     "common/backup/v1/backup_service.proto",
     "common/backup/v1/errors.proto",

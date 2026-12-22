@@ -11,7 +11,6 @@ worker_package(
     app = "personal-mcp",
     deps = [
         "//:node_modules/@cloudflare/workers-types",
-        "//personal-mcp/plugin:skill",
         "//personal-mcp/worker/test:runtime_helpers",
     ],
     kits = [
@@ -30,6 +29,7 @@ worker_package(
     ],
     protos = [
         "//proto/assistant/records/v1:ts",
+        "//proto/assistant/tools/v1:ts",
         "//proto/common/wire/v1:ts",
         "//proto/dashboard/mcp/v1:ts",
         "//proto/dashboard/ops/v1:ts",
@@ -43,11 +43,11 @@ worker_package(
         "//proto/todofy/mail/v1:ts",
         "//proto/ts:google_api_field_behavior_ts",
         "//proto/ts:http-client",
+        "//proto/ts:http-path",
         "//proto/ts:protobuf",
         "//proto/ts:wire-json",
         "//proto/watch/ui/v1:ts",
     ],
-    resolve_json_module = False,
     runtime_types = False,
     types_npm = ["smol-toml"],
     types_srcs = [":proto_types_package_wire_types"],

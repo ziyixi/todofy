@@ -130,6 +130,17 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "declared-tools_test",
+    config = "//personal-mcp/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "personal-mcp/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":declared-tools.test.ts"],
+    deps = ["//personal-mcp/worker/src:declared-tools"],
+)
+
+proto_vitest_test(
     name = "events_test",
     config = "//personal-mcp/worker:test_config",
     data = [
@@ -523,8 +534,8 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":skill.test.ts"],
     deps = [
-        "//personal-mcp/plugin:skill",
         "//personal-mcp/worker/src:assistant-tools",
+        "//personal-mcp/worker/src:declared-tools",
     ],
 )
 

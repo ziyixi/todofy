@@ -46,6 +46,7 @@ import { NO_JUDGE } from './judge.ts';
 import {
   ALARM_ERROR_RETRY_MS,
   ALARM_IDLE_MS,
+  BUCKET_WAIT_MS,
   FETCH_MAX_BYTES,
   FETCH_TIMEOUT_MS,
   MAX_BODY_BYTES,
@@ -79,6 +80,7 @@ import program from '../page/page.txt';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { readOutcome, runOutcome, type OpRunOutcome } from '@ziyixi/ops-kit';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
+import { limited } from '@ziyixi/worker-kit/dependency';
 import { ownerResponse } from '@ziyixi/worker-kit/status';
 
 /**
@@ -115,6 +117,15 @@ const api = new HttpTranscoder(WatchUiService, handlers, API_OPTIONS);
 /** WatchState's own backup: common.backup.v1's BackupService (proto/README.md), beside the owner API. */
 const backupApi = new HttpTranscoder(BackupService, backupHandlers, API_OPTIONS);
 
+/** The bindings, with a limit on every call of the two buckets. */
+function limitedBuckets({ BACKUPS, EVIDENCE_STORE, ...env }: Env): Env {
+  return {
+    ...env,
+    ...(BACKUPS && { BACKUPS: limited('R2', BACKUPS, BUCKET_WAIT_MS) }),
+    ...(EVIDENCE_STORE && { EVIDENCE_STORE: limited('R2', EVIDENCE_STORE, BUCKET_WAIT_MS) }),
+  };
+}
+
 export class WatchState extends DurableObject<Env> {
   private readonly store: Store;
   private readonly cache: PreviewCache;
@@ -128,7 +139,7 @@ export class WatchState extends DurableObject<Env> {
   private passClock: number | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env);
+    super(ctx, limitedBuckets(env));
     this.store = new Store(ctx.storage.sql);
     this.cache = new PreviewCache(this.store);
     this.runs = new OpRunStore(this.store, (fn) => this.transact(fn), {

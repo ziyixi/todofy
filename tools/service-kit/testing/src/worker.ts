@@ -85,9 +85,9 @@ export function bindingKinds(options: WranglerOptions): Record<string, BindingKi
   };
 }
 
-/** The names the bundle exports: Wrangler's esbuild ends an ES module with one export list. */
+/** The names the bundle exports: Wrangler's esbuild ends an ES module with one export list; only licenses follow it. */
 function exportsOf(source: string): string[] {
-  const list = /export \{([^{}]*)\};?\s*(?:\/\/# sourceMappingURL=.*\s*)?$/u.exec(source)?.[1];
+  const list = [...source.matchAll(/^export \{([^{}]*)\};?$/gmu)].at(-1)?.[1];
   if (list === undefined) throw new Error('the bundle has no export list');
   return list
     .split(',')
