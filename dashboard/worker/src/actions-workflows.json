@@ -51,6 +51,13 @@
       "event": ""
     },
     {
+      "file": "settings.yml",
+      "code": "actions_settings_failed",
+      "name": "settings",
+      "overdue_hours": 30,
+      "event": ""
+    },
+    {
       "file": "secrets-sync.yml",
       "code": "actions_secrets_sync_failed",
       "name": "secrets_sync",
@@ -109,6 +116,7 @@
     "private-deploy.yml",
     "private-ops.yml",
     "content-config.yml",
+    "settings.yml",
     "secrets-sync.yml",
     "code-backup.yml",
     "dependency-audit.yml",

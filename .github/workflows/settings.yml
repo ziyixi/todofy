@@ -1,0 +1,52 @@
+name: Settings
+
+# Settings that an app reads at run time live in its settings/ directory, apart from its code. When one changes on main
+# this writes it where the app reads it, without main's CI and without a release: branch CI ran the app's settings_check
+# on it, and the writer refuses what the app itself would refuse. Every hour it compares again, so a failed write, a
+# restored database or a new account catches up. Today: Model Router's monthly budget, into its D1.
+on:
+  push:
+    branches: [main]
+    paths: ['model-router/settings/**']
+  schedule:
+    - cron: '27 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Serialized, and each run reads main when it starts, so a later run never writes an older value.
+concurrency:
+  group: settings
+  cancel-in-progress: false
+
+jobs:
+  model-router:
+    name: Model Router
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # CF_DEPLOY_TOKEN is a production secret; `deployment: false` records no deployment, so the release receipts never
+    # see this job.
+    environment:
+      name: production
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.node-version
+            /model-router/settings/
+            /model-router/tools/push-settings.ts
+            /model-router/worker/src/budget.ts
+            /model-router/wrangler.toml
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Write the monthly budget
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+        run: node model-router/tools/push-settings.ts --revision "$(git rev-parse HEAD)"

@@ -23,7 +23,9 @@ Wrangler owns Workers, their bindings, variables, secrets, schedules, domains an
 Each application owns its data and backup/retention logic. Other buckets do not inherit Router's expiry rules.
 Home's and Storage's own backup buckets have no lifecycle rule: their retention lives in each application's code.
 A bucket declared here ahead of the release that binds it is registered in `config/account-resources.toml` until that
-release, so the account inventory does not report it as unregistered.
+release, so the account inventory does not report it as unregistered. So is a D1 database (`[[d1]]`), whose id exists
+only after the apply: every later plan's summary prints it (`record in config/resources.toml [d1_databases] ...`), and
+the change that records and binds it removes the entry.
 The receiving subdomain's Email Routing setup and root mailbox DNS remain outside this directory.
 Unrelated Access apps, identity providers, tunnels, DNS and account settings are not adopted. Creation-time
 collision checks read only the bounded inventories needed to refuse an existing name or hostname.

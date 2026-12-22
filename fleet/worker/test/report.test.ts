@@ -672,6 +672,17 @@ describe('Newsletter daily delivery evidence', () => {
       metrics: {},
     });
   });
+  it("says when the day's job failed, so the two warnings read as one failure", () => {
+    const late = delivered('provider_accepted', '2026-10-01T22:00:00Z');
+    const metrics = (...jobs: object[]) =>
+      newsletterStatus({ ...late, workload_inventory: { state: 'observed', workloads: [], jobs } }).signals.find(
+        (item) => item.code === 'newsletter_delivery_overdue',
+      )?.metrics;
+    const job = { workload_key: 'newsletter-daily', state: 'degraded', readiness_probe: false, app: 'newsletter' };
+    expect(metrics(job)).toEqual({ daily_job_failed: 1 });
+    expect(metrics({ ...job, state: 'ready' })).toEqual({});
+    expect(metrics({ ...job, workload_key: 'newsletter-other' })).toEqual({});
+  });
   it('waits until 09:30 in Los Angeles, in summer and in winter time', () => {
     expect(overdue('2026-10-01T13:30:00Z', '2026-10-02T16:29:00Z')).toBe(false);
     expect(overdue('2026-10-01T13:30:00Z', '2026-10-02T16:30:00Z')).toBe(true);

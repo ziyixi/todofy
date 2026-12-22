@@ -958,6 +958,7 @@ export function useTaskActions(
     setSelected,
     notice: notices.notice,
     setNotice,
+    offerUndo: notices.offerUndo,
     canUndo: notices.canUndo,
     noticeTask: notices.noticeTask,
     holdNotice: notices.holdNotice,

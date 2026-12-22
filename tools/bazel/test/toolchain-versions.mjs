@@ -12,7 +12,7 @@ const parameter = (call, name) => {
 };
 
 // TypeScript 7 (`tsc`) is the catalog's `@typescript/native` alias; `typescript` is the 6.0 API that typescript-eslint
-// and Next.js load, which TypeScript 7.0 does not ship.
+// and Next.js load.
 const catalogTypescript = /^\s{2}"@typescript\/native":\s*"npm:typescript@([^"]+)"/m.exec(
   read('pnpm-workspace.yaml'),
 )?.[1];

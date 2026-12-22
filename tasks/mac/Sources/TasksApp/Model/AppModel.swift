@@ -63,17 +63,57 @@ final class AppModel {
         }
     }
     var search = "" { didSet { if route.page == .search { scheduleRead(clear: false, delay: 0.22) } } }
+    /// The query whose completed matches were asked for: they show for this one search, not in every list.
+    private var completedSearch = ""
     var upcomingDate = "" { didSet { if route.page == .upcoming { scheduleRead(clear: false) } } }
-    var orderBy = "sort_order" { didSet { scheduleRead(clear: false) } }
-    var includeCompleted = false { didSet { scheduleRead(clear: false) } }
+    /// The order of the list on screen: each list keeps its own, across lists and launches (the web's list-order.ts).
+    // feature: view.sort-remembered
+    var orderBy: String {
+        get { listOrders[listKey] ?? "sort_order" }
+        set {
+            listOrders[listKey] = newValue == "sort_order" ? nil : newValue
+            UserDefaults.standard.set(listOrders, forKey: Self.listOrderKey)
+            scheduleRead(clear: false)
+        }
+    }
+
+    private static let listOrderKey = "tasks.list-order"
+    private var listOrders = (UserDefaults.standard.dictionary(forKey: AppModel.listOrderKey) as? [String: String]) ?? [:]
+    private var listKey: String { "\(route.page.rawValue):\(route.id)" }
+    private var everyCompleted = false
+    var includeCompleted: Bool {
+        get { everyCompleted || (!searchQuery.isEmpty && searchQuery == completedSearch) }
+        set {
+            everyCompleted = newValue
+            completedSearch = ""
+            scheduleRead(clear: false)
+        }
+    }
+
+    /// The Search page's query, without spaces around it; empty on every other page.
+    private var searchQuery: String { route.page == .search ? search.trimmingCharacters(in: .whitespaces) : "" }
+
+    /// Shows the completed tasks this search found, for this search only.
+    // feature: search.completed-matches
+    func showCompletedMatches() {
+        completedSearch = searchQuery
+        scheduleRead(clear: false)
+    }
+
     // The list
     var tasks: [TaskItem] = []
     var nextPage = ""
+    /// For a search that found no open task: how many completed ones match.
+    private(set) var completedMatches = 0
     var loading = false
     var listError = ""
     private var generation = 0
     private var loadedPages = 0
     private var readTask: Task<Void, Never>?
+    /// The last rows of each list shown, the newest list last, for a return to it: in memory only, never on disk.
+    @ObservationIgnored private var kept: [(list: String, tasks: [TaskItem])] = []
+    private static let keptLists = 20
+    private static let pageSize = 100
     // Selection, busy rows and notices
     var selected: Set<String> = []
     var selectMode = false
@@ -162,12 +202,24 @@ final class AppModel {
 
     // MARK: The list (useTaskView)
 
+    /// What a list's rows were read with; the same again shows the same list.
+    private var listRequest: String {
+        let date = route.page == .upcoming ? effectiveUpcomingDate : ""
+        return [listKey, searchQuery, date, orderBy, String(includeCompleted)].joined(separator: "|")
+    }
+
+    /// Reads the list on screen. A list seen before shows the rows it had meanwhile; with `clear`, one that was not
+    /// starts empty.
     private func scheduleRead(clear: Bool, delay: Double = 0) {
         guard route.page.isList else { return }
-        if clear {
+        if let before = kept.first(where: { $0.list == listRequest }) {
+            tasks = before.tasks
+            nextPage = ""
+        } else if clear {
             tasks = []
             nextPage = ""
         }
+        completedMatches = 0
         readTask?.cancel()
         readTask = Task { [weak self] in
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
@@ -176,12 +228,25 @@ final class AppModel {
         }
     }
 
+    private func keep(_ rows: [TaskItem], as list: String) {
+        kept.removeAll { $0.list == list }
+        kept.append((list: list, tasks: Array(rows.prefix(Self.pageSize))))
+        if kept.count > Self.keptLists { kept.removeFirst() }
+    }
+
+    /// A write's change, to the rows shown and to every kept list, which would otherwise show the old task on return.
+    private func change(_ apply: ([TaskItem]) -> [TaskItem]) {
+        tasks = apply(tasks)
+        kept = kept.map { (list: $0.list, tasks: apply($0.tasks)) }
+    }
+
     /// One page, or with `keepRows` the first pages until they hold that many rows (at most five).
     func read(pageToken: String = "", keepRows: Int = 0) async {
         guard route.page.isList, !(route.page == .search && search.trimmingCharacters(in: .whitespaces).isEmpty) else {
             generation += 1
             tasks = []
             nextPage = ""
+            completedMatches = 0
             listError = ""
             loading = false
             return
@@ -191,8 +256,10 @@ final class AppModel {
         loading = true
         listError = ""
         let route = self.route
+        let list = listRequest
         do {
             var loaded: [TaskItem] = []
+            var matches = 0
             var seen = Set<String>()
             var token = pageToken
             var pages = 0
@@ -204,7 +271,7 @@ final class AppModel {
                     $0.filterId = route.page == .filter ? route.id : ""
                     $0.query = route.page == .search ? search : ""
                     $0.date = route.page == .upcoming ? effectiveUpcomingDate : ""
-                    $0.pageSize = 100
+                    $0.pageSize = Self.pageSize
                     $0.pageToken = token
                     $0.orderBy = orderBy
                     $0.includeCompleted = includeCompleted
@@ -215,11 +282,14 @@ final class AppModel {
                     loaded.append(task)
                 }
                 token = response.nextPageToken
+                matches += response.completedMatchCount
                 pages += 1
             } while !token.isEmpty && loaded.count < keepRows && pages < 5
             loadedPages = pageToken.isEmpty ? pages : loadedPages + pages
             if pageToken.isEmpty {
                 tasks = loaded
+                completedMatches = matches
+                keep(loaded, as: list)
             } else {
                 let known = Set(tasks.map(\.id))
                 tasks += loaded.filter { !known.contains($0.id) }
@@ -242,10 +312,10 @@ final class AppModel {
     }
 
     func replace(_ task: TaskItem) {
-        if let index = tasks.firstIndex(where: { $0.id == task.id }) { tasks[index] = task }
+        change { rows in rows.map { $0.id == task.id ? task : $0 } }
     }
 
-    func remove(_ id: String) { tasks.removeAll { $0.id == id } }
+    func remove(_ id: String) { change { rows in rows.filter { $0.id != id } } }
 
     /// Everything a return to the app reads again (useReturnRefresh).
     /// Coming back to the app (at most once a minute): the catalog, the list, the rows' children, and Plan and Focus
@@ -721,6 +791,7 @@ final class AppModel {
     /// A task (or the whole selection) dropped on Today, a project, Inbox or a label in the sidebar.
     // feature: task.drag.sidebar
     func dropOnCategory(_ id: String, route target: Route) async {
+        guard CatalogDrag.isTask(id) else { return }
         if selected.contains(id), selected.count > 1 {
             switch target.page {
             case .today: await batch(.date, value: today)
@@ -971,16 +1042,9 @@ final class AppModel {
 
 enum DropPosition: Sendable { case before, after, inside }
 
-/// The sort order of a task dropped before or after a sibling (tasks/web/src/task-order.ts taskDropOrder).
+/// The sort order of a task dropped before or after a sibling.
 enum TaskOrder {
     static func dropOrder(_ siblings: [TaskItem], moving: String, target: String, after: Bool) -> Double? {
-        let remaining = siblings.filter { $0.id != moving }
-        guard let index = remaining.firstIndex(where: { $0.id == target }) else { return nil }
-        let position = index + (after ? 1 : 0)
-        let previous = position > 0 ? remaining[position - 1] : nil
-        let next = position < remaining.count ? remaining[position] : nil
-        if let previous, let next { return ((previous.sortOrder ?? 0) + (next.sortOrder ?? 0)) / 2 }
-        if let next { return (next.sortOrder ?? 0) - 1 }
-        return (previous?.sortOrder ?? 0) + 1
+        SiblingOrder.drop(siblings.map { ($0.id, $0.sortOrder ?? 0) }, moving: moving, target: target, after: after)
     }
 }

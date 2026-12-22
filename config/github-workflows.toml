@@ -106,6 +106,16 @@ schedule = []
 watch = "home"
 
 [[workflow]]
+file = "settings.yml"
+repository = "public"
+name = "settings"
+purpose = "Writes a changed run-time setting, such as the monthly model budget, where its app reads it."
+schedule = ["27 * * * *"]
+watch = "home"
+overdue_hours = 30
+redispatch_hours = 6
+
+[[workflow]]
 file = "secrets-sync.yml"
 repository = "public"
 name = "secrets_sync"
