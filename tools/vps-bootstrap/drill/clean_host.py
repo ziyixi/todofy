@@ -12,7 +12,9 @@ synthetic backups (fake_storage.py). Then:
    the release identity's field manager (admission_drill.py);
 5. Flux's controllers must run, and may apply every release of this commit as the identity each one names
    (flux_drill.py);
-6. installing again must change nothing (`already_initialized`).
+6. every other service Flux releases must start, run its jobs and stop, from this commit's manifest and image
+   (services_drill.py);
+7. installing again must change nothing (`already_initialized`).
 
 Newsletter's start asks its Router whether it has the models it will use (its startup preflight), so a third stand-in
 answers that one route (fake_router.py) over HTTPS on the node address the synthetic settings name. The fake Storage
@@ -64,6 +66,7 @@ import fake_storage
 import flux_drill
 import registry
 import rows
+import services_drill
 
 REGISTRY_PORT = 5055
 # Each caller's models in the Router, from the checkout the drill runs in.
@@ -95,6 +98,7 @@ STEPS = (
     "backup_round_trip",
     "admission",
     "flux",
+    "services",
     "reinstall",
 )
 INSTALL_TIMEOUT = 75 * 60
@@ -201,9 +205,15 @@ def trust_drill_ca(pod: dict, code: str) -> None:
     container = pod["containers"][0]
     require(all(item["name"] != "SSL_CERT_FILE" for item in container.get("env", [])), code)
     require(all(item["name"] != CA_VOLUME for item in pod.get("volumes", [])), code)
+    trust_ca(pod, container)
+
+
+def trust_ca(pod: dict, container: dict) -> None:
     container.setdefault("env", []).append({"name": "SSL_CERT_FILE", "value": CA_MOUNT + "/ca.pem"})
     container.setdefault("volumeMounts", []).append({"name": CA_VOLUME, "mountPath": CA_MOUNT, "readOnly": True})
-    pod.setdefault("volumes", []).append({"name": CA_VOLUME, "configMap": {"name": CA_CONFIG_MAP}})
+    volumes = pod.setdefault("volumes", [])
+    if all(item["name"] != CA_VOLUME for item in volumes):
+        volumes.append({"name": CA_VOLUME, "configMap": {"name": CA_CONFIG_MAP}})
 
 
 def router_models() -> list[str]:
@@ -382,6 +392,10 @@ def diagnostics(namespace: str) -> None:
         [*KUBECTL, "-n", namespace, "logs", "deployment/newsletter", "--all-containers", "--tail=60"],
         [*KUBECTL, "-n", namespace, "logs", "deployment/platform-runtime", "--tail=40"],
         [*KUBECTL, "-n", namespace, "logs", "deployment/newsletter-config-sync", "--all-containers", "--tail=40"],
+        *(
+            [*KUBECTL, "-n", namespace, "logs", "-l", "app=" + service, "--all-containers", "--tail=40"]
+            for service in services_drill.SERVICES
+        ),
         [*KUBECTL, "-n", "flux-system", "logs", "deployment/source-controller", "--tail=40"],
         [*KUBECTL, "-n", "flux-system", "logs", "deployment/kustomize-controller", "--tail=40"],
         ["journalctl", "-u", "k3s", "--no-pager", "-n", "80"],
@@ -449,7 +463,7 @@ def drill(work: Path, source_bundle: Path, phases: Phases) -> dict:
     manifest = patch_bundle(source_bundle, bundle, "https://" + address, paths["ca"].read_text())
     references = {service: item["reference"] for service, item in images.items()}
     require(
-        {service: manifest["images"].get(service) for service in references} == references,
+        all(manifest["images"].get(service) == references.get(service) for service in services_drill.BUNDLED),
         "BUNDLE_IMAGES_NOT_THE_LAYOUTS",
     )
     phases.enter("host")
@@ -461,13 +475,16 @@ def drill(work: Path, source_bundle: Path, phases: Phases) -> dict:
         subprocess.run(rule, check=True, capture_output=True, timeout=30)
     phases.enter("stand_ins")
     storage = fake_storage.Storage(work / "storage", (work / "storage.key").read_text().strip())
+    kv_storage = fake_storage.Storage(work / "kv-storage", (work / "kv-storage.key").read_text().strip())
     pulls: dict[str, int] = {}
-    layouts = registry.Layouts({item["repository"].split("/", 1)[1]: Path(item["layout"]) for item in images.values()})
+    layouts: dict[str, list[Path]] = {}
+    for item in images.values():
+        layouts.setdefault(item["repository"].split("/", 1)[1], []).append(Path(item["layout"]))
     runtime = json.loads((bundle / "runtime.json").read_text())
     router, router_server = start_router(paths, settings)
     servers = [
-        registry.serve(layouts, REGISTRY_PORT, pulls),
-        fake_storage.serve(storage, STORAGE_LISTEN_PORT, (paths["certificate"], paths["key"])),
+        registry.serve(registry.Layouts(layouts), REGISTRY_PORT, pulls),
+        fake_storage.serve(storage, kv_storage, port=STORAGE_LISTEN_PORT, tls=(paths["certificate"], paths["key"])),
         router_server,
     ]
     namespace = manifest["profile"]["namespace"]
@@ -491,6 +508,10 @@ def drill(work: Path, source_bundle: Path, phases: Phases) -> dict:
         phases.log("admission", admission_drill.run(run_kubectl, namespace, image, runtime["items"]))
         phases.enter("flux")
         phases.log("flux", flux_drill.run(run_kubectl))
+        phases.enter("services")
+        services = services_drill.Cluster(run_kubectl, namespace)
+        found = services_drill.run(services, references, "https://" + address, trust_ca, work / "services")
+        phases.log("services", {**found, "kv_storage": dict(kv_storage.counts)})
         phases.enter("reinstall")
         code, events = install(bundle, credentials)
         require(code == 0 and phase(events, "bootstrap") == "already_initialized", "REINSTALL_NOT_IDEMPOTENT")
@@ -521,7 +542,12 @@ def main() -> int:
     phases = Phases()
     try:
         log(drill(args.work, args.bundle, phases))
-    except (DrillError, admission_drill.AdmissionDrillError, flux_drill.FluxDrillError) as error:
+    except (
+        DrillError,
+        admission_drill.AdmissionDrillError,
+        flux_drill.FluxDrillError,
+        services_drill.ServicesDrillError,
+    ) as error:
         log({"status": "failed", "code": str(error)})
         return 1
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
