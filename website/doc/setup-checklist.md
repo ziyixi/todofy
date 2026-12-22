@@ -62,7 +62,8 @@ HTTPS players or ordinary links. Arbitrary HTML and scripts are not rendered.
 
 Unknown blocks stop synchronization. Notion page links and mentions must resolve to an article public in that snapshot;
 block-fragment links are unsupported. Ordinary links/bookmarks may use HTTP, HTTPS or mailto as applicable; media
-fetches and canonical URLs require HTTPS.
+fetches and canonical URLs require HTTPS. Links to Notion's own file hosts, signed (temporary) storage links and the
+IDs of the source's own pages and blocks stop the release; other S3 links and UUIDs are ordinary content.
 
 Images support JPEG, PNG, WebP, AVIF and GIF, with a 20 MiB image cap. Attachments and videos have a 24 MiB cap;
 all media shares the 200 MiB synchronization cap. Required media failures stop the snapshot. Add captions for useful
