@@ -642,8 +642,12 @@ class Cloud(unittest.TestCase):
         return report, imports[0]
 
     def test_a_checked_plan_never_writes_state_or_creates_account_resources(self):
-        report, _ = self.check_only("adopt", "cloudflare_zero_trust_access_policy.owner", "no-op", 0)
+        owner = "cloudflare_zero_trust_access_policy.owner"
+        report, _ = self.check_only("adopt", owner, "no-op", 0)
         self.assertEqual(report, {"actions": {"no-op": 1}, "state_exists": True, "creates": []})
+        # The gate stands between the plan and everything after it.
+        with self.assertRaisesRegex(BootstrapError, "BOOTSTRAP_EXISTING_RESOURCE_CHANGE"):
+            self.check_only("adopt", owner, "update", 2)
 
     def test_an_extension_plans_a_create_without_importing_the_new_object(self):
         address = 'cloudflare_r2_bucket.app["watch-evidence"]'
