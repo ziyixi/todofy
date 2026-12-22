@@ -121,6 +121,15 @@ export class MailsortState extends DurableObject<Env> {
 
   // ---- scheduling -------------------------------------------------------------------------------------------------
 
+  /**
+   * Whether the store waits for its backup: it is being restored, it is not known yet whether it has to be, or it is empty
+   * and Storage has no Dropbox to look in (for a week at most). What runs by itself waits with it: a pass over an empty
+   * store would sort the mailbox again, and its rows would keep the old ones from coming back.
+   */
+  private waitsForBackup(now = this.now()): boolean {
+    return this.backup.expecting(now);
+  }
+
   /** When a step of the backup, its second copy or a restore, or the restore drill's call to its scratch is due. */
   private backupDue(): number {
     const due = this.backup.due(this.now());
@@ -231,10 +240,10 @@ export class MailsortState extends DurableObject<Env> {
       return { next: Infinity, code: 'retired_object' };
     }
     return this.serial(now, async () => {
-      if (this.backup.settling()) {
+      if (this.waitsForBackup(now)) {
         if (this.backup.due(now) <= now) await this.backup.step(now);
         // Once the store is settled, its new backup and the pipeline start at the next alarm.
-        return { next: this.backup.settling() ? this.backup.due(now) : now, code: 'restore' };
+        return { next: this.waitsForBackup(now) ? this.backup.due(now) : now, code: 'restore' };
       }
       if (this.copying() || this.backup.due(now) <= now) {
         await this.backup.step(now);
@@ -266,9 +275,9 @@ export class MailsortState extends DurableObject<Env> {
     });
   }
 
-  /** One pass (pipeline.ts), never before the store is settled; it says when the next is due. */
+  /** One pass (pipeline.ts), never while the store waits for its backup; it says when the next is due. */
   private async pass(now: number): Promise<PassResult | { next: number; code: string }> {
-    if (this.backup.settling()) return { next: Infinity, code: 'restoring' };
+    if (this.waitsForBackup(now)) return { next: Infinity, code: 'restoring' };
     this.passRunning = true;
     let result: PassResult | { next: number; code: string };
     try {
@@ -348,24 +357,24 @@ export class MailsortState extends DurableObject<Env> {
     });
   }
 
-  /** MailTiers (tiers.ts): the tiers of letters Mail Hero holds; nothing until the store is settled. */
+  /** MailTiers (tiers.ts): the tiers of letters Mail Hero holds; nothing while the store waits for its backup. */
   matchTiers(letters: readonly LetterQuery[]): LetterTier[] {
-    if (this.backup.settling()) throw new Error('unavailable');
+    if (this.waitsForBackup()) throw new Error('unavailable');
     return matchTiers(this.store, letters);
   }
 
   opsSetGuard(input: unknown): GuardOutcome {
-    return this.transact(() => setGuard(this.store, input, !this.backup.settling()));
+    return this.transact(() => setGuard(this.store, input, !this.waitsForBackup()));
   }
 
   /**
    * ops.catalog.v1 runOp(input) (op-runs.ts), from Ops, which read the input strictly first: the ledger records or
-   * answers the run, and a started backup_now brings the alarm forward, whose next step starts the job. Until the store
-   * is settled it answers `unavailable` before the ledger is read or written: `op_runs` is a table a restore empties,
-   * loads and then counts against the backup's manifest.
+   * answers the run, and a started backup_now brings the alarm forward, whose next step starts the job. While the store
+   * waits for its backup it answers `unavailable` before the ledger is read or written: `op_runs` is a table a restore
+   * empties, loads and then counts against the backup's manifest.
    */
   async opsRunOp(input: unknown): Promise<OpRunOutcome> {
-    if (this.backup.settling()) return { error: 'unavailable' };
+    if (this.waitsForBackup()) return { error: 'unavailable' };
     const outcome = this.backup.runOp(input, this.now());
     if (!('ok' in outcome)) return outcome;
     const run = outcome.ok;
@@ -376,11 +385,11 @@ export class MailsortState extends DurableObject<Env> {
   }
 
   /**
-   * ops.catalog.v1 getOpRun(runId): `not_found` when this store has no such run; `unavailable` until the store is
-   * settled, as runOp (a read may record a lost run's end).
+   * ops.catalog.v1 getOpRun(runId): `not_found` when this store has no such run; `unavailable` while the store
+   * waits for its backup, as runOp (a read may record a lost run's end).
    */
   opsGetOpRun(runId: unknown): OpRunOutcome {
-    if (this.backup.settling()) return { error: 'unavailable' };
+    if (this.waitsForBackup()) return { error: 'unavailable' };
     return this.backup.getOpRun(runId, this.now());
   }
 

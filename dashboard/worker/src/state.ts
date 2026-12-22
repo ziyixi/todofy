@@ -236,14 +236,14 @@ export class HomeState extends HomeTick {
    * merges, guard, canary, digest, cleanup. It arms a lost Alarm again (the backup's, a restore's or the queue's), and one
    * armed later than a run waiting in the queue, a backup, check or second copy due (the first copy after the release
    * that bound it) or a restore drill due (the first after the first backup), never runs the queue, calls R2 or copies
-   * itself. Until a new store is settled it writes nothing, which would keep a restore out: it only asks every app for
+   * itself. While the store waits for its backup it writes nothing, which would keep a restore out: it only asks every app for
    * its status, the call that arms the Alarm of an app on a new account, so none of them waits for Home's restore.
    */
   tick(scheduledTime: number): Promise<{ ran: boolean }> {
     return this.holdingDocs(async () => {
       const armed = await this.ctx.storage.getAlarm();
       if (armed === null || this.nextAlarm() < armed) await this.scheduleAlarm();
-      if (this.backup.settling()) {
+      if (this.waitsForBackup()) {
         const asked = await Promise.all(OPS_APPS.map((app) => opsStatus(this.env, app)));
         const answered = asked.filter(({ ok }) => ok).length;
         console.log(JSON.stringify({ event: 'tick', ran: false, restore: 'unfinished', answered }));
@@ -787,8 +787,9 @@ export class HomeState extends HomeTick {
 
   /**
    * RestoreBackup: starts (or resumes) the restore of `backup` (empty: the newest) into this store, only while it holds
-   * no row; the Alarm then runs it a step at a time. An empty store restores the newest by itself, so the owner calls it
-   * for another backup or to go on at once. Serialized: no tick or write runs while it reads the manifest.
+   * no row, or in place of the rows there are when it is the backup that came too late (`maintenance_mode`); the Alarm
+   * then runs it a step at a time. An empty store restores the newest by itself, so the owner calls it for another backup
+   * or to go on at once. Serialized: no tick or write runs while it reads the manifest.
    */
   restoreBackup(backup: string): Promise<RestoreBackupOutcome> {
     return this.serialize(async (): Promise<RestoreBackupOutcome> => {
@@ -866,14 +867,14 @@ export class HomeState extends HomeTick {
   }
 
   /**
-   * One Alarm's work: until a new store is settled only the backup host's step (the search for a copy, a restore's step;
+   * One Alarm's work: while the store waits for its backup only the backup host's step (the search for a copy, a restore's step;
    * the queue waits: nothing it would call may act on a store being filled); else the retention, then the backup's steps
    * when one is due (its host: a job's step, else the check's and the second copy's), or else the restore drill's call to
    * its scratch when one is due, or else the queue's step, or else the drift check's, so no two of them make their calls
    * in one invocation.
    */
   private async alarmStep(now: number): Promise<void> {
-    if (this.backup.settling()) {
+    if (this.waitsForBackup()) {
       if (this.backup.due(now) <= now) await this.backup.step(now);
     } else {
       // The inbox's, the guardrails', the usage history's and the status history's retention run before each step
@@ -895,13 +896,13 @@ export class HomeState extends HomeTick {
 
   /**
    * When the Alarm is next needed, a step from now at the soonest: for the backup's or a restore's next step, the next
-   * drill step, the next run due or the drift check's next step, the only work it does; Infinity without one. Until a
-   * new store is settled nothing but the backup host's step is due.
+   * drill step, the next run due or the drift check's next step, the only work it does; Infinity without one. While
+   * the store waits for its backup nothing but the backup host's step is due.
    */
   private nextAlarm(): number {
     const now = Date.now();
     const backup = this.backup.due(now);
-    const due = this.backup.settling()
+    const due = this.waitsForBackup()
       ? backup
       : Math.min(backup, this.drillDue(now), this.queue.nextDue(), this.driftDue(now));
     return Math.max(due, now + CONTINUE_MS);

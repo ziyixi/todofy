@@ -561,11 +561,17 @@ export abstract class HomeStore extends DurableObject<Env> {
   }
 
   /**
-   * While the store is being restored, or it is not known yet whether it has to be (restore.ts), every call but the
-   * backup's own is refused; api.ts answers RESTORE_RUNNING.
+   * Whether this store waits for its backup (restore.ts): it is being restored, it is not known yet whether it has to be,
+   * or it is empty and Storage has no Dropbox to look in (for a week at most). A row of the next round, or of an owner who
+   * looks at an empty Home, would keep the old ones from coming back.
    */
+  protected waitsForBackup(): boolean {
+    return this.backup.expecting(Date.now());
+  }
+
+  /** While the store waits, every call but the backup's own is refused; api.ts answers RESTORE_RUNNING. */
   protected refuseWhileRestoring(): void {
-    if (this.backup.settling()) throw new Error(RESTORE_RUNNING);
+    if (this.waitsForBackup()) throw new Error(RESTORE_RUNNING);
   }
 
   /** Home's own backup for the backup overview: GetBackupStatus's answer at `now` without the last restore. */

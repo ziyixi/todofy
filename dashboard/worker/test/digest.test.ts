@@ -6,7 +6,7 @@ import type { OpsReportItem, OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import { DIGEST_ITEMS_MAX } from '../src/idl.ts';
 import { METRICS_MAX_KEYS, OPS_APPS } from '../src/ops-client.ts';
 import type { OpsApp, QuotaRow } from '../src/api-types.ts';
-import type { BackupReport } from '../src/backup.ts';
+import type { StoreReport } from '../src/backup.ts';
 import { finish, newRun } from '../src/canary.ts';
 import { NO_DRIFT } from '../src/drift.ts';
 import {
@@ -303,7 +303,9 @@ describe('digest items', () => {
   });
 
   /** The report of Home's backup host (src/backup.ts), nothing of it said unless given. */
-  const backup = (report: Partial<BackupReport>) => ({ backup: { backup: null, verify: null, copy: null, ...report } });
+  const backup = (report: Partial<StoreReport>) => ({
+    backup: { backup: null, verify: null, copy: null, restoring: false, unrestored: null, ...report },
+  });
 
   it("reports Home's own backup: stale (critical), a failed last job and verification (warnings), nothing without its bucket", () => {
     const day = 86_400_000;
@@ -315,6 +317,11 @@ describe('digest items', () => {
       since: NOW - 9 * day,
     };
     expect(items(backup({ backup: ok }))).toEqual([]);
+    // A Home that went on without its older backup, which came too late.
+    const late = { backup: ok.last_key, code: 'store_not_empty', at: NOW - day };
+    expect(items(backup({ backup: ok, unrestored: late }))).toEqual([
+      raised('maintenance_mode', { store_not_empty: 1 }, { severity: 'critical' }),
+    ]);
     const failed = raised('backup_failed', {});
     expect(items(backup({ backup: { ...ok, status: 'failed', last_backup_at: NOW - 4 * day } }))).toEqual([
       raised('backup_stale', { age_seconds: 4 * 86_400, has_backup: 1 }, { severity: 'critical' }),

@@ -14,7 +14,7 @@ import {
   type QuotaRow,
 } from './api-types.ts';
 import { DRIFT_UNAVAILABLE_AFTER_DAYS } from './api-types.ts';
-import { backupConditions, drillConditions, type BackupReport } from './backup.ts';
+import { backupConditions, drillConditions, type StoreReport } from './backup.ts';
 import type { DrillRecord } from '@ziyixi/backup-kit';
 import {
   CAPABILITY_REPORTS,
@@ -88,7 +88,7 @@ export interface DigestInput {
    */
   readonly drift?: { readonly configured: boolean; readonly doc: DriftDoc; readonly awaited?: boolean };
   /** HomeState's own backup, its second copy and its last verification (backup.ts); absent in tests that predate it. */
-  readonly backup?: BackupReport;
+  readonly backup?: StoreReport;
   /** GitHub Actions on main (github-actions.ts): its last reads; absent in tests that predate it. */
   readonly actions?: ActionsDoc;
   /** Unblinded private repository workflows from the release ledger; absent without a private catalogue. */

@@ -263,7 +263,7 @@ export class TestStore extends SubscriptionStore {
       onRead = () => {
         this.ctx.storage.sql.exec("INSERT OR IGNORE INTO test_events VALUES ('racing')");
       };
-    return startRestore(this.ctx.storage, this.env.BACKUPS, backup, now);
+    return startRestore(this.backup, this.ctx.storage, backup, now);
   }
 
   async restoreStep(now: number) {

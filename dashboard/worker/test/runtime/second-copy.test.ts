@@ -52,8 +52,8 @@ afterEach(async () => {
   h = undefined;
 });
 
-/** Home with its bucket and the fake BackupObjects, and rows: a tick read every app. */
-async function start(): Promise<{ flows: FlowHarness; home: QueueProbe; bucket: Bucket }> {
+/** Home with its bucket and the fake BackupObjects, and nothing in it yet. */
+async function open(): Promise<{ flows: FlowHarness; home: QueueProbe }> {
   const flows = await startFlows({
     queueProbe: true,
     backups: true,
@@ -62,7 +62,12 @@ async function start(): Promise<{ flows: FlowHarness; home: QueueProbe; bucket: 
   });
   h = flows;
   answerProbes(flows);
-  const home = await flows.queue();
+  return { flows, home: await flows.queue() };
+}
+
+/** The same with rows: a tick read every app. */
+async function start(): Promise<{ flows: FlowHarness; home: QueueProbe; bucket: Bucket }> {
+  const { flows, home } = await open();
   // Not a new Home: it looks for no backup to restore (runtime/backup.test.ts has one that does).
   await home.probeKv('restore_checked', { done: true });
   await flows.tick(T);
@@ -198,4 +203,26 @@ describe("HomeState's second copy", () => {
     );
     expect((await creates(flows)).at(-1)?.key).toBe(`${prefix}${MANIFEST}`);
   });
+});
+
+it('an empty Home whose Storage has no Dropbox yet writes nothing for a week, then starts without its backup', async () => {
+  const { flows, home } = await open();
+  // What the first hour of asking left (@ziyixi/backup-copy PullState, @ziyixi/backup-kit findings.ts), `days` ago.
+  const asked = async (days: number) => {
+    const now = Date.now();
+    const counts = { errors: 0, cursor: '', pages: 0, prefix: null, offset: 0, created: 0, existing: 0, bytes: 0, jobs: 0 };
+    const times = { started_at: now - days * 86_400_000, next_at: now + 3_600_000, ended_at: now };
+    await home.probeKv('second_copy_pull', { phase: 'listing', outcome: 'storage_not_connected', ...counts, ...times });
+    await home.probeKv('restore_checked', { done: false, open: true });
+  };
+  const rows = async () => (await home.probeSelect('SELECT key FROM state')).length;
+  await asked(6);
+  await flows.tick(T);
+  expect(await rows()).toBe(0);
+  const refused = await flows.fetch(PATHS.jobOverview);
+  expect(refused.status).toBe(400);
+  expect(await refused.text()).toContain('RESTORE_RUNNING');
+  await asked(8);
+  await flows.tick(T);
+  expect(await rows()).toBeGreaterThan(0);
 });

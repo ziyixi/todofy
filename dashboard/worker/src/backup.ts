@@ -36,8 +36,9 @@
  * the tick never does.
  * Logs carry keys, counts and codes only, never row content.
  */
-import { BACKUP_CONTINUE_MS, drillOps, type DrillCondition, type DrillRecord, sqlBackup } from '@ziyixi/backup-kit';
-import { backupParts, type BackupReport } from '@ziyixi/backup-kit/host';
+import { BACKUP_CONTINUE_MS, type BackupSignal, drillOps, type DrillCondition, type DrillRecord, sqlBackup } from '@ziyixi/backup-kit';
+import { backupParts } from '@ziyixi/backup-kit/host';
+import type { StoreReport } from '@ziyixi/backup-kit/store';
 import { step } from '@ziyixi/tracing';
 import { ScheduledJob } from '@ziyixi/worker-jobs';
 import type { OpsSeverity } from './api-types.ts';
@@ -46,7 +47,7 @@ import { JOBS } from './jobs.ts';
 import { PASSKEY_TABLES } from './passkeys.ts';
 
 export { type BackupStorage } from '@ziyixi/backup-kit';
-export type { BackupReport };
+export type { StoreReport };
 
 export const BACKUP_FORMAT = 'home-backup-v1';
 /**
@@ -85,12 +86,21 @@ const SEVERITY = { critical: 'critical', warning: 'warning' } as const satisfies
 /**
  * Home's own conditions (digest.ts, source `dashboard`), as an app's Ops reports its own: backup_stale (critical) and
  * backup_failed (warning, from a failed job until one completes), backup_verify_failed while the last verification
- * failed, and second_copy_failed, second_copy_missing and second_copy_stale (warnings). Nothing without the bucket.
+ * failed, second_copy_failed, second_copy_missing and second_copy_stale (warnings), and maintenance_mode (critical, its
+ * metric the reason: `store_not_empty`) while an older backup is not in the rows of a Home that went on without it.
+ * Nothing without the bucket.
  */
-export const backupConditions = (report: BackupReport, now: number) =>
-  backupParts(report, now, SEVERITY).flatMap((part): BackupCondition[] => part.signals);
+export function backupConditions(report: StoreReport, now: number): BackupCondition[] {
+  const conditions = backupParts(report, now, SEVERITY).flatMap((part): BackupCondition[] => part.signals);
+  const { unrestored } = report;
+  if (unrestored !== null)
+    conditions.push({ code: 'maintenance_mode', severity: SEVERITY.critical, metrics: { [unrestored.code]: 1 } });
+  return conditions;
+}
 /** One of them (digest.ts adds the source). */
-export type BackupCondition = ReturnType<typeof backupParts<OpsSeverity>>[number]['signals'][number];
+export type BackupCondition =
+  | ReturnType<typeof backupParts<OpsSeverity>>[number]['signals'][number]
+  | BackupSignal<'maintenance_mode', OpsSeverity>;
 
 /**
  * Home's own monthly restore drill (restore.ts drillStep; @ziyixi/backup-kit drill.ts), source `dashboard`: warnings

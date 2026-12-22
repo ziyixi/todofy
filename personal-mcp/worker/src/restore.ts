@@ -35,6 +35,7 @@ import {
   type RestoreState,
   type Verification,
 } from '@ziyixi/backup-kit';
+import type { StoreHost } from '@ziyixi/backup-kit/store';
 import { BACKUP_FORMAT, backupJob, PUSH_TABLES } from './backup.ts';
 import { RESTORED } from './events.ts';
 
@@ -122,23 +123,26 @@ function refused(status: number, error: string, message: string): Started {
   return { status, error, message };
 }
 
-const NOT_EMPTY = 'A restore only fills an empty store: point the app at a new object first (docs/backup.md).';
+const NOT_EMPTY =
+  'A restore only fills an empty store, unless it is the backup GET /owner/restore names as unrestored (docs/backup.md).';
 
 /**
- * Starts (or resumes) the restore of `backup`, a prefix like `backups/2026-10-28T052300Z/` or empty for the newest: only
- * into an empty store, from a complete backup whose tables and columns this release has. An unfinished restore resumes
- * for the same backup (a failed one runs again). The caller arms the Alarm on 202.
+ * Starts (or resumes) the restore of `backup`, a prefix like `backups/2026-10-28T052300Z/` or empty for the newest: into
+ * an empty store, or in place of the rows there are when it is the backup that came too late (`unrestored`), from a
+ * complete backup whose tables and columns this release has. An unfinished restore resumes for the same backup (a failed
+ * one runs again). The caller arms the Alarm on 202; `restore` is null while the rows there are are backed up first.
  */
 export async function startRestore(
+  host: StoreHost,
   storage: BackupStorage,
-  bucket: R2Bucket | undefined,
   backup: unknown,
   now: number,
 ): Promise<Started> {
-  if (!bucket) return refused(503, 'backups_not_bound', 'This deployment has no BACKUPS bucket.');
+  if (host.report(now).backup === null)
+    return refused(503, 'backups_not_bound', 'This deployment has no BACKUPS bucket.');
   const named = typeof backup === 'string' ? backup : 'none';
-  const started = await restore.startRestore(storage, bucket, named, now);
-  if (started.ok) return { status: 202, restore: restoreView(started.state) };
+  const started = await host.start(named, now);
+  if (started.ok) return { status: 202, restore: restoreView(restore.restoreState(storage)) };
   switch (started.code) {
     case 'invalid_backup':
       return refused(

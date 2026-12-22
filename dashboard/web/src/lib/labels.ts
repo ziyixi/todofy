@@ -605,12 +605,13 @@ const COUNTERS: Readonly<Record<string, CounterDef>> = {
   list_failed: counter('读不到已有的副本'),
   has_copy: counter('有副本（1 是）'),
   // restore_drill_failed's metric: the code the newest restore drill ended with (@ziyixi/backup-kit drill.ts; part_missing
-  // and storage_error above); restore_drill_stale's has_passed; both's age_hours
+  // and storage_error above); restore_drill_stale's has_passed; both's age_hours. store_not_empty is also
+  // maintenance_mode's, on an app that serves without an older backup's rows
   invalid_backup: counter('备份名无效'),
   backup_not_found: counter('找不到完整备份'),
   backup_unreadable: counter('备份清单读不了'),
   backup_unsupported: counter('当前版本无法恢复这份备份'),
-  store_not_empty: counter('演练对象里已有数据'),
+  store_not_empty: counter('已有数据，备份没有恢复'),
   restore_running: counter('另一次恢复未完成'),
   part_hash_mismatch: counter('分片 SHA-256 不符'),
   part_unreadable: counter('分片读不了'),
@@ -977,7 +978,7 @@ export const API_ERRORS: Readonly<Record<ApiErrorCode, string>> = {
   canary_limit: '今天的手动运行次数已用完',
   attention_changed: '这项提醒已发生变化，请刷新后重新查看',
   refresh_required: '请刷新页面后选择要操作的服务',
-  restore_running: '正在从备份恢复，完成后再试',
+  restore_running: 'Home 正在取回并恢复自己的备份；要先把 Storage 连接到 Dropbox，之后会自己做完',
   store_not_empty: '只能恢复到没有数据的 Home 存储',
   backup_not_found: '找不到这份完整备份',
   backup_unsupported: '当前版本无法恢复这份备份',

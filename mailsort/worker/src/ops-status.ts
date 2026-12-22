@@ -132,7 +132,7 @@ export interface StatusFacts {
   readonly backup?: StoreReport;
   readonly drill?: DrillRecord | null;
 }
-const NO_BACKUP: StoreReport = { backup: null, verify: null, copy: null, restoring: false };
+const NO_BACKUP: StoreReport = { backup: null, verify: null, copy: null, restoring: false, unrestored: null };
 
 /**
  * status(): a few indexed counts and meta rows, the daily backup and its second copy (nothing of one not configured),

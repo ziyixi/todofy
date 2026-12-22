@@ -159,8 +159,8 @@ export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly me
     },
     RESTORE_RUNNING: {
       code: Code.FAILED_PRECONDITION,
-      message: 'a restore from a backup is unfinished; repeat after it is done',
-      zh: '正在从备份恢复，完成后再试',
+      message: 'Home waits for its backup (from Dropbox, once Storage is connected to it) or restores it; repeat after it',
+      zh: 'Home 正在取回并恢复自己的备份；要先把 Storage 连接到 Dropbox，之后会自己做完',
     },
     STORE_NOT_EMPTY: {
       code: Code.FAILED_PRECONDITION,

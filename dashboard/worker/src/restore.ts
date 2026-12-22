@@ -3,8 +3,8 @@
  * empty HomeState with a backup restores itself by, and the kit's restore (`sqlRestore`, by rowid, without the KV
  * family) with Home's fresh start. A new object asks its bucket for the newest backup, and first brings the newest copy
  * back from Dropbox when the bucket is empty too (a new account); the owner may name another with RestoreBackup (api.ts).
- * Until that is settled HomeState refuses every other call (RESTORE_RUNNING) and its tick does nothing: one row it wrote
- * would make the store one that a restore no longer fills.
+ * Until that is settled HomeState refuses every other call (RESTORE_RUNNING) and its tick writes nothing, for a week at
+ * most while Storage has no Dropbox to look in: one row would make the store one that a restore no longer fills.
  *
  * One bounded step per Alarm, a second apart: the next parts in the manifest's order, up to RESTORE_STEP_BYTES of rows
  * from at most RESTORE_STEP_PARTS parts. Each part is read from R2 and checked against the manifest's SHA-256 and row
@@ -50,7 +50,7 @@ export { DRILL_OBJECT, drillRecord, drillTick, type DrillRecord };
 export const ATTENTION_SEQUENCE_GAP = 1_000_000;
 /** Item numbers a restored store skips: far more items than Home opens between two backups, and still short to say. */
 export const ITEM_NUMBER_GAP = 10_000;
-/** What HomeState throws for every other call until its store is settled (api.ts answers RESTORE_RUNNING). */
+/** What HomeState throws for every other call while its store waits for its backup (api.ts answers RESTORE_RUNNING). */
 export const RESTORE_RUNNING = 'restore_running';
 
 /** Home's fresh start, in the last step's transaction: the numbers that must not be handed out again, the lost runs. */

@@ -18,7 +18,7 @@ import type { SubscriptionStore } from './store.ts';
 export const PERSONAL_MCP_CAPABILITIES = ['guard', 'op_catalog'] as const;
 
 /** The backup of a store that has none. */
-const NO_BACKUP: StoreReport = { backup: null, verify: null, copy: null, restoring: false };
+const NO_BACKUP: StoreReport = { backup: null, verify: null, copy: null, restoring: false, unrestored: null };
 
 type ConnectionStatus = Awaited<ReturnType<SubscriptionStore['status']>>;
 

@@ -174,7 +174,7 @@ export abstract class HomeTick extends HomeOverview {
         return this.usageWindowRun(run, now);
       case 'backup_verify':
         // It only records the run; the Alarm's verification steps read the bucket (alarmStep).
-        return startBackupVerify(this.ctx.storage, this.env.BACKUPS, run.run_id, now, this.backup.settling());
+        return startBackupVerify(this.ctx.storage, this.env.BACKUPS, run.run_id, now, this.waitsForBackup());
     }
   }
 
