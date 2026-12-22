@@ -2225,6 +2225,73 @@ exec "$SYNTHETIC_GIT" "$@"
                         ),
                     )
 
+    def test_public_names_are_judged_on_branch_pushes_only(self):
+        """Rule PUBLIC-NAMES judges the branch's name and its open pull requests' titles with the pinned private words:
+        on branch pushes only, not in the order run; titles that cannot be read leave the name to judge."""
+        name = "Keep private features out of the branch name and pull request titles"
+        steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
+        names = [step.get("name") for step in steps]
+        self.assertEqual(names.count(name), 1)
+        step = steps[names.index(name)]
+        self.assertEqual(step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main' && !inputs.order")
+        self.assertEqual(
+            step["env"],
+            {
+                "BASE_SHA": "${{ inputs.base }}",
+                "BRANCH": "${{ github.ref_name }}",
+                "GH_TOKEN": "${{ github.token }}",
+            },
+        )
+        for key in ("with", "uses", "shell", "continue-on-error"):
+            self.assertNotIn(key, step)
+        self.assertNotIn("${{", step["run"])
+        self.assertLess(names.index("Verify the parent submodule revision"), names.index(name))
+        self.assertLess(names.index(name), names.index("Install fixed Target Determinator"))
+
+        # Stubs first on PATH stand in for the lookup and the check: the step's job is only to join them.
+        for lookup, code in ((0, 0), (0, 1), (1, 0), (1, 2)):
+            with self.subTest(lookup=lookup, code=code), tempfile.TemporaryDirectory() as directory:
+                temporary = Path(directory)
+                calls = temporary / "calls.log"
+                (temporary / "gh").write_text(
+                    f'#!/bin/sh\necho "gh $*" >> "{calls}"\necho "Synthetic title"\nexit {lookup}\n'
+                )
+                (temporary / "python3").write_text(
+                    f'#!/bin/sh\necho "python3 $*" >> "{calls}"\necho "titles: $(cat "$8")"\nexit {code}\n'
+                )
+                for stub in ("gh", "python3"):
+                    (temporary / stub).chmod(0o755)
+                result = subprocess.run(
+                    ["bash", "-e", "-c", step["run"]],
+                    env={
+                        **os.environ,
+                        "PATH": f"{temporary}{os.pathsep}{os.environ['PATH']}",
+                        "RUNNER_TEMP": str(temporary),
+                        "GITHUB_REPOSITORY": "synthetic/parent",
+                        "GITHUB_REPOSITORY_OWNER": "synthetic",
+                        "BASE_SHA": "a" * 40,
+                        "BRANCH": "claude/synthetic",
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                output = "titles: Synthetic title\n"
+                if lookup:
+                    output = "::warning::PUBLIC_NAMES_TITLES_UNREAD\ntitles: \n"
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (code, output, ""))
+                looked_up, judged = calls.read_text().splitlines()
+                self.assertEqual(
+                    looked_up,
+                    "gh api -X GET repos/synthetic/parent/pulls -f state=open -f head=synthetic:claude/synthetic"
+                    " --jq .[].title",
+                )
+                self.assertEqual(
+                    judged,
+                    "python3 tools/bazel/ci/public_names.py branch --branch claude/synthetic"
+                    f" --base {'a' * 40} --titles {temporary}/public-titles.txt",
+                )
+
     def test_private_ops_inventory_check_runs_on_branch_pushes_only(self):
         """The pinned private revision's ops inventory check reads this tree's app.toml files on branch pushes, never on
         main or a dispatch, with no secret, token or input; a revision without it is skipped, and its verdict passes

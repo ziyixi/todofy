@@ -1,4 +1,4 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "scripts_lint")
@@ -43,7 +43,10 @@ ts_config(
 # target in its inputs, with the packages the presets import from the root package.json.
 js_library(
     name = "eslint_preset",
-    srcs = ["eslint.mjs"],
+    srcs = [
+        "eslint.mjs",
+        "shared-promise.mjs",
+    ],
     deps = [
         "//:node_modules/@eslint/js",
         "//:node_modules/eslint",
@@ -53,6 +56,13 @@ js_library(
         "//:node_modules/typescript",
         "//:node_modules/typescript-eslint",
     ],
+)
+
+js_test(
+    name = "shared_promise_test",
+    data = [":eslint_preset"],
+    entry_point = "shared-promise.test.mjs",
+    visibility = ["//tools:__pkg__"],
 )
 
 # The root .prettierrc.yaml, .prettierignore and Prettier: every lint test checks its files' formatting with them

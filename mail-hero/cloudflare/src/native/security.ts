@@ -63,6 +63,7 @@ export async function decryptCredential(env: Env, revisionID: string, url: strin
   );
   return new TextDecoder().decode(plaintext);
 }
+// eslint-disable-next-line house/no-shared-promise -- Web Crypto derives it in memory, without I/O (signingKey says more)
 let currentSigningKey: { master: string; key: Promise<CryptoKey> } | undefined;
 async function signingKey(env: Env): Promise<CryptoKey> {
   // Domain separation: confirmation tokens use a derived HMAC key. The

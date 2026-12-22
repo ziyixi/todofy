@@ -253,6 +253,22 @@ and stay within a file and line bound. The log shows only `OPS_FIX_GATE_OK`, `OP
 with counts (`OPS_FIX_GATE_GUARDED`, `OPS_FIX_GATE_TOO_LARGE`, `OPS_FIX_GATE_FAILED`); a fix run's branch whose base
 pin has no gate, or that has no merge base, fails (`OPS_FIX_GATE_UNAVAILABLE`).
 
+On branch pushes the plan job also keeps the private applications' features out of public names
+(`tools/bazel/ci/public_names.py`, rule PUBLIC-NAMES). It judges the branch's name and the titles of its open pull
+requests against words that only the pinned private revision lists: an application's name always fails, a feature word
+only when the branch moves the `private` gitlink. Renovate's branches pass. The log shows `PUBLIC_NAMES_OK`, or
+`PUBLIC_NAMES_PRIVATE_WORD` with where it was found, never the word; `PUBLIC_NAMES_FAILED` means that the list or the
+gitlink could not be read. Give the pull request a generic title, or push the work under a generic branch name and
+delete the old branch, since a branch cannot be renamed in place. Before the first push of a branch that will move the
+pin, run this from a checkout with `private/`, once the pin is committed:
+
+```sh
+python3 tools/bazel/ci/public_names.py branch --branch <name> --base "$(git merge-base HEAD origin/main)" --show
+```
+
+A squash commit's title repeats the pull request's. The weekly [rules audit](rules-audit.md) reads the titles that
+landed on `main` and adds the words the list lacked.
+
 On branch pushes the plan job also checks the pinned private ops policy's signal inventory against this tree
 (`ops/check_inventory.py`): every code that an `ops_v1` entry of an `app.toml` declares in `app_only_signals` must be
 in it, or Home would open an item for that code with no rule to handle it. The log shows only `OPS_INVENTORY_OK` or a
