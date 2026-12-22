@@ -38,8 +38,8 @@
     },
     "model-router": {
       "desired": "265097f07686bb190f4745a24a4c24af44e81d27",
-      "observed": "ec11d9a52a28e8eb4133435c8fd440412f5480ed",
-      "state": "due"
+      "observed": "265097f07686bb190f4745a24a4c24af44e81d27",
+      "state": "converged"
     },
     "newsletter-console": {
       "desired": "80bb69b018e08605155b5ad5d82efab4a414a949",
@@ -53,8 +53,8 @@
     },
     "platform": {
       "desired": "265097f07686bb190f4745a24a4c24af44e81d27",
-      "observed": "80bb69b018e08605155b5ad5d82efab4a414a949",
-      "state": "due"
+      "observed": "265097f07686bb190f4745a24a4c24af44e81d27",
+      "state": "converged"
     },
     "private": {
       "desired": "265097f07686bb190f4745a24a4c24af44e81d27",
@@ -117,7 +117,7 @@
     "tree": "89af8ae4b51781d83a54d555a9d050957ee2a2bf"
   },
   "holds": [],
-  "run": 50966206928,
+  "run": 50967566404,
   "units": {
     "codex-gateway": {
       "images": {
