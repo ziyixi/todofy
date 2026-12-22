@@ -57,7 +57,7 @@ catalog:
   "@bufbuild/buf": "1.76.0"
   "@bufbuild/protobuf": "2.17.0"
   "@bufbuild/protoc-gen-es": "2.17.0"
-  "@cloudflare/puppeteer": "2.0.1"
+  "@cloudflare/puppeteer": "3.0.0"
   "@cfworker/json-schema": "4.1.9"
   "@cloudflare/workers-types": "5.20261210.1"
   "@dnd-kit/abstract": "0.5.4"
@@ -80,7 +80,7 @@ catalog:
   "@types/node": "26.6.12"
   "@types/react": "19.3.4"
   "@types/react-dom": "19.3.0"
-  "@typescript/native": "npm:typescript@7.0.2"
+  "@typescript/native": "npm:typescript@7.1.2"
   "@vitejs/plugin-react": "6.3.1"
   "chrono-node": "2.10.3"
   "d3-sankey": "0.12.3"
@@ -134,12 +134,8 @@ strictPeerDependencies: true
 # repository's tests and the dependency audit do not read.
 pmOnFail: ignore
 
-# typescript-eslint's optional `@typescript/native` peer is its experimental tsgo backend (TypeScript 7.1 and later),
-# which the lint presets do not enable: the typed rules read the TypeScript 6.0 API that the `typescript` alias
-# provides. Drop this rule when the catalog's TypeScript 7 reaches 7.1.
 peerDependencyRules:
   allowedVersions:
-    "@typescript-eslint/typescript-estree>@typescript/native": "7.0.2"
     # No ESLint 10 release of these plugins yet (their peer ranges stop at 9). jsx-a11y (the presets') reads none of
     # the rule-context members ESLint 10 removed; eslint-config-next wraps react and import (the website's) in its
     # own compatibility shim; every lint passes on 10. Drop each line once its plugin's release declares ESLint 10.
