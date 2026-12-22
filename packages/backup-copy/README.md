@@ -75,13 +75,15 @@ caller's own namespace), checks once, before its first copy, for a copy the buck
   `latest.json` at it when the bucket has none. Each object is read through `get`, its size checked against the
   manifest and its Dropbox content hash against Storage's metadata; one the bucket holds with the same size counts as
   pulled, one with another size is `copy_conflict`. The app's own restore then finds the backup as it would have on
-  the old account; starting it stays the owner's step.
+  the old account; a [`storeHost`](../backup-kit/README.md#a-store-that-restores-itself-storehost) starts it by itself,
+  for any other app the owner does.
 - Backups the new object made meanwhile are never replaced: a pull writes only absent keys under the copy's own prefix,
   and a `latest.json` that is there keeps naming the newer backup, so the owner's restore then names the pulled one. A
   pull whose parts such a backup's retention deleted (a prefix without its manifest) starts over.
 - A failed step is tried again `RETRY_MS` later from its object. A pull that found the copy itself wrong (a missing or
-  different part, an invalid manifest) starts again from where it stopped `FAILED_RETRY_MS` later, three times at most;
-  `BAD_REQUEST` ends the check at once. Either way the copies go on, and logs carry prefixes, counts and codes only.
+  different part, an invalid manifest) starts again from where it stopped `FAILED_RETRY_MS` later, three times at most.
+  Then it takes the complete copy before that one, and ends with the code only when no older one is left. `BAD_REQUEST`
+  ends the check at once. Either way the copies go on, and logs carry prefixes, counts and codes only.
 - One invocation takes at most one step, the check's or the copy's.
 
 ## Status

@@ -185,6 +185,28 @@ describe('pull-back', () => {
     expect(pullDue(deps())).toBe(stepped + FAILED_RETRY_MS);
   });
 
+  it('takes the copy before one that stays damaged, and ends with the code once every copy is', async () => {
+    const damage = (prefix: string) => {
+      const part = [...copies.objects.keys()].find((key) => key.startsWith(prefix) && key.endsWith('00001.ndjson.gz'));
+      copies.objects.delete(part ?? '');
+    };
+    await copied(OLDER, [5, 6], 7);
+    await copied(OLD, [10, 20]);
+    damage(OLD);
+    const { now } = await drive();
+    expect(pull()).toMatchObject({ phase: 'done', outcome: 'pulled', prefix: OLDER, older: [] });
+    expect(now).toBeGreaterThan(T0 + (MAX_FAILED_JOBS - 1) * FAILED_RETRY_MS);
+    expect(now).toBeLessThan(T0 + MAX_FAILED_JOBS * FAILED_RETRY_MS);
+    expect(bucket.objects.has(OLDER + 'manifest.json')).toBe(true);
+    expect(bucket.objects.has(OLD + 'manifest.json')).toBe(false);
+
+    [bucket, kv] = [new MemoryBucket(), new MemoryKv()];
+    damage(OLDER);
+    await drive();
+    expect(pull()).toMatchObject({ phase: 'done', outcome: 'part_missing', prefix: OLDER });
+    expect([...bucket.objects.keys()].filter((key) => key.endsWith('manifest.json'))).toEqual([]);
+  });
+
   it('retries a failed read and goes on from the object it stopped at', async () => {
     await copied(OLD, [10, 20, 30]);
     await runCopy(deps(), T0);

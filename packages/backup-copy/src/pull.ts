@@ -5,7 +5,7 @@
  * the bucket lacks that copy's manifest, it puts the copy back into the bucket under the same keys, the manifest last,
  * so the app's own restore, which reads the bucket, finds it as it would have on the old account; with a `pullLatest`
  * key it also points the bucket's latest.json at the copy when the bucket has none, for a restore that names no backup.
- * The restore itself stays the owner's step.
+ * The restore itself is the app's own: some start it by themselves (backup-kit's storeHost), the others for the owner.
  *
  * On an account that has its buckets the newest copy is a backup the bucket still holds (a copy is always of the newest
  * complete backup, and the bucket keeps several): the check lists the namespace's root once, reads one manifest's
@@ -22,8 +22,8 @@
  * hash against Storage's metadata, and writes it only where the bucket lacks it (an object already there with the
  * manifest's size counts as pulled). Steps take at most OBJECTS_PER_STEP objects or STEP_BYTES, a failed one is tried
  * again RETRY_MS later from its object, MAX_ERRORS in a row wait as above; a pull that found the copy itself wrong starts
- * again from where it stopped FAILED_RETRY_MS later, at most MAX_FAILED_JOBS times. Logs carry prefixes, counts and codes
- * only.
+ * again from where it stopped FAILED_RETRY_MS later, at most MAX_FAILED_JOBS times, and then takes the copy before it: an
+ * older backup is better than none. Logs carry prefixes, counts and codes only.
  */
 import { contentHashOf } from './content-hash.ts';
 import { within } from '@ziyixi/worker-kit/dependency';
@@ -56,6 +56,8 @@ export const PULL_KEY = 'second_copy_pull';
 /** On an object's first day somebody is setting its account up and waits for the data: it asks again this soon. */
 export const SOON_RETRY_MS = 300_000;
 const FIRST_DAY_MS = 86_400_000;
+/** So many copies before the newest one are remembered; Storage keeps about seven in all. */
+const OLDER_COPIES = 6;
 
 /** BackupObjects `get`: an object's metadata (ObjectMetadata wire JSON) and content, or null when it is absent. */
 export type PullGet = NonNullable<BackupObjects['get']>;
@@ -72,6 +74,8 @@ export interface PullState {
   pages: number;
   /** The newest complete copy's prefix, once the listing found one. */
   prefix: string | null;
+  /** The complete copies before it, the newest first, for when it turns out damaged. */
+  older?: string[];
   /** The next entry to pull: the manifest's objects, then the manifest. */
   offset: number;
   created: number;
@@ -176,6 +180,14 @@ function manifestPrefix(root: string, key: string): string | null {
   return name === '' || name.includes('/') ? null : root + name + '/';
 }
 
+/** Takes a complete copy the listing names: the newest one is pulled, and the ones before it are remembered. */
+function found(state: PullState, prefix: string): void {
+  const known = [prefix, ...(state.prefix === null ? [] : [state.prefix]), ...(state.older ?? [])];
+  const [newest = null, ...older] = [...new Set(known)].sort().reverse();
+  state.prefix = newest;
+  state.older = older.slice(0, OLDER_COPIES);
+}
+
 class StepFailed extends Error {
   override readonly name = 'StepFailed';
 }
@@ -186,6 +198,7 @@ async function listStep(state: PullState, copies: BackupObjects, root: string): 
   if (state.cursor === '') {
     state.pages = 0;
     state.prefix = null;
+    state.older = [];
   }
   for (let calls = 0; calls < OBJECTS_PER_STEP; calls++) {
     let answer: unknown;
@@ -203,7 +216,7 @@ async function listStep(state: PullState, copies: BackupObjects, root: string): 
     for (const object of answer.objects as unknown[]) {
       if (!isRecord(object) || typeof object.key !== 'string') throw new StepFailed('list_invalid');
       const prefix = manifestPrefix(root, object.key);
-      if (prefix !== null && (state.prefix === null || prefix > state.prefix)) state.prefix = prefix;
+      if (prefix !== null) found(state, prefix);
     }
     state.pages += 1;
     state.cursor = answer.next_cursor;
@@ -322,12 +335,17 @@ function end(state: PullState, outcome: string, now: number): void {
     log({ pull_waits: outcome, prefix: state.prefix, ...counts });
     return;
   }
-  if (state.phase === 'pulling' && outcome !== 'pulled' && state.jobs + 1 < MAX_FAILED_JOBS) {
-    state.jobs += 1;
-    state.phase = 'failed';
-    state.next_at = now + FAILED_RETRY_MS;
-    log({ pull_failed: outcome, prefix: state.prefix, jobs: state.jobs, ...counts });
-    return;
+  if (state.phase === 'pulling' && outcome !== 'pulled') {
+    const [older, ...rest] = state.older ?? [];
+    const again = state.jobs + 1 < MAX_FAILED_JOBS;
+    log({ pull_failed: outcome, prefix: state.prefix, jobs: state.jobs + 1, ...counts });
+    if (again || older !== undefined) {
+      state.phase = 'failed';
+      state.jobs = again ? state.jobs + 1 : 0;
+      state.next_at = now + (again ? FAILED_RETRY_MS : CONTINUE_MS);
+      if (!again) Object.assign(state, { prefix: older, older: rest, offset: 0 });
+      return;
+    }
   }
   state.phase = 'done';
   log({ pull: outcome, prefix: state.prefix, ...counts });
