@@ -12,11 +12,14 @@ web_sources(
         "//proto/ts:protobuf-wkt",
         "//proto/ts:wire-json",
     ],
+    test_deps = ["//contracts:fleet-report-v1/fixtures/healthy.json_data"],
     vitest = vitest.vitest_test,
-    deps = [
-        "//:node_modules/smol-toml",
-        "//contracts:fleet-report-v1/fixtures/healthy.json_data",
-        "//fleet/worker/src:web_types",
-        "//fleet:config",
-    ],
+    deps = ["//fleet/worker/src:web_types"],
+)
+
+# The generated app names (region `vps-apps`), compared by the service catalog's own check (tools/service-catalog).
+filegroup(
+    name = "catalog_region",
+    srcs = ["apps.ts"],
+    visibility = ["//tools/service-catalog:__subpackages__"],
 )
