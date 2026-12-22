@@ -12,6 +12,7 @@ export const RESOURCE_IDENTITIES: Readonly<Record<string, string | null>> = {
   "mailsort-state": "7dd130a08de1451cab2931db6a7d178d",
   "model-router-db": "79388b2a-1d62-49ad-9536-fb4cacd6c777",
   "model-router-engine": "ca44d90abc6e4191996a0eefc39df3ce",
+  "money-state": "023c0259840b441794c4332366ecebdd",
   "personal-mcp-subscriptions": "aa1c7803e2a846c191102824560a9fac",
   "recall-state": "7186ddeb99e748d19325e1e217470199",
   "storage-state": "7dad97089f3447f2bf3d79c10b064ca3",
