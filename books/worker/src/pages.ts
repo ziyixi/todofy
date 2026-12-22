@@ -1,7 +1,8 @@
 /**
  * A scanned page read by a model (../../docs/design.md "Scanned books"): the converter sends the page's picture under
- * its lease, the Model Router reads it, and what it read goes back as a message. The bucket keeps every reading, so that
- * the same picture is never paid for twice: not when a converter died over the book, nor when it is converted again.
+ * its lease, the Model Router reads it, and what it read goes back as a message. A page is read twice, and once more by
+ * a better model where the two do not say the same. The bucket keeps every reading, so that the same picture is never
+ * paid for twice: not when a converter died over the book, nor when it is converted again.
  */
 import { AiError, ask, type OutputOf } from '@ziyixi/ai-kit';
 import { sha256Hex } from '@ziyixi/backup-kit';
@@ -15,7 +16,8 @@ import { toWire } from '@ziyixi/proto/wire-json';
 import type { RouteContext, Routed } from '@ziyixi/worker-kit';
 import { readPage } from '../ai/read-page.ts';
 import { booksState, type Env } from './env.ts';
-import { PAGE_PICTURE_BYTES } from './limits.ts';
+import { APART, CHECKED_LETTERS, CLOSER_MODEL, LOOK_MS, PAGE_PICTURE_BYTES } from './limits.ts';
+import { apart, lettersOf } from './readings.ts';
 import { booksError, type Reason } from './reasons.ts';
 
 type Reading = OutputOf<typeof readPage>;
@@ -44,15 +46,57 @@ const messageOf = ({ blocks }: Reading): PageReading =>
     blocks: blocks.map(({ kind, box, ...block }) => ({ ...block, kind: KINDS[kind], box: [...box] })),
   });
 
-/** Why there is no reading, for the converter: another try helps, everything waits, or the month's money is spent. */
-function reasonOf({ kind, code }: AiError): Reason {
-  if (kind === 'content' || kind === 'timeout') return 'PAGE_UNREADABLE';
-  return code === 'spend_limit' ? 'READING_LIMIT' : 'READER_AWAY';
+/** Why no reading came, for the converter: the month's money is spent, or everything waits until the reader is back. */
+const reasonOf = ({ code }: AiError): Reason => (code === 'spend_limit' ? 'READING_LIMIT' : 'READER_AWAY');
+
+/** What the looks at one page cost so far, in millionths of a dollar. */
+interface Bill {
+  micros: number;
+}
+
+/**
+ * Reads a page; undefined when no model can. One that cannot make a page out says something that sounds right instead,
+ * and something else the next time, or it says one line for ever. So it is asked twice, and a better one reads the page
+ * where the two differ or one of them is of no use.
+ */
+async function read(env: Env, picture: Uint8Array, bill: Bill): Promise<PageReading | undefined> {
+  const ends = Date.now() + readPage.timeoutMs;
+  /** One reading; undefined for an answer of no use, and for one that came too late or would. */
+  const look = async (model: string, most: number): Promise<PageReading | undefined> => {
+    const left = ends - Date.now();
+    if (left < LOOK_MS.least) return undefined;
+    try {
+      const { output, usage } = await ask(env.MODEL_ROUTER, readPage, {
+        vars: {},
+        pictures: [{ mimeType: 'image/jpeg', bytes: picture }],
+        accept: usable,
+        model,
+        timeoutMs: Math.min(left, most),
+      });
+      bill.micros += usage?.costMicros ?? 0;
+      return messageOf(output);
+    } catch (error) {
+      if (!(error instanceof AiError)) throw error;
+      // An answer that is of no use is paid for all the same.
+      bill.micros += error.usage?.costMicros ?? 0;
+      if (error.kind === 'content' || error.kind === 'timeout') return undefined;
+      throw error;
+    }
+  };
+  const first = await look(readPage.model, LOOK_MS.usual);
+  if (first !== undefined) {
+    const letters = lettersOf(first);
+    if (letters.length < CHECKED_LETTERS) return first;
+    const second = await look(readPage.model, LOOK_MS.usual);
+    if (second !== undefined && apart(letters, lettersOf(second)) < APART) return first;
+  }
+  return (await look(CLOSER_MODEL, readPage.timeoutMs)) ?? first;
 }
 
 /** Where the reading of a picture is kept: by everything the answer depends on. */
 async function keyOf(book: string, page: string, picture: Uint8Array<ArrayBuffer>): Promise<string> {
-  const asked = new TextEncoder().encode(`${await sha256Hex(picture)} ${readPage.model} ${readPage.digest}`);
+  const by = `${readPage.model} ${CLOSER_MODEL} ${String(APART)} ${readPage.digest}`;
+  const asked = new TextEncoder().encode(`${await sha256Hex(picture)} ${by}`);
   return `${book}/read/${page}-${await sha256Hex(asked)}.json`;
 }
 
@@ -72,20 +116,20 @@ export async function converterPages(
   const key = await keyOf(book, page, picture);
   const kept = await env.FILES.get(key);
   if (kept !== null) return { response: new Response(kept.body, { headers: { 'content-type': JSON_TYPE } }) };
+  const bill: Bill = { micros: 0 };
+  let pages = 0;
   try {
-    const { output, usage } = await ask(env.MODEL_ROUTER, readPage, {
-      vars: {},
-      pictures: [{ mimeType: 'image/jpeg', bytes: picture }],
-      accept: usable,
-    });
-    const reading = JSON.stringify(toWire(PageReadingSchema, messageOf(output)));
-    await env.FILES.put(key, reading, { httpMetadata: { contentType: JSON_TYPE } });
-    await state.countReading(book, 1, usage?.costMicros ?? 0);
-    return { response: new Response(reading, { headers: { 'content-type': JSON_TYPE } }) };
+    const reading = await read(env, picture, bill);
+    if (reading === undefined) return fail(booksError('PAGE_UNREADABLE'));
+    const body = JSON.stringify(toWire(PageReadingSchema, reading));
+    await env.FILES.put(key, body, { httpMetadata: { contentType: JSON_TYPE } });
+    pages = 1;
+    return { response: new Response(body, { headers: { 'content-type': JSON_TYPE } }) };
   } catch (error) {
     if (!(error instanceof AiError)) throw error;
-    // An answer that is of no use is paid for all the same.
-    if (error.usage?.costMicros) await state.countReading(book, 0, error.usage.costMicros);
     return fail(booksError(reasonOf(error)));
+  } finally {
+    // A page without a reading is paid for as well.
+    if (pages > 0 || bill.micros > 0) await state.countReading(book, pages, bill.micros);
   }
 }
