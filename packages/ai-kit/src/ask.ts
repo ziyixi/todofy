@@ -60,6 +60,7 @@ export function requestFor<F extends Feature>(feature: F, question: Question<F>)
       maxOutputTokens: feature.maxOutputTokens,
       outputSchemaJson: isText(feature) ? '' : JSON.stringify(outputSchema(feature, question.vars)),
       instructions: instructions(...system),
+      feature: feature.name,
     },
     Math.max(1000, Math.min(feature.timeoutMs, question.timeoutMs ?? Infinity)),
   );

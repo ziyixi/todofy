@@ -1,52 +1,14 @@
-"""The Python half of packages/ai-kit: a compiled AI feature's prompt, and what a failed model request means.
+"""The Python half of packages/ai-kit: a compiled AI feature's prompt and output format.
 
-A feature is the JSON tools/ai/compile.mjs writes. testdata/render.json and testdata/failures.json hold this module and
-the TypeScript kit to the same bytes and the same table.
+A feature is the JSON tools/ai/compile.mjs writes. testdata/render.json holds this module and the TypeScript kit to the
+same bytes. What a failed request means is `model_router_client.failure_meaning`.
 """
 
 import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal
-
-type FailureKind = Literal["configuration", "content", "timeout", "infrastructure"]
-
-_UNAVAILABLE: tuple[FailureKind, str] = ("infrastructure", "unavailable")
-_REASONS: dict[str, tuple[FailureKind, str]] = {
-    "MODEL_AUTH": ("configuration", "auth"),
-    "MODEL_NOT_CONFIGURED": ("configuration", "not_configured"),
-    "MODEL_NOT_ALLOWED": ("configuration", "not_allowed"),
-    "MODEL_SPEND_LIMIT": ("configuration", "spend_limit"),
-    "CALLER_SPEND_LIMIT": ("configuration", "spend_limit"),
-    "MODEL_INVALID_REQUEST": ("content", "bad_input"),
-    "MODEL_UNSUPPORTED_TOOL": ("content", "bad_input"),
-    "MODEL_INVALID_ANSWER": ("content", "bad_answer"),
-    "MODEL_REFUSED": ("content", "bad_answer"),
-    "MODEL_OUTPUT_LIMIT": ("content", "bad_answer"),
-    "MODEL_TIMEOUT": ("timeout", "timeout"),
-    "MODEL_QUOTA": ("infrastructure", "quota"),
-    "MODEL_RATE_LIMIT": ("infrastructure", "rate_limit"),
-    "CALLER_INFLIGHT_LIMIT": ("infrastructure", "rate_limit"),
-    "MODEL_UNAVAILABLE": _UNAVAILABLE,
-    "MODEL_BUSY": _UNAVAILABLE,
-    "MODEL_MAINTENANCE": _UNAVAILABLE,
-    "MODEL_STORAGE_UNAVAILABLE": _UNAVAILABLE,
-    "MODEL_INTERNAL": _UNAVAILABLE,
-}
-# A reason this build does not know goes by its google.rpc.Code.
-_CODES: dict[int, tuple[FailureKind, str]] = {
-    3: ("content", "bad_input"),
-    4: ("timeout", "timeout"),
-    7: ("configuration", "not_allowed"),
-    9: ("configuration", "not_configured"),
-    16: ("configuration", "auth"),
-}
-
-
-def failure_meaning(reason: str, rpc_code: int) -> tuple[FailureKind, str]:
-    """The kind that decides what to do next, and a safe word for a status or a log (src/failure.ts)."""
-    return _REASONS.get(reason) or _CODES.get(rpc_code, _UNAVAILABLE)
+from typing import Any
 
 
 @dataclass(frozen=True)

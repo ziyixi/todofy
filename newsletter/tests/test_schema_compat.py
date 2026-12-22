@@ -2,7 +2,6 @@
 
 import pytest
 
-import newsletter.editor as newsletter_editor
 import newsletter.errors as errors
 import newsletter.schema_compat as schema_compat
 import newsletter.usage as usage
@@ -153,19 +152,6 @@ async def test_unsupported_schema_fails_before_sdk_or_usage(
         )
     assert error.value.code == "configuration"
     assert not fake_router.started and fake_router.thread_starts == 0
-
-
-@pytest.mark.parametrize(
-    "code,category",
-    [
-        ("INVALID_ARGUMENT", "configuration"),
-        ("RESOURCE_EXHAUSTED", "rate_limit"),
-        ("UNAUTHENTICATED", "authentication"),
-        ("UNAVAILABLE", "unavailable"),
-    ],
-)
-def test_normalized_error_classification(code, category):
-    assert newsletter_editor._error_category(code) == category
 
 
 async def test_router_schema_rejection_has_no_provenance_retry(

@@ -36,11 +36,6 @@ class AiKitTest(unittest.TestCase):
         numbers = {"type": "array", "maxItems": "limit", "items": {"type": "integer"}}
         self.assertEqual(ai_kit.output_schema({"output": numbers}, {"limit": 3}), numbers | {"maxItems": 3})
 
-    def test_every_failure_means_what_the_shared_table_says(self):
-        for reason, rpc_code, kind, code in read("failures.json"):
-            with self.subTest(reason=reason, rpc_code=rpc_code):
-                self.assertEqual(ai_kit.failure_meaning(reason, rpc_code), (kind, code))
-
 
 if __name__ == "__main__":
     unittest.main()

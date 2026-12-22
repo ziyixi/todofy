@@ -22,7 +22,7 @@
   ["MODEL_SYNTHETIC_NEW", 3, "content", "bad_input"],
   ["MODEL_SYNTHETIC_NEW", 4, "timeout", "timeout"],
   ["MODEL_SYNTHETIC_NEW", 7, "configuration", "not_allowed"],
-  ["MODEL_SYNTHETIC_NEW", 8, "infrastructure", "unavailable"],
+  ["MODEL_SYNTHETIC_NEW", 8, "infrastructure", "rate_limit"],
   ["MODEL_SYNTHETIC_NEW", 9, "configuration", "not_configured"],
   ["MODEL_SYNTHETIC_NEW", 16, "configuration", "auth"],
   ["", 2, "infrastructure", "unavailable"]

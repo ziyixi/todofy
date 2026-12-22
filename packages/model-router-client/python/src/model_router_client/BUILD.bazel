@@ -5,7 +5,10 @@ package(default_visibility = ["//visibility:public"])
 
 py_library(
     name = "package",
-    srcs = ["__init__.py"],
+    srcs = [
+        "__init__.py",
+        "failures.py",
+    ],
     data = ["py.typed"],
     imports = [".."],
     deps = [

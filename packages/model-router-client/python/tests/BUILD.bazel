@@ -7,7 +7,11 @@ unittest_test(
     name = "test_client",
     size = "small",
     srcs = ["test_client.py"],
-    data = ["//packages/model-router-client/python:pyproject.toml"],
+    data = [
+        "//packages/ai-kit/testdata:vectors",
+        "//packages/model-router-client/python:pyproject.toml",
+    ],
+    env = {"AI_KIT_TESTDATA": "packages/ai-kit/testdata"},
     imports = [
         ".",
         "..",
