@@ -27,7 +27,9 @@ A scheduled task's "succeeded" only says that a thread opened. In December 2026 
 (`/mnt/project-files/schedule-state/`). `<link>` is the session's own link, as in its commits' `Claude-Session` line.
 
 1. **First step:** `python3 tools/scheduled-runs/runs.py begin <run> --by <link>`. Go on only when it prints
-   `RUN_DUE`; with any other answer (not due, done already, another session is at it) end the run without a word.
+   `RUN_DUE`; when it answers that the run is not due, done already or held by another session, end without a word.
+   When the tool itself fails, a broken record must not stop the work: do the run without it, looking back seven days,
+   and tell the project's coordinator.
    `last_done` is when the last finished run began: "since the last run" in a runbook means since then.
    `first_this_month=yes` marks the month's first run.
 2. **The two daily runs then check the others:** `runs.py check --by <link>`, before their own work. For each
