@@ -1,13 +1,13 @@
 {
   "total_usd": 100,
   "providers": {
-    "anthropic": 100,
-    "openai": 15,
+    "anthropic": 10,
+    "openai": 95,
     "gemini": 5
   },
   "callers": {
     "newsletter": { "cap_usd": 15, "inflight": 24, "per_call_usd": 0.25, "counted_from": "2026-12-11T13:21:00Z" },
-    "private-jobs": { "cap_usd": 40, "inflight": 2, "per_call_usd": 0.5, "yield_anthropic_usd": 85 },
+    "private-jobs": { "cap_usd": 40, "inflight": 2, "per_call_usd": 0.5, "yield_anthropic_usd": 1 },
     "private-app": { "cap_usd": 8, "inflight": 2, "per_call_usd": 1 },
     "todofy": { "cap_usd": 5, "inflight": 4, "per_call_usd": 0.1, "counted_from": "2026-12-11T13:21:00Z" },
     "mailsort": { "cap_usd": 5, "inflight": 4, "per_call_usd": 0.05, "counted_from": "2026-12-11T13:21:00Z" },
