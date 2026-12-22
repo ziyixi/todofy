@@ -48,6 +48,9 @@ export interface ServiceBinding {
   readonly props?: Readonly<Record<string, unknown>>;
 }
 
+/** An argument of `service.call` that the method gets as a stream, as it gets a request's body. */
+export const streamed = (text: string): { readonly serviceTestStream: string } => ({ serviceTestStream: text });
+
 const SHIM = new URL('../shim/', import.meta.url);
 const DRIVER = 'service-test-driver';
 const OUTBOUND = 'service-test-outbound';

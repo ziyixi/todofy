@@ -209,26 +209,29 @@ def worker_tests(vitest, data = {}, npm = []):
         runtime_tests.append(":" + name)
 
     harness = native.glob(["runtime/*.ts"], allow_empty = True, exclude = ["runtime/*.test.ts"])
+    tsconfig = native.glob(["runtime/tsconfig.json"], allow_empty = True)
     js_library(
         name = "runtime_helpers",
-        srcs = harness + ["runtime/tsconfig.json"],
+        srcs = harness + tsconfig,
         data = _links(app),
         types = harness,
         deps = ["//tools/worker-test:lib"],
     )
     js_library(name = "runtime_metadata", srcs = harness, deps = ["//tools/worker-test:lib"])
-    js_library(name = "source_runtime_tsconfig_json", srcs = ["runtime/tsconfig.json"])
+    js_library(name = "source_runtime_tsconfig_json", srcs = tsconfig)
     copied_source_files(name = "types_srcs", srcs = native.glob(["**/*.ts"], allow_empty = True, exclude = ["runtime/**"]))
-    copied_source_files(name = "runtime_types_srcs", srcs = native.glob(["runtime/**/*.ts"]))
+    copied_source_files(name = "runtime_types_srcs", srcs = native.glob(["runtime/**/*.ts"], allow_empty = True))
     copied_source_files(name = "lint_sources", srcs = native.glob(["**/*.ts"]) + native.glob(["**/*.mts"], allow_empty = True))
-    copied_source_files(name = "lint_data", srcs = native.glob(["*/tsconfig.json"]))
+    copied_source_files(name = "lint_data", srcs = native.glob(["*/tsconfig.json"], allow_empty = True))
     smoke = native.glob(["smoke/**"], allow_empty = True)
     if smoke:
         js_library(name = "source_smoke_tsconfig_json", srcs = ["smoke/tsconfig.json"])
         js_library(name = "smoke_support", srcs = smoke)
         copied_source_files(name = "smoke_types_srcs", srcs = native.glob(["smoke/**/*.mts"]))
     native.test_suite(name = "unit_tests", tests = unit_tests)
-    native.test_suite(name = "runtime_tests", tests = runtime_tests)
+
+    # An empty test_suite would mean every test of the package.
+    native.test_suite(name = "runtime_tests", tags = [] if runtime_tests else ["none"], tests = runtime_tests)
     native.test_suite(name = "check", tests = unit_tests + runtime_tests)
     _export_sources(app)
 

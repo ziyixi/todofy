@@ -15,9 +15,10 @@ native model; its VPS Codex executor has no Gmail credentials, saved jobs or aut
 `@ziyixi/worker-kit/store`'s `MeteredStore` (the row meter, meta, the recent errors and the AIP-155 request log);
 `reasons.ts` owns the reason table, whose Status responses come from `@ziyixi/worker-kit/status`. `pipeline.ts` owns a
 bounded pass. `gmail.ts` owns Google access;
-`classification-model.ts` calls Model Router through the shared `modelrouter.inference.v1` client. Provider
-protocols and credentials stay in Router and its executor. Defaults are bundled from `prompts/priority-classification.txt` and
-`prompts/personal-rules.txt`. A saved override lives in existing DO metadata, not another database. The UI imports
+`worker/ai/classify.prompt` declares the model feature: prompt, output format, default model and attempts.
+`classification-model.ts` asks it through the shared [ai-kit](../../packages/ai-kit/README.md) and adds only what
+Mailsort can check: every mail of the batch answered once. Provider protocols and credentials stay in Router and its
+executor. The default texts are `worker/ai/_base.prompt` and `worker/ai/_rules.prompt`. A saved override lives in existing DO metadata, not another database. The UI imports
 only generated wire types, never Worker implementation.
 
 For `gpt-6.1-sol`, Router uses the existing [gateway](../../codex-gateway/README.md), whose README names the pinned
@@ -130,7 +131,7 @@ provider payloads and the Access-authenticated VPS executor connection. Results 
 once, with P1-P4 and a short reason. Existing caller deadlines remain bounded. There is no automatic provider/model
 fallback, second vote, embeddings or automatic learning.
 
-Failures follow the shared Model Router error contract (`classification-model.ts`, `limits.ts`), by reason and,
+Failures follow the shared Model Router error contract (ai-kit's `failure.ts`, `limits.ts`), by reason and,
 for a reason this build does not know, by google.rpc.Code:
 
 | Kind | Reasons (code) | Handling |
@@ -254,7 +255,7 @@ expanded details. Home owns its existing warning dismissal behavior.
 ## 8. Verification and release
 
 Use synthetic Gmail/Claude/Codex endpoints, the independent Gmail operation table, real workerd/SQLite, the generated
-owner API and the existing local Wrangler smoke. Cover batch ID validation, all four Gmail outcomes, preserved
+owner API and the fault tests, which run the release bundle (`faults/`). Cover batch ID validation, all four Gmail outcomes, preserved
 read/star/other labels, already-classified skips, default and configured cadence, retry/quota schedule preservation, actual usage, monthly reset/wait, auth/provider
 failure and ordinary write-cap waits. Cover provider persistence, legacy defaults, selected-provider errors, no fallback
 and preserved mode/prompt/budget history. CPU tests must reach the active batched model path. Gateway checks

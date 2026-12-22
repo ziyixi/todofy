@@ -58,7 +58,8 @@ service_plugin(
 ```
 
 One that generates code for each use wraps `service_plugin` in a macro of its own, called in the app's package; `needs`
-is then a dict or a generated JSON file. An app may use such a plugin more than once.
+is then a dict or a generated JSON file. An app may use such a plugin more than once: `ai` is one use for each
+[AI feature](../packages/ai-kit/README.md).
 
 | Target | Holds |
 | --- | --- |

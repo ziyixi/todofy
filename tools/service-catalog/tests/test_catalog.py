@@ -1592,7 +1592,6 @@ class CiJobsTests(unittest.TestCase):
         self.assertIn("\n        access-paths: ''\n", watch)
         for unit, reason in (
             ("todofy", "one Worker"),
-            ("model-router", "deploy/deploy-vars.mjs"),
             ("links", "whole-host"),
         ):
             with self.subTest(unit=unit), self.assertRaisesRegex(catalog.CatalogError, reason + ".*needs its own"):
@@ -1601,6 +1600,8 @@ class CiJobsTests(unittest.TestCase):
             root = Path(directory)
             moved = dataclasses.replace(loaded, root=root)
             self.assertEqual(ci_jobs.standard_units(moved), ci_jobs.released_units(loaded))
+            with self.assertRaisesRegex(catalog.CatalogError, "deploy/deploy-vars.mjs.*needs its own"):
+                ci_jobs.standard_action(moved, "watch")
             kept, written = root / ci_jobs.action_path("watch"), root / ci_jobs.action_path("tasks")
             for path, first in ((kept, "name: release-watch"), (written, ci_jobs.GENERATED_ACTION)):
                 path.parent.mkdir(parents=True)

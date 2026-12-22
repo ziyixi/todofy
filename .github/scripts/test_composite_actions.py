@@ -569,10 +569,9 @@ class CompositeActions(unittest.TestCase):
         smoke = smoke[: smoke.index("\n        )\n")]
         self.assertIn('"//" + app + "/web:bundle"', smoke)
         self.assertIn('"workerd"', smoke)
-        for app in ("recall", "mailsort"):
-            build = (ROOT / app / "worker/BUILD.bazel").read_text()
-            self.assertRegex(build, r"\bworker_(package|code)\(")
-            self.assertIn("smoke_test = tsx.tsx_test", build)
+        build = (ROOT / "recall/worker/BUILD.bazel").read_text()
+        self.assertRegex(build, r"\bworker_(package|code)\(")
+        self.assertIn("smoke_test = tsx.tsx_test", build)
 
     def test_reader_follows_real_action_commands_and_refuses_missing_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -38,7 +38,7 @@ export { atLeast, atMost, between, expectCall, onCall, type Call, type MockMetho
 export type { BindingCall, BindingMock } from './binding-mock.ts';
 export type { MockService, RawReply, RawRequest } from './http-fake.ts';
 export { succeeded, type Finished, type StartOptions } from './process.ts';
-export type { ServiceBinding, Target } from './worker.ts';
+export { streamed, type ServiceBinding, type Target } from './worker.ts';
 export { expect } from 'vitest';
 
 /** Repeats an assertion until it holds. `expect.poll` fails here: the tests of a file run side by side. */

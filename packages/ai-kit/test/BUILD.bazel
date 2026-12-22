@@ -1,0 +1,59 @@
+load("@npm//packages/ai-kit:vitest/package_json.bzl", vitest = "bin")
+load("//tools/bazel:js.bzl", "copied_source_files", "vitest_test", "workspace_link")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//packages/ai-kit:__subpackages__"])
+
+workspace_link(
+    name = "proto_test_link",
+    src = "//packages/ai-kit:proto_package",
+    project = "packages/ai-kit",
+)
+
+workspace_link(
+    name = "model_router_client_test_link",
+    src = "//packages/model-router-client:pkg",
+    project = "packages/ai-kit",
+)
+
+vitest_test(
+    name = "ai-kit_test",
+    data = [
+        ":model_router_client_test_link",
+        ":proto_test_link",
+        "//packages/ai-kit:package_metadata",
+        "//packages/ai-kit/src:lib",
+        "//packages/ai-kit/testdata:synthetic",
+        "//packages/ai-kit/testdata:vectors",
+    ],
+    project = "packages/ai-kit",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = ["ai-kit.test.ts"],
+)
+
+test_suite(
+    name = "unit_tests",
+    tags = ["unit"],
+    tests = [":ai-kit_test"],
+)
+
+test_suite(
+    name = "typecheck_tests",
+    tests = ["//packages/ai-kit:types_typecheck_test"],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":typecheck_tests",
+        ":unit_tests",
+    ],
+)
+
+source_audit_files(patterns = ["**"])
+
+copied_source_files(
+    name = "typecheck_sources",
+    srcs = ["ai-kit.test.ts"],
+)

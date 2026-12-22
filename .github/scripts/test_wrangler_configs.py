@@ -84,7 +84,7 @@ TEST_CONFIGS = {
     "todofy/wrangler.test.toml",
     "todofy/gateway/wrangler.test.toml",
     "todofy/gateway/wrangler.test-auth.toml",
-    # mailsort's local development and smoke run (no AI binding, no routes, no account).
+    # mailsort's local development (no AI binding, no routes, no account).
     "mailsort/wrangler.test.toml",
     # recall's local development (no routes, no account).
     "recall/wrangler.test.toml",

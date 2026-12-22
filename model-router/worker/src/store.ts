@@ -61,6 +61,7 @@ export interface BatchRow {
   state: string;
   startedMs: number;
   costMicrousd: number;
+  feature: string;
 }
 export interface RequestRow {
   id: string;
@@ -157,14 +158,14 @@ let privateCallCount = 0;
 /** Adds one private call's usage to its hourly rollup bucket, creating the bucket on its first call since a flush. */
 function addToRollup(stored: RequestRecord, generation: Generation, completedMs: number, now: number): void {
   const hourMs = Math.floor(millis(stored.startedAt) / HOUR_MS) * HOUR_MS;
-  const bucketKey = `${stored.app}:${hourMs}:${generation.model}:${stored.state}`;
+  const bucketKey = `${stored.app}:${hourMs}:${generation.model}:${stored.state}:${stored.feature}`;
   const usage = generation.usage;
   const last: RequestRecord = { ...stored, generation: { ...generation, output: '' } };
   let entry = privateRollups.get(bucketKey);
   if (!entry) {
     entry = {
       // private-app keeps its earlier row ID; every other private caller's carries its app.
-      id: `private-rollup-${stored.app === 'private-app' ? '' : `${stored.app}-`}${hourMs}-${generation.model.replaceAll('/', '_')}-${stored.state}`,
+      id: `private-rollup-${stored.app === 'private-app' ? '' : `${stored.app}-`}${hourMs}-${generation.model.replaceAll('/', '_')}-${stored.state}${stored.feature && `-${stored.feature}`}`,
       app: stored.app,
       model: generation.model,
       state: stored.state,
@@ -593,7 +594,8 @@ export class Store {
   async batch(id: string): Promise<BatchRow | null> {
     const row = await this.env.DB.prepare(
       `SELECT b.app, b.provider_batch, b.entry_count, r.model, r.state, r.started_ms,
-        json_extract(COALESCE(json_extract(r.generation_json,'$.generation'),r.generation_json),'$.usage.estimated_cost_microusd') AS cost
+        json_extract(COALESCE(json_extract(r.generation_json,'$.generation'),r.generation_json),'$.usage.estimated_cost_microusd') AS cost,
+        json_extract(r.generation_json,'$.feature') AS feature
         FROM batches b JOIN requests r ON r.id = b.id WHERE b.id = ?`,
     )
       .bind(id)
@@ -605,6 +607,7 @@ export class Store {
         state: string;
         started_ms: number;
         cost: number | null;
+        feature: string | null;
       }>();
     return row
       ? {
@@ -615,6 +618,7 @@ export class Store {
           state: row.state,
           startedMs: row.started_ms,
           costMicrousd: row.cost ?? 0,
+          feature: row.feature ?? '',
         }
       : null;
   }

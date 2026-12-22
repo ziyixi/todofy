@@ -2,6 +2,9 @@
  * Test-only Worker that calls the upstream clients and the body reader directly (never shipped).
  */
 import { WorkerEntrypoint } from 'cloudflare:workers';
+import type { Feature } from '@ziyixi/ai-kit';
+import { dailyPicks } from '../ai/daily-picks.ts';
+import { mailSummary } from '../ai/mail-summary.ts';
 import type { Env } from '../src/env.ts';
 import { generate } from '../src/runtime/model.ts';
 import { nowMs, readCapped } from '../src/runtime/util.ts';
@@ -41,11 +44,9 @@ async function readFromStub(chunk: number, chunks: number, limit: number): Promi
 
 interface ProbeArgs {
   readonly vars?: Record<string, unknown>;
-  readonly system?: string;
-  readonly user?: string;
+  readonly feature?: string;
+  readonly inputs?: Record<string, unknown>;
   readonly budget_ms?: number;
-  readonly response_schema?: Record<string, unknown> | null;
-  readonly preface?: string;
   readonly model?: string;
   readonly fallback_models?: readonly string[];
   readonly chunk?: number;
@@ -62,20 +63,17 @@ export default class Default extends WorkerEntrypoint<Env> {
     const started = nowMs();
     let data: Record<string, unknown>;
     if (path === '/model') {
-      const result = await generate(env, {
-        system: args.system ?? '',
-        user: args.user ?? '',
-        deadlineMs: started + (args.budget_ms ?? 0),
-        responseSchema: args.response_schema ?? null,
-        preface: args.preface ?? '',
-        model: args.model ?? 'gemini-3.5-flash-lite',
+      const feature: Feature = args.feature === dailyPicks.name ? dailyPicks : mailSummary;
+      const result = await generate(env, feature, {
+        vars: args.inputs ?? {},
+        model: args.model ?? feature.model,
         fallbackModels: args.fallback_models ?? [],
+        budgetMs: args.budget_ms ?? 0,
       });
       data = {
-        ok: result.verdict.ok,
-        code: result.verdict.code,
-        retry_after: result.verdict.retryAfter,
-        text: result.text,
+        code: result.code,
+        retry_after: result.retryAfter,
+        output: result.output,
         model: result.model,
         tokens: result.tokens,
         prompt_tokens: result.promptTokens,

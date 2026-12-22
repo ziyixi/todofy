@@ -66,7 +66,7 @@ export const SYNTHETIC_BINDINGS: Readonly<Record<string, string>> = {
 export const TEST_PAGE =
   '<!doctype html><html><head><script type="module" src="/assets/app.js"></script></head><body><div id="app"></div></body></html>';
 
-export const workerBundle = workerBundler(build, ROOT, { loader: { '.txt': 'text' } });
+export const workerBundle = workerBundler(build, ROOT);
 
 export interface HarnessOptions {
   readonly bindings?: Record<string, string | undefined>;

@@ -15,7 +15,7 @@ import pytest
 from tests import core_constants as model_input
 from tests import core_constants as prompts
 from tests.core_constants import EMPTY_WINDOW_SUMMARY
-from tests.fakes.model_router_fake import ModelRouterFake, text_reply
+from tests.fakes.model_router_fake import ModelRouterFake, pick, text_reply
 from tests.runtime.conftest import pipeline_vars
 from tests.runtime.harness import Worker, start_gateway
 from tests.runtime.owner_support import assert_contract
@@ -31,7 +31,8 @@ from tests.runtime.reports_support import (  # noqa: F401
 
 DAY = 86_400
 HOUR = 3600
-TASKS = [{"rank": 1, "title": "续签护照", "reason": "下周到期，需要今天预约"}]
+PICKS = [pick(1, "续签护照", "下周到期，需要今天预约")]
+TASKS = [{"rank": 1, "title": "续签护照", "reason": "下周到期，需要今天预约", "kind": "todo"}]
 
 
 def get(probe: Probe, path: str, **vars: str) -> httpx.Response:
@@ -180,7 +181,7 @@ def precompute_hours_ago(hours: int) -> str:
 def test_unusable_model_output_is_503_not_an_empty_list(probe):
     # An empty task list would read as "nothing important today" in the newsletter.
     seed_summaries(probe, "续签护照")
-    probe.gemini.queue_generate(text_reply("我认为最重要的是续签护照。"))
+    probe.gemini.queue_generate(text_reply(json.dumps([pick(6, "续签护照", "第六项")])))
     response = get(probe, "/api/recommendation?top=5")
     assert (response.status_code, response.json()["error"]["code"]) == (503, "unavailable")
     assert_contract(response, "/api/recommendation")
@@ -191,7 +192,7 @@ def test_a_stored_unusable_report_is_recomputed(probe):
     invalid = {"tasks": [], "model": "m", "task_count": 1, "status": "model_output_invalid", "top_n": 10}
     invalid |= {"computed_at": "2026-09-28T13:30:00Z", "window_start": "2026-09-27T13:30:00Z"}
     seed_report(probe, "recommendation", 10, invalid | {"window_end": "2026-09-28T13:30:00Z"}, age=60)
-    probe.gemini.queue_generate(text_reply(json.dumps(TASKS, ensure_ascii=False)))
+    probe.gemini.queue_generate(text_reply(json.dumps(PICKS, ensure_ascii=False)))
     body = assert_contract(
         get(probe, "/api/recommendation?top=10", REPORT_PRECOMPUTE_UTC=precompute_hours_ago(2)), "/api/recommendation"
     )

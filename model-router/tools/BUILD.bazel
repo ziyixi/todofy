@@ -1,4 +1,4 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@npm//:tsx/package_json.bzl", tsx = "bin")
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
@@ -38,23 +38,7 @@ js_library(
     srcs = ["backup-restore.ts"],
     deps = [
         ":restore_types",
-        "//model-router/worker/src:backup",
-    ],
-)
-
-tsx.tsx_test(
-    name = "deploy-vars_test",
-    args = [
-        "--test",
-        "test/deploy-vars.test.mjs",
-    ],
-    chdir = "model-router/tools",
-    data = [
-        "test/deploy-vars.test.mjs",
-        ":source_deploy_vars_mjs",
-        "//model-router:config",
-        "//model-router/worker:package_metadata",
-        "//tools/cloud-config:worker-deploy",
+        "//model-router/worker/src:lib",
     ],
 )
 
@@ -69,7 +53,7 @@ tsx.tsx_test(
         "push-settings.ts",
         "test/push-settings.test.mjs",
         "//model-router/worker:package_metadata",
-        "//model-router/worker/src:module_group_2",
+        "//model-router/worker/src:lib",
         "//tools/settings:lib",
     ],
 )
@@ -77,41 +61,11 @@ tsx.tsx_test(
 test_suite(
     name = "check",
     tests = [
-        ":bundle_size_test",
-        ":deploy-vars_test",
         ":lint",
         ":push_settings_test",
         ":restore_types_typecheck_test",
         ":test_connections",
     ],
-)
-
-js_test(
-    name = "bundle_size_test",
-    args = ["$(rootpath //model-router:worker_bundle)"],
-    data = [
-        ":source_bundle_size_mjs",
-        "//model-router:worker_bundle",
-    ],
-    entry_point = "bundle-size.mjs",
-    preserve_symlinks_main = False,
-)
-
-# The shared recipe code (//tools/cloud-config:worker-deploy) is not a dependency: it belongs to
-# //tools/cloud-release:worker_recipe, which this release names by its recipe-user:worker tag. Tests that load
-# this wrapper list it as data.
-js_library(
-    name = "source_deploy_vars_mjs",
-    srcs = ["deploy-vars.mjs"],
-    deps = [
-        "//tools/cloud-config/secrets:model-router",
-    ],
-)
-
-js_library(
-    name = "source_bundle_size_mjs",
-    srcs = ["bundle-size.mjs"],
-    deps = ["//tools/bundle-size:library"],
 )
 
 source_audit_files(patterns = [
