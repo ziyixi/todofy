@@ -155,14 +155,17 @@ copied_source_files(
     visibility = ["//visibility:public"],
 )
 
-# The other files here that the catalog's generators write, for //tools/new-app:new_app_test.
+# The other files here that the catalog's generators write, for the tests that read them outside Home.
 filegroup(
     name = "generated_reports",
     srcs = [
         ":capability-report.ts",
         ":drift-desired.json",
     ],
-    visibility = ["//tools/new-app:__pkg__"],
+    visibility = [
+        "//tools/cloud-release/tests:__pkg__",
+        "//tools/new-app:__pkg__",
+    ],
 )
 
 ts_source_library(

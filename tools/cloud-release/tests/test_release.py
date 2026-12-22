@@ -30,6 +30,8 @@ SHA = "a" * 40
 TREE = "c" * 40
 UUID = "6b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e"
 
+RECORD = {"id": 1, "sha": SHA, "payload": {"format": "personal-cloud-release-v1"}}
+
 
 class FakeApi:
     def __init__(self, results):
@@ -448,61 +450,60 @@ class ReleaseTests(unittest.TestCase):
                 with self.subTest(options=options), self.assertRaisesRegex(ReleaseError, "^RELEASE_MODE_INVALID$"):
                     select_source("dashboard", "", repair, FakeApi([]), expected_main, forward=True, **options)
 
+    def cli(self, *arguments, answers=None, **environment):
+        """control.py with these arguments: its exit code, what it prints, and the step outputs and variables it writes
+        (None when it writes no file). Without answers it may not even build a provider client."""
+        client = (
+            {"side_effect": AssertionError("no provider client")}
+            if answers is None
+            else {"return_value": FakeApi(answers)}
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            files = [Path(directory) / name for name in ("output", "env")]
+            environment = {
+                "GITHUB_REF": "refs/heads/main",
+                "GITHUB_REPOSITORY": "example/cloud",
+                "GITHUB_SHA": SHA,
+                "GITHUB_OUTPUT": str(files[0]),
+                "GITHUB_ENV": str(files[1]),
+                "GH_TOKEN": "synthetic-github-token",
+                "CLOUDFLARE_API_TOKEN": "synthetic-cloudflare-token",
+                **environment,
+            }
+            printed = io.StringIO()
+            with (
+                patch.dict(os.environ, {key: value for key, value in environment.items() if value}, clear=True),
+                patch.object(sys, "argv", ["control.py", *arguments]),
+                patch("control.Api", **client),
+                redirect_stdout(printed),
+            ):
+                code = control.main()
+            return code, printed.getvalue(), *(path.read_text() if path.exists() else None for path in files)
+
+    def refused(self, code):
+        return 1, json.dumps({"error_code": code}) + "\n", None, None
+
     def test_the_cli_writes_whether_a_forward_release_was_superseded(self):
-        head, source, newer = SHA, "b" * 40, "e" * 40
-        receipt = [
-            [{"id": 5, "sha": newer, "payload": {"format": "personal-cloud-release-v1"}}],
-            [{"state": "success"}],
-        ]
-        for name, results, superseded, logged in (
+        source, newer = "b" * 40, {**RECORD, "sha": "e" * 40}
+        arguments = ["--app", "dashboard", "--source-sha", source, "--forward"]
+        for answers, superseded, logged in (
             (
-                "superseded",
-                [{"object": {"sha": head}}, {"status": "ahead"}, *receipt, {"status": "behind"}],
+                [{"object": {"sha": SHA}}, {"status": "ahead"}, [newer], [{"state": "success"}], {"status": "behind"}],
                 "true",
                 json.dumps({"event": "release_superseded", "app": "dashboard"}) + "\n",
             ),
-            ("goes ahead", [{"object": {"sha": source}}, []], "false", ""),
+            ([{"object": {"sha": source}}, []], "false", ""),
         ):
-            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
-                outputs, variables = Path(directory) / "output", Path(directory) / "env"
-                printed = io.StringIO()
-                with (
-                    patch.dict(
-                        os.environ,
-                        {
-                            "GITHUB_REF": "refs/heads/main",
-                            "GITHUB_REPOSITORY": "example/cloud",
-                            "GITHUB_SHA": "f" * 40,
-                            "GITHUB_OUTPUT": str(outputs),
-                            "GITHUB_ENV": str(variables),
-                        },
+            with self.subTest(superseded=superseded):
+                self.assertEqual(
+                    self.cli("prepare", *arguments, answers=answers, GITHUB_SHA="f" * 40),
+                    (
+                        0,
+                        logged,
+                        f"source_sha={source}\nprivate_sha=\nsuperseded={superseded}\n",
+                        f"BUILD_SOURCE_SHA={source}\n",
                     ),
-                    patch.object(
-                        sys,
-                        "argv",
-                        ["control.py", "prepare", "--app", "dashboard", "--source-sha", source, "--forward"],
-                    ),
-                    patch("control.Api", return_value=FakeApi(results)),
-                    redirect_stdout(printed),
-                ):
-                    self.assertEqual(control.main(), 0)
-                self.assertEqual(printed.getvalue(), logged)
-                self.assertEqual(outputs.read_text(), f"source_sha={source}\nprivate_sha=\nsuperseded={superseded}\n")
-                self.assertEqual(variables.read_text(), f"BUILD_SOURCE_SHA={source}\n")
-        # Only prepare takes it.
-        for operation in ("preflight", "record", "placeholders"):
-            output = io.StringIO()
-            with (
-                self.subTest(operation=operation),
-                patch.dict(os.environ, {"GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": "example/cloud"}),
-                patch.object(
-                    sys, "argv", ["control.py", operation, "--app", "dashboard", "--source-sha", SHA, "--forward"]
-                ),
-                patch("control.Api", side_effect=AssertionError("no provider client")),
-                redirect_stdout(output),
-            ):
-                self.assertEqual(control.main(), 1)
-            self.assertEqual(output.getvalue(), json.dumps({"error_code": "RELEASE_MODE_INVALID"}) + "\n")
+                )
 
     def test_a_reconcile_comparison_that_main_moved_past_compares_nothing(self):
         """Reconcile's Worker comparison (a repair, check-only or not) names the main revision it reviewed; when main
@@ -542,128 +543,63 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(api.requests, [main])
 
     def test_the_cli_writes_whether_a_reconcile_comparison_was_superseded(self):
-        reviewed, newer = "b" * 40, "e" * 40
-        receipt = [[{"id": 5, "sha": SHA, "payload": {"format": "personal-cloud-release-v1"}}], [{"state": "success"}]]
-        superseded = json.dumps({"event": "reconcile_superseded", "app": "{app}"}) + "\n"
-        rows = (
-            # (app, arguments, answers, exit code, the outputs it writes or None)
-            ("watch", ["--repair"], [{"object": {"sha": newer}}], 0, f"source_sha={reviewed}\nsuperseded=true\n"),
-            (
-                "dashboard",
-                ["--repair"],
-                [{"object": {"sha": newer}}],
-                0,
-                f"source_sha={reviewed}\nprivate_sha=\nsuperseded=true\n",
-            ),
-            (
-                "watch",
-                ["--repair"],
-                [{"object": {"sha": reviewed}}, *receipt],
-                0,
-                f"source_sha={SHA}\nsuperseded=false\n",
-            ),
-            # A receipt completion still fails, and writes nothing a later step could read.
-            ("watch", ["--record-only", "--deployment-id", "1"], [{"object": {"sha": newer}}], 1, None),
+        reviewed, newer = "b" * 40, {"object": {"sha": "e" * 40}}
+        unchanged = [{"object": {"sha": reviewed}}, [RECORD], [{"state": "success"}]]
+        for app, answers, source, outputs in (
+            ("watch", [newer], reviewed, "superseded=true\n"),
+            ("dashboard", [newer], reviewed, "private_sha=\nsuperseded=true\n"),
+            ("watch", unchanged, SHA, "superseded=false\n"),
+        ):
+            logged = json.dumps({"event": "reconcile_superseded", "app": app}) + "\n" if source == reviewed else ""
+            with self.subTest(app=app, source=source):
+                self.assertEqual(
+                    self.cli(
+                        *("prepare", "--app", app, "--repair", "--expected-main-sha", reviewed),
+                        answers=answers,
+                        GITHUB_SHA=reviewed,
+                    ),
+                    (0, logged, f"source_sha={source}\n{outputs}", f"BUILD_SOURCE_SHA={source}\n"),
+                )
+        # A receipt completion still fails, and writes nothing a later step could read.
+        completion = (
+            "prepare",
+            "--app",
+            "watch",
+            "--record-only",
+            "--deployment-id",
+            "1",
+            "--expected-main-sha",
+            reviewed,
         )
-        for app, arguments, answers, code, written in rows:
-            with (
-                self.subTest(app=app, arguments=arguments, written=written),
-                tempfile.TemporaryDirectory() as directory,
-            ):
-                outputs, variables = Path(directory) / "output", Path(directory) / "env"
-                printed = io.StringIO()
-                with (
-                    patch.dict(
-                        os.environ,
-                        {
-                            "GITHUB_REF": "refs/heads/main",
-                            "GITHUB_REPOSITORY": "example/cloud",
-                            "GITHUB_SHA": reviewed,
-                            "GITHUB_OUTPUT": str(outputs),
-                            "GITHUB_ENV": str(variables),
-                        },
-                    ),
-                    patch.object(
-                        sys,
-                        "argv",
-                        ["control.py", "prepare", "--app", app, *arguments, "--expected-main-sha", reviewed],
-                    ),
-                    patch("control.Api", return_value=FakeApi(answers)),
-                    redirect_stdout(printed),
-                ):
-                    self.assertEqual(control.main(), code)
-                if written is None:
-                    self.assertEqual(printed.getvalue(), json.dumps({"error_code": "RECONCILE_MAIN_CHANGED"}) + "\n")
-                    self.assertFalse(outputs.exists())
-                    self.assertFalse(variables.exists())
-                    continue
-                self.assertEqual(outputs.read_text(), written)
-                self.assertEqual(
-                    printed.getvalue(), superseded.replace("{app}", app) if "superseded=true" in written else ""
-                )
-                self.assertEqual(
-                    variables.read_text(), "BUILD_SOURCE_SHA=" + written.split("\n", 1)[0].split("=")[1] + "\n"
-                )
-
-    def test_require_ci_success_is_only_a_prepare_option(self):
-        for operation in ("preflight", "record"):
-            output = io.StringIO()
-            with (
-                self.subTest(operation=operation),
-                patch.dict(os.environ, {"GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": "example/cloud"}),
-                patch.object(
-                    sys,
-                    "argv",
-                    ["control.py", operation, "--app", "dashboard", "--source-sha", SHA, "--require-ci-success"],
-                ),
-                patch("control.Api", side_effect=AssertionError("no provider client")),
-                redirect_stdout(output),
-            ):
-                self.assertEqual(control.main(), 1)
-            self.assertEqual(output.getvalue(), json.dumps({"error_code": "RELEASE_MODE_INVALID"}) + "\n")
+        self.assertEqual(
+            self.cli(*completion, answers=[newer], GITHUB_SHA=reviewed), self.refused("RECONCILE_MAIN_CHANGED")
+        )
 
     def test_the_cli_refuses_another_ref_and_contradictory_modes_before_any_provider_client(self):
         """Off main, or with modes that contradict each other, the CLI stops with its fixed code before it builds a
         GitHub or Cloudflare client, and writes no step output a later deploy step could read as a decision."""
-        cases = [
-            ("refs/heads/feature", ["prepare", "--source-sha", SHA], "MAIN_REQUIRED"),
-            ("refs/pull/1/merge", ["preflight", "--source-sha", SHA, "--check-only"], "MAIN_REQUIRED"),
-            ("refs/tags/v1", ["record", "--source-sha", SHA], "MAIN_REQUIRED"),
-            (None, ["placeholders", "--source-sha", SHA], "MAIN_REQUIRED"),
+        source = ["--source-sha", SHA]
+        for ref, arguments, code in [
+            ("refs/heads/feature", ["prepare", *source], "MAIN_REQUIRED"),
+            ("refs/pull/1/merge", ["preflight", *source, "--check-only"], "MAIN_REQUIRED"),
+            ("refs/tags/v1", ["record", *source], "MAIN_REQUIRED"),
+            (None, ["placeholders", *source], "MAIN_REQUIRED"),
             ("refs/heads/main", ["record", "--record-only", "--repair"], "RECORD_ONLY_MODE_INVALID"),
             ("refs/heads/main", ["prepare", "--record-only", "--check-only"], "RECORD_ONLY_MODE_INVALID"),
-            ("refs/heads/main", ["preflight", "--record-only", "--source-sha", SHA], "RECORD_ONLY_MODE_INVALID"),
-            ("refs/heads/main", ["record", "--source-sha", SHA, "--deployment-id", "5"], "RECORD_ONLY_MODE_INVALID"),
-            ("refs/heads/main", ["placeholders", "--source-sha", SHA, "--repair"], "RELEASE_MODE_INVALID"),
-            ("refs/heads/main", ["placeholders", "--source-sha", SHA, "--check-only"], "RELEASE_MODE_INVALID"),
-            ("refs/heads/main", ["placeholders", "--source-sha", SHA, "--record-only"], "RELEASE_MODE_INVALID"),
-        ]
-        for ref, arguments, code in cases:
-            with tempfile.TemporaryDirectory() as directory:
-                outputs = Path(directory) / "output"
-                environment = Path(directory) / "environment"
-                env = {
-                    "GITHUB_REPOSITORY": "example/cloud",
-                    "GITHUB_SHA": SHA,
-                    "GITHUB_OUTPUT": str(outputs),
-                    "GITHUB_ENV": str(environment),
-                    "GH_TOKEN": "synthetic-github-token",
-                    "CLOUDFLARE_API_TOKEN": "synthetic-cloudflare-token",
-                }
-                if ref is not None:
-                    env["GITHUB_REF"] = ref
-                output = io.StringIO()
-                with (
-                    self.subTest(ref=ref, arguments=arguments),
-                    patch.dict(os.environ, env, clear=True),
-                    patch.object(sys, "argv", ["control.py", arguments[0], "--app", "watch", *arguments[1:]]),
-                    patch("control.Api", side_effect=AssertionError("no provider client")),
-                    redirect_stdout(output),
-                ):
-                    self.assertEqual(control.main(), 1)
-                self.assertEqual(output.getvalue(), json.dumps({"error_code": code}) + "\n")
-                self.assertFalse(outputs.exists())
-                self.assertFalse(environment.exists())
+            ("refs/heads/main", ["preflight", "--record-only", *source], "RECORD_ONLY_MODE_INVALID"),
+            ("refs/heads/main", ["record", *source, "--deployment-id", "5"], "RECORD_ONLY_MODE_INVALID"),
+            ("refs/heads/main", ["placeholders", *source, "--repair"], "RELEASE_MODE_INVALID"),
+            ("refs/heads/main", ["placeholders", *source, "--check-only"], "RELEASE_MODE_INVALID"),
+            ("refs/heads/main", ["placeholders", *source, "--record-only"], "RELEASE_MODE_INVALID"),
+            # Only prepare selects a source.
+            ("refs/heads/main", ["preflight", *source, "--forward"], "RELEASE_MODE_INVALID"),
+            ("refs/heads/main", ["record", *source, "--forward"], "RELEASE_MODE_INVALID"),
+            ("refs/heads/main", ["placeholders", *source, "--forward"], "RELEASE_MODE_INVALID"),
+            ("refs/heads/main", ["preflight", *source, "--require-ci-success"], "RELEASE_MODE_INVALID"),
+            ("refs/heads/main", ["record", *source, "--require-ci-success"], "RELEASE_MODE_INVALID"),
+        ]:
+            with self.subTest(ref=ref, arguments=arguments):
+                self.assertEqual(self.cli(*arguments, "--app", "watch", GITHUB_REF=ref), self.refused(code))
 
     def test_record_only_reads_every_job_page_of_a_rerun_main_run(self):
         saved = {
@@ -758,63 +694,41 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("task=deploy:fleet", api.requests[0][0])
         self.assertEqual(len(api.requests), 3)
 
-    def test_failed_or_legacy_records_never_become_repair_targets(self):
-        for payload in ({}, {"format": "personal-cloud-release-v1"}):
-            api = FakeApi([[{"id": 1, "sha": SHA, "payload": payload}], [{"state": "failure"}]])
+    def test_a_record_without_a_verified_success_is_never_a_repair_target(self):
+        success = {"state": "success"}
+        for record, statuses in (
+            ({**RECORD, "payload": {}}, [success]),
+            (RECORD, [{"state": "failure"}]),
+            # The latest state counts: a prior success is not promoted.
+            (RECORD, [{"state": "failure"}, success]),
+            (RECORD, [{"state": "error"}, success]),
+            # Inactive keeps its prior success, within the bounded history.
+            (RECORD, [{"state": "inactive"}]),
+            (RECORD, [{"state": "inactive"}] * 10 + [success]),
+        ):
             with (
-                self.subTest(payload=payload),
+                self.subTest(payload=record["payload"], statuses=statuses),
                 self.assertRaisesRegex(ReleaseError, "VERIFIED_DEPLOYMENT_MISSING"),
             ):
-                last_good(api, "example/cloud", "fleet")
+                last_good(FakeApi([[record], statuses]), "example/cloud", "fleet")
 
     def test_inactive_record_retains_its_prior_verified_success(self):
-        record = {"id": 1, "sha": SHA, "payload": {"format": "personal-cloud-release-v1"}}
-        api = FakeApi([[record], [{"state": "inactive"}, {"state": "success"}]])
-        self.assertEqual(last_good(api, "example/cloud", "mailsort"), record)
+        api = FakeApi([[RECORD], [{"state": "inactive"}, {"state": "success"}]])
+        self.assertEqual(last_good(api, "example/cloud", "mailsort"), RECORD)
         self.assertEqual(
             api.requests[1][0],
             "/repos/example/cloud/deployments/1/statuses?per_page=10",
         )
         self.assertEqual(len(api.requests), 2)
 
-    def test_inactive_record_without_success_in_bounded_history_is_rejected(self):
-        record = {"id": 1, "sha": SHA, "payload": {"format": "personal-cloud-release-v1"}}
-        for statuses in (
-            [{"state": "inactive"}],
-            [{"state": "inactive"}] * 10 + [{"state": "success"}],
-        ):
-            with (
-                self.subTest(statuses=statuses),
-                self.assertRaisesRegex(ReleaseError, "VERIFIED_DEPLOYMENT_MISSING"),
-            ):
-                last_good(FakeApi([[record], statuses]), "example/cloud", "mailsort")
-
-    def test_latest_failure_or_error_does_not_promote_a_prior_success(self):
-        record = {"id": 1, "sha": SHA, "payload": {"format": "personal-cloud-release-v1"}}
-        for state in ("failure", "error"):
-            with (
-                self.subTest(state=state),
-                self.assertRaisesRegex(ReleaseError, "VERIFIED_DEPLOYMENT_MISSING"),
-            ):
-                last_good(
-                    FakeApi([[record], [{"state": state}, {"state": "success"}]]),
-                    "example/cloud",
-                    "mailsort",
-                )
-
     def test_document_head_cannot_replace_a_services_last_verified_sha(self):
-        record = {
-            "id": 1,
-            "sha": SHA,
-            "payload": {"format": "personal-cloud-release-v1"},
-        }
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": "example/cloud", "GITHUB_SHA": "b" * 40}):
             self.assertEqual(
-                prepare("fleet", "", True, FakeApi([[record], [{"state": "success"}]])),
+                prepare("fleet", "", True, FakeApi([[RECORD], [{"state": "success"}]])),
                 SHA,
             )
             with self.assertRaisesRegex(ReleaseError, "REPAIR_TARGET_CHANGED"):
-                prepare("fleet", "b" * 40, True, FakeApi([[record], [{"state": "success"}]]))
+                prepare("fleet", "b" * 40, True, FakeApi([[RECORD], [{"state": "success"}]]))
             with self.assertRaisesRegex(ReleaseError, "RELEASE_SOURCE_UNCHECKED"):
                 prepare("fleet", SHA, False, FakeApi([]))
 
@@ -860,24 +774,6 @@ class ReleaseTests(unittest.TestCase):
                 {"demo": ["demo/wrangler.toml", "demo/edge/wrangler.toml"], "demo-relay": ["demo/relay/wrangler.toml"]},
             )
 
-    def test_router_verification_records_the_same_release_identity(self):
-        api = FakeApi([{"id": 1, "sha": SHA}, {}])
-        self.assertEqual(
-            record_success(
-                api,
-                "example/cloud",
-                "model-router",
-                SHA,
-                evidence={"workers": []},
-                run_url="https://github.com/example/cloud/actions/runs/1",
-            ),
-            1,
-        )
-        body = api.requests[0][1]["body"]
-        self.assertEqual(body["task"], "deploy:model-router")
-        self.assertEqual(body["ref"], SHA)
-        self.assertEqual(api.requests[1][1]["body"]["state"], "success")
-
     def test_provider_proof_is_attached_to_exact_sha_without_auto_merge(self):
         api = FakeApi([{"id": 1, "sha": SHA}, {}])
         self.assertEqual(
@@ -892,6 +788,7 @@ class ReleaseTests(unittest.TestCase):
             1,
         )
         body = api.requests[0][1]["body"]
+        self.assertEqual(body["task"], "deploy:fleet")
         self.assertFalse(body["auto_merge"])
         self.assertEqual(body["ref"], SHA)
         self.assertEqual(api.requests[1][1]["body"]["state"], "success")
@@ -1105,102 +1002,47 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual([call.args for call in sleep.call_args_list], [(5,), (10,), (15,), (30,), (30,)])
         self.assertEqual([kwargs for _, kwargs in api.requests], [{}] * 6)
 
-    def test_service_target_checks_source_props_and_environment_without_logging_values(
-        self,
-    ):
-        config = {
-            "services": [
-                {
-                    "binding": "TODOFY",
-                    "service": "todofy",
-                    "entrypoint": "Intents",
-                    "props": {"source": "watch"},
-                }
-            ]
-        }
-        desired = {"bindings": [{"name": "TODOFY", "type": "service"}]}
-        binding = {
-            "name": "TODOFY",
-            "type": "service",
-            "service": "todofy",
-            "entrypoint": "Intents",
-            "environment": "production",
-            "props": {"source": "watch"},
-        }
-        self.assertEqual(binding_differences(config, desired, {}, [binding], SHA), [])
-        for changed in (
-            {"props": {"source": "synthetic-private-source"}},
-            {"props": {}},
-            {"environment": "synthetic-private-environment"},
-            {"service": "another-worker"},
-            {"entrypoint": "AnotherEntrypoint"},
+    def test_a_service_binding_is_compared_by_target_props_and_environment_without_logging_values(self):
+        watch = {"service": "todofy", "entrypoint": "Intents", "props": {"source": "watch"}}
+        live = {**watch, "environment": "production"}
+        # Cloudflare may leave the props out of its answer; empty deployed props are still another target.
+        unexposed = {key: value for key, value in live.items() if key != "props"}
+        core = {"service": "todofy-core"}
+        staging = {**core, "environment": "staging"}
+        for wanted, answers, refused in (
+            (
+                watch,
+                [live, unexposed],
+                [
+                    *(
+                        {**answer, key: "synthetic-private-value"}
+                        for answer in (live, unexposed)
+                        for key in core | staging
+                    ),
+                    *({**answer, "entrypoint": "AnotherEntrypoint"} for answer in (live, unexposed)),
+                    {**live, "props": {"source": "synthetic-private-value"}},
+                    {**live, "props": {}},
+                ],
+            ),
+            # The default environment and empty props, left out or named.
+            (
+                core,
+                [
+                    core,
+                    {**core, "environment": "production", "props": {}},
+                    {**core, "environment": None, "props": None},
+                ],
+                [staging],
+            ),
+            (staging, [staging], [{**core, "environment": "production"}]),
         ):
-            with self.subTest(fields=list(changed)):
-                changes = binding_differences(config, desired, {}, [{**binding, **changed}], SHA)
-                self.assertEqual(changes, [{"field": "TODOFY", "reason": "BINDING_TARGET_CHANGED"}])
-                self.assertNotIn("synthetic-private", json.dumps(changes))
-
-    def test_service_default_environment_and_empty_props_have_the_same_target(self):
-        config = {"services": [{"binding": "CORE", "service": "todofy-core"}]}
-        desired = {"bindings": [{"name": "CORE", "type": "service"}]}
-        binding = {"name": "CORE", "type": "service", "service": "todofy-core"}
-        for defaults in (
-            {},
-            {"environment": "production", "props": {}},
-            {"environment": None, "props": None},
-        ):
-            with self.subTest(defaults=defaults):
-                self.assertEqual(
-                    binding_differences(config, desired, {}, [{**binding, **defaults}], SHA),
-                    [],
-                )
-
-    def test_unexposed_service_props_do_not_mean_empty_deployed_props(self):
-        config = {
-            "services": [
-                {
-                    "binding": "TODOFY",
-                    "service": "todofy",
-                    "entrypoint": "Intents",
-                    "props": {"source": "watch"},
-                }
-            ]
-        }
-        desired = {"bindings": [{"name": "TODOFY", "type": "service"}]}
-        binding = {
-            "name": "TODOFY",
-            "type": "service",
-            "service": "todofy",
-            "entrypoint": "Intents",
-            "environment": "production",
-        }
-        self.assertEqual(binding_differences(config, desired, {}, [binding], SHA), [])
-        for changed in (
-            {"service": "another-worker"},
-            {"entrypoint": "AnotherEntrypoint"},
-            {"environment": "staging"},
-            {"props": {}},
-        ):
-            with self.subTest(fields=list(changed)):
-                self.assertEqual(
-                    binding_differences(config, desired, {}, [{**binding, **changed}], SHA),
-                    [{"field": "TODOFY", "reason": "BINDING_TARGET_CHANGED"}],
-                )
-
-    def test_declared_service_environment_is_compared(self):
-        config = {"services": [{"binding": "CORE", "service": "todofy-core", "environment": "staging"}]}
-        desired = {"bindings": [{"name": "CORE", "type": "service"}]}
-        binding = {
-            "name": "CORE",
-            "type": "service",
-            "service": "todofy-core",
-            "environment": "staging",
-        }
-        self.assertEqual(binding_differences(config, desired, {}, [binding], SHA), [])
-        self.assertEqual(
-            binding_differences(config, desired, {}, [{**binding, "environment": "production"}], SHA),
-            [{"field": "CORE", "reason": "BINDING_TARGET_CHANGED"}],
-        )
+            config = {"services": [{"binding": "TARGET", **wanted}]}
+            desired = {"bindings": [{"name": "TARGET", "type": "service"}]}
+            changed = [{"field": "TARGET", "reason": "BINDING_TARGET_CHANGED"}]
+            for answer, expected in [*((item, []) for item in answers), *((item, changed) for item in refused)]:
+                with self.subTest(wanted=wanted, answer=answer):
+                    binding = {"name": "TARGET", "type": "service", **answer}
+                    self.assertEqual(binding_differences(config, desired, {}, [binding], SHA), expected)
 
     def test_extra_or_missing_domain_is_reported(self):
         api = FakeApi([[{"service": "fleet", "hostname": "old.example.com"}], []])
