@@ -68,7 +68,7 @@ test('public vars match the profile, and an activated AUD must be the recorded r
 
 test('the navigation links are declared in the config, not in the UI source or observed host data', () => {
   assert.equal(config.vars.HOME_URL, `https://home.${profile.zone}/`);
-  // The Newsletter console, where Newsletter's runs, issues and Notion backup are read (generated from the profile).
+  // The Newsletter console, where Newsletter's runs, issues and their copies in the notes are read (generated from the profile).
   assert.equal(config.vars.NEWSLETTER_URL, `https://news.${profile.zone}/`);
 });
 

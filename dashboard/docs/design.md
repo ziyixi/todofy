@@ -619,7 +619,7 @@ A job that recovers, or whose failure only gives another reason, changes nothing
 An absent condition counts as recovered only by the strip's own rule, with the same present conditions, except a
 Newsletter batch (`newsletter_unknown`, `newsletter_side_effect_unknown`): the strip keeps a dismissed batch through a
 zero count, so its item recovers instead once a fresh status shows none of its own records left (for the side-effect
-batch, no delivery, packet or Notion record; interrupted activities and workflow attempts never warn, so they never
+batch, no delivery or packet record; interrupted activities and workflow attempts never warn, so they never
 hold it open). A shelved item returns to `needs_owner` when its shelving ends, or at once when its condition rises to
 critical or another job joins its failed ones: the owner set aside something else. An item opened by a signal another
 item's operation declared as expected is linked to that item while the expectation holds.
@@ -1137,7 +1137,8 @@ forced retry (`newsletter_notion_retry`, T2) only once the owner approved its pr
 workflow-attempt outcomes are never handled automatically, so a rule that names either operation (to run, to propose or
 in its plan) applies only to an item that proves it holds unknown Notion writes alone: Fleet's
 `newsletter_side_effect_unknown` with `notion` above 0 and `delivery` 0 (`worker/src/ops-policy.ts`
-`NOTION_REPLICA_OPS`). Any other item, one with a delivery or packet among it or one an older Fleet does not classify,
+`NOTION_REPLICA_OPS`). Newsletter writes nothing to Notion since 2026-12-09 and Fleet no longer reports `notion`, so
+no item does and neither operation is offered. Any other item, one with a delivery or packet among it or one an older Fleet does not classify,
 matches the policy's next rule or none, and so reaches the owner; an owner's question never offers them.
 
 **Bounds.** Each request is one of the Alarm's four calls (§15); a tick makes none. Tests: `platform-ops-key.test.ts`

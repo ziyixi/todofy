@@ -36,7 +36,7 @@ describe('流程', () => {
     expect(stop(/^Notion /)).toHaveAccessibleName('Notion —，未接入');
     // TICK (16:30:04 UTC) in Asia/Shanghai: 00:30 today.
     expect(stop(/^Todofy 个人事项 /)).toHaveAccessibleName('Todofy 个人事项 可达 · 今天 00:30 检查，正常');
-    // Newsletter's flow: Todofy's personal items, then the engine. Notion is its backup copy, never a stage.
+    // Newsletter's flow: Todofy's personal items, then the engine.
     const newsletter = healthy().registry.flows.find(({ id }) => id === 'daily-newsletter');
     expect(newsletter?.stages.map(({ name }) => name)).toEqual(['Todofy 个人事项', '采编与投递']);
     // Home creates no daily task in Tasks: there is no 运维摘要 flow.

@@ -912,8 +912,8 @@ const FLOWS: readonly FlowDef[] = [
   },
   {
     // Newsletter's own SQLite record is the authority (its runs, issues and deliveries are read in the Newsletter
-    // console); Notion keeps an asynchronous backup copy, so it is no stage of this flow. Stage ids stay stable for
-    // reminders already targeted at them.
+    // console); the notes keep copies, so they are no stage of this flow. Stage ids stay stable for reminders already
+    // targeted at them.
     id: 'daily-newsletter',
     name: '每日 Newsletter',
     group: 'content',

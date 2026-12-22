@@ -223,8 +223,6 @@ describe('Newsletter batch items', () => {
   const ZERO = {
     unknown_delivery: 0,
     unknown_packets: 0,
-    unknown_notion_entities: 0,
-    unknown_notion_versions: 0,
     unknown_workflow_attempts: 0,
     unknown_interrupted_activities: 0,
   };
@@ -232,7 +230,7 @@ describe('Newsletter batch items', () => {
   it('ends a side-effect batch once none of its own records are left, whatever interrupted activities remain', () => {
     const counters = { ...ZERO, unknown_interrupted_activities: 5, unknown_count: 5, unknown_revision: 45 };
     expect(newsletterBatchCleared('newsletter_side_effect_unknown', counters)).toBe(true);
-    for (const kind of ['unknown_delivery', 'unknown_packets', 'unknown_notion_entities', 'unknown_notion_versions']) {
+    for (const kind of ['unknown_delivery', 'unknown_packets']) {
       expect(
         newsletterBatchCleared('newsletter_side_effect_unknown', { ...counters, [kind]: 1, unknown_count: 6 }),
         kind,
