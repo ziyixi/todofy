@@ -52,7 +52,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: read
+      contents: read # checkout
       actions: read # counts the unfinished runs, to share runners between branches while many run
     outputs:
       own_changes: ${{ steps.own.outputs.own_changes }}
