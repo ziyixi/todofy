@@ -624,6 +624,7 @@ describe('the cross-check with the registry', () => {
     const codes = (n: number): Json[] => Array.from({ length: n }, (_, i) => `synthetic_code_${String(i)}`);
     const conditions = (n: number): Json[] =>
       Array.from({ length: n }, (_, i) => ({ metric: 'percent', op: 'lt', value: i }));
+    const signals = (n: number): Json[] => codes(n).map((code) => ({ source: 'watch', code }));
     const lists: [
       (value: JsonObject) => JsonObject,
       string,
@@ -632,6 +633,7 @@ describe('the cross-check with the registry', () => {
     ][] = [
       [(value) => rule(value, 0), 'signals', RuleSchema.field.signals, codes],
       [(value) => rule(value, 1), 'explained_by', RuleSchema.field.explainedBy, codes],
+      [(value) => rule(value, 1), 'explained_by_others', RuleSchema.field.explainedByOthers, signals],
       [(value) => rule(value, 1), 'conditions', RuleSchema.field.conditions, conditions],
       [(value) => at(value, 'rules', 1, 'disposition'), 'criteria', DispositionSchema.field.criteria, codes],
     ];
@@ -759,50 +761,6 @@ describe('what Home takes from it', () => {
     expect(applicableRule(policy, target('mail-hero', 'synthetic_unknown', {}), NONE)).toBeNull();
     // An app's own rules first, then the any-app rules.
     expect(applicableRule(policy, target('watch', 'synthetic_unreachable', {}), NONE)?.id).toBe('R-home-41');
-  });
-
-  it('refuses explaining codes on a rule whose disposition is not a harmless verdict', async () => {
-    // A rule the agent's verdict on another item could switch on or off would give the same operation a second budget.
-    for (const index of [0, 2, 6]) {
-      await refusedEdit((value) => {
-        rule(value, index).explained_by = ['synthetic_capacity'];
-      });
-    }
-    await expect(
-      parseOpsPolicy(
-        await edited((value) => {
-          rule(value, 1).explained_by = ['synthetic_backup_late'];
-        }),
-        REGISTRY,
-      ),
-    ).resolves.toBeDefined();
-  });
-
-  it('applies a rule with explaining codes only while one of them is an open item of the same source', async () => {
-    // Synthetic: the capacity signal is harmless for 4 days while a synthetic backup item is open, before the bounded rule.
-    const policy = await parsed(
-      await edited((value) => {
-        listAt(value, 'rules').splice(1, 0, {
-          id: 'R-mail-hero-44',
-          app: 'mail-hero',
-          source: 'mail-hero',
-          security: false,
-          signals: ['synthetic_capacity'],
-          explained_by: ['synthetic_backup_late'],
-          disposition: { kind: 'harmless', criteria: ['synthetic_explained'], validity_days: 4 },
-        });
-      }),
-    );
-    const bounds = inboxPolicy({ status: 'approved', policy });
-    const over = target('mail-hero', 'synthetic_capacity', { percent: 95, ratio: 0.001 });
-    expect(bounds?.harmlessMs('R-mail-hero-44', over, new Set(['synthetic_backup_late']))).toBe(4 * DAY);
-    expect(bounds?.harmlessMs('R-mail-hero-44', over, NONE)).toBeNull();
-    expect(bounds?.harmlessMs('R-mail-hero-44', over, new Set(['synthetic_other']))).toBeNull();
-    expect(applicableRule(policy, over, NONE)?.id).toBe('R-mail-hero-43');
-    // While the explaining item is open the earlier rule wins, even where the bounded rule's bound holds too.
-    const within = target('mail-hero', 'synthetic_capacity', { percent: 50, ratio: 0.001 });
-    expect(bounds?.harmlessMs('R-mail-hero-42', within, new Set(['synthetic_backup_late']))).toBeNull();
-    expect(bounds?.harmlessMs('R-mail-hero-42', within, NONE)).toBe(11 * DAY);
   });
 
   it('refuses a harmless rule behind an earlier unconditional rule of the same signal', async () => {

@@ -31,4 +31,6 @@ VPS 发布等待该步骤与 Fleet 消费端成功后再更新观察器。身份
 内存可用量是 MemAvailable 加上 ZFS ARC 高于 `c_min` 的部分（与 htop、btop 同一规则：内核在内存压力下回收它，
 MemAvailable 却不计入），不超过总量；ARC 统计是内核全局、所有用户可读的 `/proc/spl/kstat/zfs/arcstats`，无需挂载。
 非 ZFS 主机或该文件读不到、格式不对时只用 MemAvailable。心跳的内存百分比用同一读数，`memory_high` 与资源曲线一致。
+心跳的磁盘百分比 `disk_used_percent`（Home 的“磁盘使用率”）取系统盘与 k3s 数据盘中较满的一个，不含观察器自己的小卷：
+那个卷在 ZFS 上是单独的数据集，几乎总是 0%。
 k3s/节点离线时报告停止，Fleet 呈现 stale/missing；没有宿主 binary、用户、timer 或长效 Kubernetes token。

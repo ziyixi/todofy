@@ -26,6 +26,8 @@ import { Button, KitProvider, Select, useKit } from '@ziyixi/ui-kit';
   `typeahead`) and the icon strokes. The React components and `@ziyixi/ui-dom`'s builders both draw from it, so a
   select or a date panel behaves and reads alike in the React and the framework-free interfaces. React is an optional
   peer, so a plain-DOM app installs the kit without it.
+- **`withViewTransition(update, flush?)`** runs a page change inside the browser's view transition, and plainly where the
+  browser has none or the reader prefers reduced motion. React apps pass `flushSync` as `flush`.
 - **`@ziyixi/ui-kit/testing`** (tests only): `chooseOption(user, trigger, option)` opens a `Select` and picks an
   option by its text, and `chooseDay(user, trigger, 'YYYY-MM-DD')` picks a day in a `DateField`, the way the owner
   does.

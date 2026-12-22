@@ -16,12 +16,14 @@ declare only the dependencies/extras they need. Do not add member lock files. Th
 TypeScript is two catalog entries. `@typescript/native` is TypeScript 7, the native compiler: its `tsc` runs every type
 check, through `typescript.deps` in `MODULE.bazel` (kept equal by `//tools/bazel/test:toolchain_versions_test`) and in
 the website's own check. `typescript` is an npm alias to `@typescript/typescript6`, the TypeScript 6.0 API, because
-TypeScript 7.0 ships no compiler API and typescript-eslint's typed rules and Next.js load one. Once TypeScript 7.1's
-API is supported there, drop the alias and the `peerDependencyRules` entry in `pnpm-workspace.yaml`.
+typescript-eslint's typed rules and Next.js load that API. TypeScript 7.1 ships an API of its own, which typescript-eslint
+reads only behind an experimental option; once both support it, drop the alias. `aspect_rules_ts` 3.10.1 knows TypeScript
+up to 7.0.2: the patch beside its `single_version_override` in `MODULE.bazel` adds the pinned version, and goes with the
+first rules_ts release that has it.
 
 `peerDependencyRules` in `pnpm-workspace.yaml` is the only place a locked package may sit outside a peer range, each
-line with its reason: the TypeScript 7 entry above and the ESLint plugins whose releases still stop at ESLint 9. An
-upgrade that makes a line unnecessary removes it.
+line with its reason: the ESLint plugins whose releases still stop at ESLint 9. An upgrade that makes a line
+unnecessary removes it.
 
 The installable `packages/research-datasets` library supports notebook consumers on Python 3.11 and later.
 Its package metadata declares minimum compatible dependency versions; repository builds and tests still use
