@@ -127,14 +127,15 @@ export interface SqlRestore {
    * Starts (or resumes) the restore of `named`, a prefix like `backups/2026-10-28T052300Z/`, or of the newest complete
    * one (latest.json) when it is empty: only into an empty store, from a complete backup whose tables (and primary
    * keys) and columns this release has. An unfinished restore resumes for the same backup (or none named; a failed one
-   * runs again) and refuses another. The caller arms the Alarm when it starts.
+   * runs again) and refuses another. The caller arms the Alarm when it starts. With `replace`, the rows of a store that
+   * is not empty go, in the transaction that starts the restore.
    */
   startRestore: (
     storage: BackupStorage,
     bucket: R2Bucket | undefined,
     named: string,
     now: number,
-    options?: { drill?: boolean },
+    options?: { drill?: boolean; replace?: boolean },
   ) => Promise<StartedRestore>;
   /** Runs the restore's next step; answers when the next one is due, or null when it is done or failed. */
   restoreStep: (storage: BackupStorage, bucket: R2Bucket | undefined, now: number) => Promise<number | null>;
@@ -620,13 +621,13 @@ export function sqlRestore(backup: SqlBackup, config: SqlRestoreConfig = {}): Sq
     bound: R2Bucket | undefined,
     named: string,
     now: number,
-    options: { drill?: boolean } = {},
+    { drill = false, replace = false }: { drill?: boolean; replace?: boolean } = {},
   ): Promise<StartedRestore> {
-    const drill = options.drill === true;
+    const filled = () => !replace && !backup.storeIsEmpty(storage.sql);
     if (named !== '' && !PREFIX.test(named)) return refused('invalid_backup');
     const resumed = resume(storage, named, drill);
     if (resumed) return resumed;
-    if (!backup.storeIsEmpty(storage.sql)) return refused('store_not_empty');
+    if (filled()) return refused('store_not_empty');
     if (!bound) return refused('backup_not_found');
     const bucket = limitedBucket(bound);
     const prefix = await backupPrefix(bucket, named);
@@ -642,13 +643,14 @@ export function sqlRestore(backup: SqlBackup, config: SqlRestoreConfig = {}): Sq
     // Other calls ran while the backup was read: check again, with nothing awaited until the state is stored.
     const raced = resume(storage, prefix, drill);
     if (raced) return raced;
-    if (!backup.storeIsEmpty(storage.sql)) return refused('store_not_empty');
+    if (filled()) return refused('store_not_empty');
     const files = backup.config.files !== undefined;
     if (files && manifestFiles(manifest) === null) return refused('backup_unreadable');
     const state = firstState(prefix, manifest, schema, { tables, drill, now, files });
     // Rows that are no data would collide with the backup's own or be counted with them.
     storage.transactionSync(() => {
-      backup.deleteNoDataRows(storage.sql);
+      if (replace) backup.deleteRows(storage.sql);
+      else backup.deleteNoDataRows(storage.sql);
       storage.kv.put(RESTORE_KEY, state);
     });
     log({ started: prefix, parts: restoreProgress(state).total, ...(drill ? { drill: true } : {}) });
