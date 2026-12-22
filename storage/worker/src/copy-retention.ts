@@ -546,17 +546,12 @@ export async function retentionStep(deps: RetentionDeps, now: number): Promise<v
 
 /**
  * ops-v1: copy_retention_failed (warning) while a planned namespace's plan failed FAILED_ERRORS times in a row (metric
- * `namespaces`); a hold is no failure (restore_drill_stale reports a missing drill). Counter
- * `copy_retention_retired`: the copies the newest plans retired, all namespaces together.
+ * `namespaces`); a hold is no failure (restore_drill_stale reports a missing drill).
  */
 export function retentionOps(state: RetentionState | null) {
-  const counters: Record<string, number> = {};
   const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
-  if (state === null) return { counters, signals };
-  const all = Object.values(state.namespaces);
-  counters.copy_retention_retired = all.reduce((sum, namespace) => sum + namespace.retired, 0);
-  const failing = all.filter((namespace) => namespace.errors >= FAILED_ERRORS).length;
+  const failing = Object.values(state?.namespaces ?? {}).filter(({ errors }) => errors >= FAILED_ERRORS).length;
   if (failing > 0)
     signals.push({ code: 'copy_retention_failed', severity: Severity.WARNING, metrics: { namespaces: failing } });
-  return { counters, signals };
+  return { signals };
 }

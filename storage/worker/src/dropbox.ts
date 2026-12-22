@@ -3,7 +3,7 @@ import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import type { Env } from './env.ts';
 import { failure, rateLimited, readJson } from './errors.ts';
 import { randomText } from './keys.ts';
-import type { Connection, PendingConnection, Store } from './store.ts';
+import { installConnection, type Connection, type PendingConnection, type Store } from './store.ts';
 import { GroupedCommits, WriteQueue, type Lane } from './write-queue.ts';
 
 const DROPBOX = {
@@ -367,12 +367,7 @@ export class Dropbox {
       generation: crypto.randomUUID(),
       connectTime: Date.now(),
     };
-    this.store.set('connection', connection);
-    this.store.delete('provider_error');
-    this.store.delete('last_success');
-    this.store.delete('last_write_success');
-    this.store.delete('space');
-    this.store.delete('object_scan');
+    installConnection(this.store, connection);
     this.recorded = null;
     this.repeated = null;
     this.spaceAttempt = 0;
@@ -437,13 +432,8 @@ export class Dropbox {
 
   private forget(connection: Connection): void {
     if (this.store.connection()?.generation === connection.generation) {
-      this.store.delete('connection');
-      this.store.delete('provider_error');
-      this.store.delete('last_success');
-      this.store.delete('last_write_success');
-      this.store.delete('space');
-      // The newest object scan described this connection's App folder; deleting it also ends a running scan.
-      this.store.delete('object_scan');
+      // The newest object scan goes too: it described this connection's App folder, and a running one ends with it.
+      installConnection(this.store, null);
       this.recorded = null;
       this.repeated = null;
       this.spaceAttempt = 0;

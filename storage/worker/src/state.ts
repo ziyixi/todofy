@@ -1,16 +1,15 @@
 import { DurableObject } from 'cloudflare:workers';
 import { HttpTranscoder } from '@ziyixi/proto/http-transcoder';
-import { Code, RpcError } from '@ziyixi/proto/rpc-status';
+import { Code } from '@ziyixi/proto/rpc-status';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { Client_Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import { StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
-import { ListObjectsResponseSchema, ObjectMetadataSchema } from '@ziyixi/proto/storage/objects/v1/objects_pb';
-import { toWire, WireJsonError } from '@ziyixi/proto/wire-json';
+import { WireJsonError } from '@ziyixi/proto/wire-json';
 import { credentialFingerprints, withCredentials } from '@ziyixi/ops-kit';
 import { canWrite } from './access.ts';
-import { backupJob, backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
+import { CONTINUE_MS } from './backup.ts';
 import { batchCreate } from './batch.ts';
 import { APP_PLAN, Cleanup, committedPlan, parseTarget, trashRestoreProgress } from './cleanup.ts';
 import { callers, retentionNamespaces } from './backup-callers.ts';
@@ -29,20 +28,24 @@ import {
   MAX_WIDTH,
   provenBackup,
   SCRATCH_NAME,
+  SELF,
   type Scratch,
 } from './drill.ts';
 import { Dropbox, type ProviderError } from './dropbox.ts';
 import { DOMAIN, MACHINE_AUTHORIZATION, STATE_NAME, type Env } from './env.ts';
 import { badRequest, errorResponse, failure } from './errors.ts';
 import { FIXED_NAMESPACES } from './fixed-clients.ts';
-import { digest, hex, objectKey } from './keys.ts';
-import { list, listObjects, readContent, readObject, stat, statObject, writeContent, writeObject } from './objects.ts';
+import { HeldObjects, objectsOf, reasonOnly } from './held-objects.ts';
+import { digest, hex } from './keys.ts';
+import { list, readContent, stat, writeContent, writeObject } from './objects.ts';
 import { OPERATION_TABLE, OpRunStore, opsError, parseRunOpInput, type OperationId, type OpHost } from './op-runs.ts';
 import { storageStatus, type StatusFacts } from './ops-status.ts';
+import { ownBackup, type OwnBackup } from './own-backup.ts';
 import { backupHandlers, handlers, type OwnerContext } from './owner.ts';
 import { Quota } from './quota.ts';
 import { noteRefused, refusedState } from './refusals.ts';
 import {
+  connectionStore,
   OWN_DRILL_OBJECT,
   ownDrillDue,
   ownDrillRecord,
@@ -51,13 +54,12 @@ import {
   restoreStep,
   restoreUnfinished,
   startOwnDrill,
-  startRestore,
   type OwnDrillScratch,
   type RestoreState,
   type StartedRestore,
 } from './restore.ts';
 import { beginScan, repeatDue, runScan, SCAN_STALE_MS, storedScan, type Scan } from './scan.ts';
-import { dueJob, nextAlarm, type Dues } from './schedule.ts';
+import { backupOnly, dueJob, nextAlarm, type Dues, type Job } from './schedule.ts';
 import { Store, type ClientRow } from './store.ts';
 import { FLUSH_DELAY_MS, outcomeOf, Usage, type Amounts, type Operation } from './usage.ts';
 import {
@@ -119,8 +121,10 @@ const CONTENT_OPERATIONS: Readonly<Record<string, Operation>> = {
 };
 /** The KV key of the running object scan's next run (the Alarm's scan job). */
 const SCAN_DUE_KEY = 'scan_due';
-/** The owner routes that answer while a restore is unfinished: its status and the call that resumes it. */
+/** The owner routes that answer while the store is shut: the restore's status and the call that starts or resumes it. */
 const RESTORE_PATHS: ReadonlySet<string> = new Set(['/api/v1/backupStatus', '/api/v1/backupStatus:restoreBackup']);
+/** The writes that connect Dropbox: what an empty store waits for. */
+const CONNECT_PATHS: ReadonlySet<string> = new Set(['/api/v1/dropbox:connect', '/api/v1/dropbox:disconnect']);
 
 /** The counted operation of an application request; unknown paths and methods fail before counting. */
 function operationOf(request: Request, path: string): Operation {
@@ -137,17 +141,6 @@ function operationOf(request: Request, path: string): Operation {
 function contentLength(headers: Headers): number {
   const value = Number(headers.get('content-length') ?? 0);
   return Number.isSafeInteger(value) && value > 0 ? value : 0;
-}
-
-/** An error as its Storage reason alone, for RPC (BackupObjects): an RpcError's reason, a malformed body's BAD_REQUEST. */
-function reasonOnly(error: unknown): Error {
-  if (error instanceof WireJsonError) return new Error('BAD_REQUEST');
-  return new Error(error instanceof RpcError ? error.reason : 'INTERNAL');
-}
-
-/** What every request is refused with while a restore is unfinished (restore.ts). */
-function restoreRunning(): never {
-  throw failure(Code.UNAVAILABLE, 'RESTORE_RUNNING');
 }
 
 /**
@@ -171,6 +164,9 @@ export class StorageState extends DurableObject<Env> {
   private readonly writes: WriteDays;
   private readonly cleanup: Cleanup;
   private readonly runs: OpRunStore;
+  /** What BackupObjects answers from, refused while the store is shut. */
+  private readonly held: HeldObjects;
+  private readonly own: OwnBackup;
   private readonly usage = new Usage();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private cursorSecret = '';
@@ -178,7 +174,7 @@ export class StorageState extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.store = new Store(ctx.storage.sql);
-    this.dropbox = new Dropbox(this.store, env);
+    this.dropbox = new Dropbox(connectionStore(this.store, ctx.storage), env);
     this.quota = new Quota(ctx.storage.sql, this.store);
     this.writes = new WriteDays(ctx.storage.sql, this.store, FIXED_NAMESPACES);
     this.cleanup = new Cleanup(ctx.storage);
@@ -186,6 +182,25 @@ export class StorageState extends DurableObject<Env> {
       scan_sizes: this.scanSizes(),
       restore_trash: this.restoreTrash(),
     } satisfies Record<OperationId, OpHost>);
+    const parts = {
+      dropbox: this.dropbox,
+      quota: this.quota,
+      writes: this.writes,
+      failed: (namespace: string, error: unknown) => {
+        this.writeFailed(namespace, error);
+      },
+      cursorSecret: () => this.cursorSecret,
+    };
+    this.held = new HeldObjects(parts, () => {
+      this.refuseShut();
+    });
+    // Its own second copy is held like an app's, but not refused: the way back reads it while the store is shut.
+    const ownNamespace = callers(env.BACKUP_OBJECT_CALLERS).get(SELF);
+    this.own = ownBackup(ctx.storage, {
+      bucket: env.STORAGE_BACKUPS,
+      copies: ownNamespace === undefined ? undefined : objectsOf(new HeldObjects(parts, () => undefined), ownNamespace),
+      connected: () => this.store.connection() !== null,
+    });
     void ctx.blockConcurrencyWhile(async () => {
       const existing = this.store.get('cursor_key') as string | null;
       this.cursorSecret = existing ?? hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
@@ -212,8 +227,8 @@ export class StorageState extends DurableObject<Env> {
   private async machine(request: Request): Promise<Response> {
     const authorization = request.headers.get('authorization') ?? '';
     if (!MACHINE_AUTHORIZATION.test(authorization)) throw failure(Code.UNAUTHENTICATED, 'UNAUTHORIZED');
-    // While a restore loads the keys, none is answered: a half-restored key list would refuse some callers wrongly.
-    if (restoreUnfinished(this.ctx.storage)) restoreRunning();
+    // Before the key is looked up: a store without its keys yet, or with half of them, would refuse callers wrongly.
+    this.refuseShut();
     const hash = await digest(authorization.slice('Bearer '.length));
     // The VPS, KV and code backup fixed keys create, stat, list and read in their own namespace only: append keys
     // without update patterns (access.ts). While the Fleet key changes, each also admits the previous derived key.
@@ -296,12 +311,31 @@ export class StorageState extends DurableObject<Env> {
     }
   }
 
+  /** Whether the store serves (own-backup.ts): no row is written and no job runs in one that is not open. */
+  private open(): boolean {
+    return this.own.standing() === 'open';
+  }
+
+  /** Whether the store is being filled, or looks for what to fill it with: down, for Ops. */
+  private filling(): boolean {
+    const standing = this.own.standing();
+    return standing === 'restoring' || standing === 'stuck';
+  }
+
+  /** Every call while the store is shut: before Dropbox is connected on a new account, and until its backup is back. */
+  private refuseShut(): void {
+    const standing = this.own.standing();
+    if (standing === 'open') return;
+    if (standing === 'unconnected') throw failure(Code.FAILED_PRECONDITION, 'NOT_CONFIGURED');
+    throw failure(Code.UNAVAILABLE, 'RESTORE_RUNNING');
+  }
+
   /**
    * Counts a write that did not go through in its day (write-days.ts); a conflict is an ordinary answer. A restore fills
-   * and counts the tables itself, so a write that began before it leaves no row there.
+   * and counts the tables itself, so a write refused before or during one leaves no row there.
    */
   private writeFailed(namespace: string, error: unknown): void {
-    if (restoreUnfinished(this.ctx.storage)) return;
+    if (!this.open()) return;
     const outcome = outcomeOf(error);
     if (outcome === 'failed' || outcome === 'rate_limited') this.writes.failed(namespace, Date.now());
   }
@@ -354,8 +388,8 @@ export class StorageState extends DurableObject<Env> {
   }
 
   private flushUsage(): void {
-    // Counted before a restore started: no row of theirs goes into the store being filled; they wait for the next flush.
-    if (restoreUnfinished(this.ctx.storage)) return;
+    // Counted before the store was shut: no row of theirs goes into it; they wait for the next flush.
+    if (!this.open()) return;
     this.usage.flush(this.store, (write) => {
       this.ctx.storage.transactionSync(write);
     });
@@ -365,15 +399,15 @@ export class StorageState extends DurableObject<Env> {
 
   /**
    * The Worker's machine gate (machine-gate.ts): the digests of the keys not revoked, after adding the refusals the
-   * gate counted since its last call (refusals.ts); null while a restore is unfinished, when this object answers every
-   * machine request itself.
+   * gate counted since its last call (refusals.ts); null while the store is shut, when this object answers every machine
+   * request itself.
    */
   machineDigests(refused: unknown): string[] | null {
     noteRefused(this.ctx.storage.kv, refused, Date.now());
-    return restoreUnfinished(this.ctx.storage) ? null : this.store.activeDigests();
+    return this.open() ? this.store.activeDigests() : null;
   }
 
-  // ---- the Alarm's jobs (schedule.ts): a restore, the daily backup, the object scan, a cleanup, drills and the copy -
+  // ---- the Alarm's jobs (schedule.ts): its own backup, the object scan, a cleanup, drills, copies and retention -----
 
   /** Whether the Worker routes to this object; one it no longer does (left behind by a restore into a new object,
    * docs/backup.md) keeps its data and stays quiet. */
@@ -382,28 +416,16 @@ export class StorageState extends DurableObject<Env> {
   }
 
   /**
-   * When each job is due. While a restore is unfinished only it is: at once while it runs, never once it failed. While
-   * an object scan runs, a manifest cleanup waits: its moves during the listing could hide objects from the scan, and a
-   * purge's bytes would leave a namespace's total twice, by itself and by the listing (quota.ts).
+   * When each job is due. While the store is shut only its own backup's way back is. While an object scan runs, a
+   * manifest cleanup waits: its moves during the listing could hide objects from the scan, and a purge's bytes would
+   * leave a namespace's total twice, by itself and by the listing (quota.ts).
    */
   private dues(): Dues {
-    if (restoreUnfinished(this.ctx.storage)) {
-      return {
-        restore: restoreState(this.ctx.storage)?.phase === 'running' ? Date.now() : Infinity,
-        backup: Infinity,
-        scan: Infinity,
-        cleanup: Infinity,
-        drill: Infinity,
-        own_drill: Infinity,
-        copy: Infinity,
-        kv_copy: Infinity,
-        retention: Infinity,
-      };
-    }
+    const backup = this.own.due(Date.now());
+    if (!this.open()) return backupOnly(backup);
     const scanning = storedScan(this.store)?.state === 'running';
     return {
-      restore: Infinity,
-      backup: backupStatus(this.ctx.storage, this.env.STORAGE_BACKUPS).due,
+      backup,
       scan: this.scanDue(),
       cleanup: scanning ? Infinity : this.cleanup.due(),
       drill: this.drills()
@@ -455,7 +477,11 @@ export class StorageState extends DurableObject<Env> {
 
   /** A self-retiring caller needs the same durable drill pin that gates its cleanup. */
   backupObjectProven(namespace: string): string | null {
-    if (restoreUnfinished(this.ctx.storage)) throw new Error('RESTORE_RUNNING');
+    try {
+      this.refuseShut();
+    } catch (error) {
+      throw reasonOnly(error);
+    }
     for (const [app, space] of callers(this.env.BACKUP_OBJECT_CALLERS)) {
       if (space === namespace && SELF_RETIRING.has(app))
         return provenBackup(drillState(this.ctx.storage.kv), app) ?? null;
@@ -729,42 +755,26 @@ export class StorageState extends DurableObject<Env> {
       return;
     }
     const now = Date.now();
-    if (restoreUnfinished(this.ctx.storage)) {
-      // Only the restore runs; a failed one waits for the owner to repeat RestoreBackup.
-      const next = await restoreStep(this.ctx.storage, this.env.STORAGE_BACKUPS, now);
-      if (next !== null) {
-        await this.ctx.storage.setAlarm(next);
-        return;
-      }
-    } else {
-      const job = dueJob(this.dues(), now);
-      if (job === 'backup') await runBackup(this.ctx.storage, this.env.STORAGE_BACKUPS, now);
-      else if (job === 'scan') await this.runScanJob(now);
-      else if (job === 'cleanup') await this.cleanup.step(this.dropbox, this.quota, now, (ns) => this.requiredRoot(ns));
-      else if (job === 'retention') await this.runRetention(now);
-      else if (job === 'drill') await this.runDrill(now);
-      else if (job === 'own_drill') await this.runOwnDrill(now);
-      else if (job === 'copy' && this.env.STORAGE_BACKUPS !== undefined) {
-        await copyStep(
-          {
-            kv: this.ctx.storage.kv,
-            source: dropboxSource(this.dropbox, VPS_NAMESPACE),
-            bucket: this.env.STORAGE_BACKUPS,
-          },
-          now,
-        );
-      } else if (job === 'kv_copy' && this.env.STORAGE_BACKUPS !== undefined) {
-        await kvCopyStep(
-          {
-            kv: this.ctx.storage.kv,
-            source: kvDropboxSource(this.dropbox, KV_NAMESPACE),
-            bucket: this.env.STORAGE_BACKUPS,
-          },
-          now,
-        );
-      }
-    }
-    await this.arm(now + CONTINUE_MS);
+    const next = await this.runJob(dueJob(this.dues(), now), now);
+    if (next === null) await this.arm(now + CONTINUE_MS);
+    else await this.ctx.storage.setAlarm(next);
+  }
+
+  /** Takes one step of `job`; answers when the next is due where that is later than `dues` says (a restore's step). */
+  private async runJob(job: Job | null, now: number): Promise<number | null> {
+    const { kv } = this.ctx.storage;
+    const bucket = this.env.STORAGE_BACKUPS;
+    if (job === 'backup') return this.own.step(now);
+    if (job === 'scan') await this.runScanJob(now);
+    else if (job === 'cleanup') await this.cleanup.step(this.dropbox, this.quota, now, (ns) => this.requiredRoot(ns));
+    else if (job === 'retention') await this.runRetention(now);
+    else if (job === 'drill') await this.runDrill(now);
+    else if (job === 'own_drill') await this.runOwnDrill(now);
+    else if (job === 'copy' && bucket !== undefined)
+      await copyStep({ kv, source: dropboxSource(this.dropbox, VPS_NAMESPACE), bucket }, now);
+    else if (job === 'kv_copy' && bucket !== undefined)
+      await kvCopyStep({ kv, source: kvDropboxSource(this.dropbox, KV_NAMESPACE), bucket }, now);
+    return null;
   }
 
   /**
@@ -869,9 +879,8 @@ export class StorageState extends DurableObject<Env> {
       return typeof value === 'number' ? value : 0;
     };
     return {
-      restoring: restoreUnfinished(this.ctx.storage),
-      backup: backupStatus(this.ctx.storage, this.env.STORAGE_BACKUPS).facts,
-      ...(this.env.STORAGE_BACKUPS === undefined ? {} : { job: backupJob.jobReport(this.ctx.storage, Date.now()) }),
+      ...this.own.report(Date.now()),
+      restoring: this.filling(),
       connected: this.store.connection() !== null,
       providerError: this.store.get('provider_error') as ProviderError | null,
       lastSuccess: time('last_success'),
@@ -910,109 +919,51 @@ export class StorageState extends DurableObject<Env> {
   }
 
   /**
-   * ops.catalog.v1 runOp(input): the ledger records or answers the run; a started scan arms the Alarm. While a restore
-   * is unfinished it rejects with `unavailable` and leaves the ledger alone: `op_runs` is a table the restore fills and
-   * then counts against the backup's manifest.
+   * ops.catalog.v1 runOp(input): the ledger records or answers the run; a started scan arms the Alarm. While the store
+   * is being filled it rejects with `unavailable` and leaves the ledger alone: `op_runs` is a table the restore fills
+   * and then counts against the backup's manifest.
    */
   async runOp(input: unknown): Promise<catalog.OpRun> {
     parseRunOpInput(input);
-    if (restoreUnfinished(this.ctx.storage)) opsError('unavailable');
+    if (this.filling()) opsError('unavailable');
     const run = this.runs.run(input, Date.now());
     if (run.state === 'running' || run.state === 'queued') await this.arm(Date.now());
     return run;
   }
 
-  /** ops.catalog.v1 getOpRun(runId): null when this app has no such run; `unavailable` while a restore is unfinished,
-   * as runOp, since a read records an ended run's outcome. */
+  /** ops.catalog.v1 getOpRun(runId): null when this app has no such run; `unavailable` as runOp, since a read records an
+   * ended run's outcome. */
   getOpRun(runId: string): catalog.OpRun | null {
-    if (restoreUnfinished(this.ctx.storage)) opsError('unavailable');
+    if (this.filling()) opsError('unavailable');
     return this.runs.read(runId, Date.now());
   }
 
   // ---- BackupObjects (backup-objects.ts): RPC from the Worker's entrypoint, the namespace from the caller's props --
-  // Each rejects with a Storage reason alone, which crosses RPC as the message: never a provider's text.
+  // Each rejects with a Storage reason alone, which crosses RPC as the message (held-objects.ts).
 
-  /** A create-only write into `namespace`, counted in its quota total and refused at the quota like an app key's; its
-   * metadata as wire JSON text (each of these answers is text, which RPC carries as it is). */
-  async backupObjectCreate(
+  backupObjectCreate(
     namespace: string,
     key: unknown,
     sizeBytes: unknown,
     contentHash: unknown,
     body: ReadableStream<Uint8Array>,
   ): Promise<string> {
-    try {
-      if (restoreUnfinished(this.ctx.storage)) restoreRunning();
-      if (typeof key !== 'string' || typeof sizeBytes !== 'number' || typeof contentHash !== 'string') badRequest();
-      // A second copy is tier-A data: its namespace starts there, until the owner sets it otherwise.
-      this.quota.startTier(namespace, 'a');
-      this.quota.refuseWrite(namespace);
-      const written = await writeObject({ namespace, access: Client_Access.READ_WRITE }, this.dropbox, {
-        key: objectKey(key),
-        mode: { '.tag': 'add' },
-        length: sizeBytes,
-        expectedHash: contentHash,
-        body,
-      });
-      this.quota.add(namespace, written.addedBytes);
-      this.writes.wrote(namespace, 1, written.addedBytes, Date.now());
-      return await written.response.text();
-    } catch (error) {
-      await body.cancel().catch(() => undefined);
-      this.writeFailed(namespace, error);
-      throw reasonOnly(error);
-    }
+    return this.held.create(namespace, key, sizeBytes, contentHash, body);
   }
 
-  /** One object's metadata in `namespace`; null when it is absent. */
-  async backupObjectStat(namespace: string, key: unknown): Promise<string | null> {
-    try {
-      if (restoreUnfinished(this.ctx.storage)) restoreRunning();
-      if (typeof key !== 'string') badRequest();
-      return JSON.stringify(toWire(ObjectMetadataSchema, await statObject(namespace, objectKey(key), this.dropbox)));
-    } catch (error) {
-      if (error instanceof RpcError && error.reason === 'NOT_FOUND') return null;
-      throw reasonOnly(error);
-    }
+  backupObjectStat(namespace: string, key: unknown): Promise<string | null> {
+    return this.held.stat(namespace, key);
   }
 
-  /** One object's metadata (wire JSON text) and content in `namespace`; null when it is absent. */
-  async backupObjectGet(
+  backupObjectGet(
     namespace: string,
     key: unknown,
   ): Promise<{ metadata: string; body: ReadableStream<Uint8Array> } | null> {
-    try {
-      if (restoreUnfinished(this.ctx.storage)) restoreRunning();
-      if (typeof key !== 'string') badRequest();
-      const read = await readObject(namespace, objectKey(key), this.dropbox);
-      return { metadata: JSON.stringify(toWire(ObjectMetadataSchema, read.object)), body: read.body };
-    } catch (error) {
-      if (error instanceof RpcError && error.reason === 'NOT_FOUND') return null;
-      throw reasonOnly(error);
-    }
+    return this.held.get(namespace, key);
   }
 
-  /** One listing page in `namespace`, its continuation bound to it as the list route's is. */
-  async backupObjectList(namespace: string, prefix: unknown, cursor: unknown, pageSize: unknown): Promise<string> {
-    try {
-      if (restoreUnfinished(this.ctx.storage)) restoreRunning();
-      if (
-        typeof prefix !== 'string' ||
-        typeof cursor !== 'string' ||
-        typeof pageSize !== 'number' ||
-        !Number.isSafeInteger(pageSize) ||
-        pageSize < 0
-      )
-        badRequest();
-      return JSON.stringify(
-        toWire(
-          ListObjectsResponseSchema,
-          await listObjects(namespace, { prefix, cursor, pageSize }, this.dropbox, this.cursorSecret),
-        ),
-      );
-    } catch (error) {
-      throw reasonOnly(error);
-    }
+  backupObjectList(namespace: string, prefix: unknown, cursor: unknown, pageSize: unknown): Promise<string> {
+    return this.held.list(namespace, prefix, cursor, pageSize);
   }
 
   /**
@@ -1022,7 +973,7 @@ export class StorageState extends DurableObject<Env> {
    */
   async backupObjectRetire(namespace: string, manifestId: unknown): Promise<string> {
     try {
-      if (restoreUnfinished(this.ctx.storage)) restoreRunning();
+      this.refuseShut();
       if (typeof manifestId !== 'string' || parseTarget(namespace + ':' + manifestId) === null) badRequest();
       // A namespace Storage plans itself takes no app's manifest: its own planner is the only one that retires there.
       if (!this.rollingNamespaces().has(namespace) || this.plannedNamespaces().has(namespace)) {
@@ -1046,8 +997,15 @@ export class StorageState extends DurableObject<Env> {
 
   // ---- HTTP ------------------------------------------------------------------------------------------------------
 
+  /** Whether the owner's request is one a shut store answers: its backup's, and what gets Dropbox connected. */
+  private answersShut(request: Request, path: string): boolean {
+    if (RESTORE_PATHS.has(path)) return true;
+    const standing = this.own.standing();
+    return (standing === 'unconnected' || standing === 'stuck') && (request.method === 'GET' || CONNECT_PATHS.has(path));
+  }
+
   private async restoreBackup(backup: string): Promise<StartedRestore> {
-    const started = await startRestore(this.ctx.storage, this.env.STORAGE_BACKUPS, backup, Date.now());
+    const started = await this.own.start(backup, Date.now());
     if (started.ok) await this.ctx.storage.setAlarm(Date.now());
     return started;
   }
@@ -1057,9 +1015,11 @@ export class StorageState extends DurableObject<Env> {
     const url = new URL(request.url);
     try {
       if (url.pathname.startsWith('/api/storage/v1/')) return await this.machine(request);
-      if (restoreUnfinished(this.ctx.storage) && !RESTORE_PATHS.has(url.pathname)) restoreRunning();
+      if (!this.answersShut(request, url.pathname)) this.refuseShut();
       if (url.pathname === '/api/dropbox/callback' && request.method === 'GET') {
         await this.dropbox.callback(url.searchParams);
+        await this.own.connected(Date.now());
+        await this.arm(Date.now());
         return new Response(null, { status: 303, headers: { location: '/' } });
       }
       const context: OwnerContext = {
@@ -1080,7 +1040,7 @@ export class StorageState extends DurableObject<Env> {
           if (begun.started) await this.arm(Date.now());
           return begun.scan;
         },
-        backup: { storage: this.ctx.storage, bucket: this.env.STORAGE_BACKUPS },
+        backup: () => this.own.status(Date.now()),
         restoreBackup: (backup) => this.restoreBackup(backup),
       };
       const result = (await backupApi.handle(request, context, id)) ?? (await ownerApi.handle(request, context, id));

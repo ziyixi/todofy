@@ -50,7 +50,7 @@ message BackupStatus {
   // The last restore into this store; absent when there was none.
   BackupRestore restore = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The second copy of the newest backup in Storage (docs/backup-second-copies.md); absent for an app that keeps
-  // none (Storage itself), present with state `not_configured` for one whose deployment binds none.
+  // none, present with state `not_configured` for one whose deployment binds none.
   SecondCopy second_copy = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The newest verification that ended; absent before the first, and for an app that runs none.
   BackupVerification verification = 7 [(google.api.field_behavior) = OUTPUT_ONLY];

@@ -1,0 +1,212 @@
+/**
+ * Storage itself: its application keys, tiers, quota, trash and counters. The files of its clients are in Dropbox and
+ * were never gone; what comes back is what lets the clients reach them.
+ */
+import { createHash } from 'node:crypto';
+import { create } from '@ziyixi/proto/protobuf';
+import { Client_Access, ClientSchema } from '@ziyixi/proto/storage/ui/v1/client_pb';
+import {
+  CleanupBatch_State,
+  Namespace_Tier,
+  NamespaceSchema,
+  ObjectScan_State,
+  QuotaSchema,
+} from '@ziyixi/proto/storage/ui/v1/overview_pb';
+import { StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
+import { expect } from 'vitest';
+import { statusOf, type AppRebuild } from '../src/account.ts';
+import type { Cloud } from '../src/cloud.ts';
+
+const APP = 'sample-app';
+const ARCHIVE = 'sample_archive';
+const LABELS = { write: 'Rechnungen · 帳單 🧾', read: 'nur lesen', append: 'アーカイブ', gone: 'revoked' };
+const LIMIT = 123_456_789_012;
+const PLAN = 'plan-0001';
+const text = (value: string) => new TextEncoder().encode(value);
+const NOTE = { key: 'notes/first.txt', bytes: text('Ünïcode 文字 🗂️\u0000 end') };
+const BLOB = { key: 'raw/bytes.bin', bytes: Uint8Array.from({ length: 70_000 }, (_, index) => (index * 7) % 256) };
+const RETIRED = { key: 'copies/old/part.bin', bytes: text('an old copy') };
+const POINTER = { key: 'copies/latest.json', bytes: text('{"key":"copies/new/"}') };
+
+interface Written {
+  readonly key: string;
+  readonly revision: string;
+  readonly size_bytes: number;
+  readonly content_hash: string;
+}
+interface File {
+  readonly key: string;
+  readonly bytes: Uint8Array;
+}
+/** The clients' keys, which only the clients have. */
+const keys: Record<keyof typeof LABELS, string> = { write: '', read: '', append: '', gone: '' };
+
+/** Dropbox's content hash of up to one block. */
+function hashOf(bytes: Uint8Array): string {
+  const block = createHash('sha256').update(bytes).digest();
+  return createHash('sha256').update(bytes.byteLength === 0 ? new Uint8Array() : block).digest('hex');
+}
+
+const machine = (account: Cloud, key: string, path: string, init: RequestInit = {}): Promise<Response> =>
+  account.fetch('storage', `/api/storage/v1/${path}`, {
+    ...init,
+    headers: { ...(init.headers as Record<string, string> | undefined), authorization: `Bearer ${key}` },
+  });
+
+/** One file of a client; without `revision` it must be new. */
+const put = (account: Cloud, key: string, { key: name, bytes }: File, revision?: string): Promise<Response> =>
+  machine(account, key, `content?key=${name}`, {
+    method: 'PUT',
+    body: bytes as BodyInit,
+    headers: {
+      'content-length': String(bytes.byteLength),
+      'x-storage-content-hash': hashOf(bytes),
+      ...(revision === undefined ? { 'if-none-match': '*' } : { 'if-match': `"${revision}"` }),
+    },
+  });
+async function written(response: Promise<Response>): Promise<Written> {
+  const answer = await response;
+  expect([answer.status, answer.status < 300 ? '' : await answer.clone().text()]).toEqual([
+    expect.toSatisfy((status: number) => status < 300),
+    '',
+  ]);
+  return (await answer.json()) as Written;
+}
+async function readBack(account: Cloud, key: string, { key: name, bytes }: File): Promise<void> {
+  const answer = await machine(account, key, `content?key=${name}`);
+  expect(answer.status).toBe(200);
+  expect(Buffer.from(await answer.arrayBuffer()).equals(Buffer.from(bytes))).toBe(true);
+}
+/** Several files in one request. */
+function batch(account: Cloud, key: string, files: readonly File[]): Promise<Response> {
+  const body = Buffer.concat(files.map(({ bytes }) => bytes));
+  const objects = files.map(({ key: name, bytes }) => ({
+    key: name,
+    size_bytes: bytes.byteLength,
+    content_hash: hashOf(bytes),
+  }));
+  return machine(account, key, 'content', {
+    method: 'POST',
+    body: body as unknown as BodyInit,
+    headers: {
+      'content-type': 'application/octet-stream',
+      'content-length': String(body.byteLength),
+      'x-storage-batch': JSON.stringify({ objects, content_hash: hashOf(body) }),
+    },
+  });
+}
+
+/** The owner's page, which names the type of every call, one without a body too. */
+const console_ = (account: Cloud) =>
+  account.client('storage', StorageUiService, { 'content-type': 'application/json' });
+const overview = (account: Cloud) => console_(account).getOverview({ name: 'overview' });
+const batchState = async (account: Cloud) => (await overview(account)).cleanupBatches.map(({ state }) => state);
+
+async function createKeys(account: Cloud): Promise<void> {
+  const owner = console_(account);
+  const make = async (name: keyof typeof LABELS, namespace: string, access: Client_Access, updateKeys: string[] = []) => {
+    const client = create(ClientSchema, { label: LABELS[name], namespace, access, updateKeys });
+    const made = await owner.createClient({ client, requestId: crypto.randomUUID() });
+    keys[name] = made.apiKey;
+    return made.name;
+  };
+  await make('write', APP, Client_Access.READ_WRITE);
+  await make('read', APP, Client_Access.READ_ONLY);
+  await make('append', ARCHIVE, Client_Access.APPEND, ['latest.json', 'pointers/*']);
+  await owner.deleteClient({ name: await make('gone', 'sample-gone', Client_Access.READ_WRITE) });
+}
+
+/** An app's own cleanup, which the owner allows in the console: its old copy goes to the trash. */
+async function retireCopy(account: Cloud): Promise<void> {
+  await console_(account).updateNamespace({
+    namespace: create(NamespaceSchema, { name: `namespaces/${APP}`, tier: Namespace_Tier.B, cleanupEnabled: true }),
+    updateMask: { paths: ['cleanup_enabled'] },
+  });
+  const pointer = await written(put(account, keys.write, POINTER));
+  const old = await written(put(account, keys.write, RETIRED));
+  const plan = {
+    format: 'storage-cleanup-v1',
+    manifest_id: PLAN,
+    namespace: APP,
+    created_at: new Date(account.now).toISOString().replace(/\.\d{3}Z$/u, 'Z'),
+    roots: [{ namespace: APP, key: pointer.key, revision: pointer.revision }],
+    entries: [old],
+  };
+  await written(put(account, keys.write, { key: `.storage-cleanup/${PLAN}.json`, bytes: text(JSON.stringify(plan)) }));
+  const trashed = async () => (await batchState(account)).includes(CleanupBatch_State.TRASHED);
+  await account.until('the cleanup', trashed, 10 * 60_000);
+}
+
+const COUNTED_ON = 'counts of what was written after the backup, by every app; works() reads the tiers and switches';
+
+export const storage: AppRebuild = {
+  name: 'storage',
+  namespace: 'storage-copies',
+  bucket: 'STORAGE_BACKUPS',
+  lost: {
+    'StorageState metadata':
+      'secrets of the lost account, which no backup holds (the Dropbox grant the owner makes again, the key that signs ' +
+      'listing pages), and what was known of that connection; the quota comes back',
+    'StorageState namespaces': COUNTED_ON,
+    'StorageState namespace_days': COUNTED_ON,
+    'StorageState write_days': COUNTED_ON,
+    'StorageState kv:copy_retention': 'when each namespace is planned next: anew, once a drill here proved a copy',
+    'StorageState kv:own_restore_drill': 'when its own restore was drilled last: drilled anew',
+  },
+  async fill(account) {
+    const owner = console_(account);
+    await createKeys(account);
+    await owner.updateQuota({
+      quota: create(QuotaSchema, { name: 'quota', limitBytes: LIMIT }),
+      updateMask: { paths: ['limit_bytes'] },
+    });
+    await written(put(account, keys.write, NOTE));
+    await written(put(account, keys.write, BLOB));
+    await owner.updateNamespace({
+      namespace: create(NamespaceSchema, { name: `namespaces/${ARCHIVE}`, tier: Namespace_Tier.A }),
+      updateMask: { paths: ['tier'] },
+    });
+    const first = await written(put(account, keys.append, { key: 'latest.json', bytes: text('{"n":1}') }));
+    await written(put(account, keys.append, { key: 'latest.json', bytes: text('{"n":2}') }, first.revision));
+    expect((await batch(account, keys.append, [{ key: 'parts/1', bytes: text('one') }, BLOB])).status).toBeLessThan(300);
+    // Calls that do not go through are counted too: an ordinary conflict, a refusal and a broken body.
+    expect((await put(account, keys.write, NOTE)).status).toBe(409);
+    expect((await put(account, keys.read, { key: 'x', bytes: text('x') })).status).toBe(403);
+    expect((await machine(account, keys.read, 'stat', { method: 'POST', body: '{' })).status).toBe(400);
+    await retireCopy(account);
+    await owner.startObjectScan({ name: 'objectScan' });
+    const scanned = async () => (await overview(account)).objectScan?.state === ObjectScan_State.SUCCEEDED;
+    await account.until('the object scan', scanned, 10 * 60_000);
+  },
+  restored: async (account) => {
+    const { modes, signals } = await statusOf(account, 'storage');
+    if (modes['maintenance'] !== false || signals.some(({ code }) => code === 'provider_not_connected')) return false;
+    return (await overview(account)).clients.length > 0;
+  },
+  async works(account) {
+    const { settings, clients, quota, cleanupBatches } = await overview(account);
+    expect(settings?.connected).toBe(true);
+    expect(clients.map(({ label }) => label).sort()).toEqual([LABELS.write, LABELS.read, LABELS.append].sort());
+    expect(clients.find(({ label }) => label === LABELS.append)?.updateKeys).toEqual(['latest.json', 'pointers/*']);
+    expect(quota?.limitBytes).toBe(LIMIT);
+    const tierOf = (name: string) => quota?.namespaces.find((row) => row.name === `namespaces/${name}`);
+    expect(tierOf(ARCHIVE)).toMatchObject({ tier: Namespace_Tier.A });
+    expect(tierOf(APP)).toMatchObject({ tier: Namespace_Tier.B, cleanupEnabled: true });
+    expect(cleanupBatches).toContainEqual(
+      expect.objectContaining({ manifestId: PLAN, state: CleanupBatch_State.TRASHED, movedCount: 1 }),
+    );
+    // The clients still have the keys they had, and each may do what it could.
+    await readBack(account, keys.write, NOTE);
+    await readBack(account, keys.read, BLOB);
+    await written(put(account, keys.write, { key: 'notes/after.txt', bytes: text('written on the new account') }));
+    expect((await put(account, keys.read, { key: 'x', bytes: text('x') })).status).toBe(403);
+    const pointer = await machine(account, keys.append, 'stat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"key":"latest.json"}',
+    });
+    const { revision } = (await pointer.json()) as Written;
+    await written(put(account, keys.append, { key: 'latest.json', bytes: text('{"n":3}') }, revision));
+    expect((await machine(account, keys.gone, `content?key=${NOTE.key}`)).status).toBe(401);
+  },
+};

@@ -388,7 +388,7 @@ profile or state does not need):
 | `piano` | owner-app | stateful | binding `BACKUPS` | `piano-copies` | by storage | 9 | — |
 | `platform` | vps-service | stateless | — | — | — | — | `observer-state`, `platform-state` |
 | `recall` | owner-app | stateful | archive `recall-archive-v1` | one copy by design | by self | 6 | — |
-| `storage` | owner-app | stateful | binding `STORAGE_BACKUPS` | one copy by design | by self | 4 | — |
+| `storage` | owner-app | stateful | binding `STORAGE_BACKUPS` | `storage-copies` | by self | 4 | — |
 | `tasks` | owner-app | stateful | binding `BACKUPS` | `tasks-copies` | by storage | 1 | — |
 | `todofy` | owner-app | stateful | binding `BACKUPS` | `todofy-copies` | by storage | 3 | — |
 | `traces` | service | stateful | binding `BACKUPS` | `traces-copies` | by storage | — | — |

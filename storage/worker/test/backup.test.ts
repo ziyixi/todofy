@@ -22,11 +22,12 @@ import {
   backupOps,
   backupStatus,
   rowLine,
-  runBackup,
+  backupJob as dailyJob,
   storeIsEmpty,
   storeTables,
 } from '../src/backup.ts';
 import { OpRunStore } from '../src/op-runs.ts';
+import { installConnection } from '../src/store.ts';
 import {
   MemoryBucket,
   backupJob,
@@ -157,7 +158,7 @@ describe('the daily job', () => {
       ['write_days', ['day', 'namespace']],
     ]);
     expect(storeIsEmpty(store.storage.sql)).toBe(true);
-    await runBackup(store.storage, undefined, SLOT);
+    await dailyJob.runBackup(store.storage, undefined, SLOT);
     expect(backupStatus(store.storage, undefined)).toEqual({ facts: null, due: Infinity });
     expect(store.kv.size).toBe(0);
     const empty = await step(store, bucket, SLOT);
@@ -173,7 +174,12 @@ describe('the daily job', () => {
     expect(storeIsEmpty(store.storage.sql)).toBe(false);
     store.database.exec('DELETE FROM op_runs WHERE outcome IS NULL');
     expect(storeIsEmpty(store.storage.sql)).toBe(true);
-    store.store.set('app_key', 'syntheticappkey');
+    // Nor is a new object's connection, with what is known of it: the backup comes back from that Dropbox.
+    installConnection(store.store, { appKey: 'syntheticappkey', refreshToken: 'synthetic', generation: 'synthetic' });
+    for (const key of ['provider_error', 'last_success', 'last_write_success', 'space', 'object_scan', 'quota_reconciled'])
+      store.store.set(key, 1);
+    expect(storeIsEmpty(store.storage.sql)).toBe(true);
+    store.quota.setLimit(10 ** 9);
     expect(storeIsEmpty(store.storage.sql)).toBe(false);
   });
 

@@ -372,10 +372,9 @@ describe('retentionOps', () => {
     errors,
   });
 
-  it('counts the retired copies and warns only while a plan keeps failing', () => {
-    expect(retentionOps(null)).toEqual({ counters: {}, signals: [] });
+  it('warns only while a plan keeps failing', () => {
+    expect(retentionOps(null)).toEqual({ signals: [] });
     expect(retentionOps({ namespaces: { a: namespace(3, 0), b: namespace(2, FAILED_ERRORS - 1) } })).toEqual({
-      counters: { copy_retention_retired: 5 },
       signals: [],
     });
     expect(retentionOps({ namespaces: { a: namespace(0, FAILED_ERRORS), b: namespace(1, 0) } }).signals).toEqual([

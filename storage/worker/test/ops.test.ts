@@ -37,6 +37,7 @@ const HOUR = 3_600_000;
 const facts = (change: Partial<StatusFacts> = {}): StatusFacts => ({
   restoring: false,
   backup: { status: 'ok', last_backup_at: NOW - HOUR, last_key: 'backups/2026-11-28T061300Z/', since: NOW - 10 * HOUR },
+  copy: null,
   connected: true,
   providerError: null,
   lastSuccess: NOW - 60_000,
@@ -140,6 +141,17 @@ describe('the ops-v1 status', () => {
       ['backup_stale', 'critical'],
       ['backup_failed', 'warning'],
     ]);
+    // Its own second copy: the counter Home reads, and the shared warnings.
+    const copied = { status: 'ok', copied_at: NOW - HOUR, backup_at: NOW - HOUR, code: null, since: NOW } as const;
+    expect(status(facts({ copy: copied }))).toMatchObject({
+      counters: { second_copy_at_ms: NOW - HOUR },
+      signals: [],
+    });
+    const behind = { ...copied, status: 'failed', backup_at: NOW - 80 * HOUR, code: 'storage_not_connected' } as const;
+    expect(codes(status(facts({ copy: behind })))).toEqual([
+      ['second_copy_failed', 'warning'],
+      ['second_copy_stale', 'warning'],
+    ]);
     const restoring = status(facts({ restoring: true, quota: { ...quota, used: MAX_QUOTA_BYTES, state: 'exceeded' } }));
     expect(restoring).toMatchObject({ health: 'down', modes: { maintenance: true } });
     expect(codes(restoring)).toEqual([
@@ -196,8 +208,10 @@ describe('the restore drills in the status', () => {
       readonly vars: Readonly<Record<string, string>>;
     };
     const apps = drilledApps(callers(config.vars.BACKUP_OBJECT_CALLERS), [VPS_APP, KV_APP]);
-    // Storage's own drill is one more; the check that fails here needs a wider contract, not a missing counter.
-    expect(apps.length + 1).toBeLessThanOrEqual(MAX_APP_COUNTERS);
+    // Storage's own drill and its copy's are one of them; the check that fails here needs a wider contract, not a
+    // missing counter.
+    expect(apps).toContain('storage');
+    expect(apps.length).toBeLessThanOrEqual(MAX_APP_COUNTERS);
     const at = NOW - HOUR;
     const passed = { at, ok: true, reason: null, ok_at: at, backup: null, tables: 1, rows: 1, parts: 1, bytes: 1 };
     const copy = { since: at, at, copied: null, run: null, errors: 0, due: NOW };
@@ -213,6 +227,7 @@ describe('the restore drills in the status', () => {
             apps: names,
             own: { since: at, last: { code: '' }, last_passed_at: at },
           },
+          copy: { status: 'ok', copied_at: at, backup_at: at, code: null, since: at },
           vps: { since: at, at },
           vpsCopy: copy,
           kv: { since: at, at },
@@ -222,7 +237,7 @@ describe('the restore drills in the status', () => {
         }),
       ).counters;
     const counters = full(apps);
-    for (const app of [...apps, 'storage'])
+    for (const app of apps)
       expect(counters[`drill_${app.replaceAll('-', '_')}_age_hours`], app).toBe(1);
     const crowd = Array.from({ length: MAX_APP_COUNTERS + 4 }, (_, index) => `app-${String(index)}`);
     expect(Object.keys(full(crowd))).toHaveLength(32);
@@ -437,9 +452,8 @@ describe('the op ledger', () => {
 });
 
 describe('the Alarm scheduler', () => {
-  it('runs the job due first, a tie in restore, backup, scan, cleanup, drill, own_drill, copy, kv_copy, retention order, and arms for the earliest next one', () => {
+  it('runs the job due first, a tie in backup, scan, cleanup, drill, own_drill, copy, kv_copy, retention order, and arms for the earliest next one', () => {
     const base = {
-      restore: Infinity,
       backup: Infinity,
       scan: Infinity,
       cleanup: Infinity,
@@ -460,7 +474,6 @@ describe('the Alarm scheduler', () => {
     expect(dueJob({ ...base, backup: NOW - 10, scan: NOW - 20 }, NOW)).toBe('scan');
     expect(dueJob({ ...base, backup: NOW - 20, scan: NOW - 10 }, NOW)).toBe('backup');
     expect(dueJob({ ...base, backup: NOW, scan: NOW }, NOW)).toBe('backup');
-    expect(dueJob({ ...base, restore: NOW }, NOW)).toBe('restore');
     expect(dueJob({ ...base, drill: NOW, own_drill: NOW }, NOW)).toBe('drill');
     expect(dueJob({ ...base, drill: NOW, own_drill: NOW - 1, copy: NOW }, NOW)).toBe('own_drill');
     expect(nextAlarm({ ...base, backup: NOW + 86_400_000, scan: NOW + 1000 }, NOW)).toBe(NOW + 1000);
@@ -470,7 +483,6 @@ describe('the Alarm scheduler', () => {
 
   it('interleaves a running scan, a backup job, a cleanup, the restore drills and copies a run at a time, so none starves another', () => {
     const dues = {
-      restore: Infinity,
       backup: NOW,
       scan: NOW,
       cleanup: NOW,

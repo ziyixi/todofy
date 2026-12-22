@@ -902,9 +902,10 @@ class Files(unittest.TestCase):
     def test_backup_copies_reach_storage_only_through_the_allowlisted_props(self):
         """Storage's BackupObjects (storage/README.md "BackupObjects") serves the props {app, namespace} that its
         BACKUP_OBJECT_CALLERS names, nothing else: every binding of it is BACKUP_COPIES with exactly the app's own id
-        and `<app>-copies`, and the allowlist names exactly the bound apps, each with that namespace. Todofy's copy runs
-        in its core Worker, todofy-core, under the app's id. One more pair belongs to a private application, whose
-        config is not in this repository; its name is generic like everything public about it."""
+        and `<app>-copies`, and the allowlist names exactly the bound apps, each with that namespace, and Storage itself,
+        which writes its own copy without a binding. Todofy's copy runs in its core Worker, todofy-core, under the app's
+        id. One more pair belongs to a private application, whose config is not in this repository; its name is generic
+        like everything public about it."""
         app_of = {"todofy-core": "todofy"}
         bound = {}
         for worker, path in PRODUCTION.items():
@@ -922,6 +923,8 @@ class Files(unittest.TestCase):
         # Which apps copy is each app's own [platform.second_copy] (tools/service-catalog/completeness.py checks it, and
         # catalog.py generates the allowlist from it); here only that the allowlist and the bindings agree.
         self.assertTrue(bound)
+        self.assertNotIn("storage", bound)
+        bound["storage"] = "storage-copies"
         allowlist = json.loads(load(PRODUCTION["storage"])["vars"]["BACKUP_OBJECT_CALLERS"])
         self.assertEqual(allowlist.pop("private-backup"), "private-backup-copies")
         self.assertEqual(allowlist, bound)

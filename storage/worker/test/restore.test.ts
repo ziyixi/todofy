@@ -11,6 +11,7 @@ import { KV_CLIENT_ID } from '../src/kv-backup.ts';
 import { failure } from '../src/errors.ts';
 import { OpRunStore } from '../src/op-runs.ts';
 import {
+  connectionStore,
   RESTORE_MAX_ERRORS,
   RESTORE_RETRY_MS,
   restoreProgress,
@@ -19,6 +20,7 @@ import {
   restoreUnfinished,
   startRestore,
 } from '../src/restore.ts';
+import { installConnection } from '../src/store.ts';
 import { Usage } from '../src/usage.ts';
 import {
   MemoryBucket,
@@ -240,11 +242,36 @@ describe('a restore', () => {
     expect(data(target)).toEqual(data(source));
   });
 
-  it('counts what an owner or a connected store wrote as data', async () => {
+  it('fills the store around a connection made before it, and keeps nothing of the lost one', async () => {
+    const { source, bucket } = await backedUp(200);
+    expect(source.store.get('last_success')).not.toBeNull();
+    const target = stateStore();
+    const connection = { appKey: 'anotherappkey', refreshToken: 'synthetic-new', generation: 'new', connectTime: SLOT };
+    installConnection(target.store, connection);
+    target.store.set('space', { state: 'available', used: 1, allocated: 2, time: SLOT });
+    expect(await startRestore(target.storage, bucket.bucket, '', SLOT)).toEqual({ ok: true });
+    // A call that ends while the tables fill: its row would meet the backup's own.
+    const quiet = connectionStore(target.store, target.storage);
+    quiet.set('provider_error', { reason: 'UNAVAILABLE', time: SLOT });
+    quiet.set('connection', { ...connection, refreshToken: 'synthetic-rotated' });
+    expect(quiet.get('provider_error')).toBeNull();
+    await run(target, bucket, SLOT);
+    expect(restoreState(target.storage)).toMatchObject({ phase: 'done' });
+    expect(target.store.connection()).toEqual({ ...connection, refreshToken: 'synthetic-rotated' });
+    expect(target.store.get('app_key')).toBe('anotherappkey');
+    for (const key of ['provider_error', 'last_success', 'last_write_success', 'space', 'object_scan'])
+      expect(target.store.get(key), key).toBeNull();
+    expect({ ...data(target), metadata: [] }).toEqual({ ...data(source), metadata: [] });
+    expect(target.quota.limit()).toBe(400 * 10 ** 9);
+    quiet.set('last_success', SLOT);
+    expect(target.store.get('last_success')).toBe(SLOT);
+  });
+
+  it('counts what an owner wrote as data', async () => {
     const { bucket } = await backedUp(200);
     const writes: ((target: StateStore) => void)[] = [
       (target) => {
-        target.store.set('app_key', 'syntheticappkey');
+        target.quota.setLimit(10 ** 9);
       },
       (target) => {
         target.quota.setTier('sample', 'b');

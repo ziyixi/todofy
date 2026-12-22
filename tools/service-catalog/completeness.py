@@ -549,7 +549,8 @@ def backup_evidence(catalog: Catalog, app: str, backup: dict, configs: list[dict
 def copy_evidence(
     catalog: Catalog, app: str, *, backup: dict | None, copy: dict, configs: list[dict], callers: dict[str, str]
 ) -> list[Finding]:
-    """A public app's second-copy evidence: Storage's copy of its VPS backups, or its own registered binding."""
+    """A public app's second-copy evidence: Storage's copy of its VPS backups, or its own registered binding (Storage's
+    own copy is registered without one)."""
     if copy["by"] == "storage":
         job = STORAGE_JOB_COPIES.get(backup["name"]) if backup is not None and backup["form"] == "job" else None
         if job is None:
@@ -575,6 +576,8 @@ def copy_evidence(
             ]
         return []
     matching = [props for props in copy_bindings(configs) if props.get("namespace") == copy["namespace"]]
+    if app == "storage":
+        matching = [{"app": app}]
     caller = matching[0].get("app") if len(matching) == 1 else None
     if isinstance(caller, str) and callers.get(caller) == copy["namespace"]:
         return []
@@ -826,6 +829,8 @@ def unowned_findings(catalog: Catalog, callers: dict[str, str], rows: dict[str, 
         for props in copy_bindings(app_configs(catalog, app))
         if declared(catalog.platform.get(app), "second_copy") is not None
     }
+    if declared(catalog.platform.get("storage"), "second_copy") is not None:
+        copiers["storage"] = "storage"
     for caller in sorted(callers):
         if not caller.startswith(PRIVATE_CALLER_PREFIX) and caller not in copiers:
             findings.append(

@@ -1,8 +1,8 @@
 /**
  * Restore drills (docs/restore-drill.md): once every DRILL_INTERVAL_MS per app, StorageState's Alarm restores the newest
  * complete backup of each app whose second copy it holds (BACKUP_OBJECT_CALLERS, `<app>-copies` in Dropbox) into an
- * empty scratch database and checks it against the backup's manifest. Storage's own backup is drilled by its own restore
- * instead (restore.ts, @ziyixi/backup-kit drill.ts); drillOps reports both.
+ * empty scratch database and checks it against the backup's manifest. Storage's own copy is one of them; its own backup
+ * is drilled by its own restore besides (restore.ts, @ziyixi/backup-kit drill.ts), and drillOps reports the two as one.
  *
  * A drill reads the newest `backups/<job start>/` whose manifest is there and plans every table the manifest names (the
  * apps' formats share one shape: a `tables` list, at the top or under the one key that holds it, each with its columns
@@ -51,7 +51,7 @@ export const DRILL_STALE_MS = 35 * DAY_MS;
 export const FIRST_BACKUP_MS = 3 * DAY_MS;
 /** The second copies a drill leaves out: the private application drills its own repository every month. */
 export const DRILL_EXCLUDED: ReadonlySet<string> = new Set(['private-backup']);
-/** Storage itself: its own backup's drill (restore.ts) counts as this app in drillOps. */
+/** Storage itself: the caller of its own second copy, and the app its own backup's drill (restore.ts) counts as. */
 export const SELF = 'storage';
 export const SCRATCH_NAME = 'restore-drill';
 export const DRILL_KEY = 'restore_drill';
@@ -208,7 +208,7 @@ export function provenBackup(state: DrillState | null, app: string): string | un
 
 /** The apps drilled here: every second copy but the excluded ones, and any `extra` copy (the VPS's, vps-backup.ts). */
 export function drilledApps(callers: ReadonlyMap<string, string>, extra: readonly string[] = []): string[] {
-  return [...new Set([...callers.keys(), ...extra])].filter((app) => !DRILL_EXCLUDED.has(app) && app !== SELF).sort();
+  return [...new Set([...callers.keys(), ...extra])].filter((app) => !DRILL_EXCLUDED.has(app)).sort();
 }
 
 /** When `result`'s app is drilled next under deployment `build` (null: unknown, so a failure waits its day). */
@@ -847,26 +847,41 @@ function drilledApp(state: DrillState, app: string): Drilled {
   };
 }
 
+/** Storage's own drill (`own`) with the one of its second copy: the one further behind speaks for both, and either fails. */
+function ownDrilled(own: OwnDrill, copy: Drilled | undefined): Drilled {
+  const restored: Drilled = {
+    app: SELF,
+    okAt: own.last_passed_at,
+    since: own.since,
+    failed: own.last !== null && own.last.code !== '' ? own.last.code : null,
+    waiting: false,
+  };
+  if (copy === undefined) return restored;
+  const behind = restored.okAt === null || (copy.okAt !== null && restored.okAt <= copy.okAt) ? restored : copy;
+  return { ...behind, failed: restored.failed ?? copy.failed };
+}
+
 /**
  * The Ops status's part (ops-status.ts): `drill_<app>_age_hours` since each app's last passed drill (absent before
  * one), `restore_drill_passed_apps` and `restore_drill_failed_apps`, and two warnings, which name their apps and
  * reasons (namedMetrics): restore_drill_failed (an app's newest drill found its backup wrong) and restore_drill_stale
  * (an app without a passed drill for DRILL_STALE_MS, or a new one still without a backup after FIRST_BACKUP_MS: before
  * that its drill only waits, and nothing is reported). Storage's own drill (`own`, null before its first; absent while
- * it does not run) counts as the app SELF.
+ * it does not run) and the one of its second copy count as the one app SELF.
  */
 export function drillOps(state: DrillState | null, apps: readonly string[], now: number, own?: OwnDrill | null) {
   const counters: Record<string, number> = {};
   const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
-  const results: Drilled[] = state === null ? [] : apps.map((app) => drilledApp(state, app));
-  if (own)
-    results.push({
-      app: SELF,
-      okAt: own.last_passed_at,
-      since: own.since,
-      failed: own.last !== null && own.last.code !== '' ? own.last.code : null,
-      waiting: false,
-    });
+  const copies: Drilled[] = state === null ? [] : apps.map((app) => drilledApp(state, app));
+  const results = own
+    ? [
+        ...copies.filter((copy) => copy.app !== SELF),
+        ownDrilled(
+          own,
+          copies.find((copy) => copy.app === SELF),
+        ),
+      ]
+    : copies;
   if (results.length === 0) return { counters, signals };
   const failed: Named[] = [];
   const stale: Named[] = [];

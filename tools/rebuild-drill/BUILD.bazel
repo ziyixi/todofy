@@ -42,6 +42,7 @@ ts_source_library(
         "//proto/money/feed/v1:ts",
         "//proto/money/ui/v1:ts",
         "//proto/storage/ui/v1:ts",
+        "//proto/ts:protobuf",
         "//storage/worker/test:fake_dropbox",
         "//tools/service-kit/testing:lib",
     ],

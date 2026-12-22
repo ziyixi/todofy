@@ -9,8 +9,8 @@ import { gunzipSync } from 'node:zlib';
 import { expect } from 'vitest';
 import {
   BACKUP_KEY,
+  backupJob as dailyJob,
   backupStatus,
-  runBackup,
   type BackupPart,
   type BackupState,
   type BackupStorage,
@@ -261,7 +261,7 @@ export interface MemoryObject {
   readonly customMetadata: Record<string, string>;
 }
 
-/** An R2 bucket in memory: put, get, list (prefix, limit, cursor) and delete, each counted; `fail` makes calls throw. */
+/** An R2 bucket in memory: put, get, head, list (prefix, limit, cursor) and delete, each counted; `fail` makes calls throw. */
 export class MemoryBucket {
   readonly objects = new Map<string, MemoryObject>();
   /** Calls made, by method. */
@@ -300,10 +300,18 @@ export class MemoryBucket {
     if (object === undefined) return Promise.resolve(null);
     const bytes = object.data;
     return Promise.resolve({
+      size: bytes.byteLength,
+      body: new Blob([bytes as Uint8Array<ArrayBuffer>]).stream(),
       arrayBuffer: () => Promise.resolve(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)),
+      text: () => Promise.resolve(new TextDecoder().decode(bytes)),
       json: () => Promise.resolve(JSON.parse(new TextDecoder().decode(bytes)) as unknown),
       customMetadata: object.customMetadata,
     } as unknown as R2ObjectBody);
+  }
+
+  head(key: string): Promise<R2Object | null> {
+    const object = this.objects.get(key);
+    return Promise.resolve(object === undefined ? null : ({ key, size: object.data.byteLength } as R2Object));
   }
 
   list(options: R2ListOptions = {}): Promise<R2Objects> {
@@ -385,9 +393,9 @@ export interface Step {
   at: number;
 }
 
-/** One runBackup at `at`, with the state it left and when the next step is due. */
+/** One step of the daily job at `at`, with the state it left and when the next step is due. */
 export async function backupStep(store: StateStore, bucket: MemoryBucket, at: number): Promise<Step> {
-  await runBackup(store.storage, bucket.bucket, at);
+  await dailyJob.runBackup(store.storage, bucket.bucket, at);
   return {
     state: store.storage.kv.get<BackupState>(BACKUP_KEY),
     due: backupStatus(store.storage, bucket.bucket).due,

@@ -16,8 +16,8 @@
  *
  * Every table is included but SQLite's own, Cloudflare's (`_cf_*`) and EXCLUDED_TABLES, and every row but the metadata
  * keys in SECRET_METADATA_KEYS: the Dropbox connection (its refresh token), a pending authorization and the cursor-signing
- * key. After a restore the owner connects Dropbox again, and a new object signs new continuations (old ones last 24 hours
- * anyway). A table added later is backed up without a change here; it needs a primary key.
+ * key. The owner makes the first two again by connecting Dropbox, and a new object signs new continuations (old ones last
+ * 24 hours anyway). A table added later is backed up without a change here; it needs a primary key.
  *
  * When it runs, is tried again and is given up is its `[[jobs]]` row (app.toml, jobs.ts; docs/jobs.md); a new or restored
  * object runs it at once. A store without rows (a new object waiting for its restore; NO_DATA_ROWS
@@ -38,7 +38,6 @@ import {
   BACKUP_STEP_BYTES,
   type BackupFacts,
   backupOps as kitBackupOps,
-  type BackupStorage,
   type StoreTable as KitStoreTable,
   sqlBackup,
 } from '@ziyixi/backup-kit';
@@ -82,19 +81,32 @@ export const SECRET_METADATA_KEYS: readonly string[] = ['connection', 'pending',
 const ROW_FILTERS: Readonly<Record<string, string>> = {
   metadata: `key NOT IN (${SECRET_METADATA_KEYS.map((key) => `'${key}'`).join(',')})`,
 };
+/** Metadata a new object has once Dropbox is connected (store.ts `installConnection`) and used: of that connection, or
+ * of the listing of its App folder. */
+const CONNECTED_METADATA: readonly string[] = [
+  'app_key',
+  'provider_error',
+  'last_success',
+  'last_write_success',
+  'space',
+  'object_scan',
+  'quota_scan',
+  'quota_reconciled',
+];
 /**
- * Rows a backup holds that are no data, by table, as SQL a row matches (never NULL): what others leave in a new object
- * before the owner restores it and connects Dropbox. An operation run that was refused (op-runs.ts), which Ops answers on
- * a new object too; a backup client's failed call, in the counters and the recent failures (usage.ts); and the empty
- * tier-A row an upload's start makes (quota.ts startTier), with that day's zero total (keepDay) and a day of failures
- * alone in the daily history (write-days.ts). They do not make a store non-empty, and a restore deletes them before it
- * loads; a backup still holds them, so a manifest's row counts stay what they were.
+ * Rows a backup holds that are no data, by table, as SQL a row matches (never NULL): what a new object has before its
+ * backup is back. A connection's own metadata, since on a new account the owner connects Dropbox first and the backup
+ * comes from there; an operation run that was refused (op-runs.ts), which Ops answers on a new object too; a backup
+ * client's failed call, in the counters and the recent failures (usage.ts); and the empty tier-A row an upload's start
+ * makes (quota.ts startTier), with that day's zero total (keepDay) and a day of failures alone in the daily history
+ * (write-days.ts). They do not make a store non-empty, and a restore deletes them before it loads; a backup still holds
+ * them, so a manifest's row counts stay what they were.
  */
 const NO_DATA_ROWS: Readonly<Record<string, string>> = {
   op_runs: "outcome IS 'refused'",
   usage_daily: "outcome = 'failed'",
   recent_failures: 'TRUE',
-  metadata: "key = 'failure_sequence'",
+  metadata: `key IN (${['failure_sequence', ...CONNECTED_METADATA].map((key) => `'${key}'`).join(',')})`,
   namespaces: "tier = 'a' AND bytes = 0 AND scan_written = 0 AND reconcile_time = 0 AND cleanup = 0",
   namespace_days: 'bytes = 0',
   write_days: 'objects = 0',
@@ -121,9 +133,6 @@ export const storeTables = (sql: SqlStorage): StoreTable[] => backupJob.storeTab
 export const storeIsEmpty = backupJob.storeIsEmpty;
 /** The facts Ops and GetBackupStatus report, and when the next step is due: Infinity without the binding. */
 export const backupStatus = backupJob.backupStatus;
-/** Runs the step due at `now`, if any. The caller arms the Alarm for backupStatus().due. */
-export const runBackup = (storage: BackupStorage, bucket: R2Bucket | undefined, now: number): Promise<void> =>
-  backupJob.runBackup(storage, bucket, now);
 
 /**
  * Ops' view (ops-status.ts): the counter backup_age_seconds and the last backup's time once there is one, the signals

@@ -95,6 +95,19 @@ export interface PendingUsage {
 
 export const FAILURE_SLOTS = 50;
 
+/** What is known of one connection and ends with it. */
+const OF_CONNECTION = ['provider_error', 'last_success', 'last_write_success', 'space', 'object_scan'] as const;
+
+/** Installs a connection, or removes the one there is: what was known of an earlier one goes. */
+export function installConnection(store: Pick<Store, 'set' | 'delete'>, connection: Connection | null): void {
+  if (connection === null) store.delete('connection');
+  else {
+    store.set('connection', connection);
+    store.set('app_key', connection.appKey);
+  }
+  for (const key of OF_CONNECTION) store.delete(key);
+}
+
 export interface PendingConnection {
   readonly state: string;
   readonly verifier: string;

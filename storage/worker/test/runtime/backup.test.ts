@@ -2,15 +2,25 @@
  * StorageState's backup (src/backup.ts) and restore (src/restore.ts) through the real Worker in workerd, with its bucket
  * bound. A backup made by the same code on node:sqlite (test/backup-fixture.ts) is put in the bucket of a new, empty
  * Storage, where Ops already refused an operation run; RestoreBackup loads it from the Alarm, every other request is
- * refused until it is done (Ops answers no run), a missing part stops it and the same call resumes it; then the restored store backs itself up from its Alarm while the owner's object scan
- * runs from the same Alarm, and the scan sets the namespace totals. A store with rows is never a restore's target, and a
- * new one that backup clients called before Dropbox is connected still is; an object the Worker does not route to stays
- * quiet. Synthetic data only.
+ * refused until it is done (Ops answers no run), a missing part stops it and the same call resumes it; then the restored
+ * store backs itself up from its Alarm while the owner's object scan runs from the same Alarm, and the scan sets the
+ * namespace totals. A store with rows is never a restore's target. On a new account (src/own-backup.ts) the backup comes
+ * from Dropbox by itself, around the connection the owner made; until then nobody is served and nothing is written. An
+ * object the Worker does not route to stays quiet. Synthetic data only.
  */
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, expect, it } from 'vitest';
-import { MemoryBucket, backupJob, closeStores, json, seed, stateStore, type Manifest } from '../backup-fixture.ts';
+import {
+  MemoryBucket,
+  backupJob,
+  closeStores,
+  json,
+  seed,
+  stateStore,
+  type Manifest,
+  type StateStore,
+} from '../backup-fixture.ts';
 import { HASH, harness } from './harness.ts';
 
 // The backup's layout, pinned here: bump the schema version (src/backup.ts) with any change of the tables below.
@@ -44,6 +54,8 @@ interface Overview {
     readonly namespaces?: readonly { readonly name: string; readonly tier: string; readonly used_bytes?: number }[];
   };
 }
+
+const pause = () => new Promise((resolve) => setTimeout(resolve, 100));
 
 let current: Awaited<ReturnType<typeof harness>> | undefined;
 afterEach(async () => {
@@ -168,8 +180,16 @@ it('restores a backup into an empty Storage, then backs it up from its Alarm bes
     ['write_days', ['day', 'namespace', 'objects', 'bytes', 'failures', 'last_time', 'counted'], ['day', 'namespace']],
   ]);
 
-  // A new Storage whose bucket holds the backup but one part: the restore stops at it.
+  // A new Storage without a second copy, open once it found its bucket empty. Then the bucket holds the backup but one
+  // part, which the owner asks for: the restore stops at it.
   current = await harness();
+  const stat = () =>
+    current?.machine('stat', 'sto_' + 'a'.repeat(43), {
+      method: 'POST',
+      body: '{"key":"a"}',
+      headers: { 'content-type': 'application/json' },
+    });
+  for (let attempt = 0; attempt < 150 && (await stat())?.status !== 401; attempt++) await pause();
   const bucket = await current.backups();
   const held = manifest.tables.find((table) => table.name === 'usage_daily')?.parts[0]?.key ?? '';
   for (const [key, object] of memory.objects)
@@ -187,7 +207,11 @@ it('restores a backup into an empty Storage, then backs it up from its Alarm bes
     }
     throw new Error('the Alarm did not get there');
   };
-  expect(await status()).toEqual({ name: 'backupStatus', state: 'never' });
+  expect(await status()).toEqual({
+    name: 'backupStatus',
+    state: 'never',
+    second_copy: { state: 'not_configured' },
+  });
   // Ops refuses a run while Dropbox is not connected; the refused run is no data, so the store is still empty.
   const run = (suffix: string) => ({
     run_id: `op-2026-11-28-${suffix}`,
@@ -221,13 +245,8 @@ it('restores a backup into an empty Storage, then backs it up from its Alarm bes
       access: 'read_write',
     }),
   );
-  await expectRestoreRunning(
-    await current.machine('stat', 'sto_' + 'a'.repeat(43), {
-      method: 'POST',
-      body: '{"key":"a"}',
-      headers: { 'content-type': 'application/json' },
-    }),
-  );
+  const asked = await stat();
+  if (asked !== undefined) await expectRestoreRunning(asked);
   await expectRestoreRunning(
     await current.owner('backupStatus:restoreBackup', 'POST', { backup: 'backups/2020-01-01T000000Z/' }),
   );
@@ -288,7 +307,7 @@ it('restores a backup into an empty Storage, then backs it up from its Alarm bes
     expect.arrayContaining([expect.objectContaining({ name: 'namespaces/sample', tier: 'a', used_bytes: 6000 })]),
   );
   expect(overview.quota?.used_bytes).toBe(6000);
-  // The restored store's own backup: the source's rows, the namespace totals and the newest scan as they are now.
+  // The restored store's own backup, made before the scan or during it: the source's rows, without a secret.
   const restored = await backupRows(bucket, again.last_backup ?? '');
   const original = await backupRows(memory.bucket, PREFIX);
   for (const name of ['clients', 'recent_failures', 'usage_daily'])
@@ -296,80 +315,122 @@ it('restores a backup into an empty Storage, then backs it up from its Alarm bes
   const keys = (rows: unknown[] | undefined) => (rows ?? []).map((row) => (row as unknown[])[0]);
   expect(keys(restored.rows.metadata)).not.toContain('connection');
   expect(keys(restored.rows.metadata)).not.toContain('cursor_key');
-  expect(keys(restored.rows.metadata)).toEqual(expect.arrayContaining(['app_key', 'quota_limit', 'object_scan']));
+  expect(keys(restored.rows.metadata)).toEqual(expect.arrayContaining(['app_key', 'quota_limit']));
 }, 120_000);
 
-it('restores after backup clients called the new object, and keeps their counts out of the restoring store', async () => {
+const OWN = '/namespaces/storage-copies/';
+const CALLERS = '{"home":"home-copies","storage":"storage-copies"}';
+
+/** A backup of a seeded store in Storage's own namespace, as the lost account left it; a client's key in it. */
+async function leftBehind(into: Awaited<ReturnType<typeof harness>>, key: string): Promise<StateStore> {
   const source = stateStore();
   seed(source, 200);
+  const digest = createHash('sha256').update(key).digest('hex');
+  source.database.prepare("UPDATE clients SET token_sha256 = ? WHERE namespace = 'sample'").run(digest);
   const memory = new MemoryBucket();
   await backupJob(source, memory, SLOT);
-  const parts = json<Manifest>(memory, PREFIX + MANIFEST).tables.flatMap((table) => table.parts);
-  const held = parts.find((part) => part.key.includes('usage_daily'))?.key ?? '';
-  const kvKey = 'sto_' + 'q'.repeat(43);
-  current = await harness(false, { kvKey });
-  const bucket = await current.backups();
-  for (const [key, object] of memory.objects)
-    if (key !== held) await bucket.put(key, object.data, { customMetadata: object.customMetadata });
+  for (const [name, { data }] of memory.objects)
+    if (name.startsWith(PREFIX)) into.provider.files.set(OWN + name, { bytes: new Uint8Array(data), revision: 'rev1' });
+  return source;
+}
 
-  // Before the owner's call, and before Dropbox is connected: a second copy's upload and the KV store's hourly listing.
+it('brings its own backup back from the Dropbox the owner connects, and serves nobody before', async () => {
+  const key = 'sto_' + 's'.repeat(43);
+  const kvKey = 'sto_' + 'q'.repeat(43);
+  // Retention and drills are on: neither may touch a copy for a store that is only new.
+  current = await harness(false, { kvKey, callers: CALLERS, retention: '["home-copies","storage-copies"]', drills: true });
+  const { provider } = current;
+  const source = await leftBehind(current, key);
+  const before = new Map(provider.files);
+
   const upload = new Uint8Array([1, 2, 3]);
-  expect(await current.backupObjects('allowed', 'create', ['backups/x', 3, HASH(upload)], upload)).toEqual({
-    error: 'NOT_CONFIGURED',
-  });
-  const list = async () => {
-    const response = await current?.machine('list', kvKey, {
+  const copy = () => current?.backupObjects('allowed', 'create', ['backups/x', 3, HASH(upload)], upload);
+  const list = async (as: string) => {
+    const response = await current?.machine('list', as, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ prefix: 'objects/', cursor: '', page_size: 100 }),
+      body: JSON.stringify({ prefix: '', cursor: '', page_size: 100 }),
     });
-    expect(response === undefined ? undefined : await reason(response)).toBe('NOT_CONFIGURED');
+    return response === undefined || response.ok ? response?.status : await reason(response);
   };
-  await list();
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  // This one is still counted in memory when the restore starts.
-  await list();
-  const started = await current.owner('backupStatus:restoreBackup', 'POST', { backup: '' });
-  expect(await started.json<Status>()).toMatchObject({ restore: { backup: PREFIX, state: 'running' } });
-  const status = async (): Promise<Status> => {
-    const response = await current?.owner('backupStatus');
-    return (await response?.json<Status>()) ?? {};
+  const create = async () => {
+    const answer = await current?.owner('clients?request_id=' + crypto.randomUUID(), 'POST', {
+      label: 'Synthetic',
+      namespace: 'sample',
+      access: 'read_write',
+    });
+    return answer === undefined ? undefined : await reason(answer);
   };
-  for (let attempt = 0; attempt < 150 && (await status()).restore?.error_code !== 'part_missing'; attempt++)
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  const object = memory.objects.get(held);
-  if (object === undefined) throw new Error('fixture');
-  await bucket.put(held, object.data, { customMetadata: object.customMetadata });
-  // The same call takes the next step at once.
-  await (await current.owner('backupStatus:restoreBackup', 'POST', { backup: PREFIX })).body?.cancel();
-  let ended = await status();
-  for (let attempt = 0; attempt < 250 && ended.restore?.state === 'running'; attempt++) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    ended = await status();
+  // Before Dropbox is connected: an app's copy, the KV store's hourly listing, a client's key and a new one all wait.
+  expect(await copy()).toEqual({ error: 'NOT_CONFIGURED' });
+  for (const as of [kvKey, key, 'sto_' + 'x'.repeat(43)]) expect(await list(as)).toBe('NOT_CONFIGURED');
+  expect(await create()).toBe('NOT_CONFIGURED');
+  expect(await (await current.owner('overview')).json()).not.toHaveProperty('settings.connected');
+  expect(await current.ops('status')).toMatchObject({
+    ok: { modes: { maintenance: false }, signals: [{ code: 'provider_not_connected' }] },
+  });
+  expect(provider.calls).toEqual([]);
+
+  await current.connect();
+  const answers = new Set<unknown>();
+  for (let attempt = 0; attempt < 250 && !answers.has(200); attempt++) {
+    answers.add(await list(key));
+    await pause();
   }
-  expect(ended.restore).toMatchObject({ backup: PREFIX, state: 'succeeded' });
-  for (const table of ended.restore?.tables ?? [])
-    expect(table.restored_row_count, table.table).toBe(table.expected_row_count);
+  answers.delete('RESTORE_RUNNING');
+  expect([...answers]).toEqual([200]);
+  const status = await (await current.owner('backupStatus')).json<Status>();
+  expect(status.restore).toMatchObject({ backup: PREFIX, state: 'succeeded' });
+  const overview = await (await current.owner('overview')).json<{
+    settings: object;
+    clients: { namespace: string }[];
+    quota: { limit_bytes: number };
+  }>();
+  expect(overview.settings).toMatchObject({ connected: true, app_key: 'syntheticappkey' });
+  expect(overview.clients.map(({ namespace }) => namespace).sort()).toEqual(['home', 'sample', 'tasks']);
+  expect(overview.quota.limit_bytes).toBe(source.quota.limit());
+  expect(await copy()).toMatchObject({ ok: { key: 'backups/x' } });
+  // It backs itself up at once, and that backup is copied like an app's.
+  const copied = () => [...provider.files.keys()].filter((name) => name.startsWith(OWN) && name.endsWith(MANIFEST));
+  for (let attempt = 0; attempt < 250 && copied().length < 2; attempt++) await pause();
+  expect(copied()).toHaveLength(2);
+  // Nothing the lost account left is gone or moved.
+  for (const name of before.keys()) expect(provider.files.has(name), name).toBe(true);
+  expect([...provider.files.keys()].filter((name) => name.includes('/.storage-trash/'))).toEqual([]);
 }, 120_000);
 
-it('keeps an object the Worker does not route to quiet', async () => {
-  current = await harness();
-  const bucket = await current.backups();
-  const namespace = (await current.runtime.getDurableObjectNamespace(
-    'STORAGE',
-    'storage',
-  )) as unknown as DurableObjectNamespace;
-  const retired = namespace.get(namespace.idFromName('storage-v0'));
-  const created = await retired.fetch('http://storage.internal/api/v1/clients?request_id=' + crypto.randomUUID(), {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ label: 'Synthetic', namespace: 'sample', access: 'read_write' }),
+it('opens a new installation in the answer that connected it', async () => {
+  current = await harness(false, { callers: CALLERS });
+  await current.connect();
+  const { api_key: key } = await current.client('sample');
+  const written = await current.machine('content?key=a', key, {
+    method: 'PUT',
+    body: 'synthetic',
+    headers: { 'if-none-match': '*' },
   });
-  expect(created.status).toBe(200);
+  expect(written.status).toBe(200);
+}, 60_000);
+
+it('keeps an object the Worker does not route to quiet, whatever it holds', async () => {
+  current = await harness();
+  const retired = async () => {
+    const namespace = (await current?.runtime.getDurableObjectNamespace(
+      'STORAGE',
+      'storage',
+    )) as unknown as DurableObjectNamespace;
+    const answer = await namespace
+      .get(namespace.idFromName('storage-v0'))
+      .fetch('http://storage.internal/api/v1/backupStatus');
+    return await answer.json<Status>();
+  };
+  await retired();
+  await current.restart((database) => {
+    database.exec(`INSERT INTO clients(id, label, namespace, access, token_sha256, create_time)
+      VALUES ('00000000-0000-4000-8000-000000000001', 'Synthetic', 'sample', 2, '${'0'.repeat(64)}', 0)`);
+  });
   for (let attempt = 0; attempt < 10; attempt++) {
-    const answer = await (await retired.fetch('http://storage.internal/api/v1/backupStatus')).json<Status>();
-    expect(answer.state).toBe('never');
+    expect((await retired()).state).toBe('never');
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  expect((await bucket.list()).objects).toEqual([]);
+  expect((await (await current.backups()).list()).objects).toEqual([]);
 }, 60_000);

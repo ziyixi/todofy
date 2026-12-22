@@ -40,7 +40,7 @@ What each stateful public app declares (generated from its `[platform]` by
 | `personal-mcp` | binding `BACKUPS` | `personal-mcp-copies` | by self |
 | `piano` | binding `BACKUPS` | `piano-copies` | by storage |
 | `recall` | archive `recall-archive-v1` | one copy by design | by self |
-| `storage` | binding `STORAGE_BACKUPS` | one copy by design | by self |
+| `storage` | binding `STORAGE_BACKUPS` | `storage-copies` | by self |
 | `tasks` | binding `BACKUPS` | `tasks-copies` | by storage |
 | `todofy` | binding `BACKUPS` | `todofy-copies` | by storage |
 | `traces` | binding `BACKUPS` | `traces-copies` | by storage |

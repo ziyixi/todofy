@@ -719,7 +719,7 @@ describe('a drill', () => {
 });
 
 describe('which apps, and when', () => {
-  it('drills every second copy but the private one, never Storage itself (its own restore drills it)', () => {
+  it("drills every second copy but the private one, Storage's own among them", () => {
     const callers = new Map([
       ['tasks', 'tasks-copies'],
       ['private-backup', 'private-backup-copies'],
@@ -727,8 +727,8 @@ describe('which apps, and when', () => {
       ['mail-hero', 'mail-hero-copies'],
       ['storage', 'storage-copies'],
     ]);
-    expect(drilledApps(callers)).toEqual(['home', 'mail-hero', 'tasks']);
-    expect(drilledApps(callers, ['vps'])).toEqual(['home', 'mail-hero', 'tasks', 'vps']);
+    expect(drilledApps(callers)).toEqual(['home', 'mail-hero', 'storage', 'tasks']);
+    expect(drilledApps(callers, ['vps'])).toEqual(['home', 'mail-hero', 'storage', 'tasks', 'vps']);
     expect(drillDue(null, [], NOW)).toBe(Infinity);
     expect(drillDue(null, ['tasks'], NOW)).toBe(NOW);
   });
@@ -842,6 +842,28 @@ describe('the Ops part', () => {
       NOW,
     );
     expect(two.signals[0]?.metrics).toEqual({ apps: 2, app_a: 1, app_b: 1, reason_part_missing: 2 });
+  });
+
+  it("folds Storage's two drills, of its backup and of that one's copy, into the one further behind", () => {
+    const state = (storage: DrillResult): DrillState => ({ since: NOW - 40 * DAY, job: null, apps: { storage } });
+    const own = (days: number, code = ''): OwnDrill => ({
+      since: NOW - 40 * DAY,
+      last: { code },
+      last_passed_at: NOW - days * DAY,
+    });
+    const facts = (copy: DrillResult, restored: OwnDrill) => {
+      const { counters, signals } = drillOps(state(copy), ['storage'], NOW, restored);
+      return [counters.drill_storage_age_hours, counters.restore_drill_passed_apps, signals.map(({ code }) => code)];
+    };
+    expect(facts(passed(NOW - 2 * DAY), own(3))).toEqual([72, 1, []]);
+    expect(facts(passed(NOW - 5 * DAY), own(3))).toEqual([120, 1, []]);
+    expect(facts(passed(NOW - 5 * DAY), own(3, 'part_missing'))).toEqual([120, 1, ['restore_drill_failed']]);
+    const broken = { ...passed(NOW - DAY), ok: false, reason: 'part_missing' as const, ok_at: NOW - 3 * DAY };
+    expect(facts(broken, own(5))).toEqual([120, 1, ['restore_drill_failed']]);
+    // No copy yet: no age, and nothing to warn of for the days a new app's first backup may take.
+    const waiting = { ...passed(NOW), ok: false, reason: 'no_backup' as const, ok_at: null, first_at: NOW - DAY };
+    expect(facts(waiting, own(30))).toEqual([undefined, 0, []]);
+    expect(facts({ ...waiting, first_at: NOW - 4 * DAY }, own(30))).toEqual([undefined, 0, ['restore_drill_stale']]);
   });
 
   it("counts Storage's own drill as the app storage: its age, a failed one, and none passed for 35 days", () => {

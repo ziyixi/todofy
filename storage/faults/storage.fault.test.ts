@@ -47,16 +47,23 @@ function dropbox(mockHost: ServiceTestContext['mockHost']) {
   route(API, '/oauth2/token');
   route(API, '/2/files/get_metadata');
   route(API, '/2/files/list_folder');
+  route(API, '/2/users/get_space_usage');
   route(CONTENT, '/2/files/download', 'GET');
   return { fake, uploads: route(CONTENT, '/2/files/upload') };
 }
 
-/** The owner connects Dropbox and gives an app its key, as the page and the browser do. */
-async function appKey(service: RunningService): Promise<string> {
+/** The owner connects Dropbox, as the page and the browser do. */
+async function connect(service: RunningService): Promise<void> {
   const owner = service.client(StorageUiService);
   const { authorizeUrl } = await owner.connectDropbox({ name: 'dropbox', appKey: 'syntheticappkey' });
   const state = new URL(authorizeUrl).searchParams.get('state') ?? '';
   expect((await service.fetch(`/api/dropbox/callback?state=${state}&code=synthetic-code`)).status).toBe(303);
+}
+
+/** The owner connects Dropbox and gives an app its key. */
+async function appKey(service: RunningService): Promise<string> {
+  await connect(service);
+  const owner = service.client(StorageUiService);
   const client = { label: 'Synthetic', namespace: 'sample', access: Client_Access.READ_WRITE };
   return (await owner.createClient({ requestId: crypto.randomUUID(), client })).apiKey;
 }
@@ -125,9 +132,15 @@ serviceTest('serves the page without the private apps while Home is silent', asy
 });
 
 loginFaults('https://storage.example.com/api/v1/overview');
-programsFaults('StorageApi', StorageUiService, {
-  read: (api) => api.getOverview({ name: 'overview' }),
-  change: (api) =>
-    api.updateQuota({ quota: { name: 'quota', limitBytes: 10_000_000_000 }, updateMask: { paths: ['limit_bytes'] } }),
-});
+programsFaults(
+  'StorageApi',
+  StorageUiService,
+  {
+    read: (api) => api.getOverview({ name: 'overview' }),
+    ready: connect,
+    change: (api) =>
+      api.updateQuota({ quota: { name: 'quota', limitBytes: 10_000_000_000 }, updateMask: { paths: ['limit_bytes'] } }),
+  },
+  ({ mockHost }) => dropbox(mockHost),
+);
 statusFaults('storage', []);

@@ -17,6 +17,7 @@ describe('Storage in workerd with native SQLite', () => {
     });
     expect(unauthorized.status).toBe(401);
     expect(current.provider.calls).toHaveLength(0);
+    await current.connect();
     const key = await current.client('synthetic');
     await current.owner(key.name, 'DELETE');
     const revoked = await current.machine('stat', key.api_key, {
@@ -31,6 +32,7 @@ describe('Storage in workerd with native SQLite', () => {
 
   it('reveals a created credential only once and refuses request ID reuse for another namespace', async () => {
     current = await harness();
+    await current.connect();
     const requestId = crypto.randomUUID();
     const input = { label: 'Synthetic', namespace: 'synthetic', access: 'read_only' };
     const created = await current.owner('clients?request_id=' + requestId, 'POST', input);

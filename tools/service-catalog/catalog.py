@@ -1587,11 +1587,14 @@ def replace_region(original: str, name: str, body: str, prefix: str) -> str:
 
 def copy_callers(catalog: Catalog) -> dict[str, str]:
     """Each declared second copy's BackupObjects binding props, caller -> namespace (the caller is the name Storage
-    keeps the copy and its drill under)."""
+    keeps the copy and its drill under). Storage holds its own under its own name, without a binding to itself."""
     pairs = {}
     for app, block in sorted(catalog.platform.items()):
         copy = (block or {}).get("capabilities", {}).get("second_copy")
         if copy is None or copy["opt_out"] is not None or copy["namespace"] is None:
+            continue
+        if app == STORAGE_APP:
+            pairs[app] = copy["namespace"]
             continue
         for worker in catalog.workers:
             if worker["app"] != app:
