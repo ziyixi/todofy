@@ -85,7 +85,8 @@ class Config(unittest.TestCase):
     def test_the_repository_file_is_valid(self):
         config = desired.load_config(desired.CONFIG.read_text(), set(state.units()) | {"website"}, NOW)
         self.assertEqual(config.controller, "on")
-        self.assertEqual(config.holds, ())
+        # A hold is allowed (load_config refuses a wrong one), but it moves nothing back.
+        self.assertEqual([hold.unit for hold in config.holds if hold.source], [])
 
     def test_a_hold_freezes_or_rolls_one_known_unit_for_at_most_thirty_days(self):
         text = 'controller = "shadow"\n[[hold]]\nunit = "tasks"\nuntil = "2026-12-20T00:00:00Z"\nwhy = " w "\n'
