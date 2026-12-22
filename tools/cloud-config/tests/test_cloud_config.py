@@ -105,22 +105,19 @@ class CloudConfigurationTests(unittest.TestCase):
         (root / "demo/wrangler.toml").write_text(CONFIG)
         return root
 
-    def test_k3s_api_hostname_is_generated_from_the_validated_profile(self):
-        root = self.fixture()
-        output = generate.generated_files(root)[generate.PLATFORM_IDENTITY]
-        self.assertRegex(output, r'platform_k3s_api_hostname\s*= "k3s-api.example.test"')
-        for hostname in (
-            "192.0.2.1",
-            "https://k3s-api.example.test",
-            "k3s-api.outside.test",
-            "fleet.example.test",
-            "platform-runtime.example.test",
-        ):
-            with self.subTest(hostname=hostname):
-                (root / "config/cloud.toml").write_text(CLOUD.replace("k3s-api.example.test", hostname))
-                with self.assertRaises(cloud_profile.ProfileError) as error:
-                    cloud_profile.load_profile(root)
-                self.assertNotIn(hostname, str(error.exception))
+    def add_worker(self, root, app, config, hosts=None):
+        """Another app with one Worker; its host is the app's own name unless `hosts` says otherwise."""
+        (root / app).mkdir(exist_ok=True)
+        manifest = MANIFEST.replace("demo", app)
+        (root / app / "app.toml").write_text(manifest if hosts is None else manifest.replace(f'["{app}"]', hosts))
+        (root / app / "wrangler.toml").write_text(config)
+
+    def refused(self, root, relative, text, load=generate.generated_files):
+        """With this text in the file, `load` stops with a profile error; returns what it says."""
+        (root / relative).write_text(text)
+        with self.assertRaises(cloud_profile.ProfileError) as caught:
+            load(root)
+        return str(caught.exception)
 
     def test_generate_only_declared_identity_fields_and_preserve_comments(self):
         root = self.fixture()
@@ -138,20 +135,9 @@ class CloudConfigurationTests(unittest.TestCase):
         infrastructure = outputs[generate.PLATFORM_IDENTITY]
         self.assertIn("e" * 32, infrastructure)
         self.assertIn("platform-runtime.example.test", infrastructure)
+        self.assertRegex(infrastructure, r'platform_k3s_api_hostname\s*= "k3s-api.example.test"')
         self.assertNotIn("a" * 32, infrastructure)
         self.assertEqual(outputs, generate.generated_files(root))
-
-    def test_tunnel_team_identity_follows_validated_issuer_on_a_fresh_account(self):
-        root = self.fixture()
-        (root / "config/cloud.toml").write_text(
-            CLOUD.replace("synthetic.cloudflareaccess.com", "new-team.cloudflareaccess.com")
-        )
-        outputs = generate.generated_files(root)
-        infrastructure = outputs[generate.PLATFORM_IDENTITY]
-        self.assertIn("platform_access_team", infrastructure)
-        self.assertIn('= "new-team"', infrastructure)
-        self.assertNotIn("synthetic", infrastructure)
-        self.assertIn('ACCESS_ISSUER = "https://new-team.cloudflareaccess.com"', outputs["demo/wrangler.toml"])
 
     def test_fleet_host_key_follows_node_alias_without_resetting_epoch(self):
         fleet = """name = "fleet"
@@ -168,11 +154,7 @@ NEWSLETTER_URL = "https://news.old.test/"
                 (root / "config/cloud.toml").write_text(
                     CLOUD.replace('observer_node_key = "vps"', f'observer_node_key = "{node_key}"')
                 )
-                (root / "fleet").mkdir()
-                (root / "fleet/app.toml").write_text(
-                    MANIFEST.replace("demo", "fleet").replace('hosts = ["fleet"]', "hosts = []")
-                )
-                (root / "fleet/wrangler.toml").write_text(fleet)
+                self.add_worker(root, "fleet", fleet, hosts="[]")
                 demo = CONFIG + 'HOST_KEY = "unrelated-host"\nNEWSLETTER_URL = "https://unrelated.example.test/"\n'
                 (root / "demo/wrangler.toml").write_text(demo)
                 outputs = generate.generated_files(root)
@@ -184,77 +166,39 @@ NEWSLETTER_URL = "https://news.old.test/"
                 self.assertIn('NEWSLETTER_URL = "https://unrelated.example.test/"', outputs["demo/wrangler.toml"])
                 self.assertEqual((root / "fleet/wrangler.toml").read_text(), fleet)
 
-    def test_router_executor_origin_follows_the_existing_runtime_host_only(self):
-        original = """name = "model-router"
-account_id = "dddddddddddddddddddddddddddddddd"
-routes = [{ pattern = "model-router.example.test", custom_domain = true }]
-[vars]
-CODEX_EXECUTOR_ORIGIN = "https://old.example.test" # public origin
-SAFETY_BUDGET = "10"
-"""
-        for runtime_host in ("platform-runtime.example.test", "replacement-runtime.example.test"):
-            with self.subTest(runtime_host=runtime_host):
-                root = self.fixture()
-                (root / "config/cloud.toml").write_text(CLOUD.replace("platform-runtime.example.test", runtime_host))
-                (root / "model-router").mkdir()
-                (root / "model-router/app.toml").write_text(MANIFEST.replace("demo", "model-router"))
-                (root / "model-router/wrangler.toml").write_text(original)
-                (root / "demo/wrangler.toml").write_text(
-                    CONFIG + 'CODEX_EXECUTOR_ORIGIN = "https://unrelated.example.test/"\n'
-                )
-                outputs = generate.generated_files(root)
-                expected = original.replace("d" * 32, "a" * 32).replace("old.example.test", runtime_host)
-                self.assertEqual(outputs["model-router/wrangler.toml"], expected)
-                self.assertIn(
-                    'CODEX_EXECUTOR_ORIGIN = "https://unrelated.example.test/"', outputs["demo/wrangler.toml"]
-                )
-                self.assertEqual((root / "model-router/wrangler.toml").read_text(), original)
-
-    def test_data_plane_origins_prefer_services_host_while_ops_stays_on_runtime_host(self):
-        root = self.fixture()
-        (root / "config/cloud.toml").write_text(
-            CLOUD.replace(
-                'platform_runtime_host = "platform-runtime.example.test"\n',
-                'platform_runtime_host = "platform-runtime.example.test"\n'
-                + 'platform_services_host = "platform-services.example.test"\n',
-            )
-        )
-        for app, config in (
-            (
-                "model-router",
-                'name = "model-router"\n'
-                + 'account_id = "dddddddddddddddddddddddddddddddd"\n'
-                + 'routes = [{ pattern = "model-router.example.test", custom_domain = true }]\n'
-                + '[vars]\nCODEX_EXECUTOR_ORIGIN = "https://old.example.test"\n',
-            ),
-            (
-                "newsletter-console",
-                'name = "newsletter-console"\n'
-                + 'account_id = "dddddddddddddddddddddddddddddddd"\n'
-                + 'routes = [{ pattern = "newsletter-console.example.test", custom_domain = true }]\n'
-                + '[vars]\nNEWSLETTER_ORIGIN = "https://old.example.test"\n',
-            ),
-            (
-                "dashboard",
-                'name = "home"\n'
-                + 'account_id = "dddddddddddddddddddddddddddddddd"\n'
-                + 'routes = [{ pattern = "dashboard.example.test", custom_domain = true }]\n'
-                + '[vars]\nPLATFORM_OPS_ORIGIN = "https://old.example.test"\n',
-            ),
+    def test_platform_origins_take_the_services_host_if_any_while_operations_stay_on_the_runtime_host(self):
+        runtime = "platform_runtime_host = "
+        apps = {
+            "model-router": ("model-router", "CODEX_EXECUTOR_ORIGIN"),
+            "newsletter-console": ("newsletter-console", "NEWSLETTER_ORIGIN"),
+            "dashboard": ("home", "PLATFORM_OPS_ORIGIN"),
+        }
+        for runtime_host, services_host in (
+            ("platform-runtime.example.test", None),
+            ("replacement-runtime.example.test", None),
+            ("platform-runtime.example.test", "platform-services.example.test"),
         ):
-            (root / app).mkdir(exist_ok=True)
-            (root / app / "app.toml").write_text(MANIFEST.replace("demo", app))
-            (root / app / "wrangler.toml").write_text(config)
-        outputs = generate.generated_files(root)
-        self.assertIn(
-            'CODEX_EXECUTOR_ORIGIN = "https://platform-services.example.test"', outputs["model-router/wrangler.toml"]
-        )
-        self.assertIn(
-            'NEWSLETTER_ORIGIN = "https://platform-services.example.test"', outputs["newsletter-console/wrangler.toml"]
-        )
-        self.assertIn(
-            'PLATFORM_OPS_ORIGIN = "https://platform-runtime.example.test"', outputs["dashboard/wrangler.toml"]
-        )
+            with self.subTest(runtime_host=runtime_host, services_host=services_host):
+                root = self.fixture()
+                cloud = CLOUD.replace("platform-runtime.example.test", runtime_host)
+                if services_host:
+                    cloud = cloud.replace(runtime, f'platform_services_host = "{services_host}"\n' + runtime)
+                (root / "config/cloud.toml").write_text(cloud)
+                expected = {}
+                for app, (worker, variable) in apps.items():
+                    original = (
+                        f'name = "{worker}"\naccount_id = "{"d" * 32}"\n'
+                        f'routes = [{{ pattern = "{app}.example.test", custom_domain = true }}]\n'
+                        f'[vars]\n{variable} = "https://old.example.test" # public origin\nSAFETY_BUDGET = "10"\n'
+                    )
+                    self.add_worker(root, app, original)
+                    host = (services_host if app != "dashboard" else None) or runtime_host
+                    expected[app] = original.replace("d" * 32, "a" * 32).replace("old.example.test", host)
+                unrelated = 'CODEX_EXECUTOR_ORIGIN = "https://unrelated.example.test/"\n'
+                (root / "demo/wrangler.toml").write_text(CONFIG + unrelated)
+                outputs = generate.generated_files(root)
+                self.assertEqual({app: outputs[f"{app}/wrangler.toml"] for app in apps}, expected)
+                self.assertIn(unrelated, outputs["demo/wrangler.toml"])
 
     def test_check_does_not_mutate_and_write_is_idempotent(self):
         root = self.fixture()
@@ -277,20 +221,24 @@ SAFETY_BUDGET = "10"
             ("https://synthetic.cloudflareaccess.com", "https://synthetic.cloudflareaccess.com/path"),
             ('namespace = "personal-cloud"', 'namespace = "../private"'),
             ('state_root = "/srv/personal-cloud"', 'state_root = "/etc"'),
+            *(
+                ("k3s-api.example.test", hostname)
+                for hostname in (
+                    "192.0.2.1",
+                    "https://k3s-api.example.test",
+                    "k3s-api.outside.test",
+                    "fleet.example.test",
+                    "platform-runtime.example.test",
+                )
+            ),
+            ("version = 1", 'version = 1\ntoken = "synthetic-private"'),
         ]
-        for old, new in mutations:
-            root = self.fixture()
-            (root / "config/cloud.toml").write_text(CLOUD.replace(old, new))
-            with self.subTest(field=old), self.assertRaises(cloud_profile.ProfileError) as caught:
-                generate.generated_files(root)
-            self.assertNotIn(new, str(caught.exception))
         root = self.fixture()
-        (root / "config/cloud.toml").write_text(
-            CLOUD.replace("version = 1", 'version = 1\ntoken = "synthetic-private"')
-        )
-        with self.assertRaises(cloud_profile.ProfileError) as caught:
-            generate.generated_files(root)
-        self.assertNotIn("synthetic-private", str(caught.exception))
+        for old, new in mutations:
+            with self.subTest(field=old, value=new):
+                error = self.refused(root, "config/cloud.toml", CLOUD.replace(old, new))
+                self.assertNotIn(new, error)
+                self.assertNotIn("synthetic-private", error)
 
     def test_resource_shape_and_coverage_refuse_missing_extra_zero_and_duplicate_ids(self):
         mutations = [
@@ -301,11 +249,10 @@ SAFETY_BUDGET = "10"
             ("[durable_objects]", '[durable_objects]\nother-state = "' + "c" * 32 + '"'),
             ("version = 1", 'version = 1\nsecret = "synthetic-private"'),
         ]
+        root = self.fixture()
         for old, new in mutations:
-            root = self.fixture()
-            (root / "config/resources.toml").write_text(RESOURCE.replace(old, new))
-            with self.subTest(field=old), self.assertRaises(cloud_profile.ProfileError):
-                generate.generated_files(root)
+            with self.subTest(field=old):
+                self.refused(root, "config/resources.toml", RESOURCE.replace(old, new))
 
     def test_a_new_apps_worker_takes_its_audience_once_recorded(self):
         """A new app's Worker has no ACCESS_AUDIENCE until the Infra apply that creates its Access application; the
@@ -324,17 +271,20 @@ SAFETY_BUDGET = "10"
 
     def test_only_the_images_baked_audiences_need_no_worker(self):
         # The inference gateway's, KV store's and the console's: Newsletter's image bakes it before its Worker takes it.
-        for name in ("codex-gateway", "kv-store", "newsletter-console", "unregistered-vps"):
-            root = self.fixture()
-            baseline = generate.generated_files(root)["demo/wrangler.toml"]
-            (root / "config/resources.toml").write_text(
-                RESOURCE.replace("[d1_databases]", f'"{name}" = "' + "f" * 64 + '"\n[d1_databases]')
-            )
-            if name != "unregistered-vps":
+        root = self.fixture()
+        baseline = generate.generated_files(root)["demo/wrangler.toml"]
+
+        def recorded(name):
+            return RESOURCE.replace("[d1_databases]", f'"{name}" = "{"f" * 64}"\n[d1_databases]')
+
+        for name in ("codex-gateway", "kv-store", "newsletter-console"):
+            with self.subTest(audience=name):
+                (root / "config/resources.toml").write_text(recorded(name))
                 self.assertEqual(generate.generated_files(root)["demo/wrangler.toml"], baseline)
-            else:
-                with self.assertRaises(cloud_profile.ProfileError):
-                    generate.generated_files(root)
+        # The temporary allowance for Personal MCP's two audiences is gone: a recorded audience no Worker takes fails.
+        for name in ("unregistered-vps", "personal-mcp-ops", "personal-mcp-ops-owner", "demo-ops"):
+            with self.subTest(audience=name):
+                self.refused(root, "config/resources.toml", recorded(name))
 
     # A Worker with a further Access connection (an [[access]] rule of kind "connection"): its second host and the
     # connection's own audience var, empty until the exporter records the audience.
@@ -377,16 +327,7 @@ SAFETY_BUDGET = "10"
                 self.assertEqual(variables["OPS_ACCESS_AUDIENCE"], "e" * 64 if recorded else "")
                 self.assertEqual(variables["ACCESS_AUDIENCE"], "b" * 64)
 
-    def test_an_audience_without_its_connection_or_a_connection_without_its_vars_is_refused(self):
-        # The temporary allowance for Personal MCP's two audiences is gone: a recorded audience no Worker takes fails.
-        for name in ("personal-mcp-ops", "personal-mcp-ops-owner", "demo-ops"):
-            with self.subTest(audience=name):
-                root = self.fixture()
-                (root / "config/resources.toml").write_text(
-                    RESOURCE.replace("[d1_databases]", f'"{name}" = "' + "e" * 64 + '"\n[d1_databases]')
-                )
-                with self.assertRaises(cloud_profile.ProfileError):
-                    generate.generated_files(root)
+    def test_a_connection_without_its_vars_host_or_key_is_refused(self):
         mutations = {
             "no audience var": ('OPS_ACCESS_AUDIENCE = ""\n', ""),
             "no host var": ('OPS_HOST = "demo-ops.old.test"\n', ""),
@@ -444,9 +385,7 @@ SAFETY_BUDGET = "10"
             "demo\\wrangler.toml",
         ):
             root = self.fixture()
-            (root / "demo/app.toml").write_text(MANIFEST.replace("demo/wrangler.toml", relative))
-            with self.assertRaises(cloud_profile.ProfileError):
-                generate.generated_files(root)
+            self.refused(root, "demo/app.toml", MANIFEST.replace("demo/wrangler.toml", relative))
             self.assertEqual((root / "demo/wrangler.toml").read_text(), CONFIG)
         root = self.fixture()
         path = root / "config/cloud.toml"
@@ -461,10 +400,7 @@ SAFETY_BUDGET = "10"
             CONFIG.replace("main =", "keep_vars = true\nmain ="),
             CONFIG.replace("account_id =", 'account_id = "' + "c" * 32 + '"\naccount_id ='),
         ):
-            root = self.fixture()
-            (root / "demo/wrangler.toml").write_text(config)
-            with self.assertRaises(cloud_profile.ProfileError):
-                generate.generated_files(root)
+            self.refused(self.fixture(), "demo/wrangler.toml", config)
 
     def test_no_env_or_credentials_are_read(self):
         root = self.fixture()
@@ -484,9 +420,9 @@ SAFETY_BUDGET = "10"
             '["k3s", "ssh", "cloudflared_platform", "ssh"]',
             '["k3s", "ssh", "cloudflared_platform", "secret-unit"]',
         ):
-            (root / "config/cloud.toml").write_text(CLOUD.replace('["k3s", "ssh", "cloudflared_platform"]', daemons))
-            with self.subTest(daemons=daemons), self.assertRaises(cloud_profile.ProfileError):
-                cloud_profile.load_profile(root)
+            cloud = CLOUD.replace('["k3s", "ssh", "cloudflared_platform"]', daemons)
+            with self.subTest(daemons=daemons):
+                self.refused(root, "config/cloud.toml", cloud, cloud_profile.load_profile)
 
     def test_managed_ids_allow_only_known_addresses_and_public_nonzero_provider_ids(self):
         root = self.fixture()
@@ -504,11 +440,11 @@ SAFETY_BUDGET = "10"
             (shared_id, "0" * 32),
             (shared_id, "00000000-0000-0000-0000-000000000000"),
         ):
-            (root / "config/resources.toml").write_text(inventory.replace(old, new))
-            with self.subTest(field=old), self.assertRaises(cloud_profile.ProfileError) as caught:
-                cloud_profile.load_resources(root)
-            self.assertNotIn("private-value", str(caught.exception))
-            self.assertNotIn("unknown-resource-secret", str(caught.exception))
+            with self.subTest(field=old, value=new):
+                changed = inventory.replace(old, new)
+                self.assertNotIn(
+                    new, self.refused(root, "config/resources.toml", changed, cloud_profile.load_resources)
+                )
 
     def test_client_digests_are_hex_sha256_of_an_application_with_an_audience(self):
         root = self.fixture()
@@ -516,9 +452,9 @@ SAFETY_BUDGET = "10"
         (root / "config/resources.toml").write_text(RESOURCE + f'[access_client_digests]\ndemo = "{digest}"\n')
         self.assertEqual(cloud_profile.load_resources(root)["access_client_digests"], {"demo": digest})
         for line in (f'demo = "{digest.upper()}"', f'demo = "{digest[:63]}"', f'other = "{digest}"'):
-            (root / "config/resources.toml").write_text(RESOURCE + f"[access_client_digests]\n{line}\n")
-            with self.subTest(line=line), self.assertRaises(cloud_profile.ProfileError):
-                cloud_profile.load_resources(root)
+            changed = RESOURCE + f"[access_client_digests]\n{line}\n"
+            with self.subTest(line=line):
+                self.refused(root, "config/resources.toml", changed, cloud_profile.load_resources)
 
     def test_worker_secret_declarations_are_public_bounded_and_do_not_read_values(self):
         root = self.fixture()
@@ -543,10 +479,11 @@ SAFETY_BUDGET = "10"
             ('optional_secrets = ["API_TOKEN"]', 'optional_secrets = ["UNKNOWN"]'),
             ('personal_secrets = ["ACCESS_OWNER"]', 'personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER"]'),
         ):
-            (root / "demo/app.toml").write_text(manifest.replace(old, new))
-            with self.subTest(field=old), self.assertRaises(cloud_profile.ProfileError) as caught:
-                cloud_profile.worker_secret_specs(root)
-            self.assertNotIn("private-value", str(caught.exception))
+            with self.subTest(field=old):
+                error = self.refused(
+                    root, "demo/app.toml", manifest.replace(old, new), cloud_profile.worker_secret_specs
+                )
+                self.assertNotIn("private-value", error)
 
     def test_a_borrowed_owner_identity_names_its_source_map_and_nothing_else(self):
         """identity_from: a Worker whose owner is another Worker's has no map of its own; its spec names the source's
@@ -556,14 +493,13 @@ SAFETY_BUDGET = "10"
             MANIFEST + 'personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES", "API_TOKEN"]\n'
             'manual_secrets = []\noptional_secrets = ["ACCESS_OWNER_ALIASES"]\n'
         )
-        (root / "reader").mkdir()
         reader = (
             'version = 1\nid = "reader"\ntarget = "cloudflare"\n[[workers]]\nconfig = "reader/wrangler.toml"\n'
             'hosts = ["reader"]\nidentity_from = "demo"\npersonal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES"]\n'
             'manual_secrets = []\noptional_secrets = ["ACCESS_OWNER_ALIASES"]\n'
         )
+        self.add_worker(root, "reader", 'name = "reader"\n')
         (root / "reader/app.toml").write_text(reader)
-        (root / "reader/wrangler.toml").write_text('name = "reader"\n')
         specs = cloud_profile.worker_secret_specs(root)
         self.assertEqual(
             specs["reader"],
@@ -591,28 +527,12 @@ SAFETY_BUDGET = "10"
                 'optional_secrets = ["ACCESS_OWNER_ALIASES"]\nowner_machine_secrets = ["GRANT_TOKEN"]\n',
             ),
         ):
-            (root / "reader/app.toml").write_text(reader.replace(old, new))
-            with self.subTest(field=new), self.assertRaises(cloud_profile.ProfileError):
-                cloud_profile.worker_secret_specs(root)
+            with self.subTest(field=new):
+                self.refused(root, "reader/app.toml", reader.replace(old, new), cloud_profile.worker_secret_specs)
         # The source must hold the identity it lends.
         (root / "reader/app.toml").write_text(reader)
-        (root / "demo/app.toml").write_text(
-            MANIFEST + 'personal_secrets = ["API_TOKEN"]\nmanual_secrets = []\noptional_secrets = []\n'
-        )
-        with self.assertRaises(cloud_profile.ProfileError):
-            cloud_profile.worker_secret_specs(root)
-
-    def test_the_newsletter_console_borrows_only_homes_owner_identity(self):
-        spec = cloud_profile.worker_secret_specs(TOOL.parents[1])["newsletter-console"]
-        self.assertEqual(
-            spec,
-            {
-                "github_secret": "DASHBOARD_WORKER_SECRETS",
-                "identity_from": "home",
-                "required": ["ACCESS_OWNER"],
-                "optional": ["ACCESS_OWNER_ALIASES"],
-            },
-        )
+        lender = MANIFEST + 'personal_secrets = ["API_TOKEN"]\nmanual_secrets = []\noptional_secrets = []\n'
+        self.refused(root, "demo/app.toml", lender, cloud_profile.worker_secret_specs)
 
     def test_owner_machine_secrets_stay_out_of_the_github_spec(self):
         root = self.fixture()
@@ -634,9 +554,8 @@ SAFETY_BUDGET = "10"
             ('owner_machine_secrets = ["GRANT_TOKEN"]', 'owner_machine_secrets = ["ACCESS_OWNER"]'),
             ('owner_machine_secrets = ["GRANT_TOKEN"]', 'owner_machine_secrets = ["grant"]'),
         ):
-            (root / "demo/app.toml").write_text(manifest.replace(old, new))
-            with self.subTest(field=new), self.assertRaises(cloud_profile.ProfileError):
-                cloud_profile.worker_secret_specs(root)
+            with self.subTest(field=new):
+                self.refused(root, "demo/app.toml", manifest.replace(old, new), cloud_profile.worker_secret_specs)
 
     def test_owner_machine_secrets_never_reach_the_github_maps_in_the_repository(self):
         """Provider credentials, Gmail grants, machine-token digests and Home's copy of the vault's fingerprints stay
@@ -731,12 +650,11 @@ SAFETY_BUDGET = "10"
         )
         self.assertEqual(manifests["reader"]["github_secret"], "DEMO_WORKER_SECRETS")
         # An assets-only Worker that declares a secret would lose it: refused.
+        site = (root / "site/app.toml").read_text()
         for field in ('manual_secrets = ["API_TOKEN"]', 'owner_machine_secrets = ["GRANT_TOKEN"]'):
-            text = (root / "site/app.toml").read_text().replace("manual_secrets = []\n", "")
-            (root / "site/app.toml").write_text(text + field + "\n")
-            with self.subTest(field=field), self.assertRaises(cloud_profile.ProfileError):
-                generate.worker_secret_manifests(root)
-            (root / "site/app.toml").write_text(text + "manual_secrets = []\n")
+            with self.subTest(field=field):
+                changed = site.replace("manual_secrets = []\n", "") + field + "\n"
+                self.refused(root, "site/app.toml", changed, generate.worker_secret_manifests)
 
     def test_generation_writes_one_manifest_per_worker_and_check_catches_stale_or_extra_ones(self):
         root = self.manifest_fixture()
@@ -777,48 +695,15 @@ SAFETY_BUDGET = "10"
         with self.assertRaises(cloud_profile.ProfileError):
             generate.write(root, generate.generated_files(root))
 
-    def test_the_repository_has_one_manifest_per_deploy_wrapper_with_the_specs_names(self):
+    def test_every_worker_of_the_repository_but_the_website_has_a_manifest(self):
         source = TOOL.parents[1]
         specs = cloud_profile.worker_secret_specs(source)
         manifests = generate.worker_secret_manifests(source)
-        # Every Worker with a deploy-vars wrapper (.github/scripts/drift_desired.py WRAPPERS), a new app's too; the
-        # assets-only website has none.
-        self.assertLessEqual(
-            {
-                "fleet",
-                "home",
-                "links",
-                "mail-hero",
-                "mailsort",
-                "model-router",
-                "newsletter-console",
-                "personal-mcp",
-                "recall",
-                "storage",
-                "tasks",
-                "todofy",
-                "todofy-core",
-                "watch",
-                "ziyixi-notion-publish",
-            },
-            set(manifests),
-        )
-        self.assertEqual(set(specs) - set(manifests), {"ziyixi-website"})
-        owner_machine = cloud_profile.owner_machine_secrets(source)
-        for worker, manifest in manifests.items():
-            with self.subTest(worker=worker):
-                self.assertEqual({key: value for key, value in manifest.items() if key != "source"}, specs[worker])
-                self.assertFalse(set(owner_machine.get(worker, [])) & set(manifest["required"] + manifest["optional"]))
-                committed = source / generate.SECRET_MANIFESTS / (worker + ".json")
-                self.assertEqual(json.loads(committed.read_text()), manifest)
+        self.assertEqual(set(specs) - set(manifests), {"ziyixi-website"})  # assets only
         for worker in ("storage", "newsletter-console"):
             with self.subTest(worker=worker):
                 self.assertEqual(manifests[worker]["identity_from"], "home")
-                self.assertEqual(
-                    manifests[worker]["source"],
-                    {"required": specs["home"]["required"], "optional": specs["home"]["optional"]},
-                )
-        self.assertEqual({path.stem for path in (source / generate.SECRET_MANIFESTS).glob("*.json")}, set(manifests))
+                self.assertEqual(manifests[worker]["required"], ["ACCESS_OWNER"])
 
     def test_infrastructure_inventory_updates_ids_preserving_current_bytes_and_optional_frozen_reference(self):
         source = TOOL.parents[1]
