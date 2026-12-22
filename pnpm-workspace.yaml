@@ -51,7 +51,7 @@ packages:
   # END service-catalog app-packages
 
 catalog:
-  "@anthropic-ai/sdk": "1.22.0"
+  "@anthropic-ai/sdk": "1.23.0"
   "@axe-core/playwright": "4.14.1"
   "@base-ui/react": "1.10.0"
   "@bufbuild/buf": "1.76.0"

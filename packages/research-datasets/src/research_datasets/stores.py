@@ -297,7 +297,9 @@ class PriceStore:
         sessions: Sequence[date],
         benchmark_idx: int = -1,
         channels: Sequence[str] = PRICE_CHANNELS,
+        terminal_rows: pd.DataFrame | None = None,
     ) -> None:
+        self.terminal_rows = terminal_rows
         self.data = data
         self.assets = tuple(assets)
         self.sessions = tuple(sessions)
@@ -433,17 +435,36 @@ def _stream_parquet_prices(
     return True
 
 
+_RETURN_COLUMNS = (
+    "asset_id",
+    "date",
+    "row_kind",
+    "tr_index",
+    "split_index",
+    "flags",
+    "tr_status",
+    "terminal_basis",
+    "cash_amount",
+)
+
+
 def _fill_daily_returns_batch(
     tensor: np.ndarray,
     disputed_mat: np.ndarray,
     dr_df: pd.DataFrame,
     asset_pos: Mapping[str, int],
     day_pos: Mapping[str, int],
+    *,
+    terminal_batches: list[pd.DataFrame] | None = None,
 ) -> None:
     if dr_df is None or dr_df.empty:
         return
     if "row_kind" in dr_df.columns:
-        dr_df = dr_df[dr_df["row_kind"].astype(str).isin({"first", "session"})]
+        kinds = dr_df["row_kind"].astype(str)
+        # Preserve the sparse settlements for label reuse before excluding them from the price tensor.
+        if terminal_batches is not None and (terminal := kinds == "terminal").any():
+            terminal_batches.append(dr_df.loc[terminal].copy())
+        dr_df = dr_df[kinds.isin({"first", "session"})]
         if dr_df.empty:
             return
     dr_fields = {"tr_index": 8}
@@ -481,6 +502,7 @@ def _stream_parquet_daily_returns(
     asset_pos: Mapping[str, int],
     day_pos: Mapping[str, int],
     wanted_cols: Sequence[str],
+    terminal_batches: list[pd.DataFrame],
 ) -> bool:
     """Stream `daily_returns` parquet parts in bounded 65k-row batches to cap RSS."""
     if not (hasattr(version, "_parts") and hasattr(version, "_client")):
@@ -505,7 +527,9 @@ def _stream_parquet_daily_returns(
     for batch_idx, batch in enumerate(scanner.to_batches()):
         if batch.num_rows == 0:
             continue
-        _fill_daily_returns_batch(tensor, disputed_mat, batch.to_pandas(), asset_pos, day_pos)
+        _fill_daily_returns_batch(
+            tensor, disputed_mat, batch.to_pandas(), asset_pos, day_pos, terminal_batches=terminal_batches
+        )
         del batch
         if (batch_idx + 1) % 16 == 0:
             pa.default_memory_pool().release_unused()
@@ -556,39 +580,37 @@ def build_price_store(
         del adj_df
 
     disputed_mat = np.zeros((n_assets, n_sessions), dtype=bool)
-    if "daily_returns" in _candidates.families(version):
-        wanted_dr = [
-            "asset_id",
-            "date",
-            "row_kind",
-            "tr_index",
-            "split_index",
-            "flags",
-            "tr_status",
-        ]
-        if not _stream_parquet_daily_returns(
-            tensor, disputed_mat, version, asset_list, asset_pos=asset_pos, day_pos=day_pos, wanted_cols=wanted_dr
-        ):
-            if hasattr(version, "_read_family"):
-                dr_df = version._read_family(
-                    "daily_returns",
-                    symbols=asset_list,
-                    columns=wanted_dr,
-                    optional_columns=True,
-                )
-            else:
-                from .client import DatasetError
+    terminal_batches: list[pd.DataFrame] = []
+    if "daily_returns" in _candidates.families(version) and not _stream_parquet_daily_returns(
+        tensor,
+        disputed_mat,
+        version,
+        asset_list,
+        asset_pos=asset_pos,
+        day_pos=day_pos,
+        wanted_cols=_RETURN_COLUMNS,
+        terminal_batches=terminal_batches,
+    ):
+        if hasattr(version, "_read_family"):
+            dr_df = version._read_family(
+                "daily_returns",
+                symbols=asset_list,
+                columns=_RETURN_COLUMNS,
+                optional_columns=True,
+            )
+        else:
+            from .client import DatasetError
 
-                try:
-                    dr_df = version.family("daily_returns", asset_list, columns=wanted_dr)
-                except (DatasetError, KeyError, ValueError):
-                    dr_df = version.family(
-                        "daily_returns",
-                        asset_list,
-                        columns=["asset_id", "date", "row_kind", "tr_index"],
-                    )
-            _fill_daily_returns_batch(tensor, disputed_mat, dr_df, asset_pos, day_pos)
-            del dr_df
+            try:
+                dr_df = version.family("daily_returns", asset_list, columns=_RETURN_COLUMNS)
+            except (DatasetError, KeyError, ValueError):
+                dr_df = version.family(
+                    "daily_returns",
+                    asset_list,
+                    columns=["asset_id", "date", "row_kind", "tr_index"],
+                )
+        _fill_daily_returns_batch(tensor, disputed_mat, dr_df, asset_pos, day_pos, terminal_batches=terminal_batches)
+        del dr_df
 
     # Derive causal daily total return + intraday/overnight decomposition in 256-asset
     # chunks so float64 intermediates stay < 20 MB instead of ~1 GiB across the universe.
@@ -666,6 +688,7 @@ def build_price_store(
         assets=asset_list,
         sessions=sessions,
         benchmark_idx=bench_idx,
+        terminal_rows=pd.concat(terminal_batches, ignore_index=True) if terminal_batches else pd.DataFrame(),
     )
 
 
