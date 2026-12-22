@@ -1,6 +1,12 @@
 {
   "format": "deploy-state-v1",
   "units": {
+    "books": {
+      "state": "none"
+    },
+    "books-convert": {
+      "state": "none"
+    },
     "codex-gateway": {
       "images": {
         "codex-gateway": "sha256:cad4ccd9d1386a7e43873b250a01737b8046b7742625eca83e75df5f3128c4aa"
@@ -124,13 +130,47 @@
     },
     "private": {
       "kind": "private",
-      "state": "none",
+      "private_units": {
+        "b1d258fae267e79d": {
+          "action": "released",
+          "desired": "129b02c51ff3272770e4f5cd4c3c8a5eb8881ada",
+          "reason": "changed",
+          "run_id": "51060389081",
+          "source": "129b02c51ff3272770e4f5cd4c3c8a5eb8881ada",
+          "verified_at": "2026-12-22T12:48:25Z"
+        },
+        "c034e5e1c379cbd6": {
+          "action": "released",
+          "desired": "129b02c51ff3272770e4f5cd4c3c8a5eb8881ada",
+          "reason": "changed",
+          "run_id": "51060389081",
+          "source": "129b02c51ff3272770e4f5cd4c3c8a5eb8881ada",
+          "verified_at": "2026-12-22T12:48:25Z"
+        },
+        "c27a5a9b5d99f1e1": {
+          "action": "released",
+          "desired": "129b02c51ff3272770e4f5cd4c3c8a5eb8881ada",
+          "reason": "changed",
+          "run_id": "51060389081",
+          "source": "129b02c51ff3272770e4f5cd4c3c8a5eb8881ada",
+          "verified_at": "2026-12-22T12:48:25Z"
+        }
+      },
+      "private_workflows": {
+        "3b683bd32d68e25a": {
+          "at": "2026-12-22T04:03:52Z",
+          "conclusion": "success"
+        }
+      },
+      "released_source": "5da6e2715d14be1992547abfbd7db166ec9ae135",
+      "source": "5da6e2715d14be1992547abfbd7db166ec9ae135",
       "unverified": {
         "created_at": "2026-12-22T12:43:05Z",
         "run_id": 51060389081,
         "source": "5da6e2715d14be1992547abfbd7db166ec9ae135",
         "state": "in_progress"
-      }
+      },
+      "verified_at": "2026-12-22T13:17:16Z"
     },
     "recall": {
       "kind": "worker",
