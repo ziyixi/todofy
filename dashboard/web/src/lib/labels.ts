@@ -127,7 +127,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   ops_channel_invalid: 'VPS 运维通道配置无效',
   deployment_pending: 'VPS 发布尚未就绪',
   workload_unready: 'VPS 有服务未就绪',
-  workload_job_failed: 'VPS 定时任务上次运行失败',
+  workload_job_failed: 'VPS 定时任务或新版本送达失败',
   workload_image_pull_failed: 'VPS 有服务拉不到镜像',
   host_component_outdated: 'VPS 的 k3s 落后于钉住版本',
   workload_inventory_incomplete: 'VPS 工作负载清单不完整',

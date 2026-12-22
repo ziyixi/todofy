@@ -32,16 +32,16 @@ Optional `newsletter.daily_run` is the newest run the schedule started: its `iss
 blocked or failed one ended with, and the error most of its failed steps ended with (`step_error`, `failed_steps` counts
 them all). They are the engine's fixed codes, never exception text; an engine without the route leaves the object out.
 
-Optional `workload_inventory` reports Kubernetes readiness for Deployments and CronJobs that declare a public monitoring
-alias. It is independent of `runtime.workloads`: discovering a ready workload supplies no release identity, daemon ACK or
+Optional `workload_inventory` reports Kubernetes readiness for Deployments and CronJobs, and the arrival of what Flux
+delivers, for those that declare a public monitoring alias. It is independent of `runtime.workloads`: discovering a ready workload supplies no release identity, daemon ACK or
 business result and changes no release calculation. The report's `observation_time` applies to this inventory.
 `state` is `observed` after a complete discovery, `unavailable` when it could not be read, or `truncated` when the bounded
-discovery is incomplete (more rows than the limit, or CronJobs that could not be listed). A missing inventory from an
+discovery is incomplete (more rows than the limit, or CronJobs or Flux objects that could not be listed). A missing inventory from an
 older observer remains unknown. An empty `observed` inventory means no declared workload was found; `unavailable` and
 `truncated` never establish that an absent workload is healthy.
 
-Deployments are the rows of `workloads` (at most 16, as before) and CronJobs the rows of `jobs` (at most 24; absent
-from older observers, which read Deployments only). Each row has a public `workload_key`, unique across both lists,
+Deployments are the rows of `workloads` (at most 16, as before); CronJobs and Flux deliveries are the rows of `jobs` (at
+most 32, 24 before deliveries; absent from older observers, which read Deployments only). Each row has a public `workload_key`, unique across both lists,
 sorted in ascending order within its list and matching the existing 32-character safe alias format. Rows carry `ready`,
 `starting`, `stopped`, `degraded` or `unknown`, optional nonnegative 32-bit desired/ready/restart counts, and a required
 `readiness_probe` boolean. Missing counts remain unknown. `readiness_probe:false` means no readiness probe was declared;
@@ -56,7 +56,12 @@ not sent. A `degraded` CronJob row may carry why its last run ended, read from t
 `last_failure` is `oom_killed` (the container hit its memory limit), `deadline_exceeded` (the Pod outlived its
 deadline), `evicted` or `error` (any other non-zero exit), and `last_exit_code` (0–255) its container's exit code. Both
 are absent when no failed Pod is left (a Job past its deadline deletes its Pods), on other rows and from older
-observers; no termination message or log line is sent. Namespace, object and Pod names, schedules, URLs, probe bodies
+observers; no termination message or log line is sent.
+A delivery is a Flux Kustomization, and its runs are the versions it was given: `last_schedule_time` is when Flux first
+tried the newest one, `last_success_time` when it first applied the newest one that arrived, `active_count` is 0. Its
+state is `ready` once the newest version is applied, `starting` while one is on its way, `stopped` when suspended, and
+`degraded` when two reports in a row saw it refused: its source could not be read or verified, it could not be applied,
+or what it applied did not get ready. The workloads then go on with the version from before. Namespace, object and Pod names, schedules, URLs, probe bodies
 and response content are never transmitted.
 
 Fleet alerts from the inventory by state alone, with no list of apps: `workload_unready` when a Deployment row is

@@ -277,19 +277,19 @@ describe('independent workload inventory', () => {
     expect(() => read({ ...fixture, workload_inventory: { workloads: [] } })).toThrow('invalid_report');
     expect(() => read({ ...fixture, workload_inventory: { state: 'healthy' } })).toThrow('invalid_report');
   });
-  it('accepts sixteen Deployments and twenty-four CronJobs, and refuses one more of either', () => {
+  it('accepts sixteen Deployments and thirty-two jobs, and refuses one more of either', () => {
     const rows = (prefix: string, length: number) =>
       Array.from({ length }, (_, index) => ({
         workload_key: `${prefix}-${String(index).padStart(2, '0')}`,
         state: 'unknown',
         readiness_probe: false,
       }));
-    const inventory = { state: 'truncated', workloads: rows('service', 16), jobs: rows('job', 24) };
+    const inventory = { state: 'truncated', workloads: rows('service', 16), jobs: rows('job', 32) };
     const accepted = read({ ...fixture, workload_inventory: inventory }).workload_inventory;
-    expect([accepted?.workloads?.length, accepted?.jobs?.length]).toEqual([16, 24]);
+    expect([accepted?.workloads?.length, accepted?.jobs?.length]).toEqual([16, 32]);
     for (const changed of [
       { ...inventory, workloads: rows('service', 17) },
-      { ...inventory, jobs: rows('job', 25) },
+      { ...inventory, jobs: rows('job', 33) },
     ]) {
       expect(() => read({ ...fixture, workload_inventory: changed })).toThrow('invalid_report');
     }
