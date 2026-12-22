@@ -5,6 +5,7 @@ load("//tools/service-kit:worker.bzl", "worker_tests")
 package(default_visibility = ["//tasks:__subpackages__"])
 
 worker_tests(
+    alone = ["runtime/lifecycle-contract.test.ts"],
     data = {
         "colors.test.ts": ["//tasks/shared:colors"],
         # Cases built by Lean: Linux x86-64 only.

@@ -1,12 +1,12 @@
 /**
  * Tasks' second copy (src/second-copy.ts) in Node: a manifest's objects table by table, a whole copy of a daily and of
  * a manual backup over the jobs object's KV, a bucket in memory and an in-memory BackupObjects (parts then the manifest,
- * a bounded number a step, a lost answer found by its metadata, an existing key, a different one refused), held while
- * a backup job runs, and nothing without the binding. test/runtime/second-copy.test.ts runs it from the real Alarm in
+ * a bounded number a step), held while a backup job runs, and nothing without the binding. A lost answer, an existing key
+ * and a different one are packages/backup-copy's copy.test.ts. test/runtime/second-copy.test.ts runs it from the real Alarm in
  * workerd. Synthetic values only.
  */
 import { createHash } from 'node:crypto';
-import { COPY_KEY, OBJECTS_PER_STEP, PULL_KEY, RETRY_MS, type CopyState, type PullState } from '@ziyixi/backup-copy';
+import { COPY_KEY, OBJECTS_PER_STEP, PULL_KEY, type CopyState, type PullState } from '@ziyixi/backup-copy';
 import { FakeBackupObjects, MemoryKv } from '@ziyixi/backup-copy/testing';
 import { expect, test } from 'vitest';
 import { BACKUP_FORMAT, BACKUP_ROOT, MANIFEST, STATE_KEY } from '../src/backup-runner.ts';
@@ -138,31 +138,4 @@ test('copies the newest backup, daily or manual, a bounded number a step and the
   expect(later.filter((call) => call.method === 'create').map((call) => call.key)).toEqual(manual.keys);
   expect(kv.get<CopyState>(COPY_KEY)?.missing ?? null).toBeNull();
   expect(kv.get<CopyState>(COPY_KEY)?.copied).toMatchObject({ prefix: MANUAL, backup_at: NOW + 4 * 3_600_000 });
-});
-
-test('finds a create whose answer was lost by its metadata, takes an existing key as copied, refuses a different one', async () => {
-  const daily = backup(DAILY, 3);
-  const kv = new MemoryKv();
-  const copies = new FakeBackupObjects();
-  const env = { BACKUPS: bucketOf(daily), BACKUP_COPIES: copies };
-  kv.put(STATE_KEY, { last_key: DAILY, last_backup_at: NOW, job: null });
-  const [first = '', second = '', , manifest = ''] = daily.keys;
-  await copies.preload(second, Uint8Array.from(daily.objects.get(second) ?? []));
-  await copies.preload(manifest, Uint8Array.from(new TextEncoder().encode('{"synthetic": "other"}')));
-  copies.fault = { create: 1, land: true };
-  // The pull-back's check finds the namespace's newest copy in the bucket; the copy's job starts a step later.
-  const checked = await runSecondCopy(env, kv, NOW, false);
-  expect(kv.get<PullState>(PULL_KEY)).toMatchObject({ phase: 'done', outcome: 'present', prefix: DAILY });
-  const started = await runSecondCopy(env, kv, checked, false);
-  expect(await runSecondCopy(env, kv, started, false)).toBe(started + RETRY_MS);
-  await drive(env, kv, copies, started + RETRY_MS);
-  expect(copies.calls.filter((call) => call.key === first).map((call) => call.method)).toEqual(['create', 'stat']);
-  expect(copies.calls.filter((call) => call.key === second).map((call) => call.method)).toEqual(['create', 'stat']);
-  expect(kv.get<CopyState>(COPY_KEY)).toMatchObject({
-    job: null,
-    copied: null,
-    failed: { prefix: DAILY, code: 'copy_conflict' },
-  });
-  expect(secondCopyFacts(env, kv)).toMatchObject({ status: 'failed', code: 'copy_conflict' });
-  expect(new TextDecoder().decode(copies.objects.get(manifest)?.bytes)).toBe('{"synthetic": "other"}');
 });

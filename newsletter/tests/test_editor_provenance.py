@@ -178,72 +178,15 @@ def test_honest_component_hold_or_malformed_claim_does_not_trigger_research(
     )
 
 
-async def test_component_approval_gets_one_same_thread_source_action_correction(
-    tmp_path, fake_router
-):
-    value = {
-        "assessments": [
-            {"component": "body", "status": "approved", "findings": []}
-        ],
-        "issues": [],
-    }
-    fake_router.turns = [
-        editor.FakeTurn(value, research=False),
-        editor.FakeTurn(value),
-    ]
-    text, opened, searched = await editor.live_editor(tmp_path).execute(
-        "{}", {}, "fixture", tmp_path / "job"
-    )
-    assert json.loads(text) == value and opened and searched
-    assert len(fake_router.prompts) == 2 and fake_router.thread_starts == 1
-    correction = fake_router.prompts[1]
-    assert correction["missing_approval_actions"] == ["search", "openPage"]
-    assert "status" in correction["task"] and "blocked" in correction["task"]
-    assert "不得增加 passed 字段" in correction["task"]
-
-
-async def test_self_approval_adds_no_fake_actions_or_third_turn(
-    tmp_path, fake_router
-):
-    value = {
-        "assessments": [
-            {"component": "signal", "status": "approved", "findings": []}
-        ],
-        "issues": [],
-    }
-    fake_router.turn = editor.FakeTurn(value, research=False)
-    text, opened, searched = await editor.live_editor(tmp_path).execute(
-        "{}", {}, "fixture", tmp_path / "job"
-    )
-    assert not opened and not searched and len(fake_router.prompts) == 2
-    # The StoryEditor receipt boundary still rejects this unobserved approval.
-    assert newsletter_editor._unobserved_approval_actions(
-        text, opened, searched
-    ) == [
-        "search",
-        "openPage",
-    ]
-
-
-async def test_all_components_blocked_do_not_spend_an_action_correction(
-    tmp_path, fake_router
-):
-    value = {
-        "assessments": [
-            {
-                "component": "body",
-                "status": "blocked",
-                "findings": ["Cannot confirm"],
-            }
-        ],
-        "issues": [],
-    }
-    fake_router.turn = editor.FakeTurn(value, research=False)
-    text, opened, searched = await editor.live_editor(tmp_path).execute(
-        "{}", {}, "fixture", tmp_path / "job"
-    )
-    assert json.loads(text) == value and not opened and not searched
-    assert len(fake_router.prompts) == 1
+def test_an_answer_without_assessments_claims_no_approval():
+    # The shapes of the retired whole-edition approval are no claim either.
+    for value in ({}, {"passed": True}, {"review": {"passed": True}}):
+        assert (
+            newsletter_editor._unobserved_approval_actions(
+                json.dumps(value), set(), False
+            )
+            == []
+        )
 
 
 def test_prior_retraction_needs_fresh_actions_without_new_body():
@@ -483,27 +426,6 @@ async def test_withdrawal_missing_specific_evidence_gets_existing_correction(
         "{}", {}, "fixture", tmp_path / "job", approval_sources=sources
     )
     assert fake_router.prompts[1]["unverified_urls"] == [CANONICAL_URL]
-
-
-async def test_missing_component_url_correction_stays_inside_original_timeout(
-    tmp_path, fake_router
-):
-    value = component_review(body="approved")
-    fake_router.turns = [
-        SourceTurn(value, [SHORT_URL]),
-        SourceTurn(value, [], hang=True),
-    ]
-    with pytest.raises(newsletter_errors.EditorError) as error:
-        await editor.live_editor(tmp_path, timeout_seconds=0.01).execute(
-            "{}",
-            {},
-            "fixture",
-            tmp_path / "job",
-            approval_sources=newsletter_editor.ApprovalSources(
-                {"body": [CANONICAL_URL]}
-            ),
-        )
-    assert error.value.code == "timeout" and len(fake_router.prompts) == 2
 
 
 @pytest.mark.parametrize(

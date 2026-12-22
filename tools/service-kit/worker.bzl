@@ -42,6 +42,9 @@ def _kits(app):
 def _links(app):
     return [_worker(app) + kit_link(kit) for kit in _kits(app)]
 
+def _inputs(data, tests):
+    return sorted({label: None for test in tests for label in data.get(test, [])})
+
 def _export_sources(app, deps = []):
     native.exports_files(
         native.glob(["**"], exclude = SOURCE_SUBPACKAGE_AUDIT_EXCLUDES),
@@ -156,57 +159,81 @@ def worker_sources(protos = [], plugins = [], deps = [], web_limits = False):
     own = {plugin.split(":")[0]: None for plugin in plugins if plugin.startswith("//" + app + "/")}
     _export_sources(app, deps = [package + ":source_audit_files" for package in own])
 
-def worker_tests(vitest, data = {}, npm = []):
+# Its cases are built by Lean, so it runs on Linux x86-64 only.
+_CONTRACT_TEST = "retention-contract.test.ts"
+
+# It needs the machine to itself.
+_CPU_TEST = "runtime/cpu.test.ts"
+
+def _groups(directory, files, alone):
+    """The test files of each target by its name: one for all of them, and one for each file that stays alone."""
+    prefix = "runtime_" if directory else ""
+    groups = {(prefix or "unit_") + "test": [file for file in files if file not in alone]}
+    groups.update({
+        prefix + file.removeprefix(directory).removesuffix(".test.ts") + "_test": [file]
+        for file in files
+        if file in alone
+    })
+    return groups
+
+def worker_tests(vitest, data = {}, npm = [], alone = []):
     """`<app>/worker/test/`: the unit tests (`*.test.ts`), the tests in workerd (`runtime/*.test.ts`), the inputs of the
     smoke run (`smoke/smoke.mts`, a target of worker_code's `smoke_test`) and what the tests share: `fixtures/` and any
     other file here or in a directory of its own.
 
+    The files share one target of each kind: every file reads the whole Worker, so they always rerun together, and
+    starting a target of its own costs a file more than its cases do.
+
     Args:
       vitest: the Worker package's `vitest.vitest_test`.
-      data: a test file's further inputs, by its path here; such a test is a target of its own.
+      data: a test file's further inputs, by its path here.
       npm: npm packages the unit tests import (`smol-toml`).
+      alone: test files that stay a target of their own (`budget.test.ts` is `budget_test`): those whose cases Lean builds,
+        and one that a narrower check names. `retention-contract.test.ts` always does.
     """
     app = _app()
     worker = _worker(app)
     config = "//" + app + ":config"
     shared = _links(app) + [config]
 
-    common = {"config": worker + ":test_config", "project": app + "/worker", "runner": vitest, "tags": ["unit"]}
-    unit_data = shared + [worker + ":package_json", worker + ":node_modules/vitest"] + [worker + ":node_modules/" + name for name in npm]
-    files = native.glob(["*.test.ts"], allow_empty = True)
+    unit = native.glob(["*.test.ts"], allow_empty = True)
+    runtime = native.glob(["runtime/*.test.ts"], allow_empty = True)
     helpers = native.glob(["**/*.ts"], allow_empty = True, exclude = ["**/*.test.ts", "runtime/**"])
     fixtures = native.glob(["fixtures/**"], allow_empty = True, exclude = ["**/*.ts"])
     js_library(name = "test_support", srcs = helpers + fixtures, types = helpers)
-    groups = {"unit": [file for file in files if file not in data]}
-    groups.update({file.removesuffix(".test.ts"): [file] for file in files if file in data})
     unit_tests = []
-    for name, tests in groups.items():
+    for name, tests in _groups("", unit, alone + [_CONTRACT_TEST]).items():
         if tests:
             proto_vitest_test(
-                name = name + "_test",
-                data = unit_data + [":test_support"] + data.get(tests[0], []),
-                deps = [worker + "/src:lib"],
+                name = name,
+                # Several unit tests share a CI runner.
+                args = ["--maxWorkers=2"],
+                config = worker + ":test_config",
+                data = shared + [":test_support", worker + ":package_json", worker + ":node_modules/vitest"] +
+                       [worker + ":node_modules/" + package for package in npm] + _inputs(data, tests),
+                project = app + "/worker",
+                runner = vitest,
+                tags = ["unit"],
                 tests = [":" + test for test in tests],
-                **common
+                deps = [worker + "/src:lib"],
             )
-            unit_tests.append(":" + name + "_test")
+            unit_tests.append(":" + name)
 
-    runtime = native.glob(["runtime/*.test.ts"], allow_empty = True)
     runtime_tests = []
-    for test in runtime:
-        name = "runtime_" + test.removeprefix("runtime/").removesuffix(".test.ts") + "_test"
-        extra = data.get(test, [])
-        cpu = test == "runtime/cpu.test.ts"
-        workerd_vitest_test(
-            name = name,
-            data = shared + [":test_support", "//tools/worker-test:lib"] + extra + (["//tools/workerd-cpu:lib"] if cpu else []),
-            env = {"BAZEL_WRANGLER": "$(rootpath " + worker + ":wrangler)"} if worker + ":wrangler" in extra else {},
-            project = app + "/worker",
-            runner = vitest,
-            tags = ["cpu", "exclusive", "external", "workerd"] if cpu else ["workerd"],
-            tests = [":" + test],
-        )
-        runtime_tests.append(":" + name)
+    for name, tests in _groups("runtime/", runtime, alone + [_CPU_TEST]).items():
+        if tests:
+            tags = ["cpu", "exclusive", "external", "workerd"] if tests == [_CPU_TEST] else ["workerd"]
+            extra = _inputs(data, tests)
+            workerd_vitest_test(
+                name = name,
+                data = shared + [":test_support", "//tools/worker-test:lib"] + extra + (["//tools/workerd-cpu:lib"] if "cpu" in tags else []),
+                env = {"BAZEL_WRANGLER": "$(rootpath " + worker + ":wrangler)"} if worker + ":wrangler" in extra else {},
+                project = app + "/worker",
+                runner = vitest,
+                tags = tags,
+                tests = [":" + test for test in tests],
+            )
+            runtime_tests.append(":" + name)
 
     harness = native.glob(["runtime/*.ts"], allow_empty = True, exclude = ["runtime/*.test.ts"])
     tsconfig = native.glob(["runtime/tsconfig.json"], allow_empty = True)

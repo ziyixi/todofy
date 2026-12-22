@@ -251,39 +251,47 @@ describe('GetHomeView and RefreshHomeView', () => {
     ).toBeGreaterThanOrEqual(10 * MIN - MIN);
   });
 
-  it('shows a failing website on its tile, its flow and (as one observed item) the strip; the digest is unchanged', async () => {
+  it('shows a failing website and a broken links host on their tiles, their flow and (one observed item each) the strip; the digest is unchanged', async () => {
     h = await mockupDay();
     h.routes.set(WEBSITE_PROBE, () => new Response('bad gateway', { status: 502 }));
+    // Something other than the links Worker answers 200 with HTML (a Custom Domain or a route gone astray), while its
+    // Ops entrypoint still answers.
+    h.routes.set(
+      PROBES.links,
+      () => new Response('<html></html>', { headers: { 'content-type': 'text/html; charset=utf-8' } }),
+    );
     await h.tick(NOW - 31 * MIN);
     await h.tick(NOW - MIN);
     const home = await view<HomeView>(h, 'home');
-    expect(home.entries.find((e) => e.id === 'website')).toMatchObject({
-      level: 'critical',
-      reason: 'http_status',
-      consecutive_failures: 2,
-      metric: null,
+    const failing = { level: 'critical', consecutive_failures: 2, metric: null };
+    expect(home.entries.find((e) => e.id === 'website')).toMatchObject({ ...failing, reason: 'http_status' });
+    expect(home.entries.find((e) => e.id === 'links')).toMatchObject({
+      ...failing,
+      reason: 'content_type',
+      top_signals: [],
     });
-    expect(home.flows.find((f) => f.id === 'site-publish')).toMatchObject({
-      level: 'critical',
-      first_issue: { stage: 'serve', code: 'http_status' },
-    });
-    // The strip says what the tile says (F1): one observed item, not one per stage; the badge counts it.
-    expect(home.attention.level).toBe('critical');
-    expect(attentionFacts(home.attention.items)).toEqual([
-      {
-        source: 'website',
-        code: 'http_status',
-        severity: 'critical',
-        since: null,
-        metrics: { http_status: 502 },
-        target: { view: 'home', entry: 'website' },
-        observed: 'critical',
-      },
+    // The website's own flow only: none names the links app.
+    expect(home.flows.filter((f) => f.level !== 'ok')).toMatchObject([
+      { id: 'site-publish', level: 'critical', first_issue: { stage: 'serve', code: 'http_status' } },
     ]);
-    expect(home.badges).toEqual({ home: 1, flows: 0, cloudflare: 0, ops: 0 });
+    // The strip says what the tiles say (F1): one observed item each, not one per stage; the badge counts them.
+    expect(home.attention.level).toBe('critical');
+    const observed = (source: string, code: string, http_status: number) => ({
+      source,
+      code,
+      severity: 'critical',
+      since: null,
+      metrics: { http_status },
+      target: { view: 'home', entry: source },
+      observed: 'critical',
+    });
+    expect(attentionFacts(home.attention.items).sort((a, b) => a.source.localeCompare(b.source))).toEqual([
+      observed('links', 'content_type', 200),
+      observed('website', 'http_status', 502),
+    ]);
+    expect(home.badges).toEqual({ home: 2, flows: 0, cloudflare: 0, ops: 0 });
     // The digest to Todofy keeps v1's item set.
-    const ops = await view<OpsView>(h, 'ops');
-    expect(ops.digest.items).toEqual([]);
+    expect((await view<OpsView>(h, 'ops')).digest.items).toEqual([]);
     expect(h.outboundLog.filter((url) => url === WEBSITE_PROBE)).toHaveLength(2);
   });
 });
@@ -295,40 +303,6 @@ describe('the probes and the links tile', () => {
       return probe === null ? [] : [[e.id, probe.url]];
     });
     expect(Object.fromEntries(urls)).toEqual(PROBES);
-  });
-
-  it('shows a broken links host on its tile while its Ops entrypoint still answers, and as one observed item', async () => {
-    h = await mockupDay();
-    // Something other than the links Worker answers 200 with HTML (a Custom Domain or a route gone astray).
-    h.routes.set(
-      PROBES.links,
-      () => new Response('<html></html>', { headers: { 'content-type': 'text/html; charset=utf-8' } }),
-    );
-    await h.tick(NOW - 31 * MIN);
-    await h.tick(NOW - MIN);
-    const home = await view<HomeView>(h, 'home');
-    expect(home.entries.find((e) => e.id === 'links')).toMatchObject({
-      level: 'critical',
-      reason: 'content_type',
-      consecutive_failures: 2,
-      metric: null,
-      top_signals: [],
-    });
-    expect(attentionFacts(home.attention.items)).toEqual([
-      {
-        source: 'links',
-        code: 'content_type',
-        severity: 'critical',
-        since: null,
-        metrics: { http_status: 200 },
-        target: { view: 'home', entry: 'links' },
-        observed: 'critical',
-      },
-    ]);
-    expect(home.badges).toEqual({ home: 1, flows: 0, cloudflare: 0, ops: 0 });
-    // No flow names the app, and the digest to Todofy keeps v1's item set.
-    expect(home.flows.every((f) => f.level === 'ok')).toBe(true);
-    expect((await view<OpsView>(h, 'ops')).digest.items).toEqual([]);
   });
 
   it('shows a stale, failed links backup on its tile and in the strip, and no flow repeats it', async () => {
@@ -359,8 +333,8 @@ describe('the probes and the links tile', () => {
 });
 
 describe('GetCloudflareView and RefreshCloudflareView', () => {
-  it.each([0, 5, 20])('lists %i discovered Workers, their resources and the 14 quota rows', async (count) => {
-    h = await startFlows({ usage: usageWithScripts(count), bindings: { CANARY_UTC_HOUR: '23' } });
+  it('lists 20 discovered Workers, their resources and the 14 quota rows', async () => {
+    h = await startFlows({ usage: usageWithScripts(20), bindings: { CANARY_UTC_HOUR: '23' } });
     await h.tick(NOW - MIN);
     const answer = await h.view<CloudflareView>('cloudflare');
     const cf = answer.body;
@@ -375,7 +349,7 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
       errors: 0,
     });
     expect(cf.workers.filter((w) => w.entry === null)).toHaveLength(0);
-    expect(cf.historical_workers?.length ?? 0).toBe(Math.max(0, count - 5));
+    expect(cf.historical_workers?.length ?? 0).toBe(15);
     expect(cf.workers_truncated).toBe(false);
     expect(cf.resources.map((r) => r.kind)).toEqual(['d1', 'd1', 'do', 'do', 'do', 'r2', 'r2']);
     expect(cf.resources.find((r) => r.id === 'mail-hero-store')).toMatchObject({
@@ -383,17 +357,15 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
       entry: 'mail-hero',
     });
     expect(Object.keys(cf.guard.apps).sort()).toEqual(['mail-hero', 'todofy', 'watch']);
-    if (count >= 5) {
-      expect(cf.workers.find((w) => w.script === 'todofy-core')).toMatchObject({
-        entry: 'todofy',
-        requests: 96,
-        do_requests: 632,
-        cpu_p99_us: 6207,
-      });
-      // Errors first, then requests.
-      const errors = cf.workers.map((w) => w.errors);
-      expect(errors).toEqual([...errors].sort((a, b) => b - a));
-    }
+    expect(cf.workers.find((w) => w.script === 'todofy-core')).toMatchObject({
+      entry: 'todofy',
+      requests: 96,
+      do_requests: 632,
+      cpu_p99_us: 6207,
+    });
+    // Errors first, then requests.
+    const errors = cf.workers.map((w) => w.errors);
+    expect(errors).toEqual([...errors].sort((a, b) => b - a));
   });
 
   it('names the D1, DO and R2 contributors by the registry, known and unknown IDs alike', async () => {

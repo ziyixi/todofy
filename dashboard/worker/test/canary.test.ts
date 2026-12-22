@@ -202,6 +202,7 @@ describe('the consumer phase', () => {
       outcome: 'failed',
       stage: 'consumer',
       code: 'llm_quota',
+      completed_at: Date.parse(resultFailed.completed_at),
     });
   });
 

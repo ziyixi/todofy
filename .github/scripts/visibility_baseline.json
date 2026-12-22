@@ -10,8 +10,6 @@
     "infra": 7,
     "kv-store": 4,
     "mail-hero": 6,
-    "mailsort": 6,
-    "model-router": 5,
     "newsletter-console": 4,
     "packages/ai-kit": 1,
     "packages/backup-copy": 5,
@@ -36,11 +34,10 @@
     "packages/ui-shell": 5,
     "packages/ui-tokens": 5,
     "packages/worker-kit": 5,
-    "personal-mcp": 4,
     "platform": 1,
     "proto": 47,
     "recall": 3,
-    "tasks": 4,
+    "tasks": 2,
     "tools": 1,
     "tools/ai": 1,
     "tools/backup-restore": 3,
@@ -64,7 +61,6 @@
     "tools/vps-bootstrap": 4,
     "tools/web-controls": 1,
     "tools/worker-test": 4,
-    "tools/workerd-cpu": 4,
-    "watch": 4
+    "tools/workerd-cpu": 4
   }
 }

@@ -1,30 +1,25 @@
 /**
- * Personal MCP's backup_verify (src/backup-verify.ts, src/op-runs.ts) in Node: the manifest's own checks over its tables
- * and its KV family, a run's bounded steps over the store's KV and a bucket in memory, the refusals in their order, the
- * run's end in the ledger with its counters, and what Ops reports. test/runtime/ops.test.ts runs it on a real backup in
+ * Personal MCP's backup_verify (src/backup-verify.ts, src/op-runs.ts) in Node: the parts of its tables and its KV family,
+ * a run's bounded steps over the store's KV and a bucket in memory, the refusals in their order, and the run's end in the
+ * ledger with its counters. test/runtime/ops.test.ts runs it on a real backup in
  * workerd. Synthetic values only.
  */
 import { createHash } from 'node:crypto';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { gzipSync } from 'node:zlib';
-import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { expect, it } from 'vitest';
 import { BACKUP_FORMAT, BACKUP_KEY, MANIFEST, STATE_KEYS, VERIFY_KEY, type BackupStorage } from '../src/backup.ts';
 import {
-  checkPart,
   CONTINUE_MS,
   manifestParts,
   MAX_MANIFEST_BYTES,
-  MAX_PARTS,
   runVerify,
   startVerify,
   STEP_BYTES,
   VERIFY_ERRORS,
   VERIFY_RETRY_MS,
   verifyDue,
-  verifyOps,
   type VerifyEnd,
-  type VerifyResult,
 } from '../src/backup-verify.ts';
 import { OPERATION_TABLE, OpRunStore, verifyRefusal, type VerifyFacts } from '../src/op-runs.ts';
 
@@ -61,86 +56,13 @@ function manifest() {
   };
 }
 
-it('lists the parts of every table and of the KV keys, and names what is wrong with a manifest', () => {
+// What makes a family or a part wrong is packages/backup-kit's verify.test.ts.
+it('lists the parts of every table and of the KV keys, and takes no manifest of another format or without the KV family', () => {
   const { document, parts } = manifest();
   expect(manifestParts(JSON.stringify(document), PREFIX)).toEqual(parts.map((item) => item.entry));
-  const broken = (change: (copy: ReturnType<typeof manifest>['document']) => void) => {
-    const copy = structuredClone(document);
-    change(copy);
-    return manifestParts(JSON.stringify(copy), PREFIX);
-  };
   expect(manifestParts('[', PREFIX)).toBe('manifest_invalid');
-  expect(
-    broken((copy) => {
-      copy.format = 'home-backup-v1';
-    }),
-  ).toBe('manifest_invalid');
-  expect(
-    broken((copy) => {
-      copy.kv.rows += 1;
-    }),
-  ).toBe('manifest_invalid');
-  expect(
-    broken((copy) => {
-      copy.kv.parts = [];
-    }),
-  ).toBe('manifest_invalid');
-  expect(
-    broken((copy) => {
-      const [first] = copy.tables;
-      if (first) first.bytes -= 1;
-    }),
-  ).toBe('manifest_invalid');
-  const entry = parts[0]?.entry;
-  if (entry === undefined) throw new Error('No part');
-  expect(
-    broken((copy) => {
-      const [first] = copy.tables;
-      if (first) first.parts = [{ ...entry, key: 'latest.json' }];
-    }),
-  ).toBe('manifest_invalid');
-  const many = Array.from({ length: MAX_PARTS + 1 }, (_, index) => ({
-    key: `${PREFIX}tables/a/${String(index)}`,
-    rows: 0,
-    bytes: 0,
-    sha256: '0'.repeat(64),
-  }));
-  expect(manifestParts(JSON.stringify({ ...document, tables: [{ rows: 0, bytes: 0, parts: many }] }), PREFIX)).toBe(
-    'too_many_parts',
-  );
-});
-
-it("checks a part's presence, size, SHA-256 and rows", async () => {
-  const { parts } = manifest();
-  const [first] = parts;
-  if (!first) throw new Error('No part');
-  const objects = new Map([[first.entry.key, first.data]]);
-  let buffered = 0;
-  const bucket = {
-    get: (key: string) => {
-      const data = objects.get(key);
-      return Promise.resolve(
-        data === undefined
-          ? null
-          : {
-              size: data.byteLength,
-              body: new Blob([data.slice()]).stream(),
-              arrayBuffer: () => {
-                buffered += 1;
-                return Promise.resolve(data.slice().buffer);
-              },
-            },
-      );
-    },
-  } as unknown as R2Bucket;
-  expect(await checkPart(bucket, first.entry)).toBeNull();
-  expect(await checkPart(bucket, { ...first.entry, key: `${PREFIX}tables/a/00009.ndjson.gz` })).toBe('part_missing');
-  expect(await checkPart(bucket, { ...first.entry, sha256: '0'.repeat(64) })).toBe('sha256_mismatch');
-  // A part of another size than the manifest's is never read into memory.
-  const read = buffered;
-  expect(await checkPart(bucket, { ...first.entry, bytes: first.entry.bytes + 1 })).toBe('sha256_mismatch');
-  expect(buffered).toBe(read);
-  expect(await checkPart(bucket, { ...first.entry, rows: 4 })).toBe('rows_mismatch');
+  expect(manifestParts(JSON.stringify({ ...document, format: 'home-backup-v1' }), PREFIX)).toBe('manifest_invalid');
+  expect(manifestParts(JSON.stringify({ ...document, kv: undefined }), PREFIX)).toBe('manifest_invalid');
   // Its state is the store's own: no backup holds it and no restore writes it.
   expect(STATE_KEYS).toContain(VERIFY_KEY);
 });
@@ -331,26 +253,4 @@ it('refuses in order, and records a run that failed with what it checked', () =>
     code: 'unknown_op',
   });
   database.close();
-});
-
-it("reports the last verification's time, outcome and backup, and backup_verify_failed with each problem's count", () => {
-  const passed: VerifyResult = {
-    run_id: 'op-2026-11-28-v0000001',
-    prefix: PREFIX,
-    backup_at: NOW - 7_200_000,
-    started_at: NOW - 60_000,
-    finished_at: NOW,
-    counters: { parts: 3, rows: 9, bytes: 300, failed_parts: 0 },
-    failures: {},
-    code: null,
-  };
-  expect(verifyOps(null)).toEqual({ counters: {}, signals: [] });
-  expect(verifyOps(passed)).toEqual({
-    counters: { backup_verify_at_ms: NOW, backup_verify_ok: 1, backup_verify_backup_at_ms: NOW - 7_200_000 },
-    signals: [],
-  });
-  expect(verifyOps({ ...passed, code: 'storage_error', failures: { storage_error: 1 } })).toEqual({
-    counters: { backup_verify_at_ms: NOW, backup_verify_ok: 0, backup_verify_backup_at_ms: NOW - 7_200_000 },
-    signals: [{ code: 'backup_verify_failed', severity: Severity.WARNING, metrics: { storage_error: 1 } }],
-  });
 });

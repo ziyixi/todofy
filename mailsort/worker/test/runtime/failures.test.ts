@@ -3,7 +3,7 @@
  * only synthetic upstreams: write gates and retries, read recovery, and model capacity/outage/config/content/batch
  * failure handling.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { ClassificationProvider, Mode, SettingsSchema } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { PRIORITY_LABELS } from '../../src/priority.ts';
@@ -11,8 +11,6 @@ import { MAILS, type SyntheticMail } from '../fakes/fixtures.ts';
 import { DAY, HOUR, MINUTE, op, startHarness, T0, type Harness } from './harness.ts';
 import { checkGoogleCalls, decision, deliver, failModifies, gmailLabels, modifies, setMode } from './helpers.ts';
 
-let shared: Harness;
-let custom: Harness | null = null;
 let h: Harness;
 let now = T0;
 
@@ -34,86 +32,13 @@ async function seedPriorities(target: Harness): Promise<void> {
   await target.sql(`INSERT INTO meta (key, value) VALUES ('priority_started_at', ?)`, String(T0));
 }
 
-beforeAll(async () => {
-  shared = await startHarness();
-  await seedPriorities(shared);
-  await shared.step(T0);
-});
-
-afterAll(async () => {
-  await shared.dispose();
-});
-
 async function setup(bindings: Record<string, string> = {}): Promise<void> {
   now = T0;
-  if (Object.keys(bindings).length > 0) {
-    custom = await startHarness({ bindings });
-    h = custom;
-    await seedPriorities(h);
-    h.up.claude.bucket = 'P2';
-    await h.step(now);
-    await setMode(h, Mode.LIVE);
-    await h.sql(`UPDATE meta SET value = '0' WHERE key = 'next_model_at'`);
-    return;
-  }
-  h = shared;
-  h.up.gmail.messages.clear();
-  for (const [id, label] of h.up.gmail.labels) {
-    if (label.type === 'user' && !h.up.gmail.adoptable.has(id)) h.up.gmail.labels.delete(id);
-  }
-  h.up.gmail.history.length = 0;
-  h.up.gmail.calls.length = 0;
-  h.up.gmail.oldestHistoryId = 0;
-  h.up.gmail.failWith = null;
-  h.up.gmail.failWhen = null;
-  h.up.gmail.afterCall = null;
-  Object.assign(h.up.claude, {
-    calls: [],
-    systems: [],
-    bucket: 'P2',
-    configured: true,
-    errorReason: '',
-    errorCode: 0,
-    retryAfterSeconds: 0,
-    badItems: false,
-    poison: '',
-    spendLimit: false,
-    cacheWriteTokens: 0,
-    cacheReadTokens: 0,
-  });
-  Object.assign(h.up.codex, {
-    calls: [],
-    requests: [],
-    bucket: 'P2',
-    configured: true,
-    errorReason: '',
-    errorCode: 0,
-    badItems: false,
-  });
-  for (const table of [
-    'pending',
-    'decisions',
-    'ledger',
-    'usage',
-    'claude_usage',
-    'examples',
-    'review',
-    'flow',
-    'feedback',
-    'requests',
-  ]) {
-    await h.sql(`DELETE FROM ${table}`);
-  }
-  await h.sql(`UPDATE labels SET enabled = 1, trust = 0`);
-  await h.sql(
-    `DELETE FROM meta WHERE key NOT IN ('schema_version', 'priority_started_at', 'auth_state', 'auth_failures', 'auth_fingerprint', 'write_scope')`,
-  );
-  await h.sql(
-    `INSERT INTO meta (key, value) VALUES ('settings', ?), ('history_cursor', ?), ('next_model_at', '0')`,
-    JSON.stringify({ mode: 'live', classificationProvider: 'claude', classificationIntervalMinutes: 15, etag: 's1' }),
-    String(h.up.gmail.historyId),
-  );
-  await h.clock(T0);
+  h = await startHarness({ bindings });
+  await seedPriorities(h);
+  await h.step(now);
+  await setMode(h, Mode.LIVE);
+  await h.sql(`UPDATE meta SET value = '0' WHERE key = 'next_model_at'`);
 }
 
 async function step(): Promise<void> {
@@ -145,10 +70,7 @@ async function nextModelAt(): Promise<number> {
 
 afterEach(async () => {
   checkGoogleCalls(h);
-  if (custom !== null) {
-    await custom.dispose();
-    custom = null;
-  }
+  await h.dispose();
 });
 
 describe('write gates and retries', () => {
@@ -368,7 +290,8 @@ describe('read and model recovery', () => {
     await setup();
     h.up.claude.spendLimit = true;
     deliver(h, { ...MAILS.bankEn, id: 'abc0000000000115' }, now + MINUTE);
-    await step();
+    now += 5 * MINUTE;
+    expect(await h.step(now)).toMatchObject({ code: 'claude_spend_limit', decided: 0, deferred: 1 });
     const november = Date.parse('2026-11-01T00:00:00Z');
     expect(await decision(h, 'abc0000000000115')).toBeUndefined();
     expect(await h.sql(`SELECT attempts, not_before FROM pending`)).toEqual([{ attempts: 0, not_before: november }]);
@@ -378,6 +301,8 @@ describe('read and model recovery', () => {
     );
     h.up.claude.spendLimit = false;
     await step();
+    deliver(h, { ...MAILS.bankEn, id: 'abc0000000000118' }, now + MINUTE);
+    await h.step(T0 + DAY);
     expect(h.up.claude.calls).toHaveLength(1);
     expect(modifies(h)).toEqual([]);
     await h.step(november);
@@ -390,7 +315,14 @@ describe('read and model recovery', () => {
     h.up.claude.badItems = true;
     const id = 'abc0000000000116';
     deliver(h, { ...MAILS.bankEn, id }, now + MINUTE);
-    for (let i = 0; i < 3; i++) {
+    now += 5 * MINUTE;
+    expect(await h.step(now)).toMatchObject({ code: 'claude_bad_answer', decided: 0 });
+    expect(await h.sql(`SELECT attempts, not_before FROM pending`)).toEqual([
+      { attempts: 1, not_before: now + 5 * MINUTE },
+    ]);
+    expect(await h.sql(`SELECT requests, cost_micros FROM claude_usage`)).toEqual([{ requests: 1, cost_micros: 7200 }]);
+    expect(await decision(h, id)).toBeUndefined();
+    for (let i = 0; i < 2; i++) {
       await step();
       const row = (await h.sql<{ not_before: number }>(`SELECT not_before FROM pending WHERE message_id = ?`, id))[0];
       if (row !== undefined) now = row.not_before - 5 * MINUTE;

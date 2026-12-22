@@ -228,11 +228,6 @@ test_suite(
 )
 
 test_suite(
-    name = "runtime_test_routing",
-    tests = ["//todofy/tests/runtime:test_routing"],
-)
-
-test_suite(
     name = "runtime_tests",
     tests = ["//todofy/tests/runtime:runtime_tests"],
 )

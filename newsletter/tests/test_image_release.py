@@ -1,5 +1,6 @@
 """Image-publication boundaries using fake Docker and synthetic files."""
 
+import ast
 import importlib.util as util
 import io
 import json
@@ -10,8 +11,6 @@ import types
 import unittest.mock as mock
 
 import pytest
-
-import tests.support.workflows as workflows
 
 ROOT = pathlib.Path(__file__).absolute().parents[1]
 IMAGE_ID = "sha256:" + "a" * 64
@@ -429,41 +428,24 @@ def test_source_audit_rejects_unknown_package_files(smoke, source_root, name):
         smoke.source_hashes(source_root)
 
 
-def test_bazel_smokes_native_amd64_and_ci_saves_one_build_without_rebuild():
-    probe = (ROOT.parent / "tools/bazel/python/container_test.py").read_text()
-    assert '"newsletter/scripts/smoke_image.py"' in probe
-    assert '"linux/amd64"' in probe
-    assert '"newsletter/scripts/publish_content_config.py"' in probe
-    jobs = workflows.load("ci.yml")["jobs"]
-    image = jobs["artifacts"]
-    assert image["runs-on"] == "ubuntu-24.04"
-    assert image["needs"] == "changes"
-    assert "artifact_matrix" in image["strategy"]["matrix"]
-    commands = "\n".join(step.get("run", "") for step in image["steps"])
-    builder = "container-release/build.py --service newsletter"
-    assert commands.count(builder) == 1
-    assert "docker build" not in commands
-    # The container test already probed this image's unstamped twin.
-    assert "smoke_image.py" not in commands
-    assert commands.index(builder) < commands.index("image.py save")
-    publication = jobs["newsletter-image"]
-    assert "gate" in publication["needs"]
-    assert "needs.gate.result == 'success'" in publication["if"]
-    assert "github.ref == 'refs/heads/main'" in publication["if"]
-    steps = publication["steps"]
-    login = next(
-        index
-        for index, step in enumerate(steps)
-        if "docker login" in step.get("run", "")
+def test_healthcheck_probes_the_port_the_image_serves():
+    # The container test compares the image with the healthcheck file; neither
+    # says that the default command listens where that healthcheck looks.
+    tree = ast.parse((ROOT / "BUILD.bazel").read_text())
+    image = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "oci_image"
     )
-    publish = next(
-        index
-        for index, step in enumerate(steps)
-        if "image.py publish" in step.get("run", "")
+    command = next(
+        ast.literal_eval(keyword.value)
+        for keyword in image.keywords
+        if keyword.arg == "cmd"
     )
-    assert login < publish
-    assert all("docker build" not in step.get("run", "") for step in steps)
-    assert publication["permissions"]["packages"] == "write"
+    port = command[command.index("--port") + 1]
+    assert f"http://127.0.0.1:{port}/healthz" in HEALTHCHECK["Test"][1]
 
 
 def test_git_ignore_protects_variants_but_keeps_blank_templates(tmp_path):

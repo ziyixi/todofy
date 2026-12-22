@@ -26,6 +26,20 @@ function environment() {
   };
 }
 
+/** Asserts that the secrets of the environment with `fields` are refused, naming only the setting `name`. */
+function refused(name, fields, label) {
+  assert.throws(
+    () => generateSecrets(withFields(fields)),
+    (error) => error instanceof SettingError && error.message === `Invalid or missing deploy setting: ${name}`,
+    label ?? name,
+  );
+}
+
+/** The environment with `fields`; an undefined one is not set at all. */
+function withFields(fields) {
+  return Object.fromEntries(Object.entries({ ...environment(), ...fields }).filter(([, value]) => value !== undefined));
+}
+
 const app = { wrapper, url: import.meta.url, owner: 'DASHBOARD_ACCESS_OWNER', environment };
 
 markerCase(app, [
@@ -57,9 +71,7 @@ test('a stopped canary is sent as false, in the same flag order', () => {
 
 test('the passkey recovery: reset, else off for unset, empty or off; anything else refused', () => {
   const recovery = (value) => {
-    const env = { ...environment(), DASHBOARD_PASSKEY_RECOVERY: value };
-    if (value === undefined) delete env.DASHBOARD_PASSKEY_RECOVERY;
-    return injectedVars(env).PASSKEY_RECOVERY;
+    return injectedVars(withFields({ DASHBOARD_PASSKEY_RECOVERY: value })).PASSKEY_RECOVERY;
   };
   assert.equal(recovery('reset'), 'reset');
   for (const value of [undefined, '', 'off']) assert.equal(recovery(value), 'off', JSON.stringify(value));
@@ -70,9 +82,7 @@ test('the passkey recovery: reset, else off for unset, empty or off; anything el
 test('the passkey window: closed unless an instant at most 2 hours after the deploy; a past one is closed, anything else refused', () => {
   const now = Date.parse('2026-12-01T12:00:00Z');
   const window = (value) => {
-    const env = { ...environment(), DASHBOARD_PASSKEY_REGISTRATION_UNTIL: value };
-    if (value === undefined) delete env.DASHBOARD_PASSKEY_REGISTRATION_UNTIL;
-    return injectedVars(env, now).PASSKEY_REGISTRATION_UNTIL;
+    return injectedVars(withFields({ DASHBOARD_PASSKEY_REGISTRATION_UNTIL: value }), now).PASSKEY_REGISTRATION_UNTIL;
   };
   assert.equal(PASSKEY_WINDOW_MAX_HOURS, 2);
   // A deleted, emptied or stale variable can only keep the window shut.
@@ -100,8 +110,7 @@ test('the canary switch: exactly true or false; unset, empty or anything else is
   assert.equal(injectedVars({ ...environment(), DASHBOARD_CANARY_ENABLED: 'false' }).CANARY_ENABLED, 'false');
   // An empty value is a deleted or renamed GitHub variable: it must not turn stopped canaries back on.
   for (const value of ['', 'False', 'TRUE', '0', '1', 'no', 'off', ' false', 'false ', 'false\n', 'yes', undefined]) {
-    const env = { ...environment(), DASHBOARD_CANARY_ENABLED: value };
-    if (value === undefined) delete env.DASHBOARD_CANARY_ENABLED;
+    const env = withFields({ DASHBOARD_CANARY_ENABLED: value });
     assert.throws(() => injectedVars(env), /deploy setting: DASHBOARD_CANARY_ENABLED$/, JSON.stringify(value));
   }
 });
@@ -109,100 +118,56 @@ test('the canary switch: exactly true or false; unset, empty or anything else is
 ownerSecretsCase(app, { CF_ANALYTICS_TOKEN: 'synthetic_analytics-token-0000000000000' });
 
 test('the analytics token is required and refused when malformed', () => {
-  for (const value of [undefined, 'short', 'token with spaces 000000000']) {
-    const env = { ...environment(), DASHBOARD_CF_ANALYTICS_TOKEN: value };
-    if (value === undefined) delete env.DASHBOARD_CF_ANALYTICS_TOKEN;
-    assert.throws(
-      () => generateSecrets(env),
-      (error) =>
-        error instanceof SettingError &&
-        error.message === 'Invalid or missing deploy setting: DASHBOARD_CF_ANALYTICS_TOKEN',
-      JSON.stringify(value),
-    );
-  }
+  for (const value of [undefined, 'short', 'token with spaces 000000000'])
+    refused('DASHBOARD_CF_ANALYTICS_TOKEN', { DASHBOARD_CF_ANALYTICS_TOKEN: value }, JSON.stringify(value));
 });
 
-test('the read-only GitHub token is sent only when set, over the map, and refused when malformed', () => {
-  const token = 'github_pat_' + 'A1_'.repeat(20);
-  assert.equal(
-    generateSecrets({ ...environment(), DASHBOARD_GITHUB_ACTIONS_TOKEN: token }).GITHUB_ACTIONS_TOKEN,
-    token,
-  );
-  // Unset or empty sends nothing: the Worker keeps what the map or an earlier deploy gave it.
-  for (const value of [undefined, '']) {
-    const env = { ...environment(), DASHBOARD_GITHUB_ACTIONS_TOKEN: value };
-    if (value === undefined) delete env.DASHBOARD_GITHUB_ACTIONS_TOKEN;
-    assert.ok(!Object.hasOwn(generateSecrets(env), 'GITHUB_ACTIONS_TOKEN'));
-  }
-  const map = JSON.stringify({ GITHUB_ACTIONS_TOKEN: 'github_pat_' + 'm'.repeat(30) });
-  assert.equal(
-    generateSecrets({ ...environment(), DASHBOARD_WORKER_SECRETS: map }).GITHUB_ACTIONS_TOKEN,
-    'github_pat_' + 'm'.repeat(30),
-  );
-  assert.equal(
-    generateSecrets({ ...environment(), DASHBOARD_WORKER_SECRETS: map, DASHBOARD_GITHUB_ACTIONS_TOKEN: token })
-      .GITHUB_ACTIONS_TOKEN,
-    token,
-  );
-  for (const value of [
-    'short_token',
-    'github_pat_with-a-dash-0000000000',
-    ` ${token}`,
-    `${token}\n`,
-    'x'.repeat(256),
-  ]) {
-    assert.throws(
-      () => generateSecrets({ ...environment(), DASHBOARD_GITHUB_ACTIONS_TOKEN: value }),
-      (error) =>
-        error instanceof SettingError &&
-        error.message === 'Invalid or missing deploy setting: DASHBOARD_GITHUB_ACTIONS_TOKEN',
-    );
-  }
-});
-
-test('the optional Ops-Fix-Grant signing seed is sent only when valid 64-hex, over the map', () => {
-  const seed = 'a1'.repeat(32);
-  assert.equal(generateSecrets({ ...environment(), DASHBOARD_OPS_FIX_GRANT_KEY: seed }).OPS_FIX_GRANT_KEY, seed);
-  for (const value of [undefined, '']) {
-    const env = { ...environment(), DASHBOARD_OPS_FIX_GRANT_KEY: value };
-    if (value === undefined) delete env.DASHBOARD_OPS_FIX_GRANT_KEY;
-    assert.ok(!Object.hasOwn(generateSecrets(env), 'OPS_FIX_GRANT_KEY'));
-  }
-  const map = JSON.stringify({ OPS_FIX_GRANT_KEY: 'b2'.repeat(32) });
-  assert.equal(generateSecrets({ ...environment(), DASHBOARD_WORKER_SECRETS: map }).OPS_FIX_GRANT_KEY, 'b2'.repeat(32));
-  assert.equal(
-    generateSecrets({ ...environment(), DASHBOARD_WORKER_SECRETS: map, DASHBOARD_OPS_FIX_GRANT_KEY: seed })
-      .OPS_FIX_GRANT_KEY,
-    seed,
-  );
-  for (const value of ['short', 'A'.repeat(64), 'z'.repeat(64), '0'.repeat(63), '0'.repeat(65)]) {
-    assert.throws(
-      () => generateSecrets({ ...environment(), DASHBOARD_OPS_FIX_GRANT_KEY: value }),
-      (error) =>
-        error instanceof SettingError &&
-        error.message === 'Invalid or missing deploy setting: DASHBOARD_OPS_FIX_GRANT_KEY',
-    );
-  }
-});
+// [what, the Worker secret, a valid value, another one, malformed ones].
+for (const [what, secret, valid, other, malformed] of [
+  [
+    'the read-only GitHub token',
+    'GITHUB_ACTIONS_TOKEN',
+    `github_pat_${'A1_'.repeat(20)}`,
+    `github_pat_${'m'.repeat(30)}`,
+    [
+      'short_token',
+      'github_pat_with-a-dash-0000000000',
+      ` github_pat_${'A1_'.repeat(20)}`,
+      `github_pat_${'A1_'.repeat(20)}\n`,
+      'x'.repeat(256),
+    ],
+  ],
+  [
+    'the Ops-Fix-Grant signing seed (64 hex)',
+    'OPS_FIX_GRANT_KEY',
+    'a1'.repeat(32),
+    'b2'.repeat(32),
+    ['short', 'A'.repeat(64), 'z'.repeat(64), '0'.repeat(63), '0'.repeat(65)],
+  ],
+]) {
+  test(`${what} is sent only when set, over the map, and refused when malformed`, () => {
+    const setting = `DASHBOARD_${secret}`;
+    const sent = (fields) => generateSecrets(withFields(fields));
+    assert.equal(sent({ [setting]: valid })[secret], valid);
+    // Unset or empty sends nothing: the Worker keeps what the map or an earlier deploy gave it.
+    for (const value of [undefined, '']) assert.ok(!Object.hasOwn(sent({ [setting]: value }), secret));
+    const DASHBOARD_WORKER_SECRETS = JSON.stringify({ [secret]: other });
+    assert.equal(sent({ DASHBOARD_WORKER_SECRETS })[secret], other);
+    assert.equal(sent({ DASHBOARD_WORKER_SECRETS, [setting]: valid })[secret], valid);
+    for (const value of malformed) refused(setting, { [setting]: value });
+  });
+}
 
 test("a value the Worker secrets map carries over Cloudflare's per-variable bound is refused, naming the map only", () => {
   const map = (value) => ({
-    ...environment(),
     DASHBOARD_WORKER_SECRETS: JSON.stringify({
       ACCESS_OWNER: 'owner@example.org',
       CF_ANALYTICS_TOKEN: 'synthetic_analytics-token-0000000000000',
       PRIVATE_CATALOG: value,
     }),
   });
-  assert.equal(generateSecrets(map('x'.repeat(5120))).PRIVATE_CATALOG, 'x'.repeat(5120));
-  for (const value of ['x'.repeat(5121), '\u00e9'.repeat(2561)]) {
-    assert.throws(
-      () => generateSecrets(map(value)),
-      (error) =>
-        error instanceof SettingError &&
-        error.message === 'Invalid or missing deploy setting: DASHBOARD_WORKER_SECRETS',
-    );
-  }
+  assert.equal(generateSecrets(withFields(map('x'.repeat(5120)))).PRIVATE_CATALOG, 'x'.repeat(5120));
+  for (const value of ['x'.repeat(5121), '\u00e9'.repeat(2561)]) refused('DASHBOARD_WORKER_SECRETS', map(value));
 });
 
 test('reusing the deploy token as the analytics token is flagged, not refused', () => {

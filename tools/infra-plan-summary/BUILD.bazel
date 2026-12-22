@@ -20,10 +20,6 @@ py_library(
 unittest_test(
     name = "test_summary_test",
     srcs = ["test_summary.py"],
-    data = [
-        ":python_sources",
-        "//tools:repository_test_data",
-    ],
     imports = ["."],
     modules = ["test_summary"],
     deps = [":summary"],

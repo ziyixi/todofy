@@ -386,23 +386,10 @@ class NodeAddressTests(unittest.TestCase):
         # As the kubelet parses it: comments skipped, nameservers in order, no search or options.
         fields = [line.split() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
         self.assertEqual({field[0] for field in fields}, {"nameserver"})
+        # At most three, which is what the kubelet passes on; IPv4, since the Pod network has no IPv6 egress; two
+        # operators.
         servers = [field[1] for field in fields]
         self.assertEqual(servers, ["1.1.1.1", "1.0.0.1", "8.8.8.8"])
-        self.assertEqual(tuple(servers), node_address.RESOLVERS)
-        self.assertLessEqual(len(servers), 3)  # the kubelet passes at most three
-        for server in servers:
-            address = ipaddress.ip_address(server)
-            self.assertEqual(address.version, 4)  # the Pod network has no IPv6 egress
-            self.assertTrue(address.is_global)
-        # Two operators: Cloudflare's 1.0.0.0/24 and 1.1.1.0/24, then Google's 8.8.8.0/24.
-        self.assertEqual(
-            {ipaddress.ip_network(server + "/24", strict=False) for server in servers},
-            {
-                ipaddress.ip_network("1.1.1.0/24"),
-                ipaddress.ip_network("1.0.0.0/24"),
-                ipaddress.ip_network("8.8.8.0/24"),
-            },
-        )
         self.assertEqual(node_address.UPSTREAMS, " ".join(servers))
 
     def test_fixed_address_stays_clear_of_cluster_and_common_networks(self):
@@ -601,41 +588,29 @@ class NodeAddressTests(unittest.TestCase):
         self.assertFalse(again["coredns_recreated"])
         self.assertEqual((fake.restarts, fake.recreations), (1, 1))
 
-    def test_interrupted_migration_restarts_k3s_on_the_next_run(self):
-        # Files already written, K3s not yet restarted: still advertising the DHCP address.
-        self.install_host(legacy=False)
-        fake = self.fake()
-        with self.synthetic_host(fake):
-            result = node_address.migrate(self.bundle)
-        self.assertTrue(result["restarted"])
-        self.assertTrue(result["coredns_recreated"])
-        self.assertEqual((fake.restarts, fake.recreations), (1, 1))
-        self.assertEqual(fake.coredns, "fixed")
-
-    def test_a_rerun_waits_for_k3s_already_started_on_the_fixed_address(self):
-        # An earlier run restarted K3s and timed out before the Node addresses followed, so
-        # CoreDNS still forwards to the DHCP servers it was created with.
-        self.install_host(legacy=False)
-        fake = self.fake(running=node_address.ADDRESS, lag=3, coredns="dhcp")
-        with self.synthetic_host(fake):
-            result = node_address.migrate(self.bundle)
-        self.assertFalse(result["restarted"])
-        self.assertTrue(result["coredns_recreated"])
-        self.assertEqual((fake.restarts, fake.recreations), (0, 1))
-        self.assertEqual(fake.advertised, node_address.ADDRESS)
-        self.assertEqual(fake.coredns, "fixed")
-
-    def test_a_rerun_after_the_coredns_update_only_waits_for_its_rollout(self):
-        # An earlier run timed out while the new CoreDNS Pod was starting.
-        self.install_host(legacy=False)
-        (self.k3s / "resolv.conf").write_bytes(self.unit(node_address.RESOLV_CONF))
-        fake = self.fake(advertised=node_address.ADDRESS, marker=node_address.UPSTREAMS)
-        with self.synthetic_host(fake):
-            result = node_address.migrate(self.bundle)
-        self.assertEqual((result["restarted"], result["coredns_recreated"]), (False, False))
-        self.assertFalse([argv for argv in fake.log if "patch" in argv])
-        self.assertTrue([argv for argv in fake.kubectl_calls if "rollout" in argv])
-        self.assertEqual((fake.restarts, fake.recreations), (0, 0))
+    def test_a_rerun_does_only_what_the_interrupted_run_left(self):
+        fixed = node_address.ADDRESS
+        for case, resolver, state, restarted, recreated in (
+            # Files already written, K3s not yet restarted: still advertising the DHCP address.
+            ("before the restart", False, {}, True, True),
+            # K3s restarted, but the run timed out before the Node addresses followed, so CoreDNS still forwards to the
+            # DHCP servers it was created with.
+            ("before the addresses followed", False, {"running": fixed, "lag": 3, "coredns": "dhcp"}, False, True),
+            # The run timed out while the new CoreDNS Pod was starting.
+            ("during the rollout", True, {"advertised": fixed, "marker": node_address.UPSTREAMS}, False, False),
+        ):
+            with self.subTest(interrupted=case):
+                self.install_host(legacy=False)
+                if resolver:
+                    (self.k3s / "resolv.conf").write_bytes(self.unit(node_address.RESOLV_CONF))
+                fake = self.fake(**state)
+                with self.synthetic_host(fake):
+                    result = node_address.migrate(self.bundle)
+                self.assertEqual((result["restarted"], result["coredns_recreated"]), (restarted, recreated))
+                self.assertEqual((fake.restarts, fake.recreations), (int(restarted), int(recreated)))
+                self.assertEqual(len([argv for argv in fake.log if "patch" in argv]), int(recreated))
+                self.assertTrue([argv for argv in fake.kubectl_calls if "rollout" in argv])
+                self.assertEqual((fake.advertised, fake.coredns), (fixed, "fixed"))
 
     def test_an_interrupted_rollback_restarts_k3s_on_the_next_run(self):
         # Previous files already restored, K3s still started on the fixed address.

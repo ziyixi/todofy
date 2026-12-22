@@ -1,30 +1,22 @@
-"""GET /api/summary and /api/recommendation in real workerd: Basic auth with the hourly
-lockout of failures (gateway and core together), and reports.serve through the probe:
-rows from since the latest precompute served as stored, on-demand computation through
-the coordinator, and 503 (never an old or unusable report) when that fails. Every 200
-must validate against the newsletter schemas."""
+"""reports.serve of GET /api/summary and /api/recommendation, through the probe in real workerd: rows from since the
+latest precompute served as stored, on-demand computation, and 503 (never an old or unusable report) when that fails.
+Every 200 must validate against the newsletter schemas. Basic auth is in test_scenarios_reports.py."""
 
 import json
 import time
-from collections.abc import Iterator
 from typing import Any
 
 import httpx
-import pytest
 
 from tests import core_constants as model_input
 from tests import core_constants as prompts
 from tests.core_constants import EMPTY_WINDOW_SUMMARY
-from tests.fakes.model_router_fake import ModelRouterFake, pick, text_reply
-from tests.runtime.conftest import pipeline_vars
-from tests.runtime.harness import Worker, start_gateway
+from tests.fakes.model_router_fake import pick, text_reply
 from tests.runtime.owner_support import assert_contract
 from tests.runtime.reports_support import (  # noqa: F401
     NEWSLETTER,
-    ROTATED,
     Probe,
     clean_fixture,
-    digest,
     idl_errors,
     probe_fixture,
 )
@@ -38,26 +30,6 @@ TASKS = [{"rank": 1, "title": "续签护照", "reason": "下周到期，需要�
 def get(probe: Probe, path: str, **vars: str) -> httpx.Response:
     headers = {"x-probe-vars": json.dumps(vars)} if vars else {}
     return probe.worker.hooks.get(path, headers=headers)
-
-
-def auth_failures(worker: Worker) -> int | None:
-    return worker.d1("SELECT sum(count) AS n FROM auth_failures")[0]["n"]
-
-
-def start_newsletter(
-    tmp_path_factory: pytest.TempPathFactory, gemini: ModelRouterFake, digests: str | None
-) -> Iterator[Worker]:
-    """A fresh gateway and core: the failure count and the gateway's lock last an hour."""
-    variables = pipeline_vars(gemini)
-    del variables["REPORT_BASIC_AUTH_SHA256"]
-    if digests is not None:
-        variables["REPORT_BASIC_AUTH_SHA256"] = digests
-    yield from start_gateway(tmp_path_factory.mktemp("newsletter"), variables)
-
-
-@pytest.fixture(name="newsletter")
-def newsletter_fixture(tmp_path_factory: pytest.TempPathFactory, gemini: ModelRouterFake) -> Iterator[Worker]:
-    yield from start_newsletter(tmp_path_factory, gemini, f"{digest(*NEWSLETTER)},{digest(*ROTATED)}")
 
 
 def seed_summaries(probe: Probe, *texts: str, age: int = HOUR) -> None:
@@ -100,28 +72,6 @@ def stored_summary(text: str = "旧的日报") -> dict[str, Any]:
         **stamp,
         "window_end": "2026-09-26T13:30:00Z",
     }
-
-
-def test_missing_or_wrong_credentials_are_401_and_counted_while_both_rotation_digests_pass(
-    newsletter: Worker, gemini: ModelRouterFake
-):
-    for auth in (None, ("newsletter", "wrong")):
-        response = newsletter.hooks.get("/api/summary", auth=auth)
-        assert response.status_code == 401
-        assert response.headers["www-authenticate"].startswith("Basic")
-        assert_contract(response, "/api/summary")
-    assert auth_failures(newsletter) == 2
-    assert gemini.calls() == []
-    for auth in (NEWSLETTER, ROTATED):
-        assert newsletter.hooks.get("/api/summary", auth=auth).status_code == 200
-    assert auth_failures(newsletter) == 2
-
-
-def test_missing_digest_is_503_not_configured(tmp_path_factory, gemini):
-    for worker in start_newsletter(tmp_path_factory, gemini, None):
-        response = worker.hooks.get("/api/summary", auth=NEWSLETTER)
-        assert response.status_code == 503
-        assert response.json()["error"]["code"] == "not_configured"
 
 
 def test_empty_window_needs_no_model_and_keeps_the_go_sentence(probe):

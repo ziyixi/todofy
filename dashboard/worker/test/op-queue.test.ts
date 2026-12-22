@@ -61,6 +61,44 @@ afterEach(() => {
 });
 beforeAll(loadPolicy);
 
+/** A run of the owner's through `/ops-owner`, and their undo of the run `undo_of`. */
+const byOwner = (request_id: string) =>
+  ({ via: 'ops_owner', lease_id: null, rule_id: null, request_id }) as const satisfies Partial<NewLedgerRow>;
+const undoing = (request_id: string, undo_of: string, op = 'shed') =>
+  ({ ...byOwner(request_id), kind: 'undo', op, undo: 'expires', undo_of }) as const;
+const SHED = { op: 'shed', undo: 'expires', until: NOW + 5 * HOUR } as const;
+
+/** From now on Mail Hero answers every run it is sent with `state`. */
+function answering(t: Setup, state = 'queued', fields: Parameters<typeof opRun>[2] = {}): void {
+  t.mailHero.binding.runOp = async (...args: unknown[]) => {
+    await Promise.resolve();
+    t.mailHero.calls.push({ method: 'runOp', args });
+    return opRun((args[0] as { run_id: string }).run_id, state, fields);
+  };
+}
+
+/** A synthetic item about Mail Hero, and the signal it expects of its run `run_id`. */
+const opened = (t: Setup) =>
+  t.inbox.create(
+    {
+      app: 'mail-hero',
+      code: 'synthetic_backup_late',
+      object: '',
+      severity: 'warning',
+      signature: '[]',
+      evidence: { codes: [], metrics: {}, times: {}, ids: {} },
+      linked_to: null,
+      linked_until: null,
+    },
+    NOW,
+  );
+const expecting = (t: Setup, item: { number: number }, run_id: string, span = HOUR) =>
+  t.inbox.expect(item.number, [{ app: 'mail-hero', code: 'backup_active' }], NOW + span, NOW, run_id);
+
+/** The results the audit holds, and the runs in effect at `at`. */
+const outcomes = (t: Setup) => results(t).map((entry) => entry.result);
+const inEffect = (t: Setup, at: number) => t.ledger.inEffect(at, 10).map((entry) => entry.run_id);
+
 describe("an app's run over ops.catalog.v1", () => {
   it("sends it once with Home's run id and input, then reads it with a growing interval until it ends", async () => {
     const id = 'op-00000000-0000-4000-8000-0000000000a1';
@@ -77,39 +115,9 @@ describe("an app's run over ops.catalog.v1", () => {
       ],
     );
     const t = setup(mailHero);
-    const item = t.inbox.create(
-      {
-        app: 'mail-hero',
-        code: 'synthetic_backup_late',
-        object: '',
-        severity: 'warning',
-        signature: '[]',
-        evidence: { codes: [], metrics: {}, times: {}, ids: {} },
-        linked_to: null,
-        linked_until: null,
-      },
-      NOW,
-    );
-    t.ledger.record({
-      run_id: id,
-      at: NOW,
-      via: 'ops',
-      lease_id: 'l-1',
-      request_id: null,
-      item: item.number,
-      rule_id: 'R-mail-hero-41',
-      kind: 'run',
-      app: 'mail-hero',
-      op: 'backup_now',
-      tier: 'T1',
-      undo: 'idempotent',
-      target: null,
-      until: null,
-      params: {},
-      undo_of: null,
-      state: 'queued',
-    });
-    t.inbox.expect(item.number, [{ app: 'mail-hero', code: 'backup_active' }], NOW + 24 * HOUR, NOW, id);
+    const item = opened(t);
+    queued(t, { run_id: id, item: item.number });
+    expecting(t, item, id, 24 * HOUR);
     expect(t.queue.nextDue()).toBe(NOW);
     expect(await t.queue.step(NOW)).toEqual({ due: 1, ended: 0, waiting: 1, deferred: 0, calls: 1 });
     expect(mailHero.calls).toEqual([
@@ -168,55 +176,32 @@ describe("an app's run over ops.catalog.v1", () => {
   });
 
   it("sends a timed effect's end, takes the app's own, and lists it in effect until then", async () => {
-    const t = setup(app([{ value: opRun('x', 'queued') }]));
+    const t = setup();
     const run = queued(t, {
       op: 'synthetic_pause',
       tier: 'T2',
       undo: 'expires',
       until: NOW + 3 * HOUR,
-      via: 'ops_owner',
-      lease_id: null,
-      request_id: 'r-1',
-      rule_id: null,
+      ...byOwner('r-1'),
     });
-    t.mailHero.binding.runOp = async () => {
-      await Promise.resolve();
-      return opRun(run.run_id, 'succeeded', {
-        op: 'synthetic_pause',
-        finished_at: '2026-11-28T12:00:06.000Z',
-        effect_until: '2026-11-28T14:30:00.000Z',
-      });
-    };
+    answering(t, 'succeeded', {
+      op: 'synthetic_pause',
+      finished_at: '2026-11-28T12:00:06.000Z',
+      effect_until: '2026-11-28T14:30:00.000Z',
+    });
     await t.queue.step(NOW);
     expect(row(t, run.run_id)).toMatchObject({ state: 'succeeded', effect_until: Date.parse('2026-11-28T14:30:00Z') });
-    expect(t.ledger.inEffect(Date.parse('2026-11-28T14:29:00Z'), 10).map((entry) => entry.run_id)).toEqual([
-      run.run_id,
-    ]);
+    expect(inEffect(t, Date.parse('2026-11-28T14:29:00Z'))).toEqual([run.run_id]);
     expect(t.ledger.inEffect(Date.parse('2026-11-28T14:30:00Z'), 10)).toEqual([]);
-    expect(results(t)).toMatchObject([
-      { via: 'ops_owner', lease_id: null, request_id: 'r-1', rule_id: null, result: 'ok' },
-    ]);
+    expect(results(t)).toMatchObject([{ ...byOwner('r-1'), result: 'ok' }]);
   });
 
   it('reads a lost answer, and sends it again only when the app has no such run', async () => {
-    const t = setup(
-      app([{ throw: 'unavailable' }, { value: opRun('placeholder', 'queued') }], [{ throw: 'not_found' }]),
-    );
+    const t = setup(app([{ throw: 'unavailable' }], [{ throw: 'not_found' }]));
     const run = queued(t);
-    t.mailHero.binding.runOp = (() => {
-      let first = true;
-      return async (...args: unknown[]) => {
-        await Promise.resolve();
-        t.mailHero.calls.push({ method: 'runOp', args });
-        if (first) {
-          first = false;
-          throw new Error('unavailable');
-        }
-        return opRun(run.run_id, 'queued');
-      };
-    })();
     await t.queue.step(NOW);
     expect(row(t, run.run_id)).toMatchObject({ state: 'sent', calls: 1, sends: 1, next_at: NOW + MINUTE });
+    answering(t);
     expect(await t.queue.step(NOW + MINUTE)).toMatchObject({ calls: 2, waiting: 1 });
     expect(t.mailHero.calls.map((call) => call.method)).toEqual(['runOp', 'getOpRun', 'runOp']);
     // The same run id and input each time: the app's run is idempotent per run id.
@@ -235,11 +220,7 @@ describe("an app's run over ops.catalog.v1", () => {
       if (args[0] === held.run_id) return opRun(held.run_id, 'running');
       throw new Error('not_found');
     };
-    t.mailHero.binding.runOp = async (...args: unknown[]) => {
-      await Promise.resolve();
-      t.mailHero.calls.push({ method: 'runOp', args });
-      return opRun((args[0] as { run_id: string }).run_id, 'queued');
-    };
+    answering(t);
     // The held run is read; the second is read and sent again; the third is read with the step's last call and waits.
     await t.queue.step(NOW);
     const name = (arg: unknown): string => {
@@ -268,17 +249,16 @@ describe("an app's run over ops.catalog.v1", () => {
       sends: SENDS_MAX,
       next_at: null,
     });
-    expect(results(single).map((entry) => entry.result)).toEqual(['no_answer']);
+    expect(outcomes(single)).toEqual(['no_answer']);
   });
 
   it("refuses a send again more than an hour after the run was accepted, as a first send, the owner's too", async () => {
     const t = setup(app([], [{ throw: 'not_found' }]));
-    const owner = { via: 'ops_owner', lease_id: null, rule_id: null } as const;
     // The first send's answer was lost, and the app answers that it has no such run only after the hour.
-    const late = queued(t, { ...owner, request_id: 'r-20' });
+    const late = queued(t, byOwner('r-20'));
     t.ledger.dispatch(late.run_id, { ...late, state: 'sent', calls: 1, sends: 1, next_at: NOW + MINUTE });
     // One an earlier Alarm left to be sent again.
-    const left = queued(t, { ...owner, request_id: 'r-21' });
+    const left = queued(t, byOwner('r-21'));
     t.ledger.dispatch(left.run_id, {
       ...left,
       state: 'sent',
@@ -303,25 +283,19 @@ describe("an app's run over ops.catalog.v1", () => {
         next_at: null,
       });
     }
-    expect(results(t).map((entry) => entry.result)).toEqual(['dispatch_expired', 'dispatch_expired']);
+    expect(outcomes(t)).toEqual(['dispatch_expired', 'dispatch_expired']);
   });
 
   it('loses a run the app held and no longer knows, and one it keeps answering for too long', async () => {
-    const t = setup(app([{ value: opRun('x', 'queued') }], [{ throw: 'not_found' }]));
+    const t = setup(app([], [{ throw: 'not_found' }]));
     const run = queued(t);
-    t.mailHero.binding.runOp = async () => {
-      await Promise.resolve();
-      return opRun(run.run_id, 'queued');
-    };
+    answering(t);
     await t.queue.step(NOW);
     await t.queue.step(NOW + MINUTE);
     expect(row(t, run.run_id)).toMatchObject({ state: 'lost', code: 'not_found' });
     const slow = setup(app([], [{ throw: 'busy' }]));
     const pending = queued(slow);
-    slow.mailHero.binding.runOp = async () => {
-      await Promise.resolve();
-      return opRun(pending.run_id, 'running');
-    };
+    answering(slow, 'running');
     let at = NOW;
     for (let n = 0; n < CALLS_MAX + 2; n++) {
       await slow.queue.step(at);
@@ -339,42 +313,22 @@ describe("an app's run over ops.catalog.v1", () => {
   });
 
   it("ends a run with the app's refusal or failure, and removes the signals of one that never started", async () => {
-    for (const [answer, state, code] of [
-      [{ value: 'refused' }, 'refused', 'daily_cap'],
-      [{ value: 'failed' }, 'failed', 'storage_error'],
-      [{ throw: 'busy' }, 'refused', 'busy'],
-      [{ throw: 'invalid_input' }, 'refused', 'invalid_input'],
+    for (const [how, state, code] of [
+      ['answered', 'refused', 'daily_cap'],
+      ['answered', 'failed', 'storage_error'],
+      ['thrown', 'refused', 'busy'],
+      ['thrown', 'refused', 'invalid_input'],
     ] as const) {
-      const t = setup();
-      const item = t.inbox.create(
-        {
-          app: 'mail-hero',
-          code: 'synthetic_backup_late',
-          object: '',
-          severity: 'warning',
-          signature: '[]',
-          evidence: { codes: [], metrics: {}, times: {}, ids: {} },
-          linked_to: null,
-          linked_until: null,
-        },
-        NOW,
-      );
+      const t = setup(app([{ throw: code }]));
+      if (how === 'answered') answering(t, state, { code, finished_at: '2026-11-28T12:00:01.000Z' });
+      const item = opened(t);
       const run = queued(t, { item: item.number });
-      t.inbox.expect(item.number, [{ app: 'mail-hero', code: 'backup_active' }], NOW + HOUR, NOW, run.run_id);
-      t.mailHero.binding.runOp = async () => {
-        await Promise.resolve();
-        if ('throw' in answer) throw new Error(answer.throw);
-        return opRun(run.run_id, answer.value, { code, finished_at: '2026-11-28T12:00:01.000Z' });
-      };
+      expecting(t, item, run.run_id);
       await t.queue.step(NOW);
       expect(row(t, run.run_id), code).toMatchObject({ state, code, next_at: null });
+      expect(outcomes(t), code).toEqual([code]);
       expect(
-        results(t).map((entry) => entry.result),
-        code,
-      ).toEqual([code]);
-      const expects = t.inbox.get(item.number)?.expects ?? [];
-      expect(
-        expects.map((entry) => entry.until),
+        t.inbox.get(item.number)?.expects.map((entry) => entry.until),
         code,
       ).toEqual(state === 'refused' ? [] : [Date.parse('2026-11-28T12:00:01Z') + EXPECT_AFTER_MS]);
       closeStores();
@@ -391,26 +345,20 @@ describe("an app's run over ops.catalog.v1", () => {
       tier: 'T2',
       undo: 'manual',
       target: 'manifest-1',
-      via: 'ops_owner',
-      lease_id: null,
-      request_id: 'r-2',
+      ...byOwner('r-2'),
     });
     const stale = queued(t, { at: NOW - DISPATCH_MAX_AGE_MS - 1 });
     const undone = queued(t);
     t.ledger.markUndone(undone.run_id, NOW);
     await t.queue.step(NOW);
-    expect(
-      [noCapability, gone, caller, stale, undone].map((entry) => [
-        row(t, entry.run_id).state,
-        row(t, entry.run_id).code,
-      ]),
-    ).toEqual([
-      ['refused', 'no_capability'],
-      ['refused', 'not_offered'],
-      ['refused', 'via_refused'],
-      ['refused', 'dispatch_expired'],
-      ['refused', 'undone'],
-    ]);
+    for (const [entry, code] of [
+      [noCapability, 'no_capability'],
+      [gone, 'not_offered'],
+      [caller, 'via_refused'],
+      [stale, 'dispatch_expired'],
+      [undone, 'undone'],
+    ] as const)
+      expect(row(t, entry.run_id)).toMatchObject({ state: 'refused', code });
     expect(t.mailHero.calls).toEqual([]);
   });
 });
@@ -557,10 +505,7 @@ describe("a VPS app's run through the deployment daemon's signed method", () => 
       op: 'newsletter_notion_retry',
       tier: 'T2',
       undo: 'manual',
-      via: 'ops_owner',
-      lease_id: null,
-      request_id: 'r-9',
-      rule_id: null,
+      ...byOwner('r-9'),
     });
     await busy.at(NOW);
     expect(row(busy.t, open.run_id)).toMatchObject({ state: 'running' });
@@ -576,7 +521,7 @@ describe("a VPS app's run through the deployment daemon's signed method", () => 
       code: 'notion_unavailable',
       counters: { checked: 1, unavailable: 1, remaining: 5 },
     });
-    expect(results(busy.t).map((entry) => entry.result)).toEqual(['busy', 'notion_unavailable']);
+    expect(outcomes(busy.t)).toEqual(['busy', 'notion_unavailable']);
     const bare = await daemonSetup({});
     const unconfigured = queued(bare.t, notion);
     await bare.at(NOW);
@@ -587,7 +532,7 @@ describe("a VPS app's run through the deployment daemon's signed method", () => 
   it(`makes at most ${String(QUEUE_CALLS_PER_ALARM)} requests an Alarm; the rest wait`, async () => {
     const { t, daemon, at } = await daemonSetup();
     const runs = Array.from({ length: QUEUE_CALLS_PER_ALARM + 2 }, (_, index) =>
-      queued(t, { ...notion, via: 'ops_owner', lease_id: null, request_id: `r-${String(index)}`, rule_id: null }),
+      queued(t, { ...notion, ...byOwner(`r-${String(index)}`) }),
     );
     const step = await at(NOW);
     expect(step).toMatchObject({ due: runs.length, calls: QUEUE_CALLS_PER_ALARM, deferred: 2 });
@@ -596,21 +541,6 @@ describe("a VPS app's run through the deployment daemon's signed method", () => 
 });
 
 describe("the agent's runs", () => {
-  const item = (t: Setup) =>
-    t.inbox.create(
-      {
-        app: 'mail-hero',
-        code: 'synthetic_backup_late',
-        object: '',
-        severity: 'warning',
-        signature: '[]',
-        evidence: { codes: [], metrics: {}, times: {}, ids: {} },
-        linked_to: null,
-        linked_until: null,
-      },
-      NOW,
-    );
-
   it('are refused before they reach their app while the agent may not act, or the policy no longer offers them', async () => {
     const draft = await policyState((value) => {
       value.status = 'draft';
@@ -629,11 +559,11 @@ describe("the agent's runs", () => {
       ['unlisted', basePolicy(), null, { app: 'storage', op: 'scan_sizes' }, 'op_unknown'],
     ];
     for (const [name, policy, mode, fields, held] of cases) {
-      const t = setup(app([{ value: opRun('x', 'queued') }]), home(), STATUS, policy);
+      const t = setup(app(), home(), STATUS, policy);
       if (mode !== null) t.lowerAgent(mode);
-      const own = item(t);
+      const own = opened(t);
       const run = queued(t, { item: own.number, ...fields });
-      t.inbox.expect(own.number, [{ app: 'mail-hero', code: 'backup_active' }], NOW + HOUR, NOW, run.run_id);
+      expecting(t, own, run.run_id);
       await t.queue.step(NOW);
       expect(row(t, run.run_id), name).toMatchObject({
         state: 'refused',
@@ -643,10 +573,7 @@ describe("the agent's runs", () => {
         next_at: null,
       });
       expect(t.mailHero.calls, name).toEqual([]);
-      expect(
-        results(t).map((entry) => entry.result),
-        name,
-      ).toEqual([held]);
+      expect(outcomes(t), name).toEqual([held]);
       expect(t.inbox.get(own.number)?.expects, name).toEqual([]);
       closeStores();
     }
@@ -655,35 +582,17 @@ describe("the agent's runs", () => {
   it("refuses a send again too, and lets the owner's runs and undos go on", async () => {
     const homeOps = home();
     const t = setup(app([], [{ throw: 'not_found' }]), homeOps);
-    t.mailHero.binding.runOp = async (input: unknown) => {
-      await Promise.resolve();
-      t.mailHero.calls.push({ method: 'runOp', args: [input] });
-      return opRun((input as { run_id: string }).run_id, 'queued');
-    };
+    answering(t);
     // The agent's first send's answer was lost; then the owner stopped the agent.
     const agent = queued(t);
     t.ledger.dispatch(agent.run_id, { ...agent, state: 'sent', calls: 1, sends: 1 });
-    const owner = queued(t, { via: 'ops_owner', lease_id: null, request_id: 'r-10', rule_id: null });
+    const owner = queued(t, byOwner('r-10'));
     const shed = queued(t, {
-      op: 'shed',
-      undo: 'expires',
-      until: NOW + 5 * HOUR,
-      via: 'ops_owner',
-      lease_id: null,
-      request_id: 'r-11',
-      rule_id: null,
+      ...SHED,
+      ...byOwner('r-11'),
     });
     t.ledger.dispatch(shed.run_id, { ...shed, state: 'succeeded', next_at: null, sends: 1 });
-    queued(t, {
-      kind: 'undo',
-      op: 'shed',
-      undo: 'expires',
-      via: 'ops_owner',
-      lease_id: null,
-      request_id: 'r-12',
-      rule_id: null,
-      undo_of: shed.run_id,
-    });
+    queued(t, undoing('r-12', shed.run_id));
     t.lowerAgent('off');
     // Three calls: the read, the owner's send and the undo's setGuard; the refused send again makes none.
     expect(await t.queue.step(NOW)).toEqual({ due: 3, ended: 2, waiting: 1, deferred: 0, calls: 3 });
@@ -701,16 +610,12 @@ describe("the agent's runs", () => {
 
   it("take none of the step's calls when a send again is refused, so the owner's run behind them goes out in the same step", async () => {
     const t = setup();
-    t.mailHero.binding.runOp = async (input: unknown) => {
-      await Promise.resolve();
-      t.mailHero.calls.push({ method: 'runOp', args: [input] });
-      return opRun((input as { run_id: string }).run_id, 'queued');
-    };
+    answering(t);
     // As many of the agent's runs as a step has calls, each left by an earlier Alarm to be sent again.
     const agents = Array.from({ length: QUEUE_CALLS_PER_ALARM }, (_, n) => queued(t, { at: NOW + n }));
     for (const entry of agents)
       t.ledger.dispatch(entry.run_id, { ...entry, state: 'sent', code: 'not_found', calls: 1, sends: 1 });
-    const owner = queued(t, { via: 'ops_owner', lease_id: null, request_id: 'r-13', rule_id: null, at: NOW + 10 });
+    const owner = queued(t, { ...byOwner('r-13'), at: NOW + 10 });
     t.lowerAgent('off');
     expect(await t.queue.step(NOW + 20)).toEqual({
       due: QUEUE_CALLS_PER_ALARM + 1,
@@ -731,11 +636,8 @@ describe("the agent's runs", () => {
 describe('the bounds of one step', () => {
   it(`makes at most ${String(QUEUE_CALLS_PER_ALARM)} calls and starts at most ${String(HOME_OPS_PER_ALARM)} of Home's operations; the rest wait`, async () => {
     const homeOps = home();
-    const t = setup(app([{ value: opRun('x', 'queued') }]), homeOps);
-    t.mailHero.binding.runOp = async (input: unknown) => {
-      await Promise.resolve();
-      return opRun((input as { run_id: string }).run_id, 'queued');
-    };
+    const t = setup(app(), homeOps);
+    answering(t);
     const apps = Array.from({ length: 6 }, (_, n) => queued(t, { at: NOW + n }));
     const own = Array.from({ length: 3 }, (_, n) =>
       queued(t, { app: 'home', op: 'refresh', at: NOW + 10 + n, rule_id: 'R-home-41' }),
@@ -747,19 +649,13 @@ describe('the bounds of one step', () => {
       deferred: 4,
       calls: QUEUE_CALLS_PER_ALARM,
     });
-    expect(apps.map((entry) => row(t, entry.run_id).state)).toEqual([
-      'running',
-      'running',
-      'running',
-      'running',
-      'queued',
-      'queued',
-    ]);
-    expect(own.map((entry) => row(t, entry.run_id).state)).toEqual(['succeeded', 'queued', 'queued']);
+    const states = (entries: LedgerRow[]) => entries.map((entry) => row(t, entry.run_id).state);
+    expect(states(apps)).toEqual([...Array<string>(4).fill('running'), 'queued', 'queued']);
+    expect(states(own)).toEqual(['succeeded', 'queued', 'queued']);
     expect(homeOps.asked).toEqual([{ method: 'start', op: 'refresh', run: own[0]?.run_id }]);
     await t.queue.step(NOW + 21);
-    expect(apps.map((entry) => row(t, entry.run_id).state)).toEqual(apps.map(() => 'running'));
-    expect(own.map((entry) => row(t, entry.run_id).state)).toEqual(['succeeded', 'succeeded', 'queued']);
+    expect(states(apps)).toEqual(Array(6).fill('running'));
+    expect(states(own)).toEqual(['succeeded', 'succeeded', 'queued']);
     // A step reads at most QUEUE_ROWS_PER_ALARM due rows.
     const many = setup();
     for (let n = 0; n < QUEUE_ROWS_PER_ALARM + 5; n++) queued(many, { op: 'synthetic_gone', at: NOW + n });
@@ -819,9 +715,7 @@ describe("Home's own operations and the guard's runs", () => {
       op: 'switch_quota_plan',
       tier: 'T2',
       undo: 'manual',
-      via: 'ops_owner',
-      lease_id: null,
-      request_id: 'r-4',
+      ...byOwner('r-4'),
     });
     await t.queue.step(NOW);
     expect(row(t, switched.run_id)).toMatchObject({ state: 'refused', code: 'via_refused' });
@@ -832,27 +726,15 @@ describe("Home's own operations and the guard's runs", () => {
   it('hands a shed and its undo to the guard, and refuses the undo of an operation that has none', async () => {
     const homeOps = home();
     const t = setup(app(), homeOps);
-    const shed = queued(t, { op: 'shed', undo: 'expires', until: NOW + 5 * HOUR });
+    const shed = queued(t, SHED);
     await t.queue.step(NOW);
     expect(row(t, shed.run_id)).toMatchObject({ state: 'succeeded', effect_until: NOW + 5 * HOUR });
     const undo = queued(t, {
-      kind: 'undo',
-      op: 'shed',
-      undo: 'expires',
-      via: 'ops_owner',
-      lease_id: null,
-      request_id: 'r-5',
-      undo_of: shed.run_id,
+      ...undoing('r-5', shed.run_id),
       at: NOW + MINUTE,
     });
     const pause = queued(t, {
-      kind: 'undo',
-      op: 'synthetic_pause',
-      undo: 'expires',
-      via: 'ops_owner',
-      lease_id: null,
-      request_id: 'r-6',
-      undo_of: 'op-x',
+      ...undoing('r-6', 'op-x', 'synthetic_pause'),
       at: NOW + MINUTE,
     });
     await t.queue.step(NOW + MINUTE);
@@ -873,18 +755,12 @@ describe("Home's own operations and the guard's runs", () => {
     t.ledger.dispatch(held.run_id, { ...held, state: 'succeeded', next_at: null, sends: 1 });
     t.ledger.markUndone(held.run_id, NOW + 2 * MINUTE);
     queued(t, {
-      kind: 'undo',
-      op: 'synthetic_pause',
-      undo: 'expires',
-      via: 'ops_owner',
-      lease_id: null,
-      request_id: 'r-7',
-      undo_of: held.run_id,
+      ...undoing('r-7', held.run_id, 'synthetic_pause'),
       at: NOW + 2 * MINUTE,
     });
-    expect(t.ledger.inEffect(NOW + 3 * MINUTE, 10).map((entry) => entry.run_id)).not.toContain(held.run_id);
+    expect(inEffect(t, NOW + 3 * MINUTE)).not.toContain(held.run_id);
     await t.queue.step(NOW + 3 * MINUTE);
-    expect(t.ledger.inEffect(NOW + 3 * MINUTE, 10).map((entry) => entry.run_id)).toContain(held.run_id);
+    expect(inEffect(t, NOW + 3 * MINUTE)).toContain(held.run_id);
   });
 
   it('never applies again an interrupted shed that was undone or replaced before it resumed', async () => {
@@ -892,24 +768,12 @@ describe("Home's own operations and the guard's runs", () => {
     const t = setup(app(), homeOps);
     // Its start was interrupted after the `sent` write; the owner's undo came before the Alarm resumed it.
     const shed = queued(t, {
-      op: 'shed',
-      undo: 'expires',
-      until: NOW + 5 * HOUR,
-      via: 'ops_owner',
-      lease_id: null,
-      request_id: 'r-8',
-      rule_id: null,
+      ...SHED,
+      ...byOwner('r-8'),
     });
     t.ledger.dispatch(shed.run_id, { ...shed, state: 'sent', calls: 1, sends: 1, next_at: NOW + MINUTE });
     const undo = queued(t, {
-      kind: 'undo',
-      op: 'shed',
-      undo: 'expires',
-      via: 'ops_owner',
-      lease_id: null,
-      request_id: 'r-9',
-      rule_id: null,
-      undo_of: shed.run_id,
+      ...undoing('r-9', shed.run_id),
       at: NOW + 30_000,
     });
     t.ledger.markUndone(shed.run_id, NOW + 30_000);
@@ -917,7 +781,7 @@ describe("Home's own operations and the guard's runs", () => {
     expect(homeOps.asked).toEqual([{ method: 'unshed', run: undo.run_id, of: shed.run_id }]);
     expect(row(t, shed.run_id)).toMatchObject({ state: 'lost', code: 'undone', next_at: null });
     expect(t.ledger.inEffect(NOW + MINUTE, 10)).toEqual([]);
-    expect(results(t).map((entry) => entry.result)).toEqual(['ok', 'undone']);
+    expect(outcomes(t)).toEqual(['ok', 'undone']);
   });
 
   it("keeps only a Code as a run's code", async () => {
@@ -937,23 +801,23 @@ describe("the ledger's runs", () => {
     const t = setup();
     const done = queued(t);
     t.ledger.dispatch(done.run_id, { ...done, state: 'succeeded', next_at: null, finished_at: NOW });
-    const open = [queued(t), queued(t), queued(t)];
-    t.ledger.dispatch(open[1]?.run_id ?? '', { ...row(t, open[1]?.run_id ?? ''), state: 'sent' });
-    t.ledger.dispatch(open[2]?.run_id ?? '', { ...row(t, open[2]?.run_id ?? ''), state: 'running' });
+    const open = (['queued', 'sent', 'running'] as const).map((state) => {
+      const run = queued(t);
+      if (state !== 'queued') t.ledger.dispatch(run.run_id, { ...run, state });
+      return run;
+    });
     endRestoredRuns(t.store.storage.sql, NOW + HOUR);
-    expect(
-      open.map((entry) => [row(t, entry.run_id).state, row(t, entry.run_id).code, row(t, entry.run_id).next_at]),
-    ).toEqual(open.map(() => ['lost', 'restored', null]));
+    for (const entry of open)
+      expect(row(t, entry.run_id)).toMatchObject({ state: 'lost', code: 'restored', next_at: null });
     expect(row(t, done.run_id).state).toBe('succeeded');
     expect(t.queue.nextDue()).toBe(Infinity);
     // A change lost before it was sent never acted; one lost after may still hold, so it is listed.
-    const pauses = [
-      queued(t, { op: 'synthetic_pause', undo: 'expires', until: NOW + 9 * HOUR }),
-      queued(t, { op: 'synthetic_pause', undo: 'expires', until: NOW + 9 * HOUR }),
-    ];
-    t.ledger.dispatch(pauses[1]?.run_id ?? '', { ...row(t, pauses[1]?.run_id ?? ''), state: 'sent', sends: 1 });
+    const pause = { op: 'synthetic_pause', undo: 'expires', until: NOW + 9 * HOUR } as const;
+    queued(t, pause);
+    const sent = queued(t, pause);
+    t.ledger.dispatch(sent.run_id, { ...sent, state: 'sent', sends: 1 });
     endRestoredRuns(t.store.storage.sql, NOW + HOUR);
-    expect(t.ledger.inEffect(NOW + 2 * HOUR, 10).map((entry) => entry.run_id)).toEqual([pauses[1]?.run_id]);
+    expect(inEffect(t, NOW + 2 * HOUR)).toEqual([sent.run_id]);
   });
 });
 

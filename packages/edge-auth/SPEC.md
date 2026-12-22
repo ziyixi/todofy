@@ -424,7 +424,7 @@ their release artifacts before publication. Production credentials stay outside 
   dependency) through `createAccessVerifier({fetch})`; the owner mutation checks through `handleAPI`; the
   tightenings and the certs failure as 401; the workerd runtime tests.
 - **Todofy**: `gateway/test/access.test.ts` and `owner.test.ts` (including mutation-header checks) and
-  `tests/runtime/test_access.py` against workerd.
+  `tests/runtime/test_owner_auth.py` against workerd.
 - **Dashboard**: `worker/test/http.test.ts` (a real RSA test JWKS, aliases and ASCII folding, CSRF and
   Origin, private headers) and the runtime suite's end-to-end Access check with the JWKS served
   through Miniflare's outbound handler, including verifying that an ended request during a cold

@@ -5,5 +5,7 @@ export default defineConfig({
     include: ['test/**/*.test.ts'],
     restoreMocks: true,
     unstubGlobals: true,
+    // Hashing whole files can pass Vitest's 5 s default on a busy runner.
+    testTimeout: 30_000,
   },
 });

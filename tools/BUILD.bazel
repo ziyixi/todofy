@@ -111,7 +111,31 @@ APP_TEST_DATA = [
 filegroup(
     name = "app_configs",
     srcs = APP_TEST_DATA,
-    visibility = ["//contracts:__subpackages__"],
+    visibility = [
+        "//contracts:__subpackages__",
+        "//infra/tests:__pkg__",
+        "//tools:__subpackages__",
+    ],
+)
+
+# The package with each app's deploy-vars wrapper, which .github/scripts/drift_desired.py imports: <app>/deploy, so a new
+# app's joins by itself, or the directory its WRAPPER_EXCEPTIONS names. The VPS services have none.
+_WRAPPER_PACKAGES = {
+    "//codex-gateway": [],
+    "//kv-store": [],
+    "//newsletter": [],
+    "//platform": [],
+    "//website": ["//website/relay/deploy"],
+}
+
+filegroup(
+    name = "deploy_wrappers",
+    srcs = [
+        package + ":source_audit_files"
+        for app in [target.split(":")[0] for target in APP_TEST_DATA]
+        for package in _WRAPPER_PACKAGES.get(app, [app + "/deploy"])
+    ],
+    visibility = ["//tools/new-app:__pkg__"],
 )
 
 filegroup(

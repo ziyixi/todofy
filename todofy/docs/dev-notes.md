@@ -10,7 +10,7 @@ before changing a boundary. Source and current contracts supersede the retired r
 bazel test //todofy:check
 bazel build //todofy
 bazel test //todofy/tests/runtime:runtime_tests --local_test_jobs=1
-bazel test //todofy/tests/runtime:test_routing
+bazel test //todofy/tests/runtime:core_test
 bazel test //todofy/faults:check
 ```
 
@@ -18,8 +18,9 @@ bazel test //todofy/faults:check
 ([service kit](../../docs/service-kit.md)). The core and its tests are the kit's macros; the gateway and the scenarios
 that need both Workers (`tests/runtime`) still have build files of their own.
 
-Bazel declares the compiled UI, fixed Node/workerd and synthetic upstreams. A scenario file runs whole,
-in its original order, with its own module-level server and state. Collection/runtime skips fail the target; native
+Bazel declares the compiled UI, fixed Node/workerd and synthetic upstreams. The scenario files share
+three targets by the servers they use (`tests/runtime/BUILD.bazel`); a file runs whole and in its original order, and a
+shared server's D1, R2 and object are reset between files (`tests/runtime/conftest.py`). Collection/runtime skips fail the target; native
 JUnit is the result record. There are no custom shard weights, manual warm-ups or separate JUnit merger.
 
 For raw-source interactive work, use the root workspace locks and thin `node proto/tools/ensure.mjs` materializer.

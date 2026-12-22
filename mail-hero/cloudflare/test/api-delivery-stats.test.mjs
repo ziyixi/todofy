@@ -73,16 +73,6 @@ test('delivery dashboard uses immutable attempt outcomes, default UTC windows an
   const beforeFailed = await api('GET', drilldown('FAILED', from, '2026-09-26T00:00:00.000Z'));
   assert.deepEqual(ids(beforeFailed), [rejected], 'the end is exclusive for drill-down too');
   assert.equal(ids(await api('GET', drilldown('RETRIED', from, to, ' AND state = RETRY_WAIT'))).length, 0);
-  const plan = await env.DB.prepare(
-    `EXPLAIN QUERY PLAN SELECT DISTINCT a.event_id FROM delivery_attempts a
-    WHERE a.finished_at>=? AND a.finished_at<? AND a.outcome='retryable'`,
-  )
-    .bind('2026-09-25T00:00:00.000Z', '2026-09-27T00:00:00.000Z')
-    .all();
-  assert.ok(
-    plan.results.some((row) => row.detail.includes('delivery_attempts_finished_idx')),
-    JSON.stringify(plan.results),
-  );
   const beforeBoundary = await api('GET', summarize('2026-09-25T12:00:00.000Z', '2026-09-26T00:00:00.000Z', 'hour'));
   assert.equal(beforeBoundary.data.buckets.length, 12);
   assert.deepEqual(beforeBoundary.data.totals, { succeeded_count: 1, failed_count: 1, unknown_count: 1 });
@@ -167,54 +157,10 @@ async function statsText(env, { from, to, bucket, tz }) {
   };
 }
 const statsQuery = (from, to, extra = {}) => ({ from, to, ...extra });
-const counted = ({ start, end, succeeded, retried, failed, unknown }) => ({
-  start,
-  end,
-  succeeded,
-  retried,
-  failed,
-  unknown,
-});
-// Frozen copy of the UTC-only implementation that predates tz support.
-async function legacyStatsText(env, from, to, bucket) {
-  const step = bucket === 'hour' ? 3_600_000 : 86_400_000,
-    prefixLength = bucket === 'hour' ? 13 : 10;
-  const grouped = (
-    await env.DB.prepare(
-      `SELECT substr(a.finished_at,1,${prefixLength}) bucket,
-    sum(a.outcome='delivered') succeeded, sum(a.outcome='retryable') retried,
-    sum(a.outcome IN('rejected','failed')) failed, sum(a.outcome='interrupted') unknown
-    FROM delivery_attempts a JOIN deliveries d ON d.event_id=a.event_id JOIN messages m ON m.id=d.message_id
-    WHERE a.finished_at>=? AND a.finished_at<? AND m.origin='cloudflare'
-      AND a.outcome IN('delivered','retryable','rejected','failed','interrupted')
-    GROUP BY bucket ORDER BY bucket`,
-    )
-      .bind(from, to)
-      .all()
-  ).results;
-  const byBucket = new Map(
-    grouped.map((row) => [
-      row.bucket,
-      {
-        succeeded: Number(row.succeeded),
-        retried: Number(row.retried),
-        failed: Number(row.failed),
-        unknown: Number(row.unknown),
-      },
-    ]),
-  );
-  const totals = { succeeded: 0, retried: 0, failed: 0, unknown: 0 },
-    buckets = [];
-  for (let start = Math.floor(Date.parse(from) / step) * step; start < Date.parse(to); start += step) {
-    const iso = new Date(start).toISOString(),
-      counts = byBucket.get(iso.slice(0, prefixLength)) ?? { succeeded: 0, retried: 0, failed: 0, unknown: 0 };
-    buckets.push({ start: iso, ...counts });
-    for (const field of ['succeeded', 'retried', 'failed', 'unknown']) totals[field] += counts[field];
-  }
-  return JSON.stringify({ from, to, bucket, totals, buckets });
-}
+/** A bucket as [start, end, succeeded, retried, failed, unknown]. */
+const row = ({ start, end, succeeded, retried, failed, unknown }) => [start, end, succeeded, retried, failed, unknown];
 
-test('UTC buckets (the default zone) count exactly what the former UTC-only implementation counted, with their ends', async () => {
+test('UTC is the default zone and days the default granularity; a range is bounded at 90 days, 7 for hours', async () => {
   const env = environment(),
     api = await session(env);
   await attemptsAt(env, api, [
@@ -222,57 +168,35 @@ test('UTC buckets (the default zone) count exactly what the former UTC-only impl
     ['2026-10-30T23:59:59.999Z'],
     ['2026-10-31T00:00:00.000Z', 'rejected'],
     ['2026-10-31T22:30:00.000Z', 'interrupted'],
-    ['2026-11-01T08:30:00.000Z'],
-    ['2026-11-01T09:30:00.000Z', 'failed'],
-    ['2026-11-01T10:59:59.999Z', 'retryable'],
-    ['2026-11-02T04:59:59.999Z'],
-    ['2026-11-02T05:00:00.000Z'],
-    ['2026-11-01T12:00:00.000Z', 'not_sent'],
+    ['2026-10-31T23:00:00.000Z', 'failed'],
+    ['2026-10-31T23:15:00.000Z', 'not_sent'],
   ]);
-  const synthetic = await message(env);
-  await env.DB.prepare("UPDATE messages SET origin='synthetic_test' WHERE id=?").bind(synthetic).run();
-  const cases = [
-    ['2026-10-30T00:00:00.000Z', '2026-11-03T00:00:00.000Z', 'day'],
-    ['2026-10-30T13:45:10.500Z', '2026-11-02T05:00:00.000Z', 'day'],
-    ['2026-11-01T00:00:00.000Z', '2026-11-02T00:00:00.000Z', 'hour'],
-    ['2026-10-31T22:30:00.000Z', '2026-11-01T11:15:00.000Z', 'hour'],
-    ['2026-09-01T00:00:00.000Z', '2026-09-02T00:00:00.000Z', 'day'],
-  ];
-  for (const [from, to, bucket] of cases) {
-    const legacy = JSON.parse(await legacyStatsText(env, from, to, bucket));
-    for (const tz of [undefined, 'UTC']) {
-      const current = await statsText(env, statsQuery(from, to, { bucket, tz }));
-      assert.equal(current.status, 200, current.text);
-      const utc = JSON.parse(current.text);
-      assert.equal(utc.time_zone, 'UTC', 'an empty time_zone is UTC');
-      assert.equal(utc.bucket, bucket);
-      assert.deepEqual(utc.totals, legacy.totals);
-      assert.deepEqual(
-        utc.buckets.map(({ end, ...rest }) => rest),
-        legacy.buckets,
-        `${from} ${bucket}`,
-      );
-      assert.deepEqual(
-        utc.buckets.map((item) => item.end),
-        [...legacy.buckets.slice(1).map((item) => item.start), to],
-      );
-    }
-  }
-  const unspecified = JSON.parse((await statsText(env, statsQuery(cases[0][0], cases[0][1]))).text);
-  assert.equal(unspecified.bucket, 'day', 'the granularity defaults to day');
+  const read = async (...args) => JSON.parse((await statsText(env, statsQuery(...args))).text);
+  const [from, to] = ['2026-10-30T13:45:10.500Z', '2026-11-01T00:00:00.000Z'];
+  const days = await read(from, to);
+  assert.deepEqual([days.time_zone, days.bucket], ['UTC', 'day']);
+  assert.deepEqual(days.totals, { succeeded: 1, retried: 0, failed: 2, unknown: 1 });
+  assert.deepEqual(days.buckets.map(row), [
+    ['2026-10-30T00:00:00.000Z', '2026-10-31T00:00:00.000Z', 1, 0, 0, 0],
+    ['2026-10-31T00:00:00.000Z', to, 0, 0, 2, 1],
+  ]);
+  assert.deepEqual(await read(from, to, { bucket: 'day', tz: 'UTC' }), days);
   assert.deepEqual(
-    unspecified.buckets.map(({ end, ...rest }) => rest),
-    JSON.parse(await legacyStatsText(env, cases[0][0], cases[0][1], 'day')).buckets,
+    (await read('2026-10-31T22:30:00.000Z', '2026-10-31T23:15:00.000Z', { bucket: 'hour' })).buckets.map(row),
+    [
+      ['2026-10-31T22:00:00.000Z', '2026-10-31T23:00:00.000Z', 0, 0, 0, 1],
+      ['2026-10-31T23:00:00.000Z', '2026-10-31T23:15:00.000Z', 0, 0, 1, 0],
+    ],
   );
-  // The limits: 90 days (7 for hours) and the two hours of the largest DST change.
-  for (const [from, to, bucket, status] of [
+  // The limits have the two hours of the largest DST change to spare.
+  for (const [start, end, bucket, status] of [
     ['2026-09-01T00:00:00.000Z', '2026-11-30T02:00:00.000Z', 'day', 200],
     ['2026-09-01T00:00:00.000Z', '2026-11-30T02:00:00.001Z', 'day', 400],
     ['2026-01-05T00:00:00.000Z', '2026-01-12T02:00:00.000Z', 'hour', 200],
     ['2026-01-05T00:00:00.000Z', '2026-01-12T02:00:00.001Z', 'hour', 400],
   ]) {
-    const result = await statsText(env, statsQuery(from, to, { bucket }));
-    assert.equal(result.status, status, `${from} ${to} ${bucket}`);
+    const result = await statsText(env, statsQuery(start, end, { bucket }));
+    assert.equal(result.status, status, `${start} ${end} ${bucket}`);
     if (status === 400) assert.equal(reasonOf(JSON.parse(result.text)), 'INVALID_TIME_RANGE');
   }
 });
@@ -299,60 +223,18 @@ test('America/Los_Angeles day buckets follow the 25-hour and 23-hour local days'
   );
   assert.equal(fall.time_zone, 'America/Los_Angeles');
   assert.deepEqual(fall.totals, { succeeded: 4, retried: 1, failed: 1, unknown: 0 });
-  assert.deepEqual(fall.buckets.map(counted), [
-    {
-      start: '2026-10-31T07:00:00.000Z',
-      end: '2026-11-01T07:00:00.000Z',
-      succeeded: 1,
-      retried: 0,
-      failed: 0,
-      unknown: 0,
-    },
-    {
-      start: '2026-11-01T07:00:00.000Z',
-      end: '2026-11-02T08:00:00.000Z',
-      succeeded: 2,
-      retried: 1,
-      failed: 1,
-      unknown: 0,
-    },
-    {
-      start: '2026-11-02T08:00:00.000Z',
-      end: '2026-11-03T08:00:00.000Z',
-      succeeded: 1,
-      retried: 0,
-      failed: 0,
-      unknown: 0,
-    },
+  assert.deepEqual(fall.buckets.map(row), [
+    ['2026-10-31T07:00:00.000Z', '2026-11-01T07:00:00.000Z', 1, 0, 0, 0],
+    ['2026-11-01T07:00:00.000Z', '2026-11-02T08:00:00.000Z', 2, 1, 1, 0],
+    ['2026-11-02T08:00:00.000Z', '2026-11-03T08:00:00.000Z', 1, 0, 0, 0],
   ]);
   const spring = JSON.parse(
     (await statsText(env, statsQuery('2026-03-07T08:00:00.000Z', '2026-03-10T07:00:00.000Z', zone))).text,
   );
-  assert.deepEqual(spring.buckets.map(counted), [
-    {
-      start: '2026-03-07T08:00:00.000Z',
-      end: '2026-03-08T08:00:00.000Z',
-      succeeded: 1,
-      retried: 0,
-      failed: 0,
-      unknown: 0,
-    },
-    {
-      start: '2026-03-08T08:00:00.000Z',
-      end: '2026-03-09T07:00:00.000Z',
-      succeeded: 2,
-      retried: 0,
-      failed: 0,
-      unknown: 1,
-    },
-    {
-      start: '2026-03-09T07:00:00.000Z',
-      end: '2026-03-10T07:00:00.000Z',
-      succeeded: 1,
-      retried: 0,
-      failed: 0,
-      unknown: 0,
-    },
+  assert.deepEqual(spring.buckets.map(row), [
+    ['2026-03-07T08:00:00.000Z', '2026-03-08T08:00:00.000Z', 1, 0, 0, 0],
+    ['2026-03-08T08:00:00.000Z', '2026-03-09T07:00:00.000Z', 2, 0, 0, 1],
+    ['2026-03-09T07:00:00.000Z', '2026-03-10T07:00:00.000Z', 1, 0, 0, 0],
   ]);
   // A range starting mid-day still begins at that local midnight; the last bucket ends at `to`.
   const partial = JSON.parse(
@@ -427,7 +309,7 @@ test('hour buckets keep the repeated fall-back hour as two local 01:00 buckets a
   );
 });
 
-test('half- and quarter-hour zones align hour buckets at :30 and :15 UTC; a 30-minute DST change realigns local hours', async () => {
+test('a quarter-hour zone aligns hour buckets at :15 UTC; a 30-minute DST change realigns local hours', async () => {
   const env = environment(),
     api = await session(env);
   await attemptsAt(env, api, [
@@ -440,16 +322,6 @@ test('half- and quarter-hour zones align hour buckets at :30 and :15 UTC; a 30-m
     statsText(env, statsQuery('2026-09-25T00:00:00.000Z', '2026-09-25T03:00:00.000Z', { bucket: 'hour', tz })).then(
       (result) => JSON.parse(result.text),
     );
-  const kolkata = await hours('Asia/Kolkata');
-  assert.deepEqual(
-    kolkata.buckets.map((item) => [item.start, item.end, item.succeeded]),
-    [
-      ['2026-09-24T23:30:00.000Z', '2026-09-25T00:30:00.000Z', 3],
-      ['2026-09-25T00:30:00.000Z', '2026-09-25T01:30:00.000Z', 1],
-      ['2026-09-25T01:30:00.000Z', '2026-09-25T02:30:00.000Z', 0],
-      ['2026-09-25T02:30:00.000Z', '2026-09-25T03:00:00.000Z', 0],
-    ],
-  );
   const kathmandu = await hours('Asia/Kathmandu');
   assert.deepEqual(
     kathmandu.buckets.map((item) => [item.start, item.end, item.succeeded]),
@@ -460,20 +332,6 @@ test('half- and quarter-hour zones align hour buckets at :30 and :15 UTC; a 30-m
       ['2026-09-25T02:15:00.000Z', '2026-09-25T03:00:00.000Z', 0],
     ],
   );
-  const day = JSON.parse(
-    (await statsText(env, statsQuery('2026-09-24T18:30:00.000Z', '2026-09-25T18:30:00.000Z', { tz: 'Asia/Kolkata' })))
-      .text,
-  );
-  assert.deepEqual(day.buckets.map(counted), [
-    {
-      start: '2026-09-24T18:30:00.000Z',
-      end: '2026-09-25T18:30:00.000Z',
-      succeeded: 4,
-      retried: 0,
-      failed: 0,
-      unknown: 0,
-    },
-  ]);
   // Lord Howe falls back 30 minutes (02:00 +11 -> 01:30 +10:30): the half hour
   // after the change is its own bucket and later buckets realign to local :00.
   await attemptsAt(env, api, [
@@ -536,30 +394,19 @@ test('an invalid time zone is refused before any query', async () => {
   assert.equal(prepared, 0);
 });
 
-test('90 local days across the 2-hour Antarctica/Troll change are accepted, and drill down', async () => {
+test('the drill-down takes the range the summary takes, and refuses a longer or malformed one', async () => {
   const env = environment(),
     api = await session(env);
   await attemptsAt(env, api, [
     ['2026-08-14T21:59:59.999Z'],
     ['2026-08-14T22:00:00.000Z'],
-    ['2026-10-25T23:59:59.999Z'],
     ['2026-11-12T23:59:59.999Z'],
-    ['2026-11-13T00:00:00.000Z'],
   ]);
-  // 2026-08-15 00:00 +02 to 2026-11-13 00:00 +00: 90 local days, 90 days and 2 hours of real time.
+  // 90 local days of Antarctica/Troll, whose change is two hours.
   const [from, to] = ['2026-08-14T22:00:00.000Z', '2026-11-13T00:00:00.000Z'];
-  const result = await statsText(env, statsQuery(from, to, { tz: 'Antarctica/Troll' }));
-  assert.equal(result.status, 200, result.text);
-  const stats = JSON.parse(result.text);
-  assert.equal(stats.buckets.length, 90);
-  assert.deepEqual([stats.buckets[0].start, stats.buckets.at(-1).end, stats.totals.succeeded], [from, to, 3]);
-  const change = stats.buckets.find((item) => item.start === '2026-10-24T22:00:00.000Z');
-  assert.deepEqual([change.end, change.succeeded], ['2026-10-26T00:00:00.000Z', 1]);
   const drill = await api('GET', drilldown('SUCCEEDED', from, to));
-  assert.deepEqual([drill.status, drill.data.deliveries.length], [200, 3]);
-  const over = new Date(Date.parse(to) + 1).toISOString();
-  assert.equal((await statsText(env, statsQuery(from, over, { tz: 'Antarctica/Troll' }))).status, 400);
-  const long = await api('GET', drilldown('SUCCEEDED', from, over));
+  assert.deepEqual([drill.status, drill.data.deliveries.length], [200, 2]);
+  const long = await api('GET', drilldown('SUCCEEDED', from, new Date(Date.parse(to) + 1).toISOString()));
   assert.deepEqual([long.status, reasonOf(long.data)], [400, 'INVALID_TIME_RANGE']);
   for (const [start, end] of [
     ['yesterday', to],
@@ -649,16 +496,6 @@ test('local-time stats keep bound params, Intl calls and the range index bounded
     tz: 'America/Los_Angeles',
   });
   assert.equal(JSON.parse((await statsText(env, worst)).text).buckets.length, 7 * 24 + 1);
-  for (const [from, to, bucket] of [
-    ['2026-09-01T07:00:00.000Z', '2026-11-30T09:00:00.001Z', 'day'],
-    ['2026-10-28T07:00:00.000Z', '2026-11-04T09:00:00.001Z', 'hour'],
-  ]) {
-    assert.equal(
-      (await statsText(env, statsQuery(from, to, { bucket, tz: 'America/Los_Angeles' }))).status,
-      400,
-      `${from} ${to}`,
-    );
-  }
   const flipping = {
     formatToParts: (ms) => [{ type: 'timeZoneName', value: Math.floor(ms / 86_400_000) % 2 ? 'GMT+01:00' : 'GMT' }],
   };

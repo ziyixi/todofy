@@ -14,7 +14,8 @@
  */
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { fingerprintOf, sealPlan } from '../src/guardrails/fingerprint.ts';
-import type { GuardCode, Outcome } from '../src/guardrails/gate.ts';
+import type { GuardCode, LeaseRef } from '../src/guardrails/gate.ts';
+import type { Item } from '../src/items/schema.ts';
 import { coversPath, touchesPath } from '../src/guardrails/rules.ts';
 import { lowerOf, SWITCH_ORDER, type SwitchName, type SwitchValue } from '../src/guardrails/switches.ts';
 import { capDayStart, localDate, slotAt, slotsBetween, zonedInstant } from '../src/guardrails/windows.ts';
@@ -31,13 +32,27 @@ import {
   MINUTE,
   newItem,
   OBSERVED,
-  request,
   ROUND,
   setSwitches,
   switches,
 } from './guardrails-fixture.ts';
-import { at, listAt } from './ops-policy-fixture.ts';
-import { policyOf, ready, code, run, escalate, end, planOf } from './guardrails-steps.ts';
+import { at, listAt, type JsonObject } from './ops-policy-fixture.ts';
+import {
+  approval,
+  BACKUP,
+  code,
+  command,
+  decide,
+  owned,
+  planOf,
+  policyOf,
+  raised,
+  ready,
+  RETRY,
+  run,
+  turn,
+  update,
+} from './guardrails-steps.ts';
 import { roundCases } from './guardrails-round-cases.ts';
 import { ruleCases } from './guardrails-rule-cases.ts';
 import { approvalCases } from './guardrails-approval-cases.ts';
@@ -56,99 +71,38 @@ switchCases();
 
 // ---- every refusal code -------------------------------------------------------------------------------------
 
+/** The policy lowers the agent mode on a forbidden request. */
+const lowering = (value: JsonObject): void => {
+  policyOf(value).auto_read_only = { agent_mode: ['forbidden_request'], mcp_command: ['cap_exhausted'] };
+};
+
 describe('every refusal code', () => {
   it('answers each code for its own reason', async () => {
-    const seen = new Map<GuardCode | 'ok', string>();
-    const note = (outcome: Outcome, why: string) => {
-      seen.set(code(outcome), why);
-    };
     const h = await ready();
-    note(await h.guard.checkin('ops_owner', { action: 'start' }, ROUND), 'a check-in through the owner connection');
-    note(
-      await h.guard.run(
-        'ops',
-        { lease_id: 'l', token: 'x', item_id: 'M-1', etag: 'e', rule_id: 'R-1', op_id: 'op' },
-        ROUND,
-      ),
-      'a malformed token',
-    );
-    const lease = await checkIn(h);
+    const through = await h.guard.checkin('ops_owner', { action: 'start' }, ROUND);
+    expect(code(through), 'a check-in through the owner connection').toBe('connection_not_allowed');
     const item = newItem(h, 'synthetic_backup_late');
-    note(
-      await h.guard.run(
-        'ops',
-        { ...lease, item_id: 'M-99', etag: 'e', rule_id: 'R-mail-hero-41', op_id: 'backup_now' },
-        ROUND + MINUTE,
-      ),
-      'no such item',
-    );
-    note(
-      await h.guard.run(
-        'ops',
-        { ...lease, item_id: item.id, etag: 'i1-old', rule_id: 'R-mail-hero-41', op_id: 'backup_now' },
-        ROUND + MINUTE,
-      ),
-      'an older etag',
-    );
-    note(
-      await h.guard.update(
-        'ops',
-        { ...lease, item_id: item.id, etag: item.etag, event: { kind: 'verified' } },
-        ROUND + MINUTE,
-      ),
-      'not pending verification',
-    );
-    const expected: (GuardCode | 'ok')[] = [
-      'connection_not_allowed',
-      'invalid_input',
-      'item_not_found',
-      'item_changed',
-      'invalid_transition',
-    ];
-    expect([...seen.keys()]).toEqual(expected);
+    const lease = await checkIn(h);
+    const answered = async (round: LeaseRef, target: Partial<Item>) =>
+      code(await run(h, round, { ...item, ...target }, BACKUP));
+    expect(await answered({ lease_id: 'l', token: 'x' }, {}), 'a malformed token').toBe('invalid_input');
+    expect(await answered(lease, { id: 'M-99' }), 'no such item').toBe('item_not_found');
+    expect(await answered(lease, { etag: 'i1-old' }), 'an older etag').toBe('item_changed');
+    expect(await update(h, lease, item, 'verified'), 'not pending verification').toBe('invalid_transition');
   });
 
   it('answers not_approvable for an owner-only step and policy_unavailable without a policy', async () => {
     const h = await ready();
-    const lease = await checkIn(h);
-    const item = await escalate(
-      h,
-      lease,
-      newItem(h, 'synthetic_capacity', { metrics: { percent: 99 } }),
-      draft({}, [{ type: 'owner_only' }]),
-      { rule: 'R-mail-hero-43' },
-    );
-    await end(h, lease, ROUND + 2 * MINUTE);
-    const view = await h.guard.ownerItem('ops_owner', item.id, ROUND + HOUR);
+    const item = await raised(h, 'synthetic_capacity', draft({}, [{ type: 'owner_only' }]));
+    const view = await owned(h, item);
     // Only the code change is approvable; the token is the item version's, and an owner-only step is never approved.
     expect(view).toMatchObject({ ok: true, approvable: [{ plan_id: planOf(item).recommendation.plan_id }] });
     const token = view.ok && !view.security ? (view.token?.token ?? '') : '';
     const step = planOf(item).alternatives[0];
     if (step === undefined) throw new Error('no synthetic step');
-    expect(
-      code(
-        await h.guard.decide(
-          'ops_owner',
-          {
-            request_id: request(1),
-            item_id: item.id,
-            etag: item.etag,
-            decision: { kind: 'approve', plan_id: step.plan_id, fingerprint: step.fingerprint, token },
-          },
-          ROUND + HOUR,
-        ),
-      ),
-    ).toBe('not_approvable');
+    expect(code(await decide(h, item, 1, { ...approval(item, step), token }))).toBe('not_approvable');
     h.state = POLICY_MISSING;
-    expect(
-      code(
-        await h.guard.decide(
-          'home',
-          { request_id: request(2), item_id: item.id, etag: item.etag, decision: { kind: 'owner_done' } },
-          ROUND + HOUR,
-        ),
-      ),
-    ).toBe('policy_unavailable');
+    expect(code(await decide(h, item, 2, { kind: 'owner_done' }, { via: 'home' }))).toBe('policy_unavailable');
   });
 
   it('answers not_available for a planned operation and target_missing for an app-wide item of a targeted one', async () => {
@@ -166,21 +120,13 @@ describe('every refusal code', () => {
     expect(
       code(await run(h, lease, newItem(h, 'synthetic_unreachable'), { rule: 'R-home-41', op: 'synthetic_refresh' })),
     ).toBe('not_available');
-    expect(
-      code(await run(h, lease, newItem(h, 'synthetic_plan_fail'), { rule: 'R-mail-hero-46', op: 'synthetic_retry' })),
-    ).toBe('target_missing');
+    expect(code(await run(h, lease, newItem(h, 'synthetic_plan_fail'), RETRY))).toBe('target_missing');
   });
 
   it('answers op_unknown for an operation outside the catalog, a T3 request that lowers the agent mode where the policy says so', async () => {
-    const h = await ready((value) => {
-      policyOf(value).auto_read_only = { agent_mode: ['forbidden_request'], mcp_command: ['cap_exhausted'] };
-    });
-    const lease = await checkIn(h);
-    expect(
-      code(
-        await run(h, lease, newItem(h, 'synthetic_backup_late'), { rule: 'R-mail-hero-41', op: 'rotate_credentials' }),
-      ),
-    ).toBe('op_unknown');
+    const h = await ready(lowering);
+    const late = newItem(h, 'synthetic_backup_late');
+    expect(code(await run(h, await checkIn(h), late, { ...BACKUP, op: 'rotate_credentials' }))).toBe('op_unknown');
     expect(switches(h).agent_mode).toMatchObject({ value: 'read_only', reason: 'forbidden_request' });
   });
 
@@ -199,33 +145,20 @@ describe('every refusal code', () => {
       source: 'dashboard',
     };
     const h = await ready((value) => {
-      policyOf(value).auto_read_only = { agent_mode: ['forbidden_request'], mcp_command: ['cap_exhausted'] };
+      lowering(value);
       listAt(value, 'rules').push(proposes);
     });
     const lease = await checkIn(h);
     // Home's own and another app's, under a rule that names neither.
-    expect(
-      code(
-        await run(h, lease, newItem(h, 'synthetic_backup_late'), { rule: 'R-mail-hero-41', op: 'synthetic_switch' }),
-      ),
-    ).toBe('home_only');
-    expect(switches(h).agent_mode).toMatchObject({ value: 'read_only', reason: 'forbidden_request' });
-    setSwitches(h, 'allow_t1', 'allow');
-    expect(
-      code(
-        await run(h, lease, newItem(h, 'synthetic_backup_late', { object: 'b' }), {
-          rule: 'R-mail-hero-41',
-          op: 'synthetic_repair',
-        }),
-      ),
-    ).toBe('home_only');
-    expect(switches(h).agent_mode).toMatchObject({ value: 'read_only', reason: 'forbidden_request' });
+    for (const op of ['synthetic_switch', 'synthetic_repair']) {
+      const late = newItem(h, 'synthetic_backup_late', { object: op });
+      expect(code(await run(h, lease, late, { ...BACKUP, op })), op).toBe('home_only');
+      expect(switches(h).agent_mode, op).toMatchObject({ value: 'read_only', reason: 'forbidden_request' });
+      setSwitches(h, 'allow_t1', 'allow');
+    }
     // A rule that proposes one leaves its approval to Home: the proposal is taken, and nothing is lowered.
-    setSwitches(h, 'allow_t1', 'allow');
     const toggle = newItem(h, 'synthetic_toggle', { app: 'dashboard' });
-    expect(
-      await run(h, lease, toggle, { rule: 'R-home-46', op: 'synthetic_switch', now: ROUND + MINUTE, plan: draft() }),
-    ).toMatchObject({
+    expect(await run(h, lease, toggle, { rule: 'R-home-46', op: 'synthetic_switch', plan: draft() })).toMatchObject({
       ok: true,
       kind: 'proposal',
       item: { state: 'needs_owner' },
@@ -315,19 +248,17 @@ function random(seed: number): () => number {
   };
 }
 
+const zones = ['Europe/Berlin', 'America/New_York', 'Australia/Sydney', 'Asia/Tokyo'];
+/** A formatter per zone: building one costs far more than using it. */
+const formats = (locale: string, options: Intl.DateTimeFormatOptions) =>
+  new Map(zones.map((timeZone) => [timeZone, new Intl.DateTimeFormat(locale, { ...options, timeZone })]));
+const WALL = formats('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const OFFSET = formats('en-US', { timeZoneName: 'longOffset' });
+
 /** `zone`'s wall clock of `ms` as `HH:MM`. */
-function wall(zone: string, ms: number): string {
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone: zone,
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(ms);
-}
+const wall = (zone: string, ms: number) => WALL.get(zone)?.format(ms) ?? '';
 
 describe('properties', () => {
-  const zones = ['Europe/Berlin', 'America/New_York', 'Australia/Sydney', 'Asia/Tokyo'];
-
   it('puts every slot at its local wall time on every day around a daylight-saving change', () => {
     const window: CheckInWindow = {
       at: ['00:30', '02:30', '09:05', '23:55'],
@@ -468,11 +399,7 @@ describe('properties', () => {
       for (let n = 0; n < 12; n++) {
         const name = names[Math.floor(next() * 2)] ?? 'agent_mode';
         const to = SWITCH_ORDER[name][Math.floor(next() * 3)] ?? 'off';
-        await h.guard.command(
-          'ops_owner',
-          { request_id: request(round * 100 + n), command: { kind: 'switch', switch: name, to } },
-          ROUND + n,
-        );
+        await command(h, round * 100 + n, turn(name, to), ROUND + n);
         const now: Record<SwitchName, SwitchValue> = {
           agent_mode: h.guard.switches.effective('agent_mode', h.state),
           mcp_command: h.guard.switches.effective('mcp_command', h.state),
@@ -502,11 +429,7 @@ describe('properties', () => {
         h.state = next() < 0.5 ? valid : POLICY_MISSING;
         const name = names[Math.floor(next() * 2)] ?? 'agent_mode';
         const to = SWITCH_ORDER[name][Math.floor(next() * 3)] ?? 'off';
-        await h.guard.command(
-          'ops_owner',
-          { request_id: request(round * 100 + n), command: { kind: 'switch', switch: name, to } },
-          ROUND + n,
-        );
+        await command(h, round * 100 + n, turn(name, to), ROUND + n);
         const now: Record<SwitchName, SwitchValue> = {
           agent_mode: effective('agent_mode'),
           mcp_command: effective('mcp_command'),
@@ -520,8 +443,9 @@ describe('properties', () => {
 
 /** `zone`'s offset at `ms`, in minutes. */
 function offset(zone: string, ms: number): number {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' }).formatToParts(ms);
-  const name = parts.find((part) => part.type === 'timeZoneName')?.value ?? 'GMT';
-  const match = /GMT([+-])(\d{2}):(\d{2})/.exec(name);
+  const name = OFFSET.get(zone)
+    ?.formatToParts(ms)
+    .find((part) => part.type === 'timeZoneName')?.value;
+  const match = /GMT([+-])(\d{2}):(\d{2})/.exec(name ?? 'GMT');
   return match === null ? 0 : (match[1] === '-' ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3]));
 }

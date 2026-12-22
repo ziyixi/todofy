@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
-import { ROOT as root, startRuntime } from './runtime-harness.mjs';
+import { ROOT as root, UNPACED, startRuntime } from './runtime-harness.mjs';
 import { detailOf, idOf, query, reasonOf } from './owner-api.mjs';
 
 const fixture = [
@@ -33,7 +33,7 @@ async function waitFor(read, predicate, label, timeout = 12000) {
   do {
     value = await read();
     if (predicate(value)) return value;
-    await delay(100);
+    await delay(20);
   } while (Date.now() < until);
   assert.fail(`${label}: ${JSON.stringify(value)}`);
 }
@@ -52,7 +52,9 @@ test(
       import app from './src/native/index';
       import { emailHandler } from './src/native/ingest';
       import { enqueue } from './src/native/pipeline';
-      export { MailCoordinator } from './src/native/coordinator';
+      import { MailCoordinator } from './src/native/coordinator';
+      ${UNPACED}
+      export class TestCoordinator extends MailCoordinator { constructor(state, env) { super(unpaced(state), env) } }
       export default { async fetch(request, env, ctx) {
         const path = new URL(request.url).pathname;
         if (path === '/__test/email') {
@@ -70,7 +72,7 @@ test(
       },
       d1Databases: { DB: 'native-test' },
       r2Buckets: ['MAIL_STORE'],
-      durableObjects: { COORDINATOR: { className: 'MailCoordinator', useSQLite: true } },
+      durableObjects: { COORDINATOR: { className: 'TestCoordinator', useSQLite: true } },
       bindings: {
         RECEIVE_ADDRESS: 'inbox@mail.example.org',
         DEV_AUTH_BYPASS: 'true',

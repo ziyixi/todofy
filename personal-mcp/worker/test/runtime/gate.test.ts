@@ -1,13 +1,7 @@
 import { afterEach, expect, it } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { build } from 'esbuild';
-import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { Webhook } from 'standardwebhooks';
 import { create } from '@ziyixi/proto/protobuf';
 import { toWire, fromWire } from '@ziyixi/proto/wire-json';
-import type { HomeService, ReadHomeRequest, ReadHomeResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
 import { TaskSchema, type Task } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import {
   ListChangesResponseSchema,
@@ -17,177 +11,70 @@ import {
 } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { PollMailReadyResponseSchema } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
 import assistantCatalog from '../../src/assistant-catalog.json' with { type: 'json' };
+import { COMPATIBILITY_DATE } from '../../../../tools/worker-test/worker-test.mts';
+import {
+  call,
+  cleanUp,
+  emptyHome,
+  mcp,
+  opsStatus,
+  startWorker,
+  stop,
+  temporary,
+  tool,
+  type WorkerOptions,
+} from './harness.ts';
 
 const secret = `whsec_${btoa('s'.repeat(32))}`;
 const callback = { mode: 'webhook', url: 'https://receiver.example.org/callback', secret };
-const stores: Miniflare[] = [];
-const directories: string[] = [];
-afterEach(async () => {
-  await Promise.all(stores.splice(0).map((store) => store.dispose()));
-  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
-});
+afterEach(cleanUp);
 
+type Service = (request: Request) => Response | Promise<Response>;
 interface RuntimeOptions {
   validChallenge?: boolean;
-  tasks?: (request: Request) => Response | Promise<Response>;
-  mail?: (request: Request) => Response | Promise<Response>;
-  watch?: (request: Request) => Response | Promise<Response>;
-  home?: HomeService['readHome'];
+  tasks?: Service;
+  mail?: Service;
+  watch?: Service;
+  home?: WorkerOptions['home'];
   callbackStatus?: number;
   eventsFrozen?: boolean;
 }
 
-function emptyHome(): ReadHomeResponse {
-  const at = '2026-10-20T12:00:00Z';
-  return {
-    generated_at: at,
-    build: 'synthetic',
-    rev: 1,
-    refresh: { last_tick_at: at, next_tick_at: at, last_refresh_at: null, next_refresh_at: at, refreshed: false },
-    entries: [],
-    attention: [],
-    head_seq: 0,
-    control_unavailable_count: 0,
-  };
-}
+/** The store's own object: gate-store.ts's step over a source interval. */
+const STORE_PROBE = {
+  name: 'store-probe',
+  modules: true,
+  compatibilityDate: COMPATIBILITY_DATE,
+  script: `export default { async fetch(request, env) {
+    return Response.json(await env.STORE.getByName('owner').passSourceInterval());
+  } };`,
+  durableObjects: { STORE: { className: 'SubscriptionStore', scriptName: 'personal-mcp', useSQLite: true } },
+};
 
-async function start(persist: string, received: unknown[], options: RuntimeOptions = {}) {
-  // Under Bazel the bundle takes this test's own proto package; resolved from the sources' real paths it could be an older one.
-  const bundle = await build({
-    ...(process.env.TEST_SRCDIR
-      ? {
-          nodePaths: [`${process.cwd()}/node_modules`],
-          alias: { '@ziyixi/proto': `${process.cwd()}/node_modules/@ziyixi/proto` },
-        }
-      : {}),
-    entryPoints: ['src/index.ts'],
-    bundle: true,
-    format: 'esm',
-    platform: 'browser',
-    conditions: ['workerd', 'worker', 'browser'],
-    target: 'es2024',
-    external: ['cloudflare:workers', 'node:*'],
-    write: false,
-    logLevel: 'silent',
+function start(persist: string, received: unknown[], options: RuntimeOptions = {}) {
+  return startWorker({
+    entry: 'test/runtime/gate-store.ts',
+    persist,
+    services: {
+      ...(options.tasks ? { TASKS: options.tasks } : {}),
+      ...(options.mail ? { TODOFY_MAIL: options.mail } : {}),
+      ...(options.watch ? { WATCH: options.watch, ASSISTANT_WATCH: options.watch } : {}),
+    },
+    ...(options.home ? { home: options.home } : {}),
+    bindings: { DEV_AUTH_BYPASS: 'true', ...(options.eventsFrozen ? { EVENTS_FROZEN: 'true' } : {}) },
+    workers: [STORE_PROBE],
+    outbound: async (request) => {
+      expect(request.url).toBe(callback.url);
+      const body = await request.text();
+      const verified = new Webhook(secret).verify(body, Object.fromEntries(request.headers)) as Record<string, unknown>;
+      expect(request.headers.get('x-mcp-subscription-id')).toMatch(/^sub_/);
+      if (verified.type === 'verification')
+        return Response.json({ challenge: options.validChallenge === false ? 'wrong' : verified.challenge });
+      expect(request.headers.get('webhook-id')).toBe(verified.eventId);
+      received.push(verified);
+      return new Response(null, { status: options.callbackStatus ?? 204 });
+    },
   });
-  const output = bundle.outputFiles[0];
-  if (!output) throw new Error('No bundled Worker');
-  const mf = new Miniflare(
-    convertV4MiniflareOptions({
-      resourcePersistencePath: persist,
-      workers: [
-        {
-          name: 'personal-mcp',
-          script: output.text,
-          modules: true,
-          compatibilityDate: '2026-12-16',
-          compatibilityFlags: ['nodejs_compat'],
-          durableObjects: { SUBSCRIPTIONS: { className: 'SubscriptionStore', useSQLite: true } },
-          serviceBindings: {
-            TASKS: options.tasks ?? (() => new Response(null, { status: 503 })),
-            TODOFY_MAIL: options.mail ?? (() => new Response(null, { status: 503 })),
-            RECALL: () => new Response(null, { status: 503 }),
-            WATCH: options.watch ?? (() => new Response(null, { status: 503 })),
-            ASSISTANT_WATCH: options.watch ?? (() => new Response(null, { status: 503 })),
-            HOME: { name: 'home-fixture', entrypoint: 'HomeApi' },
-          },
-          bindings: {
-            PUBLIC_HOST: 'mcp.example.org',
-            ACCESS_ISSUER: 'https://test.cloudflareaccess.com',
-            ACCESS_AUDIENCE: 'test',
-            ACCESS_OWNER: 'owner@example.org',
-            DEV_AUTH_BYPASS: 'true',
-            BUILD_SHA: 'a'.repeat(40),
-            CALLBACK_HOSTS: 'receiver.example.org',
-            ...(options.eventsFrozen ? { EVENTS_FROZEN: 'true' } : {}),
-          },
-          outboundService: async (request: Request) => {
-            expect(request.url).toBe(callback.url);
-            const body = await request.text();
-            const verified = new Webhook(secret).verify(body, Object.fromEntries(request.headers)) as Record<
-              string,
-              unknown
-            >;
-            expect(request.headers.get('x-mcp-subscription-id')).toMatch(/^sub_/);
-            if (verified.type === 'verification')
-              return Response.json({ challenge: options.validChallenge === false ? 'wrong' : verified.challenge });
-            expect(request.headers.get('webhook-id')).toBe(verified.eventId);
-            received.push(verified);
-            return new Response(null, { status: options.callbackStatus ?? 204 });
-          },
-        },
-        {
-          name: 'ops-probe',
-          modules: true,
-          compatibilityDate: '2026-12-16',
-          script: `export default { async fetch(request, env) { return Response.json(await env.OPS.status()); } }`,
-          serviceBindings: { OPS: { name: 'personal-mcp', entrypoint: 'Ops' } },
-        },
-        {
-          name: 'home-fixture',
-          modules: true,
-          compatibilityDate: '2026-12-16',
-          script: `import { WorkerEntrypoint } from 'cloudflare:workers';
-        export class HomeApi extends WorkerEntrypoint {
-          async readHome(input) {
-            const response = await this.env.FIXTURE.fetch(new Request('https://home.fixture/read', {
-              method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input)
-            }));
-            return response.json();
-          }
-          async readUsage() {
-            throw new Error('unexpected');
-          }
-        }
-        export default { fetch() { return new Response(null, { status: 404 }); } };`,
-          serviceBindings: {
-            FIXTURE: async (request: Request) => {
-              const input = await request.json<ReadHomeRequest>();
-              return Response.json(await (options.home?.(input) ?? Promise.resolve(emptyHome())));
-            },
-          },
-        },
-      ],
-    }),
-  );
-  stores.push(mf);
-  await mf.ready;
-  return mf;
-}
-
-async function request(mf: Miniflare, method: string, params: Record<string, unknown> = {}) {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Accept: 'application/json, text/event-stream',
-    'MCP-Protocol-Version': '2026-07-28',
-    'Mcp-Method': method,
-  };
-  if (typeof params.name === 'string') headers['Mcp-Name'] = params.name;
-  return mf.dispatchFetch('http://127.0.0.1/mcp', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method,
-      params: {
-        ...params,
-        _meta: {
-          'io.modelcontextprotocol/protocolVersion': '2026-07-28',
-          'io.modelcontextprotocol/clientCapabilities': {},
-          'io.modelcontextprotocol/clientInfo': { name: 'synthetic-test', version: '1.0.0' },
-        },
-      },
-    }),
-  });
-}
-
-async function call<T>(mf: Miniflare, method: string, params: Record<string, unknown> = {}): Promise<T> {
-  const response = await request(mf, method, params);
-  const reply = (await response.json()) as { result: T; error?: unknown };
-  expect(response.status, JSON.stringify(reply)).toBe(200);
-  expect(reply.error).toBeUndefined();
-  return reply.result;
 }
 
 type ToolReply = {
@@ -338,8 +225,7 @@ function businessSources() {
 }
 
 it('persists four business baselines, own writes, and Watch work notifications, then delivers on the shared alarm cycle after restart and stops unsubscribed sources', async () => {
-  const persist = await mkdtemp(join(tmpdir(), 'personal-mcp-business-'));
-  directories.push(persist);
+  const persist = await temporary();
   const received: unknown[] = [];
   const sources = businessSources();
   let watchHead = 10;
@@ -375,11 +261,6 @@ it('persists four business baselines, own writes, and Watch work notifications, 
   };
   const names = ['task.changed', 'task.must_start', 'mail.ready', 'service.attention'];
   const first = await start(persist, received, combinedOptions);
-  async function tool<T>(mf: Miniflare, name: string, args: Record<string, unknown>) {
-    const reply = await call<{ isError?: boolean; structuredContent: T }>(mf, 'tools/call', { name, arguments: args });
-    expect(reply.isError).not.toBe(true);
-    return reply.structuredContent;
-  }
   for (const name of names)
     await call(first, 'events/subscribe', {
       name,
@@ -450,8 +331,7 @@ it('persists four business baselines, own writes, and Watch work notifications, 
   await tool(first, 'work_report', report);
   expect(received).toEqual([]);
 
-  await first.dispose();
-  stores.splice(stores.indexOf(first), 1);
+  await stop(first);
   const second = await start(persist, received, combinedOptions);
   const restored = await call<ToolReply>(second, 'tools/call', { name: 'connection_status', arguments: {} });
   expect(restored.structuredContent.status?.subscriptions).toBe(5);
@@ -466,8 +346,13 @@ it('persists four business baselines, own writes, and Watch work notifications, 
 
   sources.advance();
   watchHead = 11;
-  // Keep the production 60-second source Alarm: one shared alarm cycle polls both business sources and Watch.
-  await expect.poll(() => received.length, { timeout: 70_000, interval: 500 }).toBe(6);
+  // The production Alarm is due a minute after the oldest check, or one second from when it was set if that is past.
+  // One shared alarm cycle polls both business sources and Watch.
+  const probe = await second.getWorker('store-probe');
+  const interval = (await (await probe.fetch('https://store.internal/')).json()) as number;
+  expect(interval).toBeGreaterThanOrEqual(60_000);
+  expect(interval).toBeLessThan(70_000);
+  await expect.poll(() => received.length, { timeout: 10_000 }).toBe(6);
   expect(watchPolls).toBe(1);
   expect(watchBaselines).toBe(1);
   const alarmEvents = (received as { eventId: string; name: string; data: Record<string, unknown> }[]).slice(1);
@@ -525,8 +410,7 @@ it('persists four business baselines, own writes, and Watch work notifications, 
     )
     .toBe(6);
 
-  await second.dispose();
-  stores.splice(stores.indexOf(second), 1);
+  await stop(second);
   const third = await start(persist, received, combinedOptions);
   const persisted = await call<ToolReply>(third, 'tools/call', { name: 'connection_status', arguments: {} });
   expect(persisted.structuredContent.status?.deliveries.accepted).toBe(6);
@@ -542,7 +426,7 @@ it('persists four business baselines, own writes, and Watch work notifications, 
       arguments: {},
       delivery: { mode: callback.mode, url: callback.url },
     });
-  const ops = await (await (await third.getWorker('ops-probe')).fetch('https://ops.internal/')).json();
+  const ops = await opsStatus(third);
   expect(ops).toMatchObject({
     health: 'ok',
     counters: { active_subscriptions: 0, open_work: 1, unhandled_work_reports: 1 },
@@ -561,11 +445,10 @@ it('persists four business baselines, own writes, and Watch work notifications, 
   expect(sources.reads).toEqual(readsBeforeTestAlarm);
   const stopped = await call<ToolReply>(third, 'tools/call', { name: 'connection_status', arguments: {} });
   expect(stopped.structuredContent.status?.sources).toEqual([]);
-}, 90_000);
+});
 
 it('reports a permanent callback failure in Ops and clears it on explicit unsubscribe', async () => {
-  const persist = await mkdtemp(join(tmpdir(), 'personal-mcp-callback-failure-'));
-  directories.push(persist);
+  const persist = await temporary();
   const mf = await start(persist, [], { callbackStatus: 400 });
   const params = { name: 'personal_cloud.test', arguments: {}, delivery: callback, ttlMs: null };
   await call(mf, 'events/subscribe', params);
@@ -575,19 +458,12 @@ it('reports a permanent callback failure in Ops and clears it on explicit unsubs
       request_id: '00000000-0000-4000-8000-000000000073',
     },
   });
-  const probe = await mf.getWorker('ops-probe');
   await expect
-    .poll(
-      async () => {
-        const status = (await (await probe.fetch('https://ops.internal/')).json()) as {
-          counters: { failed_deliveries: number };
-        };
-        return status.counters.failed_deliveries;
-      },
-      { timeout: 10_000 },
-    )
+    .poll(async () => (await opsStatus<{ counters: { failed_deliveries: number } }>(mf)).counters.failed_deliveries, {
+      timeout: 10_000,
+    })
     .toBe(1);
-  expect(await (await probe.fetch('https://ops.internal/')).json()).toMatchObject({
+  expect(await opsStatus(mf)).toMatchObject({
     health: 'degraded',
     signals: [{ code: 'delivery_failed' }],
     counters: { failed_deliveries: 1 },
@@ -597,7 +473,7 @@ it('reports a permanent callback failure in Ops and clears it on explicit unsubs
     arguments: {},
     delivery: { mode: callback.mode, url: callback.url },
   });
-  expect(await (await probe.fetch('https://ops.internal/')).json()).toMatchObject({
+  expect(await opsStatus(mf)).toMatchObject({
     health: 'ok',
     signals: [],
     counters: { active_subscriptions: 0, failed_deliveries: 0 },
@@ -605,8 +481,7 @@ it('reports a permanent callback failure in Ops and clears it on explicit unsubs
 });
 
 it('discovers tools/events and preserves the subscription across a restart, then delivers once and unsubscribes', async () => {
-  const persist = await mkdtemp(join(tmpdir(), 'personal-mcp-test-'));
-  directories.push(persist);
+  const persist = await temporary();
   const received: unknown[] = [];
   const first = await start(persist, received);
   const discovery = await call<{ capabilities: Record<string, unknown>; instructions?: string }>(
@@ -675,8 +550,7 @@ it('discovers tools/events and preserves the subscription across a restart, then
   const again = await call<{ id: string }>(first, 'events/subscribe', params);
   expect(again.id).toBe(subscription.id);
   expect(subscription.refreshBefore).toBeNull();
-  await first.dispose();
-  stores.splice(stores.indexOf(first), 1);
+  await stop(first);
   let second = await start(persist, received);
   const before = await call<ToolReply>(second, 'tools/call', { name: 'connection_status', arguments: {} });
   expect(before.structuredContent.status?.subscriptions).toBe(1);
@@ -695,8 +569,7 @@ it('discovers tools/events and preserves the subscription across a restart, then
   const repeated = await call<ToolReply>(second, 'tools/call', request);
   expect(repeated.structuredContent.result?.repeated).toBe(true);
   // A deployment can restart the object between enqueue and its Alarm. The saved event still arrives.
-  await second.dispose();
-  stores.splice(stores.indexOf(second), 1);
+  await stop(second);
   second = await start(persist, received);
   await expect.poll(() => received.length, { timeout: 10_000 }).toBe(1);
   expect(received[0]).toMatchObject({
@@ -717,8 +590,7 @@ it('discovers tools/events and preserves the subscription across a restart, then
 });
 
 it('keeps Step identities across restart after a partial native write and reports private Ops status', async () => {
-  const persist = await mkdtemp(join(tmpdir(), 'personal-mcp-steps-'));
-  directories.push(persist);
+  const persist = await temporary();
   const saved = new Map<string, Record<string, unknown>>();
   const attempted: string[] = [];
   let failSecond = true;
@@ -746,7 +618,7 @@ it('keeps Step identities across restart after a partial native write and report
     return Response.json(task);
   };
   const first = await start(persist, [], { tasks: backend });
-  const initialOps = await (await (await first.getWorker('ops-probe')).fetch('https://ops.internal/')).json();
+  const initialOps = await opsStatus(first);
   expect(initialOps).toMatchObject({
     app: 'personal-mcp',
     health: 'ok',
@@ -761,8 +633,7 @@ it('keeps Step identities across restart after a partial native write and report
   const partial = await call<{ isError: boolean }>(first, 'tools/call', { name: 'tasks_add_steps', arguments: args });
   expect(partial.isError).toBe(true);
   expect(saved.size, JSON.stringify({ partial, attempted })).toBe(1);
-  await first.dispose();
-  stores.splice(stores.indexOf(first), 1);
+  await stop(first);
   const second = await start(persist, [], { tasks: backend });
   const complete = await call<{ structuredContent: { tasks: { id: string }[] } }>(second, 'tools/call', {
     name: 'tasks_add_steps',
@@ -777,7 +648,7 @@ it('keeps Step identities across restart after a partial native write and report
   });
   expect(conflict.isError).toBe(true);
   expect(saved.size).toBe(2);
-  const ops = await (await (await second.getWorker('ops-probe')).fetch('https://ops.internal/')).json();
+  const ops = await opsStatus(second);
   expect(ops).toMatchObject({
     app: 'personal-mcp',
     health: 'ok',
@@ -787,10 +658,8 @@ it('keeps Step identities across restart after a partial native write and report
 });
 
 it('checks and sends a declared tool in the Workers runtime, which allows no compiled validator', async () => {
-  const persist = await mkdtemp(join(tmpdir(), 'personal-mcp-test-'));
-  directories.push(persist);
   const asked: string[] = [];
-  const mf = await start(persist, [], {
+  const mf = await start(await temporary(), [], {
     watch: ({ url }) => {
       asked.push(new URL(url).pathname);
       return Response.json({ name: 'watches/synthetic' });
@@ -800,18 +669,17 @@ it('checks and sends a declared tool in the Workers runtime, which allows no com
   const answered = await call<ToolReply>(mf, 'tools/call', read({ name: 'watches/synthetic' }));
   expect(answered.structuredContent).toEqual({ name: 'watches/synthetic' });
   for (const args of [{}, { name: 'watches/one/two' }, { name: 'watches/synthetic', more: true }])
-    expect(await (await request(mf, 'tools/call', read(args))).text()).toMatch(/invalid/i);
+    expect(await (await mcp(mf, 'tools/call', read(args))).text()).toMatch(/invalid/i);
   expect(asked).toEqual(['/api/v1/watches/synthetic']);
 });
 
 it('lists no events and refuses subscriptions while the push path is frozen, with tools and unsubscribe unchanged', async () => {
-  const persist = await mkdtemp(join(tmpdir(), 'personal-mcp-test-'));
-  directories.push(persist);
+  const persist = await temporary();
   const received: unknown[] = [];
   const mf = await start(persist, received, { eventsFrozen: true });
   expect((await call<{ events: unknown[] }>(mf, 'events/list')).events).toEqual([]);
   const params = { name: 'personal_cloud.test', arguments: {}, delivery: callback, ttlMs: null, cursor: null };
-  const response = await request(mf, 'events/subscribe', params);
+  const response = await mcp(mf, 'events/subscribe', params);
   expect(await response.json()).toMatchObject({ error: { code: -32000, data: { reason: 'events_frozen' } } });
   const status = await call<ToolReply>(mf, 'tools/call', { name: 'connection_status', arguments: {} });
   expect(status.structuredContent.status?.subscriptions).toBe(0);
@@ -830,8 +698,7 @@ it('lists no events and refuses subscriptions while the push path is frozen, wit
 });
 
 it('reports only safe subscription fields for host, signed challenge and pre-schema failures', async () => {
-  const persist = await mkdtemp(join(tmpdir(), 'personal-mcp-test-'));
-  directories.push(persist);
+  const persist = await temporary();
   const received: unknown[] = [];
   const mf = await start(persist, received, { validChallenge: false });
   const before = await call<ToolReply>(mf, 'tools/call', { name: 'connection_status', arguments: {} });
@@ -850,7 +717,7 @@ it('reports only safe subscription fields for host, signed challenge and pre-sch
     [callback, null, -32015, 'challenge_failed'],
     [callback, 0, -32602, 'invalid_params'],
   ] as const) {
-    const response = await request(mf, 'events/subscribe', {
+    const response = await mcp(mf, 'events/subscribe', {
       name: 'personal_cloud.test',
       arguments: {},
       delivery,

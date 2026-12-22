@@ -604,66 +604,6 @@ js_test(
 )
 
 js_test(
-    name = "native-ops-shed-bound-runtime_test",
-    chdir = "mail-hero/cloudflare",
-    data = [
-        ":migrations.mjs",
-        ":native-ops-runtime-harness.mjs",
-        ":native-ops-shed-bound-runtime.test.mjs",
-        ":runtime-harness.mjs",
-        "//mail-hero/cloudflare:backup_copy_link",
-        "//mail-hero/cloudflare:ops_kit_link",
-        "//mail-hero/cloudflare:ui_shell_link",
-        "//mail-hero/cloudflare:edge_auth_link",
-        "//mail-hero/cloudflare:migrations",
-        "//mail-hero/cloudflare:node_modules/esbuild",
-        "//mail-hero/cloudflare:node_modules/miniflare",
-        "//mail-hero/cloudflare:package_json",
-        "//mail-hero/cloudflare:proto_link",
-        "//mail-hero/cloudflare/src:lib",
-        "//mail-hero/cloudflare/src:module_group_12",
-        "//mail-hero/cloudflare/src:native_ops-core",
-        "//mail-hero/cloudflare/src:native_ops-guard",
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ops/v1:ts",
-        "//proto/ts:wire-json",
-    ],
-    entry_point = ":native-ops-shed-bound-runtime.test.mjs",
-    node_options = ["--test"],
-    tags = ["unit"],
-)
-
-js_test(
-    name = "native-ops-shed-runtime_test",
-    chdir = "mail-hero/cloudflare",
-    data = [
-        ":migrations.mjs",
-        ":native-ops-runtime-harness.mjs",
-        ":native-ops-shed-runtime.test.mjs",
-        ":runtime-harness.mjs",
-        "//mail-hero/cloudflare:backup_copy_link",
-        "//mail-hero/cloudflare:ops_kit_link",
-        "//mail-hero/cloudflare:ui_shell_link",
-        "//mail-hero/cloudflare:edge_auth_link",
-        "//mail-hero/cloudflare:migrations",
-        "//mail-hero/cloudflare:node_modules/esbuild",
-        "//mail-hero/cloudflare:node_modules/miniflare",
-        "//mail-hero/cloudflare:package_json",
-        "//mail-hero/cloudflare:proto_link",
-        "//mail-hero/cloudflare/src:lib",
-        "//mail-hero/cloudflare/src:module_group_12",
-        "//mail-hero/cloudflare/src:native_ops-core",
-        "//mail-hero/cloudflare/src:native_ops-guard",
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ops/v1:ts",
-        "//proto/ts:wire-json",
-    ],
-    entry_point = ":native-ops-shed-runtime.test.mjs",
-    node_options = ["--test"],
-    tags = ["unit"],
-)
-
-js_test(
     name = "native-ops_test",
     chdir = "mail-hero/cloudflare",
     data = [
