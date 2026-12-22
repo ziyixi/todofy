@@ -2,7 +2,7 @@
  * 总览's numbers as its charts draw them (docs/design.md "The overview"), from GetSystemOverview: the owner's last
  * fourteen days of every app, a stop's amount in words, the month's model cost at its end. Pure functions.
  */
-import type { CellState, TimelineRun } from '@ziyixi/ui-charts';
+import type { CellState, State, TimelineRun } from '@ziyixi/ui-charts';
 import { clock, count, monthDay } from '@ziyixi/ui-charts';
 import type { EntryHistory, MapLink, MapStop } from '@ziyixi/proto/dashboard/ui/v1/system_overview_wire';
 import type { Level } from '../../../worker/src/api-types.ts';
@@ -10,6 +10,17 @@ import { formatBytesDecimal, formatClock, formatDayTime } from './format';
 
 export const DAYS_SHOWN = 14;
 const HALF_HOUR = 30 * 60_000;
+
+/** An entry's level as the charts' and the lists' marks show it. */
+export const LEVEL_STATE: Readonly<Record<Level, State>> = {
+  ok: 'ok',
+  held: 'idle',
+  warning: 'warn',
+  critical: 'danger',
+  unknown: 'unknown',
+  link: 'unknown',
+  unmonitored: 'unknown',
+};
 
 /** What a letter of EntryHistory.levels means for the page; an entry on hold or unread says nothing against it. */
 type Trouble = 'ok' | 'warn' | 'danger' | 'unknown';
@@ -91,14 +102,18 @@ export function dayCell(all: readonly Stretch[], day: Day): { readonly state: Ce
 
 const STATE_COLOUR = { ok: 'ok-soft', warn: 'warn', danger: 'danger', unknown: 'neutral' } as const;
 
-/** Stretches as runs on a time axis; `pick` opens one. */
-export function stateRuns(parts: readonly Stretch[]): TimelineRun[] {
-  return parts.map(({ state, from, to }) => ({
-    from,
-    to,
-    colour: STATE_COLOUR[state],
-    tip: { title: TROUBLE_WORD[state], note: `${monthDay(from)} ${clock(from)} 到 ${monthDay(to)} ${clock(to)}` },
-  }));
+/** Stretches as runs on a time axis; `pick` opens one that was not well. */
+export function stateRuns(parts: readonly Stretch[], pick?: (stretch: Stretch) => void): TimelineRun[] {
+  return parts.map((stretch) => {
+    const { state, from, to } = stretch;
+    return {
+      from,
+      to,
+      colour: STATE_COLOUR[state],
+      tip: { title: TROUBLE_WORD[state], note: `${monthDay(from)} ${clock(from)} 到 ${monthDay(to)} ${clock(to)}` },
+      ...(pick === undefined || state === 'ok' ? {} : { pick: () => pick(stretch) }),
+    };
+  });
 }
 
 /** How several apps stand now, in one phrase: 15 个，都正常. `levels` undefined: not read yet. */

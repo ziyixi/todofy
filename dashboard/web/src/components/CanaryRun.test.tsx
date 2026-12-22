@@ -131,8 +131,8 @@ describe("the canary run and the guard on the apps' pages", () => {
     );
     // The mail flow's canary block shows the same run, waiting to be queued.
     await user.click(screen.getByRole('link', { name: '流程' }));
-    const mail = await screen.findByRole('article', { name: '邮件 → 任务' });
-    await user.click(within(mail).getByRole('button', { name: '展开 邮件 → 任务' }));
+    await user.click(await screen.findByRole('button', { name: /^邮件 → 任务 / }));
+    const mail = await screen.findByRole('dialog', { name: '邮件 → 任务' });
     const steps = within(within(mail).getByRole('list', { name: '运行阶段' })).getAllByRole('listitem');
     expect(steps[1]?.textContent).toBe('已排队进行中等待：投递已强制暂停（每 30 分钟重试，直到截止）');
   });

@@ -107,7 +107,7 @@ function StripExtras({ reg, held, info }: { reg: Reg; held: Attention['held']; i
   );
 }
 
-/** The quiet strip's word: no patrol yet, what waits in the inbox, only dismissed reminders, or 全部正常. */
+/** The quiet line's word: no patrol yet, what waits in the inbox, only dismissed reminders, or 全部正常. */
 function QuietTitle({
   neverRan,
   owner,
@@ -120,7 +120,7 @@ function QuietTitle({
   if (neverRan) return <LevelMark level="unknown" word="尚未完成巡检" />;
   if (owner !== undefined && owner.count > 0) {
     return (
-      <a href={routeHash({ view: 'items' })}>
+      <a href={routeHash({ view: 'items', state: 'needs_owner' })}>
         <LevelMark level={owner.critical ? 'critical' : 'warning'} word={`有 ${String(owner.count)} 件需要你处理`} />
       </a>
     );
@@ -130,7 +130,7 @@ function QuietTitle({
 }
 
 /** One reminder in the strip: its shape, where and what, since when, the link to its explanation and its controls. */
-function StripItem({ reg, item, now, full }: { reg: Reg; item: Attention['items'][number]; now: Date; full: boolean }) {
+function StripItem({ reg, item, now }: { reg: Reg; item: Attention['items'][number]; now: Date }) {
   const where = targetLabel(reg, item.target, item.source);
   const text = `${where}：${itemText(item)}`;
   return (
@@ -151,33 +151,28 @@ function StripItem({ reg, item, now, full }: { reg: Reg; item: Attention['items'
         查看<span className="visually-hidden">：{text}</span>
         <span aria-hidden="true"> →</span>
       </a>
-      <AttentionActions item={item} compact={!full} />
+      <AttentionActions item={item} />
     </li>
   );
 }
 
 /**
- * The strip under the top bar, the same items on every tab (docs/design-v2.md §1): one quiet line when all
- * is fine, else the worst items first (at most 3, then "还有 N 项") each linking to where it is
- * explained; only 事项 spells out each item's explanation. Held switches are small ‖ 已暂停 tags and page-only info items are plain notes; neither
- * counts as an alarm. The incident inbox is not in the strip (its items and incidents are 事项's): while it has
- * something for the owner, the quiet line says how many and links there instead of 全部正常, and beside reminders
- * the same count links there too.
+ * Home's own reminders, a part of 事项 (docs/design-v2.md §1): one quiet line when all is fine, else the worst items
+ * first (at most 3, then "还有 N 项"), each explained and linking to where it is shown. Held switches are small ‖ 已暂停
+ * tags and page-only info items are plain notes; neither counts as an alarm. While the inbox has something for the
+ * owner, the quiet line says how many and links to them instead of 全部正常, and beside reminders the same count does.
  */
 export function AttentionStrip({
   reg,
   shell,
   now,
   owner,
-  full = true,
 }: {
   reg: Reg;
   shell: ShellFields;
   now: Date;
   /** What waits for the owner in the incident inbox (the 事项 tab's count), once the inbox was read. */
   owner?: OwnerWaiting;
-  /** 事项 explains each item; the other tabs fold the explanation under 说明. */
-  full?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const { items, info, held } = shell.attention;
@@ -215,7 +210,7 @@ export function AttentionStrip({
         </h2>
         {/* The reminders are not the inbox: what waits for the owner is counted beside them, never left to contradict 需要你处理. */}
         {owner !== undefined && owner.count > 0 ? (
-          <a className="strip-owner" href={routeHash({ view: 'items' })}>
+          <a className="strip-owner" href={routeHash({ view: 'items', state: 'needs_owner' })}>
             {owner.count} 件需要你处理
           </a>
         ) : null}
@@ -242,7 +237,6 @@ export function AttentionStrip({
             reg={reg}
             item={item}
             now={now}
-            full={full}
           />
         ))}
       </ul>

@@ -4,7 +4,16 @@ import { chooseOption } from '@ziyixi/ui-kit/testing';
 import { describe, expect, it } from 'vitest';
 import { healthy } from '../test/fixtures';
 import { passkeyStatus } from '../test/ops-fixtures';
-import { installAuthenticator, json, passkeyAnswer, renderApp, SECRET, serve, type Call } from '../test/harness';
+import {
+  installAuthenticator,
+  json,
+  openPart,
+  passkeyAnswer,
+  renderApp,
+  SECRET,
+  serve,
+  type Call,
+} from '../test/harness';
 
 /**
  * The owner's passkeys on Home's own page: the list, a registration only in the deployment's window (proved by a
@@ -14,6 +23,7 @@ describe('通行密钥', () => {
   it('lists the passkeys by label and time only, and says in one sentence how to open a closed window', async () => {
     serve({ ...healthy(), items: [] });
     renderApp('#/apps/home');
+    await openPart('通行密钥');
     const panel = await screen.findByRole('region', { name: '通行密钥' });
     expect(await within(panel).findByText('手机')).toBeInTheDocument();
     expect(panel).toHaveTextContent('登记于');
@@ -45,6 +55,7 @@ describe('通行密钥', () => {
     );
     const user = userEvent.setup();
     renderApp('#/apps/home');
+    await openPart('通行密钥');
     const panel = await screen.findByRole('region', { name: '通行密钥' });
     await within(panel).findByText(/登记窗口开着/);
     await chooseOption(user, within(panel).getByLabelText('设备'), '笔记本');
@@ -70,6 +81,7 @@ describe('通行密钥', () => {
     });
     const user = userEvent.setup();
     const view = renderApp('#/apps/home');
+    await openPart('通行密钥');
     const panel = await screen.findByRole('region', { name: '通行密钥' });
     expect(await within(panel).findByText(/登记前先用一个已登记的通行密钥验证/)).toBeInTheDocument();
     await user.click(within(panel).getByRole('button', { name: '登记这台设备' }));
@@ -87,6 +99,7 @@ describe('通行密钥', () => {
       return passkeyAnswer(call) ?? json({});
     });
     renderApp('#/apps/home');
+    await openPart('通行密钥');
     const again = await screen.findByRole('region', { name: '通行密钥' });
     expect(await within(again).findByText(/恢复模式开着/)).toBeInTheDocument();
     await user.click(within(again).getByRole('button', { name: '登记这台设备' }));
@@ -117,6 +130,7 @@ describe('通行密钥', () => {
     });
     const user = userEvent.setup();
     renderApp('#/apps/home');
+    await openPart('通行密钥');
     const panel = await screen.findByRole('region', { name: '通行密钥' });
     await within(panel).findByText('安全密钥');
     await user.click(within(panel).getAllByRole('button', { name: '移除' })[0] as HTMLElement);

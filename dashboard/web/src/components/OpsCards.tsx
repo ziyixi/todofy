@@ -1,4 +1,6 @@
-import { Info, KeyRound, ShieldAlert } from 'lucide-react';
+import type { Fact } from '@ziyixi/ui-charts';
+import { Records } from '@ziyixi/ui-charts/react';
+import { Info, KeyRound } from 'lucide-react';
 import { useState } from 'react';
 import type {
   OpsActivity,
@@ -13,16 +15,12 @@ import { api } from '../api/client';
 import { failureText } from '../api/passkey-proof';
 import { useOpsWrite } from '../api/queries';
 import { formatClock, formatDayTime, formatRelative, formatTime } from '../lib/format';
-import { reasonLabel, SEVERITY } from '../lib/labels';
 import {
   activityLabel,
   INCIDENTS,
   itemIdOf,
-  ITEM_STATE,
-  optionLabel,
   passkeyLabel,
   passkeyPurposeLabel,
-  PLAN_TYPE,
   switchOrigin,
   SWITCHES,
   switchValueLabel,
@@ -30,10 +28,11 @@ import {
   type IncidentName,
   type SwitchName,
 } from '../lib/ops-labels';
-import { domainOf, nameOf, sourceHash, type Reg } from '../lib/registry';
+import { byDay } from '../lib/past';
+import { nameOf, sourceHash, type Reg } from '../lib/registry';
 import { routeHash } from '../router';
 import { ActionMessage, attempt, ConfirmAction } from './OpsActions';
-import { Button, Card, CardLink, Empty, Parts, Pill, Row, Rows, Section, type CardTone } from './ui';
+import { Button, Empty, Pill, Row, Rows } from './ui';
 
 const itemHash = (name: string): string => routeHash({ view: 'items', item: itemIdOf(name) });
 
@@ -41,11 +40,6 @@ const itemHash = (name: string): string => routeHash({ view: 'items', item: item
 function SourceName({ reg, source }: { reg: Reg; source: string }) {
   const href = sourceHash(reg, source);
   return href === null ? <>{nameOf(reg, source)}</> : <a href={href}>{nameOf(reg, source)}</a>;
-}
-
-/** A severity's hairline on a card. */
-export function toneOf(severity: string): CardTone | undefined {
-  return severity === 'critical' || severity === 'warning' || severity === 'info' ? severity : undefined;
 }
 
 /** The code of an owner's question relayed by the assistant (worker/src/guardrails/rules.ts OWNER_QUESTION). */
@@ -94,32 +88,29 @@ export function timelineAt(iso: string, now: Date): string {
 }
 
 /**
- * The agent's health in one line: the assistant's last read, the last round, the agent mode; the policy when it is not
- * active.
+ * The agent's health as facts: the assistant's last read, the last round, the agent mode; missed rounds and a policy
+ * that is not active only when it is so.
  */
-export function OpsStatusLine({ inbox, now }: { inbox: OpsInbox; now: Date }) {
+export function standingOf(inbox: OpsInbox, now: Date): Fact[] {
   const { health } = inbox;
   const agent = inbox.switches.find((entry) => entry.name === 'opsSwitches/agent_mode');
-  return (
-    <div className="cluster small muted" aria-label="运维状态">
-      <span>助理上次读取：{health.brief_read_at === null ? '还没有' : formatRelative(health.brief_read_at, now)}</span>
-      <span>
-        上一轮运维：
-        {health.round_running
-          ? '进行中'
-          : health.last_round_result === null
-            ? '还没有'
-            : `${health.last_round_result === 'ok' ? '正常结束' : '未正常结束'}（${timelineAt(health.last_round_at ?? '', now)}）`}
-      </span>
-      {agent !== undefined ? <span>Agent 模式：{switchValueLabel('agent_mode', agent.value)}</span> : null}
-      {health.agent_missing ? <span className="text-warn">Agent 已连续错过运维轮</span> : null}
-      {inbox.policy !== 'active' ? (
-        <span className="text-warn">
-          {inbox.policy === 'draft' ? '运维策略为草稿：Agent 最多只读' : '运维策略未加载：Agent 已停'}
-        </span>
-      ) : null}
-    </div>
-  );
+  const round = health.round_running
+    ? '进行中'
+    : health.last_round_result === null
+      ? '还没有'
+      : `${health.last_round_result === 'ok' ? '正常结束' : '未正常结束'}（${timelineAt(health.last_round_at ?? '', now)}）`;
+  return [
+    {
+      name: '助理上次读取',
+      value: health.brief_read_at === null ? '还没有' : formatRelative(health.brief_read_at, now),
+    },
+    { name: '上一轮运维', value: round },
+    ...(agent === undefined ? [] : [{ name: 'Agent 模式', value: switchValueLabel('agent_mode', agent.value) }]),
+    ...(health.agent_missing ? [{ name: 'Agent', value: '已连续错过运维轮' }] : []),
+    ...(inbox.policy === 'active'
+      ? []
+      : [{ name: '运维策略', value: inbox.policy === 'draft' ? '草稿，Agent 最多只读' : '没有加载，Agent 已停' }]),
+  ];
 }
 
 /**
@@ -245,186 +236,6 @@ export function PasskeyActivityLine({
   );
 }
 
-/**
- * One item as a card opening it (事项's list, an app's 历史事项): its id, its source (`withApp`; an app's own page leaves
- * it out), its state, one line of reason, its severity and when its state last changed, and on an open item whose
- * condition recovered that it did (a list, not an alarm: the card keeps its state and severity).
- */
-export function ItemCard({
-  reg,
-  item,
-  now,
-  withApp = true,
-}: {
-  reg: Reg;
-  item: OpsItemSummary;
-  now: Date;
-  withApp?: boolean;
-}) {
-  const id = itemIdOf(item.name);
-  const state = ITEM_STATE[item.state];
-  const domain = domainOf(reg, item.app);
-  return (
-    <li>
-      <CardLink
-        href={itemHash(item.name)}
-        label={`${withApp ? `${id}：${nameOf(reg, item.app)}，` : `${id}：`}${state.label}`}
-        tone={toneOf(item.severity)}
-      >
-        <span className="card-head">
-          {/* The id and the app wrap as whole parts: never "M-4 ·" above its app. */}
-          <span className="card-title">{withApp ? <Parts>{[id, nameOf(reg, item.app)]}</Parts> : id}</span>
-          <Pill tone={state.tone}>{state.label}</Pill>
-        </span>
-        <span className="wrap">{item.conclusion ?? reasonLabel(item.code)}</span>
-        <span className="small muted">
-          {withApp && domain !== undefined ? `${domain.name} · ` : ''}
-          {SEVERITY[item.severity].label}
-          {item.conclusion !== null ? ` · ${reasonLabel(item.code)}` : ''} ·{' '}
-          <span className="nowrap">{formatTime(item.state_at, now)}</span>
-          {item.shelved_until !== null ? (
-            <>
-              {' '}
-              · 搁置到 <span className="nowrap">{formatTime(item.shelved_until, now)}</span>
-            </>
-          ) : (
-            ''
-          )}
-          {item.security ? ' · 安全类' : ''}
-          {item.state !== 'closed' && conditionRecovered(item) ? ' · 条件已恢复' : ''}
-        </span>
-      </CardLink>
-    </li>
-  );
-}
-
-/** One item that needs the owner: one line of reason, the plan's recommendation, one primary action. */
-export function NeedsOwnerCard({ reg, item, now }: { reg: Reg; item: OpsItemSummary; now: Date }) {
-  const id = itemIdOf(item.name);
-  const option = item.recommendation;
-  const decide = (kind: 'approve' | 'owner_done', proof: string | null) =>
-    attempt(() =>
-      api.decideOpsItem(
-        id,
-        kind === 'approve'
-          ? {
-              etag: item.etag,
-              kind,
-              plan_id: option?.plan_id,
-              fingerprint: option?.fingerprint,
-              ...(proof === null ? {} : { proof }),
-            }
-          : { etag: item.etag, kind },
-      ),
-    );
-  return (
-    <article className={`card card-tone-${toneOf(item.severity) ?? 'info'}`} aria-labelledby={`card-${id}`}>
-      <header className="card-head">
-        <h3 id={`card-${id}`} className="card-title">
-          <Parts>
-            {[
-              <a key="id" href={itemHash(item.name)}>
-                {id}
-              </a>,
-              <SourceName key="app" reg={reg} source={item.app} />,
-            ]}
-          </Parts>
-        </h3>
-        <Pill tone={SEVERITY[item.severity].tone}>{SEVERITY[item.severity].label}</Pill>
-      </header>
-      <p className="wrap">{item.conclusion ?? reasonLabel(item.code)}</p>
-      {option !== null ? (
-        <p className="small muted wrap">
-          建议（{PLAN_TYPE[option.type]}）：{option.type === 'runtime_op' ? `${optionLabel(option)} · ` : ''}
-          {option.summary}
-        </p>
-      ) : null}
-      {item.security ? (
-        <p className="small text-warn">
-          <ShieldAlert size={14} aria-hidden="true" /> 安全类事项：只能在 Home 上决定，助理也能看到全部详情。
-        </p>
-      ) : null}
-      {/* Recovered while Home has no policy it can use (awaitsClose): nothing closes it until one is back. */}
-      {conditionRecovered(item) ? <p className="small muted">条件已恢复；Home 读不到运维策略，暂不自动关闭。</p> : null}
-      <footer className="card-foot">
-        {option?.approvable === true ? (
-          <ConfirmAction
-            label="批准建议"
-            title={`批准 ${id} 的建议`}
-            variant="primary"
-            purpose={{
-              kind: option.home_only ? 'home_op' : 'approve',
-              item: id,
-              plan_id: option.plan_id,
-              fingerprint: option.fingerprint,
-            }}
-            run={(proof) => decide('approve', proof)}
-            done="已批准。"
-          >
-            <p>
-              {nameOf(reg, item.app)}：
-              {option.type === 'runtime_op' ? `运行「${optionLabel(option)}」` : PLAN_TYPE[option.type]}
-              {option.type === 'code_change'
-                ? `，改动 ${String(option.scope.length)} 个文件，由修复运行实现并按 CI 合入`
-                : ''}
-              。
-            </p>
-            {option.home_only ? <p className="small">这是只能在 Home 上批准的操作。</p> : null}
-          </ConfirmAction>
-        ) : option?.type === 'owner_only' ? (
-          <ConfirmAction
-            label="我已处理"
-            title={`${id}：我已处理`}
-            variant="primary"
-            run={() => decide('owner_done', null)}
-            done="已记下，Agent 下一轮验证。"
-          >
-            <p>按方案做完了吗？确认后事项转为「已修复，待验证」，Agent 下一轮验证。</p>
-          </ConfirmAction>
-        ) : null}
-        <a className="small" href={itemHash(item.name)}>
-          {option?.approvable === true || option?.type === 'owner_only' ? '详情' : '查看并处理'} →
-        </a>
-        <span className="small muted nowrap">{formatRelative(item.state_at, now)}转给你</span>
-      </footer>
-    </article>
-  );
-}
-
-/**
- * One item that needs the owner but only waits for Home to close it (awaitsClose): quiet (no severity mark or hairline,
- * no action of its own), saying that Home closes it once the condition stayed away (worker/src/items/project.ts). Its
- * page still offers every decision.
- */
-function RecoveredCard({ reg, item, now }: { reg: Reg; item: OpsItemSummary; now: Date }) {
-  const id = itemIdOf(item.name);
-  return (
-    <article className="card" aria-labelledby={`card-${id}`}>
-      <header className="card-head">
-        <h4 id={`card-${id}`} className="card-title">
-          <Parts>
-            {[
-              <a key="id" href={itemHash(item.name)}>
-                {id}
-              </a>,
-              <SourceName key="app" reg={reg} source={item.app} />,
-            ]}
-          </Parts>
-        </h4>
-        <Pill tone="neutral">已恢复</Pill>
-      </header>
-      <p className="wrap muted">{item.conclusion ?? reasonLabel(item.code)}</p>
-      <p className="small muted">Home 会自动关闭。</p>
-      <footer className="card-foot">
-        <a className="small" href={itemHash(item.name)}>
-          详情 →
-        </a>
-        <span className="small muted nowrap">{formatRelative(item.state_at, now)}转给你</span>
-      </footer>
-    </article>
-  );
-}
-
 /** One of the guardrails' incidents: what happened, what it holds down, and its clearing with a passkey. */
 export function IncidentCard({ incident, now }: { incident: OpsIncident; now: Date }) {
   const name = (incident.name ?? '').replace(/^opsIncidents\//, '') as IncidentName;
@@ -459,86 +270,30 @@ export function IncidentCard({ incident, now }: { incident: OpsIncident; now: Da
   );
 }
 
-/**
- * 「需要你处理」: the incidents first, then the items, one card each; after them, under 条件已恢复, the items that only wait
- * for Home to close them, quietly (ownerWaiting counts none of them). The items the Worker left out are of that kind once
- * its list holds one, else waiting ones (ownerWaiting), and each kind is counted under its own cards.
- */
-export function NeedsOwner({ reg, inbox, now }: { reg: Reg; inbox: OpsInbox; now: Date }) {
-  const live = inbox.needs_owner.filter((item) => !awaitsClose(item, inbox.policy));
-  const recovered = inbox.needs_owner.filter((item) => awaitsClose(item, inbox.policy));
-  const omittedRecovered = recovered.length > 0 ? inbox.needs_owner_omitted : 0;
-  const omittedLive = inbox.needs_owner_omitted - omittedRecovered;
-  const empty = inbox.incidents.length === 0 && live.length === 0;
-  const more = (count: number, what: string) => (
-    <p className="small">
-      还有 {String(count)} 项{what}，<a href={routeHash({ view: 'items', state: 'needs_owner' })}>看全部</a>。
-    </p>
-  );
+/** 「Agent 最近处理的」: the agent's latest writes on items, by day, newest first, each opening its item. */
+export function ActivityRecords({ reg, activity }: { reg: Reg; activity: readonly OpsActivity[] }) {
+  if (activity.length === 0) return <Empty>Agent 最近没有处理事项。</Empty>;
+  const verified = (row: OpsActivity): string | null =>
+    // An operation's verification; the inbox's own verify events already say theirs.
+    row.verify !== null && row.op !== 'verified' && row.op !== 'verify_failed'
+      ? (VERIFY[row.verify]?.label ?? null)
+      : null;
   return (
-    <Section id="ops-needs" title="需要你处理">
-      {/* Never "nothing to do" alone over items that are still listed: it says where they are. */}
-      {empty ? (
-        <Empty>没有需要你处理的事；条件已恢复的事项列在下面。</Empty>
-      ) : (
-        <div className="stack">
-          {inbox.incidents.map((incident) => (
-            <IncidentCard key={incident.name} incident={incident} now={now} />
-          ))}
-          {live.map((item) => (
-            <NeedsOwnerCard key={item.name} reg={reg} item={item} now={now} />
-          ))}
-        </div>
-      )}
-      {omittedLive > 0 ? more(omittedLive, '') : null}
-      {recovered.length > 0 ? (
-        <section className="stack" aria-labelledby="ops-recovered-title">
-          <h3 id="ops-recovered-title" className="subhead">
-            条件已恢复
-          </h3>
-          {recovered.map((item) => (
-            <RecoveredCard key={item.name} reg={reg} item={item} now={now} />
-          ))}
-          {omittedRecovered > 0 ? more(omittedRecovered, '条件已恢复的') : null}
-        </section>
-      ) : null}
-    </Section>
-  );
-}
-
-/** 「Agent 最近处理的」: the agent's latest writes on items, newest first, each with its day when not today. */
-export function ActivityTimeline({ reg, activity, now }: { reg: Reg; activity: readonly OpsActivity[]; now: Date }) {
-  return (
-    <Section id="ops-activity" title="Agent 最近处理的">
-      {activity.length === 0 ? (
-        <Empty>Agent 最近没有处理事项。</Empty>
-      ) : (
-        <Rows timeline label="Agent 最近处理的">
-          {activity.map((row, index) => (
-            <Row
-              key={`${row.at}-${String(index)}`}
-              at={
-                <time dateTime={row.at} title={formatTime(row.at, now)}>
-                  {timelineAt(row.at, now)}
-                </time>
-              }
-            >
-              <span>
-                {row.item !== null ? <a href={itemHash(row.item)}>{itemIdOf(row.item)}</a> : null}
-                {row.app !== null ? ` · ${nameOf(reg, row.app)}` : ''} · {activityLabel(row)}
-                {/* An operation's verification; the inbox's own verify events already say theirs. */}
-                {row.verify !== null &&
-                row.op !== 'verified' &&
-                row.op !== 'verify_failed' &&
-                Object.hasOwn(VERIFY, row.verify)
-                  ? `（${(VERIFY[row.verify] as { label: string }).label}）`
-                  : ''}
-              </span>
-            </Row>
-          ))}
-        </Rows>
-      )}
-    </Section>
+    <Records
+      label="Agent 最近处理的"
+      groups={byDay(activity, (row) => row.at).map(([title, rows]) => ({
+        title,
+        note: `${String(rows.length)} 次`,
+        rows: rows.map((row, index) => ({
+          id: `${row.at}-${String(index)}`,
+          time: formatClock(row.at),
+          name: row.item === null ? 'Agent' : itemIdOf(row.item),
+          text: [activityLabel(row), ...(row.app === null ? [] : [nameOf(reg, row.app)])].join('，'),
+          ...(verified(row) === null ? {} : { kind: verified(row) ?? '' }),
+          ...(row.item === null ? {} : { href: itemHash(row.item) }),
+        })),
+      }))}
+    />
   );
 }
 
@@ -616,14 +371,12 @@ function SwitchRow({ entry }: { entry: OpsSwitch }) {
 }
 
 /** The agent mode and the MCP command switch. */
-export function SwitchesCard({ switches }: { switches: readonly OpsSwitch[] }) {
+export function SwitchRows({ switches }: { switches: readonly OpsSwitch[] }) {
   return (
-    <Card id="ops-switches" title="开关" level={2}>
-      <Rows>
-        {switches.map((entry) => (
-          <SwitchRow key={entry.name} entry={entry} />
-        ))}
-      </Rows>
-    </Card>
+    <Rows>
+      {switches.map((entry) => (
+        <SwitchRow key={entry.name} entry={entry} />
+      ))}
+    </Rows>
   );
 }

@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { freezeClock, renderApp, serve } from '../test/harness';
+import { freezeClock, openPart, renderApp, serve } from '../test/harness';
 import {
   GEMINI_ITEM,
   UNREACHABLE_ITEM,
@@ -17,18 +17,20 @@ async function showItems(scenario: Scenario) {
   freezeClock();
   serve(scenario);
   renderApp('#/items');
-  await screen.findByRole('group', { name: 'Agent 模式' });
+  // The inbox is read too once its switches are there.
+  await screen.findByRole('button', { name: '开关' });
+  await openPart(/^提醒/);
 }
 
-/** The strip over 事项 and the lists under it (components/AttentionStrip.tsx), and what it folds on the other tabs. */
-describe('the attention strip', () => {
+/** Home's own reminders under 事项's 明细 (components/AttentionStrip.tsx). */
+describe('提醒', () => {
   it('shows one quiet line when everything is fine', async () => {
     await showItems(healthy());
     const strip = screen.getByRole('region', { name: /^全部正常 ?· 下次巡检 01:30$/ });
     expect(within(strip).queryByRole('list')).toBeNull();
   });
 
-  it('never says 全部正常 over what the inbox has for the owner: it counts it and links to 事项', async () => {
+  it('never says 全部正常 over what the inbox has for the owner: it counts it and links to those items', async () => {
     const incident = {
       name: 'opsIncidents/out_of_window',
       first_at: '2026-09-29T13:00:00.000Z',
@@ -40,7 +42,7 @@ describe('the attention strip', () => {
     expect(screen.queryByText('全部正常')).toBeNull();
     const strip = screen.getByRole('region', { name: /^有 1 件需要你处理 ?· 下次巡检 01:30$/ });
     const link = within(strip).getByRole('link', { name: '有 1 件需要你处理' });
-    expect(link).toHaveAttribute('href', '#/items');
+    expect(link).toHaveAttribute('href', '#/items/state/needs_owner');
     // An incident is critical; an item that needs the owner is as severe as it is.
     expect(link.querySelector('.level-danger')).not.toBeNull();
   });
@@ -55,7 +57,7 @@ describe('the attention strip', () => {
     expect(screen.queryByText('全部正常')).toBeNull();
   });
 
-  it('counts what waits for the owner beside the reminders, so the strip never contradicts 需要你处理', async () => {
+  it('counts what waits for the owner beside the reminders, so the two never contradict each other', async () => {
     await showItems({
       ...oneWarning(),
       inbox: opsInbox({
@@ -63,11 +65,13 @@ describe('the attention strip', () => {
       }),
     });
     const strip = await screen.findByRole('region', { name: '1 项需关注' });
-    expect(await within(strip).findByRole('link', { name: '3 件需要你处理' })).toHaveAttribute('href', '#/items');
-    expect(screen.getByRole('region', { name: '需要你处理' }).querySelectorAll('article')).toHaveLength(3);
+    expect(await within(strip).findByRole('link', { name: '3 件需要你处理' })).toHaveAttribute(
+      'href',
+      '#/items/state/needs_owner',
+    );
   });
 
-  it('counts no item whose condition recovered: 全部正常 stays, and the cards stay below, quietly', async () => {
+  it('counts no item whose condition recovered: 全部正常 stays', async () => {
     await showItems({
       ...healthy(),
       inbox: opsInbox({
@@ -79,10 +83,6 @@ describe('the attention strip', () => {
     });
     expect(screen.getByRole('region', { name: /^全部正常 ?· 下次巡检 01:30$/ })).toBeInTheDocument();
     expect(screen.queryByText(/件需要你处理/)).toBeNull();
-    // Nothing to do, said without hiding the items still listed.
-    const needs = screen.getByRole('region', { name: '需要你处理' });
-    expect(needs).toHaveTextContent('没有需要你处理的事；条件已恢复的事项列在下面。');
-    expect(within(within(needs).getByRole('region', { name: '条件已恢复' })).getAllByRole('article')).toHaveLength(2);
   });
 
   it('counts only the items whose condition is present, and is critical only for those', async () => {
@@ -96,7 +96,7 @@ describe('the attention strip', () => {
     expect(within(strip).getByRole('link', { name: '有 1 件需要你处理' }).querySelector('.level-warn')).not.toBeNull();
   });
 
-  it('counts no security item whose condition recovered either: Home closes it by itself, so it waits quietly below', async () => {
+  it('counts no security item whose condition recovered either: Home closes it by itself', async () => {
     await showItems({
       ...healthy(),
       inbox: opsInbox({
@@ -107,14 +107,6 @@ describe('the attention strip', () => {
       }),
     });
     expect(screen.getByRole('region', { name: /^全部正常 ?· 下次巡检 01:30$/ })).toBeInTheDocument();
-    const needs = screen.getByRole('region', { name: '需要你处理' });
-    expect(needs).toHaveTextContent('没有需要你处理的事；条件已恢复的事项列在下面。');
-    const recovered = within(needs).getByRole('region', { name: '条件已恢复' });
-    expect(
-      within(recovered)
-        .getAllByRole('article')
-        .map((card) => card.getAttribute('aria-labelledby')),
-    ).toEqual(['card-M-19', 'card-M-20']);
   });
 
   it('counts a recovered item while Home has no policy it can use, as nothing closes it then', async () => {
@@ -129,12 +121,10 @@ describe('the attention strip', () => {
     expect(
       within(strip).getByRole('link', { name: '有 1 件需要你处理' }).querySelector('.level-danger'),
     ).not.toBeNull();
-    const needs = screen.getByRole('region', { name: '需要你处理' });
-    expect(within(needs).queryByRole('region', { name: '条件已恢复' })).toBeNull();
   });
 
   // The Worker lists the live items first: what it left out recovered too once its list holds a recovered item.
-  const cut: [string, ReturnType<typeof itemSummary>[], number, string][] = [
+  const cut: [string, ReturnType<typeof itemSummary>[], number][] = [
     [
       'ends with recovered items, so the ones left out recovered too',
       [
@@ -143,21 +133,18 @@ describe('the attention strip', () => {
         itemSummary({ name: 'opsItems/M-32', active: false }),
       ],
       18,
-      '还有 3 项条件已恢复的，看全部。',
     ],
     [
       'holds live items only, so the ones left out count as live',
       Array.from({ length: 20 }, (_, n) => itemSummary({ name: `opsItems/M-${String(n + 1)}` })),
       23,
-      '还有 3 项，看全部。',
     ],
   ];
-  it.each(cut)('reads a cut list that %s', async (_name, items, count, more) => {
+  it.each(cut)('reads a cut list that %s', async (_name, items, count) => {
     await showItems({ ...healthy(), inbox: opsInbox({ needs_owner: items, needs_owner_omitted: 3 }) });
     expect(
       screen.getByRole('region', { name: new RegExp(`^有 ${String(count)} 件需要你处理 ?· 下次巡检 01:30$`) }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: '需要你处理' })).toHaveTextContent(more);
   });
 
   it('shows one warning, without a sentence that fits every code', async () => {
@@ -166,11 +153,11 @@ describe('the attention strip', () => {
     const item = within(strip).getByRole('listitem');
     expect(item).toHaveTextContent('邮件 → 任务 › Todofy 摘要：模型预算超过 80%（82%） · 开始于 昨天 11:20');
     expect(within(item).getAllByRole('link')[0]).toHaveAttribute('href', '#/flows/mail-to-task/consume');
-    // A code without guidance of its own gets none (no generic two sentences on every tab).
+    // A code without guidance of its own gets none.
     expect(within(item).queryByText(/下一步/)).toBeNull();
   });
 
-  it('links a stale backup to the page of its app, and spells the reason out on 事项 only', async () => {
+  it('links a stale backup to the page of its app, and spells the reason out', async () => {
     const base = healthy();
     const since = '2026-09-26T05:30:00Z';
     const links = {
@@ -198,17 +185,7 @@ describe('the attention strip', () => {
     const strip = screen.getByRole('region', { name: '1 项故障' });
     expect(within(strip).getByRole('listitem')).toHaveTextContent('短链接：备份过旧');
     expect(within(strip).getByRole('link', { name: /^查看：短链接/ })).toHaveAttribute('href', '#/apps/links');
-    // 事项 spells out the explanation; another tab folds it under 说明.
-    expect(
-      within(strip)
-        .getByText(/没有新的完整成功备份记录/)
-        .closest('details'),
-    ).toBeNull();
-    renderApp('#/apps');
-    await waitFor(() => expect(document.querySelector('details.attention-more')).not.toBeNull());
-    const folded = document.querySelector('details.attention-more') as HTMLElement;
-    expect(folded.querySelector('summary')).toHaveTextContent('说明');
-    expect(folded).toHaveTextContent('没有新的完整成功备份记录');
+    expect(within(strip).getByText(/没有新的完整成功备份记录/)).toBeVisible();
   });
 
   it('names the app that cannot be reached and opens its page', async () => {
@@ -267,7 +244,7 @@ describe('the attention strip', () => {
     expect(screen.queryByText('全部正常')).toBeNull();
   });
 
-  it('renders control_unavailable_count notice, held badges, and expand/collapse toggle on the attention strip', async () => {
+  it('renders control_unavailable_count notice, held badges, and expand/collapse toggle in one list', async () => {
     const base = healthy();
     const items = [
       UNREACHABLE_ITEM,
@@ -319,12 +296,18 @@ describe('the attention strip', () => {
     expect(within(tags).getByText(/已暂停：邮件 › 摘要 Todofy 摘要（模型预算超过 80%）/)).toBeInTheDocument();
   });
 
-  it('stays off 总览, 用量 and 发布: trouble there is the colour of the part it is in', async () => {
+  it('opens by itself while there is one, and stays off every other page: trouble there is the colour of its part', async () => {
     freezeClock();
     serve(oneWarning());
+    const items = renderApp('#/items');
+    expect(await screen.findByRole('button', { name: '提醒 1' })).toHaveAttribute('aria-pressed', 'true');
+    items.unmount();
     for (const [hash, region] of [
       ['#/', '整个系统现在怎么转'],
+      ['#/apps', '每个应用的两周'],
+      ['#/flows', '每条流程走到哪一段'],
       ['#/usage', '每项额度用了多少'],
+      ['#/backups', '每份备份有多新'],
       ['#/releases', '谁在什么时候上线'],
     ] as const) {
       const { unmount } = renderApp(hash);
