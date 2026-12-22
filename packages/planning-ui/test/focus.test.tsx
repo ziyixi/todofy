@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createPrototype } from './fixture';
+import { createPrototype, describeError } from './fixture';
 import { App } from '../src/App';
 import { FocusView } from '../src/FocusView';
+import type { PlusData } from '../src/model';
 import { readableDate } from '../src/PlanningCalendar';
 import { choose, optionsOf, settle, shown } from './setup';
 
@@ -282,7 +283,7 @@ it("shows the day's completed steps after the open ones only while Completed is 
     actions,
     language: 'en' as const,
     onOpenTask,
-    onSettings: vi.fn(),
+    describeError,
   };
   const mounted = render(<App {...props} view="focus" />);
   // The header's checkbox shows before the day is read; the queue only once it is.
@@ -438,7 +439,7 @@ it('keeps Focus daily, opens statistics separately, rereads a past day after wri
       actions={actions}
       language="en"
       onOpenTask={vi.fn()}
-      onSettings={vi.fn()}
+      describeError={describeError}
       onOpenGtd={onOpenGtd}
       view="focus"
     />,
@@ -485,7 +486,7 @@ it('opens the day selected from statistics and keeps daily navigation local', as
     actions,
     language: 'en' as const,
     onOpenTask: vi.fn(),
-    onSettings: vi.fn(),
+    describeError,
     view: 'focus' as const,
     focusDay: '2026-10-12',
   };
@@ -508,4 +509,68 @@ it('opens the day selected from statistics and keeps daily navigation local', as
   await screen.findByRole('list', {
     name: `Steps: ${readableDate('2026-10-14', 'en')}`,
   });
+});
+
+/** Focus as PlanningApp shows it, with a session of `timer`'s facts. */
+async function mountSession(timer: Partial<NonNullable<PlusData['focus']['timer']>>) {
+  const actions = createPrototype();
+  const data = await actions.load();
+  data.focus.timer = {
+    taskId: 'copy',
+    day: data.focus.date,
+    area: 'work',
+    status: 'paused',
+    elapsedSeconds: 0,
+    startedAt: '2026-10-13T12:00:00Z',
+    etag: 'synthetic-timer',
+    ...timer,
+  };
+  actions.load = vi.fn().mockResolvedValue(data);
+  render(<App actions={actions} view="focus" language="en" onOpenTask={() => {}} describeError={describeError} />);
+  await screen.findByRole('list', { name: "Today's steps" });
+}
+
+it('keeps a session begun yesterday on the session card after midnight, with no Start beside it', async () => {
+  await mountSession({ taskId: 'outline', day: '2026-10-12', status: 'running' });
+  const card = within(screen.getByRole('region', { name: 'In focus' }));
+  expect(card.getAllByRole('button').map((button) => button.textContent)).toEqual(['Pause', 'Done', 'Stop']);
+  const starts = screen.getAllByRole<HTMLButtonElement>('button', { name: /^Start: /u });
+  expect(starts.every((start) => start.disabled)).toBe(true);
+  // Its step stands out in today's queue as well; its time still counts on the day it began.
+  const step = document.querySelector('[data-task-id="outline"]')!;
+  expect(step.querySelector('.plus-focus-status')!.textContent).toBe('Now');
+  expect(step.querySelector('.plus-focus-logged')!.textContent).toContain('Log time');
+});
+
+it("fills both rings to the step's estimate, as the card's caption says", async () => {
+  // The introduction is estimated at 30 minutes.
+  await mountSession({ elapsedSeconds: 15 * 60 });
+  expect(screen.getByText('of 30m planned')).toBeTruthy();
+  const arcs = [...document.querySelectorAll('.plus-focus-ring-value')];
+  expect(arcs.map((arc) => arc.getAttribute('stroke-dasharray'))).toEqual(['500 1000', '500 1000']);
+});
+
+it('opens with the timer length the host kept, and hands it a new choice', async () => {
+  const actions = createPrototype();
+  const timer = vi.spyOn(actions, 'timer');
+  const onTimerSeconds = vi.fn();
+  render(
+    <App
+      actions={actions}
+      view="focus"
+      language="en"
+      onOpenTask={() => {}}
+      describeError={describeError}
+      timerSeconds={25 * 60}
+      onTimerSeconds={onTimerSeconds}
+    />,
+  );
+  const length = await screen.findByRole('button', { name: /^Timer duration/u });
+  expect(shown(length)).toBe('25 min');
+  await choose(length, '50 min');
+  expect(onTimerSeconds).toHaveBeenLastCalledWith(50 * 60);
+  fireEvent.click(screen.getByRole('button', { name: 'Start: Write the introduction' }));
+  await vi.waitFor(() =>
+    expect(timer).toHaveBeenCalledWith('start', 'copy', expect.anything(), { targetSeconds: 50 * 60, area: 'work' }),
+  );
 });

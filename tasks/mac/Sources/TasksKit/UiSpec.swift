@@ -74,6 +74,14 @@ public enum UiSpec {
         return planned == 0 ? count : "\(count) · \(planned) planned"
     }
 
+    // ui: focus/hero
+    /// How full a session's ring is (the web's ringProgress): its share of the pomodoro's `target` seconds, else of the
+    /// step's estimate in `minutes`, else of an hour, which then starts over.
+    public static func ringProgress(elapsed: Int, target: Int, minutes: Int) -> Double {
+        let goal = target > 0 ? target : minutes * 60
+        return goal > 0 ? min(1, Double(elapsed) / Double(goal)) : Double(elapsed % 3600) / 3600
+    }
+
     public enum Place: Sendable { case row, field }
 
     public enum DateTone: String, Sendable { case overdue, today, tomorrow, later, quiet }

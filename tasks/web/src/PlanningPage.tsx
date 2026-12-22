@@ -1,19 +1,36 @@
-import { useMemo, useState } from 'react';
-import { PlanningApp, createPlanningActions, type PlusActions, type PlusSnapshot } from '@ziyixi/planning-ui';
+import { useLayoutEffect, useMemo, useState } from 'react';
+import {
+  PlanningApp,
+  PlanningError,
+  createPlanningActions,
+  type PlusActions,
+  type PlusSnapshot,
+} from '@ziyixi/planning-ui';
 import '@ziyixi/planning-ui/styles.css';
-import { api, send } from './api';
+import { api, describeError, send } from './api';
 import type { CompletedTask } from './useTaskActions';
 import type { TodayTask } from './task-today';
 import { usePlanView } from './usePlanView';
 import { GoalPicker } from './components/GoalPicker';
 
-/** Focus' Pause when away, a setting of this device like Plan's view: "on", or absent for off. */
+// Focus' settings of this device, like Plan's view.
+/** Pause when away: "on", or absent for off. */
 const IDLE_PAUSE_KEY = 'tasks.idle-pause';
-export function readIdlePause(): boolean {
+/** The timer length in seconds, or absent to count up. */
+const TIMER_KEY = 'tasks.focus-timer';
+function readSetting(key: string): string {
   try {
-    return window.localStorage.getItem(IDLE_PAUSE_KEY) === 'on';
+    return window.localStorage.getItem(key) ?? '';
   } catch {
-    return false;
+    return '';
+  }
+}
+function keepSetting(key: string, value: string): void {
+  try {
+    if (value) window.localStorage.setItem(key, value);
+    else window.localStorage.removeItem(key);
+  } catch {
+    // A blocked browser store keeps the setting for this visit only.
   }
 }
 
@@ -25,7 +42,6 @@ export default function PlanningPage({
   refreshRevision,
   focusDay,
   onOpenTask,
-  onSettings,
   onCompleteTask,
   onPlanToday,
 }: {
@@ -41,7 +57,6 @@ export default function PlanningPage({
   /** A GTD day link opens its existing execution/time-record view. */
   focusDay?: string;
   onOpenTask: (id: string) => void;
-  onSettings: () => void;
   /** Completes in Tasks, which settles `focusDay`'s Focus queue in the same write; the notice offers Undo. */
   onCompleteTask: (task: CompletedTask, requestId: string, focusDay?: string) => Promise<string | undefined>;
   /** Puts a task, or its next step, into today's Focus; the notice offers Undo. */
@@ -60,11 +75,11 @@ export default function PlanningPage({
           requestId,
           focusDay,
         );
-        if (error) throw new Error(error);
+        if (error) throw new PlanningError(error);
       },
       async planToday({ id, etag, kind = 'task', planningFlags = [] }, openChildren) {
         const error = await onPlanToday({ id, name: `tasks/${id}`, etag, kind, planningFlags, openChildren });
-        if (error) throw new Error(error);
+        if (error) throw new PlanningError(error);
       },
       // Answers the duration Tasks saved and the task's new etag, which Plan and Focus merge
       // without reading again.
@@ -84,16 +99,14 @@ export default function PlanningPage({
   }, [onCompleteTask, onPlanToday]);
   const [snapshot, setSnapshot] = useState<PlusSnapshot>();
   const [planView, updatePlanView] = usePlanView();
-  const [idlePause, setIdlePause] = useState(readIdlePause);
-  function changeIdlePause(on: boolean) {
-    setIdlePause(on);
-    try {
-      if (on) window.localStorage.setItem(IDLE_PAUSE_KEY, 'on');
-      else window.localStorage.removeItem(IDLE_PAUSE_KEY);
-    } catch {
-      // A blocked browser store keeps the setting for this visit only.
-    }
-  }
+  const [idlePause, setIdlePause] = useState(() => readSetting(IDLE_PAUSE_KEY) === 'on');
+  const [timerSeconds, setTimerSeconds] = useState(() => Number(readSetting(TIMER_KEY)) || 0);
+  const shown = background ? undefined : page;
+  // Plan and Focus share this page, so going from one to the other keeps the scroll position, which is the old
+  // page's. Each opens at its top, before the page's own jumps (the review, a lane) run.
+  useLayoutEffect(() => {
+    if (shown) window.scrollTo(0, 0);
+  }, [shown]);
   return (
     <div className="planning-ui">
       <PlanningApp
@@ -107,7 +120,7 @@ export default function PlanningPage({
         onSession={onSession}
         language="en"
         onOpenTask={onOpenTask}
-        onSettings={onSettings}
+        describeError={describeError}
         onViewChange={(view) => {
           window.location.hash = `/${view}`;
         }}
@@ -122,7 +135,15 @@ export default function PlanningPage({
         planView={planView}
         onPlanView={updatePlanView}
         idlePause={idlePause}
-        onIdlePause={changeIdlePause}
+        onIdlePause={(on) => {
+          setIdlePause(on);
+          keepSetting(IDLE_PAUSE_KEY, on ? 'on' : '');
+        }}
+        timerSeconds={timerSeconds}
+        onTimerSeconds={(seconds) => {
+          setTimerSeconds(seconds);
+          keepSetting(TIMER_KEY, seconds ? String(seconds) : '');
+        }}
       />
     </div>
   );

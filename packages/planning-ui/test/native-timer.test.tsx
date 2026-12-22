@@ -4,6 +4,7 @@ import { App } from '../src/App';
 import { elapsed, startDate } from '../src/domain';
 import type { PlusActions, PlusData } from '../src/model';
 import { choose } from './setup';
+import { describeError } from './fixture';
 
 afterEach(() => {
   cleanup();
@@ -54,7 +55,7 @@ const props = (actions: PlusActions) => ({
   view: 'focus' as const,
   language: 'en' as const,
   onOpenTask: vi.fn(),
-  onSettings: vi.fn(),
+  describeError,
 });
 
 it('opens native start windows exactly x days ahead and caps a hydrated session as Tasks does', () => {

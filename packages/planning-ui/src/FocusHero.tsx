@@ -69,7 +69,7 @@ export function FocusHero(props: FocusHeroProps) {
       style={{ '--area-color': task ? areaColor(task, plan.tasks) : 'var(--plus-area-none)' } as CSSProperties}
     >
       <div className="plus-focus-ring" role="timer" aria-label={text.miniSession}>
-        <TimerArcs progress={ringProgress(seconds, goal)} />
+        <TimerArcs progress={ringProgress(seconds, goal, minutes)} />
         <strong>{duration(seconds)}</strong>
         <small>{caption}</small>
       </div>
@@ -80,7 +80,7 @@ export function FocusHero(props: FocusHeroProps) {
         {line && (
           <span className="plus-focus-hero-lineage">
             <i aria-hidden="true" />
-            {line}
+            <span>{line}</span>
           </span>
         )}
         <HeroActions {...props} task={task} running={running} />

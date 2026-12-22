@@ -232,6 +232,13 @@
   gap: 10px;
   flex-wrap: wrap;
 }
+/* What failed stays at the top of the window while the page is scrolled: the change may be far below. */
+.plus-root > .plus-error {
+  position: sticky;
+  z-index: 6;
+  top: calc(var(--titlebar-height, env(safe-area-inset-top, 0px)) + 8px);
+  box-shadow: var(--plus-shadow-2);
+}
 .plus-error > span {
   flex: 1;
 }

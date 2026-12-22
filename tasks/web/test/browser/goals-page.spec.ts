@@ -228,3 +228,18 @@ test('exploration has no metric prompts on a narrow screen and refresh preserves
   await expect(title).toHaveValue(fixture.exploration.title);
   expect(await editorGeometry(dialog)).toEqual(before);
 });
+
+test('a refused change says why on the screen, however far down the page it was made', async ({ page, request }) => {
+  const fixture = await seedGoalsPage(request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/#/goals/${fixture.selected.id}`);
+  const confirmed = page.getByRole('checkbox', { name: 'Result confirmed complete', exact: true });
+  await expect(confirmed).toBeVisible();
+  await page.route('**/api/tasks/v1/keyResults/*', (route) =>
+    route.request().method() === 'GET' ? route.fallback() : route.fulfill({ status: 503, body: '' }),
+  );
+  await confirmed.evaluate((box) => box.scrollIntoView({ block: 'start' }));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  await confirmed.click();
+  await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 });
+});

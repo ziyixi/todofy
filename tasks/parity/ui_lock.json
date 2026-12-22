@@ -3,9 +3,9 @@
 
   "date.panel": {"web": "be1ba1c701bb5e34", "mac": "eac48c33452c9c80", "one_sided": "web: The web's time field sent a time after one digit and was off while it was placed, and its typed date took the Enter that ends an input method's composition; the Mac's HH:mm field keeps the typed text, and AppKit gives a composition's Return to the input method"},
 
-  "focus": {"web": "1b22d84d7aedb1ae", "mac": "143f128b53737cac"},
+  "focus": {"web": "0b4236b9d64e90f4", "mac": "5c5f74c1064f900c"},
 
-  "goals": {"web": "f31a922e2f7425ff", "mac": "04d50fa8edb38214"},
+  "goals": {"web": "05d4c8282591af48", "mac": "35b2a16b8a4e3b20"},
 
   "gtd": {"web": "6799b568d078ab02", "mac": "17514cd549a71c4e"},
 
@@ -15,11 +15,11 @@
 
   "mail": {"web": "e7e8645a0db38a22", "mac": "38a0279b95c1a3c0", "one_sided": "web: A press inside the categories dialog let go on its backdrop is a click on a browser's <dialog> and closed it; the Mac's scrim takes only a click that begins on it"},
 
-  "plan": {"web": "37fcffaa3d51112b", "mac": "fe43ae608c10760d", "one_sided": "mac: The Mac's Plan now follows the current week, moves a dragged step from its card's own day and gives back bets and steps that were refused, as the web's already did; nothing is drawn differently"},
+  "plan": {"web": "fc3072bc45aed01c", "mac": "d2c4859bb7230687"},
 
-  "settings": {"web": "4145191cc8950527", "mac": "04688ce762f99700", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
+  "settings": {"web": "af8750453ed653bd", "mac": "04688ce762f99700", "one_sided": "web: Only the web's dialog showed the browser's own text for a change that did not reach Tasks; the Mac's Settings already says it in Tasks' words"},
 
-  "shell": {"web": "c913edc183972a18", "mac": "48e70d81c47f3795", "one_sided": "web: The web's dark colours are gone; the Mac app's went in its own change (owner 2026-12-22)"},
+  "shell": {"web": "003c106869d10b68", "mac": "12c122ea2c74a403"},
 
   "task.details": {"web": "cc354319f5c5d50f", "mac": "f33c82acc1fa4a05", "one_sided": "web: Only a comment changed on the web; both clients are light only (owner 2026-12-22)"},
 

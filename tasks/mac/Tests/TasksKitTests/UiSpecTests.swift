@@ -94,6 +94,16 @@ final class UiSpecTests: XCTestCase {
         }
     }
 
+    func testSessionRing() throws {
+        let ring = try XCTUnwrap(try fixture()["sessionRing"] as? [String: Any])
+        for item in try XCTUnwrap(ring["cases"] as? [[String: Any]]) {
+            let progress = UiSpec.ringProgress(elapsed: try XCTUnwrap(item["elapsed"] as? Int),
+                                               target: try XCTUnwrap(item["target"] as? Int),
+                                               minutes: try XCTUnwrap(item["minutes"] as? Int))
+            XCTAssertEqual(progress, try XCTUnwrap(item["expect"] as? Double), accuracy: 0.0001, "\(item)")
+        }
+    }
+
     func testDateTonesAndClock() throws {
         let ui = try fixture()
         let tones = try XCTUnwrap(ui["dateTones"] as? [String: Any])

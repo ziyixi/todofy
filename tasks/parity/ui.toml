@@ -421,7 +421,7 @@ mac = [
 
 [[screen.element]]
 id = "hero"
-title = "The running step in a large card above the day: timer ring and clock, In focus or Paused, the step's task, Pause, Done and Stop; before a session, the day's first step with Start"
+title = "The running step in a large card above the day: timer ring (fixtures/ui.json sessionRing) and clock, In focus or Paused, the step's task, Pause, Done and Stop; before a session, the day's first step with Start"
 
 [[screen.element]]
 id = "settings"

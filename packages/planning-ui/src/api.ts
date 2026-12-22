@@ -17,6 +17,7 @@ import type { Task, TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import { CommandFocusTimerRequest_Action, TasksUiService } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { BET_AREAS, BetNotSaved } from './bets';
 import { addDays } from './domain';
+import { PlanningError } from './failure';
 import type {
   Area,
   BetArea,
@@ -37,9 +38,6 @@ import type {
   WeeklyBet,
   WeeklyBetField,
 } from './model';
-
-/** Tasks did not add a dependency; the message says why. */
-class DependencyNotAddedError extends Error {}
 
 /** The planning flags PlanUpdate's switches set, as Task.planning_flags names them. */
 const FLAGS: Partial<Record<keyof PlanUpdate, string>> = {
@@ -110,9 +108,9 @@ function taskDependencies(task: Task): TaskDependency[] {
 function dependencyError(error: unknown): unknown {
   if (!(error instanceof RpcStatusError)) return error;
   if (error.status.reason === 'PRECONDITION_FAILED')
-    return new DependencyNotAddedError('Not added: this dependency cannot be added now. Refresh and try again.');
+    return new PlanningError('Not added: this dependency cannot be added now. Refresh and try again.');
   if (error.status.reason === 'NOT_FOUND')
-    return new DependencyNotAddedError('Not added: one of these tasks is no longer active. Refresh and try again.');
+    return new PlanningError('Not added: one of these tasks is no longer active. Refresh and try again.');
   return error;
 }
 function weeklyBet(bet: ApiWeeklyBet): WeeklyBet | undefined {
@@ -302,7 +300,7 @@ async function loadTasks(tasks: TasksClient): Promise<Task[]> {
     pageToken = result.nextPageToken;
     if (!pageToken) return listed;
   }
-  throw new Error('Task list is incomplete. Counts have not been shown.');
+  throw new PlanningError('Task list is incomplete. Counts have not been shown.');
 }
 
 /** At most 7 days, which one ListFocusDays reads; no range reads Tasks' today's week. */
