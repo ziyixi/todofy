@@ -20,6 +20,8 @@ py_binary(
     name = "backup",
     testonly = True,
     srcs = ["backup.py"],
+    # Else every test with both this and another Python program gets __init__.py files in the other's packages.
+    legacy_create_init = False,
     deps = [":code_backup"],
 )
 
