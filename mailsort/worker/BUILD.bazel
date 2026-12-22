@@ -11,11 +11,11 @@ worker_package(
     app = "mailsort",
     deps = [
         "//contracts:ops-v1/validate",
-        "//mailsort/prompts:personal-rules",
-        "//mailsort/prompts:priority-classification",
+        "//mailsort/worker/ai:classify",
         "//tools/backup-contract:types",
     ],
     kits = [
+        "ai-kit",
         "backup-copy",
         "backup-kit",
         "edge-auth",
@@ -31,12 +31,8 @@ worker_package(
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ts:http-client",
     ],
-    runtime_srcs = ["//mailsort/worker/src:text_declarations"],
     types_npm = ["smol-toml"],
-    smoke_data = [
-        "//mailsort/prompts:personal-rules",
-        "//mailsort/prompts:priority-classification",
-    ],
+    smoke_data = ["//mailsort/worker/ai:classify"],
     smoke_test = tsx.tsx_test,
     wrangler = wrangler.wrangler_binary,
 )

@@ -141,7 +141,7 @@ All public applications declared via `<app>/app.toml` (see [docs/service-catalog
 | `<app>/` | Self-contained app exposing `//<app>`, `//<app>:check`, `:config`, `:release`, and `app.toml` | [Service catalog](docs/service-catalog.md) |
 | `proto/` | Single Buf v2 IDL module and custom Wire JSON profile generating TS, Python, Swift, and JSON Schema | [proto/README.md](proto/README.md) |
 | `contracts/` | Cross-app semantics, frozen compatibility fixtures, and Lean 4 formal contracts | [contracts/README.md](contracts/README.md) |
-| `packages/` | Shared runtime packages (`edge-auth`, `backup-kit`, `ops-kit`, `worker-kit`, `model-router-client`, `ui-tokens`, `ui-kit`, `ui-dom`, `ui-shell`, etc.) | [UI kit](packages/ui-kit/README.md) · [edge-auth](packages/edge-auth/SPEC.md) |
+| `packages/` | Shared runtime packages (`edge-auth`, `backup-kit`, `ops-kit`, `worker-kit`, `model-router-client`, `ai-kit`, `ui-tokens`, `ui-kit`, `ui-dom`, `ui-shell`, etc.) | [UI kit](packages/ui-kit/README.md) · [edge-auth](packages/edge-auth/SPEC.md) |
 | `infra/` | OpenTofu declarations for Cloudflare Access, D1, R2, and Tunnels with encrypted remote state | [infra/README.md](infra/README.md) |
 | `config/` | Public cloud profile (`cloud.toml`) and generated resource IDs (`resources.toml`); no secrets | [config/cloud.toml](config/cloud.toml) |
 | `tools/` | Bazel macros, service-catalog and config generators, `new_app.py`, machine-checked rules, and restore drills | [rules.toml](tools/rules/rules.toml) · [Bazel](docs/bazel.md) |

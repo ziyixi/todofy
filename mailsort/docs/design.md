@@ -15,9 +15,10 @@ native model; its VPS Codex executor has no Gmail credentials, saved jobs or aut
 `@ziyixi/worker-kit/store`'s `MeteredStore` (the row meter, meta, the recent errors and the AIP-155 request log);
 `reasons.ts` owns the reason table, whose Status responses come from `@ziyixi/worker-kit/status`. `pipeline.ts` owns a
 bounded pass. `gmail.ts` owns Google access;
-`classification-model.ts` calls Model Router through the shared `modelrouter.inference.v1` client. Provider
-protocols and credentials stay in Router and its executor. Defaults are bundled from `prompts/priority-classification.txt` and
-`prompts/personal-rules.txt`. A saved override lives in existing DO metadata, not another database. The UI imports
+`worker/ai/classify.prompt` declares the model feature: prompt, output format, default model and attempts.
+`classification-model.ts` asks it through the shared [ai-kit](../../packages/ai-kit/README.md) and adds only what
+Mailsort can check: every mail of the batch answered once. Provider protocols and credentials stay in Router and its
+executor. The default texts are `worker/ai/_base.prompt` and `worker/ai/_rules.prompt`. A saved override lives in existing DO metadata, not another database. The UI imports
 only generated wire types, never Worker implementation.
 
 For `gpt-6.1-sol`, Router uses the existing [gateway](../../codex-gateway/README.md), whose README names the pinned
@@ -129,7 +130,7 @@ provider payloads and the Access-authenticated VPS executor connection. Results 
 once, with P1-P4 and a short reason. Existing caller deadlines remain bounded. There is no automatic provider/model
 fallback, second vote, embeddings or automatic learning.
 
-Failures follow the shared Model Router error contract (`classification-model.ts`, `limits.ts`), by reason and,
+Failures follow the shared Model Router error contract (ai-kit's `failure.ts`, `limits.ts`), by reason and,
 for a reason this build does not know, by google.rpc.Code:
 
 | Kind | Reasons (code) | Handling |

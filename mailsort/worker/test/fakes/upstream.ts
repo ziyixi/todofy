@@ -4,7 +4,7 @@
  * development fetch (env.ts upstreamFetch) sends each Google request to this loopback origin with the real Google URL in
  * `x-mailsort-original-url`; anything else is a 502 and is recorded as a stray request.
  */
-import type { ClassificationEmail as ClaudeEmail } from '../../src/classification-result.ts';
+import type { ClassificationEmail as ClaudeEmail } from '../../src/classification-model.ts';
 import { create } from '@ziyixi/proto/protobuf';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import {

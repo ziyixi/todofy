@@ -38,6 +38,7 @@ filegroup(
 test_suite(
     name = "check",
     tests = [
+        "//mailsort/worker/ai:classify_check",
         "//mailsort/deploy:check",
         "//mailsort/tools:check",
         "//mailsort/web:check",
@@ -50,10 +51,10 @@ worker_artifact(
     name = "mailsort",
     srcs = [
         ":config",
-        "//mailsort/prompts:personal-rules",
-        "//mailsort/prompts:priority-classification",
+        "//mailsort/worker/ai:classify",
         "//mailsort/web:bundle",
         "//mailsort/worker:application_sources",
+        "//mailsort/worker:ai_kit_types_link",
         "//mailsort/worker:backup_copy_types_link",
         "//mailsort/worker:backup_kit_types_link",
         "//mailsort/worker:ops_kit_types_link",
@@ -77,9 +78,9 @@ js_library(
 )
 
 source_audit_files(deps = [
+    "//mailsort/worker/ai:source_audit_files",
     "//mailsort/deploy:source_audit_files",
     "//mailsort/docs:source_audit_files",
-    "//mailsort/prompts:source_audit_files",
     "//mailsort/tools:source_audit_files",
     "//mailsort/web:source_audit_files",
     "//mailsort/worker:source_audit_files",

@@ -1,0 +1,10 @@
+load("//tools/ai:defs.bzl", "ai_feature")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+ai_feature(
+    name = "classify",
+    unexamined = "its first exam is being set up (tools/evals)",
+    visibility = ["//mailsort:__subpackages__"],
+)
+
+source_audit_files()
