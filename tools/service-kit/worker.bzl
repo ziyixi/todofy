@@ -163,7 +163,18 @@ _CONTRACT_TEST = "retention-contract.test.ts"
 # It needs the machine to itself.
 _CPU_TEST = "runtime/cpu.test.ts"
 
-def worker_tests(vitest, data = {}, npm = []):
+def _groups(directory, files, alone):
+    """The test files of each target by its name: one for all of them, and one for each file that stays alone."""
+    prefix = "runtime_" if directory else ""
+    groups = {(prefix or "unit_") + "test": [file for file in files if file not in alone]}
+    groups.update({
+        prefix + file.removeprefix(directory).removesuffix(".test.ts") + "_test": [file]
+        for file in files
+        if file in alone
+    })
+    return groups
+
+def worker_tests(vitest, data = {}, npm = [], alone = []):
     """`<app>/worker/test/`: the unit tests (`*.test.ts`), the tests in workerd (`runtime/*.test.ts`) and what they share
     (any other file here or in a directory of its own).
 
@@ -174,6 +185,8 @@ def worker_tests(vitest, data = {}, npm = []):
       vitest: the Worker package's `vitest.vitest_test`.
       data: a test file's further inputs, by its path here.
       npm: npm packages the unit tests import (`smol-toml`).
+      alone: test files that stay a target of their own (`budget.test.ts` is `budget_test`): those whose cases Lean builds,
+        and one that a narrower check names. `retention-contract.test.ts` always does.
     """
     app = _app()
     worker = _worker(app)
@@ -186,10 +199,7 @@ def worker_tests(vitest, data = {}, npm = []):
     js_library(name = "test_support", srcs = helpers, types = helpers)
 
     unit_tests = []
-    for name, tests in {
-        "unit_test": [file for file in unit if file != _CONTRACT_TEST],
-        "retention-contract_test": [file for file in unit if file == _CONTRACT_TEST],
-    }.items():
+    for name, tests in _groups("", unit, alone + [_CONTRACT_TEST]).items():
         if tests:
             proto_vitest_test(
                 name = name,
@@ -207,11 +217,9 @@ def worker_tests(vitest, data = {}, npm = []):
             unit_tests.append(":" + name)
 
     runtime_tests = []
-    for name, tests, tags in [
-        ("runtime_test", [file for file in runtime if file != _CPU_TEST], ["workerd"]),
-        ("runtime_cpu_test", [file for file in runtime if file == _CPU_TEST], ["cpu", "exclusive", "external", "workerd"]),
-    ]:
+    for name, tests in _groups("runtime/", runtime, alone + [_CPU_TEST]).items():
         if tests:
+            tags = ["cpu", "exclusive", "external", "workerd"] if tests == [_CPU_TEST] else ["workerd"]
             extra = _inputs(data, tests)
             workerd_vitest_test(
                 name = name,
