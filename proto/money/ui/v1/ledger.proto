@@ -76,6 +76,9 @@ message Transaction {
   bool pending = 8 [(google.api.field_behavior) = OPTIONAL];
   // The source leaves its category out of the spending and income totals.
   bool excluded = 9 [(google.api.field_behavior) = OPTIONAL];
+  // The account's last digits, at most 8 letters or digits; empty when they are not known. They tell accounts of the same
+  // name apart.
+  string account_ending = 10 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // What everything was worth on one day: the net worth is assets less debts.

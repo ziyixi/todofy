@@ -5,7 +5,7 @@ const HEADER = 'date,name,amount,status,category,parent category,excluded,type,a
 const file = (...lines: string[]) => [HEADER, ...lines].join('\n');
 
 describe('readExport', () => {
-  it('reads the columns the ledger keeps, sorted by day, and no account number or note', () => {
+  it('reads the columns the ledger keeps, sorted by day, and no note', () => {
     const entries = readExport(
       file(
         '2024-05-15,公司工资,"-3,100.00",posted,,,false,income,活期账户,2222,,',
@@ -21,6 +21,7 @@ describe('readExport', () => {
       category: '买菜',
       parentCategory: '吃',
       account: '日常信用卡',
+      accountEnding: '1111',
       pending: true,
       excluded: true,
     });
@@ -32,7 +33,7 @@ describe('readExport', () => {
 
   it('finds the columns wherever they stand', () => {
     const text = '\uFEFFAccount,Type,Amount,Name,Date\n卡,regular,1.00,店,2024-01-02';
-    expect(readExport(text)[0]).toMatchObject({ account: '卡', amountCents: 100, category: '' });
+    expect(readExport(text)[0]).toMatchObject({ account: '卡', accountEnding: '', amountCents: 100, category: '' });
   });
 
   it('says what is wrong with a file it cannot use', () => {

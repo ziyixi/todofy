@@ -3,7 +3,8 @@ import { monthOf } from './months.ts';
 import { accountUses, moves, placed, placeName, UNNAMED } from './savings.ts';
 
 function row(day: string, cents: number, kind: Row['kind'], merchant: string, account: string): Row {
-  return { day, month: monthOf(day), merchant, cents, kind, group: '吃', category: '买菜', account };
+  const bank = { name: account, ending: '' };
+  return { day, month: monthOf(day), merchant, cents, kind, group: '吃', category: '买菜', account, bank };
 }
 
 /** An everyday account that is paid into and spent from, and a card that only pays. */
@@ -69,7 +70,18 @@ describe('moves', () => {
 
 describe('placeName', () => {
   it('prefers an account the ledger knows, and never answers nothing', () => {
-    expect(placeName('Transfer to reserve 9921', ['Reserve', 'Card'])).toBe('Reserve');
+    const accounts = ['Reserve', 'Card'].map((account) => ({ account, bank: { name: account, ending: '' } }));
+    expect(placeName('Transfer to reserve 9921', accounts)).toBe('Reserve');
     expect(placeName('ONLINE TRANSFER REF #IB0XYZ')).toBe(UNNAMED);
+  });
+
+  it('tells accounts of one name apart by the last digits, and says the name alone without them', () => {
+    const accounts = ['0011', '0022'].map((ending) => ({
+      account: `Reserve ··${ending}`,
+      bank: { name: 'Reserve', ending },
+    }));
+    expect(placeName('Transfer to Reserve ...0022', accounts)).toBe('Reserve ··0022');
+    expect(placeName('ONLINE TRANSFER TO XXXX0011 REF 7700110', accounts)).toBe('Reserve ··0011');
+    expect(placeName('Transfer to Reserve', accounts)).toBe('Reserve');
   });
 });

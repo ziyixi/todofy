@@ -17,6 +17,8 @@ export interface Entry {
   readonly category: string;
   readonly parentCategory: string;
   readonly account: string;
+  /** The account's last digits; empty when the source shows none. */
+  readonly accountEnding: string;
   readonly pending: boolean;
   readonly excluded: boolean;
 }
@@ -32,6 +34,8 @@ function filled(text: string, max: number): boolean {
   return text.trim() !== '' && text.length <= max;
 }
 
+const ENDING = /^[A-Za-z0-9]{0,8}$/;
+
 /** What a transaction breaks, or null. */
 export function entryProblem(entry: Entry, range: DayRange): 'invalid' | 'outside' | null {
   if (
@@ -40,10 +44,26 @@ export function entryProblem(entry: Entry, range: DayRange): 'invalid' | 'outsid
     !filled(entry.account, LABEL_MAX) ||
     entry.category.length > LABEL_MAX ||
     entry.parentCategory.length > LABEL_MAX ||
+    !ENDING.test(entry.accountEnding) ||
     !KINDS.includes(entry.kind)
   )
     return 'invalid';
   return entry.day < range.start || entry.day > range.end ? 'outside' : null;
+}
+
+/** Last digits at the end of an account's name, with the signs banks put before them: "Card (…1234)", "Card - 1234". */
+const NAME_ENDING = /[\s([（·•.…*#-]+x*(\d{4})[)\]）]*$/i;
+
+/**
+ * The transaction with its account's name and last digits apart: some names end in the digits, and the same account must
+ * not be two. Other digits at the end (a year) stay in the name when the source says what the last digits are.
+ */
+export function withAccount<T extends Entry>(entry: T): T {
+  const match = NAME_ENDING.exec(entry.account);
+  const ending = match?.[1] ?? '';
+  const name = entry.account.slice(0, match?.index).trim();
+  if (ending === '' || name === '' || (entry.accountEnding !== '' && entry.accountEnding !== ending)) return entry;
+  return { ...entry, account: name, accountEnding: ending };
 }
 
 /** Income (positive) and spending less refunds, in cents. */
