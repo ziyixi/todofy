@@ -114,13 +114,16 @@ export function windowOpen(): boolean {
 export class Answers {
   /**
    * The page reads again, `failed` when a read that it answered with a kept copy failed: that copy must not stand as if
-   * it were current. `whole`: only once nothing is under way, for a page that draws itself anew.
+   * it were current; that waits until nothing is under way. `whole`: so does every other time, for a page that draws
+   * itself anew.
    */
   onFresh: (failed: boolean) => void = () => undefined;
   whole = false;
   leave: (address: string) => void = (address) => location.assign(address);
   /** The owner has clicked, typed or scrolled. */
   touched = false;
+  /** The owner has typed. */
+  typed = false;
 
   private readonly opened = { address: globalThis.location?.href ?? '', at: Date.now() };
   private readonly asked = new Set<string>();
@@ -136,7 +139,6 @@ export class Answers {
   private failed = false;
   private handing = 0;
   private telling: ReturnType<typeof setTimeout> | undefined;
-  private typed = false;
   private leaving = false;
 
   constructor() {
@@ -229,8 +231,10 @@ export class Answers {
   }
 
   private tell(): void {
-    if (!this.different || (this.whole && this.coming.size > 0)) return;
+    if (!this.different) return;
     clearTimeout(this.telling);
+    // After a failure the page starts from nothing, and would lose what a slower read still shows.
+    if ((this.whole || this.failed) && this.coming.size > 0) return;
     // Answers come in groups.
     this.telling = setTimeout(() => {
       const { failed } = this;

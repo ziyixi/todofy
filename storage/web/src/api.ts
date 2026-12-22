@@ -25,7 +25,7 @@ const COPY: ErrorCopy = {
 
 /** The console opens with the overview it showed last. */
 export const api = withApiErrors(
-  createHttpClient(StorageUiService, keeping(sameOriginSend(), { only: [/\/overview$/, /\/days$/] })),
+  createHttpClient(StorageUiService, keeping(sameOriginSend(), { only: [/\/overview$/] })),
   COPY,
 );
 

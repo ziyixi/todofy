@@ -11,7 +11,7 @@ import { api, errorMessage } from './api.ts';
 import { asOf, ms } from './format.ts';
 import { historyOf, modelOf, type DayRecord } from './model.ts';
 import { appName } from './names.ts';
-import type { Detail, Page } from './page.ts';
+import { note, type Detail, type Page } from './page.ts';
 import { activityPage, requestsDetail } from './views/activity.ts';
 import { appDetail, appsDetail } from './views/app-detail.ts';
 import { copyDetail, dayDetail } from './views/day-details.ts';
@@ -45,6 +45,7 @@ const route = (pattern: string, view: View, draw: Route['draw']): Route => ({
 });
 
 const NEW_KEY = 'new-key';
+const UNREADABLE = '读不到存储的状态';
 
 /** What each address opens over its page. */
 const DETAILS: readonly Route[] = [
@@ -221,15 +222,13 @@ export function mountApp(root: HTMLElement, mounted?: (redraw: Redraw) => void):
     try {
       await load();
     } catch (error) {
-      if (overview === null)
-        main.replaceChildren(
-          emptyState(
-            '读不到存储的状态',
-            errorMessage(error),
-            kitButton('再试一次', () => void reload()),
-          ),
-        );
-      else toast(errorMessage(error), { tone: 'danger' });
+      const why = errorMessage(error);
+      if (overview === null) {
+        const again = kitButton('再试一次', () => void reload());
+        main.replaceChildren(emptyState(UNREADABLE, why, again));
+        // A form under the owner's hands stays, as in paintDetail.
+        if (!['', NEW_KEY].includes(detail.at())) detail.show(detail.at(), { title: UNREADABLE, body: [note(why)] });
+      } else toast(why, { tone: 'danger' });
     } finally {
       refresh.disabled = false;
     }
