@@ -59,7 +59,7 @@ browser ──Access──▶ Worker "watch" (fetch)
   (thresholds, a share of change, a label), `availability` (JSON-LD only).
 - `stability`: the confirmation fetch (HTML only, 15 to 120 minutes, default 15) or `skip_confirmation`.
 - `check_interval_minutes`, `fetcher` (HTTP or BROWSER), `notify_policy` (DIGEST, URGENT, or NONE; the UI saves a
-  new watch as NONE, so its changes stay in the change inbox and the morning brief unless the owner ticks the
+  new watch as NONE, so its changes stay in the change inbox and Duet's morning brief unless the owner ticks the
   Tasks digest or urgent),
   `request_locale` (the Accept-Language, default `zh-CN,zh;q=0.9,en;q=0.8`: the object runs in one place, so the
   page's language must not depend on it), `ai` (refused when enabled), `fetch_policy`, `shadow_mode`.

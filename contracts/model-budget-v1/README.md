@@ -24,7 +24,7 @@ What it buys:
 
 ## The Router
 
-- Declaration: `model-router/worker/src/budget.json`, the one place a cap changes: the total, each provider's monthly
+- Declaration: `model-router/settings/budget.json`, the one place a cap changes: the total, each provider's monthly
   stop (Anthropic, OpenAI, Gemini) and, for every caller the Router admits, `cap_usd`, `inflight` and
   `per_call_usd` (and `private-jobs`'s Anthropic yield level). A caller may also name `counted_from`, an instant
   from which its spend counts in that UTC month (`budget.ts` `capWindowStart`): the caps took effect on 2026-12-11,
@@ -34,8 +34,8 @@ What it buys:
   (`budget.ts` `callerBudget`, `providerStop`); every other month keeps the base amounts, so an owner's one-month raise
   ends on its own when the month does.
 - Implementation: `budget.ts` `admit`, used by `engine.ts` for every generation on a limited provider and every private
-  batch. `//model-router/worker/test:budget_test` checks it on every case below and that budget.json names exactly the
-  callers the Router admits.
+  batch. `//model-router/worker/test:budget_test` checks it on every case below;
+  `//model-router/worker/test:settings_test` checks that budget.json names exactly the callers the Router admits.
 - Gate: `Gate.lean` + `budget_facts.py` + `budget_gate.py`, run as `//model-router:budget_gate_test` (the Router's own
   check, since shared code names no application): for the base budget and every month under `months`, each on its
   own, Lean proves by `decide` that the callers' `cap + inflight × per_call` add up to at most the total, that every caller has a cap and in-flight room, that each provider stop is

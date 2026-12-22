@@ -32,7 +32,7 @@ import {
   type GetUsageRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { Store, DAY, CONTENT_DAYS, pendingPrivateCost, timestamp } from './store.ts';
-import { BUDGET_CALLERS, SPEND_PROVIDERS, budgetMonth, callerBudget, providerStop } from './budget.ts';
+import { SPEND_PROVIDERS, budgetCallers, budgetMonth, callerBudget, providerStop } from './budget.ts';
 import { validateConfig, providerOutputSchema, lifetime } from './schema.ts';
 import {
   callerModels,
@@ -143,7 +143,7 @@ interface DailyPrune {
 const DRILL_KEY = 'restore-drill';
 // The owner's console and the callers pause_background_callers holds on this object: a caller in neither list gets a
 // 403, so a new one is never left outside the pause. The private callers take the stateless route (handlePrivateInference).
-// Each has a budget.json entry (budget.ts ROUTER_CALLERS, test/budget.test.ts).
+// Each has an entry in settings/budget.json (catalog.ts ROUTER_CALLERS, test/settings.test.ts).
 const knownApps = new Set([CONSOLE_APP, ...BACKGROUND_CALLERS]);
 
 /** A month estimate the private route keeps per isolate: synced from D1 at most every PRIVATE_CACHE_SYNC_MS. */
@@ -626,22 +626,23 @@ export class RouterEngine extends DurableObject<Env> {
     const now = Date.now();
     const month = budgetMonth(now);
     const summary = await this.store.usage(request);
+    const budget = await this.store.budget();
     const account = this.spendHooks('console');
     summary.budgetMonth = month;
     summary.providerBudgets = await Promise.all(
       SPEND_PROVIDERS.map(async (provider) =>
         create(MonthlyBudgetSchema, {
           key: provider,
-          capMicrousd: providerStop(provider, now),
+          capMicrousd: providerStop(budget, provider, now),
           estimatedCostMicrousd: await account.readMonthCost(provider, now, month).catch(() => undefined),
         }),
       ),
     );
     summary.callerBudgets = await Promise.all(
-      BUDGET_CALLERS.map(async (app) =>
+      budgetCallers(budget).map(async (app) =>
         create(MonthlyBudgetSchema, {
           key: app,
-          capMicrousd: callerBudget(app, now).capMicrousd,
+          capMicrousd: callerBudget(budget, app, now).capMicrousd,
           estimatedCostMicrousd: await this.spendHooks(app)
             .readCallerMonthCost(now, month)
             .catch(() => undefined),

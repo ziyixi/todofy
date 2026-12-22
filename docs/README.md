@@ -6,7 +6,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Need / 想做什么 | Read / 从这里开始 |
 | --- | --- |
 | Pick up active work / 接手工作 | [HANDOFF](../HANDOFF.md), then [handoff/](../handoff/) and each branch's own file: merge order, remaining verification and owner actions |
-| Learn repository rules / 协作规则 | [AGENTS](../AGENTS.md), then the target app's instructions; [size limits for unattended runs](../.codex/README.md) |
+| Learn repository rules / 协作规则 | [AGENTS](../AGENTS.md), then the target app's instructions |
 | Understand service and data boundaries / 理解边界 | [Architecture](architecture.md) |
 | Find declared services / 查询服务声明 | [Service catalog](service-catalog.md) |
 | Change a Cloudflare owner API or cross-app contract / 修改接口 | [proto](../proto/README.md) and [contracts](../contracts/README.md); Newsletter's machine/control contracts stay in its app docs |

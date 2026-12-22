@@ -44,6 +44,7 @@ struct FocusPage: View {
                     VStack(alignment: .leading, spacing: 14) {
                         Text(isToday ? "No steps planned for today." : "No steps planned for this day.")
                             .font(.system(size: 14)).foregroundStyle(Palette.fg)
+                        if isToday { FocusDue() }
                         FocusAdjustPlan()
                     }
                     .padding(.vertical, 24)
@@ -259,6 +260,55 @@ struct FocusAdjustPlan: View {
         }
         .buttonStyle(.kit(.secondary, small: true))
         .fixedSize()
+    }
+}
+
+// feature: focus.due-today
+// ui: focus/due
+/// Tasks due today, each with the button that puts it into today's empty Focus; nothing without one (planning-ui
+/// FocusDue).
+struct FocusDue: View {
+    @Environment(AppModel.self) private var app
+    @State private var model = PlanningModel.shared
+
+    var body: some View {
+        let due = TodayPlan.due(model.tasks, today: model.today)
+        if !due.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Due today").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.muted)
+                    .padding(.bottom, 6)
+                ForEach(due, id: \.id) { task in
+                    HStack(spacing: 10) {
+                        Button {
+                            Task { await app.openTask(task.id) }
+                        } label: {
+                            Text(PlanLogic.displayedTitle(task.title)).font(.system(size: 14)).foregroundStyle(Palette.fg)
+                                .multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.kitBare)
+                        let time = TaskDates.clock(task.dueDatetime, task.dueTimezone.isEmpty ? app.timeZone : task.dueTimezone)
+                        if !time.isEmpty { Text(time).font(.system(size: 12)).foregroundStyle(Palette.muted) }
+                        Button {
+                            Task { await app.doToday(task) }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "plus").font(.system(size: 11))
+                                Text("Do today")
+                            }
+                        }
+                        .buttonStyle(.kit(.secondary, small: true))
+                        .fixedSize()
+                        .disabled(app.busyIds.contains(task.id))
+                        .accessibilityLabel("Do today: \(PlanLogic.displayedTitle(task.title))")
+                    }
+                    .padding(.vertical, 6)
+                    .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+                }
+            }
+            .frame(maxWidth: 560, alignment: .leading)
+        }
     }
 }
 
