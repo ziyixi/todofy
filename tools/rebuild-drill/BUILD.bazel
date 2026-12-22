@@ -1,0 +1,95 @@
+load("@npm//tools/bazel/js-deps:vitest/package_json.bzl", vitest = "bin")
+load("//tools/bazel:js.bzl", "ts_source_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "eslint_test")
+load("//tools/service-kit:defs.bzl", "typecheck_test")
+
+# Every Worker of the account, as its own fault tests run it; Storage first, whose address the VPS programs get.
+SERVICES = ["//%s/faults:service" % app for app in [
+    "storage",
+    "api",
+    "books",
+    "dashboard",
+    "fleet",
+    "links",
+    "mail-hero",
+    "mailsort",
+    "model-router",
+    "money",
+    "newsletter-console",
+    "personal-mcp",
+    "piano",
+    "recall",
+    "tasks",
+    "todofy/gateway",
+    "traces",
+    "ui",
+    "watch",
+    "website-relay",
+]]
+
+SOURCES = glob([
+    "apps/*.ts",
+    "src/*.ts",
+])
+
+ts_source_library(
+    name = "lib",
+    testonly = True,
+    srcs = SOURCES,
+    deps = [
+        "//proto/common/backup/v1:ts",
+        "//proto/money/feed/v1:ts",
+        "//proto/money/ui/v1:ts",
+        "//proto/storage/ui/v1:ts",
+        "//storage/worker/test:fake_dropbox",
+        "//tools/service-kit/testing:lib",
+    ],
+)
+
+vitest.vitest_test(
+    name = "drill",
+    testonly = True,
+    args = [
+        "run",
+        "--config",
+        "tools/rebuild-drill/vitest.config.mjs",
+    ],
+    data = [
+        "vitest.config.mjs",
+        ":lib",
+        "//tools/bazel/js-deps:node_modules/miniflare",
+        "//tools/bazel/js-deps:node_modules/vitest",
+        "//tools/service-kit/testing:vitest_config",
+    ] + SERVICES,
+    env = {"REBUILD_LAUNCHES": " ".join(["$(rootpath %s)" % service for service in SERVICES])},
+    size = "large",
+    tags = ["workerd"],
+)
+
+typecheck_test(
+    name = "types",
+    srcs = SOURCES,
+    data = [":lib"],
+)
+
+eslint_test(
+    name = "lint",
+    config = "//tools/service-kit:eslint_config",
+    sources = SOURCES + ["vitest.config.mjs"],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":drill",
+        ":lint",
+        ":types",
+    ],
+)
+
+source_audit_files(patterns = [
+    "*",
+    "apps/**",
+    "src/**",
+])

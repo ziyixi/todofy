@@ -61,6 +61,7 @@ test_suite(
         "//tools/notify/testing:check",
         "//tools/programs:check",
         "//tools/programs/testing:check",
+        "//tools/rebuild-drill:check",
         "//tools/scheduled-runs:check",
         "//tools/service-catalog:check",
         "//tools/service-kit:check",

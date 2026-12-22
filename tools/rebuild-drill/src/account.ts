@@ -1,0 +1,61 @@
+/**
+ * What the drill knows of one app: how its data gets in, what the owner does once its copy is back, and how to tell that
+ * it works. The rows themselves the drill compares by its own means (state.ts).
+ */
+import type { Cloud } from './cloud.ts';
+import type { Tables } from './state.ts';
+
+export interface AppRebuild {
+  /** The app's name in the report; a Worker's is its own name. */
+  readonly name: string;
+  /** Its namespace in Dropbox. */
+  readonly namespace: string;
+  /** Its bucket's binding, where its copy comes back to; `BACKUPS` when it says nothing. */
+  readonly bucket?: string;
+  /** Puts data in the way the app gets it: through its own interfaces, every value invented. */
+  readonly fill: (account: Cloud) => Promise<unknown>;
+  /**
+   * The owner's own step on the new account once `backup` (backups/<job start>/) is in the new bucket. The drill takes
+   * it once and never again, as a person following the runbook would. An app that restores itself has none.
+   */
+  readonly restore?: (account: Cloud, backup: string) => Promise<unknown>;
+  /** Whether the restore is over and the app serves again. */
+  readonly restored: (account: Cloud) => Promise<boolean>;
+  /** Uses the app on the data that came back; throws when it does not work. */
+  readonly works: (account: Cloud) => Promise<unknown>;
+  /**
+   * What does not come back and why that is right, by `<store> <table>` as state.ts names them. A table named here that
+   * comes back whole fails the drill, so the list stays true.
+   */
+  readonly lost?: Readonly<Record<string, string>>;
+  /** The newest complete copy among the namespace's keys, for a layout other than the backup kit's. */
+  readonly newest?: (keys: readonly string[]) => { readonly backup: string; readonly time: number } | undefined;
+  /** For a part that is no Worker (a VPS service): what it holds now. Called before its machine is gone. */
+  readonly tables?: (account: Cloud) => Promise<Tables>;
+  /** Such a part's machine and everything on it is gone. */
+  readonly end?: () => Promise<unknown>;
+}
+
+/** The status every app gives Home (ops-v1), as far as the drill reads it. */
+export interface OpsAnswer {
+  readonly health: string;
+  readonly modes: Readonly<Record<string, boolean>>;
+  readonly signals: readonly { readonly code: string; readonly metrics: Readonly<Record<string, number>> }[];
+  readonly counters: Readonly<Record<string, number>>;
+  readonly last_backup_at: string | null;
+}
+
+export const statusOf = async (account: Cloud, worker: string): Promise<OpsAnswer> =>
+  (await account.call({ worker, entrypoint: 'Ops' }, 'status')) as OpsAnswer;
+
+/** The backup kit's layout: `backups/<job start>/`, complete once its manifest is there. */
+export function newestBackup(keys: readonly string[]): { readonly backup: string; readonly time: number } | undefined {
+  const backup = keys
+    .filter((key) => /^backups\/[^/]+\/manifest\.json$/u.test(key))
+    .map((key) => key.slice(0, -'manifest.json'.length))
+    .sort()
+    .at(-1);
+  if (backup === undefined) return undefined;
+  const time = Date.parse(backup.replace(/^backups\/(\d{4}-\d{2}-\d{2}T\d{2})(\d{2})(\d{2})Z\/$/u, '$1:$2:$3Z'));
+  return { backup, time };
+}
