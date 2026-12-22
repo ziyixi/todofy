@@ -411,8 +411,10 @@ metadata:
   labels:
     x: y
 spec:
+  schedule: '35 11 * * *'
   jobTemplate:
     spec:
+      activeDeadlineSeconds: 1800
       template:
         spec:
           containers:
@@ -440,6 +442,8 @@ metadata:
                 {
                     "kind": "CronJob",
                     "name": "vps-backup",
+                    "schedule": "35 11 * * *",
+                    "deadline": 1800,
                     "databases": ["demo", "other"],
                     "claims": [],
                     "hosts": [],
@@ -449,6 +453,8 @@ metadata:
                 {
                     "kind": "PersistentVolumeClaim",
                     "name": "demo-data",
+                    "schedule": "",
+                    "deadline": 0,
                     "databases": [],
                     "claims": [],
                     "hosts": [],

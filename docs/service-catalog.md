@@ -282,6 +282,26 @@ the application's `run_op` operations, in declaration order, and `--check` refus
 goes next to its declaration in `app.toml`. Todofy's core keeps its own hand-written table
 (`todofy/worker/src/core/op-catalog.ts`) and the test that compares it.
 
+## Jobs
+
+`[[jobs]]` declares what an application runs on a schedule ([Jobs](jobs.md)). The steps are code; everything about when
+and how is here. [scheduled_jobs.py](../tools/service-catalog/scheduled_jobs.py) checks it and writes the Go
+package a VPS service compiles in. There a job needs a CronJob of the same name under `platform/k3s` that starts every hour at the job's minute (twice an hour
+for a job that is itself hourly, so that the second look can finish what the first could not), with an
+`activeDeadlineSeconds` at least 90 seconds above the job's own limit; the completeness check below fails without it.
+
+```toml
+[[jobs]]
+id = "example-backup"          # unique in the catalog
+title = "示例每日备份"
+schedule = "35 11 * * *"       # five cron fields, numbers only
+time_zone = "Etc/UTC"          # a local time in an hour that a clock change can skip is refused
+catch_up = "latest"            # latest: only the newest slot runs; each: every slot is its own work
+timeout_minutes = 30           # ends one run
+give_up_hours = 12             # after this a slot is not tried again
+exclusive = "example-store"    # optional: the application's jobs that name the same thing never overlap
+```
+
 ## Platform capabilities
 
 Backups, second copies, restore drills and the app switcher are parallel to every application, so a new app must not
