@@ -101,7 +101,7 @@ events = "schedule"
 file = "content-config.yml"
 repository = "public"
 name = "content_config"
-purpose = "Releases Newsletter's content configuration after CI on main."
+purpose = "Releases Newsletter's content configuration as soon as a commit on main changes it."
 schedule = []
 watch = "home"
 

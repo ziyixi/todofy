@@ -1,0 +1,15 @@
+# 下一次运行用的模型和每个工序的推理档位；合并后几分钟内生效，正在跑的一期不变。
+# 模型只能填 Model Router 给 Newsletter 开放的那几个（packages/model-router-client/src/caller-models.json），
+# 档位只能是 low、medium、high；没写的工序用模型自己的默认档位。
+#
+# 所有工序都用 Codex 订阅的 Sol 6.2，经 VPS 上的 Codex 网关执行，不用 API key（owner 2026-12-12）。
+model: gpt-6.2-sol
+writing_model: gpt-6.2-sol
+# 写稿曾用 high：首次 Sol 6.2 运行里常超过每篇的时间预算，最长 14 分钟没有回复；同一输入用 medium 约 1 分钟。
+efforts:
+  discovery: low
+  selection: medium
+  writer: medium
+  repair_writer: medium
+  reviewer: medium
+  repair_reviewer: medium

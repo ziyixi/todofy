@@ -29,6 +29,7 @@ import ziyixi_protos.newsletter.editorial_pb2 as editorial_pb2
 
 import newsletter.adapters as adapters
 import newsletter.charts as charts
+import newsletter.content_config as content_config
 import newsletter.diagnostics as diagnostics
 import newsletter.model_client as model_client
 import newsletter.notion_api as notion_api
@@ -163,6 +164,18 @@ def _check_resources() -> None:
         raise PreflightError("RENDERER_UNAVAILABLE")
 
 
+def _active_content(
+    settings: newsletter_settings.Settings,
+) -> newsletter_types.Payload | None:
+    """The active content bundle, or None before its first installation."""
+    if settings.content_config_dir is None:
+        return None
+    try:
+        return content_config.load_active(settings.content_config_dir)
+    except content_config.ContentConfigError:
+        return None
+
+
 async def _check_model_router(
     settings: newsletter_settings.Settings,
     client: models.ModelClient | None,
@@ -175,7 +188,8 @@ async def _check_model_router(
         for item in catalog.models
         if item.configured and item.kind == "text"
     }
-    if not {settings.model, settings.writing_model} <= available:
+    chosen = content_config.run_models(settings, _active_content(settings))
+    if not {chosen.model, chosen.writing_model} <= available:
         raise PreflightError("MODEL_UNAVAILABLE")
 
 
