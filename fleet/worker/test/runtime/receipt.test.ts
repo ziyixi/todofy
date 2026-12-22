@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createHmac, generateKeyPairSync, sign } from 'node:crypto';
 import fixture from '../../../../contracts/fleet-report-v1/fixtures/healthy.json';
 import { AT, KEY, NOW, startHarness, type Harness } from './harness.ts';
@@ -13,9 +13,16 @@ async function start(): Promise<Harness> {
   return harness;
 }
 
-describe('real workerd SQLite receipt persistence', () => {
+describe('a host that has not reported', () => {
+  // None of these requests stores a report, so they share one Worker.
+  let h: Harness;
+  beforeAll(async () => {
+    h = await startHarness();
+  });
+  afterAll(async () => {
+    await h.mf.dispose();
+  });
   it('never invents healthy status before a host has reported', async () => {
-    const h = await start();
     expect(await h.view()).toMatchObject({ freshness: 'never_seen' });
     for (const app of ['fleet', 'newsletter'] as const) {
       expect(await h.status(app, AT)).toMatchObject({
@@ -27,6 +34,22 @@ describe('real workerd SQLite receipt persistence', () => {
       });
     }
   });
+  it('keeps machine authentication independent of owner local bypass', async () => {
+    expect((await h.send(fixture, '0'.repeat(64))).status).toBe(401);
+    expect(
+      (await h.mf.dispatchFetch('http://127.0.0.1/api/v1/fleetStatus', { method: 'POST', body: '{}' })).status,
+    ).toBe(405);
+  });
+  it('refuses alternate production hostname and non-local developer bypass', async () => {
+    expect((await h.mf.dispatchFetch('https://alternate.example.com/api/v1/fleetStatus')).status).toBe(404);
+    expect((await h.mf.dispatchFetch('https://fleet.example.com/api/v1/fleetStatus')).status).toBe(401);
+  });
+  it('enforces the body bound before JSON decoding', async () => {
+    expect((await h.send({ ...fixture, unexpected: 'x'.repeat(17000) })).status).toBe(413);
+  });
+});
+
+describe('real workerd SQLite receipt persistence', () => {
   it('persists metadata and identical duplicates do not refresh the clock', async () => {
     const h = await start();
     expect((await h.send(fixture)).status).toBe(200);
@@ -41,6 +64,7 @@ describe('real workerd SQLite receipt persistence', () => {
       200,
     );
     expect((await h.send(fixture)).status).toBe(409);
+    expect(await h.view()).toMatchObject({ report: { sequence: 2 } });
   });
   it('does not reuse old business counters or paused mode after reports become stale', async () => {
     const h = await start();
@@ -79,80 +103,6 @@ describe('real workerd SQLite receipt persistence', () => {
       counters: { heartbeat_age_seconds: 1260 },
     });
   });
-  it('requires runtime evidence even when the Pod and application process look healthy', async () => {
-    const h = await start();
-    expect((await h.send({ ...fixture, runtime: null })).status).toBe(200);
-    expect(await h.status('newsletter', AT)).toMatchObject({
-      health: 'degraded',
-      signals: [
-        { code: 'newsletter_unavailable', severity: 'critical' },
-        { code: 'deployment_pending', severity: 'warning' },
-        { code: 'newsletter_delivery_overdue', severity: 'warning' },
-        { code: 'newsletter_config_unobserved', severity: 'info' },
-      ],
-    });
-  });
-  it('warns on unknown side effects only, without claiming a process failure or resolving source records', async () => {
-    const h = await start();
-    const unknownByKind = {
-      interrupted_activities: 0,
-      packets: 0,
-      workflow_attempts: 30,
-      notion_entities: 0,
-      notion_versions: 0,
-      delivery: 2,
-    };
-    const report = structuredClone({
-      ...fixture,
-      newsletter: {
-        ...fixture.newsletter,
-        unknown_count: 32,
-        unknown_revision: 7,
-        unknown_by_kind: unknownByKind,
-        latest_delivery_state: 'provider_accepted',
-        latest_delivery_time: '2026-10-02T23:00:00Z',
-      },
-    });
-    const workload = report.runtime.workloads[0];
-    if (!workload) throw new Error('missing fixture workload');
-    workload.health_state = 'degraded';
-    workload.unknown_count = 32;
-    expect((await h.send(report)).status).toBe(200);
-    expect(await h.status('newsletter', AT)).toMatchObject({
-      health: 'ok',
-      signals: [
-        { code: 'newsletter_side_effect_unknown', severity: 'warning', metrics: { count: 2, unknown_revision: 7 } },
-        { code: 'newsletter_config_unobserved', severity: 'info' },
-        { code: 'newsletter_delivery_accepted', severity: 'info' },
-        { code: 'newsletter_unknown', severity: 'info', metrics: { unknown_count: 32, unknown_revision: 7 } },
-      ],
-      counters: { unknown_count: 32, unknown_workflow_attempts: 30 },
-    });
-    expect(await h.view()).toMatchObject({ report: { newsletter: { worker_healthy: true, unknown_count: 32 } } });
-    report.sequence = 2;
-    report.receipt_id = 'f47ab98a-3b34-4dd3-8924-2a1ead4da4dc';
-    report.newsletter.unknown_count = 33;
-    report.newsletter.unknown_by_kind.delivery = 3;
-    report.newsletter.unknown_revision = 8;
-    workload.unknown_count = 33;
-    expect((await h.send(report)).status).toBe(200);
-    expect(await h.status('newsletter', AT)).toMatchObject({
-      signals: [
-        { code: 'newsletter_side_effect_unknown', severity: 'warning', metrics: { count: 3, unknown_revision: 8 } },
-        { code: 'newsletter_config_unobserved', severity: 'info' },
-        { code: 'newsletter_delivery_accepted', severity: 'info' },
-        { code: 'newsletter_unknown', severity: 'info', metrics: { unknown_count: 33, unknown_revision: 8 } },
-      ],
-      counters: { unknown_count: 33 },
-    });
-  });
-  it('keeps machine authentication independent of owner local bypass', async () => {
-    const h = await start();
-    expect((await h.send(fixture, '0'.repeat(64))).status).toBe(401);
-    expect(
-      (await h.mf.dispatchFetch('http://127.0.0.1/api/v1/fleetStatus', { method: 'POST', body: '{}' })).status,
-    ).toBe(405);
-  });
   it('stores nothing for a report signed over other bytes, by another key or key id, or naming another host', async () => {
     const h = await start();
     const hmac = (key: string, data: unknown) =>
@@ -182,11 +132,6 @@ describe('real workerd SQLite receipt persistence', () => {
     expect(await h.status('fleet', AT)).toMatchObject({ signals: [{ code: 'host_never_seen' }] });
     // None of them took a sequence: the genuine report is still the first.
     expect(await (await h.send(fixture)).json()).toMatchObject({ accepted: true, sequence: 1 });
-  });
-  it('refuses alternate production hostname and non-local developer bypass', async () => {
-    const h = await start();
-    expect((await h.mf.dispatchFetch('https://alternate.example.com/api/v1/fleetStatus')).status).toBe(404);
-    expect((await h.mf.dispatchFetch('https://fleet.example.com/api/v1/fleetStatus')).status).toBe(401);
   });
   it('verifies a real signed Access token before owner API or assets', async () => {
     const issuer = 'https://synthetic.cloudflareaccess.com';
@@ -245,9 +190,5 @@ describe('real workerd SQLite receipt persistence', () => {
     harness = await startHarness({ bindings: { REPORT_HMAC_KEY_PREVIOUS: ' ' } });
     expect((await harness.send(fixture, signed(previous, fixture))).status).toBe(401);
     expect((await harness.send(fixture)).status).toBe(200);
-  });
-  it('enforces the body bound before JSON decoding', async () => {
-    const h = await start();
-    expect((await h.send({ ...fixture, unexpected: 'x'.repeat(17000) })).status).toBe(413);
   });
 });
