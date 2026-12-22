@@ -31,8 +31,6 @@ The owner decided on 2026-12-21 that Flux takes over the VPS releases from our o
    tunnel and its configuration (`infra/platform_host_tunnel.tf`) as
    [Retiring an app](../infra/README.md#retiring-an-app) describes, and drop `connector_token` and `tunnel_id` from the
    `platform_bootstrap` export.
-2. **The admission policy's retiring port.** `18765` leaves `hostPorts` and `RETIRING` once the platform's release without
-   it is live.
 
 ## Rules to keep
 
