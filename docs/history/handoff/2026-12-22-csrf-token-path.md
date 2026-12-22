@@ -18,6 +18,7 @@ the same reply of Mail Hero, Home and Todofy went. No page, native client, scrip
 - The tests send the fixed header instead of asking for a token first. The CPU tests of a fresh isolate's first request
   use an unknown `/api` path, which passes the same login check.
 - The comments of the proto files, `packages/edge-auth/SPEC.md` and the design documents describe the fixed header.
+- `packages/go-service` refuses a query on a method that reads a body, like the Worker kit. It used to ignore the query.
 
 ## After the release
 
