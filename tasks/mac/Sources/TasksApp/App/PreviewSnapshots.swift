@@ -53,7 +53,10 @@ enum PreviewSnapshots {
                 model.route = route
                 await pause(2)
                 capture(prefix + name, in: directory)
+                if name == "today" || name == "goals" { experiment(prefix + name, in: directory) }
             }
+            NSApp.terminate(nil)
+            return
             // The other layouts of Upcoming and Plan.
             defaults.set("board", forKey: "tasks.upcoming-layout")
             model.route = Route(page: .upcoming)
@@ -344,6 +347,54 @@ enum PreviewSnapshots {
     private static func capture(_ name: String, in directory: URL) {
         guard let window = mainWindow(), let view = window.contentView?.superview ?? window.contentView else { return }
         write(view, name: name, in: directory)
+    }
+
+    private static func experiment(_ name: String, in directory: URL) {
+        guard let window = mainWindow(), let content = window.contentView else { return }
+        let frame = content.superview ?? content
+        var lines: [String] = ["os \(ProcessInfo.processInfo.operatingSystemVersionString) window \(window.frame) screen \(String(describing: window.screen?.frame)) scale \(window.backingScaleFactor)"]
+        var scrolls: [NSView] = []
+        var pockets: [NSView] = []
+        func walk(_ view: NSView, _ depth: Int) {
+            let kind = String(describing: type(of: view)).prefix(90)
+            let layer = view.layer
+            lines.append(String(repeating: " ", count: depth) + "\(kind) \(view.frame) hidden=\(view.isHidden) alpha=\(view.alphaValue) layer=\(layer.map { String(describing: type(of: $0)) } ?? "-") filters=\(layer?.filters?.count ?? 0) comp=\(layer?.compositingFilter.map { "\($0)" } ?? "-") mask=\(layer?.mask != nil) sub=\(layer?.sublayers?.count ?? 0) flat=\(view.canDrawSubviewsIntoLayer)")
+            if view is NSScrollView { scrolls.append(view) }
+            if kind.contains("Pocket") || kind.contains("Backdrop") { pockets.append(view) }
+            for child in view.subviews where depth < 40 { walk(child, depth + 1) }
+        }
+        walk(frame, 0)
+        func layers(_ layer: CALayer, _ depth: Int) {
+            lines.append("L" + String(repeating: " ", count: depth) + "\(type(of: layer)) \(layer.frame) hidden=\(layer.isHidden) op=\(layer.opacity) filters=\(layer.filters?.count ?? 0) comp=\(layer.compositingFilter.map { "\($0)" } ?? "-") bg=\(layer.backgroundColor != nil) contents=\(layer.contents != nil) delegate=\(layer.delegate.map { String(describing: type(of: $0)).prefix(60) } ?? "-")")
+            if depth < 14 { for child in layer.sublayers ?? [] { layers(child, depth + 1) } }
+        }
+        if let layer = frame.layer { layers(layer, 0) }
+        try? lines.joined(separator: "\n").write(to: directory.appendingPathComponent("\(name)-tree.txt"), atomically: true, encoding: .utf8)
+        write(content, name: name + "-x1-content", in: directory)
+        for (index, scroll) in scrolls.enumerated() {
+            write(scroll, name: name + "-x2-scroll\(index)", in: directory)
+            if let document = (scroll as? NSScrollView)?.documentView { write(document, name: name + "-x3-document\(index)", in: directory) }
+        }
+        if let layer = frame.layer,
+           let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(frame.bounds.width), pixelsHigh: Int(frame.bounds.height),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+           let context = NSGraphicsContext(bitmapImageRep: bitmap) {
+            layer.render(in: context.cgContext)
+            save(bitmap, name + "-x4-layer", directory)
+        }
+        if let image = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming, .bestResolution]) {
+            save(NSBitmapImageRep(cgImage: image), name + "-x5-window", directory)
+        }
+        let pdf = frame.dataWithPDF(inside: frame.bounds)
+        try? pdf.write(to: directory.appendingPathComponent("\(name)-x6.pdf"))
+        for pocket in pockets { pocket.isHidden = true }
+        write(frame, name: name + "-x7-nopockets", in: directory)
+        for pocket in pockets { pocket.isHidden = false }
+    }
+
+    private static func save(_ bitmap: NSBitmapImageRep, _ name: String, _ directory: URL) {
+        try? bitmap.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("\(name).png"))
     }
 
     private static func write(_ view: NSView, name: String, in directory: URL) {
