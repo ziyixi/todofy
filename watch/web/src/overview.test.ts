@@ -204,7 +204,9 @@ it('counts the checks a day on the health page, and says what cannot be read wit
   fake.activity = null;
   root = await mount(fake, '/status');
   expect(root.querySelector('.pc-panel[aria-label="每天检查多少次"]')).toBeNull();
-  expect(root.querySelector('.pc-panel[aria-label="现在读不到的页面"]')?.textContent).toContain('超时（15 秒）');
+  expect(root.querySelector('.pc-panel[aria-label="现在读不到的页面"]')?.textContent).toContain(
+    '网页太慢，没等到它打开完',
+  );
   root = await mount(fake, '/watches');
   expect(root.querySelectorAll('article.watch')).toHaveLength(3);
 });
