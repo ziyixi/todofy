@@ -150,6 +150,15 @@ it('tolerates D1 write errors on private-app without dropping responses and roll
       .first<number>('c');
     expect(rowCount).toBeLessThanOrEqual(9);
     expect(d1Total).toBe(28 * 662);
+    // Every name the console's list answers can be read, the hourly row's too.
+    const { requests } = await harness.owner.listRequests({ pageSize: 100 });
+    const read = await Promise.all(
+      requests.map((row) => harness.owner.getRequest({ name: row.generation?.name ?? '' })),
+    );
+    expect(read.map((row) => [row.generation?.name, row.callCount])).toEqual(
+      requests.map((row) => [row.generation?.name, row.callCount]),
+    );
+    expect(read.some((row) => row.callCount === 20)).toBe(true);
 
     await harness.db.prepare('ALTER TABLE requests RENAME TO requests_bak').run();
     try {

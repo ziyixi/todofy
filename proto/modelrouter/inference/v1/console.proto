@@ -140,7 +140,7 @@ message ListRequestsResponse {
 }
 // One private trace lookup.
 message GetRequestRequest {
-  // requests/{UUID}.
+  // requests/{request}, as ListRequests names it.
   // (-- api-linter: core::0131::request-name-reference=disabled
   //     aip.dev/not-precedent: The request name addresses a private trace projection, not a public inference resource. --)
   string name = 1 [(google.api.field_behavior) = REQUIRED];
