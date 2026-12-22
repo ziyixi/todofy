@@ -23,17 +23,17 @@
   "infra_auto_apply": {
     "conclusion": "success",
     "event": "workflow_run",
-    "finished_at": "2026-12-22T21:04:12Z",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/51169261770",
-    "source": "38a7e5eed4386ed365b1f68e642b63527bb4e034"
+    "finished_at": "2026-12-22T21:44:24Z",
+    "run": "https://github.com/ziyixi/todofy/actions/runs/51177664901",
+    "source": "12745f9404ca7f903af2d683f6c8ff949165436a"
   },
   "reconcile": {
     "comparison": "success",
     "conclusion": "failure",
     "event": "workflow_dispatch",
-    "finished_at": "2026-12-22T21:03:30Z",
+    "finished_at": "2026-12-22T21:44:03Z",
     "infrastructure": "failure",
-    "run": "https://github.com/ziyixi/todofy/actions/runs/51167841985",
-    "source": "38a7e5eed4386ed365b1f68e642b63527bb4e034"
+    "run": "https://github.com/ziyixi/todofy/actions/runs/51174734076",
+    "source": "602b8eb5b6f03cf1012a8c4f88389ec4943991c7"
   }
 }
