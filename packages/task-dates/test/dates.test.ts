@@ -149,7 +149,7 @@ test('validTimezone, localDate, addDays, and zonedInstant DST transition validat
   expect(zonedInstant('2026-03-08T03:30:00', 'America/Los_Angeles')).toBe('2026-03-08T10:30:00.000Z');
 });
 
-test('Todoist every week follows completion day while named weekdays remain fixed', () => {
+test('every week follows completion day while named weekdays remain fixed', () => {
   const base = { dueDate: '2026-10-19', dueDatetime: '', dueTimezone: '', recurrence: 'every week' };
   expect(nextOccurrence(base, Date.parse('2026-10-20T12:00:00Z'), 'UTC').dueDate).toBe('2026-10-27');
   expect(nextOccurrence({ ...base, recurrence: 'every Mon' }, Date.parse('2026-10-20T12:00:00Z'), 'UTC').dueDate).toBe(

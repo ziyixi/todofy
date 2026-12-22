@@ -33,7 +33,6 @@
     "//storage/worker/test:runtime_cpu_test": 31,
     "//storage/worker/test:runtime_test": 52,
     "//tasks/tools:goals_import_test": 2,
-    "//tasks/tools:import_snapshot_test": 5,
     "//tasks/web/test:browser_catalog_detail_readiness_test": 5,
     "//tasks/web/test:browser_category_drag_test": 8,
     "//tasks/web/test:browser_color_detail_test": 9,
