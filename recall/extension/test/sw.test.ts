@@ -151,7 +151,7 @@ describe('the service worker', () => {
     expect(response).toEqual(closes ? { ok: true } : 'not answered');
     expect((await focus())?.open).toEqual(closes ? null : open);
     expect((await getVisit(db, visit.id))?.spans).toEqual(closes ? [[T0, T0 + 5 * SECOND]] : []);
-    const queued = await oldestItems(db, 10, Number.MAX_SAFE_INTEGER, Date.now());
+    const { items: queued } = await oldestItems(db, 10, Number.MAX_SAFE_INTEGER, Date.now());
     expect(queued).toEqual([]);
     if (closes)
       expect((await batch(0)).items).toMatchObject([

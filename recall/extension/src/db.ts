@@ -161,27 +161,32 @@ export async function queueItem(
   });
 }
 
+/** One batch of the outbox, and whether another item that is not held waits behind it. */
+export interface OldestItems {
+  readonly items: OutboxItem[];
+  readonly more: boolean;
+}
+
 /** The oldest items not held at `at`, at most `limit` and `maxBytes` of JSON together (but always the oldest one). */
-export function oldestItems(db: IDBDatabase, limit: number, maxBytes: number, at: number): Promise<OutboxItem[]> {
+export function oldestItems(db: IDBDatabase, limit: number, maxBytes: number, at: number): Promise<OldestItems> {
   return transact(db, 'outbox', 'readonly', (store) => {
     const items: OutboxItem[] = [];
     let bytes = 0;
     const cursor = store.index('queued').openCursor();
-    return new Promise<OutboxItem[]>((resolve, reject) => {
+    return new Promise<OldestItems>((resolve, reject) => {
       cursor.onsuccess = () => {
         const next = cursor.result;
-        const item = next?.value as OutboxItem | undefined;
-        if (
-          next === null ||
-          item === undefined ||
-          items.length >= limit ||
-          (items.length > 0 && bytes + item.bytes > maxBytes)
-        ) {
-          resolve(items);
+        if (next === null) {
+          resolve({ items, more: false });
           return;
         }
+        const item = next.value as OutboxItem;
         if ((item.heldUntil ?? 0) > at) {
           next.continue();
+          return;
+        }
+        if (items.length >= limit || (items.length > 0 && bytes + item.bytes > maxBytes)) {
+          resolve({ items, more: true });
           return;
         }
         items.push(item);

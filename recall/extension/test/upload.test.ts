@@ -146,7 +146,11 @@ describe('a flush', () => {
     const requests = h.net.requests.length;
     for (const reason of ['tick', 'tick'] as const)
       expect(await flush(h.ctx, T0 + 2 * MINUTE, reason)).toEqual({ kind: 'idle' });
+    // The held item is no second batch either: a new item waits its five minutes.
+    await queueVisits(h.ctx, 1, T0);
+    expect(await flush(h.ctx, T0 + 3 * MINUTE, 'tick')).toEqual({ kind: 'idle' });
     expect(h.net.requests.length).toBe(requests);
+    expect(await flush(h.ctx, T0 + 6 * MINUTE, 'tick')).toMatchObject({ items: 1 });
     // Once the hold ends it goes again, and a recall that reads it takes it.
     await flush(h.ctx, T0 + UNSUPPORTED_HOLD_MS + MINUTE, 'manual');
     expect(
@@ -163,7 +167,7 @@ describe('a flush', () => {
       return answer(200);
     };
     await flush(h.ctx, T0, 'tick');
-    expect((await oldestItems(h.ctx.db, 10, Infinity, 0)).map((item) => [item.id, item.version])).toEqual([[id, 2]]);
+    expect((await oldestItems(h.ctx.db, 10, Infinity, 0)).items.map((item) => [item.id, item.version])).toEqual([[id, 2]]);
   });
 
   it('goes when the last upload was five minutes ago, when 25 items wait, at startup and from the options', async () => {
@@ -357,7 +361,7 @@ describe('the answers', () => {
     }
     expect(backoffs).toEqual([1, 2, 4, 8, 16, 32, 60, 60]);
     expect(h.browser.badge).toBe('!');
-    expect((await oldestItems(h.ctx.db, 10, Infinity, 0)).find((item) => item.id === id)?.attempts).toBe(8);
+    expect((await oldestItems(h.ctx.db, 10, Infinity, 0)).items.find((item) => item.id === id)?.attempts).toBe(8);
     expect((await lastError.get(h.ctx.chrome))?.code).toBe('upload_failed');
 
     h.net.answer = () => answer(500);
