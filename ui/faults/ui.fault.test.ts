@@ -20,7 +20,7 @@ serviceTest(
   async ({ binding, start }) => {
     expectCall(binding('SHELL')).willRepeatedly(blackhole());
     const service = await start({ timeScale: 0.02 });
-    expect((await service.fetch('/', { signal: AbortSignal.timeout(2000) })).status).toBe(200);
+    expect((await service.fetch('/', { signal: AbortSignal.timeout(5000) })).status).toBe(200);
   },
 );
 

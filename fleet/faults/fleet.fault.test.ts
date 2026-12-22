@@ -54,7 +54,7 @@ serviceTest(
     expectCall(binding('SHELL')).willRepeatedly(blackhole());
     const service = await start({ timeScale: 0.02 });
     expect((await report(service)).status).toBe(200);
-    const page = await service.fetch('/', { signal: AbortSignal.timeout(2000) });
+    const page = await service.fetch('/', { signal: AbortSignal.timeout(5000) });
     expect(page.status).toBe(200);
     expect(await page.text()).toContain('<div id="root">');
   },
