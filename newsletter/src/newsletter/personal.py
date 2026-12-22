@@ -1,21 +1,13 @@
-"""Conservative local selection of private summaries, not financial advice.
+"""Tell a routine notice from the wording of a private item.
 
-No model calls, account state, public packets, or external writes. Exact routine
-notice patterns are suppressors; risk and uncertain-payment signals veto them.
-Unknown prose is retained. This cannot recover facts an upstream model omitted.
+Used only for an item Todofy did not say the kind of. No model calls, account
+state or external writes. Exact routine notice patterns are suppressors; risk
+and uncertain-payment signals veto them. Unknown prose is not routine.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-import dataclasses
 import re
-from typing import Literal
-
-import newsletter.types as types
-
-CANDIDATE_LIMIT = 10
-Priority = Literal["risk", "action", "unknown", "routine"]
 
 # These are conservative vetoes, not negative-keyword filters: even an ambiguous
 # or negated risk mention is retained rather than assuming an alert is resolved.
@@ -92,77 +84,19 @@ _ACTION = re.compile(
 )
 
 
-def item_priority(item: types.PersonalItem) -> Priority:
-    """Omit narrow routine notices while retaining uncertain facts."""
-    text = item["title"] + "\n" + item["detail"]
-    if _RISK.search(text):
-        return "risk"
+def is_routine(text: str) -> bool:
+    """Whether the text is a narrow routine notice with nothing uncertain."""
     if (
-        _PAYMENT_UNCERTAIN_OR_MANUAL.search(text)
+        _RISK.search(text)
+        or _PAYMENT_UNCERTAIN_OR_MANUAL.search(text)
         or _NON_ROUTINE_DOCUMENT.search(text)
         or _COMPLICATION.search(text)
     ):
-        return "action"
-    # A claimed scheduled autopay can lower a routine bill's priority, but never
-    # overrides a failure, uncertain/manual payment, or non-routine document.
+        return False
+    # A claimed scheduled autopay can make a bill routine, but never overrides
+    # a failure, uncertain/manual payment, or non-routine document.
     if _AUTOPAY_CONFIRMED.search(text) and _FINANCIAL_NOTICE.search(text):
-        return "routine"
-    if _ACTION.search(text):
-        return "action"
+        return True
     # Merely making a statement available is not evidence of an obligation to
     # pay today. No autopay is assumed, and no payment is marked done.
-    if _STATEMENT_AVAILABLE.search(text):
-        return "routine"
-    return "unknown"
-
-
-@dataclasses.dataclass(frozen=True)
-class PersonalSelection:
-    """Selected private items and omission counts without inferred facts."""
-
-    items: list[types.PersonalItem]
-    candidates: int
-    routine_omitted: int
-    duplicates_omitted: int
-    limit_omitted: int
-    risk_limit_omitted: int
-
-
-def select_personal_items(
-    items: Sequence[types.PersonalItem], maximum: int
-) -> PersonalSelection:
-    """Keep at most maximum items without filling slots or mutating input."""
-    if type(maximum) is not int or not 1 <= maximum <= CANDIDATE_LIMIT:
-        raise ValueError("Invalid personal selection limit")
-    if len(items) > CANDIDATE_LIMIT:
-        raise ValueError("Too many personal candidates")
-    priority_order = {"risk": 0, "action": 1, "unknown": 2}
-    retained: list[tuple[int, int, int, types.PersonalItem]] = []
-    seen: set[tuple[str, str]] = set()
-    routine_omitted = duplicates_omitted = 0
-    for index, item in enumerate(items):
-        # Only identical title AND explanation are duplicates. Similar titles
-        # with different accounts, dates or risk details must not be merged.
-        key = (item["title"].strip(), item["detail"].strip())
-        if key in seen:
-            duplicates_omitted += 1
-            continue
-        seen.add(key)
-        priority = item_priority(item)
-        if priority == "routine":
-            routine_omitted += 1
-            continue
-        retained.append((priority_order[priority], item["rank"], index, item))
-    retained.sort(key=lambda entry: entry[:3])
-    selected: list[types.PersonalItem] = [
-        {"rank": rank, "title": entry[3]["title"], "detail": entry[3]["detail"]}
-        for rank, entry in enumerate(retained[:maximum], 1)
-    ]
-    return PersonalSelection(
-        items=selected,
-        candidates=len(items),
-        routine_omitted=routine_omitted,
-        duplicates_omitted=duplicates_omitted,
-        limit_omitted=max(0, len(retained) - maximum),
-        risk_limit_omitted=sum(entry[0] == 0 for entry in retained[maximum:]),
-    )
+    return bool(_STATEMENT_AVAILABLE.search(text)) and not _ACTION.search(text)

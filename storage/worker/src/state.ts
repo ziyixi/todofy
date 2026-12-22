@@ -12,7 +12,7 @@ import { credentialFingerprints, withCredentials } from '@ziyixi/ops-kit';
 import { canWrite } from './access.ts';
 import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { batchCreate } from './batch.ts';
-import { Cleanup, parseTarget, trashRestoreProgress } from './cleanup.ts';
+import { APP_PLAN, Cleanup, committedPlan, parseTarget, trashRestoreProgress } from './cleanup.ts';
 import { callers, retentionNamespaces } from './backup-callers.ts';
 import { CODE_CLIENT_ID, CODE_NAMESPACE, codeClient, codeCommitted, codeConfigured, codeState } from './code-backup.ts';
 import { codePlanner } from './code-retention.ts';
@@ -252,6 +252,9 @@ export class StorageState extends DurableObject<Env> {
         if (canWrite(client)) this.quota.refuseWrite(client.namespace);
         const written = await writeContent(request, client, this.dropbox);
         this.quota.add(client.namespace, written.addedBytes);
+        const plan = committedPlan(request.url);
+        if (plan !== null && this.plansItself(client.namespace))
+          await this.startOwnCleanup(client.namespace, plan, APP_PLAN);
         return { response: written.response, amounts: { objects: 1, uploadBytes: contentLength(request.headers) } };
       }
       case 'batch_create': {
@@ -298,7 +301,8 @@ export class StorageState extends DurableObject<Env> {
         }
       }
       const cleanupId = kvCleanupCommitted(batchHeader);
-      if (cleanupId !== null) await this.startKvRollingCleanup(cleanupId);
+      if (cleanupId !== null && this.rollingNamespaces().has(KV_NAMESPACE))
+        await this.startOwnCleanup(KV_NAMESPACE, cleanupId, 'kv-rolling');
       return;
     }
     if (client.id === CODE_CLIENT_ID) codeCommitted(this.ctx.storage.kv, batchHeader, Date.now());
@@ -472,14 +476,21 @@ export class StorageState extends DurableObject<Env> {
     );
   }
 
-  private async startKvRollingCleanup(manifestId: string): Promise<void> {
-    if (!this.rollingNamespaces().has(KV_NAMESPACE)) return;
+  /** Whether an application key's own plans run here: the owner switched cleanup on in the console, outside the
+   * namespaces under rolling retention, whose plans come from Storage or a fixed key. */
+  private plansItself(namespace: string): boolean {
+    return this.quota.row(namespace).cleanup === 1 && !this.rollingNamespaces().has(namespace);
+  }
+
+  /** Starts the plan an application committed for its own namespace. While another batch runs it starts nothing: the
+   * application plans again later. */
+  private async startOwnCleanup(namespace: string, manifestId: string, runId: string): Promise<void> {
     if (this.store.connection() === null) return;
-    if (this.cleanup.active() !== null || this.cleanup.batch(KV_NAMESPACE, manifestId) !== null) return;
+    if (this.cleanup.active() !== null || this.cleanup.batch(namespace, manifestId) !== null) return;
     const now = Date.now();
-    this.quota.setCleanup(KV_NAMESPACE, true);
-    this.cleanup.start(KV_NAMESPACE, manifestId, 'kv-rolling', now);
-    console.log(JSON.stringify({ cleanup: { retention: KV_NAMESPACE } }));
+    this.quota.setCleanup(namespace, true);
+    this.cleanup.start(namespace, manifestId, runId, now);
+    console.log(JSON.stringify({ cleanup: { retention: namespace } }));
     await this.arm(now);
   }
 
