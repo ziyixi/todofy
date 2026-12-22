@@ -16,7 +16,6 @@ copied_source_files(
     name = "typecheck_project_srcs",
     srcs = [
         "backup.ts",
-        "budget.json",
         "budget.ts",
         "catalog.ts",
         "engine.ts",
@@ -28,6 +27,7 @@ copied_source_files(
         "ops.ts",
         "ops-catalog.ts",
         "private-batch.ts",
+        "private-holds.ts",
         "providers/claude.ts",
         "providers/common.ts",
         "providers/gemini.ts",
@@ -36,6 +36,7 @@ copied_source_files(
         "providers/usage.ts",
         "providers/workers-ai.ts",
         "schema.ts",
+        "settings.ts",
         "store.ts",
         "types.ts",
     ],
@@ -89,7 +90,6 @@ ts_source_library(
 ts_source_library(
     name = "module_group_2",
     srcs = [
-        ":budget.json",
         ":budget.ts",
         ":catalog.ts",
         ":providers/pricing.ts",
@@ -115,11 +115,21 @@ alias(
 )
 
 ts_source_library(
+    name = "settings",
+    srcs = [":settings.ts"],
+    deps = [
+        ":errors",
+        ":module_group_2",
+    ],
+)
+
+ts_source_library(
     name = "store",
     srcs = [":store.ts"],
     deps = [
         ":errors",
         ":module_group_2",
+        ":settings",
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ts:protobuf",
         "//proto/ts:protobuf-wkt",
@@ -215,12 +225,19 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "private-holds",
+    srcs = [":private-holds.ts"],
+    deps = [":module_group_2"],
+)
+
+ts_source_library(
     name = "generation",
     srcs = [":generation.ts"],
     deps = [
         ":errors",
         ":executor",
         ":module_group_2",
+        ":private-holds",
         ":providers_claude",
         ":providers_common",
         ":providers_gemini",
@@ -263,6 +280,7 @@ ts_source_library(
         ":module_group_2",
         ":ops-catalog",
         ":private-batch",
+        ":private-holds",
         ":providers_claude",
         ":providers_usage",
         ":providers_workers-ai",
@@ -333,6 +351,7 @@ js_library(
         ":ops",
         ":ops-catalog",
         ":private-batch",
+        ":private-holds",
         ":providers_claude",
         ":providers_common",
         ":providers_gemini",
@@ -340,6 +359,7 @@ js_library(
         ":providers_usage",
         ":providers_workers-ai",
         ":schema",
+        ":settings",
         ":store",
     ],
 )

@@ -20,8 +20,8 @@ protocols and credentials stay in Router and its executor. Defaults are bundled 
 `prompts/personal-rules.txt`. A saved override lives in existing DO metadata, not another database. The UI imports
 only generated wire types, never Worker implementation.
 
-For `gpt-6.1-sol`, Router uses the existing [gateway](../../codex-gateway/README.md), pinned to the official
-`openai-codex==0.163.0` SDK and matching CLI. Mailsort supplies its classification effort and uses a standalone
+For `gpt-6.1-sol`, Router uses the existing [gateway](../../codex-gateway/README.md), whose README names the pinned
+official `openai-codex` SDK and matching CLI. Mailsort supplies its classification effort and uses a standalone
 request with no web context. The executor uses the subscription login, temporary workspace and ephemeral thread.
 It stores no inference job or mail-content log. Model catalog availability and successful inference remain separate checks.
 

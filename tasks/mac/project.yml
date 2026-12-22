@@ -90,6 +90,7 @@ targets:
       - path: Tests/TasksViewTests
       - path: Sources/TasksApp/Views/Kit
       - path: Sources/TasksApp/Views/StartAheadField.swift
+      - path: Sources/TasksApp/Views/TaskTitleField.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: "YES"

@@ -26,6 +26,8 @@ on:
       - '!contracts/host-converge-v1/README.md'
       - newsletter/**
       - '!newsletter/docs/**'
+      # Read at run time from the published branch, never part of the bundle.
+      - '!newsletter/content-config/**'
       - tools/bazel/images/**
       - tools/bazel/python/bootstrap_bundle*
       - tools/cloud-config/**
@@ -43,8 +45,42 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # GitHub's filter above also starts this on a branch that only merged main's changes to these paths, which main's own
+  # run checks. Then the branch's drill is skipped.
+  inputs:
+    name: Check whether the branch changes the install path
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # checkout
+      actions: read # counts the unfinished runs, to share runners between branches while many run
+    outputs:
+      own_changes: ${{ steps.own.outputs.own_changes }}
+      slots: ${{ steps.slots.outputs.drill_slots }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare the branch with its merge base on the paths above
+        id: own
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        run: python3 .github/scripts/own_changes.py --workflow .github/workflows/vps-drill.yml --github-output "$GITHUB_OUTPUT"
+      - name: Decide whether this branch's drill shares runners
+        id: slots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/bazel/ci/branch_slots.py drill --github-output "$GITHUB_OUTPUT"
+
   drill:
     name: Install a clean host and restore
+    needs: inputs
+    if: needs.inputs.outputs.own_changes != 'false'
+    # While many branches run, their heavy jobs share a fixed number of runners (tools/bazel/ci/branch_slots.py).
+    concurrency:
+      group: ${{ fromJSON(needs.inputs.outputs.slots || '[]')[0] || format('vps-drill-{0}', github.run_id) }}
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:

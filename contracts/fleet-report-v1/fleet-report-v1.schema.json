@@ -244,7 +244,7 @@
       "additionalProperties": false
     },
     "disk_used_percent": {
-      "description": "Root filesystem percentage, null if unknown.",
+      "description": "Used percentage of the fuller of the root and K3s filesystems, null if unknown.",
       "type": "number",
       "minimum": 0.0,
       "maximum": 100.0

@@ -162,7 +162,39 @@ js_library(
 js_library(
     name = "src__task-date-actions",
     srcs = [":task-date-actions.ts"],
-    deps = [":src__api"],
+    deps = [
+        ":src__api",
+        ":src__task-schedule",
+    ],
+)
+
+js_library(
+    name = "src__task-draft",
+    srcs = [":task-draft.ts"],
+    deps = [
+        ":src__api",
+        ":src__task-planning",
+    ],
+)
+
+js_library(
+    name = "src__task-groups",
+    srcs = [":task-groups.ts"],
+    deps = [
+        ":src__api",
+        "//proto/tasks/ui/v1:ts",
+    ],
+)
+
+js_library(
+    name = "src__task-today",
+    srcs = [":task-today.ts"],
+    deps = [
+        ":src__api",
+        ":src__dates",
+        ":src__task-planning",
+        "//proto/tasks/ui/v1:ts",
+    ],
 )
 
 js_library(
@@ -175,6 +207,35 @@ js_library(
     name = "src__task-order",
     srcs = [":task-order.ts"],
     deps = [":src__api"],
+)
+
+js_library(
+    name = "src__task-rows",
+    srcs = [":task-rows.ts"],
+    deps = [
+        ":src__dates",
+        ":src__routes",
+        ":src__task-schedule",
+    ],
+)
+
+js_library(
+    name = "src__list-order",
+    srcs = [":list-order.ts"],
+    deps = [
+        ":src__routes",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
+    name = "src__useCatalogOrder",
+    srcs = [":useCatalogOrder.ts"],
+    deps = [
+        ":src__api",
+        ":src__task-drag",
+        ":src__task-order",
+    ],
 )
 
 js_library(
@@ -223,10 +284,13 @@ js_library(
         ":src__dates",
         ":src__routes",
         ":src__task-date-actions",
+        ":src__task-draft",
+        ":src__task-groups",
         ":src__task-drag",
         ":src__task-order",
         ":src__task-planning",
         ":src__task-schedule",
+        ":src__task-today",
         ":src__ui-spec",
         ":src__undo-plan",
         ":src__useTaskView",
@@ -269,6 +333,19 @@ js_library(
 )
 
 js_library(
+    name = "src__components__CatalogDrag",
+    srcs = [":components/CatalogDrag.tsx"],
+    deps = [
+        ":src__components__TaskDrag",
+        ":src__task-drag",
+        "//tasks/web:node_modules/@dnd-kit/abstract",
+        "//tasks/web:node_modules/@dnd-kit/collision",
+        "//tasks/web:node_modules/@dnd-kit/dom",
+        "//tasks/web:node_modules/@dnd-kit/react",
+    ],
+)
+
+js_library(
     name = "src__components__Sidebar",
     srcs = [
         ":components/Sidebar.tsx",
@@ -276,9 +353,11 @@ js_library(
     ],
     deps = [
         ":src__api",
+        ":src__components__CatalogDrag",
         ":src__components__CatalogMenu",
         ":src__components__TaskDrag",
         ":src__routes",
+        ":src__task-drag",
         "//tasks/web:node_modules/@ziyixi/ui-shell",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
@@ -311,6 +390,7 @@ js_library(
         ":src__dates",
         ":src__recurrence-controls",
         ":src__task-planning",
+        ":src__task-rows",
         ":src__task-schedule",
         ":src__ui-spec",
         "//tasks/web:node_modules/lucide-react",
@@ -363,6 +443,11 @@ js_library(
         ":src__components__ProjectPicker",
         ":src__components__SchedulePicker",
         ":src__phone",
+        ":src__task-date-actions",
+        ":src__task-draft",
+        ":src__task-planning",
+        ":src__task-schedule",
+        ":src__useTypedTime",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
@@ -447,6 +532,7 @@ js_library(
     ],
     deps = [
         "//tasks/web:node_modules/react-dom",
+        ":src__task-date-actions",
         "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__DateCalendar",
@@ -471,6 +557,8 @@ js_library(
         ":src__components__ProjectPicker",
         ":src__components__SchedulePicker",
         ":src__dates",
+        ":src__task-date-actions",
+        ":src__task-planning",
         ":src__ui-spec",
         ":src__useTaskActions",
         "//tasks/web:node_modules/@base-ui/react",
@@ -492,7 +580,9 @@ js_library(
         ":src__components__ProjectPicker",
         ":src__components__SchedulePicker",
         ":src__task-date-actions",
+        ":src__task-planning",
         ":src__task-schedule",
+        ":src__useTypedTime",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
@@ -502,19 +592,20 @@ js_library(
     name = "src__components__TaskRow",
     srcs = [":components/TaskRow.tsx"],
     deps = [
-        "//tasks/web:node_modules/react-dom",
-        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__ConfirmCard",
         ":src__components__TaskDrag",
         ":src__components__TaskMenu",
         ":src__components__TaskMetadata",
         ":src__components__TaskQuickEdit",
+        ":src__task-rows",
         ":src__useDeleteConfirmation",
         ":src__useRowSwipe",
         "//tasks/web:node_modules/@base-ui/react",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/react-dom",
     ],
 )
 
@@ -528,6 +619,7 @@ js_library(
     deps = [
         ":src__api",
         ":src__components__DeleteChoice",
+        ":src__components__PlanTodayButton",
         ":src__components__TaskDrag",
         ":src__components__TaskRow",
         ":src__dates",
@@ -547,10 +639,17 @@ js_library(
     srcs = [":components/TaskList.tsx"],
     deps = [
         ":src__api",
+        ":src__components__CatalogDrag",
+        ":src__components__GroupDatePicker",
         ":src__components__TaskDrag",
         ":src__components__TaskMenu",
         ":src__components__TaskTreeRow",
         ":src__dates",
+        ":src__task-drag",
+        ":src__task-groups",
+        ":src__task-rows",
+        "//proto/tasks/ui/v1:ts",
+        "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
 )
@@ -586,6 +685,16 @@ js_library(
 )
 
 js_library(
+    name = "src__components__GroupDatePicker",
+    srcs = [":components/GroupDatePicker.tsx"],
+    deps = [
+        ":src__components__SchedulePicker",
+        ":src__task-date-actions",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
     name = "src__components__TaskSelectionBar",
     srcs = [
         ":components/TaskSelectionBar.tsx",
@@ -596,6 +705,7 @@ js_library(
         "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__ConfirmCard",
+        ":src__components__GroupDatePicker",
         ":src__components__SchedulePicker",
         ":src__useDeleteConfirmation",
         ":src__useTaskActions",
@@ -608,20 +718,22 @@ js_library(
     name = "src__components__TaskWorkspace",
     srcs = [":components/TaskWorkspace.tsx"],
     deps = [
-        "//tasks/web:node_modules/react-dom",
-        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__CompletedHistory",
         ":src__components__TaskList",
         ":src__components__TaskSelectionBar",
         ":src__components__UpcomingBoard",
         ":src__dates",
+        ":src__list-order",
         ":src__routes",
+        ":src__task-rows",
         ":src__upcoming-layout",
         ":src__useTaskActions",
         ":src__useTaskView",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/react-dom",
     ],
 )
 
@@ -729,6 +841,7 @@ js_library(
     srcs = [":components/TaskFields.tsx"],
     deps = [
         "//tasks/web:node_modules/react-dom",
+        ":src__task-date-actions",
         "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__ui-spec",
@@ -744,10 +857,20 @@ js_library(
 )
 
 js_library(
+    name = "src__components__PlanTodayButton",
+    srcs = [":components/PlanTodayButton.tsx"],
+    deps = [
+        "//tasks/web:node_modules/lucide-react",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
     name = "src__components__TaskChildRow",
     srcs = [":components/TaskChildRow.tsx"],
     deps = [
         ":src__api",
+        ":src__components__PlanTodayButton",
         ":src__components__TaskDrag",
         ":src__dates",
         ":src__ui-spec",
@@ -800,6 +923,40 @@ js_library(
     deps = [
         ":src__api",
         "//tasks/web:node_modules/lucide-react",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
+    name = "src__useTaskOpening",
+    srcs = [":useTaskOpening.ts"],
+    deps = [
+        ":src__api",
+        ":src__dates",
+        ":src__phone",
+        ":src__routes",
+        ":src__task-draft",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
+    name = "src__useTaskSave",
+    srcs = [":useTaskSave.ts"],
+    deps = [
+        ":src__api",
+        ":src__task-draft",
+        ":src__task-planning",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
+    name = "src__useTypedTime",
+    srcs = [":useTypedTime.ts"],
+    deps = [
+        ":src__api",
+        ":src__task-date-actions",
         "//tasks/web:node_modules/react",
     ],
 )
@@ -868,10 +1025,14 @@ js_library(
         ":src__components__TaskFields",
         ":src__components__TaskPlanningFields",
         ":src__pasted-tasks",
+        ":src__task-date-actions",
+        ":src__task-draft",
         ":src__task-planning",
         ":src__task-schedule",
         ":src__useDeleteConfirmation",
         ":src__useTaskPlanning",
+        ":src__useTaskSave",
+        ":src__useTypedTime",
         "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
@@ -893,6 +1054,7 @@ js_library(
     deps = [
         ":src__api",
         ":src__components__GoalPicker",
+        ":src__task-today",
         ":src__usePlanView",
         ":src__useTaskActions",
         "//packages/planning-ui:lib",
@@ -1131,13 +1293,15 @@ js_library(
     name = "src__components__CatalogEditor",
     srcs = [":components/CatalogEditor.tsx"],
     deps = [
-        "//tasks/web:node_modules/react-dom",
-        "//tasks/web:node_modules/@ziyixi/ui-kit",
         ":src__api",
         ":src__components__ColorPicker",
         ":src__components__ConfirmCard",
         ":src__components__Dialog",
+        ":src__task-rows",
+        ":src__useLatestRead",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/react-dom",
     ],
 )
 
@@ -1149,7 +1313,6 @@ js_library(
         ":styles.css",
     ],
     deps = [
-        "//tasks/web:node_modules/react-dom",
         ":src__GoalsPage",
         ":src__GtdPage",
         ":src__MailPage",
@@ -1158,8 +1321,8 @@ js_library(
         ":src__components__CatalogEditor",
         ":src__components__CatalogView",
         ":src__components__ErrorBoundary",
-        ":src__components__PhoneTabBar",
         ":src__components__NotificationsDialog",
+        ":src__components__PhoneTabBar",
         ":src__components__QuickAddSheet",
         ":src__components__Sidebar",
         ":src__components__SidebarResize",
@@ -1168,20 +1331,25 @@ js_library(
         ":src__components__TaskWorkspace",
         ":src__dates",
         ":src__launch",
+        ":src__list-order",
         ":src__outdated",
         ":src__phone",
+        ":src__push",
         ":src__routes",
         ":src__task-drag",
+        ":src__task-planning",
         ":src__titlebar",
-        ":src__push",
+        ":src__useCatalogOrder",
         ":src__usePullToRefresh",
         ":src__useReturnRefresh",
         ":src__useTaskActions",
+        ":src__useTaskOpening",
         ":src__useTaskView",
         "//proto/tasks/ui/v1:ts",
         "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/react-dom",
     ],
 )
 
@@ -1640,12 +1808,14 @@ proto_vitest_test(
         ":src__outdated",
         ":src__pasted-tasks",
         ":src__recurrence-controls",
+        ":src__task-draft",
         ":src__task-drag",
         ":src__task-order",
         ":src__task-planning",
         ":src__task-schedule",
         ":src__useDeleteConfirmation",
         ":src__useTaskPlanning",
+        ":src__useTaskSave",
         "//packages/planning-ui:lib",
         "//proto/tasks/ui/v1:ts",
         "//proto/ts:http-client",
@@ -1685,6 +1855,7 @@ proto_vitest_test(
         "//tasks/web:node_modules/jsdom",
         "//tasks/web:package_json",
         "//tasks/web:test_config",
+        "//tasks/web/test:react_helpers_ts",
         "//tasks/web/test:source_setup_ts",
     ],
     project = "tasks/web",
@@ -1795,6 +1966,51 @@ proto_vitest_test(
         ":src__useRowSwipe",
         "//tasks/web:node_modules/react",
         "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__task-rows_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA + ["//tasks/parity:fixtures_js"],
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":task-rows.test.ts"],
+    deps = [
+        ":src__routes",
+        ":src__task-rows",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__task-order_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA + ["//tasks/parity:fixtures_js"],
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":task-order.test.ts"],
+    deps = [
+        ":src__task-order",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__list-order_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":list-order.test.ts"],
+    deps = [
+        ":src__list-order",
+        ":src__routes",
+        "//tasks/web:node_modules/vitest",
+        "//tasks/web:node_modules/@testing-library/react",
     ],
 )
 
@@ -1986,6 +2202,45 @@ proto_vitest_test(
     ],
 )
 
+# tasks/parity/fixtures/today.json, which the Mac app's TodayPlanTests reads too.
+proto_vitest_test(
+    name = "src__task-today_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA_3 + ["//tasks/parity:fixtures_js"],
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":task-today.test.ts"],
+    deps = [
+        ":src__api",
+        ":src__task-today",
+        "//packages/planning-ui:lib",
+        "//proto/tasks/ui/v1:ts",
+        "//proto/ts:protobuf",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+# tasks/parity/fixtures/task-capture.json, which the Mac app's TaskCaptureTests reads too.
+proto_vitest_test(
+    name = "src__task-capture_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA + ["//tasks/parity:fixtures_js"],
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":task-capture.test.ts"],
+    deps = [
+        ":src__routes",
+        ":src__task-draft",
+        ":src__task-groups",
+        ":src__useTaskOpening",
+        "//proto/tasks/ui/v1:ts",
+        "//proto/ts:protobuf",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
 # The fixtures both clients run (tasks/parity); the Mac app's ParityFixtureTests reads the same files.
 proto_vitest_test(
     name = "src__parity_test",
@@ -2028,10 +2283,11 @@ proto_vitest_test(
     ],
 )
 
+# tasks/parity/fixtures/typed-time.json, which the Mac app's TypedTimeTests reads too.
 proto_vitest_test(
     name = "src__task-date-actions_test",
     config = "//tasks/web:test_config",
-    data = COMMON_TEST_DATA,
+    data = COMMON_TEST_DATA + ["//tasks/parity:fixtures_js"],
     project = "tasks/web",
     runner = vitest.vitest_test,
     tags = ["unit"],
@@ -2040,6 +2296,30 @@ proto_vitest_test(
         ":src__api",
         ":src__outdated",
         ":src__task-date-actions",
+        ":src__task-planning",
+        "//proto/tasks/ui/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:protobuf",
+        "//proto/ts:rpc-status",
+        "//tasks/shared:build",
+        "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__task-draft_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":task-draft.test.ts"],
+    deps = [
+        ":src__api",
+        ":src__outdated",
+        ":src__task-draft",
+        ":src__task-planning",
         "//proto/tasks/ui/v1:ts",
         "//proto/ts:http-client",
         "//proto/ts:protobuf",
@@ -2128,6 +2408,65 @@ proto_vitest_test(
         "//proto/tasks/ui/v1:ts",
         "//proto/ts:http-client",
         "//proto/ts:protobuf",
+        "//proto/ts:rpc-status",
+        "//tasks/shared:build",
+        "//tasks/web:node_modules/@testing-library/react",
+        "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__useTaskActions_writes_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA_2,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":useTaskActions.writes.test.tsx"],
+    deps = [
+        ":src__api",
+        ":src__dates",
+        ":src__outdated",
+        ":src__routes",
+        ":src__task-date-actions",
+        ":src__task-draft",
+        ":src__task-drag",
+        ":src__task-order",
+        ":src__task-planning",
+        ":src__task-schedule",
+        ":src__useTaskActions",
+        ":src__useTaskView",
+        "//proto/tasks/ui/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:protobuf",
+        "//proto/ts:rpc-status",
+        "//tasks/shared:build",
+        "//tasks/web:node_modules/@testing-library/react",
+        "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__useTaskOpening_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA_2,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":useTaskOpening.test.tsx"],
+    deps = [
+        ":src__api",
+        ":src__dates",
+        ":src__outdated",
+        ":src__phone",
+        ":src__routes",
+        ":src__task-draft",
+        ":src__task-planning",
+        ":src__useTaskOpening",
+        "//proto/tasks/ui/v1:ts",
+        "//proto/ts:http-client",
         "//proto/ts:rpc-status",
         "//tasks/shared:build",
         "//tasks/web:node_modules/@testing-library/react",

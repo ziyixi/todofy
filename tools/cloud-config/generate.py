@@ -415,7 +415,9 @@ def generated_files(root: Path) -> dict[str, str]:
             used_audiences.add(baked)
     require(not connections, "Access connection worker")
     require(used_audiences == set(resources["access_audiences"]), "Access audience coverage")
-    require(used_databases == set(resources["d1_databases"]), "D1 identity coverage")
+    # A new account records every database at once, one no Worker binds yet too (config/account-resources.toml).
+    unbound = {item["name"] for item in read_public(root / "config/account-resources.toml").get("d1", [])}
+    require(used_databases == set(resources["d1_databases"]) - unbound, "D1 identity coverage")
     outputs[IDENTITY_MODULE] = identity_module(profile, resources)
     outputs[PLATFORM_IDENTITY] = platform_identity(profile, resources)
     if (root / "tools/cloud-config").is_dir():

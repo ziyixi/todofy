@@ -9,6 +9,7 @@ import { createHttpClient, type HttpCall } from '@ziyixi/proto/http-client';
 import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { ConsoleService } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { workerBundler } from '../../../tools/worker-test/worker-test.mts';
+import { parseBudget } from '../src/budget.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const origin = 'http://127.0.0.1';
@@ -18,6 +19,21 @@ export function present<T>(value: T | null | undefined): T {
   return value;
 }
 export const machineToken = 'synthetic-newsletter-model-token';
+
+/** The synthetic budget every harness runs under: it reaches the Worker as a settings row, like the owner's. */
+const declaredBudget = {
+  total_usd: 120,
+  providers: { anthropic: 100, openai: 60, gemini: 5 },
+  callers: {
+    newsletter: { cap_usd: 15, inflight: 24, per_call_usd: 0.25 },
+    'private-jobs': { cap_usd: 60, inflight: 2, per_call_usd: 0.5, yield_anthropic_usd: 80 },
+    'private-app': { cap_usd: 8, inflight: 2, per_call_usd: 1 },
+    todofy: { cap_usd: 5, inflight: 4, per_call_usd: 0.1 },
+    mailsort: { cap_usd: 5, inflight: 4, per_call_usd: 0.05 },
+    console: { cap_usd: 2, inflight: 2, per_call_usd: 0.5 },
+  },
+};
+export const testBudget = parseBudget(declaredBudget);
 
 /** Synthetic model names, an output schema and a cost seeder that the runtime tests share. */
 export const generatePath = '/api/model/v1/generations:generate';
@@ -120,6 +136,10 @@ export async function startHarness({
   let generationFailureReason = '';
   let geminiDelayMs = 0;
   let executorDelayMs = 0;
+  /** While set, the OpenAI API answers nothing until it settles. */
+  let openaiHeld: Promise<void> | null = null;
+  /** Ends the callers' requests that carry x-synthetic-cut, as a client that stops waiting does. */
+  const cuts: (() => void)[] = [];
   /** Parses a synthetic upstream request's JSON object body (or records multipart upload metadata) and records the call. */
   async function recordCall(request: Request, url: URL): Promise<Record<string, unknown>> {
     const contentType = request.headers.get('content-type') ?? '';
@@ -503,7 +523,10 @@ export async function startHarness({
     const url = new URL(request.url);
     if (url.href === `${issuer}/cdn-cgi/access/certs`) return Response.json((await signingKeys).jwks);
     const data = await recordCall(request, url);
-    if (url.hostname === 'api.openai.com') return openai(url, request, data);
+    if (url.hostname === 'api.openai.com') {
+      await openaiHeld;
+      return openai(url, request, data);
+    }
     if (url.hostname === 'api.anthropic.com' && url.pathname.startsWith('/v1/messages/batches')) {
       const answer = claudeBatches(url, request, data);
       if (answer !== null) return answer;
@@ -568,8 +591,16 @@ export async function startHarness({
           name: `caller-${app}`,
           modules: true,
           compatibilityDate: '2026-09-08',
-          script: 'export default {fetch(request, env) {return env.MODEL.fetch(request)}}',
-          serviceBindings: { MODEL: { name: 'model-router', entrypoint: 'Inference', props: { app } } },
+          script: `export default {async fetch(request,env){if(!request.headers.has('x-synthetic-cut'))return env.MODEL.fetch(request);const caller=new AbortController();const cut=env.CUT.fetch('http://cut.test/').then(()=>caller.abort());try{return await env.MODEL.fetch(request,{signal:caller.signal})}catch{await cut;return new Response(null,{status:499})}}}`,
+          serviceBindings: {
+            MODEL: { name: 'model-router', entrypoint: 'Inference', props: { app } },
+            CUT: () =>
+              new Promise<Response>((resolve) => {
+                cuts.push(() => {
+                  resolve(new Response(null));
+                });
+              }),
+          },
         })),
       ],
     }),
@@ -586,6 +617,7 @@ export async function startHarness({
       .filter(Boolean))
       await db.prepare(statement).run();
   }
+  await db.prepare("UPDATE settings SET body = ? WHERE name = 'budget'").bind(JSON.stringify(declaredBudget)).run();
   async function send(call: HttpCall) {
     return mf.dispatchFetch(origin + call.url, {
       method: call.httpMethod,
@@ -657,6 +689,21 @@ export async function startHarness({
     },
     delayNextExecutor(ms: number) {
       executorDelayMs = ms;
+    },
+    /** Holds every OpenAI API answer until the returned function is called. */
+    holdOpenAI(): () => void {
+      let release = (): void => undefined;
+      openaiHeld = new Promise((resolve) => {
+        release = () => {
+          openaiHeld = null;
+          resolve();
+        };
+      });
+      return release;
+    },
+    /** Ends every request sent with the x-synthetic-cut header and not answered yet; its caller gets a 499. */
+    cutCallers(): void {
+      for (const cut of cuts.splice(0)) cut();
     },
     caller,
     async dispose() {

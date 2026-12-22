@@ -39,7 +39,7 @@ filegroup(
     visibility = ["//tools/service-catalog:__subpackages__"],
 )
 
-# contracts/model-budget-v1's gate on budget.json: every caller's cap + inflight × per_call adds up to at most the
+# contracts/model-budget-v1's gate on settings/budget.json: every caller's cap + inflight × per_call adds up to at most the
 # owner's total, proved by Lean (`decide`) on every check.
 py_test(
     name = "budget_gate_test",
@@ -47,10 +47,10 @@ py_test(
     srcs = ["budget_gate_test.py"],
     args = [
         "$(rootpath @lean_toolchain//:bin/lean)",
-        "$(rootpath //model-router/worker/src:budget.json)",
+        "$(rootpath //model-router/settings:budget.json)",
     ],
     data = [
-        "//model-router/worker/src:budget.json",
+        "//model-router/settings:budget.json",
         "@lean_toolchain//:bin/lean",
         "@lean_toolchain//:files",
     ],
@@ -58,6 +58,15 @@ py_test(
     main = "budget_gate_test.py",
     target_compatible_with = LEAN_COMPATIBLE_WITH,
     deps = ["//contracts/model-budget-v1:gate"],
+)
+
+# Every test that reads settings/ for its values: all that a change of a value alone needs before it is pushed.
+test_suite(
+    name = "settings_check",
+    tests = [
+        ":budget_gate_test",
+        "//model-router/worker/test:settings_test",
+    ],
 )
 
 test_suite(
@@ -97,6 +106,7 @@ source_audit_files(
     ],
     deps = [
         "//model-router/migrations:source_audit_files",
+        "//model-router/settings:source_audit_files",
         "//model-router/tools:source_audit_files",
         "//model-router/web:source_audit_files",
         "//model-router/worker:source_audit_files",

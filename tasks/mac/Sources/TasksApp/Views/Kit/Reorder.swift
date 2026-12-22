@@ -53,6 +53,24 @@ extension View {
     {
         modifier(KitReorderDrop(id: id, accepts: accepts, perform: perform))
     }
+
+    /// Takes a dragged sibling in this row's place: a line shows it landing below the row when it comes from above, and
+    /// above the row when it comes from below. `after` answers which for a dragged ID, nil when that is no sibling;
+    /// anything else dropped here goes to `onto`, if the row takes other drops.
+    func kitPlaceDrop(after: @escaping (String) -> Bool?, onto: ((String) -> Void)? = nil,
+                      perform: @escaping (String) -> Void) -> some View
+    {
+        modifier(KitPlaceDrop(after: after, onto: onto, perform: perform))
+    }
+
+    /// The line where a dragged row lands, above or below this one.
+    fileprivate func dropLine(_ side: KitDropSide?) -> some View {
+        overlay(alignment: side == .below ? .bottom : .top) {
+            if side != nil {
+                Capsule().fill(Palette.accent).frame(height: 3).offset(y: side == .below ? 3 : -3).allowsHitTesting(false)
+            }
+        }
+    }
 }
 
 private struct KitDraggableRow<Face: View>: ViewModifier {
@@ -96,11 +114,7 @@ private struct KitReorderDrop: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            .overlay(alignment: side == .below ? .bottom : .top) {
-                if side != nil {
-                    Capsule().fill(Palette.accent).frame(height: 3).offset(y: side == .below ? 3 : -3).allowsHitTesting(false)
-                }
-            }
+            .dropLine(side)
             .onDrop(of: [.plainText], delegate: Delegate(id: id, height: height, accepts: accepts, perform: perform, side: $side))
     }
 
@@ -146,6 +160,58 @@ private struct KitReorderDrop: ViewModifier {
                     guard dragged != target, accepts(dragged) else { return }
                     perform(dragged, after)
                 }
+            }
+            return true
+        }
+    }
+}
+
+private struct KitPlaceDrop: ViewModifier {
+    let after: (String) -> Bool?
+    let onto: ((String) -> Void)?
+    let perform: (String) -> Void
+    @State private var side: KitDropSide?
+
+    func body(content: Content) -> some View {
+        content
+            .dropLine(side)
+            .onDrop(of: [.plainText], delegate: Delegate(after: after, onto: onto, perform: perform, side: $side))
+    }
+
+    private struct Delegate: DropDelegate {
+        let after: (String) -> Bool?
+        let onto: ((String) -> Void)?
+        let perform: (String) -> Void
+        @Binding var side: KitDropSide?
+
+        /// Where the dragged row lands when it is a sibling. A sibling's drag always begins in the app (KitDrag).
+        private var landing: Bool? { KitDrag.shared.id.flatMap(after) }
+
+        func validateDrop(info: DropInfo) -> Bool {
+            landing != nil || (onto != nil && info.hasItemsConforming(to: [.plainText]))
+        }
+
+        func dropUpdated(info: DropInfo) -> DropProposal? {
+            side = landing.map { $0 ? .below : .above }
+            return DropProposal(operation: .move)
+        }
+
+        func dropExited(info: DropInfo) { side = nil }
+
+        func performDrop(info: DropInfo) -> Bool {
+            let sibling = landing != nil
+            let dragged = KitDrag.shared.id
+            KitDrag.shared.end()
+            side = nil
+            if let dragged {
+                if sibling { perform(dragged) } else { onto?(dragged) }
+                return true
+            }
+            guard let onto, let provider = info.itemProviders(for: [.plainText]).first else { return false }
+            _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+                guard let value = object as? NSString else { return }
+                let dragged = value as String
+                DispatchQueue.main.async { onto(dragged) }
             }
             return true
         }

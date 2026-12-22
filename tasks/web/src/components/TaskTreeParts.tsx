@@ -6,6 +6,7 @@ import { dateLabel } from '../dates';
 import { minutesLabel } from '../ui-spec';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
 import { DeleteChoice } from './DeleteChoice';
+import { PlanTodayButton } from './PlanTodayButton';
 
 type ChildKind = 'task' | 'step';
 
@@ -116,8 +117,9 @@ function ChildKindFields({
 }
 
 /**
- * A Step in a main-list branch: a compact row under the Subtasks, with completion, its date and estimate, and a
- * hover delete with an inline confirmation. Steps are not dragged in main lists; the task's editor orders them.
+ * A Step in a main-list branch: a compact row under the Subtasks, with completion, its date and estimate, and on
+ * hover Plan for today and a delete that asks only when it failed (the notice offers Undo). Steps are not dragged in main lists; the
+ * task's editor orders them.
  */
 export function TaskStepRow({
   step,
@@ -128,6 +130,7 @@ export function TaskStepRow({
   onSelect,
   onOpen,
   onComplete,
+  onDoToday,
   onDelete,
 }: {
   step: Task;
@@ -138,6 +141,7 @@ export function TaskStepRow({
   onSelect: (id: string, range?: boolean) => void;
   onOpen: () => void;
   onComplete: () => void;
+  onDoToday?: () => void;
   onDelete?: (requestId: string) => Promise<void>;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -152,7 +156,9 @@ export function TaskStepRow({
     try {
       await onDelete(request.current);
     } catch (reason) {
+      // The question shows why, with Delete to try again.
       setError(describeError(reason));
+      setConfirming(true);
       setDeleting(false);
     }
   }
@@ -182,6 +188,9 @@ export function TaskStepRow({
           <span className="task-title">{step.title}</span>
         </button>
         <StepMeta step={step} today={today} />
+        {onDoToday && !step.completed && (
+          <PlanTodayButton className="task-step-today" title={step.title} disabled={busy} onClick={onDoToday} />
+        )}
         {onDelete && (
           <button
             className="icon-button task-step-delete"
@@ -189,8 +198,7 @@ export function TaskStepRow({
             disabled={busy || deleting}
             onClick={() => {
               request.current = crypto.randomUUID();
-              setError('');
-              setConfirming(true);
+              void remove();
             }}
           >
             <Trash2 size={14} />

@@ -921,15 +921,20 @@ class MatchesTheApps(unittest.TestCase):
             for database in data.get("d1_databases", []):
                 bound_d1[database["database_name"]] = database["database_id"]
             bound_r2.update(bucket["bucket_name"] for bucket in data.get("r2_buckets", []))
-        self.assertEqual(d1_names, set(bound_d1))
-        self.assertEqual(ids, bound_d1)
+        # A new database's id exists only after the apply that creates it: until it is recorded and bound, the
+        # database is named in config/account-resources.toml, which the reconcile's account inventory reads.
+        extras = tomllib.loads((REPO / "config/account-resources.toml").read_text())
+        unrecorded = {item["name"] for item in extras.get("d1", [])}
+        self.assertFalse(unrecorded & set(bound_d1), "a bound database's id is recorded")
+        self.assertEqual(d1_names, set(bound_d1) | unrecorded)
+        # A new account records every id at once, a not yet bound database's too.
+        self.assertEqual({name: value for name, value in ids.items() if name not in unrecorded}, bound_d1)
         self.assertEqual(buckets - self.AHEAD_OF_BINDING, bound_r2)
         self.assertLessEqual(self.AHEAD_OF_BINDING, buckets)
         self.assertFalse(self.AHEAD_OF_BINDING & bound_r2, "a bound bucket is no longer ahead of its binding")
         # The reconcile's account inventory learns of a bucket nothing binds only from this file; without its entry the
         # bucket counts as unregistered from the apply that creates it until the release that binds it.
-        extras = tomllib.loads((REPO / "config/account-resources.toml").read_text())["r2"]
-        self.assertLessEqual(self.AHEAD_OF_BINDING, {item["name"] for item in extras})
+        self.assertLessEqual(self.AHEAD_OF_BINDING, {item["name"] for item in extras["r2"]})
 
     def test_router_keeps_its_own_backups_in_code(self):
         """Model Router keeps its seven newest daily backups in code, so the expiry rule of its backup bucket is not

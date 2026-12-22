@@ -321,6 +321,11 @@
       "automerge": false
     },
     {
+      "description": "infra/versions.tf's required_version is OpenTofu's, pinned by .opentofu-version and MODULE.bazel in the weekly run; Renovate looks it up as Terraform, whose releases do not apply.",
+      "matchPackageNames": ["hashicorp/terraform"],
+      "enabled": false
+    },
+    {
       "description": "Data-plane K3s cloudflared image tag and digest updates automerge once CI is green; VPS deploy rolls the Deployment with maxUnavailable: 0.",
       "matchFileNames": ["platform/k3s/newsletter/services-tunnel.yaml"],
       "matchUpdateTypes": ["minor", "patch", "pin", "digest"],

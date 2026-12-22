@@ -367,9 +367,8 @@ class DrillTests(unittest.TestCase):
             # Nothing the admission policy judges changes: the pod keeps the host's namespaces closed.
             self.assertEqual(after["securityContext"], before["securityContext"])
             self.assertNotIn("hostNetwork", after)
-        models_wanted = clean_host.router_models(runtime)
-        self.assertEqual(len(models_wanted), 2)
-        self.assertTrue(all(model for model in models_wanted))
+        # Whatever model Newsletter's content configuration names, the Router stand-in must list it.
+        self.assertIn("gpt-6.2-sol", clean_host.router_models())
         cronjobs = [item for item in patched if item["kind"] == "CronJob"]
         self.assertGreaterEqual(len(cronjobs), 3)
         self.assertTrue(all(item["spec"]["suspend"] is True for item in cronjobs))

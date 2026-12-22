@@ -6,10 +6,10 @@ import type { Task } from './api';
  * The dialog's planning draft, from the task as GetTask answered it; it is saved with the task. Choosing a stage
  * takes the task out of Parked and Waiting, which Plan would otherwise keep it in or hide it for; choosing Not planned
  * clears Parked as well, and choosing Parked clears the stage and Active. Choosing Quick clears the stage
- * (chooseExecution).
+ * (chooseExecution). `kept` is a new task's planning from when its dialog was closed.
  */
-export function useTaskPlanning(task?: Task) {
-  const [draft, setDraft] = useState<PlanningDraft>(() => planningDraft(task));
+export function useTaskPlanning(task?: Task, kept?: PlanningDraft) {
+  const [draft, setDraft] = useState<PlanningDraft>(() => kept ?? planningDraft(task));
   function patch<K extends keyof PlanningDraft>(field: K, value: PlanningDraft[K]) {
     setDraft((current) => {
       if (field === 'stage') return chooseStage(current, value as string);

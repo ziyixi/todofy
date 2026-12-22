@@ -8,6 +8,17 @@ struct DateChoice: Equatable {
     var rule = ""
 }
 
+// feature: task.field.typed-time
+/// What the date panel does with a typed time (the web's TypedTime): the task keeps it, or the panel says that it does
+/// not and offers the ways on.
+struct TypedTimeRule {
+    var kept = true
+    /// Makes the task Standalone, which keeps the time; nil for several tasks.
+    var keep: ((TasksApi.PreviewDateResponse) -> Void)?
+    /// The panel's choice is written at once, so it waits for one of the buttons; a form has taken the date already.
+    var asks = false
+}
+
 // feature: task.field.schedule
 /// A date property (SchedulePicker): its value as a coloured label, opening the date panel below itself. Typed text is
 /// only this field's input ("tomorrow", "next fri", "YYYY-MM-DD", read by the server's PreviewDate); titles are never
@@ -16,8 +27,11 @@ struct DateField: View {
     @Environment(AppModel.self) private var model
     @Binding var date: String
     var time: Binding<String>?
+    /// The time beside the date where the panel has no time row (quick edit).
+    var clock = ""
     var recurrence: Binding<String>?
     var deadline = false
+    var typedTime = TypedTimeRule()
     var onParsed: ((TasksApi.PreviewDateResponse) -> Void)?
     @Environment(\.overlayLevel) private var level
     @Environment(\.propertyColumn) private var column
@@ -77,9 +91,9 @@ struct DateField: View {
     }
 
     private var summary: String {
-        var text = TaskDates.label(date, today: model.today)
-        if let time, !time.wrappedValue.isEmpty { text += " \(time.wrappedValue)" }
-        return text
+        let text = TaskDates.label(date, today: model.today)
+        let clock = time?.wrappedValue ?? clock
+        return clock.isEmpty ? text : "\(text) \(clock)"
     }
 
     /// The web's dateColor, for a date and a deadline alike: overdue red, today green, tomorrow violet, later purple.
@@ -98,7 +112,8 @@ struct DateField: View {
         let value = DateChoice(date: date.wrappedValue, time: time?.wrappedValue ?? "", rule: recurrence?.wrappedValue ?? "")
         // surface: date.panel
         overlays.open(key, from: level, at: overlays.rect(of: anchor.view)) {
-            DatePanel(value: value, deadline: deadline, showsTime: time != nil, showsRepeat: recurrence != nil, onParsed: onParsed) { choice, done in
+            DatePanel(value: value, deadline: deadline, showsTime: time != nil, showsRepeat: recurrence != nil,
+                      typedTime: typedTime, onParsed: onParsed) { choice, done in
                 date.wrappedValue = choice.date
                 time?.wrappedValue = choice.time
                 recurrence?.wrappedValue = choice.rule
@@ -115,6 +130,7 @@ struct DatePanel: View {
     let deadline: Bool
     let showsTime: Bool
     let showsRepeat: Bool
+    var typedTime: TypedTimeRule
     var onParsed: ((TasksApi.PreviewDateResponse) -> Void)?
     /// Every change; `done` when the choice ends the panel (a quick date, a day, a typed date).
     let onChange: (DateChoice, Bool) -> Void
@@ -124,16 +140,19 @@ struct DatePanel: View {
     @State private var text = ""
     @State private var error = ""
     @State private var parsing = false
+    /// A typed date whose time the task does not keep.
+    @State private var dropped: TasksApi.PreviewDateResponse?
     @State private var customTime = false
     /// After the time or repeat rule changed, picking a day keeps the panel open.
     @State private var adjusted = false
 
     init(value: DateChoice, deadline: Bool = false, showsTime: Bool = false, showsRepeat: Bool = false,
-         onParsed: ((TasksApi.PreviewDateResponse) -> Void)? = nil, onChange: @escaping (DateChoice, Bool) -> Void)
+         typedTime: TypedTimeRule = TypedTimeRule(), onParsed: ((TasksApi.PreviewDateResponse) -> Void)? = nil, onChange: @escaping (DateChoice, Bool) -> Void)
     {
         self.deadline = deadline
         self.showsTime = showsTime
         self.showsRepeat = showsRepeat
+        self.typedTime = typedTime
         self.onParsed = onParsed
         self.onChange = onChange
         _value = State(initialValue: value)
@@ -143,7 +162,7 @@ struct DatePanel: View {
 
     static let presets = UiSpec.datePanelTimes
     /// What the typed date accepts, under the field as on the web.
-    static let help = "YYYY-MM-DD, e.g. 2030-04-15, or tomorrow."
+    private var help: String { deadline ? "Also in 3 days or 2030-04-15." : "Also in 3 days, every day or 2030-04-15." }
 
     var body: some View {
         // A short window gets the same panel with a scrolling body instead of one that runs off the bottom.
@@ -159,15 +178,12 @@ struct DatePanel: View {
         let shown = month.isEmpty ? String(today.prefix(7)) + "-01" : month
         return VStack(alignment: .leading, spacing: 0) {
             // ui: date.panel/input
-            KitTextField(prompt: "YYYY-MM-DD or tomorrow", text: $text, icon: "calendar", height: 32, autofocus: false) { parse() }
+            KitTextField(prompt: "tomorrow, fri, jan 5", text: $text, icon: "calendar", height: 32, autofocus: false) { parse() }
                 .padding(2)
-                .accessibilityHint(Self.help)
-            Text(Self.help).font(.system(size: 11)).foregroundStyle(Palette.muted)
+                .accessibilityHint(help)
+            Text(help).font(.system(size: 11)).foregroundStyle(Palette.muted)
                 .padding(.horizontal, 11).padding(.top, 3).padding(.bottom, 5)
-            if !error.isEmpty {
-                Text(error).font(.system(size: 11.5)).foregroundStyle(Palette.danger).padding(.horizontal, 8).padding(.bottom, 4)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            answer
             // ui: date.panel/shortcuts
             // As the web's date panel: the shortcuts carry no check; the field and the calendar show the chosen day.
             ForEach(quickDates(today), id: \.title) { choice in
@@ -200,6 +216,37 @@ struct DatePanel: View {
         }
         .padding(6)
         .frame(width: 296)
+    }
+
+    /// What came of the typed text when it was not simply taken.
+    @ViewBuilder private var answer: some View {
+        if !error.isEmpty {
+            Text(error).font(.system(size: 11.5)).foregroundStyle(Palette.danger).padding(.horizontal, 8).padding(.bottom, 4)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if let dropped { typedTimeNote(dropped) }
+    }
+
+    // ui: date.panel/typed-time
+    /// Why the typed time is not kept, and the ways on: keep it on a Standalone task, or use the date alone.
+    private func typedTimeNote(_ typed: TasksApi.PreviewDateResponse) -> some View {
+        let time = TypedTime.clock(typed, timeZone: model.timeZone)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(TypedTime.note(time, several: typedTime.keep == nil)).font(.system(size: 11.5)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if let keep = typedTime.keep {
+                Button(TypedTime.keepLabel(time)) {
+                    keep(typed)
+                    dismiss()
+                }
+                .buttonStyle(.kitLink)
+            }
+            if typedTime.asks {
+                Button(TypedTime.dateOnly) { accept(typed) }.buttonStyle(.kitLink)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 6)
     }
 
     private struct Quick {
@@ -307,6 +354,7 @@ struct DatePanel: View {
     }
 
     private func pick(_ date: String) {
+        dropped = nil
         value.date = date
         if date.isEmpty { value.time = "" }
         month = String(date.prefix(7)) + "-01"
@@ -318,6 +366,7 @@ struct DatePanel: View {
         guard !typed.isEmpty, !parsing else { return }
         parsing = true
         error = ""
+        dropped = nil
         Task {
             defer { parsing = false }
             do {
@@ -334,25 +383,35 @@ struct DatePanel: View {
                     error = "That date could not be read."
                     return
                 }
-                value.date = result.dueDate.isEmpty ? String(result.dueDatetime.prefix(10)) : result.dueDate
-                if showsTime {
-                    value.time = result.dueDatetime.isEmpty ? "" :
-                        TaskDates.clock(result.dueDatetime, result.dueTimezone.isEmpty ? model.timeZone : result.dueTimezone)
-                }
-                if showsRepeat, !result.recurrence.isEmpty { value.rule = result.recurrence }
-                text = ""
-                if let onParsed {
-                    onChange(value, false)
-                    onParsed(result)
-                    Overlays.shared.dismiss(from: level.map { $0 - 1 })
+                if typedTime.kept || result.dueDatetime.isEmpty {
+                    accept(result)
                 } else {
-                    onChange(value, true)
+                    // The panel stays and says that the time is not kept; a form has the date meanwhile.
+                    if !typedTime.asks { take(result) }
+                    dropped = result
                 }
             } catch {
                 self.error = describeError(error)
             }
         }
     }
+
+    /// The typed date goes to the field, the form or the task, and the panel stays.
+    private func take(_ typed: TasksApi.PreviewDateResponse, done: Bool = false) {
+        value.date = typed.dueDate.isEmpty ? String(typed.dueDatetime.prefix(10)) : typed.dueDate
+        if showsTime { value.time = TypedTime.clock(typed, timeZone: model.timeZone) }
+        if showsRepeat, !typed.recurrence.isEmpty { value.rule = typed.recurrence }
+        onChange(value, done && onParsed == nil)
+        onParsed?(typed)
+    }
+
+    private func accept(_ typed: TasksApi.PreviewDateResponse) {
+        text = ""
+        take(typed, done: true)
+        if onParsed != nil { dismiss() }
+    }
+
+    private func dismiss() { Overlays.shared.dismiss(from: level.map { $0 - 1 }) }
 }
 
 // ui: date.panel/month

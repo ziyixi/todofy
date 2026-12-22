@@ -120,7 +120,7 @@ class ShardsTest(unittest.TestCase):
         # Every workerd and browser shard, and the check group (go_test, build_test) the first plan forgot.
         self.assertEqual(
             set(document["groups"]),
-            {"python", "node", "check", "workerd-1", "workerd-2", "workerd-3", "browser-1", "browser-2"},
+            {"python", "node", "check", *plan.WORKERD_SHARDS, *plan.BROWSER_SHARDS},
         )
         self.assertEqual(document["groups"]["check"], ["//a:build", "//a:go"])
         self.assertEqual(json.loads(outputs["matrix"]), plan.ci_matrix(document["groups"]))

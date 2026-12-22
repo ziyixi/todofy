@@ -32,7 +32,7 @@ import {
   type GetUsageRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { Store, DAY, CONTENT_DAYS, pendingPrivateCost, timestamp } from './store.ts';
-import { BUDGET_CALLERS, SPEND_PROVIDERS, budgetMonth, callerBudget, providerStop } from './budget.ts';
+import { SPEND_PROVIDERS, budgetCallers, budgetMonth, callerBudget, providerStop } from './budget.ts';
 import { validateConfig, providerOutputSchema, lifetime } from './schema.ts';
 import {
   callerModels,
@@ -89,6 +89,7 @@ import {
   type Context,
   type SpendHooks,
 } from './generation.ts';
+import { PrivateHolds, type Hold } from './private-holds.ts';
 import { BATCH_CALL_MS, batchCallContext, cancelBatch, createBatch, readBatch } from './private-batch.ts';
 
 interface ModelEngine {
@@ -142,7 +143,7 @@ interface DailyPrune {
 const DRILL_KEY = 'restore-drill';
 // The owner's console and the callers pause_background_callers holds on this object: a caller in neither list gets a
 // 403, so a new one is never left outside the pause. The private callers take the stateless route (handlePrivateInference).
-// Each has a budget.json entry (budget.ts ROUTER_CALLERS, test/budget.test.ts).
+// Each has an entry in settings/budget.json (catalog.ts ROUTER_CALLERS, test/settings.test.ts).
 const knownApps = new Set([CONSOLE_APP, ...BACKGROUND_CALLERS]);
 
 /** A month estimate the private route keeps per isolate: synced from D1 at most every PRIVATE_CACHE_SYNC_MS. */
@@ -173,17 +174,23 @@ async function syncedSpend(
   pending: () => number,
 ): Promise<number> {
   const now = Date.now();
-  const cache = privateSpend.get(key);
-  const current = cache?.month === monthSuffix ? cache : undefined;
-  if (current && now - current.syncedAt < PRIVATE_CACHE_SYNC_MS) return current.costMicrousd;
+  const cached = () => {
+    const cache = privateSpend.get(key);
+    return cache?.month === monthSuffix ? cache : undefined;
+  };
+  const before = cached();
+  if (before && now - before.syncedAt < PRIVATE_CACHE_SYNC_MS) return before.costMicrousd;
   let recorded: number;
   try {
     recorded = await read();
   } catch {
-    if (!current) throw spendUnreadable();
-    privateSpend.set(key, { ...current, syncedAt: now });
-    return current.costMicrousd;
+    if (!before) throw spendUnreadable();
+    const kept = cached() ?? before;
+    privateSpend.set(key, { ...kept, syncedAt: now });
+    return kept.costMicrousd;
   }
+  // Read again: another request may have added its cost meanwhile.
+  const current = cached();
   const unrecorded = current?.unrecorded ?? 0;
   const costMicrousd = Math.max(current?.costMicrousd ?? 0, recorded + pending() + unrecorded);
   privateSpend.set(key, { month: monthSuffix, costMicrousd, syncedAt: now, unrecorded });
@@ -221,34 +228,27 @@ async function privateCallerPause(env: Env): Promise<CallerPause | null> {
 }
 
 /**
- * A private caller's ordinary calls running in this isolate, and its admissions in progress (contracts/model-budget-v1's
- * in-flight count). The stateless route has no shared running record, so each isolate counts its own: a caller spread
- * over several isolates may run more than its limit at once (a premise model-budget-v1's README names).
+ * The private callers' limited calls in this isolate (contracts/model-budget-v1's in-flight count): a caller spread over
+ * several isolates may run more than its limit at once (a premise model-budget-v1's README names).
  */
-const privateInflight = new Map<string, number>();
-const privateAdmissions = new Map<string, Promise<unknown>>();
+const privateHolds = new PrivateHolds();
 
-/** Counts one more of `app`'s ordinary calls running in `counts`, until the returned release (once). */
-function holdSlot(counts: Map<string, number>, app: string): () => void {
-  counts.set(app, (counts.get(app) ?? 0) + 1);
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    counts.set(app, Math.max(0, (counts.get(app) ?? 1) - 1));
-  };
-}
-
-/** The private route's spend hooks for `app`: the account's estimates and the caller's own, synced per isolate. */
+/**
+ * One request's spend hooks on the private route for `app`: the account's estimates and the caller's own, synced per
+ * isolate, plus the reservations of the batches still being submitted before it.
+ */
 function privateSpendHooks(store: Store, app: string): SpendHooks {
+  let own: Hold | undefined;
   return {
-    readMonthCost: (provider, started, monthSuffix) =>
-      syncedSpend(
+    readMonthCost: async (provider, started, monthSuffix) => {
+      const spent = await syncedSpend(
         provider,
         monthSuffix,
         () => store.monthlyCost(provider, started),
         () => pendingPrivateCost(provider, monthSuffix),
-      ),
+      );
+      return spent + privateHolds.reserved({ provider }, own);
+    },
     readCallerMonthCost: async (started, monthSuffix) => {
       let total = 0;
       for (const provider of SPEND_PROVIDERS)
@@ -258,14 +258,22 @@ function privateSpendHooks(store: Store, app: string): SpendHooks {
           () => store.monthlyCallerCost(app, provider, started),
           () => pendingPrivateCost(provider, monthSuffix, app),
         );
-      return total;
+      return total + privateHolds.reserved({ app }, own);
     },
-    readInflight: () => Promise.resolve(privateInflight.get(app) ?? 0),
-    admitting: (work) =>
-      serialized(privateAdmissions, app, async () => {
-        const value = await work();
-        return { value, release: holdSlot(privateInflight, app) };
-      }),
+    readInflight: () => Promise.resolve(privateHolds.running(app, own)),
+    admitting: async (claim, work) => {
+      const hold = privateHolds.take(app, claim);
+      own = hold;
+      const release = () => {
+        privateHolds.release(hold);
+      };
+      try {
+        return { value: await work(), release };
+      } catch (error) {
+        release();
+        throw error;
+      }
+    },
     recordMonthCost: (provider, monthSuffix, cost, recordedInD1) => {
       addSpend(provider, monthSuffix, cost, recordedInD1);
       addSpend(`${app}:${provider}`, monthSuffix, cost, recordedInD1);
@@ -596,7 +604,7 @@ export class RouterEngine extends DurableObject<Env> {
         return (await this.store.monthlyCallerTotal(app, started)) + unrecorded;
       },
       readInflight: (started) => this.store.runningCount(app, started),
-      admitting: (work) =>
+      admitting: (_claim, work) =>
         serialized(this.admissions, app, async () => ({ value: await work(), release: () => undefined })),
       readMonthCost: async (provider, started, monthSuffix) => {
         const unrecorded = (await this.ctx.storage.get<number>(`${provider}_unrecorded:${monthSuffix}`)) ?? 0;
@@ -618,22 +626,23 @@ export class RouterEngine extends DurableObject<Env> {
     const now = Date.now();
     const month = budgetMonth(now);
     const summary = await this.store.usage(request);
+    const budget = await this.store.budget();
     const account = this.spendHooks('console');
     summary.budgetMonth = month;
     summary.providerBudgets = await Promise.all(
       SPEND_PROVIDERS.map(async (provider) =>
         create(MonthlyBudgetSchema, {
           key: provider,
-          capMicrousd: providerStop(provider, now),
+          capMicrousd: providerStop(budget, provider, now),
           estimatedCostMicrousd: await account.readMonthCost(provider, now, month).catch(() => undefined),
         }),
       ),
     );
     summary.callerBudgets = await Promise.all(
-      BUDGET_CALLERS.map(async (app) =>
+      budgetCallers(budget).map(async (app) =>
         create(MonthlyBudgetSchema, {
           key: app,
-          capMicrousd: callerBudget(app, now).capMicrousd,
+          capMicrousd: callerBudget(budget, app, now).capMicrousd,
           estimatedCostMicrousd: await this.spendHooks(app)
             .readCallerMonthCost(now, month)
             .catch(() => undefined),

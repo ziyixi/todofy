@@ -99,6 +99,7 @@ describe('labels', () => {
       'actions_infra_auto_apply_failed',
       'actions_deploy_state_failed',
       'actions_secrets_sync_failed',
+      'actions_settings_failed',
       'actions_schedule_missed',
       'code_backup_stale',
       'code_drill_stale',
