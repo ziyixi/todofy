@@ -485,7 +485,9 @@ workflows and crons stay with this Worker's own sources (§4), and none starts, 
 
 **定时任务** (`#/schedules`) shows today's times or the last seven days on one axis, fourteen days by task, how often it ran,
 how long each task has gone without being done against the longest it may, and why runs were late. A task opens its last
-28 runs (minutes waited, minutes run) and its rule; a day opens every time of that day.
+28 runs (minutes waited, minutes run), its alarm channel and its rule. A day opens every time of that day.
+The channel selector applies to all counts, timelines, histories and details on the page. It starts on 全部.
+Older entries without a channel remain visible. Selecting a channel has no effect on dispatch.
 
 The owner can read the current instructions in a task's 执行内容 section. Only an open task detail requests its
 text, via `QueryTaskText` and the `AssistantRecords` binding. Home displays the text literally, keeps no offline

@@ -50,6 +50,14 @@ const contract =
       })
     : undefined;
 
+const HISTORY_PATH = resolve(import.meta.dirname, '../../../../contracts/task-lifecycle-v3/cases.json');
+interface HistoryCase {
+  withdraw: boolean;
+  current: boolean;
+  earlier: boolean;
+  imported: boolean;
+}
+
 let harness: Harness;
 beforeAll(async () => {
   harness = await startHarness();
@@ -183,6 +191,58 @@ async function replay(trace: Case, number: number): Promise<void> {
     expect(after, `case ${String(number)}, call ${String(index)}: ${JSON.stringify(call)}`).toEqual(trace.after[index]);
   }
 }
+
+test.skipIf(!contract)('history follows the v3 cases for plain reopen and for Undo of a whole subtree', async () => {
+  const history = JSON.parse(readFileSync(HISTORY_PATH, 'utf8')) as { contract: string; cases: HistoryCase[] };
+  expect(history.contract).toBe('task-lifecycle-v3');
+  expect(history.cases).toHaveLength(2);
+  for (const expected of history.cases) {
+    const [parent, child] = await setUp({ parents: [null, 0], edges: [], calls: [], after: [] });
+    if (!parent || !child) throw new Error('Expected a parent and child');
+    const name = `/api/tasks/v1/tasks/${parent}`;
+    const read = async () => (await (await harness.fetch(name)).json()) as { etag: string };
+    const original = randomUUID();
+    const current = randomUUID();
+    const close = async (requestId: string) => {
+      const { etag } = await read();
+      expect(await answerOf(await harness.mutate('POST', `${name}:complete`, { etag, request_id: requestId }))).toBe(
+        'ok',
+      );
+    };
+    const reopen = async (target?: string) => {
+      const { etag } = await read();
+      return answerOf(
+        await harness.mutate('POST', `${name}:reopen`, {
+          etag,
+          request_id: randomUUID(),
+          ...(target === undefined ? {} : { undo_completion_id: target }),
+        }),
+      );
+    };
+    await close(original);
+    expect(await reopen()).toBe('ok');
+    await close(current);
+    const imported = `${current}:imported`;
+    await harness.db
+      .prepare(
+        'INSERT INTO completions(id,task_id,title,completed_at,imported) SELECT ?, task_id, title, completed_at, 1 FROM completions WHERE id=?',
+      )
+      .bind(imported, `${current}:${parent}`)
+      .run();
+    expect(await reopen(original)).toBe('precondition');
+    expect(await reopen(expected.withdraw ? current : undefined)).toBe('ok');
+    const left = await harness.db
+      .prepare('SELECT id FROM completions WHERE task_id IN (?,?)')
+      .bind(parent, child)
+      .all<{ id: string }>();
+    const ids = new Set(left.results.map((row) => row.id));
+    for (const task of [parent, child]) {
+      expect(ids.has(`${current}:${task}`)).toBe(expected.current);
+      expect(ids.has(`${original}:${task}`)).toBe(expected.earlier);
+    }
+    expect(ids.has(imported)).toBe(expected.imported);
+  }
+});
 
 test.skipIf(!contract)(
   'every lifecycle call answers and leaves the tasks and dependencies as task-lifecycle-v2 says',

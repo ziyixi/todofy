@@ -148,6 +148,21 @@ export const books: AppRebuild = {
     const { etag } = await shelf(account);
     await owner.updateShelf({ shelf: { name: 'shelf', items, etag }, updateMask: { paths: ['items', 'etag'] } });
   },
+  async beforeSnapshot(account) {
+    // Both obsolete conversions expire after a day. Moving the clock only schedules their cleanup.
+    // A running alarm has no time yet. A step or a bucket retry is due within the next minute.
+    const minute = 60_000;
+    await account.until(
+      'books: expired conversions',
+      async () => {
+        const at = await account.call({ worker: 'books', object: 'books-v1' }, 'serviceTestAlarm');
+        return typeof at === 'number' && at > account.now + minute;
+      },
+      5 * minute,
+    );
+    const files = await account.files('books', 'FILES');
+    expect(files.map(({ key }) => key.split('/').at(-1)).sort()).toEqual(Object.keys(CONVERTED).sort());
+  },
   restored: async (account) => {
     const { modes } = await statusOf(account, 'books');
     return modes['maintenance'] === false && (await shelf(account)).books.length > 0;

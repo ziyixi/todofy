@@ -83,6 +83,23 @@ describe("the assistant's records", () => {
     await expect(handlers.queryTaskText(request, context(undefined))).rejects.toMatchObject({ reason: 'UNAVAILABLE' });
   });
 
+  it('retains each channel at one due time without surfacing the task body', async () => {
+    const schedules = {
+      ...SCHEDULES,
+      tasks: [
+        { ...TASK, channel: 'Team_A-1' },
+        { ...TASK, task: 'other', channel: 'B' },
+      ],
+    };
+    const records = {
+      readSchedules: () =>
+        Promise.resolve({ ...schedules, tasks: schedules.tasks.map((row) => ({ ...row, text: 'never in the list' })) }),
+    };
+    const answer = await bodyOf(handlers.getSchedulesView({ name: 'schedulesView' } as never, context(records)));
+    expect(answer).toEqual({ name: 'schedulesView', registry: schedules });
+    expectWire(SchedulesViewSchema, answer);
+  });
+
   it('leave out what a newer Personal MCP adds, and keep a state this build does not know', async () => {
     const newer = { ...SCHEDULES, added: 1, tasks: [{ ...TASK, runs: [{ ...RUN, state: 'paused', extra: 'x' }] }] };
     const answer = handlers.getSchedulesView(

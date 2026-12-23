@@ -442,6 +442,7 @@ export class ScheduleStore {
           return {
             task: row.task,
             name: row.name,
+            channel: row.channel,
             cron: row.cron,
             time_zone: row.zone,
             enabled: row.enabled === 1,

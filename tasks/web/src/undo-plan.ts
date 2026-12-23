@@ -19,6 +19,11 @@ export interface BatchUndoStep extends UndoCall {
 const SUBTREE_ACTIONS: ReadonlySet<BatchAction> = new Set(['complete', 'move', 'duplicate', 'delete']);
 const KEEP_SELECTION_ACTIONS: ReadonlySet<BatchAction> = new Set(['deadline', 'priority', 'label']);
 
+/** Determine eligibility before collapsing a selection to its topmost roots. */
+export function batchEligible(action: BatchAction, completed: boolean | undefined): boolean {
+  return completed !== undefined && (action !== 'complete' || !completed);
+}
+
 /** Actions that write or copy a task together with its descendants: only topmost selected ancestors are sent. */
 export function isSubtreeBatchAction(action: BatchAction): boolean {
   return SUBTREE_ACTIONS.has(action);
@@ -119,13 +124,18 @@ export function planBatchUndo(params: {
   stopAfter?: number | null;
   skipped?: ReadonlySet<string>;
   recurring?: ReadonlySet<string>;
+  gone?: ReadonlySet<string>;
+  completed?: ReadonlySet<string>;
 }): {
   targets: string[];
   covered: Map<string, string[]>;
   keepsSelection: boolean;
   undo: BatchUndoStep[];
 } {
-  const { targets, covered } = coveringRoots(params.selectedIds, params.parentOf, isSubtreeBatchAction(params.action));
+  const ready = params.selectedIds.filter((id) =>
+    batchEligible(params.action, params.gone?.has(id) ? undefined : (params.completed?.has(id) ?? false)),
+  );
+  const { targets, covered } = coveringRoots(ready, params.parentOf, isSubtreeBatchAction(params.action));
   const ran = params.stopAfter == null ? targets : targets.slice(0, params.stopAfter);
   const applied = ran.filter((id) => !(params.skipped?.has(id) ?? false));
   const undo = applied.toReversed().map((task) => ({

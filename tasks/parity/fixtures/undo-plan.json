@@ -734,5 +734,42 @@
         }
       ]
     }
+  ],
+  "selection_cases": [
+    {
+      "action": "priority",
+      "selected": [
+        0,
+        1,
+        2
+      ],
+      "gone": [
+        0
+      ],
+      "completed": [
+        1
+      ],
+      "targets": [
+        1,
+        2
+      ]
+    },
+    {
+      "action": "complete",
+      "selected": [
+        0,
+        1,
+        2
+      ],
+      "gone": [
+        0
+      ],
+      "completed": [
+        1
+      ],
+      "targets": [
+        2
+      ]
+    }
   ]
 }

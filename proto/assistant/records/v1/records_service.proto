@@ -69,6 +69,11 @@ option (common.wire.v1.formats) = {
   max_length: 80
   description: "A name of 1 to 80 characters."
 };
+option (common.wire.v1.formats) = {
+  name: "Channel"
+  pattern: "[A-Za-z0-9_-]{1,64}"
+  description: "The alarm channel, 1 to 64 ASCII letters, digits, underscores or hyphens."
+};
 
 // Reads the assistant's schedule registry.
 service AssistantRecordsService {
@@ -201,6 +206,11 @@ message ScheduledTask {
       format: "Timestamp"
       max_items: 25
     }
+  ];
+  // The alarm's exact channel. Older registries omit it.
+  string channel = 14 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "Channel"
   ];
 }
 

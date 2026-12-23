@@ -5,7 +5,7 @@ import { SuiteBar } from '@ziyixi/ui-shell/react';
 import { api as defaultApi, type RouterApi } from './api';
 import { Overview } from './Overview';
 import { Playground, type PlaygroundDraft } from './Playground';
-import { Requests } from './Requests';
+import { Requests } from './RequestsPage';
 import { readChoice, requestsAddress, type Choice } from './requests';
 import { Failure, Loading } from './components';
 import { closeWindow } from './window-history';

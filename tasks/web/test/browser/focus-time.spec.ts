@@ -10,6 +10,7 @@ import {
   type SeedTask,
 } from './planning-stub';
 import { pick, selectValue } from './kit';
+import { readTask } from './seed';
 
 // Focus runs on Tasks' own today in the dev server's D1, so the page keeps the real clock.
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' });
@@ -344,6 +345,30 @@ test('Focus statistics open GTD Time, and its calendar returns to editable daily
         .reduce((sum, entry) => sum + Number(entry.seconds), 0),
     )
     .toBe(3000);
+});
+
+test('a GTD time link shows the records of a day with only completed steps', async ({ page, request }) => {
+  const today = await tasksToday();
+  const { tasks, ids } = plan([{ title: 'Synthetic finished', area: 'work', steps: ['Finished step'] }]);
+  const id = ids['Finished step']!;
+  await stubPlanning(page, { tasks, queues: { [today]: [id] } });
+  await addRecord(id, today, 25, 'work');
+  const task = await readTask(request, id);
+  const result = await request.post(`/api/tasks/v1/tasks/${id}:complete`, {
+    headers: { 'x-csrf-token': '1', origin: 'http://127.0.0.1:8798' },
+    data: { etag: task.etag, request_id: crypto.randomUUID(), focus_day: today },
+  });
+  expect(result.status()).toBe(200);
+  await page.goto('/#/gtd/time');
+  await page.locator('.gtd-time .gtd-time-bars > button.is-today').click();
+  await expect(page).toHaveURL(new RegExp(`#/focus/${today}$`, 'u'));
+  await expect(page.getByRole('checkbox', { name: 'Completed' })).toBeChecked();
+  await expect(page.getByText('No steps planned for today.')).toHaveCount(0);
+  await card(page, id).locator('.plus-focus-logged').click();
+  await expect(page.getByRole('dialog', { name: 'Time records · Finished step' })).toContainText('Total 25m');
+  await page.keyboard.press('Escape');
+  await page.getByRole('checkbox', { name: 'Completed' }).uncheck();
+  await expect(card(page, id)).toHaveCount(0);
 });
 
 test('the timer length stays as it was chosen, on other pages and after a reload', async ({ page }) => {
