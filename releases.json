@@ -50,11 +50,11 @@
     },
     "fleet": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51195605586",
-      "source": "5c0b450e163e0095959c8a41d6f6be04f955a18a",
-      "verified_at": "2026-12-22T23:19:27Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51204152770",
+      "source": "5c4428f5439ddce611216f06c3aac7ea90b15722",
+      "verified_at": "2026-12-23T00:09:52Z",
       "versions": {
-        "fleet": "a1a09d3b-cc4b-4878-acc7-60fff4a67821"
+        "fleet": "3f30f6fd-6480-48d4-889d-fc5084e6d274"
       }
     },
     "kv-store": {
@@ -206,20 +206,20 @@
     },
     "recall": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51195605586",
-      "source": "5c0b450e163e0095959c8a41d6f6be04f955a18a",
-      "verified_at": "2026-12-22T23:19:28Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51204152770",
+      "source": "5c4428f5439ddce611216f06c3aac7ea90b15722",
+      "verified_at": "2026-12-23T00:09:56Z",
       "versions": {
-        "recall": "7f54fd55-fda6-4959-b97f-fff6401652df"
+        "recall": "2046def5-3ee7-44df-8d44-f22edf2a59bf"
       }
     },
     "storage": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51195605586",
-      "source": "5c0b450e163e0095959c8a41d6f6be04f955a18a",
-      "verified_at": "2026-12-22T23:19:27Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51204152770",
+      "source": "5c4428f5439ddce611216f06c3aac7ea90b15722",
+      "verified_at": "2026-12-23T00:09:58Z",
       "versions": {
-        "storage": "b607da37-5287-4aab-a68a-148aa5003d65"
+        "storage": "f62c3612-5dbc-438c-b714-b75f3eb659fd"
       }
     },
     "tasks": {
@@ -252,11 +252,11 @@
     },
     "ui": {
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51195605586",
-      "source": "5c0b450e163e0095959c8a41d6f6be04f955a18a",
-      "verified_at": "2026-12-22T23:18:40Z",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51204152770",
+      "source": "5c4428f5439ddce611216f06c3aac7ea90b15722",
+      "verified_at": "2026-12-23T00:07:13Z",
       "versions": {
-        "ui": "e8452d2b-1a54-4c1c-a070-aa5a85802742"
+        "ui": "98f49ddb-7a31-4666-b5ad-5a158f030965"
       }
     },
     "watch": {
