@@ -3,8 +3,8 @@
   "convergence": {
     "api": {
       "desired": "66dd88d48e20b6f8d6373cc64e4d7d24e8f03483",
-      "observed": "b8a0c1d041669aa267d796272c189eb0025ff107",
-      "state": "due"
+      "observed": "66dd88d48e20b6f8d6373cc64e4d7d24e8f03483",
+      "state": "converged"
     },
     "books": {
       "desired": "c4c41a2c63db454067f087a6c46a9cfbbd877a94",
@@ -23,13 +23,13 @@
     },
     "dashboard": {
       "desired": "66dd88d48e20b6f8d6373cc64e4d7d24e8f03483",
-      "observed": "b8a0c1d041669aa267d796272c189eb0025ff107",
-      "state": "due"
+      "observed": "66dd88d48e20b6f8d6373cc64e4d7d24e8f03483",
+      "state": "converged"
     },
     "fleet": {
       "desired": "66dd88d48e20b6f8d6373cc64e4d7d24e8f03483",
-      "observed": "b8a0c1d041669aa267d796272c189eb0025ff107",
-      "state": "due"
+      "observed": "66dd88d48e20b6f8d6373cc64e4d7d24e8f03483",
+      "state": "converged"
     },
     "kv-store": {
       "desired": "448756e1d44d5a22756a88552176459d8a97295c",
@@ -93,8 +93,8 @@
     },
     "private": {
       "desired": "66dd88d48e20b6f8d6373cc64e4d7d24e8f03483",
-      "observed": "b8a0c1d041669aa267d796272c189eb0025ff107",
-      "state": "due"
+      "observed": "66dd88d48e20b6f8d6373cc64e4d7d24e8f03483",
+      "state": "converged"
     },
     "recall": {
       "desired": "b8a0c1d041669aa267d796272c189eb0025ff107",
@@ -123,8 +123,8 @@
     },
     "traces": {
       "desired": "66dd88d48e20b6f8d6373cc64e4d7d24e8f03483",
-      "observed": "1bdf222e2db3237c06f09a228a506fc75e030950",
-      "state": "due"
+      "observed": "66dd88d48e20b6f8d6373cc64e4d7d24e8f03483",
+      "state": "converged"
     },
     "ui": {
       "desired": "b8a0c1d041669aa267d796272c189eb0025ff107",
@@ -143,8 +143,8 @@
     },
     "website-relay": {
       "desired": "66dd88d48e20b6f8d6373cc64e4d7d24e8f03483",
-      "observed": "1bdf222e2db3237c06f09a228a506fc75e030950",
-      "state": "due"
+      "observed": "66dd88d48e20b6f8d6373cc64e4d7d24e8f03483",
+      "state": "converged"
     }
   },
   "dispatch": 50744431773,
@@ -157,7 +157,6 @@
     "tree": "385f32d475f7d5b2182747e4fe43c5482e390b69"
   },
   "holds": [],
-  "run": 51283682302,
   "units": {
     "api": {
       "kind": "worker",
