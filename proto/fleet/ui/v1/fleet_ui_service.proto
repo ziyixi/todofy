@@ -39,7 +39,7 @@ service FleetUiService {
   rpc SummarizeNodeMetrics(SummarizeNodeMetricsRequest) returns (SummarizeNodeMetricsResponse) {
     option (google.api.http) = {get: "/api/v1/{name=nodes/*}:summarizeMetrics"};
   }
-  // Runs of one scheduled job, or of every job the latest report names (`jobs/-`), newest first within each job
+  // Runs of one scheduled job, or of every job (`jobs/-`, see `parent`), newest first within each job
   // (AIP-132, AIP-159; one page, no tokens).
   rpc ListJobRuns(ListJobRunsRequest) returns (ListJobRunsResponse) {
     option (google.api.http) = {get: "/api/v1/{parent=jobs/*}/runs"};
@@ -162,7 +162,8 @@ message SummarizeNodeMetricsResponse {
 // (-- api-linter: core::0132::request-unknown-fields=disabled
 //     aip.dev/not-precedent: a start time is the only filter a chart of runs has; no expression language is needed. --)
 message ListJobRunsRequest {
-  // jobs/{job}, a job's public workload alias; `jobs/-` is every job the latest report names, at most 24.
+  // jobs/{job}, a job's public workload alias; `jobs/-` is every job the latest report names, at most 32, and every
+  // job with a run since `start_time` while that report's own list was not read whole.
   string parent = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).child_type = "fleet.ziyixi.science/JobRun"

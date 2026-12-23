@@ -304,6 +304,58 @@ func TestBackupNeverPutsAnOlderBaseBack(t *testing.T) {
 	}
 }
 
+// A restore takes the newest base and the deltas made on it. The snapshot of a cut-off backup is older than what the
+// hourly job copied since, so finishing it as it is would hide those writes.
+func TestBackupFinishedLateKeepsWhatWasCopiedSince(t *testing.T) {
+	later := func(t *testing.T, dir string) {
+		eng, err := engine.Open(dir, engine.Options{})
+		mustOK(t, "open", err)
+		putRow(t, eng, "later", []byte("written after the snapshot"))
+		mustOK(t, "close", eng.Close())
+	}
+	finish := func(t *testing.T, s *jobStorage, dir string) {
+		if _, done := s.look(t, backupJob, dir, "2026-12-22T12:35:00Z", 0); done["state"] != durable.StateDone {
+			t.Fatalf("second look: %v", done)
+		}
+	}
+	copied := func(t *testing.T) (*jobStorage, string) {
+		s, dir := newJobStorage(t), t.TempDir()
+		jobData(t, dir)
+		s.look(t, backupJob, dir, "2026-12-21T11:35:00Z", 0)
+		return s, dir
+	}
+	whole, dir := copied(t)
+	whole.look(t, backupJob, dir, "2026-12-22T11:35:00Z", 0)
+	for killAt := 1; killAt <= whole.requests; killAt++ {
+		t.Run(fmt.Sprintf("a delta since, killed at request %d of %d", killAt, whole.requests), func(t *testing.T) {
+			t.Parallel()
+			s, dir := copied(t)
+			s.look(t, backupJob, dir, "2026-12-22T11:35:00Z", killAt)
+			later(t, dir)
+			if _, line := s.look(t, flushJob, dir, "2026-12-22T12:17:00Z", 0); line["ops"] != 1.0 {
+				t.Fatalf("hourly copy: %v", line)
+			}
+			finish(t, s, dir)
+			if rows := s.restoredRows(t); rows != 22 {
+				t.Fatalf("restored %d rows of %v: the later one is lost", rows, s.manifests())
+			}
+		})
+	}
+	t.Run("a base since, of the same writes", func(t *testing.T) {
+		s := newJobStorage(t)
+		dir := t.TempDir()
+		jobData(t, dir)
+		s.look(t, backupJob, dir, "2026-12-22T11:35:00Z", 3)
+		s.look(t, flushJob, dir, "2026-12-22T12:17:00Z", 0)
+		finish(t, s, dir)
+		later(t, dir)
+		s.look(t, flushJob, dir, "2026-12-22T13:17:00Z", 0)
+		if rows := s.restoredRows(t); rows != 22 {
+			t.Fatalf("restored %d rows of %v: the later one is lost", rows, s.manifests())
+		}
+	})
+}
+
 func TestBackupCutOffBeforeARestoreStartsOver(t *testing.T) {
 	s := newJobStorage(t)
 	dir := t.TempDir()

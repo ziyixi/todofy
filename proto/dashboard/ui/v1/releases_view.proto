@@ -307,7 +307,7 @@ message UnitRelease {
     (google.api.field_behavior) = OUTPUT_ONLY,
     (common.wire.v1.field).format = "CommitSha"
   ];
-  // Why a release was deferred or held (e.g. `quiet_window`, `hold`); absent when not deferred.
+  // Why a release was deferred or held (e.g. `hold`); absent when not deferred.
   optional string defer_reason = 11 [
     (google.api.field_behavior) = OUTPUT_ONLY,
     (common.wire.v1.field).format = "ReleaseCode"

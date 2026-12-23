@@ -54,6 +54,8 @@ const ROUND = 3;
 const SEAM = 1.5;
 /** The room of one number over a column. */
 const FIGURE = 13;
+/** The room a name needs over the limit line. */
+const NAME_ROOM = 15;
 /** How far a cut column stands over the scale, its break halfway. */
 const OVER = 18;
 /** So many times higher than the next lower one is out of all proportion. */
@@ -265,7 +267,9 @@ function paint(options: ColumnsOptions, frame: Frame): void {
   if (reference !== undefined) {
     const line = y(reference.value);
     draw(svg, 'line', { x1: left, x2: frame.width, y1: line, y2: line, class: 'pc-chart-reference' });
-    draw(svg, 'text', { x: frame.width, y: line - 5, 'text-anchor': 'end', class: 'pc-chart-over' }, reference.name);
+    // Its name stands over it, or under it when the line is the top of the scale and there is no room above.
+    const name = line < NAME_ROOM ? line + NAME_ROOM : line - 5;
+    draw(svg, 'text', { x: frame.width, y: name, 'text-anchor': 'end', class: 'pc-chart-over' }, reference.name);
   }
   if (axis) footLabels(svg, options, plot, height - 4);
   if (options.cursor === undefined || at.length === 0) return;

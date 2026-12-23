@@ -23,7 +23,8 @@ import { Button, KitProvider, Select, useKit } from '@ziyixi/ui-kit';
   its own language whichever provider sits above it.
 - **`@ziyixi/ui-kit/plain`** is the kit without React: where a panel floats (`place`), the kit's words in each
   language (`KIT_WORDS`), calendar days (`dayOf`, `monthDays`, `stepDay`, `dayWords`), list keys (`moveIndex`,
-  `typeahead`), a press on a dialog's scrim (`onScrimPress`) and the icon strokes. The React components and
+  `typeahead`), whether a Tab leaves a panel (`tabLeaves`), a press on a dialog's scrim (`onScrimPress`), the browser's
+  Back that closes a window before it leaves the page (`closeOnBack`) and the icon strokes. The React components and
   `@ziyixi/ui-dom`'s builders both draw from it, so a select or a date panel behaves and reads alike in the React and
   the framework-free interfaces. React is an optional peer, so a plain-DOM app installs the kit without it.
 - **`withViewTransition(update, flush?)`** runs a page change inside the browser's view transition, and plainly where the
@@ -45,7 +46,9 @@ import { Button, KitProvider, Select, useKit } from '@ziyixi/ui-kit';
   撤销 toast instead of a question.
 - Floating layers (menus, selects, date panels, dialogs, toasts) are frosted glass: `--pc-glass` over a blurred page,
   `--pc-shadow-pop`. Cards are paper with a hairline and never nest.
-- Controls are 30 px high (26 small) and fields 32 px with a pointer; on a touch screen the tokens make them 40 px.
+- Controls are 30 px high (26 small) and fields 32 px with a pointer; on a touch screen the tokens make them 40 px. The
+  small ones (a segment, a pill, a pager's arrows, a tag's ×, a check box, a switch) keep their size there and take a
+  press from an unseen place around them, as high as a button or a small one, where no neighbour stands.
 - Status is said in words; colour only reinforces it.
 - Tasks draws its pages with these controls and the Mac app with `Views/Kit`; rule TASKS-UI-PARITY keeps the two
   as one screen (`kit` in `tasks/parity/ui.toml`). A change here fails that check until the Mac follows, or until

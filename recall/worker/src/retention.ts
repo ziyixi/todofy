@@ -66,7 +66,7 @@ export function deletePage(store: Store, pageId: string, now: number): number | 
   );
   seqs.commit();
   store.run(`INSERT INTO purges (page_rowid, page_id, started_ms) VALUES (?, ?, ?)`, page.rowid, page.id, now);
-  // Its texts that only the archive holds leave that total too (at most one capture a day: a bounded read).
+  // Its texts that only the archive holds leave that total too (reads the page's own snapshots, once per deletion).
   const archived = store.count(
     `SELECT count(*) AS n FROM documents WHERE page_rowid = ? AND archived_ms IS NOT NULL`,
     page.rowid,

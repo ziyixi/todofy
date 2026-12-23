@@ -10,7 +10,7 @@ import {
 } from '@ziyixi/proto/storage/ui/v1/overview_pb';
 import { ago, MINUTE, ms, num, percent } from './format.ts';
 import { drilled, isCounted, isFresh, lastWrite, secondCopies, writtenOn, type Model } from './model.ts';
-import { reasonOf } from './names.ts';
+import { AT_QUOTA, reasonOf } from './names.ts';
 
 export interface Standing {
   readonly state: State;
@@ -18,19 +18,25 @@ export interface Standing {
   /** What is wrong and what to do, for the window. */
   readonly title?: string;
   readonly hint?: string;
+  /** The button for it, when what to do is in the window 额度和连接. */
+  readonly way?: string;
 }
 
-/** The provider's error that no later success has answered yet; null when there is none. */
-function openError(model: Model): Standing | null {
+const WAYS: Readonly<Record<string, string>> = {
+  NOT_CONFIGURED: '去连接',
+  CONNECTION_INVALID: '去重新连接',
+  QUOTA_EXCEEDED: '去看额度',
+};
+
+/** The code of the provider's error that no later success has answered yet; empty when there is none. */
+export function openError(model: Model): string {
   const settings = model.overview.settings;
-  if (settings === undefined || settings.lastProviderError === '') return null;
+  if (settings === undefined || settings.lastProviderError === '') return '';
   // A full Dropbox still answers reads, so only a later successful write shows that space was freed.
   const since = ms(
     settings.lastProviderError === 'INSUFFICIENT_SPACE' ? settings.lastWriteSuccessTime : settings.lastSuccessTime,
   );
-  if (ms(settings.lastProviderErrorTime) < since) return null;
-  const { state, title, hint } = reasonOf(settings.lastProviderError);
-  return { state, text: title, title, hint };
+  return ms(settings.lastProviderErrorTime) < since ? '' : settings.lastProviderError;
 }
 
 /** From this much of the Dropbox account on, the owner should free space: a full one refuses every write. */
@@ -52,7 +58,8 @@ function nearlyFull({ overview, used, limit }: Model): Standing | null {
     state: 'warn',
     text: '备份额度快满了',
     title: `备份额度已经用了 ${percent(used / limit)}`,
-    hint: '满了以后，设成“停止写入”的应用写不进来；可以调高额度，或者减少占用。',
+    hint: `满了以后，设成“${AT_QUOTA.off}”的应用写不进来；可以调高额度，或者减少占用。`,
+    way: '去看额度',
   };
 }
 
@@ -62,7 +69,7 @@ export function writing(model: Model): Standing {
   if (overview.settings?.connected !== true)
     return { state: 'danger', text: '没连上 Dropbox', ...pick('NOT_CONFIGURED') };
   const error = openError(model);
-  if (error !== null) return error;
+  if (error !== '') return { state: reasonOf(error).state, text: reasonOf(error).title, ...pick(error) };
   if (overview.quota?.state === Quota_State.EXCEEDED)
     return { state: 'danger', text: '备份额度满了', ...pick('QUOTA_EXCEEDED') };
   const written = writtenOn(model.history, today);
@@ -79,9 +86,10 @@ export function writing(model: Model): Standing {
   return { state: 'ok', text: written === null ? '今天还没有' : `今天 ${num(written.files)} 个` };
 }
 
-function pick(code: string): { readonly title: string; readonly hint: string } {
+function pick(code: string): Pick<Standing, 'title' | 'hint' | 'way'> {
   const { title, hint } = reasonOf(code);
-  return { title, hint };
+  const way = WAYS[code];
+  return { title, hint, ...(way === undefined ? {} : { way }) };
 }
 
 export function copying(model: Model): Standing {
@@ -116,14 +124,18 @@ export function scanning(model: Model): Standing {
   return { state: 'ok', text: `正在核对，${num(scan.objectCount)} 个` };
 }
 
-/** Batches whose files wait in the trash or are on their way. */
+/** Batches whose files wait in the trash to be deleted. */
 export const inTrash = (batches: readonly CleanupBatch[]): CleanupBatch[] =>
   batches.filter((batch) => batch.state === Batch.TRASHED);
 
+/** How many files stayed in the trash when their batch was moved back: they are kept there and never deleted. */
+export const heldFiles = (batches: readonly CleanupBatch[]): number =>
+  batches.reduce((sum, batch) => sum + (batch.state === Batch.HELD ? batch.heldCount : 0), 0);
+
 export function trash(model: Model): Standing {
   const batches = model.overview.cleanupBatches;
-  const held = batches.filter((batch) => batch.state === Batch.HELD).length;
-  if (held > 0) return { state: 'warn', text: `${held} 批没能移回` };
+  const held = heldFiles(batches);
+  if (held > 0) return { state: 'warn', text: `${num(held)} 个文件没能移回` };
   const waiting = inTrash(batches);
   if (waiting.length === 0) return { state: 'idle', text: '空的' };
   const next = Math.min(...waiting.map((batch) => ms(batch.purgeTime) || Number.POSITIVE_INFINITY));

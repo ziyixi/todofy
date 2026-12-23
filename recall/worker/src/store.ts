@@ -379,10 +379,13 @@ export function hostKey(host: string): string {
   return `${host.split('.').reverse().join('.')}.`;
 }
 
-/** The host_key range of a host and its subdomains: [low, high). `/` is the character after `.`. */
-export function hostKeyRange(host: string): readonly [string, string] {
+/**
+ * The host_key range [low, high) of a host and its subdomains, or of the host alone (`exact`). `/` is the character
+ * after `.`, and `!` stands before every character a subdomain's label begins with.
+ */
+export function hostKeyRange(host: string, exact: boolean): readonly [string, string] {
   const low = hostKey(host);
-  return [low, `${low.slice(0, -1)}/`];
+  return [low, exact ? `${low}!` : `${low.slice(0, -1)}/`];
 }
 
 /** The host of a host_key (hostKey's inverse). */

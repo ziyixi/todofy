@@ -1,5 +1,5 @@
 /** What every detail window is given, and the plain rows under its chart. */
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { StateMark } from '@ziyixi/ui-charts/react';
 import type { State } from '@ziyixi/ui-charts';
 import type { FleetStatus } from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_wire';
@@ -27,6 +27,18 @@ export interface ServerData {
   readonly open: (next: Opened) => void;
 }
 
+/** Whether the report behind the page is too old to say how anything stands now. */
+export const Old = createContext(false);
+
+/** Says of an old report from when it is; `children` say what may be the reason. */
+export function OldNotice({ view, now, children }: Pick<ServerData, 'view' | 'now'> & { children?: ReactNode }) {
+  return (
+    <p role="status" className="notice">
+      最近一次上报在 {ago(view.receive_time, now)}：下面是当时的样子，不代表现在。{children}
+    </p>
+  );
+}
+
 export interface Row {
   readonly key: string;
   readonly name: ReactNode;
@@ -36,12 +48,13 @@ export interface Row {
 }
 
 export function Rows({ label, rows }: { label: string; rows: readonly Row[] }) {
+  const old = useContext(Old);
   return (
     <ul className="pc-detail-rows" aria-label={label}>
       {rows.map((row) => (
         <li key={row.key}>
           <span className="row-name">
-            {row.state === undefined ? null : <StateMark state={row.state} />}
+            {row.state === undefined ? null : <StateMark state={old ? 'unknown' : row.state} />}
             {row.pick === undefined ? (
               row.name
             ) : (

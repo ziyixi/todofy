@@ -13,6 +13,10 @@ import type {
   PlanningTask,
   PlusActions,
 } from '../src/model';
+/** The tests' host says a failure in its own message; Tasks has its words for each (tasks/web's describeError). */
+export function describeError(failure: unknown): string {
+  return failure instanceof Error ? failure.message : String(failure);
+}
 /** A task as Tasks lists it: its saved stage and planning flags. */
 const task = (id: string, title: string, value: Partial<PlanningTask> = {}): PlanningTask => ({
   id,

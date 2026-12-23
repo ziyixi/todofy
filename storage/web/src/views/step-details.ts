@@ -2,7 +2,7 @@
 import { bars, chartBox, columns, monthDay, seriesColour } from '@ziyixi/ui-charts';
 import { ObjectScan_State as Scan } from '@ziyixi/proto/storage/ui/v1/overview_pb';
 import type { BackupCopy } from '@ziyixi/proto/storage/ui/v1/history_pb';
-import { kitButton, kitLink, type Child } from '@ziyixi/ui-dom';
+import { el, kitButton, kitLink, type Child } from '@ziyixi/ui-dom';
 import { api } from '../api.ts';
 import { ago, bytes, duration, ms, num, percent, shortDay, when } from '../format.ts';
 import {
@@ -67,12 +67,13 @@ function stackedDays(page: Page, days: readonly string[], among?: ReadonlySet<st
 
 export function writeDetail(page: Page): Detail {
   const { days, history, today } = page.model;
-  const { state, title, hint } = writing(page.model);
+  const { state, title, hint, way } = writing(page.model);
+  const lead = way === undefined ? null : kitButton(way, () => page.open('space'), { size: 's' });
   const written = writtenOn(history, today);
   return {
     title: '各应用写入',
     body: [
-      ...(title === undefined ? [] : [notice(state, title, hint ?? '')]),
+      ...(title === undefined ? [] : [notice(state, title, hint ?? '', lead)]),
       stackedDays(page, days.slice(-GRID_DAYS)),
       ...(written === null
         ? [note('今天还没有写入。')]
@@ -138,7 +139,7 @@ function scanWords(page: Page): Child {
       '核对中断了',
       `${when(ms(scan.updateTime), now)} 之后没有进展，已经数了 ${listed}，可以重新开始。`,
     );
-  return note(`正在后台核对，已经数了 ${listed}（${num(scan.pageCount)} 页）。点右上角的“刷新”看进度。`);
+  return note(`正在后台核对，已经数了 ${listed}（${num(scan.pageCount)} 页）。`);
 }
 
 export function scanDetail(page: Page): Detail {
@@ -149,11 +150,17 @@ export function scanDetail(page: Page): Detail {
     running ? '核对中…' : '重新核对',
     () => {
       start.disabled = true;
-      void page.act(() => api.startObjectScan({ name: 'objectScan' }), '已在后台开始核对，稍后点“刷新”看结果。');
+      void page.act(() => api.startObjectScan({ name: 'objectScan' }), '已在后台开始核对，点“看进度”看数到哪里了。');
     },
     { kind: 'tint' },
   );
   start.disabled = running || overview.settings?.connected !== true;
+  // The page's own 刷新 is under this window.
+  const progress = kitButton('看进度', () => {
+    progress.disabled = true;
+    // Read again, the window has a new button; after a failed read this one is still there.
+    void page.again().finally(() => (progress.disabled = false));
+  });
   const counted = [...(scan?.namespaces ?? [])].sort((a, b) => b.objectCount - a.objectCount);
   return {
     title: '核对',
@@ -177,7 +184,7 @@ export function scanDetail(page: Page): Detail {
           ]),
       scanWords(page),
       note('把 Dropbox 里实际有的文件重新数一遍，用它校正每个应用的占用。'),
-      start,
+      el('div', { class: 'actions' }, start, running ? progress : null),
     ],
   };
 }
@@ -211,7 +218,11 @@ export function drillsDetail(page: Page): Detail {
       nameOf(copy),
       ...(amounts.length === 0 ? [] : [amounts.join('，')]),
       ...(day === '' ? [] : [`恢复的是 ${shortDay(day)} 那份`]),
-      marked(DRILL_STATES[how], `${time === 0 ? '' : `${monthDay(time)} `}${DRILL_WORDS[how]}${why}`),
+      // A drill that found no backup yet has a time, but nothing was done then.
+      marked(
+        DRILL_STATES[how],
+        `${time === 0 || how === 'waiting' ? '' : `${monthDay(time)} `}${DRILL_WORDS[how]}${why}`,
+      ),
     ];
   };
   const total = checked.reduce((sum, copy) => sum + copy.checkedBytes, 0);

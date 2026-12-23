@@ -253,7 +253,6 @@ export async function evaluateAlerts(env: Env, time = Date.now()): Promise<void>
   if (statements.length) await env.DB.batch(statements);
 }
 
-/** The active alerts for the owner UI, most severe first. */
 /** An active alert as the owner UI shows it. Its metrics are the stored JSON (evaluateAlerts writes numbers). */
 type ActiveAlert = { code: string; severity: string; first_seen_at: string; last_seen_at: string; metrics: unknown };
 /** The owner UI's active alerts (alertOverview). */
@@ -261,6 +260,7 @@ export type AlertOverview = { active: ActiveAlert[] };
 function metricsOf(json: string): unknown {
   return JSON.parse(json);
 }
+/** The active alerts for the owner UI, most severe first. */
 export async function alertOverview(env: Env): Promise<AlertOverview> {
   const active = await env.DB.prepare(
     'SELECT code,severity,metrics_json,first_seen_at,last_seen_at FROM alerts WHERE active=1 ORDER BY severity,code LIMIT 8',

@@ -2,9 +2,12 @@
 import { bars, chartBox, columns } from '@ziyixi/ui-charts';
 import { el, kitLink } from '@ziyixi/ui-dom';
 import { bytes, dayHours, num, shortDay, when } from '../format.ts';
-import { backupDay, copyCell, GRID_DAYS, writtenOn } from '../model.ts';
+import { backupDay, copyCell, GRID_DAYS, writtenOn, type DayRecord } from '../model.ts';
 import { marked, note, rows, type Detail, type Page } from '../page.ts';
 import { writtenColumns } from './overview.ts';
+
+/** Whether every write of the day failed. */
+const failedOnly = ({ files, failures }: DayRecord): boolean => failures > 0 && (files ?? 0) === 0;
 
 export function dayDetail(page: Page, day: string): Detail {
   const written = writtenOn(page.model.history, day);
@@ -22,8 +25,12 @@ export function dayDetail(page: Page, day: string): Detail {
                 name: page.name(namespace),
                 value: record.bytes,
                 text: bytes(record.bytes),
-                sub: `${num(record.files ?? 0)} 个`,
-                ...(record.failures > 0 ? { rows: [{ name: '没写成', value: `${record.failures} 次` }] } : {}),
+                ...(failedOnly(record)
+                  ? { sub: `没写成 ${record.failures} 次`, colour: 'danger' as const }
+                  : { sub: `${num(record.files ?? 0)} 个` }),
+                ...(record.failures > 0 && !failedOnly(record)
+                  ? { rows: [{ name: '没写成', value: `${record.failures} 次` }] }
+                  : {}),
                 pick: () => page.open(`copy/${namespace}/${day}`),
               })),
             }),
@@ -41,7 +48,8 @@ export function copyDetail(page: Page, namespace: string, day: string): Detail {
   const cell = copyCell(record, day, now, firstCounted);
   const copy = overview.copies.find((each) => each.namespace === namespace);
   const proven = copy !== undefined && backupDay(copy.provenBackup) === day;
-  const failures = record?.failures ?? 0;
+  // When nothing was written that day its cell says so, and nothing went through later.
+  const retried = record === undefined || failedOnly(record) ? 0 : record.failures;
   return {
     title: `${page.name(namespace)}，${shortDay(day)}`,
     body: [
@@ -66,7 +74,7 @@ export function copyDetail(page: Page, namespace: string, day: string): Detail {
         ['这一天', marked(cell.state, cell.text)],
         ['从几点到几点', dayHours(day)],
         ...(record !== undefined && record.last > 0 ? [['最后写入', when(record.last, now)] as const] : []),
-        ...(failures > 0 ? [['没写成，之后重试', `${failures} 次`] as const] : []),
+        ...(retried > 0 ? [['没写成，之后重试', `${retried} 次`] as const] : []),
         ...(proven ? [['恢复演练', marked('ok', '演练恢复的就是这一份，内容完整')] as const] : []),
       ]),
       el(

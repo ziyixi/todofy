@@ -257,11 +257,10 @@ struct DatePanel: View {
     }
 
     private func quickDates(_ today: String) -> [Quick] {
-        let weekday = TaskDates.weekday(today)
-        return [
+        [
             Quick(title: "Today", date: today, icon: "sun.max", color: Palette.tasksGreen),
             Quick(title: "Tomorrow", date: TaskDates.shift(today, days: 1), icon: "sunrise", color: Palette.tasksViolet),
-            Quick(title: "This weekend", date: TaskDates.shift(today, days: (6 - weekday + 7) % 7), icon: "sofa", color: Palette.tasksBlue),
+            Quick(title: "This weekend", date: Vocabulary.thisWeekend(today), icon: "sofa", color: Palette.tasksBlue),
             Quick(title: "Next week", date: Vocabulary.nextWeek(today), icon: "calendar.badge.plus", color: Palette.tasksPurple),
         ]
     }

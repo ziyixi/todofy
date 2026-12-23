@@ -23,5 +23,5 @@ it('says how many programs there are, how often they called and how old the back
 it('names an unfinished restore, and a login that no owner request can pass', () => {
   const troubled = read({ access: false, restoring: true });
   expect(troubled.codes).toEqual(['access_not_configured', 'maintenance_mode']);
-  expect(troubled.modes).toMatchObject({ maintenance: true });
+  expect(troubled).toMatchObject({ health: 'down', modes: { maintenance: true } });
 });

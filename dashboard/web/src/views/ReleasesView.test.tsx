@@ -3,9 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { ReleasesView as ReleasesData } from '@ziyixi/proto/dashboard/ui/v1/releases_view_wire';
 import { healthy } from '../test/fixtures';
-import { freezeClock, renderApp, serve, PATHS } from '../test/harness';
+import { freezeClock, instead, later, onlyOnce, renderApp, serve, shellRead, PATHS } from '../test/harness';
+import { releaseHistory } from '../test/overview-fixtures';
 import { MAIN, desiredView, releasesView, sha } from '../test/releases-fixtures';
-import { compareText, pipeline } from '../lib/releases';
+import { attributionText, compareText, pipeline } from '../lib/releases';
 
 describe('发布', () => {
   it('says how much runs what is asked for, then the newest commit on its way, read-only', async () => {
@@ -122,7 +123,49 @@ describe('发布', () => {
     freezeClock();
     serve({ ...healthy(), releases: null });
     renderApp('#/releases');
-    expect(await screen.findByText('读不到发布记录，请稍后重试。')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('读不到发布记录：读取失败');
+    serve(healthy());
+    await userEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(await screen.findByRole('list', { name: '最新一次提交走到哪了' })).toBeInTheDocument();
+  });
+
+  it('shows that it is reading, never an empty page, and waits for no other view', async () => {
+    freezeClock();
+    serve(healthy());
+    const ledger = later(releasesView);
+    instead(PATHS.releases, ledger.handler);
+    const reading = renderApp('#/releases');
+    await shellRead();
+    expect(screen.getByText('正在加载')).toBeInTheDocument();
+    ledger.arrive();
+    expect(await screen.findByRole('list', { name: '最新一次提交走到哪了' })).toBeInTheDocument();
+    reading.unmount();
+    serve(healthy());
+    const shell = later(() => healthy().home);
+    instead(PATHS.home, shell.handler);
+    renderApp('#/releases');
+    expect(await screen.findByRole('list', { name: '最新一次提交走到哪了' })).toBeInTheDocument();
+    shell.arrive();
+  });
+
+  it('says that the ledger, or only the history, could not be read again, and keeps what it has', async () => {
+    freezeClock();
+    const base = healthy();
+    const home = { ...base.home, refresh: { ...base.home.refresh, next_refresh_at: base.home.generated_at } };
+    for (const [path, first] of [
+      [PATHS.releases, releasesView],
+      [PATHS.releaseHistory, releaseHistory],
+    ] as const) {
+      serve({ ...base, home });
+      instead(path, onlyOnce(first));
+      const page = renderApp('#/releases');
+      await screen.findByRole('region', { name: '谁在什么时候上线' });
+      expect(screen.queryByText(/自动更新失败/)).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: '刷新' }));
+      expect(await screen.findByText(/自动更新失败：读取失败/)).toHaveTextContent('下面显示的是 刚刚 的数据。');
+      expect(screen.getByRole('region', { name: '谁在什么时候上线' })).toBeInTheDocument();
+      page.unmount();
+    }
   });
 });
 
@@ -152,6 +195,14 @@ describe("发布's words", () => {
     expect(converging && compareText(converging, view.ci)).toBe('新版本 8e438df 正在发布');
     expect(same && compareText(same, view.ci)).toBe('和 main 一样');
     expect(skipped && compareText(skipped, view.ci)).toBe('main 后来的提交没有改到它');
+  });
+
+  it('knows one reason to wait, the hold, and names no time window for another', () => {
+    const [unit] = desiredView().units;
+    const held = (reason: string) => compareText({ ...unit!, source: MAIN, desired: MAIN, defer_reason: reason }, null);
+    expect(held('hold')).toBe('手动冻结');
+    expect(held('quiet_window')).toBe('暂缓');
+    expect(attributionText({ ...unit!, last_action: 'released', last_reason: 'first' })).toBe('首次收敛');
   });
 
   it('compares a unit with the desired state Deploy releases toward', () => {
@@ -196,9 +247,9 @@ describe("发布's words", () => {
           run_id: '4100',
           deploy_job: null,
           unverified: null,
-          defer_reason: 'quiet_window',
-          last_action: 'deferred',
-          last_reason: 'quiet_window',
+          defer_reason: 'hold',
+          last_action: 'held',
+          last_reason: 'hold',
           last_duration_seconds: 0,
         },
         {
@@ -231,7 +282,7 @@ describe("发布's words", () => {
     renderApp('#/releases');
     expect(await screen.findByText('暂缓')).toBeInTheDocument();
     expect(document.querySelector('.pc-facts')).toHaveTextContent('1 个暂缓');
-    expect(screen.getByText(/周更静默窗口内暂缓/)).toBeInTheDocument();
+    expect(screen.getByText(/手动冻结（期望 8e438df）/)).toBeInTheDocument();
     expect(screen.getByText(/耗时 42s · 闭包变更/)).toBeInTheDocument();
     const details = screen.getByRole('region', { name: '明细' });
     await userEvent.setup().click(within(details).getByRole('button', { name: '私有工作流' }));

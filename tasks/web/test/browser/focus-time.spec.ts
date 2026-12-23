@@ -9,6 +9,7 @@ import {
   type Json,
   type SeedTask,
 } from './planning-stub';
+import { pick, selectValue } from './kit';
 
 // Focus runs on Tasks' own today in the dev server's D1, so the page keeps the real clock.
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' });
@@ -343,4 +344,21 @@ test('Focus statistics open GTD Time, and its calendar returns to editable daily
         .reduce((sum, entry) => sum + Number(entry.seconds), 0),
     )
     .toBe(3000);
+});
+
+test('the timer length stays as it was chosen, on other pages and after a reload', async ({ page }) => {
+  const { tasks, ids } = plan([{ title: 'Synthetic timed outcome', area: 'work', steps: ['Synthetic timed step'] }]);
+  await stubPlanning(page, { tasks, queues: { [await tasksToday()]: [ids['Synthetic timed step']!] } });
+  await page.goto('/#/focus');
+  await expect(selectValue(page, 'Timer duration')).toHaveText('Count up');
+  await pick(page, 'Timer duration', '25 min');
+  await page.goto('/#/today');
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  await page.goto('/#/focus');
+  await expect(selectValue(page, 'Timer duration')).toHaveText('25 min');
+  await page.reload();
+  await expect(selectValue(page, 'Timer duration')).toHaveText('25 min');
+  await pick(page, 'Timer duration', 'Count up');
+  await page.reload();
+  await expect(selectValue(page, 'Timer duration')).toHaveText('Count up');
 });

@@ -137,16 +137,28 @@ describe('the box', () => {
     expect(urlParams().get('site')).toBe('github.com');
   });
 
-  it('keeps the results of one site picked on the chart beside them', async () => {
+  it('keeps the results of one site picked on the chart beside them: as many as its bar said', async () => {
     const fake = server();
+    // Not in the bar of docs.example: a page of a subdomain, and one that was only opened (the chart has the read ones).
+    fake.pages.push(
+      page('api', { site: 'api.docs.example', documentCount: 1 }),
+      page('glance', { site: 'docs.example', documentCount: 0 }),
+    );
     const root = await open(fake, '/search');
-    const row = root.querySelector<HTMLButtonElement>('.search-charts .pc-chart-rows button');
-    expect(row?.textContent).toContain('docs.example');
+    const row = [...root.querySelectorAll<HTMLButtonElement>('.search-charts .pc-chart-rows button')].find((node) =>
+      node.textContent?.startsWith('docs.example'),
+    );
+    expect(row?.textContent).toContain('1 页');
     row?.click();
     await settled();
-    expect(chips(root)[1]).toBe('[docs.example]');
-    expect(lastSearch(fake).get('site')).toBe('docs.example');
+    expect(chips(root).slice(1, 3)).toEqual(['[docs.example（不含子域名）]', '[读过]']);
+    expect(countLine(root)).toBe('1 个结果');
+    expect(window.location.search).toBe('?site=docs.example&exact=1&type=read');
     expect(root.querySelector('.search-facts')?.textContent).toContain('看过 1,234 页');
+    // A typed site covers its subdomains again.
+    await submit(root, 'site:docs.example');
+    expect(chips(root)[1]).toBe('[docs.example]');
+    expect(countLine(root)).toBe('2 个结果');
   });
 
   it('leaves an operator that does not parse as text, with one hint line', async () => {

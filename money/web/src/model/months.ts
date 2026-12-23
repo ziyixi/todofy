@@ -55,6 +55,17 @@ export function sameRange(a: MonthRange, b: MonthRange): boolean {
   return a.from === b.from && a.to === b.to;
 }
 
+/** `#2026-04/2026-08`: a range as the page's address has it. */
+export function rangeHash({ from, to }: MonthRange): string {
+  return `#${firstDay(from).slice(0, 7)}/${firstDay(to).slice(0, 7)}`;
+}
+
+/** The range an address names, or null. */
+export function rangeOfHash(hash: string): MonthRange | null {
+  const [, from, to] = /^#(\d{4}-(?:0[1-9]|1[0-2]))\/(\d{4}-(?:0[1-9]|1[0-2]))$/.exec(hash) ?? [];
+  return from === undefined || to === undefined || from > to ? null : { from: monthOf(from), to: monthOf(to) };
+}
+
 /** 12 月, or 2025 年 12 月 when the year is not the one a reader would assume. */
 export function monthName(month: number, assumed: number): string {
   const name = `${monthNumber(month)} 月`;

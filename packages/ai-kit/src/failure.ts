@@ -42,7 +42,7 @@ const REASONS: Readonly<Record<string, Meaning>> = {
   MODEL_SPEND_LIMIT: ['configuration', 'spend_limit'],
   CALLER_SPEND_LIMIT: ['configuration', 'spend_limit'],
   MODEL_INVALID_REQUEST: ['content', 'bad_input'],
-  MODEL_UNSUPPORTED_TOOL: ['content', 'bad_input'],
+  MODEL_UNSUPPORTED_TOOL: ['content', 'bad_answer'],
   MODEL_INVALID_ANSWER: ['content', 'bad_answer'],
   MODEL_REFUSED: ['content', 'bad_answer'],
   MODEL_OUTPUT_LIMIT: ['content', 'bad_answer'],
@@ -55,6 +55,8 @@ const REASONS: Readonly<Record<string, Meaning>> = {
   MODEL_MAINTENANCE: UNAVAILABLE,
   MODEL_STORAGE_UNAVAILABLE: UNAVAILABLE,
   MODEL_INTERNAL: UNAVAILABLE,
+  CONVERSATION_CLOSED: UNAVAILABLE,
+  CONVERSATION_BUSY: UNAVAILABLE,
 };
 /** A reason this build does not know goes by its google.rpc.Code. */
 const CODES: Readonly<Record<number, Meaning>> = {

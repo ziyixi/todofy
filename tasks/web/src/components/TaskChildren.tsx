@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { Plus } from 'lucide-react';
 import { ProgressBar, Select } from '@ziyixi/ui-kit';
-import { api, describeError, type Task } from '../api';
+import { api, changedElsewhere, describeError, ReadAgain, type Task } from '../api';
 import { useLatestRead } from '../useLatestRead';
 import { todayDate } from '../dates';
 import { taskDropOrder } from '../task-order';
@@ -100,22 +100,32 @@ function useChildActions(
       return true;
     }, false);
   }
+  async function readChild(child: Task) {
+    const saved = await api.getTask({ name: child.name });
+    setChildren((current) => current.map((value) => (value.id === saved.id ? saved : value)));
+  }
+  /** Runs one child's write; refused because it changed elsewhere, the next try goes over what it is now. */
+  async function over<T>(child: Task, write: () => Promise<T>): Promise<T> {
+    try {
+      return await write();
+    } catch (reason) {
+      if (!changedElsewhere(reason) && !(reason instanceof ReadAgain)) throw reason;
+      await readChild(child);
+      throw new ReadAgain();
+    }
+  }
   async function finish(child: Task) {
     await guarded(async () => {
       const error = await props.onComplete(child);
-      if (error) {
-        onError(error);
-        return;
-      }
-      const saved = await api.getTask({ name: child.name });
-      setChildren((current) => current.map((value) => (value.id === saved.id ? saved : value)));
-      onChanged();
+      if (error) onError(error);
+      await readChild(child);
+      if (!error) onChanged();
     }, undefined);
   }
   async function remove(child: Task) {
     if (busy) return;
     await guarded(async () => {
-      await props.onDelete(child);
+      await over(child, () => props.onDelete(child));
       setChildren((current) => current.filter((value) => value.id !== child.id));
       setDeleting('');
       onChanged();
@@ -148,12 +158,14 @@ function useChildActions(
     );
     if (sortOrder === undefined || sortOrder === moving.sortOrder) return false;
     return guarded(async () => {
-      const saved = await api.updateTask({
-        requestId: crypto.randomUUID(),
-        etag: moving.etag,
-        task: { name: moving.name, sortOrder },
-        updateMask: { paths: ['sort_order'] },
-      });
+      const saved = await over(moving, () =>
+        api.updateTask({
+          requestId: crypto.randomUUID(),
+          etag: moving.etag,
+          task: { name: moving.name, sortOrder },
+          updateMask: { paths: ['sort_order'] },
+        }),
+      );
       setChildren((current) =>
         current
           .map((child) => (child.id === saved.id ? saved : child))

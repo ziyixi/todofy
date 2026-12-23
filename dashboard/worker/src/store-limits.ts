@@ -1,7 +1,7 @@
 /**
  * The size each app's D1 database or R2 bucket may reach, as its app.toml declares it (`[[platform.data]]` `max_gb`,
  * docs/service-catalog.md "Data stores"), against the sizes the usage read measured. A store over its limit raises the
- * storage item of its kind (`d1_storage_high`, `r2_storage_high`; digest.ts). The analytics have one total for every
+ * item of its kind (`d1_store_over_limit`, `r2_store_over_limit`; digest.ts). The analytics have one total for every
  * Durable Object, so a class has no measured size here: the total's own row and the class's app watch it.
  */
 import { REGISTRY } from './registry.ts';

@@ -32,15 +32,27 @@ export function taskValues(
     key_result_id: task.keyResultId,
   };
 }
+/** In UTF-16 code units. */
+export const MAX_TITLE = 500;
+export const MAX_DESCRIPTION = 16_000;
+/** Refuses a text over its limit, with both numbers for the one who has to shorten it. */
+function checkLength(field: string, text: string, limit: number): void {
+  if (text.length <= limit) return;
+  const count = (value: number) => value.toLocaleString('en-US');
+  invalid(`The ${field} is too long: ${count(text.length)} of ${count(limit)} characters.`);
+}
+
 /** Kind, effort, a Step's parent and Key Result, the title, description and position. */
 function checkShape(row: TaskRow): void {
   if (!['task', 'step'].includes(row.kind || 'task') || !['', 'deep', 'shallow'].includes(row.effort || ''))
     invalid('Choose a task or step and a valid effort preference');
   if (row.kind === 'step' && row.key_result_id) invalid('A Step inherits its direct parent Key Result');
   if (row.kind === 'step' && !row.parent_id) invalid('A step needs a parent task');
-  if (!row.title || row.title.length > 500 || row.description.length > 16000 || !Number.isFinite(row.sort_order))
-    invalid();
+  if (!row.title) invalid('A task needs a name.');
+  checkLength('name', row.title, MAX_TITLE);
+  checkLength('description', row.description, MAX_DESCRIPTION);
   if (
+    !Number.isFinite(row.sort_order) ||
     !Number.isInteger(row.priority) ||
     row.priority < 1 ||
     row.priority > 4 ||

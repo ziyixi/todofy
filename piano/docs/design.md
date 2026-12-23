@@ -86,7 +86,7 @@ it puts it into its own bin; taken out of there it goes up again.
 The object's one Alarm takes a step at a time: a restore first, then the chores, then the backup and its copy. The chores
 take a deleted piece away for good after 30 days, and delete its files 35 days later, when no kept backup names them. A
 piece made again under the same ID meanwhile keeps its new files. A piece whose files never came whole goes the same way
-30 days after its last part: only the device that sent them has all of them, and that one makes it again.
+30 days after its last part or change: only the device that sent them has all of them, and that one makes it again.
 
 A new object does not know whether it lost its data. Until it has looked for a backup in its bucket and, through Storage,
 in Dropbox, every call answers `RESTORE_RUNNING`. A Storage that says nothing for an hour does not keep the shelf closed;
@@ -98,8 +98,8 @@ the shelf takes it ([backup.md](backup.md#restore)).
 `worker/src/limits.ts` has them all. The ones an owner may meet: 256 MB a piece, 400 pictures a piece, 1000 pieces with
 the deleted ones; and for one piece 200 passages, 5000 lines, 50 devices, and 500,000 points in all its lines, because the
 notes are one answer made in the object's memory (a line drawn at 60 points a second for two hours). Lines and passages
-can be taken away, a device's count cannot, so it has a refusal of its own (`COUNTS_FULL`): the rest of the change is taken
-without it.
+can be taken away, a device's count cannot, so it has a refusal of its own (`COUNTS_FULL`). After either refusal the page
+sends each kind of note by itself: only what there is no room for stays on that device.
 
 ## The page
 

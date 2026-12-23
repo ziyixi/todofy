@@ -16,7 +16,7 @@ _REASONS: dict[str, tuple[FailureKind, str]] = {
     "MODEL_SPEND_LIMIT": ("configuration", "spend_limit"),
     "CALLER_SPEND_LIMIT": ("configuration", "spend_limit"),
     "MODEL_INVALID_REQUEST": ("content", "bad_input"),
-    "MODEL_UNSUPPORTED_TOOL": ("content", "bad_input"),
+    "MODEL_UNSUPPORTED_TOOL": ("content", "bad_answer"),
     "MODEL_INVALID_ANSWER": ("content", "bad_answer"),
     "MODEL_REFUSED": ("content", "bad_answer"),
     "MODEL_OUTPUT_LIMIT": ("content", "bad_answer"),
@@ -29,6 +29,8 @@ _REASONS: dict[str, tuple[FailureKind, str]] = {
     "MODEL_MAINTENANCE": _UNAVAILABLE,
     "MODEL_STORAGE_UNAVAILABLE": _UNAVAILABLE,
     "MODEL_INTERNAL": _UNAVAILABLE,
+    "CONVERSATION_CLOSED": _UNAVAILABLE,
+    "CONVERSATION_BUSY": _UNAVAILABLE,
 }
 # A reason this build does not know goes by its google.rpc.Code.
 _CODES: dict[int, tuple[FailureKind, str]] = {

@@ -447,6 +447,12 @@ async function setBaseline(r: TextRead, note: string): Promise<CheckOutcome> {
   return 'unchanged';
 }
 
+/** The snapshot a change's lines start at, whose picture is the one before it (`seenId`: the previous check's). */
+function shownAgainst(k: Compared, { since }: Evaluation, seenId: number | null): SnapshotRow {
+  const seen = since === 'previous' && seenId !== null ? k.deps.store.snapshot(seenId) : undefined;
+  return seen ?? k.baselineRow;
+}
+
 /** A watch whose texts are compared exactly (a typed trigger, a feed, JSON), without a pending change. */
 async function checkExact(k: Compared, masked: number): Promise<CheckOutcome> {
   const { deps, row, config, baselineRow } = k;
@@ -470,11 +476,9 @@ async function checkExact(k: Compared, masked: number): Promise<CheckOutcome> {
     return 'unchanged';
   }
   const draft = await draftOf(k.content, k.sha);
-  // Such an edge shows what differs from the previous check (triggers.ts), so its picture before is that check's too.
-  const before = back && row.seen_snapshot_id !== null ? deps.store.snapshot(row.seen_snapshot_id) : undefined;
-  const from = before === undefined ? k : { ...k, baselineRow: before };
+  const from = shownAgainst(k, evaluation, row.seen_snapshot_id);
   deps.transact(() => {
-    recordDifference(from, evaluation, draft);
+    recordDifference({ ...k, baselineRow: from }, evaluation, draft);
   });
   return 'changed';
 }
@@ -492,7 +496,8 @@ async function confirmPending(k: Compared, pending: ChangeRow, candidate: Snapsh
   const fieldsOf = (evaluation: Evaluation) => ({
     ...evaluationFields(evaluation),
     ...reasonFields(evaluation.reason),
-    before_evidence: k.baselineRow.evidence_ref ?? pending.before_evidence ?? '',
+    before_evidence:
+      shownAgainst(k, evaluation, pending.before_snapshot_id).evidence_ref ?? pending.before_evidence ?? '',
     after_evidence: k.capture?.after ?? pending.after_evidence ?? '',
   });
   const [baseline, view] = alignKeys(k.baseline, k.view);

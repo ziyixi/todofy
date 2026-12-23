@@ -5,7 +5,7 @@ import { LinkButton } from '@ziyixi/ui-kit';
 import { useMemo } from 'react';
 import { halves } from './charts/halves.ts';
 import { payments } from './charts/payments.ts';
-import { change, longDay, moreOrLess, percent, usd } from './format.ts';
+import { change, longDay, moreOrLess, usd } from './format.ts';
 import {
   colourOf,
   income,
@@ -21,11 +21,22 @@ import {
 } from './model/book.ts';
 import { halvesOf, LARGE } from './model/compare.ts';
 import { REST, shownGroup, shownGroups } from './model/flow.ts';
-import { monthName, monthOf, monthsIn, within, yearOf } from './model/months.ts';
+import { monthName, monthOf, monthsIn, rangeName, within, yearOf } from './model/months.ts';
 import { placed } from './model/savings.ts';
 import type { Open, View } from './model/views.ts';
 import { chosenName, monthsOf, perMonth, type Page } from './page.ts';
-import { Entries, largest, latest, Merchants, Months, paidCount, Ranking, Section } from './parts.tsx';
+import {
+  Entries,
+  largest,
+  latest,
+  Merchants,
+  Months,
+  paidCount,
+  Ranking,
+  Refunds,
+  Section,
+  sharesOf,
+} from './parts.tsx';
 
 interface Props<V extends View['view']> {
   readonly page: Page;
@@ -46,19 +57,18 @@ function GroupDetail({ page, view: { name }, open }: Props<'group'>) {
   const rows = useMemo(() => rowsOfGroup(book, name), [book, name]);
   const picked = useMemo(() => inRange(rows, chosen), [rows, chosen]);
   const values = useMemo(() => perMonth(page, rows, total), [page, rows]);
-  const inside = useMemo(() => {
-    const sums = ranked(sumBy(picked, (row) => (name === REST ? row.group : row.category)));
-    return sums
-      .filter(([, cents]) => cents > 0)
-      .map(([part, cents]): Share => ({
-        name: part,
-        value: cents,
-        text: usd(cents),
-        sub: percent(cents, total(picked)),
+  const sums = useMemo(
+    () => ranked(sumBy(picked, (row) => (name === REST ? row.group : row.category))),
+    [picked, name],
+  );
+  const inside = useMemo(
+    () =>
+      sharesOf(sums, (part) => ({
         colour,
         pick: () => open(name === REST ? { view: 'group', name: part } : { view: 'category', group: name, name: part }),
-      }));
-  }, [picked, name, colour, open]);
+      })),
+    [sums, name, colour, open],
+  );
   const pick = useMemo(() => (month: number) => open({ view: 'spent', month, group: name }), [open, name]);
   const cents = total(picked);
   const months = monthsOf(page);
@@ -77,6 +87,7 @@ function GroupDetail({ page, view: { name }, open }: Props<'group'>) {
       {inside.length < 2 ? null : (
         <Section title="分到哪些小类">
           <Ranking label={`${name}的小类`} parts={inside} />
+          <Refunds sums={sums} />
         </Section>
       )}
       <Section title={`${chosenName(page)}花在哪些地方`}>
@@ -149,10 +160,12 @@ function SpentDetail({ page, view: { month, group, category }, open }: Props<'sp
 
 function MerchantDetail({ page, view: { name } }: Props<'merchant'>) {
   const { book, window, chosen } = page;
-  const rows = useMemo(() => book.rows.filter((row) => row.merchant === name), [book, name]);
+  const rows = useMemo(() => spendingRows(book.rows).filter((row) => row.merchant === name), [book, name]);
+  const picked = inRange(rows, chosen);
   const last = rows.at(-1);
+  const all = { from: rows[0]?.month ?? window.from, to: window.to };
   const drawing = useMemo(() => {
-    const colour = last?.kind === 'spending' ? colourOf(book, last.group) : last?.kind === 'income' ? PLAIN : SAVED;
+    const colour = last === undefined ? PLAIN : colourOf(book, last.group);
     const across = { from: Math.min(window.from, rows[0]?.month ?? window.from), to: window.to };
     return payments({ label: `${name}的每一笔`, rows, window: across, chosen, colour });
   }, [book, name, rows, window, chosen, last]);
@@ -160,8 +173,9 @@ function MerchantDetail({ page, view: { name } }: Props<'merchant'>) {
     <>
       <Facts
         items={[
-          { name: '一共', value: usd(Math.abs(total(rows))) },
-          { name: '笔数', value: String(rows.length) },
+          { name: chosenName(page), value: usd(total(picked)) },
+          { name: '笔数', value: String(paidCount(picked)) },
+          ...(picked.length === rows.length ? [] : [{ name: rangeName(all, book.end), value: usd(total(rows)) }]),
           ...(last === undefined ? [] : [{ name: '最近一笔', value: longDay(last.day) }]),
         ]}
       />
@@ -175,13 +189,9 @@ function MerchantDetail({ page, view: { name } }: Props<'merchant'>) {
   );
 }
 
-function SourceDetail({ page, view: { name } }: Props<'source'>) {
+function SourceDetail({ page, view: { name, of } }: Props<'source'>) {
   const { book, chosen } = page;
-  const rows = useMemo(() => {
-    const earned = book.rows.filter((row) => row.kind === 'income');
-    const own = earned.filter((row) => row.group === name);
-    return own.length > 0 ? own : earned;
-  }, [book, name]);
+  const rows = useMemo(() => book.rows.filter((row) => row.kind === 'income' && of.includes(row.group)), [book, of]);
   const values = useMemo(() => perMonth(page, rows, income), [page, rows]);
   return (
     <>
@@ -301,27 +311,24 @@ function PlaceDetail({ page, view: { name } }: Props<'place'>) {
 
 function AllDetail({ page, open }: Props<'all'>) {
   const { book, chosen } = page;
-  const drawing = useMemo(() => {
+  const sums = useMemo(() => {
     const rows = spendingRows(inRange(book.rows, chosen));
-    const cost = total(rows);
-    const parts = shownGroups(book)
-      .map((name): Share => {
-        const cents = total(rows.filter((row) => shownGroup(book, row.group) === name));
-        return {
-          name,
-          value: Math.max(0, cents),
-          text: usd(cents),
-          sub: percent(cents, cost),
-          colour: colourOf(book, name),
-          pick: () => open({ view: 'group', name }),
-        };
-      })
-      .filter((part) => part.value > 0);
-    return ring({ label: '花掉的钱，按类别', parts, columns: 1, centre: { value: usd(cost), lines: ['一共花掉'] } });
-  }, [book, chosen, open]);
+    return shownGroups(book).map(
+      (name) => [name, total(rows.filter((row) => shownGroup(book, row.group) === name))] as const,
+    );
+  }, [book, chosen]);
+  const drawing = useMemo(() => {
+    const parts = sharesOf(sums, (name) => ({
+      colour: colourOf(book, name),
+      pick: () => open({ view: 'group', name }),
+    }));
+    const value = usd(sums.reduce((sum, [, cents]) => sum + cents, 0));
+    return ring({ label: '花掉的钱，按类别', parts, columns: 1, centre: { value, lines: ['一共花掉'] } });
+  }, [book, sums, open]);
   return (
     <>
       <Chart drawing={drawing} />
+      <Refunds sums={sums} />
       <p className="quiet">{chosenName(page)}，点一类往下看。</p>
     </>
   );
@@ -360,14 +367,17 @@ const MOST_ONE_OFFS = 7;
 function OneOffs({ title, rows, open }: { title: string; rows: readonly Row[]; open: Open }) {
   const parts = useMemo(
     () =>
-      largest(rows, MOST_ONE_OFFS).map((row): Share => ({
-        name: row.merchant,
-        value: row.cents,
-        text: usd(row.cents),
-        sub: `${longDay(row.day)} · ${row.category}`,
-        colour: PLAIN,
-        pick: () => open({ view: 'merchant', name: row.merchant }),
-      })),
+      [...rows]
+        .sort((a, b) => Math.abs(b.cents) - Math.abs(a.cents))
+        .slice(0, MOST_ONE_OFFS)
+        .map((row): Share => ({
+          name: row.merchant,
+          value: Math.abs(row.cents),
+          text: usd(row.cents),
+          sub: `${longDay(row.day)} · ${row.category}${row.cents < 0 ? ' · 退款' : ''}`,
+          colour: PLAIN,
+          pick: () => open({ view: 'merchant', name: row.merchant }),
+        })),
     [rows, open],
   );
   return (
@@ -389,7 +399,14 @@ function GroupChange({ page, group, open }: { page: Page; group: string; open: O
         label: `${group}里每一类的变化，分成次数和每次的价钱`,
         items: halvesOf(book, pair, reasons, group),
         colour,
-        pick: (name) => open(group === REST ? { view: 'group', name: group } : { view: 'category', group, name }),
+        pick: (name) => {
+          const row = [...pair.now, ...pair.then].find(
+            (each) => each.category === name && shownGroup(book, each.group) === group,
+          );
+          // The remainder's lines are categories of its own top ones; some are such a top one themselves.
+          const own = row?.group ?? group;
+          open(group === REST && own === name ? { view: 'group', name } : { view: 'category', group: own, name });
+        },
       }),
     [book, pair, reasons, group, colour, open],
   );
@@ -435,7 +452,7 @@ function ChangeDetail({ page, view: { group }, open }: Props<'change'>) {
         <OneOffs title={chosenName(page)} rows={pair.now.filter(reasons.isOneOff)} open={open} />
         <OneOffs title={pair.name} rows={pair.then.filter(reasons.isOneOff)} open={open} />
       </div>
-      <p className="quiet">一笔 {usd(LARGE)} 以上、又不是每个月都有的，单独拿出来，免得盖住日常的变化。</p>
+      <p className="quiet">一笔 {usd(LARGE)} 以上的花费或退款，又不是每个月都有的，单独拿出来，免得盖住日常的变化。</p>
     </>
   );
 }

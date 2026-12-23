@@ -13,6 +13,8 @@ import { lastDays } from '../lib/overview';
 import { itemOver, itemRun } from '../lib/past';
 import { byDomain, domainOf, nameOf, type Reg } from '../lib/registry';
 import { routeHash } from '../router';
+import { ownerWaiting } from './OpsCards';
+import { Empty } from './ui';
 
 /** The list's address with one of its two filters changed. */
 export const listHash = ({ state, domain }: ItemsShown): string =>
@@ -29,21 +31,33 @@ const WAY: readonly { readonly state: ItemState; readonly name: string; readonly
   { state: 'fixed_pending_verify', name: '已修复，待验证', tone: 'ok' },
 ];
 
-export function ItemSteps({ counts, shown }: { counts: Readonly<Record<string, number>>; shown: ItemsShown }) {
+/**
+ * How many stand at a step, a dash while that is not read. Of those at 等你决定 only what is left to decide counts: one
+ * whose condition recovered asks nothing, Home closes it by itself.
+ */
+function standing(inbox: OpsInbox | undefined, state: ItemState, tone: State): { text: string; state: State } {
+  if (inbox === undefined) return { text: '—', state: 'unknown' };
+  const all = inbox.states[state] ?? 0;
+  const many = state === 'needs_owner' ? ownerWaiting({ ...inbox, incidents: [] }).count : all;
+  const closing = Math.max(0, all - many);
+  const words = [
+    many === 0 ? '没有' : `${String(many)} 件`,
+    ...(closing === 0 ? [] : [`${many === 0 ? '' : '另有 '}${String(closing)} 件等着自动关闭`]),
+  ];
+  return { text: words.join('，'), state: many === 0 ? 'idle' : tone };
+}
+
+export function ItemSteps({ inbox, shown }: { inbox: OpsInbox | undefined; shown: ItemsShown }) {
   return (
     <Steps
       label="一件事项走到哪"
       items={[
-        ...WAY.map(({ state, name, tone }) => {
-          const many = counts[state] ?? 0;
-          return {
-            name,
-            text: many === 0 ? '没有' : `${String(many)} 件`,
-            state: many === 0 ? ('idle' as const) : tone,
-            current: shown.state === state,
-            href: listHash({ ...shown, state }),
-          };
-        }),
+        ...WAY.map(({ state, name, tone }) => ({
+          name,
+          ...standing(inbox, state, tone),
+          current: shown.state === state,
+          href: listHash({ ...shown, state }),
+        })),
         {
           name: '已关闭',
           text: '看最近关掉的',
@@ -108,18 +122,15 @@ function lanesOf(reg: Reg, items: readonly OpsItemSummary[], now: Date): Timelin
   }));
 }
 
-export function ItemsPast({
-  reg,
-  items,
-  activity,
-  now,
-}: {
+interface PastProps {
   reg: Reg;
-  /** The open items and the ones closed lately. */
+  /** The open items and the ones that ended lately. */
   items: readonly OpsItemSummary[];
   activity: OpsInbox['activity'];
   now: Date;
-}) {
+}
+
+function PastChart({ reg, items, activity, now }: PastProps) {
   const drawing = useMemo(() => {
     const from = lastDays(now)[0]?.from ?? now.getTime() - 14 * DAY_MS;
     const recent = items.filter((item) => !itemOver(item) || Date.parse(item.state_at) >= from);
@@ -152,6 +163,15 @@ export function ItemsPast({
       ],
     });
   }, [reg, items, activity, now]);
+  return <Chart drawing={drawing} />;
+}
+
+/** `items` is undefined until every one of them is read, `failed` when that did not work: no chart of nothing then. */
+export function ItemsPast({
+  items,
+  failed,
+  ...rest
+}: Omit<PastProps, 'items'> & { items: PastProps['items'] | undefined; failed: boolean }) {
   return (
     <Panel
       title="这两周出过什么事"
@@ -167,7 +187,13 @@ export function ItemsPast({
         />
       }
     >
-      <Chart drawing={drawing} />
+      {items !== undefined ? (
+        <PastChart items={items} {...rest} />
+      ) : failed ? (
+        <Empty>这次没有读到事项，画不出来。</Empty>
+      ) : (
+        <div className="skeleton-block" aria-hidden="true" />
+      )}
     </Panel>
   );
 }

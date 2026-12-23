@@ -9,9 +9,9 @@ name: New account drill
 # from pull requests. Home reports a failed run on main.
 #
 # The plan job rebuilds the checkout once and groups the tests as CI does (tools/bazel/ci/drill_shards.py over
-# plan.target_groups: workerd and browser leaves in their shards); each group runs in its own job on the plan job's
-# rebuild, applied from its patch and checked against the plan's digests. The gate passes only when every planned group
-# passed, or when no test reads a changed file.
+# plan.target_groups: workerd, Node and browser leaves in their shards); each group runs in its own job on the plan
+# job's rebuild, applied from its patch and checked against the plan's digests. The gate passes only when every planned
+# group passed, or when no test reads a changed file.
 on:
   push:
     branches: [main]

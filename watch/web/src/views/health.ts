@@ -218,10 +218,10 @@ export function failedWatches(history: History, watches: readonly Watch[]): Watc
     .map(({ watch }) => watch);
 }
 
-/** The days of a page; today says what is wrong with it now. */
+/** The days of a page; today says what is wrong with it now, while it is looked at. */
 function cellsOf(history: History, watch: Watch): MatrixCell[] {
-  const cells = readingCells(history, daysOf(history, watchIdOf(watch.name)));
-  if (healthGroup(watch) === null) return cells;
+  const cells = readingCells(history, watch);
+  if (healthGroup(watch) === null || watch.state === Watch_State.PAUSED) return cells;
   const health = watch.health;
   const text = failureText(health?.lastFailure ?? FailureReason.UNSPECIFIED, health?.lastHttpStatus);
   return [...cells.slice(0, -1), { state: watch.state === Watch_State.BROKEN ? 'danger' : 'warn', text }];

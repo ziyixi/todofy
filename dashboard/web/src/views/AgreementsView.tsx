@@ -20,7 +20,8 @@ import {
   type OpenAgreement,
   type OpenedAgreement,
 } from '../components/AgreementDetails';
-import { Empty, Notice } from '../components/ui';
+import { PageUnread, ReadAgain, usePageAge } from '../components/PageRead';
+import { Empty } from '../components/ui';
 import {
   AGREEMENT_KIND_WORDS,
   AGREEMENT_KINDS,
@@ -313,18 +314,27 @@ function AgreementsPage(props: PageProps) {
   );
 }
 
-export function AgreementsView() {
+export function AgreementsView({ now }: { now: Date }) {
   const query = useAgreements();
   const schedules = useSchedules();
-  if (query.data === undefined) {
-    return query.isError ? (
-      <Notice tone="danger" alert>
-        读不到约定，请稍后重试。
-      </Notice>
-    ) : null;
-  }
-  const { records } = query.data;
-  if (records.agreements.length === 0) return <Empty>还没有记下任何约定。</Empty>;
-  const now = Date.parse(records.generated_at);
-  return <AgreementsPage records={records} registry={schedules.data?.registry} now={now} />;
+  const records = query.data?.records;
+  const registry = schedules.data?.registry;
+  usePageAge(records?.generated_at ?? null);
+  if (records === undefined) return <PageUnread query={query} failed="读不到约定" />;
+  return (
+    <>
+      {query.isError ? (
+        <ReadAgain query={query} at={records.generated_at} now={now} />
+      ) : (
+        <ReadAgain query={schedules} at={registry?.generated_at} now={now} />
+      )}
+      {records.agreements.length === 0 ? (
+        <Empty>还没有记下任何约定。</Empty>
+      ) : (
+        <div>
+          <AgreementsPage records={records} registry={registry} now={Date.parse(records.generated_at)} />
+        </div>
+      )}
+    </>
+  );
 }

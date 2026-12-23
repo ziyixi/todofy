@@ -48,7 +48,7 @@ function CanaryBlock({ flow, state, now }: { flow: Flow; state: FlowState; now: 
 }
 
 /** The two weeks of the app a stage runs in: how it stood and when it was released. */
-function StagePast({ reg, entry, now }: { reg: Reg; entry: string; now: Date }) {
+function StagePast({ reg, entry }: { reg: Reg; entry: string }) {
   const overview = useSystemOverview().data;
   const releases = useReleaseHistory().data;
   const drawing = useMemo(() => {
@@ -56,17 +56,18 @@ function StagePast({ reg, entry, now }: { reg: Reg; entry: string; now: Date }) 
     if (overview === undefined || history === undefined) return null;
     const at = new Date(overview.generated_at);
     const name = nameOf(reg, entry);
-    const live = releasesByEntry(reg, releases).get(entry) ?? [];
+    const days = lastDays(at);
+    const live = releasesByEntry(reg, releases, days).get(entry) ?? [];
     return timeline({
       label: `${name}最近 14 天`,
-      from: lastDays(at)[0]?.from ?? 0,
+      from: days[0]?.from ?? 0,
       to: at.getTime(),
       lanes: [
         { name: '状态', runs: stateRuns(stretches(history, overview.starts_at)) },
-        { name: '上线', runs: live.map((release) => releaseRun(name, release, now)) },
+        { name: '上线', runs: live.map((release) => releaseRun(name, release, at)) },
       ],
     });
-  }, [reg, entry, overview, releases, now]);
+  }, [reg, entry, overview, releases]);
   return drawing === null ? null : <Chart drawing={drawing} />;
 }
 
@@ -134,7 +135,7 @@ export function FlowWindow({
         </>
       ) : (
         <>
-          {stage.entry === null ? null : <StagePast reg={reg} entry={stage.entry} now={now} />}
+          {stage.entry === null ? null : <StagePast reg={reg} entry={stage.entry} />}
           <StageDetail reg={reg} flow={flow.id} stage={stage} state={own(stage.id)} now={now} />
         </>
       )}

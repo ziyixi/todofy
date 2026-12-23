@@ -7,8 +7,12 @@ import {
   apiError,
   freezeClock,
   installAuthenticator,
+  instead,
   json,
+  onlyOnce,
   passkeyAnswer,
+  PATHS,
+  pending,
   renderApp,
   SECRET,
   serve,
@@ -23,13 +27,120 @@ const rowOf = async (id: string) => {
   return row;
 };
 
+/** What the steps of an item's way say, in order. */
+const steps = () =>
+  within(screen.getByRole('list', { name: '一件事项走到哪' }))
+    .getAllByRole('link')
+    .map((step) => step.querySelector('span')?.textContent);
+const past = () => screen.getByRole('region', { name: '这两周出过什么事' });
+
+/** The first screen: how many stand at each step, and the two weeks, from what was read and from nothing else. */
+describe('事项, its counts and its two weeks', () => {
+  const UNREAD = ['—', '—', '—', '—', '—', '看最近关掉的'];
+
+  it('says no number and never 没有 before the inbox is read, nor when it cannot be read', async () => {
+    freezeClock();
+    serve({ ...healthy(), items: [itemSummary()] });
+    instead(PATHS.inbox, pending);
+    const waiting = renderApp('#/items');
+    await rows();
+    expect(steps()).toEqual(UNREAD);
+    waiting.unmount();
+    instead(PATHS.inbox, () => apiError(409, 'aborted', '读取失败'));
+    renderApp('#/items');
+    expect(await screen.findByText('无法读取事项：读取失败', { exact: false })).toBeInTheDocument();
+    expect(steps()).toEqual(UNREAD);
+  });
+
+  it('draws no empty weeks while the items are read, nor when they cannot be read', async () => {
+    freezeClock();
+    serve(healthy());
+    instead(PATHS.items, pending);
+    const waiting = renderApp('#/items');
+    await screen.findByRole('list', { name: '一件事项走到哪' });
+    expect(past().querySelector('svg')).toBeNull();
+    waiting.unmount();
+    instead(PATHS.items, () => apiError(409, 'aborted', '读取失败'));
+    renderApp('#/items');
+    expect(await screen.findByText('这次没有读到事项，画不出来。')).toBeInTheDocument();
+    expect(past().querySelector('svg')).toBeNull();
+  });
+
+  it('counts at 等你决定 only what is left to decide, and names what Home closes by itself', async () => {
+    freezeClock();
+    const recovered = [18, 19, 20].map((n) => itemSummary({ name: `opsItems/M-${String(n)}`, active: false }));
+    serve({ ...healthy(), inbox: opsInbox({ states: { needs_owner: 3 }, needs_owner: recovered }) });
+    const page = renderApp('#/items');
+    await rows();
+    await waitFor(() => expect(steps()[2]).toBe('没有，3 件等着自动关闭'));
+    const step = screen.getByRole('link', { name: /等你决定/ });
+    expect(step).toHaveAttribute('data-state', 'idle');
+    page.unmount();
+    serve({
+      ...healthy(),
+      inbox: opsInbox({ states: { needs_owner: 4 }, needs_owner: [itemSummary(), ...recovered] }),
+    });
+    renderApp('#/items');
+    await rows();
+    await waitFor(() => expect(steps()[2]).toBe('1 件，另有 3 件等着自动关闭'));
+    expect(screen.getByRole('link', { name: /等你决定/ })).toHaveAttribute('data-state', 'warn');
+  });
+
+  it('counts and lists a recovered item as the owner’s while Home has no policy: nothing else closes it', async () => {
+    freezeClock();
+    const recovered = itemSummary({ name: 'opsItems/M-18', active: false });
+    const inbox = opsInbox({ policy: 'missing', states: { needs_owner: 1 }, needs_owner: [recovered] });
+    serve({ ...healthy(), inbox, items: [recovered] });
+    renderApp('#/items');
+    await waitFor(() => expect(steps()[2]).toBe('1 件'));
+    expect((await rowOf('M-18')).closest('section')).toHaveTextContent(/^等你决定/);
+  });
+
+  it('draws what ended in the two weeks too: the closed and the harmless ones', async () => {
+    freezeClock();
+    serve(healthy());
+    const calls = instead(PATHS.items, (call) => {
+      const state = new URLSearchParams(call.path.split('?')[1]).get('state');
+      const ended = (name: string, of: 'closed' | 'harmless') =>
+        itemSummary({ name: `opsItems/${name}`, state: of, active: false });
+      const items =
+        state === 'closed' ? [ended('M-3', state)] : state === 'harmless' ? [ended('M-4', state)] : [itemSummary()];
+      return json({ ops_items: items, next_page_token: '' });
+    });
+    renderApp('#/items');
+    await rows();
+    for (const id of ['M-17', 'M-3', 'M-4'])
+      expect((await within(past()).findAllByRole('button', { name: new RegExp(`^${id} `) })).length).toBeGreaterThan(0);
+    expect(calls.filter(({ path }) => path.startsWith(PATHS.items))).toHaveLength(3);
+  });
+
+  it('says that the inbox could not be read again, and keeps what it has', async () => {
+    freezeClock();
+    const user = userEvent.setup();
+    const base = healthy();
+    serve({
+      ...base,
+      home: { ...base.home, refresh: { ...base.home.refresh, next_refresh_at: base.home.generated_at } },
+    });
+    instead(
+      PATHS.inbox,
+      onlyOnce(() => opsInbox({ states: { new: 2 } })),
+    );
+    renderApp('#/items');
+    await waitFor(() => expect(steps()[0]).toBe('2 件'));
+    await user.click(screen.getByRole('button', { name: '刷新' }));
+    expect(await screen.findByText(/自动更新失败：读取失败/)).toHaveTextContent(/下面显示的是 刚刚 的数据。/);
+    expect(steps()[0]).toBe('2 件');
+  });
+});
+
 /** The 事项 tab: its way, two weeks and list, one item in full, and the owner's decisions with their passkey and refusals. */
 describe('事项', () => {
   it('shows how many items stand at each step of their way, and lists them, those that wait for the owner first', async () => {
     freezeClock();
     const calls = serve({
       ...healthy(),
-      inbox: opsInbox({ states: { needs_owner: 1, in_progress: 2 } }),
+      inbox: opsInbox({ states: { needs_owner: 1, in_progress: 2 }, needs_owner: [itemSummary()] }),
       items: [
         itemSummary({
           name: 'opsItems/M-18',
@@ -89,12 +200,27 @@ describe('事项', () => {
     });
     renderApp('#/items/state/needs_owner');
     const recovered = await rowOf('M-19');
-    expect(recovered).toHaveTextContent(/，条件已恢复/);
+    // The agent's sentence has its full stop: no comma after it.
+    expect(recovered).toHaveTextContent('影响任务及时创建。条件已恢复');
     // It only waits for Home to close it: under its day, not among those that wait for the owner.
     expect(recovered.closest('section')).not.toHaveTextContent('等你决定');
     expect(await rowOf('M-17')).not.toHaveTextContent('条件已恢复');
     const way = within(screen.getByRole('list', { name: '一件事项走到哪' }));
     expect(way.getByRole('link', { name: /等你决定/ })).toHaveAttribute('aria-current', 'step');
+  });
+
+  it('marks an open 提示 as neither fine nor in trouble, and parts words without a full stop by a comma', async () => {
+    freezeClock();
+    serve({
+      ...healthy(),
+      items: [
+        itemSummary({ severity: 'info', state: 'new', conclusion: null, code: 'canary_disabled', security: true }),
+      ],
+    });
+    renderApp('#/items');
+    const row = await rowOf('M-17');
+    expect(row).toHaveTextContent('金丝雀已关闭，安全类');
+    expect(row.querySelector('.pc-state')).toHaveAttribute('data-state', 'idle');
   });
 
   it('marks no closed item, whose condition is gone with it', async () => {
@@ -396,6 +522,81 @@ describe('事项', () => {
     expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent(
       '事项已经变化，请看最新内容后再决定。',
     );
+  });
+
+  it('reads an item again that changed meanwhile, so that the next decision is about the newest', async () => {
+    const etags: string[] = [];
+    let newest = opsItem();
+    serve(
+      () => ({ ...healthy(), item: newest }),
+      (call) => {
+        const { etag } = JSON.parse(call.body ?? '{}') as { etag: string };
+        etags.push(etag);
+        newest = opsItem({ etag: 'i1-newer' });
+        return etag === 'i1-newer'
+          ? json({ etag: 'i1-after', state: 'fixed_pending_verify', run_id: null })
+          : apiError(400, 'ops_refused', '运维护栏拒绝了这个操作', '0123456789abcdef', { code: 'item_changed' });
+      },
+    );
+    const user = userEvent.setup();
+    renderApp('#/items/M-17');
+    await user.click(await screen.findByRole('button', { name: '我已处理' }));
+    const dialog = screen.getByRole('dialog', { name: 'M-17：我已处理' });
+    await user.click(within(dialog).getByRole('button', { name: '确认' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('事项已经变化，请看最新内容后再决定。');
+    await waitFor(async () => {
+      await user.click(within(dialog).getByRole('button', { name: '确认' }));
+      expect(etags.at(-1)).toBe('i1-newer');
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('says why nothing was done when the newest no longer offers the decision', async () => {
+    let newest = opsItem();
+    serve(
+      () => ({ ...healthy(), item: newest }),
+      () => {
+        newest = opsItem({ etag: 'i1-newer', state: 'in_progress', plan: null, decisions: [] });
+        return apiError(400, 'ops_refused', '运维护栏拒绝了这个操作', '0123456789abcdef', { code: 'item_changed' });
+      },
+    );
+    const user = userEvent.setup();
+    renderApp('#/items/M-17');
+    await user.click(await screen.findByRole('button', { name: '退回重新诊断' }));
+    await user.click(screen.getByRole('button', { name: '确认' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('region', { name: '你的决定' })).toHaveTextContent('事项已经变化，请看最新内容后再决定。');
+  });
+
+  it('keeps what happens next readable after a decision, when nothing is left to decide', async () => {
+    let newest = opsItem();
+    serve(
+      () => ({ ...healthy(), item: newest }),
+      () => {
+        newest = opsItem({ etag: 'i1-after', state: 'fixed_pending_verify', decisions: [] });
+        return json({ etag: 'i1-after', state: 'fixed_pending_verify', run_id: null });
+      },
+    );
+    const user = userEvent.setup();
+    renderApp('#/items/M-17');
+    await user.click(await screen.findByRole('button', { name: '我已处理' }));
+    await user.click(screen.getByRole('button', { name: '确认' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '我已处理' })).toBeNull());
+    expect(screen.getByRole('region', { name: '你的决定' })).toHaveTextContent('已记下，Agent 下一轮验证。');
+  });
+
+  it('asks for the day before the passkey, not after it', async () => {
+    const { get } = installAuthenticator();
+    serve(
+      { ...healthy(), item: opsItem({ security: true, plan: null, decisions: ['shelve'] }) },
+      (call) => passkeyAnswer(call) ?? apiError(404, 'not_found'),
+    );
+    const user = userEvent.setup();
+    renderApp('#/items/M-17');
+    await user.click(await screen.findByRole('button', { name: '搁置' }));
+    await user.click(screen.getByRole('button', { name: '用通行密钥确认' }));
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('先选一个日期。');
+    expect(get).not.toHaveBeenCalled();
   });
 
   it('says when the browser gave no passkey answer, sending nothing', async () => {

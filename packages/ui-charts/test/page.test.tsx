@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -91,6 +91,52 @@ describe('the overview frame', () => {
     screen.getByRole('button', { name: '关闭' }).click();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(opener);
+  });
+
+  it("closes the detail with the browser's Back, and stays on the page", async () => {
+    window.history.pushState(null, '', '#/days');
+    document.body.click();
+    openDetail('12/10', '第一天');
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(window.location.hash).toBe('#/days');
+  });
+
+  it('keeps the detail when a press inside it is let go outside', () => {
+    openDetail('新钥匙', '只显示一次');
+    const dialog = screen.getByRole('dialog');
+    fireEvent.pointerDown(screen.getByText('只显示一次'));
+    fireEvent.click(dialog);
+    expect(dialog).toBeInTheDocument();
+    fireEvent.pointerDown(dialog);
+    fireEvent.click(dialog);
+    expect(dialog).not.toBeInTheDocument();
+  });
+
+  it('stays where a detail was scrolled to when the same thing is read again, not when it shows another', () => {
+    const detail = openDetail('任务', '照常写入');
+    const dialog = screen.getByRole('dialog', { name: '任务' });
+    dialog.scrollTop = 120;
+    detail.update('任务', '停止写入');
+    expect([dialog.textContent, dialog.scrollTop]).toEqual(['任务停止写入', 120]);
+    detail.show('书架', '照常写入');
+    expect(dialog.scrollTop).toBe(0);
+    detail.close();
+  });
+
+  it('keeps its height until the charts of the newest update are painted', () => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    const detail = openDetail('任务', '照常写入');
+    const content = document.querySelector<HTMLElement>('.pc-detail');
+    detail.update('任务', '停止写入');
+    vi.advanceTimersToNextFrame();
+    detail.update('任务', '停止写入', '90 天');
+    vi.advanceTimersToNextFrame();
+    expect(content?.style.minHeight).toBe('0px');
+    vi.advanceTimersToNextFrame();
+    expect(content?.style.minHeight).toBe('');
+    vi.useRealTimers();
+    detail.close();
   });
 });
 

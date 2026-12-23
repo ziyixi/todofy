@@ -33,7 +33,7 @@ RELEASE_ALL_TRAILER = "Release-All: true"
 # The serial workerd leaves dominate a full run (9 to 12 minutes on each of three runners), so four runners split them
 # and share one cache.
 WORKERD_SHARDS = ("workerd-1", "workerd-2", "workerd-3", "workerd-4")
-# The serial browser checks (every web UI at three widths) took 7 to 9 minutes on one runner; two runners split them
+# The serial browser checks (every web UI at two widths) took 7 to 9 minutes on one runner; two runners split them
 # and share one cache.
 BROWSER_SHARDS = ("browser-1", "browser-2")
 # The Node tests, every ESLint run among them, took 15 to 20 minutes on one runner in full runs (2026-12-22).

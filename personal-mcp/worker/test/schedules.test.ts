@@ -243,6 +243,20 @@ describe('an owed run', () => {
     expect(run('once', '2030-01-03T16:21:00Z', '2030-01-03T18:21:00Z')).toMatchObject({ state: 'unfinished' });
   });
 
+  it('of the time a task had before is made up once by its own start too', () => {
+    const { store, run } = owing();
+    // The morning of 01-03 was missed; the owner moves the task to 08:15, which has passed as well.
+    store.sync('chan-synthetic', [{ ...morning, cron: `${PACIFIC} 15 8 * * *` }, check], at('2030-01-03T16:20:00Z'));
+    expect(store.start('check', at('2030-01-03T16:21:00Z')).owed.map((entry) => entry.task)).toEqual(['morning']);
+    const due_at = '2030-01-03T15:30:00.000Z';
+    expect(store.start('morning', at('2030-01-03T16:25:00Z'))).toMatchObject({ go: true, reason: 'made_up', due_at });
+    expect(store.finish('morning', 'done', null, at('2030-01-03T16:30:00Z'))).toMatchObject({ recorded: true, due_at });
+    expect(run('morning', due_at, '2030-01-03T18:00:00Z')).toMatchObject({ state: 'done', made_up: true, starts: 1 });
+    expect(store.start('check', at('2030-01-03T18:00:00Z')).owed).toEqual([]);
+    // A start by hand after that is an extra one, not a second start of the old run.
+    expect(store.start('morning', at('2030-01-03T18:00:00Z'))).toMatchObject({ go: true, reason: 'extra' });
+  });
+
   it('is handed only to a task of the same assistant, or to anyone while either is not known', () => {
     const { store } = owing();
     const other: ListedTask = { ...check, trigger_id: 'other-1', task: 'elsewhere', name: 'Elsewhere' };

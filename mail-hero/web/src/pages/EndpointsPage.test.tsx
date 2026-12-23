@@ -66,7 +66,8 @@ it('explains a route block with its automatic recheck and unblocks every revisio
   await waitFor(() => expect(fake.callsOf('unblockEndpoint')).toHaveLength(1));
   expect(fake.callsOf('unblockEndpoint')[0]).toMatchObject({ name: NAME, etag: '4' });
   const notice = await screen.findByText(/已解除此目标 2 个版本的阻断/);
-  expect(notice.getAttribute('role')).toBe('status');
+  // At the foot of the screen, wherever the page is scrolled to.
+  expect(notice.closest('.pc-toast-region')?.getAttribute('role')).toBe('status');
   for (const text of ['现在会重试', '超过 7 天', '手动重试', '约 10 分钟', '自动复查次数已重新计数'])
     expect(notice.textContent).toContain(text);
 });
@@ -187,7 +188,7 @@ it('does not claim success when this endpoint had no blocked revision', async ()
   unblocks(fake, 0);
   fireEvent.click(screen.getByRole('button', { name: '解除阻断' }));
   const notice = await screen.findByText(/此目标没有被阻断的版本/);
-  expect(notice.getAttribute('role')).toBe('status');
+  expect(notice.closest('.pc-toast-region')?.getAttribute('role')).toBe('status');
   expect(notice.textContent).toContain('其他或已归档的目标');
   expect(notice.textContent).toContain('投递记录');
   expect(screen.queryByText(/已解除/)).toBeNull();
@@ -201,7 +202,8 @@ it('reports a rejected unblock and reloads the endpoint so the next try uses the
   fake.state.endpoints = [endpoint({ blockedReason: 'http_401', etag: '6' })];
   const loads = fake.callsOf('listEndpoints').length;
   fireEvent.click(screen.getByRole('button', { name: '解除阻断' }));
-  expect((await screen.findByRole('alert')).textContent).toContain('ETAG_MISMATCH');
+  const refused = await screen.findByText(/ETAG_MISMATCH/);
+  expect(refused.closest('.pc-toast')?.getAttribute('data-tone')).toBe('danger');
   expect(screen.queryByText(/已解除/)).toBeNull();
   await waitFor(() => expect(fake.callsOf('listEndpoints').length).toBeGreaterThan(loads));
   delete fake.fail.unblockEndpoint;

@@ -26,9 +26,16 @@ export function releases(history: ReleaseHistory): Release[] {
 
 const inside = (at: number, day: Day): boolean => at >= day.from && at < day.to;
 
-/** How many went live on each day; a day before the first recorded release is unknown, not zero. */
-export function perDay(all: readonly Release[], days: readonly Day[]): (number | null)[] {
-  const first = all[0]?.at ?? Number.POSITIVE_INFINITY;
+/**
+ * How many went live on each day; a day before the record began is unknown, not zero. It begins with the first of `all`,
+ * or, where `all` is only one unit's, with the first of the whole history: `recorded`.
+ */
+export function perDay(
+  all: readonly Release[],
+  days: readonly Day[],
+  recorded: readonly Release[] = all,
+): (number | null)[] {
+  const first = recorded[0]?.at ?? Number.POSITIVE_INFINITY;
   return days.map((day) => (day.to <= first ? null : all.filter((release) => inside(release.at, day)).length));
 }
 

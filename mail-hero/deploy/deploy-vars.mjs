@@ -3,7 +3,7 @@
 // core (tools/cloud-config/worker-deploy.mjs: the rules, the commands and why they refuse):
 //
 // - with `wrangler deploy --var NAME:value` (a plain_text var, exactly like a [vars] entry): the operational
-//   state (GitHub environment variables; a release restates them and never overwrites them, AGENTS.md §8)
+//   state (GitHub environment variables; a release restates them and never overwrites them)
 //   FORCE_SEND_PAUSED and MAINTENANCE_MODE, and BUILD_SHA (the commit). Each switch is the deployment's hard bound:
 //   a runtime hold an ops.catalog.v1 operation sets (pause_sending) only adds to it and never lifts it, so the value
 //   in force is the stricter of the two (contracts/ops-v1 IMPLEMENTATION.md §1);
@@ -13,13 +13,8 @@
 //
 // Wrangler silently DELETES a var that a deploy does not send (the config has no keep_vars), so the
 // wrapper refuses to run unless every value is present and valid, and `exec` refuses a deploy without a
-// --secrets-file holding the three personal bindings (`secretsFile`). Until 2026-10 the three personal values were plain_text vars:
-// the first deploy through this version replaces each var by a secret of the same name in the same upload
-// (one upload carries the whole binding list with keep_bindings secret_text/secret_key, so the previous
-// plain_text bindings are dropped and there is no moment without the values). Never move them with
-// `wrangler secret put` or `secret bulk`: those are separate deployments next to the var of the same name,
-// not this atomic switch. Messages name the setting, never a value. The commands run from worker/, where the
-// pinned wrangler lives.
+// --secrets-file holding the three personal bindings (`secretsFile`). Messages name the
+// setting, never a value. The commands run from worker/, where the pinned wrangler lives.
 //
 // .github/scripts/test_wrangler_configs.py reads the next lines: every CI step that runs `exec` or `secrets`
 // must set each input of that mode (Actions sets GITHUB_* itself).

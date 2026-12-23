@@ -96,7 +96,7 @@ export function confirmWindowMs(config: ReadConfig): number {
  */
 export function successFields(
   c: Checked,
-  outcome: 'changed' | 'unchanged' | 'not_modified',
+  outcome: 'changed' | 'filtered' | 'unchanged' | 'not_modified',
   nextRead: NextRead | null = null,
 ): Partial<WatchRow> {
   const { row, at } = c;
@@ -382,7 +382,7 @@ function repeatsLast(c: Checked, reason: ChangeRow['small_reason']): boolean {
 function suppressNew(c: Checked, change: ChangeRow, seen: Partial<WatchRow>): void {
   if (!repeatsLast(c, change.small_reason)) c.deps.store.insertChange(change);
   countDecision(c.deps.store, c.row.id, change.detect_time, 'suppressed');
-  c.deps.store.updateWatch(c.row.id, { ...successFields(c, 'changed'), ...seen });
+  c.deps.store.updateWatch(c.row.id, { ...successFields(c, 'filtered'), ...seen });
 }
 
 /** Suppresses a pending change inside a transaction: the notified state stays, and `fields` hold the reason. */
@@ -397,7 +397,7 @@ export function suppressIn(c: Checked, pending: ChangeRow, seen: Partial<WatchRo
       before_snapshot_id: null,
     });
   countDecision(c.deps.store, c.row.id, pending.detect_time, 'suppressed');
-  c.deps.store.updateWatch(c.row.id, { ...successFields(c, 'changed'), ...seen, pending_change: null });
+  c.deps.store.updateWatch(c.row.id, { ...successFields(c, 'filtered'), ...seen, pending_change: null });
 }
 
 /**

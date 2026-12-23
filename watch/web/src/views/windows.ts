@@ -14,11 +14,11 @@ import {
   type DetailWindow,
   type MatrixCell,
 } from '@ziyixi/ui-charts';
-import { el, emptyState, kitLink, toast, type Child } from '@ziyixi/ui-dom';
+import { el, emptyState, fill, kitLink, toast, type Child } from '@ziyixi/ui-dom';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import type { ReadActivity_Method } from '@ziyixi/proto/watch/ui/v1/activity_pb';
 import { Change_State, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
-import { FailureReason, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { FailureReason, Watch_State, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import {
   averageSeconds,
   checkTotals,
@@ -112,7 +112,7 @@ export function rowButton({ name, side, text, unread = false }: Row, pick: () =>
   return el('li', {}, row);
 }
 
-/** The changes a day by one count of days, with `selected` lit and every other day one click away. */
+/** The changes a day by one count of days, with `selected` lit (-1: none) and every other day one click away. */
 function changeColumns(history: History, counts: readonly DayCount[], selected: number, pick: (day: number) => void) {
   return chartBox(
     columns({
@@ -124,28 +124,31 @@ function changeColumns(history: History, counts: readonly DayCount[], selected: 
       ],
       height: 150,
       every: 3,
-      selected,
+      ...(selected < 0 ? {} : { selected }),
       pick,
     }),
   );
 }
 
-/** Whether a page could be read, day by day. */
-export function readingCells(history: History, counts: readonly DayCount[]): MatrixCell[] {
-  return counts.map(({ failed, broken }, day) => {
-    if (failed === 0) return { state: day < history.countedFrom ? 'unknown' : 'ok' };
+/** Whether a page could be read, day by day; unknown on the days nobody looked: before its watch, and while it is paused. */
+export function readingCells(history: History, watch: Watch): MatrixCell[] {
+  const { days, countedFrom } = history;
+  const first = Math.max(countedFrom, dayOf(days, ms(watch.createTime) ?? 0));
+  const last = watch.state === Watch_State.PAUSED ? dayOf(days, ms(watch.health?.lastCheckTime) ?? 0) : days.length;
+  return daysOf(history, watchIdOf(watch.name)).map(({ failed, broken }, day) => {
+    if (failed === 0) return { state: day < first || day > last ? 'unknown' : 'ok' };
     return { state: broken > 0 ? 'danger' : 'warn', text: `${String(failed)} 次没读到` };
   });
 }
 
 /** The same as one row; nothing for a page that always was. */
-function readingRow(history: History, counts: readonly DayCount[]): HTMLElement | null {
-  if (counts.every(({ failed }) => failed === 0)) return null;
+function readingRow(history: History, watch: Watch): HTMLElement | null {
+  if (daysOf(history, watchIdOf(watch.name)).every(({ failed }) => failed === 0)) return null;
   return chartBox(
     matrix({
       label: '每天能不能读到',
       at: history.days.map(monthDay),
-      rows: [{ name: '读取', cells: readingCells(history, counts) }],
+      rows: [{ name: '读取', cells: readingCells(history, watch) }],
       every: 3,
     }),
   );
@@ -166,6 +169,18 @@ async function changesOn({ days }: History, id: string, day: number): Promise<Ch
     if (pageToken === '') break;
   }
   return found;
+}
+
+/** The filtered change of an earlier day that counts this day's as its repeats; null: there is none. */
+async function repeatedOn({ days }: History, id: string, day: number): Promise<Change | null> {
+  const start = days[day] ?? 0;
+  const { changes } = await api.listChanges({
+    parent: `watches/${id}`,
+    filter: 'state = SUPPRESSED',
+    pageSize: 1,
+    endTime: timestampFromMs(start),
+  });
+  return changes.find(({ repeatCount, resolveTime }) => repeatCount > 0 && (ms(resolveTime) ?? 0) >= start) ?? null;
 }
 
 /** Marks those of `changes` read that are not: the owner has them in front of them. */
@@ -205,8 +220,14 @@ function cardOf(data: WindowData, change: Change, again: () => void): HTMLElemen
 async function fillChanges(data: WindowData, id: string, day: number, list: HTMLElement): Promise<void> {
   const counts = daysOf(data.history, id)[day] ?? NOTHING;
   try {
-    const changes = await changesOn(data.history, id, day);
-    const draw = () => list.replaceChildren(...changes.map((change) => cardOf(data, change, draw)));
+    const own = await changesOn(data.history, id, day);
+    const repeated = own.length === 0 && counts.filtered > 0 ? await repeatedOn(data.history, id, day) : null;
+    // The window shows another day by now, or is closed: nobody saw them.
+    if (!list.isConnected) return;
+    const changes = repeated === null ? own : [repeated];
+    const note =
+      repeated === null ? null : el('p', { class: 'hint' }, `这天的都是 ${when(repeated.detectTime)} 那处噪声的重复`);
+    const draw = () => fill(list, note, ...changes.map((change) => cardOf(data, change, draw)));
     draw();
     const kept = counts.changed + counts.filtered === 0 ? '这天没有变化' : '这天的变化已经清掉了，只留下次数';
     if (changes.length === 0) list.append(emptyState(kept));
@@ -245,7 +266,7 @@ export function openPage(data: WindowData, id: string, picked?: number, from?: D
     watch?.displayName ?? id,
     watch === undefined ? null : watchLead(data, id, watch, () => opened.close()),
     changeColumns(history, counts, day, (next) => openPage(data, id, next, opened)),
-    readingRow(history, counts),
+    watch === undefined ? null : readingRow(history, watch),
     heading(`${monthDay(history.days[day] ?? 0)} 的变化`),
     list,
   );
@@ -258,7 +279,8 @@ export function openChange(data: WindowData, change: Change): void {
   const id = watchIdOf(change.name);
   const watch = watches.get(id);
   const counts = daysOf(history, id);
-  const day = Math.max(0, dayOf(history.days, ms(change.detectTime) ?? 0));
+  // -1: from before the days of the chart.
+  const day = dayOf(history.days, ms(change.detectTime) ?? 0);
   const { changed, filtered } = counts[day] ?? NOTHING;
   const list = el('div', { class: 'list' });
   const draw = () => list.replaceChildren(cardOf(data, change, draw));

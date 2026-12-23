@@ -5,6 +5,7 @@ import { AWAY_AFTER_MS, BEAT_MS } from '../src/idle-pause';
 import type { FocusState, PlusActions, PlusData, TimerOptions, TimerSnapshot } from '../src/model';
 import { stubPictureInPicture } from './setup';
 import { settle } from './setup';
+import { describeError } from './fixture';
 
 // Idle Detection, the permission, Web Locks and Document Picture-in-Picture are stubbed: jsdom has none of them.
 // The fake detector reports what the test says the OS reports; the fake Tasks keeps the one timer.
@@ -150,7 +151,7 @@ function mount(loaded: PlusData, props: Partial<PlanningAppProps> = {}, more: Pa
     view: 'focus',
     language: 'en',
     onOpenTask: vi.fn(),
-    onSettings: vi.fn(),
+    describeError,
     idlePause: true,
     onIdlePause: vi.fn(),
     ...props,

@@ -80,6 +80,10 @@ struct RootView: View {
                         .frame(maxHeight: size.height)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .transition(.scale(scale: 0.97).combined(with: .opacity))
+                    // What a button of the details did shows over them: the page's own notice is behind them.
+                    NoticeBar()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .animation(.easeOut(duration: 0.18), value: model.notice)
                 }
                 if let request = model.catalogEditor {
                     // surface: catalog.editor
@@ -170,7 +174,7 @@ struct RootView: View {
                     .safeAreaPadding(.bottom, FocusBar.shown(app: model) ? 64 : 0)
             }
             VStack(spacing: 0) {
-                NoticeBar()
+                if model.editor == nil { NoticeBar() }
                 FocusBar()
             }
         }

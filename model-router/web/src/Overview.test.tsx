@@ -10,7 +10,10 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2026-10-26T12:00:00Z'), toFake: ['Date'] });
   window.history.replaceState(null, '', '/#/overview');
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 const show = (api = mockApi()) => ({ api, ...renderApp(<Overview api={api} models={models} />) });
 const answering = (changes: Partial<UsageSummary>) =>
@@ -58,6 +61,37 @@ test('a step says what stands in the way, by name', async () => {
   );
   expect(screen.getByRole('button', { name: /分配模型.*4 个可用，1 个没接上/ })).toHaveAttribute('data-state', 'warn');
   expect(screen.getByRole('link', { name: /记账/ })).toHaveAttribute('href', '#/requests');
+});
+
+test('the budget window begins with the limits that are used up, and says so', async () => {
+  window.history.replaceState(null, '', '/#/overview/budget');
+  const full = { cap_microusd: 5_000_000, estimated_cost_microusd: 5_000_000 };
+  show(
+    answering({
+      caller_budgets: [{ key: 'console', cap_microusd: 2_000_000, estimated_cost_microusd: 100_000 }].concat(
+        ['private-jobs', 'todofy'].map((key) => ({ key, ...full })),
+      ),
+      total_cap_microusd: 14_000_000,
+    }),
+  );
+  const limits = within(await screen.findByRole('dialog', { name: '预算' }));
+  const callers = limits.getAllByRole('button', { name: /上限/ }).map((bar) => bar.textContent);
+  expect(callers).toEqual([
+    expect.stringMatching(/私有批量任务.*到上限 \$5\.0/),
+    expect.stringMatching(/邮件摘要.*到上限 \$5\.0/),
+    expect.stringMatching(/试运行(?!.*到上限).*上限 \$2\.0/),
+  ]);
+  expect(limits.getByText(/本月 \$14\.0，到了上限 \$14\.0/)).toBeInTheDocument();
+});
+
+test.each([
+  ['with calls', usage.buckets, /调用.*今天（UTC） 54 次/],
+  ['without one', [], /调用.*今天（UTC）还没有/],
+])('in the evening west of UTC the day of the budget %s is named', async (_, buckets, words) => {
+  vi.stubEnv('TZ', 'America/Los_Angeles');
+  vi.setSystemTime(new Date('2026-10-26T01:00:00Z'));
+  show(answering({ buckets }));
+  expect(await screen.findByRole('button', { name: words })).toBeInTheDocument();
 });
 
 test('an unread budget is unknown, and calls written before they were counted are a lower bound', async () => {
@@ -114,7 +148,11 @@ test('an address opens its day, by the hour', async () => {
 });
 
 test.each([
-  ['speed/todofy', '邮件摘要的快慢和失败', /最近 7 天 20 次，失败 2 次（10%）.*1\.1 秒.*4\.2 秒/],
+  [
+    'speed/todofy',
+    '邮件摘要的快慢和失败',
+    /最近 7 天 20 次，失败 2 次（10%）.*1\.1 秒.*4\.2 秒.*。下面是最近 28 天的。/,
+  ],
   ['speed', '快慢和失败', /其中批量 40 次/],
   ['calls', '调用次数', /本月 64 次/],
   ['budget', '预算', /上限 \$62\.0。还剩 6 天/],

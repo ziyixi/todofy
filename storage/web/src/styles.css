@@ -69,6 +69,17 @@ code {
   font-size: var(--pc-text-s);
 }
 
+.notice p:has(> button) {
+  margin-top: 8px;
+}
+
+/* Buttons side by side. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .detail-more {
   margin: 14px 0 0;
 }

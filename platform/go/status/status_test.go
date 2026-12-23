@@ -59,6 +59,11 @@ func deployment(app string) fakes.Object {
 	}
 }
 
+// notReady is the Deployment while its Pod is not ready: Kubernetes leaves out a count that is 0.
+func notReady(app string) fakes.Object {
+	return fakes.With(fakes.With(deployment(app), "status.readyReplicas", fakes.Gone), "status.availableReplicas", fakes.Gone)
+}
+
 func pods(app string) fakes.Object {
 	return fakes.Object{"metadata": fakes.Object{}, "items": []any{fakes.Object{
 		"metadata": fakes.Object{},
@@ -223,7 +228,7 @@ func TestAReleaseIsReadyOnlyWhenItRunsAsWanted(t *testing.T) {
 	running := pods(engineApp)
 	two := fakes.With(running, "items", []any{running["items"].([]any)[0], running["items"].([]any)[0]})
 	other := strings.Replace(image, "b", "c", 1)
-	ended := fakes.With(fakes.With(running, container+"restartCount", 3), container+"state", fakes.Object{"waiting": fakes.Object{"reason": "CrashLoopBackOff"}})
+	scaledToNothing := fakes.With(fakes.With(deployment(engineApp), "spec.replicas", 0), "status", fakes.Object{"observedGeneration": 7})
 	healthy(t).check(t, engineApp, map[string]change{
 		"being installed":         {configMap(engineApp), release("applying"), cluster("running", "pending"), true},
 		"only wanted":             {configMap(engineApp), release("target"), cluster("running", "pending"), true},
@@ -234,23 +239,62 @@ func TestAReleaseIsReadyOnlyWhenItRunsAsWanted(t *testing.T) {
 		"a tag, not a digest":     {configMap(engineApp), fakes.With(release("activated"), "data.image", "ghcr.io/example/app:latest"), cluster("running", "unknown"), true},
 		"another image wanted":    {configMap(engineApp), fakes.With(release("activated"), "data.image", other), cluster("running", "degraded"), true},
 		"no deployment":           {deployed(engineApp), 404, cluster("missing", "degraded"), false},
-		"scaled to nothing":       {deployed(engineApp), fakes.With(deployment(engineApp), "spec.replicas", 0), cluster("stopped", "degraded"), false},
+		"scaled to nothing":       {deployed(engineApp), scaledToNothing, cluster("stopped", "degraded"), false},
 		"not rolled out":          {deployed(engineApp), fakes.With(deployment(engineApp), "status.observedGeneration", 6), cluster("starting", "degraded"), false},
-		"a count missing":         {deployed(engineApp), fakes.With(deployment(engineApp), "status.readyReplicas", fakes.Gone), cluster("unknown", "unknown"), false},
+		"no Pod counted as ready": {deployed(engineApp), notReady(engineApp), cluster("starting", "degraded"), false},
+		"no wanted count":         {deployed(engineApp), fakes.With(deployment(engineApp), "spec.replicas", fakes.Gone), cluster("unknown", "unknown"), false},
+		"a count below nothing":   {deployed(engineApp), fakes.With(deployment(engineApp), "status.readyReplicas", -1), cluster("unknown", "unknown"), false},
 		"another container":       {deployed(engineApp), deployment("other"), cluster("unknown", "unknown"), false},
 		"being deleted":           {podsOf(engineApp), fakes.With(running, "items.0.metadata.deletionTimestamp", "2026-10-02T12:00:00Z"), cluster("starting", "degraded"), false},
 		"no Pod":                  {podsOf(engineApp), fakes.With(running, "items", []any{}), cluster("starting", "degraded"), false},
 		"two Pods":                {podsOf(engineApp), two, cluster("starting", "degraded"), false},
 		"more Pods than answered": {podsOf(engineApp), fakes.With(running, "metadata.continue", "more"), cluster("unknown", "unknown"), false},
-		"not ready":               {podsOf(engineApp), fakes.With(running, "items.0.status.conditions.0.status", "False"), cluster("starting", "degraded"), false},
-		"ended":                   {podsOf(engineApp), fakes.With(running, "items.0.status.phase", "Failed"), cluster("stopped", "degraded"), false},
-		"waiting":                 {podsOf(engineApp), fakes.With(running, container+"state", fakes.Object{"waiting": fakes.Object{}}), cluster("starting", "degraded"), false},
-		"ends again and again":    {podsOf(engineApp), ended, cluster("stopped", "degraded"), false},
-		"ended and went":          {podsOf(engineApp), fakes.With(ended, "items.0.metadata.deletionTimestamp", "2026-10-02T12:00:00Z"), cluster("starting", "degraded"), false},
-		"runs again":              {podsOf(engineApp), fakes.With(fakes.With(running, container+"restartCount", 3), "items.0.status.conditions.0.status", "False"), cluster("starting", "degraded"), false},
 		"only containerd's ID":    {podsOf(engineApp), fakes.With(running, container+"imageID", "containerd://"+imageHash), cluster("starting", "degraded"), false},
 		"another image runs":      {podsOf(engineApp), fakes.With(running, container+"imageID", other), cluster("starting", "degraded"), false},
+		"prepared at the second try": {podsOf(engineApp), fakes.With(running, "items.0.status.initContainerStatuses", []any{fakes.Object{
+			"name": "prepare", "restartCount": 1, "state": fakes.Object{"terminated": fakes.Object{"exitCode": 0, "reason": "Completed"}},
+		}}), cluster("running", "ready"), true},
 	})
+}
+
+// A new version's Pod that is not ready: on its way, or one that will not come up.
+func TestAReleaseThatDoesNotComeUpHasStopped(t *testing.T) {
+	const pod, container = "items.0.status.", "items.0.status.containerStatuses.0."
+	cluster := func(process, state string) [4]any { return [4]any{process, "accepting", "healthy", state} }
+	waits := func(why string) fakes.Object { return fakes.Object{"waiting": fakes.Object{"reason": why}} }
+	starts := fakes.With(pods(engineApp), pod+"conditions.0.status", "False")
+	ends := fakes.With(fakes.With(starts, container+"restartCount", 3), container+"state", waits("CrashLoopBackOff"))
+	gone := func(pods fakes.Object) fakes.Object {
+		return fakes.With(pods, "items.0.metadata.deletionTimestamp", "2026-10-02T12:00:00Z")
+	}
+	// Until the main container ran, its status names no image.
+	before := fakes.With(fakes.With(fakes.With(starts, pod+"phase", "Pending"), container+"imageID", ""), container+"state", waits("PodInitializing"))
+	prepares := func(restarts int, state fakes.Object) fakes.Object {
+		return fakes.With(before, pod+"initContainerStatuses", []any{fakes.Object{"name": "prepare", "restartCount": restarts, "state": state}})
+	}
+	node := healthy(t)
+	node.Set(deployed(engineApp), notReady(engineApp))
+	cases := map[string]change{}
+	for name, one := range map[string]struct {
+		pods           fakes.Object
+		process, state string
+	}{
+		"starts":                       {starts, "starting", "degraded"},
+		"waits":                        {fakes.With(starts, container+"state", fakes.Object{"waiting": fakes.Object{}}), "starting", "degraded"},
+		"runs again":                   {fakes.With(starts, container+"restartCount", 3), "starting", "degraded"},
+		"ends again and again":         {ends, "stopped", "degraded"},
+		"ended and went":               {gone(ends), "starting", "degraded"},
+		"ended":                        {fakes.With(starts, pod+"phase", "Failed"), "stopped", "degraded"},
+		"prepares":                     {prepares(0, fakes.Object{"running": fakes.Object{}}), "unknown", "unknown"},
+		"cannot be prepared":           {prepares(9, waits("CrashLoopBackOff")), "stopped", "degraded"},
+		"was not prepared once more":   {prepares(2, fakes.Object{"terminated": fakes.Object{"exitCode": 1, "reason": "Error"}}), "stopped", "degraded"},
+		"not prepared and went":        {gone(prepares(9, waits("CrashLoopBackOff"))), "unknown", "unknown"},
+		"has no image":                 {fakes.With(before, container+"state", waits("ImagePullBackOff")), "stopped", "degraded"},
+		"has no image to prepare with": {prepares(0, waits("ErrImagePull")), "stopped", "degraded"},
+	} {
+		cases[name] = change{podsOf(engineApp), one.pods, cluster(one.process, one.state), false}
+	}
+	node.check(t, engineApp, cases)
 }
 
 func TestAnApplicationSpeaksForItself(t *testing.T) {

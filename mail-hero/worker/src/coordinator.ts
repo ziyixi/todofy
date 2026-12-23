@@ -672,7 +672,7 @@ export class MailCoordinator extends DurableObject<Env> {
         Date.now() + (maintenanceResult.nextDelayMS ?? (maintenanceResult.continueSoon ? 10 * 60_000 : DAY)),
       );
       // Maintenance and message processing have separate invocations so their
-      // D1/R2 calls stay within the Free plan's per-invocation query budget.
+      // D1/R2 calls stay within the 50 queries this app allows one invocation.
       await this.schedule();
       return true;
     } catch {

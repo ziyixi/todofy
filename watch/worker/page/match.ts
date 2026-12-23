@@ -5,7 +5,7 @@
  * between the owner is asked, and below that the block is lost; a neighbour is never read in its place.
  */
 import type { Fingerprint, FoundHow, Label } from '../src/page-types.ts';
-import { blocks, isVisible, rectOf } from './blocks.ts';
+import { besidesDate, blocks, isVisible, rectOf } from './blocks.ts';
 import { fingerprint } from './fingerprint.ts';
 import { contained, isMoney, lead, NEXT_MAX, similar, similarRaw, textOf } from './text.ts';
 
@@ -100,10 +100,14 @@ function sameName(a: Fingerprint, b: Fingerprint): number {
   return 0.8 * namesAlike(a.name, b.name);
 }
 
-/** Whether a block names itself: a long text does, and so does a short one with a part that is no value (a table row). */
+/**
+ * Whether a block names itself: a long text does, and so does a short one with a part that is no value (a table row). The
+ * month or the weekday of a date is part of its value.
+ */
 function isNamed(print: Fingerprint): boolean {
   if (print.kind === 'text' && print.text.length > LONG_TEXT) return true;
-  return print.kind === 'date' && /^\P{N}{2,}$/u.test(print.name) && print.name.length < print.text.length;
+  if (print.kind !== 'date' || besidesDate(print.name) === '') return false;
+  return /^\P{N}{2,}$/u.test(print.name) && print.name.length < print.text.length;
 }
 
 /** Whether two blocks are the same thing by name: a cell by its row and column, a card by its title. */

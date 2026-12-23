@@ -7,7 +7,7 @@ import {
   type ShellFields,
 } from '../../../worker/src/api-types.ts';
 import { formatClock, formatDayTime, formatDuration, formatFullTime } from '../lib/format';
-import { reasonLabel, signalLabel } from '../lib/labels';
+import { heldLabel, reasonLabel, signalLabel } from '../lib/labels';
 import { flowOf, nameOf, stageOf, targetHash, targetLabel, type Reg } from '../lib/registry';
 import { routeHash } from '../router';
 import { LevelMark, LevelShape } from './status';
@@ -90,7 +90,7 @@ function StripExtras({ reg, held, info }: { reg: Reg; held: Attention['held']; i
           <li key={`held:${item.entry}:${item.code}`}>
             <a className="tag tag-held" href={targetHash(reg, item.target)}>
               <LevelShape level="held" size={10} />
-              已暂停：{what}（{signalLabel(item.code)}）
+              已暂停：{what}（{heldLabel(item.code)}）
             </a>
           </li>
         );

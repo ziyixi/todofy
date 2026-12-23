@@ -1,6 +1,6 @@
 /**
  * The timeline (ListVisits on `pages/-`) and a page's visits (ListVisits on `pages/{page}`), ../../docs/design.md §6.3
- * and §8.4: the visits whose focus overlaps [start, end), oldest or newest first, in keyset pages. A visit overlaps the
+ * and §8: the visits whose focus overlaps [start, end), oldest or newest first, in keyset pages. A visit overlaps the
  * range when it starts before `end` and ends after `start`; since a visit lasts at most 6 hours, the scan is
  * `start_ms >= start - 6 h AND start_ms < end` on visits(start_ms, id) (or visits(page_rowid, start_ms, id) for one
  * page), so a day of the timeline reads about its own rows. Visits of deleted pages never join a live page.

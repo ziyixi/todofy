@@ -134,15 +134,23 @@ describe('writeStatus', () => {
     expect(joinParts()).toEqual({ signals: [], counters: {}, jobs: [], lastBackupAt: undefined });
   });
 
-  it('is down while the app refuses every request, and still says what it read', () => {
-    const status = writeStatus(FRAME, () => ({
+  it('is down in maintenance, and when the app says that it does not work, and still says what it read', () => {
+    const maintenance = writeStatus(FRAME, () => ({
       modes: { maintenance: true },
-      down: true,
       signals: [statusSignal('maintenance_mode', Severity.CRITICAL, {})],
       counters: { synthetic_count: 4 },
     }));
-    fromWire(OpsStatusSchema, status as never, { strict: true });
-    expect(status).toMatchObject({ health: 'down', modes: { maintenance: true }, counters: { synthetic_count: 4 } });
+    const blind = writeStatus(FRAME, () => ({
+      modes: { maintenance: false },
+      down: true,
+      signals: [statusSignal('synthetic_unread', Severity.WARNING, {})],
+      counters: { synthetic_count: 4 },
+    }));
+    for (const status of [maintenance, blind]) {
+      fromWire(OpsStatusSchema, status as never, { strict: true });
+      expect(status).toMatchObject({ health: 'down', counters: { synthetic_count: 4 } });
+    }
+    expect([maintenance.modes, blind.modes]).toEqual([{ maintenance: true }, { maintenance: false }]);
   });
 
   it('is ok with information only, and leaves out a URL the contract refuses and a backup never made', () => {

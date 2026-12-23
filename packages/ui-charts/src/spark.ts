@@ -65,10 +65,7 @@ function paint(options: SparkOptions, frame: Frame): void {
       };
     },
   });
-  hit.addEventListener('pointermove', (event) => {
-    const index = Math.round(x.invert(event.clientX - svg.getBoundingClientRect().left));
-    frame.marks.point(hit, index, { x: event.clientX, y: event.clientY });
-  });
+  frame.marks.follow(hit, (event) => Math.round(x.invert(event.clientX - svg.getBoundingClientRect().left)));
 }
 
 export function spark(options: SparkOptions): Drawing {

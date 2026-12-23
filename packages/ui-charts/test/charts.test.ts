@@ -115,6 +115,19 @@ describe('columns', () => {
     expect(Math.min(...gaps)).toBeGreaterThan(textWidth('10/69', 11) + 5);
   });
 
+  it('writes the name of a limit under its line where the line is the top of the chart', () => {
+    const name = (value: number) => {
+      const reference = { name: '额度', value };
+      const { host } = paint(
+        columns({ label: '占用', at, series: [{ name: 'GB', values: [90, 80, 100] }], reference }),
+      );
+      const text = [...host.querySelectorAll('text')].find((node) => node.textContent === '额度');
+      return Number(text?.getAttribute('y')) - Number(host.querySelector('.pc-chart-reference')?.getAttribute('y1'));
+    };
+    expect(name(100)).toBeGreaterThan(10);
+    expect(name(50)).toBeLessThan(0);
+  });
+
   it('hangs what ended under the zero line, counted without a sign and never summed with what began', () => {
     const series = [
       { name: '开始', values: [3, 0, null] },

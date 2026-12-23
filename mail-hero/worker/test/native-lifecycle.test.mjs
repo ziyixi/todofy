@@ -749,7 +749,7 @@ test('confirming history clears any due time together with the clock', async () 
   assert.deepEqual([adopted.resolved_at, adopted.lifecycle_due_at], [null, null]);
 });
 
-test('the lifecycle phase stays within the Free D1 per-invocation query budget in its worst case', async (t) => {
+test('the lifecycle phase stays within 50 D1 queries per invocation in its worst case', async (t) => {
   const env = environment(),
     time = Date.now();
   env.MAIL_STORE.list = async () => ({ objects: [], truncated: false });
@@ -869,7 +869,7 @@ test('only owner-resolved exceptions qualify for the resolved period', async () 
   for (const [name, [expected]] of Object.entries(cases)) assert.equal(found.has(ids[name]), expected, name);
 });
 
-test('resolved deletions stay within the Free D1 per-invocation query budget in their worst case', async (t) => {
+test('resolved deletions stay within 50 D1 queries per invocation in their worst case', async (t) => {
   const env = environment(),
     time = Date.now(),
     revision = await endpoint(env);

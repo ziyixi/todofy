@@ -90,6 +90,15 @@ async function pending(): Promise<number> {
   return row?.n ?? 0;
 }
 
+/** What the health view says at `at`: today's tasks, the changes that wait for one, and what Tasks did not take. */
+async function told(at: number) {
+  await h.clock(at);
+  const { sentTaskCount, waitingChangeCount, unsentTaskCount } = await h.api.getServiceStatus({
+    name: 'serviceStatus',
+  });
+  return { sent: sentTaskCount, waiting: waitingChangeCount, unsent: unsentTaskCount };
+}
+
 const link = (id: string): string => `https://${PUBLIC_HOST}/watches/${id}`;
 
 describe('the Tasks sink', () => {
@@ -119,6 +128,7 @@ describe('the Tasks sink', () => {
     for (const hour of [5, 7, 9]) await h.run(day + hour * HOUR);
     expect((await h.tasksState()).calls).toEqual([]);
     expect(await pending()).toBe(2); // the news change and the broken blog wait for the digest
+    expect(await told(day + 9 * HOUR)).toEqual({ sent: 1, waiting: 1, unsent: 0 });
 
     // The alarm is armed for the digest (the watches are paused now: nothing else is due).
     for (const id of ['tickets', 'news', 'old']) await h.api.pauseWatch({ name: `watches/${id}`, requestId: op() });
@@ -138,6 +148,7 @@ describe('the Tasks sink', () => {
     expect(await pending()).toBe(0);
     await h.step(day + 15 * HOUR);
     expect((await h.tasksState()).calls).toEqual([]);
+    expect(await told(day + 15 * HOUR)).toEqual({ sent: 2, waiting: 0, unsent: 0 });
 
     // What left: the owner's names, the trigger types, counts and links to the app. Never the page or its URL.
     const sent = JSON.stringify((await h.tasksState()).tasks);
@@ -277,6 +288,7 @@ describe('the Tasks sink', () => {
     expect(row).toMatchObject({ kind: 'urgent', state: 'open', attempts: 1, last_code: 'unavailable' });
     const frozen = row?.payload ?? '';
     expect(row?.next_at).toBe(at + 5 * MINUTE);
+    expect(await told(at)).toEqual({ sent: 0, waiting: 0, unsent: 1 });
 
     // The day's limit (nothing created): the next UTC day.
     await h.tasks({ create: 'daily_limit' });
@@ -296,9 +308,11 @@ describe('the Tasks sink', () => {
     expect(row).toMatchObject({ state: 'open', attempts: 3, last_code: 'unavailable', payload: frozen });
     // The same request again: Tasks answers its first answer, replayed.
     await h.tasks({});
-    await h.step(row?.next_at ?? 0);
+    const taken = row?.next_at ?? 0;
+    await h.step(taken);
     [row] = await rows();
     expect(row).toMatchObject({ state: 'recorded', attempts: 4, last_code: 'replayed', payload: '' });
+    expect(await told(taken)).toEqual({ sent: 1, waiting: 0, unsent: 0 });
     const { tasks, calls, invalid } = await h.tasksState();
     expect(new Set(calls)).toEqual(new Set([(JSON.parse(frozen) as { request_id: string }).request_id]));
     expect(calls).toHaveLength(4);
@@ -393,6 +407,10 @@ describe('the Tasks sink', () => {
     }
     const [row] = await rows();
     expect(row).toMatchObject({ state: 'expired', last_code: 'gave_up', payload: '' });
+    // Said on the day it was given up; from then on it is the signal of ops-v1.
+    const [{ gaveUp } = { gaveUp: 0 }] = await h.sql<{ gaveUp: number }>('SELECT updated_at AS gaveUp FROM intents');
+    expect(await told(gaveUp)).toEqual({ sent: 0, waiting: 0, unsent: 1 });
+    expect(await told(gaveUp + DAY)).toEqual({ sent: 0, waiting: 0, unsent: 0 });
     const calls = (await h.tasksState()).calls;
     expect(new Set(calls).size).toBe(1);
   });

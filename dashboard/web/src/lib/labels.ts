@@ -243,6 +243,8 @@ const SIGNALS: Readonly<Record<string, string>> = {
   no_captures: '昨天读过的页面没有收到正文',
   items_rejected: '近 24 小时有上传条目被拒收',
   storage_high: '存储接近预算',
+  d1_store_over_limit: '有数据库超过登记的上限',
+  r2_store_over_limit: '有存储桶超过登记的上限',
   upload_over_budget: '今日写入额度已用完，上传顺延',
   reads_over_budget: '今日读取额度已用完，变更 feed 已暂停',
   no_device: '尚无浏览器上传',
@@ -278,6 +280,11 @@ const SIGNALS: Readonly<Record<string, string>> = {
   // Page only (info): CANARY_ENABLED=false.
   canary_disabled: '金丝雀已关闭',
   tick_stale: '定时检查已停止',
+  agent_missing: 'Agent 已连续错过运维轮',
+  connection_renewal: '连接快到期',
+  ops_cap_exhausted: '运维调用用完了上限',
+  ops_out_of_window: '运维时间窗外有调用',
+  ops_policy_invalid: '运维策略缺失或无效',
   actions_ci_failed: 'main 上的 CI 与发布失败',
   actions_reconcile_failed: 'main 上的每日核对失败',
   actions_content_config_failed: 'main 上的 Newsletter 内容配置发布失败',
@@ -842,6 +849,10 @@ const GUARD_REASONS: Readonly<Record<string, string>> = {
   quota_normal: '配额正常',
   usage_unknown: '无最新用量，不会自动降载',
 };
+
+/** Why a part is held: the owner's own shed as the guard names it, else the signal that holds it. */
+export const heldLabel = (code: string): string =>
+  Object.hasOwn(GUARD_REASONS, code) ? (GUARD_REASONS[code] as string) : signalLabel(code);
 
 /** A second copy's state other than done (dashboard.ui.v1 SecondCopy's `status`, Home's own copy). */
 export const COPY_STATUS: Readonly<Record<string, string>> = {

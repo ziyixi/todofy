@@ -386,6 +386,34 @@ describe('what happens on the way', () => {
     expect(pad.sync.health).toBe('refused');
   });
 
+  it('keeps what a full piece has no room for here, and sends everything else', async () => {
+    const pad = await device();
+    await pad.store.add(pieceOf('nocturne-1'), [fileOf()]);
+    await round(pad);
+    server.lines = 0;
+    pad.store.change('nocturne-1', (piece) =>
+      practised({ ...piece, strokes: [strokeOf('stroke-0001')], passages: [passageOf('passage-1')] }, [0], 9, day),
+    );
+    await round(pad);
+    const { passages, strokes, counts } = server.row('pieces/nocturne-1');
+    expect([passages.size, strokes.size, counts.size]).toEqual([1, 0, 1]);
+    expect(pad.store.pending('nocturne-1')).toMatchObject({ passages: [], strokes: ['stroke-0001'], days: [] });
+    expect(pad.store.piece('nocturne-1')?.strokes).toHaveLength(1);
+    expect(pad.sync.health).toBe('refused');
+  });
+
+  it('puts a full piece into the bin for every device', async () => {
+    const pad = await device();
+    await pad.store.add(pieceOf('nocturne-1'), [fileOf()]);
+    await round(pad);
+    server.passages = 0;
+    pad.store.change('nocturne-1', (piece) => ({ ...piece, passages: [passageOf('passage-1')] }));
+    pad.store.bring('nocturne-1', 'in');
+    await round(pad);
+    expect(server.row('pieces/nocturne-1').piece.deleteTime).toBeDefined();
+    expect(pad.store.pending('nocturne-1').bin).toBeNull();
+  });
+
   it('lets a piece go that the server purged from the bin', async () => {
     const pad = await device();
     await pad.store.add(pieceOf('nocturne-1'), [fileOf()]);

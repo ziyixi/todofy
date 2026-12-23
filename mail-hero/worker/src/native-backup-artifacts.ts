@@ -122,8 +122,6 @@ export async function writeNativeVerifiedMarker(env: Env, marker: NativeBackupMa
 /** A receipt's snapshot, with its capture time and the receipt's metadata. */
 type Confirmed = Target & { uploaded: Date; customMetadata: Record<string, string> };
 
-/** The snapshot a verified receipt confirms, when the receipt's fields, its artifact's metadata and its capture time
- * all agree; null otherwise. */
 /** What a receipt names (backup ID, snapshot key, generation) and its metadata, when its fields are well formed and
  * agree with its own key; null otherwise. */
 function receiptTarget(receipt: R2Object): (Target & { meta: Record<string, string> }) | null {
@@ -143,6 +141,8 @@ function receiptTarget(receipt: R2Object): (Target & { meta: Record<string, stri
   return { id, key, version, meta };
 }
 
+/** The snapshot a verified receipt confirms, when the receipt's fields, its artifact's metadata and its capture time
+ * all agree; null otherwise. */
 async function confirmedReceipt(store: R2Bucket, receipt: R2Object): Promise<Confirmed | null> {
   const target = receiptTarget(receipt);
   if (target === null) return null;

@@ -51,11 +51,19 @@ function refusal(ctx: ViewContext, { uri }: Page, answer: CapturePageResponse): 
     'div',
     { class: 'pick-refusal' },
     el('p', { class: 'warn' }, why),
-    kitButton(data ? '当成数据来盯' : '改成盯整页文字', () => ctx.go(wholePath(uri)), { size: 's' }),
+    kitButton(
+      data ? '当成数据来盯' : '改成盯整页文字',
+      () => ctx.go(wholePath(uri, data ? answer.fetch?.mimeType : '')),
+      { size: 's' },
+    ),
   );
 }
 
-const wholePath = (uri: string) => (uri === '' ? '/new/whole' : `/new/whole#u=${encodeURIComponent(uri)}`);
+/** `/new/whole` with the address in it, and the media type it answered where that was no page. */
+function wholePath(uri: string, mimeType = ''): string {
+  const type = mimeType === '' ? '' : `&type=${encodeURIComponent(mimeType)}`;
+  return uri === '' ? '/new/whole' : `/new/whole#u=${encodeURIComponent(uri)}${type}`;
+}
 
 /** Creates a watch of each pick, one after another; answers the ones made and the ones left, with the first error. */
 class Creator {
@@ -100,6 +108,7 @@ class Picker {
       if (look !== null) fly(shot, blockAt(shot, index), [from, look]);
     });
     fill(this.stage, glass.element);
+    this.stage.addEventListener('scroll', () => glass.placeTag());
     const [found] = shot.found;
     const known = watch !== null && shot.sure && found !== undefined;
     panel = new PickPanel({
@@ -250,7 +259,9 @@ function addressForm(ctx: ViewContext, shared: string, body: HTMLElement): HTMLE
       return;
     }
     open.disabled = true;
-    void openPage(ctx, body, { uri: address, allowHttp, watch: null }).finally(() => {
+    // The tick stays under an address that needs none: it counts only for one without encryption.
+    const plainAddress = allowHttp && address.startsWith('http:');
+    void openPage(ctx, body, { uri: address, allowHttp: plainAddress, watch: null }).finally(() => {
       open.disabled = false;
     });
   });

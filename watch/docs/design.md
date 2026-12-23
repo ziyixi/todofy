@@ -165,7 +165,8 @@ Deterministic, in order (`worker/src/pipeline.ts`); D is a default, W a per-watc
    error, a missing trigger value, a picked block that is not surely found (`BLOCK_LOST`), the JS quota and an unexpected error of the check after its fetch
    (`INTERNAL_ERROR`) are all failures, never "no change". Three in a row make the
    watch BROKEN and put one `watch_broken` event in the outbox (always DIGEST: a broken page is never urgent); 14
-   days of failures pause it (`BROKEN_TOO_LONG`, one `watch_paused` event). A success makes it ACTIVE again.
+   days of failures pause it (`BROKEN_TOO_LONG`, one `watch_paused` event). A success makes it ACTIVE again, and so
+   does an edit of what it reads (its block picked again): its health then waits for the first check of that.
 1. **Short-circuit**: a 304, or the same raw bytes (SHA-256) read with the same settings (the check hash), writes
    only the scheduling rows.
 2. **Extraction** per source (W). Feeds and JSON give items with keys (a feed item's guid, id or link; a JSON
@@ -193,7 +194,8 @@ Deterministic, in order (`worker/src/pipeline.ts`); D is a default, W a per-watc
    check's text and this one: they fire when
    their condition becomes true and not again while it stays true, but again after it was false in between (a
    restock after a sell-out is news again, at the very text told before too: the change then shows what differs from the
-   previous check). NumberTrigger's `change_percent` is a share of the notified value. A
+   previous check). NumberTrigger's `change_percent` is a share of the notified value. A change of a number, a day or an
+   availability shows its lines, and the page before, from the check its value before is from. A
    difference is evaluated once: the same text is not recorded again until it changes.
 6. **Confirmation** (D, W): a change of an HTML source waits about a minute for a second fetch. The same text
    confirms it. The page back at its notified state is a flicker: suppressed (`FLICKER`) for AnyChangeTrigger and
@@ -389,6 +391,9 @@ for source `watch` only; `proto/tasks/inbox/v1`):
 - **Delivery**: the shared outbox ([packages/notify-kit](../../packages/notify-kit/README.md)). Each request is frozen
   in `intents` with the events it took and sent with exactly those bytes until Tasks answers, so a lost answer never
   makes a second task; its retries, limits, retention, status facts and logs are the package's. The digest goes first.
+- **What the owner sees of it**: `serviceStatus` counts the tasks written today, the confirmed changes that wait for the
+  digest, and what Tasks did not take (tried and still open, or refused or given up today); the first screen's step 通知
+  says so, the last one as a warning (`tasks.ts` `taskCounts`).
 
 Without the binding (local development, most workerd tests) there is no sink and the outbox only fills; the change
 inbox is always how the owner sees what changed.
@@ -527,15 +532,17 @@ and 添加 as the page's action on the right.
   - Saving is one POST with CSRF per block; one whose answer was lost is repeated with the same request_id and answers
     the watch the first one made.
 - `/new?watch=<id>`: the same page to pick a watch's block again after `BLOCK_LOST` or a change of mind (重新选). It opens
-  with the block where the page has it now, or with the likeliest ones, and saves only the source, the condition and
-  what was edited; the history stays.
+  with the block where the page has it now, or with the likeliest ones, and saves only the source and what was edited. On
+  that block, where the page surely has it, a condition kept as it was stays as it is stored; on another one it is saved
+  anew, so that 到某个数 is waited for from the side that block's number is on now. The history stays.
 - `/new/whole`, `/new/whole#u=…`: watching a whole page, a feed or a JSON address, linked from `/new` and offered there
-  when a page cannot be pictured. The owner taps 预览, then taps blocks to build include ("只看这些") or exclude ("排除这些")
+  when a page cannot be pictured (an address that answered data arrives with the data source that reads it). The owner
+  taps 预览, then taps blocks to build include ("只看这些") or exclude ("排除这些")
   selectors (a landmark block says it does not count unless picked), sees the lines that will be compared, adjusts the
-  settings and saves.
+  settings and saves. Another address needs its own preview, and saving one that could not be read is asked again.
 - A watch of a picked block shows what the block is now in the list and on its page: its last picture if it is watched
   as a picture (§5), its words otherwise. Its window has its own short settings (name, condition, interval, whether to
-  make a task) instead of the form of whole pages, which could not show its source. A changed picture is shown as the
+  make a task, the ignored lines) instead of the form of whole pages, which could not show its source. A changed picture is shown as the
   two pictures, before and after (`views/block.ts`).
 - Screen readers: the preview is not a live region (it is rebuilt on every tap); a status line says how many lines
   will be compared and how many blocks are picked. Diff lines say 新增/删除 in words with the glyph hidden, and each

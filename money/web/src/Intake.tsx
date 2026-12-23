@@ -8,7 +8,9 @@ import { Detail, Steps } from '@ziyixi/ui-charts/react';
 import { LinkButton } from '@ziyixi/ui-kit';
 import { useState } from 'react';
 import { longDay, when } from './format.ts';
-import type { Book } from './model/book.ts';
+import { inRange, spending, type Book } from './model/book.ts';
+import { monthOf } from './model/months.ts';
+import { Entries, latest, Section } from './parts.tsx';
 
 const REFUSALS: Readonly<Partial<Record<ErrorCode, string>>> = {
   [ErrorCode.INVALID_INPUT]: '格式不对',
@@ -26,7 +28,7 @@ function handOver(ledger: Ledger, now: Date): Step {
   return ledger.stale ? { name: '收账', text: `停在${time}`, state: 'warn' } : { name: '收账', text: `${time} 收到` };
 }
 
-function check({ refusal, feedTime }: Ledger, now: Date): Step {
+export function check({ refusal, feedTime }: Ledger, now: Date): Step {
   if (refusal === undefined)
     return feedTime === undefined
       ? { name: '对账', text: '等第一次收账', state: 'idle' }
@@ -42,8 +44,16 @@ function days({ startDay, missingRanges }: Ledger): Step {
   return { name: '日期', text: `缺 ${longDay(last.startDay)} 到 ${longDay(last.endDay)}${more}`, state: 'warn' };
 }
 
-function sorted({ unsorted, excluded }: Book): Step {
-  if (unsorted > 0) return { name: '归类', text: `${unsorted} 笔没有分类`, state: 'warn' };
+/** Payments without a category are worth a warning from this share of the newest month's spending on. */
+const UNSORTED_SHARE = 0.05;
+
+function sorted({ rows, unsorted, excluded, end }: Book): Step {
+  if (unsorted.length > 0) {
+    const month = { from: monthOf(end), to: monthOf(end) };
+    const nameless = inRange(unsorted, month).reduce((sum, { cents }) => sum + Math.abs(cents), 0);
+    const many = nameless > spending(inRange(rows, month)) * UNSORTED_SHARE;
+    return { name: '归类', text: `${unsorted.length} 笔没有分类`, state: many ? 'warn' : 'idle' };
+  }
   return { name: '归类', text: excluded === 0 ? '都有类别' : `${excluded} 笔不计入` };
 }
 
@@ -61,6 +71,10 @@ export interface IntakeProps {
   readonly backups: BackupStatus | undefined;
   readonly now: Date;
 }
+
+const MOST_UNSORTED = 10;
+const unsortedTitle = (count: number) =>
+  `没有分类的 ${count} 笔${count > MOST_UNSORTED ? `（最近 ${MOST_UNSORTED} 笔）` : ''}，在 Copilot 里选类别`;
 
 /** One line at the end of the page's facts: in order, or what is not; a click shows the way of the ledger. */
 export function Intake({ ledger, book, backups, now }: IntakeProps) {
@@ -84,6 +98,11 @@ export function Intake({ ledger, book, backups, now }: IntakeProps) {
               {name}：{text}
             </p>
           ))}
+          {book.unsorted.length === 0 ? null : (
+            <Section title={unsortedTitle(book.unsorted.length)}>
+              <Entries rows={latest(book.unsorted, MOST_UNSORTED)} />
+            </Section>
+          )}
           <p className="quiet">
             助理每天读一次
             Copilot，把那几天的账和净资产交到这里。笔数、收入和花费都和来源的合计对上才收；对不上就整份不收，原来的账不动。来源里标成不计入的，这里也不算进总数。

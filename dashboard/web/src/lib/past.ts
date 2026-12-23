@@ -16,10 +16,15 @@ import { shortSha, unitEntry } from './releases';
 
 const HOUR_MS = 3_600_000;
 
-/** Every app's releases of the last two weeks, by its entry. */
-export function releasesByEntry(reg: Reg, history: ReleaseHistory | undefined): ReadonlyMap<string, Release[]> {
+/** Every app's releases of the days shown, by its entry; the history may go back a little further than they do. */
+export function releasesByEntry(
+  reg: Reg,
+  history: ReleaseHistory | undefined,
+  days: readonly Day[],
+): ReadonlyMap<string, Release[]> {
+  const from = days[0]?.from ?? 0;
   const found = new Map<string, Release[]>();
-  for (const release of history === undefined ? [] : releases(history)) {
+  for (const release of history === undefined ? [] : releases(history).filter(({ at }) => at >= from)) {
     const entry = unitEntry(reg, release.unit);
     if (entry !== null) found.set(entry, [...(found.get(entry) ?? []), release]);
   }

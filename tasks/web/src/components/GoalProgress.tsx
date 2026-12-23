@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { ExternalLink, Pencil, Trash2 } from 'lucide-react';
 import type { GoalProgress as Progress } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
 import { api, describeError } from '../api';
 import { dateLabel, todayDate } from '../dates';
-import { useRetriedWrite } from '../useRetriedWrite';
+import { useGoalForm } from '../useGoalForm';
 import { ConfirmCard } from './ConfirmCard';
 import { Dialog } from './Dialog';
 import DescriptionMarkdown from './DescriptionMarkdown';
@@ -160,6 +160,11 @@ export function GoalProgress({
   );
 }
 
+interface NoteDraft {
+  note: string;
+  evidenceUrl: string;
+}
+
 function ProgressEditor({
   keyResultId,
   entry,
@@ -171,39 +176,28 @@ function ProgressEditor({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
-  const [note, setNote] = useState(entry?.note ?? '');
-  const [evidenceUrl, setEvidenceUrl] = useState(entry?.evidenceUrl ?? '');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const retried = useRetriedWrite<{ note: string; evidenceUrl: string }, Progress>();
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      await retried.write({ note: note.trim(), evidenceUrl }, entry, async (form, original, requestId) => {
-        const goalProgress = { ...form, name: original?.name, keyResultId };
-        const saved = original
-          ? await api.updateGoalProgress({
-              goalProgress,
-              requestId,
-              etag: original.etag,
-              updateMask: { paths: ['note', 'evidence_url'] },
-            })
-          : await api.createGoalProgress({ goalProgress, requestId });
-        await onSaved();
-        return saved;
-      });
-      onClose();
-    } catch (reason) {
-      setError(describeError(reason));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const { draft, change, busy, error, save, close, cancel } = useGoalForm<NoteDraft, Progress>({
+    id: entry ? `note/${entry.id}` : `progress/${keyResultId}`,
+    start: () => ({ note: entry?.note ?? '', evidenceUrl: entry?.evidenceUrl ?? '' }),
+    original: entry,
+    send: async (form, original, requestId) => {
+      const goalProgress = { ...form, note: form.note.trim(), name: original?.name, keyResultId };
+      const saved = original
+        ? await api.updateGoalProgress({
+            goalProgress,
+            requestId,
+            etag: original.etag,
+            updateMask: { paths: ['note', 'evidence_url'] },
+          })
+        : await api.createGoalProgress({ goalProgress, requestId });
+      await onSaved();
+      return saved;
+    },
+    onClose,
+  });
   return (
     // surface: progress.editor
-    <Dialog title={entry ? 'Edit progress' : 'Record progress'} className="goal-editor" onClose={onClose}>
+    <Dialog title={entry ? 'Edit progress' : 'Record progress'} className="goal-editor" onClose={close}>
       <form className="goal-form" onSubmit={(event) => void save(event)}>
         <label>
           Progress note
@@ -212,8 +206,8 @@ function ProgressEditor({
             required
             rows={5}
             maxLength={4000}
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
+            value={draft.note}
+            onChange={(event) => change({ note: event.target.value })}
           />
         </label>
         <label>
@@ -222,8 +216,8 @@ function ProgressEditor({
             type="url"
             maxLength={2000}
             placeholder="https://"
-            value={evidenceUrl}
-            onChange={(event) => setEvidenceUrl(event.target.value)}
+            value={draft.evidenceUrl}
+            onChange={(event) => change({ evidenceUrl: event.target.value })}
           />
         </label>
         {error && (
@@ -232,10 +226,10 @@ function ProgressEditor({
           </p>
         )}
         <footer className="goal-form-actions">
-          <button type="button" className="secondary-button" disabled={busy} onClick={onClose}>
+          <button type="button" className="secondary-button" disabled={busy} onClick={cancel}>
             Cancel
           </button>
-          <button className="primary-button" disabled={busy || !note.trim()}>
+          <button className="primary-button" disabled={busy || !draft.note.trim()}>
             {busy ? 'Saving…' : 'Save progress'}
           </button>
         </footer>

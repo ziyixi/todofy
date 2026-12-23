@@ -141,6 +141,17 @@ export interface ListFilter {
   readonly limit: number;
 }
 
+/** The states that end an item. */
+export const ENDED_STATES = ['closed', 'harmless'] as const;
+
+/** A page of the items that ended in `state`: of `apps` when given, those that ended before `before`. */
+export interface EndedFilter {
+  readonly state: (typeof ENDED_STATES)[number];
+  readonly apps?: readonly string[];
+  readonly before?: Pick<Item, 'number' | 'state_at'>;
+  readonly limit: number;
+}
+
 function parsed<T>(text: string | null, empty: T): T {
   return text === null ? empty : (JSON.parse(text) as T);
 }
@@ -296,6 +307,25 @@ export class ItemStore {
       apps,
       filter.after ?? 0,
       filter.limit + 1,
+    ).map(fromRow);
+  }
+
+  /**
+   * A page of the items that ended (not Home's self-test item), the last one first: an item keeps its number when it
+   * opens again, so its number does not say when it ended. One more than `limit` read, as `list` does.
+   */
+  ended({ state, apps, before, limit }: EndedFilter): Item[] {
+    const only = apps === undefined ? null : JSON.stringify(apps);
+    return this.readRows<ItemRow>(
+      `SELECT * FROM ops_items WHERE state = ? AND ${NOT_SELFTEST}
+      AND (? IS NULL OR app IN (SELECT value FROM json_each(?))) AND (state_at, number) < (?, ?)
+      ORDER BY state_at DESC, number DESC LIMIT ?`,
+      state,
+      only,
+      only,
+      before?.state_at ?? Number.MAX_SAFE_INTEGER,
+      before?.number ?? 0,
+      limit + 1,
     ).map(fromRow);
   }
 

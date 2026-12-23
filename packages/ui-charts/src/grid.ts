@@ -20,6 +20,8 @@ export interface MatrixRow {
   readonly name: string;
   /** What it belongs to; rows of one group stand together, its name once beside the first and a gap after the last. */
   readonly group?: string;
+  /** The whole name, for the tip and a screen reader, of a row whose own is short beside its group's (备份). */
+  readonly title?: string;
   readonly cells: readonly MatrixCell[];
   readonly pickName?: () => void;
 }
@@ -45,33 +47,48 @@ const SEAM = 3;
 /** Between two groups of rows. */
 export const GROUP_GAP = 7;
 
-/** Where each row starts, with a gap before every group but the first; and where the last one ends. */
+type Grouped = Pick<MatrixRow, 'group'>;
+
+const opensGroup = (rows: readonly Grouped[], line: number): boolean =>
+  rows[line]?.group !== undefined && rows[line].group !== rows[line - 1]?.group;
+
+/** Where each row starts, with a gap before every group but the first and `head` above each; and where the last one ends. */
 export function rowTops(
-  rows: readonly { readonly group?: string }[],
+  rows: readonly Grouped[],
   rowHeight: number,
+  head = 0,
 ): { readonly tops: readonly number[]; bottom: number } {
-  let gaps = 0;
+  let above = 0;
   const tops = rows.map((row, line) => {
-    if (line > 0 && row.group !== rows[line - 1]?.group) gaps += 1;
-    return line * rowHeight + gaps * GROUP_GAP;
+    if (line > 0 && row.group !== rows[line - 1]?.group) above += GROUP_GAP;
+    if (opensGroup(rows, line)) above += head;
+    return line * rowHeight + above;
   });
-  return { tops, bottom: rows.length * rowHeight + gaps * GROUP_GAP };
+  return { tops, bottom: rows.length * rowHeight + above };
 }
+
+/** The line a group's name has for itself above its rows, where the grid is too narrow for a column of such names. */
+const HEAD_ROW = 17;
+const WIDEST_GROUPS = 0.2;
 
 function paintMatrix(options: MatrixOptions, frame: Frame): void {
   const { at, rows, rowHeight = 21, every = 1, pick } = options;
-  const grouped = max(rows, (row) => (row.group === undefined ? 0 : textWidth(row.group, 11) + 10)) ?? 0;
+  const groups = max(rows, (row) => (row.group === undefined ? 0 : textWidth(row.group, 11) + 10)) ?? 0;
+  const head = groups > frame.width * WIDEST_GROUPS ? HEAD_ROW : 0;
+  const grouped = head > 0 ? 0 : groups;
   const left = grouped + Math.min(frame.width * 0.36, (max(rows, (row) => textWidth(row.name)) ?? 0) + 12);
   const step = (frame.width - left) / Math.max(1, at.length);
-  const { tops, bottom } = rowTops(rows, rowHeight);
+  const { tops, bottom } = rowTops(rows, rowHeight, head);
   const svg = frame.svg(bottom + LABEL_ROW);
   rows.forEach((row, line) => {
     const top = tops[line] ?? 0;
-    if (row.group !== undefined && row.group !== rows[line - 1]?.group)
-      draw(svg, 'text', { x: 0, y: top + rowHeight / 2 + 4, class: 'pc-chart-group' }, row.group);
-    const name = rowName(svg, row.name, top + rowHeight / 2 + 4, left - grouped - 8, grouped);
+    const middle = top + rowHeight / 2 + 4;
+    if (opensGroup(rows, line))
+      draw(svg, 'text', { x: 0, y: head > 0 ? top - 5 : middle, class: 'pc-chart-group' }, row.group);
+    const { title = row.name } = row;
+    const name = rowName(svg, row.name, middle, left - grouped - 8, grouped);
     if (row.pickName !== undefined) {
-      frame.marks.add(name, { tip: { title: row.name }, at: [-1, line], pick: row.pickName });
+      frame.marks.add(name, { tip: { title }, at: [-1, line], pick: row.pickName });
     }
     row.cells.forEach((cell, column) => {
       const { colour, word, tall } = CELL[cell.state];
@@ -87,7 +104,7 @@ function paintMatrix(options: MatrixOptions, frame: Frame): void {
         fill: ink(colour),
       });
       frame.marks.add(shape, {
-        tip: { title: `${row.name} ${at[column] ?? ''}`, rows: [{ name: '', value: cell.text ?? word }] },
+        tip: { title: `${title} ${at[column] ?? ''}`, rows: [{ name: '', value: cell.text ?? word }] },
         at: [column, line],
         ...(pick === undefined ? {} : { pick: () => pick(line, column) }),
       });

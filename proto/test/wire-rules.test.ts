@@ -2,8 +2,9 @@
  * The value rules beyond the shared read cases (testdata/wire-profile-cases.json): a write checks them too, so a
  * producer bug never reaches the wire; a consumer passes on what it read (WriteOptions.lenient); errors name a path
  * and a rule, never the value; producers read bounds from the descriptors (fieldRules); the relations between fields
- * and a list written even when empty; and a service binding's arguments follow (common.wire.v1.method).positional.
- * test/python/test_wire_rules.py is the Python twin.
+ * and a list written even when empty; an update's resource without some of its REQUIRED fields; and a service binding's
+ * arguments follow (common.wire.v1.method).positional. test/python/test_wire_rules.py is the Python twin (it has no
+ * partial read: only the TypeScript transcoder reads updates).
  */
 import { create, createFileRegistry, type DescMessage } from '@bufbuild/protobuf';
 import {
@@ -314,6 +315,62 @@ describe('a message type no rule reaches is not walked', () => {
     expect(toWire(wrapper, create(wrapper, { inner: { lines: [{ sku: 'pen', quantity: 2 }] } }))).toEqual({
       inner: { lines: [{ sku: 'pen', quantity: 2 }] },
     });
+  });
+});
+
+describe('the REQUIRED fields an update with a field mask leaves out', () => {
+  // A request whose resources have REQUIRED fields with rules of every kind (descriptors made in the test).
+  const resources = ['Label', 'Note'].map((name, i) => ({
+    name: name.toLowerCase(),
+    number: i + 1,
+    type: T.MESSAGE,
+    label: L.OPTIONAL,
+    typeName: `.prototest.v1.${name}`,
+    jsonName: name.toLowerCase(),
+  }));
+  const update = createFileRegistry(
+    create(FileDescriptorProtoSchema, {
+      name: 'fixture/v1/update.proto',
+      package: 'fixture.v1',
+      syntax: 'proto3',
+      dependency: ['prototest/v1/rules.proto'],
+      messageType: [{ name: 'Update', field: resources }],
+    }),
+    (name) => (name === 'prototest/v1/rules.proto' ? file_prototest_v1_rules : undefined),
+  ).getMessage('fixture.v1.Update');
+  if (update === undefined) throw new Error('no Update');
+  const read = (partial: string, resource: Readonly<Record<string, unknown>>) =>
+    fromWire(update, { [partial]: resource }, { strict: true, partial });
+
+  test('break no rule: they keep the value they have', () => {
+    // non_null (priority, status, line), a format (line.sku) and an any_match group (title).
+    for (const [name, resource] of [
+      ['label', {}],
+      ['label', { status: 'sent' }],
+      ['label', { line: { quantity: 2 } }],
+      ['note', { body: ' ' }],
+    ] as const)
+      expect(() => read(name, resource), JSON.stringify(resource)).not.toThrow();
+  });
+
+  test('take no rule away from what is sent', () => {
+    for (const [name, resource, error] of [
+      ['label', { line: { quantity: 100 } }, 'label.line.quantity: above the maximum'],
+      ['label', { line: { sku: 'A pen' } }, 'label.line.sku: does not match Code'],
+      ['label', { priority: null }, 'label.priority: null'],
+      ['note', { title: ' ' }, 'note: no value of title, body matches Visible'],
+      ['note', { cut: true }, 'note.length: required when cut is true'],
+    ] as const)
+      expect(() => read(name, resource), error).toThrow(new WireJsonError(error));
+  });
+
+  test('are missing in every other read', () => {
+    expect(() => fromWire(update, { label: { status: 'sent' } }, { strict: true })).toThrow(
+      new WireJsonError('label.priority: missing'),
+    );
+    expect(() => fromWire(update, { label: { status: 'sent' }, note: {} }, { strict: true, partial: 'label' })).toThrow(
+      new WireJsonError('note.title: missing'),
+    );
   });
 });
 

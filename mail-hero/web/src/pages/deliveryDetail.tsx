@@ -6,7 +6,8 @@ import { Delivery_State, type Delivery, type DeliveryAttempt } from '@ziyixi/pro
 import { bars, tookWords } from '@ziyixi/ui-charts';
 import { Chart, Detail } from '@ziyixi/ui-charts/react';
 import { idOf, loadDelivery, timeOf, type DeliveryView } from '../api/client';
-import { deliveryTarget, deliveryTook, deliveryWords } from '../components/deliveryRows';
+import { HoldNote } from '../components/HoldNote';
+import { deliveryTarget, deliveryTook, deliveryWords, nextAttempt } from '../components/deliveryRows';
 import { CopyButton, ErrorState, formatDate, InfoRow, Loading } from '../components/UI';
 
 /** The attempts drawn at most: a delivery that gives up after a week has 48. */
@@ -25,7 +26,7 @@ function lead(delivery: Delivery): string {
   const tries = delivery.attemptCount === 0 ? '还没有试' : `试了 ${delivery.attemptCount} 次`;
   if (delivery.state === Delivery_State.DELIVERED)
     return `目标已经接手，${tries}${took === null ? '' : `，从建立到送到用了 ${tookWords(took)}`}。`;
-  const next = timeOf(delivery.nextAttemptTime);
+  const next = nextAttempt(delivery);
   return `${deliveryWords(delivery)}，${tries}${next === null ? '' : `，下一次在 ${formatDate(next)}`}。`;
 }
 
@@ -46,18 +47,15 @@ function DeliveryBody({ view: { delivery, attempts } }: { view: DeliveryView }) 
       }),
     [attempts],
   );
-  const last = attempts.find((attempt) => !answered(attempt) && attempt.responsePreview !== '');
   return (
     <>
       <p className="pc-detail-lead">{lead(delivery)}</p>
+      {delivery.effectiveState === Delivery_State.PAUSED && <HoldNote delivery={delivery} />}
       {attempts.length > 0 && (
         <>
           <h3>{attempts.length > DRAWN ? `最近 ${DRAWN} 次尝试` : '每次尝试'}</h3>
           <Chart drawing={drawing} />
         </>
-      )}
-      {last !== undefined && delivery.state !== Delivery_State.DELIVERED && (
-        <pre className="response-preview">{last.responsePreview}</pre>
       )}
       <dl className="info-grid">
         <InfoRow label="信">{delivery.subject || (delivery.canary ? '检查用的合成信' : '内容已删除')}</InfoRow>

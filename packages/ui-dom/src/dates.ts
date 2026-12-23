@@ -262,9 +262,11 @@ function two(value: number): string {
 }
 
 /**
- * A time of day in 24-hour HH:MM: hours and minutes are two small boxes, ArrowUp/ArrowDown step them, and a value only
- * reaches `onChange` once both parts are valid and the one being typed is finished: it has two digits, or Enter or
- * leaving the field ends it (9 is 09). Parts that make no time are dropped when the focus leaves both boxes.
+ * A time of day in 24-hour HH:MM: hours and minutes are two small boxes, ArrowUp/ArrowDown step them. A box marks its
+ * number when the focus or a press reaches it, and a whole hour goes on to the minutes, so 1430 is typed straight over a
+ * set time. A value only reaches `onChange` once both parts are valid and the one being typed is finished: it has two
+ * digits, or Enter or leaving the field ends it (9 is 09). Parts that make no time are dropped when the focus leaves
+ * both boxes.
  */
 export function timeField(options: TimeFieldOptions): HTMLElement {
   const words = KIT_WORDS[options.language ?? 'zh'];
@@ -311,16 +313,29 @@ export function timeField(options: TimeFieldOptions): HTMLElement {
     if (hidden !== null) hidden.value = value;
     options.onChange?.(value);
   };
+  // The field itself went on to the minutes and no key came since: a Tab typed by habit after the hour stays there.
+  let wentOn = false;
   for (const [input, limit] of [
     [hours, 24],
     [minutes, 60],
   ] as const) {
+    input.addEventListener('focus', () => {
+      wentOn = false;
+      input.select();
+    });
+    // The press puts its caret after the focus came, so the number is marked once more.
+    input.addEventListener('click', () => input.select());
     input.addEventListener('input', () => {
       input.value = input.value.replace(/\D/gu, '');
       // One digit may be the first of two: the 3 of 30 is not 03.
       if (input.value.length !== 1) commit();
+      if (input === minutes || input.value.length < 2 || Number(input.value) >= limit) return;
+      minutes.focus();
+      wentOn = true;
     });
     input.addEventListener('keydown', (event) => {
+      if (event.key === 'Tab' && !event.shiftKey && wentOn) event.preventDefault();
+      wentOn = false;
       if (event.key === 'Enter') commit();
       if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
       event.preventDefault();

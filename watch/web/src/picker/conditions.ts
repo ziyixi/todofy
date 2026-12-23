@@ -9,6 +9,7 @@ import {
   type Trigger,
   type TriggerSchema,
 } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { findNumber } from '../../../worker/src/extract/number.ts';
 import type { Kind } from './geometry.ts';
 
 export type When =
@@ -73,15 +74,19 @@ export const SOURCE_KIND: Readonly<Record<Kind, BlockSource_Kind>> = {
 /** How much of a picture has to look different, in percent. */
 const PERCENT = { slight: 1, clear: 5, large: 20 } as const;
 
-/** The first number of a text, as the Worker reads one. */
-export function numberIn(text: string): number | null {
-  const [found] = /-?\d[\d,]*(?:\.\d+)?/.exec(text.normalize('NFKC')) ?? [];
-  const value = found === undefined ? NaN : Number(found.replaceAll(',', ''));
-  return Number.isFinite(value) ? value : null;
+/** The first number of a text, by the Worker's own rule; it reads a line in this form of Unicode too. */
+export const numberIn = (text: string): number | null => findNumber([text.normalize('NFKC')], '')?.value ?? null;
+
+/** Whether both say the same: the stored trigger then stays, with the side its number is waited for from. */
+function same(one: Condition, other: Condition | null): boolean {
+  if (one.kind !== other?.kind || one.when !== other.when) return false;
+  return one.arg.trim() === other.arg || (one.when === 'reach' && numberIn(one.arg) === numberIn(other.arg));
 }
 
-/** What is still missing for the condition, in words; null: nothing. */
-export function missing({ when, arg }: Condition, text: string): string | null {
+/** What is still missing for the condition of a block that says `text` now, in words; null: nothing. */
+export function missing(condition: Condition, text: string, stored: Condition | null = null): string | null {
+  if (same(condition, stored)) return null;
+  const { when, arg } = condition;
   if (when === 'reach') {
     const value = numberIn(arg);
     if (value === null) return '填一个数字';
@@ -91,8 +96,14 @@ export function missing({ when, arg }: Condition, text: string): string | null {
   return (when === 'appears' || when === 'gone') && arg.trim() === '' ? '填一个词' : null;
 }
 
-/** The trigger of a condition on a block that says `text` now; undefined: none was chosen (a stored one stays). */
-export function triggerOf({ when, arg }: Condition, text: string): MessageInitShape<typeof TriggerSchema> | undefined {
+/** The trigger of a condition on a block that says `text` now; undefined: the watch keeps the one it has stored. */
+export function triggerOf(
+  condition: Condition,
+  text: string,
+  stored: Condition | null = null,
+): MessageInitShape<typeof TriggerSchema> | undefined {
+  if (same(condition, stored)) return undefined;
+  const { when, arg } = condition;
   switch (when) {
     case null:
       return undefined;

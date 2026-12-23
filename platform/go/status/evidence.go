@@ -53,9 +53,10 @@ func generation(value *int64) *int32 {
 	return &number
 }
 
+// counted is whether every count is one. Kubernetes leaves out a status count that is 0.
 func counted(values ...*int64) bool {
 	return !slices.ContainsFunc(values, func(value *int64) bool {
-		return value == nil || *value < 0 || *value > math.MaxInt32
+		return value != nil && (*value < 0 || *value > math.MaxInt32)
 	})
 }
 
@@ -75,6 +76,7 @@ func (w workload) observe(deployment *kube.Deployment, pods *kube.List[kube.Pod]
 	containers := deployment.Spec.Template.Spec.Containers
 	if seen.generation == nil || seen.observed == nil || pods.Items == nil || pods.Metadata.Continue != "" ||
 		len(containers) != 1 || containers[0].Name != w.Container || containers[0].Image == "" ||
+		deployment.Spec.Replicas == nil ||
 		!counted(deployment.Spec.Replicas, status.Replicas, status.ReadyReplicas, status.UpdatedReplicas, status.AvailableReplicas) {
 		return seen
 	}
@@ -90,6 +92,10 @@ func (w workload) observe(deployment *kube.Deployment, pods *kube.List[kube.Pod]
 }
 
 func (w workload) observePod(seen *physical, deployment *kube.Deployment, pod *kube.Pod) {
+	if cannotStart(pod) {
+		seen.process, seen.known = "stopped", true
+		return
+	}
 	if !w.understands(pod) {
 		return
 	}
@@ -139,10 +145,27 @@ func endsAgain(pod *kube.Pod) bool {
 	return pod.Metadata.DeletionTimestamp == nil && state.RestartCount > 0 && state.State.Running == nil
 }
 
+// cannotStart is whether what comes before the Pod's program fails: an image cannot be pulled, or an init container ended
+// more than once and has not completed since. Kubernetes then names no running image.
+func cannotStart(pod *kube.Pod) bool {
+	noImage := func(container kube.ContainerStatus) bool {
+		waiting := container.State.Waiting
+		return waiting != nil && (waiting.Reason == "ErrImagePull" || waiting.Reason == "ImagePullBackOff")
+	}
+	unprepared := func(container kube.ContainerStatus) bool {
+		ended := container.State.Terminated
+		return noImage(container) ||
+			container.RestartCount > 0 && (container.State.Waiting != nil || ended != nil && ended.ExitCode != 0)
+	}
+	return pod.Metadata.DeletionTimestamp == nil &&
+		(slices.ContainsFunc(pod.Status.InitContainerStatuses, unprepared) || slices.ContainsFunc(pod.Status.ContainerStatuses, noImage))
+}
+
 func rolledOut(deployment *kube.Deployment) bool {
 	status := deployment.Status
-	return deployment.Metadata.DeletionTimestamp == nil && *deployment.Spec.Replicas == 1 && *status.Replicas == 1 &&
-		*status.ReadyReplicas == 1 && *status.UpdatedReplicas == 1 && *status.AvailableReplicas == 1
+	one := func(count *int64) bool { return count != nil && *count == 1 }
+	return deployment.Metadata.DeletionTimestamp == nil && one(deployment.Spec.Replicas) && one(status.Replicas) &&
+		one(status.ReadyReplicas) && one(status.UpdatedReplicas) && one(status.AvailableReplicas)
 }
 
 const activated = "activated"

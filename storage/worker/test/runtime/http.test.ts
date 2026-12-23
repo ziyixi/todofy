@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { HASH, harness } from './harness.ts';
+import { HASH, harness, ORIGIN } from './harness.ts';
 
 let current: Awaited<ReturnType<typeof harness>> | undefined;
 afterEach(async () => {
@@ -43,6 +43,44 @@ describe('Storage in workerd with native SQLite', () => {
     expect(
       (await current.owner('clients?request_id=' + requestId, 'POST', { ...input, namespace: 'other' })).status,
     ).toBe(400);
+  });
+
+  it('takes the owner back to the page from Dropbox whatever became of it, with a fixed word and nothing else', async () => {
+    current = await harness();
+    const active = current;
+    const begin = async (): Promise<string> => {
+      const answer = await active.owner('dropbox:connect', 'POST', { app_key: 'syntheticappkey' });
+      const { authorize_url } = await answer.json<{ authorize_url: string }>();
+      return new URL(authorize_url).searchParams.get('state') ?? '';
+    };
+    const back = async (query: Record<string, string>): Promise<string | null> => {
+      const answer = await active.runtime.dispatchFetch(
+        `${ORIGIN}/api/dropbox/callback?${new URLSearchParams(query).toString()}`,
+        { redirect: 'manual' },
+      );
+      expect(answer.status).toBe(303);
+      return answer.headers.get('location');
+    };
+    const connected = async () =>
+      (await (await active.owner('settings')).json<{ connected?: boolean }>()).connected === true;
+
+    expect(await back({ state: 'made-up', code: 'synthetic-code' })).toBe('/?dropbox=expired#space');
+    const refused = { error: 'access_denied', error_description: 'https://elsewhere.example.test/' };
+    const first = await begin();
+    // Somebody else's address cannot call off what the owner started; the owner's own no does, once.
+    expect(await back({ state: 'made-up', ...refused })).toBe('/?dropbox=expired#space');
+    expect(await back({ state: first, ...refused })).toBe('/?dropbox=denied#space');
+    expect(await back({ state: first, code: 'synthetic-code' })).toBe('/?dropbox=expired#space');
+    expect(await back({ state: await begin(), code: 'refused-code' })).toBe('/?dropbox=failed#space');
+    expect(await back({ state: await begin(), error: 'server_error' })).toBe('/?dropbox=failed#space');
+    expect(await connected()).toBe(false);
+
+    const state = await begin();
+    expect(await back({ state, code: 'synthetic-code' })).toBe('/');
+    // The same address again, as the browser's back button asks for it.
+    expect(await back({ state, code: 'synthetic-code' })).toBe('/');
+    expect(await back({ state: 'made-up', ...refused })).toBe('/');
+    expect(await connected()).toBe(true);
   });
 
   it('persists strict conditional files and enforces namespace, readonly, revision and Range boundaries', async () => {

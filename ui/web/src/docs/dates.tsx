@@ -104,7 +104,7 @@ export const dateField: ComponentDoc = {
   ],
   access: [
     '按钮的读屏名字是“标签：日期”；按下或 ↓ 打开面板，焦点落在选中的一天（没有则今天）。',
-    '月历是 role="grid"：方向键移一天或一周，Home、End 到本周两端，PageUp、PageDown 换月；Enter 选择，Escape 关闭并回到按钮。',
+    '月历是 role="grid"：方向键移一天或一周，Home、End 到本周两端，PageUp、PageDown 换月；Enter 选择，Escape 关闭并回到按钮，Tab 走出面板时到按钮的下一项。',
   ],
 };
 
@@ -112,7 +112,7 @@ export const timeField: ComponentDoc = {
   examples: [
     {
       title: '24 小时制的时和分',
-      note: '两个小格子，直接输数字；↑ ↓ 加减一格。两格都填好才算一个时间，两格都清空就是没有时间。',
+      note: '两个小格子，点一下直接输数字：输 1430 就是 14:30；↑ ↓ 加减一格。两格都填好才算一个时间，两格都清空就是没有时间。',
       Demo: Times,
       layout: 'column',
       code: `<TimeField label="开始" value={start} onChange={setStart} />
@@ -131,5 +131,7 @@ export const timeField: ComponentDoc = {
   ],
   use: ['提醒时间、专注开始时间、报表的起止时刻。'],
   avoid: ['<input type="time">：浏览器的时间选择器各不相同（规则 UI-KIT 会计数）。', '时长：用带单位的 TextField。'],
-  access: ['一组（role="group"）两个文本框，读屏名字是“标签：时”“标签：分”；数字键盘输入，↑ ↓ 调整。'],
+  access: [
+    '一组（role="group"）两个文本框，读屏名字是“标签：时”“标签：分”；数字键盘输入，时满两位自动到分，↑ ↓ 调整。',
+  ],
 };

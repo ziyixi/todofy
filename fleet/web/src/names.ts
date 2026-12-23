@@ -59,6 +59,16 @@ export function appTitle(app: string, rows: readonly ShellApp[] = pageApps()): s
   return VPS_APPS[app] ?? privateName(app, rows) ?? app;
 }
 
+/** The app a job's alias alone points to, by the longest name of an app it begins with; for a job no report line labels. */
+export function appOfAlias(key: string, rows: readonly ShellApp[] = pageApps()): string {
+  const words = key.split('-');
+  for (let length = words.length; length > 0; length -= 1) {
+    const app = words.slice(0, length).join('-');
+    if (Object.hasOwn(VPS_APPS, app) || privateName(app, rows) !== undefined) return app;
+  }
+  return UNLABELLED;
+}
+
 /** What a workload is inside its app: 备份, 服务隧道; 主服务 when its alias is the app itself. */
 export function partTitle(key: string, app: string): string {
   if (key === app) return '主服务';

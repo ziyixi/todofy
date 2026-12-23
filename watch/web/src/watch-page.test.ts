@@ -161,7 +161,7 @@ describe('立即检查', () => {
     server.calls.filter(({ method, path }) => method === 'GET' && path.split('?')[0] === '/api/v1/watches/kettle')
       .length;
 
-  const due = { lastCheckTime: at(-3_600_000), nextCheckTime: at(0) };
+  const due = { lastCheckTime: at(-3_600_000), nextCheckTime: at(0), lastOutcome: WatchHealth_Outcome.UNCHANGED };
   const done = {
     lastCheckTime: at(0),
     nextCheckTime: at(3_600_000),
@@ -251,5 +251,44 @@ describe('立即检查', () => {
     health(server, done);
     time.last();
     await until(() => text(root).includes('网页太慢') && !text(root).includes('尚未检查'));
+  });
+});
+
+describe('the buttons of a watch', () => {
+  /** Answers to that action wait until the test lets them go. */
+  function held(server: FakeServer, action: string): () => void {
+    let go: () => void = () => undefined;
+    const answer = new Promise<void>((resolve) => {
+      go = resolve;
+    });
+    server.slow = (path) => (path.split('?')[0]?.endsWith(action) === true ? answer : Promise.resolve());
+    return go;
+  }
+
+  it('wait together while one of them is at work, so a second press is not sent', async () => {
+    const server = new FakeServer([watch('kettle')]);
+    const root = await openWatch(server);
+    const go = held(server, ':pause');
+    button(root, '暂停').click();
+    for (const label of ['暂停', '立即检查', '删除']) expect(button(root, label).disabled).toBe(true);
+    button(root, '暂停').click();
+    go();
+    await until(() => buttons(root, '恢复').length === 1);
+    expect(button(root, '删除').disabled).toBe(false);
+    expect(server.mutations(':pause')).toHaveLength(1);
+    expect(text(document.body)).not.toContain('这个监视已在别处修改');
+  });
+
+  it('wait after 删除 is confirmed, and come back when it fails', async () => {
+    const server = new FakeServer([watch('kettle')]);
+    const root = await openWatch(server);
+    server.watches.delete('watches/kettle');
+    const go = held(server, '/watches/kettle');
+    button(root, '删除').click();
+    await until(() => button(root, '删除').disabled);
+    expect(button(root, '暂停').disabled).toBe(true);
+    go();
+    await until(() => !button(root, '删除').disabled && !button(root, '暂停').disabled);
+    expect(server.mutations('/watches/kettle')).toHaveLength(1);
   });
 });

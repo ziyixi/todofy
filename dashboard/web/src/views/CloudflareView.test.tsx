@@ -73,7 +73,7 @@ describe('用量 on its first screen', () => {
     await showCloudflare(healthy());
     expect(document.querySelector('.pc-facts')).toHaveTextContent('套餐 Workers Free');
     expect(document.querySelector('.pc-facts')).toHaveTextContent('预计 都够用');
-    expect(document.querySelector('.pc-facts')).toHaveTextContent('读取于 00:30');
+    expect(document.querySelector('.pc-facts')).toHaveTextContent('读取于 今天 00:30');
     const rows = within(section('每项额度用了多少')).getAllByRole('button');
     expect(rows).toHaveLength(14);
     expect(allowance('Workers 请求')).toHaveTextContent('712 / 10万 次');
@@ -401,9 +401,17 @@ describe('用量 in 明细', () => {
     );
   });
 
+  it('promises nothing from an old reading, and says which day it is of', async () => {
+    const base = healthy();
+    const usage = { ...base.cloudflare.usage, status: 'stale' as const, fetched_at: '2026-09-28T06:46:00.000Z' };
+    await showCloudflare({ ...base, cloudflare: { ...base.cloudflare, usage } });
+    const facts = document.querySelector('.pc-facts');
+    expect(facts).toHaveTextContent('预计 —读取于 9月28日 14:46，数据过期');
+  });
+
   it('explains unavailable analytics without inventing numbers', async () => {
     await showCloudflare(analyticsUnavailable());
-    expect(document.querySelector('.pc-facts')).toHaveTextContent('读取于 还没有读到过');
+    expect(document.querySelector('.pc-facts')).toHaveTextContent('预计 —读取于 还没有读到过');
     expect(screen.getByText(/获取用量失败：HTTP 401：令牌无效或权限不足（连续 5 次）/)).toBeInTheDocument();
     expect(screen.getByText(/没有最新用量时不会自动进入降载。/)).toBeInTheDocument();
     expect(within(section('每项额度用了多少')).queryAllByRole('button')).toHaveLength(0);

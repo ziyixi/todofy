@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import ZiyixiProto
 
 @testable import TasksKit
 
@@ -50,6 +51,24 @@ final class ParityFixtureTests: XCTestCase {
         for item in cases {
             let rule = try XCTUnwrap(item["rule"] as? String)
             XCTAssertEqual(Recurrence.label(rule), try XCTUnwrap(item["expect"] as? String), rule)
+        }
+    }
+
+    /// A key result with these milestones ([id, title]).
+    private func goal(_ milestones: Any?) throws -> TasksApi.KeyResult {
+        var goal = TasksApi.KeyResult()
+        for pair in try XCTUnwrap(milestones as? [[String]]) {
+            goal.milestones.append(.with { $0.id = pair[0]; $0.title = pair[1] })
+        }
+        return goal
+    }
+
+    func testKeptMilestones() throws {
+        for item in try XCTUnwrap(fixture("kept-milestones")["cases"] as? [[String: Any]]) {
+            let name = try XCTUnwrap(item["name"] as? String)
+            let kept = try KeptForm<TasksApi.KeyResult, TasksApi.KeyResult>(start: goal(item["start"]), form: goal(item["typed"]))
+            let opened = try kept.over(goal(item["now"]))
+            XCTAssertEqual(opened, try goal(item["opened"]), name)
         }
     }
 

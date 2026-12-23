@@ -202,3 +202,19 @@ test('drag preview and inside feedback appear, descendants reject a cycle, and E
   await expect(page.locator('.task-drag-preview')).toHaveCount(0);
   expect(writes).toEqual([]);
 });
+
+test('an empty section takes a dropped task, with Undo', async ({ page, request }) => {
+  const { project, create, read } = await fixture(request);
+  const task = await create({ title: 'Synthetic loose outcome' });
+  const section = await createResource(request, 'sections', { title: 'Synthetic empty shelf', project_id: project.id });
+  await page.goto(`/#/project/${project.id}`);
+  const group = page.locator('.section-group').filter({ hasText: section.title });
+  await dragTask(page, row(page, task.id).locator('.task-open'), group, 'section');
+  await expect(group.locator(`.task-row[data-task-id="${task.id}"]`)).toBeVisible();
+  expect(await read(task.id)).toMatchObject({ project_id: project.id, section_id: section.id });
+  // With a row in it the section takes a task beside or under that row.
+  await expect(group.locator('.drop-section')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(group.locator('.task-row')).toHaveCount(0);
+  expect((await read(task.id)).section_id || '').toBe('');
+});

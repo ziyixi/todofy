@@ -15,12 +15,13 @@ so Bazel never answers it from a cache; planning fails otherwise. The tree and t
 run across a squash merge, whose new SHA keeps the branch's tree ([Tree reuse](#tree-reuse)).
 
 Each public release filegroup includes its real archive and its own publication wrapper. A Worker release
-names the shared Worker release recipe by tag instead of depending on it:
+names the shared Worker release recipe by tag instead of depending on it; `worker_app`
+(`tools/service-kit/worker.bzl`) writes it:
 
 ```starlark
 filegroup(
     name = "release",
-    srcs = [":tasks", "//tasks/deploy:deploy_vars"],
+    srcs = [":tasks", ":declaration", "//tasks/deploy:source_deploy_vars_mjs"],
     tags = ["artifact://tasks:tasks", "recipe-user:worker", "release:worker:tasks"],
     visibility = ["//visibility:public"],
 )
@@ -30,11 +31,9 @@ Release kinds are the ones CI currently uses: `worker`, `image`, `extension`, `w
 and Website site/relay inputs have independent filegroups. Test and source dependencies remain in their actual
 libraries; release groups add the execution inputs publication consumes.
 
-Markdown is not an input of the whole-repository audit (`//:repository_audit_files`), so a documentation-only change
-no longer selects `audit_test`, `generated_config_test` or the `cf-guard` tests. Each package's `.md` files are in its
-`doc_audit_files`, gathered by `//:repository_doc_files` for `//.github/scripts:docs_test` alone. A document then
-selects `docs_test`, `//handoff:check` for handoff files and archives, and only the app tests or releases that really
-read it (`bazel query 'kind(".*_test", rdeps(//..., <file label>))'` lists them).
+A document selects `docs_test`, `//handoff:check` for handoff files and archives, and only the app tests or releases
+that really read it ([What runs](../../../docs/ci-cd.md#what-runs));
+`bazel query 'kind(".*_test", rdeps(//..., <file label>))'` lists those tests.
 
 A shared release recipe is a filegroup of its own tagged `recipe:<kind>`; today only
 `//tools/cloud-release:worker_recipe` (`recipe:worker`). On a push, `plan.py` reads it with `RECIPES_QUERY`, whose
@@ -46,13 +45,13 @@ affected ones as `recipes` (`{kind, target, users, canary}`). `release_all` is t
 carries the git trailer `Release-All: true` exactly (key case and lowercase `true`, in the trailer block as
 `git log --format=%(trailers:only,unfold)` reads it; a body line does not count). A dispatch records neither.
 
-`releases.py` supplies the Actions decisions: cumulative successful-main base, explicit application dispatch, existing
-the tree reuse decision ([Tree reuse](#tree-reuse)), green branch artifact
-reuse and green branch private verification reuse (`private_verified`). On a push it also adds each affected recipe's canary to the releases,
+`releases.py` supplies the Actions decisions: cumulative successful-main base, explicit application dispatch, the tree
+reuse decision ([Tree reuse](#tree-reuse)), green branch artifact reuse and green branch private verification reuse
+(`private_verified`). On a push it also adds each affected recipe's canary to the releases,
 or every Worker when `release_all` is true, and publishes `recipe_check` and `recipe_check_matrix`
 (`{"include":[{"app":...}]}`): the recipe's other users that are not releasing, which ci.yml's `worker-recipe-check`
-runs check-only before the other Worker deploys. It also publishes `release_all`. A dispatch ignores
-recipes and Release-All. Artifact reuse requires all producers and their unexpired artifacts;
+runs check-only after the gate; Deploy releases nothing of a run whose check failed. It also publishes `release_all`. A
+dispatch ignores recipes and Release-All. Artifact reuse requires all producers and their unexpired artifacts;
 private check reuse skips Private Bazel's checks and its plan (the Private lane compares the release inputs, releases the
 private application itself and builds Home's archive after its release), keeps its pin checks, and by itself never
 narrows the public check plan. Its GitHub reads make up to three
@@ -111,11 +110,11 @@ long as restoring the copies (60 s for the whole graph against 30 s plus a 3 GB 
 
 One copy is worth its size: the Go repository tools, which Gazelle compiles in a repository rule, so no action cache
 holds them and every job that reaches a Go module waited 20 to 40 s for them. On a `main` push without an exact entry,
-`repository_cache.py go-tools` removes the other copies and the run saves this one (22 MB) under its own key, the module
-lockfiles; planning and test jobs (the new-account drill's too) restore it over the repository entry, and Bazel uses it only while the inputs it
-recorded still match. It has its own key because release jobs restore the repository entry and accept only archives
-checked against a recorded hash. The pinned Lean toolchain is marked reproducible, so a job that compares two
-checkouts extracts it once.
+`repository_cache.py go-tools` removes the other copies and the run saves this one (about 10 MB) under its own key, the
+module lockfiles; planning and test jobs (the new-account drill's too) restore it over the repository entry, and Bazel
+uses it only while the inputs it recorded still match. It has its own key because release jobs restore the repository
+entry and accept only archives checked against a recorded hash. The pinned Lean toolchain is marked reproducible, so a
+job that compares two checkouts extracts it once.
 
 Each check group saves its action cache on a `main` push that missed its exact entry, keyed by the lockfiles, the
 UTC ISO week and the group, so a group writes at most one entry a week per lockfile set. Shards of a family
@@ -181,8 +180,7 @@ the directory and prints only a fixed line or code; the job uploads that file. T
 fills such a directory: it writes the tail of the operation's runner log without the step's secrets (mask command
 values and secret variables become `***`) and prints nothing, or one fixed code.
 
-CI runs only the unit tests (`//tools/bazel/ci:check`): grouping, sharding, cache trimming, cumulative publication
-retry, artifact reuse, and the drill's shard coverage and digests (`drill_shards_test`).
+CI runs only the unit tests (`//tools/bazel/ci:check`).
 `graph_test.py` is a separate manual fixture, not part of any check or CI run. It builds a synthetic repository and
 runs real Git, Bazel and Target Determinator over source-only,
 unused-document, release-input-only and image changes, new tests and releases, worker dispatch isolation
@@ -290,20 +288,23 @@ step acts on it:
   Releases, recipes and `main_always` leaves keep the full selection, so main's `full`, `partial` and `merged` reuse of
   this run stay sound. A failed comparison keeps everything. A push that only merged `origin/main` or fixed one test so
   reruns only what that merge or fix touched and what had not passed yet, also after a run that a newer push cancelled
-  halfway (2026-12-22: 41 pushes in 16 hours repeated up to 26 runner hours of passed groups).
+  halfway.
 - Incremental private plans. Prepare private verification passes `--private-ancestor`, which outputs
   `private_ancestor`: the nearest of the same twelve commits with a push run of this workflow whose private plan and every
   private shard passed and whose private check ended by itself (`private_tests_passed`). That run may be red, since the
   pin job fails until the pinned commit is on the private `main`. The log line is `PRIVATE_INCREMENTAL ancestor=<sha>
-  run=<id>` or `none` with the reasons above. The private planner gets it as `--verified-ancestor` when the pinned one
-  knows the option, and keeps the private leaves affected since both the base and that commit, whichever private commit
-  it pinned. A failed comparison prints `PRIVATE_INCREMENTAL_FALLBACK` and keeps them all. The checks before the plan
-  (the pin, the guarded paths, the handoff files) run on every push. The Private order run takes no ancestor.
+  run=<id>` or `none` with the reasons above (`NO_GREEN_ANCESTOR` for `NO_PROVEN_ANCESTOR`). The private planner gets it
+  as `--verified-ancestor` when the pinned one knows the option, and keeps the private leaves affected since both the
+  base and that commit, whichever private commit it pinned. A failed comparison prints `PRIVATE_INCREMENTAL_FALLBACK`
+  and keeps them all. The checks before the plan (the pin, the guarded paths, the handoff files) run on every push. The
+  Private order run takes no ancestor.
 - Merged private heads. On a `main` push in tree mode whose private sources no run verified, the same option outputs
   `private_merged`: the heads of the pull requests that `main`'s newest four commits since the base merged
-  (`merged_pull`) whose runs passed their private tests by the same rule. It logs `PRIVATE_MERGED_HEADS commits=<n>
-  heads=<n> lookup=complete|LOOKUP_FAILED`. The private planner gets each head it can fetch as `--merged-head`, compares
-  the base first, and then drops the private leaves whose inputs one of the heads already had.
+  (`merged_pull`) whose runs passed their private tests by the same rule and that left `main` at the base or before it
+  (`planned_since`). A run plans from the commit where its branch left `main`, so one that left later never planned what
+  `main` had changed until then, and without a base no head counts. It logs `PRIVATE_MERGED_HEADS commits=<n> heads=<n>
+  lookup=complete|LOOKUP_FAILED`. The private planner gets each head it can fetch as `--merged-head`, compares the base
+  first, and then drops the private leaves whose inputs one of the heads already had.
 
 `releases.py select --reuse-run <id>` then decides the artifacts per kind. Worker archives come from that run only
 when its `CI gate` and its one Worker archive job, `Build artifact (worker, selected)`, succeeded and every
@@ -370,10 +371,10 @@ directory did not change since the release base; Home release jobs, uploads and 
 private release triggered them; main failures by the categories of the final attempt's failed jobs (aggregators only
 when nothing else failed); reruns; private re-tests of a revision a branch already passed; and time after the gate.
 
-Job logs are kept 90 days and plan artifacts (`bazel-plan-<sha>`, read as a fallback, as is a future tree-named
-plan) 7 days; missing data is listed under coverage, never guessed. A main run whose commit or first parent is not in
-the local clone counts under coverage (`main gitlinks`) rather than as a gitlink move. Such a run, and a branch run
-whose files are unknown, is not cached, so a run after `git fetch origin main` reads it in full. Output carries
+Job logs are kept 90 days and plan artifacts (`bazel-plan-<tree>`, read as a fallback) 7 days; missing data is listed
+under coverage, never guessed. A main run whose commit or first parent is not in the local clone counts under coverage
+(`main gitlinks`) rather than as a gitlink move. Such a run, and a branch run whose files are unknown, is not cached, so
+a run after `git fetch origin main` reads it in full. Output carries
 category labels, counts and public commit prefixes only: no job names, commit titles, branch names or private
 revisions (a gitlink is kept only as a truncated hash, unsalted, so it hides nothing the public tree does not show).
 It refuses private repositories and cache or snapshot paths inside the repository. `:metrics_test` is hermetic and
@@ -399,26 +400,21 @@ not read its own tree logs it empty with `REUSE_LOOKUP_FAILED`, which counts as 
 downloads and `--json` prints JSON; it writes nothing.
 
 `metrics.py lane` (the last 15 days by default, or `--since`/`--until`) reports the private lane's adoption from the
-completed `main` push runs of CI and the Private lane runs on `main`. For CI it counts the pushes in each mode by pin
-class, and whether CI's own private release or private Home artifact job still ran. A push is new mode when its
-`Private release in the private lane` job succeeded, or when it lists neither that job nor any of CI's own private
-release jobs, as every push does since the Private lane became the only path that releases the private application.
-Each pin run is listed with the lane run its completion started at the same commit: whether that run settled,
+completed `main` push runs of CI and the Private lane runs on `main`. For CI it counts the pushes by pin class; its
+`old` mode, a push whose CI released the private application itself, is empty since the Private lane is the only path
+that does. Each pin run is listed with the lane run its completion started at the same commit: whether that run settled,
 released and redeployed Home. For the lane it counts settled, deferred, released and failed runs, Home redeploys by
 the reason the `Compare Home's private inputs` log printed (`digest`, `owed`, `force_home`, or `unknown` once the log
 has expired), and each deferral with the reason its `Private lane deferred` log printed and the next settled run that
-replayed it.
-Its criteria, the ones that led to removing CI's own private release: at least 10 new-mode pushes and none with a
-private release or private Home artifact job in CI, at least 2 lane releases, and every lane Home redeploy on `digest`,
-`owed` or `force_home`; it also counts old-mode pushes after the first new-mode one. It reads only job conclusions and
-those two fixed log lines, names run IDs and public commit prefixes, and writes nothing except a `--save-snapshot`
-outside the repository (`--snapshot` recomputes one offline).
+replayed it. It reads only job conclusions and those two fixed log lines, names run IDs and public commit prefixes, and
+writes nothing except a `--save-snapshot` outside the repository (`--snapshot` recomputes one offline).
 
 `metrics.py durations` rebuilds the shard weights from Bazel's `PASSED in Ns` summary lines in the `Bazel (workerd-N)`
-job logs of the last 40 successful `main` pushes (`--runs`), taking each label's median in whole seconds. Its one write
-is the `--output` file (stdout without it); it accepts only public `//` labels and leaves the file untouched when it
-finds no times. Refresh the committed file when shard times drift apart or after adding several workerd tests; a stale
-file only costs balance, never coverage, and planning stays offline and deterministic.
+and `Bazel (browser-N)` job logs of the last 40 successful `main` pushes (`--runs`), taking each label's median in whole
+seconds. Its one write is the `--output` file (stdout without it); it accepts only public `//` labels and leaves the
+file untouched when it finds no times. Refresh the committed file when shard times drift apart or after adding several
+workerd or browser tests; a stale file only costs balance, never coverage, and planning stays offline and
+deterministic.
 
 ```sh
 git fetch origin main

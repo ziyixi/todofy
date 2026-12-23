@@ -4,7 +4,7 @@ import { App } from '../src/App';
 import { PlanView, type PlanViewProps } from '../src/PlanView';
 import { planVisibility } from '../src/plan-visibility';
 import { boardLanes } from '../src/review-lanes';
-import { createPrototype } from './fixture';
+import { createPrototype, describeError } from './fixture';
 import type { PlanningTask, PlusActions, PlusData } from '../src/model';
 
 afterEach(cleanup);
@@ -138,7 +138,7 @@ it("filters Plan's commitments, steps, Quick and calendar while Focus keeps the 
     actions,
     language: 'en' as const,
     onOpenTask: vi.fn(),
-    onSettings: vi.fn(),
+    describeError,
   };
   const visit = render(<App {...common} view="plan" />);
   await screen.findByRole('region', { name: 'Parked' });

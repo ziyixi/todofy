@@ -31,15 +31,14 @@ export interface RowListProps {
   active: number;
   onActive: (index: number) => void;
   onPick: (index: number) => void;
-  /** Tab leaves the list (it closes without picking). */
-  onLeave: () => void;
 }
 
 /**
  * The rows inside a menu or a select's list: each a real button, the active one focused (roving focus), so arrows,
- * Home/End and typed letters move, Enter or Space picks, and readers announce each row as it is reached.
+ * Home/End and typed letters move, Enter or Space picks, and readers announce each row as it is reached. Tab leaves
+ * the panel around it, which closes without picking.
  */
-export function RowList({ role, label, slots, rows, active, onActive, onPick, onLeave }: RowListProps) {
+export function RowList({ role, label, slots, rows, active, onActive, onPick }: RowListProps) {
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const target = active >= 0 ? list.current?.querySelectorAll<HTMLElement>('.pc-menu-row')[active] : list.current;
@@ -50,8 +49,6 @@ export function RowList({ role, label, slots, rows, active, onActive, onPick, on
     if (next !== null) {
       event.preventDefault();
       onActive(next);
-    } else if (event.key === 'Tab') {
-      onLeave();
     } else if (event.key.length === 1 && /\S/.test(event.key)) {
       onActive(typeahead(rows, active, event.key));
     }

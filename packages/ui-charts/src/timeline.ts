@@ -12,6 +12,7 @@ import { el } from '@ziyixi/ui-dom';
 import { clock, count, moment, monthDay, PLOT_TOP, valueLines, valueTicks } from './axis.ts';
 import type { Drawing, Frame } from './chart.ts';
 import { rowTops } from './grid.ts';
+import { legend } from './page.ts';
 import { draw, ink, rowName, seriesColour, textWidth, type Colour } from './svg.ts';
 import type { Tip } from './tip.ts';
 
@@ -34,6 +35,8 @@ export interface TimelineLines {
   readonly format?: (value: number) => string;
   /** Opens a moment. */
   readonly pick?: (index: number) => void;
+  /** The page has a legend for the lines, so a narrow chart draws none of its own. */
+  readonly named?: boolean;
 }
 
 /** One run in a lane: a bar from `from` to `to`, or a dot when it is one moment. */
@@ -90,7 +93,7 @@ interface Layout {
 const AXIS_ROW = 24;
 const DAY = 86_400_000;
 const DEEPEST = 24;
-/** Narrower than this, the lines go without their names at the right end. */
+/** Narrower than this, the lines have their names over the chart instead of at their right ends. */
 const WORDY = 560;
 
 function layout(options: TimelineOptions, width: number): Layout {
@@ -352,15 +355,22 @@ function paintReader(
       return { tip: { title: title(moment_), rows: [...rows, ...running] }, at: { x: box.left + at, y: box.top + 40 } };
     },
   });
-  hit.addEventListener('pointermove', (event) => {
-    const value = x.invert(event.clientX - svg.getBoundingClientRect().left).valueOf();
-    frame.marks.point(hit, bisectCenter(lines.at, value), { x: event.clientX, y: event.clientY });
-  });
+  frame.marks.follow(hit, (event) =>
+    bisectCenter(lines.at, x.invert(event.clientX - svg.getBoundingClientRect().left).valueOf()),
+  );
 }
 
-function zoomButtons(frame: Frame, place: Layout, by: (factor: number) => void): void {
+/** The names of several lines, for a chart without room for them at the lines' ends. */
+function lineNames(lines: TimelineLines | undefined, frame: Frame): void {
+  if (lines === undefined || lines.named === true || lines.series.length < 2 || frame.width >= WORDY) return;
+  const names = legend(
+    lines.series.map(({ name, colour }, index) => ({ name, colour: colour ?? seriesColour(index) })),
+  );
+  frame.root.append(names);
+}
+
+function zoomButtons(frame: Frame, by: (factor: number) => void): void {
   const box = el('div', { class: 'pc-chart-zoom', role: 'group', 'aria-label': '缩放时间' });
-  box.style.top = `${place.bottom}px`;
   const add = (glyph: string, name: string, factor: number) => {
     const node = el('button', { type: 'button', class: 'pc-icon-btn', 'data-size': 's', 'aria-label': name }, glyph);
     node.addEventListener('click', () => by(factor));
@@ -403,6 +413,7 @@ function paint(options: TimelineOptions, frame: Frame): void {
   const { left, right, height } = place;
   const range: [number, number] = [left, right];
   const span: [number, number] = [options.from, options.to];
+  lineNames(options.lines, frame);
   const whole: Axis = options.axis === 'number' ? scaleLinear(span, range) : scaleTime(span, range);
   const svg = frame.svg(height);
   const clip = frame.id('window');
@@ -436,7 +447,7 @@ function paint(options: TimelineOptions, frame: Frame): void {
       held = null;
     },
   });
-  zoomButtons(frame, place, by);
+  zoomButtons(frame, by);
   render();
 }
 

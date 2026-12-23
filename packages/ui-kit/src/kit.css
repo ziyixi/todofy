@@ -286,6 +286,15 @@
   font-size: var(--pc-text-xs);
 }
 
+/* A row wider than the phone goes on in a second line instead of pushing the page sideways. */
+@media (max-width: 719px) {
+  .pc-seg {
+    flex-wrap: wrap;
+    box-sizing: border-box;
+    max-width: 100%;
+  }
+}
+
 /* Chips with no track (<div class="pc-seg" data-plain>, a priority's P1–P4): each option may carry
    style="--pc-seg-color: var(--…)"; the pressed one takes a soft ground of it and its text. */
 .pc-seg[data-plain] {
@@ -1661,4 +1670,55 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* ---- Touch --------------------------------------------------------------------------------------------------- */
+
+/* The small controls look the same under a finger and take its press from an unseen place around them, as high as a
+   button. It lies behind the rest of its group, so a neighbour's own box always answers for the neighbour. */
+@media (pointer: coarse) {
+  .pc-seg,
+  .pc-pills,
+  .pc-pager,
+  .pc-tag,
+  .pc-check,
+  .pc-toggle,
+  .pc-switch {
+    isolation: isolate;
+  }
+
+  .pc-seg-option,
+  .pc-pill,
+  .pc-pager > .pc-icon-btn,
+  .pc-tag-remove,
+  .pc-toggle {
+    position: relative;
+  }
+
+  .pc-seg-option::before,
+  .pc-pill::before,
+  .pc-pager > .pc-icon-btn::before,
+  .pc-tag-remove::before,
+  .pc-check::before,
+  .pc-toggle::before,
+  .pc-switch::before {
+    position: absolute;
+    z-index: -1;
+    top: 50%;
+    left: 50%;
+    width: 100%;
+    min-width: var(--pc-button-h-s);
+    height: 100%;
+    min-height: var(--pc-button-h);
+    transform: translate(-50%, -50%);
+    content: '';
+  }
+
+  /* These stand closer to other things to press: as high as a small button. */
+  .pc-tag-remove::before,
+  .pc-check::before,
+  .pc-toggle::before,
+  .pc-switch::before {
+    min-height: var(--pc-button-h-s);
+  }
 }

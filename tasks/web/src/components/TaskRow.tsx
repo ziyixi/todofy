@@ -390,6 +390,7 @@ function QuickEditBranch({
         onSave={(draft, original, planning) => actions.saveTask(draft, original, undefined, planning)}
         onClose={onClose}
         onOpenDetails={onOpenDetails}
+        onLost={actions.setNotice}
       />
       {children}
     </li>

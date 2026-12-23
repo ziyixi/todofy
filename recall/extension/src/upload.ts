@@ -21,7 +21,7 @@ import type { IngestBatch, IngestItem, IngestResult } from '@ziyixi/proto/recall
 import type { CaptureDiagnostic } from '@ziyixi/proto/recall/ingest/v1/diagnostic_wire';
 import type { Context } from './context.ts';
 import { browserFeatures } from './browser.ts';
-import { countItems, getToken, oldestItems, settleItems, type OutboxItem } from './db.ts';
+import { countItems, getToken, oldestItems, settleItems, type OldestItems, type OutboxItem } from './db.ts';
 import {
   BACKOFF_MAX_MS,
   BACKOFF_MIN_MS,
@@ -185,21 +185,22 @@ function afterRefusal(upload: UploadState, response: Response, sent: number, at:
 }
 
 /**
- * Whether the flush has something to send: items that are due (`ready`, the batch's: none is held), or a heartbeat.
- * When the outbox (`queued`) holds more than the batch, the rest must not wait five minutes for every batch.
+ * Whether the flush has something to send: the batch's items when they are due (none is held), or a heartbeat. When
+ * `more` wait behind the batch, the rest must not wait five minutes for every batch.
  */
 function due(
   reason: FlushReason,
-  { ready, queued }: { readonly ready: number; readonly queued: number },
+  { items, more }: OldestItems,
   upload: UploadState,
   at: number,
   mobile: boolean,
 ): boolean {
+  const ready = items.length;
   if (reason === 'capture') return ready > 0;
   if (reason !== 'tick') return true;
   const sinceUpload = at - upload.lastUploadAt;
   return ready > 0
-    ? ready >= FLUSH_ITEMS || queued > ready || sinceUpload >= (mobile ? 60_000 : FLUSH_INTERVAL_MS)
+    ? ready >= FLUSH_ITEMS || more || sinceUpload >= (mobile ? 60_000 : FLUSH_INTERVAL_MS)
     : sinceUpload >= HEARTBEAT_MS;
 }
 
@@ -212,9 +213,9 @@ export async function flush(ctx: Context, at: number, reason: FlushReason): Prom
   ]);
   if (token === '' || upload.tokenRefused || (reason !== 'manual' && at < upload.nextAttemptAt))
     return { kind: 'idle' };
-  let items =
-    queued === 0 ? [] : await oldestItems(ctx.db, upload.batchLimit, BATCH_MAX_JSON_BYTES - ENVELOPE_BYTES, at);
-  if (!due(reason, { ready: items.length, queued }, upload, at, ctx.mobile === true)) return { kind: 'idle' };
+  const oldest = await oldestItems(ctx.db, upload.batchLimit, BATCH_MAX_JSON_BYTES - ENVELOPE_BYTES, at);
+  if (!due(reason, oldest, upload, at, ctx.mobile === true)) return { kind: 'idle' };
+  let { items } = oldest;
   const [device, error] = await Promise.all([getDevice(ctx.chrome, ctx.uuid), lastError.get(ctx.chrome)]);
   const header: BatchHeader = {
     mobile: ctx.mobile === true,
@@ -315,7 +316,7 @@ export async function showBadge(ctx: Context, at: number): Promise<void> {
   await action.setBadgeText({ text });
   if (text !== '') {
     await action.setBadgeBackgroundColor({ color: '#9a5b08' });
-    await action.setTitle({ title: upload.tokenRefused ? 'recall：令牌无效' : 'recall：上传失败' });
+    await action.setTitle({ title: upload.tokenRefused ? 'recall：口令无效' : 'recall：上传失败' });
   } else {
     await action.setTitle({ title: 'recall' });
   }

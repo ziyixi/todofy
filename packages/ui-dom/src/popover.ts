@@ -1,9 +1,9 @@
 /**
  * The kit's floating panel and icons for plain DOM: the same `.pc-pop` glass panel the React kit draws beside its
  * anchor (below, or above when there is more room there, 8 px inside the window), closed by Escape, a press outside
- * or the focus leaving it.
+ * or the focus leaving it. Tab past its last stop goes on from the anchor, as if the panel were not there.
  */
-import { KIT_ICON_PATHS, place, type KitIconName } from '@ziyixi/ui-kit/plain';
+import { KIT_ICON_PATHS, place, tabLeaves, type KitIconName } from '@ziyixi/ui-kit/plain';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -84,6 +84,13 @@ export function openPopover(anchor: HTMLElement, content: Node, options: Popover
     if (!inside(event.target)) close('outside');
   };
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Tab' && tabLeaves(panel, event.shiftKey)) {
+      // The panel is the last thing in the page, so the browser's own Tab would start the page again: it runs from the
+      // anchor instead.
+      anchor.focus({ preventScroll: true });
+      close('blur');
+      return;
+    }
     if (event.key !== 'Escape' || event.isComposing) return;
     // The panel closes first; a dialog under it stays open.
     event.preventDefault();

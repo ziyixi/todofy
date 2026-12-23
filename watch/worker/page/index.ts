@@ -5,6 +5,7 @@
  */
 import type { Fingerprint, FoundBlock, PageBlock, PageBlocks, PageProgram, Rect } from '../src/page-types.ts';
 import { type BlockElement, blocks, rectOf } from './blocks.ts';
+import { parentOf } from './element.ts';
 import { fingerprint } from './fingerprint.ts';
 import { locate } from './match.ts';
 import { pass } from './memo.ts';
@@ -30,7 +31,7 @@ function overlap(a: Rect, b: Rect): Rect {
 /** The part of a block that shows: inside `page` and inside every ancestor that cuts off what does not fit. */
 function shownPart(block: BlockElement, page: Rect, clips: Map<Element, Rect | null>): Rect {
   let rect = overlap(block.rect, page);
-  for (let at = block.e.parentElement; at !== null && at !== document.body; at = at.parentElement) {
+  for (let at = parentOf(block.e); at !== null && at !== document.body; at = parentOf(at)) {
     let clip = clips.get(at);
     if (clip === undefined) {
       clip = getComputedStyle(at).overflow === 'visible' ? null : rectOf(at);

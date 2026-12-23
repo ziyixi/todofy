@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { analyticsUnavailable, healthy } from './test/fixtures';
+import { itemSummary, opsInbox } from './test/ops-fixtures';
 import { apiError, freezeClock, installFetch, json, renderApp, serve, PATHS } from './test/harness';
 
 const views = (paths: string[]) => paths.filter((path) => !path.startsWith(PATHS.registry));
@@ -48,6 +49,27 @@ describe('page shell', () => {
     expect(screen.getByText('时区：浏览器本地（Asia/Shanghai）')).toBeInTheDocument();
     expect(screen.getByText('构建 0123456')).toBeInTheDocument();
     expect(screen.getByText('Cloudflare 用量为整个账户')).toBeInTheDocument();
+  });
+
+  it('says on every page how many items wait for the owner, on 事项’s link, and nothing when none does', async () => {
+    freezeClock();
+    const waiting = [itemSummary(), itemSummary({ name: 'opsItems/M-18' })];
+    // Home closes this one by itself: the owner has nothing to do.
+    const recovered = itemSummary({ name: 'opsItems/M-19', active: false });
+    serve({ ...healthy(), inbox: opsInbox({ needs_owner: [...waiting, recovered] }) });
+    const page = renderApp('#/usage');
+    await screen.findByRole('region', { name: '每项额度用了多少' });
+    expect(await screen.findByRole('link', { name: '总览，2 件等你' })).toBeInTheDocument();
+    page.unmount();
+    const start = renderApp();
+    const pages = await screen.findByRole('navigation', { name: '总览的页面' });
+    expect(await within(pages).findByRole('link', { name: '事项，2 件等你' })).toHaveAttribute('href', '/#/items');
+    start.unmount();
+    serve(healthy());
+    renderApp();
+    await screen.findByRole('region', { name: '整个系统现在怎么转' });
+    expect(screen.getByRole('link', { name: '事项' })).toBeInTheDocument();
+    expect(document.querySelector('.pc-count')).toBeNull();
   });
 
   it('switches views by hash, reads each view once and never re-reads the registry', async () => {

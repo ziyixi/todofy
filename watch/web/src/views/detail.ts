@@ -7,13 +7,13 @@
  * picture and 重新选, and has its own short settings (block.ts).
  */
 import { Change_State } from '@ziyixi/proto/watch/ui/v1/change_pb';
-import { Watch_State, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { Watch_State, WatchHealth_Outcome, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { api, conflictWatch, errorMessage, newRequestId, withRetry } from '../api.ts';
 import { CheckNow } from '../check-now.ts';
 import { el, fill, kitButton, segmented, textField, toast } from '@ziyixi/ui-dom';
 import { failureText, relative, watchState, when } from '../format.ts';
 import { currentEvidence } from '../evidence.ts';
-import { draftOf, sameSettings, SAVE_MASK, settingsForm, watchOf } from '../settings.ts';
+import { draftOf, sameSettings, SAVE_MASK, settingsForm, watchOf, type FormOptions } from '../settings.ts';
 import type { ViewContext } from '../app.ts';
 import { blockNow, blockOf, blockSettings, blockText, pickAgain } from './block.ts';
 import { changeCard, listPages, setIgnored } from './changes.ts';
@@ -66,26 +66,29 @@ function failed(error: unknown, reload: () => void): void {
   if (conflictWatch(error) !== null) reload();
 }
 
-/** A button that runs one of the watch's actions, then says it is done and loads the page again. */
-function actButton(
-  label: string,
-  run: (requestId: string) => Promise<Watch>,
-  { done, reload }: { readonly done: string; readonly reload: () => void },
-): HTMLButtonElement {
-  return kitButton(
-    label,
-    () => {
-      const requestId = newRequestId();
-      void withRetry(() => run(requestId)).then(
-        () => {
-          toast(done);
-          reload();
-        },
-        (error: unknown) => failed(error, reload),
-      );
-    },
-    { size: 's' },
-  );
+/**
+ * Runs one of the watch's actions, says it is done and goes on. Its whole row waits meanwhile: another press would carry
+ * the etag this one changes. The row comes back when the action fails.
+ */
+async function act(
+  row: HTMLElement,
+  run: (requestId: string) => Promise<unknown>,
+  { done, then, reload }: { readonly done: string; readonly then: () => void; readonly reload: () => void },
+): Promise<void> {
+  const buttons = [...row.querySelectorAll('button')].filter(({ disabled }) => !disabled);
+  const wait = (disabled: boolean) => {
+    for (const each of buttons) each.disabled = disabled;
+  };
+  const requestId = newRequestId();
+  wait(true);
+  try {
+    await withRetry(() => run(requestId));
+    toast(done);
+    then();
+  } catch (error) {
+    wait(false);
+    failed(error, reload);
+  }
 }
 
 /** The watch's actions: check now, pause or resume, and delete (after the host confirms). */
@@ -94,20 +97,15 @@ function watchActions(
   watch: Watch,
   { name, reload, checks }: { readonly name: string; readonly reload: () => void; readonly checks: CheckNow },
 ): HTMLElement {
-  const paused = watch.state === Watch_State.PAUSED;
-  return el(
-    'div',
-    { class: 'actions' },
+  const { etag } = watch;
+  const row = el('div', { class: 'actions' });
+  const [label, change] =
+    watch.state === Watch_State.PAUSED ? (['恢复', api.resumeWatch] as const) : (['暂停', api.pauseWatch] as const);
+  const again = { done: `已${label}`, then: reload, reload };
+  fill(
+    row,
     checks.button(watch),
-    paused
-      ? actButton('恢复', (requestId) => api.resumeWatch({ name, etag: watch.etag, requestId }), {
-          done: '已恢复',
-          reload,
-        })
-      : actButton('暂停', (requestId) => api.pauseWatch({ name, etag: watch.etag, requestId }), {
-          done: '已暂停',
-          reload,
-        }),
+    kitButton(label, () => void act(row, (requestId) => change({ name, etag, requestId }), again), { size: 's' }),
     blockOf(watch) === null ? null : pickAgain(ctx, watch),
     kitButton(
       '删除',
@@ -118,21 +116,15 @@ function watchActions(
           confirmLabel: '删除',
           danger: true,
         };
+        const leave = { done: '已删除', then: () => ctx.go('/watches'), reload };
         void ctx.host.confirm(question).then((yes) => {
-          if (!yes) return;
-          const requestId = newRequestId();
-          void withRetry(() => api.deleteWatch({ name, etag: watch.etag, requestId })).then(
-            () => {
-              toast('已删除');
-              ctx.go('/watches');
-            },
-            (error: unknown) => failed(error, reload),
-          );
+          if (yes) void act(row, (requestId) => api.deleteWatch({ name, etag, requestId }), leave);
         });
       },
       { kind: 'danger-quiet', size: 's' },
     ),
   );
+  return row;
 }
 
 /** The settings section while it is shown. */
@@ -148,23 +140,14 @@ interface SettingsSection {
 function renderSettings(
   settings: HTMLElement,
   watch: Watch,
-  { name, reload }: { readonly name: string; readonly reload: (saved: boolean) => Promise<void> },
+  { reload, onUnignore }: FormOptions & { readonly reload: (saved: boolean) => Promise<void> },
 ): SettingsSection {
   const draft = draftOf(watch);
   let edited = false;
   const edit = () => {
     edited = true;
   };
-  const unignore = async (line: string) => {
-    try {
-      await setIgnored(name, line, false);
-      toast('已取消忽略这一行');
-      await reload(false);
-    } catch (error) {
-      toast(errorMessage(error), { tone: 'danger' });
-    }
-  };
-  const form = settingsForm(draft, edit, { onUnignore: unignore });
+  const form = settingsForm(draft, edit, { onUnignore });
   const uri = el('input', { type: 'url', 'aria-label': '网址', autocapitalize: 'none', spellcheck: 'false' });
   uri.value = draft.uri;
   uri.addEventListener('input', () => {
@@ -264,6 +247,15 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
     );
   };
 
+  const onUnignore = async (line: string) => {
+    try {
+      await setIgnored(name, line, false);
+      toast('已取消忽略这一行');
+      await load();
+    } catch (error) {
+      toast(errorMessage(error), { tone: 'danger' });
+    }
+  };
   let section: SettingsSection | null = null;
   let opened = false;
   /** Reads the watch again; `saved` draws its settings afresh, any other action keeps what is typed there. */
@@ -276,14 +268,14 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
         const block = blockOf(watch);
         section =
           block === null
-            ? renderSettings(settings, watch, { name, reload: load })
-            : blockSettings(settings, [watch, block], load);
+            ? renderSettings(settings, watch, { reload: load, onUnignore })
+            : blockSettings(settings, [watch, block], { reload: load, onUnignore });
       }
       evidence.replaceChildren(currentEvidence(watch.latestSnapshot));
       await loadChanges();
-      // A new watch's first check is a minute away: what it finds shows by itself too.
-      if (!opened && watch.state === Watch_State.ACTIVE && watch.health?.lastCheckTime === undefined)
-        void checks.follow(watch);
+      // The first check of what it reads, new or picked again, is a minute away: what it finds shows by itself too.
+      const unread = (watch.health?.lastOutcome ?? 0) === WatchHealth_Outcome.UNSPECIFIED;
+      if ((!opened || saved) && watch.state === Watch_State.ACTIVE && unread) void checks.follow(watch);
       opened = true;
     } catch (error) {
       head.replaceChildren(el('p', { class: 'status' }, errorMessage(error)));

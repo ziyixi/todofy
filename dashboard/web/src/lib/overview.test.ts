@@ -53,6 +53,25 @@ describe('the owner’s days', () => {
     });
     expect(dayCell(stretches({ levels: 'h'.repeat(700) }, STARTS_AT), days[3]!).state).toBe('ok');
   });
+
+  it('do not call a day fine that was mostly not read, and say how long nobody knew', () => {
+    const days = lastDays(NOW);
+    const day = days.find((each) => each.label === '9/28') ?? days[0]!;
+    // 9/28 in Shanghai begins at 16:00 UTC the day before.
+    const cell = (letters: string) =>
+      dayCell(stretches({ levels: levels([['2026-09-27T16:00:00.000Z', letters]]) }, STARTS_AT), day);
+    expect(cell('u'.repeat(32))).toEqual({ state: 'unknown', text: '读不到约 16 小时' });
+    expect(cell('u'.repeat(6))).toEqual({ state: 'ok', text: '正常，读不到约 3 小时' });
+    expect(cell('-'.repeat(32))).toEqual({ state: 'unknown', text: '约 16 小时没有记录' });
+    // Trouble that was seen stays drawn.
+    expect(cell(`c${'u'.repeat(32)}`)).toEqual({ state: 'danger', text: '中断约 半小时，读不到约 16 小时' });
+  });
+
+  it('do not count the running half hour, which may have no letter yet', () => {
+    const now = new Date(NOW.getTime() + 40 * 60_000);
+    const today = lastDays(now).at(-1)!;
+    expect(dayCell(stretches({ levels: `${levels()}o-` }, STARTS_AT), today)).toEqual({ state: 'ok', text: '正常' });
+  });
 });
 
 describe('an entry’s levels as stretches', () => {

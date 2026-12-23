@@ -1,5 +1,6 @@
 /** The picker's rules (picker/) and its page (`/new`), against the fake owner API. Synthetic data only. */
 import { beforeEach, vi } from 'vitest';
+import { kitTrigger } from '@ziyixi/ui-dom/testing';
 import { create, type MessageInitShape } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { Change_TriggerKind } from '@ziyixi/proto/watch/ui/v1/change_pb';
@@ -9,10 +10,19 @@ import {
   FailureReason,
   TriggerSchema,
   Watch_NotifyPolicy,
+  WatchHealth_Outcome,
   WatchHealthSchema,
 } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { CapturePageResponseSchema, type CapturePageResponse } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
-import { conditionOf, conditionText, missing, triggerOf, WHENS, type Condition } from './picker/conditions.ts';
+import {
+  conditionOf,
+  conditionText,
+  missing,
+  numberIn,
+  triggerOf,
+  WHENS,
+  type Condition,
+} from './picker/conditions.ts';
 import {
   glassOf,
   hit,
@@ -162,6 +172,24 @@ describe('when to tell', () => {
     expect(at('3500.5')).toMatchObject({ lowerThreshold: 3500.5 });
   });
 
+  it('a number is read as the Worker reads it', () => {
+    const numbers = { '12,50 €': 12.5, '1,5': 1.5, '−3.5 %': -3.5, '¥1,299.00': 1299, '３，９００ yuan': 3900 };
+    for (const [words, value] of Object.entries(numbers)) expect(numberIn(words)).toBe(value);
+    expect(numberIn('soon')).toBeNull();
+    expect(told({ kind: 'number', when: 'reach', arg: '15' }, '12,50 €')?.number).toMatchObject({ upperThreshold: 15 });
+  });
+
+  it('a condition kept as it is stored stays out of the save, whatever the number is now', () => {
+    const stored = conditionOf('number', create(TriggerSchema, { number: { lowerThreshold: 3000 } }));
+    for (const now of ['2,800 yuan', '3,000 yuan'])
+      for (const arg of ['3000', '3,000']) {
+        expect(triggerOf({ ...stored, arg }, now, stored)).toBeUndefined();
+        expect(missing({ ...stored, arg }, now, stored)).toBeNull();
+      }
+    expect(triggerOf({ ...stored, arg: '2500' }, '2,800 yuan', stored)).toEqual({ number: { lowerThreshold: 2500 } });
+    expect(triggerOf({ kind: 'text', when: 'any', arg: '' }, '', conditionOf('picture', undefined))).toBeDefined();
+  });
+
   it('says what is missing', () => {
     const of = (when: Condition['when'], arg: string) => missing({ kind: 'number', when, arg }, '3,900 yuan');
     expect(of('any', '')).toBeNull();
@@ -250,6 +278,49 @@ describe('picking on a page (/new)', () => {
     expect(window.location.href).not.toContain('flats');
   });
 
+  it('opens an address without encryption only while it is one', async () => {
+    const server = new FakeServer();
+    const asked: unknown[] = [];
+    server.capture = (request) => {
+      asked.push([request.uri, request.fetchPolicy?.allowHttp]);
+      return page();
+    };
+    const root = await mount(server, `/new#u=${encodeURIComponent('http://flats.example.com/')}`);
+    root.querySelector<HTMLElement>('.pick-address [role="checkbox"], .pick-address input[type="checkbox"]')?.click();
+    button(root, '打开网页').click();
+    await until(() => asked.length === 1 && !button(root, '打开网页').disabled);
+    const uri = root.querySelector<HTMLInputElement>('input[type="url"]');
+    if (!uri) throw new Error('no address');
+    uri.value = 'https://flats.example.com/';
+    uri.dispatchEvent(new Event('input'));
+    button(root, '打开网页').click();
+    await until(() => asked.length === 2);
+    expect(asked).toEqual([
+      ['http://flats.example.com/', true],
+      ['https://flats.example.com/', false],
+    ]);
+  });
+
+  it('keeps 盯它 in the part of the picture that is seen, on a phone too', async () => {
+    const server = new FakeServer();
+    server.capture = () => page();
+    const root = await opened(server);
+    const [view, glass, tag] = ['.pick-view', '.glass', '.glass-tag'].map((each) => root.querySelector(each));
+    if (!(view instanceof HTMLElement) || !glass || !(tag instanceof HTMLElement)) throw new Error('no picture');
+    Object.defineProperties(view, { clientWidth: { value: 360 }, clientHeight: { value: 400 } });
+    Object.defineProperty(glass, 'clientWidth', { value: 1280 });
+    Object.defineProperties(tag, { offsetWidth: { value: 200 }, offsetHeight: { value: 36 } });
+    const place = () => /translate\((.+)px, (.+)px\)/.exec(tag.style.transform)?.slice(1).map(Number);
+    // The row is from 100 to 700 across: its middle is past the view.
+    clickPage(root, 110, 170);
+    await until(() => place() !== undefined);
+    expect(place()).toEqual([154, expect.any(Number)]);
+    view.scrollLeft = 500;
+    view.scrollTop = 200;
+    view.dispatchEvent(new Event('scroll'));
+    expect(place()).toEqual([506, 206]);
+  });
+
   it('makes a watch of each picked block, with its own condition', async () => {
     const server = new FakeServer();
     server.capture = () => page();
@@ -314,14 +385,17 @@ describe('picking on a page (/new)', () => {
     expect(server.watches.size).toBe(1);
   });
 
-  it('says why there is no picture, and offers the page of whole pages with the address in it', async () => {
+  it('says why there is no picture, and offers the page of whole pages with the address and its kind in it', async () => {
     const server = new FakeServer();
-    server.capture = () => page({ failure: FailureReason.WRONG_CONTENT_TYPE, jpegBase64: '', blocks: [] });
+    const fetch = { httpStatus: 200, mimeType: 'application/rss+xml' };
+    server.capture = () => page({ failure: FailureReason.WRONG_CONTENT_TYPE, jpegBase64: '', blocks: [], fetch });
     const root = await opened(server);
     expect(text(root)).toContain('不是网页，是一份数据');
     button(root, '当成数据来盯').click();
     await until(() => window.location.pathname === '/new/whole');
     expect(root.querySelector<HTMLInputElement>('input[type="url"]')?.value).toBe('https://flats.example.com/list');
+    expect(kitTrigger(root, '数据来源').textContent).toContain('订阅源');
+    expect(window.location.hash).toBe('');
   });
 });
 
@@ -351,13 +425,37 @@ describe('a watch of a picked block', () => {
     await until(() => window.location.pathname === '/watches/flat');
     const [saved] = server.mutations('/watches/flat');
     expect(new URLSearchParams(saved?.path.split('?')[1]).get('update_mask')).toBe(
-      'check_interval_minutes,display_name,source,trigger,etag',
+      'check_interval_minutes,display_name,source,etag',
     );
     expect(server.watches.get('watches/flat')).toMatchObject({
       displayName: 'My flat',
       source: { block: { fingerprint: 'mark of 3,900 yuan' } },
       notifyPolicy: Watch_NotifyPolicy.DIGEST,
     });
+  });
+
+  it('that was picked again waits for its first check, and shows by itself what that found', async () => {
+    // As the Worker leaves it: what the checks of the lost block found is over.
+    const picked = { lastCheckTime: timestampFromMs(NOW - 3_600_000), nextCheckTime: timestampFromMs(NOW) };
+    const server = new FakeServer([watch('flat', { ...FLAT, health: create(WatchHealthSchema, picked) })]);
+    let check: () => void = () => undefined;
+    const wait = () =>
+      new Promise<void>((resolve) => {
+        check = resolve;
+      });
+    const root = await mount(server, '/watches/flat', wait);
+    await until(() => text(root).includes('正在检查…'));
+    expect(text(root)).toContain('换了一块，等下一次检查');
+    server.write({
+      ...server.existing('watches/flat'),
+      health: create(WatchHealthSchema, {
+        lastCheckTime: timestampFromMs(NOW),
+        nextCheckTime: timestampFromMs(NOW + 3_600_000),
+        lastOutcome: WatchHealth_Outcome.UNCHANGED,
+      }),
+    });
+    check();
+    await until(() => text(root).includes('检查：无变化') && text(root).includes('立即检查'));
   });
 
   it('offers the likely ones when the page has changed too much to be sure', async () => {
@@ -375,6 +473,52 @@ describe('a watch of a picked block', () => {
     );
   });
 
+  describe('waiting for a number picked again', () => {
+    /** The flats and one more rent, away from the glass of the others. */
+    const blocks = [...(PAGE.blocks ?? []), block([800, 120, 120, 30], NUMBER, ['Other rent', '2,500 yuan'], 0)];
+    const reopened = async (number: { lowerThreshold: number }, sure: boolean) => {
+      const server = new FakeServer([watch('flat', { ...FLAT, trigger: { number } })]);
+      server.capture = () => page({ blocks, foundBlocks: sure ? [RENT] : [RENT, VIEWING], blockFound: sure });
+      const root = await mount(server, '/new?watch=flat');
+      const saved = async () => {
+        button(root, '就盯这一块').click();
+        await until(() => window.location.pathname === '/watches/flat');
+        const { upperThreshold: up, lowerThreshold: down } = server.existing('watches/flat').trigger?.number ?? {};
+        return { up, down };
+      };
+      const other = () => clickPage(root, 810, 130);
+      return { root, server, saved, other };
+    };
+
+    it('keeps its side on its own block, made larger too, and after another block was tried', async () => {
+      const own = await reopened({ lowerThreshold: 4000 }, true);
+      expect(await own.saved()).toEqual({ down: 4000 });
+      const around = await reopened({ lowerThreshold: 4000 }, true);
+      button(around.root, '大一点').click();
+      expect(await around.saved()).toEqual({ down: 4000 });
+      const back = await reopened({ lowerThreshold: 4000 }, true);
+      back.other();
+      clickPage(back.root, 130, 130);
+      expect(await back.saved()).toEqual({ down: 4000 });
+    });
+
+    it('takes its side from another block, also where the page was not sure of its own', async () => {
+      for (const sure of [true, false]) {
+        const { saved, other } = await reopened({ lowerThreshold: 3000 }, sure);
+        other();
+        expect(await saved()).toEqual({ up: 3000 });
+      }
+    });
+
+    it('asks for another number when another block says that number now', async () => {
+      const { root, server, other } = await reopened({ lowerThreshold: 2500 }, true);
+      other();
+      button(root, '就盯这一块').click();
+      expect(toasted('还差一步：现在就是这个数，换一个')).toBe(true);
+      expect(server.mutations('/watches/flat')).toEqual([]);
+    });
+  });
+
   it('has its own settings: they save what they show, and never its block', async () => {
     const server = new FakeServer([watch('flat', FLAT)]);
     const root = await mount(server, '/watches/flat');
@@ -389,6 +533,42 @@ describe('a watch of a picked block', () => {
     expect(stored?.trigger?.number?.direction).toBe(1);
     expect(stored?.source?.block?.fingerprint).toBe('mark of old');
     expect(stored?.notifyPolicy).toBe(Watch_NotifyPolicy.DIGEST);
+  });
+
+  it('keeps waiting for a fall below its number when only its name is saved after the fall', async () => {
+    const trigger = { number: { lowerThreshold: 4000 } };
+    const server = new FakeServer([watch('flat', { ...FLAT, trigger })]);
+    const name = FLAT.latestSnapshot;
+    for (const markdown of ['3,900 yuan', '4,000 yuan']) {
+      server.snapshots.set(name, create(SnapshotSchema, { name, contentAvailable: true, markdown }));
+      const root = await mount(server, '/watches/flat');
+      const settings = root.querySelector('.more-settings') ?? root;
+      const input = settings.querySelector<HTMLInputElement>('input[maxlength="80"]');
+      if (input === null) throw new Error('no name');
+      input.value = `Rent at ${markdown}`;
+      button(settings, '保存设置').click();
+      await until(() => server.watches.get('watches/flat')?.displayName === input.value);
+      const kept = server.watches.get('watches/flat')?.trigger?.number;
+      expect(kept).toMatchObject({ lowerThreshold: 4000 });
+      expect(kept?.upperThreshold).toBeUndefined();
+    }
+  });
+
+  it('lists the lines it ignores, and takes one back without losing what is typed', async () => {
+    const normalize = { ignoredLines: ['Visitors 121', 'Visitors 122'] };
+    const server = new FakeServer([watch('flat', { ...FLAT, normalize })]);
+    const root = await mount(server, '/watches/flat');
+    const settings = root.querySelector('.more-settings') ?? root;
+    const input = settings.querySelector<HTMLInputElement>('input[maxlength="80"]');
+    if (input === null) throw new Error('no name');
+    input.value = 'typed here';
+    input.dispatchEvent(new Event('input'));
+    const lines = () => [...settings.querySelectorAll('ul.ignored .text')].map((line) => line.textContent);
+    expect(lines()).toEqual(normalize.ignoredLines);
+    button(settings, '取消忽略').click();
+    await until(() => lines().length === 1);
+    expect(server.watches.get('watches/flat')?.normalize?.ignoredLines).toEqual(['Visitors 122']);
+    expect(input.isConnected && input.value).toBe('typed here');
   });
 
   it('says what it reads now in words, and what it was picked as when there is no reading', async () => {

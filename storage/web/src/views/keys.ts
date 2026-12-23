@@ -6,19 +6,15 @@ import { confirmDialog, el, emptyState, kitButton, segmented, textField, type Ch
 import { api, newRequestId } from '../api.ts';
 import { ago, ms, num, utcDays, shortDay, when } from '../format.ts';
 import { allRequests, GRID_DAYS, namespacesOf, requestsOf } from '../model.ts';
+import { form, submitButton } from '../forms.ts';
+import { ACCESS } from '../names.ts';
 import { note, rows, type Detail, type Page } from '../page.ts';
-import { form, submitButton } from './space.ts';
 
 const MOST = 64;
 
-const ACCESS: Readonly<Partial<Record<Access, string>>> = {
-  [Access.READ_ONLY]: '只读',
-  [Access.APPEND]: '只新建',
-  [Access.READ_WRITE]: '读写',
-};
-
 const idOf = (client: Client): string => client.name.slice('clients/'.length);
-const accessOf = (client: Client): string => ACCESS[client.access] ?? '只读';
+const accessOf = ({ access }: Client): string =>
+  access in ACCESS ? ACCESS[access as keyof typeof ACCESS] : ACCESS[Access.READ_ONLY];
 
 const countsOf = (page: Page, client: string, day?: string) =>
   page.model.overview.usage.filter((count) => count.client === client && (day === undefined || count.day === day));
@@ -172,8 +168,22 @@ function issued(page: Page, apiKey: string): Child[] {
 const text = (attributes: Readonly<Record<string, string | boolean>>): HTMLInputElement =>
   el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', ...attributes });
 
+/** A key whose answer never came: the server keeps no copy of what it holds, so it can only be made anew. */
+function lost(page: Page, client: Client, anew: () => void): Child[] {
+  const again = async () => {
+    if (await page.act(() => api.deleteClient({ name: client.name }), '没收到的那个密钥已撤销。')) anew();
+  };
+  return [
+    note('密钥已经建好，但它的内容没有收到，也不能再看一次。撤销它，再建一个。'),
+    kitButton('撤销它，再建一个', () => void again(), { kind: 'primary' }),
+  ];
+}
+
+/** What a key may be called to change: KeyPattern of client.proto, several apart by spaces or commas. */
+const KEY_PATTERNS = '[A-Za-z0-9_.*\\/\\-\\s,，]*';
+
 /** The form for a new key. `show` puts the made key in the window instead. */
-export function newKeyDetail(page: Page, show: (body: readonly Child[]) => void): Detail {
+export function newKeyDetail(page: Page, show: (detail: Detail) => void): Detail {
   const label = text({ required: true, maxlength: '80', placeholder: '例如：数据导出' });
   const namespace = text({
     required: true,
@@ -186,10 +196,11 @@ export function newKeyDetail(page: Page, show: (body: readonly Child[]) => void)
     { id: 'namespace-options' },
     ...namespacesOf(page.model.overview).map((name) => el('option', { value: name })),
   );
-  const updateKeys = text({ maxlength: '1100', placeholder: '例如：latest.json' });
+  const updateKeys = text({ maxlength: '1100', placeholder: '例如：latest.json', pattern: KEY_PATTERNS });
   const patterns = textField(updateKeys, {
     label: '还可以改写的键（可选）',
-    hint: '最多 8 个，用空格隔开，* 代表任意字符',
+    hint: '最多 8 个，用空格隔开；可以有字母、数字、点、-、_ 和 /，* 代表任意字符',
+    wrong: '只能有字母、数字、点、-、_、/ 和 *，用空格隔开',
   });
   patterns.hidden = true;
   let access: Access = Access.READ_ONLY;
@@ -200,9 +211,9 @@ export function newKeyDetail(page: Page, show: (body: readonly Child[]) => void)
       segmented(
         '权限',
         [
-          [Access.READ_ONLY, '只读'],
-          [Access.APPEND, '读取和新建'],
-          [Access.READ_WRITE, '读取和写入'],
+          [Access.READ_ONLY, ACCESS[Access.READ_ONLY]],
+          [Access.APPEND, ACCESS[Access.APPEND]],
+          [Access.READ_WRITE, ACCESS[Access.READ_WRITE]],
         ],
         access,
         (value) => {
@@ -213,33 +224,48 @@ export function newKeyDetail(page: Page, show: (body: readonly Child[]) => void)
     );
   };
   paint();
-  // One request id for one form: sending it again after a lost answer makes no second key.
-  const requestId = newRequestId();
+  const button = submitButton('创建');
+  const title = '新建密钥';
+  // One request id for one key: sending it again after a lost answer makes no second key.
+  let requestId = newRequestId();
+  const making = (now: boolean) => {
+    button.disabled = now;
+    button.textContent = now ? '正在创建…' : '创建';
+  };
   const submit = async () => {
-    let apiKey = '';
-    const made = await page.act(async () => {
-      const keys = access === Access.APPEND ? updateKeys.value.split(/[\s,，]+/).filter((key) => key !== '') : [];
-      const client = create(ClientSchema, {
-        label: label.value,
-        namespace: namespace.value,
-        access,
-        updateKeys: keys,
-      });
-      ({ apiKey } = await api.createClient({ client, requestId }));
-    }, '密钥已创建。');
-    if (made) show(issued(page, apiKey));
+    // Enter in a field submits too, whatever the button says; a second answer would come without the key.
+    if (button.disabled) return;
+    making(true);
+    const keys = access === Access.APPEND ? updateKeys.value.split(/[\s,，]+/).filter((key) => key !== '') : [];
+    const asked = create(ClientSchema, { label: label.value, namespace: namespace.value, access, updateKeys: keys });
+    let client = asked;
+    const made = await page.act(
+      async () => (client = await api.createClient({ client: asked, requestId })),
+      () => (client.apiKey === '' ? '' : '密钥已创建。'),
+    );
+    making(false);
+    if (!made) return;
+    const anew = () => {
+      requestId = newRequestId();
+      show({ title, body: [box] });
+    };
+    show({ title: '新密钥', body: client.apiKey === '' ? lost(page, client, anew) : issued(page, client.apiKey) });
   };
   const box = form(
     () => void submit(),
     textField(label, { label: '名称' }),
-    textField(namespace, { label: '命名空间', hint: '应用的文件放在这个名字下面，和别的应用隔开' }),
+    textField(namespace, {
+      label: '命名空间',
+      hint: '应用的文件放在这个名字下面，和别的应用隔开；小写字母开头，可以有数字、- 和 _',
+      wrong: '小写字母开头，只能有小写字母、数字、- 和 _',
+    }),
     known,
     el('div', { class: 'pc-form-row' }, el('span', { class: 'pc-label' }, '权限'), choice),
     patterns,
-    submitButton('创建'),
+    button,
   );
   box.classList.add('stacked-form');
-  return { title: '新建密钥', body: [box] };
+  return { title, body: [box] };
 }
 
 /** The keys of the day's requests by name, for the activity page. */

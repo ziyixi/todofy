@@ -21,7 +21,7 @@ struct FocusPage: View {
         // Steps with records here that left the day's queue: their time still counts and stays editable.
         let future = !model.today.isEmpty && shown > model.today
         let others = future ? [] : Self.others(dayEntries, queue: queue, done: done)
-        let hero = heroStep(isToday: isToday, shown: shown, queue: queue)
+        let hero = heroStep(isToday: isToday, queue: queue)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 PlanningHeader(title: "Focus", subtitle: shown.isEmpty ? "" : TaskDates.shortDate(shown, today: model.today),
@@ -30,7 +30,7 @@ struct FocusPage: View {
                 }
                 toolbar(shown: shown, isToday: isToday)
                 if !model.error.isEmpty {
-                    Text(model.error).font(.system(size: 12.5)).foregroundStyle(Palette.danger).padding(.bottom, 12)
+                    Text(model.error).font(.system(size: 12.5)).foregroundStyle(Palette.danger).pageError(bottom: 12)
                 }
                 if model.loading, model.tasks.isEmpty { KitLoading(text: "Loading Focus…") }
                 if let hero {
@@ -99,12 +99,12 @@ struct FocusPage: View {
         return result
     }
 
-    /// The step the session card shows today: the session's, running or paused, else the day's first open step,
-    /// offered with Start. None on another day.
-    private func heroStep(isToday: Bool, shown: String, queue: [String]) -> (taskId: String, idle: Bool)? {
+    /// The step the session card shows today: the session's, running or paused, whatever day it began, else the day's
+    /// first open step, offered with Start. None on another day.
+    private func heroStep(isToday: Bool, queue: [String]) -> (taskId: String, idle: Bool)? {
         guard isToday else { return nil }
         let timer = model.timer
-        if timer.day == shown, !timer.taskId.isEmpty, timer.state == .running || timer.state == .paused {
+        if !timer.taskId.isEmpty, timer.state == .running || timer.state == .paused {
             return (timer.taskId, false)
         }
         return queue.first.map { ($0, true) }
@@ -407,7 +407,7 @@ struct FocusHero: View {
                 let elapsed = idleStart ? 0 : model.elapsed(now: context.date)
                 let goal = idleStart ? target : (model.timer.targetSeconds ?? 0)
                 ZStack {
-                    TimerRing(progress: idleStart ? 0 : TimerRing.progress(elapsed: elapsed, target: goal),
+                    TimerRing(progress: UiSpec.ringProgress(elapsed: elapsed, target: goal, minutes: model.minutes(taskId)),
                               running: model.timer.state == .running && !idleStart, lineWidth: compact ? 7 : 9)
                     VStack(spacing: 2) {
                         Text(Clock.duration(elapsed))
@@ -555,7 +555,7 @@ struct FocusCard: View {
     var body: some View {
         let task = model.byId[id]
         let timer = model.timer
-        let session = mode == .today && timer.taskId == id && timer.day == day && (timer.state == .running || timer.state == .paused)
+        let session = mode == .today && timer.taskId == id && (timer.state == .running || timer.state == .paused)
         // On the session's tint the quiet words take the selected text colour, as the web's.
         let muted = session ? Palette.accentFg : Palette.muted
         HStack(alignment: .center, spacing: 12) {
@@ -586,7 +586,8 @@ struct FocusCard: View {
                     Text(estimate(task)).foregroundStyle(Palette.fg).opacity(quiet ? 0.72 : 1)
                     if day <= model.today {
                         Text("·").foregroundStyle(muted).opacity(quiet ? 0.72 : 1)
-                        FocusLogged(taskId: id, day: day, first: opensRecords, session: session)
+                        // A session's time counts on the day it began.
+                        FocusLogged(taskId: id, day: day, first: opensRecords, session: session && timer.day == day)
                     }
                 }
                 .font(.system(size: 12))

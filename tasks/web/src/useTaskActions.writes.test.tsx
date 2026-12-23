@@ -10,6 +10,7 @@ import { api, EMPTY_CATALOG, type Task } from './api';
 import { newDraft } from './task-draft';
 import { useTaskActions } from './useTaskActions';
 import { useTaskView } from './useTaskView';
+import { outdatedWrite, refusal } from '../test/refusal';
 
 afterEach(() => {
   cleanup();
@@ -205,6 +206,31 @@ it("ticks a daily task's next day on its own when the first day's answer was los
   expect(complete.mock.calls[1]?.[0].requestId).not.toBe(complete.mock.calls[0]?.[0].requestId);
 });
 
+it('keeps a confirmed completion and its Undo when the read of the list after it fails', async () => {
+  const complete = vi.spyOn(api, 'completeTask').mockResolvedValue(row('done', { completed: true, etag: '2' }));
+  const result = await listed([row('done')]);
+  vi.spyOn(api, 'listTasks').mockRejectedValue(new TypeError('Synthetic refresh failure'));
+  expect(await act(() => result.current.actions.complete(row('done')))).toBeUndefined();
+  expect(complete).toHaveBeenCalledOnce();
+  expect([result.current.actions.notice, result.current.actions.canUndo]).toEqual(['Task completed', true]);
+  // The list says so itself, in its own line.
+  expect(result.current.list.error).not.toBe('');
+});
+
+it('keeps a confirmed batch, an overdue group too, and its one Undo when the read after it fails', async () => {
+  vi.spyOn(api, 'updateTask').mockResolvedValue(row('late', { etag: '2' }));
+  vi.spyOn(api, 'completeTask').mockResolvedValue(row('late', { completed: true, etag: '3' }));
+  const result = await listed([row('late')]);
+  vi.spyOn(api, 'listTasks').mockRejectedValue(new TypeError('Synthetic refresh failure'));
+  await act(() => result.current.actions.rescheduleOverdue(['late'], '2030-10-23'));
+  expect([result.current.actions.notice, result.current.actions.canUndo]).toEqual(['1 overdue task rescheduled', true]);
+  act(() => result.current.actions.setSelected(new Set(['late'])));
+  await act(() => result.current.actions.batch('complete'));
+  expect(result.current.actions.selected.size).toBe(0);
+  expect([result.current.actions.notice, result.current.actions.canUndo]).toEqual(['Selected tasks completed', true]);
+  expect(result.current.list.error).not.toBe('');
+});
+
 it('takes a task that was completed or deleted by itself out of the selection', async () => {
   const [done, gone, kept] = [row('done'), row('gone'), row('kept')];
   vi.spyOn(api, 'completeTask').mockResolvedValue(row('done', { completed: true, etag: '2' }));
@@ -231,5 +257,65 @@ it('completes the rest of a selection when some of it is gone or was completed e
   await act(() => result.current.actions.batch('complete'));
   expect(complete.mock.calls.map(([request]) => request?.name)).toEqual(['tasks/open']);
   expect(result.current.actions.selected.size).toBe(0);
-  expect(result.current.actions.notice).not.toBe('Task not found');
+  expect(result.current.actions.notice).toBe('Selected tasks completed (2 were deleted or done already)');
+  expect(result.current.actions.canUndo).toBe(true);
+});
+
+it('says that a selection was gone or done already, and offers no Undo for it', async () => {
+  vi.spyOn(api, 'getTask').mockRejectedValue(refusal(404, 'NOT_FOUND', 'Task not found'));
+  const complete = vi.spyOn(api, 'completeTask');
+  const result = await listed([row('other')]);
+  act(() => result.current.actions.setSelected(new Set(['deleted', 'gone'])));
+  await act(() => result.current.actions.batch('complete'));
+  expect(result.current.actions.notice).toBe('The selected tasks are done or deleted already');
+  expect(result.current.actions.canUndo).toBe(false);
+  expect(complete).not.toHaveBeenCalled();
+});
+
+/** Inbox over a small server with one task, whose etag grows with each write and refuses a stale one. */
+async function served(task: Task) {
+  const server = { task };
+  const write = (etag: string | undefined, change: Partial<Task>) => {
+    if (etag !== server.task.etag) return Promise.reject(outdatedWrite());
+    server.task = create(TaskSchema, { ...server.task, ...change, etag: String(Number(server.task.etag) + 1) });
+    return Promise.resolve(server.task);
+  };
+  const values = (sent: { planningFlags?: string[]; priority?: number } | undefined): Partial<Task> =>
+    sent?.planningFlags ? { planningFlags: sent.planningFlags } : { priority: sent?.priority ?? 4 };
+  vi.spyOn(api, 'updateTask').mockImplementation((request) => write(request?.etag, values(request?.task)));
+  vi.spyOn(api, 'completeTask').mockImplementation((request) => write(request?.etag, { completed: true }));
+  const result = await listed([task]);
+  vi.spyOn(api, 'listTasks').mockImplementation(() =>
+    Promise.resolve(create(ListTasksResponseSchema, { tasks: server.task.completed ? [] : [server.task] })),
+  );
+  return { result, server, write, shown: () => result.current.list.tasks[0]! };
+}
+
+it('reads the list again when a row was changed elsewhere, so that the next try goes through', async () => {
+  const { result, server, write, shown } = await served(row('one'));
+  await write('1', { title: 'Synthetic renamed elsewhere' });
+  await act(() => result.current.actions.complete(shown()));
+  expect(result.current.actions.notice).toBe(
+    'This was changed on another device. It is up to date here now; try again.',
+  );
+  expect(shown().title).toBe('Synthetic renamed elsewhere');
+  await write('2', { title: 'Synthetic renamed twice' });
+  await act(() => expect(result.current.actions.setPriority(shown(), 1)).rejects.toThrow());
+  expect(shown().title).toBe('Synthetic renamed twice');
+  await act(() => result.current.actions.complete(shown()));
+  expect([result.current.actions.notice, server.task.completed]).toEqual(['Task completed', true]);
+});
+
+it('leaves a row that can be completed after its "Do today" was refused', async () => {
+  const { result, server, shown } = await served(row('one'));
+  vi.spyOn(api, 'listFocusDays').mockResolvedValue({ days: [] } as unknown as Awaited<
+    ReturnType<typeof api.listFocusDays>
+  >);
+  vi.spyOn(api, 'moveFocusStep').mockRejectedValue(
+    refusal(400, 'FAILED_PRECONDITION', 'This day already has 20 steps.'),
+  );
+  await act(() => result.current.actions.doToday(shown()));
+  expect(result.current.actions.notice).toBe('This day already has 20 steps.');
+  await act(() => result.current.actions.complete(shown()));
+  expect([result.current.actions.notice, server.task.completed]).toEqual(['Task completed', true]);
 });

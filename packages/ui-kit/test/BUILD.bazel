@@ -33,6 +33,16 @@ _TEST_DATA = [
 ]
 
 vitest_test(
+    name = "back_test",
+    config = "//packages/ui-kit:vitest_config",
+    data = _TEST_DATA,
+    project = "packages/ui-kit",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":back.test.ts"],
+)
+
+vitest_test(
     name = "place_test",
     config = "//packages/ui-kit:vitest_config",
     data = _TEST_DATA,
@@ -100,6 +110,7 @@ test_suite(
     name = "unit_tests",
     tags = ["unit"],
     tests = [
+        ":back_test",
         ":controls_test",
         ":dates_test",
         ":display_test",
@@ -129,6 +140,7 @@ source_audit_files(
 copied_source_files(
     name = "typecheck_sources",
     srcs = [
+        ":back.test.ts",
         ":controls.test.tsx",
         ":dates.test.tsx",
         ":display.test.tsx",

@@ -265,7 +265,7 @@ const { onContextMenu, menu } = useContextMenu('任务操作', () => [
   avoid: ['选一个值并显示出来：用 Select。', '浏览器自带的右键菜单或 <select>：一律用组件库的菜单。'],
   access: [
     'role="menu"，每行 role="menuitem"（打勾的是 menuitemradio）。',
-    '键盘打开时第一项获得焦点；上下键、Home、End、输入首字母移动，Enter 执行，Escape 关闭并回到按钮。',
+    '键盘打开时第一项获得焦点；上下键、Home、End、输入首字母移动，Enter 执行，Escape 关闭并回到按钮，Tab 关闭并到按钮的下一项。',
   ],
   markup: '浮层由 React 管理位置和焦点，没有 React 的页面暂时只用 HTML 里的样式类画静态菜单。',
 };
@@ -326,7 +326,11 @@ export const dialog: ComponentDoc = {
     {
       component: 'Dialog',
       rows: [
-        { name: 'open / onClose', type: 'boolean / () => void', note: 'Escape、✕ 和点遮罩都调用 onClose。' },
+        {
+          name: 'open / onClose',
+          type: 'boolean / () => void',
+          note: 'Escape、✕、点遮罩和浏览器的返回都调用 onClose。',
+        },
         { name: 'title', type: 'ReactNode', note: '标题，也是对话框的名字。' },
         { name: 'footer', type: 'ReactNode', note: '右下角的按钮行。' },
         { name: 'size', type: "'m' | 'l'", default: "'m'", note: 'm 宽 560 px，l 宽 820 px。' },
@@ -373,7 +377,7 @@ if (yes) remove();`,
         { name: 'body', type: 'ReactNode', note: '后果说明。' },
         { name: 'confirmLabel / cancelLabel', type: 'string', default: "'确定' / '取消'", note: '写动作。' },
         { name: 'danger', type: 'boolean', note: '确认按钮变红。' },
-        { name: '返回', type: 'Promise<boolean>', note: '确认为 true，取消、Escape 为 false。' },
+        { name: '返回', type: 'Promise<boolean>', note: '确认为 true，取消、Escape、浏览器的返回为 false。' },
       ],
     },
   ],

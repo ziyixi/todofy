@@ -28,9 +28,8 @@ export const NODE = {
   ],
 };
 
-/** A 24-hour summary ending at `end` with every series; `gap` steps (indices) are left out. */
-export function daySummary(end = Date.parse('2026-10-03T00:05:00Z'), gap: readonly number[] = []) {
-  const step = 300;
+/** A summary of 288 steps (24 hours) ending at `end` with every series; `gap` steps (indices) are left out. */
+export function daySummary(end = Date.parse('2026-10-03T00:05:00Z'), gap: readonly number[] = [], step = 300) {
   const start = end - 288 * step * 1000;
   const wave = (i: number, base: number, swing: number): number => base + swing * Math.sin(i / 20);
   const series = (metric: string, value: (i: number) => number, label?: string) => ({

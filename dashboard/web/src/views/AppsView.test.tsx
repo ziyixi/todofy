@@ -2,9 +2,10 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { AttentionItem, OpsStatus } from '../../../worker/src/api-types.ts';
-import { degradedApps, healthy, NOW, status, withCodex, type Scenario } from '../test/fixtures';
+import { analyticsUnavailable, degradedApps, healthy, NOW, status, withCodex, type Scenario } from '../test/fixtures';
 import { appRecord, backupOverview, backupStatus, itemSummary } from '../test/ops-fixtures';
 import { freezeClock, json, openPart, renderApp, serve, PATHS } from '../test/harness';
+import { levels, releaseHistory, systemOverview } from '../test/overview-fixtures';
 
 /** A reminder with its control (a name and an etag; `n` tells their synthetic ids apart), as the Worker's strip gives it. */
 function reminder(
@@ -125,6 +126,39 @@ describe('应用', () => {
     );
     await user.click(chart.getAllByRole('button', { name: /^邮件 › 收件/ })[0] as HTMLElement);
     expect(window.location.hash).toBe('#/apps/mail-hero');
+  });
+
+  it('counts Home itself as broken once its checks stopped, and says since when', async () => {
+    freezeClock();
+    const stale = reminder(1, 'dashboard', 'tick_stale', { view: 'ops' }, { severity: 'critical' });
+    serve(withStrip(healthy(), [stale], '2026-09-29T06:46:00.000Z'));
+    renderApp('#/apps');
+    expect(await screen.findByText('定时检查从昨天 14:46 起没有运行，下面是那时的数据。')).toBeInTheDocument();
+    expect(document.querySelector('.pc-facts')).toHaveTextContent('1 个中断');
+  });
+
+  it('says nothing of who leads while the answers are not read, never that nobody does', async () => {
+    freezeClock();
+    const base = { ...healthy(), systemOverview: null, releaseHistory: null };
+    // No usage was ever read: the Worker answers, with no requests in it.
+    serve({ ...base, cloudflare: analyticsUnavailable().cloudflare });
+    renderApp('#/apps');
+    for (const name of ['今天谁的请求最多', '两周里谁不顺', '两周里谁上线最多'])
+      await waitFor(() => expect(screen.getByRole('region', { name })).toHaveTextContent('读不到，过一会儿再看。'));
+    expect(screen.queryByText(/两周里都正常|还没有上线的记录|今天还没有请求/)).toBeNull();
+    expect(document.querySelector('.pc-facts')).toHaveTextContent('今天的请求 —');
+  });
+
+  it('says that nobody leads once the answers are read and hold nothing', async () => {
+    freezeClock();
+    serve({
+      ...healthy(),
+      systemOverview: systemOverview({ entries: [{ id: 'todofy', levels: levels(), episodes: [] }] }),
+      releaseHistory: releaseHistory({ commits: [] }),
+    });
+    renderApp('#/apps');
+    expect(await screen.findByText('两周里都正常。')).toBeInTheDocument();
+    expect(await screen.findByText('还没有上线的记录。')).toBeInTheDocument();
   });
 
   it("shows an app's page beside the list of all of them: its facts, two weeks, three cards, and 明细 one part at a time", async () => {

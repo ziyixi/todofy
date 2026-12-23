@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Agreement } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import { changesBetween, dayOf, replacedCount, runningOut, subjectsOf, termsOf } from '../lib/agreements';
 import { healthy, NOW } from '../test/fixtures';
-import { freezeClock, renderApp, serve } from '../test/harness';
-import { agreementsView } from '../test/records-fixtures';
+import { freezeClock, instead, onlyOnce, PATHS, pending, renderApp, serve, shellRead } from '../test/harness';
+import { agreementsView, schedulesView } from '../test/records-fixtures';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -86,6 +86,48 @@ describe('约定', () => {
     second.unmount();
     serve({ ...healthy(), agreements: null });
     renderApp('#/agreements');
-    expect(await screen.findByText('读不到约定，请稍后重试。')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('读不到约定：读取失败');
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
+  });
+
+  it('shows that it is reading, never an empty page', async () => {
+    freezeClock();
+    serve(healthy());
+    instead(PATHS.agreements, pending);
+    renderApp('#/agreements');
+    await shellRead();
+    expect(screen.getByText('正在加载')).toBeInTheDocument();
+  });
+
+  it('says that the agreements, or only the tasks that read them, could not be read again', async () => {
+    freezeClock();
+    const user = userEvent.setup();
+    const old = {
+      ...agreementsView(now),
+      records: { ...records, generated_at: new Date(now - 7_200_000).toISOString() },
+    };
+    const base = healthy();
+    const home = { ...base.home, refresh: { ...base.home.refresh, next_refresh_at: NOW.toISOString() } };
+    serve({ ...base, home });
+    instead(
+      PATHS.agreements,
+      onlyOnce(() => old),
+    );
+    const first = renderApp('#/agreements');
+    await screen.findByText('12 条都关于什么');
+    const refresh = screen.getByRole('button', { name: '刷新' });
+    expect(refresh).toHaveAccessibleDescription(/^数据 ?2小时前$/);
+    await user.click(refresh);
+    expect(await screen.findByText(/自动更新失败：读取失败/)).toHaveTextContent('下面显示的是 2小时前 的数据。');
+    first.unmount();
+    serve({ ...base, home });
+    instead(
+      PATHS.schedules,
+      onlyOnce(() => schedulesView(now - 3_600_000)),
+    );
+    renderApp('#/agreements');
+    await screen.findByText('12 条都关于什么');
+    await user.click(screen.getByRole('button', { name: '刷新' }));
+    expect(await screen.findByText(/自动更新失败：读取失败/)).toHaveTextContent('下面显示的是 1小时前 的数据。');
   });
 });

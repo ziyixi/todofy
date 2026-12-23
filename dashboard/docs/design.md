@@ -1208,16 +1208,22 @@ own owner API methods, never a cached view, and write only through the guardrail
 through the owner methods Home already had (the guard, the canary, the website sync): the owner behind Access, each
 mutation checked for Origin and CSRF (§6) and carrying its request id, counted towards none of the owner's caps.
 
+- **Every page's read** stands in the same words (`PageRead.tsx`): on its way, not read with 重试, or an older answer with
+  自动更新失败 and from when it is. The age beside 刷新 is the shown page's own where Home's tick did not produce it (请求追踪,
+  定时任务, 约定).
 - **事项** (`#/items`), its first screen: the agent's health as facts (the assistant's last read of the brief, the last
   round, the agent mode, the policy when it is not approved) and, only while there are any, the guardrails' open
-  incidents with their clearing; the way an item takes, as steps with how many stand at each (`#/items/state/<state>` lists
-  one step's; what is shelved or harmless is not on the way and has its filter beside the list only while there is any); and
-  the items of two weeks on one time axis, a lane an app by group, a band from an item's opening to its end or to now,
-  the agent's writes as dots on a lane of their own. A band or a dot leads to the item.
+  incidents with their clearing; the way an item takes, as steps with how many stand at each (a dash while the inbox is
+  not read; at 等你决定 what is left to decide, and apart from it how many Home closes by itself;
+  `#/items/state/<state>` lists one step's; what is shelved or harmless is not on the way and has its filter beside the
+  list only while there is any); and the items of two weeks on one time axis, a lane an app by group, a band from an
+  item's opening to its end or to now, the agent's writes as dots on a lane of their own. A band or a dot leads to the
+  item.
 - **事项**, its list: dense lines, the open ones or one state's, every app's or one group's (`#/items/group/<domain>`,
-  with or without a state after it; the account's and Home's own items are the platform's), 50 a page by number. Those that
-  wait for the owner come first under 等你决定, then the others under the day they opened. An item whose condition recovered
-  is not among those that wait (§11, `awaitsClose`: Home closes it) and says 条件已恢复. Each line is a link to the item in
+  with or without a state after it; the account's and Home's own items are the platform's), 50 a page by number, the
+  closed and the harmless ones by when they ended, the last one first. Those that wait for the owner come first under
+  等你决定, then the others under the day they opened. An item whose condition recovered is not among those that wait
+  (§11, `awaitsClose`: Home closes it) and says 条件已恢复. Each line is a link to the item in
   full at `#/items/M-17`: its evidence (codes, metrics, times and ids as Home observed them, by their names), the plan
   (conclusion, root cause, consequence, marked once as the agent's, and each option with its operation or the files a
   code change may touch), its newest runs with their verification, its newest audit rows, and the decisions open now.
@@ -1228,7 +1234,8 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   (§18), only while there is any, linked to the passkeys.
 - **提醒** (the strip) still answers without the inbox (§11) and is the part shown first while a reminder is open. While the inbox
   has something for the owner, its quiet line says 「有 N 件需要你处理」 instead of 全部正常 (critical with an incident or a
-  critical item among them) and links to those items; beside reminders it names the same count, which the 事项 tab's badge shows too.
+  critical item among them) and links to those items; beside reminders it names the same count, which every page shows
+  beside 事项 in the suite's bar and beside the tab that holds it.
   The count is the incidents and the items that need the owner, less those that only wait for Home to close them,
   which neither count nor make it critical. A code with guidance of its own (`lib/alert-guidance.ts`) is explained;
   a code without any gets no sentence.
@@ -1260,13 +1267,15 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   signals, numbers, hours and links.
 - **备份** (`#/backups`): every app's backup as it reports it on one time axis, in 应用's order: a band from its last
   complete backup to now, coloured by its backup signals (ops-v1; Home's own from GetBackupStatus), its second copy and
-  newest verification as dots, as GetBackupOverview answers them ([backup](backup.md#the-backup-overview)), and nothing for
-  what is not reported. The apps that report none, and those whose status Home does not read (未接入监控, or probed or linked
-  only), are named once with why. Three figures say how many have a backup of the last day, a second copy and one that was read back,
-  with the oldest of each. A row opens its window: the times in full and why one is missing (已校验，未演练 when a
-  verification passed: the backup was read back, no restore was drilled); an app's page shows the same under 备份.
+  newest verification as dots, as GetBackupOverview answers them ([backup](backup.md#the-backup-overview); while it cannot
+  be read, a line says so and its figures are —), and nothing for what is not reported. The apps that report none, and
+  those whose status Home does not read (未接入监控, or probed or linked only), are named once with why. Three figures say
+  how many have a backup of the last day, a second copy and one that was read back, with the oldest of each. A row opens
+  its window: the times in full and why one is missing (已校验，未演练 when a verification passed: the backup was read
+  back, no restore was drilled); an app's page shows the same under 备份.
 - **后台任务** (`#/jobs`): every scheduled job the applications declare in their app.toml ([docs/jobs.md](../../docs/jobs.md)),
-  by group on one time axis: each scheduled time of the last seven days by how it ended, and the next one. The
+  by group on one time axis of seven days: each of its last eight runs by how it ended, and the next one. A job that
+  runs more often than daily has a band over the days its record no longer holds, so they do not read as not run. The
   declarations are part of the build (`registry-jobs.ts`), the records are what each app's ops-v1 status held
   (`jobs`), so a job nobody tells of stands there as 看不到记录 and is named above. Below, how long each took against what one
   try may take, and the runs that needed another try or were given up, with why. A job opens its window: when it runs
@@ -1278,7 +1287,8 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   An approval takes a passkey proof for exactly that option: purpose `approve`, or `home_op` for what only Home takes.
   So does closing or shelving an item of the security class, or a critical one whose condition is present (`decide`,
   for exactly that item and decision). The guardrails spend it last, after every other check and a dry run of the
-  inbox's own decision, so a stale page or a draft policy leaves it unspent.
+  inbox's own decision, so a stale page or a draft policy leaves it unspent. How it ended stays under 你的决定; after a
+  refusal the page reads the item again, so the next decision is about the newest.
 - **The guard and the quota plan.** Forcing an app's shed is a click; clearing one takes a passkey proof for that app
   (`guard_clear`), and switching the active quota plan one for that plan (`quota_plan`): either changes what the guard
   sheds. HomeState spends the proof after the request id's replay and the guard's own checks.
@@ -1366,11 +1376,12 @@ answers `not_yet_available` (§14). A window changes only what Home reports: the
 and the forecast counts its extra. It starts, stops or cancels nothing, and the guard's shed (§5.3) keeps its own rule;
 an exhaustion item carries how many windows are open, so the rules can keep the agent to reporting while one lasts.
 
-**用量.** The tab at `#/usage` (`#/cloudflare` still opens it): the plan's facts, then every allowance as a bar with the
-share of the period gone beside it and its forecast, whose requests today's are, and each app's requests of the last 28
-days. An allowance's window shows its days (28, 90 or 400; the baseline of each, high and explained days marked, today so
-far apart) and what is left; an app's its Workers; a day's who used the most. Under the charts, one at a time: the
-Workers, the resources, the configuration check, the windows of expected usage with their form, and the plan.
+**用量.** The tab at `#/usage` (`#/cloudflare` still opens it): the plan's facts (that all allowances last is said, here
+and on 总览, only from a fresh reading), then every allowance as a bar with the share of the period gone beside it and its
+forecast, whose requests today's are, and each app's requests of the last 28 days. An allowance's window shows its days
+(28, 90 or 400; the baseline of each, high and explained days marked, today so far apart) and what is left; an app's its
+Workers; a day's who used the most. Under the charts, one at a time: the Workers, the resources, the configuration
+check, the windows of expected usage with their form, and the plan.
 GetUsageHistory (one line, the days asked, the windows, today's forecasts and anomalies) is read while the tab is shown,
 every five minutes like the views; it reads at most the days asked plus four weeks and the windows, never the views'
 budgets. AddUsageWindow and EndUsageWindow are owner mutations with Origin, CSRF and a request id (USAGE_WINDOW_LIMIT at
@@ -1401,7 +1412,9 @@ last days, how old every backup is and how many of the assistant's runs are done
 lines, closer together where more went along in the period shown; a stop that
 is broken turns red, and its lines with it, and nothing moves on them. It lists nothing to do. A click on a stop or a day
 opens one window: how much went through the stop by the hour or the day, how it stood, a picked day by the half hour,
-what was wrong with it, and the way to the app and its page here.
+what was wrong with it (how long, when no item says why), and the way to the app and its page here. A day that was unread
+or unwritten for longer than it was fine is not drawn as fine. Home's own entry counts among the apps, and while its
+checks do not run (`tick_stale`), 总览 and 应用 say first since when: every mark is as old.
 
 GetSystemOverview ([`system-overview.ts`](../worker/src/system-overview.ts)) answers it from what the ticks stored; it
 calls nothing and writes nothing.

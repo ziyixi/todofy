@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status';
-import { vi } from 'vitest';
+import { expect, vi } from 'vitest';
 import { App } from '../App';
 import { resetViewCacheForTests } from '../api/client';
 import { NOW, type Scenario } from './fixtures';
@@ -229,6 +229,36 @@ export function serve(
   });
 }
 
+/** After `serve`: one path is answered by `handler`, the rest as before. */
+export function instead(path: string, handler: Handler): Call[] {
+  const before = globalThis.fetch;
+  return installFetch((call) =>
+    call.path.replace(/\?.*$/, '') === path ? handler(call) : before(call.path, call.init),
+  );
+}
+
+/** An answer that is never there: the page stays as it is while it reads. */
+export const pending = (): Promise<Response> => new Promise(() => undefined);
+
+/** The same until `arrive`: for the first screens' views, whose next read would else wait for this one, in the next test too. */
+export function later(body: () => unknown): { handler: Handler; arrive: () => void } {
+  let arrive = (): void => undefined;
+  const answer = new Promise<Response>((resolve) => {
+    arrive = () => resolve(json(body()));
+  });
+  return { handler: () => answer, arrive: () => arrive() };
+}
+
+/** Answers with `first` once, and refuses every read after it (a 409, which the client does not retry). */
+export function onlyOnce(first: () => unknown): Handler {
+  let read = false;
+  return () => {
+    if (read) return apiError(409, 'aborted', '读取失败');
+    read = true;
+    return json(first());
+  };
+}
+
 /** Renders the page at `hash` (the router reads window.location.hash). */
 export function renderApp(hash = '') {
   window.history.replaceState(null, '', hash === '' ? window.location.pathname : hash);
@@ -238,6 +268,12 @@ export function renderApp(hash = '') {
       <App />
     </QueryClientProvider>,
   );
+}
+
+/** Waits until the shell has its registry and its view: what is still on its way then is the page's own read. */
+export async function shellRead(): Promise<void> {
+  await screen.findByText(/^构建 /);
+  await waitFor(() => expect(screen.getByRole('main')).toHaveAttribute('aria-busy', 'false'));
 }
 
 /** Shows a part of a page's 明细, by its name in the row of them. */

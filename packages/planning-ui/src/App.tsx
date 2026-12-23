@@ -44,7 +44,8 @@ export interface PlanningAppProps {
   view: View;
   language: Language;
   onOpenTask: (id: string) => void;
-  onSettings: () => void;
+  /** The host's words for a failed read or write, which it shows on its other pages too. */
+  describeError: (failure: unknown) => string;
   renderGoalPicker?: RenderGoalPicker;
   onReady?: (plan?: PlanState) => void;
   /** A confirmed task write outside this planning surface requires a fresh snapshot. */
@@ -81,6 +82,9 @@ export interface PlanningAppProps {
    */
   idlePause?: boolean;
   onIdlePause?: (on: boolean) => void;
+  /** Focus's timer length in seconds, 0 to count up: the last choice on this device, which the host keeps too. */
+  timerSeconds?: number;
+  onTimerSeconds?: (seconds: number) => void;
 }
 export function App(props: PlanningAppProps) {
   const { actions, language, background = false } = props;
@@ -88,6 +92,7 @@ export function App(props: PlanningAppProps) {
   const store = usePlusData({
     actions,
     language,
+    describeError: props.describeError,
     snapshot: props.snapshot,
     background,
     onReady: props.onReady,
@@ -352,7 +357,6 @@ function MainPage(shell: Shell & { root: RefObject<HTMLDivElement | null>; timer
         <div className="plus-error" role="alert">
           <span>{error}</span>
           <button onClick={refresh}>{text.refresh}</button>
-          <button onClick={props.onSettings}>{text.manage}</button>
         </div>
       )}
       {!data && !error && (
@@ -504,6 +508,8 @@ function FocusContent({
       complete={(task) => void complete(task)}
       onOpenPlan={() => onViewChange?.('plan')}
       onTimer={commandTimer}
+      timerSeconds={props.timerSeconds}
+      onTimerSeconds={props.onTimerSeconds}
       idlePause={away.toggle}
       away={away.question}
     />
@@ -534,6 +540,12 @@ function sessionNames(
   const title = timerTask ? displayedTitle(timerTask.title) : known ? displayedTitle(known.title) : focus;
   const outcome = timerTask && outcomeForTask(timerTask, data.plan.tasks);
   return { title, parent: outcome && outcome.id !== timer.taskId ? displayedTitle(outcome.title) : '' };
+}
+
+/** The session's step's estimate in minutes, 0 for none. */
+function sessionMinutes({ data, timer, timerTask }: Pick<SessionProps, 'data' | 'timer' | 'timerTask'>): number {
+  const { estimates, tasks } = data.focus;
+  return estimates[timer.taskId] ?? timerTask?.estimatedMinutes ?? tasks[timer.taskId]?.estimatedMinutes ?? 0;
 }
 
 // feature: focus.timer
@@ -569,7 +581,7 @@ function TimerBar({
     >
       {question && <small className="plus-away-question">{text.away(question.minutes)}</small>}
       <span className="plus-timer-ring">
-        <TimerArcs progress={ringProgress(seconds, target)} />
+        <TimerArcs progress={ringProgress(seconds, target, sessionMinutes({ data, timer, timerTask }))} />
       </span>
       <div>
         <strong>{title}</strong>
@@ -704,7 +716,7 @@ function MiniTimerPortal({
       focus={{ ...data.focus, timer }}
       title={timerTask ? displayedTitle(timerTask.title) : known && displayedTitle(known.title)}
       outcome={outcome && outcome.id !== timer.taskId ? displayedTitle(outcome.title) : undefined}
-      estimate={data.focus.estimates[timer.taskId] ?? timerTask?.estimatedMinutes ?? known?.estimatedMinutes ?? 0}
+      estimate={sessionMinutes({ data, timer, timerTask })}
       recorded={(day?.entries ?? [])
         .filter((entry) => entry.taskId === timer.taskId)
         .reduce((sum, entry) => sum + entry.seconds, 0)}

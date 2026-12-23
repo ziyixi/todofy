@@ -23,6 +23,7 @@ _SOURCES = [
     ":Popover.tsx",
     ":Select.tsx",
     ":above.ts",
+    ":back.ts",
     ":choice.tsx",
     ":dates.tsx",
     ":days.ts",

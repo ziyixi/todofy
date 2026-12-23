@@ -8,7 +8,8 @@ import { el, emptyState, kitButton, toast, toastRegion } from '@ziyixi/ui-dom';
 import { mountSuiteBar, pageApps } from '@ziyixi/ui-shell';
 import type { Overview } from '@ziyixi/proto/storage/ui/v1/overview_pb';
 import { api, errorMessage } from './api.ts';
-import { asOf, ms } from './format.ts';
+import { asOf, MINUTE, ms } from './format.ts';
+import { typeAgain, typedIn } from './forms.ts';
 import { historyOf, modelOf, type DayRecord } from './model.ts';
 import { appName } from './names.ts';
 import { note, type Detail, type Page } from './page.ts';
@@ -46,6 +47,15 @@ const route = (pattern: string, view: View, draw: Route['draw']): Route => ({
 
 const NEW_KEY = 'new-key';
 const UNREADABLE = '读不到存储的状态';
+/** What is older than this when the owner comes back to the page is read again. */
+const STALE = 5 * MINUTE;
+
+/** What the way back from Dropbox says in the address when it made no connection (worker/src/dropbox.ts). */
+const NOT_CONNECTED: Readonly<Record<string, string>> = {
+  denied: '没有连接：你在 Dropbox 那边取消了。',
+  expired: '没有连接：这次授权已经过期，请再连一次。',
+  failed: '没有连接：Dropbox 没有给出授权，请再连一次。',
+};
 
 /** What each address opens over its page. */
 const DETAILS: readonly Route[] = [
@@ -82,23 +92,57 @@ interface OneWindow {
 
 /** The one detail window: opened by the first `show`, changed in place by the next. */
 function oneWindow(): OneWindow {
-  let open: { at: string; readonly view: DetailWindow } | null = null;
+  let open: { at: string; title: string; readonly view: DetailWindow; readonly box: Element } | null = null;
   return {
     at: () => open?.at ?? '',
     show: (at, { title, body }) => {
-      if (open !== null) {
-        open.view.show(title, ...body);
-        open.at = at;
+      if (open === null) {
+        const view = openDetail(title, ...body);
+        // openDetail puts its dialog last on the page; closed by the owner, the address goes back to the page under it.
+        const box = document.body.lastElementChild ?? document.body;
+        open = { at, title, view, box };
+        box.addEventListener('close', () => {
+          open = null;
+          if (!(hash() in VIEWS)) window.history.replaceState(null, '', `#${viewOf(hash())}`);
+        });
         return;
       }
-      open = { at, view: openDetail(title, ...body) };
-      // openDetail puts its dialog last on the page; closed by the owner, the address goes back to the page under it.
-      document.body.lastElementChild?.addEventListener('close', () => {
-        open = null;
-        if (!(hash() in VIEWS)) window.history.replaceState(null, '', `#${viewOf(hash())}`);
-      });
+      if (open.at === at && open.title === title) {
+        // The same thing, read again: it stays where it was scrolled to, with what was typed and not saved.
+        const typed = typedIn(open.box);
+        open.view.update(title, ...body);
+        typeAgain(open.box, typed);
+      } else open.view.show(title, ...body);
+      Object.assign(open, { at, title });
     },
     close: () => open?.view.close(),
+  };
+}
+
+/** Says once why the way back from Dropbox made no connection, and takes it out of the address. */
+function sayNotConnected(): void {
+  const { pathname, search } = window.location;
+  const outcome = new URLSearchParams(search).get('dropbox');
+  if (outcome === null) return;
+  window.history.replaceState(null, '', `${pathname}#${hash()}`);
+  const said = NOT_CONNECTED[outcome];
+  if (said !== undefined) toast(said, { tone: 'danger' });
+}
+
+/** Makes a change and says what became of it; refused or done, the page then shows what is stored now. */
+function acting(load: () => Promise<void>): Page['act'] {
+  return async (change, done) => {
+    let changed = false;
+    try {
+      await change();
+      changed = true;
+      const said = typeof done === 'string' ? done : done();
+      if (said !== '') toast(said);
+    } catch (error) {
+      toast(errorMessage(error), { tone: 'danger' });
+    }
+    await load().catch(() => undefined);
+    return changed;
   };
 }
 
@@ -124,45 +168,36 @@ export function mountApp(root: HTMLElement, mounted?: (redraw: Redraw) => void):
   let overview: Overview | null = null;
   let page: Page | null = null;
   const detail = oneWindow();
-  let longDays = new Map<string, ReadonlyMap<string, DayRecord> | null>();
+  // The days read before stay in the window while they are read again: without them it gets shorter and jumps up.
+  const longDays = new Map<string, ReadonlyMap<string, DayRecord>>();
+  let asked = new Set<string>();
 
   const readLong = async (namespace: string): Promise<void> => {
-    const asked = longDays;
+    const round = asked;
+    let days = longDays.get(namespace) ?? new Map<string, DayRecord>();
     try {
       const { namespaceDays } = await api.listNamespaceDays({ parent: `namespaces/${namespace}`, pageSize: 90 });
-      asked.set(namespace, historyOf(namespaceDays).get(namespace) ?? new Map<string, DayRecord>());
-    } catch (error) {
-      asked.set(namespace, new Map<string, DayRecord>());
-      toast(errorMessage(error), { tone: 'danger' });
-    }
-    if (asked === longDays) paintDetail();
-  };
-
-  const act = async (change: () => Promise<unknown>, done: string): Promise<boolean> => {
-    let changed = false;
-    try {
-      await change();
-      changed = true;
-      toast(done);
+      days = historyOf(namespaceDays).get(namespace) ?? new Map<string, DayRecord>();
     } catch (error) {
       toast(errorMessage(error), { tone: 'danger' });
     }
-    // Refused or done, the page shows what is stored now.
-    await load().catch(() => undefined);
-    return changed;
+    if (round !== asked) return;
+    longDays.set(namespace, days);
+    paintDetail();
   };
 
   const pageOf = (read: Overview): Page => ({
     model: modelOf(read, Date.now()),
     name: (namespace) => appName(namespace, extra),
     open: go,
-    act,
+    act: acting(load),
+    again: () => reload(),
     longHistory: (namespace) => {
-      const kept = longDays.get(namespace);
-      if (kept !== undefined) return kept;
-      longDays.set(namespace, null);
-      void readLong(namespace);
-      return null;
+      if (!asked.has(namespace)) {
+        asked.add(namespace);
+        void readLong(namespace);
+      }
+      return longDays.get(namespace) ?? null;
     },
   });
 
@@ -171,11 +206,7 @@ export function mountApp(root: HTMLElement, mounted?: (redraw: Redraw) => void):
     if (page === null) return;
     if (at === NEW_KEY) {
       // A form under the owner's hands is not drawn again by a refresh.
-      if (detail.at() !== NEW_KEY)
-        detail.show(
-          at,
-          newKeyDetail(page, (body) => detail.show(NEW_KEY, { title: '新密钥', body })),
-        );
+      if (detail.at() !== NEW_KEY) detail.show(at, newKeyDetail(page, showKey));
       return;
     }
     for (const { pattern, draw } of DETAILS) {
@@ -185,6 +216,17 @@ export function mountApp(root: HTMLElement, mounted?: (redraw: Redraw) => void):
       return;
     }
     detail.close();
+  }
+
+  /** What became of a new key. Its window may have been closed in the meantime, but the key is shown only once. */
+  function showKey(made: Detail): void {
+    detail.show(NEW_KEY, made);
+    if (hash() !== NEW_KEY) go(NEW_KEY);
+  }
+
+  /** The time of what the page shows, with its date once that is another day. */
+  function stamp(): void {
+    updated.textContent = overview === null ? '' : `更新于 ${asOf(ms(overview.generateTime), Date.now())}`;
   }
 
   function paint(): void {
@@ -206,9 +248,9 @@ export function mountApp(root: HTMLElement, mounted?: (redraw: Redraw) => void):
 
   async function load(): Promise<void> {
     overview = await api.getOverview({ name: 'overview' });
-    longDays = new Map();
+    asked = new Set();
     page = pageOf(overview);
-    updated.textContent = `更新于 ${asOf(ms(overview.generateTime), Date.now())}`;
+    stamp();
     paint();
   }
 
@@ -217,7 +259,7 @@ export function mountApp(root: HTMLElement, mounted?: (redraw: Redraw) => void):
     if (failed) {
       overview = null;
       page = null;
-      updated.textContent = '';
+      stamp();
     }
     try {
       await load();
@@ -234,7 +276,17 @@ export function mountApp(root: HTMLElement, mounted?: (redraw: Redraw) => void):
     }
   }
 
+  // A page left open for hours says 今天 and 刚刚 of another time. A field in the owner's hands is left alone.
+  window.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || overview === null) return;
+    stamp();
+    const { activeElement: held } = document;
+    const inHand = held instanceof HTMLInputElement && held.type !== 'checkbox';
+    if (!inHand && Date.now() - ms(overview.generateTime) >= STALE) void reload();
+  });
+
   mounted?.(reload);
   paint();
-  return reload();
+  // Said once the window 额度和连接 is open: a toast from before would be under it.
+  return reload().then(sayNotConnected);
 }

@@ -30,8 +30,20 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function key(target: Element, name: string): void {
-  target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+/** Presses a key; false when the page took it (prevented the browser's own answer). */
+function key(target: Element, name: string): boolean {
+  return target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+}
+
+/** The digits typed one by one over what the focused box has marked, as a browser does. */
+function typeDigits(digits: string): void {
+  for (const digit of digits) {
+    const box = document.activeElement as HTMLInputElement;
+    const [from, to] = [box.selectionStart ?? 0, box.selectionEnd ?? 0];
+    if (box.value.length - (to - from) >= box.maxLength) continue;
+    box.setRangeText(digit, from, to, 'end');
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  }
 }
 
 function listbox(): HTMLElement {
@@ -110,6 +122,15 @@ describe('select', () => {
     expect(document.querySelector('.pc-pop')).toBeNull();
   });
 
+  it('closes on Tab and lets the browser go on from the trigger', () => {
+    const trigger = selectField({ label: '路径', options: MODES, value: 'exact' });
+    document.body.append(trigger);
+    key(trigger, 'ArrowDown');
+    expect(key(document.activeElement as Element, 'Tab')).toBe(true);
+    expect(document.querySelector('.pc-pop')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it('promotes plain-DOM popover to Top Layer via popover="manual" when supported', () => {
     const api = stubPopoverApi();
     try {
@@ -165,6 +186,18 @@ describe('text field', () => {
     expect(row.querySelector('.pc-field > textarea')).toBe(area);
     expect(area.getAttribute('aria-describedby')).toBe(`note ${area.id}-hint`);
     expect(row.querySelector('.pc-hint')?.textContent).toBe('下一批生效');
+  });
+
+  it('has the browser say what is right when it refuses a value, until something else is typed', () => {
+    const input = document.createElement('input');
+    input.pattern = '[a-z0-9]{8,32}';
+    textField(input, { label: 'App key', wrong: '8 到 32 个小写字母和数字' });
+    input.value = 'Short';
+    expect(input.checkValidity()).toBe(false);
+    expect(input.validationMessage).toBe('8 到 32 个小写字母和数字');
+    input.value = 'syntheticappkey';
+    input.dispatchEvent(new Event('input'));
+    expect(input.checkValidity()).toBe(true);
   });
 
   it('marks the box invalid and valid again', () => {
@@ -223,6 +256,20 @@ describe('date field', () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(document.querySelectorAll('.pc-calendar-day')).toHaveLength(42);
   });
+
+  it('closes on a Tab past its last stop and lets the browser go on from the trigger', () => {
+    const field = dateField({ label: '截止日期', value: '' });
+    document.body.append(field);
+    field.click();
+    // From the days there is still 今天 to stop at.
+    key(document.activeElement as Element, 'Tab');
+    expect(document.querySelector('.pc-pop')).not.toBeNull();
+    const last = document.querySelector<HTMLButtonElement>('.pc-date-panel-foot .pc-link');
+    last?.focus();
+    expect(key(last!, 'Tab')).toBe(true);
+    expect(document.querySelector('.pc-pop')).toBeNull();
+    expect(document.activeElement).toBe(field);
+  });
 });
 
 describe('time field', () => {
@@ -249,6 +296,27 @@ describe('time field', () => {
     expect(onChange).toHaveBeenCalledTimes(2);
     expect(hours.value).toBe('10');
     expect(row.querySelector<HTMLInputElement>('input[type="hidden"]')?.value).toBe('10:07');
+  });
+
+  it('is typed straight over: a press marks the hour, and a whole hour goes on to the minutes', () => {
+    const onChange = vi.fn();
+    const row = timeField({ label: '时间', value: '09:30', onChange });
+    document.body.append(row);
+    const [hours, minutes] = [...row.querySelectorAll<HTMLInputElement>('.pc-time-part')];
+    if (hours === undefined || minutes === undefined) throw new Error('no boxes');
+    hours.focus();
+    hours.setSelectionRange(1, 1);
+    hours.click();
+    typeDigits('14');
+    expect(document.activeElement).toBe(minutes);
+    // A Tab by habit after the hour stays in the minutes; the next one leaves the field.
+    expect(key(minutes, 'Tab')).toBe(false);
+    typeDigits('45');
+    expect(onChange).toHaveBeenLastCalledWith('14:45');
+    expect(key(minutes, 'Tab')).toBe(true);
+    hours.focus();
+    typeDigits('25');
+    expect(document.activeElement).toBe(hours);
   });
 });
 

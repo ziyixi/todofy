@@ -11,7 +11,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 | 接手进行中的工作 | [HANDOFF](HANDOFF.md)，再读 [handoff/](handoff/) 里相关的文件 |
 | 找文档、判断事实该写在哪里 | [文档导航](docs/README.md) |
 | 理解服务边界与数据流 | [架构](docs/architecture.md)、[服务目录](docs/service-catalog.md) |
-| 新建或改造服务、写故障测试 | [服务框架](docs/service-kit.md)；几个服务共用的功能是[插件](docs/service-plugins.md) |
+| 新建或改造服务、写故障测试 | [服务框架](docs/service-kit.md)；几个服务共用的功能是[插件](docs/service-plugins.md)，定时与长任务见 [Jobs](docs/jobs.md) |
 | 构建、检查与发布 | [Bazel](docs/bazel.md)、[CI/CD](docs/ci-cd.md) |
 | 查机器检查的规则与修法 | [tools/rules/rules.toml](tools/rules/rules.toml) |
 | 换模型或改提示词，先考一遍 | [考卷](tools/evals/README.md)（题目在私有仓库） |
@@ -113,8 +113,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 ## 服务隔离与共享代码
 
 - Cloudflare 应用各自拥有代码、资源和发布；模型供应商凭据统一由 Model Router 持有。Newsletter 仍是独立 VPS 容器服务，不改成 Worker。
-  Brief 已于 2026-10-28 按 owner 决定退役（代码已删除，Cloudflare 资源按 HANDOFF 步骤下线）；它的来源采集并入 Newsletter 的研究员，
-  Newsletter 是唯一的每日简报。
+  Newsletter 是唯一的每日简报；Brief 已于 2026-10-28 按 owner 决定退役（见 [history](docs/history.md)），来源采集并入 Newsletter 的研究员。
 - 应用从不互相导入代码、配置或测试工具。允许共享的只有 `contracts/`、`proto/`、`packages/`；
   `tools/` 只供测试、构建、部署脚本和应用自己 `tools/` 下的 owner 本机工具使用，生产源码与包不得导入应用或这些工具
   [规则 ISOLATION]。
@@ -264,7 +263,7 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
 - 部署交付前等待同一 main SHA 的 `Personal cloud reconcile` 完成，核对 VPS、资源登记和
   `Require resolved infrastructure drift` 均通过；本次发布的 Worker 由发布它的 Deploy 或私有通道 job 当场核验（CI 不发布）。
   CI 之后的对账不比对 Worker，全部 Worker 在每日定时和手动 `check`/`repair` 时比对。
-  较旧 SHA、被跳过的对账、等锁时 main 已前进而未比对的对账（基础设施与 VPS 写在摘要，Worker 写在选源日志）
+  较旧 SHA、被跳过的对账、等锁时 main 已前进而未比对的对账（基础设施写在摘要，Worker 写在选源日志）
   和单独的部署成功不证明当前无漂移。
   Home 期望配置变更时，它在下一个半小时的巡检里自己重新比对，约一分钟比完；核对检查时间与实际差异，不能靠关闭提醒验收。
 - 发布只影响该应用及共享代码实际使用者，共享 Worker 发布配方（`//tools/cloud-release:worker_recipe`）除外：它变更时只真正发布
@@ -295,14 +294,12 @@ Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUD
   自己的令牌摘要，令牌由 owner 在设置里生成、只显示一次；归档由 recall 只增不删地写进 owner 的 Dropbox，
   布局与变更 feed 是 recall 拥有的公开合同 `recall-archive-v1`；Cloudflare 只留保留窗口内的正文和截图，且只在归档确认后移出。
 - Model Router：[AGENTS](model-router/AGENTS.md)、[设计](model-router/docs/design.md)、[发布](model-router/docs/deployment.md)。
-  Claude、Gemini 各共用一枚 API key，只留在 Router secrets；不进入 GitHub、客户端或 VPS。Codex 保留既有 VPS 订阅登录，Workers AI 使用 binding。
+  Claude、Gemini、OpenAI 各共用一枚 API key，只留在 Router secrets；不进入 GitHub、客户端或 VPS。Codex 保留既有 VPS 订阅登录，Workers AI 使用 binding。
   应用只用根 proto，供应商协议留在 Router 与执行层。
 - Website：[架构约束](docs/architecture.md#website)、[架构](website/docs/architecture.md)、[发布](website/docs/release.md)。
   只用静态访客路径，内容不提交；不绕过发布身份、门禁、验收与回退。
-- Newsletter：[README](newsletter/README.md)。唯一的每日简报（Brief 已退役，见 [history](docs/history.md)）；保持独立镜像、VPS 状态目录与业务排空边界，
-  镜像发布不等于服务器升级或发送成功。
-  新包 `ghcr.io/ziyixi/todofy-newsletter` 由 monorepo Actions 创建/发布；不为旧 `newsletter` 包新增 monorepo Write 权限。
-  现有 VPS 继续使用原镜像；切换必须符合任务授权并按 digest 验证。
+- Newsletter：[README](newsletter/README.md)。唯一的每日简报；保持独立镜像、VPS 状态目录与业务排空边界，镜像发布不等于服务器升级或发送成功。
+  镜像 `ghcr.io/ziyixi/todofy-newsletter` 由 monorepo Actions 发布，Deploy 按 digest 核对后经 Flux 上线；不为旧 `newsletter` 包新增 monorepo Write 权限。
 - Storage：[README](storage/README.md)。共享 Dropbox 对象接口按应用命名空间隔离；供应商授权只由 Storage 持有，消费者只持自己的应用权限。
   保留已有文件与独立 Recall 归档：对象只经删除清单移出，先进命名空间回收站 14 天再删除，从不按时间删除，也不碰 Recall 归档；
   不把 VPS 缓存当作远端持久确认。备份副本的旧版本按规则全自动清理、不经 Home 逐次批准（owner 2026-12-14 决定，取代 2026-12-10

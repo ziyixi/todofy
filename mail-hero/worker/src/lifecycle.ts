@@ -423,8 +423,8 @@ async function sweepClocks(env: Env, hooks: LifecycleHooks): Promise<boolean> {
 }
 /** Every periodic read is bounded by due or unsettled rows, never by history.
  * Due rows come from their precomputed lifecycle_due_at, which is only ever at
- * or before the true due time. The worst case stays below Free D1's 50
- * queries even counting each batch statement: two full deletions end the
+ * or before the true due time. The worst case stays below the 50 D1 queries
+ * this app allows one invocation, even counting each batch statement: two full deletions end the
  * pass, and the clock sweep then waits for the next one. */
 export async function runLifecycle(
   env: Env,

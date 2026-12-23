@@ -947,7 +947,6 @@ a:focus-visible {
   font-size: 11px;
   margin-top: 5px;
 }
-.response-preview,
 .json-preview {
   background: var(--pc-surface-2);
   border: 1px solid var(--pc-border);
@@ -961,8 +960,6 @@ a:focus-visible {
   font-size: 11px;
   max-height: 350px;
   overflow: auto;
-}
-.json-preview {
   margin: 0;
 }
 .endpoint-grid {
@@ -1748,6 +1745,9 @@ a:focus-visible {
 }
 .letter-main {
   display: grid;
+  min-width: 0;
+  /* As wide as the row: a long address without a space is cut (.letter-who), it does not stretch the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   justify-items: start;
 }
@@ -1760,6 +1760,7 @@ a:focus-visible {
   font-size: var(--pc-text-xs);
 }
 .letter-who {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1845,6 +1846,14 @@ a:focus-visible {
 /* The time a list reads, over its days: the choice of it and what it holds. */
 .delivery-page-link {
   margin-top: 14px;
+}
+/* Why a delivery is held, and the way to where that is changed. */
+p.hold-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 8px 0 0;
 }
 /* 投递: what the shared charts do not draw. */
 .delivery-drilldown {

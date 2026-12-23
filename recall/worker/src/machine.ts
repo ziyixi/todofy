@@ -1,7 +1,7 @@
 /**
  * The machine routes (../../docs/design.md §2.1), checked by the Worker itself, strictly and cheaply, before any Durable
- * Object call (an Access Bypass application lets exactly these through Access, and Bypass traffic counts against the
- * account's Worker requests):
+ * Object call (an Access Bypass application lets the upload route, and it alone, through Access: infra/access.tf; Bypass
+ * traffic counts against the account's Worker requests):
  *
  * | Route | Token |
  * | --- | --- |

@@ -138,6 +138,54 @@ it('tries each task beside the assistant that still does it, moves it once it wa
   expect(await next('schedule_start', { task: 'check' })).toMatchObject({ go: false, reason: OTHER_ASSISTANT });
 });
 
+it('takes the stopped tasks over too, so that the new assistant can start them again', async () => {
+  const { records, old, next } = setup();
+  const now = Date.now();
+  records.schedules.sync('old', [dueNow('on', 'trig_on'), dueNow('untried', 'trig_untried')], now, 'claude');
+  records.schedules.set({ task: 'off', name: 'Off', cron: 'CRON_TZ=UTC 0 9 * * *', enabled: false }, 'claude', now);
+  // Nothing moves before a trial, the stopped one neither.
+  expect(await next('assistant_take_over')).toEqual({ refused: true });
+  expect(await next('schedule_set', { task: 'off', enabled: true })).toEqual({ refused: true });
+  records.trials.begin('on', 'chatgpt', now);
+  records.trials.finish('on', 'chatgpt', 'done', null, now);
+  expect(await next('assistant_take_over')).toMatchObject({
+    moved: ['on'],
+    moved_stopped: ['off'],
+    stay: [{ task: 'untried' }],
+  });
+  expect(await next('schedule_set', { task: 'off', enabled: true })).toMatchObject({ created: false });
+  expect(await old('schedule_set', { task: 'off', enabled: false })).toEqual({ refused: true });
+  expect(await old('assistant_take_over', { all: true })).toMatchObject({ moved_stopped: [] });
+});
+
+it('asks for a new trial once a task was taken back', async () => {
+  const { records, old, next } = setup();
+  await old('schedule_sync', { channel: 'old', tasks: [dueNow('check', 'trig_old')] });
+  await old('schedule_text_set', { task: 'check', text: TEXT });
+  expect(await next('schedule_next')).toMatchObject({ task: 'check', trial: true });
+  await next('schedule_finish', { task: 'check', outcome: 'done' });
+  expect(await next('assistant_take_over')).toMatchObject({ moved: ['check'] });
+  expect(await old('assistant_take_over', { all: true })).toMatchObject({ moved: ['check'] });
+  // What it showed before it failed the real run counts no more.
+  expect(states(await next('assistant_check'))).toMatchObject({ tasks_tried: 'waiting' });
+  expect(await next('assistant_take_over')).toEqual({ refused: true });
+  expect(await next('schedule_next')).toMatchObject({ task: 'check', trial: true });
+  expect(records.trials.of('chatgpt', Date.now()).get('check')).toMatchObject({ state: 'running', starts: 1 });
+});
+
+it('records the end of a real run although a trial was open when everything was taken over', async () => {
+  const { records, next } = setup();
+  const { task, name, cron } = dueNow('check', 'trig_old');
+  records.schedules.set({ task, name, cron }, 'claude', Date.now() - 24 * 60 * 60_000);
+  records.trials.begin('check', 'chatgpt', Date.now());
+  expect(await next('assistant_take_over', { all: true })).toMatchObject({ moved: ['check'] });
+  expect(await next('schedule_next')).toMatchObject({ task: 'check', trial: false });
+  const finished = await next('schedule_finish', { task: 'check', outcome: 'done' });
+  expect(finished).toMatchObject({ task: 'check', recorded: true });
+  expect(finished['trial']).toBeUndefined();
+  expect(await next('schedule_next')).toMatchObject({ task: null });
+});
+
 it('tells a client without a name from every other one', async () => {
   const { records, as } = setup();
   records.schedules.sync('chan', [dueNow('check', 'trig')], Date.now(), 'claude');

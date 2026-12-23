@@ -27,3 +27,20 @@ export function typeahead(
   }
   return from;
 }
+
+/** What Tab stops at; a list's rows (tabindex -1) are reached with the arrows. */
+const STOPS = 'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]';
+
+/** Whether a Tab (`back`: Shift+Tab) from the focus inside `panel` finds nothing more to stop at in it. */
+export function tabLeaves(panel: Element, back: boolean): boolean {
+  const from = document.activeElement;
+  if (from === null || !panel.contains(from)) return false;
+  const wanted = back ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+  return ![...panel.querySelectorAll<HTMLElement>(STOPS)].some(
+    (stop) =>
+      stop.tabIndex >= 0 &&
+      !stop.matches(':disabled') &&
+      stop.closest('[hidden]') === null &&
+      (from.compareDocumentPosition(stop) & wanted) !== 0,
+  );
+}

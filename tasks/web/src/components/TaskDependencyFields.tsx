@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Plus, X } from 'lucide-react';
-import { api, describeError, type Task } from '../api';
+import { api, changedElsewhere, describeError, type Task } from '../api';
 
 /** Focuses a field as it mounts, as autoFocus would, without the attribute. */
 const focusOnMount = (node: HTMLElement | null) => node?.focus();
@@ -97,12 +97,15 @@ export function TaskDependencyFields({
   busy,
   onOpen,
   onSaved,
+  onChangedElsewhere,
 }: {
   task: Task;
   busy: boolean;
   onOpen: (id: string) => void;
   /** The task as Tasks saved it: a dependency write changes its etag. */
   onSaved: (task: Task) => void;
+  /** Reads the task again after a refusal, for the next try, and answers what to tell the owner. */
+  onChangedElsewhere: () => Promise<string>;
 }) {
   const [query, setQuery] = useState('');
   const [picking, setPicking] = useState(false);
@@ -136,10 +139,8 @@ export function TaskDependencyFields({
     setSaving(true);
     setError('');
     try {
-      const prerequisites = [
-        ...dependencies.map((edge) => edge.prerequisiteId).filter((id) => id !== prerequisiteId),
-        ...(waits ? [prerequisiteId] : []),
-      ];
+      const others = dependencies.map((edge) => edge.prerequisiteId).filter((id) => id !== prerequisiteId);
+      const prerequisites = waits ? [...others, prerequisiteId] : others;
       const saved = await api.updateTask({
         requestId: crypto.randomUUID(),
         etag: task.etag,
@@ -153,7 +154,7 @@ export function TaskDependencyFields({
       setQuery('');
       onSaved(saved);
     } catch (reason) {
-      setError(describeError(reason));
+      setError(changedElsewhere(reason) ? await onChangedElsewhere() : describeError(reason));
     } finally {
       setSaving(false);
     }

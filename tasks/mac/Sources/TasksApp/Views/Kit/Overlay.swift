@@ -38,6 +38,8 @@ final class Overlays {
     /// A dialog with its own fields (the web's Dialog): a centred glass panel over the window. Its selects and pickers
     /// open as popups above it.
     private(set) var sheet: Sheet?
+    /// While the dialog's save runs only its answer closes it: ✕, Escape and a click beside it do nothing.
+    var sheetBusy = false
     /// The window whose layer draws the popups and the dialog: each window (the main one, Settings, the menu bar
     /// window) has its own layer, and popups open in the window the user works in.
     private(set) var window: ObjectIdentifier?
@@ -133,8 +135,14 @@ final class Overlays {
         watchKeys()
     }
 
+    /// The dialog's ways out: ✕, Escape and a click beside it.
+    func closeSheet() {
+        if !sheetBusy { dismissSheet() }
+    }
+
     func dismissSheet() {
         sheet = nil
+        sheetBusy = false
         if popups.isEmpty, dialog == nil { stopKeys() }
     }
 
@@ -184,7 +192,7 @@ final class Overlays {
                 }
                 if overlays.popups.isEmpty {
                     guard overlays.sheet != nil else { return false }
-                    overlays.dismissSheet()
+                    overlays.closeSheet()
                     return true
                 }
                 if overlays.popups.count > 1 { overlays.closeAbove(overlays.popups.count - 2) } else { overlays.close() }
@@ -224,7 +232,7 @@ struct OverlayLayer: View {
         ZStack(alignment: .topLeading) {
             RootSpace(overlays: overlays, primary: primary) { window = $0 }.allowsHitTesting(false)
             if mine, let sheet = overlays.sheet {
-                KitModal(close: { overlays.dismissSheet() }) { sheet.content }
+                KitModal(close: { overlays.closeSheet() }) { sheet.content }
             }
             if mine, !overlays.popups.isEmpty {
                 // A click outside closes every popup, as a menu does.

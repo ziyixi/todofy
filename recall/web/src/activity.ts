@@ -1,6 +1,6 @@
 /**
  * GetActivity's hourly focus as the owner's own days and hours: the values behind the charts of 时间线's first screen
- * and its windows (../../docs/design.md §8.4). Pure functions. The Worker has no time zone, so its hours are added up to
+ * and its windows (../../docs/design.md §8). Pure functions. The Worker has no time zone, so its hours are added up to
  * the browser's days here. A value nobody knows (before the first recorded visit, or not yet lived) is null, never 0.
  */
 import type { Activity } from '@ziyixi/proto/recall/ui/v1/activity_pb';

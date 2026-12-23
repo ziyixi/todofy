@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Combobox } from '@base-ui/react/combobox';
 import { Check, ChevronDown, Hash, Inbox, List, Search } from 'lucide-react';
 import type { Catalog } from '../api';
+import { activeProjects } from '../archived';
 import './property-pickers.css';
 
 interface Destination {
@@ -16,7 +17,7 @@ interface Destination {
 }
 
 function destinations(catalog: Catalog): Destination[] {
-  const projects = catalog.projects.filter((project) => !project.archived);
+  const projects = activeProjects(catalog.projects);
   const projectIds = new Set(projects.map((project) => project.id));
   const rows: Destination[] = [];
   function append(parentId: string, depth: number, path: string) {
@@ -160,7 +161,13 @@ export function ProjectPicker({
           </Combobox.Trigger>
         )}
         <Combobox.Portal container={anchor?.closest('dialog') ?? portal}>
-          <Combobox.Positioner anchor={anchor} align="start" sideOffset={5} className="property-positioner">
+          <Combobox.Positioner
+            anchor={anchor}
+            align="start"
+            sideOffset={5}
+            positionMethod="fixed"
+            className="property-positioner"
+          >
             <Combobox.Popup
               className="property-popup destination-popup"
               initialFocus={input}

@@ -94,7 +94,8 @@ function habitsOf(rows: readonly Row[], sides: ReadonlyMap<Row, Row>): Map<strin
 
 function useOf({ name, rows, spending, income, arrived, cardPaid, paysCard }: Habits): Use {
   if (CARD_NAME.test(name)) return 'card';
-  if (cardPaid > 0 && (spending > 0 || income === 0)) return 'card';
+  // A card is paid off more often than it pays another one or is paid into: any transfer may have "payment" in its name.
+  if (cardPaid > paysCard && (income === 0 || (spending > 0 && cardPaid >= income))) return 'card';
   if (paysCard > 0) return 'daily';
   if (income === 0 && spending > arrived) return 'card';
   return spending >= EVERYDAY_PAYMENTS && spending >= rows * EVERYDAY_SHARE ? 'daily' : 'savings';
