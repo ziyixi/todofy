@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
 import { parse } from 'smol-toml';
 import { describe, expect, it, vi } from 'vitest';
-import { callerNamespace, callers, MAX_CALLERS, retentionNamespaces } from '../src/backup-callers.ts';
+import { callerNamespace, callers, heldNamespaces, MAX_CALLERS, retentionNamespaces } from '../src/backup-callers.ts';
 
 describe('the BackupObjects allowlist', () => {
   it('pairs each app with one namespace, and admits no caller for anything else', () => {
@@ -25,6 +25,8 @@ describe('the BackupObjects allowlist', () => {
       '{"Home":"home-copies"}',
       '{"home":"Home"}',
       '{"home":"shared","tasks":"shared"}',
+      '{"storage":"storage-copies"}',
+      '{"other":"storage-copies"}',
       JSON.stringify(
         Object.fromEntries(
           Array.from({ length: MAX_CALLERS + 1 }, (_, index) => ['app' + String(index), 'ns' + String(index)]),
@@ -39,6 +41,9 @@ describe('the BackupObjects allowlist', () => {
   });
 
   it("answers a caller's namespace only for its exact pair", () => {
+    const internal = heldNamespaces(undefined, 'storage-copies');
+    expect(internal.get('storage')).toBe('storage-copies');
+    expect(callerNamespace(internal, { app: 'storage', namespace: 'storage-copies' })).toBeNull();
     const allowlist = callers('{"home":"home-copies"}');
     expect(callerNamespace(allowlist, { app: 'home', namespace: 'home-copies' })).toBe('home-copies');
     for (const props of [
@@ -83,7 +88,8 @@ describe('the BackupObjects allowlist', () => {
     };
     const apps = JSON.parse(vars.BACKUP_OBJECT_CALLERS) as Record<string, string>;
     const rolling = JSON.parse(vars.BACKUP_ROLLING_RETENTION) as string[];
-    const fixed = ['code-copies', 'kv-copies', 'vps-copies'];
+    const fixed = ['code-copies', 'kv-copies', 'vps-copies', 'storage-copies'];
+    expect(Object.values(apps)).not.toContain('storage-copies');
     expect(callers(vars.BACKUP_OBJECT_CALLERS).size).toBe(Object.keys(apps).length);
     const read = retentionNamespaces(vars.BACKUP_ROLLING_RETENTION, callers(vars.BACKUP_OBJECT_CALLERS), fixed);
     expect([...read]).toEqual(rolling);

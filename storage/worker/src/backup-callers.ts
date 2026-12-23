@@ -7,6 +7,7 @@ import { formatMatches } from '@ziyixi/proto/wire-json';
 
 /** At most this many callers in the allowlist. */
 export const MAX_CALLERS = 16;
+export const OWN_NAMESPACE = 'storage-copies';
 const APP = /^[a-z][a-z0-9-]{0,31}$/;
 
 /** What a caller's binding props say about it. */
@@ -30,7 +31,11 @@ export function callers(value: string | undefined): ReadonlyMap<string, string> 
       new Set(entries.map(([, namespace]) => namespace)).size !== entries.length ||
       !entries.every(
         ([app, namespace]) =>
-          APP.test(app) && typeof namespace === 'string' && formatMatches(ClientSchema.file, 'Namespace', namespace),
+          app !== 'storage' &&
+          namespace !== OWN_NAMESPACE &&
+          APP.test(app) &&
+          typeof namespace === 'string' &&
+          formatMatches(ClientSchema.file, 'Namespace', namespace),
       )
     ) {
       throw new Error('not an allowlist');
@@ -42,11 +47,21 @@ export function callers(value: string | undefined): ReadonlyMap<string, string> 
   }
 }
 
+/** The local namespace joins drills and retention, without granting another BackupObjects caller. */
+export function heldNamespaces(external: string | undefined, own: string | undefined): ReadonlyMap<string, string> {
+  const allowed = callers(external);
+  if (own === undefined) return allowed;
+  if (own !== OWN_NAMESPACE) throw new Error('invalid_storage_copy_namespace');
+  return new Map([...allowed, ['storage', own]]);
+}
+
 /** The caller's namespace: its props' app and namespace exactly as the allowlist pairs them; null otherwise. */
 export function callerNamespace(allowlist: ReadonlyMap<string, string>, props: CallerProps | undefined): string | null {
   const app = props?.app,
     namespace = props?.namespace;
-  if (typeof app !== 'string' || typeof namespace !== 'string') return null;
+  // Storage uses the local copy reader directly. No service binding can act as Storage.
+  if (typeof app !== 'string' || typeof namespace !== 'string' || app === 'storage' || namespace === OWN_NAMESPACE)
+    return null;
   return allowlist.get(app) === namespace ? namespace : null;
 }
 

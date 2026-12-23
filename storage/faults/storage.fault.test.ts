@@ -48,6 +48,9 @@ function dropbox(mockHost: ServiceTestContext['mockHost']) {
     return { method, answer: byDefault };
   };
   const tokens = route(API, '/oauth2/token');
+  route(CONTENT, '/2/files/upload_session/start');
+  route(API, '/2/users/get_space_usage');
+  route(API, '/2/files/list_folder/continue');
   route(API, '/2/files/upload_session/start_batch');
   route(CONTENT, '/2/files/upload_session/append_batch');
   route(API, '/2/files/upload_session/finish_batch_v2');
@@ -57,12 +60,17 @@ function dropbox(mockHost: ServiceTestContext['mockHost']) {
   return { fake, tokens, uploads: route(CONTENT, '/2/files/upload') };
 }
 
-/** The owner connects Dropbox and gives an app its key, as the page and the browser do. */
-async function appKey(service: RunningService): Promise<string> {
+/** Connect the provider before a new account accepts an authorization change. */
+async function connect(service: RunningService): Promise<void> {
   const owner = service.client(StorageUiService);
   const { authorizeUrl } = await owner.connectDropbox({ name: 'dropbox', appKey: 'syntheticappkey' });
   const state = new URL(authorizeUrl).searchParams.get('state') ?? '';
   expect((await service.fetch(`/api/dropbox/callback?state=${state}&code=synthetic-code`)).status).toBe(303);
+}
+
+async function appKey(service: RunningService): Promise<string> {
+  await connect(service);
+  const owner = service.client(StorageUiService);
   const client = { label: 'Synthetic', namespace: 'sample', access: Client_Access.READ_WRITE };
   return (await owner.createClient({ requestId: crypto.randomUUID(), client })).apiKey;
 }
@@ -221,9 +229,15 @@ serviceTest('serves the page without the private apps while Home is silent', asy
 });
 
 loginFaults('https://storage.example.com/api/v1/overview');
-programsFaults('StorageApi', StorageUiService, {
-  read: (api) => api.getOverview({ name: 'overview' }),
-  change: (api) =>
-    api.updateQuota({ quota: { name: 'quota', limitBytes: 10_000_000_000 }, updateMask: { paths: ['limit_bytes'] } }),
-});
+programsFaults(
+  'StorageApi',
+  StorageUiService,
+  {
+    read: (api) => api.getOverview({ name: 'overview' }),
+    ready: connect,
+    change: (api) =>
+      api.updateQuota({ quota: { name: 'quota', limitBytes: 10_000_000_000 }, updateMask: { paths: ['limit_bytes'] } }),
+  },
+  ({ mockHost }) => dropbox(mockHost),
+);
 statusFaults('storage', []);
