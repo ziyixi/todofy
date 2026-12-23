@@ -16,6 +16,7 @@ const READY: AppFacts = {
   access: true,
   host: 'books.example.test',
   restoring: false,
+  unrestored: null,
   books: 4,
   waiting: 0,
   waitedMs: 0,

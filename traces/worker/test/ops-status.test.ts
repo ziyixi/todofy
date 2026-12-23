@@ -16,7 +16,8 @@ const NOW = Date.parse('2026-11-28T12:00:00Z');
 function status(facts: Partial<AppFacts> = {}): ReturnType<typeof appStatus> {
   const working = { ingest: true, receivedAt: NOW - 60_000, requests: 1200, failed: 3, archivedDays: 40, lateDays: 0 };
   const copy = copyFacts({} as never);
-  const answer = appStatus({ ...working, restoring: false, backup: null, verify: null, copy, ...facts }, NOW);
+  const idle = { restoring: false, unrestored: null, backup: null, verify: null, copy };
+  const answer = appStatus({ ...working, ...idle, ...facts }, NOW);
   expect(() => fromWire(OpsStatusSchema, answer as never, { strict: true })).not.toThrow();
   return answer;
 }
