@@ -3,8 +3,8 @@
   "convergence": {
     "api": {
       "desired": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
-      "observed": "6f096df4249c119b1280d7aeae87325b679224c9",
-      "state": "due"
+      "observed": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
+      "state": "converged"
     },
     "books": {
       "desired": "6f096df4249c119b1280d7aeae87325b679224c9",
@@ -23,13 +23,13 @@
     },
     "dashboard": {
       "desired": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
-      "observed": "5c4428f5439ddce611216f06c3aac7ea90b15722",
-      "state": "due"
+      "observed": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
+      "state": "converged"
     },
     "fleet": {
       "desired": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
-      "observed": "5c4428f5439ddce611216f06c3aac7ea90b15722",
-      "state": "due"
+      "observed": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
+      "state": "converged"
     },
     "kv-store": {
       "desired": "5c4428f5439ddce611216f06c3aac7ea90b15722",
@@ -53,8 +53,8 @@
     },
     "model-router": {
       "desired": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
-      "observed": "5c4428f5439ddce611216f06c3aac7ea90b15722",
-      "state": "due"
+      "observed": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
+      "state": "converged"
     },
     "money": {
       "desired": "5c4428f5439ddce611216f06c3aac7ea90b15722",
@@ -63,8 +63,8 @@
     },
     "newsletter": {
       "desired": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
-      "observed": "5c4428f5439ddce611216f06c3aac7ea90b15722",
-      "state": "due"
+      "observed": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
+      "state": "converged"
     },
     "newsletter-console": {
       "desired": "5c4428f5439ddce611216f06c3aac7ea90b15722",
@@ -88,8 +88,8 @@
     },
     "private": {
       "desired": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
-      "observed": "6f096df4249c119b1280d7aeae87325b679224c9",
-      "state": "due"
+      "observed": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
+      "state": "converged"
     },
     "recall": {
       "desired": "5c4428f5439ddce611216f06c3aac7ea90b15722",
@@ -108,8 +108,8 @@
     },
     "tasks": {
       "desired": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
-      "observed": "5c4428f5439ddce611216f06c3aac7ea90b15722",
-      "state": "due"
+      "observed": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
+      "state": "converged"
     },
     "todofy": {
       "desired": "5c4428f5439ddce611216f06c3aac7ea90b15722",
@@ -133,8 +133,8 @@
     },
     "website": {
       "desired": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
-      "observed": "185e63d500fd662359f81f90070809cf97d86d31",
-      "state": "due"
+      "observed": "f81b3cf9ff285081eff19774e960f2d1dcf993b4",
+      "state": "converged"
     },
     "website-relay": {
       "desired": "5c0b450e163e0095959c8a41d6f6be04f955a18a",
@@ -152,7 +152,6 @@
     "tree": "394d443ec2b25036c34e830a7e9206214b160e8d"
   },
   "holds": [],
-  "run": 51213501324,
   "units": {
     "api": {
       "kind": "worker",
