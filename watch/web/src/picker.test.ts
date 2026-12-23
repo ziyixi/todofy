@@ -450,6 +450,52 @@ describe('a watch of a picked block', () => {
     );
   });
 
+  describe('waiting for a number picked again', () => {
+    /** The flats and one more rent, away from the glass of the others. */
+    const blocks = [...(PAGE.blocks ?? []), block([800, 120, 120, 30], NUMBER, ['Other rent', '2,500 yuan'], 0)];
+    const reopened = async (number: { lowerThreshold: number }, sure: boolean) => {
+      const server = new FakeServer([watch('flat', { ...FLAT, trigger: { number } })]);
+      server.capture = () => page({ blocks, foundBlocks: sure ? [RENT] : [RENT, VIEWING], blockFound: sure });
+      const root = await mount(server, '/new?watch=flat');
+      const saved = async () => {
+        button(root, '就盯这一块').click();
+        await until(() => window.location.pathname === '/watches/flat');
+        const { upperThreshold: up, lowerThreshold: down } = server.existing('watches/flat').trigger?.number ?? {};
+        return { up, down };
+      };
+      const other = () => clickPage(root, 810, 130);
+      return { root, server, saved, other };
+    };
+
+    it('keeps its side on its own block, made larger too, and after another block was tried', async () => {
+      const own = await reopened({ lowerThreshold: 4000 }, true);
+      expect(await own.saved()).toEqual({ down: 4000 });
+      const around = await reopened({ lowerThreshold: 4000 }, true);
+      button(around.root, '大一点').click();
+      expect(await around.saved()).toEqual({ down: 4000 });
+      const back = await reopened({ lowerThreshold: 4000 }, true);
+      back.other();
+      clickPage(back.root, 130, 130);
+      expect(await back.saved()).toEqual({ down: 4000 });
+    });
+
+    it('takes its side from another block, also where the page was not sure of its own', async () => {
+      for (const sure of [true, false]) {
+        const { saved, other } = await reopened({ lowerThreshold: 3000 }, sure);
+        other();
+        expect(await saved()).toEqual({ up: 3000 });
+      }
+    });
+
+    it('asks for another number when another block says that number now', async () => {
+      const { root, server, other } = await reopened({ lowerThreshold: 2500 }, true);
+      other();
+      button(root, '就盯这一块').click();
+      expect(toasted('还差一步：现在就是这个数，换一个')).toBe(true);
+      expect(server.mutations('/watches/flat')).toEqual([]);
+    });
+  });
+
   it('has its own settings: they save what they show, and never its block', async () => {
     const server = new FakeServer([watch('flat', FLAT)]);
     const root = await mount(server, '/watches/flat');

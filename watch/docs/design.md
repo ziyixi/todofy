@@ -533,8 +533,9 @@ the page's action on the right.
   - Saving is one POST with CSRF per block; one whose answer was lost is repeated with the same request_id and answers
     the watch the first one made.
 - `/new?watch=<id>`: the same page to pick a watch's block again after `BLOCK_LOST` or a change of mind (重新选). It opens
-  with the block where the page has it now, or with the likeliest ones, and saves only the source and what was edited; a
-  condition kept as it was stays as it is stored, and so does the history.
+  with the block where the page has it now, or with the likeliest ones, and saves only the source and what was edited. On
+  that block, where the page surely has it, a condition kept as it was stays as it is stored; on another one it is saved
+  anew, so that 到某个数 is waited for from the side that block's number is on now. The history stays.
 - `/new/whole`, `/new/whole#u=…`: watching a whole page, a feed or a JSON address, linked from `/new` and offered there
   when a page cannot be pictured (an address that answered data arrives with the data source that reads it). The owner
   taps 预览, then taps blocks to build include ("只看这些") or exclude ("排除这些")

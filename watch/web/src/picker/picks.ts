@@ -83,10 +83,18 @@ export function storedPick(shot: Shot, watch: Watch, index: number): Pick {
   return moved(shot, { index, name: watch.displayName, named: true, condition, stored: condition, inner: [] }, index);
 }
 
+/**
+ * The stored condition where a pick is surely the watch's own block, or made larger from it: only there may it stay as it
+ * is stored. The side a number is waited for from is that block's; another block's own number says which side it is.
+ */
+function kept(shot: Shot, { index, inner, stored }: Pick): Condition | null {
+  return shot.sure && [index, ...inner].some((at) => at === shot.found[0]) ? stored : null;
+}
+
 /** What still stops a pick from being saved, in words; null: nothing. */
-export function unfinished(shot: Shot, { index, name, condition, stored }: Pick): string | null {
-  if (name.trim() === '') return '起个名字';
-  return missing(condition, blockAt(shot, index).text, stored);
+export function unfinished(shot: Shot, pick: Pick): string | null {
+  if (pick.name.trim() === '') return '起个名字';
+  return missing(pick.condition, blockAt(shot, pick.index).text, kept(shot, pick));
 }
 
 export const FIRST_ROUTINE: Routine = { minutes: 60, task: false };
@@ -111,9 +119,10 @@ export function routineInit({ minutes, task }: Routine): WatchInit {
 }
 
 /** The fields of a watch that a pick sets; a condition that was kept as stored leaves the trigger out. */
-export function pickInit(shot: Shot, { index, name, condition, stored }: Pick): WatchInit {
-  const block = blockAt(shot, index);
-  const trigger = triggerOf(condition, block.text, stored);
+export function pickInit(shot: Shot, pick: Pick): WatchInit {
+  const { name, condition } = pick;
+  const block = blockAt(shot, pick.index);
+  const trigger = triggerOf(condition, block.text, kept(shot, pick));
   const source = create(BlockSourceSchema, block.source);
   source.kind = SOURCE_KIND[condition.kind];
   return { displayName: name.trim(), source: { block: source }, ...(trigger === undefined ? {} : { trigger }) };
