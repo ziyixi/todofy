@@ -1,6 +1,6 @@
 # Personal Cloud
 
-An integrated personal cloud running on **Cloudflare** and a single **VPS (k3s)** — combining task planning, mail workflows, browsing archives, web monitoring, a daily newsletter, a static website, AI agent tools, and self-checking operations in one Bazel monorepo.
+An integrated personal cloud running on **Cloudflare** and a single **VPS (k3s)** — combining task planning, mail workflows, browsing archives, web monitoring, a daily newsletter, reading and piano practice, a money flow chart, a static website, AI agent tools, and self-checking operations in one Bazel monorepo.
 
 [简体中文](README.md) · [Architecture](docs/architecture.md) · [Documentation guide](docs/README.md) · [Repository rules](AGENTS.md) · [Deploy and rebuild](docs/rebuild.md)
 
@@ -17,12 +17,14 @@ flowchart TB
     Mac["Tasks Native Mac App"]
     Ext["Chrome / Orion Extension"]
     Agent["Personal assistant (replaceable: Claude Duet, ChatGPT Dot, ...)"]
+    Prog["Scripts & Coding Agents"]
   end
 
   subgraph Edge["Cloudflare Everyday Apps (Workers / DO / D1 / R2)"]
     Tasks["Tasks (Goals · Plan · Focus · GTD)"]
     Mail["Mail Hero → Todofy / Mailsort"]
     Knowledge["Recall (Browsing) · Watch (Change Inbox)"]
+    Life["Books (Shelf) · Piano (Practice) · Money (Flow Chart)"]
     Public["Website (Static) · Links (Shortener) · UI Kit Site"]
     NewsUI["Newsletter Console (Read-Only)"]
   end
@@ -31,15 +33,18 @@ flowchart TB
     MCP["Personal MCP (Tools + Separate Ops Connections)"]
     Home["Home (Health · Usage · Canary · Passkey Approvals)"]
     Fleet["Fleet (Read-Only VPS / k3s Telemetry)"]
+    API["Program Entry (One Key per Program)"]
+    Traces["Traces (Request Timelines)"]
     Router["Model Router (Inference Gateway & Budgets)"]
     Storage["Storage (Dropbox Namespaces · Second Copies · Drills)"]
   end
 
-  subgraph VPS["VPS k3s Layer (SSH-Free Typed Releases)"]
+  subgraph VPS["VPS k3s Layer (SSH-Free, Released by Flux)"]
     Platform["Platform Daemon + Observer + Backup"]
     Newsletter["Newsletter Engine (Daily Briefing)"]
     Codex["Codex Gateway (Subscribed Structured Inference)"]
     KV["KV Store (Shared KV · Blobs · Full-Text Search)"]
+    Convert["Books Convert (PDF to Reflowable Book)"]
   end
 
   subgraph External["External Services"]
@@ -51,15 +56,18 @@ flowchart TB
   Web --> Home
   Web --> Fleet
   Mac --> Tasks
-  Ext --> Recall
+  Ext --> Knowledge
   Agent -->|OAuth MCP| MCP
+  Prog -->|HTTPS / MCP| API
 
   Mail -->|Mail API| Tasks
-  Watch -->|Create-only TaskInbox| Tasks
+  Knowledge -->|Watch create-only TaskInbox| Tasks
   MCP --> Tasks
   MCP --> Mail
   MCP --> Knowledge
+  MCP --> Life
   MCP --> Home
+  API --> Edge
 
   Edge --> Router
   Edge --> Storage
@@ -72,14 +80,16 @@ flowchart TB
   Storage --> Cloud
 
   NewsUI -->|Read-only tunnel| Newsletter
+  Convert -->|Asks for books to convert| Life
   Platform --> Newsletter
   Platform --> Codex
   Platform --> KV
+  Platform --> Convert
   KV -->|Create-only deduplicated backups| Storage
   Platform -->|HMAC report| Fleet
   Fleet --> Home
+  Traces --> Home
   Home -->|Ops service bindings| Edge
-  Home -->|Signed ops channel| Platform
 ```
 
 Key boundaries (full details in [docs/architecture.md](docs/architecture.md)):
@@ -99,11 +109,13 @@ Key boundaries (full details in [docs/architecture.md](docs/architecture.md)):
    - **Mail**: [Mail Hero](mail-hero/README.md) receives forwarded mail on a dedicated subdomain and delivers frozen webhooks to [Todofy](todofy/README.md) for summaries and daily reports. Summaries show up in Tasks' Mail view where you choose whether to turn them into tasks. [Mailsort](mailsort/README.md) independently sorts Gmail into P1–P4 reading queues without marking read or deleting.
    - **Daily briefing**: [Newsletter](newsletter/README.md) researches, reviews, and emails a daily briefing from the VPS; [Newsletter Console](newsletter-console/README.md) provides a read-only view of editions, source funnels, model spend, and backup status.
    - **Browsing & monitoring**: [Recall](recall/README.md) captures browsing timelines, full-text search, and screenshots via Chrome and Orion extensions, moving hot blobs out of R2 only after confirmed Dropbox archiving. [Watch](watch/README.md) deterministically monitors pages, feeds, and JSON endpoints, storing evidence for review and sending prompt-injection-safe task notifications.
+   - **Reading, practice & money**: [Books](books/README.md) turns PDFs into reflowable books with marks and one reading place across devices; [Piano](piano/README.md) shows scores on an iPad with page turns and passage loops, offline too; [Money](money/README.md) takes in the ledger once a day and, once the totals agree, draws where the money went.
    - **Publishing & launcher**: [Website](website/README.md) exports a purely static personal site from Notion; [Links](links/README.md) runs a zero-write, anti-enumeration short link redirector and owner launcher.
 3. **AI agents ([Personal MCP](personal-mcp/README.md))**
    - Managed OAuth MCP connects the personal assistant, which can be [changed at any time](personal-mcp/docs/assistant-switch.md), to Tasks, Mail, Recall, Watch, and work-continuation memory. Dedicated operations connections with separate Access audiences let it read and act on Home's operations inbox within policy guardrails.
+   - [Program entry](api/README.md) lets scripts and coding agents call the same app interfaces over HTTPS or MCP: one key per program, which can use only the methods it was given.
 4. **Control plane, budgets & resilience**
-   - [Home](dashboard/README.md) polls app Ops entrypoints, Cloudflare usage, GitHub Actions, credential vault fingerprints, and synthetic mail canaries, gating sensitive actions behind WebAuthn passkeys. [Fleet](fleet/README.md) renders read-only VPS/k3s health and release provenance. [Model Router](model-router/README.md) and [Storage](storage/README.md) centralize inference accounting and off-account backups/drills.
+   - [Home](dashboard/README.md) polls app Ops entrypoints, Cloudflare usage, GitHub Actions, credential vault fingerprints, and synthetic mail canaries, gating sensitive actions behind WebAuthn passkeys. [Fleet](fleet/README.md) renders read-only VPS/k3s health and release provenance. [Traces](traces/README.md) records which services each request went through and how long each step took (only the VPS services report so far). [Model Router](model-router/README.md) and [Storage](storage/README.md) centralize inference accounting and off-account backups/drills.
 
 ---
 
@@ -119,16 +131,24 @@ All public applications declared via `<app>/app.toml` (see [docs/service-catalog
 | [mailsort](mailsort/README.md) | Gmail reading-queue classification (P1–P4) and archiving | Cloudflare |
 | [recall](recall/README.md) | Browsing timeline, full-text search, extensions, and Dropbox archive | Cloudflare |
 | [watch](watch/README.md) | Deterministic webpage, feed, and JSON change inbox | Cloudflare |
+| [books](books/README.md) | PDFs as reflowable books: shelf, page turns, marks, one place across devices | Cloudflare |
+| [books-convert](books-convert/README.md) | Converts uploaded PDFs into reflowable books | VPS (k3s) |
+| [piano](piano/README.md) | Score reading and piano practice: page turns, passage loops, pencil marks, offline | Cloudflare |
+| [money](money/README.md) | Money flow chart from a ledger reconciled once a day | Cloudflare |
 | [newsletter](newsletter/README.md) | Daily briefing research, editorial review, and delivery engine | VPS (k3s) |
 | [newsletter-console](newsletter-console/README.md) | Read-only owner console for Newsletter editions, runs, and spend | Cloudflare |
-| [website](website/README.md) | Static personal site built from Notion snapshots + sync relay Worker | Cloudflare |
+| [website](website/README.md) | Static personal site built from Notion snapshots | Cloudflare |
+| [website-relay](website-relay/README.md) | Checks the site's Notion content daily or on request and asks for a release | Cloudflare |
 | [links](links/README.md) | Zero-write short link redirector and owner launcher | Cloudflare |
+| [api](api/README.md) | Program entry: apps' own methods for scripts and coding agents, one key per program | Cloudflare |
 | [personal-mcp](personal-mcp/README.md) | Managed OAuth MCP server, work memory, and operations connections | Cloudflare |
 | [dashboard](dashboard/README.md) | Home control plane: health checks, usage, canaries, passkey ops inbox | Cloudflare |
 | [fleet](fleet/README.md) | Read-only VPS, k3s workload, host metrics, and release provenance view | Cloudflare |
 | [model-router](model-router/README.md) | Unified model inference gateway, request logs, playground, and monthly caps | Cloudflare |
 | [storage](storage/README.md) | Application-isolated Dropbox object gateway, second copies, and restore drills | Cloudflare |
-| [platform](platform/README.md) | Flux manifests, status API, signed ops channel, observer, and VPS backup jobs | VPS (k3s) |
+| [traces](traces/README.md) | Request timelines across services, two weeks live and a year archived by day | Cloudflare |
+| [platform](platform/README.md) | Flux manifests, status API, observer, and VPS backup jobs | VPS (k3s) |
+| [kv-store](kv-store/README.md) | Shared VPS key-value, content-addressed blob, and full-text search store | VPS (k3s) |
 | [codex-gateway](codex-gateway/README.md) | Sandboxed VPS Codex structured inference service | VPS (k3s) |
 | [ui](ui/README.md) | Design system showcase for `@ziyixi/ui-tokens` and `@ziyixi/ui-kit` | Cloudflare |
 
@@ -139,9 +159,9 @@ All public applications declared via `<app>/app.toml` (see [docs/service-catalog
 | Path | Responsibility | Start here |
 | --- | --- | --- |
 | `<app>/` | Self-contained app exposing `//<app>`, `//<app>:check`, `:config`, `:release`, and `app.toml` | [Service catalog](docs/service-catalog.md) |
-| `proto/` | Single Buf v2 IDL module and custom Wire JSON profile generating TS, Python, Swift, and JSON Schema | [proto/README.md](proto/README.md) |
+| `proto/` | Single Buf v2 IDL module and custom Wire JSON profile generating TS, Python, Go, Swift, and JSON Schema | [proto/README.md](proto/README.md) |
 | `contracts/` | Cross-app semantics, frozen compatibility fixtures, and Lean 4 formal contracts | [contracts/README.md](contracts/README.md) |
-| `packages/` | Shared runtime packages (`edge-auth`, `backup-kit`, `ops-kit`, `worker-kit`, `model-router-client`, `ai-kit`, `ui-tokens`, `ui-kit`, `ui-dom`, `ui-shell`, etc.) | [UI kit](packages/ui-kit/README.md) · [edge-auth](packages/edge-auth/SPEC.md) |
+| `packages/` | Shared runtime packages (`edge-auth`, `backup-kit`, `ops-kit`, `worker-kit`, `model-router-client`, `ai-kit`, `ui-tokens`, `ui-kit`, `ui-dom`, `ui-charts`, `ui-shell`, `offline-shell`, etc.) | [UI kit](packages/ui-kit/README.md) · [edge-auth](packages/edge-auth/SPEC.md) · [offline shell](packages/offline-shell/README.md) |
 | `infra/` | OpenTofu declarations for Cloudflare Access, D1, R2, and Tunnels with encrypted remote state | [infra/README.md](infra/README.md) |
 | `config/` | Public cloud profile (`cloud.toml`) and generated resource IDs (`resources.toml`); no secrets | [config/cloud.toml](config/cloud.toml) |
 | `tools/` | Bazel macros, service-catalog and config generators, `new_app.py`, machine-checked rules, and restore drills | [rules.toml](tools/rules/rules.toml) · [Bazel](docs/bazel.md) |
@@ -194,7 +214,7 @@ bazel run //proto:write_schemas
 bazel test //proto:check
 
 # Scaffold a new owner application (uses Bazel's pinned Python, Prettier, and pnpm)
-bazel run //tools:new_app -- <app-id> --name "App Name" --description "One-line summary"
+bazel run //tools:new_app -- <app-id> --name "App Name" --description "One-line summary" --domain work|mail|info|money|platform
 ```
 
 For local Worker execution, use local bindings, `--local` D1, and each app's `.dev.vars` (never `--remote`); see each app's README or [todofy/docs/dev-notes.md](todofy/docs/dev-notes.md) for pinned local origin commands.

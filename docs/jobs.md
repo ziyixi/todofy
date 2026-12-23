@@ -3,9 +3,11 @@
 How a scheduled or long-running job is meant to be written: the application declares it and writes its steps; when it
 runs, what is already done, who may run, how long it may take and what is recorded come from one framework.
 
-The first jobs on it are the KV store's two copies ([backup_job.go](../kv-store/go/sync/backup_job.go) and
-[delta_job.go](../kv-store/go/sync/delta_job.go) on [durable](../packages/go-jobkit/durable/run.go)). The others move
-one at a time, in the [order below](#order-of-the-move).
+On the VPS the KV store's two copies ([backup_job.go](../kv-store/go/sync/backup_job.go) and
+[delta_job.go](../kv-store/go/sync/delta_job.go)), the platform's daily backup and some private applications' jobs run on
+[durable](../packages/go-jobkit/durable/run.go); the Workers' daily backups run on
+[worker-jobs](../packages/worker-jobs/README.md). The others move one at a time, in the
+[order below](#order-of-the-move).
 
 ## What it has to solve
 
@@ -20,8 +22,8 @@ From the fault records of 2026-11-24 to 2026-12-22, the ways in which jobs faile
 | Trying again did wrong or double work | a restore that took a half-finished store for a whole one, a drill that loaded its rows twice |
 | One bad item held up all the others | one mail in backoff, one missing file |
 
-Every application has its own answer to some of these: thirteen Durable Object alarms that each multiplex backup, copy,
-drill and own work, workflow engines of single applications, and jobs that only start over.
+Every application had its own answer to some of these: Durable Object alarms that each multiplex backup, copy, drill and
+own work, workflow engines of single applications, and jobs that only start over.
 
 ## The rules, the same on both platforms
 
@@ -41,11 +43,11 @@ drill and own work, workflow engines of single applications, and jobs that only 
 - **Every slot has one record**: job, slot, state (`owed`, `running`, `failed`, `done`, `missed`), failure code, tries,
   steps, times and counts, also for slots that never ran. "Late" is computed from the clock and the schedule, so a job
   that never started is late too.
-
 - **A process fails when its job is late**, not when one try failed: a slot that is not done two hours (and one full run)
-  after its time ends every look with exit code 1 and the last failure's code, also after it was given up, until a newer
-  slot is done. A failed try before that is in the look's log line and in the record. Fleet reads that exit code as it
-  reads any CronJob's.
+  after its time ends every look with exit code 1, also after it was given up, until a newer slot is done. The look
+  answers the last failure's code while the slot is still tried, and `job_late` once it was given up; the record keeps
+  the cause. A failed try before that is in the look's log line and in the record. Fleet reads that exit code as it reads
+  any CronJob's.
 
 A resumed run meets a world that has moved on. The backup's own case: if a newer base backup was made while the old run
 was cut off, finishing the old one would lose what was written in between. Such a step checks first and returns
@@ -56,9 +58,8 @@ calls `durable.ForgetUnfinished`, and every open slot starts over.
 
 ## When a job runs
 
-What starts work in all applications today (counted 2026-12-22): 4 Worker crons, 13 Durable Object alarms, most with
-several kinds of work, 14 k3s CronJobs, 13 scheduled GitHub workflows and a handful of loops inside services. About a
-dozen pieces of code each work out for themselves when something is due. Sorted by what they are for:
+Worker crons, Durable Object alarms (most with several kinds of work), k3s CronJobs, scheduled GitHub workflows and a
+handful of loops inside services start work. Sorted by what they are for:
 
 | Kind | Examples | In the declaration |
 | --- | --- | --- |
@@ -86,8 +87,8 @@ Four rules follow from how these fail today:
   scheduled time, so moving the daily mail from 06:00 to 07:00 after it went out would owe it again. Such a job declares
   `once_per = "day"` (or `"week"`, in its time zone), and its slot is that day.
 
-The daily mail declares `once_per = "day"`: its CronJob comes from that, and the engine, which already keeps one edition
-for each day, records the slot. The Go framework gets it, and `Wait`, with the first job there that needs them.
+The daily mail declares `once_per = "day"`: its CronJob comes from that, the engine keeps one edition for each day, and
+Fleet writes the slot's record. The Go framework gets it, and `Wait`, with the first job there that needs them.
 
 A schedule that the owner changes in an application's own settings stays there; the declaration then says that it does,
 and the look reads it.
@@ -159,7 +160,7 @@ Tried with a backup-shaped job (a snapshot, five chunks, a manifest) whose proce
 | Option | Result |
 | --- | --- |
 | [Cloudflare Workflows](https://developers.cloudflare.com/workflows/) | Chosen for Workers. A second create with an instance's id is refused. The local simulator continued a killed instance, also with changed code, but only when asked to. Cloudflare's [open-source runtime](https://github.com/cloudflare/workerd#supported-services) (2026-12-17, where Workflows are still experimental) continued it by itself 61 seconds after its process was killed and started again, so such a job can also run on the VPS, in about 75 MiB. [Included](https://developers.cloudflare.com/workflows/reference/pricing/): 500,000 steps a month |
-| k3s CronJob and a small library | Chosen for the VPS. K3s keeps starting the process; the library adds the step record, slots, exclusion and the run record (about 740 lines with comments, on SQLite and the cron parser Kubernetes itself uses) |
+| k3s CronJob and a small library | Chosen for the VPS. K3s keeps starting the process; the library adds the step record, slots, exclusion and the run record (about 950 lines with comments, on SQLite and the cron parser Kubernetes itself uses) |
 | [DBOS](https://docs.dbos.dev/) 1.11 | The nearest one: a library, with a SQLite store. By default a new version does not continue the old one's run; with a fixed version it does, but a release that adds a step makes the run fail for good. Two processes both ran the same run. It catches up on every missed time or none. Slots, exclusion, "latest only", give-up and records would still be ours; what it saves is the step record, under 100 lines, for a dependency of about 31,000. Its documentation recommends Postgres for production |
 | [Restate](https://docs.restate.dev/server/memory) | A server of its own; its smallest documented setup is about 1.5 GiB, and its store would need backup, drill, monitoring and releases |
 | [Temporal](https://docs.temporal.io/) | A server and a production database; the single-process version is for development only |
@@ -173,15 +174,16 @@ see `Step`, `Run` and `StartOver`.
 Each move is one change with its own crash test, and only where a job gains something; a working alarm is not rewritten
 for its own sake. A job has moved when its own retries, locks and catch-up are deleted, in the same change or the next.
 
-1. The KV store: the daily backup, then the hourly delta.
+1. The KV store: the daily backup, then the hourly delta. Done.
 2. Every other scheduled job is declared where it is, without moving: its code takes the time from the declaration.
    Done: the catalog refuses a clock trigger that is neither a job's look nor a named poll
    ([Clocks](service-catalog.md#clocks)). That makes the page on Home complete.
 3. The other VPS backups and copies, and the private applications' jobs, in Go as they are ported, with `Wait`. The
-   platform's daily backup ([job.go](../platform/go/backup/job.go)) is on it.
+   platform's daily backup ([job.go](../platform/go/backup/job.go)) and the first private jobs are on it.
 4. The daily mail keeps its own engine, which already resumes. Its slots are declared (`once_per = "day"`) and its
    CronJob is made from that, and Fleet writes its record from the CronJob's runs until the engine writes its own.
-5. Workers: the next job that has to be changed anyway becomes the first Workflow.
+5. Workers: the daily backups are on worker-jobs. The next job with steps to remember that has to be changed anyway
+   becomes the first Workflow.
 6. Afterwards: a job may declare that releases wait for it; the framework then registers that in the platform's one
    register of such holds, and lets go by itself at the job's limit.
 

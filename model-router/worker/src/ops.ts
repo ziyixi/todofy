@@ -109,16 +109,28 @@ async function monthEstimates(store: Store, now: number): Promise<[SpendProvider
   });
 }
 
-/** How many callers' recorded estimates for the month over every limited provider reached their cap. */
-async function callersAtLimit(store: Store, budget: Budget, now: number): Promise<number> {
+/** ops-v1 allows a signal 12 metrics: the callers a signal names beside its count. */
+const NAMED_CALLERS_MAX = 11;
+
+/**
+ * The callers whose recorded estimate for the month over every limited provider reached their cap: how many, and each
+ * as `caller_<id>` (hyphens as underscores) with the percentage of its cap it used. Null when none did.
+ */
+async function callersAtLimit(store: Store, budget: Budget, now: number): Promise<Record<string, number> | null> {
   const callers = budgetCallers(budget);
   const totals = await Promise.all(callers.map((app) => store.monthlyCallerTotal(app, now).catch(() => 0)));
-  return callers.filter((app, i) => (totals[i] ?? 0) >= callerBudget(budget, app, now).capMicrousd).length;
+  const used = callers.flatMap((app, i): [string, number][] => {
+    const [spent, cap] = [totals[i] ?? 0, callerBudget(budget, app, now).capMicrousd];
+    if (spent < cap) return [];
+    // A caller without a cap this month has nothing to use: any call would be over it.
+    return [[`caller_${app.replaceAll('-', '_')}`, cap > 0 ? Math.floor((spent / cap) * 100) : 100]];
+  });
+  return used.length === 0 ? null : { count: used.length, ...Object.fromEntries(used.slice(0, NAMED_CALLERS_MAX)) };
 }
 
 /**
  * The spend and credential signals (model-router/docs/design.md "Ops signals"): anthropic_spend_80 and api_spend_limit
- * against the budget's provider stops, caller_spend_limit for callers at their monthly cap, provider_auth_failed for an API
+ * against the budget's provider stops, caller_spend_limit naming the callers at their monthly cap, provider_auth_failed for an API
  * key refused AUTH_FAILURES times in a row, machine_credential_short for a short Newsletter token, setting_refused while
  * the newest pushed budget is not the one in force; and the estimates' counters.
  */
@@ -154,7 +166,7 @@ async function spendAndKeySignals(
       since: new Date(refusedBudget.sinceMs).toISOString(),
     });
   const callers = await callersAtLimit(store, budget, now);
-  if (callers) signals.push({ code: 'caller_spend_limit', severity: Severity.WARNING, metrics: { count: callers } });
+  if (callers) signals.push({ code: 'caller_spend_limit', severity: Severity.WARNING, metrics: callers });
   const refused = (await store.authFailures(now - DAY).catch(() => [])).filter((row) => row.failures >= AUTH_FAILURES);
   if (refused.length)
     signals.push({

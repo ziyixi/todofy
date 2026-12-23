@@ -699,6 +699,18 @@ test("on a new account the old account's snapshots are held for 60 days while Op
   assert.equal(state.held, undefined);
 });
 
+test("the hold outlives the new account's first week: its own snapshots retire none of the old account's", async () => {
+  // Days 1 to 7 from the old account; from the eighth on the new account's own, more than are kept: its first is the
+  // newest snapshot the plan would retire.
+  const { env, kv, namespace } = await copies([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], {
+    seq: (day) => (day <= 7 ? 50_000 + day : day),
+  });
+  const state = await runDue(env, kv);
+  assert.deepEqual(state.last, { at: NOW, code: 'lineage_changed' });
+  assert.deepEqual(state.held, { code: 'lineage_changed', since: NOW });
+  assert.deepEqual(namespace.retired, []);
+});
+
 test('a snapshot whose lineage cannot be read is held too; the same lineage cut at a higher sequence is not', async () => {
   for (const [name, change] of [
     [

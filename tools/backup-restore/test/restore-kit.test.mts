@@ -5,7 +5,7 @@
 // (<app>/tools/test/backup-restore.test.mjs) run each tool's commands end to end. Synthetic rows only.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -72,7 +72,7 @@ test('options, keys, bucket names and SQL literals', () => {
     assert.throws(() => bucketOf(args), refused(/--bucket is not a bucket name/));
   assert.equal(sqlLiteral(null), 'NULL');
   assert.equal(sqlLiteral(-1.5), '-1.5');
-  assert.equal(sqlLiteral("it's"), "'it''s'");
+  assert.equal(sqlLiteral("it's 'so'"), "'it''s ''so'''");
   assert.equal(sqlLiteral('a\0b'), "CAST(X'610062' AS TEXT)");
   assert.throws(() => sqlLiteral(Infinity), refused(/unsupported value type number/));
   assert.throws(() => sqlLiteral({}), refused(/unsupported value type object/));
@@ -197,6 +197,12 @@ test('downloads and outputs are owner-only and never inside the repository', asy
     assert.equal(readFileSync(out, 'utf8'), 'SELECT 1;\n');
     await assert.rejects(
       privateText(app, join(app, 'restore.sql'), 'x'),
+      refused(/the output is inside the repository/),
+    );
+    // A path outside whose directory links into the repository is inside it.
+    symlinkSync(app, join(directory, 'link'));
+    await assert.rejects(
+      privateText(app, join(directory, 'link', 'restore.sql'), 'x'),
       refused(/the output is inside the repository/),
     );
     rmSync(directory, { recursive: true, force: true });

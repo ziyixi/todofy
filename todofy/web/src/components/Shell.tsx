@@ -16,7 +16,7 @@ interface NavItem {
 /** The pages 更多 lists. */
 export const MORE_ITEMS: NavItem[] = [
   { to: '/budget', label: '预算', Icon: Gauge, description: '模型 token 与外部请求' },
-  { to: '/health', label: '健康', Icon: HeartPulse, description: '部署版本、运行开关与进行中的事件' },
+  { to: '/status', label: '健康', Icon: HeartPulse, description: '部署版本、运行开关与进行中的事件' },
   { to: '/setup', label: '设置', Icon: Settings, description: 'Mail Hero 接入、密钥状态与 Access' },
 ];
 

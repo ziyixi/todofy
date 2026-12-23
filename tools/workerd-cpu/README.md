@@ -19,12 +19,12 @@ isolate against the 4.8 ms reference warm median from an Apple M1 Max. Calibrati
 behavior. A result is divided by its isolate's speed factor, never below one; bounds use the median of three scaled
 isolates, in reference milliseconds.
 
-Sampling uses 100 µs intervals and caps one sample at four intervals, so a descheduled sampling thread cannot count
-a long gap as application CPU. A calibration with wall/profile CPU ratio above 1.2 is disturbed and must be replaced.
-Inspector timeouts also permit a replacement, within the same three-extra-isolate limit. Other errors fail
-immediately. Every inspector call times out after 30 seconds; fewer than three completed isolates fails with named
-timeouts. Median speed above five fails instead of scaling away a regression. The overall test allowance is
-300 seconds.
+Sampling uses 100 µs intervals and caps one sample at four intervals, so a descheduled sampling thread cannot count a
+long gap as application CPU. A calibration with wall/profile CPU ratio above 1.2 is disturbed, and its isolate is
+replaced. Inspector timeouts also permit a replacement, within the same three-extra-isolate limit; when fewer than three
+undisturbed isolates finish, all finished ones count. Other errors fail immediately. Every inspector call times out
+after 30 seconds; fewer than three completed isolates fails with named timeouts. Median speed above five fails instead
+of scaling away a regression. The overall test allowance is 300 seconds.
 
 Tests compare a scaled number with its bound through `assertBelow(name, value, bound)`, which first appends
 `{"name", "value", "bound", "unit"}` to `bounds.jsonl` in the test's undeclared outputs. After a CI group, `run.py`
@@ -39,7 +39,5 @@ calibration output size. Keep each app's bounds above genuine runner variation a
 regression still fails. Three isolates reduce cold-run outliers but do not remove every machine-specific cold/warm
 difference, so those assertions keep their measured headroom.
 
-The original calibration evaluation on 2026-10-01 showed a deterministic 5.0–5.4 ms injected loop failing all six
-reference runs (10.6–11.2 ms against a 9 ms bound). Disturbed-calibration replacement prevented an overloaded isolate
-from dividing that regression away. Historical per-run timings and rejected calibration experiments remain in Git
-history; current changes require fresh measurements rather than treating those old timings as acceptance.
+Historical per-run timings and rejected calibration experiments remain in Git history; current changes require fresh
+measurements rather than treating those old timings as acceptance.

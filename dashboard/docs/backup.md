@@ -12,7 +12,7 @@ itself, its check and its second copy are [`@ziyixi/backup-kit`](../../packages/
 
 HomeState's Alarm runs the backup (`worker/src/backup.ts`) daily at 05:47 UTC (its `[[jobs]]` row in
 `app.toml`; [docs/jobs.md](../../docs/jobs.md)), and at once in an object that never ran it and after a restore. The Alarm arms itself for the next step or the
-next day; a cron tick arms a lost one, so the first backup follows the first tick after that release. The Alarm runs
+next day; a cron tick arms a lost one. The Alarm runs
 through the same serialized chain as ticks and owner writes, so a step never interleaves with them. Only the Alarm and
 the owner's RestoreBackup call R2 (RestoreBackup reads `latest.json` and the manifest); a tick never does, so its
 outbound calls are unchanged. There is no cron of its own and no secret; the backup's one binding to another app is
@@ -29,8 +29,9 @@ Storage's `BackupObjects`, for the second copy. "Infra apply" creates the bucket
   (`ops_tokens`), which a restore must not bring back, and the owner's passkeys, `passkeys` and `passkey_challenges`
   ([passkeys](design.md#18-passkeys)), so that a restore of an older backup never brings back a passkey the owner
   removed after it; none of them makes a store non-empty. Left out as well: SQLite's own tables and Cloudflare's
-  `_cf_*` tables, among them the KV, which holds only this job's, a verification's, the second copy's and a restore's
-  own state. The Alarm is not data: a restored store sets its own.
+  `_cf_*` tables, among them the KV, which holds only the own state of this job, a verification, the second copy, a
+  restore and the restore drill, and the [settings](design.md#13-ops-policy) Home accepted last, which it reads again
+  from its D1. The Alarm is not data: a restored store sets its own.
 - **Layout.** Each job writes under its own prefix, named after the second it started:
   `backups/<job start>/tables/<table>/<n>.ndjson.gz` (one JSON array per row: rowid, then the columns; a blob as
   `{"blob": "<base64>"}`), then `backups/<job start>/manifest.json` (format `home-backup-v1`: the schema version, each
@@ -103,17 +104,19 @@ loss of the account's R2 leaves a copy elsewhere ([second copies](../../docs/bac
   Dropbox, and `latest.json` is not copied. A copy is complete only once its manifest is there.
 - **When.** After a backup completes, the Alarm starts a copy job; its steps follow a second apart, each after a
   verification step due then and never in an invocation of the queue's. It waits while a
-  backup job runs, and while a restore is unfinished the Alarm takes only the restore's step. The first tick after the
-  release that bound it arms the Alarm for the copy of the newest backup there is.
+  backup job runs, and while a restore is unfinished the Alarm takes only the restore's step.
 - **Bounds.** A step creates at most 10 objects or 32 MiB of them, and makes at most 42 calls (R2 reads and
-  `BackupObjects` calls); the tick calls neither. A copy of Home's tables is one or two steps.
+  `BackupObjects` calls), and five more in a job's first step, which first checks that the newest complete copy is still
+  whole (its manifest and three of its parts); the tick calls neither. A copy of Home's tables is one or two steps.
 - **Failures.** A key that holds the same bytes is taken as copied; one that holds other bytes ends the job
   `copy_conflict` and is never overwritten. A failed step is tried again a minute later from the object it stopped at,
   its metadata read first; three in a row end the job `storage_error`. A job that ended failed is tried again an hour
-  later from where it stopped, three times at most for a backup; then the copy waits for the next backup.
-- **Conditions.** Source `dashboard`: `second_copy_failed` (warning, the job's code counted, until a copy completes)
+  later from where it stopped, three times at most for a backup; then the copy waits for the next backup, or after
+  `storage_error`, `caller_not_allowed` or `quota_exceeded`, which say nothing about the backup, goes on every 3 hours.
+- **Conditions.** Source `dashboard`: `second_copy_failed` (warning, the job's code counted, until a copy completes),
+  `second_copy_missing` (warning: files the last check of a complete copy found gone or changed)
   and `second_copy_stale` (warning: the backup the newest complete copy holds completed more than 3 days ago, or no
-  copy 3 days after the binding came). Without the binding nothing is copied and neither is raised. GetBackupStatus
+  copy 3 days after the binding came). Without the binding nothing is copied and none is raised. GetBackupStatus
   answers `second_copy` (its `state` `not_configured`, `waiting`, `copying`, `succeeded` or `failed`, when the newest
   copy completed and which backup it holds) and the newest `verification`.
 
@@ -277,12 +280,10 @@ outcome. Home reads that outcome back every 5 minutes while it runs and keeps th
 - `restore_drill_stale` (warning): no passed drill for 35 days, counted from the first drill while none has passed.
 - The scratch answers only the drill's two calls (`drillStart`, `drillState`) and refuses every other call; Home's own
   object refuses those two. Nothing is sent and no other app is called: the drill reads `BACKUPS` only.
-- The first drill (2026-12-10) found that a new store could not take production's backups (`backup_unsupported`):
-  `canary_runs` there still has `canary_id`, unused since 2026-10-05, which every store made before then has and every
-  backup of it names. A new store creates that column too (`worker/src/state-store.ts` SCHEMA), and a store made without
-  it (from 2026-10-05, the drill's scratch among them: its tables outlive a drill, and CREATE TABLE IF NOT EXISTS adds no
-  column) gets it at its next start (`migrateCanaryId`), so every backup restores into every new store; a column a store
-  keeps must stay in SCHEMA for as long as a backup may hold it, and an existing store needs an ALTER for it.
+- A backup restores only into a store that has every column it names, so a column a store keeps must stay in SCHEMA
+  (`worker/src/state-store.ts`) for as long as a backup may hold it, also an unused one such as `canary_runs.canary_id`,
+  and an existing store, the drill's scratch among them (its tables outlive a drill), needs an ALTER for a new one
+  (`migrateCanaryId`): CREATE TABLE IF NOT EXISTS adds no column.
 - Storage's monthly drill keeps reading Home's second copy in Dropbox as before; this one checks Home's own restore.
 
 ## Rehearse locally

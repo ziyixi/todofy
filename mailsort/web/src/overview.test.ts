@@ -2,8 +2,14 @@
  * 总览 against the fake API (test/fakeServer.ts, the shared transcoder): its facts, its steps with a neighbour that is
  * silent or in trouble, its four charts, and the one window a pick opens, which the page's address names.
  */
-import { ServiceStatus_AuthState, Mode } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
+import {
+  Mode,
+  ServiceStatus_AuthState,
+  UnreadClassification_State,
+  UnreadClassificationSchema,
+} from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { MailPlace } from '@ziyixi/proto/mailsort/ui/v2/overview_pb';
+import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs, timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { mountApp, type Host } from './app.ts';
 import { midnight } from './mail.ts';
@@ -54,6 +60,8 @@ describe('总览', () => {
     const root = await open(server);
     const asked = new URL(server.calls.find(({ path }) => path.startsWith('/api/v2/mail:'))?.path ?? '', 'https://a');
     expect(asked.searchParams.get('day_start_time')).toBe('2026-09-30T16:00:00Z');
+    // The first of the 28 days, where the window behind a sender begins.
+    expect(asked.searchParams.get('senders_start_time')).toBe('2026-09-03T16:00:00Z');
     // 2 + 3 + 5 came since local midnight, 2 more wait.
     expect(texts(root, '.pc-facts > span')).toEqual([
       '今天到信 12 封',
@@ -104,7 +112,13 @@ describe('总览', () => {
 
   it('stands empty on a first day, and with sorting off', async () => {
     const server = new FakeServer();
-    Object.assign(server.summary, { series: [], senders: [], waitingCount: 0, decideTime: undefined });
+    Object.assign(server.summary, {
+      series: [],
+      senders: [],
+      waitingCount: 0,
+      waitingTodayCount: 0,
+      decideTime: undefined,
+    });
     server.status = { effectiveMode: Mode.OFF };
     const root = await open(server);
     expect(texts(root, '.pc-empty-title')).toEqual(['近 7 天没有来信', '还没有来信']);
@@ -114,11 +128,30 @@ describe('总览', () => {
   it('opens on seven days before the day’s first letter', async () => {
     const server = new FakeServer();
     server.summary.series = [mailSeries('p2', MailPlace.ARCHIVED, { 30: 3 })];
-    server.summary.waitingCount = 0;
+    // Two of yesterday's still wait: no mail of today, and part of the seven days.
+    server.summary.waitingTodayCount = 0;
     const root = await open(server);
     expect(root.querySelector('.pc-panel-title')?.textContent).toBe('近 7 天的信去了哪');
+    expect(texts(root, '.pc-chart-stop').some((stop) => stop?.startsWith('等下一批'))).toBe(true);
+    expect(texts(root, '.pc-facts > span')[0]).toBe('今天到信 0 封');
+    expect(texts(root, '.pc-step')[3]).toBe('④ 分拣2 封等下一批');
     await press('今天', root);
     expect(texts(root, '.pc-empty-title')).toEqual(['今天还没有来信']);
+  });
+
+  it('names a batch of old unread mail as such, not as mail of today', async () => {
+    const server = new FakeServer();
+    Object.assign(server.summary, { waitingCount: 0, waitingTodayCount: 0 });
+    server.unreadClassification = create(UnreadClassificationSchema, {
+      name: 'unreadClassification',
+      state: UnreadClassification_State.RUNNING,
+      totalCount: 530,
+      pendingCount: 519,
+    });
+    const root = await open(server);
+    expect(texts(root, '.pc-facts > span')[0]).toBe('今天到信 10 封');
+    expect(texts(root, '.pc-step')[3]).toBe('④ 分拣批量分级还剩 519 封');
+    expect(texts(root, '.pc-chart-stop').some((stop) => stop?.startsWith('等下一批'))).toBe(false);
   });
 
   it('switches the paths between today and seven days', async () => {
@@ -185,5 +218,85 @@ describe('the window', () => {
     await pressStop('等下一批', root);
     expect(dialog()?.querySelector('.pc-dialog-title')?.textContent).toBe('分拣');
     expect(address()).toBe('/overview');
+  });
+
+  it.each([
+    [
+      { authState: ServiceStatus_AuthState.FAILED },
+      'Gmail 授权失效，新邮件不会分拣：在本机运行 mint-token.mjs --scope modify',
+      false,
+    ],
+    [
+      { authState: ServiceStatus_AuthState.NOT_CONFIGURED },
+      'Gmail 未授权，新邮件不会分拣：在本机运行 mint-token.mjs --scope modify',
+      false,
+    ],
+    [{ effectiveMode: Mode.OFF }, '已关闭，新邮件不会分拣：在“分拣设置”里切换模式', false],
+    [{ effectiveMode: Mode.SHADOW }, '影子：只判断和记录，不改 Gmail', true],
+  ])('says first why mail is not sorted and what to do: %o', async (status, first, batches) => {
+    const server = new FakeServer();
+    server.status = status;
+    const root = await open(server);
+    // The step names the same trouble as the window behind it.
+    expect(texts(root, '.pc-step')[3]).toBe(`④ 分拣${batches ? '2 封等下一批' : (first.split('，')[0] ?? '')}`);
+    await press('④ 分拣', root);
+    const window_ = dialog();
+    expect(window_?.querySelector('.pc-detail')?.firstElementChild?.textContent).toBe(first);
+    // Nothing is sorted, so there is no next batch to wait for.
+    expect(window_?.textContent.includes('下批判断')).toBe(batches);
+  });
+});
+
+describe('left open', () => {
+  const shownAgain = async () => {
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+  };
+  const asked = (server: FakeServer) => server.calls.filter(({ path }) => path.startsWith('/api/v2/mail:')).length;
+
+  it('reads again when it is shown on the next day, with the window the address names', async () => {
+    let now = NOW;
+    const server = new FakeServer();
+    server.install();
+    window.history.replaceState(null, '', '/overview?place=archived');
+    const root = document.createElement('div');
+    document.body.append(root);
+    await mountApp(root, { ...host, now: () => now });
+    await settle();
+    const first = dialog();
+    const before = asked(server);
+    await shownAgain();
+    expect(asked(server)).toBe(before);
+
+    now = NOW + 16 * HOUR;
+    Object.assign(server.summary, { waitingTodayCount: 3 });
+    await shownAgain();
+    // Nothing of yesterday counts for today any more.
+    expect(texts(root, '.pc-facts > span')[0]).toBe('今天到信 3 封');
+    expect(document.querySelectorAll('dialog[open]')).toHaveLength(1);
+    expect(dialog()).not.toBe(first);
+    expect(address()).toBe('/overview?place=archived');
+
+    // Another page of the app is not read again behind the owner's back.
+    window.history.replaceState(null, '', '/settings');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await settle();
+    const after = server.calls.length;
+    now += 16 * HOUR;
+    await shownAgain();
+    expect(server.calls).toHaveLength(after);
+  });
+
+  it('offers 重试 after a failed load, and reads the status with it', async () => {
+    const server = new FakeServer();
+    server.summaryFails = true;
+    server.statusFails = true;
+    const root = await open(server);
+    expect(root.querySelector('.pc-empty')?.textContent).toContain('请求失败');
+    server.summaryFails = false;
+    server.statusFails = false;
+    await press('重试', root);
+    expect(texts(root, '.pc-facts > span')[0]).toBe('今天到信 12 封');
+    expect(root.querySelector('.status-line')?.textContent).toContain('Gmail ✓');
   });
 });

@@ -12,6 +12,7 @@ import {
 import { mountApp, type Host, type ViewContext } from './app.ts';
 import { api } from './api.ts';
 import { FakeServer, NOW, settle } from './test/fakeServer.ts';
+import { promptCard } from './views/prompt.ts';
 import { unreadClassificationCard } from './views/unread-classification.ts';
 
 const host: Host = { now: () => NOW, confirm: () => Promise.resolve(true) };
@@ -405,6 +406,7 @@ describe('active progress refresh', () => {
       onLeave: (cleanup) => {
         leaving.push(cleanup);
       },
+      prompt: promptCard,
     };
     const card = unreadClassificationCard(ctx, await status);
     document.body.append(card);

@@ -55,12 +55,17 @@ import {
   start,
 } from './guardrails-steps.ts';
 
-/** The policy approves code changes itself, at most `attempts` times an item. */
+/**
+ * The policy approves code changes itself, at most `attempts` times an item; `plan` is what the capacity rule asks for,
+ * which the fixture leaves to the owner.
+ */
 const auto =
-  (attempts = 1) =>
+  (attempts = 1, plan = 'code_change') =>
   (value: JsonObject) => {
     at(policyOf(value), 'fix_run').auto_approve = true;
     at(policyOf(value), 'attempts').max_per_item_rule = attempts;
+    const capacity = (value.rules as JsonObject[]).find((rule) => rule.id === 'R-mail-hero-43') ?? {};
+    at(capacity, 'disposition').plan = plan;
   };
 
 /** The round, a missing agent, the fix runs, Home's approval by the policy and the explanations it may not approve. */
@@ -580,6 +585,16 @@ export function roundCases(): void {
       const off = await ready();
       expect((await raised(off, 'synthetic_capacity')).state).toBe('needs_owner');
       expect([...audited(h, 'auto_approve'), ...audited(off, 'auto_approve')]).toEqual([]);
+    });
+
+    it('never approves a code change for an item its rule leaves to the owner: a fix run may only explain it', async () => {
+      const h = await ready(auto(1, 'owner_only'));
+      const item = await raised(h, 'synthetic_capacity');
+      expect(planOf(item).recommendation.type).toBe('code_change');
+      // Neither on the escalation nor when a fix run asks for its work.
+      expect(await handed(h, FIX)).toEqual([[], [item.id]]);
+      expect(fresh(h, item.number)).toMatchObject({ state: 'needs_owner', approved: null });
+      expect(audited(h, 'auto_approve')).toEqual([]);
     });
 
     it('leaves the owner a code change whose scope names no code the repository has, once Home read its top level', async () => {

@@ -10,7 +10,8 @@ Current resource identities are in `config/resources.toml`; application membersh
 | Resource | Owner |
 | --- | --- |
 | Owner Access apps and the two shared owner policies | `access.tf` |
-| Personal MCP's two operations connections and the operations agent's service token | `access.tf` |
+| The apps' machine Access apps (Fleet's receipt, Recall, Storage, the entry for programs, book conversion, Router's inference) | `access.tf` |
+| Personal MCP's two operations connections, the operations agent's service token and the unattended runner's | `access.tf` |
 | The Tasks Mac app's service token, admitted on the Tasks owner app | `access.tf` |
 | Selected GitHub and email-PIN identity providers (the apps here allow GitHub only) | `identity.tf` |
 | Exact Mail Hero receiving-address rule | `mail-routing.tf`; enabled after its Worker exists |
@@ -92,15 +93,15 @@ and regenerates committed configuration. Do not restore the old hand-written imp
 ## Drift report (CI)
 
 [Personal cloud reconcile](../.github/workflows/personal-cloud-reconcile.yml) is the only drift report. Its
-Infrastructure job plans current `main` after each successful main CI (so a pushed `infra/` change is compared
-once its CI passes), daily and on a manual `check`. Its summary shows the address table; for a plan it does not
-repair, it lists each address it leaves to a person with its fixed reason code (the address as the table shows it),
-then ends with the Infra apply `expect` for that plan's actions and addresses and the `gh workflow run` command that
-passes it (`expect` alone), or says that Infra apply would refuse it. When `main` moves on while the job waits for the
-infrastructure lock, it compares nothing, says so in the summary and succeeds; the reconcile after the newer `main`'s
-CI or the Private lane run that follows it compares infrastructure instead. When nothing else in that run fails, Home counts it as a successful reconcile
-and clears an earlier failure although it compared no infrastructure
-([A newer main under the lock](../docs/ci-cd.md#a-newer-main-under-the-lock)).
+Infrastructure job plans current `main` after each Private lane run, which follows `main`'s green CI (so a pushed
+`infra/` change is compared once its CI passes), after a green CI dispatch, daily and on a manual `check`. Its summary
+shows the address table; for a plan it does not repair, it lists each address it leaves to a person with its fixed
+reason code (the address as the table shows it), then ends with the Infra apply `expect` for that plan's actions and
+addresses and the `gh workflow run` command that passes it (`expect` alone), or says that Infra apply would refuse it.
+When `main` moves on while the job waits for the infrastructure lock, it compares nothing, says so in the summary and
+succeeds; the reconcile after the newer `main`'s CI or the Private lane run that follows it compares infrastructure
+instead. When nothing else in that run fails, Home counts it as a successful reconcile and clears an earlier failure
+although it compared no infrastructure ([A newer main under the lock](../docs/ci-cd.md#a-newer-main-under-the-lock)).
 These production checks are separate from account-free source tests.
 
 | Result | Meaning | Next step |
@@ -182,14 +183,14 @@ Sensitive outputs are private bootstrap inputs and never part of the public summ
 
 ## Adding an app
 
-1. Declare its service, resource identities and owned resources through the catalog and HCL; keep its release disabled
-   until required resources exist. Use the bootstrap's explicit extension addresses for an existing environment.
-2. After the change reaches `main`, review the new resources in the reconcile's Infrastructure summary and dispatch
-   Infra apply with the `expect` it prints. Record the resulting identities through the existing exporter and generator:
-   the apply's summary (and every later reconcile's) prints the new application's id and AUD to record in
-   `config/resources.toml` (`record in config/resources.toml ...`), then `tools/cloud-config/generate.py`.
-3. Deploy the same green source after its service-binding providers. After its first deployment, record any new DO
-   namespace and remove the first-deploy exclusion.
+1. Declare its service and owned resources through the catalog and HCL ([a new
+   service](../docs/service-kit.md#a-new-service)). A Worker whose Durable Object namespace has no id yet is named in
+   `FIRST_DEPLOY_PENDING` ([inventory.py](../tools/service-catalog/inventory.py)).
+2. After the change reaches `main`, Deploy releases the Worker and Infra auto apply creates the resources. Until the
+   Access application exists and its audience is recorded, the app answers every owner request as unavailable.
+3. In a second change, record what now exists in `config/resources.toml`: the apply's summary (and every later
+   reconcile's) prints the new application's id and AUD (`record in config/resources.toml ...`). Record the namespace
+   too, empty `FIRST_DEPLOY_PENDING` and run `tools/cloud-config/generate.py`.
 4. Require the matching reconcile, resource-registration and provider-readback checks. An Access redirect alone does
    not prove the Worker's AUD or an authenticated business call works.
 
@@ -213,7 +214,5 @@ Only the operations agent's connection also admits its service token.
 4. Once provider readback and state confirm removal, delete the completed retirement declarations. Reconcile must
    report no unexpected Worker, namespace, database or route.
 
-Historical prototype and P3/P4 evidence remain in
-[the earlier revision](https://github.com/ziyixi/todofy/blob/288e5ef7c9e3df3761b45b0e436b86503bf38cba/infra/README.md).
 Use the current [rebuild verification](../docs/rebuild-verification.md) for the boundary between synthetic tests,
 existing-environment acceptance and a clean-account/clean-VPS exercise.

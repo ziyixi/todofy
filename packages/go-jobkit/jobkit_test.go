@@ -322,6 +322,11 @@ func TestStorageBatching(t *testing.T) {
 	if store.Objects != 42 || store.Batches != 4 {
 		t.Fatalf("objects=%d batches=%d, want 42/4", store.Objects, store.Batches)
 	}
+	// Two objects a page: the listing goes on until its last one.
+	keys, err := store.Keys("b/")
+	if err != nil || len(keys) != 42 || keys[0] != "b/00000" || keys[41] != "b/manifest.json" {
+		t.Fatalf("%d keys, %v", len(keys), err)
+	}
 }
 
 func TestStorageListReadAndCleanup(t *testing.T) {

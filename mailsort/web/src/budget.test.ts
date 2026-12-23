@@ -54,6 +54,24 @@ describe('the Claude budget', () => {
     expect(s.calls.filter((call) => call.path === '/api/v2/serviceStatus')).toHaveLength(1);
   });
 
+  it('does not call a time that has passed the next batch', async () => {
+    const s = new FakeServer();
+    s.status = {
+      claudeBudget: create(ClaudeBudgetSchema, {
+        model: 'claude-opus-5-5',
+        month: '2026-10',
+        limitUsd: 20,
+        nextBatchTime: timestampFromMs(NOW - 19 * 60_000),
+      }),
+    };
+    const root = await open(s, '/settings');
+    const card = [...root.querySelectorAll('section')].find(
+      (node) => node.querySelector('h2')?.textContent === 'Claude 模型与用量',
+    );
+    expect(card?.textContent).toContain('现在有新邮件就会判断。');
+    expect(card?.textContent).not.toContain('19 分钟前');
+  });
+
   it.each([
     { spentUsd: 20, providerLimitReached: false, lastErrorCode: '', message: '本月模型预算已用完' },
     {

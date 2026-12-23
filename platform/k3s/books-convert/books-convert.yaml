@@ -29,21 +29,19 @@ spec:
         supplementalGroupsPolicy: Strict
         seccompProfile:
           type: RuntimeDefault
-      containers:
-        - name: books-convert
+      initContainers:
+        - name: prepare
           image: books-convert-release
           imagePullPolicy: IfNotPresent
-          args:
-            - serve
+          command:
+            - python
+            - "-m"
+            - books_convert.tokens
           env:
-            - name: TMPDIR
-              value: /tmp
-            - name: BOOKS_ORIGIN
-              value: https://books.ziyixi.science
-            - name: TRACES_ORIGIN
-              value: https://traces.ziyixi.science
-            - name: BOOKS_CONVERT_RELEASE_REQUEST_ID
-              value: pending
+            - name: BOOKS_TOKENS_FILE
+              value: /run/prepared/books-tokens
+            - name: TRACES_TOKEN_FILE
+              value: /run/prepared/traces-token
             - name: FLEET_REPORT_HMAC_KEY
               valueFrom:
                 secretKeyRef:
@@ -66,11 +64,49 @@ spec:
               cpu: "50m"
               memory: "128Mi"
             limits:
+              cpu: "500m"
+              memory: "512Mi"
+          volumeMounts:
+            - name: prepared
+              mountPath: /run/prepared
+      containers:
+        - name: books-convert
+          image: books-convert-release
+          imagePullPolicy: IfNotPresent
+          args:
+            - serve
+          env:
+            - name: TMPDIR
+              value: /tmp
+            - name: BOOKS_ORIGIN
+              value: https://books.ziyixi.science
+            - name: TRACES_ORIGIN
+              value: https://traces.ziyixi.science
+            - name: BOOKS_TOKENS_FILE
+              value: /run/prepared/books-tokens
+            - name: TRACES_TOKEN_FILE
+              value: /run/prepared/traces-token
+            - name: BOOKS_CONVERT_RELEASE_REQUEST_ID
+              value: pending
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "128Mi"
+            limits:
               cpu: "1"
               memory: "1792Mi"
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: prepared
+              mountPath: /run/prepared
+              readOnly: true
           ports:
             - name: http
               containerPort: 8080
@@ -89,6 +125,10 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: "3Gi"
+        - name: prepared
+          emptyDir:
+            medium: Memory
+            sizeLimit: "1Mi"
 ---
 apiVersion: v1
 kind: Service

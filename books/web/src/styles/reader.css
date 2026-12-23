@@ -468,12 +468,13 @@ dialog.enlarged {
   padding-left: 16px;
 }
 
+/* The fold button stands before the line, and is wider where a finger presses it. */
 .toc[data-folds] {
-  padding-left: 14px;
+  padding-left: calc(var(--pc-button-h-s) - 12px);
 }
 
 .toc[data-folds] ol {
-  padding-left: 22px;
+  padding-left: calc(var(--pc-button-h-s) - 4px);
 }
 
 .toc li {
@@ -520,7 +521,7 @@ button.toc-go {
 .toc .toc-fold {
   position: absolute;
   top: 5px;
-  left: -26px;
+  left: calc(-1 * var(--pc-button-h-s));
   transition: transform var(--pc-motion);
 }
 

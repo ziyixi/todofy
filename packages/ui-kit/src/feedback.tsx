@@ -4,11 +4,14 @@ import {
   useContext,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
+import { standAbove } from './above.ts';
 import { Button, LinkButton } from './Button.tsx';
 import { Dialog } from './Dialog.tsx';
 import { KitIcon } from './icons.tsx';
@@ -75,6 +78,29 @@ function ToastView({ toast, onDone }: { toast: ShownToast; onDone: (id: number) 
   );
 }
 
+/** The toasts in one live region at the end of the page, or in the dialog that is open over it (above.ts). */
+function Toasts({ toasts, onDone }: { toasts: readonly ShownToast[]; onDone: (id: number) => void }) {
+  const [region] = useState(() => {
+    const live = document.createElement('div');
+    live.className = 'pc-toast-region';
+    live.setAttribute('role', 'status');
+    live.setAttribute('aria-live', 'polite');
+    return live;
+  });
+  useLayoutEffect(() => {
+    document.body.append(region);
+    return () => region.remove();
+  }, [region]);
+  const newest = toasts.at(-1)?.id;
+  useLayoutEffect(() => {
+    if (newest !== undefined) standAbove(region);
+  }, [region, newest]);
+  return createPortal(
+    toasts.map((toast) => <ToastView key={toast.id} toast={toast} onDone={onDone} />),
+    region,
+  );
+}
+
 /**
  * The kit's own words in `language` for the controls inside: for a shared package that follows its host's `language`
  * prop. KitProvider sets the language for a whole app.
@@ -113,11 +139,7 @@ export function KitProvider({ children, language = 'zh' }: { children: ReactNode
     <KitLanguageContext.Provider value={language}>
       <KitContext.Provider value={kit}>
         {children}
-        <div className="pc-toast-region" role="status" aria-live="polite">
-          {toasts.map((toast) => (
-            <ToastView key={toast.id} toast={toast} onDone={dismiss} />
-          ))}
-        </div>
+        <Toasts toasts={toasts} onDone={dismiss} />
         <Dialog
           open={pending !== null}
           title={pending?.title ?? ''}

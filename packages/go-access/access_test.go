@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -231,77 +230,205 @@ func TestSharedAccessVectors(t *testing.T) {
 	})
 }
 
-func TestJWKSCacheAndOutage(t *testing.T) {
+func TestATokenHasThreePartsAndABoundedSize(t *testing.T) {
+	key := newKey(t)
+	verifier, err := goaccess.NewVerifier(issuer, audience, goaccess.CallerIdentity, goaccess.Options{
+		Now: func() time.Time { return start },
+		FetchKeys: func(string) (map[string]*rsa.PublicKey, error) {
+			return map[string]*rsa.PublicKey{"k1": &key.PublicKey}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	padded := func(size int) string {
+		return signJWT(t, key, map[string]any{"alg": "RS256", "kid": "k1"}, map[string]any{
+			"iss": issuer, "aud": audience, "iat": start.Unix(), "exp": start.Unix() + 60, "type": "app",
+			"sub": "u1", "email": "owner@example.test", "padding": strings.Repeat("x", size),
+		})
+	}
+	good := padded(8192)
+	if err := verifier.Verify(good); err != nil {
+		t.Fatalf("a token of %d bytes is refused: %v", len(good), err)
+	}
+	for _, token := range []string{"", good + ".more", good[:strings.LastIndex(good, ".")], padded(goaccess.MaxAssertionBytes)} {
+		if err := verifier.Verify(token); !errors.Is(err, goaccess.ErrInvalidAccessToken) {
+			t.Fatalf("a token of %d parts and %d bytes: %v", strings.Count(token, ".")+1, len(token), err)
+		}
+	}
+}
+
+func TestAKeyThatCannotBeUsedIsLeftOut(t *testing.T) {
+	for _, tc := range []struct {
+		name, kty, kid, n, e string
+		taken                int
+	}{
+		{"a good one", "RSA", "k1", "wQ", "AQAB", 1},
+		{"another kind", "EC", "k1", "wQ", "AQAB", 0},
+		{"no name", "RSA", " ", "wQ", "AQAB", 0},
+		{"no modulus", "RSA", "k1", "", "AQAB", 0},
+		{"no exponent", "RSA", "k1", "wQ", "", 0},
+		{"an exponent of 1, with which anyone can sign", "RSA", "k1", "wQ", "AQ", 0},
+		{"an exponent past 31 bits", "RSA", "k1", "wQ", "gAAAAQ", 0},
+	} {
+		body, err := json.Marshal(map[string]any{
+			"keys": []map[string]string{{"kty": tc.kty, "kid": tc.kid, "n": tc.n, "e": tc.e}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if keys, err := goaccess.ParseJWKS(body); err != nil || len(keys) != tc.taken {
+			t.Fatalf("%s: got %d keys and %v, want %d", tc.name, len(keys), err, tc.taken)
+		}
+	}
+}
+
+const (
+	issuer   = "https://synthetic.cloudflareaccess.com"
+	certsURL = issuer + "/cdn-cgi/access/certs"
+)
+
+var (
+	audience = strings.Repeat("a", 64)
+	start    = time.Unix(1765670400, 0).UTC()
+)
+
+func newKey(t *testing.T) *rsa.PrivateKey {
+	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
-	jwksBody, err := json.Marshal(map[string]any{
-		"keys": []map[string]any{{
-			"kty": "RSA",
-			"kid": "k1",
-			"n":   base64.RawURLEncoding.EncodeToString(key.PublicKey.N.Bytes()),
-			"e":   base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.PublicKey.E)).Bytes()),
-		}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var hits atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits.Add(1)
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(jwksBody)
-	}))
-	defer srv.Close()
+	return key
+}
 
-	now := time.Unix(1765670400, 0).UTC()
-	issuer := "https://synthetic.cloudflareaccess.com"
-	audience := strings.Repeat("a", 64)
+// login is an owner's assertion signed with key under the key ID kid, good for a day from start.
+func login(t *testing.T, key *rsa.PrivateKey, kid string) string {
+	t.Helper()
+	return signJWT(t, key, map[string]any{"alg": "RS256", "kid": kid}, map[string]any{
+		"iss": issuer, "aud": []string{audience}, "iat": start.Unix() - 5, "exp": start.Unix() + 86400,
+		"type": "app", "sub": "u1", "email": "owner@example.test",
+	})
+}
+
+func TestTheKeysFollowTheIssuer(t *testing.T) {
+	old, next := newKey(t), newKey(t)
+	first, second := login(t, old, "k1"), login(t, next, "k2")
+	var published map[string]*rsa.PublicKey // nil while the issuer is out of reach
+	now, fetches := start, 0
 	verifier, err := goaccess.NewVerifier(issuer, audience, goaccess.CallerIdentity, goaccess.Options{
 		Now: func() time.Time { return now },
 		FetchKeys: func(string) (map[string]*rsa.PublicKey, error) {
-			resp, err := http.Get(srv.URL)
-			if err != nil {
-				return nil, err
+			fetches++
+			if published == nil {
+				return nil, errors.New("synthetic-private-upstream")
 			}
-			defer resp.Body.Close()
-			var buf [4096]byte
-			n, _ := resp.Body.Read(buf[:])
-			return goaccess.ParseJWKS(buf[:n])
+			return published, nil
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	token := signJWT(t, key, map[string]any{"alg": "RS256", "kid": "k1"}, map[string]any{
-		"iss": issuer, "aud": []string{audience}, "iat": now.Unix() - 5, "exp": now.Unix() + 60,
-		"type": "app", "sub": "u1", "email": "owner@example.test",
-	})
-	if err := verifier.Verify(token); err != nil {
-		t.Fatalf("first verify failed: %v", err)
+	before := map[string]*rsa.PublicKey{"k1": &old.PublicKey}
+	both := map[string]*rsa.PublicKey{"k1": &old.PublicKey, "k2": &next.PublicKey}
+	after := map[string]*rsa.PublicKey{"k2": &next.PublicKey}
+	invalid, unavailable := goaccess.ErrInvalidAccessToken, goaccess.ErrAccessKeysUnavailable
+	for _, step := range []struct {
+		name      string
+		at        time.Duration
+		published map[string]*rsa.PublicKey
+		token     string
+		want      error
+		fetches   int
+	}{
+		{"no keys yet and none to be had", 0, nil, first, unavailable, 1},
+		{"a failure is not kept", 0, before, first, nil, 2},
+		{"the keys are", 0, before, first, nil, 2},
+		{"an unknown key asks again only after a while", 9 * time.Second, both, second, invalid, 2},
+		{"a new key is found then", 10 * time.Second, both, second, nil, 3},
+		{"an outage", 30 * time.Second, nil, login(t, next, "k3"), unavailable, 4},
+		{"leaves the keys in force", 30 * time.Second, nil, first, nil, 4},
+		{"until they are five minutes old", 309 * time.Second, after, first, nil, 4},
+		{"a withdrawn key is refused then", 310 * time.Second, after, first, invalid, 5},
+		{"and its follower is not", 310 * time.Second, after, second, nil, 5},
+		{"old keys are no fallback", 610 * time.Second, nil, second, unavailable, 6},
+	} {
+		now, published = start.Add(step.at), step.published
+		got := verifier.Verify(step.token)
+		if !errors.Is(got, step.want) || fetches != step.fetches {
+			t.Fatalf("%s: got %v after %d fetches, want %v after %d", step.name, got, fetches, step.want, step.fetches)
+		}
+		if got != nil && strings.Contains(got.Error(), "synthetic-private-upstream") {
+			t.Fatalf("%s: the error holds the upstream's text: %v", step.name, got)
+		}
 	}
-	if err := verifier.Verify(token); err != nil {
-		t.Fatalf("second verify failed: %v", err)
-	}
-	if hits.Load() != 1 {
-		t.Fatalf("expected 1 cached JWKS fetch, got %d", hits.Load())
-	}
+}
 
-	down, err := goaccess.NewVerifier(issuer, audience, goaccess.CallerIdentity, goaccess.Options{
-		Now: func() time.Time { return now },
-		FetchKeys: func(string) (map[string]*rsa.PublicKey, error) {
-			return nil, errors.New("synthetic-private-upstream")
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
+// issuerFunc stands in for the network of the verifier's own HTTP client.
+type issuerFunc func(*http.Request) *http.Response
+
+func (f issuerFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r), nil }
+
+func TestTheCertsComeFromTheIssuerAlone(t *testing.T) {
+	key := newKey(t)
+	token := login(t, key, "k1")
+	certs := func(padding int) string {
+		body, err := json.Marshal(map[string]any{
+			"keys": []map[string]any{{
+				"kty": "RSA",
+				"kid": "k1",
+				"n":   base64.RawURLEncoding.EncodeToString(key.PublicKey.N.Bytes()),
+				"e":   base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.PublicKey.E)).Bytes()),
+			}},
+			"padding": strings.Repeat("x", padding),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
 	}
-	err = down.Verify(token)
-	if !errors.Is(err, goaccess.ErrAccessKeysUnavailable) {
-		t.Fatalf("expected ErrAccessKeysUnavailable, got %v", err)
-	}
-	if strings.Contains(err.Error(), "synthetic-private-upstream") {
-		t.Fatalf("error must not leak upstream text: %v", err)
+	transport := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = transport })
+	for name, tc := range map[string]struct {
+		status int
+		body   string
+		want   error
+	}{
+		"certs":           {http.StatusOK, certs(0), nil},
+		"a redirect":      {http.StatusFound, certs(0), goaccess.ErrAccessKeysUnavailable},
+		"an error page":   {http.StatusInternalServerError, certs(0), goaccess.ErrAccessKeysUnavailable},
+		"no JSON":         {http.StatusOK, "<html>", goaccess.ErrAccessKeysUnavailable},
+		"more than a MiB": {http.StatusOK, certs(1 << 20), goaccess.ErrAccessKeysUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked []string
+			http.DefaultTransport = issuerFunc(func(r *http.Request) *http.Response {
+				asked = append(asked, r.URL.String())
+				if limit, ok := r.Context().Deadline(); !ok || time.Until(limit) > 5*time.Second {
+					t.Errorf("the issuer has until %v to answer", limit)
+				}
+				answer := httptest.NewRecorder()
+				if len(asked) > 1 { // Where the redirect leads, a stranger's certs would be good.
+					_, _ = answer.WriteString(certs(0))
+					return answer.Result()
+				}
+				answer.Header().Set("Location", "https://elsewhere.example.com/certs")
+				answer.WriteHeader(tc.status)
+				_, _ = answer.WriteString(tc.body)
+				return answer.Result()
+			})
+			verifier, err := goaccess.NewVerifier(issuer, audience, goaccess.CallerIdentity, goaccess.Options{
+				Now: func() time.Time { return start },
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := verifier.Verify(token); !errors.Is(got, tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+			if len(asked) != 1 || asked[0] != certsURL {
+				t.Fatalf("asked %v, want only %s", asked, certsURL)
+			}
+		})
 	}
 }

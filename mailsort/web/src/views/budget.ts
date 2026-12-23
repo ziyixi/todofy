@@ -2,25 +2,20 @@
 import { ClassificationProvider, type ServiceStatus } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { el } from '@ziyixi/ui-dom';
 import { card, meter } from '../components.ts';
-import { classificationProvider, classificationProviderName, claudeErrorMessage, relative, when } from '../format.ts';
+import { classificationProvider, classificationProviderName, claudeErrorMessage, when } from '../format.ts';
+import { nextBatchLine } from './classifier.ts';
 
 type ClaudeBudget = NonNullable<ServiceStatus['claudeBudget']>;
 
 /** When the next batch may run while Claude classifies, else which provider does. */
-function nextBatch(status: ServiceStatus, usage: ClaudeBudget, active: boolean, now: number): HTMLElement {
+function nextBatch(status: ServiceStatus, usage: ClaudeBudget, active: boolean, now: number): HTMLElement | null {
   if (!active)
     return el(
       'p',
       { class: 'hint' },
       `当前使用 ${classificationProviderName(classificationProvider(status.classifier?.provider))}，其用量见 Model Router 控制台；这里保留 Claude API 的费用记录与月上限。`,
     );
-  return el(
-    'p',
-    { class: 'hint' },
-    usage.nextBatchTime === undefined
-      ? '下批判断时间尚未提供'
-      : `下批判断最早在 ${relative(usage.nextBatchTime, now)}（${when(usage.nextBatchTime)}）。`,
-  );
+  return nextBatchLine(status, usage.nextBatchTime, now);
 }
 
 function lastError(usage: ClaudeBudget, active: boolean): HTMLElement | null {

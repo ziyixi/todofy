@@ -22,9 +22,52 @@ export function cover(book: Book, kind: 'cover' | 'mini' = 'cover'): HTMLElement
   return el('span', { class: kind }, image);
 }
 
+/** A tile that is drawn when `key` is not that of the one on the shelf: the shelf is read every few seconds. */
+export interface Tile {
+  readonly id: string;
+  /** Everything the tile shows. */
+  readonly key: string;
+  readonly draw: () => HTMLElement;
+}
+
+const shown = new WeakMap<Element, string>();
+
+/** Shows the tiles; one that shows the same stays, and with it the keyboard's place and an open menu's button. */
+export function showTiles(grid: HTMLElement, tiles: readonly Tile[]): void {
+  const { activeElement } = document;
+  const focused = activeElement !== null && grid.contains(activeElement) ? activeElement : null;
+  const focusId = focused?.closest<HTMLElement>('.tile')?.dataset['id'];
+  const there = new Map(
+    [...grid.children].map((node) => [node instanceof HTMLElement ? node.dataset['id'] : '', node]),
+  );
+  const nodes = tiles.map(({ id, key, draw }) => {
+    const old = there.get(id);
+    if (old !== undefined && shown.get(old) === key) return old;
+    const node = draw();
+    shown.set(node, key);
+    return node;
+  });
+  for (const [at, node] of nodes.entries()) {
+    const now = grid.children[at];
+    if (now === node) continue;
+    // The one drawn anew takes the place of the old one; a tile that moved is put before the one that stands there.
+    if (now !== undefined && !nodes.includes(now)) now.replaceWith(node);
+    else grid.insertBefore(node, now ?? null);
+  }
+  while (grid.children.length > nodes.length) grid.lastElementChild?.remove();
+  if (focused === null || grid.contains(document.activeElement)) return;
+  const again = nodes.find((node) => node instanceof HTMLElement && node.dataset['id'] === focusId);
+  const same = [...(again?.querySelectorAll<HTMLElement>('button') ?? [])].find(
+    ({ className }) => className === focused.className,
+  );
+  same?.focus({ preventScroll: true });
+}
+
 export interface TileActions {
   /** Whether a book can be opened now. */
   readonly opens: (book: Book) => boolean;
+  /** Whether its file is still being uploaded. */
+  readonly arrives: (book: Book) => boolean;
   readonly open: (id: string) => void;
   readonly menu: (id: string, anchor: HTMLElement) => void;
 }
@@ -37,21 +80,37 @@ function more(id: string, title: string, { menu }: TileActions): HTMLButtonEleme
   return dots;
 }
 
-export function bookTile(book: Book, actions: TileActions): HTMLElement {
+/** What a cover shows. */
+const coverKey = (book: Book): readonly unknown[] => [idOf(book), book.revision, book.coverWidth, book.title];
+
+export function bookTile(book: Book, actions: TileActions): Tile {
   const id = idOf(book);
   const opens = actions.opens(book);
-  const words = readable(book) && !opens ? '连上网才能打开' : bookWords(book);
+  const words = readable(book) && !opens ? '连上网才能打开' : bookWords(book, actions.arrives(book));
+  const part = Math.round((readable(book) ? progress(book) : book.progressPercent / 100) * 100);
+  const key = JSON.stringify([coverKey(book), opens, words, part]);
+  return { id, key, draw: () => drawBook(book, { id, opens, words, part }, actions) };
+}
+
+interface BookLook {
+  readonly id: string;
+  readonly opens: boolean;
+  readonly words: string;
+  /** How much of it is read, or converted, in percent. */
+  readonly part: number;
+}
+
+function drawBook(book: Book, { id, opens, words, part }: BookLook, actions: TileActions): HTMLElement {
   const open = button(cover(book), () => actions.open(id), {
     class: 'tile-open',
     'aria-label': `打开《${book.title}》`,
     disabled: !opens,
   });
-  const part = readable(book) ? progress(book) : book.progressPercent / 100;
   return el(
     'li',
     { class: 'tile', 'data-id': id, 'data-ready': opens },
     open,
-    meter(Math.round(part * 100), 100, `${book.title}：${words}`),
+    meter(part, 100, `${book.title}：${words}`),
     el(
       'div',
       { class: 'tile-words' },
@@ -62,7 +121,12 @@ export function bookTile(book: Book, actions: TileActions): HTMLElement {
   );
 }
 
-export function folderTile(folder: FolderItem, books: readonly Book[], actions: TileActions): HTMLElement {
+export function folderTile(folder: FolderItem, books: readonly Book[], actions: TileActions): Tile {
+  const key = JSON.stringify([folder.title, books.length, books.slice(0, 4).map(coverKey)]);
+  return { id: folder.id, key, draw: () => drawFolder(folder, books, actions) };
+}
+
+function drawFolder(folder: FolderItem, books: readonly Book[], actions: TileActions): HTMLElement {
   const stack = el('span', { class: 'stack' }, ...books.slice(0, 4).map((book) => cover(book, 'mini')));
   return el(
     'li',

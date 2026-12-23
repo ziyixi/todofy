@@ -15,7 +15,8 @@ reads them in Home (个人控制台); the Worker has no page of its own.
 
 1. **A Worker** has its spans made by the Workers runtime (`[observability.traces]` in its `wrangler.toml`), one trace
    across service bindings and Durable Objects. After the run Cloudflare sends them, as OTLP JSON, to the account's
-   Observability destination `traces`: `POST https://traces.<zone>/v1/traces` with the exporters' bearer token.
+   Observability destination `traces`: `POST https://traces.<zone>/v1/traces` with the exporters' bearer token. Every
+   Worker still has this off (`enabled = false`), until the account has that destination; the VPS services already send.
 2. **A VPS service** uses the official OpenTelemetry SDK and sends the same to the same address.
 3. This Worker checks the token, keeps the fields named in `worker/src/otlp.ts` and hands them to its one Durable
    Object.
@@ -36,6 +37,7 @@ batch), and traces that share one are shown as one piece of work.
 | `worker/src/query.ts`, `count.ts`, `work.ts`, `service.ts` | `traces.query.v2` for Home |
 | `worker/src/ops-status.ts`, `ops.ts` | The status Home shows |
 | `worker/test/` | Node tests, and `runtime/`: the built Worker and its object in workerd |
+| `faults/` | What it answers while Storage, R2 or its own machine fails |
 | `deploy/` | The deploy variables' guard and the bundle size check |
 
 ## The exporters' token
@@ -48,5 +50,5 @@ Observability Write permission.
 
 ## Checks
 
-`bazel test //traces:check`: type checks, lint, unit and workerd tests, the deploy guard and the bundle size. Every span
-in a test is invented.
+`bazel test //traces:check`: type checks, lint, unit, workerd and fault tests, the deploy guard and the bundle size.
+Every span in a test is invented.

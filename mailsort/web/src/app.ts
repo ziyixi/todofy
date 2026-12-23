@@ -7,6 +7,7 @@ import { confirmMessage, el, toastRegion, type ConfirmOptions } from '@ziyixi/ui
 import { MODE_NAMES, relative } from './format.ts';
 import { renderLabels } from './views/labels.ts';
 import { renderOverview } from './views/overview.ts';
+import { promptCard, type PromptCard } from './views/prompt.ts';
 import { renderReview } from './views/review.ts';
 import { renderSettings } from './views/settings.ts';
 
@@ -32,6 +33,8 @@ export interface ViewContext {
   readonly refreshStatus: () => void;
   /** Runs `cleanup` when the page is left (a view's document listeners). */
   readonly onLeave: (cleanup: () => void) => void;
+  /** 设置's prompt editor, the same one on every visit: unsaved text is still there after a look at another tab. */
+  readonly prompt: () => PromptCard;
 }
 
 type View = (ctx: ViewContext) => Promise<void>;
@@ -79,6 +82,7 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
   // Set by refreshStatus, which every render calls before its view.
   let status!: Promise<ServiceStatus>;
   let leaving: (() => void)[] = [];
+  let prompt: PromptCard | undefined;
 
   const refreshStatus = () => {
     status = api.getServiceStatus({ name: 'serviceStatus' });
@@ -120,6 +124,7 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
     onLeave: (cleanup) => {
       leaving.push(cleanup);
     },
+    prompt: () => (prompt ??= promptCard()),
   };
   window.addEventListener('popstate', () => {
     void render();

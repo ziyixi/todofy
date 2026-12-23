@@ -23,7 +23,7 @@ import { objectApi, ownerApi, type OwnerCall } from '@ziyixi/worker-kit/owner-se
 import { backupHandlers, expectedPart, handlers, type ApiState } from './api.ts';
 import { shelfBackup } from './backup.ts';
 import { Chores } from './chores.ts';
-import { convertHandlers, leasedBook } from './convert.ts';
+import { convertHandlers, leasedBook, waited } from './convert.ts';
 import type { Env } from './env.ts';
 import { fileless } from './fetch.ts';
 import { ALARM_RETRY_MS, ALARM_STEP_MS, BUCKET_WAIT_MS, PART_BYTES } from './limits.ts';
@@ -50,7 +50,7 @@ export interface StateReport extends StoreReport {
   readonly books: number;
   /** The books that wait for the converter or are being converted. */
   readonly waiting: number;
-  /** How long the first of them has waited (ms); 0 when none waits. */
+  /** How long the first of them has waited for a converter or a reader that shows no sign of itself (ms). */
   readonly waitedMs: number;
 }
 
@@ -116,8 +116,12 @@ export class BooksState extends DurableObject<Env> {
 
   keepPart(book: string, part: PartRow): Answer<null> {
     return this.transact(() => {
-      if (expectedPart(this.store, book, part.part)?.bytes !== part.bytes) return { refused: 'WRONG_STATE' };
+      const row = this.store.book(book);
+      if (row === undefined || expectedPart(this.store, book, part.part)?.bytes !== part.bytes)
+        return { refused: 'WRONG_STATE' };
       this.store.putPart(book, part);
+      // An upload that broke off is told from one under way by when it was last heard of.
+      this.store.putBook({ ...row, updated_at: Date.now() });
       return { ok: null };
     });
   }
@@ -138,6 +142,7 @@ export class BooksState extends DurableObject<Env> {
   /** Notes what reading a page of `book` took (pages.ts). */
   countReading(book: string, pages: number, costMicrousd: number): void {
     this.store.addReading({ book, pages, cost_microusd: costMicrousd });
+    if (pages > 0) this.store.readerBack(book);
   }
 
   report(): StateReport {
@@ -148,7 +153,7 @@ export class BooksState extends DurableObject<Env> {
     return {
       books: books.length,
       waiting: jobs.length,
-      waitedMs: Math.max(0, ...jobs.map((job) => now - job.queued_at)),
+      waitedMs: waited(jobs, this.store.converterSeen(), now),
       ...this.backup.report(now),
     };
   }

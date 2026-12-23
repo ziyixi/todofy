@@ -1184,14 +1184,16 @@ button.pc-step:hover {
   border-top: 0;
 }
 
+/* A long value wraps beside its name: it neither squeezes the name to nothing nor leaves the page. */
 .pc-detail-rows > li > :first-child {
   flex: 1;
-  min-width: 0;
+  min-width: 40%;
   color: var(--pc-fg);
 }
 
 .pc-detail-rows > li > :not(:first-child) {
-  flex: none;
+  flex: 0 1 auto;
+  overflow-wrap: break-word;
   color: var(--pc-muted);
   font-size: var(--pc-text-xs);
   font-variant-numeric: tabular-nums;

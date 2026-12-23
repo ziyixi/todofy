@@ -212,17 +212,18 @@ describe('owner client handlers', () => {
     )) as { apiKey: string };
     expect(replayed.apiKey).toBe('');
 
-    await expect(
-      handlers.createClient(
-        {
-          requestId,
-          client: { label: 'Different', namespace: 'synthetic', access: Client_Access.READ_WRITE },
-        } as never,
-        context,
-      ),
-    ).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
+    for (const other of [{ label: 'Different' }, { access: Client_Access.READ_ONLY }]) {
+      const client = { label: 'Synthetic', namespace: 'synthetic', access: Client_Access.READ_WRITE, ...other };
+      await expect(handlers.createClient({ requestId, client } as never, context)).rejects.toMatchObject({
+        reason: 'BAD_REQUEST',
+      });
+    }
 
+    // The object itself refuses a revoked key: the Worker's gate still forwards one it read before the revocation.
+    const sha256 = await digest(created.apiKey);
+    expect([store.authenticate(sha256)?.id, store.activeDigests()]).toEqual([requestId, [sha256]]);
     await handlers.deleteClient({ name: 'clients/' + requestId } as never, context);
+    expect([store.authenticate(sha256), store.activeDigests()]).toEqual([null, []]);
     await expect(
       handlers.createClient(
         {

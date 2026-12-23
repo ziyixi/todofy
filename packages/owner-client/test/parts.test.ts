@@ -36,8 +36,10 @@ describe('sendParts', () => {
   });
 
   it('leaves out the parts that are there', async () => {
-    await sendParts({ ...upload, there: [0, 2] });
+    const shares: number[] = [];
+    await sendParts({ ...upload, there: [0, 2], onShare: (share) => shares.push(share) });
     expect(fetch.mock.calls.map(([address]) => address)).toEqual(['/upload/a-file/1']);
+    expect(shares).toEqual([2 / 3, 1]);
   });
 
   it('sends a part again after a failure in passing, three times at most', async () => {
