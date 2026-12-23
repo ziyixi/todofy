@@ -13,10 +13,12 @@ SQLite 保存原始材料、研究结果、冻结刊期、发送幂等记录和�
 
 ## 开关
 
+只在 live 模式按下表启动存档。mock 模式即使沿用部署清单，也不建日志或写副本，控制台显示存档关闭。
+
 | 设置 | 作用 |
 | --- | --- |
 | `NEWSLETTER_NOTES_ARCHIVE=todofy` | 打开存档（两步一起）；生产清单由 `app.toml` 打开。默认 `disabled`：不建日志，也不送副本。 |
-| `NEWSLETTER_TODOFY=todofy` | 存档经 Todofy 的钩子主机转送，没有它拒绝启动：冻结的记录不能只留在本机磁盘上。 |
+| `NEWSLETTER_TODOFY=todofy` | 启用存档后经 Todofy 的钩子主机转送。未配置转送时拒绝启动。 |
 | `NEWSLETTER_NOTION_ARCHIVE_PRIVATE` | `true` 时，简报副本带上当天提醒里的私人事件；默认 `false`。 |
 
 live 采集只在存档打开时放行。`NEWSLETTER_NOTION_ARCHIVE_PRIVATE` 只影响简报，不会把私人事件放进材料、公开采编上下文或公开

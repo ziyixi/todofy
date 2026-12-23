@@ -244,6 +244,21 @@ final class ParityFixtureTests: XCTestCase {
         XCTAssertEqual(shown.map(\.id), try XCTUnwrap(tray["expect"] as? [String]))
     }
 
+    func testBulkSelectionSkipsGoneAndDoneBeforeGrouping() throws {
+        let file = try fixture("undo-plan")
+        for item in try XCTUnwrap(file["selection_cases"] as? [[String: Any]]) {
+            let action = try XCTUnwrap(UndoPlan.BatchActionKind(rawValue: try XCTUnwrap(item["action"] as? String)))
+            func ids(_ key: String) throws -> [String] {
+                try XCTUnwrap(item[key] as? [Int]).map { String($0) }
+            }
+            let plan = try UndoPlan.planBatchUndo(
+                selectedIds: ids("selected"), parentOf: { $0 == "2" ? "1" : nil }, action: action,
+                gone: Set(ids("gone")), completed: Set(ids("completed"))
+            )
+            XCTAssertEqual(plan.targets, try ids("targets"))
+        }
+    }
+
     func testUndoPlan() throws {
         let file = try fixture("undo-plan")
         for row in try XCTUnwrap(file["batch_actions"] as? [[String: Any]]) {

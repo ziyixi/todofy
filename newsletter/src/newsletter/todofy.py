@@ -336,12 +336,14 @@ def _reminder_digest(
     notes = []
     if report is None:
         notes.append("今天没读到邮件里的事项。")
-    if context is None:
+    if context is None or "today" in context.unavailable:
         notes.append("今天没读到任务清单。")
+    if context is not None and "agreements" in context.unavailable:
+        notes.append("没读到不再提醒的约定，已静音的事项也可能列出。")
     if chosen.omitted:
         notes.append(f"另有 {chosen.omitted} 条没列出，见任务和邮件。")
-    if not chosen.items:
-        notes.insert(0, "没有要提醒的事。")
+    if not chosen.items and not notes:
+        notes.append("没有要提醒的事。")
     result = _base("current" if chosen.items else "empty", fetched_at)
     result.update(
         title="今天",
@@ -480,7 +482,10 @@ class Todofy:
                 "/api/newsletter/context",
                 min(self._timeout, _CONTEXT_SECONDS),
             )
-            return reminders.from_context(_object(data), today)
+            context = reminders.from_context(_object(data), today)
+            if context.unavailable:
+                _LOGGER.warning("reminder_context_unavailable")
+            return context
         except (_UnreadableError, ValueError, UnicodeError, RecursionError):
             _LOGGER.warning("reminder_context_unavailable")
             return None
@@ -509,8 +514,13 @@ class Todofy:
         report: types.Payload | None = None
         if not isinstance(read, BaseException):
             report = read
-        elif context is None or not isinstance(
-            read, (_UnreadableError, ValueError, UnicodeError, RecursionError)
+        elif (
+            context is None
+            or "today" in context.unavailable
+            or not isinstance(
+                read,
+                (_UnreadableError, ValueError, UnicodeError, RecursionError),
+            )
         ):
             raise read
         else:

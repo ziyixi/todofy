@@ -35,6 +35,10 @@ test("the notice's Undo reverses a completion, a priority change and a deletion 
   await expect(undo).toHaveCount(0);
   await expect(row(task.title)).toBeVisible();
   expect((await jsonBody<WireTask>(await read(task.id))).completed).toBeFalsy();
+  const history = await jsonBody<{ completions?: unknown[] }>(
+    await request.get(`/api/tasks/v1/completions?task_id=${task.id}`),
+  );
+  expect(history.completions ?? []).toHaveLength(0);
 
   await row(task.title)
     .getByRole('button', {
