@@ -85,6 +85,9 @@ it('tries each task beside the assistant that still does it, moves it once it wa
     ],
   });
   expect(JSON.stringify(steps)).not.toContain(TEXT);
+  // An alarm runs alone, and a client may call the connection anything, so its prompt goes by the tool's name.
+  expect(ALARM_PROMPT).toContain('schedule_next');
+  expect(ALARM_PROMPT).not.toContain('Personal Cloud');
 
   // The real run is the old one's, and nothing can be taken over before a trial.
   expect(await next('schedule_start', { task: 'check' })).toMatchObject({ go: false, reason: OTHER_ASSISTANT });
