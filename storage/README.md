@@ -302,7 +302,7 @@ Dropbox:
 A provider error still occurs while it is newer than the last success, for a full Dropbox the last successful write.
 Counters: `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`, `quota_limit_bytes`,
 `backup_age_seconds` and `machine_refused_today` (refused keys this UTC day, counted by the Worker's isolates and the
-object; a lower bound); with restore drills on, `restore_drill_passed_apps`, `restore_drill_failed_apps` and
+object; a lower bound); with restore drills on,
 `drill_<app>_age_hours` (hours since that app's last passed drill); with the VPS backup key, `vps_backup_age_hours`, and with the bucket too, `vps_copy_age_hours`; with the KV backup key, `kv_backup_age_hours` and `kv_copy_age_hours`; with the code backup key, `code_backup_age_hours` and `code_drill_age_hours`; while Storage plans rolling retention, `copy_retention_retired` (the copies the newest plans retired). `restore_trash` is described with the manifest cleanup below. The
 operation `scan_sizes` (no target, no until) starts the object scan, or joins a running one, at most once a UTC day;
 it is refused with `not_configured` while Dropbox is disconnected. Its run reads `running` until the scan ends, then

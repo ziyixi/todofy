@@ -1,0 +1,972 @@
+{
+  "origin": "https://memory.test",
+  "now": "2026-12-22T18:00:00Z",
+  "pages": [
+    {
+      "name": "home",
+      "path": "/",
+      "heading": "记忆"
+    },
+    {
+      "name": "memory",
+      "path": "/#memories/meetings-after-ten",
+      "heading": "记忆"
+    },
+    {
+      "name": "edit",
+      "path": "/#edit/meetings-after-ten",
+      "heading": "记忆"
+    },
+    {
+      "name": "new",
+      "path": "/#new",
+      "heading": "记忆"
+    }
+  ],
+  "api": {
+    "GET /api/v1/memories": {
+      "status": 200,
+      "body": {
+        "memories": [
+          {
+            "name": "memories/allergy-peanut",
+            "summary": "对花生过敏，吃到会起疹子；芝麻没问题。",
+            "topic": "健康",
+            "kind": "fact",
+            "cues": ["餐厅", "点菜", "吃饭", "零食", "food"],
+            "first_day": "2026-10-31",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-10-31T18:00:00Z",
+            "update_time": "2026-10-31T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：对花生过敏，吃到会起疹子"
+          },
+          {
+            "name": "memories/car-lease",
+            "summary": "车的租约 2027 年四月到期，已决定退车不买断，以后坐地铁。",
+            "topic": "出行",
+            "kind": "decision",
+            "cues": ["车", "租约", "买车", "lease"],
+            "first_day": "2026-12-10",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "edited",
+            "create_time": "2026-11-05T18:00:00Z",
+            "update_time": "2026-12-10T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "2",
+            "etag": "r2",
+            "quote": "虚构的原话：车的租约 2027 年四"
+          },
+          {
+            "name": "memories/conference-no-talk",
+            "summary": "2027 年上半年不接任何会议演讲邀请，礼貌回绝。",
+            "topic": "工作",
+            "kind": "decision",
+            "cues": ["演讲", "邀请", "conference", "talk"],
+            "first_day": "2026-11-20",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-11-20T18:00:00Z",
+            "update_time": "2026-11-20T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：2027 年上半年不接任",
+            "last_day": "2027-06-30"
+          },
+          {
+            "name": "memories/flights-window",
+            "summary": "坐飞机要靠窗，不坐红眼，能直飞就直飞，优先 ANA 或 United。",
+            "topic": "出行",
+            "kind": "preference",
+            "cues": ["机票", "航班", "flight", "出差"],
+            "first_day": "2026-11-27",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-11-27T18:00:00Z",
+            "update_time": "2026-11-27T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：坐飞机要靠窗，不坐红眼，"
+          },
+          {
+            "name": "memories/friend-kevin",
+            "summary": "Kevin 是大学室友，在西雅图，只看得懂英文，喜欢直接的话。",
+            "topic": "朋友",
+            "kind": "fact",
+            "cues": ["Kevin", "西雅图", "写信"],
+            "first_day": "2026-12-21",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-12-21T18:00:00Z",
+            "update_time": "2026-12-21T18:00:00Z",
+            "confirm_time": "2026-12-21T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1"
+          },
+          {
+            "name": "memories/grocery-day",
+            "summary": "每周二晚上下单买菜，周四取。",
+            "topic": "饮食",
+            "kind": "ongoing",
+            "cues": ["买菜", "超市"],
+            "first_day": "2026-12-17",
+            "state": "active",
+            "writer": "claude",
+            "change": "added",
+            "create_time": "2026-12-17T18:00:00Z",
+            "update_time": "2026-12-17T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：每周二晚上下单买菜，周四"
+          },
+          {
+            "name": "memories/landlord",
+            "summary": "房东叫 Mr. Osei，修东西要通过住户网站报，不发短信。",
+            "topic": "家里",
+            "kind": "fact",
+            "cues": ["房东", "维修", "漏水", "修"],
+            "first_day": "2026-12-02",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-12-02T18:00:00Z",
+            "update_time": "2026-12-02T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1"
+          },
+          {
+            "name": "memories/lease-end",
+            "summary": "房子租约到 2027 年六月底，倾向续租，二月前要答复。",
+            "topic": "家里",
+            "kind": "ongoing",
+            "cues": ["租房", "续租", "搬家", "rent"],
+            "first_day": "2026-12-04",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-12-04T18:00:00Z",
+            "update_time": "2026-12-04T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "last_day": "2027-02-01"
+          },
+          {
+            "name": "memories/meetings-after-ten",
+            "summary": "早上十点以前不开会，那段时间留给写作。",
+            "topic": "日程",
+            "kind": "preference",
+            "cues": ["会议", "约时间", "日历", "meeting"],
+            "first_day": "2026-12-14",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "edited",
+            "create_time": "2026-11-11T18:00:00Z",
+            "update_time": "2026-12-14T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "2",
+            "etag": "r2",
+            "detail": "例外只有和欧洲团队的季度会。周三整天不约会议。",
+            "quote": "虚构的原话：早上十点以前不开会，那段"
+          },
+          {
+            "name": "memories/mother-diabetes",
+            "summary": "妈妈有糖尿病，不送甜食；她喜欢种兰花，生日是三月九日。",
+            "topic": "家人",
+            "kind": "fact",
+            "cues": ["礼物", "妈妈", "生日", "mom"],
+            "first_day": "2026-11-14",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-11-14T18:00:00Z",
+            "update_time": "2026-11-14T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：妈妈有糖尿病，不送甜食；"
+          },
+          {
+            "name": "memories/nas-retired",
+            "summary": "旧 NAS 不修了，照片已搬到云上，机器等着回收。",
+            "topic": "家里设备",
+            "kind": "decision",
+            "cues": ["NAS", "硬盘", "照片", "备份"],
+            "first_day": "2026-10-13",
+            "state": "retired",
+            "writer": "claude",
+            "change": "retired",
+            "create_time": "2026-10-13T18:00:00Z",
+            "update_time": "2026-10-13T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：旧 NAS 不修了，照片"
+          },
+          {
+            "name": "memories/no-lamb",
+            "summary": "不吃羊肉；能吃微辣。",
+            "topic": "饮食",
+            "kind": "preference",
+            "cues": ["餐厅", "点菜", "聚餐"],
+            "first_day": "2026-11-19",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-11-19T18:00:00Z",
+            "update_time": "2026-11-19T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：不吃羊肉；能吃微辣。"
+          },
+          {
+            "name": "memories/packages",
+            "summary": "快递放前台，不要放门口，上次丢过一次。",
+            "topic": "家里",
+            "kind": "preference",
+            "cues": ["快递", "送货", "delivery"],
+            "first_day": "2026-12-08",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-12-08T18:00:00Z",
+            "update_time": "2026-12-08T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：快递放前台，不要放门口，"
+          },
+          {
+            "name": "memories/phone-plan",
+            "summary": "旧号码保留，每月五美元的套餐不动，收银行短信要用。",
+            "topic": "家里设备",
+            "kind": "decision",
+            "cues": ["手机套餐", "号码", "话费", "phone plan"],
+            "first_day": "2026-11-08",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-11-08T18:00:00Z",
+            "update_time": "2026-11-08T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：旧号码保留，每月五美元的",
+            "mutes": ["todo.tasks.phone-plan"]
+          },
+          {
+            "name": "memories/plants-water",
+            "summary": "兰花每十天浇一次水，周日看一眼。",
+            "topic": "家里",
+            "kind": "ongoing",
+            "cues": ["浇水", "植物"],
+            "first_day": "2026-10-23",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-10-23T18:00:00Z",
+            "update_time": "2026-10-23T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1"
+          },
+          {
+            "name": "memories/reply-length",
+            "summary": "回答先给结论，三句话以内；要展开时我会说。",
+            "topic": "协作方式",
+            "kind": "preference",
+            "cues": ["回答", "解释", "长度"],
+            "first_day": "2026-12-20",
+            "state": "active",
+            "writer": "owner",
+            "change": "edited",
+            "create_time": "2026-11-22T18:00:00Z",
+            "update_time": "2026-12-20T18:00:00Z",
+            "confirm_time": "2026-12-20T18:00:00Z",
+            "revision_id": "2",
+            "etag": "r2",
+            "quote": "虚构的原话：回答先给结论，三句话以内",
+            "newsletter": true
+          }
+        ]
+      }
+    },
+    "GET /api/v1/memories/-:listRevisions": {
+      "status": 200,
+      "body": {
+        "memories": [
+          {
+            "name": "memories/friend-kevin",
+            "summary": "Kevin 是大学室友，在西雅图，只看得懂英文，喜欢直接的话。",
+            "topic": "朋友",
+            "kind": "fact",
+            "cues": ["Kevin", "西雅图", "写信"],
+            "first_day": "2026-12-21",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-12-21T18:00:00Z",
+            "update_time": "2026-12-21T18:00:00Z",
+            "confirm_time": "2026-12-21T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1"
+          },
+          {
+            "name": "memories/reply-length",
+            "summary": "回答先给结论，三句话以内；要展开时我会说。",
+            "topic": "协作方式",
+            "kind": "preference",
+            "cues": ["回答", "解释", "长度"],
+            "first_day": "2026-12-20",
+            "state": "active",
+            "writer": "owner",
+            "change": "edited",
+            "create_time": "2026-11-22T18:00:00Z",
+            "update_time": "2026-12-20T18:00:00Z",
+            "confirm_time": "2026-12-20T18:00:00Z",
+            "revision_id": "2",
+            "etag": "r2",
+            "quote": "虚构的原话：回答先给结论，三句话以内",
+            "newsletter": true
+          },
+          {
+            "name": "memories/grocery-day",
+            "summary": "每周二晚上下单买菜，周四取。",
+            "topic": "饮食",
+            "kind": "ongoing",
+            "cues": ["买菜", "超市"],
+            "first_day": "2026-12-17",
+            "state": "active",
+            "writer": "claude",
+            "change": "added",
+            "create_time": "2026-12-17T18:00:00Z",
+            "update_time": "2026-12-17T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：每周二晚上下单买菜，周四"
+          },
+          {
+            "name": "memories/meetings-after-ten",
+            "summary": "早上十点以前不开会，那段时间留给写作。",
+            "topic": "日程",
+            "kind": "preference",
+            "cues": ["会议", "约时间", "日历", "meeting"],
+            "first_day": "2026-12-14",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "edited",
+            "create_time": "2026-11-11T18:00:00Z",
+            "update_time": "2026-12-14T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "2",
+            "etag": "r2",
+            "detail": "例外只有和欧洲团队的季度会。周三整天不约会议。",
+            "quote": "虚构的原话：早上十点以前不开会，那段"
+          },
+          {
+            "name": "memories/car-lease",
+            "summary": "车的租约 2027 年四月到期，已决定退车不买断，以后坐地铁。",
+            "topic": "出行",
+            "kind": "decision",
+            "cues": ["车", "租约", "买车", "lease"],
+            "first_day": "2026-12-10",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "edited",
+            "create_time": "2026-11-05T18:00:00Z",
+            "update_time": "2026-12-10T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "2",
+            "etag": "r2",
+            "quote": "虚构的原话：车的租约 2027 年四"
+          },
+          {
+            "name": "memories/packages",
+            "summary": "快递放前台，不要放门口，上次丢过一次。",
+            "topic": "家里",
+            "kind": "preference",
+            "cues": ["快递", "送货", "delivery"],
+            "first_day": "2026-12-08",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-12-08T18:00:00Z",
+            "update_time": "2026-12-08T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：快递放前台，不要放门口，"
+          },
+          {
+            "name": "memories/lease-end",
+            "summary": "房子租约到 2027 年六月底，倾向续租，二月前要答复。",
+            "topic": "家里",
+            "kind": "ongoing",
+            "cues": ["租房", "续租", "搬家", "rent"],
+            "first_day": "2026-12-04",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-12-04T18:00:00Z",
+            "update_time": "2026-12-04T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "last_day": "2027-02-01"
+          },
+          {
+            "name": "memories/landlord",
+            "summary": "房东叫 Mr. Osei，修东西要通过住户网站报，不发短信。",
+            "topic": "家里",
+            "kind": "fact",
+            "cues": ["房东", "维修", "漏水", "修"],
+            "first_day": "2026-12-02",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-12-02T18:00:00Z",
+            "update_time": "2026-12-02T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1"
+          },
+          {
+            "name": "memories/flights-window",
+            "summary": "坐飞机要靠窗，不坐红眼，能直飞就直飞，优先 ANA 或 United。",
+            "topic": "出行",
+            "kind": "preference",
+            "cues": ["机票", "航班", "flight", "出差"],
+            "first_day": "2026-11-27",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-11-27T18:00:00Z",
+            "update_time": "2026-11-27T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：坐飞机要靠窗，不坐红眼，"
+          },
+          {
+            "name": "memories/reply-length",
+            "summary": "回答写详细一点，先讲背景。",
+            "topic": "协作方式",
+            "kind": "preference",
+            "cues": ["回答", "解释", "长度"],
+            "first_day": "2026-11-22",
+            "state": "active",
+            "writer": "owner",
+            "change": "added",
+            "create_time": "2026-11-22T18:00:00Z",
+            "update_time": "2026-11-22T18:00:00Z",
+            "confirm_time": "2026-12-20T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：回答先给结论，三句话以内",
+            "newsletter": true
+          },
+          {
+            "name": "memories/conference-no-talk",
+            "summary": "2027 年上半年不接任何会议演讲邀请，礼貌回绝。",
+            "topic": "工作",
+            "kind": "decision",
+            "cues": ["演讲", "邀请", "conference", "talk"],
+            "first_day": "2026-11-20",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-11-20T18:00:00Z",
+            "update_time": "2026-11-20T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：2027 年上半年不接任",
+            "last_day": "2027-06-30"
+          },
+          {
+            "name": "memories/no-lamb",
+            "summary": "不吃羊肉；能吃微辣。",
+            "topic": "饮食",
+            "kind": "preference",
+            "cues": ["餐厅", "点菜", "聚餐"],
+            "first_day": "2026-11-19",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-11-19T18:00:00Z",
+            "update_time": "2026-11-19T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：不吃羊肉；能吃微辣。"
+          },
+          {
+            "name": "memories/mother-diabetes",
+            "summary": "妈妈有糖尿病，不送甜食；她喜欢种兰花，生日是三月九日。",
+            "topic": "家人",
+            "kind": "fact",
+            "cues": ["礼物", "妈妈", "生日", "mom"],
+            "first_day": "2026-11-14",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-11-14T18:00:00Z",
+            "update_time": "2026-11-14T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：妈妈有糖尿病，不送甜食；"
+          },
+          {
+            "name": "memories/meetings-after-ten",
+            "summary": "早上九点以前不开会。",
+            "topic": "日程",
+            "kind": "preference",
+            "cues": ["会议", "约时间", "日历", "meeting"],
+            "first_day": "2026-11-11",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-11-11T18:00:00Z",
+            "update_time": "2026-11-11T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "detail": "例外只有和欧洲团队的季度会。周三整天不约会议。",
+            "quote": "虚构的原话：早上十点以前不开会，那段"
+          },
+          {
+            "name": "memories/phone-plan",
+            "summary": "旧号码保留，每月五美元的套餐不动，收银行短信要用。",
+            "topic": "家里设备",
+            "kind": "decision",
+            "cues": ["手机套餐", "号码", "话费", "phone plan"],
+            "first_day": "2026-11-08",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-11-08T18:00:00Z",
+            "update_time": "2026-11-08T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：旧号码保留，每月五美元的",
+            "mutes": ["todo.tasks.phone-plan"]
+          },
+          {
+            "name": "memories/car-lease",
+            "summary": "车的租约到期后想买断。",
+            "topic": "出行",
+            "kind": "decision",
+            "cues": ["车", "租约", "买车", "lease"],
+            "first_day": "2026-11-05",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-11-05T18:00:00Z",
+            "update_time": "2026-11-05T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：车的租约 2027 年四"
+          },
+          {
+            "name": "memories/allergy-peanut",
+            "summary": "对花生过敏，吃到会起疹子；芝麻没问题。",
+            "topic": "健康",
+            "kind": "fact",
+            "cues": ["餐厅", "点菜", "吃饭", "零食", "food"],
+            "first_day": "2026-10-31",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-10-31T18:00:00Z",
+            "update_time": "2026-10-31T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：对花生过敏，吃到会起疹子"
+          },
+          {
+            "name": "memories/plants-water",
+            "summary": "兰花每十天浇一次水，周日看一眼。",
+            "topic": "家里",
+            "kind": "ongoing",
+            "cues": ["浇水", "植物"],
+            "first_day": "2026-10-23",
+            "state": "active",
+            "writer": "chatgpt",
+            "change": "added",
+            "create_time": "2026-10-23T18:00:00Z",
+            "update_time": "2026-10-23T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1"
+          },
+          {
+            "name": "memories/nas-retired",
+            "summary": "旧 NAS 不修了，照片已搬到云上，机器等着回收。",
+            "topic": "家里设备",
+            "kind": "decision",
+            "cues": ["NAS", "硬盘", "照片", "备份"],
+            "first_day": "2026-10-13",
+            "state": "retired",
+            "writer": "claude",
+            "change": "retired",
+            "create_time": "2026-10-13T18:00:00Z",
+            "update_time": "2026-10-13T18:00:00Z",
+            "confirm_time": "2026-12-19T18:00:00Z",
+            "revision_id": "1",
+            "etag": "r1",
+            "quote": "虚构的原话：旧 NAS 不修了，照片"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/memories:queryMemoryUse?start_day=2026-11-24&end_day=2026-12-23": {
+      "status": 200,
+      "body": {
+        "uses": [
+          {
+            "day": "2026-11-26",
+            "reader": "chatgpt",
+            "list_count": 2,
+            "search_count": 2,
+            "save_count": 0
+          },
+          {
+            "day": "2026-11-26",
+            "reader": "schedule",
+            "list_count": 5
+          },
+          {
+            "day": "2026-11-27",
+            "reader": "chatgpt",
+            "list_count": 4,
+            "search_count": 3,
+            "save_count": 0
+          },
+          {
+            "day": "2026-11-27",
+            "reader": "schedule",
+            "list_count": 3
+          },
+          {
+            "day": "2026-11-28",
+            "reader": "chatgpt",
+            "list_count": 1,
+            "search_count": 0,
+            "save_count": 1
+          },
+          {
+            "day": "2026-11-28",
+            "reader": "schedule",
+            "list_count": 5
+          },
+          {
+            "day": "2026-11-29",
+            "reader": "chatgpt",
+            "list_count": 3,
+            "search_count": 0,
+            "save_count": 0
+          },
+          {
+            "day": "2026-11-29",
+            "reader": "schedule",
+            "list_count": 5
+          },
+          {
+            "day": "2026-11-30",
+            "reader": "chatgpt",
+            "list_count": 5,
+            "search_count": 2,
+            "save_count": 1
+          },
+          {
+            "day": "2026-11-30",
+            "reader": "schedule",
+            "list_count": 3
+          },
+          {
+            "day": "2026-12-01",
+            "reader": "chatgpt",
+            "list_count": 1,
+            "search_count": 2,
+            "save_count": 0
+          },
+          {
+            "day": "2026-12-01",
+            "reader": "schedule",
+            "list_count": 3
+          },
+          {
+            "day": "2026-12-02",
+            "reader": "chatgpt",
+            "list_count": 6,
+            "search_count": 2,
+            "save_count": 1
+          },
+          {
+            "day": "2026-12-02",
+            "reader": "schedule",
+            "list_count": 3
+          },
+          {
+            "day": "2026-12-03",
+            "reader": "chatgpt",
+            "list_count": 2,
+            "search_count": 2,
+            "save_count": 1
+          },
+          {
+            "day": "2026-12-03",
+            "reader": "schedule",
+            "list_count": 5
+          },
+          {
+            "day": "2026-12-04",
+            "reader": "chatgpt",
+            "list_count": 6,
+            "search_count": 2,
+            "save_count": 0
+          },
+          {
+            "day": "2026-12-04",
+            "reader": "schedule",
+            "list_count": 5
+          },
+          {
+            "day": "2026-12-05",
+            "reader": "chatgpt",
+            "list_count": 3,
+            "search_count": 3,
+            "save_count": 2
+          },
+          {
+            "day": "2026-12-05",
+            "reader": "schedule",
+            "list_count": 3
+          },
+          {
+            "day": "2026-12-06",
+            "reader": "chatgpt",
+            "list_count": 2,
+            "search_count": 1,
+            "save_count": 1
+          },
+          {
+            "day": "2026-12-06",
+            "reader": "schedule",
+            "list_count": 4
+          },
+          {
+            "day": "2026-12-07",
+            "reader": "chatgpt",
+            "list_count": 1,
+            "search_count": 2,
+            "save_count": 0
+          },
+          {
+            "day": "2026-12-07",
+            "reader": "schedule",
+            "list_count": 4
+          },
+          {
+            "day": "2026-12-08",
+            "reader": "chatgpt",
+            "list_count": 5,
+            "search_count": 2,
+            "save_count": 2
+          },
+          {
+            "day": "2026-12-08",
+            "reader": "schedule",
+            "list_count": 3
+          },
+          {
+            "day": "2026-12-09",
+            "reader": "chatgpt",
+            "list_count": 4,
+            "search_count": 3,
+            "save_count": 2
+          },
+          {
+            "day": "2026-12-09",
+            "reader": "schedule",
+            "list_count": 4
+          },
+          {
+            "day": "2026-12-10",
+            "reader": "chatgpt",
+            "list_count": 4,
+            "search_count": 3,
+            "save_count": 0
+          },
+          {
+            "day": "2026-12-10",
+            "reader": "schedule",
+            "list_count": 3
+          },
+          {
+            "day": "2026-12-11",
+            "reader": "chatgpt",
+            "list_count": 3,
+            "search_count": 2,
+            "save_count": 0
+          },
+          {
+            "day": "2026-12-11",
+            "reader": "schedule",
+            "list_count": 3
+          },
+          {
+            "day": "2026-12-12",
+            "reader": "chatgpt",
+            "list_count": 1,
+            "search_count": 3,
+            "save_count": 2
+          },
+          {
+            "day": "2026-12-12",
+            "reader": "schedule",
+            "list_count": 4
+          },
+          {
+            "day": "2026-12-13",
+            "reader": "chatgpt",
+            "list_count": 5,
+            "search_count": 3,
+            "save_count": 2
+          },
+          {
+            "day": "2026-12-13",
+            "reader": "schedule",
+            "list_count": 4
+          },
+          {
+            "day": "2026-12-14",
+            "reader": "chatgpt",
+            "list_count": 2,
+            "search_count": 1,
+            "save_count": 0
+          },
+          {
+            "day": "2026-12-14",
+            "reader": "schedule",
+            "list_count": 4
+          },
+          {
+            "day": "2026-12-15",
+            "reader": "chatgpt",
+            "list_count": 2,
+            "search_count": 3,
+            "save_count": 1
+          },
+          {
+            "day": "2026-12-15",
+            "reader": "schedule",
+            "list_count": 3
+          },
+          {
+            "day": "2026-12-16",
+            "reader": "chatgpt",
+            "list_count": 3,
+            "search_count": 3,
+            "save_count": 2
+          },
+          {
+            "day": "2026-12-16",
+            "reader": "schedule",
+            "list_count": 5
+          },
+          {
+            "day": "2026-12-17",
+            "reader": "chatgpt",
+            "list_count": 3,
+            "search_count": 1,
+            "save_count": 1
+          },
+          {
+            "day": "2026-12-17",
+            "reader": "schedule",
+            "list_count": 3
+          },
+          {
+            "day": "2026-12-18",
+            "reader": "chatgpt",
+            "list_count": 1,
+            "search_count": 1,
+            "save_count": 1
+          },
+          {
+            "day": "2026-12-18",
+            "reader": "schedule",
+            "list_count": 5
+          },
+          {
+            "day": "2026-12-19",
+            "reader": "chatgpt",
+            "list_count": 5,
+            "search_count": 1,
+            "save_count": 0
+          },
+          {
+            "day": "2026-12-19",
+            "reader": "schedule",
+            "list_count": 4
+          },
+          {
+            "day": "2026-12-20",
+            "reader": "chatgpt",
+            "list_count": 2,
+            "search_count": 2,
+            "save_count": 1
+          },
+          {
+            "day": "2026-12-20",
+            "reader": "schedule",
+            "list_count": 3
+          },
+          {
+            "day": "2026-12-21",
+            "reader": "chatgpt",
+            "list_count": 1,
+            "search_count": 2,
+            "save_count": 2
+          },
+          {
+            "day": "2026-12-21",
+            "reader": "schedule",
+            "list_count": 3
+          },
+          {
+            "day": "2026-12-22",
+            "reader": "chatgpt",
+            "list_count": 3,
+            "search_count": 2,
+            "save_count": 0
+          },
+          {
+            "day": "2026-12-22",
+            "reader": "schedule",
+            "list_count": 4
+          }
+        ]
+      }
+    }
+  }
+}

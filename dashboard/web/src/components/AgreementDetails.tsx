@@ -8,7 +8,7 @@ import {
   type TimelineLane,
   type TimelineRun,
 } from '@ziyixi/ui-charts';
-import { Chart, Detail } from '@ziyixi/ui-charts/react';
+import { Chart, Detail, DetailRows } from '@ziyixi/ui-charts/react';
 import { useMemo } from 'react';
 import type { Agreement, ReadSchedulesResponse } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import {
@@ -22,7 +22,6 @@ import {
   type Term,
 } from '../lib/agreements';
 import { dayStart, nextDay, startsBetween } from '../lib/schedules';
-import { DetailRows } from './DetailRows';
 
 const DAY_MS = 86_400_000;
 /** A wording ends just before the next one begins, so two bars never read as one. */

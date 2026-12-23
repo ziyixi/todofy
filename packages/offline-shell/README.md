@@ -16,7 +16,8 @@ An app uses it in one of two ways:
 2. Add `offlineShell({ waits: false })` to the plugins of vite.config.ts: a new version then takes over by itself.
    `base` may be a path (Links' `/_/`). `network` names every path besides the page that the app's Worker answers a
    visit to itself (Todofy's `/task`): the page would else open in its place. `more` is a plain script of the app that
-   its worker runs besides (Tasks' notifications).
+   its worker runs besides (Tasks' notifications). `...ownerPage(port)` beside the plugins is what every such React page's
+   configuration says alike.
 3. Put one of these around the transport of every client of the page:
 
    ```ts

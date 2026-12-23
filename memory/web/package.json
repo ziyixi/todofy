@@ -1,0 +1,43 @@
+{
+  "name": "memory-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The app memory's owner UI: what the assistants remember, by day and by topic, with every change and a way back",
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "predev": "node ../../proto/tools/ensure.mjs",
+    "dev": "vite",
+    "typecheck": "bazel test //memory/web:typecheck_tests",
+    "lint": "bazel test //memory/web:lint",
+    "test": "bazel test //memory/web:unit_tests",
+    "build": "bazel build //memory/web:bundle",
+    "check": "bazel test //memory:check"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "catalog:",
+    "@ziyixi/offline-shell": "workspace:*",
+    "@ziyixi/owner-client": "workspace:*",
+    "@ziyixi/proto": "workspace:*",
+    "@ziyixi/query-kit": "workspace:*",
+    "@ziyixi/ui-charts": "workspace:*",
+    "@ziyixi/ui-kit": "workspace:*",
+    "@ziyixi/ui-shell": "workspace:*",
+    "@ziyixi/ui-tokens": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "catalog:",
+    "@testing-library/jest-dom": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "jsdom": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

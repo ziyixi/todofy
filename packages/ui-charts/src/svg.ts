@@ -64,7 +64,13 @@ export function textWidth(text: string, size = 12): number {
   return Math.ceil(width);
 }
 
-/** `text` cut to `room` pixels with an ellipsis, after a whole word where one fits. */
+/** Where words end, in Chinese too, which writes no spaces between them. */
+const WORDS = new Intl.Segmenter('zh', { granularity: 'word' });
+
+/**
+ * `text` cut to `room` pixels with an ellipsis, after a whole word where one fits: half a word is another word, for a
+ * reader and for the check that a name on the page is part of the name read out.
+ */
 export function fitText(text: string, room: number, size = 12): string {
   if (textWidth(text, size) <= room) return text;
   let kept = '';
@@ -72,9 +78,12 @@ export function fitText(text: string, room: number, size = 12): string {
     if (textWidth(`${kept}${character}…`, size) > room) break;
     kept += character;
   }
-  const inWord = /\w$/.test(kept) && /^\w/.test(text.slice(kept.length));
-  const whole = inWord ? kept.replace(/[^\p{L}\p{N}_]+\w+$/u, '') : kept.trimEnd();
-  return `${whole || kept}…`;
+  let whole = 0;
+  for (const { index, segment } of WORDS.segment(text)) {
+    if (index + segment.length > kept.length) break;
+    whole = index + segment.length;
+  }
+  return `${text.slice(0, whole).replace(/[\s\p{P}]+$/u, '') || kept}…`;
 }
 
 /**

@@ -1,0 +1,9 @@
+load("@npm//memory/worker:vitest/package_json.bzl", vitest = "bin")
+load("//tools/service-kit:worker.bzl", "worker_tests")
+
+package(default_visibility = ["//memory:__subpackages__"])
+
+worker_tests(
+    data = {"words.test.ts": ["fixtures/search-exam.json"]},
+    vitest = vitest.vitest_test,
+)

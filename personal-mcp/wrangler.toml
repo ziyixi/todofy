@@ -122,6 +122,12 @@ entrypoint = "BooksApi"
 props = { access = "read" }
 
 [[services]]
+binding = "ASSISTANT_MEMORY"
+service = "memory"
+entrypoint = "MemoryUiApi"
+props = { access = "read-write" }
+
+[[services]]
 binding = "ASSISTANT_WATCH"
 service = "watch"
 entrypoint = "WatchApi"

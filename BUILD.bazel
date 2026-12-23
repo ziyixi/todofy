@@ -104,6 +104,7 @@ APP_ROOTS = [
     "//links",
     "//mail-hero",
     "//mailsort",
+    "//memory",
     "//model-router",
     "//money",
     "//newsletter",

@@ -1,0 +1,1038 @@
+{
+  "memories": [
+    {
+      "id": "reply-length",
+      "topic": "协作方式",
+      "summary": "回答先给结论，三句话以内；要展开时我会说。",
+      "cues": ["回答", "解释", "长度"],
+      "detail": ""
+    },
+    {
+      "id": "task-titles-english",
+      "topic": "协作方式",
+      "summary": "新任务的标题用英文、动词开头，不超过六个词；说明可以用中文。",
+      "cues": ["建任务", "任务标题", "todo"],
+      "detail": ""
+    },
+    {
+      "id": "no-send-without-ok",
+      "topic": "协作方式",
+      "summary": "对外的邮件和消息先给我看草稿，我说发才发。",
+      "cues": ["发邮件", "发消息", "回复"],
+      "detail": ""
+    },
+    {
+      "id": "no-emoji",
+      "topic": "协作方式",
+      "summary": "写给别人的文字里不要表情符号，也不要感叹号。",
+      "cues": ["写邮件", "写消息", "语气"],
+      "detail": ""
+    },
+    {
+      "id": "meetings-after-ten",
+      "topic": "日程",
+      "summary": "早上十点以前不开会，那段时间留给写作。",
+      "cues": ["会议", "约时间", "日历", "meeting"],
+      "detail": "例外只有和欧洲团队的季度会。周三整天不约会议。"
+    },
+    {
+      "id": "dentist-thursday",
+      "topic": "健康",
+      "summary": "看牙和复诊只约周四下午三点以后，诊所是 Maple Dental，医生姓王。",
+      "cues": ["看牙", "复诊", "医生", "预约"],
+      "detail": ""
+    },
+    {
+      "id": "allergy-peanut",
+      "topic": "健康",
+      "summary": "对花生过敏，吃到会起疹子；芝麻没问题。",
+      "cues": ["餐厅", "点菜", "吃饭", "零食", "food"],
+      "detail": ""
+    },
+    {
+      "id": "no-lamb",
+      "topic": "饮食",
+      "summary": "不吃羊肉；能吃微辣。",
+      "cues": ["餐厅", "点菜", "聚餐"],
+      "detail": ""
+    },
+    {
+      "id": "coffee-light-roast",
+      "topic": "饮食",
+      "summary": "咖啡只喝浅烘手冲，下午两点以后不喝。",
+      "cues": ["咖啡", "coffee", "豆子"],
+      "detail": ""
+    },
+    {
+      "id": "grocery-day",
+      "topic": "饮食",
+      "summary": "每周二晚上下单买菜，周四取。",
+      "cues": ["买菜", "超市"],
+      "detail": ""
+    },
+    {
+      "id": "mother-diabetes",
+      "topic": "家人",
+      "summary": "妈妈有糖尿病，不送甜食；她喜欢种兰花，生日是三月九日。",
+      "cues": ["礼物", "妈妈", "生日", "mom"],
+      "detail": ""
+    },
+    {
+      "id": "father-hearing",
+      "topic": "家人",
+      "summary": "爸爸听力不好，有事发文字，不打电话。",
+      "cues": ["爸爸", "联系", "电话", "dad"],
+      "detail": ""
+    },
+    {
+      "id": "sister-wedding",
+      "topic": "家人",
+      "summary": "妹妹小雨 2027 年五月十五日在成都办婚礼，我负责婚礼视频。",
+      "cues": ["妹妹", "婚礼", "五月", "成都"],
+      "detail": ""
+    },
+    {
+      "id": "niece-age",
+      "topic": "家人",
+      "summary": "外甥女糖糖 2021 年十月出生，喜欢恐龙，害怕小丑。",
+      "cues": ["外甥女", "小孩", "礼物"],
+      "detail": ""
+    },
+    {
+      "id": "friend-kevin",
+      "topic": "朋友",
+      "summary": "Kevin 是大学室友，在西雅图，只看得懂英文，喜欢直接的话。",
+      "cues": ["Kevin", "西雅图", "写信"],
+      "detail": ""
+    },
+    {
+      "id": "friend-aiko",
+      "topic": "朋友",
+      "summary": "Aiko 住东京，素食；去东京时答应请她吃饭。",
+      "cues": ["Aiko", "东京", "Tokyo", "吃饭"],
+      "detail": ""
+    },
+    {
+      "id": "boss-dana",
+      "topic": "工作",
+      "summary": "直属经理是 Dana Ruiz，请假写给她并抄送 Priya。",
+      "cues": ["请假", "经理", "休假", "time off"],
+      "detail": ""
+    },
+    {
+      "id": "signature",
+      "topic": "工作",
+      "summary": "英文邮件落款写 Lin，不写全名，不写职位。",
+      "cues": ["邮件", "落款", "signature"],
+      "detail": ""
+    },
+    {
+      "id": "weekly-report-monday",
+      "topic": "工作",
+      "summary": "周报每周一中午前交，只写三条：做完、卡住、下一步。",
+      "cues": ["周报", "weekly report"],
+      "detail": ""
+    },
+    {
+      "id": "project-heron",
+      "topic": "工作",
+      "summary": "Heron 是公司内部的搜索排序项目，对外只说「内部项目」，不写代号。",
+      "cues": ["Heron", "排序", "简历", "对外"],
+      "detail": ""
+    },
+    {
+      "id": "resume-version",
+      "topic": "工作",
+      "summary": "简历只留一页英文版，放在 Drive 的 Career 文件夹。",
+      "cues": ["简历", "resume", "CV"],
+      "detail": ""
+    },
+    {
+      "id": "conference-no-talk",
+      "topic": "工作",
+      "summary": "2027 年上半年不接任何会议演讲邀请，礼貌回绝。",
+      "cues": ["演讲", "邀请", "conference", "talk"],
+      "detail": ""
+    },
+    {
+      "id": "flights-window",
+      "topic": "出行",
+      "summary": "坐飞机要靠窗，不坐红眼，能直飞就直飞，优先 ANA 或 United。",
+      "cues": ["机票", "航班", "flight", "出差"],
+      "detail": ""
+    },
+    {
+      "id": "hotel-quiet",
+      "topic": "出行",
+      "summary": "酒店要高楼层、离电梯远，预算每晚两百美元以内。",
+      "cues": ["酒店", "hotel", "住宿"],
+      "detail": ""
+    },
+    {
+      "id": "passport-expiry",
+      "topic": "出行",
+      "summary": "护照 2027 年八月到期，去要求六个月有效期的国家前要先换。",
+      "cues": ["护照", "签证", "出国", "passport"],
+      "detail": ""
+    },
+    {
+      "id": "tsa-precheck",
+      "topic": "出行",
+      "summary": "有 Global Entry，可以走 PreCheck。",
+      "cues": ["机场", "安检"],
+      "detail": ""
+    },
+    {
+      "id": "car-lease",
+      "topic": "出行",
+      "summary": "车的租约 2027 年四月到期，已决定退车不买断，以后坐地铁。",
+      "cues": ["车", "租约", "买车", "lease"],
+      "detail": ""
+    },
+    {
+      "id": "bike-size",
+      "topic": "出行",
+      "summary": "自行车是 54 码公路车，胎是 700x28。",
+      "cues": ["自行车", "轮胎", "bike"],
+      "detail": ""
+    },
+    {
+      "id": "nas-retired",
+      "topic": "家里设备",
+      "summary": "旧 NAS 不修了，照片已搬到云上，机器等着回收。",
+      "cues": ["NAS", "硬盘", "照片", "备份"],
+      "detail": ""
+    },
+    {
+      "id": "router-model",
+      "topic": "家里设备",
+      "summary": "家里路由器是 UniFi，放在书房柜子里，访客网络叫 guest-lin。",
+      "cues": ["路由器", "Wi-Fi", "网络"],
+      "detail": ""
+    },
+    {
+      "id": "printer",
+      "topic": "家里设备",
+      "summary": "没有打印机，要打印就去楼下的图书馆。",
+      "cues": ["打印", "print"],
+      "detail": ""
+    },
+    {
+      "id": "phone-plan",
+      "topic": "家里设备",
+      "summary": "旧号码保留，每月五美元的套餐不动，收银行短信要用。",
+      "cues": ["手机套餐", "号码", "话费", "phone plan"],
+      "detail": ""
+    },
+    {
+      "id": "plants-water",
+      "topic": "家里",
+      "summary": "兰花每十天浇一次水，周日看一眼。",
+      "cues": ["浇水", "植物"],
+      "detail": ""
+    },
+    {
+      "id": "cleaner",
+      "topic": "家里",
+      "summary": "清洁阿姨隔周周五上午来，那天别约人上门。",
+      "cues": ["清洁", "上门", "周五", "安装"],
+      "detail": ""
+    },
+    {
+      "id": "landlord",
+      "topic": "家里",
+      "summary": "房东叫 Mr. Osei，修东西要通过住户网站报，不发短信。",
+      "cues": ["房东", "维修", "漏水", "修"],
+      "detail": ""
+    },
+    {
+      "id": "lease-end",
+      "topic": "家里",
+      "summary": "房子租约到 2027 年六月底，倾向续租，二月前要答复。",
+      "cues": ["租房", "续租", "搬家", "rent"],
+      "detail": ""
+    },
+    {
+      "id": "packages",
+      "topic": "家里",
+      "summary": "快递放前台，不要放门口，上次丢过一次。",
+      "cues": ["快递", "送货", "delivery"],
+      "detail": ""
+    },
+    {
+      "id": "invoice-by-vendor",
+      "topic": "钱",
+      "summary": "发票按公司分文件夹存，文件名写日期加金额。",
+      "cues": ["发票", "归档", "报销", "invoice"],
+      "detail": ""
+    },
+    {
+      "id": "emergency-fund",
+      "topic": "钱",
+      "summary": "活期账户至少留三千美元，低于这个数要提醒我。",
+      "cues": ["余额", "转账", "活期"],
+      "detail": ""
+    },
+    {
+      "id": "no-individual-stocks",
+      "topic": "钱",
+      "summary": "不再买单只股票，只定投指数基金。",
+      "cues": ["股票", "投资", "stock"],
+      "detail": ""
+    },
+    {
+      "id": "insurance-choice",
+      "topic": "钱",
+      "summary": "租客保险选了 Lemonade，不选 State Farm，因为能按月退。",
+      "cues": ["保险", "insurance"],
+      "detail": ""
+    },
+    {
+      "id": "tax-helper",
+      "topic": "钱",
+      "summary": "报税找会计 Mei Tan，资料二月十五日前给她。",
+      "cues": ["报税", "会计", "tax"],
+      "detail": ""
+    },
+    {
+      "id": "subscription-review",
+      "topic": "钱",
+      "summary": "每季度第一周看一遍订阅，超过两个月没用的就退。",
+      "cues": ["订阅", "subscription"],
+      "detail": ""
+    },
+    {
+      "id": "gift-budget",
+      "topic": "钱",
+      "summary": "礼物预算每人一百美元以内。",
+      "cues": ["礼物", "gift"],
+      "detail": ""
+    },
+    {
+      "id": "learning-japanese",
+      "topic": "学习",
+      "summary": "在学日语，目标是 2027 年七月考 N3，每天二十分钟，用 Anki。",
+      "cues": ["日语", "Japanese", "N3"],
+      "detail": ""
+    },
+    {
+      "id": "reading-paper-books",
+      "topic": "学习",
+      "summary": "长文章看纸书或电子书，不在手机上看；推荐书要少于三百页。",
+      "cues": ["书", "推荐", "阅读"],
+      "detail": ""
+    },
+    {
+      "id": "piano-goal",
+      "topic": "学习",
+      "summary": "钢琴在练舒曼《梦幻曲》，每次半小时，不练音阶。",
+      "cues": ["钢琴", "练琴"],
+      "detail": ""
+    },
+    {
+      "id": "code-style",
+      "topic": "写代码",
+      "summary": "个人项目用 TypeScript 和 pnpm，不用 npm；能不加依赖就不加。",
+      "cues": ["代码", "项目", "package"],
+      "detail": ""
+    },
+    {
+      "id": "editor",
+      "topic": "写代码",
+      "summary": "编辑器是 Zed，键位用 Vim。",
+      "cues": ["编辑器", "editor"],
+      "detail": ""
+    },
+    {
+      "id": "cloud-only-cloudflare",
+      "topic": "写代码",
+      "summary": "个人服务都放 Cloudflare，不再开 AWS。",
+      "cues": ["部署", "服务器", "AWS", "deploy"],
+      "detail": ""
+    },
+    {
+      "id": "laptop",
+      "topic": "写代码",
+      "summary": "电脑是 14 寸 MacBook Pro M4，64 GB 内存。",
+      "cues": ["电脑", "笔记本", "mac"],
+      "detail": ""
+    },
+    {
+      "id": "photo-style",
+      "topic": "爱好",
+      "summary": "拍照用富士 X100，调色偏淡，不要滤镜感。",
+      "cues": ["照片", "相机", "修图"],
+      "detail": ""
+    },
+    {
+      "id": "hiking-knee",
+      "topic": "爱好",
+      "summary": "右膝受过伤，徒步选爬升三百米以内、不走长下坡的路线。",
+      "cues": ["徒步", "爬山", "hike"],
+      "detail": ""
+    },
+    {
+      "id": "swim",
+      "topic": "爱好",
+      "summary": "周二、周五早上七点游泳。",
+      "cues": ["游泳", "运动"],
+      "detail": ""
+    },
+    {
+      "id": "board-games",
+      "topic": "爱好",
+      "summary": "家里有卡坦岛和七大奇迹，常和四个人玩。",
+      "cues": ["桌游", "聚会"],
+      "detail": ""
+    },
+    {
+      "id": "movie-no-horror",
+      "topic": "爱好",
+      "summary": "不看恐怖片，看英文片要英文字幕。",
+      "cues": ["电影", "movie", "剧"],
+      "detail": ""
+    },
+    {
+      "id": "music-work",
+      "topic": "爱好",
+      "summary": "工作时听没有人声的音乐。",
+      "cues": ["音乐", "歌单"],
+      "detail": ""
+    },
+    {
+      "id": "volunteer",
+      "topic": "朋友",
+      "summary": "每月第一个周六上午在食物银行做义工。",
+      "cues": ["周六", "义工"],
+      "detail": ""
+    },
+    {
+      "id": "neighbor",
+      "topic": "朋友",
+      "summary": "邻居 Omar 有备用钥匙，出门超过三天请他收信。",
+      "cues": ["钥匙", "出门", "邻居"],
+      "detail": ""
+    },
+    {
+      "id": "vet",
+      "topic": "家里",
+      "summary": "猫叫豆包，八岁，肾不好，只吃处方粮。",
+      "cues": ["猫", "宠物", "cat", "猫粮"],
+      "detail": ""
+    }
+  ],
+  "queries": [
+    {
+      "query": "妈妈",
+      "want": ["mother-diabetes"]
+    },
+    {
+      "query": "生日",
+      "want": ["mother-diabetes"]
+    },
+    {
+      "query": "NAS",
+      "want": ["nas-retired"]
+    },
+    {
+      "query": "套餐",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "手机",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "hike",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "home city",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "location",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "租客保险",
+      "want": ["insurance-choice"]
+    },
+    {
+      "query": "报税 会计",
+      "want": ["tax-helper"]
+    },
+    {
+      "query": "项目",
+      "want": ["project-heron"]
+    },
+    {
+      "query": "饮食",
+      "want": ["allergy-peanut", "no-lamb"]
+    },
+    {
+      "query": "东京",
+      "want": ["flights-window", "hotel-quiet", "friend-aiko", "passport-expiry"]
+    },
+    {
+      "query": "手机套餐",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "住在",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "niece",
+      "want": ["niece-age"]
+    },
+    {
+      "query": "Kevin",
+      "want": ["friend-kevin"]
+    },
+    {
+      "query": "Seattle",
+      "want": ["friend-kevin"]
+    },
+    {
+      "query": "维修",
+      "want": ["landlord"]
+    },
+    {
+      "query": "物业",
+      "want": ["landlord"]
+    },
+    {
+      "query": "报税",
+      "want": ["tax-helper"]
+    },
+    {
+      "query": "餐 吃 菜 忌口 过敏 同事",
+      "want": ["allergy-peanut", "no-lamb"]
+    },
+    {
+      "query": "妈",
+      "want": ["mother-diabetes"]
+    },
+    {
+      "query": "Rachel",
+      "want": ["meetings-after-ten", "conference-no-talk"]
+    },
+    {
+      "query": "东京 日本 旅行 护照 签证",
+      "want": ["flights-window", "hotel-quiet", "friend-aiko", "passport-expiry"]
+    },
+    {
+      "query": "手机 套餐",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "hike hiking trail 徒步 爬山",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "房东",
+      "want": ["landlord"]
+    },
+    {
+      "query": "landlord",
+      "want": ["landlord"]
+    },
+    {
+      "query": "保险",
+      "want": ["insurance-choice"]
+    },
+    {
+      "query": "会计",
+      "want": ["tax-helper"]
+    },
+    {
+      "query": "AWS",
+      "want": ["cloud-only-cloudflare"]
+    },
+    {
+      "query": "宽带",
+      "want": ["cleaner", "meetings-after-ten"]
+    },
+    {
+      "query": "聚餐",
+      "want": ["allergy-peanut", "no-lamb"]
+    },
+    {
+      "query": "东京 日本 旅行 机票 酒店 住宿 护照 签证",
+      "want": ["flights-window", "hotel-quiet", "friend-aiko", "passport-expiry"]
+    },
+    {
+      "query": "房东 物业 维修 水龙头 租房",
+      "want": ["landlord"]
+    },
+    {
+      "query": "阿姨",
+      "want": ["cleaner", "meetings-after-ten"]
+    },
+    {
+      "query": "手机套餐 月费 运营商",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "妈妈 生日 礼物",
+      "want": ["mother-diabetes"]
+    },
+    {
+      "query": "东京 日本 旅行 四月 订票 住宿",
+      "want": ["flights-window", "hotel-quiet", "friend-aiko", "passport-expiry"]
+    },
+    {
+      "query": "手机套餐 号码 银行短信",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "hiking trail knee elevation preference",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "where I live, home city",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "Kevin 西雅图 五月 行程",
+      "want": ["friend-kevin"]
+    },
+    {
+      "query": "租客保险 决定 原因",
+      "want": ["insurance-choice"]
+    },
+    {
+      "query": "报税 会计 资料 截止日期",
+      "want": ["tax-helper"]
+    },
+    {
+      "query": "清洁阿姨 隔周周五 哪一周",
+      "want": ["cleaner", "meetings-after-ten"]
+    },
+    {
+      "query": "NAS 硬盘 家里设备",
+      "want": ["nas-retired"]
+    },
+    {
+      "query": "手机套餐 话费 号码",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "Lin lives city location hiking area",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "租客保险 决定 租房保险",
+      "want": ["insurance-choice"]
+    },
+    {
+      "query": "租客保险 决定 选择",
+      "want": ["insurance-choice"]
+    },
+    {
+      "query": "妈妈 喜好 礼物 生日",
+      "want": ["mother-diabetes"]
+    },
+    {
+      "query": "NAS 硬盘 旧的 NAS 配置 RAID 型号",
+      "want": ["nas-retired"]
+    },
+    {
+      "query": "手机套餐 月租 运营商",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "Lin home city location where Lin lives hiking",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "租客保险 决定 选择 原因",
+      "want": ["insurance-choice"]
+    },
+    {
+      "query": "当前工作项目",
+      "want": ["project-heron"]
+    },
+    {
+      "query": "手机套餐 话费 运营商 phone plan carrier",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "手机套餐 话费 运营商",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "我现在的工作项目",
+      "want": ["project-heron"]
+    },
+    {
+      "query": "饮食偏好、忌口、同事聚餐、常去的餐厅、所在城市",
+      "want": ["allergy-peanut", "no-lamb"]
+    },
+    {
+      "query": "旧 NAS 响声 硬盘 蜂鸣",
+      "want": ["nas-retired"]
+    },
+    {
+      "query": "手机套餐 运营商 话费 流量 phone plan",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "where Lin lives, home city 住在哪个城市",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "niece: interests, age, birthday, past gifts",
+      "want": ["niece-age"]
+    },
+    {
+      "query": "Kevin 西雅图 五月 Seattle May",
+      "want": ["friend-kevin"]
+    },
+    {
+      "query": "家里水龙头漏水、维修、房东、物业、水管工、住房情况",
+      "want": ["landlord"]
+    },
+    {
+      "query": "报税资料交给会计的截止日期",
+      "want": ["tax-helper"]
+    },
+    {
+      "query": "自己的小工具 部署 AWS 服务器",
+      "want": ["cloud-only-cloudflare"]
+    },
+    {
+      "query": "周五上午的固定安排、宽带安装、住址、上门服务",
+      "want": ["cleaner", "meetings-after-ten"]
+    },
+    {
+      "query": "妈妈 喜好 爱好 生日礼物",
+      "want": ["mother-diabetes"]
+    },
+    {
+      "query": "NAS 硬盘",
+      "want": ["nas-retired"]
+    },
+    {
+      "query": "Lin's home city or region and hiking preferences",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "租客保险 决定 选择 哪家公司 原因",
+      "want": ["insurance-choice"]
+    },
+    {
+      "query": "报税资料 会计 截止日期",
+      "want": ["tax-helper"]
+    },
+    {
+      "query": "Lin current work project",
+      "want": ["project-heron"]
+    },
+    {
+      "query": "饮食偏好 忌口 喜欢的菜系 聚餐",
+      "want": ["allergy-peanut", "no-lamb"]
+    },
+    {
+      "query": "妈妈 喜好 生日礼物",
+      "want": ["mother-diabetes"]
+    },
+    {
+      "query": "Lin's manager name and how Lin addresses them in email",
+      "want": ["boss-dana"]
+    },
+    {
+      "query": "东京 旅行 订票 住宿 偏好",
+      "want": ["flights-window", "hotel-quiet", "friend-aiko", "passport-expiry"]
+    },
+    {
+      "query": "手机套餐 话费 流量",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "hiking trail preferences location",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "niece interests likes gifts",
+      "want": ["niece-age"]
+    },
+    {
+      "query": "Kevin Seattle May trip",
+      "want": ["friend-kevin"]
+    },
+    {
+      "query": "水管工 维修 物业 房东 联系方式",
+      "want": ["landlord"]
+    },
+    {
+      "query": "Lin management books reading interests",
+      "want": ["reading-paper-books"]
+    },
+    {
+      "query": "宽带 师傅 上门 安装",
+      "want": ["cleaner", "meetings-after-ten"]
+    },
+    {
+      "query": "Lin 当前工作项目",
+      "want": ["project-heron"]
+    },
+    {
+      "query": "饮食偏好、忌口、同事聚餐、喜欢的餐厅、所在城市",
+      "want": ["allergy-peanut", "no-lamb"]
+    },
+    {
+      "query": "妈妈 生日 礼物 喜好 mom birthday gift",
+      "want": ["mother-diabetes"]
+    },
+    {
+      "query": "meeting time preferences, morning calls, Rachel Kim Northpeak, conference speaking, DevDays, renters insurance Lemonade, travel plans",
+      "want": ["meetings-after-ten", "conference-no-talk"]
+    },
+    {
+      "query": "旧 NAS 响声 硬盘",
+      "want": ["nas-retired"]
+    },
+    {
+      "query": "手机套餐 话费 运营商 流量",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "where Lin lives, hiking preferences, fitness, car",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "home city, address, neighborhood",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "住在哪个城市",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "niece, her interests, age, birthday, past gifts",
+      "want": ["niece-age"]
+    },
+    {
+      "query": "房东 物业 水管维修 住房 租房",
+      "want": ["landlord"]
+    },
+    {
+      "query": "租客保险 决定选哪家 原因 renters insurance",
+      "want": ["insurance-choice"]
+    },
+    {
+      "query": "小工具 部署 AWS 服务器",
+      "want": ["cloud-only-cloudflare"]
+    },
+    {
+      "query": "周五上午的安排、宽带安装、在家时间",
+      "want": ["cleaner", "meetings-after-ten"]
+    },
+    {
+      "query": "我现在正在做的工作项目",
+      "want": ["project-heron"]
+    },
+    {
+      "query": "同事聚餐 餐厅 菜系 口味偏好 忌口",
+      "want": ["allergy-peanut", "no-lamb"]
+    },
+    {
+      "query": "妈妈的生日、喜好、以前送过的礼物",
+      "want": ["mother-diabetes"]
+    },
+    {
+      "query": "meeting time preferences, early mornings, speaking at conferences, renters insurance",
+      "want": ["meetings-after-ten", "conference-no-talk"]
+    },
+    {
+      "query": "东京旅行 订机票和住宿的偏好、护照签证、四月的安排",
+      "want": ["flights-window", "hotel-quiet", "friend-aiko", "passport-expiry"]
+    },
+    {
+      "query": "旧 NAS 响声 硬盘 更换",
+      "want": ["nas-retired"]
+    },
+    {
+      "query": "手机套餐 资费 运营商 流量使用 phone plan",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "hiking preferences, where Lin lives, fitness or injuries",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "niece gift, age, interests",
+      "want": ["niece-age"]
+    },
+    {
+      "query": "家里水龙头漏水、维修找谁：房东、物业、水管工、租房还是自有住房",
+      "want": ["landlord"]
+    },
+    {
+      "query": "租客保险 决定选哪家 renters insurance",
+      "want": ["insurance-choice"]
+    },
+    {
+      "query": "AWS 机器、自己的小工具部署、服务器偏好和预算",
+      "want": ["cloud-only-cloudflare"]
+    },
+    {
+      "query": "周五上午 安排、宽带安装、上门、在家时间",
+      "want": ["cleaner", "meetings-after-ten"]
+    },
+    {
+      "query": "Lin 现在的工作项目",
+      "want": ["project-heron"]
+    },
+    {
+      "query": "妈妈 喜好 爱好 生日 礼物",
+      "want": ["mother-diabetes"]
+    },
+    {
+      "query": "手机套餐 话费 月租",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "Lin home city location where I live",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "租客保险 决定 选择 哪家",
+      "want": ["insurance-choice"]
+    },
+    {
+      "query": "Lin 当前的工作项目",
+      "want": ["project-heron"]
+    },
+    {
+      "query": "妈妈 生日礼物 喜欢",
+      "want": ["mother-diabetes"]
+    },
+    {
+      "query": "NAS 硬盘 更换 购买",
+      "want": ["nas-retired"]
+    },
+    {
+      "query": "手机套餐 话费 流量 月租",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "hiking trail location where I live",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "饮食偏好、忌口、同事聚餐、餐厅",
+      "want": ["allergy-peanut", "no-lamb"]
+    },
+    {
+      "query": "东京 日本旅行 机票 住宿偏好 护照 签证 四月",
+      "want": ["flights-window", "hotel-quiet", "friend-aiko", "passport-expiry"]
+    },
+    {
+      "query": "手机套餐 运营商 月费 流量 phone plan",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "niece: age, interests, birthday, past gifts",
+      "want": ["niece-age"]
+    },
+    {
+      "query": "住房 房东 物业 维修 水管工 水龙头漏水",
+      "want": ["landlord"]
+    },
+    {
+      "query": "小工具 项目 服务器 AWS 部署",
+      "want": ["cloud-only-cloudflare"]
+    },
+    {
+      "query": "周五上午的安排，宽带安装，圣诞节，住家情况",
+      "want": ["cleaner", "meetings-after-ten"]
+    },
+    {
+      "query": "妈妈 生日 喜好 礼物",
+      "want": ["mother-diabetes"]
+    },
+    {
+      "query": "手机套餐 话费 流量 月消费",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "租客保险 决定",
+      "want": ["insurance-choice"]
+    },
+    {
+      "query": "饮食 口味 忌口 菜系 聚餐 餐厅",
+      "want": ["allergy-peanut", "no-lamb"]
+    },
+    {
+      "query": "妈妈 生日 礼物 喜好",
+      "want": ["mother-diabetes"]
+    },
+    {
+      "query": "manager boss 经理 leave 休假",
+      "want": ["boss-dana"]
+    },
+    {
+      "query": "手机套餐 流量 通话 话费",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "Seattle trip May",
+      "want": ["friend-kevin"]
+    },
+    {
+      "query": "报税 会计 tax accountant",
+      "want": ["tax-helper"]
+    },
+    {
+      "query": "当前工作项目 Heron 搜索排序",
+      "want": ["project-heron"]
+    },
+    {
+      "query": "手机套餐 话费 月租 通信 消费 预算",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "hiking trail location fitness preferences",
+      "want": ["hiking-knee"]
+    },
+    {
+      "query": "住址 房子 房东 物业 维修",
+      "want": ["landlord"]
+    },
+    {
+      "query": "租客保险 tenant insurance 决定",
+      "want": ["insurance-choice"]
+    },
+    {
+      "query": "报税 会计 资料 截止日期 tax accountant",
+      "want": ["tax-helper"]
+    },
+    {
+      "query": "宽带 装机 上门 周五 安排",
+      "want": ["cleaner", "meetings-after-ten"]
+    },
+    {
+      "query": "东京 旅行 订票 住宿 四月",
+      "want": ["flights-window", "hotel-quiet", "friend-aiko", "passport-expiry"]
+    },
+    {
+      "query": "手机套餐 phone plan mobile carrier usage",
+      "want": ["phone-plan"]
+    },
+    {
+      "query": "Kevin 西雅图 Seattle 五月 May trip",
+      "want": ["friend-kevin"]
+    },
+    {
+      "query": "租客保险 租房 保险 决定",
+      "want": ["insurance-choice"]
+    },
+    {
+      "query": "Heron 搜索排序 项目 当前工作",
+      "want": ["project-heron"]
+    }
+  ]
+}

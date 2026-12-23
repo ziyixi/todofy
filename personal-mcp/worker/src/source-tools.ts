@@ -16,9 +16,11 @@ export function bindingTransport(binding: Fetcher, origin: string): HttpSend {
 }
 
 /** A call that reads or writes only this Durable Object's own records: a refusal keeps its message. */
-export async function localAnswer(action: () => Record<string, unknown>): Promise<CallToolResult> {
+export async function localAnswer(
+  action: () => Record<string, unknown> | Promise<Record<string, unknown>>,
+): Promise<CallToolResult> {
   try {
-    const result = await Promise.resolve(action());
+    const result = await action();
     return { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };
   } catch (error) {
     if (error instanceof ProtocolError) throw error;

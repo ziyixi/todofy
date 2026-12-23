@@ -52,8 +52,8 @@ async function drilled(broken: boolean): Promise<wire.OpsStatus> {
     if (!('ok' in answer)) throw new Error('rejected: ' + answer.error);
     fromWire(OpsStatusSchema, answer.ok as never, { strict: true });
     const status = answer.ok as wire.OpsStatus;
-    const ended = (status.counters.restore_drill_passed_apps ?? 0) + (status.counters.restore_drill_failed_apps ?? 0);
-    if (ended >= 1) return status;
+    const failed = status.signals.some((signal) => signal.code === 'restore_drill_failed');
+    if (failed || status.counters.drill_home_age_hours !== undefined) return status;
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
   throw new Error('the drills did not end');
@@ -61,11 +61,7 @@ async function drilled(broken: boolean): Promise<wire.OpsStatus> {
 
 it("restores an app's second copy into the scratch object, and reports it passed", async () => {
   const status = await drilled(false);
-  expect(status.counters).toMatchObject({
-    drill_home_age_hours: 0,
-    restore_drill_passed_apps: 1,
-    restore_drill_failed_apps: 0,
-  });
+  expect(status.counters).toMatchObject({ drill_home_age_hours: 0 });
   // Storage's own backup is not this drill's: its own drill waits for a backup Storage made (the next test).
   expect(status.counters.drill_storage_age_hours).toBeUndefined();
   expect(status.signals.filter((signal) => signal.code.startsWith('restore_drill'))).toEqual([]);
@@ -73,7 +69,6 @@ it("restores an app's second copy into the scratch object, and reports it passed
 
 it('fails the drill of a copy whose part was changed, and warns', async () => {
   const status = await drilled(true);
-  expect(status.counters).toMatchObject({ restore_drill_passed_apps: 0, restore_drill_failed_apps: 1 });
   expect(status.counters.drill_home_age_hours).toBeUndefined();
   expect(status.signals.filter((signal) => signal.code.startsWith('restore_drill'))).toEqual([
     {

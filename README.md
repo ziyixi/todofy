@@ -133,6 +133,7 @@ flowchart TB
 | 平台 | [fleet](fleet/README.md) | 服务器 | k3s、系统 daemon 与后台服务状态 | Cloudflare |
 | 平台 | [kv-store](kv-store/README.md) | KV 存储 | VPS 共享 KV、Blob 与全文检索存储服务 | VPS（k3s） |
 | 平台 | [links](links/README.md) | 短链接 | s.ziyixi.science 短链接与启动器 | Cloudflare |
+| 平台 | [memory](memory/README.md) | 记忆 | 个人助理的长期记忆：事实、偏好、决定与约定，可查可改 | Cloudflare |
 | 平台 | [model-router](model-router/README.md) | 模型路由 | 模型调用、请求记录与试运行 | Cloudflare |
 | 平台 | [personal-mcp](personal-mcp/README.md) | 个人 MCP | 个人助理的工具、记录与事件订阅 | Cloudflare |
 | 平台 | [platform](platform/README.md) | 平台运行时 | 运行状态 API；由 Fleet 展示状态 | VPS（k3s） |

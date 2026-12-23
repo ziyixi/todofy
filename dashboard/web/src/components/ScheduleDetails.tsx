@@ -9,7 +9,7 @@ import {
   type TimelineLane,
   type TimelineRun,
 } from '@ziyixi/ui-charts';
-import { Chart, Detail } from '@ziyixi/ui-charts/react';
+import { Chart, Detail, DetailRows } from '@ziyixi/ui-charts/react';
 import { useMemo } from 'react';
 import type { ScheduledTask } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import {
@@ -26,7 +26,6 @@ import {
   type Kind,
   type Slot,
 } from '../lib/schedules';
-import { DetailRows } from './DetailRows';
 
 const MINUTE_MS = 60_000;
 const RUNS_SHOWN = 28;

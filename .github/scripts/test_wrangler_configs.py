@@ -427,6 +427,7 @@ class Files(unittest.TestCase):
                 "home",
                 "mail-hero",
                 "model-router",
+                "memory",
                 "money",
                 "newsletter-console",
                 "personal-mcp",

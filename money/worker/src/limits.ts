@@ -28,9 +28,5 @@ export const DAY_MS = 24 * HOUR_MS;
 export const FEED_REACH_MS = 2 * DAY_MS;
 /** The feed is late once its last accepted hand-over is older than this: two missed daily runs. */
 export const FEED_STALE_MS = 50 * HOUR_MS;
-/** The backup's steps come at least this far apart. */
-export const ALARM_STEP_MS = 1000;
-/** After one that failed without a retry of its own. */
-export const ALARM_RETRY_MS = 60_000;
 /** How long a request ID is answered again (AIP-155). */
 export const REQUEST_ID_TTL_MS = DAY_MS;

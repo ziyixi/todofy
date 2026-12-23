@@ -1,0 +1,176 @@
+/* The page of the app memory: what the shared kit and its charts do not draw. Colours are tokens only. */
+
+body {
+  margin: 0;
+  background: var(--pc-bg);
+  color: var(--pc-fg);
+  font: var(--pc-text-m) / 1.5 var(--pc-font-sans);
+}
+
+.page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+.quiet {
+  margin: 0;
+  color: var(--pc-muted);
+  font-size: var(--pc-text-s);
+}
+
+/* ---- The list ---- */
+
+.memories {
+  margin-top: 28px;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 10px;
+}
+
+.section-head h2 {
+  margin: 0;
+  font-size: var(--pc-text-l);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.topic {
+  margin: 20px 0 6px;
+  font-size: var(--pc-text-m);
+}
+
+.topic small {
+  color: var(--pc-muted);
+  font-weight: 400;
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-l);
+  background: var(--pc-surface);
+  list-style: none;
+  overflow: hidden;
+}
+
+.memory {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 12em;
+  align-items: center;
+  gap: 4px 16px;
+  width: 100%;
+  padding: 10px 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.memory:hover {
+  background: var(--pc-hover);
+}
+
+.memory:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: -2px;
+}
+
+.memory-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.memory-last {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-s);
+  text-align: end;
+}
+
+/* ---- Windows ---- */
+
+.detail-text {
+  margin: 0 0 12px;
+  white-space: pre-wrap;
+}
+
+.history {
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+}
+
+.history > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.rows > li + li,
+.history > li + li {
+  border-top: 1px solid var(--pc-line);
+}
+
+.history small {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-s);
+}
+
+.history span > small {
+  display: block;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.form {
+  display: grid;
+  gap: 16px;
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 16px;
+}
+
+.topics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+@media (max-width: 700px) {
+  .memory {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .memory-last {
+    text-align: start;
+  }
+
+  .form-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

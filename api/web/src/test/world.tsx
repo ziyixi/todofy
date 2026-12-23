@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
 import { KitProvider } from '@ziyixi/ui-kit';
+import { stubApi, type ApiAnswers, type SeenCall } from '@ziyixi/ui-kit/testing';
 import { vi } from 'vitest';
 import { App } from '../App.tsx';
 
@@ -49,32 +50,17 @@ export const CALL = {
   duration_ms: 84,
 };
 
-interface Seen {
-  readonly call: string;
-  readonly body: unknown;
-}
-
-/** What each `VERB path` answers: a JSON body, or a whole Response. */
-export type Answers = Readonly<Record<string, (url: URL, body: unknown) => unknown>>;
-
 /** Answers the page's calls and records those that change something. */
-export function serve(more: Answers = {}): Seen[] {
-  const answers: Answers = {
+export function serve(more: ApiAnswers = {}): SeenCall[] {
+  const answers: ApiAnswers = {
     'GET /api/v1/directory': () => DIRECTORY,
     'GET /api/v1/programs': () => ({ programs: [HELPER] }),
     'GET /api/v1/calls': () => ({ calls: [CALL] }),
     'PATCH /api/v1/programs/one': () => HELPER,
     ...more,
   };
-  const seen: Seen[] = [];
-  vi.stubGlobal('fetch', (input: string, init: RequestInit = {}) => {
-    const url = new URL(input, 'https://api.example.test');
-    const call = `${init.method ?? 'GET'} ${url.pathname}`;
-    const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
-    if (!call.startsWith('GET')) seen.push({ call: `${call}${url.search}`, body });
-    const answer = answers[call]?.(url, body);
-    return Promise.resolve(answer instanceof Response ? answer : Response.json(answer ?? {}));
-  });
+  const seen: SeenCall[] = [];
+  vi.stubGlobal('fetch', stubApi(answers, seen));
   return seen;
 }
 

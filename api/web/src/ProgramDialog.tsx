@@ -1,7 +1,6 @@
-import { useQueryClient } from '@tanstack/react-query';
 import type { Directory, Program } from '@ziyixi/proto/api/ui/v1/program_pb';
 import { newRequestId } from '@ziyixi/owner-client';
-import { useMutation } from '@ziyixi/query-kit';
+import { useChange as useAnyChange } from '@ziyixi/query-kit';
 import { Button, Dialog, TextField, useKit } from '@ziyixi/ui-kit';
 import { useState } from 'react';
 import { changeProgram, createProgram, deleteProgram, errorMessage, rotateKey, stopProgram } from './api.ts';
@@ -21,16 +20,8 @@ interface DialogProps {
 
 /** Runs a change, tells what went wrong and `then` what it left, and reads the page again when it went well. */
 function useChange<T>(change: () => Promise<T>, done: (result: T) => void, then = '') {
-  const client = useQueryClient();
   const { toast } = useKit();
-  return useMutation({
-    mutationFn: change,
-    onSuccess: async (result) => {
-      await client.invalidateQueries();
-      done(result);
-    },
-    onError: (error) => toast({ message: errorMessage(error) + then, tone: 'danger' }),
-  });
+  return useAnyChange(change, done, (error) => toast({ message: errorMessage(error) + then, tone: 'danger' }));
 }
 
 interface ActionsProps extends Pick<DialogProps, 'onClose' | 'onKey'> {

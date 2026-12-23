@@ -12,6 +12,7 @@ export const DECLARED_JOBS: readonly DeclaredJob[] = [
   { id: 'links-backup', entry: 'links', title: '短链接备份', schedule: '25 5 * * *', time_zone: 'Etc/UTC', timeout_minutes: 120, give_up_hours: 24 },
   { id: 'mail-hero-backup', entry: 'mail-hero', title: '收件快照备份', schedule: '17 4 * * *', time_zone: 'Etc/UTC', timeout_minutes: 120, give_up_hours: 24 },
   { id: 'mailsort-backup', entry: 'mailsort', title: '邮件分拣备份', schedule: '41 11 * * *', time_zone: 'Etc/UTC', timeout_minutes: 120, give_up_hours: 24 },
+  { id: 'memory-backup', entry: 'memory', title: '记忆的备份', schedule: '37 8 * * *', time_zone: 'Etc/UTC', timeout_minutes: 120, give_up_hours: 24 },
   { id: 'model-router-cleanup', entry: 'model-router', title: '请求记录到期清理', schedule: '40 4 * * *', time_zone: 'Etc/UTC', timeout_minutes: 30, give_up_hours: 24 },
   { id: 'model-router-backup', entry: 'model-router', title: '请求记录备份', schedule: '47 4 * * *', time_zone: 'Etc/UTC', timeout_minutes: 120, give_up_hours: 24 },
   { id: 'money-backup', entry: 'money', title: '钱的备份', schedule: '43 6 * * *', time_zone: 'Etc/UTC', timeout_minutes: 120, give_up_hours: 24 },

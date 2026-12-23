@@ -62,6 +62,7 @@ export const APPS: readonly ShellApp[] = [
   { id: 'ui', name: '组件库', group: 'platform', icon: 'notebook-pen', hue: 'teal', host: 'ui', path: '/', order: 5 },
   { id: 'links', name: '短链接', group: 'platform', icon: 'link', hue: 'slate', host: 's', path: '/_/', order: 8 },
   { id: 'api', name: '程序入口', group: 'platform', icon: 'gauge', hue: 'teal', host: 'api', path: '/', order: 9 },
+  { id: 'memory', name: '记忆', group: 'platform', icon: 'notebook-pen', hue: 'blue', host: 'memory', path: '/', order: 10 },
   // END service-catalog switcher
 ];
 

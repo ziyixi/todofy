@@ -13,7 +13,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { ApiUiService } from '@ziyixi/proto/api/ui/v1/api_ui_service_pb';
 import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
-import { alarmLate } from '@ziyixi/worker-jobs';
+import { stepAlarm } from '@ziyixi/worker-jobs';
 import { objectApi, ownerApi } from '@ziyixi/worker-kit/owner-service';
 import { backupHandlers, handlers, type HandlerState } from './api.ts';
 import { apiBackup } from './backup.ts';
@@ -21,7 +21,7 @@ import type { Env } from './env.ts';
 import type { StoredGrant } from './grants.ts';
 import type { Caller } from './keys.ts';
 import { Ledger, type Admission, type AskedCall, type Settlement } from './ledger.ts';
-import { ALARM_RETRY_MS, ALARM_STEP_MS, DAY_MS } from './limits.ts';
+import { DAY_MS } from './limits.ts';
 import type { StateReport } from './ops-status.ts';
 import { API, apiError } from './reasons.ts';
 import { Store } from './store.ts';
@@ -38,6 +38,8 @@ const answer = objectApi<HandlerState>(
 
 export class ApiState extends DurableObject<Env> {
   private readonly api: HandlerState;
+  /** Its one Alarm. */
+  private readonly steps: ReturnType<typeof stepAlarm>;
   private readonly ledger: Ledger;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -45,37 +47,28 @@ export class ApiState extends DurableObject<Env> {
     const { storage } = ctx;
     const store = new Store(storage.sql);
     this.ledger = new Ledger(store);
+    const backup = apiBackup(storage, env.BACKUPS, env.BACKUP_COPIES);
+    this.steps = stepAlarm(storage, {
+      due: (now) => backup.due(now),
+      step: (now) => {
+        store.clean(now);
+        return backup.step(now);
+      },
+    });
     this.api = {
       store,
       transact: (fn) => storage.transactionSync(fn),
-      backup: apiBackup(storage, env.BACKUPS, env.BACKUP_COPIES),
-      arm: () => this.arm(Date.now()),
+      backup,
+      arm: this.steps.arm,
     };
     void ctx.blockConcurrencyWhile(async () => {
       store.migrate();
-      // The first Alarm, one that was lost, and one set before a release that moved the next step forward.
-      if (await alarmLate(storage, this.api.backup.due(Date.now()))) await this.arm(Date.now());
+      await this.steps.start();
     });
   }
 
-  /** Sets the Alarm for the backup's next step, never before `earliest`; none when nothing is due. */
-  private async arm(earliest: number): Promise<void> {
-    const due = this.api.backup.due(Date.now());
-    await (due === Infinity ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(Math.max(due, earliest)));
-  }
-
-  override async alarm(): Promise<void> {
-    const now = Date.now();
-    let next = ALARM_STEP_MS;
-    try {
-      this.api.store.clean(now);
-      await this.api.backup.step(now);
-    } catch (error) {
-      // The bucket or Storage did not answer where a step has no retry of its own.
-      console.log(JSON.stringify({ alarm: { error: error instanceof Error ? error.name : 'unknown' } }));
-      next = ALARM_RETRY_MS;
-    }
-    await this.arm(Date.now() + next);
+  override alarm(): Promise<void> {
+    return this.steps.run();
   }
 
   admit(call: AskedCall): Admission {

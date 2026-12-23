@@ -92,6 +92,10 @@ message Tool {
   Binding binding = 8 [(google.api.field_behavior) = REQUIRED];
   // The JSON Schema of the arguments: the fields of the method's request that the table opens, with their comments.
   string input_schema = 9 [(google.api.field_behavior) = REQUIRED];
+  // The assistant has the tool from the start of every conversation, also where it looks other tools up when needed.
+  bool upfront = 10 [(google.api.field_behavior) = OPTIONAL];
+  // A call reads and writes the owner's own records alone: it reaches no web page and no other person.
+  bool own_records = 11 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // A method's HTTP binding.

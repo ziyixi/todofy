@@ -89,6 +89,7 @@ APP_TEST_DATA = [
     "//links:config",
     "//mail-hero:config",
     "//mailsort:config",
+    "//memory:config",
     "//model-router:config",
     "//money:config",
     "//newsletter:config",

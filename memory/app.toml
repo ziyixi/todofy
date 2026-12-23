@@ -1,0 +1,124 @@
+version = 1
+id = "memory"
+domain = "platform"
+target = "cloudflare"
+
+# Every cross-cutting feature reads this file (docs/service-catalog.md): Home's tile and
+# status (the entry), the app switcher ([platform.switcher]), the release (the Worker), and the platform completeness
+# check ([platform]). Edit it here; `python3 tools/service-catalog/catalog.py` then rewrites what follows from it.
+[[workers]]
+config = "memory/wrangler.toml"
+# The owner is Home's owner: the deploy takes ACCESS_OWNER and ACCESS_OWNER_ALIASES from Home's map and Home's identity
+# secrets, so the app has no GitHub secret of its own until it declares one (then drop identity_from).
+personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES"]
+manual_secrets = []
+optional_secrets = ["ACCESS_OWNER_ALIASES"]
+identity_from = "home"
+hosts = ["memory"]
+entry = "memory"
+role = "个人助理的长期记忆"
+position = 42
+
+[[entries]]
+id = "memory"
+name = "记忆"
+description = "个人助理的长期记忆：事实、偏好、决定与约定，可查可改"
+group = "apps"
+icon = "notebook-pen"
+accent = "blue"
+access = true
+url_path = "/"
+# Every code its Ops status reports (worker/src/ops-status.ts).
+app_only_signals = ["access_not_configured", "maintenance_mode", "memory_unread", "backup_stale", "backup_failed", "second_copy_failed", "second_copy_missing", "second_copy_stale"]
+order = 41
+worker = "memory"
+position = 44
+[entries.status]
+# The Ops entrypoint (worker/src/index.ts), which Home's binding reads: its configuration, whether any assistant still
+# reads the memory and the backup, never a memory.
+type = "ops_v1"
+binding = "MEMORY"
+guard = false
+
+[[access]]
+key = "memory"
+kind = "owner"
+worker = "memory"
+name = "memory"
+paths = [""]
+session = "24h"
+
+# The services it calls (docs/service-kit.md): how long it waits for each. Its fault tests (faults/) take them from here.
+[[dependencies]]
+id = "storage"
+app = "storage"
+via = "binding"
+name = "BACKUP_COPIES"
+attempt_ms = 120000
+deadline_ms = 120000
+attempts = 1
+
+[[dependencies]]
+id = "home"
+app = "dashboard"
+via = "binding"
+name = "SHELL"
+attempt_ms = 1500
+deadline_ms = 1500
+attempts = 1
+
+# The framework's plugins it uses (docs/service-plugins.md); worker/src/BUILD.bazel brings in the same ones. It has no
+# `programs`: a program with a key (api/) must never reach what the owner told an assistant (docs/design.md).
+[plugins.backup]
+[plugins.jobs]
+[plugins.login]
+[plugins.second_copy]
+[plugins.status]
+[plugins.tracing]
+
+# The owner's assistant reads and writes it through Personal MCP (assistant/tools.toml).
+[plugins.assistant]
+entrypoint = "MemoryUiApi"
+access = "read-write"
+
+# What runs on a schedule (docs/jobs.md); worker/src/jobs.ts holds the same row.
+[[jobs]]
+id = "memory-backup"
+title = "记忆的备份"
+schedule = "37 8 * * *"
+time_zone = "Etc/UTC"
+catch_up = "latest"
+timeout_minutes = 120
+give_up_hours = 24
+
+# Its place on the platform (docs/service-catalog.md "Platform capabilities"). It holds what the owner's assistants
+# remember, which exists nowhere else.
+[platform]
+profile = "owner-app"
+state = "stateful"
+
+[[platform.data]]
+name = "记忆与每次修改"
+kind = "table"
+where = "do:MemoryState"
+loss = "irreplaceable"
+max_gb = 0.5
+
+[[platform.data]]
+name = "记忆备份"
+kind = "files"
+where = "r2:BACKUPS"
+loss = "rebuildable"
+max_gb = 0.1
+
+[platform.switcher]
+order = 10
+
+[platform.backup]
+binding = "BACKUPS"
+
+[platform.second_copy]
+namespace = "memory-copies"
+
+[platform.restore_drill]
+by = "storage"
