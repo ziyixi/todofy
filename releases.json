@@ -40,12 +40,13 @@
       "verified_at": "2026-12-23T04:46:31Z"
     },
     "dashboard": {
+      "attempt": 2,
       "kind": "worker",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51317588562",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51316281009",
       "source": "d1cef310779d8b0d9b9d95e352e2c159894a7b30",
-      "verified_at": "2026-12-23T11:13:33Z",
+      "verified_at": "2026-12-23T11:17:44Z",
       "versions": {
-        "home": "bc4bf896-f58e-49ea-a866-5f398651153e"
+        "home": "1721d1b5-ca9c-4e36-8ee7-b0ddbe9953cb"
       }
     },
     "fleet": {
@@ -160,13 +161,13 @@
     },
     "platform": {
       "images": {
-        "platform-runtime": "sha256:0b341a127f3591cd43d6fa08530fcabe50088e78d99d51e6d0e5d0637b13addc"
+        "platform-runtime": "sha256:9f89247a18d0eab2d004ddacabf88af94152319564a61e37fd7424d5b224da86"
       },
       "kind": "vps",
-      "release": "releases/9997288b-aac3-4e8f-9bff-bc6e1511d31f",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51249624134",
-      "source": "448756e1d44d5a22756a88552176459d8a97295c",
-      "verified_at": "2026-12-23T04:50:33Z"
+      "release": "releases/e82b4973-513d-4407-a9bb-89fbf7ac64c7",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51318343365",
+      "source": "9098d75d193cf95224439530381cf3e8c80f6f33",
+      "verified_at": "2026-12-23T11:17:50Z"
     },
     "private": {
       "kind": "private",
@@ -195,15 +196,15 @@
         }
       },
       "released_source": "32a14642e4f9854821cbcb10f5fa3ef2584670a9",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51314024585",
-      "source": "32a14642e4f9854821cbcb10f5fa3ef2584670a9",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51316281009",
+      "source": "d1cef310779d8b0d9b9d95e352e2c159894a7b30",
       "unverified": {
-        "created_at": "2026-12-23T11:03:50Z",
-        "run_id": 51316281009,
-        "source": "d1cef310779d8b0d9b9d95e352e2c159894a7b30",
+        "created_at": "2026-12-23T11:14:24Z",
+        "run_id": 51318343330,
+        "source": "9098d75d193cf95224439530381cf3e8c80f6f33",
         "state": "in_progress"
       },
-      "verified_at": "2026-12-23T11:12:34Z"
+      "verified_at": "2026-12-23T11:18:04Z"
     },
     "recall": {
       "kind": "worker",
