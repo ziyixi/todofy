@@ -17,6 +17,7 @@ import * as reportsSql from '../src/core/sql/reports.ts';
 import * as retentionSql from '../src/core/sql/retention.ts';
 import * as viewsSql from '../src/core/sql/views.ts';
 import { EventState, ReminderState, TERMINAL_STATES } from '../src/core/vocab.ts';
+import { RETIRED_TABLES, ROW_REWRITES, LEDGER_RESTORE } from '../src/core/sql/restore.ts';
 import { BACKUP_TABLES } from '../src/runtime/backup.ts';
 
 const MIGRATIONS_DIR = resolve(import.meta.dirname, '../../migrations');
@@ -105,6 +106,38 @@ function insertEvent(
   const values = keys.map((k) => (row[k] ?? null) as string | number | null);
   db.prepare(`INSERT INTO mail_events (${keys.join(', ')}) VALUES (${placeholders})`).run(...values);
 }
+
+it('replays the exact post-backup model rewrite and skips only tables removed by shipped migrations', () => {
+  const tablesOfCurrent = new Set<string>(BACKUP_TABLES.map((table) => table.name));
+  const removed = MIGRATIONS.flatMap(({ name, sql }) =>
+    [...sql.matchAll(/^DROP TABLE ([a-z][a-z0-9_]*);/gmu)]
+      .filter((match) => !tablesOfCurrent.has(String(match[1])))
+      .map((match) => [match[1], name]),
+  );
+  expect(RETIRED_TABLES).toEqual(Object.fromEntries(removed));
+  for (const [name, statement] of Object.entries(ROW_REWRITES)) {
+    const sql = MIGRATIONS.find((m) => m.name === name)
+      ?.sql.replace(/^--.*$/gmu, '')
+      .trim();
+    expect(statement).toBe(sql);
+    expect(LEDGER_RESTORE.finish?.({ schema_version: '0016_model_settings.sql', tables: [] })).toEqual([statement]);
+    expect(LEDGER_RESTORE.finish?.({ schema_version: name, tables: [] })).toEqual([]);
+    const fixture = openDb();
+    try {
+      fixture.exec("INSERT INTO model_settings VALUES (1,'models/sol-6-1','models/gemini-report',7)");
+      fixture.exec(statement);
+      fixture.exec(statement);
+      expect(fixture.prepare('SELECT * FROM model_settings').get()).toEqual({
+        id: 1,
+        email_model: 'gpt-6.1-sol',
+        report_model: 'gemini-3.8-flash',
+        version: 7,
+      });
+    } finally {
+      fixture.close();
+    }
+  }
+});
 
 describe('migrations and query plans', () => {
   let db: DatabaseSync;

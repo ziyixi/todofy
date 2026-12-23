@@ -169,15 +169,21 @@ export class TodofyCore extends DurableObject<Env> {
     if (flag(this.env, 'MAINTENANCE_MODE')) {
       return failed(503, ApiError.MAINTENANCE).wire();
     }
+    if (!(await this.backup.serves())) {
+      await body?.cancel().catch(() => undefined);
+      return failed(503, ApiError.UNAVAILABLE, 30).wire();
+    }
     return await this.answerResult(this.ingestBody(idempotencyKey ?? '', body));
   }
 
   async newsletter(kind: string, query: string): Promise<CoreResult> {
     if (!NEWSLETTER_KINDS.has(kind)) return failed(404, ApiError.NOT_FOUND).wire();
+    if (!(await this.backup.serves())) return failed(503, ApiError.UNAVAILABLE, 30).wire();
     return await this.answerResult(reports.serveReport(this.env, this, kind, query));
   }
 
   async newsletter_auth_failure(): Promise<CoreResult> {
+    if (!(await this.backup.serves())) return failed(503, ApiError.UNAVAILABLE, 30).wire();
     return await this.answerResult(reports.countAuthFailure(this.env.DB, nowS()));
   }
 
@@ -230,6 +236,7 @@ export class TodofyCore extends DurableObject<Env> {
   async ops_canary_result(eventId: string): Promise<OpsAnswer<opsWire.CanaryResult>> {
     try {
       const checked = opsRules.parseEventId(eventId);
+      if (!(await this.backup.serves())) return { error: 'unavailable' };
       return { ok: await ops.opsCanary(this.env, this, checked, nowS()) };
     } catch (error) {
       return opsRefusal(error, 'canary_result_failed');
@@ -240,6 +247,8 @@ export class TodofyCore extends DurableObject<Env> {
     let run: OpRun;
     try {
       const request = parseRunOpInput(opsRules.loads(inputJson));
+      if (request.op === catalogRules.RETRY_STUCK_EVENTS && !(await this.backup.serves()))
+        return { error: 'unavailable' };
       run = await opCatalog.runOp(this.asOpCatalogCore(), request, nowMs());
       const paused = run.op === catalogRules.PAUSE_PROCESSING && run.state === catalogRules.SUCCEEDED;
       if (run.state === catalogRules.QUEUED || paused) await this.wake();
@@ -677,6 +686,12 @@ export class TodofyCore extends DurableObject<Env> {
     }
     const now = nowS();
     await this.armWatchdog();
+    // Even recovery, metrics and retention mutate the ledger. Nothing runs on a partial copy.
+    if (!(await this.backup.serves())) {
+      if (this.backup.due() <= nowMs()) await this.backup.step();
+      await storage.setAlarm(this.backup.due());
+      return;
+    }
     this.settleInterruptedSummaries();
     const unconfirmed = storage.kv.get<string>(UNCONFIRMED) ?? null;
     await ledger.recoverInterrupted(env.DB, now, {

@@ -350,6 +350,10 @@ k3s pulls without a login, and only the owner can open a package, by hand in a b
 ([Flux](../platform/flux/README.md#installing-and-changing-it)). Until then Flux does not know the service, and its Deploy job
 waits until its time is up.
 
+Deploy keeps an eligible public service on its verified running commit when the image differs only by its
+build revision and the release files match. An explicit CI dispatch still requests a release. The
+[desired state](../tools/deploy-state/README.md#desired-state) records both commits.
+
 A release never deletes by omission: an object that is no longer generated must be named with its reason in
 `platform/k3s/<app>/removed.toml` ([flux-release](../tools/flux-release/README.md)).
 
