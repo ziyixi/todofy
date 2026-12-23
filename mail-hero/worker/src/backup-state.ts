@@ -191,6 +191,9 @@ export class BackupState {
   nativeReady(id: string): boolean {
     return this.requireReady(id)?.executor === 'native';
   }
+  private nativeExpired(lease: Lease | null, id?: string): boolean {
+    return lease?.executor === 'native' && lease.state === 'expired' && (id === undefined || lease.id === id);
+  }
   cancelNative(id: string): Promise<void> {
     try {
       const lease = this.current();
@@ -217,6 +220,7 @@ export class BackupState {
       completed.remote_locator === marker.key
     )
       return;
+    if (this.nativeExpired(completed, marker.backup_id)) throw new Error('native_backup_lease_expired');
     const lease = this.requireReady(marker.backup_id);
     // The marker comes back from the runner's stored state: its proof is checked, not trusted.
     const proof: string = marker.proof;
@@ -463,6 +467,7 @@ export class BackupState {
   /** Native-only: inventory bytes live in the runner's R2 checkpoint, never per-object SQL rows. */
   async prepareNativeManifest(objects: NativeBackupObject[]): Promise<{ manifest: Manifest; manifest_sha256: string }> {
     const lease = this.current();
+    if (this.nativeExpired(lease)) throw new Error('native_backup_lease_expired');
     if (!lease || !this.nativeReady(lease.id)) throw new Error('native_backup_not_ready');
     if (!this.exportsComplete(lease)) throw new Error('native_backup_incomplete');
     const manifest = await this.manifest(lease, objects);

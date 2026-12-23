@@ -28,7 +28,8 @@ export const home: AppRebuild = {
   namespace: 'home-copies',
   async fill(account) {
     // Its rounds fill most of it by themselves: one now, and one every half hour until the account ends.
-    await account.advance(HALF);
+    // Pass half an hour in steps shorter than Mail Hero's 30-minute backup lease so a due snapshot can finish.
+    for (let step = 0; step < 3; step++) await account.pass(HALF / 3);
     await taken(account, () => windowsOf(account));
     const pages = owner(account);
     for (const requestId of REQUESTS) await pages.requestWebsiteSync({ name: 'websiteSync', requestId });
