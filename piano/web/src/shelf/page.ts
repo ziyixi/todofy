@@ -8,7 +8,18 @@ import { scoreOf } from '../score.ts';
 import type { Store } from '../store.ts';
 import type { Health, Sync } from '../sync/sync.ts';
 import { closePanel, openPanel, panelIn } from './panel.ts';
-import { blocksOf, DAYS, dayWords, minutes, practiceIn, seriesOf, shortDay, streak, totals } from './practice.ts';
+import {
+  blocksOf,
+  DAYS,
+  dayWords,
+  minutes,
+  minuteWords,
+  practiceIn,
+  seriesOf,
+  shortDay,
+  streak,
+  totals,
+} from './practice.ts';
 import { lineOf } from './words.ts';
 
 /** From this many pieces on the shelf can be searched. */
@@ -235,7 +246,7 @@ export class ShelfPage {
         el('p', { class: 'facts' }, facts.filter((fact) => fact !== '').join(' · ')),
         ...(seconds.every((value) => value === 0)
           ? [el('p', { class: 'hint' }, '打开一份谱弹起来，弹了哪几小节、弹了多久会自己记下来。')]
-          : this.chart(practice, Math.max(30, ...seconds.map(minutes)))),
+          : this.chart(practice, Math.max(30, ...seconds.map((each) => Math.ceil(each / 60))))),
       );
     });
   }
@@ -250,7 +261,7 @@ export class ShelfPage {
       height: 190,
       every: 7,
       max,
-      format: (value) => `${String(value)} 分钟`,
+      format: minuteWords,
     });
     const names = series.map(({ name, colour }, k) => ({ name, colour: colour ?? seriesColour(k) }));
     return [chartBox(drawing), ...(names.length > 1 ? [legend(names)] : [])];

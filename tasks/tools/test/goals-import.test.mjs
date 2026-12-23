@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { prepareGoalsImport, goalImportStatements } from '../prepare-goals-import.ts';
 import { startHarness } from '../../worker/test/runtime/harness.ts';
 
@@ -114,4 +119,37 @@ test('rejects invalid and duplicate source identities before producing SQL', () 
   assert(sql.every((statement) => /^INSERT INTO (objectives|key_results)\(/.test(statement)));
   assert(sql.every((statement) => statement.endsWith('ON CONFLICT(id) DO NOTHING;')));
   assert(!sql.join('\n').includes("'quotes'"));
+});
+
+test('the tool writes its SQL to a new owner-only file and prints counts only', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'goals-import-test-'));
+  try {
+    const tool = fileURLToPath(new URL('../prepare-goals-import.ts', import.meta.url));
+    const [input, output] = [join(directory, 'okr.json'), join(directory, 'goals.sql')];
+    writeFileSync(input, JSON.stringify(fixture()));
+    const run = (target) =>
+      spawnSync(process.execPath, [...process.execArgv, tool, '--input', input, '--output', target], {
+        encoding: 'utf8',
+      });
+    const written = run(output);
+    assert.equal(written.status, 0, written.stderr);
+    assert.deepEqual(JSON.parse(written.stdout), {
+      event: 'goals_import_plan',
+      mode: 'private_sql_prepared',
+      year: 2026,
+      objectives: 2,
+      key_results: 3,
+    });
+    const sql = goalImportStatements(prepareGoalsImport(fixture())).join('\n') + '\n';
+    assert.equal(readFileSync(output, 'utf8'), sql);
+    assert.equal(statSync(output).mode & 0o777, 0o600);
+    // An existing file is not overwritten, and nothing is written inside the repository.
+    for (const refused of [output, fileURLToPath(new URL('../goals.sql', import.meta.url))]) {
+      const again = run(refused);
+      assert.equal(again.status, 1);
+      assert.equal(again.stderr.trim(), 'GOALS_IMPORT_INVALID');
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

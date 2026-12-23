@@ -27,6 +27,7 @@ import newsletter.notion_journal as notion_journal
 import newsletter.settings as newsletter_settings
 import newsletter.store as newsletter_store
 import tests.support.console_world as console_world
+import tests.support.workflow_state as workflow_state
 
 KIND = run_pb.RunFailure_Kind
 COPY = copy_pb.ArchiveCopy_State
@@ -357,6 +358,17 @@ def test_edition_kinds_follow_the_journals_type_rules(world):
     }
 
 
+def test_an_old_story_restart_still_links_its_runs(world):
+    parent, child = console_world.RUN_28, console_world.RUN_29M
+    workflow_state.restarted(world.store, (parent, child))
+    assert _run(world, parent).replay_run == "runs/" + child
+    assert _run(world, child).parent_run == "runs/" + parent
+    runs = world.reader.list_runs(service_pb.ListRunsRequest()).runs
+    assert [
+        run.name for run in runs if run.trigger == run_pb.Run_Trigger.REPLAY
+    ] == ["runs/" + child]
+
+
 def test_the_full_edition_numbers_references_as_the_email_does(world):
     edition = world.reader.get_edition(
         service_pb.GetEditionRequest(
@@ -462,15 +474,14 @@ def test_queued_and_in_flight_work_agree_with_the_gate(world):
     assert service.running_run_count == 1
 
 
-def test_a_frozen_engine_still_answers(world):
-    world.store.deployment.begin("release-1")
-    world.store.deployment.freeze("release-1")
+def test_a_stopping_engine_still_answers(world):
+    world.store.deployment.close_admission()
     overview = world.reader.overview(healthy=False)
     assert overview.service.drain_state == (
-        overview_pb.ServiceState_DrainState.FROZEN
+        overview_pb.ServiceState_DrainState.DRAINING
     )
     assert not overview.service.worker_healthy
-    world.store.deployment.resume("release-1")
+    world.store.deployment.reopen_admission()
     assert world.reader.overview(healthy=True).service.drain_state == (
         overview_pb.ServiceState_DrainState.ACTIVE
     )

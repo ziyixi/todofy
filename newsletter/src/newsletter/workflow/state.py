@@ -23,23 +23,6 @@ def _repair_record(row: sqlite3.Row) -> types.Payload:
     }
 
 
-def usage_records(
-    store: newsletter_store.Store, scope_id: str
-) -> list[newsletter_usage.UsageRecord]:
-    """Read exact records for one scope without creating tables or lineage.
-
-    Startup-replay eligibility inspects the original attempts, not an aggregate
-    or a parent/child total. Missing reports remain missing, never zero usage.
-    """
-    with store.lock:
-        rows = store.db.execute(
-            "SELECT body FROM model_usage WHERE scope_id=?", (scope_id,)
-        ).fetchall()
-    return [
-        cast(newsletter_usage.UsageRecord, json.loads(row[0])) for row in rows
-    ]
-
-
 class WorkflowState:
     """Store usage, history and frozen publication or repair bindings."""
 

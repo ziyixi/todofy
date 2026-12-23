@@ -126,6 +126,16 @@ export function together(one: Count, other: Count): Count {
 /** How long the piece was practised, on all devices. */
 export const practiceOf = ({ mine, others }: Piece): Count => together(mine, others);
 
+/**
+ * So many seconds are practice: a shorter visit to a piece only looked at it, and a day with less is none it was
+ * practised on. A passage is kept from then on; a shorter one may have been chosen by mistake.
+ */
+export const WORTH = 30;
+
+/** The days on which something was practised, with their seconds. */
+export const practiceDays = ({ days }: Count): readonly (readonly [day: string, seconds: number])[] =>
+  Object.entries(days).filter(([, seconds]) => seconds >= WORTH);
+
 /** Adds practised seconds to some bars, evenly, and to the day. */
 export function practised(piece: Piece, bars: readonly number[], seconds: number, at: number): Piece {
   if (bars.length === 0 || seconds <= 0) return piece;

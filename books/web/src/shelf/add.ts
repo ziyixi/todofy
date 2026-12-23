@@ -4,49 +4,13 @@ import { openDetail } from '@ziyixi/ui-charts';
 import { create } from '@ziyixi/proto/protobuf';
 import { BookSchema } from '@ziyixi/proto/books/ui/v1/library_pb';
 import { api, ApiError } from '../api.ts';
-import { nameFor, titleOf } from '../upload.ts';
 import type { Library } from './library.ts';
-
-/** Sites whose page about a file, or that shows it, has an address of its own: the file's. */
-const FILES: readonly (readonly [host: RegExp, change: (url: URL) => void])[] = [
-  [/^(?:www\.|export\.)?arxiv\.org$/, (url) => (url.pathname = url.pathname.replace(/^\/(?:abs|html)\//, '/pdf/'))],
-  [/^github\.com$/, (url) => (url.pathname = url.pathname.replace(/^(\/[^/]+\/[^/]+)\/blob\//, '$1/raw/'))],
-  [/^www\.dropbox\.com$/, (url) => url.searchParams.set('dl', '1')],
-];
-
-/** The address of the file behind what was typed; null when that is no web address. */
-export function fileAddress(typed: string): string | null {
-  const words = typed.trim();
-  if (words === '' || /\s/.test(words)) return null;
-  try {
-    const url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(words) ? words : `https://${words}`);
-    if (!/^https?:$/.test(url.protocol) || !url.hostname.includes('.')) return null;
-    url.hash = '';
-    for (const [host, change] of FILES) if (host.test(url.hostname)) change(url);
-    return url.href;
-  } catch {
-    return null;
-  }
-}
-
-/** The last word of an address as a title, until the converter reads a better one. */
-export function titleIn(address: string): string {
-  const { hostname, pathname } = new URL(address);
-  const last = pathname.split('/').findLast((part) => part !== '') ?? '';
-  try {
-    return titleOf(last === '' ? hostname : decodeURIComponent(last));
-  } catch {
-    return titleOf(last);
-  }
-}
 
 /** Puts a book on the shelf whose file the shelf fetches; the same address is the same book. */
 async function bring(library: Library, address: string): Promise<void> {
-  const bookId = await nameFor(new Blob([address]));
-  const known = library.shelved.some(({ name }) => name === `books/${bookId}`);
-  const wanted = create(BookSchema, { title: titleIn(address), sourceUri: address });
-  const book = await api.createBook({ bookId, book: wanted });
-  if (known) toast(`《${book.title}》已经在书架上了`, { tone: 'info' });
+  const book = await api.createBook({ book: create(BookSchema, { sourceUri: address }) });
+  if (library.shelved.some(({ name }) => name === book.name))
+    toast(`《${book.title}》已经在书架上了`, { tone: 'info' });
   await library.load();
 }
 
@@ -75,8 +39,8 @@ function asking(library: Library): void {
   field.addEventListener('input', () => refuse(''));
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    const address = fileAddress(field.value);
-    if (address === null) {
+    const address = field.value.trim();
+    if (!/^[^\s.]+\.\S+$/.test(address)) {
       refuse('这不像一个网址');
       return;
     }

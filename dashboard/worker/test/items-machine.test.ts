@@ -492,24 +492,23 @@ describe("the agent's verdicts and Home's own events", () => {
     }
   });
 
-  it('reopens a closed or harmless item as new: a new episode, without the old verdict or approval', () => {
+  it('reopens a closed or harmless item as new: a new episode, without the old verdict, plan or approval', () => {
     for (const state of ['closed', 'harmless'] as const) {
       const old = at(state, { reason: 'not_worth_fixing', harmless_until: NOW + DAY, approved: APPROVAL });
+      expect(old.plan).not.toBeNull();
       expect(judge(old, EVENTS.reopen, 'system', NOW)).toEqual({
         ok: true,
         changes: {
           state: 'new',
           state_at: NOW,
           opened_at: NOW,
+          plan: null,
           approved: null,
           harmless_until: null,
           shelved_until: null,
           reason: null,
         },
       });
-      // The plan stays for the same condition, and goes when another job failed: it was not about that one.
-      expect(judge(old, { kind: 'reopen', joined: false }, 'system', NOW)).not.toHaveProperty('changes.plan');
-      expect(judge(old, { kind: 'reopen', joined: true }, 'system', NOW)).toHaveProperty('changes.plan', null);
     }
   });
 });

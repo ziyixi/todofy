@@ -58,27 +58,6 @@ export const ReleasePayloadSchema = z
 
 export type ReleasePayload = z.infer<typeof ReleasePayloadSchema>;
 
-/**
- * The Vercel-era record (schemaVersion 2) in the old ziyixi/ziyixi.science repository. Only a
- * bootstrap reads it, to carry the content registry (slug history, feed GUIDs) into this repository.
- */
-export const LegacyPayloadSchema = z
-  .object({
-    schemaVersion: z.literal(2),
-    task: z.literal(RELEASE_TASK),
-    identity: z
-      .object({
-        codeSha: z.string(),
-        contentHash: z.string(),
-        configHash: z.string(),
-        schemaVersion: z.number(),
-      })
-      .strict(),
-    contentRegistry: ContentRegistrySchema,
-    verificationContract: z.object({ canonicalOrigin: HttpsOriginSchema }).passthrough(),
-  })
-  .passthrough();
-
 /** What the gate hands to later steps (written to .generated/release/gate-state.json). */
 export const GateStateSchema = z
   .object({
@@ -93,7 +72,7 @@ export const GateStateSchema = z
       })
       .strict()
       .nullable(),
-    /** The trusted baseline: the latest successful record, or a bootstrap source. */
+    /** The trusted baseline: the latest successful record, or a bootstrap's empty registry. */
     baseline: z
       .object({
         deploymentId: z.string(),

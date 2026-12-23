@@ -177,7 +177,7 @@ function phraseParts(plain: string, afterCompletion: boolean, start: Date): Rule
   throw new TaskDateError('Unsupported recurrence; choose an explicit supported rule');
 }
 
-/** Keep the supported grammar explicit: an unrecognized Todoist expression blocks import acceptance. */
+/** Keep the supported grammar explicit: an expression it does not know is refused. */
 export function recurrenceRule(text: string, start: string): { rule: RecurrenceRule; afterCompletion: boolean } {
   if (!validDate(start) || text.length > 200) throw new TaskDateError('Invalid recurrence');
   const aliases: Record<string, string> = {
