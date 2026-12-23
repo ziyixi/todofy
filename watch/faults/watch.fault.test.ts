@@ -109,6 +109,8 @@ serviceTest('gives up a backup whose bucket hangs, and goes on checking', async 
   expectCall(context.binding('BACKUPS')).willRepeatedly(blackhole());
   fakeTaskInbox(context.mock);
   const service = await start(context, 0.05);
+  // Keep both attempts after the 11:23 UTC backup so a new daily run cannot precede the second check.
+  await service.advanceClock(untilUtc('12:00'));
   await createWatch(service, 'news', uri);
   // Checks wait for a running backup, which tries a failed step again after a minute, three times in all, and starts
   // over an hour later.
