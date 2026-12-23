@@ -4,12 +4,14 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import {
+  CompleteTaskRequestSchema,
   CreateTaskRequestSchema,
   GetGtdReportRequestSchema,
+  ReopenTaskRequestSchema,
   UpdateTaskRequestSchema,
 } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { getGtdReport, REPORT_TASKS } from '../../src/gtd-report.ts';
-import { createTask, updateTask } from '../../src/task-write.ts';
+import { completeTask, createTask, reopenTask, updateTask } from '../../src/task-write.ts';
 import { measuredReads, startHarness, type Harness } from './harness.ts';
 
 const ZONE = 'America/Los_Angeles';
@@ -261,6 +263,48 @@ test('a month judges each week that starts in it through that Saturday and leave
     plannedTaskCount: 0,
     completedPlannedTaskCount: 0,
   });
+});
+
+test('undo withdraws a completion from GTD, but a later reopen preserves the occurrence', async () => {
+  const now = at('2030-11-04');
+  const task = await createTask(
+    harness.db,
+    create(CreateTaskRequestSchema, {
+      requestId: randomUUID(),
+      task: { title: 'Synthetic undone completion', stage: 'committed' },
+    }),
+    now,
+    ZONE,
+  );
+  const before = await report();
+  const firstId = randomUUID();
+  const close = (etag: string, requestId: string) =>
+    completeTask(harness.db, create(CompleteTaskRequestSchema, { name: task.name, etag, requestId }), now + 1, ZONE);
+  const first = await close(task.etag, firstId);
+  expect((await report()).taskCompletionCount).toBe(1);
+  const undo = create(ReopenTaskRequestSchema, {
+    name: task.name,
+    etag: first.etag,
+    requestId: randomUUID(),
+    undoCompletionId: firstId,
+  });
+  const open = await reopenTask(harness.db, undo, now + 2, ZONE);
+  expect((await report()).taskCompletionCount).toBe(before.taskCompletionCount);
+  expect((await report()).completedPlannedTaskCount).toBe(before.completedPlannedTaskCount);
+  expect(open.completedCount).toBe(0);
+  const second = await close(open.etag, randomUUID());
+  expect(await reopenTask(harness.db, undo, now + 3, ZONE)).toEqual(open);
+  await reopenTask(
+    harness.db,
+    create(ReopenTaskRequestSchema, {
+      name: task.name,
+      etag: second.etag,
+      requestId: randomUUID(),
+    }),
+    now + 4,
+    ZONE,
+  );
+  expect((await report()).taskCompletionCount).toBe(1);
 });
 
 test('create/update capture each committed week atomically and replay does not duplicate membership', async () => {

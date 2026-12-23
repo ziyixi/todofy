@@ -6,6 +6,7 @@
  * Synthetic backups only.
  */
 import { createHash } from 'node:crypto';
+import { limited } from '@ziyixi/worker-kit/dependency';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DRILL_KEY, type DrillSource, type DrillState } from '../src/drill.ts';
@@ -213,6 +214,29 @@ function setup(parts = 3) {
 }
 
 describe('the second copy of a VPS backup', () => {
+  it('leaves an unanswered part at its cursor and completes the retry', async () => {
+    const { deps, bucket, state } = setup(1);
+    const writing = Promise.withResolvers<undefined>();
+    vi.spyOn(bucket, 'put').mockImplementationOnce(() => {
+      writing.resolve(undefined);
+      return new Promise<never>(() => undefined);
+    });
+    vi.useFakeTimers({ now: NOW });
+    try {
+      const step = copyStep({ ...deps, bucket: limited('R2', bucket, 120_000) }, NOW);
+      await writing.promise;
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(state().errors).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(state()).toMatchObject({ errors: 1, copied: null, run: { next: 0 } });
+      await step;
+    } finally {
+      vi.useRealTimers();
+    }
+    await copyStep(deps, state().due);
+    expect(state()).toMatchObject({ errors: 0, copied: PREFIX, run: null });
+  });
+
   it('copies every part under vps-copies/, the manifest last, and then waits for the next backup', async () => {
     const { deps, bucket, source, state } = setup(3);
     expect(copyDue(state())).toBe(NOW);

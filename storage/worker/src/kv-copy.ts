@@ -20,15 +20,7 @@
  * Kept free of `cloudflare:workers` so Node tests and Lean retention contract tests import it directly.
  */
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
-import {
-  DrillFailure,
-  drillState,
-  MAX_MANIFEST_BYTES,
-  measured,
-  provenBackup,
-  readBounded,
-  type DrillReason,
-} from './drill.ts';
+import { DrillFailure, drillState, MAX_MANIFEST_BYTES, provenBackup, readBounded, type DrillReason } from './drill.ts';
 import { inTime, type Dropbox } from './dropbox.ts';
 import { hex, providerPath, providerRoot } from './keys.ts';
 import {
@@ -43,7 +35,7 @@ import {
   type KvManifestObject,
 } from './kv-backup.ts';
 import { objectMetadata } from './objects.ts';
-import { retryDelay } from './vps-copy.ts';
+import { copyPart, retryDelay } from './vps-copy.ts';
 
 export const KV_COPY_ROOT = 'kv-copies/';
 export const KV_COPY_KEY = 'kv_copy';
@@ -273,25 +265,7 @@ export async function kvCopyRetention(bucket: KvCopyBucket, pinned?: string): Pr
 async function copyDedupObject(source: KvCopySource, bucket: KvCopyBucket, item: KvManifestObject): Promise<boolean> {
   const targetKey = KV_COPY_ROOT + item.key;
   if ((await bucket.head(targetKey)) !== null) return false;
-  const body = await source.open(item.key);
-  if (body === null) throw new DrillFailure('part_missing');
-  const counted = measured(body, { bytes: item.bytes, sha256: item.sha256 });
-  const fixed = new FixedLengthStream(item.bytes);
-  const pumping = counted.stream.pipeTo(fixed.writable);
-  try {
-    await bucket.put(targetKey, fixed.readable, {
-      sha256: item.sha256,
-      httpMetadata: { contentType: 'application/octet-stream' },
-    });
-  } catch (error) {
-    await pumping.catch(() => undefined);
-    const failure = counted.failure();
-    if (failure !== null) throw failure;
-    await counted.checked();
-    throw error;
-  }
-  await pumping;
-  await counted.checked();
+  await copyPart(source, bucket, item, targetKey, 'application/octet-stream');
   return true;
 }
 

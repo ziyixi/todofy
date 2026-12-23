@@ -95,8 +95,8 @@ export function sharedMailbox(domain: string): boolean {
   return false;
 }
 
-/** Bump with every schema change; `migrate` runs the steps above the stored version. 13: the run ledger `op_runs`. */
-export const SCHEMA_VERSION = 13;
+/** Bump with every schema change. Version 14 tracks which pending rows the explicit unread batch added. */
+export const SCHEMA_VERSION = 14;
 /** The provider workspace cap is the hard boundary; this is the app's additional actual-usage stop. */
 export const CLAUDE_MONTHLY_LIMIT_MICROS = 20_000_000;
 
@@ -697,6 +697,11 @@ export function utcDay(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
+/** Preserve work already queued by automatic intake, including older rows of unknown origin. */
+export const SCHEMA_V14: readonly string[] = [
+  `ALTER TABLE unread_batch ADD COLUMN queued_here INTEGER NOT NULL DEFAULT 0`,
+];
+
 /** The statements of each schema version, version 1 first; version 9 changes data only (Store.migrateV9). */
 const MIGRATIONS: readonly (readonly string[])[] = [
   SCHEMA_V1,
@@ -712,6 +717,7 @@ const MIGRATIONS: readonly (readonly string[])[] = [
   SCHEMA_V11,
   SCHEMA_V12,
   SCHEMA_V13,
+  SCHEMA_V14,
 ];
 
 /**

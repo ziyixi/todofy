@@ -3,7 +3,10 @@
 Request tracing for the Workers, on OpenTelemetry. The Workers runtime makes the spans; this package adds the two facts
 it cannot know, and nothing else. It is the plugin `tracing` of a Worker
 ([service plugins](../../docs/service-plugins.md)): with `plugins = ["//packages/tracing"]` and `[plugins.tracing]` the
-release asks for the `[observability.traces]` that sends its spans to our own store and to nobody else.
+release checks `[observability.traces]`. Until the export destination is available, the check also accepts
+`enabled = false`. When enabling export, update every Worker that uses the plugin, including those maintained
+separately, and the Worker template. Set `enabled = true`, `destinations = ["traces"]` and `persist = false`.
+Remove the disabled case from `span_export_problem` in the same change so the check catches omissions.
 
 | The runtime does by itself                                                     | This package adds                                                                                            |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |

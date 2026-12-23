@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { limited } from '@ziyixi/worker-kit/dependency';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import type { ListedFile } from '../src/copy-retention.ts';
@@ -166,6 +167,46 @@ function memorySource() {
 }
 
 describe('deduplicated R2 copy (kvCopyStep)', () => {
+  it('keeps the object due if the bucket stops reading, then finishes the same manifest', async () => {
+    const { kv } = memoryKv();
+    const { bucket } = memoryBucket();
+    const { files, source } = memorySource();
+    const data = bytes('synthetic content');
+    const hash = sha256(data);
+    const key = 'objects/' + hash;
+    const manifest = 'manifests/2026-12-10T040000Z-base.json';
+    files.set(key, data);
+    files.set(
+      manifest,
+      bytes(
+        JSON.stringify({
+          format: KV_MANIFEST_FORMAT,
+          kind: 'base',
+          created_at: '2026-12-10T04:00:00Z',
+          objects: [{ key, sha256: hash, bytes: data.byteLength }],
+        }),
+      ),
+    );
+    const writing = Promise.withResolvers<undefined>();
+    vi.spyOn(bucket, 'put').mockImplementationOnce(() => {
+      writing.resolve(undefined);
+      return new Promise<never>(() => undefined);
+    });
+    kvCopyWanted(kv, NOW);
+    vi.useFakeTimers({ now: NOW });
+    try {
+      const step = kvCopyStep({ kv, source, bucket: limited('R2', bucket, 120_000) }, NOW);
+      await writing.promise;
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(kvCopyState(kv)).toMatchObject({ errors: 1, copied: null, run: { next: 0 } });
+      await step;
+    } finally {
+      vi.useRealTimers();
+    }
+    await kvCopyStep({ kv, source, bucket }, kvCopyState(kv)?.due ?? NOW);
+    expect(kvCopyState(kv)).toMatchObject({ errors: 0, copied: manifest, run: null });
+  });
+
   it('stores shared content-addressed objects only once across multiple base manifests', async () => {
     const { kv } = memoryKv();
     const { map, bucket, puts } = memoryBucket();

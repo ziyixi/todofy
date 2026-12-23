@@ -3,6 +3,9 @@
 GTD reviews execution. Mail remains a capture source in Mail. GTD has no inbox-age chart, cleanup target or
 re-planning queue. Plan keeps planning, Goals keeps result progress, and Focus keeps daily execution and timing.
 
+An Undo from the completion notice withdraws the recorded occurrence from GTD totals and rates. An ordinary
+reopen keeps that historical work. Imported completion counts are unchanged.
+
 ## Views
 
 - **Overview** shows planned Task/Step completion, recorded time, related Tasks and completion counts by day

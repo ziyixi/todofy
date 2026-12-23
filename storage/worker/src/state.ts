@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { limited } from '@ziyixi/worker-kit/dependency';
 import { HttpTranscoder } from '@ziyixi/proto/http-transcoder';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
@@ -119,6 +120,8 @@ const CONTENT_OPERATIONS: Readonly<Record<string, Operation>> = {
 };
 /** The KV key of the running object scan's next run (the Alarm's scan job). */
 const SCAN_DUE_KEY = 'scan_due';
+// Each put includes the time to stream up to 32 MiB from Dropbox.
+const COPY_BUCKET_MS = 120_000;
 /** The owner routes that answer while a restore is unfinished: its status and the call that resumes it. */
 const RESTORE_PATHS: ReadonlySet<string> = new Set(['/api/v1/backupStatus', '/api/v1/backupStatus:restoreBackup']);
 
@@ -749,7 +752,7 @@ export class StorageState extends DurableObject<Env> {
           {
             kv: this.ctx.storage.kv,
             source: dropboxSource(this.dropbox, VPS_NAMESPACE),
-            bucket: this.env.STORAGE_BACKUPS,
+            bucket: limited('R2', this.env.STORAGE_BACKUPS, COPY_BUCKET_MS),
           },
           now,
         );
@@ -758,7 +761,7 @@ export class StorageState extends DurableObject<Env> {
           {
             kv: this.ctx.storage.kv,
             source: kvDropboxSource(this.dropbox, KV_NAMESPACE),
-            bucket: this.env.STORAGE_BACKUPS,
+            bucket: limited('R2', this.env.STORAGE_BACKUPS, COPY_BUCKET_MS),
           },
           now,
         );

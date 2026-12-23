@@ -129,6 +129,13 @@ export function stateRuns(parts: readonly Stretch[], pick?: (stretch: Stretch) =
   });
 }
 
+/** The names that go on the first line, interruptions first in the page's order. */
+export function affectedApps(entries: readonly { id: string }[], levels: readonly Level[] | undefined): string[] {
+  return ['critical', 'warning'].flatMap((level) =>
+    entries.filter((_, index) => levels?.[index] === level).map(({ id }) => id),
+  );
+}
+
 /** How several apps stand now, in one phrase: 15 个，都正常. `levels` undefined: not read yet. */
 export function standing(apps: number, levels: readonly Level[] | undefined): string {
   if (levels === undefined) return `${String(apps)} 个`;

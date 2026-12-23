@@ -16,8 +16,9 @@ The relay is written on the [service kit](../docs/service-kit.md) with the plugi
 `tracing`. It keeps nothing: GitHub's runs and deployments are the record.
 
 The day's check is the [job](../docs/jobs.md) `website-sync` in [`app.toml`](app.toml). The Worker looks every hour and
-asks GitHub's record what has happened since 10:17: a finished check, whoever started it, settles the day; a run that is
-queued or running is waited for; after a failure or a lost request the look asks again, up to three runs a day. While
+asks GitHub's record what has happened since 10:17: a successful check settles the day, even while a
+later release runs. If no check has succeeded, the relay waits for a queued or running check. After a failure or a lost
+request it asks again, up to three runs a day. While
 GitHub cannot be read nothing is asked for, and the next look decides.
 
 ## Configuration

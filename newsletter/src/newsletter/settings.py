@@ -234,12 +234,17 @@ class Settings:
         if self.mode == "live" and self.todofy_backend == "fake":
             raise ValueError("Live mode forbids fake personal events")
 
+    @property
+    def archives(self) -> bool:
+        """Only live editions can enter the journal and be copied."""
+        return self.mode == "live" and self.notes_archive == "todofy"
+
     def _validate_archive(self) -> None:
         if self.notes_archive not in {"disabled", "todofy"}:
             raise ValueError(
                 "NEWSLETTER_NOTES_ARCHIVE must be disabled or todofy"
             )
-        if self.notes_archive == "todofy" and self.todofy_backend != "todofy":
+        if self.archives and self.todofy_backend != "todofy":
             raise ValueError(
                 "NEWSLETTER_NOTES_ARCHIVE=todofy requires the Todofy relay"
             )

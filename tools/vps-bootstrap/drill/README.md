@@ -9,6 +9,8 @@ changes, weekly, and on demand; Home reports a failed run there.
 
 [verdict.py](verdict.py) says what a run means. A check that failed refuses the commit. A run that broke off, because of
 the machine, a download or the install, has judged nothing, and CI tries it once more on fresh machines.
+After installation, a failed restore or router check rejects the commit. An upgrade assertion also rejects it.
+An image pull or a command that times out before the upgrade can be checked still leaves the result undecided.
 
 ## What it proves
 

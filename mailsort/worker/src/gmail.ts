@@ -719,7 +719,7 @@ export class GmailClient {
   }
 
   /** One bounded page of all unread message IDs; Gmail's default excludes Spam and Trash. */
-  async unreadPage(pageToken?: string): Promise<{ ids: string[]; nextPageToken?: string }> {
+  async unreadPage(pageToken?: string): Promise<{ ids: string[]; nextPageToken?: string; estimate?: number }> {
     const params = new URLSearchParams({ labelIds: 'UNREAD', maxResults: '100' });
     if (pageToken !== undefined) params.set('pageToken', pageToken);
     const value = assertObject(await this.getJson('unread_list', `${GMAIL_BASE}/messages?${params.toString()}`));
@@ -738,7 +738,16 @@ export class GmailClient {
       (ids.length === 0 && nextPageToken !== undefined)
     )
       throw new GoogleError('bad_answer', 'unread_list_bad_answer');
-    return { ids, ...(nextPageToken === undefined ? {} : { nextPageToken }) };
+    const estimate = value['resultSizeEstimate'];
+    if (nextPageToken === undefined) return { ids };
+    if (
+      typeof estimate === 'number' &&
+      Number.isSafeInteger(estimate) &&
+      estimate > ids.length &&
+      estimate <= 2_147_483_647
+    )
+      return { ids, nextPageToken, estimate };
+    return { ids, nextPageToken };
   }
 
   /**

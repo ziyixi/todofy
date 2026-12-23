@@ -88,18 +88,19 @@ def resource_values(plan: dict) -> dict[str, dict]:
 
 def known_imports(resources: dict, values: dict, extra: dict | None = None) -> dict[str, str]:
     account, zone = resources["account_id"], resources["zone_id"]
+    scope = "accounts/" + account
     imports = {}
     for table, prefix in TABLES.items():
         for name, identifier in resources.get(table, {}).items():
             suffix = "." + POLICY_KEYS.get(name, name) if table == "access_policy_ids" else "[" + json.dumps(name) + "]"
-            imports[prefix + suffix] = account + "/" + identifier
+            imports[prefix + suffix] = (scope if table == "access_app_ids" else account) + "/" + identifier
     for name, address in STANDALONE.items():
         if name in resources.get("standalone_access_app_ids", {}):
             if name == "mail-hero-backup":
                 address += "[0]"
-            imports[address] = account + "/" + resources["standalone_access_app_ids"][name]
+            imports[address] = scope + "/" + resources["standalone_access_app_ids"][name]
     for name in ("mail-hero-store", "mail-hero-backups", "todofy-backups", "watch-evidence"):
-        imports["cloudflare_r2_bucket.app[" + json.dumps(name) + "]"] = account + "/" + name
+        imports["cloudflare_r2_bucket.app[" + json.dumps(name) + "]"] = account + "/" + name + "/default"
     for address, identifier in {**resources.get("managed_ids", {}), **(extra or {})}.items():
         if (
             address not in MANAGED_ADDRESSES
@@ -107,8 +108,14 @@ def known_imports(resources: dict, values: dict, extra: dict | None = None) -> d
             or (re.fullmatch(r"[0-9a-f]{32}", identifier) is None and UUID.fullmatch(identifier) is None)
         ):
             raise BootstrapError("ADOPT_ID_INVALID")
-        if address.startswith("cloudflare_zero_trust_access_identity_provider."):
-            prefix = "accounts/" + account
+        if address.startswith(
+            (
+                "cloudflare_zero_trust_access_identity_provider.",
+                "cloudflare_zero_trust_access_application.",
+                "cloudflare_zero_trust_access_service_token.",
+            )
+        ):
+            prefix = scope
         else:
             prefix = (
                 zone if address.startswith(("cloudflare_dns_record.", "cloudflare_email_routing_rule.")) else account

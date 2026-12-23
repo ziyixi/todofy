@@ -14,8 +14,8 @@ list, the pnpm workspace, audit roots and test data), inventory.py, rebuild_orde
 hand: the acceptance test (tools/new-app/test_new_app.py) checks that every other changed file is one of these outputs.
 
 It refuses an id that names an existing directory, Worker, host or Home binding, and a name or description that would
-need escaping in TOML, TypeScript or HTML. Its Access application is the next step (README.md there), because "Infra
-apply" creates it after the change reaches main.
+need escaping in TOML, TypeScript or HTML. The template declares the owner Access application. Infra apply creates
+it after the change reaches main. The generated README describes how to record its identities and audience.
 """
 
 from __future__ import annotations

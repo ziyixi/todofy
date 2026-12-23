@@ -38,10 +38,10 @@ the same things and look and behave the same way. These machine checks keep them
   too: their change still fails the Tasks check until the Mac follows or the why is recorded.
 - **A shared value** (a size, a time, an order): put it in `fixtures/ui.json`, the web's `src/ui-spec.ts` and the Mac's
   `TasksKit/UiSpec.swift`, and read it from there in both clients' views.
-- **What a batch writes and its Undo gives back** (`fixtures/undo-plan.json`) is a copy of the contract
-  [task-lifecycle-v2](../../contracts/task-lifecycle-v2/README.md), never edited by hand: change the contract, then
-  `bazel build //contracts/task-lifecycle-v2:cases` and
-  `python3 tasks/parity/check_undo_plan.py --cases bazel-bin/contracts/task-lifecycle-v2/cases.json --write`.
+- **What a batch writes and its Undo gives back** (`fixtures/undo-plan.json`) combines
+  [the task and dependency rules](../../contracts/task-lifecycle-v2/README.md) with
+  [selection and history](../../contracts/task-lifecycle-v3/README.md). After a contract change regenerate it with
+  `bazel run //tasks/parity:undo_plan_sync_test -- --write --fixture "$PWD/tasks/parity/fixtures/undo-plan.json"`.
 - **A text size**: `fixtures/ui.json` `type` names each text both clients draw (page title, sidebar rows, task rows,
   details title and values, the kit's sizes…) and its size, a CSS pixel to a point. The web declares it as
   `--type-<role>` in `src/styles.css` and its CSS uses `var(--type-<role>)`; the Mac draws `.font(.type(.role))`

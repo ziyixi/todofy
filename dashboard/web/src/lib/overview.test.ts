@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NOW } from '../test/fixtures';
 import { levels, STARTS_AT, systemOverview } from '../test/overview-fixtures';
 import {
+  affectedApps,
   amount,
   dayCell,
   lastDays,
@@ -129,6 +130,11 @@ describe('a stop’s words', () => {
 });
 
 describe('how several apps stand', () => {
+  it('puts interruptions first, leaving unknown and unread states out of the problem names', () => {
+    const entries = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id }));
+    expect(affectedApps(entries, undefined)).toEqual([]);
+    expect(affectedApps(entries, ['warning', 'unknown', 'critical', 'ok', 'warning'])).toEqual(['c', 'a', 'e']);
+  });
   it('names what is wrong and what is not known, and says all is well only when it is', () => {
     expect(standing(3, undefined)).toBe('3 个');
     expect(standing(3, ['ok', 'link', 'ok'])).toBe('3 个，都正常');

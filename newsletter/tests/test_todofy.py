@@ -161,6 +161,36 @@ async def test_either_source_may_be_missing_and_the_digest_says_so():
     valid(without_mail)
 
 
+@pytest.mark.parametrize(
+    ("missing", "warning"),
+    [
+        ("today", "今天没读到任务清单。"),
+        ("agreements", "没读到不再提醒的约定"),
+    ],
+)
+async def test_partial_context_names_an_unavailable_source(
+    missing, warning, caplog
+):
+    partial = context() | {"unavailable": [missing]}
+    result = await adapter(
+        lambda request: answer(request, {"tasks": []}, partial)
+    ).fetch(TODAY)
+    assert warning in result["summary"]
+    assert "reminder_context_unavailable" in caplog.text
+    if missing == "today":
+        assert "没有要提醒的事" not in result["summary"]
+    valid(result)
+
+
+async def test_missing_report_and_task_list_are_unavailable_together():
+    partial = context() | {"unavailable": ["today"]}
+    result = await adapter(
+        lambda request: answer(request, None, partial)
+    ).fetch(TODAY)
+    assert result["state"] == "unavailable"
+    valid(result)
+
+
 async def test_a_context_that_does_not_fit_is_left_out(caplog):
     for value in (
         context(MEETING) | {"day": "2026-09-04"},

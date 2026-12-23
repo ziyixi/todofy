@@ -1406,8 +1406,10 @@ side by side and one day's course. The tick writes it last, from the same states
 rest count as `other`). When two ticks fall in one slot the worse state stays. An entry without a level of its own (a
 link, an unmonitored one) is left out, and an owner's refresh between ticks writes nothing. Beside them stand the
 status's daily counters, those named `…today…` or `…24h…` (at most sixteen), each at the highest value a tick read that
-day, so a day's count misses at most what came after its last tick; a status read on an earlier day adds none. A tick
-reads and rewrites that one row. The Alarm deletes days older than 90 days. `test/status-days.test.ts` checks it on HomeState's schema.
+day. Home also keeps a half-hour reading for each mapped daily and rolling counter. A rolling counter contributes
+its last reading to a completed day's chart. Its week uses the current reading and the same UTC slot on the previous
+six days, falling back to the saved daily high when a reading is missing. Gauges show only the current value.
+A status read on an earlier day adds none. A tick reads and rewrites that one row. The Alarm deletes days older than 90 days. `test/status-days.test.ts` checks it on HomeState's schema.
 
 ## 22. The overview
 
@@ -1421,6 +1423,10 @@ opens one window: how much went through the stop by the hour or the day, how it 
 what was wrong with it (how long, when no item says why), and the way to the app and its page here. A day that was unread
 or unwritten for longer than it was fine is not drawn as fine. Home's own entry counts among the apps, and while its
 checks do not run (`tick_stale`), 总览 and 应用 say first since when: every mark is as old.
+
+The first line names up to two affected apps. Interruptions come before warnings, then the page's order applies.
+Pressing a name opens the same app window as its row in the fourteen-day chart. The counts still cover all apps,
+including those with no fresh status.
 
 GetSystemOverview ([`system-overview.ts`](../worker/src/system-overview.ts)) answers it from what the ticks stored; it
 calls nothing and writes nothing.

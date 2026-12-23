@@ -3,6 +3,11 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//visibility:public"])
 
+exports_files(
+    ["example.private.json"],
+    visibility = ["//newsletter/tests:__pkg__"],
+)
+
 # The offline new-account drill (account_drill.py; .github/workflows/account-drill.yml runs it): `bazel run` changes the
 # checkout it runs in, so only a disposable one.
 py_binary(
@@ -130,7 +135,9 @@ py_library(
 py_library(
     name = "private_input",
     srcs = ["private_input.py"],
+    data = ["//newsletter/src/newsletter:bootstrap_settings"],
     imports = ["."],
+    deps = ["//tools/vps-bootstrap:prepare"],
 )
 
 py_library(

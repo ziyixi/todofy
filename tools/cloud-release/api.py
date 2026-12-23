@@ -15,7 +15,8 @@ MAX_BYTES = 1_000_000
 # commits are; the first page of a day's merges passed MAX_BYTES (2026-12-11).
 COMPARE_PAGE = "?per_page=1&page=2"
 # A read that got one of these, or no answer, is asked again after each wait: on 2026-12-22 one 500 from GitHub failed
-# a release, which then waited out an hour. A write is never sent twice, and a refusal (4xx) is an answer.
+# a release, which then waited out an hour. This layer never resends writes. Only the receipt recorder
+# may repeat a write after readback. A refusal (4xx) is an answer.
 UNAVAILABLE = frozenset({f"PROVIDER_HTTP_{code}" for code in (500, 502, 503, 504)} | {"PROVIDER_REQUEST_FAILED"})
 READ_AGAIN_SECONDS = (2, 8)
 

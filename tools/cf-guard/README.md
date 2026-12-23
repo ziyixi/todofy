@@ -37,7 +37,8 @@ as space-separated variables:
 
 - `remove_hosts` (`CF_GUARD_ALLOW_REMOVE`): removals to allow. The allow list is committed and printed, so it publishes the
   name: to drop a hostname that is not in the repository, detach it by hand in the Cloudflare dashboard
-  instead (the next deploy then passes without naming it).
+  instead (the next deploy then passes without naming it). Detach the last Custom Domain or last zone route
+  manually too. Wrangler leaves a category alone when no names remain in its configuration.
 - `take_hosts` (`CF_GUARD_ALLOW_CONFLICT`): conflicts to allow (after checking the record or the other Worker by hand), each
   as `<kind>:<name>` exactly as the `CONFLICT` line prints it: `worker:<host>` (take another Worker's Custom
   Domain), `dns:<host>` (an existing DNS record of a new hostname) or `route:<pattern>` (another script's zone

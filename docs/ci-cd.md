@@ -390,6 +390,7 @@ observer does not arrive before its receiver or access is ready. A refused acces
 The private application is released only in the [Private lane](#private-lane), after CI. CI checks the pinned private
 source (Private Bazel) and releases nothing; Deploy grants the observer access a VPS release needs, but releases nothing
 private itself, not even after a dispatch of `all`; Private operations `release` publishes the private application again on demand.
+Both paths give the publisher the same release inputs so it can recognize an unchanged version.
 Branch checks never deploy.
 
 Private release takes `source` (default empty: the caller's commit) and `require_forward` (default false). `source` is

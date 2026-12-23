@@ -293,6 +293,18 @@ export function cancelAutomatic(store: Store, messageId: string): void {
   for (const row of rows) fail(store, row, 'owner_chose');
 }
 
+/** A stopped unread batch keeps confirmed writes and cancels only its own outstanding intents. */
+export function cancelUnreadWrites(store: Store): void {
+  const rows = store.all<LedgerRow>(
+    `SELECT l.* FROM unread_batch b JOIN ledger l ON l.id = b.ledger_id
+       WHERE b.state = 'pending' AND l.origin = 'auto' AND l.state = 'intended'`,
+  );
+  for (const row of rows) {
+    fail(store, row, 'unread_stopped');
+    store.run(`UPDATE unread_batch SET state = 'skipped' WHERE message_id = ?`, row.message_id);
+  }
+}
+
 /**
  * A restored store's writes in flight (restore.ts): the backup cannot tell whether they reached Gmail, and the old
  * object may have made them since, so none is sent again. An `intended` row fails with `code` like any write not made
