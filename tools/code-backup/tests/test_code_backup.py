@@ -412,7 +412,7 @@ class BackupTest(unittest.TestCase):
 
         def run_copy(target: str) -> subprocess.CompletedProcess:
             # -I: neither this repository's modules nor PYTHONPATH.
-            command = [sys.executable, "-I", self.store.root / folder / "restore.py", self.store.root]
+            command = [sys.executable, "-I", str(self.store.root / folder / "restore.py"), str(self.store.root)]
             return subprocess.run(
                 [*command, folder + "/manifest.json", self.root / target], capture_output=True, text=True, check=False
             )
@@ -470,7 +470,10 @@ class RunTest(unittest.TestCase):
             if not (self.root / f"{name}-origin.git").exists():
                 Origin(self.root, name).create()
         output = io.StringIO()
-        records = ({"key": "records", "bytes": 7, "sha256": hashlib.sha256(b"records").hexdigest()}, [])
+        records: tuple[dict[str, Any], list[Any]] = (
+            {"key": "records", "bytes": 7, "sha256": hashlib.sha256(b"records").hexdigest()},
+            [],
+        )
 
         def export(store: Any, *_: object, **__: object) -> Any:
             store.put("records", b"records")
@@ -563,7 +566,7 @@ class AssetTest(unittest.TestCase):
 
     def test_a_download_that_is_not_the_asset_is_refused(self) -> None:
         data = b"synthetic asset"
-        asset = {
+        asset: dict[str, Any] = {
             "browser_download_url": "https://github.example.test/a.zip",
             "size": len(data),
             "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
