@@ -65,10 +65,6 @@ body {
   overflow: hidden;
 }
 
-.rows > li + li {
-  border-top: 1px solid var(--pc-line);
-}
-
 .memory {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto 12em;
@@ -124,11 +120,11 @@ body {
   justify-content: space-between;
   gap: 12px;
   padding: 8px 0;
-  border-top: 1px solid var(--pc-line);
 }
 
-.history > li:first-child {
-  border-top: 0;
+.rows > li + li,
+.history > li + li {
+  border-top: 1px solid var(--pc-line);
 }
 
 .history small {
