@@ -1,3 +1,7 @@
+/* Reserve the reminder rows and one device while the two reads arrive. Longer lists scroll in the dialog. */
+.dialog.notifications-dialog {
+  height: 400px;
+}
 .notifications-body {
   padding: 4px 20px 20px;
   display: flex;

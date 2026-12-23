@@ -185,7 +185,7 @@ leaves a notice with Undo for ten seconds; the next notice or Dismiss withdraws 
 ten seconds with Undo (the Undo with it), six without, longer while the pointer (or, on the web, focus) is on it. Undo writes the earlier values over
 the action's result etag, reopens a completed task (with the subtasks, Focus queue rows and dependencies its completion
 closed or removed, which carry its completion time; a dependency only on a task still live), moves a recurring task's
-dates back (the occurrence stays in its history; the Worker knows this write by its fields and the completion's time,
+dates back (the Worker checks the original date, the fields and the completion's time,
 and ticks the Steps and subtasks again that the completion reopened, with its Focus queue rows open), and restores a
 deletion with `UndeleteTask`. A delete only stamps `deleted_at` on the subtree, its Focus queue rows and dependencies, all with one time; Undelete clears exactly that
 stamp, parents first (a dependency only once both its tasks are live, and never to a task completed since), and the
@@ -200,6 +200,12 @@ on the web. The Lean
 contract [task-lifecycle-v2](../../contracts/task-lifecycle-v2/README.md) holds the rules of editing, completing, reopening,
 deleting and undeleting a task and of a batch, but not yet those of repeating tasks and Focus's queue; the Worker's tests
 replay its cases, and both clients' tests its Undo plans (`parity/fixtures/undo-plan.json`).
+
+[Task lifecycle v3](../../contracts/task-lifecycle-v3/README.md) adds the history and selection rules. Both clients
+keep the completion's original request ID for Undo. The Worker verifies that request's receipt against the task and
+result etag. It withdraws only that request's native history rows in the same batch as the reopen or schedule restore.
+Reopening later, or changing a date by hand, preserves the occurrences. Bulk actions skip deleted tasks. Complete
+also skips tasks that are already complete before grouping selected descendants under their selected parent.
 
 A task or step with nothing under it is deleted at once from its row, its menu or its details, since the notice's Undo
 brings it back. The question stays where more would go than the name says or Undo does not reach: a task with subtasks,

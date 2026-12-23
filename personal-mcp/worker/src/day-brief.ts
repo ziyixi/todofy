@@ -37,7 +37,7 @@ import {
   ListReviewPacksResponseSchema,
 } from '@ziyixi/proto/graph/review/v1/graph_review_service_pb';
 
-/** How far back a read looks for new mail that needs action and for reports, by mode, when `since` is absent. */
+/** Default windows for mail and reports. A delayed full brief can reach back to the last finished run. */
 const WINDOW_HOURS = { full: 24, light: 6 } as const;
 /** Bounds of each list; the counts are exact. */
 const MAX_MAIL = 5;
@@ -129,6 +129,17 @@ async function part<T>(
   } catch {
     unavailable.push(name);
     return undefined;
+  }
+}
+
+function reportStart(records: AssistantRecordStores | undefined, mode: keyof typeof WINDOW_HOURS, now: number): number {
+  const start = now - WINDOW_HOURS[mode] * 3_600_000;
+  if (mode === 'light' || records === undefined) return start;
+  try {
+    const previous = records.schedules.lastDoneStart('day_brief', now);
+    return Math.max(now - 7 * 86_400_000, Math.min(start, previous ?? start));
+  } catch {
+    return start;
   }
 }
 
@@ -414,7 +425,7 @@ export function registerDayBrief(
     {
       title: 'Day brief',
       description:
-        "Today's Focus, due tasks, inbox, mail needing action, service alerts and periodic plans. Full adds reports and newsletter. Follow the brief's instructions. Use since for the last full read.",
+        "Today's Focus, due tasks, inbox, mail needing action, service alerts and periodic plans. Full adds reports and newsletter. Follow the brief's instructions. Full covers 24h, extending to the previous completed brief up to 7 days. Light covers 6h. Override with since.",
       inputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -422,7 +433,7 @@ export function registerDayBrief(
       answer('DAY', async () => {
         const at = now();
         // One spelling of the moment: the comparisons below are of UTC text, and a caller may give an offset.
-        const since = new Date(input.since ?? at.getTime() - WINDOW_HOURS[input.mode] * 3_600_000).toISOString();
+        const since = new Date(input.since ?? reportStart(records, input.mode, at.getTime())).toISOString();
         const unavailable: string[] = [];
         const read = await readSources(sources, input.mode, unavailable);
         const shown = shownToday(newsletter, at);

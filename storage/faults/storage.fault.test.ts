@@ -1,4 +1,5 @@
 /** Keeping other apps' files while Dropbox, R2, Access or Home fails: the production bundle and its real storage. */
+import { createHash } from 'node:crypto';
 import { StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
 import { Client_Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import { Namespace_Tier } from '@ziyixi/proto/storage/ui/v1/overview_pb';
@@ -21,7 +22,7 @@ import {
 import { loginFaults } from '@ziyixi/service-test/login';
 import { programsFaults } from '@ziyixi/service-test/programs';
 import { status, statusFaults } from '@ziyixi/service-test/status';
-import { FakeDropbox } from '../worker/test/runtime/fake-dropbox.ts';
+import { FakeDropbox, HASH } from '../worker/test/runtime/fake-dropbox.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -47,6 +48,9 @@ function dropbox(mockHost: ServiceTestContext['mockHost']) {
     return { method, answer: byDefault };
   };
   const tokens = route(API, '/oauth2/token');
+  route(API, '/2/files/upload_session/start_batch');
+  route(CONTENT, '/2/files/upload_session/append_batch');
+  route(API, '/2/files/upload_session/finish_batch_v2');
   route(API, '/2/files/get_metadata');
   route(API, '/2/files/list_folder');
   route(CONTENT, '/2/files/download', 'GET');
@@ -134,6 +138,58 @@ serviceTest(
     expect(await read(service, key)).toBe('synthetic');
   },
 );
+
+serviceTest('resumes the same part after the copy bucket stops reading', async (test) => {
+  const { fake } = dropbox(test.mockHost);
+  const key = 'sto_' + 'v'.repeat(43);
+  const service = await test.start({ timeScale: 0.01, env: { VPS_BACKUP_KEY: key } });
+  await appKey(service);
+  const day = '2026-12-09T104000Z';
+  const prefix = `backups/${day}/`;
+  const part = prefix + 'synthetic/items/00001.ndjson.gz';
+  const data = new TextEncoder().encode('synthetic part');
+  fake.files.set('/namespaces/vps-copies/' + part, { bytes: data, revision: 'rev-1' });
+  fake.listPages = [{ entries: [{ '.tag': 'folder', name: day }], has_more: false, cursor: 'synthetic-backups' }];
+  const body = new TextEncoder().encode(
+    JSON.stringify({
+      format: 'vps-backup-v1',
+      databases: [{ name: 'synthetic' }],
+      tables: [
+        {
+          name: 'synthetic/items',
+          database: 'synthetic',
+          table: 'items',
+          columns: ['rowid', 'body'],
+          rows: 1,
+          parts: [
+            { key: part, rows: 1, bytes: data.byteLength, sha256: createHash('sha256').update(data).digest('hex') },
+          ],
+        },
+      ],
+    }),
+  );
+  const hash = HASH(body);
+  const batch = {
+    objects: [{ key: prefix + 'manifest.json', size_bytes: body.byteLength, content_hash: hash }],
+    content_hash: hash,
+  };
+  const bucket = test.binding('STORAGE_BACKUPS');
+  expectCall(bucket, { method: 'put' }).willOnce(blackhole()).willRepeatedly(callReal());
+  const committed = await service.fetch('/api/storage/v1/content', {
+    method: 'POST',
+    body,
+    headers: {
+      authorization: 'Bearer ' + key,
+      'content-type': 'application/octet-stream',
+      'content-length': String(body.byteLength),
+      'x-storage-batch': JSON.stringify(batch),
+    },
+  });
+  expect(committed.status).toBe(200);
+  await service.logged(/"vps_copy".*"failed":"provider_error".*"next":0/u);
+  await service.advanceClock(2 * MINUTE);
+  await service.logged(/"vps_copy".*"copied".*"parts":1/u);
+});
 
 serviceTest('serves files while R2 refuses its own backup, says so, and backs up later', async (test) => {
   dropbox(test.mockHost);

@@ -323,6 +323,7 @@ function FocusDay(props: DayProps) {
   const [targetSeconds, setTargetSeconds] = useState(props.timerSeconds ?? 0);
   const facts = dayFacts(props);
   const { queue, isToday, others } = facts;
+  const completed = showCompleted ? day.completedTaskIds : [];
   // A hint only: something that should have started has nothing planned this week. Only what
   // Plan shows counts, so the jump to Review finds every one.
   const due = unplannedDue(planVisibility(plan).tasks, days, focus.date, plan.dependencies);
@@ -392,11 +393,11 @@ function FocusDay(props: DayProps) {
           {steps}
         </FocusDragArea>
       )}
-      {queue.length === 0 && <EmptyDay {...props} isToday={isToday} openPlan={openPlan} />}
-      {showCompleted && day.completedTaskIds.length > 0 && (
+      {queue.length === 0 && completed.length === 0 && <EmptyDay {...props} isToday={isToday} openPlan={openPlan} />}
+      {completed.length > 0 && (
         // Never inside the queue: completed steps are not reordered or started.
         <FocusSection className="plus-focus-done" heading={text.completed}>
-          {day.completedTaskIds.map((id, index) => (
+          {completed.map((id, index) => (
             <FocusBlock key={id} {...block(id, index, 'done')} />
           ))}
         </FocusSection>

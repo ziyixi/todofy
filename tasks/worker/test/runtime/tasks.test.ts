@@ -247,7 +247,7 @@ test('two tabs completing a recurring task under one etag advance it once; the o
   expect(await completions(task)).toHaveLength(1);
 });
 
-test("Undo of a recurring completion puts its dates back over the result's etag and keeps the occurrence", async () => {
+test('a date edit without the original completion ID keeps the occurrence', async () => {
   const task = await createTask('Synthetic undone routine', {
     due_date: '2030-10-22',
     deadline: '2030-10-24',
@@ -256,7 +256,7 @@ test("Undo of a recurring completion puts its dates back over the result's etag 
   });
   const next = await complete(task);
   expect([next.due_date, next.deadline, next.completed_count]).toEqual(['2030-10-29', '2030-10-31', 1]);
-  // The list's Undo (web/src/useTaskActions.ts restoreCompletion): the earlier dates, by mask, over the new etag.
+  // Even the same fields and dates as Undo do not withdraw history on their own.
   const restore = () =>
     harness.mutate(
       'PATCH',
@@ -282,6 +282,33 @@ test("Undo of a recurring completion puts its dates back over the result's etag 
   // Completing it again advances from the restored date, as the first time.
   expect((await complete(restored)).due_date).toBe('2030-10-29');
   expect(await completions(task)).toHaveLength(2);
+});
+
+test('a recurring Undo withdraws only the requested occurrence, and restores the prior date and count', async () => {
+  const original = await createTask('Synthetic repeating history', { due_date: '2030-10-22', recurrence: 'every Tue' });
+  const first = await complete(original);
+  const id = randomUUID();
+  const path = `/api/tasks/v1/${first.name}`;
+  const second = await harness.mutate('POST', `${path}:complete`, { etag: first.etag, request_id: id });
+  const next = (await second.json()) as WireTask;
+  expect(next.completed_count).toBe(2);
+  const request = randomUUID();
+  const undo = (occurrence: string, date: string) =>
+    harness.mutate(
+      'PATCH',
+      `${path}?request_id=${request}&undo_completion_id=${occurrence}&update_mask=due_date,due_datetime,due_timezone,deadline,lead_days&etag=${next.etag}`,
+      { due_date: date, due_datetime: '', due_timezone: '', deadline: '', lead_days: 0 },
+    );
+  expect((await undo(randomUUID(), '2030-10-29')).status).toBe(400);
+  expect((await undo(id, '2030-10-22')).status).toBe(400);
+  expect(await completions(next)).toHaveLength(2);
+  const restored = await undo(id, '2030-10-29');
+  expect(restored.status, await restored.clone().text()).toBe(200);
+  const answer: unknown = await restored.json();
+  expect(answer).toMatchObject({ completed_count: 1, due_date: first.due_date });
+  expect(await (await undo(id, '2030-10-29')).json()).toEqual(answer);
+  expect(await completions(next)).toHaveLength(1);
+  expect(await readTask(next)).toMatchObject({ completed_count: 1, due_date: first.due_date });
 });
 
 async function patchTask(task: WireTask, fields: Record<string, unknown>): Promise<WireTask> {

@@ -163,6 +163,13 @@ it("lists Plan's Quick tasks as the fixtures say", () => {
 });
 
 interface UndoPlanFixture {
+  selection_cases: {
+    action: BatchAction;
+    selected: number[];
+    completed: number[];
+    gone: number[];
+    targets: number[];
+  }[];
   batch_actions: { action: BatchAction; subtree: boolean; keeps_selection: boolean }[];
   single_cases: {
     name: string;
@@ -186,6 +193,19 @@ interface UndoPlanFixture {
     undo: { call: UndoCall['call']; task: number; paths: string[] }[];
   }[];
 }
+
+it('removes gone and already completed selections before choosing the roots of a completion', () => {
+  for (const item of fixture<UndoPlanFixture>('undo-plan').selection_cases) {
+    const selection = {
+      selectedIds: item.selected.map(String),
+      parentOf: (id: string) => (id === '2' ? '1' : undefined),
+      action: item.action,
+      gone: new Set(item.gone.map(String)),
+      completed: new Set(item.completed.map(String)),
+    };
+    expect(planBatchUndo(selection).targets, item.action).toEqual(item.targets.map(String));
+  }
+});
 
 it('targets batches and plans Undo as task-lifecycle-v2 says', () => {
   const file = fixture<UndoPlanFixture>('undo-plan');

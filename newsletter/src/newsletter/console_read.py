@@ -253,7 +253,7 @@ class ConsoleReader:
     @property
     def archive_enabled(self) -> bool:
         """Whether Newsletter archives into the owner's notes at all."""
-        return self.settings.notes_archive == "todofy"
+        return self.settings.archives
 
     @contextlib.contextmanager
     def snapshot(self) -> Iterator[Snapshot]:

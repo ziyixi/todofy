@@ -21,6 +21,7 @@
  * COPY_STALE_MS. A VPS job that stops writing is `vps_backup_stale`, not this.
  * Only the Alarm calls R2. Logs carry prefixes, counts and codes only.
  */
+import { DependencyTimeout } from '@ziyixi/worker-kit/dependency';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import {
   DrillFailure,
@@ -110,22 +111,34 @@ export function retryDelay(errors: number): number {
 }
 
 /** One part from Dropbox into R2, streamed: its size and SHA-256 are counted as it passes, and R2 checks the SHA-256. */
-async function copyPart(source: DrillSource, bucket: CopyBucket, part: PlanPart): Promise<void> {
+export async function copyPart(
+  source: Pick<DrillSource, 'open'>,
+  bucket: Pick<CopyBucket, 'put'>,
+  part: Pick<PlanPart, 'key' | 'bytes' | 'sha256'>,
+  target: string,
+  contentType: string,
+): Promise<void> {
   const body = await source.open(part.key);
   if (body === null) throw new DrillFailure('part_missing');
   const counted = measured(body, part);
   const fixed = new FixedLengthStream(part.bytes);
-  const pumping = counted.stream.pipeTo(fixed.writable);
+  const stop = new AbortController();
+  const pumping = counted.stream.pipeTo(fixed.writable, { signal: stop.signal });
   try {
-    await bucket.put(COPY_ROOT + part.key, fixed.readable, {
+    await bucket.put(target, fixed.readable, {
       sha256: part.sha256,
-      httpMetadata: { contentType: 'application/gzip' },
+      httpMetadata: { contentType },
     });
   } catch (error) {
+    if (error instanceof DependencyTimeout) {
+      // Without a reader workerd may never settle the pipe or its digest, even after abort.
+      void pumping.catch(() => undefined);
+      stop.abort(error);
+      throw error;
+    }
     await pumping.catch(() => undefined);
     // The body's own failure says why: too many bytes, or the provider; otherwise R2 refused (fewer bytes, another hash).
     const failure = counted.failure();
-    if (failure instanceof DrillFailure) throw failure;
     if (failure !== null) throw failure;
     await counted.checked();
     throw error;
@@ -211,7 +224,7 @@ export async function copyStep(
     for (let taken = 0; taken < COPY_STEP_PARTS; taken++) {
       const part = parts[run.next];
       if (part === undefined || (taken > 0 && size + part.bytes > COPY_STEP_BYTES)) break;
-      await copyPart(deps.source, deps.bucket, part);
+      await copyPart(deps.source, deps.bucket, part, COPY_ROOT + part.key, 'application/gzip');
       size += part.bytes;
       run.next += 1;
       save();
