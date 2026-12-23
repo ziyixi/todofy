@@ -56,6 +56,7 @@ import { embedWorkersAI } from './providers/workers-ai.ts';
 import { unknownUsage } from './providers/usage.ts';
 import type { OpRunOutcome } from '@ziyixi/ops-kit';
 import { BACKGROUND_CALLERS, type CallerPause } from './ops-catalog.ts';
+import { withLimits } from './dependencies.ts';
 import { Upkeep, type UpkeepReport } from './upkeep.ts';
 import { Code, DOMAIN, RpcError, invalid, precondition, resourceId } from './errors.ts';
 import type { Env, ProviderContext } from './types.ts';
@@ -146,6 +147,11 @@ const PRIVATE_CACHE_SYNC_MS = 300_000;
 
 function spendUnreadable(): RpcError {
   return new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The monthly usage could not be read.');
+}
+function orUnreadable<T>(read: Promise<T>): Promise<T> {
+  return read.catch(() => {
+    throw spendUnreadable();
+  });
 }
 
 /**
@@ -340,7 +346,7 @@ function privateSpendHooks(store: Store, app: string, caller: AbortSignal): Spen
  * duration, no stored content, the monthly API spend limits plus each caller's own stops, and pause_background_callers.
  * The runtime ends a request once its caller has gone; waitUntil holds it for up to 30 seconds more, to record its cost.
  */
-export async function handlePrivateInference(request: Request, env: Env, app: string): Promise<Response> {
+export async function handlePrivateInference(request: Request, bindings: Env, app: string): Promise<Response> {
   if (!allowsPrivateRoute(request, app))
     return modelApi.errorResponse(
       new RpcError(
@@ -351,6 +357,7 @@ export async function handlePrivateInference(request: Request, env: Env, app: st
       crypto.randomUUID(),
       request.method === 'HEAD',
     );
+  const env = withLimits(bindings);
   const held = request.method === 'POST' ? pausedCall(request, app, await privateCallerPause(env)) : null;
   if (held) return modelApi.errorResponse(held, crypto.randomUUID(), false);
   const store = new Store(env);
@@ -587,10 +594,10 @@ export class RouterEngine extends DurableObject<Env> {
   /** Admissions in progress per caller (only binding callers and the console reach this object; knownApps). */
   private readonly admissions = new Map<string, Promise<unknown>>();
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env);
-    this.environment = env;
-    this.store = new Store(env);
-    this.upkeep = new Upkeep(ctx.storage, env, this.store);
+    super(ctx, withLimits(env));
+    this.environment = this.env;
+    this.store = new Store(this.env);
+    this.upkeep = new Upkeep(ctx.storage, this.env, this.store);
   }
   override async fetch(request: Request): Promise<Response> {
     const app = request.headers.get('x-router-app') ?? '';
@@ -647,24 +654,20 @@ export class RouterEngine extends DurableObject<Env> {
   /**
    * The month's estimates are D1's recorded totals plus what D1 does not hold (a failed write, the reserved amount of a
    * call without known usage), kept under <provider>_unrecorded:<month> and, for the caller's own,
-   * caller_unrecorded:<app>:<month>. A failed read of the provider's estimate refuses the call.
+   * caller_unrecorded:<app>:<month>. A failed read of the month refuses the call.
    */
   private spendHooks(app: string): SpendHooks {
     return {
       readCallerMonthCost: async (started, monthSuffix) => {
         const unrecorded = (await this.ctx.storage.get<number>(`caller_unrecorded:${app}:${monthSuffix}`)) ?? 0;
-        return (await this.store.monthlyCallerTotal(app, started)) + unrecorded;
+        return (await orUnreadable(this.store.monthlyCallerTotal(app, started))) + unrecorded;
       },
-      readInflight: (started) => this.store.runningCount(app, started),
+      readInflight: (started) => orUnreadable(this.store.runningCount(app, started)),
       admitting: (_claim, work) =>
         serialized(this.admissions, app, async () => ({ value: await work(), release: () => undefined })),
       readMonthCost: async (provider, started, monthSuffix) => {
         const unrecorded = (await this.ctx.storage.get<number>(`${provider}_unrecorded:${monthSuffix}`)) ?? 0;
-        try {
-          return (await this.store.monthlyCost(provider, started)) + unrecorded;
-        } catch {
-          throw spendUnreadable();
-        }
+        return (await orUnreadable(this.store.monthlyCost(provider, started))) + unrecorded;
       },
       recordMonthCost: async (provider, monthSuffix, cost, recordedInD1) => {
         if (recordedInD1) return;

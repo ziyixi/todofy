@@ -1,6 +1,8 @@
 /** Model calls while a provider, the Codex gateway, D1, R2 or the Router itself fails: the production bundle and its real D1. */
+import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import {
   blackhole,
+  callReal,
   crash,
   cutAfter,
   eventually,
@@ -115,6 +117,51 @@ serviceTest('gives the answer although D1 cannot record it', async (context) => 
   expectCall(context.binding('DB'), { sql: /UPDATE requests SET model/ }).willOnce(fail());
   expect((await ask(service, claude)).output).toBe('fine');
   await service.logged(/model_request_finish_unrecorded/);
+  await afterCleanup(service, ['interrupted']);
+});
+
+for (const [who, app] of [
+  ['the console', 'console'],
+  ['a private caller', 'private-jobs'],
+] as const)
+  serviceTest(`gives ${who} the answer although D1 never says that it recorded it`, async (context) => {
+    onCall(claude.route(context)).willByDefault(claude.fine);
+    const service = await context.start({ timeScale: 0.02 });
+    const client = service.client(
+      ModelService,
+      app === 'console' ? {} : { binding: { entrypoint: 'Inference', props: { app } } },
+    );
+    const sql = app === 'console' ? /UPDATE requests SET model/ : /INSERT INTO requests/;
+    expectCall(context.binding('DB'), { sql }).willOnce(blackhole({ after: callReal() }));
+    const request = { model: claude.model, input: 'Are you there?', maxOutputTokens: 1000 };
+    expect((await client.generate(request)).output).toBe('fine');
+    expect(await states(service)).toEqual(['succeeded']);
+  });
+
+for (const [what, sql] of [
+  ['register a call', /INSERT INTO requests/],
+  ['say what a caller spent', /AS cost\s+FROM requests WHERE app = /],
+  ['count the calls that run', /AS running FROM requests/],
+] as const)
+  serviceTest(`refuses one call and not the next when D1 is silent as it should ${what}`, async (context) => {
+    onCall(claude.route(context)).willByDefault(claude.fine);
+    const service = await context.start({ timeScale: 0.02 });
+    expectCall(context.binding('DB'), { sql }).willOnce(blackhole());
+    await expect(ask(service, claude)).rejects.toMatchObject({ status: { reason: 'MODEL_STORAGE_UNAVAILABLE' } });
+    expect((await ask(service, claude)).output).toBe('fine');
+  });
+
+serviceTest('goes on with its daily work after a day on which D1 was silent', async (context) => {
+  onCall(claude.route(context)).willByDefault(claude.fine);
+  const service = await context.start({ timeScale: 0.02 });
+  expectCall(context.binding('DB'), { sql: /UPDATE requests SET model/ }).willOnce(fail());
+  await ask(service, claude);
+  const cleanup = expectCall(context.binding('DB'), { sql: /SET state = 'interrupted'/ }).willOnce(blackhole());
+  await service.call({ entrypoint: 'Ops' }, 'status');
+  await service.advanceClock(DAY);
+  await eventually(() => {
+    expect(cleanup.calls).toBe(1);
+  });
   await afterCleanup(service, ['interrupted']);
 });
 
