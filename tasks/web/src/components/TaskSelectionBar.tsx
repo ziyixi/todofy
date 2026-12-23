@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CalendarDays, CalendarRange, Check, CheckCheck, Copy, Flag, Trash2, X } from 'lucide-react';
 import { Select } from '@ziyixi/ui-kit';
 import type { Catalog } from '../api';
+import { activeProjects } from '../archived';
 import type { BatchAction } from '../useTaskActions';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
 import { ConfirmCard } from './ConfirmCard';
@@ -119,8 +120,8 @@ function BatchSelects({ catalog, disabled, onBatch }: { catalog: Catalog; disabl
         disabled={disabled}
         options={[
           { value: '', label: 'Inbox' },
-          ...catalog.projects
-            .filter((item) => !item.archived && !item.inbox)
+          ...activeProjects(catalog.projects)
+            .filter((item) => !item.inbox)
             .map((item) => ({ value: item.id, label: item.title })),
         ]}
         onChange={(project) => void onBatch('move', project)}

@@ -28,6 +28,7 @@ import { standaloneChanges, type planningChanges } from './task-planning';
 import { addedNotice, sameContent, valuesToRestore } from './task-draft';
 import { rescheduledNotice } from './task-groups';
 import { planToday, type TodayTask } from './task-today';
+import { archiveNotice } from './archived';
 import { todayDate } from './dates';
 import { taskDropOrder } from './task-order';
 import type { useTaskView } from './useTaskView';
@@ -136,6 +137,7 @@ function restoreCompletion(before: CompletionDates, after: Task, focusDay = '') 
 /** The task view the actions write through. */
 type TaskList = ReturnType<typeof useTaskView>;
 type Setter<T> = Dispatch<SetStateAction<T>>;
+type Project = Catalog['projects'][number];
 /** What the action groups share: the view, the page, the notice line, the busy rows and the revisions. */
 interface ActionContext {
   list: TaskList;
@@ -955,6 +957,30 @@ function useToday(context: ActionContext, today: RefObject<string>, setMutationR
   return { doToday, planFromFocus };
 }
 
+/** Archives a project, or brings an archived one back; the notice says what went with it and offers Undo. */
+function useArchive({ catalog, guarded, offerUndo, readAgain, setNotice }: ActionContext) {
+  async function write(project: Project, etag: string, archived: boolean) {
+    const saved = await api.updateProject({
+      etag,
+      requestId: crypto.randomUUID(),
+      project: { name: project.name, archived },
+      updateMask: { paths: ['archived'] },
+    });
+    return saved.etag;
+  }
+  return async (project: Project) => {
+    try {
+      const etag = await guarded(() => write(project, project.etag, !project.archived));
+      await readAgain();
+      offerUndo(archiveNotice(catalog.projects, project), async () => {
+        await write(project, etag, project.archived);
+      });
+    } catch (reason) {
+      setNotice(describeError(reason));
+    }
+  };
+}
+
 // feature: task.complete
 // feature: task.delete
 // feature: task.undo
@@ -1026,6 +1052,7 @@ export function useTaskActions(
   const edits = useTaskEdits(context);
   const todayActions = useToday(context, day, setMutationRevision);
   const { batch, rescheduleOverdue } = useBatch(context, { selected, setSelected }, writeCompletion);
+  const archiveProject = useArchive(context);
   const drops = useTaskDrops(context, { selected, today, orderBy, batch, edits });
   /** Answers what its notice says. */
   async function undo(): Promise<string> {
@@ -1065,5 +1092,6 @@ export function useTaskActions(
     mutationRevision,
     planRevision,
     taskChanged,
+    archiveProject,
   };
 }

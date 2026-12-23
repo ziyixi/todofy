@@ -790,7 +790,6 @@ export function App() {
   const { setSelected, setNotice } = actions;
   const placeCatalogItem = useCatalogWrites(actions, catalogState);
   const opening = useTaskOpening({ route, upcomingDate: workspace.date, catalog, loadCatalog, setNotice });
-  const { addTask } = opening;
   const mailLaunches = useLaunches(opening, catalog, setReviewRequest);
   // A window left open overnight, or while Home, Watch or a mail conversion added tasks, shows today's list and counts
   // on return.
@@ -814,7 +813,7 @@ export function App() {
     if (!actions.canUndo) setNotice('');
   });
   useTitlebarSearch(titlebar, route.page, workspace.setSearch);
-  useKeyboard(addTask, searchRef);
+  useKeyboard(opening.addTask, searchRef);
   const editCatalog = (kind: CatalogKind, item?: CatalogItem) => setCatalogEditor({ kind, item });
   return (
     <KitProvider language="en">
@@ -839,9 +838,10 @@ export function App() {
           <Sidebar
             route={route}
             catalog={catalog}
-            onAddTask={() => void addTask()}
+            onAddTask={() => void opening.addTask()}
             onAddProject={() => editCatalog('project')}
             onEditCatalog={editCatalog}
+            onArchive={actions.archiveProject}
             onCatalogSaved={catalogState.refreshCatalog}
             onError={actions.setNotice}
             onNotifications={() => {
@@ -876,7 +876,7 @@ export function App() {
               route={route}
               moreOpen={showSidebar}
               onMore={() => setShowSidebar((current) => !current)}
-              onAdd={() => void addTask()}
+              onAdd={() => void opening.addTask()}
               showAdd={isListView(route.page) && route.page !== 'completed'}
             />
           )}

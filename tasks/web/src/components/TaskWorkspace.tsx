@@ -9,6 +9,7 @@ import {
   type RefObject,
 } from 'react';
 import {
+  ArchiveRestore,
   CalendarDays,
   Check,
   ChevronLeft,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react';
 import { MenuButton, type MenuItem } from '@ziyixi/ui-kit';
 import type { Catalog, CatalogItem, CatalogKind, TaskDraft } from '../api';
+import { archivedBy } from '../archived';
 import { shiftDate, todayDate } from '../dates';
 import { SORT_ORDERS } from '../list-order';
 import type { Route } from '../routes';
@@ -62,6 +64,7 @@ interface Props {
   openTask: (id: string) => Promise<void>;
   editCatalog: (kind: CatalogKind, item?: CatalogItem) => void;
 }
+type Project = Catalog['projects'][number];
 type Selection = ReturnType<typeof useSelection>;
 
 /**
@@ -144,9 +147,14 @@ function weekRange(start: string): string {
 
 // ui: lists/header.subtitle
 /** Under the title: the day (Today) or the week (Upcoming) and how many open tasks the list holds. */
-function ViewSubtitle({ props, archived }: { props: Props; archived: boolean }) {
+function ViewSubtitle({ props, archived }: { props: Props; archived: Project | undefined }) {
   const { route, catalog, list, date } = props;
-  if (route.page === 'project' && archived) return <p className="view-subtitle">Archived project</p>;
+  if (archived)
+    return (
+      <p className="view-subtitle">
+        {archived.id === route.id ? 'Archived project' : `Archived with ${archived.title}`}
+      </p>
+    );
   if (route.page === 'search' || route.page === 'completed') return null;
   if (list.loading && !list.tasks.length) return null;
   const open = list.tasks.filter((task) => !task.completed).length;
@@ -191,16 +199,17 @@ function DisplayMenu({ props, listPage }: { props: Props; listPage: boolean }) {
   return <MenuButton label="Display" size="s" align="end" items={items} />;
 }
 
-/** A project's Edit project and new Section buttons. */
+/** A project's Edit project and new Section buttons; Unarchive in place of Section while it takes no tasks. */
 function ProjectTools({
+  props,
   project,
-  catalogLoading,
-  editCatalog,
+  archived,
 }: {
-  project: Catalog['projects'][number] | undefined;
-  catalogLoading: boolean;
-  editCatalog: Props['editCatalog'];
+  props: Props;
+  project: Project | undefined;
+  archived: Project | undefined;
 }) {
+  const { catalogLoading, editCatalog, actions } = props;
   return (
     <>
       <button
@@ -211,10 +220,17 @@ function ProjectTools({
       >
         <Pencil size={17} />
       </button>
-      <button className="text-button" onClick={() => editCatalog('section')}>
-        <Plus size={15} />
-        Section
-      </button>
+      {archived ? (
+        <button className="text-button" onClick={() => void actions.archiveProject(archived)}>
+          <ArchiveRestore size={15} />
+          {archived === project ? 'Unarchive' : `Unarchive ${archived.title}`}
+        </button>
+      ) : (
+        <button className="text-button" onClick={() => editCatalog('section')}>
+          <Plus size={15} />
+          Section
+        </button>
+      )}
     </>
   );
 }
@@ -224,11 +240,14 @@ function ProjectTools({
 function ViewHeader({
   props,
   project,
+  archived,
   selecting,
   onToggleSelect,
 }: {
   props: Props;
-  project: Catalog['projects'][number] | undefined;
+  project: Project | undefined;
+  /** The archived project that keeps this one out of sight. */
+  archived: Project | undefined;
   selecting: boolean;
   onToggleSelect: () => void;
 }) {
@@ -238,7 +257,7 @@ function ViewHeader({
     <header className="view-header">
       <div>
         <h1>{title}</h1>
-        <ViewSubtitle props={props} archived={Boolean(project?.archived)} />
+        <ViewSubtitle props={props} archived={archived} />
       </div>
       <div className="view-tools">
         <DisplayMenu props={props} listPage={listPage} />
@@ -254,9 +273,7 @@ function ViewHeader({
             <SquareCheck size={17} />
           </button>
         )}
-        {route.page === 'project' && (
-          <ProjectTools project={project} catalogLoading={props.catalogLoading} editCatalog={props.editCatalog} />
-        )}
+        {route.page === 'project' && <ProjectTools props={props} project={project} archived={archived} />}
         <button
           className="icon-button view-refresh"
           aria-label="Refresh tasks"
@@ -351,7 +368,17 @@ function groupFor(page: Route['page']) {
 }
 
 /** Upcoming's board, or the list every other view (and Upcoming's list layout) shows. */
-function ViewTasks({ props, board, selection }: { props: Props; board: boolean; selection: Selection }) {
+function ViewTasks({
+  props,
+  board,
+  archived,
+  selection,
+}: {
+  props: Props;
+  board: boolean;
+  archived: boolean;
+  selection: Selection;
+}) {
   const { route, catalog, list, actions, includeCompleted, orderBy, date, openTask } = props;
   const { busyIds, selected, complete } = actions;
   const sections = useMemo(
@@ -387,8 +414,10 @@ function ViewTasks({ props, board, selection }: { props: Props; board: boolean; 
       showCompleted={includeCompleted || route.page === 'completed'}
       groupBy={groupFor(route.page)}
       sections={sections}
-      onAddToSection={(section) => props.addTaskIn({ projectId: section.projectId, sectionId: section.id })}
-      onEditSection={(section) => props.editCatalog('section', section)}
+      {...(!archived && {
+        onAddToSection: (section) => props.addTaskIn({ projectId: section.projectId, sectionId: section.id }),
+        onEditSection: (section) => props.editCatalog('section', section),
+      })}
       onReschedule={(ids, dueDate) => actions.rescheduleOverdue(ids, dueDate, catalog.timeZone)}
       {...shared}
     />
@@ -396,11 +425,11 @@ function ViewTasks({ props, board, selection }: { props: Props; board: boolean; 
 }
 
 /** What an empty view says and offers: a search with only completed matches, or none; other views invite a new task. */
-function EmptyState({ props }: { props: Props }) {
+function EmptyState({ props, archived }: { props: Props; archived: boolean }) {
   const { route, search, list, showCompletedMatches } = props;
   const matches = list.completedMatches;
   let heading = route.page === 'today' ? 'Nothing scheduled for today' : 'No tasks here';
-  let hint = 'Add a task when you have something to capture.';
+  let hint = archived ? 'Unarchive the project to add tasks.' : 'Add a task when you have something to capture.';
   if (route.page === 'search') {
     const query = Boolean(search.trim());
     heading = query ? 'No matching tasks' : 'Find a task';
@@ -443,6 +472,7 @@ export function TaskWorkspace(props: Props) {
     setLayout(next);
   }
   const project = catalog.projects.find((item) => item.id === route.id);
+  const archived = route.page === 'project' ? archivedBy(catalog.projects, route.id) : undefined;
   const selection = useSelection(route, actions);
   const { selecting, view, visibleIds, stopSelecting } = selection;
   const empty = !board && isEmpty(props);
@@ -451,6 +481,7 @@ export function TaskWorkspace(props: Props) {
       <ViewHeader
         props={props}
         project={project}
+        archived={archived}
         selecting={selecting}
         onToggleSelect={() => (selecting ? stopSelecting() : selection.startSelecting())}
       />
@@ -487,9 +518,9 @@ export function TaskWorkspace(props: Props) {
         />
       )}
       <ListStatus list={list} catalogLoading={catalogLoading} />
-      <ViewTasks props={props} board={board} selection={selection} />
-      {empty && <EmptyState props={props} />}
-      {route.page !== 'completed' && !board && (
+      <ViewTasks props={props} board={board} archived={Boolean(archived)} selection={selection} />
+      {empty && <EmptyState props={props} archived={Boolean(archived)} />}
+      {route.page !== 'completed' && !board && !archived && (
         <button className="list-add" onClick={addTask}>
           <Plus size={18} />
           Add task
