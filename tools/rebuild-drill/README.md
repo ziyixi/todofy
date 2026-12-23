@@ -12,7 +12,18 @@ production bundle in one workerd, bound to one another as their `wrangler.toml` 
    drill does what [the runbook](../../docs/rebuild.md) tells a person, each step once, until every app serves again.
 4. **The comparison.** Every row of every D1 database and Durable Object and every R2 object of the old account must be in
    the new one. What does not come back is named in the app's file with the reason; anything else fails the drill, and so
-   does a name on that list that did come back.
+   does a name on that list that did come back. Checks that alter a restored row run after the comparison
+   (`afterSnapshot`). The account starts again from that same local storage.
+
+Mail Hero checks the original files, attachments, frozen payloads and delivery states. Its loopback receiver
+outlives the old account. It verifies that completed deliveries stay completed, two waiting events arrive
+once each after the test resumes their target, and a new message gets its own event.
+The two test accounts turn off Home's daily mail canary so that crossing 16:00 UTC cannot add an unplanned
+letter. The receiver checks every event and both accounts still compare every row.
+The old account advances a second at a time while its mail snapshot holds a 30-minute lease. Two ordinary
+20-minute jumps could expire it while R2 is writing. Before resuming the target, the drill waits up to one
+ten-minute maintenance cycle for the next phase to be repair. Each held delivery must then arrive within
+the usual five minutes.
 
 The KV store, Newsletter and the platform backup job run on temporary disks. The drill tries to restore them
 before Dropbox is connected, then verifies that the new disk can serve the recovered data and make the next backup.
@@ -26,7 +37,8 @@ Reported ages include the time the simulation advances.
 Nothing leaves the machine: a request to a host that no fake answers is refused and logged. All data is invented.
 
 `report.json` in the test's outputs says for each app which copy it came back from, how old that was, how long the owner
-and the app needed (in the account's time) and what was gone; `new-account.log` is what the Workers logged.
+and the app needed (in the account's time) and what was gone. `old-account.log` and `new-account.log` hold the
+Workers' synthetic logs.
 
 ## Files
 
@@ -35,7 +47,8 @@ and the app needed (in the account's time) and what was gone; `new-account.log` 
   `SERVICE_TEST_TIME=19:30` lets the old account begin at that time (UTC): the new one then starts at 22:30 and passes
   midnight, with its daily chores, before Dropbox is connected. The recorded connection time must fall within
   the callback window on each account. The Worker shim applies the initial clock offset once.
-- `src/cloud.ts`: the account; `src/dropbox.ts`: Dropbox; `src/state.ts`: what an account holds.
+- `src/cloud.ts` runs the account, `src/dropbox.ts` answers as Dropbox, `src/outside.ts` routes each synthetic origin
+  to its loopback services and `src/state.ts` reads what an account holds.
 - `src/vps.ts` starts local programs and derives Storage keys from the two synthetic report keys.
 - `apps/<app>.ts`: one app (`AppRebuild` in `src/account.ts`): how its data gets in, what reaches the new account before
   Dropbox is connected (`early`: a device that syncs, a daily hand-over), the owner's step, what shows that it works, and

@@ -44,6 +44,7 @@ import { isCode, parseGuardInput, timestamp } from './ops-guard.ts';
 import { parseRunId, parseRunOpInput } from './ops-catalog.ts';
 import { secondCopyOps } from './second-copy.ts';
 import type { IntakeFacts } from './intake.ts';
+import type { RestoreFacts } from './native-restore.ts';
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import {
   jobRecords,
@@ -122,6 +123,7 @@ export interface CoordinatorOpsStatus {
   second_copy_retention?: { code: string; until: number } | null;
   /** Today's intake by sender class, its refusals and the newest saved mail (intake.ts). */
   intake?: IntakeFacts;
+  restore?: RestoreFacts | null;
 }
 
 export interface StatusInput {
@@ -213,6 +215,14 @@ function pauseSignal({ coordinator, time }: StatusFacts): Signal | null {
   });
 }
 
+/** A running restore is expected. A refused step or an explicit maintenance setting needs attention. */
+function maintenanceSignal({ maintenance, coordinator }: StatusFacts): [SeverityName, Record<string, number>] | null {
+  if (maintenance) return ['critical', {}];
+  if (!coordinator.restore?.holds) return null;
+  const { code } = coordinator.restore;
+  return code === null ? ['warning', { restoring: 1 }] : ['critical', { restoring: 1, [code]: 1 }];
+}
+
 /** The signals in force, most severe first, then by code. */
 function statusSignals(facts: StatusFacts, active: NonNullable<StatusInput['active']>): Signal[] {
   const { time, coordinator, snapshot } = facts;
@@ -235,7 +245,8 @@ function statusSignals(facts: StatusFacts, active: NonNullable<StatusInput['acti
     );
   };
   for (const signal of alertSignals(view, time)) if (signal.active) add(signal.code, signal.severity, signal.metrics);
-  if (facts.maintenance) add('maintenance_mode', 'critical');
+  const maintenance = maintenanceSignal(facts);
+  if (maintenance) add('maintenance_mode', ...maintenance);
   if (facts.forced) add('force_send_paused', 'warning');
   if (snapshot.send_paused) add('send_paused', 'warning');
   const quota = ingestQuota(facts);
@@ -288,6 +299,7 @@ function statusCounters({ time, coordinator, snapshot, messageLimit, byteLimit, 
       ...intakeCounters(coordinator.intake, time),
       ...(messageLimit ? { ingest_limit_messages: messageLimit } : {}),
       ...(byteLimit ? { ingest_limit_bytes: byteLimit } : {}),
+      ...(coordinator.restore?.missing ? { restore_files_missing: coordinator.restore.missing } : {}),
       ...copies.counters,
     },
     MAX_COUNTERS,
@@ -298,6 +310,7 @@ function statusCounters({ time, coordinator, snapshot, messageLimit, byteLimit, 
 export function buildStatus({ time, env, coordinator, snapshot, active }: StatusInput): wire.OpsStatus {
   const maintenance = env.MAINTENANCE_MODE === 'true',
     forced = forceSendPaused(env);
+  const holding = maintenance || coordinator?.restore?.holds === true;
   const base = {
     version: 'ops-v1',
     app: 'mail-hero',
@@ -312,7 +325,7 @@ export function buildStatus({ time, env, coordinator, snapshot, active }: Status
       create(OpsStatusSchema, {
         ...base,
         health: Health.DOWN,
-        modes: { maintenance, force_send_paused: forced },
+        modes: { maintenance: holding, force_send_paused: forced },
         guard: guardOf(coordinator),
         signals: [{ code: 'status_unavailable', severity: Severity.CRITICAL }],
       }),
@@ -329,18 +342,19 @@ export function buildStatus({ time, env, coordinator, snapshot, active }: Status
     copies: secondCopyOps(coordinator.second_copy, time),
   };
   const signals = statusSignals(facts, active);
-  const health = maintenance
-    ? Health.DOWN
-    : signals.some((signal) => signal.severity !== Severity.INFO)
-      ? Health.DEGRADED
-      : Health.OK;
+  const health =
+    maintenance || (coordinator.restore?.holds && coordinator.restore.code)
+      ? Health.DOWN
+      : signals.some((signal) => signal.severity !== Severity.INFO)
+        ? Health.DEGRADED
+        : Health.OK;
   return toWire(
     OpsStatusSchema,
     create(OpsStatusSchema, {
       ...base,
       health,
       modes: {
-        maintenance,
+        maintenance: holding,
         force_send_paused: forced,
         send_paused: !!snapshot.send_paused,
         forwarding: !!snapshot.forwarding,
