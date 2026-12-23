@@ -117,7 +117,7 @@ export async function parseStatus(env: Env): Promise<{ oldest_at: string | null;
 }
 /** Unsettled live mail: forward-ready mail with no event, stopped deliveries and archive-only policy errors. Settled
  * mail has left this partial index. */
-async function unsettledMail(
+export async function unsettledMail(
   env: Env,
 ): Promise<{ oldest_unsent_at: string | null; delivery_failed: number; policy_error: number }> {
   const unsettled = await env.DB.prepare(
