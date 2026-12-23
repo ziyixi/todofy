@@ -8,6 +8,7 @@ import { Effect, EffectSchema } from '@ziyixi/proto/common/effect/v1/effect_pb';
 import { parseTemplate, type PathTemplate } from '@ziyixi/proto/http-path';
 import { wireEnum } from '@ziyixi/proto/wire-json';
 import { PART_SHA256_HEADER } from '@ziyixi/worker-kit/file-parts';
+import { nameOf, type Found } from './catalog.ts';
 import { summaryOf } from './directory.ts';
 
 type Json = Readonly<Record<string, unknown>>;
@@ -116,7 +117,8 @@ const json = (schema: Schema): Json => ({ 'application/json': { schema } });
 /** Bytes as they are, which have no schema. */
 const FILE: Json = { 'application/octet-stream': {} };
 
-function operationOf(schemas: Schemas, method: Method): Json {
+function operationOf(schemas: Schemas, found: Found): Json {
+  const { method } = found;
   const { parameters, body } = inputOf(schemas, method);
   const sent = method.takesFile ? FILE : body === undefined ? undefined : json(body);
   const answer = method.response === '' ? { type: 'object' } : named(method.response);
@@ -124,7 +126,7 @@ function operationOf(schemas: Schemas, method: Method): Json {
     operationId: method.method.split('.').slice(-2).join('.'),
     summary: summaryOf(method.description),
     description: method.description,
-    'x-method': method.method,
+    'x-method': nameOf(found),
     'x-effect': effectName(method.effect),
     parameters,
     ...(sent === undefined ? {} : { requestBody: { required: true, content: sent } }),
@@ -166,7 +168,7 @@ export function openApi(app: App, methods: readonly Method[], origin: string): J
   const paths: Record<string, Record<string, Json>> = {};
   for (const method of methods) {
     const { path } = pathOf(parseTemplate(method.path));
-    (paths[path] ??= {})[method.verb.toLowerCase()] = operationOf(schemas, method);
+    (paths[path] ??= {})[method.verb.toLowerCase()] = operationOf(schemas, { app, method });
   }
   return {
     openapi: '3.1.0',

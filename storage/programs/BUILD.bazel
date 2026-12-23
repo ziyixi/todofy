@@ -1,6 +1,11 @@
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/programs:defs.bzl", "programs_api")
 
-programs_api(protos = ["//proto/storage/ui/v1"])
+programs_api(
+    alone = {
+        "UpdateQuota": "改全部应用合用的空间上限；调得太低，一些应用就存不进东西",
+    },
+    protos = ["//proto/storage/ui/v1"],
+)
 
 source_audit_files(patterns = ["**"])

@@ -9,7 +9,7 @@
 
   "gtd": {"web": "6799b568d078ab02", "mac": "17514cd549a71c4e"},
 
-  "kit": {"web": "37a0f0b0d40f9867", "mac": "d18b5dfd8d368ff8"},
+  "kit": {"web": "40d1c2a618d2ae29", "mac": "d18b5dfd8d368ff8", "one_sided": "mac: The Mac's dialog now stays open while its save runs, as the web's Dialog already does with busy. The web's own: a message stands in the browser's top layer above an open dialog, and buttonsOnly is for a window that shows a new key once."},
 
   "lists": {"web": "ba501a12248ebede", "mac": "6a18f2e3c0bb7dc1"},
 

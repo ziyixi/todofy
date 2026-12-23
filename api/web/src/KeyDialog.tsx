@@ -1,7 +1,7 @@
 import type { Program } from '@ziyixi/proto/api/ui/v1/program_pb';
 import { Button, Dialog, useKit } from '@ziyixi/ui-kit';
 
-/** The key, once: the app keeps no copy of it. */
+/** The key, once: the app keeps no copy of it, so a press beside the window must not close it. */
 export function KeyDialog({ program, onClose }: { program: Program; onClose: () => void }) {
   const { toast } = useKit();
   const copy = async () => {
@@ -16,6 +16,7 @@ export function KeyDialog({ program, onClose }: { program: Program; onClose: () 
   return (
     <Dialog
       open
+      buttonsOnly
       title={`「${program.title}」的钥匙`}
       onClose={onClose}
       footer={

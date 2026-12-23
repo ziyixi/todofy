@@ -639,20 +639,6 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
     });
   },
 
-  // The label consolidation finished on 2026-10-11 and its code is retired; an older page must reload.
-
-  getLabelConsolidation() {
-    return Promise.reject(sortError('RELOAD_REQUIRED'));
-  },
-
-  startLabelConsolidation() {
-    return Promise.reject(sortError('RELOAD_REQUIRED'));
-  },
-
-  resumeLabelConsolidation() {
-    return Promise.reject(sortError('RELOAD_REQUIRED'));
-  },
-
   removeTrustedDomain(request, ctx) {
     const id = idOf(request.name, 'labels');
     return Promise.resolve(

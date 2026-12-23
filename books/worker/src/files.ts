@@ -78,7 +78,8 @@ export async function ownerFiles(context: Context): Promise<Routed | undefined> 
   const [book, part] = taken(UPLOAD, url.pathname) ?? [];
   if (book !== undefined)
     return request.method === 'PUT' ? upload(context, book, Number(part)) : methodNotAllowed('PUT');
-  const [from, revision, path, type] = taken(CONVERTED, url.pathname) ?? [];
+  // The slash in `f/p12-3.webp` as a client writes it that was generated from the entry's OpenAPI document.
+  const [from, revision, path, type] = taken(CONVERTED, url.pathname.replace(/%2F/gi, '/')) ?? [];
   if (from !== undefined && path !== undefined)
     return reads
       ? converted(context, revisionPrefix(from, Number(revision)) + path, type ?? '')

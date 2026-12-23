@@ -147,7 +147,8 @@ service RecallUiService {
     option (google.api.method_signature) = "name";
   }
 
-  // Replaces the fields `update_mask` names (AIP-134).
+  // Replaces the fields `update_mask` names (AIP-134). A list of sites it replaces is kept nowhere, a page is recorded or
+  // not by the lists as they are when it is visited, and a shorter `text_retention_days` deletes the texts past it here.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc UpdateSettings(UpdateSettingsRequest) returns (Settings) {
@@ -155,7 +156,7 @@ service RecallUiService {
       patch: "/api/v1/{settings.name=settings}"
       body: "settings"
     };
-    option (common.effect.v1.effect) = EFFECT_CHANGE;
+    option (common.effect.v1.effect) = EFFECT_DELETE;
     option (google.api.method_signature) = "settings,update_mask";
   }
 

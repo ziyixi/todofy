@@ -28,7 +28,8 @@ extend google.protobuf.MethodOptions {
   Effect effect = 51002;
 }
 
-// The worst that one call can do. DELETE and the ones after it are given to a program one method at a time.
+// The worst that one call can do, what it starts for later included: a retry that asks a model again spends, a parse that
+// ends in a delivery sends. DELETE and the ones after it are given to a program one method at a time.
 enum Effect {
   // Not said: a GET or NO_SIDE_EFFECTS method reads; any other is refused by the builds that read this.
   EFFECT_UNSPECIFIED = 0;
@@ -43,8 +44,9 @@ enum Effect {
   EFFECT_SPEND = 4;
   // Sends something out to other people or services.
   EFFECT_SEND = 5;
-  // Runs the machinery: releases, restores a backup, stops or starts a service or its work.
+  // Runs the machinery: releases, stops or starts a service or its work.
   EFFECT_OPERATE = 6;
-  // Only the owner in person, on the page: passkeys, credentials, connections to other companies, permissions.
+  // Only the owner in person, on the page: passkeys, credentials, connections to other companies, permissions, the restore
+  // of a backup.
   EFFECT_PAGE_ONLY = 7;
 }

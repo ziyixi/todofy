@@ -46,8 +46,8 @@ message Grant {
   repeated string read_apps = 1 [(google.api.field_behavior) = OPTIONAL];
   // IDs of apps whose methods that read or change (EFFECT_CHANGE) are open.
   repeated string change_apps = 2 [(google.api.field_behavior) = OPTIONAL];
-  // Single methods by their full names, `links.ui.v1.LinksUiService.CreateLink`: the only way to give one that deletes,
-  // spends, sends or operates.
+  // Single methods, each by its app's ID and its full name, `links/links.ui.v1.LinksUiService.CreateLink`, because
+  // several apps answer the same service: the only way to give one that deletes, spends, sends or operates.
   repeated string methods = 3 [(google.api.field_behavior) = OPTIONAL];
 }
 
@@ -84,7 +84,7 @@ message DirectoryApp {
 
 // A method of an app.
 message DirectoryMethod {
-  // The full name.
+  // Its name in a grant, `links/links.ui.v1.LinksUiService.CreateLink`.
   string method = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The first sentence of its comment in the proto.
   string summary = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -94,6 +94,8 @@ message DirectoryMethod {
   string verb = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Where a program calls it, the variables in braces: `/call/watch/api/v1/{name=watches/*}`.
   string path = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // What it does, in the owner's language, for one that is given on its own (Grant.methods); empty for the others.
+  string explanation = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // One call of a program: what, when and how it ended, never what was sent or answered.
@@ -114,7 +116,7 @@ message Call {
     (google.api.field_behavior) = OUTPUT_ONLY,
     (google.api.resource_reference).type = "api.ziyixi.science/Program"
   ];
-  // The method's full name.
+  // The method, named as in a grant.
   string method = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The HTTP status of the answer; 0 while the call runs, or when nothing was heard of its end.
   int32 http_status = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
