@@ -1,9 +1,8 @@
-import { useState, type FormEvent } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Checkbox, Select } from '@ziyixi/ui-kit';
 import type { KeyResult, Objective } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
-import { api, describeError } from '../api';
-import { useRetriedWrite } from '../useRetriedWrite';
+import { api } from '../api';
+import { useGoalForm } from '../useGoalForm';
 import { Dialog } from './Dialog';
 
 const RESULT_KINDS = [
@@ -47,7 +46,6 @@ interface EditorProps {
 interface Milestone {
   id: string;
   title: string;
-  completed: boolean;
 }
 interface GoalDraft {
   title: string;
@@ -60,9 +58,10 @@ interface GoalDraft {
   milestones: Milestone[];
   sourceUrl: string;
   archived: boolean;
+  /** A new objective's place after the year's others. */
+  sortOrder: number;
 }
-type SetField = <K extends keyof GoalDraft>(key: K, value: GoalDraft[K]) => void;
-type SetMilestones = (change: (current: Milestone[]) => Milestone[]) => void;
+type Change = (fields: Partial<GoalDraft>) => void;
 
 /** A key result's own fields, or a new outcome's. */
 function resultDraft(keyResult: KeyResult | undefined) {
@@ -71,16 +70,11 @@ function resultDraft(keyResult: KeyResult | undefined) {
     floorText: keyResult?.floorText ?? '',
     targetText: keyResult?.targetText ?? '',
     notes: keyResult?.notes ?? '',
-    milestones:
-      keyResult?.milestones.map((milestone) => ({
-        id: milestone.id,
-        title: milestone.title,
-        completed: milestone.completed,
-      })) ?? [],
+    milestones: keyResult?.milestones.map(({ id, title }) => ({ id, title })) ?? [],
   };
 }
 
-/** The draft this opening of the editor starts from: the goal's own values, or a new goal's defaults. */
+/** What the editor shows before anything is changed: the goal's own values, or a new goal's defaults. */
 function initialDraft({ objectives, objective, keyResult, kind }: EditorProps): GoalDraft {
   const item = kind === 'objective' ? objective : keyResult;
   return {
@@ -90,10 +84,11 @@ function initialDraft({ objectives, objective, keyResult, kind }: EditorProps): 
     ...resultDraft(keyResult),
     sourceUrl: item?.sourceUrl ?? '',
     archived: item?.archived ?? false,
+    sortOrder: objectives.length,
   };
 }
 
-function writeObjective({ year, objectives, objective }: EditorProps, draft: GoalDraft, requestId: string) {
+function writeObjective(year: number, objective: Objective | undefined, draft: GoalDraft, requestId: string) {
   const values = {
     name: objective?.name,
     title: draft.title.trim(),
@@ -111,12 +106,12 @@ function writeObjective({ year, objectives, objective }: EditorProps, draft: Goa
         },
       })
     : api.createObjective({
-        objective: { ...values, year, sortOrder: objectives.length },
+        objective: { ...values, year, sortOrder: draft.sortOrder },
         requestId,
       });
 }
 
-function writeKeyResult({ keyResult }: EditorProps, draft: GoalDraft, requestId: string) {
+function writeKeyResult(keyResult: KeyResult | undefined, draft: GoalDraft, requestId: string) {
   const values = {
     name: keyResult?.name,
     title: draft.title.trim(),
@@ -125,7 +120,11 @@ function writeKeyResult({ keyResult }: EditorProps, draft: GoalDraft, requestId:
     floorText: draft.floorText,
     targetText: draft.targetText,
     notes: draft.notes,
-    milestones: draft.milestones,
+    // The page confirms milestones, not this form: one confirmed since it was typed in stays confirmed.
+    milestones: draft.milestones.map((milestone) => ({
+      ...milestone,
+      completed: keyResult?.milestones.some(({ id, completed }) => id === milestone.id && completed) ?? false,
+    })),
     sourceUrl: draft.sourceUrl,
     archived: draft.archived,
   };
@@ -152,7 +151,13 @@ function writeKeyResult({ keyResult }: EditorProps, draft: GoalDraft, requestId:
 }
 
 /** An outcome's milestones (at most 20): each needs a title; a new one has no ID yet. */
-function MilestoneFields({ milestones, setMilestones }: { milestones: Milestone[]; setMilestones: SetMilestones }) {
+function MilestoneFields({
+  milestones,
+  setMilestones,
+}: {
+  milestones: Milestone[];
+  setMilestones: (milestones: Milestone[]) => void;
+}) {
   return (
     <fieldset className="goal-milestone-fields">
       <legend>Milestones</legend>
@@ -164,8 +169,8 @@ function MilestoneFields({ milestones, setMilestones }: { milestones: Milestone[
             maxLength={300}
             value={milestone.title}
             onChange={(event) =>
-              setMilestones((current) =>
-                current.map((value, position) =>
+              setMilestones(
+                milestones.map((value, position) =>
                   position === index ? { ...value, title: event.target.value } : value,
                 ),
               )
@@ -175,7 +180,7 @@ function MilestoneFields({ milestones, setMilestones }: { milestones: Milestone[
             className="icon-button"
             type="button"
             aria-label={`Remove milestone ${index + 1}`}
-            onClick={() => setMilestones((current) => current.filter((_, position) => position !== index))}
+            onClick={() => setMilestones(milestones.filter((_, position) => position !== index))}
           >
             <Trash2 size={15} />
           </button>
@@ -185,7 +190,7 @@ function MilestoneFields({ milestones, setMilestones }: { milestones: Milestone[
         <button
           type="button"
           className="text-button"
-          onClick={() => setMilestones((current) => [...current, { id: '', title: '', completed: false }])}
+          onClick={() => setMilestones([...milestones, { id: '', title: '' }])}
         >
           <Plus size={14} />
           Add milestone
@@ -199,13 +204,11 @@ function MilestoneFields({ milestones, setMilestones }: { milestones: Milestone[
 function KeyResultFields({
   objectives,
   draft,
-  setField,
-  setMilestones,
+  change,
 }: {
   objectives: readonly Objective[];
   draft: GoalDraft;
-  setField: SetField;
-  setMilestones: SetMilestones;
+  change: Change;
 }) {
   return (
     <>
@@ -218,14 +221,14 @@ function KeyResultFields({
             value: value.id,
             label: `${value.title}${value.archived ? ' · Archived' : ''}`,
           }))}
-          onChange={(objectiveId) => setField('objectiveId', objectiveId)}
+          onChange={(objectiveId) => change({ objectiveId })}
         />
         <Select
           label="Kind"
           showLabel
           value={draft.resultKind}
           options={RESULT_KINDS}
-          onChange={(resultKind) => setField('resultKind', resultKind)}
+          onChange={(resultKind) => change({ resultKind })}
         />
       </div>
       <label>
@@ -234,7 +237,7 @@ function KeyResultFields({
           rows={2}
           maxLength={2000}
           value={draft.floorText}
-          onChange={(event) => setField('floorText', event.target.value)}
+          onChange={(event) => change({ floorText: event.target.value })}
         />
       </label>
       <label>
@@ -243,7 +246,7 @@ function KeyResultFields({
           rows={2}
           maxLength={2000}
           value={draft.targetText}
-          onChange={(event) => setField('targetText', event.target.value)}
+          onChange={(event) => change({ targetText: event.target.value })}
         />
       </label>
       <label>
@@ -252,11 +255,11 @@ function KeyResultFields({
           rows={3}
           maxLength={8000}
           value={draft.notes}
-          onChange={(event) => setField('notes', event.target.value)}
+          onChange={(event) => change({ notes: event.target.value })}
         />
       </label>
       {draft.resultKind === 'outcome' && (
-        <MilestoneFields milestones={draft.milestones} setMilestones={setMilestones} />
+        <MilestoneFields milestones={draft.milestones} setMilestones={(milestones) => change({ milestones })} />
       )}
     </>
   );
@@ -264,43 +267,30 @@ function KeyResultFields({
 
 // feature: goals.edit
 // ui: goals/editor
-/** A draft belongs to this opening of the editor; background reads never replace the owner's typing. */
+/** Adds or edits an objective or a key result; background reads never replace the owner's typing. */
 export function GoalEditor(props: EditorProps) {
-  const { objectives, objective, keyResult, kind, onClose, onSaved } = props;
+  const { year, objectives, objective, keyResult, kind, onClose, onSaved } = props;
   const item = kind === 'objective' ? objective : keyResult;
-  const [draft, setDraft] = useState(() => initialDraft(props));
-  const setField: SetField = (key, value) => setDraft((current) => ({ ...current, [key]: value }));
-  const setMilestones: SetMilestones = (change) =>
-    setDraft((current) => ({ ...current, milestones: change(current.milestones) }));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const retried = useRetriedWrite<GoalDraft, SavedGoal>();
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      await retried.write(draft, item, async (form, original, requestId) => {
-        const saved =
-          kind === 'objective'
-            ? await writeObjective({ ...props, objective: original as Objective | undefined }, form, requestId)
-            : await writeKeyResult({ ...props, keyResult: original as KeyResult | undefined }, form, requestId);
-        await onSaved(saved);
-        return saved;
-      });
-      onClose();
-    } catch (reason) {
-      setError(describeError(reason));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const { draft, change, busy, error, save, close, cancel } = useGoalForm<GoalDraft, SavedGoal>({
+    id: `${kind}/${item?.id ?? year}`,
+    start: () => initialDraft(props),
+    original: item,
+    send: async (form, original, requestId) => {
+      const saved =
+        kind === 'objective'
+          ? await writeObjective(year, original as Objective | undefined, form, requestId)
+          : await writeKeyResult(original as KeyResult | undefined, form, requestId);
+      await onSaved(saved);
+      return saved;
+    },
+    onClose,
+  });
   return (
     // surface: goal.editor
     <Dialog
       title={`${item ? 'Edit' : 'Add'} ${kind === 'objective' ? 'objective' : 'key result'}`}
       className="goal-editor"
-      onClose={onClose}
+      onClose={close}
     >
       <form className="goal-form" onSubmit={(event) => void save(event)}>
         <label>
@@ -310,7 +300,7 @@ export function GoalEditor(props: EditorProps) {
             required
             maxLength={300}
             value={draft.title}
-            onChange={(event) => setField('title', event.target.value)}
+            onChange={(event) => change({ title: event.target.value })}
           />
         </label>
         {kind === 'objective' ? (
@@ -320,11 +310,11 @@ export function GoalEditor(props: EditorProps) {
               rows={3}
               maxLength={2000}
               value={draft.description}
-              onChange={(event) => setField('description', event.target.value)}
+              onChange={(event) => change({ description: event.target.value })}
             />
           </label>
         ) : (
-          <KeyResultFields objectives={objectives} draft={draft} setField={setField} setMilestones={setMilestones} />
+          <KeyResultFields objectives={objectives} draft={draft} change={change} />
         )}
         <label>
           Source link
@@ -333,12 +323,12 @@ export function GoalEditor(props: EditorProps) {
             maxLength={2000}
             placeholder="https://"
             value={draft.sourceUrl}
-            onChange={(event) => setField('sourceUrl', event.target.value)}
+            onChange={(event) => change({ sourceUrl: event.target.value })}
           />
         </label>
         {item && (
           <div className="goal-checkbox">
-            <Checkbox checked={draft.archived} onChange={(archived) => setField('archived', archived)}>
+            <Checkbox checked={draft.archived} onChange={(archived) => change({ archived })}>
               Archived
             </Checkbox>
           </div>
@@ -349,7 +339,7 @@ export function GoalEditor(props: EditorProps) {
           </p>
         )}
         <footer className="goal-form-actions">
-          <button className="secondary-button" type="button" onClick={onClose} disabled={busy}>
+          <button className="secondary-button" type="button" onClick={cancel} disabled={busy}>
             Cancel
           </button>
           <button
@@ -364,6 +354,12 @@ export function GoalEditor(props: EditorProps) {
   );
 }
 
+interface FocusDraft {
+  start: string;
+  end: string;
+  text: string;
+}
+
 export function GoalFocusEditor({
   keyResult,
   onClose,
@@ -373,49 +369,42 @@ export function GoalFocusEditor({
   onClose: () => void;
   onSaved: (value: KeyResult) => Promise<void>;
 }) {
-  const [start, setStart] = useState(keyResult.focusStartMonth);
-  const [end, setEnd] = useState(keyResult.focusEndMonth);
-  const [text, setText] = useState(keyResult.focusText);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const retried = useRetriedWrite<{ start: string; end: string; text: string }, KeyResult>();
-  async function save(event: FormEvent) {
-    event.preventDefault();
+  const { draft, change, busy, error, save, close, cancel } = useGoalForm<FocusDraft, KeyResult>({
+    id: `focus/${keyResult.id}`,
+    start: () => ({
+      start: keyResult.focusStartMonth,
+      end: keyResult.focusEndMonth,
+      text: keyResult.focusText,
+    }),
+    original: keyResult,
     // A focus is both months and its text, or nothing (the text box asks for itself).
-    if ((start || end || text) && (!start || !end)) {
-      setError('Choose the first and the last month of the focus, or clear it.');
-      return;
-    }
-    setBusy(true);
-    setError('');
-    try {
-      await retried.write({ start, end, text }, keyResult, async (form, original, requestId) => {
-        const saved = await api.updateKeyResult({
-          keyResult: {
-            name: keyResult.name,
-            focusStartMonth: form.start,
-            focusEndMonth: form.end,
-            focusText: form.text,
-          },
-          etag: (original ?? keyResult).etag,
-          requestId,
-          updateMask: {
-            paths: ['focus_start_month', 'focus_end_month', 'focus_text'],
-          },
-        });
-        await onSaved(saved);
-        return saved;
+    check: ({ start, end, text }) =>
+      (start || end || text) && (!start || !end)
+        ? 'Choose the first and the last month of the focus, or clear it.'
+        : '',
+    send: async (form, original = keyResult, requestId) => {
+      const saved = await api.updateKeyResult({
+        keyResult: {
+          name: keyResult.name,
+          focusStartMonth: form.start,
+          focusEndMonth: form.end,
+          focusText: form.text,
+        },
+        etag: original.etag,
+        requestId,
+        updateMask: {
+          paths: ['focus_start_month', 'focus_end_month', 'focus_text'],
+        },
       });
-      onClose();
-    } catch (reason) {
-      setError(describeError(reason));
-    } finally {
-      setBusy(false);
-    }
-  }
+      await onSaved(saved);
+      return saved;
+    },
+    onClose,
+  });
+  const { start, end, text } = draft;
   return (
     // surface: goal.focus
-    <Dialog title="Adjust current focus" className="goal-editor" onClose={onClose}>
+    <Dialog title="Adjust current focus" className="goal-editor" onClose={close}>
       <form className="goal-form" onSubmit={(event) => void save(event)}>
         <div className="goal-form-pair">
           <Select
@@ -424,17 +413,14 @@ export function GoalFocusEditor({
             firstFocus
             value={start}
             options={monthOptions(keyResult.year, '')}
-            onChange={(month) => {
-              setStart(month);
-              if (month && end && end < month) setEnd('');
-            }}
+            onChange={(month) => change({ start: month, end: month && end < month ? '' : end })}
           />
           <Select
             label="Through"
             showLabel
             value={end}
             options={monthOptions(keyResult.year, start)}
-            onChange={setEnd}
+            onChange={(month) => change({ end: month })}
           />
         </div>
         <label>
@@ -444,18 +430,10 @@ export function GoalFocusEditor({
             required={Boolean(start || end)}
             maxLength={1000}
             value={text}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => change({ text: event.target.value })}
           />
         </label>
-        <button
-          type="button"
-          className="text-button"
-          onClick={() => {
-            setStart('');
-            setEnd('');
-            setText('');
-          }}
-        >
+        <button type="button" className="text-button" onClick={() => change({ start: '', end: '', text: '' })}>
           Clear focus
         </button>
         {error && (
@@ -464,7 +442,7 @@ export function GoalFocusEditor({
           </p>
         )}
         <footer className="goal-form-actions">
-          <button type="button" className="secondary-button" onClick={onClose} disabled={busy}>
+          <button type="button" className="secondary-button" onClick={cancel} disabled={busy}>
             Cancel
           </button>
           <button className="primary-button" disabled={busy}>

@@ -220,10 +220,10 @@ extension View {
 
 extension AppModel {
     /// Whether a relaunch now would lose something: an open form (task details, a catalog, goal, progress or mail
-    /// categories editor), a new task's kept draft, text a page has not saved, or a running break.
+    /// categories editor), a new task's kept draft or a goal form's, text a page has not saved, or a running break.
     var hasUnsavedWork: Bool {
         editor != nil || catalogEditor != nil || keptDraft != nil || Overlays.shared.sheet != nil || UnsavedText.any
-            || NativeSurfaces.shared.breakEnd != nil
+            || !KeptGoalForms.shared.isEmpty || NativeSurfaces.shared.breakEnd != nil
     }
 
     /// A deep link: `ziyixi-tasks://today`, `ziyixi-tasks://project/<id>`, `ziyixi-tasks://task/<id>`.

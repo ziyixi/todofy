@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { seedGoalsPage } from './goals-fixture';
-import { readTask, jsonBody } from './seed';
+import { createResource, readTask, jsonBody } from './seed';
 
 /** A Key Result's progress notes as the Tasks API answers them. */
 interface WireNotes {
@@ -242,4 +242,63 @@ test('a refused change says why on the screen, however far down the page it was 
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
   await confirmed.click();
   await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 });
+});
+
+test('a goal dialog keeps what was typed whatever closes it, and stays to say why a save was refused', async ({
+  page,
+  request,
+}) => {
+  // One goal of a later year: these tests share a server, and a year holds at most 20 objectives.
+  const { year } = await jsonBody<{ year: number }>(await request.get('/api/tasks/v1/goalCatalog'));
+  const objective = await createResource(request, 'objectives', { title: 'Synthetic next direction', year: year + 1 });
+  const goal = await createResource(request, 'keyResults', {
+    objective_id: objective.id,
+    title: 'Synthetic next result',
+    kind: 'routine',
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#/today');
+  await page.goto(`/#/goals/${goal.id}`);
+  const typed = 'Synthetic note typed before the dialog closed';
+  const dialog = page.getByRole('dialog', { name: 'Record progress', exact: true });
+  const note = dialog.getByRole('textbox', { name: 'Progress note', exact: true });
+  const record = page.getByRole('button', { name: 'Record progress', exact: true });
+  await record.click();
+  await note.fill(typed);
+  const waysOut = [
+    () => page.keyboard.press('Escape'),
+    () => dialog.getByRole('button', { name: 'Close dialog', exact: true }).click(),
+    () => page.mouse.click(195, 20),
+    async () => {
+      await page.goBack();
+      await expect(dialog).toHaveCount(0);
+      await page.goForward();
+    },
+  ];
+  for (const leave of waysOut) {
+    await leave();
+    await expect(dialog).toHaveCount(0);
+    await record.click();
+    await expect(note).toHaveValue(typed);
+  }
+
+  let refuse!: () => void;
+  const held = new Promise<void>((resolve) => {
+    refuse = resolve;
+  });
+  await page.route('**/api/tasks/v1/goalProgress**', async (route) => {
+    await held;
+    await route.fulfill({ status: 503, body: '' });
+  });
+  await dialog.getByRole('button', { name: 'Save progress', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Saving…', exact: true })).toBeVisible();
+  // Twice, since a browser closes a dialog on the second Escape without asking: it shows again at once.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(195, 20);
+  await expect(dialog).toBeVisible();
+  refuse();
+  await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 1 });
+  await expect(note).toHaveValue(typed);
 });

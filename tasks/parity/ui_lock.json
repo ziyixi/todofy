@@ -5,11 +5,11 @@
 
   "focus": {"web": "0b4236b9d64e90f4", "mac": "5c5f74c1064f900c"},
 
-  "goals": {"web": "05d4c8282591af48", "mac": "35b2a16b8a4e3b20"},
+  "goals": {"web": "7bf572dc98413862", "mac": "b2ace2e16912de5b"},
 
   "gtd": {"web": "6799b568d078ab02", "mac": "17514cd549a71c4e"},
 
-  "kit": {"web": "903427d51d9fcfd6", "mac": "08639fb741b7060c"},
+  "kit": {"web": "903427d51d9fcfd6", "mac": "d18b5dfd8d368ff8", "one_sided": "mac: The Mac's one dialog layer now stays while a form in it is being saved; on the web the dialog leaves that to the form that opened it (useGoalForm), so nothing in ui-kit changes"},
 
   "lists": {"web": "3c4e3fbdb08f6a88", "mac": "a3db37f84d81906c"},
 
