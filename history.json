@@ -1,6 +1,7 @@
 {
 "format": "release-history-v1",
 "commits": [
+{"checked_at": "2026-12-23T07:25:25Z", "merged_at": "2026-12-23T07:24:17Z", "source": "16534f015913691f49e7506f1d6d5aafcfb19e18", "units": {"c034e5e1c379cbd6": "2026-12-23T07:32:18Z"}},
 {"checked_at": "2026-12-23T07:19:07Z", "merged_at": "2026-12-23T07:11:08Z", "source": "0907aff66a11f76a2b634ca7d9bf6d7b75f1d8c4", "units": {"c034e5e1c379cbd6": "2026-12-23T07:23:40Z"}},
 {"checked_at": "2026-12-23T07:09:56Z", "merged_at": "2026-12-23T07:02:14Z", "source": "4bbb5d796e9f17de608fd2a5601ed7b39b52ff20", "units": {"books": "2026-12-23T07:11:50Z", "books-convert": "2026-12-23T07:13:21Z"}},
 {"checked_at": "2026-12-23T07:03:54Z", "merged_at": "2026-12-23T06:58:08Z", "source": "c56fea93fc99258493e340ace6aba151e107c9d6", "units": {"c034e5e1c379cbd6": "2026-12-23T07:10:05Z", "personal-mcp": "2026-12-23T07:05:34Z"}},
@@ -493,7 +494,6 @@
 {"checked_at": null, "merged_at": "2026-12-08T08:36:16Z", "source": "e8582b74edb59cb15e276b9ae96fe3281526099b", "units": {"codex-gateway": "2026-12-08T09:02:40Z", "fleet": "2026-12-08T09:01:38Z", "links": "2026-12-08T09:02:30Z", "mail-hero": "2026-12-08T09:01:45Z", "model-router": "2026-12-08T09:03:32Z", "newsletter-console": "2026-12-08T09:05:41Z", "personal-mcp": "2026-12-08T09:07:19Z", "platform": "2026-12-08T09:04:52Z", "recall": "2026-12-08T09:01:41Z", "storage": "2026-12-08T09:01:40Z", "tasks": "2026-12-08T09:05:49Z", "todofy": "2026-12-08T09:04:48Z", "watch": "2026-12-08T09:06:37Z", "website-relay": "2026-12-08T09:01:38Z"}},
 {"checked_at": null, "merged_at": "2026-12-08T08:19:22Z", "source": "bd790b39fe93831308361b24efb7b95ac5e47f9d", "units": {"codex-gateway": "2026-12-08T08:41:20Z", "fleet": "2026-12-08T08:40:19Z", "links": "2026-12-08T08:41:09Z", "mail-hero": "2026-12-08T08:40:21Z", "model-router": "2026-12-08T08:42:12Z", "newsletter-console": "2026-12-08T08:44:20Z", "personal-mcp": "2026-12-08T08:45:40Z", "platform": "2026-12-08T08:43:35Z", "recall": "2026-12-08T08:40:21Z", "storage": "2026-12-08T08:40:17Z", "tasks": "2026-12-08T08:44:06Z", "todofy": "2026-12-08T08:43:20Z", "watch": "2026-12-08T08:44:51Z", "website-relay": "2026-12-08T08:40:14Z"}},
 {"checked_at": null, "merged_at": "2026-12-08T08:09:26Z", "source": "451cb9b620a20133b0a4f9ff9e4d7da26ce8f137", "units": {"fleet": "2026-12-08T08:24:11Z", "links": "2026-12-08T08:24:55Z", "mail-hero": "2026-12-08T08:24:17Z", "newsletter-console": "2026-12-08T08:25:16Z", "recall": "2026-12-08T08:24:13Z", "storage": "2026-12-08T08:24:14Z", "website-relay": "2026-12-08T08:24:11Z"}},
-{"checked_at": "2026-12-08T08:00:40Z", "merged_at": "2026-12-08T07:57:29Z", "source": "259ac24f360e727ae4445613733f4a07d5080c43", "units": {"private": "2026-12-08T08:07:48Z"}},
-{"checked_at": "2026-12-08T07:27:53Z", "merged_at": "2026-12-08T07:25:21Z", "source": "ebe20c69876347f704711d4aef9ce4a799e523b5", "units": {"private": "2026-12-08T07:35:23Z"}}
+{"checked_at": "2026-12-08T08:00:40Z", "merged_at": "2026-12-08T07:57:29Z", "source": "259ac24f360e727ae4445613733f4a07d5080c43", "units": {"private": "2026-12-08T08:07:48Z"}}
 ]
 }
