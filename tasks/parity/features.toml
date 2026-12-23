@@ -367,12 +367,12 @@ why = "The browser's way to float the timer; the Mac app shows it in the menu ba
 
 [[feature]]
 id = "mail.review"
-title = "Mail summaries waiting for a decision"
+title = "Mail summaries waiting for a decision, refreshed in place on return"
 rpcs = ["ListMailItems", "GetMailItem"]
 
 [[feature]]
 id = "mail.convert"
-title = "Convert a mail into a task"
+title = "Convert a mail into a task and open it from the notice"
 rpcs = ["ConvertMailItem"]
 
 [[feature]]
@@ -392,7 +392,7 @@ rpcs = ["GetGoalCatalog", "GetKeyResult"]
 
 [[feature]]
 id = "goals.edit"
-title = "Edit objectives and key results"
+title = "Edit objectives, key results and focus, keeping local edits on a conflict"
 rpcs = ["CreateObjective", "UpdateObjective", "CreateKeyResult", "UpdateKeyResult"]
 
 [[feature]]
@@ -407,7 +407,7 @@ rpcs = ["ListGoalProgress", "CreateGoalProgress", "DeleteGoalProgress"]
 
 [[feature]]
 id = "goals.progress.edit"
-title = "Edit a progress note"
+title = "Edit a progress note and review the draft after a conflicting change"
 rpcs = ["UpdateGoalProgress"]
 
 [[feature]]

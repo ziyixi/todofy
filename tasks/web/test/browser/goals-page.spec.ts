@@ -229,6 +229,45 @@ test('exploration has no metric prompts on a narrow screen and refresh preserves
   expect(await editorGeometry(dialog)).toEqual(before);
 });
 
+test('an outdated goal keeps local edits and takes a fresh etag for an explicit second save', async ({
+  page,
+  request,
+}) => {
+  const { year } = await jsonBody<{ year: number }>(await request.get('/api/tasks/v1/goalCatalog'));
+  const objective = await createResource(request, 'objectives', {
+    year: year + 2,
+    title: 'Synthetic shared objective',
+  });
+  const goal = await createResource(request, 'keyResults', {
+    objective_id: objective.id,
+    title: 'Synthetic shared result',
+    kind: 'routine',
+  });
+  await page.goto(`/#/goals/${goal.id}`);
+  await page.getByRole('button', { name: 'Edit key result', exact: true }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit key result' });
+  const title = edit.getByRole('textbox', { name: 'Title', exact: true });
+  await title.fill('Local revision');
+  const concurrent = await request.patch(
+    `/api/tasks/v1/keyResults/${goal.id}?request_id=${crypto.randomUUID()}&etag=${goal.etag}&update_mask=title,notes`,
+    {
+      headers: { 'x-csrf-token': '1', origin: 'http://127.0.0.1:8798' },
+      data: { title: 'Second client', notes: 'Other changes to keep' },
+    },
+  );
+  expect(concurrent.status()).toBe(200);
+  const save = edit.getByRole('button', { name: 'Save', exact: true });
+  await save.click();
+  await expect(edit.getByRole('alert')).toContainText('Save again');
+  await expect(title).toHaveValue('Local revision');
+  await expect(edit.getByRole('textbox', { name: 'Notes', exact: true })).toHaveValue('Other changes to keep');
+  await save.click();
+  await expect(edit).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Local revision' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Other changes to keep', { exact: true })).toBeVisible();
+});
+
 test('a refused change says why on the screen, however far down the page it was made', async ({ page, request }) => {
   const fixture = await seedGoalsPage(request);
   await page.setViewportSize({ width: 390, height: 844 });

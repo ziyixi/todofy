@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { describeError } from './api';
+import { changedElsewhere, describeError } from './api';
 import { useRetriedWrite, type Attempt } from './useRetriedWrite';
 
 /** What a goal form holds that is not saved. */
@@ -32,8 +32,10 @@ export function useGoalForm<Form extends object, Saved>(options: {
   /** Which form it is and of which goal. */
   id: string;
   /** What the form shows before anything is changed. */
-  start: () => Form;
+  start: (current: Saved | undefined) => Form;
   original: Saved | undefined;
+  /** The latest version, if this goal still exists, after a stale write. */
+  reload: (item: Saved) => Promise<Saved | undefined>;
   /** The fields that hold a list: what was changed in it, over the goal's own list as it is `now`. */
   lists?: (start: Form, typed: Form, now: Form) => Partial<Form>;
   /** Why this draft cannot be saved, if it cannot. */
@@ -42,13 +44,13 @@ export function useGoalForm<Form extends object, Saved>(options: {
   onClose: () => void;
 }) {
   const { id, original, onClose } = options;
-  const [start] = useState(options.start);
+  const [base, setBase] = useState(() => original);
+  const [start, setStart] = useState(() => options.start(original));
   const [kept] = useState(() => keptForms.get(id) as Kept<Form, Saved> | undefined);
-  const [draft, setDraft] = useState<Form>(() =>
-    kept
-      ? { ...start, ...changedFields(kept.form, kept.start), ...options.lists?.(kept.start, kept.form, start) }
-      : start,
-  );
+  function overlay(before: Form, typed: Form, current: Form) {
+    return { ...current, ...changedFields(typed, before), ...options.lists?.(before, typed, current) };
+  }
+  const [draft, setDraft] = useState<Form>(() => (kept ? overlay(kept.start, kept.form, start) : start));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(kept?.error ?? '');
   const retried = useRetriedWrite<Form, Saved>(kept?.lost);
@@ -61,6 +63,26 @@ export function useGoalForm<Form extends object, Saved>(options: {
     setDraft(next);
     keep({ start, form: next });
   }
+  async function refusal(reason: unknown) {
+    if (!changedElsewhere(reason) || !base) return describeError(reason);
+    try {
+      const latest = await options.reload(base);
+      if (!latest) return 'This item was removed elsewhere. Your draft is still here.';
+      // Keep only local edits. The second Save uses a new request ID and the version just read.
+      const initial = options.start(latest);
+      // The owner may have kept typing while the fresh copy was being read.
+      const current = keptForms.get(id) as Kept<Form, Saved> | undefined;
+      const form = overlay(start, current?.form ?? draft, initial);
+      retried.forget();
+      setBase(latest);
+      setStart(initial);
+      setDraft(form);
+      keep({ start: initial, form });
+      return 'This goal changed elsewhere. Review your edits. Save again to apply them.';
+    } catch (readError) {
+      return describeError(readError);
+    }
+  }
   async function save(event: FormEvent) {
     event.preventDefault();
     const problem = options.check?.(draft) ?? '';
@@ -68,14 +90,14 @@ export function useGoalForm<Form extends object, Saved>(options: {
     if (problem) return;
     setBusy(true);
     try {
-      const answer = retried.write(draft, original, options.send);
+      const answer = retried.write(draft, base, options.send);
       // Leaving the page is the one way out of a running save: a form opened again then sends this same request.
       keep({ lost: retried.lost(), error: '' });
       await answer;
       keptForms.delete(id);
       onClose();
     } catch (reason) {
-      const refused = describeError(reason);
+      const refused = await refusal(reason);
       keep({ lost: retried.lost(), error: refused });
       setError(refused);
     } finally {

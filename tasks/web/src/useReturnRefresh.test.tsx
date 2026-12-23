@@ -18,6 +18,61 @@ function show(state: DocumentVisibilityState) {
   document.dispatchEvent(new Event('visibilitychange'));
 }
 
+it('refreshes on reconnect and a short return after a failed read', () => {
+  const refresh = vi.fn();
+  const hook = renderHook(() => useReturnRefresh(refresh, { failed: true }));
+  window.dispatchEvent(new Event('online'));
+  expect(refresh).toHaveBeenCalledOnce();
+  show('hidden');
+  vi.advanceTimersByTime(500);
+  show('visible');
+  expect(refresh).toHaveBeenCalledTimes(2);
+  hook.unmount();
+  window.dispatchEvent(new Event('online'));
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
+
+it('checks an unreachable start only while visible and stops after recovery', () => {
+  const refresh = vi.fn();
+  const hook = renderHook((offlineStart: boolean) => useReturnRefresh(refresh, { offlineStart }), {
+    initialProps: true,
+  });
+  vi.advanceTimersByTime(RETURN_REFRESH_MS);
+  expect(refresh).toHaveBeenCalledOnce();
+  show('hidden');
+  vi.advanceTimersByTime(RETURN_REFRESH_MS);
+  expect(refresh).toHaveBeenCalledOnce();
+  show('visible');
+  expect(refresh).toHaveBeenCalledTimes(2);
+  hook.rerender(false);
+  vi.advanceTimersByTime(RETURN_REFRESH_MS * 2);
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
+
+it('refreshes on focus when the account day changes, just once', () => {
+  vi.setSystemTime(new Date('2026-12-01T07:59:58Z'));
+  const refresh = vi.fn();
+  renderHook(() => useReturnRefresh(refresh, { timeZone: 'America/Los_Angeles' }));
+  window.dispatchEvent(new Event('focus'));
+  expect(refresh).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(3000);
+  window.dispatchEvent(new Event('focus'));
+  window.dispatchEvent(new Event('focus'));
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+it('counts focus and visibility at midnight as one return', () => {
+  vi.setSystemTime(new Date('2026-12-01T07:59:58Z'));
+  const refresh = vi.fn();
+  renderHook(() => useReturnRefresh(refresh, { timeZone: 'America/Los_Angeles' }));
+  show('hidden');
+  vi.advanceTimersByTime(RETURN_REFRESH_MS);
+  visibility = 'visible';
+  window.dispatchEvent(new Event('focus'));
+  show('visible');
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
 it('refreshes after a minute hidden, but not after a short switch away', () => {
   const refresh = vi.fn();
   renderHook(() => useReturnRefresh(refresh));
