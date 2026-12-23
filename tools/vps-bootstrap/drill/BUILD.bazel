@@ -12,6 +12,7 @@ py_library(
         "fake_router.py",
         "fake_storage.py",
         "flux_drill.py",
+        "k3s_upgrade.py",
         "newsletter_settings.py",
         "registry.py",
         "rows.py",
@@ -20,10 +21,20 @@ py_library(
     ],
     data = [
         "//packages/model-router-client/src:caller-models.json",
+        "//platform:versions.json",
         "//platform:released_units",
     ],
     imports = ["."],
-    deps = ["//platform/checks:admission"],
+    deps = [
+        "//platform/checks:admission",
+        "//tools/vps-bootstrap:cluster",
+        "//tools/vps-bootstrap:config",
+        "//tools/vps-bootstrap:firewall",
+        "//tools/vps-bootstrap:host",
+        "//tools/vps-bootstrap:k3s_files",
+        "//tools/vps-bootstrap:node_address",
+        "//tools/vps-bootstrap:runner",
+    ],
 )
 
 py_library(

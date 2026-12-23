@@ -8,6 +8,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -147,7 +148,7 @@ class PrivateInput(unittest.TestCase):
         value = {
             "vps": {
                 "newsletter_env": {
-                    "SMTP_PASSWORD": "existing-smtp",
+                    "RESEND_API_KEY": "existing-resend",
                     "NEWSLETTER_EDITOR_TOKEN": "existing-editor",
                     "NOTION_TOKEN": "retired",
                     "NEWSLETTER_OPS_TOKEN": "retired",
@@ -159,21 +160,33 @@ class PrivateInput(unittest.TestCase):
         }
         configured = private_input.generated_secrets(value)
         vps = private_input.vps_credentials(value, configured, "new-connector")
-        self.assertEqual(vps["newsletter_env"]["SMTP_PASSWORD"], "existing-smtp")
+        self.assertEqual(vps["newsletter_env"]["RESEND_API_KEY"], "existing-resend")
         self.assertEqual(vps["newsletter_env"]["NEWSLETTER_EDITOR_TOKEN"], "existing-editor")
         self.assertFalse({"NOTION_TOKEN", "NEWSLETTER_OPS_TOKEN"} & set(vps["newsletter_env"]))
         self.assertNotIn("platform_env", vps)
         self.assertEqual(vps["fleet_key"], "existing-hmac")
         self.assertEqual(vps["services_connector_token"], "new-connector")
 
-    def test_gateway_private_input_keeps_only_the_independent_inference_token(self):
-        value = {"vps": {"codex_gateway_env": {"CODEX_GATEWAY_TOKEN": "existing-inference"}}}
-        configured = private_input.generated_secrets(value)
-        vps = private_input.vps_credentials(value, configured, "connector")
-        self.assertEqual(vps["codex_gateway_env"], value["vps"]["codex_gateway_env"])
-        value["vps"]["codex_gateway_env"]["NEWSLETTER_SEND_TOKEN"] = "forbidden"
-        with self.assertRaisesRegex(BootstrapError, "VPS_PRIVATE_INPUT_INVALID"):
-            private_input.vps_credentials(value, configured, "connector")
+    def test_a_previous_input_writes_only_settings_the_installer_accepts(self):
+        import prepare
+
+        import config as installer
+
+        value = {
+            "vps": {
+                "codex_gateway_env": {"CODEX_GATEWAY_TOKEN": "old"},
+                "newsletter_env": {"SMTP_PASSWORD": "old", "RESEND_API_KEY": "keep", "NEWSLETTER_OPS_TOKEN": "old"},
+            }
+        }
+        vps = private_input.vps_credentials(value, private_input.generated_secrets(value), "x" * 32)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "credentials.json"
+            path.write_text(json.dumps(vps))
+            path.chmod(0o600)
+            current = installer.credentials(path, prepare.allowed_keys(ROOT))
+        self.assertNotIn("codex_gateway_env", current)
+        self.assertNotIn("SMTP_PASSWORD", current["newsletter_env"])
+        self.assertEqual(current["newsletter_env"]["RESEND_API_KEY"], "keep")
 
     def test_private_files_refuse_repo_and_non_owner_permissions(self):
         with self.assertRaises(BootstrapError):
@@ -259,7 +272,11 @@ class GitHub(unittest.TestCase):
                     "FLEET_REPORT_HMAC_KEY": "ab" * 32,
                     **({"CF_DEPLOY_TOKEN": given} if given else {}),
                 }
-                private = {"services_connector_token": "synthetic", "cloudflare_api_token": "first"}
+                private = {
+                    "services_connector_token": "synthetic",
+                    "cloudflare_api_token": "first",
+                    "vps": {"newsletter_env": {"RETIRED_SETTING": "never-print-this"}},
+                }
                 with (
                     self.subTest(mode=mode, given=given),
                     tempfile.TemporaryDirectory() as directory,
@@ -272,10 +289,12 @@ class GitHub(unittest.TestCase):
                     mock.patch.object(bootstrap, "write_private"),
                     mock.patch.object(bootstrap, "register_trace_destination") as traces,
                     mock.patch.object(bootstrap, "store_production", return_value=[]) as store,
-                    contextlib.redirect_stdout(io.StringIO()),
+                    contextlib.redirect_stdout(io.StringIO()) as output,
                 ):
                     arguments = ["secrets", "--mode", mode, "--private-file", "unused.json"]
                     self.assertEqual(bootstrap.main([*arguments, "--output", directory + "/vps.json"]), 0)
+                    self.assertIn("RETIRED_SETTING", output.getvalue())
+                    self.assertNotIn("never-print-this", output.getvalue())
                     self.assertEqual(store.call_args.args[1]["CF_DEPLOY_TOKEN"], stored_value)
                     self.assertEqual(store.call_args.kwargs, {"keep": frozenset(keep)})
                     # Only a new account lacks the destination its Workers will name.
@@ -731,7 +750,32 @@ class Cloud(unittest.TestCase):
                 self.assertEqual((result["access_app_ids"], result["access_policy_ids"]), ({}, {}))
                 self.assertNotIn("synthetic-hidden", json.dumps(result))
         imports = inventory.known_imports({"account_id": ACCOUNT, "zone_id": ZONE, "managed_ids": ids}, {})
-        self.assertEqual({address: imports[address] for address in ids}, {a: f"{ACCOUNT}/{i}" for a, i in ids.items()})
+        for address, identifier in ids.items():
+            prefix = ACCOUNT if "_policy." in address else "accounts/" + ACCOUNT
+            self.assertEqual(imports[address], f"{prefix}/{identifier}")
+
+    def test_provider_import_segments_match_the_resource_kind(self):
+        resources = tomllib.loads((ROOT / "config/resources.toml").read_text())
+        imports = inventory.known_imports(resources, {})
+        segments = {
+            "cloudflare_d1_database": 2,
+            "cloudflare_r2_bucket": 3,
+            "cloudflare_zero_trust_access_application": 3,
+            "cloudflare_zero_trust_access_identity_provider": 3,
+            "cloudflare_zero_trust_access_policy": 2,
+            "cloudflare_zero_trust_access_service_token": 3,
+            "cloudflare_dns_record": 2,
+            "cloudflare_email_routing_rule": 2,
+        }
+        self.assertTrue(imports)
+        for address, identifier in imports.items():
+            kind = address.split(".")[0]
+            with self.subTest(kind=kind):
+                self.assertEqual(len(identifier.split("/")), segments[kind])
+                if kind == "cloudflare_r2_bucket":
+                    self.assertTrue(identifier.endswith("/default"))
+                elif segments[kind] == 3:
+                    self.assertTrue(identifier.startswith("accounts/"))
 
     def test_every_login_policy_and_machine_application_has_a_name_in_the_inventory(self):
         """A new account's inventory is written from the plan's addresses. One the exporter does not know keeps its HCL
@@ -774,7 +818,7 @@ class Cloud(unittest.TestCase):
 
     def test_watch_evidence_bucket_is_adopted_by_exact_name(self):
         imports = inventory.known_imports({"account_id": ACCOUNT, "zone_id": ZONE}, {})
-        self.assertEqual(imports['cloudflare_r2_bucket.app["watch-evidence"]'], ACCOUNT + "/watch-evidence")
+        self.assertEqual(imports['cloudflare_r2_bucket.app["watch-evidence"]'], ACCOUNT + "/watch-evidence/default")
 
     def test_fresh_and_adopt_inventory_retains_gateway_audience_and_drops_only_retired_backup(self):
         audiences = {

@@ -1,5 +1,7 @@
 """The services phase of the clean-host drill, offline: a small stand-in for the cluster runs what is created."""
 
+import contextlib
+import io
 import json
 import subprocess
 import sys
@@ -7,12 +9,15 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "tools/vps-bootstrap/drill"))
 
 import admission
 import clean_host
+import k3s_upgrade
 import services_drill
+import verdict
 from services_drill import ServicesDrillError
 
 ROOT = Path(__file__).absolute().parents[4]
@@ -82,6 +87,24 @@ class FakeCluster:
 
 
 class ServicesDrillTests(unittest.TestCase):
+    def test_upgrade_checks_refuse_the_change_while_host_and_pull_failures_do_not(self):
+        for error, expected in (
+            ("CONTAINERS_RESTARTED", verdict.REFUSED),
+            ("UPGRADE_FAILED", verdict.REFUSED),
+            ("UPGRADE_REFUSED", verdict.REFUSED),
+            ("SECOND_RUN_RESTARTED_K3S", verdict.REFUSED),
+            ("UPGRADE_TIMEOUT", 1),
+            ("KEPT_POD_NOT_RUNNING", 1),
+            ("SYSTEM_COMMAND_FAILED", 1),
+        ):
+            with (
+                self.subTest(error=error),
+                patch.object(k3s_upgrade, "drill", side_effect=k3s_upgrade.BootstrapError(error)),
+                patch.object(k3s_upgrade, "diagnostics"),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(k3s_upgrade.main(), expected)
+
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

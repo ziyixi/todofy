@@ -112,6 +112,9 @@ python3 tools/cloud-bootstrap/bootstrap.py finalize --mode fresh \
 
 ## 已有账户收编
 
+导入标识按锁定的供应商版本生成。Access 应用、服务令牌和身份提供方都带账户范围，R2 桶带默认辖区。
+生成 VPS 输入时只沿用当前安装器接受的简报设置，输出只列出丢弃的设置名。
+
 只读检查最小输入：
 
 ```json

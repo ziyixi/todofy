@@ -100,6 +100,7 @@ STEPS = (
     "host",
     "stand_ins",
     "install",
+    "restored",
     "restored_rows",
     "backup_round_trip",
     "admission",
@@ -501,6 +502,7 @@ def drill(work: Path, source_bundle: Path, phases: Phases) -> dict:
         phases.enter("install")
         code, events = install(bundle, credentials)
         require(code == 0 and phase(events, "bootstrap") == "complete", "INSTALL_FAILED")
+        phases.enter("restored")
         require(phase(events, "state_restore") == "restored", "STATE_NOT_RESTORED")
         require(router.counts["lists"] >= 1, "NEWSLETTER_DID_NOT_ASK_ITS_ROUTER")
         phases.log(
