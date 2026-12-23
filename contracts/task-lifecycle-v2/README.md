@@ -46,13 +46,17 @@ completed since).
 ## Cases
 
 `:cases` (`cases.json`, built, not committed) holds `statement` (the SHA-256 of `TaskLifecycle.lean`) and 100 traces:
-a forest of three to six tasks with up to three dependencies and no cycle, about 16 calls (single calls with fresh and
+a forest of five or six tasks with up to three dependencies and no cycle, about 16 calls (single calls with fresh and
 stale etags, Undos, batches with and without their Undo, the deletion orders above, and a waiting task completed, its
 prerequisite deleted and the task reopened), and after each call the answer and every
 task's title, completion, completion time, deletion time, revision and every dependency's deletion time. Times are
 call numbers: call `k` writes time `k + 1`. `//tasks/worker/test:runtime_lifecycle-contract_test` creates each forest
 through the API, sends every call to the Worker in workerd and compares the answer and the D1 rows after it (a stored
 time is named by the call after which it first appears; a revision counts from the forest's creation).
+
+The same file holds `undo_plan`: which of the selected tasks each batch action writes, whether the selection stays, and
+the calls its Undo makes (also a single action's). `tasks/parity/fixtures/undo-plan.json` is a copy of it
+(`//tasks/parity:undo_plan_sync_test`), which the web and Mac clients' own tests run.
 
 Before writing the cases the exporter checks, on every state, that completion and its time agree, no live task sits
 under a deleted one, and no live dependency names a deleted task or waits for a complete one; that every Undo in the
@@ -68,11 +72,11 @@ without a new revision each answer differently on at least one trace.
 
 `bazel test //contracts/task-lifecycle-v2:check` runs the proofs (`contract_proofs`: warnings as errors, no declared
 axioms, every theorem on `propext`, `Quot.sound` and `Classical.choice` only). The Worker's test runs in Tasks' own
-`check`. The toolchain is Linux x86-64 only (`@lean_toolchain`), so these targets are skipped on other hosts.
+`check`. The toolchain runs on Linux and macOS, x86-64 and arm64 (`@lean_toolchain`); these targets are skipped on
+other hosts.
 
-Not covered yet: moves, recurring tasks (a completion moves their dates; Undo writes them back), Focus queue rows, an
-etag-checked Undo of an edit over other fields, request replay, and the web app's choice of which selected tasks a
-batch writes (`targets` states it; the hook is not replayed).
+Not covered yet by the rules and traces: moves, recurring tasks (a completion moves their dates; Undo writes them back),
+Focus queue rows, an etag-checked Undo of an edit over other fields, and request replay.
 
 ## Versioning
 

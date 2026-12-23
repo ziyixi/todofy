@@ -40,8 +40,8 @@ discovery is incomplete (more rows than the limit, or CronJobs or Flux objects t
 older observer remains unknown. An empty `observed` inventory means no declared workload was found; `unavailable` and
 `truncated` never establish that an absent workload is healthy.
 
-Deployments are the rows of `workloads` (at most 16, as before); CronJobs and Flux deliveries are the rows of `jobs` (at
-most 32, 24 before deliveries; absent from older observers, which read Deployments only). Each row has a public `workload_key`, unique across both lists,
+Deployments are the rows of `workloads` (at most 16); CronJobs and Flux deliveries are the rows of `jobs` (at
+most 32; absent from older observers, which read Deployments only). Each row has a public `workload_key`, unique across both lists,
 sorted in ascending order within its list and matching the existing 32-character safe alias format. Rows carry `ready`,
 `starting`, `stopped`, `degraded` or `unknown`, optional nonnegative 32-bit desired/ready/restart counts, and a required
 `readiness_probe` boolean. Missing counts remain unknown. `readiness_probe:false` means no readiness probe was declared;
@@ -88,12 +88,13 @@ Optional `metrics` carries numbers only: cumulative CPU milliseconds from `/proc
 memory and swap bytes (available memory includes the ZFS ARC above `c_min`), statvfs of fixed filesystem roles
 (`root`, `k3s`, `state`), summed byte counters of physical
 interfaces (never their names), the kernel boot ID with uptime, and up to 16 workloads' CPU cores and working-set bytes
-summed by `app` label or CronJob name (never Pod names). Counters are doubles because the wire profile has no 64-bit
+summed by monitoring alias (never Pod names). Counters are doubles because the wire profile has no 64-bit
 integers; values stay below 2^53. A report without `metrics`, or with only some groups, is valid; an unreadable group is
 absent, never zero. Fleet refuses impossible relations (idle above total, available above total, unsorted workloads)
 and derives rates only between two reports of one boot. `node_metrics.json` is the synthetic fixture.
 
-Normal state snapshots overwrite one row. Only state transitions enter history (256 retained, 32 returned).
+Each report overwrites one row. Only state transitions enter the change history (256 retained, 32 returned); metrics,
+job runs and releases have bounded histories of their own ([Fleet](../../fleet/README.md)).
 
 Newsletter observations include optional category counts, a monotonic unknown-record revision and the latest
 delivery state/update time. Legacy receipts remain valid. `provider_accepted` means the provider accepted the send;

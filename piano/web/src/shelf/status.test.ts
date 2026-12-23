@@ -9,6 +9,7 @@ const words = (change: Partial<Standing>) =>
     lasting: true,
     failing: false,
     stocked: true,
+    missing: 0,
     ...change,
   });
 
@@ -55,6 +56,22 @@ it('does not say on a new device that the scores are here', () => {
     expect(long).toContain('这台设备上还没有谱');
     expect(long).not.toContain('都在这台设备上');
   }
+});
+
+it('counts the scores that are not here yet, and calls nothing synced before they are', () => {
+  expect(words({ missing: 11 })).toEqual({
+    sign: 'cloud',
+    short: '还差 11 份谱',
+    long: '还有 11 份谱没放到这台设备上，连着网打开练琴会自己取；取好的没有网也能练。',
+  });
+  for (const health of ['fresh', 'busy', 'offline', 'signed-out', 'refused'] as const) {
+    const { short, long } = words({ health, missing: 1, waiting: 2 });
+    expect(short).not.toBe('已同步');
+    expect(long).toContain('还有 1 份谱没放到这台设备上');
+    expect(long).not.toContain('都在这台设备上');
+  }
+  expect(words({ health: 'offline', missing: 1 }).long).toContain('，连上网后会自己取；');
+  expect(words({ health: 'signed-out', missing: 1 }).long).toContain('，登录后会自己取；');
 });
 
 it('says how long ago', () => {

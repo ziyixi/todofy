@@ -86,7 +86,7 @@ it puts it into its own bin; taken out of there it goes up again.
 The object's one Alarm takes a step at a time: a restore first, then the chores, then the backup and its copy. The chores
 take a deleted piece away for good after 30 days, and delete its files 35 days later, when no kept backup names them. A
 piece made again under the same ID meanwhile keeps its new files. A piece whose files never came whole goes the same way
-30 days after its last part: only the device that sent them has all of them, and that one makes it again.
+30 days after its last part or change: only the device that sent them has all of them, and that one makes it again.
 
 A new object does not know whether it lost its data. Until it has looked for a backup in its bucket and, through Storage,
 in Dropbox, every call answers `RESTORE_RUNNING`. A Storage that says nothing for an hour does not keep the shelf closed.

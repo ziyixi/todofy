@@ -1,5 +1,5 @@
 /** A piece in a few words, the same on the large card and on the small ones. */
-import { dayOf, practiceOf, type Piece } from '../piece.ts';
+import { dayOf, practiceDays, practiceOf, type Piece } from '../piece.ts';
 import { leftOut, lengthOf } from '../reader/names.ts';
 import { scoreOf } from '../score.ts';
 import type { Sync } from '../sync/sync.ts';
@@ -28,7 +28,7 @@ const facts = (...all: readonly string[]): string =>
 function factsOf(piece: Piece, now: number): string {
   const score = scoreOf(piece.pages);
   const size = [lengthOf(score, piece), leftOut(score, piece)];
-  const practice = Object.entries(practiceOf(piece).days).filter(([, seconds]) => seconds > 0);
+  const practice = practiceDays(practiceOf(piece));
   // The last day of practice, not the one it was last opened on: it may only have been looked at then.
   const last = practice
     .map(([day]) => day)

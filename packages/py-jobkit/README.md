@@ -1,9 +1,9 @@
 # py-jobkit
 
-`jobkit.py`: the standard-library helpers the VPS's batch jobs share (CronJobs, one-shot Jobs and the tools that read
-their output). It is one module with no third-party imports, written to Python 3.10 syntax, so a job that runs from a
-ConfigMap can mount it next to its own script and run on its image's Python. Go programs use
-[go-jobkit](../go-jobkit/README.md), which the same cases hold to the same behaviour.
+`jobkit.py`: the standard-library helpers of a batch job in Python, and of the tools that read a job's output. It is one
+module with no third-party imports, written to Python 3.10 syntax, so it runs beside any script on the Python that is
+there. The VPS's own jobs are Go programs on [go-jobkit](../go-jobkit/README.md), which the same cases hold to the same
+behaviour.
 
 ## What it holds
 
@@ -22,7 +22,7 @@ ConfigMap can mount it next to its own script and run on its image's Python. Go 
 - **Storage:** `StorageObjects(origin, key)` is one Storage namespace through its machine routes
   ([storage-objects-v1](../../contracts/storage-objects-v1/README.md)): `put` collects objects into create-only
   batches (32 objects, 24 MiB, the batch header under 8,192 bytes; `alone=True` sends one by itself), `flush`, `keys`
-  (list pages, bounded), and `read` with a byte limit. It counts objects, bytes, batches, reads and read bytes. `storage_key(report_key, info)`
+  and `list_objects` (list pages, bounded), and `read` with a byte limit. It counts objects, bytes, batches, reads and read bytes. `storage_key(report_key, info)`
   derives a namespace's key from the Fleet report key.
 
 ## Users

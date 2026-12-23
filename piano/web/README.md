@@ -105,14 +105,17 @@ The minutes and the run of days count a piece in the bin too: what was practised
 A score whose pages are still to be read, or whose file is still to come, says so on its card; tapped, it goes first and
 opens as soon as it is ready. The shelf is drawn again with every page the sync reads. So a card is made anew only when
 what it shows is another, and nothing is drawn while a panel hangs on a card: a button must not go away under a finger.
-The day on a card is the last one with practice, not the last one on which the piece was opened. A search ends when a
+The day on a card is the last one with practice, not the last one on which the piece was opened, and less than half a
+minute is no practice, there as in the run of days. A search ends when a
 piece opens. Of several files that cannot be taken each is named with its reason.
 
 A press beside a panel only closes the panel, and so does a piece that opens. A name that was typed is kept then; only
 Escape takes it back.
 
-The word in the bar says first whether this device can keep anything, then how it stands with the server. A device on
-which there is nothing yet never says that all scores are on it, and nothing is called synced while a change waits.
+The word in the bar says first whether this device can keep anything, then how it stands with the server. It is where to
+look before the iPad goes to a piano without a network: it counts the scores whose files are not here yet, a device on
+which there is nothing never says that all are on it, and nothing is called synced while a change or a file waits. A
+login that has run out offers the way to sign in, also when it is the service itself that says so.
 
 ## An open piece
 
@@ -135,26 +138,30 @@ which there is nothing yet never says that all scores are on it, and nothing is 
   piece is opened. The rubber works only while they are there. A line belongs to its system and shows in the row in
   which it lies. One on clefs that are drawn again is kept on those of the print, so it stands on all of them; one
   beside the last bar moves onto it, and one that begins on a page of a two-page picture stays on that page. A line that
-  iPadOS breaks off is kept as far as it went.
+  iPadOS breaks off is kept as far as it went. Finger and mouse never write, and 写字 says so until a pencil has touched
+  a score on this device: a line may come from another one.
 - **A passage** may begin on one page and end on another, and is shown on one screen; where that makes the notes small,
   the page says so. Finger and pencil both choose it. It is kept after a round with the beat or after half a minute, and
   taken away only with a way back.
-- **Time** counts for the bars on the screen: up to 4 minutes a half, up to 30 in a passage, where nothing turns, and
-  without an end while the beat runs there.
+- **Time** counts for the bars on the screen: up to 4 minutes a half; up to 30 where nothing is left to turn, in a
+  passage and in a piece or movement that is on the screen as a whole, for all its bars; and without an end while the
+  beat runs in a passage. A turn within 4 minutes says that the time was the half's. Nothing counts before the piece was
+  open for half a minute: that was a look at it.
 
 ## This device and the others
 
 Everything on the screen comes from this device's copy. A change is made there first and noted as pending by name
 (`src/sync/pending.ts`); a round of the sync sends what is pending, reads the shelf, then the notes of the pieces whose
-revision is another, then brings the files that are missing and reads them. Rounds run at the start, four seconds after
-a change, every five minutes, when the page is looked at again and when the network comes back. A login that has run out
-shows in the bar and stops nothing: the page goes on, and one tap signs in.
+revision is another, then brings the files that are missing, and reads the pages once all are here, because that needs
+no network. Rounds run at the start, four seconds after a change, every five minutes, when the page is looked at again
+and when the network comes back. A login that has run out shows in the bar and stops nothing: the page goes on, and one
+tap signs in.
 
 A new score stands on the shelf before its pages are read, because reading a book takes minutes and iPadOS may end the
 app meanwhile; the next start goes on behind the last page read, also without a network. Only an app that ends in the
 middle of a page counts against a score: after three such ends it waits for a tap, or stays as an older release read it
-if it opens already. While a piece is open the reading waits at the next page: turning must never wait. A piece the
-owner taps goes before all others.
+if it opens already. While a piece is open the reading stops after its page, because turning must never wait, and only
+files still come. A piece the owner taps goes before all others.
 
 iPadOS also ends the process that holds IndexedDB, and a device may have no room left. The page then goes on with what
 is in its memory, opens the storage again, and says so for as long as something is not kept; the server gets it

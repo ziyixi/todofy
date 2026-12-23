@@ -46,12 +46,12 @@ decided on the event page. The imported archive is never pending.
 ## Mail that needs no action
 
 The summary prompt (`worker/ai/mail-summary.prompt`) ends the first line with `无需操作。` when the mail asks nothing
-of the owner: a receipt, a confirmation, a notice, a promotion or a newsletter. A mail needs no action exactly when
-its stored brief (`summaries.brief`, the first line) ends with one of the phrases `core/mailbox.NO_ACTION`
-(`无需操作`, `无需处理`, `仅供阅读`, `No action needed` and a few more), after any trailing full stop, exclamation
-mark or space. The core (`core/mailbox.needsAction`) and the D1 filter (`core/sql/mailbox.noAction`, GLOB and
-`rtrim` over the same characters) agree by construction; an empty brief, an older summary without a stored brief, or
-one cut at 60 characters needs action, so a doubt keeps the mail in front of the owner.
+of the owner: a receipt, a confirmation, a notice, a promotion or a newsletter. A mail needs no action when its stored
+brief (`summaries.brief`, the first line) or its summary ends with one of the phrases `core/mailbox.NO_ACTION`
+(`无需操作`, `无需处理`, `仅供阅读`, `No action needed` and more), after any trailing full stop, exclamation mark or
+space, or when such a phrase ends a sentence or a line anywhere in the summary. The core (`core/mailbox.needsAction`)
+and the D1 filter (`core/sql/mailbox.noAction`, GLOB and `rtrim` over the same characters) agree by construction; a
+mail whose brief and summary hold no such phrase needs action.
 
 The daily retention tick (`runtime/retention.ts`) dismisses pending mail that needs no action once its summary is
 72 hours old, at most 100 per tick, as the owner would with `DismissMailItems`. Nothing is deleted: the summary stays
@@ -83,12 +83,3 @@ Besides the common reasons, `todofy.mail.v1.ErrorReason`: `ETAG_MISMATCH` (409),
 cursor; it starts again with `baseline=true`). `MAINTENANCE_MODE` refuses the writes in the gateway and the core;
 reads go on. While the daily backup holds the ledger, the writes answer `UNAVAILABLE` with `Retry-After: 30`. Logs
 carry IDs, counts and codes, never a subject, brief or summary.
-
-## The categories Todofy kept
-
-The Mail categories were `plan_categories` rows of scheme `mail`, with their Tasks label IDs in the `plan_settings`
-document `todoist.mail`, the last of the planning store (migration `0007`). Tasks owns the categories now: its
-one-time Todofy import copied these rows ([tasks/docs/backup.md](../../tasks/docs/backup.md#one-time-todofy-import)),
-and migration `0015_drop_copied_stores.sql` dropped them, as `0013_drop_plan_store.sql` dropped the rest after Tasks'
-planning import of 2026-10-20. `summaries.category_id` keeps the category ID Tasks reports. The receipts of PlusService's writes
-(`plus_receipts`) and the planning writes' journal (`native_task_requests`) are dropped from TodofyCore's own SQLite.

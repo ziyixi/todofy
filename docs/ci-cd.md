@@ -25,6 +25,10 @@ credentials, production locks, deployment ordering and live verification.
 | [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
 | [Deploy state](../.github/workflows/deploy-state.yml) | After each CI, Deploy, private lane, reconcile, Infra apply and Infra auto apply run on `main`; every six hours; manual | Records what production runs (release receipts, main's CI, reconcile and both Infra apply workflows' results, the Actions variables) on the branch `deploy-state`; fails when a variable differs from `config/github-variables.toml`; starts Newsletter Content Config or Settings when the version that reads their values changed ([Desired and observed state](#desired-and-observed-state)) |
 | [Deploy](../.github/workflows/deploy.yml) | After each CI run on `main`; hourly; manual | The release controller: folds `main`'s green CI plans, CI dispatches and the holds of `config/deploy.toml` into the commit each release unit should run, compares it with the receipts, records both on `deploy-state` as `desired.json`, then releases each unit that lags (every Worker, Home, the website, and the VPS services, through [Flux](../platform/flux/README.md), from the image digests it recorded), and starts the Private lane when the private application lags, retrying on the next run until it converges ([Desired and observed state](#desired-and-observed-state)); also dispatches each listed workflow whose schedule GitHub skipped (below) |
+| [Clean VPS drill](../.github/workflows/vps-drill.yml) | Called by CI for a branch that changes a VPS service; on `main` when those paths change; weekly; manual | Installs this commit on clean Ubuntu runners as a new VPS and upgrades K3s there ([the drill](#the-clean-vps-drill)) |
+| [New account drill](../.github/workflows/account-drill.yml) | On `main` when the rebuild path changes; weekly; manual | Regenerates this commit for a synthetic new Cloudflare account and runs the tests that this changes; reaches no provider ([CI tools](../tools/bazel/ci/README.md)) |
+| [Code backup](../.github/workflows/code-backup.yml) | Daily; manual; a push that changes the backup only rehearses it | Backs up both code repositories into Dropbox through Storage, then restores and checks what it wrote ([code-backup](../tools/code-backup/README.md)) |
+| [Tasks Mac app](../.github/workflows/tasks-mac.yml) | Every push that changes its inputs; manual | Builds and tests the Mac app; on `main` signs it and publishes it as a GitHub Release with its update feed ([Tasks Mac](../tasks/mac/README.md)) |
 | [Branch cleanup](../.github/workflows/branch-cleanup.yml) | Weekly; manual | Deletes this repository's branches whose work is finished and lists every other one with its reason; the private repository runs the same script itself ([Branch hygiene](branch-hygiene.md#finished-branches)) |
 | [Secrets sync](../.github/workflows/secrets-sync.yml) | Hourly; when `config/github-secrets.toml` or the tool changes on `main`; manual with `mode` | Copies each changed 1Password item into its Actions secret, puts back a secret changed or deleted on GitHub, deletes retired ones; fails on any of those hand changes and on a secret the file does not name ([Secrets from 1Password](#secrets-from-1password)) |
 
@@ -73,7 +77,7 @@ the alarm when even that does not happen (at least six hours after `redispatch_h
 | Repeat a private lane run | Dispatch Private lane on `main`, or `Re-run all jobs`; never `Re-run failed jobs`. A run that deferred its release (`busy`) is replayed by the next Deploy run (hourly), which starts the lane while the private application runs an older commit than main's newest green one, or by the lane's daily run (15:23 UTC) |
 | Update the website from Notion now | Home's 立即同步 |
 | Recover or rebuild the website | Website release, `recovery` or `bootstrap` |
-| Change Newsletter content, models or efforts | Edit `newsletter/content-config/` (the models are `models.yaml`) and merge it to `main`: Newsletter Content Config publishes it at once, the service reads it within 15 minutes, and the next run uses it. Nothing is released |
+| Change Newsletter content, models or efforts | Edit `newsletter/content-config/` (the models are `models.yaml`) and merge it to `main`: Newsletter Content Config publishes it at once, the service reads it within two minutes, and the next run uses it. Nothing is released |
 | Change the monthly model budget | Edit `model-router/settings/budget.json` and merge it to `main`: Settings writes it at once and the Router reads it within 30 seconds. Nothing is released |
 | Send the daily Newsletter | Nothing in Actions: the k3s `newsletter-daily` CronJob starts it at 06:00 America/Los_Angeles and, hourly until 20:00, reruns a date that ended without an edition |
 | Know a delivery is done | CI for the `main` SHA is green (`CI gate`; its release jobs verify each Worker they publish), the Deploy run after it released every unit it named (`DEPLOY_RELEASE`; `desired.json` shows no `due`), then the Private lane run at that SHA succeeded with `Private lane settled`, then the Personal cloud reconcile that lane run started (same SHA, not skipped because `main` moved on, and no comparison summary saying a newer main revision arrived while it waited for its lock) passed, including Require resolved infrastructure drift and Require the private lane result; after a CI dispatch, the reconcile after that CI run |
@@ -88,7 +92,7 @@ Each application root BUILD exposes:
 - `//tasks` (equivalently `//tasks:tasks`): the complete compiled release archive.
 - `//tasks:check`: the application's test closure. Internal Worker/frontend targets stay inside the app.
 - `//tasks:config`: committed deployment configuration and migrations.
-- `//tasks:release`: the archive and the actual scripts/workflow used to publish it.
+- `//tasks:release`: the archive, the checked `app.toml` declaration and the deploy wrapper used to publish it.
 
 The same convention applies to the other applications. Recall has independent Worker and extension release inputs.
 Shared packages expose libraries and checks.
@@ -97,10 +101,10 @@ Building a configuration target never applies infrastructure or changes a runnin
 ## What runs
 
 The Changes job discovers public `:check` facades and tagged release inputs. Fixed Target Determinator compares their
-Bazel dependency graphs with the selected Git base. CI runs the affected **leaf tests**, grouped by Node, Python,
-browser (up to two shards), workerd (up to four; both balanced by recorded duration), CPU, container and generic
-checks. A small selection takes one shard: another starts for every three minutes of recorded test time. It does not
-run an entire app because one test file changed.
+Bazel dependency graphs with the selected Git base. CI runs the affected **leaf tests**, grouped by Node (up to three
+shards), Python, browser (up to two), workerd (up to four; these two balanced by recorded duration), CPU, container and
+generic checks. A small selection takes one shard: another starts for every three minutes of recorded test time. It does
+not run an entire app because one test file changed.
 A branch push plans incrementally from the branch's nearest earlier commit (of its last twelve not on `main`) whose run
 passed a group, even when that run ended red or a newer push cancelled it: a leaf that run checked whose inputs are the
 same now does not run again, and every other affected leaf does. Releases, recipes and `main_always` leaves stay whole,
@@ -151,16 +155,19 @@ probe or `assets-session-retry.sh`. So a recipe change needs `Release-All: true`
 changes what the other Workers deploy (a var or secret the shared helpers produce, a deploy flag), or when it touches
 code or a branch the canary does not run. The canary injects only `BUILD_SHA`, names its owner, uses only the `strict`
 guard, deploys static assets and declares no D1 or Durable Object migrations, so it leaves out, among others: D1
-migrations before the deploy (Links, Mail Hero, Model Router, Tasks), a deploy without static assets (Personal MCP,
-Storage), the private catalog step (Home), no Access paths (Website relay), the owner taken from the app's own secret map (`owner: null`, Tasks), the `zeros` and `required` guards (Links, Tasks,
-Watch; Mailsort, Recall, Personal MCP), `secrets` rows (Fleet), `ownerOnly` secrets (Mailsort, Recall), a toggle var
-(Mailsort), `BUILD_TREE` (Tasks), Durable Object migrations, a Worker without an owner (`owner: false`, Todofy's core)
-and a release of two Workers (Todofy). When unsure, add the trailer. Without it those Workers keep their previous deployment until they
-next release for a change of their own. A repair is no substitute: it runs only for a Worker that drifted, and it
-combines the last verified source's helpers, cf-guard and probes with current `main`'s workflow, `release.py`,
-`control.py` and `assets-session-retry.sh`, so it would apply a changed step or deploy flag to old source. Put the trailer in
-the trailer block of the commit that lands on `main`: for a squash merge that is the squash commit's message, and a
-trailer that only a branch commit carried is not certain to survive the squash.
+migrations before the deploy (Home, Links, Mail Hero, Model Router, Tasks, Todofy), a deploy without static assets
+(Personal MCP, Todofy's core, Traces, Website relay), no Access paths (these four and API), the steps only one app has
+(Home's private catalog, Model Router's owner connections, Traces' export destination), the owner taken from the app's
+own secret map (`owner: null`, Model Router, Tasks), a Worker without an owner (`owner: false`, Todofy's core, Traces,
+Website relay), the `zeros` and `required` guards (API, Links, Tasks, Watch; Mailsort, Model Router, Personal MCP,
+Recall), `secrets` rows (Fleet, Home, Mail Hero), `derived` secrets (Books, Storage, Traces), `ownerOnly` secrets
+(Mailsort, Recall), a toggle var (Home, Mail Hero, Mailsort, Model Router, Todofy), `BUILD_TREE` (Tasks), Durable Object
+migrations and a release of two Workers (Todofy). When unsure, add the trailer. Without it those Workers keep their
+previous deployment until they next release for a change of their own. A repair is no substitute: it runs only for a
+Worker that drifted, and it combines the last verified source's helpers, cf-guard and probes with current `main`'s
+workflow, `release.py`, `control.py` and `assets-session-retry.sh`, so it would apply a changed step or deploy flag to
+old source. Put the trailer in the trailer block of the commit that lands on `main`: for a squash merge that is the
+squash commit's message, and a trailer that only a branch commit carried is not certain to survive the squash.
 
 On branch pushes, never on `main` or a dispatch, the Changes job also runs `tools/handoff/merged.py`: it refuses a
 handoff file that names a branch already merged into or deleted from `origin`, and a handoff file the branch changed
@@ -249,8 +256,9 @@ production restores) check out a private commit only when it is already on that 
 `PRIVATE_CHECKOUT_NOT_ON_MAIN`. A branch push builds and tests any pushed commit, and its `pin` job fails with the
 same code until the commit is on the private `main`, so `CI gate` stays red before the merge rather than after it.
 Land the private change once every other job is green, `Private order` included ([public half
-first](#public-half-first)): `merge_ready.py --private-pr` checks that and merges. Then re-run the failed jobs; on a `main` run that already failed this way, land it or
-merge a re-pin to a later commit on the private `main`. Fork builds without private access skip this job; public checks
+first](#public-half-first)): `merge_ready.py --private-pr` checks that and merges. Then re-run the failed jobs: the
+pinned commit is on the private `main` now, so the gitlink stays as it is. On a `main` run that already failed this way,
+land it or merge a re-pin to a later commit on the private `main`. Fork builds without private access skip this job; public checks
 use the same public graph without an initialized submodule. On branch pushes the plan job also runs the pinned private
 revision's deny-list over HANDOFF.md, `handoff/` and the handoff archives; it prints only path:line and a rule id, and
 a revision without it is skipped.
@@ -282,12 +290,17 @@ request that pins such a revision updates `GUARD_SINCE` too.
 
 On branch pushes the plan job also runs the private fix-run gate (`ops/fix_gate.py`) of the private revision the
 merge base pins, main's, never the branch's own pin. It applies to a
-branch named `claude/ops-fix-*` or one whose commits since the merge base carry an `Ops-Fix-Item:` trailer, the
-unattended fix runs of Home's incident inbox ([Home design §11](../dashboard/docs/design.md#11-incident-inbox)): the
-change, the private files between the two pins included, must touch no guarded path of the base's policy
-and stay within a file and line bound. The log shows only `OPS_FIX_GATE_OK`, `OPS_FIX_GATE_SKIPPED` or a fixed code
-with counts (`OPS_FIX_GATE_GUARDED`, `OPS_FIX_GATE_TOO_LARGE`, `OPS_FIX_GATE_FAILED`); a fix run's branch whose base
-pin has no gate, or that has no merge base, fails (`OPS_FIX_GATE_UNAVAILABLE`).
+branch named `claude/ops-fix-*` or `codex/ops-fix-*`, or one whose commits since the merge base carry an
+`Ops-Fix-Item:` trailer, the unattended fix runs of Home's incident inbox
+([Home design §11](../dashboard/docs/design.md#11-incident-inbox)): the change, the private files between the two pins
+included, must touch no guarded path of the base's policy, add no production file, stay within a file and line bound
+(a smaller one for production files) and stay inside the scope that was approved. The log shows only `OPS_FIX_GATE_OK`,
+`OPS_FIX_GATE_SKIPPED` or a fixed code with counts (`OPS_FIX_GATE_GUARDED`, `OPS_FIX_GATE_TOO_LARGE`,
+`OPS_FIX_GATE_PROD_TOO_LARGE`, `OPS_FIX_GATE_NEW_PROD_FILE`, `OPS_FIX_GATE_GRANT_INVALID`, `OPS_FIX_GATE_OUT_OF_SCOPE`,
+`OPS_FIX_GATE_FAILED`); a fix run's branch whose base pin has no gate, or that has no merge base, fails
+(`OPS_FIX_GATE_UNAVAILABLE`). The same gate refuses a new script under `tools/` or `.github/`, tests excepted, on the
+branches of the weekly maintenance runs (`claude/ci-health-*`, `claude/rules-*`, `claude/weekly-*`,
+`codex/ci-health-*`, `codex/rules-*`) with `MAINTENANCE_NEW_SCRIPT`.
 
 On branch pushes the plan job also keeps the private applications' features out of public names
 (`tools/bazel/ci/public_names.py`, rule PUBLIC-NAMES). It judges the branch's name and the titles of its open pull
@@ -322,7 +335,7 @@ and digest (`tools/bazel/ci/private_target_index.py`, artifact `private-target-i
 `-order` follows the SHA in the order run). The list's
 order and digest are keyed (HMAC-SHA256) with the pinned private checkout's tree id, which only the index script sees,
 so the positions mean nothing without a private checkout. Each shard runs the same query, refuses a list with another
-digest and takes its share of the selection in the planner's order, the same round robin as before. The query's output
+digest and takes its share of the selection in the planner's order. The query's output
 stays in a runner file that the step keeps for the sealed failure output (below) only when the query fails
 (`PRIVATE_TARGET_QUERY_FAILED`), and the query stops at the test steps' deadline. A shard re-run downloads that index, so after a day re-run all jobs of the run (the
 plan job uploads a new index), not only the failed shard.
@@ -355,7 +368,7 @@ than once, in the log and in the job summary's "Private tests" section; then, in
 <hash> 92% 276/300 s`), which is to be made faster or sharded before it fails. A hash is the first 10 hex digits of an
 HMAC of the label written `private//<package>:<name>`, keyed with a salt file of the private repository; map hashes on
 your own machine with the same file (the helper refuses to run in Actions, and without `--salt-file` prints plain
-SHA-256 hashes, which match no log since 2026-12-20):
+SHA-256 hashes, which match no log):
 
 ```sh
 bazel query 'tests(@private//:check)' | python3 tools/bazel/ci/private_test_summary.py --map \
@@ -398,8 +411,8 @@ green source instead of failing the private entry point's own CI check.
 Actions prints each step's env, `with` and `run` text in the public log and masks only secrets, so every value the
 private release reads (its deploy settings `PRIVATE_DEPLOY_VARS` and the cluster CA `K3S_CLUSTER_CA` among them) is a
 `production` secret, never a repository variable; a test keeps every variable a workflow reads on a reviewed list of
-public switches. `release`, `finish-worker` and the migration cutover and rollback refuse to start without either
-setting (`PRIVATE_DEPLOY_VARS_MISSING`, `K3S_CLUSTER_CA_MISSING`); deploy settings meant to be empty are `{}`.
+public switches. `release` and `finish-worker` refuse to start without either setting (`PRIVATE_DEPLOY_VARS_MISSING`,
+`K3S_CLUSTER_CA_MISSING`); deploy settings meant to be empty are `{}`.
 The jobs that reach the Kubernetes API (the four private release callers and Private administration) also pass the
 API transport's own Access token, `K3S_ACCESS_CLIENT_ID` and `K3S_ACCESS_CLIENT_SECRET` (optional: while both are empty
 the transport presents `PLATFORM_ACCESS_*`); the VPS deploy and the reconcile, which reach only the runtime API, do not.
@@ -411,11 +424,11 @@ dependency read or registry login that the private release retried after a trans
 from fixed words: dependency `github`, `registry`, `cloudflare`, `collector`, `worker` or `other`; operation `read` or
 `login`; reason `http_429`, `http_500`, `http_502`, `http_503`, `http_504`, `connection`, `timeout` or `command`.
 A run prints each distinct notice once however often it retried, so measure retries as runs with at least one
-`PRIVATE_DIAGNOSTIC=RELEASE,RETRY` notice. The projection does nothing until the pinned private revision reports
-retries. The private cluster session reports the fixed scope it ran with as `PRIVATE_DIAGNOSTIC=K3S,SCOPE,<SCOPE>`
-(`ADMINISTRATOR`, `REHEARSAL` or `RELEASE`, described in the private repository's K3s README) and each failed cluster
-command as `PRIVATE_DIAGNOSTIC=K3S,FAILURE,<OPERATION>_<REASON>`, again from fixed words only (for example
-`PATCH_PERMISSION`); nothing appears until the pinned private revision reports them. A private batch job's failure
+`PRIVATE_DIAGNOSTIC=RELEASE,RETRY` notice. The private cluster session reports the fixed scope it ran with as
+`PRIVATE_DIAGNOSTIC=K3S,SCOPE,<SCOPE>` (`ADMINISTRATOR`, `ADMINISTRATION`, `REHEARSAL` or `RELEASE`, described in the
+private repository's K3s README) and each failed cluster command as
+`PRIVATE_DIAGNOSTIC=K3S,FAILURE,<OPERATION>_<REASON>`, again from fixed words only (for example `PATCH_PERMISSION`).
+A private batch job's failure
 code shows as the step `JOB_<CODE>`: every code of the shared job kit (`packages/py-jobkit` `FAILURE_CODES`) is
 accepted as the kit defines it, and a private job's own code only once it is listed in the script's
 `PRIVATE_JOB_CODES`.
@@ -471,13 +484,13 @@ push whose merge base pins a private revision that the branch moves, and that ch
 `handoff/` and `docs/history/handoff/`. The run calls this same workflow with `order: true`. Each of its jobs, right
 after its checkouts, commits the merge base's tree with the branch's gitlink and checks that commit out
 (`private_order.py tree`, which prints `PRIVATE_ORDER_TREE base=<sha> head=<sha>`), so every later step reads the
-base's public files, the scripts and actions it runs included: the guarded-path, deny-list, inventory, bindings and
-platform checks, the ops policy gate (with the base's Home and catalogue script) and the planner. The planner
+base's public files, the scripts and actions it runs included: the guarded-path, deny-list, inventory, bindings,
+platform and domain checks, the ops policy gate (with the base's Home and catalogue script) and the planner. The planner
 (`plan.py --changed-from <the branch's commit>`) keeps only the tests whose inputs differ both from the base's (the
 private change) and from the branch's commit's (its public half): any other test has the inputs that the branch's own
 run or `main` already tested. When the public half decides no private test differently, the run plans nothing and
-ends with the plan job's checks. It skips the fix-run gate and the on-main pin job, which judge the branch's
-own change, and its artifacts carry an `-order` suffix. `CI gate` requires it whenever the preparation
+ends with the plan job's checks. It skips the fix-run gate, the public-names check and the on-main pin job, which judge
+the branch's own change, and its artifacts carry an `-order` suffix. `CI gate` requires it whenever the preparation
 did.
 
 Merge every private PR with
@@ -486,14 +499,17 @@ Merge every private PR with
 pins the private PR's head and that the newest `CI and deploy` run of the pin's head finished with every job green or
 skipped, `Private order` included, apart from the pin job and the two jobs that gather it (the private check's last
 job and `CI gate`). On `PRIVATE_MERGE_READY` the same call merges exactly the head it judged and prints
-`PRIVATE_MERGED ... commit=<sha>`, the commit to pin next; a commit pushed meanwhile gives
-`PRIVATE_MERGE_REFUSED reason=HEAD_MOVED` and nothing merges. It makes a merge commit; `--merge squash` squashes, and
-`--message-file` gives the commit's title and body when a trailer must survive. `PRIVATE_MERGE_WAIT` (no run yet, or
+`PRIVATE_MERGED ... commit=<sha>`; a commit pushed meanwhile gives `PRIVATE_MERGE_REFUSED reason=HEAD_MOVED` and nothing
+merges. It makes a merge commit, which holds the pinned commit: re-run the pin run's failed jobs and merge the parent,
+without another pin. `--merge squash` makes a new commit instead, and `--message-file` gives its title and body, for a
+change that must land as one commit; the pinned commit is then not on the private `main`, so pin the printed one and
+wait for CI again. `PRIVATE_MERGE_WAIT` (no run yet, or
 still running) and `PRIVATE_MERGE_REFUSED` (a closed PR, a pin of another commit, a cancelled run, a run in which no
 private check passed, or failing jobs, listed one per line; `reason=PRIVATE_ORDER_FAILED` when the order run is among
-them) exit 1. Never merge a private PR another way: a commit pushed after a separate `READY` answer would reach the private `main` without any run, and the
-private repository has no checks of its own to stop it. The weekly [CI health](ci-health.md) run checks the week's
-private merges against this rule after the fact (`tools/bazel/ci/private_merge_audit.py`).
+them) exit 1. Never merge a private PR another way: a commit pushed after a separate `READY` answer would reach the
+private `main` without any run, and the private repository has no checks of its own to stop it. The weekly
+[CI health](ci-health.md) run checks the week's private merges against this rule after the fact
+(`tools/bazel/ci/private_merge_audit.py`).
 
 Archive the private handoff note with the change when the work is done before the pin. When it is not, push the
 archive afterwards and merge without a new pin: the pinned commit's run also speaks for a later head of the same PR
@@ -501,8 +517,7 @@ whose tree differs from it only in Markdown files directly in `handoff/` or `doc
 (`tools/bazel/ci/private_handoff.py`, which compares the two whole trees). The private checks that read those files,
 the handoff check and rule DOCS' links and fences, then run on the new head inside the same call;
 `reason=HANDOFF_CHECK_FAILED` lists what they report. Any other difference, a merge of the private `main` included, is
-`reason=PIN_MISMATCH` with the paths: move the gitlink to the new head and wait for its CI. The pin of the merge commit
-checks the archived files once more before the parent merges.
+`reason=PIN_MISMATCH` with the paths: move the gitlink to the new head and wait for its CI.
 
 A red `Private order` means the private change needs the public half: do not merge the private PR. Move the public
 files it needs into their own parent PR without the gitlink, merge that, then merge `main` into the pin's branch and
@@ -516,8 +531,7 @@ revision with the branch's public files.
 
 [Private lane](../.github/workflows/private-deploy.yml) is the only path that releases the private application, after
 CI. CI leaves the private release to it, and Home's redeploy too when the pinned private source is not released yet.
-The repository variable `PRIVATE_LANE`, which once chose between this lane and a release inside CI, is read by nothing;
-the owner deletes it once this path has merged. To see what a run did:
+To see what a run did:
 
 - The lane follows CI push runs only (a dispatch's completion does not say which application it deployed), so a CI
   dispatch of `all` releases nothing private and defers nothing; Deploy, after it, releases Home once Home's pinned
@@ -575,27 +589,28 @@ release_required=<b> attempt=<n>`:
   Deploy run that has not reached those jobs does not hold the lane back. It is `admit`'s only deferral.
 - `ready`: go. A run whose plan selected no release is not held by a busy lock, so Home's redeploy is not either.
 
-On `ready`, the lane's `Private deploy` runs Private release with the source and its gitlink and CI's permissions and
-secrets, only on `main`, only when the plan selected a release (or a deferred one is owed, below) and only in the
-attempt `admit` decided in. Once it
+On `ready`, the lane's `Private deploy` runs Private release with the source and its gitlink, only on `main`, only
+when the plan selected a release (or a deferred one is owed, below) and only in the attempt `admit` decided in. Once it
 holds the private release lock it first requires the source to still be on `main` and forward of the newest release
 (`require_forward`, see [Private checks](#private-checks)); a release refused there fails `Private lane settled`, and
 the next lane run releases from its own newest green source. A verified release then records what each private
 application runs on the private repository's own `deploy-state` branch (its last step, `Record the release on the
 private ledger`, which holds that repository's optional write deploy key `TODOFY_PRIVATE_LEDGER_KEY`; the release step
-reads the workflows' last states with it; `PRIVATE_LEDGER_PUBLISHED <commit>`, `PRIVATE_LEDGER_UNCHANGED`, or
-`PRIVATE_LEDGER_UNCONFIGURED` without the key), so the per-application details stay private while this repository's
-ledger names only the private unit's commit and state. `home` then compares Home's inputs against R: the gitlink when
-this run released it, otherwise the newest released private commit. Home is redeployed (`home-artifact`, then the lane's `Dashboard deploy` through the Worker release recipe with `forward_only`) for one of the reasons below.
-The recipe requires CI to have succeeded at the source and the source to be on `main`; when Home's newest verified
-release is from a newer commit (Deploy's `Dashboard deploy` of a later commit), the deploy is superseded
-(`release_superseded`) and changes nothing, and the next lane run compares Home's private inputs again:
+reads the workflows' last states with it; `PRIVATE_LEDGER_PUBLISHED <commit>`, `PRIVATE_LEDGER_UNCHANGED`,
+`PRIVATE_LEDGER_NO_DOCUMENT` when the release left none, or `PRIVATE_LEDGER_UNCONFIGURED` without the key), so the
+per-application details stay private while this repository's ledger names only the private unit's commit and state.
+`home` then compares Home's inputs against R: the gitlink when this run released it, otherwise the newest released
+private commit. Home is redeployed (`home-artifact`, then the lane's `Dashboard deploy` through the Worker release
+recipe with `forward_only`) for one of the reasons below. The recipe requires CI to have succeeded at the source and the
+source to be on `main`; when Home's newest verified release is from a newer commit (Deploy's `Dashboard deploy` of a
+later commit), the deploy is superseded (`release_superseded`) and changes nothing, and the next lane run compares
+Home's private inputs again:
 
 - `owed`: a CI run on `main` after the commit of Home's receipt and up to the source (of the 30 newest, by the
   checked-out history) ran `Defer Home to the private lane`. Home also counts as owed when the 30 newest runs do not
   reach the commit of Home's receipt, or that commit is not on the run's history;
-- `digest`: R's catalogue or compiled policy differs from those of Home's current private commit (the source's
-  generator writes both catalogues);
+- `digest`: R's catalogue differs from that of Home's current private commit (the source's generator writes both; the
+  ops policy goes out through [Settings](#settings) instead);
 - `force_home`: the dispatch asked for it.
 
 `home` prints `PRIVATE_LANE_HOME redeploy=<b> reason=<owed|digest|force_home|current>`. `Private lane settled` checks
@@ -642,16 +657,12 @@ release rolls out; the two are not serialized. A Private operations release that
 release can make the in-lock forward check refuse the lane's older source; that run fails `Private lane settled` and
 the next run settles.
 
-**Rolling back.** Revert the squash commit that made the lane the only path. The revert brings back CI's own private
-release behind the `PRIVATE_LANE` switch, which keeps the release in the lane while the variable is unset; the
-docs/ci-cd.md it restores describes moving the release back to CI from there.
-
 ### Reconciliation follows the lane
 
 Personal cloud reconcile follows each Private lane run on `main` that concluded `success`, `failure`, `timed_out`,
 `startup_failure` or `cancelled`, and each successful `CI and deploy` run on `main` the lane does not follow: a
 dispatch (one application's or every application's publication). Deploy's VPS release verifies the running identities
-itself, as CI's did; the VPS comparison checks each service against the release its own objects name, never main's newer
+itself; the VPS comparison checks each service against the release its own objects name, never main's newer
 one, and waits for a service that is being replaced. A CI push completion
 is skipped; the completion of the lane run it starts is followed instead. Its `Select current main and requested
 operation` job decides that at job level, so every other completion concludes `skipped` and Home passes over it. It
@@ -703,19 +714,20 @@ the lane on `main`.
 
 Home watches Personal cloud reconcile, not the lane (`watch = "personal-cloud-reconcile.yml"` in
 `config/github-workflows.toml`): a failed lane run raises `actions_reconcile_failed`. Home reads the watched workflows in turn,
-up to six per 30-minute refresh, so the alert comes up to one turn (about an hour and a half with fourteen watched
+up to six per 30-minute refresh, so the alert comes up to one turn (about an hour and a half with fifteen watched
 workflows) after the lane run ends, and the next successful reconcile clears it within a tick or two (once a lane run settled or
 deferred). Every completed `CI and deploy` run on
 `main` also creates a Private lane run (one that skips every job when the lane does not follow it), and each of the two
-starts a reconcile run, most of them `skipped`. Home reads the newest 10 completed reconcile runs on `main` and passes
-over skipped ones, so a failed reconcile Home has not read yet drops off that page after five CI completions on `main`
-between two of its reads, where before the lane it took ten; Home then keeps the state it had.
+starts a reconcile run, most of them `skipped`. Home reads the newest 30 reconcile runs on `main` and passes over
+unfinished and skipped ones, so a failed reconcile Home has not read yet drops off that page after about fifteen CI
+completions on `main` between two of its reads; Home then keeps the state it had.
 
 The private revision check probes each enabled anonymous `/healthz` that the private catalogue registers on its own
-Worker domains. An answer that names `worker_sha` or `collector_sha` must carry both. A JSON answer (200 or 503) that
-names neither comes from another private service, which is released on its own outside the private release, and is
-left out; when no answer reports the identities, the check fails with `PRIVATE_REVISION_PROBE_MISSING`. A service that
-does not answer with JSON still fails it with `PRIVATE_REVISION_UNAVAILABLE`.
+Worker domains. An answer that names `worker_sha` or `collector_sha` must carry both, and one that names `build` instead
+must give a full commit SHA. A JSON answer (200 or 503) that names none of them comes from another private service,
+which is released on its own outside the private release, and is left out; when no answer reports the identities, the
+check fails with `PRIVATE_REVISION_PROBE_MISSING`. A service that does not answer with JSON still fails it with
+`PRIVATE_REVISION_UNAVAILABLE`.
 
 The private revision check (`.github/scripts/private_revision.py`, in the daily run and after each followed lane run)
 counts the pin as settled only when the newest lane run on this `main`'s history whose `Private lane settled`
@@ -778,7 +790,7 @@ and decides how much of it main reuses:
 | `full` | That run's plan has main's cumulative base, so it checked the same diff | Only the branch plan's `main_always` leaves (CPU, container and other runner-dependent checks), without Target Determinator; base, release catalog, releases and recipes come from that plan after a check that they equal this commit's (the fast lane below checks only the tree and base). Proto compatibility and the admission history are not compared again: the branch compared the same tree with the same base |
 | `partial` | Same tree, another base (typically the push after a failed `main` run) | The normal plan minus the leaves that run already checked green; `main_always` leaves always run |
 | `merged` | No run of this tree (`main` moved before the merge), but a pull request squash-merged since the base has a green branch run at its head | The normal plan minus each leaf such a run checked whose inputs are the same at that head as here; `main_always` leaves and releases always run |
-| `none` | No such run, or a lookup error (`REUSE_LOOKUP_FAILED`) | The whole plan, as before |
+| `none` | No such run, or a lookup error (`REUSE_LOOKUP_FAILED`) | The whole plan |
 
 For `merged`, Changes reads the pull request GitHub records as merged by each of `main`'s newest four first-parent
 commits since the base (`GET /repos/{owner}/{repo}/commits/{sha}/pulls`, the one whose `merge_commit_sha` is that
@@ -842,10 +854,7 @@ gate. Every `main` push logs its decision as one `REUSE_SHADOW` line and shows i
 python3 tools/bazel/ci/metrics.py reuse --runs 20
 ```
 
-Tree reuse was turned on after 7 `main` pushes in shadow: all `full` (`SAME_TREE_SAME_BASE`), would-be savings p50
-3.97 and p90 29.49 runner minutes per push, and 14 of 14 compared Worker archive digests equal between main and the
-branch. The lookup, the plan check and the report are described in
-[CI tools](../tools/bazel/ci/README.md#tree-reuse).
+The lookup, the plan check and the report are described in [CI tools](../tools/bazel/ci/README.md#tree-reuse).
 
 Worker archives contain compiled modules, all additional text modules, complete static assets, original Wrangler
 configs and migrations. The publisher verifies the source identity, checksum and original config, then uses the
@@ -924,10 +933,10 @@ Desired state per release unit is a fold, recorded on the same branch as `desire
 CI push run on `main` uploads its plan (`bazel-plan-<tree>`), whose base is the previous green run's commit; replaying
 the plan's release selection names the units it changed, and each of them should then run that run's commit. Folding
 the green runs in order gives the newest commit that changed each unit, and a unit is `converged` when its receipt's
-commit is that one or newer. A green CI dispatch on `main` asks again for the Workers it built: each should run from a
-release verified after the dispatch. `config/deploy.toml` on `main` is the hand-written half: `controller` (`on`) and the
-holds, each of which keeps one unit where it runs until a time at most 30 days ahead. The two writers own
-separate files and carry the other's over, so neither erases the other.
+commit is that one or newer. A green CI dispatch on `main` asks again for the Workers and VPS images it built: each
+should run from a release verified after the dispatch. `config/deploy.toml` on `main` is the hand-written half:
+`controller` (`on`) and the holds, each of which keeps one unit where it runs until a time at most 30 days ahead. The
+two writers own separate files and carry the other's over, so neither erases the other.
 
 With the controller on, Deploy then releases each unit that is `due` or `unknown`. A release that failed is `failed`
 until its backoff ends (1, 2, 4 … hours after the failed run, at most a day; [Rollback](#rollback)), then due again; a
@@ -938,20 +947,21 @@ it.
 
 - A Worker (`ui` first, which every other Worker waits for) runs the shared Worker recipe forward only, from the desired
   commit and the archive CI built for that commit's tree, after the units it binds; Model Router also waits for the
-  Codex gateway's release and the Newsletter console for the platform release (`ci_jobs.VPS_WAITS`). Home waits while
+  Codex gateway's release and the Newsletter console for Newsletter's (`ci_jobs.VPS_WAITS`). Home waits while
   its pinned private source is not released yet; the private lane then releases the private application and Home.
-- A VPS service (`newsletter`, `platform`, `codex-gateway`, `kv-store`) rolls out the pinned image digest through
-  [Flux](../platform/flux/README.md). CI publishes each image as `ghcr.io/ziyixi/todofy-<service>:service-<commit>` with
-  build provenance; the record resolves the tag to its digest (`DEPLOY_IMAGE_MISSING` when there is none) and checks
-  that the provenance names this repository's CI on `main` at that commit (`DEPLOY_IMAGE_UNVERIFIED` otherwise), and
-  keeps the pinned digest until the unit's desired commit moves. The unit's job checks that `main`'s CI passed at the
-  source and that no newer verified release superseded it, pushes and attests the service's manifests at that commit,
-  and waits until the cluster runs them; then it records the verified receipt
+- A VPS service (`newsletter`, `platform`, `codex-gateway`, `kv-store`, `books-convert`) rolls out the pinned image
+  digest through [Flux](../platform/flux/README.md). CI publishes each image as
+  `ghcr.io/ziyixi/todofy-<service>:service-<commit>`, or in the platform's package as `<service>-<commit>`
+  (`books-convert`), with build provenance; the record resolves the tag to its digest (`DEPLOY_IMAGE_MISSING` when there
+  is none) and checks that the provenance names this repository's CI on `main` at that commit
+  (`DEPLOY_IMAGE_UNVERIFIED` otherwise), and keeps the pinned digest until the unit's desired commit moves. The unit's
+  job checks that `main`'s CI passed at the source and that no newer verified release superseded it, pushes and attests
+  the service's manifests at that commit, and waits until the cluster runs them; then it records the verified receipt
   ([flux-release](../tools/flux-release/README.md)). Nothing outside calls into the cluster to release, and Flux takes
   only what Deploy on `main` attested. The platform release follows Fleet, Model Router, the observer access and the
-  tunnel secret; Newsletter's follows Model Router. Each service has its own lock (`<unit>-production`) and holds no
-  other. While `VPS_DEPLOY_ENABLED` is not `true`, the record prints
-  `DEPLOY_VPS_DISABLED <unit>` and releases nothing there.
+  tunnel secret; Newsletter's follows Model Router, the Codex gateway's and the KV store's follow Fleet, and
+  `books-convert`'s follows Books. Each service has its own lock (`<unit>-production`) and holds no other. While
+  `VPS_DEPLOY_ENABLED` is not `true`, the record prints `DEPLOY_VPS_DISABLED <unit>` and releases nothing there.
 - The website runs its own release workflow, which Deploy asks for unless one is already queued or running.
 - The private application (`private`) should run the newest folded green commit and runs the one the
   [Private lane](#private-lane) last settled. While it is behind, Deploy starts the lane on `main`, after its own VPS
@@ -1036,7 +1046,7 @@ reads production back. What differs is read from the app's own files
 an optional `[workers.release]` in `app.toml` (what Access must guard, hostnames that may move) and its own check
 `deploy/check.sh` or `check.mjs`. An app with two Workers, such as Todofy, releases the bound one first. The recipe
 names an app only for a step no other app has: Home's private registration, Model Router's owner connections and the
-trace store's destination. The four VPS images share `publish-image`.
+trace store's destination. The five VPS images share `publish-image`.
 
 Cloudflare access is split by purpose. Worker and website releases, their checks and repairs, and the account
 inventory comparison use only the production `CF_DEPLOY_TOKEN` (Workers, their trace destination, D1, R2 read, the
@@ -1085,7 +1095,13 @@ merged) releases at once, and a successful release clears the count. Bound resou
 R2, KV) are never rolled back.
 
 The daily repair keeps to the same rule. A Worker kept on its new version has no receipt, so the repair selects the
+last verified source, and stops with `D1_AHEAD_OF_SOURCE` when the database's newest applied migration is not in it
+([recovery limits](../tools/cloud-release/README.md#inputs-and-recovery-limits)).
+
+A VPS service is never put back by itself. Its Deploy job waits until the cluster runs the release, up to 20 minutes, or
+50 for Newsletter and the Codex gateway, whose old Pod first finishes its work
 ([observe.py](../tools/flux-release/observe.py)). When its Pod does not come up, Deploy's job fails, Flux keeps trying
+the same release, and Deploy releases it again after the backoff above. Going back is a revert on `main`.
 
 ### A newer main under the lock
 
@@ -1131,7 +1147,7 @@ For the affected plan, place fixed Target Determinator on `PATH` as well:
 
 ```sh
 python3 tools/bazel/ci/plan.py --output /tmp/bazel-plan.json
-python3 tools/bazel/ci/run.py --plan /tmp/bazel-plan.json --group node
+python3 tools/bazel/ci/run.py --plan /tmp/bazel-plan.json --group node-1
 ```
 
 The [dependency guide](dependencies.md) describes upgrades and the authoritative locks. Application runbooks describe

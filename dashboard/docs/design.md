@@ -19,19 +19,19 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | `worker/src/api.ts` | One handler for each rpc of the owner API |
 | `worker/src/index.ts` `HomeUiApi` | The pages' API for the entry programs call ([programs](../../tools/programs/README.md)); approvals, passkeys and whatever opens more stay on the page (`EFFECT_PAGE_ONLY`) |
 | `faults/` | The real Worker while what it calls is silent, slow, failing or wrong ([service kit](../../docs/service-kit.md#tests-with-faults)) |
-| `worker/src/state.ts`, `state-store.ts`, `state-views.ts`, `state-tick.ts` | SQLite HomeState (its RPC methods; its tables; its views; its tick and queue steps), serialized operations, persisted observations and receipts |
+| `worker/src/state.ts`, `state-store.ts`, `state-views.ts`, `state-overview.ts`, `state-tick.ts` | SQLite HomeState (its RPC methods; its tables; its views; its tick and queue steps), serialized operations, persisted observations and receipts |
 | `worker/src/backup.ts`, `restore.ts` | HomeState's daily backup to its own bucket and a restore into an empty store ([backup](backup.md)) |
 | `worker/src/ops-client.ts` | Generated service calls, timeout/error mapping and wire validation |
 | `worker/src/assistant-records.ts`, `requests.ts` | What the pages of §6.1 and §6.2 read from Personal MCP and the trace store, kept nowhere |
-| `worker/src/op-catalog-client.ts` | ops.catalog.v1 runs of the operations the registry declares, without a caller yet (§12) |
-| `worker/src/registry.ts`, `registry-operations.ts`, `registry-jobs.ts`, `registry-types.ts`, `registry-view.ts`, `registry-check.ts` | Entries, Workers, resources, flow stages, the apps' operations and jobs, and their validation |
+| `worker/src/op-catalog-client.ts` | ops.catalog.v1 runs of the operations the registry declares, which the operation queue calls (§12, §15) |
+| `worker/src/registry.ts`, `registry-flows.ts`, `registry-operations.ts`, `registry-jobs.ts`, `registry-types.ts`, `registry-view.ts`, `registry-check.ts` | Entries, Workers, resources, flow stages, the apps' operations and jobs, and their validation |
 | `worker/src/usage.ts`, `discovery.ts`, `probe.ts`, `drift.ts`, `github-actions.ts`, `infra-changes.ts` | Bounded provider reads and normalized observations (§4) |
 | `worker/src/usage-carry.ts` | The last storage readings, kept while a new answer has none (§4) |
 | `worker/src/usage-history.ts` | The usage history: each quota line's days, the windows of expected usage, the anomalies and the exhaustion forecasts (§20) |
 | `worker/src/guard.ts`, `canary.ts`, `digest.ts`, `attention-state.ts` | Decisions, state machines and reminder disposition |
 | `worker/src/items/` | The incident inbox: its tables and value checks, store, projection, state machine, audit and brief builder (§11) |
 | `worker/src/ops-policy.ts` | The ops agent's compiled policy: strict reader, registry cross-check, effective switches and what the inbox and the brief take from it (§13) |
-| `worker/src/settings.ts` | The policy pushed into Home's D1, and the last one HomeState accepted (§13) |
+| `worker/src/settings.ts`, `fix-splits.ts` | The settings pushed into Home's D1 (the policy, the private apps' split directories), and the last ones HomeState accepted (§13, §4.3) |
 | `worker/src/item-codes.ts`, `item-codes.json`, `stage-codes.json` | The item codes Home raises itself, by source, and the codes an app's status carries for its flow stages and the platform; the JSON files are their checked copies that the private ops policy's inventory check reads (the digest test fails on a raised code the list lacks) |
 | `worker/src/guardrails/`, `op-queue.ts` | The guardrails' write paths, tables and switches, Home's self-test item, and the queue that runs the runs they accept (§14, §15) |
 | `worker/src/ops-agent.ts`, `ops-report.ts`, `ops-calls.ts` | OpsAgentApi and OpsReportApi, and what HomeState answers them (§16) |
@@ -45,10 +45,11 @@ Tool versions and workspace dependencies come from the root locks and Bazel modu
 ## 2. Configuration and observations
 
 Home has one SQLite-backed Durable Object, HomeState instance `home-v1`, static assets and a half-hour cron. Its one D1
-database (`DB`) holds the pushed ops policy only (§13); its one R2 bucket, `home-backups` (`BACKUPS`), holds HomeState's
-own backups. Ops bindings address each producer's named entrypoint; Home binds no Tasks entry that creates tasks. The
-website relay has a separate WebsiteSync contract, and Personal MCP a read-only AssistantRecords (§6.1). Fleet projects
-VPS observations; Home does not command a VPS or use business APIs to infer success.
+database (`DB`) holds only the settings pushed without a release: the ops policy (§13) and the private apps' split
+directories (§4.3); its one R2 bucket, `home-backups` (`BACKUPS`), holds HomeState's own backups. Ops bindings address
+each producer's named entrypoint; Home binds no Tasks entry that creates tasks. The website relay has a separate
+WebsiteSync contract, Personal MCP a read-only AssistantRecords (§6.1) and the trace store a read-only TracesApi (§6.2).
+Fleet projects VPS observations; Home does not command a VPS or use business APIs to infer success.
 
 `app.toml` names every service Home calls with its limits; the ops ones are generated from the apps' entries. HomeState
 runs one tick, one Alarm step and one write at a time, so it waits at most 30 s for its bucket and 5 s for the pushed
@@ -77,22 +78,24 @@ HomeState creates its versioned SQLite schema in `blockConcurrencyWhile`. Times 
 | --- | --- |
 | `state` documents | Latest per-source observations, usage/discovery/probes/drift, GitHub Actions (§4.1), automatic guard and per-app overrides, digest, request log and revision; each JSON row at most 65,536 characters |
 | `guard_applied` | Last input, successful acknowledgement and failure state per registered guarded producer |
-| `canary_runs` | At most one active run; one scheduled and three manual starts per UTC day; history retained 60 days, with indexed active/latest lookups |
+| `canary_runs` | At most one active run; per UTC day one scheduled start, three manual ones and three of the operation `canary_run` (§12); history retained 60 days, with indexed active/latest lookups |
 | `item_since` | First observation of active reminder conditions; inactive keys are removed |
 | `attention_occurrences` | At most 256 reminder-control records, with occurrence identity, etag and disposition |
 | `website_sync_requests` | Permanent indexed UUID receipts, answers bounded to 4,096 characters; uncertainty must never expire into another dispatch |
 | `ops_items`, `ops_audit` | The incident inbox (§11): at most 1,024 items, recovered closed and harmless ones and audit rows kept as long as the policy says (§13) |
 | `ops_rounds`, `ops_runs`, `ops_tokens`, `ops_requests`, `ops_fix_locks` | The guardrails (§14): rounds and the operation ledger kept as long as the audit (each run with its dispatch by the operation queue, §15), at most 2,048 rounds; at most 256 one-time tokens (never backed up), 1,024 request ids for two days, one fix lock per item |
+| `passkeys`, `passkey_challenges` | The owner's passkeys and the challenges of their ceremonies (§18), never backed up |
 | `usage_days`, `usage_windows` | The usage history (§20): each quota line's UTC days for 400 days; at most 16 windows of expected usage, kept 35 days after their end |
 | `status_days` | The status history (§21): one row per UTC day with every entry's level at each half-hour tick, kept 90 days |
 
-HomeState's Alarm prunes the inbox, the guardrails, the usage history (§20) and the status history (§21), backs every table up daily into
-`home-backups`, checks the newest backup while a `backup_verify` runs, copies the newest complete backup into Dropbox
-through Storage's `BackupObjects`, runs a restore and runs the operation queue (§15), in bounded steps
-through the same serialized chain; it arms itself for whichever is due first, and a tick arms a lost one (and one
-armed later than that). The KV holds only the backup's, a verification's, the second copy's and a restore's own
-state. While a restore is unfinished, every call but GetBackupStatus and RestoreBackup is refused (`RESTORE_RUNNING`)
-and ticks do nothing. Details and hazards are in [backup](backup.md).
+HomeState's Alarm prunes the inbox, the guardrails, the usage history (§20) and the status history (§21), backs its
+tables up daily into `home-backups`, checks the newest backup while a `backup_verify` runs, copies the newest complete
+backup into Dropbox through Storage's `BackupObjects`, runs a restore, the monthly restore drill's calls, the operation
+queue (§15) and the configuration check's steps after the first (§7), in bounded steps through the same serialized
+chain; it arms itself for whichever is due first, and a tick arms a lost one (and one armed later than that). The KV
+holds only the own state of the backup, a verification, the second copy, a restore and the drill, and the settings
+HomeState accepted last (§13). While a restore is unfinished, every call but GetBackupStatus and RestoreBackup is
+refused (`RESTORE_RUNNING`) and ticks do nothing. Details and hazards are in [backup](backup.md).
 
 Ordinary successful mutation answers retain the newest 16 request IDs for 24 hours. Method/input identity prevents
 reusing a UUID for a different action. Website dispatch receipts use their separate permanent table, including an
@@ -106,7 +109,7 @@ use `DEV_NOW`. A cron retry within ten minutes of a completed tick is skipped.
 
 ## 4. Tick and source reads
 
-A tick polls due statuses/probes, updates usage, reads a few GitHub Actions workflows in turn and every failing one (§4.1), the merges of one watched path (§4.2), one tree of the repository's layout (§4.3) and one read of the production ledger (§4.4), applies guards, advances
+A tick polls due statuses/probes, updates usage, reads a few GitHub Actions workflows in turn and every failing one (§4.1), the merges of one watched path (§4.2), one tree of the repository's layout (§4.3) and one read of the production ledger (§4.4), asks one service which settings it refuses (§13), applies guards, advances
 the canary, updates the digest and prunes bounded history. It never calls R2: only the Alarm backs HomeState up. Each Ops request has a ten-second timeout; GraphQL has fifteen seconds. `outboundPerTick()` derives
 the ceiling from the registry, including bounded drift work; runtime tests enforce it.
 
@@ -116,13 +119,11 @@ unknown open-list codes remain readable, while invalid values and unknown closed
 `invalid_output`. Inputs are checked strictly before transmission. Failures become bounded codes, never remote
 text. One failed source does not erase another source's evidence.
 
-The frozen [reviewed query](../worker/test/fixtures/usage-query-reviewed.graphql) preserves the September 29
-field/filter baseline, the September 30 Workers AI dataset addition and the reviewed Worker row cap of 50 from the
-original design. On November 2 the Durable Object and R2 storage caps rose from 10 to 25 and the R2 operation cap
-from 50 to 250, above the account's 13 object classes and 14 buckets (R2 operations are one row per bucket and
-action, free actions included). Only `limit` values changed and rows stay unordered; no `orderBy` was added
-because none was checked on the live account. A dataset that fills its cap is still shown as a lower bound.
-`usage.test.ts` compares the runtime query with it verbatim after whitespace normalization.
+The frozen [reviewed query](../worker/test/fixtures/usage-query-reviewed.graphql) is what `usage.test.ts` compares the
+runtime query with, verbatim after whitespace normalization. Each dataset's row cap (`limit`) is meant to stay above
+the account's Workers, databases, object classes and buckets (R2 operations are one row per bucket and action, free
+actions included). Rows are unordered; no `orderBy` was added because none was checked on the live account. A dataset
+that fills its cap is still shown, as a lower bound.
 This preserves a reviewed reference, not a new live-account verification; current execution is in `usage.ts`.
 
 Usage is one GraphQL query per tick, and at most once per minute on an owner refresh. Non-200/error/malformed,
@@ -141,7 +142,7 @@ only; the GitHub secret `DASHBOARD_GITHUB_ACTIONS_TOKEN`, [setup](setup.md)) and
 `ACTIONS_READS_PER_TICK` (six) GETs of GitHub's REST API: the latest runs on `main` (listed without a status filter,
 whose listing GitHub fills 25 minutes or more late; Home keeps the completed ones) of the workflow Home read
 least recently (or the workflows' states, below), then the failing ones again, then more workflows in turn with the
-reads left, so the whole list is read every few ticks (three with fourteen workflows and none failing). Which workflows those are comes from the list of every workflow of both
+reads left, so the whole list is read every few ticks (three with fifteen workflows and none failing). Which workflows those are comes from the list of every workflow of both
 repositories, [`config/github-workflows.toml`](../../config/github-workflows.toml) (rule WORKFLOW): the entries with
 `watch = "home"`, bundled as [`actions-workflows.json`](../worker/src/actions-workflows.json) by
 `.github/scripts/github_workflows.py`, whose test fails when the list and the workflow files or the bundled copy differ.
@@ -153,9 +154,10 @@ failure that a later run fixed recovers within a tick or two; the reads left go 
 schedule shows within a few ticks too; at most `ACTIONS_CALLS_PER_TICK` (six) GETs a tick, in `outboundPerTick()`. A failed read ends the tick's reads. Only the runs GitHub starts by itself (`push`,
 `schedule`, `workflow_run`) count, and a run of theirs that someone dispatches is neither a failure nor a recovery; an
 entry with `events` (the private operations: `schedule`) is read for that event's runs only. The one exception is a
-dispatch by a workflow's own job token (`github-actions[bot]`): the reconcile check that Infra auto apply starts after
-an apply that changed something, which no person starts and which shows the account converged. Of an answer, read up to
-1 MiB (up to 30 recent runs to look past skipped reconcile triggers) without following redirects, Home keeps per workflow its id, the
+dispatch by a workflow's own job token (`github-actions[bot]`), which no person starts: the reconcile check that Infra
+auto apply starts after an apply that changed something, which shows the account converged, and the scheduled workflow
+that Deploy starts when GitHub skipped its schedule (`redispatch_hours`). Of an answer, read up to 1 MiB (up to 30
+recent runs to look past skipped reconcile triggers) without following redirects, Home keeps per workflow its id, the
 newest decisive run's id, its conclusion code and time, while it failed when the failures began, when GitHub last
 started one of its runs (any conclusion) and when Home first read it; never a title, log, URL or other text, and no URL
 from it is followed. A cancelled, skipped or other undecided run is passed over for the conclusion, and so is a page
@@ -172,12 +174,13 @@ than its `overdue_hours` raises one `actions_schedule_missed` warning (`workflow
 hours late on this repository and drops some, so the bounds are at least a day. Once every workflow's runs were read,
 the tick's read in turn lists the repository's workflows every six hours instead, keeping only which of the list's
 public workflows that run by themselves are not `active` (or not listed): while one is, the digest has one
-`actions_workflow_disabled` warning (`workflows_disabled`), until a later listing finds them all enabled. The private
-repository's scheduled workflows are not read (the token reads this repository only): what Home knows of their last runs
-is what the newest private release receipt in the ledger (§4.4) says, as old as that release. So one counts as overdue,
+`actions_workflow_disabled` warning (`workflows_disabled`), until a later listing finds them all enabled; a private
+workflow that the newest private receipt (below) shows disabled counts too. The private repository's scheduled
+workflows are not read (the token reads this repository only): what Home knows of their last runs is what the newest
+private release receipt in the ledger (§4.4) says, as old as that release. So one counts as overdue,
 here and on 发布, only when a receipt written after its bound had passed still names the older run; when its bound
 passes after the newest receipt was written, 发布 shows it as unknown and nothing is raised. The weekly
-[branch hygiene](../../docs/branch-hygiene.md) run checks their last runs. A failed read
+[branch hygiene](../../docs/branch-hygiene.md) run reads the last run of the private branch cleanup alone. A failed read
 (an HTTP error, a rate limit, a timeout, an oversized or malformed answer) waits a tick, then twice as long each time up to 12 hours, and at least as long as a rate limit asks; from the
 second in a row the digest has one `actions_unavailable` warning (`consecutive_failures`, `http_status`, `rate_limited`)
 until a read succeeds. Without the token nothing is read or reported (`not_configured`), and what an earlier token read
@@ -252,9 +255,9 @@ verified), `variables.json` (each Actions variable against `config/github-variab
 releases of the last two weeks, below). A tick makes at most one more GET with the same token and repository
 (`RELEASES_CALLS_PER_TICK`, in `outboundPerTick()`, [`release-ledger.ts`](../worker/src/release-ledger.ts)): the raw
 blob of the first of those files whose blob the branch's tree lists anew (`checks.json` first), else the branch's tree
-once its last read is twenty minutes old. Ticks alone would show a change within one to five ticks (up to two hours
-behind a branch Deploy writes every few minutes), so opening 发布 reads first when the tree's last read is over two
-minutes old (`LEDGER_VIEW_FRESH_MS`): the tree, then each file whose blob changed, at most `RELEASES_CALLS_PER_VIEW`
+once its last read is twenty minutes old. Ticks alone would show a change only some ticks later (up to two hours behind a
+branch Deploy writes every few minutes), so opening 发布 reads first when the tree's last read is over two minutes old
+(`LEDGER_VIEW_FRESH_MS`): the tree, then each file whose blob changed, at most `RELEASES_CALLS_PER_VIEW`
 (six) GETs in that request, outside the tick's budget. Of an answer, read up to
 512 KiB without following redirects, Home keeps per file its blob SHA and, of its content, commit SHAs, run ids parsed
 from the run links (never the links), times, conclusion, state and verdict codes, unit and variable names and the declared switch
@@ -264,8 +267,9 @@ kept as `missing`; a failed read, or a file not in the ledger's format, waits as
 It is information, never a warning: no item comes from it (a failed release fails its CI run, `actions_ci_failed`, and
 the ledger's own failure is `actions_deploy_state_failed`) but a private workflow's overdue run (§4.1). GetReleasesView ([`releases-view.ts`](../worker/src/releases-view.ts))
 judges each unit against the desired state Deploy releases toward and, in a ledger written while CI still deployed, main's
-newest decided CI run: **stuck** when its deploy job there failed and it still runs another commit, or a newer receipt
-failed; **converging** while a newer receipt is in progress, the desired state's verdict is `due` (Deploy releases it
+newest decided CI run: **stuck** when its deploy job there failed and it still runs another commit, a newer receipt
+failed, or the desired state's verdict is `failed` (Deploy failed to release that commit and waits before it tries
+again); **converging** while a newer receipt is in progress, the desired state's verdict is `due` (Deploy releases it
 until it runs that commit), or its deploy job succeeded and the ledger still names an older commit; **unknown** without a
 verified release; **in sync** otherwise (a unit the run did not select keeps its release; `held` by an owner's hold
 counts as in sync). Deploy judges `due` when it writes `desired.json`, before its own releases and the private lane
@@ -320,7 +324,8 @@ Mail Hero creates a pre-parsed synthetic event, so it does not cover source forw
 raw storage or MIME parsing. It never creates real Tasks work or enters real-mail reports/counters.
 
 There is at most one active run. Scheduled identity is `canary-YYYY-MM-DD`; the first due tick starts it after
-`CANARY_UTC_HOUR`. Manual starts are limited to three per UTC day and use unique run IDs. Start requires fresh
+`CANARY_UTC_HOUR`. Manual starts are limited to three per UTC day, those of the operation `canary_run` (§12) to three
+more, and use unique run IDs. Start requires fresh
 producer/consumer capability evidence. Mail Hero is idempotent per run ID; every retry keeps it.
 
 | Phase | Progress | At the two-hour deadline |
@@ -336,15 +341,16 @@ is invented. Re-enabling permits the day's scheduled run if none exists.
 
 ### 5.5 Digest
 
-The digest is Home's list of current warning and critical conditions; it is never sent anywhere (Home sends no mail,
-§5.6). Each tick, refresh,
-guard override and plan switch rebuilds it from the stored observations. Items are deduplicated by source/code and
-sorted by severity/source/code; `since` comes from producer evidence or the first active observation. Codes,
-numbers and times are the only content. `tick_stale` reports Home's own stopped ticks; `backup_stale` (critical) and
-`backup_failed` (warning) report its own backup, `backup_verify_failed` (warning) its last failed verification, and
-`second_copy_failed` and `second_copy_stale` (warnings) its second copy ([backup](backup.md)); the `actions_*` warnings
-report GitHub Actions on `main` (§4.1). `vault_copy_stale` (warning, source the app or `dashboard`, metrics
-`credentials_unmatched`, `credentials_reported`) reports a credential an app or Home holds whose fingerprint
+The digest is Home's list of current warning and critical conditions; it is never sent anywhere (Home sends no mail).
+Each tick, refresh, guard override, plan switch, change of a usage window and completed configuration check rebuilds it
+from the stored observations. Items are deduplicated by source/code and sorted by severity/source/code; `since` comes
+from producer evidence or the first active observation. Codes, numbers and times are the only content. `tick_stale`
+reports Home's own stopped ticks; `backup_stale` (critical) and `backup_failed` (warning) report its own backup,
+`backup_verify_failed` (warning) its last failed verification, and `second_copy_failed`, `second_copy_missing` and
+`second_copy_stale` (warnings) its second copy, and `restore_drill_failed` and `restore_drill_stale` (warnings) its
+monthly restore drill ([backup](backup.md)); the `actions_*` warnings report GitHub Actions on `main` (§4.1).
+`vault_copy_stale` (warning, source the app or `dashboard`, metrics `credentials_unmatched`, `credentials_reported`)
+reports a credential an app or Home holds whose fingerprint
 (contracts/ops-v1 `credentials`) the owner's offline copy lacks, and `vault_copy_unchecked` (warning, source
 `dashboard`, metrics `credentials_reported`, `fingerprints_invalid`) that Home has no readable copy of the copy's
 fingerprints (the optional Worker secret `VAULT_FINGERPRINTS`) while some app reports one; both compare fingerprints
@@ -365,12 +371,6 @@ The attention strip and badges, the ops view's digest list (at most 20 undismiss
 sequence of the private cached read (§9) use it; the personal MCP turns new occurrences into `service.attention`
 events. Home creates no task in Tasks. The former daily task's fields stay in the owner API with neutral values
 (`Digest.enabled` false, no last send, receipt or next due time; `HomeDigest` empty), so the wire shape is unchanged.
-
-### 5.6 Fallback mail
-
-Retired on 2026-12-08 at the owner's request: Home sends no mail. (It mailed the owner when the assistant stopped
-reading the brief, the agent missed its rounds or a critical item went unread for two hours, at most three a day.)
-Home's stopped ticks, unread briefs and critical items show in the brief and on Home only.
 
 ## 6. Owner API and UI
 
@@ -394,6 +394,7 @@ key is involved. Details and per-app policy are in [edge-auth](../../packages/ed
 | App record | GetAppRecord: an app's catalog operations with their latest runs, and its items in any state (§19) |
 | Backup overview | GetBackupOverview answers Home's own backup and each ops-v1 app's as its last stored status reported it, each as common.backup.v1's BackupStatus: one entry per app, no app call; refused while a restore is unfinished ([backup](backup.md#the-backup-overview)) |
 | Job overview | GetJobOverview answers every scheduled job the applications declare ([docs/jobs.md](../../docs/jobs.md)), each with the record its application's last stored status held and Home's own: no app call; refused while a restore is unfinished |
+| Releases and the overview | GetReleasesView and GetReleaseHistory (§4.4) and GetSystemOverview (§22) answer from what HomeState stored; only opening 发布 may read the ledger first |
 | The assistant's records | GetSchedulesView and GetAgreementsView: one call each to Personal MCP, no object call, nothing kept (§6.1) |
 | Requests | GetRequestCounts, ListRequests and GetRequestWork (one call to the trace store each): no object call, nothing kept (§6.2) |
 
@@ -420,6 +421,11 @@ HomeState builds generated wire types and serializes once. `PreEncoded` passes t
 Worker without another codec pass. Tests strictly decode and re-encode real Worker answers byte for byte. Lists
 respect IDL bounds. ETags combine the state revision and body hash excluding `generated_at`, so time-dependent
 levels cannot produce a stale 304. Responses are `no-store`; the client retains its body/ETag pair itself.
+
+The page and its files open from the device ([`packages/offline-shell`](../../packages/offline-shell/README.md)), and the
+first screen shows the answers it had last until the new ones come: the registry, the views, the overviews, the backup
+status and the histories (`web/src/api/client.ts` `FIRST_SCREEN`). Items, app records, agreements, schedules, jobs and
+requests are never kept: they are always asked.
 
 The UI has eleven hash-routed pages: 总览 (§22), 应用 (one page per app), 流程, 请求追踪 (§6.2), 定时任务 and 约定 (§6.1), 后台任务, 事项 and 备份 (§19),
 用量 (the Cloudflare observations with the usage history, §20) and 发布 (§4.4). They stand in the rows of the console's suite
@@ -576,6 +582,8 @@ last successful ops-v1 answer with every counter, mode, signal and guard, which 
 and one metric. `app` is null for an id Home reads no status for, and `entries` lists the ids it does. It reads the
 stored statuses only and calls no app.
 
+`HomeApi.readUsage()` answers the stored usage rows with today's forecasts (§20) and calls no provider.
+
 ## 10. Checks and release
 
 `bazel test //dashboard:check` covers the original unit, UI, runtime, CPU, tooling, compiler, lint and budget checks.
@@ -584,7 +592,8 @@ service failure, guard hysteresis, canary transitions, digest items, reminder co
 
 Publication uses the tested archive through the shared main-only release pipeline, with existing hostname,
 credentials, ordering and reconcile gates. A local check or branch build is not production verification; dated
-records are in [verification.md](verification.md), and active work/release acceptance is in root HANDOFF.
+records are in [verification.md](verification.md), and active work/release acceptance is in the
+[handoff files](../../HANDOFF.md).
 
 ## 11. Incident inbox
 
@@ -603,15 +612,18 @@ private read of §9 answer exactly as before (`worker/test/home-read-golden.test
 
 **Projection.** `runDigest` projects the same finalized digest items the strip reads, after the strip's occurrences,
 and the strip's observed reasons (a tile, a flow stage or a Worker's error rate, before the owner's dismissals; one
-item per source and code, the most severe), plus Home's own `ops_policy_invalid` while the policy is missing or
-invalid (§13). A condition without an open item, a new identity or the return of a closed item whose condition had
-recovered, opens it only once it persisted: under the policy's `debounce` (§13) that many later ticks must see it
-again (one by default, so a condition a tick saw and the next found gone never opens an item; a code may have its own
-number, 0 for at once). Only ticks count, each once: a refresh may read again what the tick read. The sightings add up
-while each comes within the policy's sighting window of the one before, so a condition that keeps coming back between
-ticks still opens its item, and they wait in `item_sightings`; meanwhile a closed item stays as it was, and a new item
-records its first sighting as `first_seen`. A closed item whose condition is still present but changed its signature
-opens again at once. Without a valid policy, or under one without `debounce`, every item opens at its first sighting.
+item per source and code, the most severe), plus Home's own conditions: `ops_policy_invalid` while the policy is
+missing or invalid and `setting_refused` (§13), the guardrails' codes (§14), `connection_renewal` (§16),
+`backup_verify_due` ([backup](backup.md#verification-due)) and `private_catalog_near_limit`
+([setup](setup.md#2-authentication-and-publication-inputs)). A condition without an open item, a new identity or the
+return of a closed item whose condition had recovered, opens it only once it persisted: under the policy's `debounce`
+(§13) that many later ticks must see it again (one by default, so a condition a tick saw and the next found gone never
+opens an item; a code may have its own number, 0 for at once). Only ticks count, each once: a refresh may read again
+what the tick read. The sightings add up while each comes within the policy's sighting window of the one before, so a
+condition that keeps coming back between ticks still opens its item, and they wait in `item_sightings`; meanwhile a
+closed item stays as it was, and a new item records its first sighting as `first_seen`. A closed item whose condition is
+still present but changed its signature opens again at once. Without a valid policy, or under one without `debounce`,
+every item opens at its first sighting.
 A new identity opens a `new` item. A present condition refreshes the evidence; one that did not change writes only its
 last sighting, at most hourly (rows written are a daily quota). An error rate's evidence is its Workers' numbers of the
 UTC day so far (`evaluate.ts` `errorRateMetrics`: requests, errors, error percent, the errors split into
@@ -642,11 +654,10 @@ when (its evidence's `recovered` time, 恢复于). An item in `new`, `in_progres
 reason `recovered`, once a full brief read came after it opened or turned critical: a problem that went away by itself needs no one to
 close it, and its return opens the item again with its own evidence. The brief names no such item (below), so that
 read does not show it to the owner: it keeps even an incident of the night on Home's pages, quietly, until the owner's
-next report has come. A security item closes this way too (since 2026-12-12: nobody need close a problem that went
+next report has come. A security item closes this way too (nobody need close a problem that went
 away by itself, and the brief listed it in full while it was present), an item the owner returned with a note waits
 for the round, an owner's question has no condition and never closes this way, and nothing closes without a valid
-policy. An approved code change goes unused then: until 2026-12-22 such an item stayed open and kept a place among the
-fixes to do, before problems still there. From the recovery on no fix run is handed it (§14, `fixOutlived`) and the
+policy. An approved code change goes unused then. From the recovery on no fix run is handed it (§14, `fixOutlived`) and the
 brief's count of waiting fixes leaves it out. Home closes none while a fix run holds its lock, whose report is still to
 come, and a security item's approved fix stays with the fix runs: a signal that went quiet does not show that the gap is
 closed. Until it closes, an item whose condition recovered (`active` false on an item with a condition of its own:
@@ -654,10 +665,10 @@ closed. Until it closes, an item whose condition recovered (`active` false on an
 事项 lists it under its day, not among those that wait, the strip's count does not include it (§19), and the brief
 neither lists it nor speaks for it. Without a valid policy such an item counts as waiting on Home's pages, as
 nothing closes it then, but the brief does not list it either: the assistant asks nothing about a problem that went
-away. Home's own guardrail codes and `backup_verify_due` count as recovered whenever they are absent, also when their
-facts were not judged (`agent_missing` while the agent is off, `backup_verify_due` under a draft policy or when the
-backups could not be read), so such an item goes quiet then too. A failed projection writes nothing and the digest goes
-on.
+away. Home's own guardrail codes, `backup_verify_due`, `connection_renewal` and `setting_refused` count as recovered
+whenever they are absent, also when their facts were not judged (`agent_missing` while the agent is off,
+`backup_verify_due` under a draft policy or when the backups could not be read), so such an item goes quiet then too. A
+failed projection writes nothing and the digest goes on.
 
 **State machine.** Every change is one edge, taken from its state by its actor; any other event is refused with a code
 (`invalid_transition`, `actor_not_allowed`, `item_changed` for an older etag, `plan_incomplete`, `plan_not_found`,
@@ -684,6 +695,7 @@ needs_owner ─approve (runtime operation)─▶ in_progress
             ─reject (relayed note)───────▶ in_progress
             ─shelve (until)──────────────▶ shelved ─(ends, turns critical, or another job fails: Home)─▶ needs_owner
             ─close (reason)──────────────▶ closed
+            ─fix_explained (reason, until)─▶ harmless
 closed, harmless ─reopen (Home: the projection above)─▶ new
 new, in_progress, needs_owner, approved_pending_fix, fixed_pending_verify
             ─recovered (Home: away 6 h, after a full brief)─▶ closed
@@ -748,10 +760,10 @@ policy a full read speaks for every reason and a light one only for `new_critica
 lists every item in full: items of the security class (by their rule's `security`, by the code's name where no rule
 covers it: Access, credentials, tokens, permissions, auth gaps; without a valid policy every item) appear like any
 other, with their signal code, marked `security` because only Home decides them, and their writes are in the activity
-(the `security` counts a Home before 2026-12-12 filled are always 0). A failed round shows the agent's own failure code
+(the `security` counts stay for older readers and are always 0). A failed round shows the agent's own failure code
 beside `failed`. The brief carries no secret: no rule ids, leases or decision tokens. Its JSON stays within 16 KiB: the
 caller's facts are kept only as codes, ids and numbers, and the oldest activity, then the oldest fix runs' work, then
-the changes, then the oldest merges, then the least urgent items give way, counted.
+the changes, then the oldest merges, then the items a loop takes, then the least urgent items give way, counted.
 
 ## 12. Operation catalog
 
@@ -788,18 +800,18 @@ declarations and the generated registry equal to it.
 
 `op-catalog-client.ts` runs them: `runOp(env, app, input, status, now)` and `getOpRun(env, app, runId, status)` over
 the app's Ops binding, with `ops-client.ts`'s binding lookup, timeout, wire codec and error mapping. It decides
-nothing about whether a run may start; that is its caller's (the guardrails of a later release). Before any call it
+nothing about whether a run may start; the guardrails do (§14). Before any call it
 answers `not_offered` for an operation the registry does not declare for that app as a run (Home's 未上线),
 `no_capability` when the app's last successful status lacks `op_catalog`, and `invalid_input` for an input the
 contract refuses or the declaration contradicts: a target without a target kind or none for one, an until for an
 operation that does not expire, none for one that does, one not after now or beyond its bound, a caller the app
 refuses. So it sends no early end of a timed operation (an until at or before now, contracts/ops-v1 IMPLEMENTATION.md
-§1) until an undo of Home's sends one. A future until earlier than the `effect_until` of that operation's latest
-succeeded run shortens the pause in force, which is a loosening like an early end. The client cannot see the pause in
+§1). A future until earlier than the `effect_until` of that operation's latest succeeded run shortens the pause in
+force, which is a loosening like an early end. The client cannot see the pause in
 force, so the guardrails that call it refuse such a run (`pause_in_force`: any run of that operation still in effect
 ends later), whether it comes through `/ops`, `/ops-owner` or an approval on Home, as they never shorten a shed in
-force; only an explicit undo of Home's shortens or ends a pause. An answer must be the run asked for and is read with
-the contract's consumer rules (a newer `state` is kept, free text where a code belongs is refused).
+force; a pause in force ends at its own time, as only a shed has an undo (§15). An answer must be the run asked for and
+is read with the contract's consumer rules (a newer `state` is kept, free text where a code belongs is refused).
 `getOpRun` keeps the app's `not_found` (ops.catalog.v1's own rejection, not an ops-v1 `ErrorCode`); every other
 outcome is ops-client's closed codes. Only the operation queue calls the client, from the Alarm (§15), so a tick's
 outbound calls are unchanged; the workerd suite also calls it over real service bindings through the harness's
@@ -901,7 +913,7 @@ out the approved code changes not locked whose problem is still there (a securit
 it is still there, when Home last saw it, its evidence now, since the plan may describe a cause that is gone; the items
 under `explain` carry it too), at most the day's merges left, each locked for the policy's
 lock maximum with its own id and token: every handout of the day takes one, reported or not (a merge may land without
-its report), but one that gave the item back to the owner, as do a merge reported that day by an earlier handout and an
+its report), but one that gave the item back to the owner or explained it, as do a merge reported that day by an earlier handout and an
 earlier lock still out. An approval whose handouts twice ended without any report is void instead: the item returns to
 the owner with its plan (`reports_missing` in the audit). `ops_fix_report` is taken with the lock of the item's last
 handout, while it holds or after it ended while no newer one was taken, and while the item is still in the state it was
@@ -909,13 +921,21 @@ handed out in (`item_changed` otherwise; a new etag that only the signal's own n
 the window or the mode: merged (its
 commit recorded in the audit; the item waits for its verification), a CI failure (counted per approval across runs; the
 policy's last one voids the approval and returns the item to the owner with the new diagnosis, or with the plan it had
-when the report brings none Home takes, `plan_kept`, so the item is never handed out again under that approval) or
-failed with a new plan. The same list also hands out, under `explain`, at most 8 items waiting for the owner (never Home's
-self-test, an owner's question, a security item or one whose condition went away), each at most once a day and locked
-the same way: Home may not approve their change itself (a guarded path, an owner-only rule, attempts used up), so the
-run changes no code for them. Their lock takes none of the day's merges and only reports `explained` (work in progress
-causes it, a project thread takes it, it went away, or it is intended): the item is set aside as harmless for its days,
-and a condition still present then opens it again. An item the run cannot explain stays the owner's.
+when the report brings none Home takes, `plan_kept`, so the item is never handed out again under that approval),
+failed with a new plan, or `explained` (§11). The same list also hands out, under `explain`, at most 8 items waiting for
+the owner (never Home's self-test, an owner's question, a security item or one whose condition went away), each at most
+once a day and locked the same way: Home may not approve their change itself (a guarded path, an owner-only rule,
+attempts used up), so the run changes no code for them. Their lock takes none of the day's merges and only reports
+`explained` (work in progress causes it, a project thread takes it, it went away, or it is intended): the item is set
+aside as harmless for its days, and a condition still present then opens it again. An item the run cannot explain stays
+the owner's.
+
+With `OPS_FIX_GRANT_KEY` ([setup](setup.md#2-authentication-and-publication-inputs)) each handed-out fix carries signed
+grants for its commits (`guardrails/fix-grant.ts`), which the private fix-run gate verifies in CI without asking Home: a
+`public_grant` with the plan's public files and whether the `private` pin may move, and, only when the plan names private
+files, a `private_grant` with those, so no private path stands in a public commit. After a merge is reported Home reads,
+with the token of §4.1, which files that commit changed; one outside the approved files, or a guarded one, is audited as
+`fix_scope_violation` with counts only.
 
 **Suggestions.** A round may end with at most three suggestions (`ops_checkin` end, each at most 500 characters): what
 it saw but may not change itself, such as a rule, the policy, a signal's evidence or its own instructions. Home keeps
@@ -1037,12 +1057,12 @@ its effect as the app reports it, an hour after an untimed or a failed one, none
 that was refused or failed leaves its change in effect.
 
 **Bounds.** An Alarm reads at most 16 due rows, makes at most four calls of `runOp`, `getOpRun`, `setGuard` and the
-daemon's RunOperation and GetOperation, and starts
-at most one of Home's operations (a refresh costs what an owner refresh does): `queueOutboundPerAlarm()`, within the
-tick's own bound (`MAX_OUTBOUND_PER_TICK`), of them `queueWorkerCallsPerAlarm()` into other Workers, within
-`MAX_WORKER_CALLS` (30: Cloudflare runs at most 32 Workers for one request). The rest waits for the next Alarm. An
-Alarm runs the queue only when no step of the backup, its verification or its second copy is due and no restore is
-unfinished, so its calls share an invocation with none of theirs (a verification's start reads only Home's state).
+daemon's RunOperation and GetOperation, and starts at most one of Home's operations (a refresh costs what an owner
+refresh does): `queueOutboundPerAlarm()`, within the tick's own bound (`MAX_OUTBOUND_PER_TICK`), of them
+`queueWorkerCallsPerAlarm()` into other Workers, within `MAX_WORKER_CALLS` (30: Cloudflare runs at most 32 Workers for
+one request). The rest waits for the next Alarm. An Alarm runs the queue only when no step of the backup, its
+verification, its second copy or the restore drill is due and no restore is unfinished, so its calls share an
+invocation with none of theirs (a verification's start reads only Home's state).
 A tick runs none of it, so `outboundPerTick()` is unchanged; it only arms the Alarm for a run waiting before the one
 armed, so no accepted run waits for the next day's backup. A restore ends every run the
 backup holds unfinished `lost` (`restored`): the lost store may have sent or ended it since. The workerd suite runs the
@@ -1064,7 +1084,7 @@ entrypoint, which runs a catalog operation for its caller. A call's input is rea
 while a restore is unfinished, and checks every answer against its schema. A write answers `ok`, or the refusal's code
 and, for what only Home takes, Home's relative path. The agent's item event names the field that does not fit its kind
 (`reason_missing`, `reason_not_allowed`, `plan_missing`, `plan_not_allowed`), and a plan whose runtime options carry
-parameters their operation does not take, or hours past the rule's bound, is `plan_out_of_bounds`. Nothing calls it until Personal MCP's ops tools bind it.
+parameters their operation does not take, or hours past the rule's bound, is `plan_out_of_bounds`.
 
 | Role | Methods (the MCP tools) |
 | --- | --- |
@@ -1078,8 +1098,8 @@ it may approve and, while the command switch allows an approval, a fresh decisio
 item as the agent reads it (evidence, times, attempts, the rule that applies, the newest runs): every item in full, a
 security item too, which takes no token and each of whose options is `home_only`. `readItems` lists a page of at most 50 items by number (every open one or those of one state,
 of one app); `readOverview` the open items by state, the agent mode in effect and the headline. A decision, a command
-and an agent's event take exactly their kind's fields; a fix plan's texts are marked `agent_authored` by Home. The fix
-runs' tools answer only inside a fix-run window (§11, approval by the policy).
+and an agent's event take exactly their kind's fields; a fix plan's texts are marked `agent_authored` by Home.
+`readFixes` answers only inside a fix-run window, `reportFix` whenever its lock counts (§14).
 
 **Brief.** `readBrief` builds §11's brief and records only its own read times (the last read, and the last full one):
 its window starts at the asked `since`, or at the previous full read (at most a week back). Its health is the last round
@@ -1117,9 +1137,7 @@ waiting for the app, none while the policy offers a reserved app none. Nothing c
 ## 17. VPS operations
 
 Home starts no operation of a VPS application. Their work is Kubernetes' (a CronJob runs a job again, a Deployment
-restarts a program), and none of them has an `Ops` entrypoint Home could bind. Newsletter's two Notion operations went
-through a signed method of the platform service until its Notion copy was retired; the channel left with them
-([proto's retired messages](../../proto/README.md)), and HomeState drops the table that held its signing key.
+restarts a program), and none of them has an `Ops` entrypoint Home could bind.
 
 ## 18. Passkeys
 
@@ -1415,7 +1433,7 @@ calls nothing and writes nothing.
   hours, or a gauge. A link carries what the stop it reaches counts unless it names its own reading, or none.
 - **The amounts**: the last 24 hours, the last seven days, up to thirty days and the last 24 hours by the hour. Today's part
   is the counter's own; yesterday's is what it still grew after this time of day, from the half-hourly values the tick
-  keeps of the map's counters for two days (`status_days`, `ticks`), and before those exist its total spread over the day.
+  keeps of the map's counters (`status_days`, `ticks`), and where a day has none its total spread over the day.
 - **The month's model cost**: Model Router's own estimate per provider, from its status.
 
 `test/system-overview.test.ts` checks the folding, `test/private-catalog.test.ts` the private part's bounds and

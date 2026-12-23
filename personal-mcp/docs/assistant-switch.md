@@ -16,7 +16,8 @@ needs is held here and served over standard MCP, so a new one is set up by readi
 5. The owner may pause the last one's scheduled tasks, which only saves their quota. Nothing is deleted.
 
 To go back, say 「你来接手，全部换回去」 to the other one: it calls `assistant_take_over` with `all`, and every task is its
-own again at once. No deploy, no file change and no button is part of it.
+own again at once. No deploy, no file change and no button is part of it. What stays by hand is signing in, the vendor's
+connectors to other services, and one sentence.
 
 ## Alarms
 
@@ -57,7 +58,7 @@ Anything the assistant uses follows these rules, so that it survives a change:
 | The assistant reads and writes only through Personal MCP's tools, never through a vendor's own API or file | One Worker, three connections ([Connection](connection.md)) |
 | Every text it works from has its source here; what the assistant keeps is a copy | Below |
 | How to act on an answer travels with the answer (`instructions`), not in a prompt | `day_brief`, `schedule_start`, `assistant_setup`; Home serves the operations prompts |
-| A tool, a text or a page calls it 「助理」, never a product's name | `test/skill.test.ts` for the skill; review for the rest |
+| A tool, a text or a page calls it 「助理」, never a product's name | `worker/test/skill.test.ts` for the skill; review for the rest |
 | Who calls is told by the server from the client's own name in the MCP envelope, never by an argument | `worker/src/assistants.ts` |
 | A scheduled task is one assistant's at a time | `scheduled_tasks.assistant`, moved by `assistant_take_over`; another one's run of it stops |
 | A task moves only to an assistant that has shown it can do it unattended | `task_trials` |
@@ -79,7 +80,7 @@ own connector to that service.
 | What each task does | `task_texts` (`schedule_text_get`, `schedule_text_set`) | Handed to the run by `schedule_next` or `schedule_start` as `work` |
 | The operations round's and briefs' instructions | The private policy, served by Home | Nothing to do |
 | Which assistant is in charge | `assistant_terms` | `assistant_take_over` |
-| Logins to other services (calendar, mail, accounts) | Each vendor's account | The owner connects them again |
+| Logins to other services (accounts) | Each vendor's account | The owner connects them again |
 | The assistant's own memory and chats | The vendor | Lost, but for what is in `agreements` and Work |
 
 `task_texts` holds the owner's own words, which may name accounts: it is private data like the agreements, never in the
@@ -126,16 +127,3 @@ References: [Claude connectors](https://claude.com/docs/connectors/building/auth
 [ChatGPT scheduled tasks](https://help.openai.com/en/articles/10291617-scheduled-tasks-in-chatgpt),
 [plugin permissions](https://help.openai.com/articles/20001495),
 [dots](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot).
-
-## What the first two changes showed
-
-The assistant was changed on 2026-12-20 and back on 2026-12-21, by hand. Each took a day and several releases, because:
-
-- product names stood in Home's pages, the prompts and the runbooks (now 「助理」);
-- the skill was kept twice and the copies had drifted by some 200 lines (now one file with a version);
-- the scheduled tasks' times and prompts were in the vendor's account alone (now the registry and `task_texts`);
-- what had been agreed went into the last assistant's own notes (now `agreements`);
-- both assistants' tasks could run on the same day until one was paused by hand (now a task is one assistant's);
-- a task was found not to work only once it was the new assistant's (now it is tried first).
-
-What stays by hand is signing in, the vendor's connectors to other services, and one sentence.

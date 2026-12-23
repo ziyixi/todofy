@@ -24,8 +24,7 @@ both decode the same generated request types.
 A context turn supplies `conversation` and `input`, without replacement model/options. The same ephemeral SDK
 thread handles both turns. Contexts live only in the process, expire after at most 840 seconds, and are never
 resumed after restart. There is no context database, request deduplication, operation UUID or replay mechanism.
-A duplicate active context name is rejected. The retired `codex.inference.v1` package and its run/check routes
-have no consumers.
+A duplicate active context name is rejected.
 
 Each generation defaults to 110 seconds and can request up to 840 seconds, bounded by the remaining context
 lifetime. Concurrent operations on one context are rejected. Close can cancel an active turn or pending setup,
@@ -54,8 +53,8 @@ cache and thinking consumption; cache counters are subsets. Missing or invalid s
 Every inference/control route requires one `Cf-Access-Jwt-Assertion`. The shared check
 ([packages/py-access](../packages/py-access/README.md), caller `service`) uses PyJWT to verify RS256 signatures against
 the fixed issuer's cached JWKS, exact issuer/audience, expiry and issuance time (60 seconds of clock-skew leeway),
-then the documented service-token claims (`type=app`, nonempty `common_name`, empty `sub`). Header presence or an
-old Bearer cannot authorize a localhost request. See [JWT validation](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
+then the documented service-token claims (`type=app`, nonempty `common_name`, empty `sub`). Neither header
+presence nor a Bearer token authorizes a localhost request. See [JWT validation](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
 and [service-token claims](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/application-token/).
 
 The image bakes public issuer/audience from `config/cloud.toml` and `config/resources.toml` alongside its source

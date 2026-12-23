@@ -1,11 +1,12 @@
 /**
  * Keeps this device and the server the same. First what the owner did here goes there, then what other devices did
- * comes back, then the files that are missing here, the piece played last first. Nothing on the page waits for it.
+ * comes back, then the files that are missing here, the piece played last first; the pages of all are read after that,
+ * because it needs no network. Nothing on the page waits for it.
  */
 import { create as message } from '@ziyixi/proto/protobuf';
 import { FieldMaskSchema } from '@ziyixi/proto/protobuf-wkt';
 import { Piece_State, type Piece as WirePiece } from '@ziyixi/proto/piano/ui/v1/score_pb';
-import { ApiError, errorMessage, passing, type Api } from '../api.ts';
+import { ApiError, errorMessage, loginOver, passing, type Api } from '../api.ts';
 import { DiskError } from '../disk.ts';
 import type { Piece } from '../piece.ts';
 import type { Store } from '../store.ts';
@@ -32,7 +33,7 @@ export type Health = 'fresh' | 'busy' | 'offline' | 'signed-out' | 'refused';
 /** What came of looking at a piece's pages on this device. */
 export type Read = Pick<Piece, 'pages' | 'cover' | 'reading'>;
 
-/** Hears the pages read so far after each. The next one waits for it, and it fails when something else goes first. */
+/** Hears the pages read so far after each, and fails when something else goes first. */
 export type OnPage = (read: Piece['pages'], all: number) => Promise<void>;
 
 export interface SyncTools {
@@ -82,7 +83,6 @@ export class Sync {
   private filling = false;
   private over = false;
   private held = false;
-  private goOn: () => void = () => undefined;
   /** The pieces that did not come onto this device in this visit, and why. They are tried again when they are asked for. */
   readonly spoiled = new Map<string, string>();
   /** The pieces whose files did not come: not asked again before the next good round, or before the owner asks. */
@@ -111,12 +111,13 @@ export class Sync {
     this.wake(AFTER_CHANGE);
   }
 
-  /** While a piece is open nothing else is read off pages, not even to the end of a book: turning must never wait. */
+  /**
+   * While a piece is open nothing else is read off pages, not even to the end of a book: turning must never wait. Files
+   * still come, which costs the hands nothing: the network may be gone when the piece is closed.
+   */
   hold(on: boolean): void {
     this.held = on;
-    if (on) return;
-    this.goOn();
-    void this.fill();
+    if (!on) void this.fill();
   }
 
   /** The owner wants to open a piece that is not ready here: it goes before all others. */
@@ -172,8 +173,8 @@ export class Sync {
       this.say(this.trouble === '' ? 'fresh' : 'refused');
       this.wake(this.store.failing ? AGAIN : EVERY);
     } catch (error) {
-      const out = passing(error) && navigator.onLine && (await this.tools.signedOut());
-      if (!passing(error) || (error instanceof ApiError && error.reason === 'RESTORE_RUNNING'))
+      const out = loginOver(error) || (passing(error) && navigator.onLine && (await this.tools.signedOut()));
+      if (!out && (!passing(error) || (error instanceof ApiError && error.reason === 'RESTORE_RUNNING')))
         this.trouble = errorMessage(error);
       this.say(out ? 'signed-out' : passing(error) ? 'offline' : 'refused');
       this.wake(this.more ? AT_ONCE : (RETRY[Math.min(this.failed++, RETRY.length - 1)] ?? EVERY));
@@ -189,7 +190,7 @@ export class Sync {
     try {
       await this.send(id);
     } catch (error) {
-      if (passing(error)) throw error;
+      if (passing(error) || loginOver(error)) throw error;
       // It is not there: what the shelf says next settles whether it was deleted or lost.
       if (error instanceof ApiError && error.reason === 'NOT_FOUND') return;
       this.trouble = errorMessage(error);
@@ -335,21 +336,23 @@ export class Sync {
     return !this.store.hasFiles(piece.id) || piece.reading < this.tools.reading;
   }
 
-  /** The next piece to bring here: the one that is asked for, else the one played last. */
+  /** The next piece to bring here: the one that is asked for, else of those without files or, then, of all the first. */
   private next(): Piece | undefined {
     const lacking = this.store.all.filter(
       (piece) => !this.tried.has(piece.id) && !this.spoiled.has(piece.id) && this.lacks(piece),
     );
-    return lacking.find(({ id }) => id === this.wanted) ?? lacking[0];
+    const missing = lacking.filter(({ id }) => !this.store.hasFiles(id));
+    const open = this.held ? missing : lacking;
+    return open.find(({ id }) => id === this.wanted) ?? missing[0] ?? open[0];
   }
 
-  /** Brings the files that are not here yet, one piece after the other, and reads their pages. */
+  /** Brings the files that are not here yet, one piece after the other, and reads the pages. */
   async fill(): Promise<void> {
     if (this.filling) return;
     this.filling = true;
     this.tried.clear();
     try {
-      for (let piece = this.next(); piece !== undefined && !this.held; piece = this.next()) {
+      for (let piece = this.next(); piece !== undefined; piece = this.next()) {
         this.coming = piece.id;
         this.onChange();
         await this.fillOne(piece);
@@ -368,7 +371,10 @@ export class Sync {
     const { store } = this;
     const { reading } = this.tools;
     try {
-      if (!store.hasFiles(id)) await store.keepFiles(id, await fetchFiles(id, piece.sizes));
+      if (!store.hasFiles(id)) {
+        await store.keepFiles(id, await fetchFiles(id, piece.sizes));
+        if (this.next()?.id !== id) return;
+      }
       if (store.begins(this.countOf(id)) > ATTEMPTS) {
         this.spoil(piece, '读这份谱时应用总是停掉，点它再试一次。');
         return;
@@ -405,17 +411,13 @@ export class Sync {
   }
 
   /** A reading that is broken off goes on from here, and only an end in the middle of a page counts against it. */
-  private async afterPage(id: string, pages: Piece['pages'], all: number): Promise<void> {
+  private afterPage(id: string, pages: Piece['pages'], all: number): Promise<void> {
     this.progress = { done: pages.length, all };
     this.store.ends(this.countOf(id));
     this.store.take(id, (now) => ({ ...now, begun: { pages, reading: this.tools.reading } }));
     this.onChange();
-    if (this.held)
-      await new Promise<void>((resolve) => {
-        this.goOn = resolve;
-      });
-    const first = this.wanted !== id && this.next()?.id === this.wanted;
-    if (first || this.store.piece(id)?.gone !== null) throw new Later();
+    if (this.next()?.id !== id) return Promise.reject(new Later());
     this.store.begins(this.countOf(id));
+    return Promise.resolve();
   }
 }

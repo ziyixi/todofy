@@ -2,7 +2,7 @@
 
 Todofy is a TypeScript gateway plus a private TypeScript Durable Object (`todofy-core`). It owns mail/summary/report data, not Tasks'
 planning or task creation. Read the [gateway contract](gateway-contract.md), [Mail API](mail-api.md) and root proto
-before changing a boundary. Source and current contracts supersede the retired rewrite proposals.
+before changing a boundary.
 
 ## 1. Build and test
 
@@ -23,7 +23,7 @@ scenarios of both Workers in `tests/runtime` are Python.
 Bazel declares the compiled UI, fixed Node/workerd and synthetic upstreams. The scenario files share
 three targets by the servers they use (`tests/runtime/BUILD.bazel`); a file runs whole and in its original order, and a
 shared server's D1, R2 and object are reset between files (`tests/runtime/conftest.py`). Collection/runtime skips fail the target; native
-JUnit is the result record. There are no custom shard weights, manual warm-ups or separate JUnit merger.
+JUnit is the result record.
 
 For raw-source interactive work, use the root workspace locks and thin `node proto/tools/ensure.mjs` materializer.
 Keep local bindings and `.dev.vars`; D1 commands explicitly use `--local`. The gateway is primary when running the
@@ -51,7 +51,9 @@ The local login bypass holds on the loopback only, so open <http://localhost:878
 | `worker/src/runtime/ledger.ts` | Frozen events, compare-and-set transitions and owner request receipts |
 | `worker/src/runtime/ending.ts` | A paid summary on its way into the ledger: kept in the object's storage until D1 has it |
 | `worker/src/runtime/model.ts`, `model-settings.ts` | Provider-neutral Router calls and separate saved mail/report selections |
+| `worker/ai/*.prompt` | The three AI features: a mail's summary, the daily summary, the daily picks |
 | `worker/src/runtime/reports.ts`, `retention.ts` | Bounded reports/precompute and retention |
+| `worker/src/runtime/notes-archive.ts` | The daily report's copy to a private application |
 | `worker/src/runtime/owner-ui.ts`, `mail.ts` | Current owner/private Mail methods |
 | `worker/src/runtime/backup.ts`, `metrics.ts`, `ops.ts` | Daily D1 snapshots, counters and content-free operations |
 | `worker/src/runtime/op-catalog.ts` | ops.catalog.v1 run ledger (object SQLite `op_runs`, not D1) and the alarm's step of a run |
@@ -104,8 +106,10 @@ would reset the first one's in-flight work. Keep this invariant on database rest
 A model call reserves tokens before execution, then settles actual or conservative unknown usage on every exit.
 Saved model changes affect future work, not completed summaries. `GEMINI_DAILY_TOKEN_BUDGET` and historical metric
 keys are legacy physical names covering the current provider-neutral calls. Do not reset budgets when changing
-transport or model choice. Prompt snapshots and output-schema examples are tested separately from frozen legacy
-contract fixtures.
+transport or model choice. The runtime scenarios compare both summary prompts with `tests/unit/golden/prompt_summary_*.txt`,
+so change those together; the examples in the picks prompt are read by its own parser in a test. A changed prompt or
+model also sits its exam by hand ([tools/evals](../../tools/evals/README.md)), because the model in use is a setting no
+check sees.
 
 Reports use their bounded recent-mail window and optional pending-mail carryover. The recommendation first reads again
 the mails behind the items its last stored list has ahead (`aheadMails`), because a confirmed appointment asks for

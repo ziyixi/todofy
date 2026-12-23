@@ -9,17 +9,19 @@ program on the VPS that keeps nothing: the shelf holds every book, its queue and
 Every 30 seconds the program asks the shelf for the book that has waited longest
 ([`books.convert.v1`](../proto/books/convert/v1/books_convert_service.proto)), reads its file, converts it, sends the
 files back and says that it is done. Nothing calls the program; its one port answers `/healthz`. While it works it
-tells the shelf how far it is, which also keeps the book its own. When it stops half way, the shelf gives the book out
-again ten minutes later, three times at most. A file that cannot be converted (locked, damaged, without a word, too long)
-ends with a reason from the shelf's list, which the owner reads there.
+tells the shelf how far it is, which also keeps the book its own. When it dies or loses the shelf half way, the shelf
+gives the book out again ten minutes later; when it is told to stop, or fails over the book, it says so and the book
+waits again at once. After three tries the book has failed. A file that cannot be converted (locked, damaged, without a
+word, too large) ends with a reason from the shelf's list, which the owner reads there.
 
 A scanned book has no letters to read. Its pages go to the shelf as pictures, which has a model read them
 ([scanned books](../books/docs/design.md#scanned-books)), and come back as the blocks of a page. While nobody can read
 them, the book goes back to wait.
 
-No call to the shelf takes longer than 150 seconds, however slowly its answer comes in. A program that gave no sign for
-four minutes hangs: `/healthz` fails and the cluster starts it again. It first says where it hangs, in its log and as a
-step `hangs.<module>.<function>` in the [traces](../traces/README.md).
+A call to the shelf is given up when its answer still comes in after 150 seconds, or falls silent for 60 seconds (120
+for a page that a model reads). A program that gave no sign for four minutes hangs: `/healthz` fails and the cluster
+starts it again. It first says where it hangs, in its log and as a step
+`hangs.<module>.<function>` in the [traces](../traces/README.md).
 
 The conversion runs in a process of its own with a limit on memory (`apart.py`): a file made to break the PDF library
 ends that process, not the service. That process needs no network: it leaves the pictures of a scanned book in its folder,
@@ -44,8 +46,12 @@ together.
 ## Limits
 
 In a book with a text, a page without one stays a picture of the page. In a scanned book six pages are read at a time, so
-300 pages take some minutes, most of them the model's. On the service's one core and 1.75 GiB, a book of 883 pages takes about a minute, and the largest one
-measured, 3,251 pages and 7,282 files, seven and a half minutes and 0.75 GiB.
+300 pages take some minutes, most of them the model's. On the service's one core and 1.75 GiB, a book of 883 pages takes
+about a minute, and the largest one measured, 3,251 pages and 7,282 files, seven and a half minutes and 0.75 GiB.
+
+Too large is a book of more than 5,000 pages, one that becomes more than 20,000 files or needs more memory than its
+process has, and one that takes longer than 45 minutes, to which each page of a scanned book adds 30 seconds (`apart.py`,
+`turn.py`).
 
 ## Working on it
 

@@ -3,8 +3,7 @@
 内容现属于公开的 `ziyixi/todofy` monorepo。`main:newsletter/content-config/`
 是可编辑源码，
 `published:bundle.json` 是通过已测试引擎校验的发布产物，不另建配置仓库或 PyPI 包。
-配置版本自动使用 monorepo Git commit SHA，无需手动增加版本号。旧部署同步器的
-`ziyixi/newsletter` 来源不自动改变；后续须显式迁移唯一同步器，不能同时启用两套。
+配置版本自动使用 monorepo Git commit SHA，无需手动增加版本号。
 
 ## 日常修改
 
@@ -12,7 +11,7 @@
 2. 开 PR，分支 CI 运行 `//newsletter:settings_check`；合入 `main` 后配置工作流立即发布，不等 main 的 CI。
    同一提交还改了引擎代码时，等该提交的 CI 发布新镜像后再发布。服务器正在运行的镜像也要读得懂这个包：
    格式变了时先不发布，等能读它的版本上线后由 Deploy state 启动补发；只改数值的照常立即发布。
-3. 同步器每 15 分钟匿名读取 `published` 指向的 commit；commit 变了才下载整包，
+3. 同步器每 2 分钟匿名读取 `published` 指向的 commit；commit 变了才下载整包，
    用当前部署引擎重新验证，通过后原子切换活动指针。
 4. 下一次新触发采用新版本。正在运行的采集、汇编、渲染及重放使用原冻结快照；
    旧邮件、存档和发送账本都不会被重新生成或改写。
@@ -58,16 +57,8 @@
 
 ## 新闻优先的默认预算
 
-```yaml
-max_public_items: 11
-max_research_items: 2
-max_deep: 0
-max_research_candidates: 12
-```
-
-这些是上限，不是填满目标：最多11条公共新闻，每条一段话，研究主体（含分类不明）最多2条，
-40条候选池内研究／未知主体最多12条。2026-12-22 起按读者要求改成点多、每条短，不再有深读；
-`max_deep` 大于 0 时深读仍照旧工作。
+四个上限写在 `editorial.yaml`，当前数值见[工作流说明](workflow.md#从线索到成稿)的表；它们不是填满目标，研究主体的两个上限都把
+分类不明的算在内。2026-12-22 起按读者要求改成点多、每条一段话，不再有深读；`max_deep` 大于 0 时深读仍照旧工作。
 八个搜集方向不减少；论文仍进入材料库和近期候选索引，入选但未完成的调查会继续跟进，
 但不自动获得刊出版面。
 新闻应解释旧局面、发生了什么、谁受影响，不把一串新数字称为突破。
@@ -97,16 +88,13 @@ AI 机构与作者博客、Nature/Science 及地球物理、地震学期刊，�
 （BBC、NPR、卫报、DW、半岛电视台、PBS NewsHour、France 24），经济方向的美联储、欧洲央行新闻稿和
 BBC 商业、卫报经济、CNBC 头条，健康方向的 BBC 健康、KFF Health News、NPR 健康、FDA 与 EMA 新闻稿，
 以及技术方向的 Ars Technica、TechCrunch、BleepingComputer、The Verge。
-这些源加入时都以 HTTPS 直接返回 200、没有跳转；这不说明托管模型能打开它们的文章页。
-nature.com 后来对不带 cookie 的订阅源请求时常以 303 跳到 cookie 检查，Nature 和 Nature Machine Intelligence
+订阅源能抓到，不说明托管模型能打开它的文章页。
+nature.com 对不带 cookie 的订阅源请求时常以 303 跳到 cookie 检查，Nature 和 Nature Machine Intelligence
 因此改由 Crossref 按 ISSN 读取：只留有摘要的论文，新闻和评论不再成为线索；其余 nature.com 源仍读原地址。
-它取代原先代码里固定的三个元数据源，并从已退役的 Brief 移植而来；文件头写明 Brief 最后的提交，
-未移植的条目（付费或仅作信号的源、站点地图、USGS 和停用条目）可从那里找回。开放的新闻头条源
-最初也没有移植，世界方向因此没有任何线索、只靠几次临时搜索，2026-11-04 起恢复。
-字段说明写在文件头；未知字段、YAML 锚点和标签会被拒绝，`direction` 必须是现有的
+字段说明写在文件头，那里也写明怎样找回没有收进来的旧条目；未知字段、YAML 锚点和标签会被拒绝，`direction` 必须是现有的
 `discovery/<id>.md`，最多 80 个源，文件不超过 100 KB。
 
-每期 07:00 运行时，`feeds` 节点读取随运行冻结的这份登记表，每个源抓一次：
+每次新运行时，`feeds` 节点读取随运行冻结的这份登记表，每个源抓一次：
 
 - 只抓登记的 HTTPS 地址，不跟随跳转、不重试；同一主机串行并留间隔（arXiv、Crossref 3 秒，其他 1 秒），
   最多同时访问 4 个主机，源多的主机先抓，其次是头条源。每次请求 15 秒、按源限制字节数；
@@ -193,7 +181,7 @@ DW 和半岛电视台订阅源给每个链接加的 `maca`、`traffic_source` �
 ### 维基百科参照
 
 `kind: current_events` 的源（登记表里至多一个，现为 `wikipedia-current-events`）不产生线索：它用 MediaWiki
-parse API 读取刊期前一天（UTC）的维基百科 Portal:Current_events 页面（约 7KB）。07:00 运行时这一页通常只写了
+parse API 读取刊期前一天（UTC）的维基百科 Portal:Current_events 页面（约 7KB）。早晨运行时这一页通常只写了
 七到九成，之后几天还会补写；事件按发生日归档，前一天公布的结果可能记在更早的一页。参照只保留冲突、政治与选举、
 灾害、商业、健康、法律与犯罪（Law and crime）、国际关系（International relations）七类中带引用来源的条目，
 至多 30 条，超过时各类轮流取（页面按类名字母排列，冲突多的一天不会挤掉政治），产物记为 `reference`。
@@ -219,8 +207,7 @@ User-Agent 按维基媒体政策写明公开仓库地址。不用 In the news（
 与留下的候选同 ID 的副本不算丢弃。这些都是附加字段，旧产物没有，控制台对它们写“上线前未记录”；没有节点读取它们。
 控制台另从候选池读出每个方向接续已刊线索的候选数（`threads`），以及每条头条共识的组带上了几家冻结摘要（`excerpts`）。
 
-包内初始基线不含 `researcher.yaml`，离线 demo 和没有该文件的配置不抓取任何订阅源。
-旧引擎不认识这个文件：配置若先于新镜像到达，同步器只记录错误并保留上一版，新镜像上线后自动恢复。
+离线 demo 和没有 `researcher.yaml` 的配置不抓取任何订阅源（记 `registry:absent`）。
 
 ## 写作风格
 
@@ -261,13 +248,13 @@ Linux Docker 主机运行 `bazel test //newsletter:container_test`：它只挂�
 挂给 newsletter 只读。同步器不挂数据库、业务 `.env` 或 Codex 登录，不暴露端口。
 只运行配置同步循环，不创建第二个内容 cron；既有每日洛杉矶调度保持不变。
 
-首次启动先从公开仓库下载并校验已发布的配置包，再写进空的配置卷；没有活动配置时服务拒绝启动。
-下载失败就保持空卷并退出，容器重启后再试。已有活动版本时不覆盖。之后网络、限流、下载损坏、模板错误或
-引擎不兼容只更新同步错误状态，保留最后可用版本。服务启动和每次新运行仍重新检查活动配置。
+K3s 的配置同步 Deployment 在启动前，用同一固定 digest 的 Newsletter 镜像
+执行 `python -m newsletter.config_sync initialize`。它只在配置卷完全为空时从公开仓库下载、校验并安装已发布的配置包，
+下载失败就保持空卷并退出，容器重启后再试；已有活动配置只校验且不改写，也不联网。
+非空目录缺少活动配置或活动配置损坏时失败，不自动重置配置。没有活动配置时服务拒绝启动。
 
-本仓库的 K3s 配置同步 Deployment 在启动前，用同一固定 digest 的 Newsletter 镜像
-执行 `python -m newsletter.config_sync initialize`。它只在配置卷完全为空时下载并安装已发布的配置包；
-已有活动配置只校验且不改写，也不联网。非空目录缺少活动配置或活动配置损坏时失败，不自动重置配置。
+之后网络、限流、下载损坏、模板错误或引擎不兼容只更新同步错误状态，保留最后可用版本。
+服务启动和每次新运行仍重新检查活动配置。
 
 配置维护使用已安装镜像中的 `python -m newsletter.config_sync`：`status` 只读，
 `once` 拉取并校验一次，`pin <digest>` / `unpin` 是显式配置回退操作。生产执行仍需相应授权，
@@ -276,7 +263,7 @@ Linux Docker 主机运行 `bazel test //newsletter:container_test`：它只挂�
 pin 会持久化并切换到已保存的版本，后续自动同步不会覆盖人工回退；unpin 后恢复自动追踪。
 `status` 区分远端期望 commit、活动源 revision/digest、固定状态、最后成功时间和错误码。
 `releases/<digest>/bundle.json` 保存历史不可变版本，`active.json` 只在完整落盘后原子替换。
-配置目录纳入现有备份，但回退内容配置不需要也不允许回滚 SQLite 或发送台账。
+配置目录不进备份，丢了由同步器从 `published` 重新下载；回退内容配置不需要也不允许回滚 SQLite 或发送台账。
 
 ## 只读监视合同
 
@@ -306,7 +293,7 @@ digest 为 64 位小写十六进制。目标是上次观察结果，不能据此
 
 `GET /internal/monitoring/daily-run` 用同一身份回答定时启动的最新一次运行：`issue_date`、`state`，受阻或失败时的
 `reason`，以及失败步骤里最多的错误码 `step_error` 和失败步骤数 `failed_steps`；没有运行时 `run` 为 null。都是引擎的固定代码，
-不认识的写成空串。它不并入上面的状态响应：读者会拒绝不认识的字段，发布 daemon 会因此把引擎当作不健康。
+不认识的写成空串。它不并入上面的状态响应：读者会拒绝不认识的字段，平台的状态 API 和 observer 会因此把引擎当作读不到。
 Fleet 把它带在 `newsletter_delivery_overdue` 和每日任务的 `workload_job_failed` 上，Home 的事项不用打开控制台就能看到原因。
 
 ## 从 Fleet 与 Home 验收激活

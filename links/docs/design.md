@@ -5,7 +5,7 @@ section numbers are cited from the code. Deployment hosts come from the public c
 
 ## 1. Scope
 
-- One owner, a few hundred links (at most `LINKS_MAX`, 1,000), on Workers Free at $0: one Worker, one D1 database
+- One owner, a few hundred links (at most `LINKS_MAX`, 1,000), at no extra cost: one Worker, one D1 database
   and its private backup bucket, no KV, no queue, no cron trigger; one Durable Object whose Alarm runs the daily backup
   ([backup](backup.md)).
 - Owner-defined keys and targets. No click analytics, no last-used time, no link shortening for others.
@@ -146,7 +146,10 @@ and the same ID sent with another rpc or for another link is refused (`BAD_REQUE
 call's response.
 The launcher's undo is the API's own: DeleteLink after a create, RollbackLink to the previous revision after an edit,
 UndeleteLink after a delete, each with the etag of the change it undoes, so an undo never reverts a later change made
-in another tab or on the phone (`ETAG_MISMATCH`, and the launcher shows the current link). Value rules the IDL cannot express are in `worker/src/limits.ts` (which the launcher
+in another tab or on the phone (`ETAG_MISMATCH`, and the launcher shows the current link).
+Programs with a key call the same API through the private entrypoint `LinksApi` (`links-api.ts`), whose binding is the
+credential ([api](../../api/README.md)).
+Value rules the IDL cannot express are in `worker/src/limits.ts` (which the launcher
 imports) and in each field's comment.
 
 ## 7. Authentication
@@ -156,7 +159,7 @@ minutes), the owner and aliases matched case-insensitively. Under `/_/` every re
 but GET also needs the exact configured same-origin `Origin`, fixed `X-CSRF-Token: 1` and JSON media type,
 checked by the transcoder's `authorize` hook before the body is read. No CSRF secret or cookie is required.
 
-The Access application (created in L2) is path-scoped: `s.ziyixi.science/_/*` plus the exact `s.ziyixi.science/_`, the
+The Access application is path-scoped: `s.ziyixi.science/_/*` plus the exact `s.ziyixi.science/_`, the
 owner's identities only, a 7-day session. Short links are outside it; the Worker reads the Access cookie there itself
 (§4). The Worker verifies the JWT on `/_/` too, so a missing or misconfigured Access application never opens the owner
 API.
@@ -165,15 +168,15 @@ Local development: `DEV_AUTH_BYPASS=true` signs the owner in over loopback http 
 on a short link only a request that carries a token is checked, so `curl` without a cookie is anonymous and with any
 `CF_Authorization` cookie the owner.
 
-## 8. Workers Free
+## 8. Cost of a request
 
 The redirect performs one indexed D1 read and zero writes. Owner list/export/import paths stay paged and bounded.
-The real workerd CPU suite measures first and warm requests, including JWT verification. Its committed limits remain authoritative; historical measurements
-are not a guarantee for every host.
+The real workerd CPU suite (`cpu.test.ts`) measures first and warm requests, including JWT verification, against the
+bounds committed in it.
 
-Bundle checks enforce 90 KiB gzip for the Worker and 45 KiB for launcher JavaScript. `bazel test //links:check`
-runs these checks with the unit, runtime, UI and deployment tests; `bazel build //links` produces the compiled
-Worker, launcher, configuration and migrations in one archive.
+The Worker's and the launcher's sizes are held to the guards every app shares (`tools/bundle-size/bundle-size.mjs`).
+`bazel test //links:check` runs these checks with the unit, runtime, fault, UI and deployment tests;
+`bazel build //links` produces the compiled Worker, launcher, configuration and migrations in one archive.
 
 ## 9. Tests
 
@@ -182,7 +185,7 @@ Worker, launcher, configuration and migrations in one archive.
   redirect read against a recording D1 (one `SELECT ... WHERE key = ?` through `first()`, nothing else).
 - `worker/test/runtime/*.test.ts` (workerd, real D1, `harness.ts`): `redirect` (headers, visibility, the byte-identical
   enumeration answer, passthrough, previews, no SPA fallback, no write and no log), `access` (RS256 tokens of a synthetic
-  issuer, the cookie on short links, keys unavailable), `api` (the whole owner API), `schema`, `budget` (rows written
+  issuer, the cookie on short links, keys unavailable), `api` (the whole owner API and the schema), `budget` (rows written
   per action), `backup` (real D1 and R2: every table and column, and the first backup, run by the Alarm once Home asked
   for the status, restored and compared row for row),
   `ops-catalog` (backup_now through the real entrypoint, its job run by the Alarm to its end, and refusals) and `cpu`.
@@ -191,12 +194,13 @@ Worker, launcher, configuration and migrations in one archive.
   `OpsStatus/links-degraded.json`.
 - `worker/test/ops-catalog.test.ts`: `app.toml`'s `[[operations]]` against the code's operation table and capability.
 - `tools/test/*.test.mjs`: the restore tool on node:sqlite (download, config, SQL, verify) with stand-ins for wrangler.
-- `web/src/*.test.ts` (jsdom): the launcher's logic, the transport (CSRF renewal, retries), the page against a fake API
+- `faults/links.fault.test.ts`: the release bundle while D1, R2, Storage, Access or Home fails.
+- `web/src/*.test.ts` (jsdom): the launcher's logic, the transport (the CSRF header, retries), the page against a fake API
   served by the same shared transcoder, and the no-external-request rules.
 - `deploy/test/*.test.mjs`: the committed config (assets, observability, the one Custom Domain, the real D1 id and
   AUD) and the deploy wrapper (it still refuses a real deploy with an all-zeros id or AUD).
-- `.github/scripts/test_release_probes.py` runs the publication probes against a stubbed `npx` and
-  `curl` (`LinksProductionCheck`, `AccessProbe`, `LinksWorkerProbe`).
+- `.github/scripts/test_release_probes.py` runs the publication probes against a stubbed `curl` (`AccessProbe`,
+  `LinksWorkerProbe`).
 
 All data is synthetic.
 
@@ -218,4 +222,4 @@ of the green run with main's code tree, applies declared migrations and verifies
 
 A failed upload, live provider identity and authenticated owner behavior are separate observations. Keep recovery
 on the verified release path. Database recovery uses [backup and restore](backup.md); source rollback alone does
-not restore deleted data or change a persistent resource identity. The original L1–L3 rollout remains in Git history.
+not restore deleted data or change a persistent resource identity.

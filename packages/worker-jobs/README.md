@@ -13,7 +13,7 @@ schedule = "25 5 * * *"
 time_zone = "Etc/UTC"
 catch_up = "latest"
 timeout_minutes = 120
-give_up_hours = 20
+give_up_hours = 24
 ```
 
 `python3 tools/service-catalog/catalog.py` writes the rows into the application's `jobs.ts`:

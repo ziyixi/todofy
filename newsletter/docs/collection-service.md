@@ -73,7 +73,7 @@ Content-Type: application/json
 
 ## 调度、存储与启动检查
 
-- 服务不自带 cron。现有部署的外部触发器每天按洛杉矶时间 06:00 启动，客户端最多等待 2.5 小时；07:00–20:00 每小时再调用一次，只处理当天那一期：已发送的立即结束，未请求过投递的才发送，没产出刊期就结束的重新跑一次。发布重启服务或关闭准入期间，触发器等待后继续，不因此提前退出。
+- 服务不自带 cron。现有部署的外部触发器每天按洛杉矶时间 06:00 启动，到 20:00 为止每小时接续或重跑当天那一期（规则见[工作流说明](workflow.md#中途失败已经做好的内容怎么办)）。发布重启服务或关闭准入期间，触发器等待后继续，不因此提前退出。
 - 同一个 SQLite 数据目录只能由一个服务进程占用。不要启动多个 Uvicorn worker，也不要把真实数据放在云同步目录。
 - SQLite 是运行、内容和发送记录的权威来源；思源笔记里的[存档](archive.md)是在后台送出的异步副本（材料与简报），在笔记里的修改不会回写。笔记应用暂时不可用不会阻塞邮件投递。
 - 启动前检查本地存储、依赖、proto和模板；真实模式还检查 Router 模型目录及已启用的 Todofy 连接。
@@ -82,4 +82,4 @@ Content-Type: application/json
 
 健康检查通过只说明服务可以接收任务，不证明后续模型额度充足、来源可读或邮件一定送达。需要实际调用模型检查输出格式时，使用另行授权的 [供应商兼容检查](provider-acceptance.md)，不把它当作普通启动步骤。
 
-当前 k3s 配置只提供集群内的 `http://newsletter:8080`，专用 daemon Tunnel 暴露部署和运行状态 API，数据面 K3s Tunnel 只暴露控制台只读路径 `/api/newsletter/v1/`（见[控制台](console.md)），都不代理采编接口；GitHub Actions 也没有采编或发信入口。定时路径是集群内的 `newsletter-daily` CronJob，由 [app.toml](../app.toml) 的 `[[jobs]]` 与 `[deployment]` 生成，和引擎、配置同步的清单在一起（[platform/k3s/newsletter](../../platform/k3s/newsletter/)），不手改。
+当前 k3s 配置只提供集群内的 `http://newsletter:8080`；集群的 Tunnel 对外只转发引擎的控制台只读路径 `/api/newsletter/v1/`（见[控制台](console.md)），不代理采编接口；GitHub Actions 也没有采编或发信入口。定时路径是集群内的 `newsletter-daily` CronJob，由 [app.toml](../app.toml) 的 `[[jobs]]` 与 `[deployment]` 生成，和引擎、配置同步的清单在一起（[platform/k3s/newsletter](../../platform/k3s/newsletter/)），不手改。

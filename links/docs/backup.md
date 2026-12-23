@@ -1,7 +1,7 @@
 # Backup and restore
 
 The links app's D1 database `links` holds the only copy of every short link, its kept revisions and the request IDs
-of the last day. Two copies protect it: D1 Time Travel (7 days on Workers Free) for a recent mistake, and the app's
+of the last day. Two copies protect it: D1 Time Travel (30 days on Workers Paid) for a recent mistake, and the app's
 own daily backup in its private R2 bucket `links-backups` for older points and a lost database.
 
 ## What the daily backup holds
@@ -61,9 +61,10 @@ SHA-256. Each part also carries its SHA-256 as R2 custom metadata, and a manual 
 
 After each new backup the newest 30 complete scheduled ones and the newest manual one are kept, and older complete
 ones and every incomplete prefix older than the new one are deleted: a manual backup never takes one of the 30
-places. A job never rewrites a complete backup and never deletes a prefix newer than its own. It lists the bucket by
-prefix and checks each one's manifest (its custom metadata names a manual one), so its cost does not grow with the
-parts. Retention is in the code, not an R2 lifecycle rule: a stopped job never ages out the last good copies.
+places. A job never rewrites another backup and never deletes a prefix newer than its own; its last step, tried again
+after a failure, may write its own manifest once more. One listing of `backups/` (1,000 objects a page, at most 10 pages)
+finds every backup, its manifest and, in the manifest's custom metadata, whether it is a manual one. Retention is in the
+code, not an R2 lifecycle rule: a stopped job never ages out the last good copies.
 
 ### A manual backup (`backup_now`)
 
@@ -101,17 +102,16 @@ The newest complete backup also goes to Dropbox, through Storage's `BackupObject
 `links`, `links-copies`; `@ziyixi/backup-kit`'s `backupHost` with the shared `@ziyixi/backup-copy`), so a loss of the account's R2
 leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
 
-- After a backup completes, scheduled or manual, the LinksBackup object's Alarm copies it a second apart, after the
-  backup's own step and never while a job runs: each step at most 10 objects or 32 MiB, its parts table by table and
-  the manifest last, each under its key in `links-backups`. A copy is complete only once its manifest is there. Storage
-  is create-only: a key already there with the same content is taken as copied, one with other content ends the copy
-  `copy_conflict` and is never overwritten. A failed step is tried again a minute later from the object it stopped at,
-  reading that object's metadata first; three in a row end the copy `storage_error`, and a copy that ended failed is
-  tried again from there an hour later, three times for a backup.
+- After a backup completes, scheduled or manual, the LinksBackup object's Alarm copies it a bounded step at a time,
+  after the backup's own step and never while a job runs: its parts table by table and the manifest last, each under its
+  key in `links-backups`, never overwriting one. Steps, retries and failure codes are the package's
+  ([Copying](../../packages/backup-copy/README.md#copying)).
 - The 短链接 tile reports `second_copy_at_ms` and `second_copy_backup_at_ms` once a copy completed, and the warnings
-  `second_copy_failed` (its code counted) and `second_copy_stale` (no copy of a backup from the last three days).
-  Without the binding nothing is copied or reported. Its state is the object's key `second_copy`, beside the backup's:
-  never in D1 or the bucket.
+  `second_copy_failed` (its code counted), `second_copy_missing` (files of the newest copy are gone or changed) and
+  `second_copy_stale` (no copy of a backup from the last three days). Without the binding nothing is copied or reported.
+  Its state is the object's key `second_copy`, beside the backup's: never in D1 or the bucket.
+- Storage restores the newest copy into a scratch database every month and checks it against its manifest
+  ([restore drills](../../storage/docs/restore-drill.md)).
 - **New account.** Before its first copy the object checks the namespace (the package's
   [pull-back](../../packages/backup-copy/README.md#pull-back), state key `second_copy_pull`, kept out of backups
   like the copy's): when the bucket lacks the newest complete copy, as a new account's empty bucket does, it puts
@@ -120,7 +120,7 @@ leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
   and `second_copy_failed` names what it waits for. On an account that has its bucket the check is one listing and ends
   `present`. Storage's [rolling retention](../../docs/backup-second-copies.md#rolling-retention) keeps the newest seven copies and the newest one a drill proved, and retires older ones into the namespace's trash for 14 days; for an older copy, download its `backups/<job start>/` into a bucket and restore as below.
 
-## Recent mistake: Time Travel (within 7 days)
+## Recent mistake: Time Travel (within 30 days)
 
 From `links/worker`, find the time just before the mistake and restore the database in place (the owner's decision;
 it rewinds every link to that time):
@@ -168,8 +168,9 @@ afterwards.
    release's preflight finds the live `DB` binding on the old id and stops (`STATEFUL_BINDING_CHANGED` needs a
    manual change).
    - Set the `links` entry of `[d1_databases]` in `config/resources.toml` to the new id, run
-     `python3.12 tools/cloud-config/generate.py` (it rewrites `links/wrangler.toml`) and commit without pushing. The
-     committed `database_name` stays `links`, because wrangler binds the database by its id.
+     `python3 tools/cloud-config/generate.py` (it rewrites `links/wrangler.toml` and the other copies of the id) and
+     `python3 tools/service-catalog/inventory.py --generate` (Home's inventory), and commit all of it without pushing.
+     The committed `database_name` stays `links`, because wrangler binds the database by its id.
    - From a clean checkout of that commit, deploy the links app once by hand as `tools/cloud-release/release.py`
      does, but without `--secrets-file`, so the Worker keeps its secrets:
      ```sh
@@ -190,7 +191,8 @@ afterwards.
    - Push the commit to `main`. Its preflight now finds the binding it expects and releases the same code.
    - `infra/` still holds the old database as `cloudflare_d1_database.app["links"]`, so the reconcile
      reports the id difference, and the new database as unregistered, until the infra state is moved to
-     it ([import notes](../../infra/README.md#scope)). Keep the old database until then.
+     it (the [bootstrap](../../tools/cloud-bootstrap/README.md)'s `--mode adopt` imports an existing id for an address
+     the state lacks). Keep the old database until then.
 6. Open the launcher (`https://s.ziyixi.science/_/`): it lists the restored links, 显示已删除 the deleted ones, and a
    link's history its kept revisions. A public link redirects anonymously.
 
@@ -201,18 +203,18 @@ Keep the old database until the restored one has run for a while, then delete it
 
 - An edit made while the job ran whose link row the job had already read: its revision is left out (`sql` says how
   many), the link stays as the backup read it.
-- Edits made after the backup (at most a day of them): Time Travel covers the last 7 days of the old database while
+- Edits made after the backup (at most a day of them): Time Travel covers the last 30 days of the old database while
   it exists, and the launcher's 导出 file is another copy of the live links.
 - `request_log` holds a day of request IDs at most: a restored one is answered again only within a day of its
   first request, and the next write purges the older ones. A request repeated after that applies anew.
 - The backup job's own state is in no backup: without it (a new account) a new job starts at Home's next status call, or
-  the owner's next visit, that arms the Alarm. Until 2026-12 it was the bucket's `state.json`, which nothing reads now.
+  the owner's next visit, that arms the Alarm.
 - The run ledger of manual backups lives in `LinksBackup`'s SQLite, not in D1, so it is in no backup: a restore into a
   new database keeps it as it is, and in another account it starts empty (`getOpRun` answers `not_found` for an older
   run). The app has no restore mode: a `backup_now` while the steps above run backs up the database the Worker still
   binds, moves `latest.json` to that copy and, being manual, deletes the older manual backup ([Retention](#retention)).
   Download the backup you restore from first, with `--backup backups/<job start>` when it is not the newest.
-- The Worker, its secrets, the Custom Domain and the Access application are not data: `infra/` and `Links deploy`
+- The Worker, its secrets, the Custom Domain and the Access application are not data: `infra/` and Deploy
   recreate them ([publication](../../docs/ci-cd.md#production-ordering-and-recovery)). In another account, pass that account's bucket with
   `download --bucket <name>` and restore into its own new database the same way.
 

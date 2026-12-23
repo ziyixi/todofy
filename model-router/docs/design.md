@@ -1,7 +1,8 @@
 # 统一调用
 
-Mailsort、Todofy 通过同账户 service binding 调用 Router；Newsletter 使用一个外部调用口令，
-只能调用 Codex 模型，其他供应商和向量在登记请求前返回 `MODEL_NOT_ALLOWED`。
+Mailsort、Todofy、书架和两个私有调用方通过同账户 service binding 调用 Router；Newsletter 使用一个外部调用口令，
+只能调用 Codex 与 Claude 文本模型，其他供应商和向量在登记请求前返回 `MODEL_NOT_ALLOWED`。程序入口（`api`）经 `ModelsApi`
+以 owner 控制台的身份调用，用的也是控制台的额度。
 Router 选择供应商、调用模型、归一用量，把结果一次返回。应用继续负责提示词、预算、业务重试和工作流。
 模型 key 只在 Router；VPS 保留原 Codex 订阅登录。
 
@@ -14,8 +15,8 @@ Router 选择供应商、调用模型、归一用量，把结果一次返回。�
 ```
 
 目前业务需要的可选项只有 `instructions`（含稳定块缓存提示）、`effort`、`max_output_tokens`、
-`output_schema_json`、`allow_fallback`、`timeout_ms` 和 `thinking_off`（只有 Claude Haiku 接受，它的推理强度都在
-high 及以下，可关闭思考；其他模型以 `PARAMETER_UNSUPPORTED` 拒绝）。Newsletter 的后续 turn 传 `conversation + input`。
+`output_schema_json`、`allow_fallback`、`timeout_ms`、`pictures`（见下文）、`feature`（用途，见“记录、图表和费用”）和
+`thinking_off`（只有 Claude Haiku 接受，它的推理强度都在 high 及以下，可关闭思考；其他模型以 `PARAMETER_UNSUPPORTED` 拒绝）。Newsletter 的后续 turn 传 `conversation + input`。
 没有 temperature、metadata、客户端 request ID、通用消息历史或参数回显。
 现有推荐的数组根 Schema 由 Router 内部包装为模型需要的对象，返回前解包并按原 Schema 校验。`pattern` 和
 `patternProperties` 的键在调用前就按回答校验器的 Unicode（`u`）规则编译，编译失败以 `INVALID_SCHEMA` 拒绝并指出位置，
@@ -26,10 +27,8 @@ Router 生成日志 ID，不维护客户端请求去重账本。结果返回 `na
 必要的 `error`，以及业务需要的 web observations 和 native fallback writers。
 
 `Embed` 只接收实际模型和一组输入文本，返回有序向量、用量和错误。目录里的模型使用实际模型名，
-每个条目注明 provider。Codex 订阅的 `gpt-6.2-sol`（Newsletter 自 2026-12-12 起使用）与现有 `gpt-6.1-sol`
-保持有效，直接 OpenAI API 使用 `openai/gpt-6.1-sol` 等带前缀的 ID，避免同名模型走错连接。API 请求发给 Responses 的仍是原生模型名。
-`gemini-email`、`gemini-report` 属于旧的调用策略，不是可选模型。
-Todofy 自己维护邮件与日报的 Gemini fallback 顺序。Gemini 3.7 已自动转到 3.8，当前目录不再重复列它。
+每个条目注明 provider。Codex 订阅的是 `gpt-6.2-sol`（Newsletter 使用）与 `gpt-6.1-sol`，直接 OpenAI API 使用 `openai/gpt-6.1-sol` 等带前缀的 ID，避免同名模型走错连接。API 请求发给 Responses 的仍是原生模型名。
+Todofy 自己维护邮件与日报的 Gemini fallback 顺序。
 
 应用接口在 `proto/modelrouter/inference/v1/inference.proto`；owner 查询在同包 `console.proto`。
 后者负责调用来源、时间、状态、正文保留期和统计。它们不进入普通推理响应。
@@ -42,7 +41,7 @@ Router 复用现有 HTTP、截止时间、Schema 和用量处理，直接调用�
 私有推理绑定可使用 Luna、Terra 6.1、Sol 6.1、Sol 6.2 与 Claude Haiku 5.5，并读取目录公布的预留费率。
 第二个私有调用方 `private-jobs` 服务无人值守的批处理作业：可用 OpenAI Luna/Terra 或 Claude Haiku 5.5 生成、用 BGE-M3 向量，同样走无状态路由、
 不存正文。它的额度与其他调用方一样写在 `budget.json`（见下节“月度预算”），另有一道让路线：全账户本月的 Anthropic 记录
-估价到 `yield_anthropic_usd` 即让路（`CALLER_YIELDED`，`RESOURCE_EXHAUSTED`，到月底才恢复），低于供应商停止线，
+估价到 `yield_anthropic_usd`，它的 Claude 调用即让路（`CALLER_YIELDED`，`RESOURCE_EXHAUSTED`，到月底才恢复），低于供应商停止线，
 把余量留给其他应用。
 两个私有调用方都可以把 Claude 或 OpenAI API 生成攒成私有批处理（见下文），按半价记账。
 API 的实际响应模型记在 `reported_model`，请求索引保留目录 ID，按模型筛选不会因供应商版本名变化而丢失记录。
@@ -50,8 +49,8 @@ API 的实际响应模型记在 `reported_model`，请求索引保留目录 ID�
 
 Todofy 和 Mailsort 在各自设置页读取 Router 的目录，保存模型和推理强度，后续调用立即使用保存值。
 未配置的选项不可新选；当前选择暂不可用时仍显示出来并说明原因。新增 provider 不切换既有默认值。
-每个调用方只能用自己名单里的模型（`catalog.ts` 的 `callerModels`），目录也只列这些：两个应用 binding 是除
-GPT-6 Astra 之外的文本模型，书架是 OpenAI API 的三个和 Claude 的 Haiku 与 Sonnet，Newsletter 机器凭据是 Codex 与 Claude 文本模型，私有调用方是各自的表；新加的路由要写进
+每个调用方只能用自己名单里的模型（`packages/model-router-client/src/caller-models.json`，`catalog.ts` 读它），目录也只列
+这些：Mailsort 与 Todofy 是除 GPT-6 Astra 与 Codex 的 Sol 6.2 之外的文本模型，书架是 OpenAI API 的三个和 Claude 的 Haiku 与 Sonnet，Newsletter 机器凭据是 Codex 与 Claude 文本模型，私有调用方是各自的表；新加的路由要写进
 名单才对它们可用。除 owner 控制台外，调用方不能要 `xhigh`/`max` 推理强度（目录里也不列），显式的 `max_output_tokens`
 不能超过 32000；违反时答 `PERMISSION_DENIED`（`MODEL_NOT_ALLOWED`），什么都不登记。
 Newsletter 的短会话可用 Codex 或 Claude（见下节）；其他 provider 没有会话实现。
@@ -95,7 +94,9 @@ Settings 工作流把它写进 D1 的 `settings` 表（迁移 0010），`setting
 调用方。写入 D1 前 `tools/push-settings.ts` 再用同一个读取函数检查一次；Worker 读到坏的一行时沿用上一份好的；上一份
 也存在同一张表里（`budget:accepted`），新起的 isolate 读得到，从没有过一份好的才拒绝调用（`MODEL_STORAGE_UNAVAILABLE`）。任何一个月的总额都不能超过代码里的 `TOTAL_CEILING_USD`（150 美元）。
 
-在途数：经 DO 的调用方数 D1 里未超时的 running 记录，私有调用方数本 isolate 内的调用（多个 isolate 可能各自放行，是合同 README 写明的前提）。准入与登记对同一调用方串行，不会两次都按同一个数放行。
+在途数：经 DO 的调用方数 D1 里未超时的 running 记录，私有调用方数本 isolate 内的调用（多个 isolate 可能各自放行，是合同
+README 写明的前提）。经 DO 的准入与登记对同一调用方串行，不会两次都按同一个数放行；私有路由不排队，每次调用只数同一
+isolate 里在它之前开始的，结果一样。
 
 私有调用的调用方中途断开时，运行时最多再给这次请求 30 秒（`waitUntil`）：供应商在 20 秒内答复就按实际用量记账；否则中止
 调用，按该次请求的预留额度补记一条 `cancelled` 记录，用量保持未提供、错误信息写明费用是估算，名额同时归还。还没发给供应商
@@ -134,7 +135,7 @@ Claude context 只在 Router 里：每个成功 turn 之后，把发送过的消
 工具结果）写进私有 R2 的 `conversations/<id>.json`，下一 turn 原样发回再追加，失败的 turn 不写入。关闭或到期时
 删除该对象，桶的 7 天生命周期兜底。网页研究使用 Claude 的服务端 `web_search` 与 `web_fetch`（只直接调用，
 不启用动态过滤），每个成功的 `web_fetch` 结果记为一次 open，成功的搜索结果记为 searched；`pause_turn`
-在同一 turn 内续跑，最多 8 次，用量逐次相加，搜索另按每千次 10 美元计入估价。多轮请求用自动 prompt
+在同一 turn 内续跑，连同第一次最多 8 次请求，用量逐次相加，搜索另按每千次 10 美元计入估价。多轮请求用自动 prompt
 cache。若 API 不接受带 Schema 的约束输出（例如与网页引用冲突），首个 turn 改为在 system 里写明 Schema，
 并在整个 context 保持，Router 仍按调用方的原 Schema 校验答案。Claude 不支持的 Schema 关键字（长度、数值
 范围、`maxItems` 等）只从发给供应商的副本里去掉。
@@ -174,7 +175,7 @@ Router 立即提交并答 `batches/{UUID}`（运行中）。调用方用 `GetBat
 
 提交前，Router 按每条文本的 token 估计（另加 500）和输出上限，以半价算出这一批的最高费用作为预留。预留加上本月
 已记录的估价必须放得进对应供应商停止线（否则 `MODEL_SPEND_LIMIT`），也必须放得进调用方自己的月度上限与让路线；
-检查和登记预留对同一调用方串行。预留记在
+同一 isolate 里先登记、还在提交的批次，预留也算进去。预留记在
 批次的请求记录上（running），所以之后的调用都把它算进本月。供应商结束后的第一次读取把记录结算为实际用量：全部
 成功为 succeeded，全部被取消为 cancelled，否则为 failed，错误里写明几条失败和第一条的原因；缓存的月度估价按差额
 调整。有条目费用未知时保留预留值。D1 的 `batches` 表只把批次 UUID 对应到供应商的 batch ID、调用方和条目数，与
@@ -271,8 +272,7 @@ Home 可经 Ops 入口的 ops.catalog.v1 调 `backup_now`（`worker/src/ops-cata
 
 Home 经 owner 批准还可调 `pause_background_callers`（T2）：到 until（最长 24 小时，必须提供）前，非交互调用方
 （应用绑定 mailsort、todofy、books、Newsletter 机器凭据和两个私有调用方）的新推理答可重试的 `UNAVAILABLE`（原因
-`MODEL_MAINTENANCE`，响应头带到期的 Retry-After）；owner 控制台、进行中的调用和关闭会话照常。各调用方按自己的方式
-重试：mailsort 读原因、整轮延后，不占邮件的尝试次数（5 分钟起翻倍，最长 1 小时，不读该响应头）；Python 客户端只保留
-错误码，Todofy 每封邮件按自己的退避重试（最长 256 分钟，24 小时的暂停不会让邮件放弃），被拒的每次尝试按预留额度
-计入当天 Gemini 预算，等待超过 6 小时的邮件报 `attention`；Newsletter 的这次编辑失败。暂停状态在 `RouterEngine` 自己的存储里，不进 D1、不进备份。两个私有调用方的无状态路由每个 isolate 最多每分钟向引擎读一次暂停状态（读不到时沿用上次的结果），关闭、
-等待和取消已有的批次照常。until 不晚于现在即提前结束。暂停期间 Ops 状态报告 `op_paused`（info）。
+`MODEL_MAINTENANCE`，响应头带到期的 Retry-After）；owner 控制台、进行中的调用和关闭会话照常。各调用方按自己的方式重试
+（[ops-v1 实现参考](../../contracts/ops-v1/IMPLEMENTATION.md#model-router)），24 小时的暂停不会让邮件放弃。
+暂停状态在 `RouterEngine` 自己的存储里，不进 D1、不进备份。两个私有调用方的无状态路由每个 isolate 最多每分钟向引擎读一次
+暂停状态（读不到时沿用上次的结果），等待和取消已有的批次照常。until 不晚于现在即提前结束。暂停期间 Ops 状态报告 `op_paused`（info）。

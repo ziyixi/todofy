@@ -11,10 +11,10 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
     verification, per-namespace blob ownership (`kv_namespace_blobs`), and bounded local LRU eviction (never evicting
     blobs not yet confirmed uploaded to `Storage`). Unreferenced staging blobs count toward namespace quota and expire
     after 24 hours.
-  - Evicted blobs are transparently lazy-fetched from `Storage` (`objects/<sha256>`) on a worker thread (never blocking
-    `/healthz`) with SHA-256 integrity checks.
-  - Per-namespace `FTS5` virtual table (`kv_fts`) provides full-text search with strict server-side literal quoting to
-    prevent FTS5 operator injection.
+  - Evicted blobs are transparently lazy-fetched from `Storage` (`objects/<sha256>`) while the request that asked for them
+    waits, with SHA-256 integrity checks.
+  - One `FTS5` virtual table (`kv_fts`), searched only within the caller's namespace, provides full-text search with
+    strict server-side literal quoting to prevent FTS5 operator injection.
   - Per-namespace byte quotas and monotonic `dirty_seq` tracking.
 - **Dual ingress authentication (`go/auth/`, `go/server/`)**:
   - Public listener (`:8080`, reached via `Service/kv-store:8080` behind the data-plane K3s Cloudflare Tunnel): verifies the Cloudflare
@@ -45,7 +45,8 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
     unreferenced object only once every run for 2 days found it unreferenced (first-seen times in
     `<data-dir>/.cleanup-unreferenced.json`, since a listing carries none). A manifest that could not be read is not
     incomplete: that run retires nothing (`cleanup_skipped` in its result) and the next daily one plans again.
-  - Empty-disk `restore` streams and verifies the latest base chunks plus subsequent deltas, checks `PRAGMA integrity_check`,
+  - `restore` runs before every start (`before` in [app.toml](app.toml)) and does nothing where `kv.db` exists. On an
+    empty disk it streams and verifies the latest base chunks plus subsequent deltas, checks `PRAGMA integrity_check`,
     and rebuilds `kv_fts` in `<data-dir>/.tmp-restore`; the finished file becomes `kv.db` as the last step, so an
     interrupted restore starts over instead of being served without its deltas. The changelog numbers new writes after
     the restored ones. Until `kv.db` exists `job` fails instead of creating an empty one.

@@ -53,15 +53,8 @@ Evidence: [`451` release](https://github.com/ziyixi/todofy/actions/runs/38684233
   screenshot.
 - `2026.1013.337` (2026-10-12 PT): text, a JPEG screenshot and the ended visit uploaded automatically, without a
   manual upload, in one foreground test.
-- 2026-10-14: the same `337` phone reported `page_probe_invalid_reply_type` with no text, screenshot or stored
-  capture. `451` fixes the reproduced queue starvation; its phone acceptance is pending, and the cause of the
-  malformed reply is not established.
+- 2026-10-14: the same `337` phone reported `page_probe_invalid_reply_type` with no text, screenshot or stored capture.
+  `451` fixes the reproduced queue starvation; its phone acceptance is pending (paused by the owner), and the cause of
+  the malformed reply is not established.
 
 iOS background and suspension behaviour is not established; mobile recording is foreground-only.
-
-## Build-migration checks
-
-The Bazel extension units, real typecheck, ESLint and pinned WebKit options/capture check passed locally with
-synthetic input. The Worker smoke chain also passed against local workerd and fake Dropbox. This confirms the
-local build/test path, without installing an extension or reading real browsing data. Final Linux CI and main
-publication remain [current handoff](../../HANDOFF.md) acceptance (its `handoff/` files). Phone acceptance remains paused by the owner.
