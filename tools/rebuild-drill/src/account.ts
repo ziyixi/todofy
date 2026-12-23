@@ -7,6 +7,12 @@ import { ORIGIN, type Cloud } from './cloud.ts';
 import type { Service } from './outside.ts';
 import type { Tables } from './state.ts';
 
+/** The same selection controls fixtures and their expected local bookkeeping. */
+export const chosen = (variable: string): ((name: string) => boolean) => {
+  const names = (process.env[variable] ?? '').split(',').filter((name) => name !== '');
+  return (name) => names.length === 0 || names.includes(name);
+};
+
 export interface AppRebuild {
   /** The app's name in the report; a Worker's is its own name. */
   readonly name: string;
@@ -14,6 +20,8 @@ export interface AppRebuild {
   readonly namespace: string;
   /** Its bucket's binding, where its copy comes back to; `BACKUPS` when it says nothing. */
   readonly bucket?: string;
+  /** Compare every row but omit sample contents from logs and the report. */
+  readonly omitSamples?: boolean;
   /** Release variables that differ from the fault tests, and loopback services that survive both accounts. */
   readonly vars?: Readonly<Record<string, string>>;
   readonly outside?: Readonly<Record<string, Service>>;
