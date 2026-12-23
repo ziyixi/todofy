@@ -5,7 +5,7 @@
  * machine. A Worker's app needs Home there: its round every half hour is what wakes a new app for the first time.
  */
 import { readFileSync } from 'node:fs';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
@@ -30,14 +30,17 @@ const PATIENCE = 6 * HOUR;
 
 const only = chosen('REBUILD_ONLY');
 const workers = chosen('REBUILD_WORKERS');
-const launches = (process.env['REBUILD_LAUNCHES'] ?? '')
-  .split(' ')
+/** The files defs.bzl gives the drill: the Workers' launches, and the modules with the apps. */
+const pathsOf = (variable: string): string[] => (process.env[variable] ?? '').split(' ').filter((path) => path !== '');
+const selectedWorkers = pathsOf('REBUILD_LAUNCHES')
   .map((path) => (JSON.parse(readFileSync(path, 'utf8')) as { worker: WorkerLaunch }).worker)
   .filter(({ name }) => workers(name));
-const FOLDER = resolve('tools/rebuild-drill/apps');
-const files = (await readdir(FOLDER)).filter((name) => name.endsWith('.ts')).sort();
+// Storage first, whose address the VPS programs get.
+const launches = [...selectedWorkers].sort((a, b) => Number(b.name === 'storage') - Number(a.name === 'storage'));
 const modules = await Promise.all(
-  files.map(async (name) => Object.values((await import(join(FOLDER, name))) as Record<string, AppRebuild>)),
+  pathsOf('REBUILD_APPS').map(async (path) =>
+    Object.values((await import(resolve(path))) as Record<string, AppRebuild>),
+  ),
 );
 const apps = modules.flat().filter(({ name }) => only(name));
 
@@ -171,6 +174,7 @@ async function newAccount(startsAt: number): Promise<void> {
   await fresh.pass(OWNER_NEEDS - HOUR);
   for (const app of apps) await app.early?.(fresh);
   await fresh.pass(HOUR);
+  for (const app of apps) await app.arrive?.(fresh);
   const checkConnection = await connectDropbox(fresh);
   const connected = fresh.now;
   say('the new account runs, with Dropbox');

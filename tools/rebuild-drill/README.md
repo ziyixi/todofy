@@ -69,6 +69,9 @@ text and channel, updates an earlier checkpoint, subscribes again and receives t
   the callback window on each account. The Worker shim applies the initial clock offset once.
 - `src/cloud.ts` runs the account, `src/dropbox.ts` answers as Dropbox, `src/outside.ts` routes each synthetic origin
   to its loopback services and `src/state.ts` reads what an account holds.
+- `defs.bzl`: `rebuild_drill`, the drill over a list of Workers and app files. The private repository runs it with the
+  account here (`:account`) and its own Workers and apps beside it, which import the drill as
+  `@ziyixi/service-test/rebuild-drill` (`testing/index.ts`).
 - `src/vps.ts` starts local programs and derives Storage keys from the two synthetic report keys.
 - `apps/<app>.ts`: one app (`AppRebuild` in `src/account.ts`): how its data gets in, what reaches the new account before
   Dropbox is connected (`early`: a device that syncs, a daily hand-over), the owner's step, what shows that it works, and
