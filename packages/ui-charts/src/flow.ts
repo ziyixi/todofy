@@ -122,6 +122,13 @@ function through(node: Node): Set<Link> {
   return found;
 }
 
+/** Keep the first word whole when the rest of the name belongs in the tip. */
+function compactName(name: string, room: number): string {
+  if (textWidth(name) <= room) return name;
+  const first = name.split(' ')[0] ?? name;
+  return textWidth(first) <= room ? first : fitText(name, room);
+}
+
 function paint(options: FlowOptions, frame: Frame): void {
   const { height = 280, unit = '', pickStop, pickLink } = options;
   const { nodes, links } = arrange(options, frame.width, height);
@@ -168,15 +175,17 @@ function paint(options: FlowOptions, frame: Frame): void {
     const amountText = node.text ?? count(node.value ?? 0);
     // Where the next column is too near for both, the number is left to the tip.
     const near = min(nodes, (other) => ((other.x0 ?? 0) > x ? other.x0 : undefined)) ?? Infinity;
-    const available = Math.min(frame.width, near) - x - BAR - 12;
+    const narrow = frame.width < 540;
+    const gap = narrow ? 4 : 8;
+    const available = Math.min(frame.width, near) - x - BAR - gap - 4;
     const text = textWidth(`${node.name} ${amountText}`) > available ? '' : amountText;
-    const name = frame.width < 540 ? fitText(node.name, available) : node.name;
+    const name = narrow ? compactName(node.name, available) : node.name;
     const group = draw(svg, 'g', { class: 'pc-chart-stop' });
     draw(group, 'rect', {
       class: 'pc-chart-hit',
       x: x - 4,
       y: Math.min(top, middle - 12),
-      width: Math.min(available + BAR + 16, BAR + textWidth(`${name} ${text}`) + 20),
+      width: Math.min(available + BAR + gap + 8, BAR + textWidth(`${name} ${text}`) + gap + 12),
       height: Math.max(24, bottom - top),
     });
     const bar = draw(group, 'rect', {
@@ -187,7 +196,7 @@ function paint(options: FlowOptions, frame: Frame): void {
       rx: 2.5,
       fill: ink(node.colour ?? 'neutral'),
     });
-    const label = draw(group, 'text', { x: x + BAR + 8, y: middle + 4, class: 'pc-chart-over' });
+    const label = draw(group, 'text', { x: x + BAR + gap, y: middle + 4, class: 'pc-chart-over' });
     // The space keeps "Contoso" and "5" two words, as in the mark's name.
     draw(label, 'tspan', { class: 'pc-chart-strong' }, text === '' ? name : `${name} `);
     if (text !== '') draw(label, 'tspan', { dx: 3 }, text);
@@ -195,7 +204,7 @@ function paint(options: FlowOptions, frame: Frame): void {
       bar.setAttribute('x', String(at.x));
       bar.setAttribute('y', String(at.top));
       bar.setAttribute('height', String(Math.max(2, at.height)));
-      label.setAttribute('x', String(at.x + BAR + 8));
+      label.setAttribute('x', String(at.x + BAR + gap));
       label.setAttribute('y', String(at.top + at.height / 2 + 4));
     };
     stops.push({ key: node.id, place: { x, top, height: bottom - top }, put });

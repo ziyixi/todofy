@@ -34,6 +34,11 @@ Area: storage, dashboard, ui-charts
 - Workerd and a synthetic authenticator verified refusal of a draft policy and wrong or reused proofs, and one
   queued Home run for the exact batch on repeated submission. No actual key or file was changed.
 
+- A 390 px Mailsort overview leaves the flow only 313 px. Its shortened labels lost the last letter of two
+  provider names and failed the spoken-name check. The narrow columns now keep the first word whole when it fits.
+  Both provider cases passed at 288, 313 and 350 px. The 16 follow-up targets passed with test caching off, including
+  Chromium at 1440 and 390 on Mailsort, the brief console and the component site, the charts, CSS and Tasks parity.
+
 ## After release
 
 - Check both pages at phone width. An accepted run confirms queueing only. The batch status in Storage shows

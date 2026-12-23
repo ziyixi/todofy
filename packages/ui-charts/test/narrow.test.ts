@@ -106,6 +106,22 @@ it('shows a four-column flow through its destination on a phone without overlapp
   }
 });
 
+it.each(['Claude', 'Gemini'])('keeps the visible name of %s inside the spoken name on a phone', (provider) => {
+  const stops = ['到信', `${provider} 判断`, 'P1 今天看', '留在收件箱'].map((name, column) => ({
+    name,
+    column,
+    id: String(column),
+  }));
+  const links = stops.slice(1).map(({ id }, index) => ({ from: String(index), to: id, value: 32 }));
+  // The 390 px mail overview leaves the plot 313 px inside its margins and panel.
+  for (const available of [PHONE, 313, 288]) {
+    const host = paint(flow({ label: '去向', stops, links, unit: '封', pickStop: vi.fn() }), available);
+    const stop = host.querySelectorAll('.pc-chart-stop')[1];
+    expect(stop?.textContent, String(available)).toBe(provider);
+    expect(stop?.getAttribute('aria-label')).toBe(`${provider} 判断，32封`);
+  }
+});
+
 describe('the groups of a grid', () => {
   const rows = ['Newsletter 引擎', '平台运行时'].flatMap((group) =>
     ['备份', '恢复演练'].map((name) => ({
