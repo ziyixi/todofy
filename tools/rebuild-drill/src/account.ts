@@ -24,9 +24,11 @@ export interface AppRebuild {
   readonly early?: (account: Cloud) => Promise<unknown>;
   /**
    * The owner's own step on the new account once `backup` (backups/<job start>/) is in the new bucket. The drill takes
-   * it once and never again, as a person following the runbook would. An app that restores itself has none.
+   * it once and never again, as a person following the runbook would. An app that restores itself has none. A part that
+   * is no Worker has no bucket to wait for: its step comes right after Dropbox is connected. `copies` is the namespace's
+   * folder in Dropbox, for a step that starts with downloading it.
    */
-  readonly restore?: (account: Cloud, backup: string) => Promise<unknown>;
+  readonly restore?: (account: Cloud, backup: string, copies: ReadonlyMap<string, Uint8Array>) => Promise<unknown>;
   /** Whether the restore is over and the app serves again. */
   readonly restored: (account: Cloud) => Promise<boolean>;
   /** Uses the app on the data that came back; throws when it does not work. */

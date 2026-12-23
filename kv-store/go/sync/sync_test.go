@@ -470,6 +470,51 @@ func TestWritesAfterARestoreAreFlushedAndRestoredAgain(t *testing.T) {
 	}
 }
 
+func TestARestoredStoreKnowsOnlyTheBlobsStorageHas(t *testing.T) {
+	_, storage := newSyncFixture(t)
+	eng, err := engine.Open(filepath.Join(t.TempDir(), "src"), engine.Options{})
+	mustOK(t, "open source", err)
+	defer eng.Close()
+	named, staged := bytes.Repeat([]byte("n"), 100_000), bytes.Repeat([]byte("s"), 100_000)
+	_, _, err = eng.BatchPut("alpha", []engine.PutSpec{{Key: "named", Value: named}, {Key: "replaced", Value: named[1:]}})
+	mustOK(t, "put", err)
+	_, err = eng.PutBlob(sha256Hex(staged), staged, "alpha", false)
+	mustOK(t, "stage", err)
+	_, err = eng.PutBlob(sha256Hex(named), named, "beta", false)
+	mustOK(t, "stage the same bytes in another namespace", err)
+	copyAt(t, eng, storage, backupJob, 1_797_000_000)
+	putKeys(t, eng, "replaced")
+	copyAt(t, eng, storage, flushJob, 1_797_003_600)
+
+	restoredDir := filepath.Join(t.TempDir(), "restored")
+	_, err = RestoreFromStorage(restoredDir, storage, false)
+	mustOK(t, "restore", err)
+	restored, err := engine.Open(restoredDir, engine.Options{})
+	mustOK(t, "open restored", err)
+	defer restored.Close()
+	for _, namespace := range []string{"alpha", ""} {
+		stats, err := restored.StatBlobs([]string{sha256Hex(named), sha256Hex(named[1:]), sha256Hex(staged)}, namespace)
+		mustOK(t, "stat", err)
+		if !stats[0].Known || stats[1].Known || stats[2].Known {
+			t.Fatalf("namespace %q: only the named value is in Storage: %+v", namespace, stats)
+		}
+	}
+	stagedOnly, err := restored.StatBlobs([]string{sha256Hex(named)}, "beta")
+	mustOK(t, "stat other namespace", err)
+	if stagedOnly[0].Known {
+		t.Fatal("a namespace retained an upload it never named")
+	}
+	reference := []engine.PutSpec{{Key: "late", BlobSHA256: sha256Hex(staged)}}
+	if _, _, err := restored.BatchPut("alpha", reference); err == nil {
+		t.Fatal("an entry took bytes that are nowhere")
+	}
+	_, err = restored.PutBlob(sha256Hex(staged), staged, "alpha", false)
+	mustOK(t, "stage again", err)
+	_, _, err = restored.BatchPut("alpha", reference)
+	mustOK(t, "name it", err)
+	copyAt(t, restored, storage, flushJob, 1_797_007_200)
+}
+
 func TestCleanupPlansNothingWhileAManifestCannotBeRead(t *testing.T) {
 	fake, storage := newSyncFixture(t)
 	eng, err := engine.Open(filepath.Join(t.TempDir(), "data"), engine.Options{})

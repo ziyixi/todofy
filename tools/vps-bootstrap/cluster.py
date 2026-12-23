@@ -3,6 +3,7 @@
 import base64
 import copy
 import json
+import re
 import subprocess
 import time
 from collections.abc import Callable, Sequence
@@ -13,7 +14,7 @@ import binaries
 from host import directory, write_file
 from runner import command
 
-from config import BUNDLE_FILE_BYTES, BootstrapError, fail, read_json, require
+from config import BUNDLE_FILE_BYTES, BootstrapError, read_json, require
 
 BINARY = Path("/usr/local/bin/k3s")
 KUBECONFIG = "/etc/rancher/k3s/k3s.yaml"
@@ -135,6 +136,9 @@ RESTORE_JOB = "platform-restore"
 RESTORE_DATABASES = "newsletter"
 RESTORE_OUTCOMES = {"current", "nothing_recorded", "restored"}
 RESTORE_DEADLINE_SECONDS = 3600
+# Storage may still be rolling out or waiting for the owner to connect Dropbox.
+RESTORE_WAITS_FOR = {"list_refused", "storage_unreachable"}
+RESTORE_PATIENCE_SECONDS = 3600
 
 
 def restore_job(runtime: dict, namespace: str) -> dict:
@@ -168,25 +172,12 @@ def restore_job(runtime: dict, namespace: str) -> dict:
     }
 
 
-def restore_state(
-    bundle: str | Path,
-    namespace: str,
-    *,
-    sleep: Callable[[float], None] = time.sleep,
-    clock: Callable[[], float] = time.monotonic,
-) -> str:
-    """Runs the restore Job once and answers its outcome; a failure stops the install before Newsletter starts."""
-    job = restore_job(read_json(Path(bundle) / "runtime.json"), namespace)
+def restore_once(
+    job: dict, namespace: str, *, sleep: Callable[[float], None], clock: Callable[[], float]
+) -> tuple[str | None, str]:
+    """Runs the restore Job: its outcome, or none and the code it failed with."""
     kubectl(
-        [
-            "-n",
-            namespace,
-            "delete",
-            "job",
-            RESTORE_JOB,
-            "--ignore-not-found",
-            "--wait=true",
-        ],
+        ["-n", namespace, "delete", "job", RESTORE_JOB, "--ignore-not-found", "--wait=true"],
         timeout=120,
     )
     kubectl(["create", "-f", "-"], data=json.dumps(job).encode(), timeout=60)
@@ -200,7 +191,7 @@ def restore_state(
         require(clock() < deadline, "STATE_RESTORE_TIMEOUT")
         sleep(5)
     logs = kubectl(["-n", namespace, "logs", "job/" + RESTORE_JOB, "--tail=20"], check=False)
-    result = None
+    result: dict = {}
     for line in logs.stdout.decode(errors="replace").splitlines():
         try:
             value = json.loads(line)
@@ -208,14 +199,38 @@ def restore_state(
             continue
         if isinstance(value, dict) and value.get("event") == "vps_restore":
             result = value
-    if not (
-        bool(status.get("succeeded"))
-        and result is not None
+    outcome = result.get("outcome")
+    if (
+        status.get("succeeded")
         and result.get("ok") is True
-        and result.get("outcome") in RESTORE_OUTCOMES
+        and isinstance(outcome, str)
+        and outcome in RESTORE_OUTCOMES
     ):
-        fail("STATE_RESTORE_FAILED")
-    return result["outcome"]
+        return outcome, ""
+    code = result.get("code")
+    return None, code if isinstance(code, str) and re.fullmatch(r"[a-z_]{1,64}", code) else "no_answer"
+
+
+def restore_state(
+    bundle: str | Path,
+    namespace: str,
+    tell: Callable[[str], None],
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> str:
+    """Wait up to an hour for Storage. Any other failure stops the install before Newsletter starts."""
+    job = restore_job(read_json(Path(bundle) / "runtime.json"), namespace)
+    deadline = clock() + RESTORE_PATIENCE_SECONDS
+    while True:
+        outcome, code = restore_once(job, namespace, sleep=sleep, clock=clock)
+        if outcome is not None:
+            return outcome
+        tell(code)
+        remaining = deadline - clock()
+        require(code in RESTORE_WAITS_FOR and remaining > 0, "STATE_RESTORE_FAILED")
+        sleep(min(60, remaining))
+        require(clock() < deadline, "STATE_RESTORE_FAILED")
 
 
 def runtime(bundle: str | Path, namespace: str) -> None:

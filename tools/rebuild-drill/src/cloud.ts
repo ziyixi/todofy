@@ -306,7 +306,7 @@ export class Cloud {
 
   async #worker(launch: WorkerLaunch): Promise<V4WorkerOptions> {
     const { assets, bindings, crons: _, serviceBindings, ...options } = readWranglerOptions(launch);
-    const setup = shimSetup(launch, {}, AHEAD_MS + this.#clockMs);
+    const setup = shimSetup(launch, {}, this.#clockMs);
     const here = new Set(this.workers);
     return {
       ...options,
