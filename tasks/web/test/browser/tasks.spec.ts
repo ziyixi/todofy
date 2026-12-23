@@ -57,6 +57,27 @@ test('a task link opens once, and closing a dialog returns focus to its opener',
   await expect(open).toBeFocused();
 });
 
+test('Back first closes a task dialog and keeps a new draft on the same page', async ({ page, request }) => {
+  const task = await createTask(request, 'Synthetic Back ' + crypto.randomUUID());
+  await page.goto('/#/today');
+  await page.goto('/#/inbox');
+  const opened = page.getByRole('button', { name: task.title, exact: true });
+  await opened.click();
+  await expect(page.getByRole('dialog', { name: 'Task details' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/inbox$/u);
+  await expect(opened).toBeFocused();
+  await page.keyboard.press('q');
+  const field = page.getByRole('textbox', { name: 'Task name', exact: true });
+  await field.fill('Synthetic draft');
+  await page.goBack();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/inbox$/u);
+  await page.keyboard.press('q');
+  await expect(field).toHaveValue('Synthetic draft');
+});
+
 test('a link to a task that was deleted says so once', async ({ page, request }) => {
   const { id, etag } = await createTask(request, 'Synthetic deleted task');
   const deleted = await request.delete(

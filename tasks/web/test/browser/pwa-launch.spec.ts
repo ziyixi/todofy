@@ -200,7 +200,8 @@ test.describe('launchQueue', () => {
   });
 });
 
-test('desktop PWA meets Chrome install checks, opens from the device and says when it is offline', async () => {
+test('desktop PWA meets Chrome install checks, opens offline and recovers when online', async ({ request }) => {
+  const task = await createTask(request, { title: 'Synthetic offline ' + crypto.randomUUID(), due_date: '2020-01-01' });
   // Installation is disabled in incognito. Use a disposable profile, never the owner's Chrome profile.
   const profile = await mkdtemp(join(tmpdir(), 'tasks-pwa-test-'));
   const context = await chromium.launchPersistentContext(profile, {
@@ -232,9 +233,11 @@ test('desktop PWA meets Chrome install checks, opens from the device and says wh
     expect(manifest.icons?.map((icon) => icon.sizes)).toContain('512x512');
     expect((await session.send('Page.getInstallabilityErrors')).installabilityErrors).toEqual([]);
     await page.reload();
+    await page.clock.install();
     await context.setOffline(true);
     await page.reload();
     await expect(page.getByRole('alert').filter({ hasText: 'Tasks could not be reached.' }).first()).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(1);
     // The page and its files are on the device, and nothing the service answered.
     const kept = await page.evaluate(async () => {
       const names = await caches.keys();
@@ -246,7 +249,10 @@ test('desktop PWA meets Chrome install checks, opens from the device and says wh
     expect(kept.names.filter((name) => !name.startsWith('offline-shell-'))).toEqual([]);
     expect(kept.api).toEqual([]);
     await context.setOffline(false);
-    await page.reload();
+    // Chromium can start the shell reporting online while requests still fail offline, with no online event on return.
+    await page.clock.fastForward(61000);
+    await expect(page.locator('.task-row').getByText(task.title, { exact: true })).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
   } finally {
     await context.close();
