@@ -171,13 +171,13 @@
     },
     "platform": {
       "images": {
-        "platform-runtime": "sha256:685df98c9400046afba0ccf884b6d286904ea8d451a6beb6e6fd837f5d7c9ffa"
+        "platform-runtime": "sha256:e258e72b763e547edab0d8ce2a231cc85484777569dbcaa22124ab87491975f7"
       },
       "kind": "vps",
-      "release": "releases/b38406fa-a543-48e8-80cf-626a169a041d",
-      "run": "https://github.com/ziyixi/todofy/actions/runs/51391296149",
-      "source": "87528e374dbadb2e92c22b312f66090dd30a96d4",
-      "verified_at": "2026-12-23T17:18:14Z"
+      "release": "releases/2c1b02e7-c5cc-439f-b9ad-452f3092df0c",
+      "run": "https://github.com/ziyixi/todofy/actions/runs/51440812756",
+      "source": "4a72e6278cdf157c92b33ae91a4c85839b2375d7",
+      "verified_at": "2026-12-23T21:24:09Z"
     },
     "private": {
       "kind": "private",
