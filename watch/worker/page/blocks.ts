@@ -1,5 +1,6 @@
 /** The blocks of a page an owner may pick: every element that shows a text or a picture of its own, and its kind. */
 import type { BlockKind, Rect } from '../src/page-types.ts';
+import { findDate, MONTH } from '../src/extract/date.ts';
 import { childrenOf } from './element.ts';
 import { memo } from './memo.ts';
 import { textOf } from './text.ts';
@@ -21,14 +22,7 @@ const MIN_AREA = 120;
 const SAME_RECT = 6;
 
 /** The months and weekdays of English, whole words: "Decor 12" is no day. The Worker reads them too (extract/date.ts). */
-const MONTH =
-  '\\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b\\.?';
 const WEEKDAY = '\\b(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\\b';
-const DAY = '\\d{1,2}(?:st|nd|rd|th)?';
-const DATES = [
-  /(?:19|20)\d{2}\s*[-/.年]\s*\d{1,2}(?!\d)|\d{1,2}\s*月\s*\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}/,
-  new RegExp(`${MONTH} ${DAY}(?!\\d)|(?<!\\d)${DAY} ${MONTH}`, 'i'),
-];
 const DATE_PARTS = new RegExp(
   `${MONTH}|${WEEKDAY}|(?<=\\d)(?:st|nd|rd|th)\\b|周[一二三四五六日]|[\\d\\s年月日号,，:：./-]`,
   'gi',
@@ -41,7 +35,7 @@ export function besidesDate(text: string): string {
 }
 
 function isDate(text: string): boolean {
-  return text.length <= DATE_MAX && DATES.some((date) => date.test(text)) && besidesDate(text).length <= 5;
+  return text.length <= DATE_MAX && besidesDate(text).length <= 5 && findDate([text], Date.now()) !== null;
 }
 
 /** One number with a unit or a currency at most: not a phrase that holds one. */

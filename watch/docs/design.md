@@ -286,10 +286,18 @@ say for long, so a watch keeps what a reader would go by.
   as for any watch.
 - **A redesign is small.** When the browser finds the block elsewhere with the text it had, the difference the plain
   request saw is suppressed (`FORMAT_ONLY`, "页面改版了，要盯的那一块没变").
-- **A date** (`extract/date.ts`) is the first calendar day of the text; without a year it is the nearest such day.
+  For a typed condition an old selector can yield a different block's number or date. Once the browser locates the
+  block elsewhere, use the last notified snapshot for that comparison. A lost block also discards the suspect
+  previous value. A verified reading in the same place can still trigger a genuine return to a previous value.
+  When every line of a judged text is explicitly ignored, keep the notified view until there is new text to compare.
+- **A date** (`extract/date.ts`) is the first calendar day of the text. Without a year it is the nearest such day.
+  The picker uses the same parser. A year and month alone cannot offer a day condition. English months must be
+  complete names or standard abbreviations.
 - **A picture** (`picture-read.ts`, `worker/page/picture.ts`) is two shots of the block a second apart, compared in the
   page with the notified picture (pixelmatch): what differs between the two shots moves by itself and is left out. A
-  share under the trigger's floor (1 % by default) is the same picture. Otherwise it is confirmed like a text, by
+  share under the trigger's floor (1 % by default) is the same picture only if enough of the frame stands still.
+  Below 10% stable area the page returns `moving: 100`. Its zero differences are placeholders. The Worker records
+  `SELF_CHANGING` and retains the notified picture. A change over the floor is confirmed like a text, by
   another look a minute later. A picture that never comes out the same twice is `SELF_CHANGING`, and for a day every
   further difference is one more of the same. The compared pictures are the snapshots' reading evidence, so without it
   the check fails.
@@ -471,6 +479,9 @@ CPU, serialization and SQLite read/write budgets are executable checks in `worke
 `rows.test.ts` and `ops.test.ts`, selected through `//watch:check`. The HTTP handler stays thin; extraction,
 confirmation and storage run in WatchState. Tests use synthetic pages, injected clocks and the reference CPU meter.
 Per-path limits remain assertions rather than estimates of a typical day.
+
+With the synthetic full-history fixture, 15 checks read 5,025 rows and wrote 395. The 29 unchanged checks read
+905 and wrote 228. A lost block clears the previous value in the same watch update as its failure.
 
 The first page reads one `Activity` (`GET /api/v1/activity`): 29 days of both hourly tables, each through its primary key
 (`hour` first), so at most 696 hours of three read methods and the hours a watch did something in. A check writes one

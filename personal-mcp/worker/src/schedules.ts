@@ -327,6 +327,11 @@ export class ScheduleStore {
     return this.known(task).assistant;
   }
 
+  /** Includes stopped tasks still shown in the registry. Does not settle or start a run. */
+  hasTask(task: string): boolean {
+    return this.storage.sql.exec('SELECT 1 FROM scheduled_tasks WHERE task=?', task).toArray().length > 0;
+  }
+
   /** The call that proves `task` runs. */
   evidenceOf(task: string): Evidence {
     return this.known(task).evidence;
@@ -437,6 +442,7 @@ export class ScheduleStore {
           return {
             task: row.task,
             name: row.name,
+            channel: row.channel,
             cron: row.cron,
             time_zone: row.zone,
             enabled: row.enabled === 1,

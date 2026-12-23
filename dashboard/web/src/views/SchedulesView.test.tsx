@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ScheduledRun, ScheduledTask } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import { dayCell, everyText, kindOf, reasonOf, sinceDone, span, whenNext } from '../lib/schedules';
 import { healthy, NOW } from '../test/fixtures';
-import { freezeClock, instead, onlyOnce, PATHS, pending, renderApp, serve, shellRead } from '../test/harness';
+import { freezeClock, instead, json, onlyOnce, PATHS, pending, renderApp, serve, shellRead } from '../test/harness';
 import { schedulesView, silentSchedulesView } from '../test/records-fixtures';
 
 afterEach(() => {
@@ -91,6 +91,90 @@ describe('a scheduled task', () => {
 });
 
 describe('定时任务', () => {
+  it('only reads the selected task body on opening and renders it as plain text', async () => {
+    freezeClock();
+    serve(healthy());
+    const text = '<img src=x>\nSynthetic task instructions.';
+    const calls = instead('/api/v1/schedulesView:queryTaskText', () => json({ text }));
+    renderApp('#/schedules');
+    const user = userEvent.setup();
+    const since = await screen.findByRole('region', { name: '离上次真正做成多久' });
+    expect(calls.some((call) => call.path.includes('queryTaskText'))).toBe(false);
+    await user.click(within(since).getByRole('button', { name: /上午检查/ }));
+    const detail = await screen.findByRole('dialog', { name: '上午检查' });
+    const prompt = await within(detail).findByText(/Synthetic task instructions/u);
+    expect(prompt.textContent).toBe(text);
+    expect(prompt.querySelector('img')).toBeNull();
+    expect(
+      calls.filter((call) => call.path.includes('queryTaskText')).map(({ method, path }) => [method, path]),
+    ).toEqual([['GET', '/api/v1/schedulesView:queryTaskText?task=check']]);
+    await user.click(within(detail).getByRole('button', { name: '关闭' }));
+    expect(screen.queryByText(/Synthetic task instructions/u)).toBeNull();
+  });
+
+  it.each([
+    [200, '这个任务还没有保存执行内容。'],
+    [409, '暂时读不到执行内容。'],
+  ] as const)('keeps a missing text distinct from a failed read (%i)', async (status, words) => {
+    freezeClock();
+    serve(healthy());
+    instead('/api/v1/schedulesView:queryTaskText', () => json({}, status));
+    renderApp('#/schedules');
+    const since = await screen.findByRole('region', { name: '离上次真正做成多久' });
+    await userEvent.click(within(since).getByRole('button', { name: /上午检查/ }));
+    const detail = await screen.findByRole('dialog', { name: '上午检查' });
+    expect(await within(detail).findByText(words)).toBeVisible();
+    expect(within(detail).getByText('怎么登记的')).toBeVisible();
+  });
+
+  it('separates channels sharing a time and filters the whole page and detail', async () => {
+    freezeClock();
+    const schedules = schedulesView(now);
+    const check = task('check');
+    const tasks = [
+      { ...check, channel: 'Team_A-1' },
+      { ...check, task: 'other', channel: 'B', name: '午间检查' },
+      task('morning'),
+    ];
+    serve({ ...healthy(), schedules: { ...schedules, registry: { ...schedules.registry, tasks } } });
+    instead('/api/v1/schedulesView:queryTaskText', ({ path }) =>
+      json({ text: path.endsWith('task=check') ? 'First instructions' : 'Other instructions' }),
+    );
+    renderApp('#/schedules');
+    const user = userEvent.setup();
+    const choose = async (name: string) => {
+      await user.click(await screen.findByRole('button', { name: /频道/u }));
+      await user.click(await screen.findByRole('option', { name }));
+    };
+    expect(await screen.findByText('3 个，都是助理的')).toBeInTheDocument();
+    const timeline = within(screen.getByRole('region', { name: '今天跑了哪些' }));
+    expect(timeline.getByText('Team_A-1')).toBeInTheDocument();
+    expect(timeline.getByText('B')).toBeInTheDocument();
+    const since = screen.getByRole('region', { name: '离上次真正做成多久' });
+    expect(within(since).getByRole('button', { name: /上午检查.*Team_A-1/u })).toBeVisible();
+    expect(within(since).getByRole('button', { name: /午间检查.*B/u })).toBeVisible();
+    await choose('Team_A-1');
+    expect(await screen.findByText('1 个，都是助理的')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /午间检查/u })).toBeNull();
+    await user.click(within(since).getByRole('button', { name: /上午检查/u }));
+    const dialog = await screen.findByRole('dialog', { name: '上午检查' });
+    expect(within(dialog).getByText('频道')).toBeVisible();
+    expect(within(dialog).getByText('Team_A-1')).toBeVisible();
+    expect(await within(dialog).findByText('First instructions')).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: '关闭' }));
+    await choose('B');
+    await user.click(within(since).getByRole('button', { name: /午间检查/u }));
+    const second = await screen.findByRole('dialog', { name: '午间检查' });
+    expect(await within(second).findByText('Other instructions')).toBeVisible();
+    expect(within(second).queryByText('First instructions')).toBeNull();
+    await user.click(within(second).getByRole('button', { name: '关闭' }));
+    await choose('全部');
+    expect(await screen.findByText('3 个，都是助理的')).toBeVisible();
+    await choose('未标明频道');
+    expect(within(since).getByRole('button', { name: /早间汇总/u })).toBeVisible();
+    expect(within(since).queryByRole('button', { name: /上午检查/u })).toBeNull();
+  });
+
   it('shows what ran today, and opens a task and a day in one window', async () => {
     freezeClock();
     serve(healthy());

@@ -61,6 +61,45 @@ describe("the assistant's records", () => {
     expect(records.readSchedules).toHaveBeenCalledTimes(1);
   });
 
+  it('reads one current text only and rejects answers for a different task', async () => {
+    const request = { name: 'schedulesView', task: TASK.task } as never;
+    const text = 'Synthetic instructions.\nKeep lines intact.';
+    const readScheduleText = vi.fn(() => Promise.resolve({ task: TASK.task, text, extra: 'discard' }));
+    expect(await bodyOf(handlers.queryTaskText(request, context({ readScheduleText })))).toEqual({ text });
+    expect(readScheduleText).toHaveBeenCalledWith({ task: TASK.task });
+    expect(
+      await bodyOf(
+        handlers.queryTaskText(request, context({ readScheduleText: () => Promise.resolve({ task: TASK.task }) })),
+      ),
+    ).toEqual({});
+    for (const answer of [
+      { task: 'another', text },
+      { task: TASK.task, text: 'a'.repeat(8001) },
+    ]) {
+      await expect(
+        handlers.queryTaskText(request, context({ readScheduleText: () => Promise.resolve(answer) })),
+      ).rejects.toMatchObject({ reason: 'UNAVAILABLE' });
+    }
+    await expect(handlers.queryTaskText(request, context(undefined))).rejects.toMatchObject({ reason: 'UNAVAILABLE' });
+  });
+
+  it('retains each channel at one due time without surfacing the task body', async () => {
+    const schedules = {
+      ...SCHEDULES,
+      tasks: [
+        { ...TASK, channel: 'Team_A-1' },
+        { ...TASK, task: 'other', channel: 'B' },
+      ],
+    };
+    const records = {
+      readSchedules: () =>
+        Promise.resolve({ ...schedules, tasks: schedules.tasks.map((row) => ({ ...row, text: 'never in the list' })) }),
+    };
+    const answer = await bodyOf(handlers.getSchedulesView({ name: 'schedulesView' } as never, context(records)));
+    expect(answer).toEqual({ name: 'schedulesView', registry: schedules });
+    expectWire(SchedulesViewSchema, answer);
+  });
+
   it('leave out what a newer Personal MCP adds, and keep a state this build does not know', async () => {
     const newer = { ...SCHEDULES, added: 1, tasks: [{ ...TASK, runs: [{ ...RUN, state: 'paused', extra: 'x' }] }] };
     const answer = handlers.getSchedulesView(

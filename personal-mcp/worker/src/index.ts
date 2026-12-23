@@ -49,6 +49,10 @@ export class NewsletterBridge extends WorkerEntrypoint<Env> {
 
 /** The assistant's schedule registry, read only, for Home's page (assistant.records.v1). */
 export class AssistantRecords extends WorkerEntrypoint<Env> implements records.AssistantRecordsService {
+  async readScheduleText({ task }: records.ReadScheduleTextRequest): Promise<records.ReadScheduleTextResponse> {
+    return this.env.SUBSCRIPTIONS.get(this.env.SUBSCRIPTIONS.idFromName(STORE_OBJECT)).readScheduleText(task);
+  }
+
   async readSchedules(): Promise<records.ReadSchedulesResponse> {
     return this.env.SUBSCRIPTIONS.get(this.env.SUBSCRIPTIONS.idFromName(STORE_OBJECT)).readSchedules();
   }

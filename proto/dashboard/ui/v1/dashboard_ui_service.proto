@@ -136,6 +136,12 @@ option (common.wire.v1.formats) = {
   description: "A Code, or empty: a fix plan's option that names no operation."
 };
 option (common.wire.v1.formats) = {
+  name: "ScheduleKey"
+  pattern: "[a-z0-9]+(-[a-z0-9]+)*"
+  max_length: 40
+  description: "A scheduled task key from the assistant registry."
+};
+option (common.wire.v1.formats) = {
   name: "Id"
   pattern: "[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
   description: "ops-v1's RunId: plan, run and change ids, item etags."
@@ -649,6 +655,12 @@ service DashboardUiService {
     option (google.api.method_signature) = "name";
   }
 
+  // Read the instructions for one task when the owner opens it.
+  rpc QueryTaskText(QueryTaskTextRequest) returns (QueryTaskTextResponse) {
+    option (google.api.http) = {get: "/api/v1/{name=schedulesView}:queryTaskText"};
+    option (google.api.method_signature) = "name,task";
+  }
+
   // How many requests there are (AIP-131, a singleton; dashboard/docs/design.md "Requests"), read from the trace store
   // on each request; UNAVAILABLE when it does not answer. HomeState is not asked.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
@@ -770,6 +782,26 @@ message GetSchedulesViewRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "home.ziyixi.science/SchedulesView"
   ];
+}
+
+// Input of QueryTaskText.
+message QueryTaskTextRequest {
+  // The schedule registry.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/SchedulesView"
+  ];
+  // A task in that registry.
+  string task = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "ScheduleKey"
+  ];
+}
+
+// Output of QueryTaskText.
+message QueryTaskTextResponse {
+  // Current plain text. Absent when the task has no saved instructions.
+  string text = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of GetRequestCounts.

@@ -14,6 +14,11 @@ import { currentBudget, SETTINGS_TTL_MS } from '../src/settings.ts';
 const text = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const committed = text('../../settings/budget.json');
 
+it('reads the budget in force before a reader change', () => {
+  const previous = process.env['ROUTER_BASE_BUDGET'] ?? committed;
+  expect(() => parseBudget(JSON.parse(previous))).not.toThrow();
+});
+
 it('has a budget for exactly the callers the Router admits', () => {
   const budget = parseBudget(JSON.parse(committed));
   expect([...budgetCallers(budget)].sort()).toEqual([...ROUTER_CALLERS].sort());

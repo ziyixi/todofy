@@ -69,7 +69,8 @@ kept for 120 days.
 
 `schedule_set(task, …)` adds, changes or stops a task where the registry is the only schedule. An omitted `channel`
 keeps the existing channel or defaults to `own` for a new task. Both `schedule_set` and `schedule_next` use the
-`schedule_sync` channel format of 1–64 ASCII letters, digits, underscores or hyphens. Moving a task keeps its
+`schedule_sync` channel format of 1–64 ASCII letters, digits, underscores or hyphens. Home reads the same channel on each task and can filter its view without changing dispatch.
+Moving a task keeps its
 assistant, watch start, runs and rule. The move clears that task’s old trials so a new assistant has to prove it can
 run in the new channel.
 
@@ -98,4 +99,6 @@ unread; a restore leaves them out.
 
 Home reads the registry through the `AssistantRecords` entrypoint (`assistant.records.v1`,
 [`records_service.proto`](../../proto/assistant/records/v1/records_service.proto)): the runs of the last 28 days. The
-entrypoint only reads. The tables are in the [backup](backup.md).
+entrypoint also returns the current text of one registered task when the owner opens it. The registry response
+never includes the text. The read does not execute the task, return older versions or consult a scheduler outside
+this service. The tables are in the [backup](backup.md).

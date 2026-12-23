@@ -4,7 +4,10 @@
  * rules (`conform`: what a newer Personal MCP adds is left out, a state this build does not know is kept); nothing is
  * kept here, so it is not in HomeState or in its backup, and no tick reads it.
  */
-import { ReadSchedulesResponseSchema } from '@ziyixi/proto/assistant/records/v1/records_service_pb';
+import {
+  ReadSchedulesResponseSchema,
+  ReadScheduleTextResponseSchema,
+} from '@ziyixi/proto/assistant/records/v1/records_service_pb';
 import type { ReadSchedulesResponse } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import type { Env } from './env.ts';
 import { callOps, conform, OPS_TIMEOUT_MS, type OpsCall } from './ops-client.ts';
@@ -20,5 +23,20 @@ export function readSchedules(env: Env): Promise<OpsCall<ReadSchedulesResponse>>
     OPS_TIMEOUT_MS,
     [],
     RECORDS_MAX_CHARS,
+  );
+}
+
+/** Keep the registry read free of task instructions. Check the reply against the exact task the owner opened. */
+export function readScheduleText(env: Env, task: string) {
+  const records = env.ASSISTANT_RECORDS;
+  return callOps(
+    () => (records === undefined ? Promise.reject(new Error('unavailable')) : records.readScheduleText({ task })),
+    (value) => {
+      const answer = conform(ReadScheduleTextResponseSchema, value);
+      return answer?.task === task ? answer : null;
+    },
+    OPS_TIMEOUT_MS,
+    [],
+    64 * 1024,
   );
 }
