@@ -1,7 +1,7 @@
 """Checks the shared Undo plan and batch eligibility against the lifecycle contracts.
 
 The Lean contract (`contracts/task-lifecycle-v2/TaskLifecycle.lean`) exports the shared batch/undo plan
-under `undo_plan`. Version 3 adds the selection cases. Both the web client (`tasks/web/src/parity.test.ts`) and the Mac client
+under `undo_plan`. Version 3 adds selection cases. The web client (`tasks/web/src/parity.test.ts`) and Mac client
 (`tasks/mac/Tests/TasksKitTests/ParityFixtureTests.swift`) read `tasks/parity/fixtures/undo-plan.json`,
 so keeping this fixture byte-identical to the Lean export keeps Lean, web and Mac in lockstep.
 
@@ -62,7 +62,8 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"{args.fixture} is out of date with {args.cases}.\n"
             "Regenerate with:\n"
-            '  bazel run //tasks/parity:undo_plan_sync_test -- --write --fixture "$PWD/tasks/parity/fixtures/undo-plan.json"',
+            "  bazel run //tasks/parity:undo_plan_sync_test -- --write "
+            '--fixture "$PWD/tasks/parity/fixtures/undo-plan.json"',
             file=sys.stderr,
         )
         return 1
