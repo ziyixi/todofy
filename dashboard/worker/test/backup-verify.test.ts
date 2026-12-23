@@ -6,7 +6,7 @@
  */
 import { MANIFEST } from '@ziyixi/backup-kit';
 import { afterEach, expect, it } from 'vitest';
-import { homeBackup } from '../src/backup.ts';
+import { homeBackup } from '../src/restore.ts';
 import { BACKUP_VERIFY_OPERATION, backupVerifyOutcome, startBackupVerify } from '../src/backup-verify.ts';
 import {
   MemoryBucket,
@@ -34,7 +34,8 @@ async function backedUp() {
     startBackupVerify(store.storage, bucket.bucket, run, at, restoring);
   const finish = async (at: number) => {
     const backup = homeBackup(store.storage, { BACKUPS: bucket.bucket });
-    for (let step = 0; step < 20 && backup.due() <= at + step * 1000; step++) await backup.step(at + step * 1000);
+    for (let step = 0; step < 20 && backup.due(at + step * 1000) <= at + step * 1000; step++)
+      await backup.step(at + step * 1000);
   };
   return { store, bucket, manifest: json<Manifest>(bucket, `${PREFIX}${MANIFEST}`), start, finish };
 }

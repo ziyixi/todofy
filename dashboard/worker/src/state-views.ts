@@ -137,7 +137,7 @@ export abstract class HomeViews extends HomeStore {
       apps,
       probed,
       drift: this.driftInput(),
-      backup: this.backup.report(),
+      backup: this.backup.report(now),
       actions: storedActions(this.doc<unknown>('actions')),
       privateWorkflows: this.privateWorkflowChecks(),
       usageHistory: this.todaysForecast(now),

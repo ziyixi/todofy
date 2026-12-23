@@ -67,6 +67,7 @@ ts_source_library(
         "//proto/books/convert/v1:ts",
         "//proto/books/ui/v1:ts",
         "//proto/common/backup/v1:ts",
+        "//proto/dashboard/ui/v1:ts",
         "//proto/kvstore/v1:ts",
         "//proto/links/ui/v1:ts",
         "//proto/mailhero/ui/v2:ts",

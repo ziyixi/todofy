@@ -37,6 +37,7 @@ const DATA_CODES = [
     'backup_stale',
     'backup_failed',
     'backup_verify_failed',
+    'maintenance_mode',
     'second_copy_failed',
     'second_copy_stale',
     'second_copy_missing',

@@ -14,6 +14,7 @@ import {
   reply,
   serviceTest,
   untilUtc,
+  waitFor,
   type Action,
   type BindingCall,
   type Dependency,
@@ -62,6 +63,18 @@ function allHealthy(context: ServiceTestContext): void {
   fakeBackupCopies(context.binding('BACKUP_COPIES'));
 }
 
+/** The first scheduled tick arms recovery, even when there is nothing to pull. Access is tested separately. */
+async function ready(service: RunningService): Promise<void> {
+  await service.cron('*/30 * * * *');
+  await waitFor(
+    async () => {
+      await service.advanceClock(1000);
+      await service.call({ binding: 'HOME', object: 'home-v1' }, 'view', 'home', false, null);
+    },
+    { timeout: 10_000 },
+  );
+}
+
 /** One round, as the cron trigger runs it half an hour after the one before. */
 async function round(service: RunningService): Promise<void> {
   await service.advanceClock(ROUND);
@@ -77,6 +90,7 @@ async function errors(service: RunningService): Promise<Record<string, string | 
 serviceTest('gives a silent, slow, failing or lying app a state of its own, and no other app', async (context) => {
   allHealthy(context);
   const service = await context.start({ timeScale: 0.1 });
+  await ready(service);
   /** What an app does in one round, and the error Home shows for it. */
   const faults: readonly ((app: string) => readonly [Action<BindingCall, unknown>, string?])[] = [
     (app) => [delay(200, healthy(app))],
@@ -108,12 +122,14 @@ serviceTest('ends a round in which nothing answers, within its budget of calls',
   ];
   for (const host of outside) onCall(host).willByDefault(blackhole());
   const workers = context.dependencies.filter(({ via }) => via === 'binding').map(({ name }) => context.binding(name));
-  for (const worker of workers) onCall(worker).willByDefault(blackhole());
+  allHealthy(context);
   const token = 'synthetic_token';
   const service = await context.start({
     timeScale: 0.02,
     env: { CF_ANALYTICS_TOKEN: token, GITHUB_ACTIONS_TOKEN: token },
   });
+  await ready(service);
+  for (const worker of workers) onCall(worker).willByDefault(blackhole());
   // From 16:00 on everything a round may do is due: the day's canaries, and the day's look at the configuration.
   await service.advanceClock(untilUtc('16:00'));
   const calls = () => [workers, outside].map((mocks) => mocks.reduce((sum, mock) => sum + mock.calls.length, 0));
@@ -130,13 +146,30 @@ serviceTest('ends a round in which nothing answers, within its budget of calls',
   expect((await service.fetch('/')).status).toBe(200);
 });
 
-for (const store of ['BACKUPS', 'BACKUP_COPIES', 'DB'])
-  serviceTest(`goes on with its rounds and its pages while ${store} never answers`, async (context) => {
+for (const store of ['BACKUPS', 'BACKUP_COPIES'])
+  serviceTest(`a new Home stays empty while ${store} has not answered the initial check`, async (context) => {
     allHealthy(context);
     expectCall(context.binding(store)).willRepeatedly(blackhole());
     const service = await context.start({ timeScale: 0.02 });
     await round(service);
     await context.binding(store).called();
+    const page = await service.fetch('/api/v1/homeView');
+    expect(page.status).toBe(400);
+    expect(await page.text()).toContain('RESTORE_RUNNING');
+    await service.logged(/"event":"tick","ran":false,"restore":"unfinished"/u);
+  });
+
+for (const store of ['BACKUPS', 'BACKUP_COPIES', 'DB'])
+  serviceTest(`goes on with its rounds and its pages while ${store} never answers`, async (context) => {
+    allHealthy(context);
+    const service = await context.start({ timeScale: 0.02 });
+    await ready(service);
+    const calls = context.binding(store).calls.length;
+    expectCall(context.binding(store)).willRepeatedly(blackhole());
+    await round(service);
+    // The first check skipped an empty store. With the first round saved, cross its next daily backup slot.
+    if (store !== 'DB') await service.advanceClock(24 * 60 * MINUTE);
+    await context.binding(store).called(calls + 1);
     expect((await service.fetch('/api/v1/homeView')).status).toBe(200);
     await round(service);
     await service.logged(TICKED, 2);
@@ -146,6 +179,7 @@ serviceTest('says in time that the assistant’s records and the requests are aw
   allHealthy(context);
   for (const name of ['ASSISTANT_RECORDS', 'TRACES']) expectCall(context.binding(name)).willRepeatedly(blackhole());
   const service = await context.start({ timeScale: 0.05 });
+  await ready(service);
   const home = service.client(DashboardUiService);
   // Expected all at once: a page refused before its turn would be a rejection nobody handles.
   await Promise.all(
@@ -163,6 +197,7 @@ serviceTest('asks the website for one sync when its answer was lost, and learns 
   const relay = context.binding('WEBSITE_SYNC');
   const sent = expectCall(relay, { method: 'requestSync' }).times(1).willOnce(blackhole());
   const service = await context.start({ timeScale: 0.05 });
+  await ready(service);
   const requestId = crypto.randomUUID();
   const ask = () => service.client(DashboardUiService).requestWebsiteSync({ name: 'websiteSync', requestId });
   expect((await ask()).request).toMatchObject({ errorCode: 'timeout' });
@@ -175,10 +210,16 @@ programsFaults(
   'HomeUiApi',
   DashboardUiService,
   {
+    ready,
     read: (api) => api.getHomeView({ name: 'homeView' }),
     change: (api) => api.refreshHomeView({ name: 'homeView' }),
   },
   allHealthy,
 );
-loginFaults('https://home.ziyixi.science/api/v1/homeView', allHealthy);
-backupFaults({ others: allHealthy, asked: (service) => service.cron('*/30 * * * *') });
+loginFaults('https://home.ziyixi.science/api/v1/homeView', allHealthy, ready);
+backupFaults({
+  others: allHealthy,
+  ready,
+  asked: round,
+  fill: (service) => service.client(DashboardUiService).getHomeView({ name: 'homeView' }),
+});

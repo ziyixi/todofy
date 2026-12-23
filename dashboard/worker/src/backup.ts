@@ -26,26 +26,26 @@
  * steps in a row fail the try; the next one starts over. A job never touches another backup; after its manifest, all but the newest KEEP complete
  * backups are deleted with every incomplete prefix older than it.
  *
- * The kit's host (`homeBackup`) runs it with what follows it: the check of the newest backup while a `backup_verify`
- * runs (backup-verify.ts), and its second copy (docs/backup.md "Second copy"; docs/backup-second-copies.md) into Home's
- * Dropbox namespace `home-copies` through Storage's BackupObjects (binding BACKUP_COPIES): the parts the manifest names,
- * in its order, and the manifest last, so a table a backup leaves out is in no copy either. Their state is in
- * HomeState's KV, which no backup holds and no restore writes.
+ * The kit's store host (restore.ts `homeBackup`) runs it, after the restore of an empty store, with what follows it: the
+ * check of the newest backup while a `backup_verify` runs (backup-verify.ts), and its second copy (docs/backup.md
+ * "Second copy"; docs/backup-second-copies.md) into Home's Dropbox namespace `home-copies` through Storage's
+ * BackupObjects (binding BACKUP_COPIES): the parts the manifest names, in its order, and the manifest last, so a table a
+ * backup leaves out is in no copy either. Their state is in HomeState's KV, which no backup holds and no restore writes.
  *
- * Only the Alarm (these steps) and the owner's RestoreBackup (latest.json and the manifest: restore.ts) call R2; the
- * tick never does.
+ * Only the Alarm (these steps, and a restore's) and the owner's RestoreBackup (latest.json and the manifest) call R2;
+ * the tick never does.
  * Logs carry keys, counts and codes only, never row content.
  */
-import type { BackupObjects } from '@ziyixi/backup-copy';
 import {
   BACKUP_CONTINUE_MS,
-  type BackupStorage,
+  type BackupSignal,
   drillOps,
   type DrillCondition,
   type DrillRecord,
   sqlBackup,
 } from '@ziyixi/backup-kit';
-import { backupHost, type BackupHost, backupParts, type BackupReport } from '@ziyixi/backup-kit/host';
+import { backupParts } from '@ziyixi/backup-kit/host';
+import type { StoreReport } from '@ziyixi/backup-kit/store';
 import { step } from '@ziyixi/tracing';
 import { ScheduledJob } from '@ziyixi/worker-jobs';
 import type { OpsSeverity } from './api-types.ts';
@@ -54,7 +54,7 @@ import { JOBS } from './jobs.ts';
 import { PASSKEY_TABLES } from './passkeys.ts';
 
 export { type BackupStorage } from '@ziyixi/backup-kit';
-export type { BackupHost, BackupReport };
+export type { StoreReport };
 
 export const BACKUP_FORMAT = 'home-backup-v1';
 /**
@@ -87,23 +87,27 @@ export const backupJob = sqlBackup({
   order: 'rowid',
   around: (name, job, run) => step(`backup.${name}`, [`home-${job}`], run),
 });
-/** The whole backup, for HomeState's Alarm and its views: nothing without the bucket, no copy without BACKUP_COPIES. */
-export const homeBackup = (
-  storage: BackupStorage,
-  { BACKUPS: bucket, BACKUP_COPIES: copies }: { BACKUPS?: R2Bucket; BACKUP_COPIES?: BackupObjects },
-): BackupHost => backupHost(storage, { job: backupJob, bucket, copies });
 
 const SEVERITY = { critical: 'critical', warning: 'warning' } as const satisfies Record<string, OpsSeverity>;
 
 /**
  * Home's own conditions (digest.ts, source `dashboard`), as an app's Ops reports its own: backup_stale (critical) and
  * backup_failed (warning, from a failed job until one completes), backup_verify_failed while the last verification
- * failed, and second_copy_failed, second_copy_missing and second_copy_stale (warnings). Nothing without the bucket.
+ * failed, second_copy_failed, second_copy_missing and second_copy_stale (warnings), and maintenance_mode (critical, its
+ * metric the reason: `store_not_empty`) while an older backup is not in the rows of a Home that went on without it.
+ * Nothing without the bucket.
  */
-export const backupConditions = (report: BackupReport, now: number) =>
-  backupParts(report, now, SEVERITY).flatMap((part): BackupCondition[] => part.signals);
+export function backupConditions(report: StoreReport, now: number): BackupCondition[] {
+  const conditions = backupParts(report, now, SEVERITY).flatMap((part): BackupCondition[] => part.signals);
+  const { unrestored } = report;
+  if (unrestored !== null)
+    conditions.push({ code: 'maintenance_mode', severity: SEVERITY.critical, metrics: { [unrestored.code]: 1 } });
+  return conditions;
+}
 /** One of them (digest.ts adds the source). */
-export type BackupCondition = ReturnType<typeof backupParts<OpsSeverity>>[number]['signals'][number];
+export type BackupCondition =
+  | ReturnType<typeof backupParts<OpsSeverity>>[number]['signals'][number]
+  | BackupSignal<'maintenance_mode', OpsSeverity>;
 
 /**
  * Home's own monthly restore drill (restore.ts drillStep; @ziyixi/backup-kit drill.ts), source `dashboard`: warnings

@@ -93,6 +93,9 @@ const opRun = (id: string, state: string, fields: Partial<catalog.OpRun> = {}): 
   ...fields,
 });
 
+/** A Home that is not new: it looks for no backup to restore (runtime/backup.test.ts has one that does). */
+const SETTLED = ['restore_checked', { done: true }] as const;
+
 /**
  * A harness with HomeState's probe under a policy the agent may act under (agentPolicy), its agent mode raised to
  * allow_t1, Mail Hero reporting op_catalog, every status read at T by a tick.
@@ -115,10 +118,11 @@ async function start(
   await flows.answer('mail-hero', 'status', {
     value: await status('mail-hero', { capabilities: ['canary_producer', 'guard', 'op_catalog'] }),
   });
+  const home = await flows.queue();
+  await home.probeKv(...SETTLED);
   await flows.tick(T);
   await all(flows);
   flows.outboundLog.splice(0);
-  const home = await flows.queue();
   await storeAgentMode(home, 'allow_t1', T);
   return { h: flows, home };
 }
@@ -856,16 +860,18 @@ describe("the Alarm's share", () => {
     expect(await home.probeArmed()).toBe(T + 10_000);
   });
 
-  it('does no queue work while a restore is unfinished, and disarms itself', async () => {
-    const { h: flows, home } = await start();
+  it('does no queue work while a restore is unfinished, and tries a failed one again an hour later', async () => {
+    const { h: flows, home } = await start({ backups: true });
     await home.probeRecord([row()]);
-    await home.probeKv('restore', { phase: 'failed' });
+    await home.probeKv('restore', { phase: 'failed', finished_at: T });
     await home.probeAlarm(T);
     expect(await runs(home)).toMatchObject([{ state: 'queued', calls: 0 }]);
-    expect(await home.probeArmed()).toBeNull();
+    expect(await home.probeArmed()).toBe(T + 60 * MIN);
     expect(await flows.callsOf('mail-hero', 'runOp')).toEqual([]);
     await home.probeKv('restore', null);
-    await home.probeAlarm(T + 1000);
+    // The first backup's steps, then the queue.
+    for (let step = 1; step < 8 && (await runs(home))[0]?.state === 'queued'; step++)
+      await home.probeAlarm(T + step * 2000);
     expect((await runs(home))[0]?.state).not.toBe('queued');
   });
 });
