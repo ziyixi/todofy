@@ -1,9 +1,14 @@
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/programs:defs.bzl", "programs_api")
 
-programs_api(protos = [
-    "//proto/common/backup/v1",
-    "//proto/piano/ui/v1",
-])
+programs_api(
+    alone = {
+        "ChangeNotes": "改一首曲子上的批注、难点和练习次数；擦掉的找不回来",
+    },
+    protos = [
+        "//proto/common/backup/v1",
+        "//proto/piano/ui/v1",
+    ],
+)
 
 source_audit_files(patterns = ["**"])

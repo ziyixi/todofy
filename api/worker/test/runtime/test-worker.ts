@@ -24,6 +24,16 @@ export class ApiState extends Shipped {
     await this.wake();
   }
 
+  /** So many calls came since: the next one's number is that much higher. */
+  async busy(calls: number): Promise<void> {
+    this.ctx.storage.sql.exec(
+      `INSERT INTO calls SELECT id + ?, program, method, at, status, refusal, duration_ms, replayed
+        FROM calls ORDER BY id DESC LIMIT 1`,
+      calls,
+    );
+    await this.wake();
+  }
+
   /** How many rows each table holds. */
   rows(): Record<string, number> {
     const of = (table: string) =>

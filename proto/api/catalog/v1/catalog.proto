@@ -66,4 +66,7 @@ message Method {
   bool takes_file = 12 [(google.api.field_behavior) = OPTIONAL];
   // The answer is a file as it is, under its own content type.
   bool answers_file = 13 [(google.api.field_behavior) = OPTIONAL];
+  // What it does, in the owner's language, for one the owner gives on its own (EFFECT_DELETE, _SPEND, _SEND, _OPERATE);
+  // empty for the others.
+  string explanation = 14 [(google.api.field_behavior) = OPTIONAL];
 }

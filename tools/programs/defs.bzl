@@ -21,6 +21,8 @@ def _table_impl(ctx):
     table.add("--out", ctx.outputs.table)
     table.add("--needs", ctx.outputs.needs)
     table.add_all(ctx.attr.packages, before_each = "--package")
+    table.add_all(ctx.attr.leave_out, before_each = "--leave-out")
+    table.add_all(["%s=%s" % item for item in ctx.attr.alone.items()], before_each = "--alone")
     ctx.actions.run(
         executable = ctx.executable._compile_programs,
         arguments = [table],
@@ -52,8 +54,10 @@ def _table_impl(ctx):
 _table = rule(
     implementation = _table_impl,
     attrs = {
+        "alone": attr.string_dict(),
         "app": attr.label(allow_single_file = [".toml"], mandatory = True),
         "image": attr.label(allow_single_file = [".json"], mandatory = True),
+        "leave_out": attr.string_list(),
         "needs": attr.output(mandatory = True),
         "packages": attr.string_list(mandatory = True),
         "page": attr.label_list(allow_files = True),
@@ -89,11 +93,14 @@ def _named(proto, methods):
     package = proto.removeprefix("//proto/").replace("/", ".")
     return package + "=" + ",".join(methods) if methods else package
 
-def programs_api(protos, only = {}, page = None, name = "programs"):
+def programs_api(protos, alone = {}, leave_out = [], only = {}, page = None, name = "programs"):
     """`<app>/programs/`: every method of the protos the app's page calls, open to programs.
 
     Args:
       protos: the packages whose services the page calls, such as "//proto/watch/ui/v1".
+      alone: what each method does that deletes, spends, sends or operates, in one line of Chinese by its name: the owner
+        gives each of them on its own and reads it there.
+      leave_out: methods the app's entrypoint refuses whoever calls it, each with its reason beside it.
       only: for a package of another app whose service this app passes on in part, the methods it passes on.
       page: the page's sources, which are checked to call nothing else; the app's own `web/src` without it.
       name: the plugin's name, `[plugins.programs]` in app.toml.
@@ -103,8 +110,10 @@ def programs_api(protos, only = {}, page = None, name = "programs"):
     proto_image(name = name + "_image", out = name + ".image.json", protos = [proto + ":proto" for proto in protos], sources = [])
     _table(
         name = name + "_table",
+        alone = alone,
         app = "//%s:app.toml" % app,
         image = ":" + name + ".image.json",
+        leave_out = leave_out,
         needs = name + ".needs.json",
         packages = [_named(proto, only.get(proto)) for proto in protos],
         page = [page or "//%s/web/src:application_sources_srcs" % app],

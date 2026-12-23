@@ -1,6 +1,18 @@
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/programs:defs.bzl", "programs_api")
 
-programs_api(protos = ["//proto/mailhero/ui/v2"])
+programs_api(
+    alone = {
+        "ClearMessageContent": "永久删除一封邮件的原件、正文和附件，只留收件和投递记录",
+        "ReparseMessage": "重新解析一封邮件；解析成功后，该转发的会发出去",
+        "ResendDelivery": "把一封邮件当成新的再投递一次，对方可能再处理一遍",
+        "RetryDelivery": "把失败或取消的一次投递再发一遍",
+        "SendMessage": "把一封还没投递的邮件发给一个目标",
+        "TestEndpoint": "给一个目标发一条测试，对方可能当成真的邮件处理",
+        "UnblockEndpoint": "解除一个目标的阻断，被拦下的投递马上重发",
+        "UpdateSettings": "改收件的设置；把保留天数改短，会删掉超过天数的邮件",
+    },
+    protos = ["//proto/mailhero/ui/v2"],
+)
 
 source_audit_files(patterns = ["**"])

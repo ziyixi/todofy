@@ -102,6 +102,14 @@ describe('the converter', () => {
     expect((await h.fetch(`${text}/nothing.json`)).status).toBe(404);
   });
 
+  it('answers a figure with the slash of its name written either way', async () => {
+    await addBook(h, A);
+    await convertNext(h, undefined, { 'f/p1-1.webp': 'a figure' });
+    const files = `/files/${A}/${String((await book(A))?.revision)}`;
+    const read = async (path: string) => (await h.fetch(`${files}/${path}`)).text();
+    expect([await read('f/p1-1.webp'), await read('f%2Fp1-1.webp')]).toEqual(['a figure', 'a figure']);
+  });
+
   it('needs its token, and its token opens nothing else', async () => {
     await addBook(h, A);
     const claim = (token?: string) =>

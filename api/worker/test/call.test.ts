@@ -12,7 +12,7 @@ afterEach(() => void vi.useRealTimers());
 
 /** The reason a program hears a minute after the app was asked and gave `answer`, and how the call was settled. */
 async function call(name: string, answer: Promise<Response>) {
-  const found = methodNamed(`watch.ui.v1.WatchUiService.${name}`);
+  const found = methodNamed(`watch/watch.ui.v1.WatchUiService.${name}`);
   if (found === undefined) throw new Error(`no ${name}`);
   const settled: unknown[] = [];
   const state = {
