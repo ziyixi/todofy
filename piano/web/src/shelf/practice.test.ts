@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pieceOf } from '../test/pieces.ts';
-import { blocksOf, dayWords, lastDays, minutes, practiceIn, seriesOf, shortDay, streak, totals } from './practice.ts';
+import { blocksOf, dayWords, lastDays, minutes, minuteWords, practiceIn, seriesOf } from './practice.ts';
+import { shortDay, streak, totals } from './practice.ts';
 
 const now = Date.parse('2026-12-22T20:00:00Z');
 const with_ = (id: string, days: Record<string, number>) => pieceOf(id, { mine: { bars: [], days } });
@@ -30,6 +31,17 @@ describe('the days of all pieces', () => {
     ]);
   });
 
+  it('come to the same in the chart as in the number of the day, and leave out what was only looked at', () => {
+    const seconds = [240, 35, 35, 35, 35, 35, 5, 5];
+    const some = seconds.map((each, k) => with_(`piece-00${String(k)}`, { '2026-12-22': each }));
+    const practice = practiceIn(some, 1, now);
+    const column = seriesOf(practice).reduce((sum, { values }) => sum + (values[0] ?? 0), 0);
+    expect(totals(practice)).toEqual([415]);
+    expect(minuteWords(column)).toBe(`${String(minutes(415))} 分钟`);
+    expect(minuteWords(column)).toBe('7 分钟');
+    expect([0, 0.5, 10].map(minuteWords)).toEqual(['0 分钟', '1 分钟', '10 分钟']);
+  });
+
   it('put the rest together when there are many, and still draw when there is none', () => {
     const many = Array.from({ length: 8 }, (_, k) => with_(`piece-00${String(k)}`, { '2026-12-22': 600 - k * 60 }));
     const series = seriesOf(practiceIn(many, 2, now));
@@ -48,6 +60,11 @@ describe('streak', () => {
     expect(streak([played(1, 2, 4)], now)).toBe(2);
     expect(streak([played(2, 3)], now)).toBe(0);
     expect(streak([], now)).toBe(0);
+  });
+
+  it('is not kept up by a look at a piece', () => {
+    const glance = with_('nocturne-1', { [back(1)]: 5 });
+    expect(streak([played(0, 2), glance], now)).toBe(1);
   });
 
   it('goes on beyond the five weeks of the chart, over all pieces together', () => {

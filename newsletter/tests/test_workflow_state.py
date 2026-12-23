@@ -607,7 +607,15 @@ def create(source):
     return receipt
 
 
-def test_parent_child_usage_aggregation_has_no_cross_run_leak(source):
+def create_restart(source):
+    """Insert a receipt as the retired story restart stored it."""
+    child = source["parent"] + "-restart"
+    workflow_state.restarted(source["store"], (source["parent"], child))
+    return {"child_run_id": child}
+
+
+@pytest.mark.parametrize("create", [create, create_restart])
+def test_parent_child_usage_aggregation_has_no_cross_run_leak(source, create):
     state, parent = source["state"], source["parent"]
     prior = usage.record_one(
         usage.notification(5_500_000, 403_990, 4_000_000, 100_000)

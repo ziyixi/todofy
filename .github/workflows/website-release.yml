@@ -53,9 +53,6 @@ env:
   # Static, public production values (website/docs/release.md); secrets come from the production
   # environment: WEBSITE_NOTION_TOKEN, WEBSITE_NOTION_DATA_SOURCE_ID, CF_DEPLOY_TOKEN.
   NOTION_API_VERSION: "2026-03-11"
-  # The first release (operation bootstrap) continues this repository's last successful Vercel-era
-  # release record: the content registry with slug history and feed GUIDs.
-  WEBSITE_LEGACY_REPOSITORY: ${{ vars.WEBSITE_LEGACY_REPOSITORY }}
 
 jobs:
   release:

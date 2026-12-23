@@ -34,8 +34,11 @@ const refuse = (status: number, reason: string): never => {
 export class Server {
   readonly rows = new Map<string, Row>();
   readonly calls: string[] = [];
-  /** `offline` fails as fetch does; `signed out` too, which is why the page has to look twice. */
-  state: 'there' | 'offline' | 'signed out' = 'there';
+  /**
+   * `offline` fails as fetch does; `signed out` too, which is why the page has to look twice. `refused` is the service's
+   * own answer to a login it does not take.
+   */
+  state: 'there' | 'offline' | 'signed out' | 'refused' = 'there';
   /** How many devices may count for one piece. */
   devices = 50;
   /** How many lines and passages the notes of one piece hold. */
@@ -87,6 +90,7 @@ export class Server {
         name,
         async (request: never) => {
           await Promise.resolve();
+          if (this.state === 'refused') refuse(401, 'UNAUTHORIZED');
           if (this.state !== 'there') throw new ApiError(0, 'NETWORK_ERROR', 'no network');
           this.calls.push(name);
           return answer(request);

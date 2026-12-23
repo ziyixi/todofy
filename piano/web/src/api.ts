@@ -31,6 +31,9 @@ export const backups = withApiErrors(createHttpClient(BackupService, sameOriginS
 export const passing = (error: unknown): boolean =>
   error instanceof ApiError && (error.transient || error.status === 429 || error.reason === 'RESTORE_RUNNING');
 
+/** Whether the service itself said that the login is over. */
+export const loginOver = (error: unknown): boolean => error instanceof ApiError && error.status === 401;
+
 /**
  * Whether the Access session is over. A page cannot tell that from a missing network by a failed call: both only fail.
  * A request that does not follow the way to the sign-in page can.

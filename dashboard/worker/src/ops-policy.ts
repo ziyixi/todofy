@@ -189,8 +189,9 @@ export interface PolicySection {
     readonly ci_failures_max: number;
     /**
      * Whether Home approves an agent's code change itself (guardrails/gate-round.ts autoApprove): a plan whose recommendation
-     * is a code change, on an item not of the security class, goes straight to the fix runs, at most the attempts' count
-     * per item within their window. Absent: false, every approval is the owner's.
+     * is a code change, on an item neither of the security class nor of a rule that leaves it to the owner (ownerOnly),
+     * goes straight to the fix runs, at most the attempts' count per item within their window. Absent: false, every
+     * approval is the owner's.
      */
     readonly auto_approve: boolean;
   };
@@ -945,6 +946,16 @@ export function loopOf(
 ): string | null {
   const entry = applicableRule(policy, item, open);
   return entry?.disposition.kind === 'harmless' ? entry.disposition.handler : null;
+}
+
+/**
+ * Whether `rule` leaves its items to the owner: what it asks for is a step only the owner takes (raising a spending stop,
+ * renewing a credential). Home never approves a code change for such an item itself, whatever the plan recommends.
+ */
+export function ownerOnly(rule: PolicyRule | null): boolean {
+  const what = rule?.disposition;
+  const plan = what?.kind === 't1_op' ? what.then.plan : what?.kind === 'needs_owner' ? what.plan : null;
+  return plan === 'owner_only';
 }
 
 /** The security class of a source's code by the rules that may cover it (any security rule makes it one); null: no rule. */

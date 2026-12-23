@@ -12,7 +12,7 @@
 
 保持 service.lock 单一 owner、稳定 run/request/provider key、冻结输入、unknown
 不自动重放。部署使用 [持久排空合同](docs/deployment-drain.md)：新业务 admission
-与活动登记原子核对 gate；freeze 需同时核对活动与实际 submitting 账本。
+与活动登记原子核对 gate；只有停止前的排空会关 gate，新进程自己打开；在途同时看活动与实际 submitting 账本。
 取消的本机活动在旧进程存活期间不能伪装为已经结束；restart recovery 只在独占锁下。
 内部部署 JSON 接口只用既有 send 机器身份，不扩展跨应用 RPC。投递相关的未知状态永不自动处理。
 唯一的 owner 例外是[控制台](docs/console.md)的只读监听：

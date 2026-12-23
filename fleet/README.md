@@ -105,7 +105,8 @@ Kubernetes 状态、就绪与期望副本数、重启次数和是否声明就绪
 常驻服务未就绪超过 10 分钟为 `workload_unready`（警告），定时任务上次运行失败或新版本没有送到为 `workload_job_failed`（警告，下次成功即消失；
 指标除计数外逐个列出失败任务的别名 `job_<别名>`，连字符换成下划线，最多 11 个，Home 的事项因此说明是哪个任务；
 observer 读到上次运行为何结束时名字带上原因、值是退出码，如 `job_sample_backup_oom_killed: 137` 是超出内存上限被杀，
-原因只有 `oom_killed`、`deadline_exceeded`、`evicted`、`error` 四种），
+原因只有 `oom_killed`、`deadline_exceeded`、`evicted`、`error` 四种；任务自己的记录写明了原因的，另有一项
+`reason_<代码>`，如 `reason_model_unusable: 1`，值是有几个任务因此失败），
 服务或定时任务的 Pod 等待镜像（`ErrImagePull`、`ImagePullBackOff`，observer 只报 `image_pull_failed`）超过 10 分钟为
 `workload_image_pull_failed`（警告，计数是这样的行数），按该应用的恢复手册重新发布一次即可；
 清单不完整为 `workload_inventory_incomplete`（提示）。由 Fleet 提供 Home 状态的 VPS 应用（Newsletter、Codex 推理，

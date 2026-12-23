@@ -61,16 +61,12 @@ function row(id: number, body: unknown, minute: number): DeploymentRow {
   return { id, created_at: `2026-09-30T00:${String(minute).padStart(2, "0")}:00Z`, payload: body };
 }
 
-function fakeGitHub(
-  records: { rows: DeploymentRow[]; states: Record<number, string> },
-  legacy: { rows: DeploymentRow[]; states: Record<number, string> } = { rows: [], states: {} },
-) {
+function fakeGitHub(records: { rows: DeploymentRow[]; states: Record<number, string> }) {
   const setState = vi.fn(async () => undefined);
   const createRecord = vi.fn(async () => 99);
   const github: GitHub = {
-    releaseRecords: async (repository?: string) => (repository ? legacy : records).rows,
-    latestState: async (id, repository?: string) =>
-      (repository ? legacy : records).states[Number(id)] ?? "missing",
+    releaseRecords: async () => records.rows,
+    latestState: async (id) => records.states[Number(id)] ?? "missing",
     createRecord,
     setState,
   };
@@ -241,49 +237,6 @@ describe("release gate", () => {
       ).rejects.toThrow(/only recovery/);
     },
   );
-
-  it("bootstraps from the legacy repository's last successful record", async () => {
-    const legacyRegistry = {
-      registryVersion: 1,
-      articleCount: 0,
-      posts: [],
-    };
-    const legacyPayload = {
-      schemaVersion: 2,
-      task: "website-release",
-      identity: {
-        codeSha: "1".repeat(40),
-        contentHash: "2".repeat(64),
-        configHash: "3".repeat(64),
-        schemaVersion: 1,
-      },
-      contentRegistry: legacyRegistry,
-      verificationContract: { canonicalOrigin: SITE, routes: [] },
-      candidateDeploymentId: "dpl_x",
-    };
-    const { github } = fakeGitHub(
-      { rows: [], states: {} },
-      {
-        rows: [row(7, JSON.stringify(legacyPayload), 2), row(6, legacyPayload, 1)],
-        states: { 7: "failure", 6: "success" },
-      },
-    );
-    const result = await gate(deps(github, fakeWorker(null)), {
-      operation: "bootstrap",
-      legacyRepository: "ziyixi/ziyixi.science",
-      siteUrl: SITE,
-    });
-    expect(result).toMatchObject({
-      state: {
-        operation: "bootstrap",
-        baseline: {
-          deploymentId: "legacy:ziyixi/ziyixi.science#6",
-          workerVersionId: null,
-          contentRegistry: legacyRegistry,
-        },
-      },
-    });
-  });
 
   it("refuses bootstrap once records exist and an empty bootstrap without approval", async () => {
     const existing = fakeGitHub({ rows: [row(10, payload(), 1)], states: { 10: "success" } });

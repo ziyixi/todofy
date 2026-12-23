@@ -392,13 +392,13 @@ async def test_an_invalid_answer_is_deferred(rig, answer):
     assert row["input"] == "" and row["document_id"] == ""
 
 
-async def test_a_draining_deployment_sends_nothing(rig):
+async def test_a_stopping_engine_sends_nothing(rig):
     journal, archive, fake, _ = rig
     journal.enqueue("material", material())
-    journal.store.deployment.begin("release-1")
+    journal.store.deployment.close_admission()
     assert await archive.step() is False
     assert not fake.requests
-    journal.store.deployment.resume("release-1")
+    journal.store.deployment.reopen_admission()
     assert await drain(archive) == 1
 
 

@@ -8,14 +8,11 @@ import { bookId } from './text.ts';
 const ENDS = 1024 * 1024;
 const TITLE_MAX = 300;
 
-/** The ID of a book that `what` tells from every other one. */
-export async function nameFor(what: Blob): Promise<string> {
-  return `b-${(await sha256Hex(what)).slice(0, 20)}`;
-}
-
 /** Names a file by its size and its two ends, so that adding it again finds the same book. */
-const idFor = (file: File): Promise<string> =>
-  nameFor(new Blob([String(file.size), file.slice(0, ENDS), file.slice(Math.max(0, file.size - ENDS))]));
+async function idFor(file: File): Promise<string> {
+  const ends = new Blob([String(file.size), file.slice(0, ENDS), file.slice(Math.max(0, file.size - ENDS))]);
+  return `b-${(await sha256Hex(ends)).slice(0, 20)}`;
+}
 
 /** A file's name as a title, until the converter reads a better one. */
 export function titleOf(name: string): string {

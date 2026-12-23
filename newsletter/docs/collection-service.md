@@ -69,7 +69,7 @@ Content-Type: application/json
 
 普通投递每天最多尝试一次，重复请求不会再次调用邮件服务。结果不明时会保留 `unknown` 状态，不能通过换键、删记录或重启服务重发。邮件服务接受请求，也不等于邮件已经到达收件箱。
 
-逐题恢复和修订验证邮件属于管理员操作，不提供 HTTP 入口，参见 [维护指南](maintenance.md)。
+没有逐题恢复或同日重发的入口。
 
 ## 调度、存储与启动检查
 
@@ -80,6 +80,6 @@ Content-Type: application/json
 - 本地运行条件或授权配置错误会使启动失败。Router、Todofy 暂时连不上可以照常启动并记录诊断：Router 不在时，
   已经做好的刊期仍能寄出，要用模型的步骤到时再失败、按原规则重试。详情见 [接入指南](live-acceptance.md)。
 
-健康检查通过只说明服务可以接收任务，不证明后续模型额度充足、来源可读或邮件一定送达。需要实际调用模型检查输出格式时，使用另行授权的 [供应商兼容检查](provider-acceptance.md)，不把它当作普通启动步骤。
+健康检查通过只说明服务可以接收任务，不证明后续模型额度充足、来源可读或邮件一定送达。真实验收见[接入指南](live-acceptance.md)。
 
 当前 k3s 配置只提供集群内的 `http://newsletter:8080`，专用 daemon Tunnel 暴露部署和运行状态 API，数据面 K3s Tunnel 只暴露控制台只读路径 `/api/newsletter/v1/`（见[控制台](console.md)），都不代理采编接口；GitHub Actions 也没有采编或发信入口。定时路径是集群内的 `newsletter-daily` CronJob，由 [app.toml](../app.toml) 的 `[[jobs]]` 与 `[deployment]` 生成，和引擎、配置同步的清单在一起（[platform/k3s/newsletter](../../platform/k3s/newsletter/)），不手改。

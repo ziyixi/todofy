@@ -283,6 +283,8 @@ export class App {
       change: (how) => this.store.change(piece.id, how) ?? piece,
       close: () => this.go(''),
       tellOnce: () => this.store.tellOnce(),
+      pencil: () => this.store.pencil,
+      wrote: () => this.store.wrote(),
     });
     this.reader = { id: piece.id, view };
     this.desk.hidden = true;

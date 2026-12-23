@@ -228,7 +228,7 @@ describe('事项', () => {
         plan: null,
         evidence: {
           codes: [],
-          metrics: { count: 2, job_sample_ingest_error: 1, job_sample_drill: 1 },
+          metrics: { count: 2, job_sample_ingest_error: 1, job_sample_drill: 1, reason_model_unusable: 1 },
           times: { since: '2026-09-29T10:02:11.000Z', joined: '2026-09-29T11:00:00.000Z' },
           ids: {},
         },
@@ -240,11 +240,34 @@ describe('事项', () => {
     const evidence = screen.getByRole('region', { name: '证据' });
     expect(evidence).toHaveTextContent('失败的任务sample-ingest：出错退出（退出码 1）');
     expect(evidence).toHaveTextContent('失败的任务sample-drill');
+    expect(evidence).toHaveTextContent('任务记下的原因对方拒绝了调用（model_unusable）');
     expect(evidence).not.toHaveTextContent('job_sample');
     expect(within(evidence).getByText('新任务失败于').nextElementSibling?.querySelector('time')).toHaveAttribute(
       'datetime',
       '2026-09-29T11:00:00.000Z',
     );
+  });
+
+  it('names the callers of the Model Router that reached their monthly cap, with how much of it they used', async () => {
+    freezeClock();
+    serve({
+      ...healthy(),
+      item: opsItem({
+        app: 'model-router',
+        code: 'caller_spend_limit',
+        evidence: {
+          codes: [],
+          metrics: { count: 2, caller_mailsort: 104, caller_private_jobs: 100 },
+          times: {},
+          ids: {},
+        },
+      }),
+    });
+    renderApp('#/items/M-17');
+    const evidence = await screen.findByRole('region', { name: '证据' });
+    expect(evidence).toHaveTextContent('到了上限的调用方邮件 › 分拣：用了上限的 104%');
+    expect(evidence).toHaveTextContent('到了上限的调用方私有批量任务：用了上限的 100%');
+    expect(evidence).not.toHaveTextContent('caller_');
   });
 
   it("shows Home's own evidence by name: its condition's start as a time, a canary skip's reason as a reason", async () => {

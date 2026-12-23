@@ -147,6 +147,20 @@ describe('what the owner does without a network', () => {
     await pad.sync.run();
     expect(pad.sync.health).toBe('signed-out');
   });
+
+  it('says so too when the service itself refuses the login, whatever it was asked first', async () => {
+    const pad = await device();
+    await pad.sync.run();
+    server.state = 'refused';
+    await pad.sync.run();
+    expect([pad.sync.health, pad.sync.trouble]).toEqual(['signed-out', '']);
+    await pad.store.add(pieceOf('nocturne-1'), [fileOf()]);
+    await pad.sync.run();
+    expect([pad.sync.health, pad.sync.trouble]).toEqual(['signed-out', '']);
+    server.state = 'there';
+    await round(pad);
+    expect([pad.sync.health, pad.store.waiting]).toEqual(['fresh', []]);
+  });
 });
 
 describe('two devices', () => {
@@ -555,23 +569,48 @@ describe('the files that come behind', () => {
     return device();
   }
 
-  it('wait at the next page while a piece is open', async () => {
+  const missing = ({ store }: { store: Store }): string[] =>
+    store.all.filter(({ id }) => !store.hasFiles(id)).map(({ id }) => id);
+
+  it('are all here before any page is read, but for those of the piece that is asked for', async () => {
+    const mac = await two();
+    const missed: string[][] = [];
+    mac.read.mockImplementation(() => {
+      missed.push(missing(mac));
+      return Promise.resolve({ pages, cover: 'data:cover', reading: 1 });
+    });
+    await round(mac);
+    expect(missed).toEqual([[], []]);
+    const other = await device();
+    other.sync.wanted = 'waltz-001';
+    other.read.mockImplementation(({ id }) => {
+      missed.push([id, ...missing(other)]);
+      return Promise.resolve({ pages, cover: 'data:cover', reading: 1 });
+    });
+    await round(other);
+    expect(missed.slice(2)).toEqual([['waltz-001', 'nocturne-1'], ['nocturne-1']]);
+  });
+
+  it('come while a piece is open, but no page is read then, not even to the end of a book', async () => {
     const mac = await two();
     let read = 0;
-    mac.read.mockImplementation(async (_piece, _files, _known, onPage: OnPage) => {
-      for (let page = 1; page <= 3; page++) {
+    mac.sync.wanted = 'nocturne-1';
+    mac.read.mockImplementation(async (_piece, _files, known, onPage: OnPage) => {
+      for (let page = known.length + 1; page <= 3; page++) {
         read++;
-        if (page === 1) mac.sync.hold(true);
+        if (read === 1) mac.sync.hold(true);
         await onPage(first(page), 3);
       }
       return { pages, cover: 'data:cover', reading: 1 };
     });
-    await mac.sync.run();
-    await vi.waitFor(() => expect(mac.sync.progress).toEqual({ done: 1, all: 3 }));
-    await Promise.resolve();
+    await round(mac);
+    expect([read, missing(mac)]).toEqual([1, []]);
+    await round(mac);
     expect(read).toBe(1);
     mac.sync.hold(false);
-    await vi.waitFor(() => expect(mac.sync.ready(mac.store.piece('nocturne-1') ?? pieceOf('none'))).toBe(true));
+    await vi.waitFor(() => expect(mac.sync.ready(mac.store.piece('waltz-001') ?? pieceOf('none'))).toBe(true));
+    // The book went on behind its first page.
+    expect(read).toBe(6);
   });
 
   it('come first for the piece that is asked for, also in the middle of a book', async () => {
@@ -601,8 +640,8 @@ describe('the files that come behind', () => {
         await onPage(first(known.length + 1), 9);
         return { pages, cover: '', reading: 1 };
       });
-      await again.sync.run();
-      await vi.waitFor(() => expect(again.sync.progress).toEqual({ done: start, all: 9 }));
+      await round(again);
+      expect(again.store.piece('nocturne-1')?.begun?.pages).toHaveLength(start);
       expect(again.sync.spoiled.size).toBe(0);
     }
     expect(from).toEqual([0, 1, 2, 3, 4]);

@@ -15,7 +15,7 @@ components; Mail has its own taskless inbox. Reminders are Web Push notification
 | Shared planning UI | Plan, Focus and the optional Mail shortcut editor | Caller-supplied typed transport and navigation callbacks |
 
 Applications do not import each other's source or databases. `packages/planning-ui` compiles into
-Tasks; `packages/task-dates` supplies the date parser used by the Tasks Worker and import tools. A `read`
+Tasks; `packages/task-dates` supplies the date parser used by the Tasks Worker. A `read`
 binding may only read Tasks; a `read-write` one may also write; both also have the Mail page's three methods of
 `todofy.mail.v1`, passed on as for the page, since programs call Tasks through such a binding
 ([programs](../../tools/programs/README.md)); an `mcp` one may call only the methods Personal MCP's
@@ -89,7 +89,8 @@ Each list keeps its own sort order in browser storage (the Mac's defaults), acro
 Search takes words in any order: each must be in the title, the description, the project's name or a label's, and tasks
 that hold every word themselves come before those found by their project or label. A search that finds no open task says how many completed ones match, and a click
 shows them for that search only. The filter editor lists example queries and counts what a query finds (its first page,
-"100+" beyond it) a moment after the typing stops.
+"100+" beyond it) a moment after the typing stops. A filter's `today`, `overdue` and `N days` (today included) take the
+scheduled date, or the deadline of a task without one; `no date` asks for the scheduled date alone.
 
 A row leaves out what its page already says: its project on that project's page, and "Today" on Today, where a time still
 shows. Completed tasks start their metadata with when they were done (`parity/fixtures/list-rows.json`).
@@ -592,5 +593,4 @@ These images contain only local synthetic data. The shared planning interface is
 ![Mail in a narrow window](images/tasks-mail-narrow-synthetic.png)
 ![Upcoming with synthetic tasks](images/tasks-upcoming-synthetic.png)
 
-Import commands and the remaining real-data boundaries are in [import.md](import.md). What each release
-established, and its limits, is in [verification.md](verification.md).
+What each release established, and its limits, is in [verification.md](verification.md).

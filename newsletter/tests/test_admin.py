@@ -1,6 +1,5 @@
-"""Maintenance owns the same lock and preserves normal delivery receipts."""
+"""Read-only status, and what an interrupted delivery leaves behind."""
 
-import argparse
 import asyncio
 import json
 import subprocess
@@ -8,11 +7,9 @@ import sys
 
 import pytest
 
-import newsletter.adapters as adapters
 import newsletter.admin as admin
 import newsletter.delivery as delivery
 import newsletter.editor as editor
-import newsletter.ownership as ownership
 import newsletter.settings as settings
 import newsletter.store as store
 import newsletter.worker as worker
@@ -74,65 +71,10 @@ def _approval(edition, key):
     }
 
 
-def _args(edition):
-    return argparse.Namespace(
-        operation="send-verification",
-        edition_id=edition["id"],
-        request_key="explicit-verification",
-        expected_render_hash=edition["rendered"]["render_hash"],
-        after_verification=None,
-    )
-
-
 def test_status_missing_database_does_not_initialize_it(tmp_path):
     with pytest.raises(Exception, match="unable to open"):
         admin.status(tmp_path)
     assert not list(tmp_path.iterdir())
-
-
-def test_exclusive_maintenance_preserves_daily_send_and_rejects_active_service(
-    configured,
-):
-    database = store.Store(configured.data_dir / "newsletter.sqlite3", "mock")
-    database.bind_delivery_target({"backend": "fake", "from": "", "to": ""})
-    mail = adapters.FakeMail(configured.data_dir / "outbox")
-    original = _ready(database, configured.data_dir, "original")
-    asyncio.run(
-        delivery.send_edition(
-            database,
-            mail,
-            _approval(original, "normal"),
-            real_delivery=False,
-        )
-    )
-    corrected = _ready(database, configured.data_dir, "corrected")
-    old_receipt = tuple(database.db.execute("SELECT * FROM sends").fetchone())
-    database.close()
-    assert not admin.status(configured.data_dir)["busy"]
-    with (
-        ownership.exclusive_store(configured.data_dir),
-        pytest.raises(RuntimeError, match="data is busy"),
-    ):
-        admin.execute(_args(corrected), configured)
-    first = admin.execute(_args(corrected), configured)
-    second = admin.execute(_args(corrected), configured)
-    assert first == second
-    assert first["delivery_state"] == "simulated"
-    reopened = store.Store(configured.data_dir / "newsletter.sqlite3", "mock")
-    try:
-        assert (
-            tuple(reopened.db.execute("SELECT * FROM sends").fetchone())
-            == old_receipt
-        )
-        assert (
-            reopened.db.execute(
-                "SELECT COUNT(*) FROM verification_sends"
-            ).fetchone()[0]
-            == 1
-        )
-    finally:
-        reopened.close()
-    assert len(list((configured.data_dir / "outbox").glob("*.eml"))) == 2
 
 
 @pytest.mark.parametrize(

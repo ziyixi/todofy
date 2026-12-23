@@ -72,7 +72,8 @@ and response content are never transmitted.
 Fleet alerts from the inventory by state alone, with no list of apps: `workload_unready` when a Deployment row is
 `starting` or `degraded` (Home sees it after ten minutes, so a rollout passes quietly), `workload_job_failed` when a
 CronJob row is `degraded` (each failed job named by a `job_<alias>` metric, `job_<alias>_<last_failure>` with the exit
-code as its value when the row says why), `workload_image_pull_failed` when a row carries `image_pull_failed` (after the
+code as its value when the row says why; and `reason_<code>` for the codes that the jobs' own records give for their
+newest run, with how many failed so), `workload_image_pull_failed` when a row carries `image_pull_failed` (after the
 same ten minutes, so a pull that the next retry clears passes quietly), and `workload_inventory_incomplete` (info) for
 `truncated` or `unavailable`. A workload's
 alerts go to its app's status when Fleet provides one (contracts/ops-v1/IMPLEMENTATION.md), otherwise to Fleet's own.
