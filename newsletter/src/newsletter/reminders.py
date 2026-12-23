@@ -89,6 +89,7 @@ class Context:
 
     tasks: tuple[Reminder, ...] = ()
     mutes: tuple[str, ...] = ()
+    unavailable: frozenset[str] = frozenset()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -217,7 +218,15 @@ def from_context(value: object, issue_date: datetime.date) -> Context:
         for prefix in agreement["mutes"]
         if isinstance(prefix, str) and len(prefix) >= 3
     )
-    return Context(tuple(tasks), mutes)
+    unavailable = value.get("unavailable")
+    missing = (
+        frozenset(
+            name for name in unavailable if name in ("today", "agreements")
+        )
+        if isinstance(unavailable, list)
+        else frozenset()
+    )
+    return Context(tuple(tasks), mutes, missing)
 
 
 def _muted(item: Reminder, mutes: Sequence[str]) -> bool:

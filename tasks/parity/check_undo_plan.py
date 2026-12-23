@@ -1,14 +1,13 @@
-"""Checks that tasks/parity/fixtures/undo-plan.json matches contracts/task-lifecycle-v2:cases.
+"""Checks the shared Undo plan and batch eligibility against the lifecycle contracts.
 
 The Lean contract (`contracts/task-lifecycle-v2/TaskLifecycle.lean`) exports the shared batch/undo plan
-under `undo_plan`. Both the web client (`tasks/web/src/parity.test.ts`) and the Mac client
+under `undo_plan`. Version 3 adds selection cases. The web client (`tasks/web/src/parity.test.ts`) and Mac client
 (`tasks/mac/Tests/TasksKitTests/ParityFixtureTests.swift`) read `tasks/parity/fixtures/undo-plan.json`,
 so keeping this fixture byte-identical to the Lean export keeps Lean, web and Mac in lockstep.
 
 Run via Bazel (`//tasks/parity:undo_plan_sync_test`) or refresh the fixture after building cases:
 
-    bazel build //contracts/task-lifecycle-v2:cases
-    python3 tasks/parity/check_undo_plan.py --cases bazel-bin/contracts/task-lifecycle-v2/cases.json --write
+    bazel run //tasks/parity:undo_plan_sync_test -- --write --fixture "$PWD/tasks/parity/fixtures/undo-plan.json"
 """
 
 from __future__ import annotations
@@ -20,10 +19,11 @@ from pathlib import Path
 from typing import cast
 
 DEFAULT_CASES = Path("contracts/task-lifecycle-v2/cases.json")
+DEFAULT_SELECTION = Path("contracts/task-lifecycle-v3/cases.json")
 DEFAULT_FIXTURE = Path("tasks/parity/fixtures/undo-plan.json")
 
 
-def render_undo_plan(cases_path: Path) -> str:
+def render_undo_plan(cases_path: Path, selection_path: Path) -> str:
     """Extracts and formats the `undo_plan` object from `cases.json`."""
     payload = cast(dict[str, object], json.loads(cases_path.read_text(encoding="utf-8")))
     if payload.get("contract") != "task-lifecycle-v2":
@@ -35,17 +35,22 @@ def render_undo_plan(cases_path: Path) -> str:
         entries = undo_plan.get(key)
         if not isinstance(entries, list) or not entries:
             raise ValueError(f"{cases_path}: `undo_plan.{key}` must be a non-empty list")
+    additions = json.loads(selection_path.read_text(encoding="utf-8"))
+    if additions.get("contract") != "task-lifecycle-v3" or not additions.get("selection"):
+        raise ValueError(f"{selection_path}: missing selection cases")
+    undo_plan["selection_cases"] = additions["selection"]
     return json.dumps(undo_plan, indent=2) + "\n"
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--cases", type=Path, default=DEFAULT_CASES)
+    parser.add_argument("--selection", type=Path, default=DEFAULT_SELECTION)
     parser.add_argument("--fixture", type=Path, default=DEFAULT_FIXTURE)
     parser.add_argument("--write", action="store_true")
     args = parser.parse_args(argv)
 
-    expected = render_undo_plan(args.cases)
+    expected = render_undo_plan(args.cases, args.selection)
     if args.write:
         args.fixture.write_text(expected, encoding="utf-8")
         return 0
@@ -57,9 +62,8 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"{args.fixture} is out of date with {args.cases}.\n"
             "Regenerate with:\n"
-            "  bazel build //contracts/task-lifecycle-v2:cases\n"
-            "  python3 tasks/parity/check_undo_plan.py "
-            "--cases bazel-bin/contracts/task-lifecycle-v2/cases.json --write",
+            "  bazel run //tasks/parity:undo_plan_sync_test -- --write "
+            '--fixture "$PWD/tasks/parity/fixtures/undo-plan.json"',
             file=sys.stderr,
         )
         return 1
