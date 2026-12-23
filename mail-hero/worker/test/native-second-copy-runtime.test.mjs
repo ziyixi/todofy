@@ -12,6 +12,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 import { FAKE_BACKUP_OBJECTS_SCRIPT } from '@ziyixi/backup-copy/testing';
 import { ROOT, buildWorker, createMiniflare, migrateD1 } from './runtime-harness.mjs';
 import { canonicalJSON } from '../src/backup.ts';
@@ -268,10 +269,18 @@ const otherKeys = (snap) =>
   snap.manifest.files.filter((file) => file.kind !== 'object').map((file) => snap.prefix + file.path);
 const keysOf = (calls, method) => calls.filter((call) => call.method === method).map((call) => call.key);
 
+/** The retention keeps one snapshot a UTC day, and the snapshots of a test have to share one: a test that starts in the
+ * day's last minute waits for the next day. */
+async function clearOfMidnight() {
+  const left = 86_400_000 - (Date.now() % 86_400_000);
+  if (left < 60_000) await delay(left);
+}
+
 test(
   'second copy: object files once under objects/, then the snapshot and its manifest; only new ones later; restorable',
   { timeout: 240000 },
   async () => {
+    await clearOfMidnight();
     const h = await harness(),
       temporary = await mkdtemp(join(tmpdir(), 'mailhero-second-copy-restore-'));
     try {
