@@ -265,6 +265,43 @@ test("small cards' grips show only on hover, and their titles never move", async
   await expect.poll(() => opacity(commitment.locator('.review-drag-handle'))).toBe('1');
 });
 
+test("Review cards' buttons stay out of sight while a change waits for its answer", async ({ page }) => {
+  await openPlan(page);
+  await page.mouse.move(0, 0);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/tasks/v1/weeklyBets/**', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.getByRole('button', { name: "Write this week's work goal" }).click();
+  await page.keyboard.type('Synthetic bet');
+  await page.keyboard.press('Enter');
+  const card = page.getByRole('region', { name: 'Committed', exact: true }).locator('.review-draggable').first();
+  const complete = card.getByRole('button', { name: /^Complete task/u });
+  await expect(complete).toBeDisabled();
+  for (const button of await card.locator('> button:disabled').all()) expect(await opacity(button)).toBe('0');
+  answer();
+  await expect(complete).toBeEnabled();
+});
+
+test('a refused drag says why on the screen, however far the page is scrolled', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await openPlan(page);
+  await page.route('**/api/tasks/v1/tasks:reorder', (route) => route.fulfill({ status: 500, body: '' }));
+  const cards = page.getByRole('region', { name: 'Committed', exact: true }).locator('.review-draggable');
+  await cards.first().evaluate((card) => card.scrollIntoView({ block: 'start' }));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  await pressAndMove(page, cards.first().locator('.planning-outcome-title'));
+  const target = await centre(cards.nth(1));
+  await page.mouse.move(target.x, target.y, { steps: 12 });
+  await page.mouse.up();
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('Change not saved; restored.');
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+});
+
 test('on touch a card drags after a 250ms hold, and a quick swipe on it scrolls instead', async ({ page }) => {
   const { today } = await openPlan(page);
   // An adjacent day stays in the three-day calendar window; Saturday uses Friday to stay in this week.

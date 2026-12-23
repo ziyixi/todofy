@@ -224,7 +224,7 @@
   text-align: center;
 }
 /* A card, in Review or in Week's Committed, drags by its whole row like the task list's rows
-   (src/row-drag.ts); its grip stays, always shown, for the keyboard and screen readers. */
+   (src/row-drag.ts); its grip stays for the keyboard and screen readers. */
 .review-draggable,
 .planning-commitment {
   position: relative;
@@ -430,18 +430,22 @@
 /* With a pointer, the grip, remove and complete buttons show on hover or keyboard focus, as the Mac card's actions do;
    the grip then takes the area bar's place. Hidden by opacity alone, all stay in the tab order. */
 @media (hover: hover) {
-  :is(.review-draggable, .planning-commitment) > :is(.review-drag-handle, .review-card-remove, .planning-complete) {
-    opacity: 0;
-  }
-  :is(.review-draggable, .planning-commitment):is(:hover, :focus-within)
+  /* .plus-root ranks it above the dimmed `button:disabled`: a button that waits for a write stays hidden too. */
+  .plus-root
+    :is(.review-draggable, .planning-commitment):not(:hover, :focus-within)
     > :is(.review-drag-handle, .review-card-remove, .planning-complete) {
-    opacity: 1;
+    opacity: 0;
   }
   :is(.review-draggable, .planning-commitment):is(:hover, :focus-within) > .planning-outcome-card::before {
     opacity: 0;
   }
 }
+/* A touch screen drags by a hold on the row, so there the grip shows on keyboard focus only, and the area bar stays. */
 @media (hover: none) {
+  .review-drag-handle:not(:focus-visible) {
+    opacity: 0;
+    pointer-events: none;
+  }
   .review-draggable:has(.review-card-remove) > .planning-outcome-card {
     padding-right: 56px;
   }

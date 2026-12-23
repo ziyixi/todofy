@@ -3,7 +3,7 @@ import { Trash2 } from 'lucide-react';
 import { Checkbox, Select } from '@ziyixi/ui-kit';
 import type { PushDevice, ReminderSettings } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { api, describeError } from '../api';
-import { pushState, thisDevice, turnOff, turnOn, type PushState } from '../push';
+import { PushRefused, pushState, thisDevice, turnOff, turnOn, type PushState } from '../push';
 import { Dialog } from './Dialog';
 import './notifications.css';
 
@@ -199,7 +199,7 @@ export function NotificationsDialog({ onClose }: { onClose: () => void }) {
       if (text) setMessage({ text, error: false });
     } catch (reason) {
       setMessage({
-        text: reason instanceof Error && !('status' in reason) ? reason.message : describeError(reason),
+        text: reason instanceof PushRefused ? reason.message : describeError(reason),
         error: true,
       });
       setState(pushState());

@@ -526,9 +526,6 @@ function PlanningContent({
         review={reviewRequest}
         refreshRevision={actions.planRevision + pulls}
         onOpenTask={(id) => void openTask(id)}
-        onSettings={() => {
-          window.location.hash = '/plan';
-        }}
       />
     </ErrorBoundary>
   );

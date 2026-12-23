@@ -144,6 +144,18 @@
       { "steps": 4, "planned": 2, "noArea": false, "expect": "4 steps · 2 planned" }
     ]
   },
+  "sessionRing": {
+    "about": "How full a Focus session's ring is after `elapsed` seconds: its share of the pomodoro's `target` seconds, else of the step's estimate in `minutes`, else of an hour, which then starts over.",
+    "cases": [
+      { "elapsed": 0, "target": 0, "minutes": 30, "expect": 0 },
+      { "elapsed": 900, "target": 0, "minutes": 30, "expect": 0.5 },
+      { "elapsed": 2820, "target": 0, "minutes": 30, "expect": 1 },
+      { "elapsed": 14400, "target": 0, "minutes": 90, "expect": 1 },
+      { "elapsed": 750, "target": 1500, "minutes": 90, "expect": 0.5 },
+      { "elapsed": 1800, "target": 0, "minutes": 0, "expect": 0.5 },
+      { "elapsed": 4500, "target": 0, "minutes": 0, "expect": 0.25 }
+    ]
+  },
   "gtdMetrics": {
     "about": "The GTD metric strip of each view, in order, and each figure's title.",
     "overview": ["planned-tasks", "planned-steps", "tasks-completed", "steps-completed", "routines"],

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createPrototype } from './fixture';
+import { createPrototype, describeError } from './fixture';
 import { choose, optionsOf, shown } from './setup';
 import { App } from '../src/App';
 import type { Language, PlusActions } from '../src/model';
@@ -15,7 +15,9 @@ afterEach(() => {
 
 /** Plan in Week, at a commitment's Next steps; App's queue and re-reads run as on the page. */
 async function week(actions: PlusActions = createPrototype(), language: Language = 'en', onOpenTask = vi.fn()) {
-  render(<App actions={actions} view="plan" language={language} onOpenTask={onOpenTask} onSettings={() => {}} />);
+  render(
+    <App actions={actions} view="plan" language={language} onOpenTask={onOpenTask} describeError={describeError} />,
+  );
   fireEvent.click(
     await screen.findByRole('tab', {
       name: language === 'zh' ? '一周安排' : 'Week',

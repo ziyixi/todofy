@@ -3,23 +3,23 @@
 
   "date.panel": {"web": "ab997e4771cca89c", "mac": "5366c0b2b62774a7"},
 
-  "focus": {"web": "1b22d84d7aedb1ae", "mac": "143f128b53737cac"},
+  "focus": {"web": "0b4236b9d64e90f4", "mac": "5c5f74c1064f900c"},
 
-  "goals": {"web": "f31a922e2f7425ff", "mac": "04d50fa8edb38214"},
+  "goals": {"web": "cc8f48f94e5e2cdb", "mac": "b2ace2e16912de5b"},
 
   "gtd": {"web": "6799b568d078ab02", "mac": "17514cd549a71c4e"},
 
-  "kit": {"web": "903427d51d9fcfd6", "mac": "08639fb741b7060c"},
+  "kit": {"web": "903427d51d9fcfd6", "mac": "d18b5dfd8d368ff8", "one_sided": "mac: The Mac's one dialog layer now stays while a form in it is being saved; on the web the dialog leaves that to the form that opened it (useGoalForm), so nothing in ui-kit changes"},
 
   "lists": {"web": "ba501a12248ebede", "mac": "6a18f2e3c0bb7dc1"},
 
   "mail": {"web": "e7e8645a0db38a22", "mac": "38a0279b95c1a3c0", "one_sided": "web: A press inside the categories dialog let go on its backdrop is a click on a browser's <dialog> and closed it; the Mac's scrim takes only a click that begins on it"},
 
-  "plan": {"web": "37fcffaa3d51112b", "mac": "fe43ae608c10760d", "one_sided": "mac: The Mac's Plan now follows the current week, moves a dragged step from its card's own day and gives back bets and steps that were refused, as the web's already did; nothing is drawn differently"},
+  "plan": {"web": "fc3072bc45aed01c", "mac": "d2c4859bb7230687"},
 
-  "settings": {"web": "4145191cc8950527", "mac": "04688ce762f99700", "one_sided": "web: Web-only dynamic viewport units (dvh/dvw), overscroll-behavior: contain, and DOM CJK IME composition Enter guards; macOS SwiftUI has no equivalent browser viewport/IME bug"},
+  "settings": {"web": "af8750453ed653bd", "mac": "04688ce762f99700", "one_sided": "web: Only the web's dialog showed the browser's own text for a change that did not reach Tasks; the Mac's Settings already says it in Tasks' words"},
 
-  "shell": {"web": "c030cae9ac9728ea", "mac": "97c1c1db1d2dda16"},
+  "shell": {"web": "63fa01eaf49d1575", "mac": "43f24d9952461a4f"},
 
   "task.details": {"web": "5e34a84b02bcfeb0", "mac": "8ac7fec3b3063b69"},
 

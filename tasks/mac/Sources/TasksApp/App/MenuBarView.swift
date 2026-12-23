@@ -4,7 +4,7 @@ import TasksKit
 
 // feature: mac.menu-bar
 /// The menu bar item: a ring that fills as today's Focus steps get done (a check once all are), or while a session
-/// runs the ring of its pomodoro with the time left (the time so far when counting up); the break counts down.
+/// runs the session's ring with the time left (the time so far when counting up); the break counts down.
 struct MenuBarLabel: View {
     @Environment(NativeSurfaces.self) private var surfaces
     @State private var planning = PlanningModel.shared
@@ -24,7 +24,8 @@ struct MenuBarLabel: View {
         if let timer = surfaces.timer, timer.state == .running || timer.state == .paused {
             let elapsed = surfaces.elapsed(now: now)
             let target = timer.targetSeconds ?? 0
-            let icon = MenuBarIcon.image(progress: TimerRing.progress(elapsed: elapsed, target: target),
+            let icon = MenuBarIcon.image(progress: UiSpec.ringProgress(elapsed: elapsed, target: target,
+                                                                       minutes: planning.minutes(timer.taskId)),
                                          center: timer.state == .running ? .running : .pause)
             return (icon, Clock.duration(target > 0 ? max(0, target - elapsed) : elapsed))
         }
@@ -43,7 +44,7 @@ struct MenuBarLabel: View {
 
 /// The menu bar item's picture, drawn as a template so macOS tints it for the menu bar. Every mark is at full ink:
 /// the menu bar shows template pictures through its glass, where a half-transparent stroke all but disappears. A solid
-/// ring with a wedge inside that fills clockwise from the top (the day's done steps, or the pomodoro so far), two bars
+/// ring with a wedge inside that fills clockwise from the top (the day's done steps, or the session so far), two bars
 /// while paused, a filled disc with the check cut out once the day is done, and a cup on a break.
 enum MenuBarIcon {
     enum Center { case none, running, pause, check, cup }
@@ -254,7 +255,9 @@ struct MenuBarView: View {
         let parent = planning.parentTitle(timer.taskId)
         return HStack(alignment: .center, spacing: 14) {
             ZStack {
-                TimerRing(progress: TimerRing.progress(elapsed: elapsed, target: target), running: running, lineWidth: 4.5)
+                TimerRing(progress: UiSpec.ringProgress(elapsed: elapsed, target: target,
+                                                        minutes: planning.minutes(timer.taskId)),
+                          running: running, lineWidth: 4.5)
                 VStack(spacing: 0) {
                     Text(Clock.duration(target > 0 ? max(0, target - elapsed) : elapsed))
                         .font(.system(size: 13, weight: .bold)).monospacedDigit().foregroundStyle(Palette.fg)

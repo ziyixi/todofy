@@ -66,9 +66,10 @@ export function FocusBlock(props: FocusBlockProps) {
   const done = mode === 'done';
   // A task Plan does not list has its title and parent from Tasks' Focus read.
   const title = focusTitle(task, known, language);
-  // This card's session, when it counts on the card's day.
-  const session = focus.timer?.taskId === taskId && focus.timer.day === date ? focus : undefined;
-  const timer = mode === 'today' ? session?.timer : undefined;
+  // This card's session, whatever day it began; its time counts on that day alone.
+  const timed = focus.timer?.taskId === taskId ? focus.timer : undefined;
+  const session = timed?.day === date ? focus : undefined;
+  const timer = mode === 'today' ? timed : undefined;
   const card = { ...props, title, timer };
   return (
     <li

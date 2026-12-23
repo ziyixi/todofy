@@ -349,7 +349,8 @@ All new tables/columns participate in the existing backup; older backups restore
 
 Focus keeps one timer in Tasks (`focusTimer`): Start counts on Tasks' today, Pause and Resume keep the
 session, and Stop or a pomodoro's Finish saves it as one record of whole minutes when it reached a minute.
-Count-up, Focus's default, stops at four hours. Completing a task, from any list, Plan or Focus, is one Tasks
+Count-up, Focus's default, stops at four hours; the web keeps another length chosen in Focus on the device
+(localStorage `tasks.focus-timer`, in seconds). Completing a task, from any list, Plan or Focus, is one Tasks
 `CompleteTask` batch: the occurrence, the task and its Steps marked done in `focus_day`'s queue (empty: Tasks'
 today), and a related running or paused session on the task or a descendant saved as a record and stopped, its
 Steps marked on the session's own day. An unrelated timer is left alone, and completing an unplanned task adds

@@ -5,7 +5,7 @@ import { App } from '../src/App';
 import { FocusView } from '../src/FocusView';
 import { PlanView, type PlanViewProps } from '../src/PlanView';
 import { addDays } from '../src/domain';
-import { createPrototype } from './fixture';
+import { createPrototype, describeError } from './fixture';
 import type { PlanningTask, PlusActions, PlusData, View } from '../src/model';
 
 // The fixture's today is Tuesday 2026-10-13.
@@ -445,7 +445,7 @@ it("takes Focus's line to Plan's Review with Parked focused", async () => {
         view={view}
         language="en"
         onOpenTask={() => {}}
-        onSettings={() => {}}
+        describeError={describeError}
         onViewChange={setView}
       />
     );
