@@ -7,15 +7,17 @@ and a converter on the VPS that asks it for work. The Worker checks every caller
 
 1. The page cuts a PDF into parts of 16 MiB and uploads each with its SHA-256 (`PUT /upload/{book}/{part}`). A book's ID
    comes from the file's size and its two ends, so the same file added again is the same book, and an upload that broke
-   goes on with the missing parts; the shelf says so once no part came for five minutes. A file on the web needs no device: the page gives its address (`Book.source_uri`), and
-   the object's Alarm reads the file into the same parts (`worker/src/fetch.ts`). A site that does not answer is asked
-   three times in all, a minute apart.
+   goes on with the missing parts; the shelf says so once no part came for five minutes. A file on the web needs no
+   device: whoever has its address gives it (`Book.source_uri`), and the object's Alarm reads the file into the same parts
+   (`worker/src/fetch.ts`). The address names the book, and the page about a file on arXiv, GitHub or Dropbox stands for
+   the file (`worker/src/address.ts`). A site that does not answer is asked three times in all, a minute apart.
 2. `FinishUpload` puts it in the queue (`jobs`). The converter claims the book that has waited longest, reads its parts,
    and writes the converted files under a new revision (`files.ts`). Its lease ends ten minutes after its last call; the
    book then goes to the next claim, and after three claims without a result it is shown as failed.
 3. `FinishBook` takes the revision only when `book.json`, `find.json`, `cover.webp` and as many files as were announced
    are there. From then on the shelf opens the new revision; the one before stays a day for a device that has it open.
-4. The object reads `find.json` into the table the search over all books uses.
+4. The object reads `find.json` into the table the search over all books uses. `ListPassages` answers UNAVAILABLE for the
+   seconds until then. Another app that waits for a book reads it with `GetBook` until it is ready or failed.
 
 A failed book says why in the owner's words: not a PDF, locked with a password, pictures without words, too large, no file
 at its web address, no more pages to be read this month, or the converter gave up. The file stays, and can be converted

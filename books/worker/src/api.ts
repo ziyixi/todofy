@@ -23,8 +23,9 @@ import { create } from '@ziyixi/proto/protobuf';
 import { EmptySchema } from '@ziyixi/proto/protobuf/wkt';
 import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { dayStart, namedFields } from '@ziyixi/worker-kit/request';
+import { addressOf, bookAt, titleIn } from './address.ts';
 import { arranged, rearranged, type Item } from './arrangement.ts';
-import { addressOf, fileless, order } from './fetch.ts';
+import { fileless, order } from './fetch.ts';
 import { originalsPrefix } from './files.ts';
 import {
   AGE_SECONDS_MAX,
@@ -185,10 +186,14 @@ const shelfHandlers: Pick<
     );
   },
 
-  async createBook({ book, bookId }, { env, now }) {
-    if (book === undefined || !ID.test(bookId)) bad('book or book_id is not valid');
+  async createBook(request, { env, now }) {
+    const { book } = request;
+    if (book === undefined) bad('book is missing');
     const address = sentAddress(book);
-    const title = text(book.title.trim(), TITLE_MAX, 'title', true);
+    const bookId = request.bookId === '' && address !== null ? await bookAt(address) : request.bookId;
+    if (!ID.test(bookId)) bad('book_id is not valid');
+    const named = book.title.trim();
+    const title = named === '' && address !== null ? titleIn(address) : text(named, TITLE_MAX, 'title', true);
     const author = text(book.author.trim(), TITLE_MAX, 'author');
     const { store } = env;
     const answer = env.transact(() => {

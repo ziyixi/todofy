@@ -44,8 +44,8 @@ option java_package = "science.ziyixi.books.ui.v1";
 
 // The owner's shelf, the books on it, and their reading of each.
 // (-- api-linter: core::0121::resource-must-support-get=disabled
-//     aip.dev/not-precedent: a book is read with the shelf, a mark with its reading and a paragraph with those around
-//     it: nobody asks for one alone. --)
+//     aip.dev/not-precedent: a mark is read with its reading and a paragraph with those around it: nobody asks for one
+//     alone. --)
 service BooksUiService {
   option (google.api.default_host) = "books.ziyixi.science";
 
@@ -77,7 +77,8 @@ service BooksUiService {
 
   // Makes a place on the shelf for a file, which the page then sends in parts (AIP-133). Repeating it with the same
   // `book_id` and size answers the book as it is, so a broken upload goes on with the parts that are missing. With a
-  // `source_uri` in place of a size the shelf fetches the file itself; ADDRESS_REFUSED for one it does not ask.
+  // `source_uri` in place of a size the shelf fetches the file itself, and the same address is the same book;
+  // ADDRESS_REFUSED for one it does not ask.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc CreateBook(CreateBookRequest) returns (Book) {
@@ -198,7 +199,7 @@ service BooksUiService {
   }
 
   // The paragraphs of a book in its order, or those that hold the words of a filter, in one book or in every book, the
-  // book added last first (AIP-132).
+  // book added last first (AIP-132). UNAVAILABLE for the few seconds between a book's first text and its paragraphs.
   rpc ListPassages(ListPassagesRequest) returns (ListPassagesResponse) {
     option (google.api.http) = {get: "/api/v1/{parent=books/*}/passages"};
     option (google.api.method_signature) = "parent";
@@ -212,6 +213,14 @@ service BooksUiService {
   // What was read on the days of a range, oldest first (AIP-136).
   rpc QueryReadingDays(QueryReadingDaysRequest) returns (QueryReadingDaysResponse) {
     option (google.api.http) = {get: "/api/v1/{name=shelf}:queryReadingDays"};
+  }
+
+  // One book, for whoever waits for its text (AIP-131); NOT_FOUND once it is deleted.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetBook(GetBookRequest) returns (Book) {
+    option (google.api.http) = {get: "/api/v1/{name=books/*}"};
+    option (google.api.method_signature) = "name";
   }
 }
 
@@ -257,7 +266,8 @@ message ListBooksResponse {
 message CreateBookRequest {
   // The book: its title, and its size or the address its file comes from.
   Book book = 1 [(google.api.field_behavior) = REQUIRED];
-  // The `{book}` of its name, which the page makes once for each file.
+  // The `{book}` of its name, which the page makes once for each file. Empty for a book with a `source_uri`: its address
+  // names it.
   string book_id = 2 [(google.api.field_behavior) = REQUIRED];
 }
 
@@ -490,4 +500,13 @@ message QueryReadingDaysRequest {
 message QueryReadingDaysResponse {
   // One row for each day and book that was read.
   repeated ReadingDay reading_days = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Input of GetBook.
+message GetBookRequest {
+  // The book.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "books.ziyixi.science/Book"
+  ];
 }
