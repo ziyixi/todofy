@@ -29,6 +29,8 @@ All tests used synthetic data and Bazel with `--jobs=2 --local_test_jobs=1 --noc
 
 - After integrating #1217 and #1218, the uncached checks for Links, the rebuild drill, the owner restore tool, the backup and copy packages, and handoffs passed all 36 targets. The drill had no app filter.
 
+- The wider CI run exposed two simulated buckets that returned keys alone. This reproduced locally in 21 Home and 11 Storage unit cases. Both fakes now list object size and the metadata requested by the caller. The retention test checks a single scan of the new prefix followed by a single scan of the root and one delete. The 968 and 298 unit cases passed in a 14-target uncached run. Home and Storage workerd suites and the Storage CPU test passed separately, 3/3.
+
 ## After release
 
 Check the normal main gate and reconciliation. Home should show the daily backup, its second copy and no maintenance signal for a populated database. Any binding change or live restore remains separate owner work.
