@@ -1,5 +1,9 @@
 import SwiftUI
 import TasksKit
+import ZiyixiProto
+
+private let refreshedGoal = "This goal changed elsewhere. Review your edits. Save again to apply them."
+private let removedGoal = "This item was removed elsewhere. Your draft is still here."
 
 // ui: goals/editor
 struct GoalEditorRequest: Identifiable {
@@ -50,8 +54,8 @@ struct GoalEditorPanel: View {
     @State private var retriedObjective: RetriedWrite<TasksApi.Objective, TasksApi.Objective>
     @State private var retriedResult: RetriedWrite<TasksApi.KeyResult, TasksApi.KeyResult>
     /// What the form shows before anything is changed.
-    private let startObjective: TasksApi.Objective
-    private let startResult: TasksApi.KeyResult
+    @State private var startObjective: TasksApi.Objective
+    @State private var startResult: TasksApi.KeyResult
 
     /// The drafts start from the request, with what was typed before under it, as the panel is made, not in onAppear:
     /// the number and select fields inside take their first value before an onAppear runs (rule MAC-APPEAR-STATE).
@@ -65,8 +69,8 @@ struct GoalEditorPanel: View {
             $0.kind = "outcome"
             $0.objectiveId = request.objective?.id ?? objectives.first?.id ?? ""
         }
-        startObjective = objective
-        startResult = result
+        _startObjective = State(initialValue: objective)
+        _startResult = State(initialValue: result)
         let keptObjective = KeptGoalForms.shared.objectives[request.key]
         let keptResult = KeptGoalForms.shared.results[request.key]
         let shown = keptResult?.over(result) ?? result
@@ -258,15 +262,16 @@ struct GoalEditorPanel: View {
         do {
             switch request.kind {
             case .objective:
-                _ = try await retriedObjective.write(objective, over: request.objective) { form, original, requestId in
+                _ = try await retriedObjective.write(objective, over: request.objective == nil ? nil : startObjective) { form, original, requestId in
                     try await writeObjective(form, over: original, requestId: requestId)
                 }
             case .keyResult:
-                _ = try await retriedResult.write(resultForm, over: request.keyResult) { form, original, requestId in
+                _ = try await retriedResult.write(resultForm, over: request.keyResult == nil ? nil : startResult) { form, original, requestId in
                     try await writeResult(form, over: original, requestId: requestId)
                 }
             case .focus:
-                guard let current = request.keyResult else { return }
+                guard request.keyResult != nil else { return }
+                let current = startResult
                 _ = try await retriedResult.write(resultForm, over: current) { form, original, requestId in
                     try await writeFocus(form, over: original ?? current, requestId: requestId)
                 }
@@ -274,10 +279,33 @@ struct GoalEditorPanel: View {
             forget()
             Overlays.shared.dismissSheet()
             await saved()
+        } catch let refusal as RpcStatusError where refusal.reason == "ETAG_MISMATCH" {
+            do { self.error = try await refreshDraft() } catch { self.error = describeError(error) }
+            keep()
         } catch {
             self.error = describeError(error)
             keep()
         }
+    }
+
+    /// Reuse the same merge as a closed draft. Only the next press of Save writes over the new etag.
+    private func refreshDraft() async throws -> String {
+        switch request.kind {
+        case .objective:
+            let catalog = try await app.api.getGoalCatalog(.with { $0.name = "goalCatalog"; $0.year = startObjective.year })
+            guard let current = catalog.objectives.first(where: { $0.id == startObjective.id }) else { return removedGoal }
+            objective = KeptForm<TasksApi.Objective, TasksApi.Objective>(start: startObjective, form: objective).over(current)
+            startObjective = current
+            retriedObjective = RetriedWrite()
+        case .keyResult, .focus:
+            let current = try await app.api.getKeyResult(.with { $0.name = startResult.name })
+            let merged = KeptForm<TasksApi.KeyResult, TasksApi.KeyResult>(start: startResult, form: resultForm).over(current)
+            startResult = current
+            result = merged
+            milestones = merged.milestones
+            retriedResult = RetriedWrite()
+        }
+        return refreshedGoal
     }
 
     /// Adds the objective, or writes it over `original`: the one that was opened, or that a try with a lost answer
@@ -337,7 +365,7 @@ struct GoalEditorPanel: View {
 struct ProgressEditorPanel: View {
     @Environment(AppModel.self) private var app
     let keyResultId: String
-    let entry: TasksApi.GoalProgress?
+    @State private var entry: TasksApi.GoalProgress?
     let saved: (TasksApi.GoalProgress) -> Void
     @State private var form: GoalNoteForm
     @State private var busy = false
@@ -345,16 +373,16 @@ struct ProgressEditorPanel: View {
     @State private var retried: RetriedWrite<GoalNoteForm, TasksApi.GoalProgress>
     /// Which note it is, or which goal's new one: what was typed is kept under this.
     private let key: String
-    private let start: GoalNoteForm
+    @State private var start: GoalNoteForm
 
     init(keyResultId: String, entry: TasksApi.GoalProgress?, saved: @escaping (TasksApi.GoalProgress) -> Void) {
         self.keyResultId = keyResultId
-        self.entry = entry
+        _entry = State(initialValue: entry)
         self.saved = saved
         let key = entry.map { "note/" + $0.name } ?? "progress/" + keyResultId
         let start = GoalNoteForm(note: entry?.note ?? "", evidenceUrl: entry?.evidenceUrl ?? "")
         self.key = key
-        self.start = start
+        _start = State(initialValue: start)
         let kept = KeptGoalForms.shared.notes[key]
         _form = State(initialValue: kept?.over(start) ?? start)
         _retried = State(initialValue: RetriedWrite(lost: kept?.lost))
@@ -409,10 +437,36 @@ struct ProgressEditorPanel: View {
             saved(result)
             KeptGoalForms.shared.notes[key] = nil
             Overlays.shared.dismissSheet()
+        } catch let refusal as RpcStatusError where refusal.reason == "ETAG_MISMATCH" {
+            do { self.error = try await refreshDraft() } catch { self.error = describeError(error) }
+            keep()
         } catch {
             self.error = describeError(error)
             keep()
         }
+    }
+
+    private func refreshDraft() async throws -> String {
+        guard let previous = entry else { return removedGoal }
+        var token = ""
+        repeat {
+            let page = try await app.api.listGoalProgress(.with {
+                $0.keyResultId = keyResultId
+                $0.pageSize = 50
+                $0.pageToken = token
+            })
+            if let current = page.goalProgress.first(where: { $0.id == previous.id }) {
+                let latest = GoalNoteForm(note: current.note, evidenceUrl: current.evidenceUrl)
+                form = KeptForm<GoalNoteForm, TasksApi.GoalProgress>(start: start, form: form).over(latest)
+                start = latest
+                entry = current
+                retried = RetriedWrite()
+                return refreshedGoal
+            }
+            if let oldest = page.goalProgress.last?.createTime, let created = previous.createTime, oldest < created { break }
+            token = page.nextPageToken
+        } while !token.isEmpty
+        return removedGoal
     }
 
     /// Records the note, or writes it over `original`: the one that was opened, or that a try with a lost answer turned

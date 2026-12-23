@@ -194,7 +194,11 @@ function clearBusy(setBusyIds: Setter<ReadonlySet<string>>, id: string) {
   setBusyIds((current) => new Set([...current].filter((item) => item !== id)));
 }
 
-interface NoticeState {
+export interface NoticeOptions {
+  taskId?: string;
+  failed?: boolean;
+}
+interface NoticeState extends NoticeOptions {
   notice: string;
   offer: UndoOffer | null;
 }
@@ -215,6 +219,10 @@ function useNotice() {
   /** Shows `message` with Undo (and Open, for `taskId`) for a while; the next notice, or its Dismiss, withdraws it. */
   const offerUndo = useCallback((message: string, run: () => Promise<void>, taskId?: string) => {
     setState({ notice: message, offer: { notice: message, run, taskId } });
+  }, []);
+  /** A mail action can open the resulting task, but filing has no inverse. */
+  const report = useCallback((notice: string, options?: NoticeOptions) => {
+    setState({ notice, offer: null, ...options });
   }, []);
   const holding = held === state;
   useEffect(() => {
@@ -237,7 +245,9 @@ function useNotice() {
     setNotice,
     offerUndo,
     canUndo: state.offer !== null && state.offer.notice === state.notice,
-    noticeTask: state.offer?.taskId,
+    noticeTask: state.offer?.taskId ?? state.taskId,
+    noticeFailed: state.failed,
+    report,
     takeUndo,
     /** The pointer or focus is on the notice (true) or has left it (false). */
     holdNotice: (on: boolean) => setHeld(on ? state : null),
@@ -1106,6 +1116,8 @@ export function useTaskActions(
     offerUndo: notices.offerUndo,
     canUndo: notices.canUndo,
     noticeTask: notices.noticeTask,
+    noticeFailed: notices.noticeFailed,
+    report: notices.report,
     holdNotice: notices.holdNotice,
     undo,
     mutationRevision,

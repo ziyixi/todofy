@@ -21,6 +21,20 @@ describe("a story's own chart", () => {
     expect(texts('每千次请求的毫秒数')).toEqual(['1,234,567.50']);
   });
 
+  it('keeps fractional readings distinct in the values and ticks', () => {
+    const { container } = render(
+      <StoryChart chart={chart('line', '%', point('M1', '0.1'), point('M2', '0.2'))} colour={5} />,
+    );
+    const ticks = Array.from(container.querySelectorAll('svg text'), (node) => node.textContent).filter(
+      (t) => !t?.startsWith('M'),
+    );
+    expect(new Set(ticks).size).toBe(ticks.length);
+    expect(Array.from(container.querySelectorAll('.pc-chart-column'), (n) => n.getAttribute('aria-label'))).toEqual([
+      expect.stringContaining('0.1'),
+      expect.stringContaining('0.2'),
+    ]);
+  });
+
   it('draws only what has enough to draw', () => {
     expect(drawable(undefined)).toBe(false);
     expect(drawable(chart('bar', '', point('甲', '1')))).toBe(false);

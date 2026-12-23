@@ -18,6 +18,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any, IO
 import urllib.error as error
@@ -488,6 +489,31 @@ def check_bundle(image_id: str, output: pathlib.Path) -> None:
     )
 
 
+def check_in_force(api: GitHub, image: str) -> None:
+    """A candidate must read the published settings before a rollout."""
+    bundle = repository_json(api, "bundle.json", PUBLISHED_BRANCH)
+    if bundle is None:
+        ref = api.request(
+            "GET", f"/git/ref/heads/{PUBLISHED_BRANCH}", missing=True
+        )
+        if ref is None:
+            print("::notice::No published configuration yet.")
+            return
+        raise ReleaseError("Published configuration is missing")
+    with tempfile.TemporaryDirectory() as temp:
+        directory = pathlib.Path(temp)
+        (directory / "bundle.json").write_text(
+            json.dumps(bundle), encoding="utf-8"
+        )
+        try:
+            check_bundle(immutable(image), directory)
+        except RefusedError:
+            raise ReleaseError(
+                "This engine cannot read the configuration in force. "
+                "Release a reader for both formats first."
+            ) from None
+
+
 def readable(running: str, output: pathlib.Path) -> bool:
     """Whether the engine the server runs reads the bundle.
 
@@ -699,6 +725,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="phase", required=True)
     sub.add_parser("plan")
+    sub.add_parser("in-force").add_argument("--image", required=True)
     validation = sub.add_parser("validate")
     validation.add_argument("--image", required=True)
     validation.add_argument("--engine-sha", required=True)
@@ -741,7 +768,9 @@ def main() -> int:
                 os.environ.get("GITHUB_REPOSITORY", ""),
                 os.environ.get("GITHUB_TOKEN", ""),
             )
-            if args.phase == "plan":
+            if args.phase == "in-force":
+                check_in_force(api, args.image)
+            elif args.phase == "plan":
                 event = json.loads(
                     pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()
                 )

@@ -154,11 +154,14 @@ function drawingOf(chart: EditionChart, colour: Colour) {
   const label = chart.alt_text || chart.question || '';
   const values = valuesOf(chart);
   if (chart.kind === 'line') {
+    // An axis step between the readings can need one more decimal place.
+    const digits = Math.max(0, ...(chart.points ?? []).map((point) => point.decimal_value?.split('.')[1]?.length ?? 0));
     return columns({
       label,
       at: values.map(({ name }) => name),
       series: [{ name: chart.metric || '数值', values: values.map(({ value }) => value), colour }],
       height: 190,
+      format: (value) => value.toLocaleString('en-US', { maximumFractionDigits: Math.min(20, digits + 1) }),
       every: 1,
     });
   }

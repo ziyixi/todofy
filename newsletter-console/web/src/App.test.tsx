@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { RpcStatusError } from '@ziyixi/proto/http-client';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
@@ -164,4 +164,29 @@ describe('connection states', () => {
     expect(linkOf(false, statusError(500, 'INTERNAL'))).toBe('failed');
     expect(linkOf(false, new Error('unexpected'))).toBe('failed');
   });
+});
+
+it('names a failed refresh of the active list even when the overview is fresh', async () => {
+  let reads = 0;
+  serve(
+    world({ '/api/v1/runs': () => (reads++ === 0 ? Response.json(fixture('runs')) : status(503, 'UNAVAILABLE')()) }),
+  );
+  show('#/runs');
+  await waitFor(() => expect(reads).toBe(1));
+  fireEvent.click(await screen.findByRole('button', { name: '刷新' }));
+  expect(await screen.findByText(/^刷新失败：无法连接 Newsletter 服务/u)).toBeVisible();
+  expect(reads).toBe(2);
+});
+it.each([
+  ['issues', 'editions'],
+  ['runs', 'runs'],
+  ['backup', 'archiveStatus'],
+])('refreshes a visible %s list as time passes', async (place, path) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const requested = serve(world());
+  show('#/' + place);
+  const reads = () => requested.filter((u) => u.split('?')[0] === '/api/v1/' + path).length;
+  await waitFor(() => expect(reads()).toBe(1));
+  await vi.advanceTimersByTimeAsync(120_000);
+  await waitFor(() => expect(reads()).toBeGreaterThan(1));
 });

@@ -7,7 +7,8 @@
  */
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const MONTH = `\\b(${MONTHS.join('|')})[a-z]{0,6}\\.?`;
+export const MONTH =
+  '\\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b\\.?';
 
 interface Parts {
   readonly year: number | null;
@@ -15,7 +16,7 @@ interface Parts {
   readonly day: number;
 }
 
-const monthOf = (name: string | undefined) => MONTHS.indexOf(name ?? '') + 1;
+const monthOf = (name: string | undefined) => MONTHS.indexOf(name?.slice(0, 3) ?? '') + 1;
 const yearOf = (text: string | undefined) => (text === undefined ? null : Number(text));
 
 /** How a day is written, and its parts. At the same place the first of these is it. */

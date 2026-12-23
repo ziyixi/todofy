@@ -343,6 +343,27 @@ describe('Access', () => {
     expect(calls.views).toEqual([]);
   });
 
+  it('only fetches a task body for the owner, with no HTTP cache or conditional view entry', async () => {
+    const text = 'Synthetic task instructions.';
+    const readScheduleText = vi.fn(() => Promise.resolve({ task: 'morning', text }));
+    const { env } = makeEnv({
+      ASSISTANT_RECORDS: { readScheduleText } as unknown as NonNullable<Env['ASSISTANT_RECORDS']>,
+    });
+    const path = '/api/v1/schedulesView:queryTaskText?task=morning';
+    for (const jwt of [null, await token('someone@example.com')]) {
+      const refused = await call(env, path, { jwt });
+      await expectRefused(refused, 401, 'UNAUTHORIZED');
+      expectPrivate(refused);
+    }
+    expect(readScheduleText).not.toHaveBeenCalled();
+    const response = await call(env, path);
+    expect(response.status).toBe(200);
+    expectPrivate(response);
+    expect(response.headers.has('etag')).toBe(false);
+    expect(await response.json()).toEqual({ text });
+    expect(readScheduleText).toHaveBeenCalledExactlyOnceWith({ task: 'morning' });
+  });
+
   it('sends a refused page load back through Access instead of answering JSON, once', async () => {
     const { env, assets } = makeEnv();
     const page = { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };

@@ -94,8 +94,15 @@ it shows the five steps from the hand-over to the backup, and the payments witho
 from 5% of the newest month's spending on, so that a few old ones do not hide how today's hand-over went.
 
 One choice of months drives everything: a click or a drag on the strip, a preset, or the months played one by one, until
-other months are chosen or a window is opened. The choice is in the page's address, so a reload keeps it. Names and
-averages count only the months the ledger has.
+other months are chosen or a window is opened. Names and averages count only the months the ledger has.
+
+Choosing months or an explicit comparison replaces the current address. A link such as
+`#2026-08/2026-08?compare=before` opens August compared with July. `compare=year` chooses the same months a year
+earlier. A month link without a comparison keeps the usual automatic choice.
+
+The shared dialog adds one history entry at the same address. Back closes it. Forward and reload can restore
+an aggregate from that entry (spending, savings, one-off changes or a month of net worth). Named details stay in
+memory only. The address and the history entry never record names, amounts or positions in a list.
 
 - **Flow.** Income, what came in, where it was spent or saved, and the parts of that. Both sides are equal by
   construction: what no transfer explains stayed in the everyday account, or came out of it. The source mostly shows one

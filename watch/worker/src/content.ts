@@ -36,8 +36,8 @@ export interface Content {
   readonly availability: string | null;
   /** YYYY-MM-DD. */
   readonly date?: string;
-  /** In percent. */
-  readonly changed?: number;
+  /** Percentage of the stable area, or no comparable area. */
+  readonly changed?: number | 'moving';
 }
 
 export type Built =

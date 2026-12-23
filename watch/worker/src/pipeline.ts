@@ -46,13 +46,7 @@ import { extract, type Extraction } from './extract/index.ts';
 import { checkJudged, confirmJudged, learningRead } from './judged-check.ts';
 import { ALARM_ERROR_RETRY_MS, CONFIRM_ATTEMPTS_MAX, REREAD_SPACING_MS, URL_MIN_SPACING_MS } from './limits.ts';
 import { browserNextAt, failing, obtain, type Budget, type Obtained } from './obtain.ts';
-import {
-  changedPercent,
-  knownPictures,
-  pictureAnswer,
-  SELF_CHANGING_PICTURE,
-  unlessSelfChanging,
-} from './picture-read.ts';
+import { changedPercent, knownPictures, pictureAnswer, unlessSelfChanging } from './picture-read.ts';
 import { isSettling } from './reads.ts';
 import {
   applyFailure,
@@ -85,6 +79,7 @@ import {
   NOTE_SETTINGS_CHANGED,
   NOTE_UNCONFIRMED,
   REVERTED_SUMMARY,
+  SELF_CHANGING_PICTURE,
   type Evaluation,
 } from './triggers.ts';
 
@@ -382,7 +377,7 @@ async function readAnswer(c: Checked, obtained: Answered, sameSettings: boolean)
 
 /** Stages 4 to 8: the text read against the notified state, and the record. */
 async function compare(r: TextRead, masked: number): Promise<CheckOutcome> {
-  const { deps, row: current, config, at } = r;
+  const { deps, row: current, config } = r;
   const { id } = current;
   const baselineRow =
     current.baseline_id === null || current.baseline_read_hash !== current.read_hash
@@ -393,33 +388,54 @@ async function compare(r: TextRead, masked: number): Promise<CheckOutcome> {
   const stored = await decodeSnapshot(baselineRow.body);
   const against = config.trigger.kind === 'any_change' || config.trigger.kind === 'new_item';
   if (against && isOutdated(stored, baselineRow.body.byteLength)) return setBaseline(r, NOTE_UNCONFIRMED);
-  const ignored = config.normalize.ignoredLines;
-  const [baselineText, text] = alike(stored, r.content);
-  const baseline = viewOf(baselineText, ignored).content;
-  const view = viewOf(text, ignored).content;
-  const cut = text !== r.content;
-  const k: Compared = {
-    ...r,
-    baselineRow,
-    baseline,
-    baselineSha: cut
-      ? await contentSha(baseline, config.trigger)
-      : await viewSha(r, baseline, baselineText, baselineRow.sha),
-    view,
-    shaOfView: cut ? await contentSha(view, config.trigger) : await viewSha(r, view, text, r.sha),
-    shadow: shadowOn(current, at.now),
-  };
   const judged = isJudged(config);
+  const k = await comparedViews(r, baselineRow, stored, judged);
   if (current.pending_change !== null) {
     const pending = deps.store.change(id, current.pending_change);
     const candidate = pending?.snapshot_id == null ? undefined : deps.store.snapshot(pending.snapshot_id);
     if (pending === undefined || candidate === undefined) {
-      deps.store.updateWatch(id, { pending_change: null, next_check_at: at.now });
+      deps.store.updateWatch(id, { pending_change: null, next_check_at: r.at.now });
       return 'stale';
     }
     return judged ? confirmJudged(k, pending, candidate) : confirmPending(k, pending, candidate);
   }
   return judged ? checkJudged(k, masked) : checkExact(k, masked);
+}
+
+/** The two comparable views and their hashes after aligning truncation and ignored lines. */
+async function comparedViews(
+  r: TextRead,
+  baselineRow: SnapshotRow,
+  stored: Content,
+  judged: boolean,
+): Promise<Compared> {
+  const { row: current, config, at } = r;
+  const ignored = config.normalize.ignoredLines;
+  const [baselineText, text] = alike(stored, r.content);
+  const baseline = viewOf(baselineText, ignored).content;
+  const filtered = viewOf(text, ignored);
+  // A page that supplied only ignored lines loaded successfully. Keep the notified text for the next real change.
+  const view = judged && filtered.ignored > 0 && filtered.content.lines.length === 0 ? baseline : filtered.content;
+  const cut = text !== r.content;
+  const baselineSha = cut
+    ? await contentSha(baseline, config.trigger)
+    : await viewSha(r, baseline, baselineText, baselineRow.sha);
+  return {
+    ...r,
+    // A different block is never the previous value of a number, date or other typed condition.
+    row: r.misread && !judged ? { ...current, seen_snapshot_id: baselineRow.id, seen_sha: null } : current,
+    baselineRow,
+    baseline,
+    baselineSha,
+    view,
+    shaOfView:
+      view === baseline
+        ? baselineSha
+        : cut
+          ? await contentSha(view, config.trigger)
+          : await viewSha(r, view, text, r.sha),
+    shadow: shadowOn(current, at.now),
+  };
 }
 
 /**
@@ -493,19 +509,19 @@ async function confirmPending(k: Compared, pending: ChangeRow, candidate: Snapsh
   const settingsChanged = current.seen_check_hash !== current.check_hash;
   const windowOpen = at.now <= pending.detect_time + confirmWindowMs(config);
   const picture = readsPicture(config);
+  const beforeId = k.misread ? k.baselineRow.id : pending.before_snapshot_id;
   const fieldsOf = (evaluation: Evaluation) => ({
     ...evaluationFields(evaluation),
     ...reasonFields(evaluation.reason),
-    before_evidence:
-      shownAgainst(k, evaluation, pending.before_snapshot_id).evidence_ref ?? pending.before_evidence ?? '',
+    before_evidence: shownAgainst(k, evaluation, beforeId).evidence_ref ?? pending.before_evidence ?? '',
     after_evidence: k.capture?.after ?? pending.after_evidence ?? '',
   });
   const [baseline, view] = alignKeys(k.baseline, k.view);
-  const evaluated = async () => evaluate(config.trigger, baseline, await textOf(k, pending.before_snapshot_id), view);
+  const evaluated = async () => evaluate(config.trigger, baseline, await textOf(k, beforeId), view);
   if (k.sha === candidate.sha || k.shaOfView === candidateSha) {
     // The same new text: confirmed, and the notified state moves to it. Under changed settings it is evaluated again
     // first (the same edge, from the text before it): what the new rules drop is suppressed with its reason.
-    const evaluation = settingsChanged ? await evaluated() : null;
+    const evaluation = settingsChanged || k.misread ? await evaluated() : null;
     deps.transact(() => {
       const seenNow = { ...seen, seen_snapshot_id: candidate.id };
       if (evaluation === null) confirmIn(k, pending, candidate.id, seenNow, {});

@@ -3,6 +3,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -14,7 +15,16 @@ import {
 import { RefreshCw } from 'lucide-react';
 import { KitProvider } from '@ziyixi/ui-kit';
 import { FocusTimer_State } from '@ziyixi/proto/tasks/ui/v1/focus_pb';
-import { api, describeError, EMPTY_CATALOG, type Catalog, type CatalogItem, type CatalogKind, type Task } from './api';
+import {
+  api,
+  describeError,
+  EMPTY_CATALOG,
+  NotReached,
+  type Catalog,
+  type CatalogItem,
+  type CatalogKind,
+  type Task,
+} from './api';
 import { todayDate } from './dates';
 import { isListView, readRoute, removeQueryParameter, setQueryParameter, type Route } from './routes';
 import { useListOrder } from './list-order';
@@ -92,24 +102,33 @@ function useCatalog() {
   const [catalog, setCatalog] = useState<Catalog>(EMPTY_CATALOG);
   const [catalogError, setCatalogError] = useState('');
   const [catalogLoading, setCatalogLoading] = useState(true);
-  /** One read, which sets the catalog or its error when it answers. */
-  const fetchCatalog = useCallback(
-    (): Promise<Catalog | undefined> =>
-      api
-        .getCatalog({ name: 'catalog' })
-        .then(
-          (loaded) => {
+  const [unreachable, setUnreachable] = useState(false);
+  const generation = useRef(0);
+  /** An earlier offline read cannot put the error back after a successful reconnect. */
+  const fetchCatalog = useCallback(() => {
+    const request = ++generation.current;
+    return api
+      .getCatalog({ name: 'catalog' })
+      .then(
+        (loaded) => {
+          if (request === generation.current) {
             setCatalog(loaded);
-            return loaded;
-          },
-          (reason: unknown) => {
+            setUnreachable(false);
+          }
+          return loaded;
+        },
+        (reason: unknown) => {
+          if (request === generation.current) {
             setCatalogError(describeError(reason));
-            return undefined;
-          },
-        )
-        .finally(() => setCatalogLoading(false)),
-    [],
-  );
+            setUnreachable(reason instanceof NotReached);
+          }
+          return undefined;
+        },
+      )
+      .finally(() => {
+        if (request === generation.current) setCatalogLoading(false);
+      });
+  }, []);
   const loadCatalog = useCallback(() => {
     setCatalogError('');
     return fetchCatalog();
@@ -120,7 +139,16 @@ function useCatalog() {
   useEffect(() => {
     void fetchCatalog();
   }, [fetchCatalog]);
-  return { catalog, catalogError, setCatalogError, catalogLoading, fetchCatalog, loadCatalog, refreshCatalog };
+  return {
+    catalog,
+    catalogError,
+    setCatalogError,
+    catalogLoading,
+    fetchCatalog,
+    loadCatalog,
+    refreshCatalog,
+    offlineStart: unreachable && !catalog.timeZone,
+  };
 }
 
 /** After every confirmed write the catalog's counts are read again; the last error clears as that read starts. */
@@ -322,7 +350,7 @@ function Notice({
     // It goes by itself after a few seconds (useNotice); the pointer or focus on it keeps it.
     <div
       className="notice"
-      role="status"
+      role={actions.noticeFailed ? 'alert' : 'status'}
       onMouseEnter={() => actions.holdNotice(true)}
       onMouseLeave={() => actions.holdNotice(false)}
       onFocus={() => actions.holdNotice(true)}
@@ -359,14 +387,16 @@ function Banners({
   catalog,
   actions,
   openTask,
+  listError,
 }: {
   catalog: CatalogState;
+  listError: boolean;
   actions: TaskActions;
   openTask: TaskOpening['openTask'];
 }) {
   return (
     <>
-      {catalog.catalogError && (
+      {catalog.catalogError && !listError && (
         <div className="error-message" role="alert">
           {catalog.catalogError}
           <button onClick={() => void catalog.loadCatalog()} className="text-button">
@@ -439,7 +469,13 @@ function PageContent({
   if (route.page === 'mail')
     return (
       <LazyPage name="mail" label="Mail">
-        <MailPage key={`${mailLaunches}:${pulls}`} catalog={catalog.catalog} onTaskCreated={actions.taskChanged} />
+        <MailPage
+          key={mailLaunches}
+          catalog={catalog.catalog}
+          onTaskCreated={actions.taskChanged}
+          refreshRevision={pulls}
+          report={actions.report}
+        />
       </LazyPage>
     );
   if (route.page === 'gtd')
@@ -750,7 +786,14 @@ function MainContent({
     <main className={session.planningPage ? 'main-content planning-content' : 'main-content'}>
       {phone && <PullIndicator offset={pull.offset} refreshing={pull.refreshing} />}
       {served !== 'current' && <ReloadPrompt updated />}
-      {shown && <Banners catalog={page.catalog} actions={page.actions} openTask={page.opening.openTask} />}
+      {shown && (
+        <Banners
+          catalog={page.catalog}
+          listError={isListView(page.route.page) && Boolean(page.list.error)}
+          actions={page.actions}
+          openTask={page.opening.openTask}
+        />
+      )}
       {shown && <PageContent {...page} />}
       {shown && (session.planningPage || session.focusSession) && (
         <PlanningContent
@@ -766,6 +809,40 @@ function MainContent({
   );
 }
 
+/** Pull, return and reconnect read the same data. One Retry recovers both parts of a failed list. */
+function usePageRefresh(
+  route: Route,
+  list: TaskList,
+  catalog: CatalogState,
+  findSession: () => void,
+  canPull: boolean,
+) {
+  const [pulls, setPulls] = useState(0);
+  const retry = useEffectEvent(() => {
+    if (catalog.catalogError) void catalog.loadCatalog();
+  });
+  useEffect(() => {
+    if (isListView(route.page) && !list.loading && !list.error) retry();
+  }, [route.page, list.loading, list.error]);
+  async function refresh() {
+    setPulls((count) => count + 1);
+    await Promise.all([isListView(route.page) ? list.refresh() : undefined, catalog.loadCatalog()]);
+  }
+  useReturnRefresh(
+    () => {
+      void refresh();
+      findSession();
+    },
+    {
+      failed: Boolean(catalog.catalogError || list.error),
+      timeZone: catalog.catalog.timeZone,
+      offlineStart: catalog.offlineStart,
+    },
+  );
+  const pull = usePullToRefresh(canPull, refresh);
+  return { pull, pulls };
+}
+
 export function App() {
   const [route, setRoute] = useState<Route>(readRoute);
   const catalogState = useCatalog();
@@ -776,8 +853,6 @@ export function App() {
   const [notifications, setNotifications] = useState(false);
   const phone = usePhone();
   usePushSync(catalog);
-  // Each pull to refresh on a phone: the pages that read on their own take it as a refresh revision.
-  const [pulls, setPulls] = useState(0);
   const [reviewRequest, setReviewRequest] = useReviewRequest(route.page);
   const session = usePlanningSession(route);
   const titlebar = useTitlebarOverlay();
@@ -789,19 +864,14 @@ export function App() {
   const placeCatalogItem = useCatalogWrites(actions, catalogState);
   const opening = useTaskOpening({ route, upcomingDate: workspace.date, catalog, loadCatalog, setNotice });
   const mailLaunches = useLaunches(opening, catalog, setReviewRequest);
-  // A window left open overnight, or while Home, Watch or a mail conversion added tasks, shows today's list and counts
-  // on return.
-  useReturnRefresh(() => {
-    void list.refresh();
-    void loadCatalog();
-    session.findSession();
-  });
-  // The installed app on a phone has no reload: a pull at the top reads the page and the counts again.
   const dialogOpen = Boolean(opening.editor || opening.quickAdd || catalogEditor || notifications);
-  const pull = usePullToRefresh(phone && !dialogOpen && !showSidebar, async () => {
-    setPulls((count) => count + 1);
-    await Promise.all([isListView(route.page) ? list.refresh() : undefined, loadCatalog()]);
-  });
+  const { pull, pulls } = usePageRefresh(
+    route,
+    list,
+    catalogState,
+    session.findSession,
+    phone && !dialogOpen && !showSidebar,
+  );
   useHashChange(() => {
     opening.cancelOpening();
     setRoute(readRoute());

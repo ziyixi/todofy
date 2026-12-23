@@ -128,10 +128,16 @@ struct RootView: View {
             lastActiveRefresh = Date()
             await PreviewSnapshots.run(model)
         }
+        .task(id: model.offlineStart) {
+            while model.offlineStart {
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                if NSApp.isActive, model.offlineStart { Task { await model.refreshAll() } }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            // useReturnRefresh: coming back to the app reads the page again, throttled to once per minute.
             let now = Date()
-            guard now.timeIntervalSince(lastActiveRefresh) >= 60 else { return }
+            guard now.timeIntervalSince(lastActiveRefresh) >= 60 || !model.catalogError.isEmpty || !model.listError.isEmpty
+                || TaskDates.today(model.timeZone, now: lastActiveRefresh) != model.today else { return }
             lastActiveRefresh = now
             Task { await model.refreshAll() }
         }
@@ -150,7 +156,7 @@ struct RootView: View {
     private func content(_ layout: WindowLayout) -> some View {
         ZStack(alignment: .bottom) {
             VStack(spacing: 0) {
-                if !model.catalogError.isEmpty, !model.needsSignIn {
+                if !model.catalogError.isEmpty, !model.needsSignIn, !model.route.page.isList || model.listError.isEmpty {
                     HStack(spacing: 10) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 12))

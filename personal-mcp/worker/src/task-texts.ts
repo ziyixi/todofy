@@ -4,7 +4,7 @@
  * lost with the assistant. The scheduler keeps an alarm with one fixed line (alarms.ts); the run is handed the text when
  * it starts.
  *
- * A text is the owner's private data: it is never in the repository, a log or an answer to anyone but the assistant. A
+ * A text is private to the owner and their assistant. Home can read only the current text for one registered task. A
  * changed text is a new version and the older ones stay, so a change that nobody meant can be seen and put back.
  */
 import { ProtocolError } from '@modelcontextprotocol/server';

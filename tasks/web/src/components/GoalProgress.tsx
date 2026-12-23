@@ -165,6 +165,20 @@ interface NoteDraft {
   evidenceUrl: string;
 }
 
+/** Progress is paged newest first. A note being edited may be on a later page. */
+async function currentNote(keyResultId: string, entry: Progress) {
+  let pageToken = '';
+  do {
+    const page = await api.listGoalProgress({ keyResultId, pageSize: 50, pageToken });
+    const current = page.goalProgress.find((note) => note.id === entry.id);
+    if (current) return current;
+    const oldest = page.goalProgress.at(-1)?.createTime;
+    if (oldest && entry.createTime && oldest.seconds < entry.createTime.seconds) break;
+    pageToken = page.nextPageToken;
+  } while (pageToken);
+  return undefined;
+}
+
 function ProgressEditor({
   keyResultId,
   entry,
@@ -178,7 +192,8 @@ function ProgressEditor({
 }) {
   const { draft, change, busy, error, save, close, cancel } = useGoalForm<NoteDraft, Progress>({
     id: entry ? `note/${entry.id}` : `progress/${keyResultId}`,
-    start: () => ({ note: entry?.note ?? '', evidenceUrl: entry?.evidenceUrl ?? '' }),
+    start: (current) => ({ note: current?.note ?? '', evidenceUrl: current?.evidenceUrl ?? '' }),
+    reload: (current) => currentNote(keyResultId, current),
     original: entry,
     send: async (form, original, requestId) => {
       const goalProgress = { ...form, note: form.note.trim(), name: original?.name, keyResultId };

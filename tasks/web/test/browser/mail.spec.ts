@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { readTodofy, seedMail } from './planning-stub';
 import { readTask, jsonBody, type WireTask, type WireTaskList } from './seed';
 
@@ -116,6 +116,82 @@ test('native mail creates no task until requested, replays a lost reply and dele
   expect((await request.get(`/api/tasks/v1/tasks/${linked.id}`)).status()).toBe(200);
   expect(forbidden).toEqual([]);
   expect(timerReads).toHaveLength(1);
+});
+
+async function scrolledMail(page: Page) {
+  await page.setViewportSize({ width: 390, height: 760 });
+  const mail = Array.from({ length: 35 }, (_, index) => ({
+    id: crypto.randomUUID(),
+    title: `Synthetic mail ${index}`,
+    summary: `Full text ${index}`,
+  }));
+  await seedMail(mail);
+  await page.goto('/#/mail');
+  const row = (n: number) => page.locator('.native-mail-item').filter({ hasText: `Synthetic mail ${n}` });
+  await row(26)
+    .getByRole('button', { name: /^Synthetic mail 26/u })
+    .click();
+  await expect(row(26)).toContainText('Full text 26');
+  await row(26).scrollIntoViewIfNeeded();
+  const scroll = () => page.evaluate(() => window.scrollY);
+  const position = await scroll();
+  expect(position).toBeGreaterThan(0);
+  return { row, mail, scroll, position };
+}
+
+test('the scrolled mail list keeps an open row on return', async ({ page }) => {
+  const { row, mail, scroll, position } = await scrolledMail(page);
+  await seedMail([...mail, { id: crypto.randomUUID(), title: 'New on return' }]);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.getByText('New on return', { exact: true })).toBeAttached();
+  await expect(row(26)).toContainText('Full text 26');
+  expect(await scroll()).toBe(position);
+});
+
+test('the scrolled mail list reports the latest action in view', async ({ page }) => {
+  const { row, mail } = await scrolledMail(page);
+  await row(26).getByRole('button', { name: 'Create task', exact: true }).click();
+  const notice = page.getByRole('status').filter({ hasText: 'Task created in Inbox' });
+  await expect(notice).toBeInViewport();
+  await expect(notice.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+  await notice.getByRole('button', { name: 'Open' }).click();
+  const details = page.getByRole('dialog', { name: 'Task details' });
+  await expect(details.getByRole('textbox', { name: 'Task name', exact: true })).toHaveValue(mail[26]!.title);
+  await details.getByRole('button', { name: 'Close dialog' }).click();
+  const file = async (n: number) => {
+    await row(n)
+      .getByRole('button', { name: new RegExp(`^Synthetic mail ${n}`, 'u') })
+      .click();
+    await row(n).getByRole('button', { name: 'Create task', exact: true }).click();
+  };
+  await file(27);
+  await expect(notice).toBeInViewport();
+  await page.route('**/api/tasks/v1/mailItems:convert', (route) => route.fulfill({ status: 503, body: '' }));
+  await file(28);
+  await expect(page.getByRole('alert')).toBeInViewport();
+  await expect(notice).toHaveCount(0);
+});
+
+test('a failed Load more stays beside its retry at the bottom of Mail', async ({ page }) => {
+  await seedMail(Array.from({ length: 32 }, (_, index) => ({ id: crypto.randomUUID(), title: `Paged mail ${index}` })));
+  let attempts = 0;
+  await page.route('**/api/mail/v1/mailItems?*', async (route) => {
+    if (new URL(route.request().url()).searchParams.get('page_token')) {
+      if (++attempts === 1) return route.fulfill({ status: 503, body: '' });
+      return route.continue();
+    }
+    const response = await route.fetch();
+    const body = await jsonBody<{ mail_items: unknown[] }>(response);
+    return route.fulfill({ response, json: { mail_items: body.mail_items.slice(0, 31), next_page_token: 'more' } });
+  });
+  await page.goto('/#/mail');
+  const more = page.getByRole('button', { name: 'Load more' });
+  await more.click();
+  await expect(page.getByRole('alert')).toBeInViewport();
+  await expect(more).toBeInViewport();
+  await more.click();
+  await expect(page.getByText('Paged mail 31', { exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('a definite mail conflict permits a fresh request after refresh, with the saved category', async ({

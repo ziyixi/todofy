@@ -13,10 +13,11 @@ import { RpcStatusError } from '@ziyixi/proto/http-client';
 import type { MailCategory } from '@ziyixi/proto/tasks/ui/v1/mail_pb';
 import type { MailItem } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
 import { MailCategoriesDialog } from '@ziyixi/planning-ui/MailCategories';
-import { onScrimPress } from '@ziyixi/ui-kit/plain';
+import { closeOnBack, onScrimPress } from '@ziyixi/ui-kit/plain';
 import { api, type Catalog, describeError } from './api';
 import { categoryActions, mailApi } from './mail-api';
 import { removeQueryParameter } from './routes';
+import type { NoticeOptions } from './useTaskActions';
 import { ConfirmCard } from './components/ConfirmCard';
 import { Dialog } from './components/Dialog';
 import { MailRow, type MailSummary } from './components/MailRow';
@@ -29,7 +30,12 @@ function Categories({ catalog, onClose, onSaved }: { catalog: Catalog; onClose: 
   useEffect(() => {
     if (!dialog.current) return;
     dialog.current.showModal();
-    return onScrimPress(dialog.current, () => dismiss());
+    const stop = onScrimPress(dialog.current, () => dismiss());
+    const release = closeOnBack(() => dismiss());
+    return () => {
+      stop();
+      release();
+    };
   }, []);
   return (
     // surface: mail.categories
@@ -57,6 +63,20 @@ function appendNew(current: MailItem[], incoming: MailItem[]) {
 
 type ConvertRequest = Parameters<typeof api.convertMailItem>[0];
 type Summaries = Map<string, MailSummary>;
+type Report = (message: string, options?: NoticeOptions) => void;
+
+/** On return, read the pages the owner had opened, keeping them in place until all results arrive. */
+async function readMail(pageToken: string, pages: number) {
+  let page = await mailApi.listMailItems({ pageSize: 50, pageToken });
+  let items = page.mailItems;
+  let read = 1;
+  while (read < pages && page.nextPageToken) {
+    page = await mailApi.listMailItems({ pageSize: 50, pageToken: page.nextPageToken });
+    items = appendNew(items, page.mailItems);
+    read++;
+  }
+  return { items, nextPage: page.nextPageToken, pages: read };
+}
 
 /**
  * The mail and the categories. The mail is Todofy's and the categories Tasks': read together; a later page reads
@@ -69,26 +89,34 @@ function useMailList() {
   const [nextPage, setNextPage] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [moreError, setMoreError] = useState('');
+  const pages = useRef(1);
   const readGeneration = useRef(0);
   // Only the latest read lands; the first one starts in the loading state the page opens with.
   const fetchPage = useCallback((pageToken: string) => {
     const generation = ++readGeneration.current;
     // The mail is Todofy's and the categories Tasks': read together; a later page reads only mail.
     return Promise.all([
-      mailApi.listMailItems({ pageSize: 50, pageToken }),
+      readMail(pageToken, pageToken ? 1 : pages.current),
       pageToken ? undefined : api.getMailCategories({ name: 'mailCategories' }),
     ])
       .then(([result, saved]) => {
-        if (generation !== readGeneration.current) return;
-        setItems((current) => (pageToken ? appendNew(current, result.mailItems) : result.mailItems));
+        if (generation !== readGeneration.current) return false;
+        pages.current = pageToken ? pages.current + 1 : result.pages;
+        setItems((current) => (pageToken ? appendNew(current, result.items) : result.items));
         if (saved) {
           setCategories(saved.categories);
           setCategoriesEtag(saved.etag);
         }
-        setNextPage(result.nextPageToken);
+        setNextPage(result.nextPage);
+        return true;
       })
       .catch((reason: unknown) => {
-        if (generation === readGeneration.current) setError(describeError(reason));
+        if (generation === readGeneration.current) {
+          if (pageToken) setMoreError(describeError(reason));
+          else setError(describeError(reason));
+        }
+        return false;
       })
       .finally(() => {
         if (generation === readGeneration.current) setLoading(false);
@@ -98,6 +126,7 @@ function useMailList() {
     (pageToken = '') => {
       setLoading(true);
       setError('');
+      setMoreError('');
       return fetchPage(pageToken);
     },
     [fetchPage],
@@ -108,14 +137,14 @@ function useMailList() {
       readGeneration.current += 1;
     };
   }, [fetchPage]);
-  return { items, setItems, categories, categoriesEtag, nextPage, loading, error, setError, read };
+  return { items, setItems, categories, categoriesEtag, nextPage, loading, error, moreError, setError, read };
 }
 
 /** Each mail's summary, read when it is first expanded or linked; a failed read can be retried. */
 function useSummaries() {
   const [summaries, setSummaries] = useState<Summaries>(new Map());
-  const readSummary = useCallback(async (id: string) => {
-    setSummaries((current) => new Map(current).set(id, { loading: true }));
+  const readSummary = useCallback(async (id: string, quiet = false) => {
+    if (!quiet) setSummaries((current) => new Map(current).set(id, { loading: true }));
     try {
       const result = await mailApi.getMailItem({ name: `mailItems/${id}` });
       setSummaries((current) => new Map(current).set(id, { text: result.summary }));
@@ -134,13 +163,14 @@ function useMailActions({
   list,
   setSummaries,
   onTaskCreated,
+  report,
 }: {
   list: ReturnType<typeof useMailList>;
   setSummaries: Dispatch<SetStateAction<Summaries>>;
   onTaskCreated: () => void;
+  report: Report;
 }) {
   const { categoriesEtag, setItems, setError } = list;
-  const [status, setStatus] = useState('');
   const [busy, setBusy] = useState('');
   const [deletion, setDeletion] = useState<string[]>();
   const fileRequests = useRef(new Map<string, ConvertRequest>());
@@ -155,6 +185,7 @@ function useMailActions({
     };
     fileRequests.current.set(item.id, request);
     setBusy(item.id);
+    report('');
     setError('');
     try {
       const task = await api.convertMailItem(request);
@@ -166,12 +197,12 @@ function useMailActions({
         next.delete(item.id);
         return next;
       });
-      setStatus(item.taskId ? 'Task moved to Inbox.' : 'Task created in Inbox.');
+      report(item.taskId ? 'Task moved to Inbox.' : 'Task created in Inbox.', { taskId: task.id });
       onTaskCreated();
     } catch (reason) {
       if (reason instanceof RpcStatusError && [400, 409].includes(reason.status.httpStatus))
         fileRequests.current.delete(item.id);
-      setError(describeError(reason));
+      report(describeError(reason), { failed: true });
     } finally {
       setBusy('');
     }
@@ -179,6 +210,7 @@ function useMailActions({
   async function remove() {
     if (!deletion || busy) return;
     setBusy('delete');
+    report('');
     setError('');
     try {
       const result = await mailApi.deleteMailSummaries({ eventIds: deletion });
@@ -186,7 +218,7 @@ function useMailActions({
       setItems((current) => current.filter((item) => !deleted.has(item.id)));
       setSummaries((current) => new Map([...current].filter(([id]) => !deleted.has(id))));
       setDeletion(undefined);
-      setStatus(
+      report(
         result.keptEventIds.length
           ? 'Some emails changed. Refresh before deleting them.'
           : 'Mail deleted. Existing tasks were kept.',
@@ -197,7 +229,7 @@ function useMailActions({
       setBusy('');
     }
   }
-  return { status, setStatus, busy, deletion, setDeletion, fileRequests, file, remove };
+  return { busy, deletion, setDeletion, fileRequests, file, remove };
 }
 
 /** The categories a mail can be filed under: those whose label still exists. */
@@ -329,21 +361,35 @@ function LinkedSummary({
   );
 }
 
-// feature: mail.review
-// feature: mail.convert
-// feature: mail.delete
-export default function MailPage({ catalog, onTaskCreated }: { catalog: Catalog; onTaskCreated: () => void }) {
+interface MailPageProps {
+  catalog: Catalog;
+  onTaskCreated: () => void;
+  refreshRevision: number;
+  report: Report;
+}
+
+/** Refresh in place, including an open summary. A pending filing or deletion finishes first. */
+function useMailPage({ onTaskCreated, report, refreshRevision }: MailPageProps) {
   const list = useMailList();
-  const { items, categories, nextPage, loading, error, setError, read } = list;
+  const { read } = list;
   const [expanded, setExpanded] = useState('');
-  const [linkedMail, setLinkedMail] = useState(() => new URL(window.location.href).searchParams.get('mail') || '');
   const { summaries, setSummaries, readSummary } = useSummaries();
-  const [settings, setSettings] = useState(false);
-  const { status, setStatus, busy, deletion, setDeletion, fileRequests, file, remove } = useMailActions({
-    list,
-    setSummaries,
-    onTaskCreated,
-  });
+  const actions = useMailActions({ list, setSummaries, onTaskCreated, report });
+  const { busy } = actions;
+  const seen = useRef(refreshRevision);
+  const refresh = useCallback(
+    (pageToken = '') => {
+      report('');
+      if (!pageToken && expanded) void readSummary(expanded, true);
+      return read(pageToken);
+    },
+    [report, expanded, readSummary, read],
+  );
+  useEffect(() => {
+    if (busy || seen.current === refreshRevision) return;
+    seen.current = refreshRevision;
+    void refresh();
+  }, [busy, refreshRevision, refresh]);
   async function showSummary(item: MailItem) {
     if (expanded === item.id) {
       setExpanded('');
@@ -353,6 +399,19 @@ export default function MailPage({ catalog, onTaskCreated }: { catalog: Catalog;
     if (summaries.get(item.id)?.text !== undefined) return;
     await readSummary(item.id);
   }
+  return { list, actions, expanded, summaries, readSummary, refresh, showSummary };
+}
+
+// feature: mail.review
+// feature: mail.convert
+// feature: mail.delete
+export default function MailPage(props: MailPageProps) {
+  const { catalog, report } = props;
+  const { list, actions, expanded, summaries, readSummary, refresh, showSummary } = useMailPage(props);
+  const { items, categories, nextPage, loading, error, moreError, setError } = list;
+  const { busy, deletion, setDeletion, fileRequests, file, remove } = actions;
+  const [settings, setSettings] = useState(false);
+  const [linkedMail, setLinkedMail] = useState(() => new URL(window.location.href).searchParams.get('mail') || '');
   useEffect(() => {
     if (linkedMail) void readSummary(linkedMail);
   }, [linkedMail, readSummary]);
@@ -373,17 +432,14 @@ export default function MailPage({ catalog, onTaskCreated }: { catalog: Catalog;
           loading={loading}
           count={items.length}
           onSettings={() => setSettings(true)}
-          onRefresh={() => void read()}
+          onRefresh={() => void refresh()}
           onDeleteShown={() => setDeletion(items.slice(0, 200).map((item) => item.id))}
         />
       </header>
-      <p className="native-mail-status" role="status">
-        {status}
-      </p>
-      {error && (
+      {error && !deletion && (
         <p className="error-message" role="alert">
           {error}
-          <button className="text-button" onClick={() => void read()}>
+          <button className="text-button" onClick={() => void refresh()}>
             Refresh
           </button>
         </p>
@@ -410,11 +466,16 @@ export default function MailPage({ catalog, onTaskCreated }: { catalog: Catalog;
           />
         ))}
       </ul>
+      {moreError && (
+        <p className="error-message" role="alert">
+          {moreError}
+        </p>
+      )}
       {nextPage && (
         <button
           className="text-button native-mail-more"
           disabled={loading || Boolean(busy)}
-          onClick={() => void read(nextPage)}
+          onClick={() => void refresh(nextPage)}
         >
           {loading ? 'Loading…' : 'Load more'}
         </button>
@@ -425,8 +486,9 @@ export default function MailPage({ catalog, onTaskCreated }: { catalog: Catalog;
           onClose={() => setSettings(false)}
           onSaved={() => {
             setSettings(false);
-            void read();
-            setStatus('Mail categories saved.');
+            void refresh().then((ok) => {
+              if (ok) report('Mail categories saved.');
+            });
           }}
         />
       )}
@@ -436,7 +498,10 @@ export default function MailPage({ catalog, onTaskCreated }: { catalog: Catalog;
           error={error}
           busy={Boolean(busy)}
           deleting={busy === 'delete'}
-          onCancel={() => setDeletion(undefined)}
+          onCancel={() => {
+            setDeletion(undefined);
+            setError('');
+          }}
           onDelete={() => void remove()}
         />
       )}
