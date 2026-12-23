@@ -98,4 +98,6 @@ unread; a restore leaves them out.
 
 Home reads the registry through the `AssistantRecords` entrypoint (`assistant.records.v1`,
 [`records_service.proto`](../../proto/assistant/records/v1/records_service.proto)): the runs of the last 28 days. The
-entrypoint only reads. The tables are in the [backup](backup.md).
+entrypoint also returns the current text of one registered task when the owner opens it. The registry response
+never includes the text. The read does not execute the task, return older versions or consult a scheduler outside
+this service. The tables are in the [backup](backup.md).

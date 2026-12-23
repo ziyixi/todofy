@@ -56,7 +56,7 @@ import { fromWire, toWire, wireEnum } from '@ziyixi/proto/wire-json';
 import { RESTORE_REFUSALS } from '@ziyixi/backup-kit';
 import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
 import { HISTORY_DAYS_DEFAULT, type ViewId } from './api-types.ts';
-import { readSchedules } from './assistant-records.ts';
+import { readSchedules, readScheduleText } from './assistant-records.ts';
 import { buildSha, requestNow } from './config.ts';
 import type { Env } from './env.ts';
 import { readCounts, readRequests, readWork, type StoreAnswer } from './requests.ts';
@@ -543,6 +543,13 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     if (!read.ok) throw dashboardError('UNAVAILABLE');
     const view: SchedulesView = { name: request.name, registry: read.value };
     return new PreEncoded(JSON.stringify(view));
+  },
+
+  async queryTaskText(request, ctx) {
+    if (request.name !== 'schedulesView') throw dashboardError('NOT_FOUND');
+    const read = await readScheduleText(ctx.env, request.task);
+    if (!read.ok) throw dashboardError('UNAVAILABLE');
+    return new PreEncoded(JSON.stringify({ text: read.value.text }));
   },
 
   async getRequestCounts(request, ctx) {

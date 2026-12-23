@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ScheduledRun, ScheduledTask } from '@ziyixi/proto/assistant/records/v1/records_service_wire';
 import { dayCell, everyText, kindOf, reasonOf, sinceDone, span, whenNext } from '../lib/schedules';
 import { healthy, NOW } from '../test/fixtures';
-import { freezeClock, instead, onlyOnce, PATHS, pending, renderApp, serve, shellRead } from '../test/harness';
+import { freezeClock, instead, json, onlyOnce, PATHS, pending, renderApp, serve, shellRead } from '../test/harness';
 import { schedulesView, silentSchedulesView } from '../test/records-fixtures';
 
 afterEach(() => {
@@ -91,6 +91,42 @@ describe('a scheduled task', () => {
 });
 
 describe('定时任务', () => {
+  it('only reads the selected task body on opening and renders it as plain text', async () => {
+    freezeClock();
+    serve(healthy());
+    const text = '<img src=x>\nSynthetic task instructions.';
+    const calls = instead('/api/v1/schedulesView:queryTaskText', () => json({ text }));
+    renderApp('#/schedules');
+    const user = userEvent.setup();
+    const since = await screen.findByRole('region', { name: '离上次真正做成多久' });
+    expect(calls.some((call) => call.path.includes('queryTaskText'))).toBe(false);
+    await user.click(within(since).getByRole('button', { name: /上午检查/ }));
+    const detail = await screen.findByRole('dialog', { name: '上午检查' });
+    const prompt = await within(detail).findByText(/Synthetic task instructions/u);
+    expect(prompt.textContent).toBe(text);
+    expect(prompt.querySelector('img')).toBeNull();
+    expect(
+      calls.filter((call) => call.path.includes('queryTaskText')).map(({ method, path }) => [method, path]),
+    ).toEqual([['GET', '/api/v1/schedulesView:queryTaskText?task=check']]);
+    await user.click(within(detail).getByRole('button', { name: '关闭' }));
+    expect(screen.queryByText(/Synthetic task instructions/u)).toBeNull();
+  });
+
+  it.each([
+    [200, '这个任务还没有保存执行内容。'],
+    [409, '暂时读不到执行内容。'],
+  ] as const)('keeps a missing text distinct from a failed read (%i)', async (status, words) => {
+    freezeClock();
+    serve(healthy());
+    instead('/api/v1/schedulesView:queryTaskText', () => json({}, status));
+    renderApp('#/schedules');
+    const since = await screen.findByRole('region', { name: '离上次真正做成多久' });
+    await userEvent.click(within(since).getByRole('button', { name: /上午检查/ }));
+    const detail = await screen.findByRole('dialog', { name: '上午检查' });
+    expect(await within(detail).findByText(words)).toBeVisible();
+    expect(within(detail).getByText('怎么登记的')).toBeVisible();
+  });
+
   it('shows what ran today, and opens a task and a day in one window', async () => {
     freezeClock();
     serve(healthy());

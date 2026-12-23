@@ -217,7 +217,8 @@ beforeAll(async () => {
         modules: true,
         compatibilityDate: COMPATIBILITY_DATE,
         script: `export default { async fetch(request, env) {
-        return Response.json(await env.RECORDS[new URL(request.url).pathname.slice(1)]({}));
+        const url = new URL(request.url);
+        return Response.json(await env.RECORDS[url.pathname.slice(1)](Object.fromEntries(url.searchParams)));
       } };`,
         serviceBindings: { RECORDS: { name: 'personal-mcp', entrypoint: 'AssistantRecords' } },
       },
@@ -563,6 +564,14 @@ it("serves Home the assistant's records, with a round recorded from its check-in
       { task: 'round', runs: [{ state: 'running' }] },
     ],
   });
+  const text = 'Synthetic body.\nSecond line.';
+  await callTool('main', owner, 'schedule_text_set', { task: 'brief', text: 'Earlier.' });
+  await callTool('main', owner, 'schedule_text_set', { task: 'brief', text });
+  await callTool('main', owner, 'schedule_text_set', { task: 'unlisted', text: 'Not a registered task.' });
+  expect(await records('readScheduleText?task=brief')).toEqual({ task: 'brief', text });
+  expect(await records('readScheduleText?task=round')).toEqual({ task: 'round' });
+  expect(await records('readScheduleText?task=unlisted')).toEqual({ task: 'unlisted' });
+  expect(JSON.stringify(await records('readSchedules'))).not.toContain('Synthetic body.');
   // The same calls showed the server that this assistant reaches all three connections.
   const check = (await callTool('main', owner, 'assistant_check', {})).result?.structuredContent as {
     you: string;
