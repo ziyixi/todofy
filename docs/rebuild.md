@@ -313,47 +313,45 @@ Newsletter 状态。按对应手册恢复、验证，再启用写入。
 
 | 应用 | 恢复来源和边界 |
 | --- | --- |
-| Mail Hero | [每日 R2 副本](../mail-hero/docs/native-backup.md)；保留事件、对象和投递身份 |
-| Tasks | [每日 R2 / D1 Time Travel](../tasks/docs/backup.md)，最近 42 份每日备份（六周），另有最新 1 份手动备份；核对任务 ID、完成次数和邮件引用 |
-| Mailsort | [每日完整 DO 备份](../mailsort/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；只恢复空对象，在途写入转为历史，不重放 Gmail 副作用 |
-| Personal MCP | [每日完整 DO 备份](../personal-mcp/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；恢复 Work、定时任务登记和游标；订阅与待投递的事件不恢复，客户端要重新订阅，业务来源从当前状态继续，不重放缺失历史 |
-| Watch | [每日 DO 与证据备份](../watch/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；恢复空对象，旧通知不重发 |
-| Links | [每日完整 D1 备份 / Time Travel](../links/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；逐行核对后切换。JSONL 导出不含完整恢复状态 |
+| Mail Hero | [每日 R2 副本](../mail-hero/docs/native-backup.md)；空账户先拉回 Dropbox 第二副本并自动恢复（期间拒绝收件），保留事件、对象和投递身份，暂停的投递目标保持暂停 |
+| Tasks | [每日 R2 / D1 Time Travel](../tasks/docs/backup.md)，最近 42 份每日备份（六周），另有最新 1 份手动备份；空库先拉回第二副本并自动恢复（期间拒绝写入），核对任务 ID、完成次数和邮件引用 |
+| Mailsort | [每日完整 DO 备份](../mailsort/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；空对象在完成恢复前挡住写入，拉回第二副本后自动恢复，在途写入转为历史，不重放 Gmail 副作用 |
+| Personal MCP | [每日完整 DO 备份](../personal-mcp/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；空对象在完成恢复前挡住写入，拉回第二副本后自动恢复 Work、定时任务登记和游标；订阅与待投递的事件不恢复，客户端要重新订阅，业务来源从当前状态继续，不重放缺失历史 |
+| Watch | [每日 DO 与证据备份](../watch/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；空对象在完成恢复前挡住写入，拉回第二副本后自动恢复，旧通知不重发 |
+| Links | [每日完整 D1 备份 / Time Travel](../links/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；空库在完成恢复前拒绝认证写入（`RESTORE_RUNNING`），拉回第二副本后自动恢复。JSONL 导出不含完整恢复状态 |
 | Model Router | [每日数据库与请求正文备份](../model-router/docs/backup.md)，最近 7 份定时备份和最新 1 份手动备份；逐行核对后切换，不备份供应商凭据或恢复在途模型调用 |
-| Newsletter | [每日 VPS 备份](../storage/docs/vps-backup.md)：SQLite 的一致快照，按共享格式写进 Storage 的 `vps-copies` 命名空间（Dropbox）。新 VPS 安装时，安装器在任何服务启动前自动把最新一份恢复成 Newsletter 数据库（已有数据库则不动） |
+| Newsletter | [每日 VPS 备份](../storage/docs/vps-backup.md)：SQLite 的一致快照，按共享格式写进 Storage 的 `vps-copies` 命名空间（Dropbox）。新 VPS 安装时等待 Storage 就绪后自动把最新一份恢复成 Newsletter 数据库（已有数据库则不动） |
 | KV store | [每日整库与每小时增量备份](../kv-store/README.md)，写进 Storage 的 `kv-copies` 命名空间（Dropbox）；空盘启动时先恢复最新一份整库和其后的增量，再开始服务 |
-| Todofy | [每日 D1 备份 / Time Travel](../todofy/docs/cloudflare-setup.md#7-backups-and-restore)，最近 42 份完整备份（六周）；恢复期间保持 `TODOFY_PROCESSING_PAUSED`，不含供应商 key 和 DO 运行状态 |
+| Todofy | [每日 D1 备份 / Time Travel](../todofy/docs/cloudflare-setup.md#7-backups-and-restore)，最近 42 份完整备份（六周）；空库在完成恢复前拒绝早到投递，拉回第二副本后自动恢复；不含供应商 key 和 DO 运行状态 |
 | 书架、练琴 | [每日 DO 备份](../books/docs/backup.md)（[练琴](../piano/docs/backup.md)），最近 30 份，清单写明 owner 的每个原文件，第二副本也有；空对象自动拉回并恢复。书的正文由转换器从原文件重新转出，传到一半的文件要重传 |
 | 钱的流向 | [每日 DO 备份](../money/docs/backup.md)，最近 30 份；空对象自动拉回并恢复，之后的每日交账补上备份以后的几天 |
 | 记忆 | [每日 DO 备份](../memory/docs/backup.md)，最近 30 份；空对象自动拉回并恢复，每条记忆的改动历史也在 |
 | 程序入口 | [每日 DO 备份](../api/docs/backup.md)，最近 30 份；空对象自动拉回并恢复，程序恢复为停用，调用记录不备份 |
 | 请求追踪 | [每日索引备份](../traces/docs/storage.md)：近两周的明细在库里，更早的每天一个归档文件（保留一年），备份清单写明每个文件；新账户的空对象自动拉回第二副本并恢复 |
-| Storage | [每日 R2 备份](../storage/docs/backup.md)：只恢复进新的空存储对象；Dropbox 授权不在备份里，恢复后 owner 重新连接 |
+| Storage | [每日 R2 备份](../storage/docs/backup.md)与 Dropbox 第二副本 `storage-copies`（不含凭据）：空账户先在控制台重新连接 Dropbox，随后自动拉回并恢复配额、层级、历史用量和回收站批次 |
 | 代码仓库 | [每日代码备份](../tools/code-backup/README.md)：两个仓库的全部 ref（git bundle，每周全量、每日增量）、本仓库的 PR/issue/评论记录与 Release 资产，写进 Storage 的 `code-copies` 命名空间（Dropbox），每次都从 Storage 读回演练恢复。GitHub 不可用时，用备份目录里的 `restore.py` 还原成裸仓库，再 `git push --mirror` 到新远端 |
-| Recall | [Dropbox 存档](../contracts/recall-archive-v1/README.md)只增不删；没有恢复回 Worker 的工具，存档本身就是历史 |
-| Home | [每日完整 DO 备份](../dashboard/docs/backup.md)，最近 30 份，最新一份另有第二副本；只恢复空对象，提醒序号跳过 1,000,000，保留网站同步回执（备份后的请求可能再次派发），守护覆盖、配额套餐、用量历史和预期用量窗口回到备份时（之后的用量日从下一天重新记） |
+| Recall | [Dropbox 存档](../contracts/recall-archive-v1/README.md)只增不删；空账户重新连接 Dropbox 后自动从存档恢复进空库并保留原 `feed_id`（避免与原存档文件夹冲突），同时保留重连前收到的访问记录 |
+| Home | [每日完整 DO 备份](../dashboard/docs/backup.md)，最近 30 份，最新一份另有第二副本；空对象在完成恢复前挡住写入（仍按半小时巡检唤醒其他服务），拉回第二副本后自动恢复，提醒序号跳过 1,000,000，保留网站同步回执（备份后的请求可能再次派发），守护覆盖、配额套餐、用量历史和预期用量窗口回到备份时（之后的用量日从下一天重新记） |
 
 [重建计划](#rebuild-plan)表里有账户外副本的应用，最新完整备份另有一份经 Storage 写到 Dropbox 的副本
 （[第二副本](backup-second-copies.md)，键与 R2 中相同）。新账户上不用手动搬，顺序是：
-1. 先按 [Storage 手册](../storage/docs/backup.md#step-by-step)恢复 Storage，再在它的控制台连接 Dropbox（没有 Storage 备份就直接连接）。
-   在此之前各应用和 VPS 作业的调用只会被拒绝，不影响 Storage 恢复；第 5 步的 VPS 恢复也要等连接好之后再做。
-2. 除 Mail Hero 外，各应用首次复制前各查自己的命名空间；Storage 还没恢复或没连接 Dropbox 时，第一天每 5 分钟、
-   之后每小时再试一次，不会放弃，期间不写新副本，Home 报 `second_copy_failed`（`storage_not_connected` 等）。第一天内连接的，
-   几分钟后桶里没有的最新完整副本自动拉回（同样的键，清单最后写，没有 `latest.json` 时补上指向它的一份；
-   [拉回](backup-second-copies.md#pull-back-on-a-new-account)）。
-3. 书架、钱的流向、练琴、记忆、程序入口和请求追踪拉回后自己恢复，不用操作：晚连接几天也一样，只要这期间没有往空的应用里加东西。
-   加过的，Home 报 `maintenance_mode`（`store_not_empty`），按该应用的备份手册用一次调用换回旧备份。程序入口恢复后每个程序都是停用的，
-   在它的页面上重新启用还要用的，原来的钥匙照旧有效。
-4. 其余应用由 owner 按各应用手册启动恢复。新账户上的应用已经自己备份过时 `latest.json` 指向那份新的，恢复时要写明拉回的 `backups/<job start>/`。
-
-旧账户上这次检查只列一次目录，结果是 `present`。Mail Hero 没有自动拉回，要手动下载：它保留最新 7 份完整快照、第 7 份所在日的
-全部快照和最近一次演练通过的快照，对象文件在命名空间根目录的 `objects/` 下只存一次。把 `snapshots-v2/<日期>/<ID>/`
-和它的 manifest 列出的 `objects/…` 放回同一快照目录，就是完整快照，再按
-[Mail Hero 手册](../mail-hero/docs/native-backup.md#第二副本) 离线恢复。新账户的快照收件序号从头开始，滚动保留认出
-旧账户的快照后暂缓退役 60 天，Home 报 `second_copy_retention_held` 并显示剩余天数：在此之前下载恢复。
+1. 先在 Storage 控制台连接 Dropbox。连接前，各应用和 VPS 作业的调用只会被拒绝，各空应用也挡住写入，不会在空库里写入新数据；
+   连接好之后，Storage 先从 `storage-copies` 自动拉回并恢复自己的状态（配额、层级、历史用量与回收站批次），第 5 步的 VPS 恢复也随即继续。
+2. 各带第二副本的 Cloudflare 应用（含 Mail Hero 的 `mail-hero-copies`）首次复制前各查自己的命名空间；Storage 还没就绪或没连接 Dropbox 时，
+   第一天每 5 分钟、之后每小时再试一次，不会放弃，期间不写新副本，Home 报 `second_copy_failed`（`storage_not_connected` 等）。
+   第一天内连接的，几分钟后桶里没有的最新完整副本自动拉回（同样的键，清单最后写，没有 `latest.json` 时补上指向它的一份；
+   [拉回](backup-second-copies.md#pull-back-on-a-new-account)）。Recall 则在连接自己的 Dropbox 应用目录后直接从存档恢复。
+3. 所有带第二副本的 Cloudflare 应用（书架、钱的流向、练琴、记忆、程序入口、请求追踪、Links、Tasks、Todofy、Home、Mailsort、
+   Personal MCP、Watch、Mail Hero、Storage）拉回后都会在空库/空对象上自己恢复，不用逐个手动启动恢复：晚连接几天也一样，
+   只要这期间没有往空的应用里强行写入。已有数据时，Home 报 `maintenance_mode`（`store_not_empty`），按该应用的备份手册用一次调用换回旧备份。
+   程序入口恢复后每个程序都是停用的，在它的页面上重新启用还要用的，原来的钥匙照旧有效。
+4. 仅需离线恢复或恢复历史快照时，再按各应用手册（含 [Mail Hero 手册](../mail-hero/docs/native-backup.md#第二副本)）手动下载和指定
+   `backups/<job start>/` 或快照目录恢复。旧账户上首次检查只列一次目录，结果是 `present`。Mail Hero 新账户的快照收件序号若小于旧账户，
+   滚动保留认出旧账户的快照后仍暂缓退役 60 天，Home 报 `second_copy_retention_held` 并显示剩余天数。
 
 备份桶由 infra 管理存在性；恢复工具只填空对象或新数据库，Time Travel 的原地恢复另按应用手册操作。
-拉回并恢复的整条路径有书架、钱的流向、练琴和请求追踪的 workerd 测试（新账户的空对象从第二副本拉回并恢复），跨账户的生产演练仍未进行。
+完整账户的拉回、自动恢复、逐表逐行核对与恢复后继续处理已由[重建演练](../tools/rebuild-drill/README.md)（`//tools/rebuild-drill:drill`，
+以及私有仓库基于同一接口的私有重建演练）在隔离的合成 workerd 账户与临时 VPS 磁盘上统一覆盖，跨账户的真实生产演练仍待 owner 登录后进行。
 Storage 每月把每个第二副本的最新一份（含 VPS 备份）逐表恢复进临时库核对，Mail Hero 的原生快照逐个文件核对大小和 SHA-256
 （[恢复演练](../storage/docs/restore-drill.md)），失败或超过 35 天未通过即在 Home 告警；它核对字节、行数和数据库完整性，
 不走各应用自己的恢复代码。Storage、Home、Personal MCP、Mailsort、Watch 另外每月在生产里用自己的恢复代码把最新完整备份
