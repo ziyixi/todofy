@@ -58,6 +58,9 @@
         "fleet": "21b200b6-1426-4e26-9c59-e585aaf8a68a"
       }
     },
+    "flows": {
+      "state": "none"
+    },
     "kv-store": {
       "images": {
         "kv-store": "sha256:2baa2a1c992da4b3a88bc9601069d3e4754991abd96b0fd302732585e53b7d88"
