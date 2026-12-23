@@ -40,6 +40,7 @@ locals {
     "piano"              = "527dde8d-3f70-4e33-9d0a-6199f50ab4ef"
     "api"                = "d9cb6036-b380-477c-9ed3-6b8779342aff"
     "memory"             = "d88fa2a8-4bb3-4c28-a499-840112136bd2"
+    "flows"              = "8a8107f5-28bf-4676-a650-99c43860f9cc"
   }
   d1_database_ids = {
     "mail-hero"    = "6c13e4c3-e239-42fb-a7a4-96810fa8d7dc"

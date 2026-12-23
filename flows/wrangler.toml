@@ -91,3 +91,4 @@ entrypoint = "ShellApps"
 [vars]
 PUBLIC_HOST = "flows.ziyixi.science"
 ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"
+ACCESS_AUDIENCE = "f2ccd5787a14f03692c9f56dd86237e4e6806a29fb54ed4a732630ab17123871"
