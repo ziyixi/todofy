@@ -182,7 +182,14 @@ export class MemoryBucket {
     const page = keys.slice(start, start + limit);
     const truncated = start + limit < keys.length;
     return Promise.resolve({
-      objects: page.map((key) => ({ key })),
+      objects: page.map((key) => {
+        const object = this.objects.get(key);
+        return {
+          key,
+          size: object?.data.byteLength,
+          customMetadata: options.include?.includes('customMetadata') ? object?.customMetadata : undefined,
+        };
+      }),
       delimitedPrefixes: [],
       truncated,
       ...(truncated ? { cursor: String(start + limit) } : {}),

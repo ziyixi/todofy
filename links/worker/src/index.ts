@@ -1,13 +1,11 @@
 /**
  * Worker "links" (../../docs/design.md): the owner's short links on s.ziyixi.science and the owner API and launcher
- * under /_/. A redirect is one D1 read by primary key; everything else is the owner's (Workers Free: 10 ms of CPU per
- * request). The LinksBackup object's Alarm runs the daily backup a bounded step at a time (backup-object.ts); there is
- * no cron trigger. The named entrypoint Ops answers Home through its service binding (ops-v1), LinksApi the entry
- * programs call (tools/programs). No queue.
+ * under /_/. A redirect is one D1 read by primary key. The LinksBackup object's Alarm runs the daily backup
+ * and restores an empty database a bounded step at a time (backup-object.ts). Home uses Ops (ops-v1) and programs use
+ * LinksApi (tools/programs). There is no cron trigger or queue.
  */
 import '@ziyixi/tracing/worker';
-import { backupObject } from './backup-object.ts';
-import type { Env } from './env.ts';
+import { backupObject, type Env } from './env.ts';
 import { handleRequest } from './http.ts';
 import { destination } from './targets.ts';
 

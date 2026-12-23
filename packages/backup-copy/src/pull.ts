@@ -5,7 +5,7 @@
  * the bucket lacks that copy's manifest, it puts the copy back into the bucket under the same keys, the manifest last,
  * so the app's own restore, which reads the bucket, finds it as it would have on the old account; with a `pullLatest`
  * key it also points the bucket's latest.json at the copy when the bucket has none, for a restore that names no backup.
- * The restore itself is the app's own: some start it by themselves (backup-kit's storeHost), the others for the owner.
+ * The app controls the restore. Both storeHost and d1StoreHost in backup-kit start it automatically on empty stores.
  *
  * On an account that has its buckets the newest copy is a backup the bucket still holds (a copy is always of the newest
  * complete backup, and the bucket keeps several): the check lists the namespace's root once, reads one manifest's

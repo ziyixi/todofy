@@ -6,6 +6,7 @@
  * google.rpc.Code and its copy. Only a failed D1 call is UNAVAILABLE (`dependency`); anything else a handler throws
  * is a bug, answered INTERNAL by the transcoder.
  */
+import type { ErrorReason as BackupReason } from '@ziyixi/proto/common/backup/v1/errors_pb';
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
 import { updatePaths } from '@ziyixi/proto/field-mask';
 import { FilterError, parseLiteralFilter } from '@ziyixi/proto/filter';
@@ -52,8 +53,10 @@ export interface ApiContext {
   readonly now: number;
 }
 
-/** An ErrorInfo reason the links API answers: its own (links.ui.v1.ErrorReason) or one every API shares. */
-export type Reason = Exclude<keyof typeof ErrorReason | keyof typeof CommonReason, 'UNSPECIFIED'>;
+/** An ErrorInfo reason the links API answers: its own (links.ui.v1.ErrorReason), a restore's or one every API shares. */
+export type Reason =
+  | Exclude<keyof typeof ErrorReason | keyof typeof CommonReason, 'UNSPECIFIED'>
+  | (keyof typeof BackupReason & 'RESTORE_RUNNING');
 
 /**
  * Each reason's code (errors.proto lists the same), its developer message and its user-facing copy (the
@@ -88,6 +91,11 @@ export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly me
       code: Code.UNAVAILABLE,
       message: 'the service is unavailable; repeat the request',
       zh: '服务暂时不可用，请稍后再试',
+    },
+    RESTORE_RUNNING: {
+      code: Code.UNAVAILABLE,
+      message: 'the database waits for its backup, or for the end of a restore',
+      zh: '正在从备份恢复短链接，完成后再打开',
     },
     INTERNAL: { code: Code.INTERNAL, message: 'internal error', zh: '服务出错了，请稍后刷新页面' },
     LINK_EXISTS: { code: Code.ALREADY_EXISTS, message: 'a link holds this key', zh: '这个短链接已存在' },
@@ -136,7 +144,7 @@ function bad(): never {
  * A call to D1: any failure is UNAVAILABLE, which the client may repeat (with the same request_id). Only these
  * calls are wrapped, so a bug in this code stays INTERNAL.
  */
-async function dependency<T>(fn: () => Promise<T>): Promise<T> {
+export async function dependency<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (error) {

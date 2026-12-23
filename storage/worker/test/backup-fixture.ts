@@ -306,15 +306,25 @@ export class MemoryBucket {
     } as unknown as R2ObjectBody);
   }
 
+  readonly listedPrefixes: string[] = [];
+
   list(options: R2ListOptions = {}): Promise<R2Objects> {
     this.calls.list++;
+    this.listedPrefixes.push(options.prefix ?? '');
     const keys = [...this.objects.keys()].filter((key) => key.startsWith(options.prefix ?? '')).sort();
     const start = options.cursor === undefined ? 0 : Number(options.cursor);
     const limit = options.limit ?? 1000;
     const page = keys.slice(start, start + limit);
     const truncated = start + limit < keys.length;
     return Promise.resolve({
-      objects: page.map((key) => ({ key })),
+      objects: page.map((key) => {
+        const object = this.objects.get(key);
+        return {
+          key,
+          size: object?.data.byteLength,
+          customMetadata: options.include?.includes('customMetadata') ? object?.customMetadata : undefined,
+        };
+      }),
       delimitedPrefixes: [],
       truncated,
       ...(truncated ? { cursor: String(start + limit) } : {}),

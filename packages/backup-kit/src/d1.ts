@@ -1,6 +1,5 @@
 /**
- * The daily backup of a D1 database: what job.ts's job reads there and how the manifest holds it. Links
- * and Tasks run it.
+ * The daily backup of a D1 database, including the tables and manifest layout configured by each application.
  *
  *   backups/<job start>/<table>/<n:05d>.ndjson.gz  one gzip part per table and step; a line is one row as a JSON array
  *                                                  of its columns, in primary-key or rowid order
@@ -16,6 +15,7 @@
  * `order: 'rowid'` one batch fixes every table's newest row first, and no later row is read: rows of different tables that
  * name each other were all there at that moment.
  */
+import { limitedD1 } from '@ziyixi/worker-kit/d1';
 import {
   type AroundStep,
   BACKUP_STEP_BYTES,
@@ -232,7 +232,11 @@ async function manifestOf(db: D1Database, config: D1BackupConfig, job: Job, now:
   };
 }
 
-export function d1Backup(db: D1Database, config: D1BackupConfig): BackupJob {
+/** A silent database must not hold an Alarm. The same bound applies while restoring it. */
+export const backupDatabase = (db: D1Database) => limitedD1(db, 30_000);
+
+export function d1Backup(bound: D1Database, config: D1BackupConfig): BackupJob {
+  const db = backupDatabase(bound);
   return backupJob<Job>({
     format: config.format,
     families: (manifest) => {

@@ -29,6 +29,7 @@ import { within } from '@ziyixi/worker-kit/dependency';
 import { handlers, isReason, linksError, REASONS, type ApiContext } from './api.ts';
 import { isOwner, login } from './auth.ts';
 import type { Env } from './env.ts';
+import { checkRestored } from './gate.ts';
 import { parseShortPath, type ShortPath } from './keys.ts';
 import { MAX_BODY_BYTES, RESOLVE_MS, REST_MAX } from './limits.ts';
 import { NOT_FOUND_TEXT, previewPage, refusalText, ROBOTS_TXT } from './pages.ts';
@@ -53,11 +54,11 @@ export function newRequestId(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/** The transcoder's authorize hook: a mutation needs an exact Origin, a custom header and JSON media type. */
+/** The transcoder's authorize hook: a mutation needs an exact Origin, a custom header and JSON media type, then gate.ts. */
 async function authorize(request: Request, route: RouteInfo, ctx: Context): Promise<void> {
-  if (route.safe) return;
-  const result = await login.checkCsrf(request, ctx.env, ctx.bypassed);
-  if (result === 'failed') throw linksError('CSRF_FAILED');
+  if (!route.safe && (await login.checkCsrf(request, ctx.env, ctx.bypassed)) === 'failed')
+    throw linksError('CSRF_FAILED');
+  await checkRestored(ctx.env);
 }
 
 /** The API behind any of its doors: this one, and another Worker's binding (links-api.ts). */

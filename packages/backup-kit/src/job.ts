@@ -374,15 +374,45 @@ function fileCounts(manifest: object): Record<string, number> {
   return evidence ? { evidence_objects: evidence.objects.length, evidence_missing: evidence.missing.length } : {};
 }
 
+/** Verify the parts from the checkpoint against the bucket before making this backup discoverable. */
+async function checkStoredParts(bucket: R2Bucket, prefix: string, parts: readonly BackupPart[]) {
+  const pending = new Map(parts.map((part) => [part.key, part]));
+  let cursor: string | undefined;
+  for (let page = 0; pending.size > 0; page++) {
+    if (page === MAX_LIST_PAGES) throw new Error('Too many objects under the backup');
+    const listed = await bucket.list({
+      prefix,
+      limit: 1000,
+      include: ['customMetadata'],
+      ...(cursor ? { cursor } : {}),
+    });
+    for (const object of listed.objects) {
+      const part = pending.get(object.key);
+      if (!part) continue;
+      if (object.size !== part.bytes || object.customMetadata?.['sha256'] !== part.sha256) return 'part_mismatch';
+      pending.delete(object.key);
+    }
+    if (!listed.truncated) break;
+    cursor = listed.cursor;
+  }
+  return pending.size ? 'part_missing' : null;
+}
+
 /** Writes the manifest (it marks the backup complete) and latest.json, then applies retention; answers its counts. */
 async function finish<J extends JobBase>(
   source: BackupSource<J>,
   bucket: R2Bucket,
   run: FinishRun<J>,
-): Promise<Record<string, number>> {
+): Promise<Record<string, number> | null> {
   const { storage, state, job, now, pinned } = run;
   const trigger = triggerOf(job);
   const parts = source.parts(job);
+  const broken = await checkStoredParts(bucket, job.prefix, parts);
+  if (broken) {
+    // A checkpoint for a changed part cannot be resumed. The next try must export from scratch.
+    fail(source, state, job, broken);
+    return null;
+  }
   const json = { httpMetadata: { contentType: 'application/json' } };
   const manifest = await source.manifest(job, now, storage);
   await bucket.put(
@@ -475,7 +505,7 @@ export function backupJob<J extends JobBase>(source: BackupSource<J>): BackupJob
     fail(source, state, job, source.clock(storage.kv).slot(job.slot)?.code || 'job_timeout');
   }
 
-  /** A piece of the scheduled time `slot`: its job's next step; a later try, or one after a release, starts over. */
+  /** A release resumes the saved step. A different scheduled time or a new try starts over. */
   async function scheduledStep(
     storage: BackupStorage,
     bucket: R2Bucket,

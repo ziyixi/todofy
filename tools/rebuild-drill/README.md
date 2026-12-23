@@ -10,6 +10,8 @@ production bundle in one workerd, bound to one another as their `wrangler.toml` 
 2. **The account ends.** Its databases, buckets and objects are deleted. The code and Dropbox are left.
 3. **The new account** starts empty: the releases first, three hours later the owner connects Dropbox. From then on the
    drill does what [the runbook](../../docs/rebuild.md) tells a person, each step once, until every app serves again.
+   Before the connection, Links must refuse an authenticated write with `RESTORE_RUNNING` and keep its D1 empty.
+   Once restored, it redirects a path, shows the revision history, rejects a duplicate key and accepts a new edit.
 4. **The comparison.** Every row of every D1 database and Durable Object and every R2 object of the old account must be in
    the new one. What does not come back is named in the app's file with the reason; anything else fails the drill, and so
    does a name on that list that did come back. Checks that alter a restored row run after the comparison
