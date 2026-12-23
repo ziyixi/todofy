@@ -23,8 +23,9 @@ bazel build //links
 
 ## 维护
 
-一个 Worker、D1 和独立 LinksBackup Alarm；没有 KV 或 cron。日备份写私有 R2、保留完整恢复能力，跳转不触发
-备份。Home 经 `Ops` 入口可发起立即备份（操作目录的 `backup_now`，每个 UTC 日最多一次，单独保留最新一份，不占
+一个 Worker、D1 和独立 LinksBackup Alarm。日备份写入私有 R2，再经 Storage 复制到 Dropbox。
+空库自动恢复。等待恢复时，管理页和程序接口返回 `RESTORE_RUNNING`，公开跳转仍只读一次 D1。
+Home 经 `Ops` 入口可发起立即备份（操作目录的 `backup_now`，每个 UTC 日最多一次，单独保留最新一份，不占
 30 份定时轮转）。见[备份与恢复](docs/backup.md)。
 
 主配置是 `wrangler.toml`，owner 身份复用 Home 的声明。正常发布只走 main Actions（分支通过 `CI gate` 后按[合并绿色分支](../docs/ci-cd.md#merging-a-green-branch)合入）：检查完整

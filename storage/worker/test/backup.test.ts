@@ -299,7 +299,9 @@ describe('the daily job', () => {
     expect(prefixes.has(older[0] ?? '')).toBe(false);
     expect(prefixes.has(older[1] ?? '')).toBe(false);
     expect(prefixes.has('backups/2020-02-01T061300Z/')).toBe(false);
-    expect(bucket.calls.list).toBe(1);
+    // Verify this backup before publishing it, then scan the whole root once for retention.
+    expect(bucket.listedPrefixes).toEqual([PREFIX, 'backups/']);
+    expect(bucket.calls.list).toBe(2);
     expect(bucket.calls.delete).toBe(1);
   });
 });

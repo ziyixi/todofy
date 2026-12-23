@@ -344,7 +344,7 @@ function manifestTables(
  * The backup to restore: the named one, or the newest complete one's (latest.json). A latest.json that names no backup
  * is refused as unreadable, not as none: a store that heard "none" would start again empty.
  */
-async function backupPrefix(bucket: R2Bucket, named: string): Promise<string | StartedRestore> {
+export async function backupPrefix(bucket: R2Bucket, named: string): Promise<string | StartedRestore> {
   if (named !== '') return named;
   const latest = await bucket.get(LATEST);
   if (latest === null) return refused('backup_not_found');
