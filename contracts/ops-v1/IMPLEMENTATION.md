@@ -24,11 +24,11 @@ signal.
   in it (Mail Hero, Todofy, Model Router), an end run included, and the pause then ends by itself.
 - An `until` after the app's clock holds the work until then, in place of the operation's pause in force: the last
   writer wins, so a run can shorten a pause as well as extend it. For Home a shortening run is a loosening like the
-  early end, so Home sends one only as an undo. The run reads `succeeded` at once, `finished_at` its start,
+  early end, so its guardrails refuse one (`pause_in_force`). The run reads `succeeded` at once, `finished_at` its start,
   `effect_until` its until.
 - **An `until` at or before the app's clock ends the operation's pause now** (the early end). It reads `succeeded`,
   `effect_until` null, counter `ended` 1 when a pause was in force and 0 when none was (ending nothing is harmless).
-  Home's undo of a timed run is this run; Home's client sends only a future `until` until its undo does.
+  Home does not send this run: its client sends only a future `until`, and the only thing it undoes is a shed.
 - The pause in force is the latest succeeded run's. A finished run is never rewritten: an earlier run whose pause a later
   one replaced or ended keeps the `effect_until` it set, and a reader takes the latest run of the operation as the one in
   force.
@@ -63,11 +63,13 @@ Losing the object state yields a normal guard and jobs that may run now.
 | --- | --- |
 | `alertSnapshot` | Five indexed reads of settings/current endpoint, live unsettled mail and delivery queues; no history scan |
 | Active alert episodes | At most 16 rows, with their current `active_since` |
-| Coordinator | Pending/failed jobs, capacity totals, today's bounded ingress reservations, backup lease and guard |
+| Coordinator | Pending/failed jobs, capacity totals, today's bounded ingress reservations and intake facts, backup lease, guard, sending pause, second-copy facts and the snapshot job's record |
 
 Counters: `jobs_pending`, `jobs_failed`, `parse_failed`, `delivery_failed`, `policy_error`, `blocked_waiting`,
 `paused_waiting`, `oldest_pending_age_seconds`, `capacity_used_bytes`, `capacity_limit_bytes`, `logical_bytes`,
-`ingest_today_messages`, `ingest_today_bytes`, `ingest_limit_messages`, `ingest_limit_bytes`.
+`ingest_today_messages`, `ingest_today_bytes`, `ingest_limit_messages`, `ingest_limit_bytes`, `ingest_rejected_today`,
+`ingest_today_trusted`, `ingest_today_untrusted`, `ingest_today_unverified`, `last_mail_age_seconds` once known, and the
+second copy's (§3l).
 `last_backup_at` is the last complete backup. Capabilities are `canary_producer`, `guard` and `op_catalog`.
 A failed snapshot produces `status_unavailable`, empty counters and only deployment-derived modes.
 
@@ -107,11 +109,11 @@ day (both pruned on the next new run); a repeated `run_id` within that time answ
 started and 1,000 refused runs fit those windows, each bound apart: beyond one, `runOp` rejects a new run of that
 kind with `unavailable`, so a burst of refusals never blocks a run that may start.
 These rules, the strict input reading and the answer's codec are the shared ledger's (`packages/ops-kit`), which
-every app's ledger below uses. So is the entrypoint's result of runOp and getOpRun (`answers.ts`: the input read before
-the ledger's object is reached, every rejection an ops-v1 code or `not_found`) for every app but Mail Hero and Todofy,
-which answer over HTTP; the backup_now host whose run queues the daily backup's job (`jobs.ts`: Mailsort, Watch and
-Personal MCP); and the status writer and meta-row guard of the apps whose state is one SQLite object (`status.ts`:
-Mailsort, Watch and Recall, shed support a parameter that only Watch passes, with its 36-hour bound).
+every app's ledger below uses. Every app but Mail Hero also declares its `Ops` class with the kit's `opsEntrypoint`
+(the input read before the ledger's object is reached, every rejection an ops-v1 code or `not_found`) and writes its
+status with `writeStatus`. The kit's meta-row guard serves Watch (a shed, with its 36-hour bound) and Mailsort (normal
+only). The host whose run queues the daily backup's job (`jobs.ts`) is reached through `packages/backup-kit`'s
+`backupHost`: Watch, Mailsort, Personal MCP, Tasks, the links app and Model Router.
 
 `mail-hero/app.toml` declares `backup_now` and `retry_failed_deliveries` as `ops-catalog.ts`'s `OPERATION_TABLE` holds
 them (both T1, idempotent, no target or until, any caller; once and four times a UTC day), and `pause_sending` (T2,
@@ -189,7 +191,8 @@ code. Todofy creates no Tasks tasks and implements no `reportOps`/digest service
 `status()` runs one batch of five bounded D1 reads: `ACTIVE_COUNTS`, `ATTENTION_COUNT`, `RECEIVED_SINCE`,
 `OLDEST_DUE` and `mailbox.PENDING_BETWEEN`. Object storage supplies usage, backup and guard facts.
 Counters: `active_events`, `attention_events`, `received_24h`, `oldest_due_age_seconds`, `carryover_open`,
-`gemini_used_tokens`, `gemini_reserved_tokens`, `gemini_token_budget`, `gemini_calls` and `backup_age_seconds`.
+`gemini_used_tokens`, `gemini_reserved_tokens`, `gemini_token_budget`, `gemini_calls`, `backup_age_seconds` and the
+second copy's (§3l).
 The `gemini_*` names are the existing wire counters. Capabilities are `canary_consumer`, `guard` and `op_catalog`;
 modes are `maintenance`, `processing_paused` and `backup_active`.
 
@@ -240,11 +243,11 @@ unknown, which `spent_microusd` leaves out; on the last mail's attempt it stops 
 an unfinished one ends `failed`/`op_paused`.
 
 `pause_processing` holds processing until its `until` (§1), as `PROCESSING_PAUSED` does: intake goes on, mail is
-stored and waits, and the alarm makes no summary step (`Switches.holds_processing`: the switch or the hold). The hold is
-one row of TodofyCore SQLite (`ops_pause`), beside the guard and the run ledger: no D1 statement, never in a weekly
-backup, so a restore into a new database leaves it. The alarm sleeps until its end (or the next tick) and summarizes
-the waiting mail then; an end run wakes it at once. Refusals: `invalid_argument` (a target, or no until),
-`until_too_far` (more than 24 hours ahead), `maintenance` (an end too). `status()` reports `op_paused` (info,
+stored and waits, and the alarm makes no summary step (`holdsProcessing`: the switch or the hold). The hold is one row
+of TodofyCore SQLite (`ops_pause`), beside the guard and the run ledger: no D1 statement, never in a backup, so a
+restore into a new database leaves it. The alarm sleeps until its end (or the next tick) and summarizes the waiting mail
+then; an end run wakes it at once. Refusals: `invalid_argument` (a target, or no until), `until_too_far` (more than 24
+hours ahead), `maintenance` (an end too). `status()` reports `op_paused` (info,
 `seconds_left`, `since`) beside the deployment switch's `processing_paused` mode and signal, which it never sets; a held
 canary reads `processing` with `waiting_code` `processing_paused`, the switch's code; the owner status's
 `processing_paused` flag is the switch or the hold. Mail due more than an hour raises `due_backlog`, and held mail
@@ -259,8 +262,9 @@ Sources: `watch/worker/src/ops.ts` and `ops-status.ts`, over WatchState SQLite; 
 and bounded meta/backup facts. The runtime read meter holds it to 1,750 rows. It re-arms a missing scheduler alarm.
 
 Counters: `watches_active`, `watches_paused`, `watches_broken`, `watches_failing`, `changes_new`, `fetches_today`,
-`notifications_pending`, `intents_open`, `intents_sent_today`, and `backup_age_seconds` once known. Backup stale
-means three days without a complete backup, counted from the first backup step when none exists.
+`notifications_pending`, `intents_open`, `intents_sent_today`, `backup_age_seconds` once known,
+`restore_drill_age_hours` once a drill passed, and the second copy's (§3l). Backup stale means three days without a
+complete backup, counted from the first backup step when none exists.
 
 `watch/app.toml` declares the guard as the operation `shed`. A shed defers `scheduled_checks` only until each watch's
 last check is a day old, and defers `daily_sweep` until the
@@ -324,8 +328,9 @@ backed up and restored like every owner setting.
 Counters: `decided_today`, `applied_today`, `unsure_today`, `review_pending`, `pending`, `gmail_calls_today`,
 `last_sync_minutes` once known, `claude_spent_usd`, `claude_monthly_limit_usd`, `claude_input_tokens`,
 `claude_cache_write_tokens`, `claude_cache_read_tokens`, `claude_output_tokens`, optional `claude_thinking_tokens`,
-backup counters, and while a comparison run has counts the last seven UTC days' `comparison_7d_total`, `_agree`,
-`_p1_missed`, `_p1_extra` and `_failed` (mailsort/docs/design.md "Comparison model"). Claude spend is observed even when another provider is selected.
+`backup_age_seconds` once known, `restore_drill_age_hours` once a drill passed, the second copy's (§3l), and while a
+comparison run has counts the last seven UTC days' `comparison_7d_total`, `_agree`, `_p1_missed`, `_p1_extra` and
+`_failed` (mailsort/docs/design.md "Comparison model"). Claude spend is observed even when another provider is selected.
 
 Gmail auth/configuration/freshness and backup signals remain separate from the selected provider's failure.
 Provider signals use `<provider>_not_configured`, `<provider>_auth` or `<provider>_unavailable`; Codex can report
@@ -333,9 +338,10 @@ Provider signals use `<provider>_not_configured`, `<provider>_auth` or `<provide
 
 ## 3e. Recall
 
-Sources: `recall/worker/src/ops.ts` and `ops-status.ts`, over RecallState SQLite. Reads cover devices, at most eight
-consumers' oldest unarchived changes through indexes, a week of usage and bounded meta rows. They do not count the
-archive backlog. A missing alarm is re-armed; these reads count toward Recall's daily read budget.
+Sources: `recall/worker/src/ops.ts` and `ops-status.ts`, over RecallState SQLite. Reads cover devices, the oldest change
+not in Dropbox yet (through indexes), the usage of the last days and bounded meta rows. They do not count the archive
+backlog, and the feed's consumers raise nothing. A missing alarm is re-armed; these reads count toward Recall's daily
+read budget.
 
 Counters: `visits_today`, `texts_today`, `rows_written_today`, `rows_read_today`, and `restore_drill_age_hours` once
 the archive's monthly read-back passed (recall/docs/design.md §7.2). Archive signals describe Recall's own Dropbox
@@ -427,7 +433,8 @@ codes leave it. Refusals: `invalid_argument`, `backup_unconfigured`, `backup_mis
 plus backup/restore facts. Reading re-arms a missing alarm or brings it forward to a nearer backup deadline.
 
 Counters: `active_subscriptions`, `pending_deliveries`, `accepted_deliveries`, `failed_deliveries`, `open_work`,
-`waiting_work`, `unhandled_work_reports`, bounded `last_*_ms` times and `backup_age_seconds` once known.
+`waiting_work`, `unhandled_work_reports`, bounded `last_*_ms` times, `backup_age_seconds` once known,
+`restore_drill_age_hours` once a drill passed, and the second copy's (§3l).
 Backup stale means three days without completion. An unfinished restore sets maintenance/down; backup and restore
 signals are app-only. No subscription content is returned. Capabilities are `guard` and `op_catalog` while the store
 answers, none in the stand-in status.
@@ -492,8 +499,9 @@ until the job's first step and `running` until it ends; the step that stores the
 Sources: `storage/worker/src/ops.ts`, `ops-status.ts` and `op-runs.ts`. `status()` reads StorageState's own SQLite
 and KV (the settings rows, the namespace totals by tier, the backup and restore state), never Dropbox, and re-arms a
 missing Alarm when the object starts. Counters are `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`,
-`quota_limit_bytes` and known `backup_age_seconds`. An unfinished restore sets maintenance/down, and `runOp` and
-`getOpRun` reject with `unavailable` until it is done. There is no guard; `setGuard` is refused with `invalid_input`.
+`quota_limit_bytes`, known `backup_age_seconds`, and those of the restore drills, the VPS, KV and code backups and their
+retention (`ops-status.ts`). An unfinished restore sets maintenance/down, and `runOp` and `getOpRun` reject with
+`unavailable` until it is done. There is no guard; `setGuard` is refused with `invalid_input`.
 With capability `op_catalog` it runs `scan_sizes`, the read-only object scan, at most once per UTC day from its Alarm,
 and the T2 operation `restore_trash` (target `<namespace>:<manifest id>`, refused with `owner_home_only` unless `via`
 is `owner_home`), which moves a batch a rolling-retention plan put in the namespace's trash back (`storage/README.md`
@@ -512,6 +520,8 @@ answer the page. Each missing one is a critical signal: `access_not_configured`,
 nothing; the engine is Fleet's `VpsOps` for `newsletter`. No counters, capabilities or backup (the console holds no data);
 `maintenance` is false and `setGuard` is refused with `invalid_input`. Home binds the entrypoint as `NEWSLETTER_CONSOLE`.
 The tests with faults (`newsletter-console/faults/`) cover it.
+The component library's status (`ui/worker/src/index.ts`) comes from the same helper (`statelessStatus`,
+`packages/ops-kit/src/stateless.ts`), with `access_not_configured` alone.
 
 ## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Money, Books, Piano, Programs, Memory, Traces, Todofy, Mail Hero)
 
@@ -520,28 +530,25 @@ These apps copy their newest complete backup into their Dropbox namespace throug
 [docs/backup-second-copies.md](../../docs/backup-second-copies.md)); Mail Hero's keeps only its newest seven snapshots
 there (rolling retention). Without the binding an app copies and reports nothing.
 With the binding, `status()` also carries `second_copy_at_ms` (when the newest complete copy's manifest was created)
-and `second_copy_backup_at_ms` (when the backup it holds completed) once a copy completed, and two app-only warnings:
+and `second_copy_backup_at_ms` (when the backup it holds completed) once a copy completed, and three app-only warnings:
 `second_copy_failed` (metrics: the code of the last copy job that ended failed, while none completed after it:
 `storage_error`, `caller_not_allowed`, `quota_exceeded`, `object_too_large`, `bad_request`, `key_invalid`,
 `copy_conflict`, `part_missing`, `part_mismatch`, `manifest_missing`, `manifest_invalid` or `too_many_objects`; or what
 an app that fetches its copy back on a new account waits for, `caller_not_allowed`, `storage_not_connected`,
-`storage_restoring`, `list_failed` or `storage_error`) and
-`second_copy_stale` (`age_seconds`, `has_copy`: the backup the newest complete copy holds completed more than the
-app's `backup_stale` bound ago, three days, Mail Hero's 36 hours; or there is none that long after the copy found its
-binding); the TypeScript apps also `second_copy_missing` (`copy_missing`: the files of the last complete copy that a
-copy job's first step found gone from the namespace or changed in size, until a later check finds none). Mail Hero has
-one more, `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`, and
-`days_left`): its rolling retention holds snapshots of another lineage (a new account, or a coordinator that lost its
-state) for 60 days before retiring them. Without the binding nothing is reported. The two counters and every warning
-above but Mail Hero's `second_copy_retention_held` come from the package's `copyOps`; only the stale bound is the app's.
-Tasks, Personal MCP, Mailsort, Watch, Money, Books, Piano, Programs, Memory, Todofy and the links app take them through `copySignals`, which
-gives each warning as an ops-v1 signal of the app's own WARNING; Mail Hero maps `copyOps`' warnings to its signals itself (Home,
-not one of these apps, maps them the same way to its own conditions, source `dashboard`). Each reads only its object's
-copy state (the key-value key `second_copy`, Mail Hero's also `second_copy_newest` and `second_copy_retention`) and the
-backup
-state the status already reads, no D1 and no R2; the links app's `status()` makes one more call to its backup object,
-which reads `state.json` once, and only with the binding. The copy runs from the app's own Alarm, never while a backup job or a restore runs, and never
-through an operation; a restore never reads it.
+`storage_restoring`, `list_failed` or `storage_error`), `second_copy_stale` (`age_seconds`, `has_copy`: the backup the
+newest complete copy holds completed more than the app's `backup_stale` bound ago, three days, Mail Hero's 36 hours; or
+there is none that long after the copy found its binding), and `second_copy_missing` (`copy_missing`: the files of the
+last complete copy that a copy job's first step found gone from the namespace or changed in size, until a later check
+finds none). Mail Hero has one more, `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`, and
+`hold_days_left`): its rolling retention holds snapshots of another lineage (a new account, or a coordinator that lost
+its state) for 60 days before retiring them. The two counters and every warning above but Mail Hero's
+`second_copy_retention_held` come from the package's `copyOps`; only the stale bound is the app's. Tasks, Personal MCP,
+Mailsort, Watch, Money, Books, Piano, Programs, Memory, Traces, Todofy and the links app take them through `copySignals`, which
+gives each warning as an ops-v1 signal of the app's own WARNING; Mail Hero maps `copyOps`' warnings to its signals
+itself (Home, not one of these apps, maps them the same way to its own conditions, source `dashboard`). Each reads only
+its object's copy state (the key-value key `second_copy`, Mail Hero's also `second_copy_newest` and
+`second_copy_retention`) and the backup state the status already reads, no D1 and no R2. The copy runs from the app's
+own Alarm, never while a backup job or a restore runs, and never through an operation; a restore never reads it.
 
 ## Fleet, Newsletter and Codex gateway
 
@@ -580,16 +587,17 @@ second copy's (§3l); no capabilities yet. `setGuard` is refused with `invalid_i
 
 ## Model Router
 
-`model-router/worker/src/ops.ts` reads today's indexed request counts, running requests older than 15 minutes in a
-bounded two-day window, and RouterEngine backup and restore drill facts. Counters are `requests_today`,
-`succeeded_today`, `failed_today`, `interrupted` (the still-running count), known `backup_age_seconds`,
-`restore_drill_age_hours` once a drill passed (model-router/docs/backup.md 恢复演练) and Router's own
+`model-router/worker/src/ops.ts` reads today's indexed request counts, running requests older than 15 minutes (a batch
+turn 7 hours, a private batch 25) in a bounded two-day window, and RouterEngine backup and restore drill facts. Counters
+are `requests_today`, `succeeded_today`, `failed_today`, `interrupted` (the still-running count), known
+`backup_age_seconds`, `restore_drill_age_hours` once a drill passed (model-router/docs/backup.md 恢复演练) and Router's own
 `anthropic_estimated_month_usd`, `openai_estimated_month_usd` and `gemini_estimated_month_usd`
-(model-router/docs/design.md "Anthropic estimate" and "Ops signals"), and the model budget premise
-checks `budget_calls_over_bound_month` and `budget_batches_over_reservation_month` (D1 `budget_breaches`, at most a
-row per caller and kind; contracts/model-budget-v1 README "Premises"), left out when that read fails. The capability is
-`op_catalog`. Shed is refused and normal returns normal. During maintenance the Router reports `down` and a critical
-`maintenance_mode` signal alongside the other observations. A caller pause alone leaves health unchanged.
+(model-router/docs/design.md "Anthropic estimate" and "Ops signals"), and the model budget premise checks
+`budget_calls_over_bound_month` and `budget_batches_over_reservation_month` (D1 `budget_breaches`, at most a row per
+caller and kind; contracts/model-budget-v1 README "Premises"), left out when that read fails. The capability is
+`op_catalog`; there is no guard, and `setGuard` is refused with `invalid_input`. During maintenance the Router reports
+`down` and a critical `maintenance_mode` signal alongside the other observations. A caller pause alone leaves health
+unchanged.
 
 Operation runs: RouterEngine's `backupHost` (`packages/backup-kit`) records them in `op_runs` (its own SQLite; not D1,
 never in a backup, kept as it is by a restore into a new D1 and body bucket); the ledger's rules are `packages/ops-kit`'s.
@@ -601,22 +609,23 @@ no refusal in maintenance; inference goes on. A daily backup due meanwhile follo
 
 `model-router/app.toml` declares `pause_background_callers` too (T2, expires within 24 hours, no target, no daily limit,
 any caller). Until its `until` (§1) every new call of a non-interactive caller (`BACKGROUND_CALLERS`: the `mailsort`,
-`todofy` bindings and the Newsletter credential) is answered `UNAVAILABLE` with reason
-`MODEL_MAINTENANCE` and a `Retry-After` header at the pause's end (no RetryInfo in the body); the owner's console, calls
-already running and the closing of a conversation go on. Each caller retries in its own way, with no inference IDL
-change: mailsort reads the reason and defers its whole pass, spending no mail's attempts, 5 minutes doubling to an hour
-(it does not read the header), so it resumes within an hour of the end. Todofy's client keeps only the code, so Todofy
-retries each mail on its own backoff, up to 256 minutes inside its 12-attempt, 7-day window, and a 24-hour pause fails
-no mail; its mail can resume up to that backoff after the end, mail waiting more than six hours raises `attention`, and
-each refused attempt's token reservation is charged to the day's Gemini budget (`gemini_budget_80`, `gemini_budget_95`,
-at worst `LLM_BUDGET_EXHAUSTED` until the next UTC day). Newsletter's editor fails that edit as unavailable.
-`expected_signals` names only Model Router's or Home's signals, so Home's rules explain these. The pause is in
-RouterEngine's own KV: no D1 statement, never in a backup. The engine checks it for the
-calls it handles. The private app's stateless route is not held: it reaches no Durable Object, and reading the pause
-there would add an engine request per isolate every half minute while the private app's pump runs, which paces itself
-by Home's usage instead. Refusals: `invalid_argument` (a target,
-or no until), `until_too_far` (more than 24 hours ahead), `maintenance` (an end too). `status()` reports `op_paused`
-(info, `seconds_left`, `since`), and health now counts only warning and critical signals.
+`todofy` and `books` bindings and the Newsletter credential; and the private callers) is answered `UNAVAILABLE` with
+reason `MODEL_MAINTENANCE` and a `Retry-After` header at the pause's end (no RetryInfo in the body); the owner's
+console, calls already running, the closing of a conversation, the awaiting of a submitted turn and the cancelling of a
+batch go on. Each caller retries in its own way, with no inference IDL change: mailsort reads the reason and defers its
+whole pass, spending no mail's attempts, 5 minutes doubling to an hour (it does not read the header), so it resumes
+within an hour of the end. Todofy's client keeps only the code, so Todofy retries each mail on its own backoff, up to
+256 minutes inside its 12-attempt, 7-day window, and a 24-hour pause fails no mail; its mail can resume up to that
+backoff after the end, mail waiting more than six hours raises `attention`, and each refused attempt's token reservation
+is charged to the day's Gemini budget (`gemini_budget_80`, `gemini_budget_95`, at worst `LLM_BUDGET_EXHAUSTED` until the
+next UTC day). Newsletter's editor fails that edit as unavailable, and a book whose pages Books was reading goes back to
+its queue without losing a try (`READER_AWAY`). `expected_signals` names only Model Router's or Home's signals, so
+Home's rules explain these. The pause is in RouterEngine's own KV: no D1 statement, never in a backup. The engine checks
+it for the calls it handles. The private callers' stateless route is held too: each isolate reads the pause from the
+engine at most once a minute, so a pause reaches it within that minute, and a failed read keeps the last answer.
+Refusals: `invalid_argument` (a target, or no until), `until_too_far` (more than 24 hours ahead), `maintenance` (an end
+too). `status()` reports `op_paused` (info, `seconds_left`, `since`), and health now counts only warning and critical
+signals.
 
 ## Money
 

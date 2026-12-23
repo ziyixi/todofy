@@ -3,6 +3,8 @@
 The plugin `programs` of the [service kit](../../docs/service-plugins.md). An app says that programs may use its API, and
 every method its page calls can then be called by a program the owner gave a key, over HTTPS, through the app
 [程序入口](../../api/README.md). No code is written for it: the methods, their checks and their answers are the page's.
+Only a method marked `EFFECT_PAGE_ONLY` ([what a method does](../../proto/README.md#what-a-method-does)) stays the page's
+alone.
 
 ## Open an app
 
@@ -32,8 +34,8 @@ every method its page calls can then be called by a program the owner gave a key
    ```
 
    and in `<app>/worker/src/BUILD.bazel`, `plugins = ["//<app>/programs"]`.
-3. An app without such an entrypoint gets one of [`apiEntrypoint`](../../packages/worker-kit/README.md): Watch hands the
-   request to its Durable Object ([`watch/worker/src/index.ts`](../../watch/worker/src/index.ts)), Links to its transcoder
+3. An app without such an entrypoint gets one of [`apiEntrypoint`](../../packages/worker-kit/README.md): Money hands the
+   request to its Durable Object ([`money/worker/src/index.ts`](../../money/worker/src/index.ts)), Links to its transcoder
    ([`links-api.ts`](../../links/worker/src/links-api.ts)). It has no address, and the binding is its credential.
    Name its proto service in `INTERFACES` of [`domains.py`](../service-catalog/domains.py).
 4. Beside each method that changes something, [what it does](../../proto/README.md#what-a-method-does). The build names the
