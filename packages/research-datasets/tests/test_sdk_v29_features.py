@@ -65,12 +65,12 @@ POLICY = "public_reconstructed"
 QWEN = "Qwen/Qwen3-Embedding-4B"
 OTHER_MODEL = "other/model-x"
 
-# Digest of "group:operator_hash" lines for the enabled default-recipe groups, captured
-# from the unmodified 2.8.4 builders. A change means a cached production part rebuilds.
+# Digest of "group:builder_hash" lines for the enabled default-recipe groups, captured
+# from the unmodified 2.8.4 builders. Cache keys also cover the installed package.
 DEFAULT_OPERATOR_HASH_DIGEST = "6333305f687d2fa78633ff3099539ddb41ddf61386638475bb8eb9fa59c991fe"
 
 
-def _default_operator_hash_lines() -> list[str]:
+def _default_builder_hash_lines() -> list[str]:
     recipe, _text, _sha = validate_recipe(None)
     lines: list[str] = []
     for name, cfg in recipe["feature_groups"].items():
@@ -81,7 +81,7 @@ def _default_operator_hash_lines() -> list[str]:
             **spec.default_params,
             **{k: v for k, v in cfg.items() if k != "enabled"},
         }
-        lines.append(f"{name}:{spec.operator_hash(params)}")
+        lines.append(f"{name}:{spec.builder_hash(params)}")
     return lines
 
 
@@ -763,7 +763,7 @@ class DefaultContractTests(unittest.TestCase):
         for name in ("insider_opportunistic", "embedding_peer_relative"):
             self.assertNotIn(name, recipe["feature_groups"])
             self.assertIn(name, FEATURE_GROUPS)
-        lines = _default_operator_hash_lines()
+        lines = _default_builder_hash_lines()
         self.assertEqual(
             hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest(),
             DEFAULT_OPERATOR_HASH_DIGEST,

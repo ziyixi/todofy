@@ -1,7 +1,7 @@
 # Owner-run backup tool pieces
 
-Six apps have an owner-run backup tool, `<app>/tools/backup-restore.ts`: the links app, Mailsort, Model Router,
-Personal MCP, Tasks and Watch.
+Apps with an owner-run backup tool keep it in `<app>/tools/backup-restore.ts`. Apps that restore an empty D1
+database automatically use [`d1StoreHost`](../../packages/backup-kit/README.md#a-d1-database-that-restores-itself).
 
 An app whose store is a Durable Object backed up by `@ziyixi/backup-kit` (Mailsort, Personal MCP, Watch) has a tool of one
 call: [`object-kit.mts`](object-kit.mts)'s `objectTool` with its manifest's format and its bucket gives it `download`,
@@ -25,7 +25,7 @@ Every tool stands on [`restore-kit.mts`](restore-kit.mts), the steps they all ta
 - **Checking parts.** `familyRows` reads a family's gzip NDJSON parts from a download and checks each one against its
   manifest entry: present, SHA-256, readable, row count, row width and the family's total. It also refuses a key that
   would leave the directory or the backup.
-- **D1 restores** (the links app, Model Router and Tasks):
+- **D1 restores from an owner-run tool**
   - `sqlLiteral` and `MAX_STATEMENT_BYTES` build the INSERTs.
   - `restoreConfig` writes the restore target's wrangler config: only the new database, under the committed account,
     with this checkout's migrations. It refuses the production database.

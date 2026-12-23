@@ -11,8 +11,10 @@ import {
   expectCall,
   fail,
   serviceTest,
+  untilUtc,
   type RunningService,
 } from '@ziyixi/service-test';
+import { backupFaults } from '@ziyixi/service-test/backup';
 import { statusFaults } from '@ziyixi/service-test/status';
 import { fakeBackupCopies } from '@ziyixi/service-test/storage';
 import { otlpExport } from '../worker/test/spans.ts';
@@ -92,6 +94,17 @@ serviceTest('archives a closed day although R2 once never answered', async ({ bi
   await service.logged(/"archive":\{"error":"archive"/u);
   await service.advanceClock(10 * MINUTE);
   await service.logged(/"archive":\{"day"/u);
+});
+
+backupFaults({
+  fill: async (service) => {
+    // The index receives a row only after the first day closes. Keep retries clear of 01:17 UTC.
+    const advance = untilUtc('12:00');
+    await service.advanceClock(advance);
+    expect(await send(service, 1, Date.now() + advance)).toBe(200);
+    await service.advanceClock(12 * HOUR + 20 * MINUTE);
+    await service.logged(/"archive":\{"day"/u);
+  },
 });
 
 statusFaults('traces', [], ({ binding }) => {

@@ -148,10 +148,18 @@ func (s *jobStorage) look(t *testing.T, id, dir, now string, killAt int) (bool, 
 	cmd.Stdout = &out
 	s.mu.Lock()
 	s.requests, s.uploads, s.killAt = 0, 0, killAt
-	s.kill = func() { _ = cmd.Process.Signal(syscall.SIGKILL) }
+	// Keep the request unanswered until the child exits. A disconnected client can still record cleanup as
+	// skipped and the slot as done while SIGKILL is pending.
+	exited := make(chan struct{})
+	s.kill = func() {
+		if err := cmd.Process.Signal(syscall.SIGKILL); err == nil {
+			<-exited
+		}
+	}
 	mustOK(t, "start", cmd.Start())
 	s.mu.Unlock()
 	_ = cmd.Wait()
+	close(exited)
 	if !cmd.ProcessState.Exited() {
 		return false, nil
 	}

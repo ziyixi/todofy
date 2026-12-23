@@ -12,6 +12,7 @@ import unittest
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -822,6 +823,13 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             self.assertEqual(warm_excl.report["cached_groups"], enabled)
             self.assertNotIn("pmom_ret_5d", warm_excl.X.columns)
             self.assertLess(warm_excl.report["elapsed_seconds"], 3.0)
+
+            # A helper changed, even though the registered builder and recipe did not.
+            with patch("research_datasets.provenance._package_digest", return_value="e" * 64):
+                rebuilt = ds.materialize(recipe_yaml=yaml.safe_dump(parsed, sort_keys=False), cache_dir=cache_dir)
+            self.assertEqual(rebuilt.report["cached_groups"], [])
+            self.assertEqual(rebuilt.report["recomputed_groups"], enabled)
+            pd.testing.assert_frame_equal(rebuilt.X, warm_excl.X, check_exact=True)
 
     def test_load_local_and_dataset_recipe_yaml(self) -> None:
         objects, _ = fixture._build_synthetic_bundle()

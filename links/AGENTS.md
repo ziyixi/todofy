@@ -29,12 +29,13 @@ The root [`AGENTS.md`](../AGENTS.md) applies here too. Rules of the links app:
   250, an import of 100 lines), and D1 writes stay minimal (`test/runtime/budget.test.ts`: two rows per create or edit).
   No KV and no cron trigger; one SQLite Durable Object,
   `LinksBackup`, whose Alarm runs the daily backup and whose SQLite holds the run ledger of Home's `backup_now`
-  (ops.catalog.v1). A redirect never reaches it: only Ops.status(), Ops.runOp()/getOpRun() and the owner's half do.
+  (ops.catalog.v1). Ops, the owner's half and the program entrypoint can call it. A redirect never does.
 - **Backups** ([`docs/backup.md`](docs/backup.md)): every table and column of `migrations/` goes into the daily backup
   (`worker/src/backup.ts` `BACKUP_TABLES`; `test/runtime/backup.test.ts` fails on a table or column it lacks) and
-  back through `tools/backup-restore.ts` (`RESTORE_ORDER`). The job itself (steps, retries, manifest, retention, manual
-  backups) is `@ziyixi/backup-kit`'s, run by the Alarm of `LinksBackup` (`worker/src/backup-object.ts`): change it
-  there for every app, never here. Retention stays in the code (the newest 30 scheduled backups, and
+  back into an empty database through `d1StoreHost`. Check `checkRestored` after authorization for both owner and
+  program calls. Leave redirects on their single-read path. The final transaction removes surplus revisions with
+  `LINKS_RESTORE` before opening the database. The Alarm of `LinksBackup` (`worker/src/backup-object.ts`) runs the
+  shared job in `@ziyixi/backup-kit`. Change job steps, retries and retention in the package. Retention stays in the code (the newest 30 scheduled backups, and
   the newest manual one, `trigger: manual`, beside them), never an R2 lifecycle rule on `links-backups`. Home reads
   the backup's facts and starts a manual backup only through the `Ops` entrypoint (its `LINKS` binding).
   The newest complete backup also goes to Dropbox through Storage's `BackupObjects` (`BACKUP_COPIES`),

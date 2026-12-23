@@ -33,6 +33,8 @@ export async function backupStatus(env: Env): Promise<BackupStatus> {
 }
 export async function acquireMutationLease(env: Env): Promise<string> {
   const response = await coordinatorRequest(env, '/mutation/begin', {});
+  if (!response.ok && (await response.text()).includes('restore_running'))
+    throw new HttpError(503, 'maintenance', '正在从第二副本恢复，恢复完成前暂不接受修改');
   if (!response.ok) throw new HttpError(503, 'backup_in_progress', '备份快照期间暂不接受修改；新邮件仍会归档');
   return (await response.json<{ id: string }>()).id;
 }

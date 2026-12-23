@@ -102,6 +102,9 @@ Newsletter's first read of its published settings (`newsletter/tests/test_config
 release Flux fetches and verifies, the owner's private inputs and a migration from an old host (`old_paths`).
 [rebuild](../../../docs/rebuild.md) lists the remaining manual steps.
 
+The separate [rebuild drill](../../rebuild-drill/README.md) runs the platform backup and restore against the
+Storage Worker with synthetic data and a local Dropbox substitute.
+
 ## Run it
 
 Only on a disposable machine: the installer changes the host as on a new VPS (and stops Docker). The workflow's steps

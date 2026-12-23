@@ -2,9 +2,10 @@
 
 The second copy of an app's newest complete backup, compiled into each TypeScript app that keeps one: from the app's own
 R2 bucket into its own Dropbox namespace through Storage's [`BackupObjects`](../../storage/README.md#backupobjects)
-binding, whose props `{ app, namespace }` and Storage's `BACKUP_OBJECT_CALLERS` allowlist name the namespace. It is
-TypeScript source; `@ziyixi/worker-kit`, for the limit on each call, is its only dependency. An app takes it through
-[`backupHost`](../backup-kit/README.md#the-whole-backup-backuphost); Mail Hero and Money call it themselves.
+binding, whose props `{ app, namespace }` and Storage's `BACKUP_OBJECT_CALLERS` allowlist name the namespace.
+Its only runtime dependency is `@ziyixi/worker-kit`, which limits the duration of each call. Apps with
+`[plugins.second_copy]` in `app.toml` use [`backupHost`](../backup-kit/README.md#the-whole-backup-backuphost)
+or call `runCopy` directly.
 [docs/backup-second-copies.md](../../docs/backup-second-copies.md) has the apps, the layout, the request estimate and how
 old copies are retired.
 
@@ -77,8 +78,9 @@ caller's own namespace), checks once, before its first copy, for a copy the buck
   `latest.json` at it when the bucket has none. Each object is read through `get`, its size checked against the
   manifest and its Dropbox content hash against Storage's metadata; one the bucket holds with the same size counts as
   pulled, one with another size is `copy_conflict`. The app's own restore then finds the backup as it would have on
-  the old account; a [`storeHost`](../backup-kit/README.md#a-store-that-restores-itself-storehost) starts it by itself,
-  for any other app the owner does.
+  the old account. [`storeHost`](../backup-kit/README.md#a-store-that-restores-itself-storehost) and
+  [`d1StoreHost`](../backup-kit/README.md#a-d1-database-that-restores-itself) automatically restore empty stores.
+  Other applications follow their own recovery procedure.
 - Backups the new object made meanwhile are never replaced: a pull writes only absent keys under the copy's own prefix,
   and a `latest.json` that is there keeps naming the newer backup, so the owner's restore then names the pulled one. A
   pull whose parts such a backup's retention deleted (a prefix without its manifest) starts over.
@@ -97,8 +99,8 @@ copy's time and its backup's, and the failed job's code or what the pull-back wa
 `second_copy_stale` (the copied backup older than the app's own `backup_stale` bound, or no copy that long after the
 binding came). Without the binding it reports nothing, nor without facts (null or undefined: the app read none).
 `copySignals` gives the same counters and each warning as an ops-v1 signal with the severity the app passes (its
-proto's `WARNING`, so the package needs no proto), as `backupHost` and Money report them; Mail Hero maps `copyOps` to
-its own signals. `copyStale` says whether `copyOps` warns
+proto's `WARNING`, so the package needs no proto). `backupHost` reports these signals, while Mail Hero maps
+`copyOps` to its own signals. `copyStale` says whether `copyOps` warns
 `second_copy_stale`, what an app's backup status shows of its copy.
 
 `@ziyixi/backup-copy/testing` has the test doubles: an in-memory `FakeBackupObjects` and `MemoryKv` for Node, and a

@@ -8,12 +8,14 @@
     ".": "./src/index.ts",
     "./host": "./src/host.ts",
     "./store": "./src/store.ts",
+    "./d1-store": "./src/d1-store.ts",
     "./store-api": "./src/store-api.ts"
   },
   "dependencies": {
     "@ziyixi/backup-copy": "workspace:*",
     "@ziyixi/ops-kit": "workspace:*",
-    "@ziyixi/proto": "workspace:*"
+    "@ziyixi/proto": "workspace:*",
+    "@ziyixi/worker-kit": "workspace:*"
   },
   "scripts": {
     "postinstall": "node ../../proto/tools/ensure.mjs",
