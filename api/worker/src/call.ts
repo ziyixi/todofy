@@ -165,7 +165,8 @@ export async function perform(env: Env, call: ProgramCall): Promise<Response> {
     waitUntil(settle(env, { ...ended, durationMs: Date.now() - started }));
     return response === null ? unavailable() : answerOf(status, response.body, response.headers);
   }
-  const body = response === null ? null : await response.arrayBuffer().catch(() => null);
+  // An answer that stops halfway is none: the program would wait for ever.
+  const body = response === null ? null : await within(call.app.app, CALL_MS, response.arrayBuffer()).catch(() => null);
   const type = response?.headers.get('content-type') ?? 'application/json';
   const kept =
     body === null || body.byteLength > ANSWER_BYTES ? null : { status, type, body: new TextDecoder().decode(body) };

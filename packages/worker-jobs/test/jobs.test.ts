@@ -109,6 +109,7 @@ describe('a look', () => {
     const { job, slots } = world({ ...DAILY, schedule: '0 * * * *' });
     const first = at('2026-12-22T11:00:00Z');
     await job.look(first + 50 * MINUTE, () => Promise.resolve({ next: first + 61 * MINUTE }));
+    expect(await job.look(first + 60 * MINUTE, unwanted)).toBe(first + 61 * MINUTE);
     expect(await job.look(first + 61 * MINUTE, () => done())).toBe(first + 61 * MINUTE);
     expect(slots().map(({ state }) => state)).toEqual(['done', 'owed']);
   });

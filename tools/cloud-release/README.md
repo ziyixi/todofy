@@ -2,7 +2,8 @@
 
 `control.py` selects a source revision, checks the committed configuration against Cloudflare,
 and records a successful release after the deployed version and routes pass verification.
-CI and drift repair use the same [Worker release workflow](../../.github/workflows/worker-release.yml).
+Deploy, the Private lane's Home release and drift repair use the same
+[Worker release workflow](../../.github/workflows/worker-release.yml).
 The static website keeps its own content registry and release workflow.
 
 ## The shared recipe facade
@@ -11,12 +12,14 @@ The static website keeps its own content registry and release workflow.
 the setup-bazel and setup-workspace actions, `assets-session-retry.sh`, this package's release code (`release.py`) and
 rollback (`worker_rollback.py`), the Access probe, cf-guard's CLI and the shared `worker-deploy` and `worker-secrets`
 helpers. No Worker release facade depends on it; each names it with `recipe-user:worker`, and Newsletter console is its
-`recipe-canary:worker`. An app's own deploy wrapper and check stay in its own facade, and a test that loads a deploy wrapper lists the shared helper as data instead of the wrapper depending on it.
+`recipe-canary:worker`. An app's own deploy wrapper and check stay in its own facade, and a test that loads a deploy
+wrapper lists the shared helper as data instead of the wrapper depending on it.
 
-When a `main` push changes the recipe, CI really releases only the canary and calls this workflow with `check_only`
-for the other users that are not releasing (`Recipe check (<app>)`): `prepare`, the source checkout and `preflight`
-run, so this commit's `control.py` compares each user's committed configuration with Cloudflare, and nothing is
-downloaded, deployed or recorded. The other Worker deploys wait for those checks. Apart from errors, it fails only on a
+When a `main` push changes the recipe, only the canary is really released, and CI calls this workflow with
+`check_only` for the other users that are not releasing (`Recipe check (<app>)`): `prepare`, the source checkout and
+`preflight` run, so this commit's `control.py` compares each user's committed configuration with Cloudflare, and
+nothing is downloaded, deployed or recorded. Deploy releases from that run only once those checks passed. An app
+without a verified release has nothing live to compare and passes as `unreleased`. Apart from errors, it fails only on a
 manual reason or, for Model Router, on a missing owner connection (the read-only check every Model Router release
 runs): it passes when the configuration differs in a way a release would update, and it runs none of the shared deploy
 and secret helpers, `release.py`, cf-guard, the Access probe or `assets-session-retry.sh`.
@@ -70,14 +73,17 @@ file is part of the recipe facade.
 
 The workflow holds the app's `*-production` concurrency group throughout these steps:
 
-1. `prepare` accepts the full source SHA from the successful CI caller. For repair, it selects
-   the app's latest verified GitHub Deployment; a supplied SHA must equal that record's SHA.
+1. `prepare` accepts the caller's full source SHA. Deploy and the Private lane pass `--forward`, since the desired
+   commit may be older than the run's own: it must be on `main`, and when the app already runs a newer commit the
+   release is `superseded` and changes nothing. For repair, `prepare` selects the app's latest verified GitHub
+   Deployment; a supplied SHA must equal that record's SHA.
    `--expected-main-sha` (reconcile only) additionally checks that the reviewed main revision has not changed. When
    it has, a repair or check compares nothing: `prepare` answers `superseded=true` (`reconcile_superseded`) and every
-   step that compares, builds, deploys or records skips (the source checkout and its tree read still run). A `--record-only` receipt completion, or a `main` answer that is not a full commit SHA, still
-   fails with `RECONCILE_MAIN_CHANGED`.
-   `--require-ci-success` (the workflow's `require_ci_success`, off by default and not set by CI or reconcile)
-   additionally requires the newest completed `main` push or dispatch run of CI at the source to have succeeded
+   step that compares, builds, deploys or records skips (the source checkout and its tree read still run). A
+   `--record-only` receipt completion, or a `main` answer that is not a full commit SHA, still fails with
+   `RECONCILE_MAIN_CHANGED`.
+   `--require-ci-success` (the workflow's `require_ci_success`, set by Deploy and the Private lane) additionally
+   requires the newest completed `main` push or dispatch run of CI at the source to have succeeded
    (`RELEASE_CI_NOT_GREEN`).
 2. Check out `source_sha` under `.release-source`. Build code, dependencies, Wrangler configs,
    generated resource inventory, and secret declarations come from that checkout (each Worker's
@@ -94,8 +100,8 @@ The workflow holds the app's `*-production` concurrency group throughout these s
    for a Durable Object host, and logs counts only. On an account that has every bound Worker it is one list request.
    `preflight` takes a Worker that has none of its bindings for such a stand-in: the release is its first one and
    brings its secrets, whose absence otherwise needs manual recovery.
-5. When `required=true`, download and verify the compiled archive from its successful producer (on `main`, this
-   run or the green branch run of the same code tree it reuses, [CI/CD](../../docs/ci-cd.md#checked-artifacts)); a
+5. When `required=true`, download and verify the compiled archive from the run the caller names (`artifact_run_id`:
+   the CI run that built it, [CI/CD](../../docs/ci-cd.md#checked-artifacts), or the Private lane's own for Home); a
    repair rebuilds its recorded source with Bazel. A Worker archive is named by the code tree it was built from
    (`worker-<app>-<tree>`, the tree of `.release-source`). `artifact.py stage` requires its manifest to name the app,
    the archive's checksum and that tree, so an archive built from another commit with the same tree is the same
@@ -118,9 +124,9 @@ The workflow holds the app's `*-production` concurrency group throughout these s
    identities, then writes a GitHub Deployment and a `success` status. For a few seconds after a deploy Cloudflare can
    still answer with the version it served before, or answer a read of the Worker, its routes or its D1 and R2
    resources with 404, so a Worker that does not match, or a 404, is read again after 5, 10, 15, 30 and 30 s
-   (`cloudflare.READBACK_WAITS`; on 12-11 two releases read the old and the new version in turn for more than 30 s) before `WORKER_CONFIGURATION_NOT_VERIFIED` or `PROVIDER_HTTP_404`. Home's evidence also names the private commit
-   its registration came from (`private_sha`, from `RELEASE_PRIVATE_SOURCE`, else `RELEASE_PRIVATE_SOURCE_INVALID`);
-   completing a saved receipt copies the value it recorded.
+   (`cloudflare.READBACK_WAITS`) before `WORKER_CONFIGURATION_NOT_VERIFIED` or `PROVIDER_HTTP_404`. Home's evidence
+   also names the private commit its registration came from (`private_sha`, from `RELEASE_PRIVATE_SOURCE`, else
+   `RELEASE_PRIVATE_SOURCE_INVALID`); completing a saved receipt copies the value it recorded.
 7. When a step after a deploy fails (a check, `record`, a later Worker's deploy), the last step runs
    [`worker_rollback.py`](worker_rollback.py): each Worker the release noted just before its deploy
    (the version it served at 100% and whether a D1 migration was just applied) goes back to
@@ -162,8 +168,8 @@ pass `--check-only` to `preflight`. Use the workflow to execute the full sequenc
 The CLI runs only on `refs/heads/main`. It uses the runner's `GITHUB_REPOSITORY`, `GITHUB_SHA`,
 `GITHUB_RUN_ID`, `GITHUB_OUTPUT`, and `GITHUB_ENV`. `GH_TOKEN` authorizes GitHub requests;
 `CLOUDFLARE_API_TOKEN` (the production `CF_DEPLOY_TOKEN`) authorizes provider reads during preflight and
-recording, and a placeholder's upload. Deployment steps use their existing app-specific credentials. Tokens are environment inputs, never CLI
-arguments.
+recording, and a placeholder's upload. Deployment steps use their existing app-specific credentials. Tokens are
+environment inputs, never CLI arguments.
 The current owner pause and maintenance switches remain authoritative during repair.
 Normal releases apply the owner's GitHub operational variables. Home's passkey registration window is compared as its
 deploy wrapper sends it: unset, empty or an instant already past is `closed`. When changing a live switch manually,
@@ -218,9 +224,10 @@ exact receipt. A changed version, mismatched proof or latest negative status is 
 matching receipt is read-only. Artifact staging, migrations and deployment do not run; check-only never records.
 
 `last_good` inspects the newest 100 app records and accepts the first record of this format whose
-latest status is `success`, or `inactive` with an earlier `success` among its ten newest statuses. Latest failure/error, unverified inactive and legacy records are skipped. This per-app evidence is separate
-from CI's cumulative diff base: a documentation commit or a green CI run does not replace the last
-successfully deployed revision. Missing verified evidence stops repair; it does not guess a source SHA.
+latest status is `success`, or `inactive` with an earlier `success` among its ten newest statuses. Latest
+failure/error, unverified inactive and legacy records are skipped. This per-app evidence is separate from CI's
+cumulative diff base: a documentation commit or a green CI run does not replace the last successfully deployed
+revision. Missing verified evidence stops repair; it does not guess a source SHA.
 
 A GitHub record is evidence from the verification performed during that release. It is not a live
 health check or a data backup. Later drift must be checked against Cloudflare again. For the VPS,

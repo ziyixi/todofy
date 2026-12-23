@@ -4,10 +4,8 @@ A call that did not arrive, or that the shelf could not answer just now, is sent
 one of them but ClaimBook means the same the second time, and a claim whose answer was lost ends with its lease.
 """
 
-import base64
 import contextlib
 import hashlib
-import hmac
 import re
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -22,9 +20,7 @@ from ziyixi_tracing import call
 from books_convert.limits import limit, wait
 
 PREFIX = "/api/convert/v1/"
-# The shelf's release derives the same token (books/deploy/deploy-vars.mjs) and gives the Worker its digest only.
-INFO = b"todofy books convert v1"
-REPORT_KEY = re.compile(r"[0-9a-fA-F]{64}")
+# app.toml's [[dependencies]] says how long one try and all of them may take.
 WAITS = (wait(1), wait(3), wait(9), wait(27))
 _USUAL = httpx.Timeout(limit(60), connect=limit(10))
 # The shelf waits 110 seconds for the model that reads a page (books/app.toml).
@@ -44,15 +40,6 @@ class ShelfError(Exception):
 
 class LeaseLost(ShelfError):
     """The book is another converter's by now, or gone: whatever was made of it is thrown away."""
-
-
-def convert_token(report_key: str) -> str:
-    """HKDF-SHA256 (RFC 5869, empty salt) of the hex Fleet report key, as the converter's token."""
-    if REPORT_KEY.fullmatch(report_key) is None:
-        raise ShelfError("REPORT_KEY_INVALID")
-    prk = hmac.new(b"\0" * 32, bytes.fromhex(report_key), hashlib.sha256).digest()
-    okm = hmac.new(prk, INFO + b"\x01", hashlib.sha256).digest()
-    return "bkc_" + base64.urlsafe_b64encode(okm).decode().rstrip("=")
 
 
 def _again(status: int, code: str) -> bool:

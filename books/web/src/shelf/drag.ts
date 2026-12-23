@@ -25,18 +25,21 @@ interface Drag {
   drop: Drop | null;
 }
 
+/** Whether a tile of the grid is off its place now. */
+export const lifted = (grid: HTMLElement): boolean => grid.querySelector('[data-lifted]') !== null;
+
 const MARKS = ['data-onto', 'data-before', 'data-after'];
 
-/** Where a point of the window would drop the tile. */
-function dropAt({ x, y, tile, id }: Drag, inFolder: boolean): { drop: Drop; mark: string; target: Element } | null {
+/** Where a point of the window would drop the tile. (The shelf may have drawn the lifted one anew: its ID tells it.) */
+function dropAt({ x, y, id }: Drag, inFolder: boolean): { drop: Drop; mark: string; target: Element } | null {
   const under = document.elementFromPoint(x, y);
   const out = under?.closest('[data-out]') ?? null;
   if (out !== null) return { drop: { out: true }, mark: 'data-onto', target: out };
   const target = under?.closest<HTMLElement>('.tile') ?? null;
-  if (target === null || target === tile) return null;
+  const there = target?.dataset['id'] ?? '';
+  if (target === null || there === id) return null;
   const { left, width } = target.getBoundingClientRect();
   const part = (x - left) / width;
-  const there = target.dataset['id'] ?? '';
   if (part > SIDE && part < 1 - SIDE && !id.startsWith(FOLDER) && !inFolder)
     return { drop: { on: there }, mark: 'data-onto', target };
   if (part < 0.5) return { drop: { before: there }, mark: 'data-before', target };
@@ -45,8 +48,15 @@ function dropAt({ x, y, tile, id }: Drag, inFolder: boolean): { drop: Drop; mark
   return { drop: { before }, mark: 'data-after', target };
 }
 
-/** Lets the tiles of `grid` be dragged; `inFolder` says whether it shows the inside of a folder. */
-export function dragging(grid: HTMLElement, inFolder: () => boolean, done: (id: string, drop: Drop) => void): void {
+/**
+ * Lets the tiles of `grid` be dragged; `inFolder` says whether it shows the inside of a folder. `done` hears where a
+ * lifted tile was put, null when nowhere.
+ */
+export function dragging(
+  grid: HTMLElement,
+  inFolder: () => boolean,
+  done: (id: string, drop: Drop | null) => void,
+): void {
   let drag: Drag | null = null;
   let rolling = 0;
   let quiet = 0;
@@ -96,7 +106,7 @@ export function dragging(grid: HTMLElement, inFolder: () => boolean, done: (id: 
     if (ghost === null) return;
     // The press that ends a drag opens nothing.
     quiet = performance.now();
-    if (commit && drop !== null) done(id, drop);
+    done(id, commit ? drop : null);
   };
 
   grid.addEventListener('pointerdown', (event) => {

@@ -265,6 +265,41 @@ describe('dialogs, confirmations and toasts', () => {
     vi.useRealTimers();
   });
 
+  it('says what became of a press in a dialog inside that dialog, and stays when it closes', async () => {
+    const api = stubPopoverApi();
+    function Editor() {
+      const kit = useKit();
+      const [open, setOpen] = useState(true);
+      return (
+        <Dialog open={open} title="额度" onClose={() => setOpen(false)}>
+          <button type="button" onClick={() => kit.toast({ message: '没有保存', tone: 'danger' })}>
+            保存
+          </button>
+        </Dialog>
+      );
+    }
+    try {
+      render(
+        <KitProvider>
+          <Editor />
+        </KitProvider>,
+      );
+      const dialog = screen.getByRole('dialog', { name: '额度' });
+      await userEvent.click(within(dialog).getByRole('button', { name: '保存' }));
+      // jsdom draws no popover, so the region is hidden to it.
+      const region = within(dialog).getByRole('status', { hidden: true });
+      expect(region).toHaveTextContent('没有保存');
+      expect(region).toHaveAttribute('popover', 'manual');
+      await userEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+      // The browser's close event, which jsdom does not send here.
+      fireEvent(dialog, new Event('close'));
+      expect(region.parentElement).toBe(document.body);
+      expect(screen.getByRole('status')).toHaveTextContent('没有保存');
+    } finally {
+      api.restore();
+    }
+  });
+
   it('refuses useKit outside a provider', () => {
     function Lost() {
       useKit();

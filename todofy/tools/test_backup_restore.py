@@ -5,6 +5,7 @@ The Worker's real run (D1, R2, alarms) and the wrangler commands are covered by
 tests/runtime/test_backup.py.
 """
 
+import gzip
 import json
 import shlex
 import sqlite3
@@ -357,16 +358,24 @@ def test_verify_accepts_a_target_with_later_migrations_but_not_an_older_one(sour
     assert not ok and lines[0] == f"FAIL schema_version {LATER_MIGRATION[0]} (not applied)"
 
 
-@pytest.mark.parametrize("damage", ["flip_byte", "drop_part", "wrong_rows"])
+@pytest.mark.parametrize("damage", ["flip_byte", "other_text", "drop_part", "part_not_named", "wrong_rows"])
 def test_a_part_that_differs_from_the_manifest_is_refused(source, tmp_path, damage, capsys):
     backup_of(source, tmp_path)
     manifest = json.loads((tmp_path / MANIFEST).read_text())
-    part = manifest["tables"][1]["parts"][0]
+    parts = manifest["tables"][1]["parts"]
+    part = parts[0]
     path = tmp_path / PARTS / part["key"]
     if damage == "flip_byte":
         data = bytearray(path.read_bytes())
         data[len(data) // 2] ^= 1
         path.write_bytes(bytes(data))
+    elif damage == "other_text":  # a whole gzip file with as many rows, so only its hash tells
+        text = gzip.decompress(path.read_bytes())
+        path.write_bytes(gzip.compress(text.replace(b'"worker"', b'"nobody"')))
+        assert b'"worker"' in text
+    elif damage == "part_not_named":  # every part that is named is whole, but the table lacks rows
+        parts.pop()
+        (tmp_path / MANIFEST).write_text(json.dumps(manifest))
     elif damage == "drop_part":
         path.unlink()
     else:

@@ -8,9 +8,10 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
 - **Single SQLite WAL engine (`go/engine/`, pure-Go `modernc.org/sqlite`)**:
   - `kv_entries` (`WITHOUT ROWID`, keyed by `(namespace, key)`) stores values up to 64 KiB inline; larger payloads
     transparently spill to content-addressed files under `<data-dir>/blobs/<sha256[:2]>/<sha256>` with SHA-256
-    verification, per-namespace blob ownership (`kv_namespace_blobs`), and bounded local LRU eviction (never evicting
-    blobs not yet confirmed uploaded to `Storage`). Unreferenced staging blobs count toward namespace quota and expire
-    after 24 hours.
+    verification when they are stored and whenever they are read (a file that a power cut damaged counts as missing: it
+    is fetched or put again, never served or backed up), per-namespace blob ownership (`kv_namespace_blobs`), and bounded
+    local LRU eviction (never evicting blobs not yet confirmed uploaded to `Storage`). Unreferenced staging blobs count
+    toward namespace quota and expire after 24 hours.
   - Evicted blobs are transparently lazy-fetched from `Storage` (`objects/<sha256>`) on a worker thread (never blocking
     `/healthz`) with SHA-256 integrity checks.
   - Per-namespace `FTS5` virtual table (`kv_fts`) provides full-text search with strict server-side literal quoting to
@@ -45,10 +46,12 @@ deduplicated backups through `Storage` (`kv-copies` namespace).
     unreferenced object only once every run for 2 days found it unreferenced (first-seen times in
     `<data-dir>/.cleanup-unreferenced.json`, since a listing carries none). A manifest that could not be read is not
     incomplete: that run retires nothing (`cleanup_skipped` in its result) and the next daily one plans again.
-  - Empty-disk `restore` streams and verifies the latest base chunks plus subsequent deltas, checks `PRAGMA integrity_check`,
-    and rebuilds `kv_fts` in `<data-dir>/.tmp-restore`; the finished file becomes `kv.db` as the last step, so an
-    interrupted restore starts over instead of being served without its deltas. The changelog numbers new writes after
-    the restored ones. Until `kv.db` exists `job` fails instead of creating an empty one.
+  - Empty-disk `restore` streams and verifies the latest base chunks plus subsequent deltas (one it cannot read or parse
+    fails it, so a restored store never misses writes silently), checks `PRAGMA integrity_check`, and rebuilds
+    `kv_fts` in `<data-dir>/.tmp-restore`; the finished file becomes `kv.db` as the last step, so an interrupted
+    restore starts over instead of being served without its deltas. The changelog numbers new writes after the restored
+    ones, and a value that was put but that no row named is forgotten, since no copy holds it: its owner puts it again.
+    Until `kv.db` exists `job` fails instead of creating an empty one.
 
 - **Request tracing ([go-tracing](../packages/go-tracing/README.md))**: requests, calls to `Storage` and backup runs are
   sent to `TRACES_ORIGIN` as names, times and statuses, never a key or a namespace; the trace store being away changes

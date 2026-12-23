@@ -15,12 +15,16 @@ Check: owner: add Workers Observability Edit to the deploy token
 
 ## Remaining
 
-1. That release answered `TRACE_DESTINATION_REFUSED`: the deploy token has no account permission Workers Observability
-   Edit ([token table](../tools/cloud-bootstrap/README.md#cloudflare-token-权限)), so the account has no destination
+1. Each release of the store, the one of 2026-12-22 22:22 UTC included, answers `TRACE_DESTINATION_REFUSED`: the deploy
+   token has no account permission Workers Observability Edit
+   ([token table](../tools/cloud-bootstrap/README.md#cloudflare-token-权限)), so the account has no destination
    `traces` yet, and Cloudflare refuses a Worker that names it. Once the token has the permission, release the store
    again and read `TRACE_DESTINATION_CREATED`.
-2. Then revert the commit "Keep the spans' export off until the account has its destination": every service with the
-   plugin `tracing` sends its spans from its next release on.
+2. Then turn the export on: in the `wrangler.toml` of every Worker with the plugin `tracing`, and in
+   `tools/new-app/template/wrangler.toml.tmpl`, give `[observability.traces]` the values `enabled = true`,
+   `destinations = ["traces"]` and `persist = false`, and take `{"enabled": False}` out of `span_export_problem` in
+   `tools/service-catalog/service_check.py`. Each service sends its spans from its next release on. The store's own traces
+   stay off for good.
 
 ## After release
 

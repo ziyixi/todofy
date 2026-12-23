@@ -7,7 +7,8 @@ Production acceptance is recorded separately in the [handoff files](../../HANDOF
 
 `dashboard/wrangler.toml` is the production source: Worker `home`, its Custom Domain, static assets, SQLite
 HomeState binding, named service bindings and half-hour cron. Production has no `[env.*]`, `keep_vars` or local
-bypass. Home owns no D1 database; its one R2 bucket, `home-backups`, holds HomeState's daily backups
+bypass. Its one D1 database, `home` (`DB`), holds only the settings pushed without a release
+([design §13](design.md#13-ops-policy)); its one R2 bucket, `home-backups`, holds HomeState's daily backups
 ([backup and restore](backup.md)). Its state and receipts live in HomeState, instance `home-v1`.
 
 Application bindings and public hosts must agree with each producer's manifest/configuration. The registry,
@@ -30,8 +31,10 @@ The read-only analytics credential is sent only to the fixed Cloudflare endpoint
 drift observation. It is never a write credential or a page response.
 
 The optional `GITHUB_ACTIONS_TOKEN` lets Home read GitHub Actions on `main`, the merges that touched CI or
-infrastructure ([design §4.1](design.md#41-github-actions-on-main), [§4.2](design.md#42-ci-and-infrastructure-merges)),
-and post-merge fix commit diffs. It is a fine-grained token whose only repository is this one and whose permissions are
+infrastructure, the repository's layout and the production ledger
+([design §4.1](design.md#41-github-actions-on-main), [§4.2](design.md#42-ci-and-infrastructure-merges),
+[§4.3](design.md#43-repository-layout-for-fix-scopes), [§4.4](design.md#44-production-ledger-for-发布)), and the files a
+merged fix changed ([§14](design.md#14-guardrails)). It is a fine-grained token whose only repository is this one and whose permissions are
 Actions read and public Contents read (metadata read comes with them); it is sent only with those GETs to
 `api.github.com`. Put it in the environment secret `DASHBOARD_GITHUB_ACTIONS_TOKEN` through its 1Password item
 (`python3 tools/github-secrets/put.py set DASHBOARD_GITHUB_ACTIONS_TOKEN`; the Secrets sync copies it to GitHub,
@@ -73,9 +76,11 @@ most 32 KiB in all), and Home joins them in order. The Home release and the prod
 the runner from the newest released private source on the selected source's history (a repair from the private commit
 its receipt recorded; [CI/CD](../../docs/ci-cd.md)), with the generator of the parent source Home is built from, and
 delete the file afterwards; no workflow reads a
-GitHub secret for it, and the Home release's generated value replaces any older value in the Worker secrets map. Its
-shape is `{registry: {entries, workers, resources}, desired: {version, zones, workers}}`, using the existing registry
-and drift-desired fields. A Worker without it keeps the public catalog. Generation failures fail with
+GitHub secret for it, and the Home release's generated value replaces any older value in the Worker secrets map. The
+private revision writes `{registry: {entries, workers, resources}, desired: {version, zones, workers}}`, using the
+existing registry and drift-desired fields; `.github/scripts/private_catalog.py` of the parent adds what else Home needs
+to know of each private app (its jobs, its places on the map and in the switcher, its directory, ...: `PrivateCatalog` in
+`worker/src/private-catalog.ts`). A Worker without it keeps the public catalog. Generation failures fail with
 `PRIVATE_CATALOG_GENERATION_FAILED` or `PRIVATE_CATALOG_SOURCE_INVALID`; an empty or invalid generated file fails
 with `PRIVATE_CATALOG_INVALID`. A registration cannot replace public identities or hide unregistered resources. Home's
 `parsePrivateCatalog` is the one validator: the Home release runs it, bundled into the checked archive

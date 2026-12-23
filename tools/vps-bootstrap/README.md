@@ -1,8 +1,8 @@
 # VPS bootstrap bundle
 
 This tool prepares the public, immutable input of the one-time installer. After the install, services are released by
-[Flux](../../platform/flux/README.md) and nothing here runs again. Configuration and recovery limits are documented in
-[rebuild](../../docs/rebuild.md).
+[Flux](../../platform/flux/README.md) and no release runs anything here. Configuration and recovery limits are
+documented in [rebuild](../../docs/rebuild.md).
 
 <a id="prepare-locally"></a>
 
@@ -52,13 +52,13 @@ A completion marker binds one exact public bundle. Repeating that completed bund
 different one refuses (`BOOTSTRAP_ALREADY_INITIALIZED_DIFFERENT_BUNDLE`). An incomplete retry keeps the same input and checkpoint. Neither
 path forces unknown deliveries complete, deletes old state or starts a retired Compose stack.
 
-There is no second program for an installed host:
+No second program restores an installed host:
 
 - the cluster's objects come back from Flux: it applies each service's last published artifact again every 10 minutes;
 - K3s moves with [its own upgrade Job](../../platform/flux/README.md#k3s);
 - a host that lost its disk is [installed again](../../docs/rebuild.md#5-一次性安装-vps) and restores its state as above;
-- the [observer's AppArmor profile](../../platform/apparmor/README.md) is a host file, so a changed one reaches the
-  host only with an install.
+- the [observer's AppArmor profile](../../platform/apparmor/README.md) is a host file, which no release changes: a
+  changed one reaches an installed host only when the owner runs the profile-only installer.
 
 Optional diagnostics use a distinct restricted reader identity. Read access does not authorize deployment, host changes or credential redistribution.
 

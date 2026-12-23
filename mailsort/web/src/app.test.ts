@@ -153,6 +153,25 @@ describe('the shell', () => {
   });
 });
 
+describe('leaving with unsaved text', () => {
+  /** Whether the browser would ask before the page goes. */
+  const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+
+  it('asks before the page goes only while the prompt has unsaved text', async () => {
+    const root = await open(new FakeServer(), '/settings');
+    expect(asks()).toBe(false);
+    const rules = root.querySelector<HTMLTextAreaElement>('#classification-personal-rules');
+    if (rules === null) throw new Error('no personal rules');
+    const saved = rules.value;
+    rules.value = '没保存的合成规则';
+    rules.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(asks()).toBe(true);
+    rules.value = saved;
+    rules.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(asks()).toBe(false);
+  });
+});
+
 describe('historical review', () => {
   it('shows legacy records and candidates without learning or mutation controls', async () => {
     const server = new FakeServer();
@@ -233,6 +252,17 @@ describe('设置', () => {
     expect(again.querySelector('.pc-card p.hint')?.textContent).toBe(
       '按 P1、P2、P3、P4 分级；P1 留在收件箱，P2、P3、P4 归档，未读状态不变',
     );
+  });
+
+  it('says in the mode card that the Gmail login is lost and how to get it back', async () => {
+    const server = new FakeServer();
+    Object.assign(server.settings, { mode: Mode.LIVE, effectiveMode: Mode.LIVE });
+    server.status = { authState: ServiceStatus_AuthState.FAILED, writeScope: true };
+    const root = await open(server, '/settings');
+    const line = root.querySelector('.pc-card p.hint');
+    expect(line?.textContent).toBe('Gmail 授权失效，新邮件不会分拣：在本机运行 mint-token.mjs --scope modify');
+    expect(line?.classList.contains('warn')).toBe(true);
+    expect(root.textContent).not.toContain('下批判断');
   });
 
   it('explains the deployment’s ceiling in one line', async () => {
@@ -330,6 +360,30 @@ describe('设置', () => {
     buttonNamed(root, '预览').click();
     await settle(10);
     expect(root.textContent).toContain('将撤销 1 条');
+  });
+
+  it('takes a day without a time as the whole day, the last one too', async () => {
+    const server = new FakeServer();
+    // 10:00 of two days in the browser's zone.
+    const at = (day: string) => timestampFromMs(Date.parse(`${day}T10:00`));
+    server.ledgerEntries = [
+      ledgerEntry('second', { createTime: at('2026-09-30') }),
+      ledgerEntry('first', { createTime: at('2026-09-29') }),
+    ];
+    const root = await open(server, '/settings');
+    buttonNamed(root, '自定义').click();
+    chooseDay(root, '开始日期', '2026-09-29');
+    chooseDay(root, '结束日期', '2026-09-29');
+    buttonNamed(root, '预览').click();
+    await settle(10);
+    expect(root.textContent).toContain('将撤销 1 条');
+    chooseDay(root, '结束日期', '2026-09-30');
+    buttonNamed(root, '预览').click();
+    await settle(10);
+    expect(root.textContent).toContain('将撤销 2 条');
+    chooseDay(root, '开始日期', '2026-10-01');
+    buttonNamed(root, '预览').click();
+    expect(toastText(root)).toBe('结束时间要晚于开始时间');
   });
 
   it('keeps old label consolidation and Gmail import out of settings and out of API reads', async () => {

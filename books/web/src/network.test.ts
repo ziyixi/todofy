@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HttpCall } from '@ziyixi/proto/http-client';
 import { Network, type State } from './network.ts';
 import { withCaches } from './test/caches.ts';
@@ -59,6 +59,73 @@ describe('the last answer', () => {
     await ask(says('today'));
     expect(await ask(says('no', 404))).toBe('no');
     expect(await ask(gone)).toBe('today');
+  });
+});
+
+describe('an answer that does not come', () => {
+  const PATIENCE = 3000;
+  const hanging = (): { answer: () => Promise<Response>; come: (value: unknown) => void } => {
+    let give: (response: Response) => void = () => undefined;
+    const answer = new Promise<Response>((resolve) => (give = resolve));
+    return { answer: () => answer, come: (value) => give(Response.json(value)) };
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 22, 18) });
+    serve({});
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('is waited for no longer than a few seconds, and shown when it comes', async () => {
+    await ask(says('today'));
+    const late = vi.fn();
+    network.onLate = late;
+    const { answer, come } = hanging();
+    const asked = ask(answer);
+    await vi.advanceTimersByTimeAsync(PATIENCE);
+    expect(await asked).toBe('today');
+    expect(network.state).toBe('away');
+    come('tomorrow');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(late).toHaveBeenCalledExactlyOnceWith(SHELF);
+    expect(network.state).toBe('here');
+    // It is there without another call, once.
+    expect(await ask(gone)).toBe('tomorrow');
+    expect(await ask(says('the day after'))).toBe('the day after');
+  });
+
+  it('counts as none when it stops in the middle', async () => {
+    await ask(says('today'));
+    const body = new ReadableStream({ start: (stream) => stream.enqueue(new TextEncoder().encode('"to')) });
+    const asked = ask(() => Promise.resolve(new Response(body)));
+    await vi.advanceTimersByTimeAsync(PATIENCE);
+    expect(await asked).toBe('today');
+  });
+
+  it('is asked for anew when the page changed something meanwhile, and dropped for a newer one', async () => {
+    await ask(says('today'));
+    const late = vi.fn();
+    network.onLate = late;
+    const [first, second] = [hanging(), hanging()];
+    const asked = Promise.all([ask(first.answer), ask(second.answer)]);
+    await vi.advanceTimersByTimeAsync(PATIENCE);
+    await asked;
+    await network.lasting(says('changed'))(call(SHELF, 'PATCH'));
+    second.come('newer');
+    await vi.advanceTimersByTimeAsync(0);
+    first.come('older');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(late).toHaveBeenCalledOnce();
+    expect(await ask(says('newest'))).toBe('newest');
+    expect(await ask(gone)).toBe('newest');
+  });
+
+  it('is waited for while there is nothing to show instead', async () => {
+    const { answer, come } = hanging();
+    const asked = ask(answer);
+    await vi.advanceTimersByTimeAsync(20 * PATIENCE);
+    come('first');
+    expect(await asked).toBe('first');
   });
 });
 

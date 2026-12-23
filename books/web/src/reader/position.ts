@@ -2,7 +2,7 @@
  * Where the reader is, in a way that survives another type size, another screen and another device: the block, the letter
  * in it, and how many letters of the book come before.
  */
-import { clamp, type Text } from '../text.ts';
+import { clamp, share, type Text } from '../text.ts';
 import { firstRect, pageOf, type Geometry } from './geometry.ts';
 
 export interface Spot {
@@ -53,6 +53,17 @@ export function lettersBefore(block: Element, node: Node, offset: number): numbe
   range.setStart(block, 0);
   range.setEnd(node, offset);
   return range.toString().length;
+}
+
+/** The letter of the book at a point of a block, which may be an item of a list: a list is one block of the sheet. */
+export function letterOf(book: Text, leaf: Pick<Leaf, 'chapter' | 'text'>, block: Element, offset: number): number {
+  const chapter = book.chapters[leaf.chapter];
+  const blocks = blocksOf(leaf.text);
+  const outer = blocks.findIndex((each) => each.contains(block));
+  const within = blocks[outer] === undefined ? 0 : lettersBefore(blocks[outer], block, 0);
+  const gone = blocks.slice(0, outer).reduce((sum, each) => sum + lengthOf(each), within + offset);
+  const all = blocks.reduce((sum, each) => sum + lengthOf(each), 0);
+  return (chapter?.s ?? 0) + Math.round(share(gone, all) * (chapter?.n ?? 0));
 }
 
 function letterRect(block: Element, offset: number): DOMRect {

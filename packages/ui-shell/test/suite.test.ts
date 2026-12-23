@@ -20,6 +20,8 @@ describe('the suites', () => {
       for (const page of tab.pages.length > 0 ? tab.pages : [tab]) {
         expect(ids.has(page.app), page.label).toBe(true);
         expect(page.path, page.label).toMatch(/^\/(?:[a-z]*|#\/?[a-z]*)$/);
+        // The service answers there itself, with JSON and no way back.
+        expect([page.path, ...(page.also ?? [])], page.label).not.toContain('/health');
         expect(seen.has(`${page.app}${page.path}`), page.label).toBe(false);
         seen.add(`${page.app}${page.path}`);
       }

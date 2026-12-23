@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	kvstorev1 "github.com/ziyixi/todofy/proto/kvstore/v1"
 )
@@ -146,5 +148,25 @@ func TestCodesHaveTheirHTTPStatus(t *testing.T) {
 		if got := code.HTTPStatus(); got != status {
 			t.Errorf("%s is %d", code, got)
 		}
+	}
+}
+
+func TestServeEndsWithTheListenerThatFailed(t *testing.T) {
+	taken, err := net.Listen("tcp", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = taken.Close() }()
+	ended := make(chan error, 1)
+	go func() {
+		ended <- Serve(Listener{Port: 0, Handler: http.NotFoundHandler()}, Listener{Port: taken.Addr().(*net.TCPAddr).Port})
+	}()
+	select {
+	case err := <-ended:
+		if err == nil {
+			t.Error("a service without one of its ports ended as if it had been stopped")
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("a service without one of its ports goes on")
 	}
 }

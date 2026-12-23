@@ -51,14 +51,10 @@ Existing task/Step labels use short joined references. Selected Goal notes, rela
 read only when needed, and manual Refresh updates them together. A pending read cannot overwrite a confirmed Goal
 write. Drafts and popup geometry stay in place while asynchronous or cached data arrives.
 
-The existing unlinked list budgets remain 102 rows for the seeded first 50-row page, 103 for the later page and
-four for the exact lookup. The seeded GetPlan remains three statements/nine rows. The synthetic worst-case catalog,
-KR, progress page and linked-task CPU checks remain under Workers Free's request budget. Actual measurements and
-release conclusions are in [verification](verification.md#goals-october-24).
-
-The Goal CPU test uses independent cold workerd isolates and the unchanged request budget, without a warm-up request
-or retry. Startup warming is measured separately. Local calibrated profiles detect regressions; current limits live
-in the tests and do not promise production latency.
+The row budgets of unlinked lists and GetPlan live in `worker/test/runtime/read-budget.test.ts`, and the CPU bounds of
+the fullest catalog, KR, progress page and linked-task page in `cpu.test.ts`, which measures them in cold workerd
+isolates without a warm-up request. They detect regressions and do not promise production latency. What the release
+established is in [verification](verification.md#goals-october-24).
 
 ## Annual Notion import
 
@@ -91,8 +87,8 @@ delete the plaintext input and SQL. Do not run ad-hoc production SQL or commit s
 
 ## Backup and testing
 
-The existing daily backup includes all three tables and reference columns. Restore orders Objective before KR
-before progress. Pre-Goals backups restore them empty and use default empty Task/Bet references.
+The [daily backup](backup.md) includes all three tables and reference columns. Restore orders Objective before KR
+before progress.
 
 Tests use synthetic definitions/mail/tasks and local D1. They cover result CRUD, masks/replay, Step inheritance,
 link preservation, Bet updates, completion separation, archived links, copied-task parent validation, import

@@ -1,5 +1,5 @@
 /** What can be done with a book besides reading it. */
-import { button, confirmDialog, el, openPopover, textField, toast, type Popover } from '@ziyixi/ui-dom';
+import { button, confirmDialog, el, markInvalid, openPopover, textField, toast, type Popover } from '@ziyixi/ui-dom';
 import { openDetail } from '@ziyixi/ui-charts';
 import { create } from '@ziyixi/proto/protobuf';
 import { BookSchema, type Book } from '@ziyixi/proto/books/ui/v1/library_pb';
@@ -29,29 +29,44 @@ async function remove(library: Library, book: Book): Promise<void> {
 }
 
 /** The window that changes a book's title and author. */
-function naming(library: Library, book: Book): void {
-  const title = el('input', { type: 'text', maxlength: '300', required: true });
+export function naming(library: Library, book: Book): void {
+  const title = el('input', { type: 'text', maxlength: '300', 'aria-required': 'true' });
   const author = el('input', { type: 'text', maxlength: '300' });
   title.value = book.title;
   author.value = book.author;
+  const wrong = el('p', { class: 'naming-wrong', role: 'alert' });
+  const save = el('button', { type: 'submit', class: 'pc-btn', 'data-kind': 'primary' }, '保存');
   const form = el(
     'form',
     { class: 'naming' },
     textField(title, { label: '书名' }),
+    wrong,
     textField(author, { label: '作者' }),
-    el(
-      'div',
-      { class: 'naming-foot' },
-      el('button', { type: 'submit', class: 'pc-btn', 'data-kind': 'primary' }, '保存'),
-    ),
+    el('div', { class: 'naming-foot' }, save),
   );
   const view = openDetail('改书名和作者', form);
+  const check = (): boolean => {
+    const empty = title.value.trim() === '';
+    markInvalid(title, empty);
+    wrong.textContent = empty ? '书名不能是空的' : '';
+    return !empty;
+  };
+  title.addEventListener('input', check);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
+    if (save.disabled) return;
+    if (!check()) {
+      title.focus();
+      return;
+    }
     const named = create(BookSchema, { name: book.name, title: title.value.trim(), author: author.value.trim() });
-    const save = () => api.updateBook({ book: named, updateMask: { paths: ['title', 'author'] } });
-    void library.change(save).then((done) => {
+    save.disabled = true;
+    save.textContent = '正在保存';
+    const send = () => api.updateBook({ book: named, updateMask: { paths: ['title', 'author'] } });
+    void library.change(send).then((done) => {
       if (done) view.close();
+      save.disabled = false;
+      save.textContent = '保存';
     });
   });
   title.focus();

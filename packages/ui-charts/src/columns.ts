@@ -221,14 +221,12 @@ function column(svg: SVGElement, frame: Frame, options: ColumnsOptions, index: n
   const [total, figure] = [totals[index] ?? 0, plot.figures.get(index)];
   const group = draw(svg, 'g', { class: 'pc-chart-column' });
   if (selected !== undefined && selected !== index) group.dataset.dim = '';
-  const step = x.step();
-  draw(group, 'rect', {
-    class: 'pc-chart-hit',
-    x: (x(index) ?? 0) - (step - x.bandwidth()) / 2,
-    y: peak,
-    width: step,
-    height: bottom - peak,
-  });
+  // As wide as a step, but never past the plot: with few columns half a gap would cover the axis or leave the drawing.
+  const gap = (x.step() - x.bandwidth()) / 2;
+  const [start, end] = x.range();
+  const from = Math.max(start, (x(index) ?? 0) - gap);
+  const to = Math.min(end, (x(index) ?? 0) + x.bandwidth() + gap);
+  draw(group, 'rect', { class: 'pc-chart-hit', x: from, y: peak, width: to - from, height: bottom - peak });
   stack(group, options, index, plot, false);
   stack(group, options, index, plot, true);
   if (total > highest) breakMark(group, index, plot);

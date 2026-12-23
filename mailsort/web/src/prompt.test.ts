@@ -220,6 +220,48 @@ describe('classification prompt editor', () => {
     expect(server.classificationPrompt.baseText).toBe('合成基础。');
   });
 
+  it('still has the unsaved text after a look at another tab, and reads a saved one again', async () => {
+    const server = savedServer();
+    const root = await open(server);
+    const visit = async (path: string) => {
+      window.history.pushState(null, '', path);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await settle();
+    };
+    edit(field(root, 'personal'), '没保存的合成规则。');
+    await visit('/labels');
+    expect(root.querySelector('.prompt-card')).toBeNull();
+    await visit('/settings');
+    expect(field(root, 'personal').value).toBe('没保存的合成规则。');
+    expect(editor(root).textContent).toContain('有未保存的修改。');
+    // It is saved over the text it started from.
+    button(editor(root), '保存').click();
+    await settle();
+    expect(server.classificationPrompt.personalRules).toBe('没保存的合成规则。');
+
+    server.classificationPrompt = create(ClassificationPromptSchema, {
+      ...server.classificationPrompt,
+      personalRules: '另一处保存的合成规则。',
+      etag: 'elsewhere',
+    });
+    await visit('/labels');
+    const fetcher = globalThis.fetch;
+    let finish = () => {};
+    const waiting = new Promise<void>((resolve) => (finish = resolve));
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (url.includes('/classificationPrompt')) await waiting;
+      return fetcher(url, init);
+    });
+    await visit('/settings');
+    // The text of the last visit is there but takes no typing: the card says what it waits for.
+    expect(field(root, 'personal').readOnly).toBe(true);
+    expect(editor(root).textContent).toContain('正在读取提示词…');
+    finish();
+    await settle();
+    expect(field(root, 'personal').value).toBe('另一处保存的合成规则。');
+    expect(editor(root).textContent).not.toContain('正在读取提示词…');
+  });
+
   it('preserves an unsaved editor instance when the existing mode card reloads settings', async () => {
     const server = savedServer();
     const root = await open(server);

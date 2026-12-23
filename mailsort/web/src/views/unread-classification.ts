@@ -9,14 +9,8 @@ import {
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
 import type { ViewContext } from '../app.ts';
 import { card, el, fill, kitButton } from '@ziyixi/ui-dom';
-import {
-  classificationProvider,
-  classificationProviderName,
-  classifierErrorMessage,
-  ms,
-  relative,
-  when,
-} from '../format.ts';
+import { classificationProvider, classificationProviderName, classifierErrorMessage, ms, when } from '../format.ts';
+import { nextBatchLine } from './classifier.ts';
 
 const PROGRESS_REFRESH_MS = 30_000;
 const MODEL_CONFIG_ERRORS = new Set([
@@ -157,7 +151,7 @@ export function unreadClassificationCard(
       hold === null ? null : el('p', { class: 'hint warn' }, hold),
       !running || status?.gmailWriteResumeTime !== undefined || !futureBatch
         ? null
-        : el('p', { class: 'hint' }, `下批判断最早在 ${relative(facts.nextBatch, ctx.host.now())}。`),
+        : nextBatchLine(status, facts.nextBatch, ctx.host.now()),
       running ? el('p', { class: 'meta' }, '进度每 30 秒自动更新。') : null,
     );
     start.disabled = busy || running || status === null;

@@ -224,6 +224,22 @@ beforeAll(async () => {
       } };`,
         serviceBindings: { RECORDS: { name: 'personal-mcp', entrypoint: 'AssistantRecords' } },
       },
+      {
+        // Workers that push action notices: the bound source app, one Personal MCP does not know, and one without props.
+        name: 'actions-probe',
+        modules: true,
+        compatibilityDate: COMPATIBILITY_DATE,
+        script: `export default { async fetch(request, env) {
+        try {
+          return Response.json(await env[new URL(request.url).pathname.slice(1)].sync(await request.json()));
+        } catch (error) { return Response.json(error.message, { status: 500 }); }
+      } };`,
+        serviceBindings: {
+          BOUND: { name: 'personal-mcp', entrypoint: 'PrivateActionBridge', props: { source: 'private-app' } },
+          UNKNOWN: { name: 'personal-mcp', entrypoint: 'PrivateActionBridge', props: { source: 'another-app' } },
+          UNNAMED: { name: 'personal-mcp', entrypoint: 'PrivateActionBridge' },
+        },
+      },
     ],
   });
 });
@@ -562,4 +578,19 @@ it("serves Home the assistant's records, with a round recorded from its check-in
   ]);
   const setup = await callTool('main', owner, 'assistant_setup', { part: 'skill' });
   expect((setup.result?.structuredContent as { text: string }).text).toContain('name: personal-cloud');
+});
+
+it("takes action notices only over a binding whose props name a source app, never by the caller's word", async () => {
+  const probe = await mf.getWorker('actions-probe');
+  const sync = async (binding: string, input: unknown) => {
+    const response = await probe.fetch(`https://actions.internal/${binding}`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    return [response.status, await response.json()];
+  };
+  for (const binding of ['UNKNOWN', 'UNNAMED'])
+    for (const input of [{}, { source: 'private-app' }])
+      expect(await sync(binding, input), binding).toEqual([500, 'connection_not_allowed']);
+  expect(await sync('BOUND', {})).toEqual([200, { pending_confirmations: [] }]);
 });

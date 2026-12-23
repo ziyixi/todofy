@@ -30,9 +30,11 @@ const mark = {
   color: Color.BLUE,
 };
 
-async function backedUp(): Promise<void> {
+/** The revision of the book when it was backed up. */
+async function backedUp(): Promise<number> {
   await addBook(h, A);
   await convertNext(h);
+  const { revision = 0 } = (await shelf()).books[0] ?? {};
   await h.api.updateMark({ mark, allowMissing: true });
   await sendBook(h, HALF);
   expect(await parts()).toEqual([0]);
@@ -42,9 +44,10 @@ async function backedUp(): Promise<void> {
     const { lastBackup } = await status();
     return lastBackup !== '' && objects.some(({ key }) => key === `${lastBackup}manifest.json`);
   });
+  return revision;
 }
 
-async function comesBack(): Promise<void> {
+async function comesBack(revision: number): Promise<void> {
   await until(
     'the restore',
     async () => (await h.fetch('/api/v1/shelf')).status === 200 && (await shelf()).books.length === 2,
@@ -55,7 +58,7 @@ async function comesBack(): Promise<void> {
   expect(await parts()).toEqual([]);
   expect(await convertNext(h)).toBe(A);
   // Past every conversion a device can still have from before.
-  expect(await book()).toMatchObject({ state: State.READY, revision: 102 });
+  expect(await book()).toMatchObject({ state: State.READY, revision: revision + 101 });
 }
 
 describe('the backup', () => {
@@ -70,17 +73,17 @@ describe('the backup', () => {
   });
 
   it('brings a lost shelf back from the bucket', async () => {
-    await backedUp();
+    const revision = await backedUp();
     await h.empty('FILES');
     await h.state('loseEverything');
-    await comesBack();
+    await comesBack(revision);
   });
 
   it('brings everything back from the second copy on a new account', async () => {
-    await backedUp();
+    const revision = await backedUp();
     await h.empty('FILES');
     await h.empty('BACKUPS');
     await h.state('loseEverything');
-    await comesBack();
+    await comesBack(revision);
   });
 });

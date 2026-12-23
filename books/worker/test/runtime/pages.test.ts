@@ -143,15 +143,43 @@ it('asks the better model where the usual one is of no use', async () => {
   expect(asked.map(({ model }) => model)).toEqual([USUAL, USUAL, BETTER]);
 });
 
-it('keeps the first reading when the better one is of no use, and none when the reader is away', async () => {
+it('keeps the first reading when the better one is of no use', async () => {
   const lease = await claim();
   says = (nth) => [pageOf(LAMP), pageOf(GATE), failed('MODEL_INVALID_ANSWER', Code.INTERNAL)][nth - 1] ?? {};
   expect(await (await send(lease)).json()).toMatchObject({ blocks: [{ text: LAMP }] });
-  asked = [];
-  says = (nth) => (nth === 1 ? pageOf(LAMP) : failed('MODEL_BUSY', Code.UNAVAILABLE));
-  expect(reasonOf(await (await send(lease, PICTURE, 2)).json())).toBe('READER_AWAY');
   expect(await h.keys('FILES', `${A}/read/`)).toHaveLength(1);
+  expect(await book()).toMatchObject({ readPageCount: 1, readCostMicrousd: 2 * 850 });
+});
+
+it('pays the usual model once for a page, however long the better one is away', async () => {
+  const lease = await claim();
+  const away = failed('MODEL_BUSY', Code.UNAVAILABLE);
+  const models = () => asked.map(({ model }) => model);
+  says = (nth) => (nth === 1 ? pageOf(LAMP) : away);
+  expect(reasonOf(await (await send(lease)).json())).toBe('READER_AWAY');
+  says = (nth) => (nth === 3 ? pageOf(GATE) : away);
+  expect(reasonOf(await (await send(lease)).json())).toBe('READER_AWAY');
+  expect(reasonOf(await (await send(lease)).json())).toBe('READER_AWAY');
+  says = pageOf(`${LAMP} So it was.`);
+  expect(await (await send(lease)).json()).toMatchObject({ blocks: [{ text: `${LAMP} So it was.` }] });
+  expect(models()).toEqual([USUAL, USUAL, USUAL, BETTER, BETTER, BETTER]);
   expect(await book()).toMatchObject({ readPageCount: 1, readCostMicrousd: 3 * 850 });
+  expect((await h.keys('FILES', `${A}/read/`)).map((key) => key.split('.').at(-1))).toEqual(['json']);
+});
+
+it('begins anew with a page nobody could make out', async () => {
+  const lease = await claim();
+  const useless = failed('MODEL_INVALID_ANSWER', Code.INTERNAL);
+  says = useless;
+  expect(reasonOf(await (await send(lease)).json())).toBe('PAGE_UNREADABLE');
+  expect(asked.map(({ model }) => model)).toEqual([USUAL, BETTER]);
+  says = pageOf(LAMP);
+  expect((await send(lease)).status).toBe(200);
+  expect(asked.map(({ model }) => model)).toEqual([USUAL, BETTER, USUAL, USUAL]);
+});
+
+it('tells the converter how often to send a page', async () => {
+  expect((await h.converter.claimBook({})).pageAttempts).toBe(2);
 });
 
 it('lets a book wait for its reader without losing a try, and ends it when the money is spent', async () => {

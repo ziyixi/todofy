@@ -70,13 +70,28 @@ export function objectStorage(schema: string) {
           .sort(([a], [b]) => (a < b ? -1 : 1)),
       ),
   };
-  const storage = { sql, kv, transactionSync: <T>(run: () => T): T => run() } as unknown as BackupStorage;
+  /** One transaction over both, as an object has: what throws leaves neither rows nor keys. */
+  const transactionSync = <T>(run: () => T): T => {
+    const before = new Map(values);
+    db.exec('SAVEPOINT object');
+    try {
+      return run();
+    } catch (error) {
+      db.exec('ROLLBACK TO object');
+      values.clear();
+      for (const [key, value] of before) values.set(key, value);
+      throw error;
+    } finally {
+      db.exec('RELEASE object');
+    }
+  };
+  const storage = { sql, kv, transactionSync } as unknown as BackupStorage;
   return { db, storage, values };
 }
 
 /**
- * R2 as the job and the restore use it: put with metadata, get, list with metadata and cursor, delete; `failPuts` rejects
- * that many puts.
+ * R2 as the job and the restore use it: put with metadata, get, list with metadata, folders and pages of `pageSize`
+ * entries, delete; `failPuts` rejects that many puts.
  */
 export class Bucket {
   readonly objects = new Map<string, { data: Uint8Array; meta: R2PutOptions | undefined }>();
@@ -118,23 +133,31 @@ export class Bucket {
     const data = this.objects.get(key)?.data;
     return Promise.resolve(data ? { key, size: data.byteLength, etag: key } : null);
   }
+  /** R2 answers at most 1000 objects and folders a call. */
+  pageSize = 1000;
   list(options: R2ListOptions) {
     this.lists.push(options);
     const prefix = options.prefix ?? '';
     const keys = [...this.objects.keys()].filter((key) => key.startsWith(prefix)).sort();
-    const folders = options.delimiter === undefined ? [] : keys.map((key) => key.slice(prefix.length).split('/')[0]);
+    const folder = (key: string) => `${prefix}${key.slice(prefix.length).split('/')[0] ?? ''}/`;
+    const entries = options.delimiter === undefined ? keys : [...new Set(keys.map(folder))];
+    const from = Number(options.cursor ?? 0);
+    const to = from + Math.min(options.limit ?? 1000, this.pageSize);
+    const page = entries.slice(from, to);
     return Promise.resolve({
-      delimitedPrefixes: [...new Set(folders)].map((folder = '') => `${prefix}${folder}/`),
-      objects: keys.map((key) => ({
+      delimitedPrefixes: options.delimiter === undefined ? [] : page,
+      objects: (options.delimiter === undefined ? page : []).map((key) => ({
         key,
         customMetadata: options.include?.includes('customMetadata')
           ? this.objects.get(key)?.meta?.customMetadata
           : undefined,
       })),
-      truncated: false,
+      ...(to < entries.length ? { truncated: true, cursor: String(to) } : { truncated: false }),
     });
   }
   delete(keys: string[]) {
+    // R2 takes at most 1000 keys a call.
+    if (keys.length > 1000) return Promise.reject(new Error('synthetic R2 limit'));
     for (const key of keys) this.objects.delete(key);
     return Promise.resolve();
   }

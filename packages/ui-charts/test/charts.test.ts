@@ -86,6 +86,21 @@ describe('columns', () => {
     expect(host.querySelectorAll('.pc-chart-column[data-dim]')).toHaveLength(2);
   });
 
+  it('lights up no more than the plot when two columns stand far apart', () => {
+    const { host } = paint(
+      columns({ label: '钱', at: ['从哪来', '到哪去'], series: [{ name: '元', values: [4, 4] }] }),
+    );
+    const hits = [...host.querySelectorAll('.pc-chart-hit')].map((rect) =>
+      ['x', 'width'].map((name) => Number(rect.getAttribute(name))),
+    );
+    const [[from = 0, width = 0] = [], [next = 0, last = 0] = []] = hits;
+    // The plot begins where the lines behind it begin, right of the numbers on the axis.
+    expect(from).toBe(Number(host.querySelector('line')?.getAttribute('x1')));
+    expect(next + last).toBe(720);
+    // Between them no place answers for neither.
+    expect(from + width).toBeCloseTo(next);
+  });
+
   it('keeps whole numbers on a scale that counts things', () => {
     const { host } = paint(columns({ label: '次数', at, series: [{ name: '次', values: [1, 0, 2] }] }));
     const ticks = [...host.querySelectorAll('text[text-anchor="end"]')].map((node) => node.textContent);

@@ -112,6 +112,20 @@ export function isUnreadPending(store: Store, messageId: string): boolean {
   );
 }
 
+/**
+ * What waits for the model besides the batch, and how much of it came since `dayStart`. New mail is unread too, so the
+ * batch holds it as well: what was queued before the batch began is still counted.
+ */
+export function waitingMail(store: Store, dayStart: number): { waitingCount: number; waitingTodayCount: number } {
+  const counted = store.one<{ n: number; today: number }>(
+    `SELECT count(*) AS n, coalesce(sum(p.added_at >= ?), 0) AS today FROM pending p WHERE p.added_at <= ? OR NOT EXISTS (
+       SELECT 1 FROM unread_batch b WHERE b.message_id = p.message_id AND b.state = 'pending' AND b.ledger_id IS NULL)`,
+    dayStart,
+    scanOf(store)?.startedAt ?? 0,
+  );
+  return { waitingCount: counted?.n ?? 0, waitingTodayCount: counted?.today ?? 0 };
+}
+
 /** A skip or failure without a Gmail intent must not look like an applied classification. Transactional. */
 export function finishUnread(store: Store, messageId: string, state: 'skipped' | 'failed'): void {
   store.run(`UPDATE unread_batch SET state = ? WHERE message_id = ? AND ledger_id IS NULL`, state, messageId);

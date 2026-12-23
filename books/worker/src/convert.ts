@@ -17,6 +17,7 @@ import { Book_Failure as Failure, Book_State as State } from '@ziyixi/proto/book
 import type { ServiceHandlers, ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { create } from '@ziyixi/proto/protobuf';
 import type { OwnerCall } from '@ziyixi/worker-kit/owner-service';
+import { readPage } from '../ai/read-page.ts';
 import type { ApiState } from './api.ts';
 import { measure, revisionPrefix } from './files.ts';
 import {
@@ -51,6 +52,7 @@ function leaveFiles(store: Store, book: string, revision: number, now: number): 
 }
 
 function fail(store: Store, book: BookRow, failure: Failure, now: number): void {
+  store.seeConverter(now);
   store.dropJob(book.id);
   store.putBook({ ...book, state: State.FAILED, failure, updated_at: now });
 }
@@ -92,6 +94,19 @@ function claim(store: Store, now: number): JobRow | null {
   return null;
 }
 
+/**
+ * How long (ms) the first of these books has waited for nothing: for a model to read its pages, or for a converter that
+ * shows no sign of itself. Waiting behind a book that is being converted, or being it, is how it should be.
+ */
+export function waited(jobs: readonly JobRow[], seen: number, now: number): number {
+  const held = jobs.filter(({ lease }) => lease !== '');
+  const works = held.some(({ lease_until }) => lease_until >= now);
+  // One that fell silent showed itself last when it renewed its lease.
+  const sign = works ? now : Math.max(seen, ...held.map(({ lease_until }) => lease_until - LEASE_MS));
+  const since = jobs.map((job) => (job.away_since > 0 ? job.away_since : Math.max(job.queued_at, sign)));
+  return Math.max(0, now - Math.min(now, ...since));
+}
+
 /** What the converter says of the book, checked: the words come from a file somebody else wrote. */
 function facts(request: FinishBookRequest) {
   const words = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX);
@@ -122,6 +137,7 @@ export const convertHandlers: ServiceHandlers<ShapeOf<typeof BooksConvertService
       lease: job.lease,
       partCount: Math.ceil(book.size_bytes / PART_BYTES),
       sizeBytes: book.size_bytes,
+      pageAttempts: Math.max(readPage.attempts.content, readPage.attempts.timeout),
     });
   },
 
@@ -142,6 +158,7 @@ export const convertHandlers: ServiceHandlers<ShapeOf<typeof BooksConvertService
       // The bucket was asked meanwhile: the book must still be the caller's.
       const { book } = holding(env.store, request.lease, now);
       leaveFiles(env.store, book.id, book.revision, now);
+      env.store.seeConverter(now);
       env.store.dropJob(book.id);
       env.store.putBook({
         ...book,
@@ -167,12 +184,13 @@ export const convertHandlers: ServiceHandlers<ShapeOf<typeof BooksConvertService
       leaveFiles(env.store, book.id, job.revision, now);
       const waiting = { ...job, lease: '', progress: 0, revision: 0 };
       if (request.cause === Cause.READER_AWAY) {
-        // Nothing is wrong with the book: it loses no try, and its place in the queue tells how long this has gone on.
-        env.store.putJob({ ...waiting, tries: job.tries - 1, lease_until: now + READER_WAIT_MS });
+        // Nothing is wrong with the book: it loses no try, and it says how long this has gone on.
+        const away_since = job.away_since > 0 ? job.away_since : now;
+        env.store.putJob({ ...waiting, tries: job.tries - 1, lease_until: now + READER_WAIT_MS, away_since });
       } else if (failure !== Failure.CONVERTER || job.tries >= CONVERT_TRIES) {
         fail(env.store, book, failure, now);
         return;
-      } else env.store.putJob({ ...waiting, queued_at: now, lease_until: 0 });
+      } else env.store.putJob({ ...waiting, queued_at: now, lease_until: 0, away_since: 0 });
       env.store.putBook({ ...book, state: State.WAITING });
     });
     await env.arm();

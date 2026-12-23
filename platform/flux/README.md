@@ -54,10 +54,10 @@ it as may write Jobs there and nothing else, and [the namespace's policy](contro
 K3s's upgrade image, by digest, running its own `upgrade`.
 
 To move K3s, change the version in [`versions.json`](../versions.json) (its binary's checksum is the install's) and the
-Job's image tag and digest together, one minor at a time; `//platform/tests/flux` refuses one without the other. Before
-the change merges, the [Clean VPS drill](../../tools/vps-bootstrap/drill/README.md#k3s-upgrade) installs the version
-before it on a throwaway machine and lets the Job move that machine. There is no automatic way back: a version that
-turns out bad is replaced by the next patch.
+Job's image tag and digest together, one minor at a time; `//platform/tests/flux:test_flux` refuses one without the
+other. Before the change merges, the [Clean VPS drill](../../tools/vps-bootstrap/drill/README.md#k3s-upgrade) installs
+the version before it on a throwaway machine and lets the Job move that machine. There is no automatic way back: a
+version that turns out bad is replaced by the next patch.
 
 ## Installing and changing it
 
@@ -72,5 +72,5 @@ gh workflow run private-admin.yml --ref main -f operation=k3s-apply -f manifests
 To move to another Flux version, run that version's `flux install --export
 --components=source-controller,kustomize-controller` over `gotk-components.yaml`, put the two images' digests in
 `controllers/kustomization.yaml` and the CLI's version and checksum in
-[`deploy-flux`](../../.github/actions/deploy-flux/action.yml), and apply `controllers` as above. `//platform/tests/flux` holds the rendered result to
-what this page says.
+[`deploy-flux`](../../.github/actions/deploy-flux/action.yml), and apply `controllers` as above.
+`//platform/tests/flux:test_flux` holds the rendered result to what this page says.

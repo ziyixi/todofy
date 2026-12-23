@@ -17,6 +17,7 @@ export {
   type KitButtonKind,
   type KitButtonOptions,
 } from './dom.ts';
+export { OLD_AFTER_MS, onShownAgain } from './again.ts';
 export { card, emptyState, kpi, meter, segmented } from './components.ts';
 export { checkbox, type CheckboxOptions } from './checkbox.ts';
 export { confirmDialog, confirmMessage, type ConfirmOptions } from './confirm.ts';

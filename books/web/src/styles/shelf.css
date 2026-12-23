@@ -526,6 +526,37 @@ mark {
   gap: 14px;
 }
 
+.naming-wrong {
+  margin: -8px 0 0;
+  color: var(--pc-danger);
+  font-size: var(--pc-text-s);
+}
+
+.naming-wrong:empty {
+  display: none;
+}
+
+.opening {
+  position: fixed;
+  right: 0;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  left: 0;
+  z-index: 5;
+  width: fit-content;
+  max-width: calc(100dvw - 64px);
+  margin: 0 auto;
+  padding: 10px 16px;
+  border: 1px solid var(--pc-line);
+  border-radius: var(--pc-radius-pop);
+  background: var(--pc-surface);
+  box-shadow: var(--pc-shadow-pop);
+  font-size: var(--pc-text-s);
+}
+
+.opening:empty {
+  display: none;
+}
+
 /* ---- a whole book as a strip ---- */
 .strip {
   display: block;
