@@ -23,6 +23,9 @@ flowchart LR
   Observer --> Fleet[Cloudflare Fleet / Home]
 ```
 
+The observer converts filesystem block counts to bytes using the Linux fragment size. On macOS, local tests
+use the filesystem block size reported by Darwin.
+
 A release replaces a service's Pod. Newsletter finishes its running step first
 ([stopping](../newsletter/docs/deployment-drain.md)), and historical unknown outcomes stay as they were. Only the
 running Pod's image digest and the commit and request its process was built and started with prove which release runs;
