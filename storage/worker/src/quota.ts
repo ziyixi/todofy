@@ -37,6 +37,7 @@ const SCAN_KEY = 'quota_scan';
  * also holds a scan that found none (a store no app has written to yet), whose reconcile sets no row.
  */
 const RECONCILED_KEY = 'quota_reconciled';
+export const QUOTA_META_KEYS = [LIMIT_KEY, RECONCILED_KEY] as const;
 
 export type Tier = 'a' | 'b';
 export type QuotaState = 'ok' | 'warning' | 'exceeded';
@@ -120,12 +121,15 @@ export class Quota {
       : this.sql.exec<NamespaceDay>(select + ' AND namespace = ? ORDER BY day', first, namespace).toArray();
   }
 
-  /** The owner's limit, MAX_QUOTA_BYTES until one is set. */
-  limit(): number {
-    const value = this.store.get(LIMIT_KEY);
+  private parseLimit(value: unknown): number {
     return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
       ? Math.min(value, MAX_QUOTA_BYTES)
       : MAX_QUOTA_BYTES;
+  }
+
+  /** The owner's limit, MAX_QUOTA_BYTES until one is set. */
+  limit(): number {
+    return this.parseLimit(this.store.get(LIMIT_KEY));
   }
 
   setLimit(bytes: number): void {
@@ -196,8 +200,8 @@ export class Quota {
       .toArray();
   }
 
-  facts(): QuotaFacts {
-    const limit = this.limit();
+  facts(metadata?: ReadonlyMap<string, unknown>): QuotaFacts {
+    const limit = metadata !== undefined ? this.parseLimit(metadata.get(LIMIT_KEY) ?? null) : this.limit();
     const tiers = this.sql
       .exec<{ tier: Tier; bytes: number; n: number; reconciled: number }>(
         'SELECT tier, coalesce(sum(bytes), 0) AS bytes, count(*) AS n, coalesce(max(reconcile_time), 0) AS reconciled FROM namespaces GROUP BY tier',
@@ -211,7 +215,7 @@ export class Quota {
       namespaces += row.n;
       reconciled = Math.max(reconciled, row.reconciled);
     }
-    const stored = this.store.get(RECONCILED_KEY);
+    const stored = metadata !== undefined ? (metadata.get(RECONCILED_KEY) ?? null) : this.store.get(RECONCILED_KEY);
     if (typeof stored === 'number' && Number.isSafeInteger(stored)) reconciled = Math.max(reconciled, stored);
     const used = tierBytes.a + tierBytes.b;
     return { limit, used, tierBytes, namespaces, state: quotaState(used, limit), reconciled };

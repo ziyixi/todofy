@@ -146,6 +146,17 @@ export class Store {
     return row === undefined ? null : (JSON.parse(row.value) as unknown);
   }
 
+  getMany(keys: readonly string[]): Map<string, unknown> {
+    const result = new Map<string, unknown>();
+    if (keys.length === 0) return result;
+    const placeholders = keys.map(() => '?').join(',');
+    const rows = this.sql
+      .exec<{ key: string; value: string }>(`SELECT key, value FROM metadata WHERE key IN (${placeholders})`, ...keys)
+      .toArray();
+    for (const row of rows) result.set(row.key, JSON.parse(row.value) as unknown);
+    return result;
+  }
+
   set(key: string, value: unknown): void {
     this.sql.exec(
       'INSERT INTO metadata(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',

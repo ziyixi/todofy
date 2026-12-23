@@ -168,6 +168,11 @@ export const kvStore: AppRebuild = {
     succeeded(await service.run(BACKUP));
     await secondDay();
     succeeded(await service.run(FLUSH));
+    // Exercise lazy-fetch from Storage before Storage's daily backup and keep both live blobs (600 KB < 1 MB) cached
+    // locally so the read-only pre-rebuild snapshot does not mutate Storage's usage_daily counters after backup.
+    const fetched = await blob('default', sha256(large('one')));
+    expect(fetched.status).toBe(200);
+    await fetched.arrayBuffer();
   },
   newest(keys) {
     const manifests = keys.filter((key) => /^manifests\/.*-(?:base|delta)\.json$/u.test(key)).sort();

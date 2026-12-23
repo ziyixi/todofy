@@ -73,9 +73,13 @@ export async function harness({ copies = true, files, rejectFirstPut = false } =
           if(row) {const run=JSON.parse(row.value);if(!['idle','complete','failed'].includes(run.phase)){run.next_at=Date.now();this.testState.storage.sql.exec('UPDATE native_backup_control SET value=? WHERE id=1',JSON.stringify(run));}}
           const copy=this.testState.storage.kv.get('second_copy');
           if(copy?.job){copy.job.next_at=Date.now();this.testState.storage.kv.put('second_copy',copy);}
-          const d1=this.metrics.d1_calls;await this.alarm();
+          const d1=this.metrics.d1_calls;
+          const beforeControl=this.testState.storage.sql.exec('SELECT value FROM control WHERE id=1').one().value;
+          await this.alarm();
+          const afterControl=this.testState.storage.sql.exec('SELECT value FROM control WHERE id=1').one().value;
           const native=JSON.parse(this.testState.storage.sql.exec('SELECT value FROM native_backup_control WHERE id=1').one().value);
-          return Response.json({phase:native.phase,d1_calls:this.metrics.d1_calls-d1,copy:this.testState.storage.kv.get('second_copy') ?? null,
+          return Response.json({phase:native.phase,d1_calls:this.metrics.d1_calls-d1,maintenance_ran:beforeControl!==afterControl,
+            copy:this.testState.storage.kv.get('second_copy') ?? null,
             newest:this.testState.storage.kv.get('second_copy_newest') ?? null,restore:this.testState.storage.kv.get('restore') ?? null});
         }
         return super.fetch(request);
@@ -270,14 +274,23 @@ export async function snapshot(h) {
   assert.fail('the snapshot did not complete');
 }
 
-/** Ticks until the copy of `prefix` completed; answers the calls it made. Each tick that took a step made no D1 query. */
+/** Ticks until the copy of `prefix` completed; answers the calls it made. Each copy tick makes no D1 query. */
 export async function copy(h, prefix) {
   const before = (await state(h)).calls.length;
+  let copyTicks = 0;
   for (let index = 0; index < 200; index++) {
     const tick = await h.call('/test/tick');
-    assert.equal(tick.d1_calls, 0, 'a copy step makes no D1 query');
+    // Chained maintenance phases (1 s apart) may become due on slower runners while copy() is ticking; skip them
+    // here because copyStep() yields the Alarm to due maintenance, while strictly enforcing 0 D1 calls on copy ticks.
+    if (!tick.maintenance_ran) {
+      assert.equal(tick.d1_calls, 0, 'a copy step makes no D1 query');
+      copyTicks += 1;
+    }
     assert.equal(tick.copy?.failed ?? null, null, JSON.stringify(tick.copy));
-    if (tick.copy?.copied?.prefix === prefix && !tick.copy.job) return (await state(h)).calls.slice(before);
+    if (tick.copy?.copied?.prefix === prefix && !tick.copy.job) {
+      assert.ok(copyTicks > 0, 'the copy took at least one copy step');
+      return (await state(h)).calls.slice(before);
+    }
   }
   assert.fail('the copy did not complete');
 }

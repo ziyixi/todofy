@@ -55,17 +55,62 @@ CODES: dict[str, str] = {
     "git_failed": "a git command failed",
 }
 
+# Fixed non-sensitive fsck failure classes, safe to log (never ref names, SHAs, paths or raw git text).
+FSCK_DETAILS: frozenset[str] = frozenset(
+    {"signal", "missing_object", "broken_link", "corrupt_object", "bad_ref", "bad_header", "fatal", "unknown"}
+)
+
 Reader = Callable[[str, int], bytes]
 
 
 class RestoreError(Exception):
     """A failure with one of CODES, safe to log."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, *, detail: str | None = None, exit_code: int | None = None) -> None:
         if code not in CODES:
             raise ValueError("undeclared restore code: " + code)
+        if detail is not None and detail not in FSCK_DETAILS:
+            raise ValueError("undeclared restore detail: " + detail)
         super().__init__(code)
         self.code = code
+        self.detail = detail
+        self.exit_code = exit_code
+
+
+def classify_fsck(stdout: str, stderr: str, returncode: int) -> str:
+    """Classify git fsck failure into a fixed non-sensitive token without retaining refs, SHAs or paths."""
+    if returncode < 0:
+        return "signal"
+    text = f"{stdout}\n{stderr}".lower()
+    if "broken link" in text:
+        return "broken_link"
+    if "missing " in text:
+        return "missing_object"
+    if any(token in text for token in ("corrupt ", "hash mismatch", "invalid sha1", "inflate", "bad object")):
+        return "corrupt_object"
+    if any(
+        token in text for token in ("badref", "invalid ref", "badhead", "bad head", "symlinkref", "dangling symref")
+    ):
+        return "bad_ref"
+    if any(
+        token in text
+        for token in (
+            "baddate",
+            "badname",
+            "bademail",
+            "badtimezone",
+            "badtree",
+            "badtag",
+            "badparent",
+            "badauthor",
+            "badcommitter",
+            "error in ",
+        )
+    ):
+        return "bad_header"
+    if "fatal:" in text:
+        return "fatal"
+    return "unknown"
 
 
 def folder_reader(root: Path) -> Reader:
@@ -96,9 +141,22 @@ def git(*args: str, cwd: Path | None = None, data: bytes | None = None, code: st
         "LC_ALL": "C",
     }
     result = subprocess.run(
-        ["git", *args], cwd=cwd, input=data, capture_output=True, env=environment, check=False, timeout=1800
+        ["git", "-c", "gc.auto=0", "-c", "maintenance.auto=false", *args],
+        cwd=cwd,
+        input=data,
+        capture_output=True,
+        env=environment,
+        check=False,
+        timeout=1800,
     )
     if result.returncode != 0:
+        if code == "fsck_failed":
+            detail = classify_fsck(
+                result.stdout.decode("utf-8", "replace"),
+                result.stderr.decode("utf-8", "replace"),
+                result.returncode,
+            )
+            raise RestoreError(code, detail=detail, exit_code=result.returncode)
         raise RestoreError(code)
     return result.stdout.decode("utf-8", "replace")
 
@@ -323,7 +381,12 @@ def main(argv: list[str]) -> int:
     try:
         counts = restore(folder_reader(folder), manifest_key, target)
     except RestoreError as error:
-        print(json.dumps({"event": "failed", "code": error.code}), file=sys.stderr)
+        payload: dict[str, object] = {"event": "failed", "code": error.code}
+        if error.detail is not None:
+            payload["detail"] = error.detail
+        if error.exit_code is not None:
+            payload["exit_code"] = error.exit_code
+        print(json.dumps(payload), file=sys.stderr)
         return 1
     print(json.dumps({"event": "restored", **counts}))
     return 0
