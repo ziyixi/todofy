@@ -121,6 +121,9 @@ retryable 503 like an outage, the token that every call waits for included. The 
 (copies, drills, manifests) or hands an app over `BackupObjects` have 30 seconds and 10 more for each megabyte. A GET's
 bytes go straight to the client, which keeps its own limit.
 
+The VPS and KV second copies give each R2 call two minutes, including the time to stream a part from Dropbox.
+On timeout the alarm stops waiting for the pipe and retries from the same part. Confirmed parts stay complete.
+
 ### Write queue
 
 Dropbox locks the whole App folder for every commit and refuses commits made at the same time, so writes from
