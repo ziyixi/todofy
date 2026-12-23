@@ -60,7 +60,7 @@ function prioritiesReady(labels: readonly Label[]): boolean {
 }
 
 export async function renderLabels(ctx: ViewContext): Promise<void> {
-  await frame(ctx.main, '分级', async (body) => {
+  await frame(ctx, '分级', async (body) => {
     const [initial, report, status] = await Promise.all([
       allLabels(),
       api.getLabelReport({ name: 'labelReport' }).catch(() => null),

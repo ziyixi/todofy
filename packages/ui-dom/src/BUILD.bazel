@@ -15,6 +15,7 @@ exports_files(
 js_library(
     name = "lib",
     srcs = [
+        ":again.ts",
         ":checkbox.ts",
         ":components.ts",
         ":confirm.ts",
@@ -28,6 +29,7 @@ js_library(
         ":toast.ts",
     ],
     types = [
+        ":again.ts",
         ":checkbox.ts",
         ":components.ts",
         ":confirm.ts",
@@ -51,6 +53,7 @@ source_audit_files(
 copied_source_files(
     name = "typecheck_sources",
     srcs = [
+        "again.ts",
         "checkbox.ts",
         "components.ts",
         "confirm.ts",

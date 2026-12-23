@@ -12,6 +12,11 @@ import { memorySql } from './fakes/sql.ts';
 
 const NOW = Date.parse('2026-12-21T20:30:00Z');
 const START = Date.parse('2026-12-21T20:00:00Z') - 29 * DAY;
+/** The browser's days, in a zone five hours behind: today began at 05:00 UTC. */
+const DAYS = {
+  dayStart: Date.parse('2026-12-21T05:00:00Z'),
+  sendersStart: Date.parse('2026-12-21T05:00:00Z') - 27 * DAY,
+};
 const BANK = 'aaaaaaaaaaaaaaaa';
 const SHOP = 'bbbbbbbbbbbbbbbb';
 
@@ -92,7 +97,7 @@ describe('mailSummary', () => {
       { at: NOW, outcome: 'skipped', label: null },
       { at: START - MINUTE },
     );
-    const { series, startTime } = mailSummary(s, NOW);
+    const { series, startTime } = mailSummary(s, NOW, DAYS);
     expect(startTime).toEqual(timestampFromMs(START));
     const last = 29 * 24;
     expect(series).toMatchObject([
@@ -134,7 +139,7 @@ describe('mailSummary', () => {
       },
       { at: NOW - HOUR, label: null, outcome: 'unsure', decider: 'none' },
     );
-    const { series } = mailSummary(s, NOW);
+    const { series } = mailSummary(s, NOW, DAYS);
     expect(series.map(({ label, decider, place }) => [label, decider, place])).toEqual([
       ['', ClassificationProvider.UNSPECIFIED, MailPlace.INBOX],
       ['labels/p2', ClassificationProvider.CLAUDE, MailPlace.ARCHIVED],
@@ -143,22 +148,50 @@ describe('mailSummary', () => {
     ]);
   });
 
-  it('names who wrote most, spam left out, and what still waits', () => {
+  it('counts each sender as the window behind the row does, and names nobody for spam alone', () => {
     const s = store(
       { at: NOW - DAY, sender: SHOP },
       { at: NOW - HOUR, sender: SHOP },
-      { at: NOW - HOUR },
+      { at: NOW - HOUR, sender: SHOP },
+      // Before the first of the 28 days, though within the 29 whole ones that are read.
+      { at: DAYS.sendersStart - MINUTE, sender: SHOP },
+      { at: DAYS.sendersStart },
       { at: NOW - HOUR, reason: 'spam_kept' },
+      ...Array.from({ length: 4 }, () => ({ at: NOW - HOUR, sender: 'c'.repeat(16), reason: 'spam_kept' })),
     );
-    s.run(`INSERT INTO pending (message_id, added_at) VALUES ('waiting', ?)`, NOW);
-    const summary = mailSummary(s, NOW);
-    expect(summary.senders).toMatchObject([
-      { key: SHOP, displayName: 'Name of b <example.com>', mailCount: 2 },
-      { key: BANK, displayName: 'Name of a <example.com>', mailCount: 1 },
+    const { senders } = mailSummary(s, NOW, DAYS);
+    expect(senders).toMatchObject([
+      { key: SHOP, displayName: 'Name of b <example.com>', mailCount: 3 },
+      { key: BANK, displayName: 'Name of a <example.com>', mailCount: 2 },
     ]);
-    expect(summary.waitingCount).toBe(1);
+    for (const { key, mailCount } of senders)
+      expect(inspect(s, { sender: key, from: DAYS.sendersStart }).totalCount).toBe(mailCount);
+  });
+
+  it('counts what still waits, today’s apart, and leaves the owner’s batch of old unread mail out', () => {
+    const s = store({ at: NOW - HOUR });
+    const queue = (id: string, at: number) => s.run(`INSERT INTO pending (message_id, added_at) VALUES (?, ?)`, id, at);
+    queue('today', NOW);
+    queue('yesterday', DAYS.dayStart - MINUTE);
+    for (const id of ['old1', 'old2']) {
+      s.run(`INSERT INTO unread_batch (message_id) VALUES (?)`, id);
+      queue(id, NOW);
+    }
+    const summary = mailSummary(s, NOW, DAYS);
+    expect([summary.waitingCount, summary.waitingTodayCount]).toEqual([2, 1]);
+    // New mail is unread too and gets into the batch: what waited before the batch began is still today's.
+    s.setMeta('unread_scan', JSON.stringify({ startedAt: NOW - MINUTE, listed: true }));
+    s.run(`INSERT INTO unread_batch (message_id) VALUES ('early')`);
+    queue('early', NOW - 2 * MINUTE);
+    const later = mailSummary(s, NOW, DAYS);
+    expect([later.waitingCount, later.waitingTodayCount]).toEqual([3, 2]);
     expect(summary.decideTime).toEqual(timestampFromMs(NOW - HOUR + 10 * MINUTE));
-    expect(mailSummary(store(), NOW)).toMatchObject({ series: [], senders: [], waitingCount: 0 });
+    expect(mailSummary(store(), NOW, DAYS)).toMatchObject({
+      series: [],
+      senders: [],
+      waitingCount: 0,
+      waitingTodayCount: 0,
+    });
   });
 });
 

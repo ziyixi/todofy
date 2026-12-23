@@ -197,7 +197,7 @@
         }
       }
     },
-    "GET /api/v2/mail:summarize?day_start_time=2026-10-01T07%3A00%3A00Z": {
+    "GET /api/v2/mail:summarize?day_start_time=2026-10-01T07%3A00%3A00Z&senders_start_time=2026-09-04T07%3A00%3A00Z": {
       "status": 200,
       "body": {
         "start_time": "2026-09-02T23:00:00Z",
@@ -408,6 +408,7 @@
           }
         ],
         "waiting_count": 5,
+        "waiting_today_count": 5,
         "decide_time": "2026-10-01T22:58:00Z",
         "intake": {
           "received_count": 45,

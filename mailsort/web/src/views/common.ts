@@ -1,8 +1,9 @@
 /** Shared priority loading, the priority select, view frames and mutation feedback. */
 import type { Label } from '@ziyixi/proto/mailsort/ui/v2/label_pb';
 import { api, errorMessage, listAll, newRequestId, withRetry } from '../api.ts';
+import type { ViewContext } from '../app.ts';
 import { emptyState } from '../components.ts';
-import { el, selectField, toast } from '@ziyixi/ui-dom';
+import { el, kitButton, selectField, toast } from '@ziyixi/ui-dom';
 import { PRIORITIES } from '../priorities.ts';
 
 export async function allLabels(): Promise<Label[]> {
@@ -33,20 +34,26 @@ export function labelSelect(
 
 /**
  * Renders the page's title (for assistive technology: the tab already names the page) and a body that `load` fills;
- * a failure shows its message there.
+ * a failure shows its message there, with 重试: an app on the home screen has no reload of its own.
  */
 export async function frame(
-  main: HTMLElement,
+  { main, refreshStatus }: Pick<ViewContext, 'main' | 'refreshStatus'>,
   title: string,
   load: (body: HTMLElement) => Promise<void>,
 ): Promise<() => Promise<void>> {
-  const body = el('div', { class: 'body' }, el('p', { class: 'hint' }, '加载中…'));
+  const waiting = () => el('p', { class: 'hint' }, '加载中…');
+  const body = el('div', { class: 'body' }, waiting());
   main.replaceChildren(el('h1', { class: 'visually-hidden' }, title), body);
   const run = async () => {
     try {
       await load(body);
     } catch (error) {
-      body.replaceChildren(emptyState(errorMessage(error)));
+      const again = kitButton('重试', () => {
+        body.replaceChildren(waiting());
+        refreshStatus();
+        void run();
+      });
+      body.replaceChildren(emptyState(errorMessage(error), '', again));
     }
   };
   await run();
