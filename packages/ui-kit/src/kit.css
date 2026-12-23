@@ -1170,7 +1170,9 @@
   --pc-icon-color: var(--pc-info-mark);
 }
 
+/* A long text wraps, its action does not: on a phone 撤销 broke in two beside one. */
 .pc-toast > .pc-link {
+  flex: none;
   font-weight: 600;
 }
 

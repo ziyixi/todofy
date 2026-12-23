@@ -16,8 +16,8 @@ the toast or a meter lands once. No framework, text only ever as text (never HTM
   action, the React kit's timings.
 - `typing(event)`: whether a key was typed into a field or a kit panel (neither is ever a shortcut).
 - `onShownAgain(read, now?)`: reads a page left open again when it is shown after `OLD_AFTER_MS` or on a new local day,
-  so that an app kept on a phone never shows yesterday as today. It answers the function that ends it; a page with
-  unsaved text is not read again.
+  so that an app kept on a phone never shows yesterday as today. It answers the function that ends it. It does not look
+  at what the page holds: leave it out where the owner types.
 - `card`, `kpi`, `meter`, `segmented`, `emptyState`: the kit's card (stacking its parts), number, thin meter,
   segmented control and empty state, drawn by `@ziyixi/ui-kit/kit.css`.
 - The component kit's controls, the markup and keys of `@ziyixi/ui-kit`'s React components (rule UI-KIT keeps the

@@ -80,6 +80,10 @@ describe('component registry', () => {
     expect(unknown).toEqual([]);
   });
 
+  it('keeps the action of a toast in one piece beside a long text', () => {
+    expect(/\.pc-toast > \.pc-link \{([^}]*)\}/.exec(css)?.[1]).toMatch(/flex: none;/);
+  });
+
   it('scopes every rule to a kit class, so it never restyles an app’s own elements', () => {
     // Keyframe steps and at-rule preludes (@media, @keyframes) are not selectors.
     const rules = css.replace(/@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '');
